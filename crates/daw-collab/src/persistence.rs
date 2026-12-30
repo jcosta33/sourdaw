@@ -4,10 +4,8 @@ use std::path::Path;
 
 use crate::schema::DocId;
 
-/// Magic bytes identifying an .sdaw file.
 const SDAW_MAGIC: &[u8; 4] = b"SDAW";
 
-/// Current format version.
 const FORMAT_VERSION: u16 = 1;
 
 /// Each record contains two four-byte length fields, even when both payloads are empty.
@@ -337,7 +335,6 @@ fn decode_sdaw_with_limits(
 
     let mut cursor = Cursor::new(bytes);
 
-    // Read magic
     let mut magic = [0u8; 4];
     cursor
         .read_exact(&mut magic)
@@ -346,7 +343,6 @@ fn decode_sdaw_with_limits(
         return Err(SdawDecodeError::BadMagic);
     }
 
-    // Read version
     let mut version_bytes = [0u8; 2];
     cursor
         .read_exact(&mut version_bytes)
@@ -356,7 +352,6 @@ fn decode_sdaw_with_limits(
         return Err(SdawDecodeError::UnsupportedVersion { version });
     }
 
-    // Read document count
     let mut count_bytes = [0u8; 2];
     cursor
         .read_exact(&mut count_bytes)
@@ -385,7 +380,6 @@ fn decode_sdaw_with_limits(
         let later_record_count = count - i - 1;
         let later_record_framing = later_record_count * RECORD_FRAMING_BYTES;
 
-        // Read DocId
         let mut id_len_bytes = [0u8; 4];
         cursor
             .read_exact(&mut id_len_bytes)
@@ -424,7 +418,6 @@ fn decode_sdaw_with_limits(
         let doc_id = String::from_utf8(id_bytes)
             .map_err(|_| SdawDecodeError::InvalidDocIdUtf8 { index: i })?;
 
-        // Read Automerge data
         let mut data_len_bytes = [0u8; 4];
         cursor
             .read_exact(&mut data_len_bytes)
@@ -492,17 +485,14 @@ pub fn save_sdaw_bundle(
 
 /// Replace the .sdaw file at `path` with whatever `write` produces, atomically.
 ///
-/// Twin of `replace_file_atomically` in
-/// `crates/sourdaw-native/src/commands/filesystem.rs` (issue #2823, PR #2960),
-/// duplicated rather than shared because the dependency direction is fixed the
-/// other way — `sourdaw-native` depends on `daw-collab`, so this crate cannot
-/// import the helper without a cycle, and the one crate both depend on
-/// (`daw-core`) is domain schema with no filesystem role. Keep the two in step
-/// when the contract changes.
+/// Duplicated from the native filesystem command helper rather than shared:
+/// the native crate depends on this one, so importing it here would be a
+/// cycle, and the crate both depend on is domain schema with no filesystem
+/// role. Keep the two in step when the contract changes.
 ///
 /// Writing straight to `path` truncates it before the replacement bytes are
 /// durable, so a disk-full failure or a crash mid-write leaves the only copy of
-/// the bundle empty or partial (issue #2961):
+/// the bundle empty or partial:
 ///
 /// * `write` fills a newly created sibling of `path` — same directory, hence
 ///   the same filesystem. `create_new` plus a UUID name guarantees the temp
@@ -873,13 +863,10 @@ mod tests {
             .collect()
     }
 
-    /// Regression (issue #2961): `save_sdaw_bundle` used to call
-    /// `std::fs::write` on the destination directly, truncating the only copy
-    /// of the CRDT project history before the replacement bytes were durable —
-    /// a mid-write failure (disk full, I/O fault) destroyed unreconstructible
-    /// user data. A failure injected mid-write, after real bytes have reached
-    /// the temp file, must leave the destination byte-for-byte untouched and
-    /// no temp file behind.
+    /// A mid-write failure leaves the destination byte-for-byte untouched and
+    /// no temp file behind. This covers the phase after real bytes have reached
+    /// the temp file, mirroring an I/O fault partway through a save — a failure
+    /// that would otherwise destroy unreconstructible CRDT project history.
     #[test]
     fn a_mid_write_failure_leaves_a_pre_existing_bundle_untouched() {
         let dir = TempBundleDir::create("failure-existing");
@@ -990,12 +977,10 @@ mod tests {
 
     /// Through the public save itself, at the phase no closure can reach from
     /// outside: when the directory cannot host the temp sibling, the save must
-    /// refuse rather than fall back to writing in place. The old
-    /// `std::fs::write` reopened the existing bundle through this read-only
-    /// directory — opening an existing file needs no directory write
-    /// permission — and overwrote it in place, which is exactly the defect
-    /// this issue fixes. Unix only, because the read-only directory is
-    /// arranged with Unix permission bits.
+    /// refuse rather than fall back to writing in place. Opening an existing
+    /// file in a read-only directory needs no directory write permission, so an
+    /// in-place fallback would still overwrite it. Unix only, because the
+    /// read-only directory is arranged with Unix permission bits.
     #[cfg(unix)]
     #[test]
     fn a_save_that_cannot_create_its_temp_file_leaves_the_existing_bundle_untouched() {
@@ -1218,14 +1203,13 @@ mod tests {
     }
 }
 
-/// Golden-fixture conformance between the two independent `.sdaw` codecs: the one
-/// above, and `encodeSdawFile` / `decodeSdawFile` in
-/// `src/modules/CrdtDocument/useCases/sdawFileFormat/`. The fixtures under
-/// `tests/fixtures/sdaw/` are the artifact — each language decodes bytes the *other*
-/// language produced, so neither side can drift without the other going red.
+/// Golden-fixture conformance between the two independent `.sdaw` codecs: the
+/// one here and the TypeScript encoder/decoder. Each language decodes bytes the
+/// *other* language produced, so neither side can drift without the other going
+/// red.
 ///
-/// The canonical bundles below are mirrored exactly in
-/// `sdawCrossLanguageConformance.spec.ts`. Change one and you must change both.
+/// The canonical bundles below are mirrored exactly by the TypeScript
+/// conformance cases. Change one and you must change both.
 #[cfg(test)]
 mod conformance_tests {
     use super::*;
@@ -1255,7 +1239,7 @@ mod conformance_tests {
     /// Four documents whose ids are deliberately *not* in alphabetical order when
     /// inserted on the TypeScript side, and whose framed record sizes are all
     /// distinct (16, 20, 22 and 19 bytes). Both properties matter: the first keeps
-    /// the two multi-document fixtures genuinely different files, and the second
+    /// the two multi-document fixtures genuinely different, and the second
     /// means a total-length comparison cannot be fooled by a duplicated record
     /// standing in for a dropped one.
     fn canonical_multi() -> HashMap<DocId, Vec<u8>> {
@@ -1269,8 +1253,7 @@ mod conformance_tests {
 
     /// A hand-built bundle whose single DocId is not valid UTF-8 (`0xFF 0xFE`).
     /// Neither encoder can produce this — `DocId` is a `String` on both sides — so
-    /// it stands in for a corrupted or hostile file, which is exactly where the two
-    /// decoders diverged before this fixture existed.
+    /// it stands in for a corrupted or hostile file that the decoders must reject.
     const CORRUPT_INVALID_UTF8_DOCID: &[u8] = &[
         b'S', b'D', b'A', b'W', // magic
         0x01, 0x00, // version 1
@@ -1333,7 +1316,7 @@ mod conformance_tests {
     ///
     /// The actor id and the commit timestamp are both pinned. Left to their defaults
     /// they are a random actor and `SystemTime::now()`, which makes every regenerated
-    /// fixture a different file and leaves a reviewer unable to verify a checked-in
+    /// fixture differ and leaves a reviewer unable to verify a checked-in
     /// artifact by regenerating it.
     #[allow(deprecated)] // Pinned actor bytes keep canonical test fixtures reproducible.
     fn automerge_doc(actor: &str, fields: &[(&str, &str)]) -> Vec<u8> {
@@ -1421,12 +1404,11 @@ mod conformance_tests {
 
     #[test]
     fn encodes_the_canonical_multi_document_bundle_to_the_same_records_typescript_wrote() {
-        // The multi-document check is deliberately asymmetric, and this is the weaker
-        // half. TypeScript owns the byte-for-byte multi-document assertion
-        // (`re-encodes the Rust-written multi-document bundle to byte-identical
-        // output`); `encode_sdaw` cannot mirror it, because it iterates a `HashMap`
-        // and so emits records in a per-process random order that will not match the
-        // TypeScript file's order.
+        // The multi-document check is deliberately asymmetric, and this is the
+        // weaker half: byte-for-byte multi-document equality is asserted only from
+        // the TypeScript side. `encode_sdaw` cannot mirror it, because it iterates a
+        // `HashMap` and so emits records in a per-process random order that will not
+        // match the TypeScript side's order.
         //
         // What *is* assertable order-independently, and still at the byte level, is
         // the multiset of raw record bytes. Comparing only the total length would be
@@ -1448,8 +1430,8 @@ mod conformance_tests {
     fn re_encodes_the_typescript_written_multi_document_bundle_to_an_equivalent_bundle() {
         // Byte equality is not assertable here: `encode_sdaw` iterates a `HashMap` and
         // therefore emits records in a per-process random order, so it cannot reproduce
-        // the TypeScript file's record order (see the report on AC-7). Equivalence of the
-        // decoded bundle is what the format actually guarantees.
+        // the TypeScript side's record order. Equivalence of the decoded bundle is what
+        // the format actually guarantees.
         let decoded = decode_sdaw(&read_fixture("ts-written-multi.sdaw")).expect("decode");
         let round_tripped = decode_sdaw(&encode_sdaw(&decoded)).expect("re-decode");
         assert_eq!(round_tripped, canonical_multi());
@@ -1474,8 +1456,8 @@ mod conformance_tests {
 
     /// Regenerates the Rust-authored fixtures, plus the shared corrupt fixture.
     /// Ignored by default; run it after deliberately changing this encoder, then
-    /// re-run the Vitest conformance spec — that is what proves the change is still
-    /// readable from the other side:
+    /// re-run the TypeScript conformance checks — that is what proves the change is
+    /// still readable from the other side:
     ///
     ///   cargo test -p daw-collab -- --ignored write_rust_authored_fixtures
     ///

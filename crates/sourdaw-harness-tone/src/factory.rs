@@ -37,7 +37,7 @@ unsafe extern "C" fn plugin_descriptor(
 /// # Safety
 /// `plugin_id`, when non-null, must point to a NUL-terminated C string that
 /// stays live and unmodified for the duration of the call, as
-/// `clap/factory/plugin-factory.h` requires of the host's `create_plugin`
+/// the CLAP plugin-factory extension requires of the host's `create_plugin`
 /// argument.
 unsafe extern "C" fn create_plugin(
     _factory: *const clap_plugin_factory,
