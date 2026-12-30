@@ -23,6 +23,8 @@ function createRecordingContext(): { ctx: CanvasRenderingContext2D; fills: Fill[
     return { ctx: state as unknown as CanvasRenderingContext2D, fills };
 }
 
+const GRID_ROWS = ['--color-piano-roll-row', '--color-piano-roll-row-shaded'] as const;
+
 describe.each(THEMES)('%s piano roll silent regions', (theme) => {
     it('shades the skipped notes darker than the grid and clearly apart from it', () => {
         vi.mocked(resolveToken).mockImplementation((property) => readThemeToken(theme, property));
@@ -36,14 +38,16 @@ describe.each(THEMES)('%s piano roll silent regions', (theme) => {
             noteAreaHeight: 100,
         });
 
-        const grid = readThemeToken(theme, '--color-bg-overlay');
         // The 1px fills are the lines at the edges of the audible window.
         const veils = fills.filter((fill) => fill.width > 1);
         expect(veils.map((veil) => veil.width)).toEqual([80, 160]);
         for (const veil of veils) {
-            const veiled = mix(veil.colour, grid, veil.alpha);
-            expect(contrastRatio(veiled, '#000000')).toBeLessThan(contrastRatio(grid, '#000000'));
-            expect(colorDistance(veiled, grid)).toBeGreaterThanOrEqual(3);
+            for (const row of GRID_ROWS) {
+                const grid = readThemeToken(theme, row);
+                const veiled = mix(veil.colour, grid, veil.alpha);
+                expect(contrastRatio(veiled, '#000000')).toBeLessThan(contrastRatio(grid, '#000000'));
+                expect(colorDistance(veiled, grid)).toBeGreaterThanOrEqual(3);
+            }
         }
     });
 });
