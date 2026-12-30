@@ -85,7 +85,12 @@ export const TemplateGallery = ({
     return (
         <div className={cn('@container flex min-h-0 flex-col', className)}>
             {/* The row keeps the scroll area's gutter, so the tabs and the cards end on the same line. */}
-            <div className="-m-2 flex shrink-0 flex-col items-start gap-3 overflow-hidden p-2 [scrollbar-gutter:stable] @min-[620px]:flex-row @min-[620px]:items-center">
+            <div
+                className={cn(
+                    '-m-2 flex shrink-0 flex-col items-start gap-3 overflow-hidden p-2 [scrollbar-gutter:stable]',
+                    '@min-[620px]:flex-row @min-[620px]:items-center'
+                )}
+            >
                 {heading}
                 <DawTabStrip
                     label="Template category"

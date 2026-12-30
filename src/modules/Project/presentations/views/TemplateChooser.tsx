@@ -209,6 +209,67 @@ const LoadingState = ({ name }: { name: string }): ReactElement => {
     );
 };
 
+type ChooserBodyProps = {
+    isLoading: boolean;
+    loadingName: string;
+    templates: ReturnType<typeof getTemplates>;
+    initialCategory: TemplateCategory | 'all';
+    onSelect: (templateId: string) => void;
+};
+
+/** The dialog under its title: the gallery to choose from, or the wait while the choice is built. */
+const ChooserBody = ({
+    isLoading,
+    loadingName,
+    templates,
+    initialCategory,
+    onSelect,
+}: ChooserBodyProps): ReactElement => {
+    const header = (
+        <DialogHeader className="pb-0">
+            <Row gap={3}>
+                <SourdawLogo className="h-7 opacity-80" paused />
+                <div>
+                    <DialogTitle>{isLoading ? 'Warming up...' : 'Start a new project'}</DialogTitle>
+                    <DialogDescription>
+                        {isLoading
+                            ? 'Setting up tracks, instruments, and effects'
+                            : 'Pick a recipe or start from scratch. Every great loaf begins here.'}
+                    </DialogDescription>
+                </div>
+            </Row>
+        </DialogHeader>
+    );
+
+    if (isLoading) {
+        return (
+            <>
+                {header}
+                <LoadingState name={loadingName} />
+            </>
+        );
+    }
+
+    return (
+        <>
+            {/* The right padding keeps the tabs clear of the dialog's close button. */}
+            <TemplateGallery
+                templates={templates}
+                initialCategory={initialCategory}
+                onSelect={onSelect}
+                disabled={isLoading}
+                heading={header}
+                templatesAcross={4}
+                className="flex-1 pr-4"
+            />
+
+            <p className="text-center text-[11px] leading-[15px] text-text-tertiary">
+                You can also drop audio or MIDI files onto the timeline to get started
+            </p>
+        </>
+    );
+};
+
 export const TemplateChooser = ({ open, onClose, initialCategory = 'all' }: TemplateChooserProps): ReactElement => {
     const [isLoading, setIsLoading] = useState(false);
     const [openSession, setOpenSession] = useState(0);
@@ -248,22 +309,6 @@ export const TemplateChooser = ({ open, onClose, initialCategory = 'all' }: Temp
         })();
     };
 
-    const header = (
-        <DialogHeader className="pb-0">
-            <Row gap={3}>
-                <SourdawLogo className="h-7 opacity-80" paused />
-                <div>
-                    <DialogTitle>{isLoading ? 'Warming up...' : 'Start a new project'}</DialogTitle>
-                    <DialogDescription>
-                        {isLoading
-                            ? 'Setting up tracks, instruments, and effects'
-                            : 'Pick a recipe or start from scratch. Every great loaf begins here.'}
-                    </DialogDescription>
-                </div>
-            </Row>
-        </DialogHeader>
-    );
-
     return (
         <Dialog
             open={open}
@@ -280,30 +325,14 @@ export const TemplateChooser = ({ open, onClose, initialCategory = 'all' }: Temp
                         : 'flex h-[calc(100dvh-4rem)] max-h-[760px] flex-col overflow-hidden sm:max-w-[1040px]'
                 }
             >
-                {isLoading ? (
-                    <>
-                        {header}
-                        <LoadingState name={loadingName} />
-                    </>
-                ) : (
-                    <>
-                        {/* The right padding keeps the tabs clear of the dialog's close button. */}
-                        <TemplateGallery
-                            key={openSession}
-                            templates={templates}
-                            initialCategory={initialCategory}
-                            onSelect={handleSelect}
-                            disabled={isLoading}
-                            heading={header}
-                            templatesAcross={4}
-                            className="flex-1 pr-4"
-                        />
-
-                        <p className="text-center text-[11px] leading-[15px] text-text-tertiary">
-                            You can also drop audio or MIDI files onto the timeline to get started
-                        </p>
-                    </>
-                )}
+                <ChooserBody
+                    key={openSession}
+                    isLoading={isLoading}
+                    loadingName={loadingName}
+                    templates={templates}
+                    initialCategory={initialCategory}
+                    onSelect={handleSelect}
+                />
             </DialogContent>
         </Dialog>
     );

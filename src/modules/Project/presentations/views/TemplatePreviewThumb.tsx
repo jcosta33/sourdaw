@@ -37,8 +37,13 @@ function pictureStyle(colour: string): CSSProperties & { '--picture-colour': str
 export const TemplatePreviewThumb = ({ templateId, format }: TemplatePreviewThumbProps): ReactElement => {
     const picture = getTemplatePicture(templateId);
     const { size, className } = FORMATS[format];
-    const marks = picture ? drawTemplatePicture(picture.lanes, size) : [];
-    const style = picture ? pictureStyle(picture.colour) : undefined;
+
+    let marks: ReturnType<typeof drawTemplatePicture> = [];
+    let style: CSSProperties | undefined;
+    if (picture) {
+        marks = drawTemplatePicture(picture.lanes, size);
+        style = pictureStyle(picture.colour);
+    }
 
     return (
         <span aria-hidden="true" className={cn(PICTURE_CLASS, className)} style={style}>

@@ -42,16 +42,31 @@ export const TemplateCard = ({ template, preview, onSelect, disabled = false }: 
         >
             <span className="relative block">{preview}</span>
             <span className="relative mt-[9px] flex items-baseline justify-between gap-2.5">
-                <span className="min-w-0 truncate text-[13px] leading-[18px] text-foreground group-disabled:text-label-unavailable">
+                <span
+                    className={cn(
+                        'min-w-0 truncate text-[13px] leading-[18px] text-foreground',
+                        'group-disabled:text-label-unavailable'
+                    )}
+                >
                     {template.name}
                 </span>
                 {categoryWord ? (
-                    <span className="shrink-0 text-[11px] leading-[15px] text-text-tertiary group-disabled:text-label-unavailable">
+                    <span
+                        className={cn(
+                            'shrink-0 text-[11px] leading-[15px] text-text-tertiary',
+                            'group-disabled:text-label-unavailable'
+                        )}
+                    >
                         {categoryWord}
                     </span>
                 ) : null}
             </span>
-            <span className="relative line-clamp-2 text-[11px] leading-[15px] text-pretty text-text-tertiary group-disabled:text-label-unavailable">
+            <span
+                className={cn(
+                    'relative line-clamp-2 text-[11px] leading-[15px] text-pretty text-text-tertiary',
+                    'group-disabled:text-label-unavailable'
+                )}
+            >
                 {summary}
             </span>
         </button>

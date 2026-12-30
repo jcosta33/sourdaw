@@ -10,9 +10,9 @@ import {
     type VoiceLane,
 } from './templatePictureLanes';
 
-export type PictureSize = { width: number; height: number };
+type PictureSize = { width: number; height: number };
 
-export type PictureMark = {
+type PictureMark = {
     paint: 'fill' | 'stroke';
     d: string;
     opacity: number;
@@ -58,7 +58,10 @@ function drawNotes(lane: NotesLane, { top, height, x }: LaneArea): PictureMark[]
 
     const d = lane.notes
         .map(([start, length, pitch]) => {
-            const drop = high === low ? 0.5 : (high - pitch) / (high - low);
+            let drop = 0.5;
+            if (high !== low) {
+                drop = (high - pitch) / (high - low);
+            }
             const y = top + thickness / 2 + (height - thickness) * drop;
             const end = Math.max(x(start) + 1.5, x(start + length) - 2);
             return `M${round(x(start))} ${round(y)}H${round(end)}`;

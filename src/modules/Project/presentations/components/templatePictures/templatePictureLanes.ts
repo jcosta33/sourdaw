@@ -1,9 +1,9 @@
 /** A picture shows two bars: beats run from 0 to 8, left to right. */
 export const PICTURE_BEATS = 8;
 
-export type PictureNote = readonly [start: number, length: number, pitch: number];
-export type PicturePhrase = readonly [start: number, end: number, level: number];
-export type PicturePoint = readonly [beat: number, level: number];
+type PictureNote = readonly [start: number, length: number, pitch: number];
+type PicturePhrase = readonly [start: number, end: number, level: number];
+type PicturePoint = readonly [beat: number, level: number];
 export type PicturePoints = readonly [PicturePoint, ...PicturePoint[]];
 type Arc = [PicturePoint, PicturePoint, PicturePoint, PicturePoint];
 
@@ -36,7 +36,7 @@ export type SwellLane = LaneBase & {
     phase: number;
 };
 /** A level that dips on every beat, as a sidechained pad does. */
-export type PumpLane = LaneBase & { kind: 'pump' };
+type PumpLane = LaneBase & { kind: 'pump' };
 /** Vinyl crackle: single specks. */
 export type ScatterLane = LaneBase & { kind: 'scatter'; seed: number };
 /** Tape hiss: an unbroken run of short strokes. */
