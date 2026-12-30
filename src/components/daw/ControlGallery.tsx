@@ -2,15 +2,14 @@ import { useState, type ReactElement } from 'react';
 
 import { Plus } from 'lucide-react';
 
-import { BipolarSlider } from '#/components/ui/bipolar-slider';
 import { Button } from '#/components/ui/button';
 import { Input } from '#/components/ui/input';
-import { Slider } from '#/components/ui/slider';
 import { Switch } from '#/components/ui/switch';
 import { tokenSource } from '#/styles/tokenSource';
 import { FADER_MAX_GAIN, formatGainDb } from '#/utils/audioLevelLaw';
 
 import { DevicePanelGallery } from './ControlGalleryDevicePanel';
+import { LedGallery, SliderGallery } from './ControlGalleryLevels';
 import { GallerySection } from './ControlGallerySection';
 import { DawCompactCheckbox } from './DawCompactCheckbox';
 import { DawDisplaySurface } from './DawDisplaySurface';
@@ -25,7 +24,6 @@ import { DesignTokenGallery } from './DesignTokenGallery';
 import { DevicePresetSlot } from './DevicePresetSlot';
 import { Fader } from './Fader';
 import { LatchButton } from './LatchButton';
-import { LED } from './LED';
 import { MechanicalSwitch } from './MechanicalSwitch';
 import { MixerStripValue } from './MixerStripValue';
 import { RotaryKnob } from './RotaryKnob';
@@ -476,33 +474,6 @@ function SwitchGallery(): ReactElement {
     );
 }
 
-function SliderGallery(): ReactElement {
-    const [level, setLevel] = useState([40]);
-    const [pan, setPan] = useState(0);
-    const [send, setSend] = useState([70]);
-    const [offSend, setOffSend] = useState([55]);
-    return (
-        <GallerySection title="Slider">
-            <Slider className="w-48" value={level} onValueChange={setLevel} aria-label="Gallery level slider" />
-            <Slider className="w-48" value={[60]} disabled aria-label="Gallery disabled slider" />
-            <Slider orientation="vertical" value={[70]} aria-label="Gallery vertical slider" />
-            <div className="w-48">
-                <BipolarSlider value={pan} onValueChange={setPan} min={-1} max={1} label="Pan" />
-            </div>
-            <Slider look="bar" className="w-48" value={send} onValueChange={setSend} aria-label="Gallery level bar" />
-            <Slider
-                look="bar"
-                off
-                className="w-48"
-                value={offSend}
-                onValueChange={setOffSend}
-                aria-label="Gallery off bar"
-            />
-            <Slider look="bar" className="w-48" value={[60]} disabled aria-label="Gallery disabled bar" />
-        </GallerySection>
-    );
-}
-
 function ReadoutGallery(): ReactElement {
     const [value, setValue] = useState(12);
     return (
@@ -526,38 +497,6 @@ function ReadoutGallery(): ReactElement {
                     Well cluster
                 </Button>
             </DawTransportCluster>
-        </GallerySection>
-    );
-}
-
-function LedGallery(): ReactElement {
-    return (
-        <GallerySection title="LED">
-            <div className="flex items-center gap-2">
-                <LED on={false} variant="cyan" />
-                <span>Idle</span>
-            </div>
-            <div className="flex items-center gap-2">
-                <LED on variant="mint" />
-                <span>Signal</span>
-            </div>
-            <div className="flex items-center gap-2">
-                <LED on variant="red" />
-                <span>Clipping</span>
-            </div>
-            <LED on variant="amber" size="sm" />
-            <LED on variant="cyan" size="lg" />
-            <LED on={false} variant="mint" />
-            <LED on={false} variant="amber" />
-            <LED on={false} variant="red" />
-            <div className="flex items-center gap-2">
-                <LED on variant="mint" size="xs" />
-                <span>Row lamp on</span>
-            </div>
-            <div className="flex items-center gap-2">
-                <LED on={false} variant="mint" size="xs" />
-                <span>Row lamp off</span>
-            </div>
         </GallerySection>
     );
 }
