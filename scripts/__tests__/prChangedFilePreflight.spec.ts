@@ -105,6 +105,17 @@ it('uses byte counts for multibyte content and excludes production paths', () =>
                     next: { oid: 'next', mode: '100644' },
                 },
                 {
+                    path: 'scripts/__tests__/new-link.ts',
+                    category: 'test',
+                    next: { oid: 'next', mode: '120000' },
+                },
+                {
+                    path: 'scripts/__tests__/regular-link.ts',
+                    category: 'test',
+                    old: { oid: 'old', mode: '100644' },
+                    next: { oid: 'next', mode: '120000' },
+                },
+                {
                     path: 'src/production.ts',
                     category: 'production',
                     old: { oid: 'old', mode: '100644' },
