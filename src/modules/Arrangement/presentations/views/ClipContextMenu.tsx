@@ -35,6 +35,7 @@ const CLIP_SWATCHES = CLIP_COLOR_OPTIONS.map((color) => ({
     value: color,
     label: color || 'Default color',
     paint: color ? undefined : 'var(--color-muted)',
+    isDefault: color === '',
 }));
 
 const readClipColor = (clip: { color: string } | undefined): string | undefined => clip?.color;

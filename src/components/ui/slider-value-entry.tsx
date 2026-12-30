@@ -44,7 +44,7 @@ function SliderValueEntry({
         <input
             autoFocus
             className={cn(
-                'daw-floating-surface absolute z-50 w-12 rounded-lg px-1 py-0.5 text-center text-[11px] leading-[15px] text-foreground outline-none ring-1 ring-ring',
+                'daw-floating-surface absolute z-50 w-12 rounded-[5px] px-1 py-0.5 text-center text-[11px] leading-[15px] text-foreground outline-none ring-1 ring-ring',
                 editBox.className
             )}
             style={editBox.style}

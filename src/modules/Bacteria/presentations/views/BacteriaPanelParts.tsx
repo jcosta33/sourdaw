@@ -7,11 +7,7 @@ import { Grid, Row, Stack } from '#/components/layout';
 
 import { type BacteriaConvolutionIr, type BacteriaPatch } from '../../models/BacteriaPatch';
 import { type BacteriaState } from '../../stores/bacteriaStore';
-import { BACTERIA_PRESETS } from '../../useCases/bacteriaPresets';
 import { BandStrip } from '../components/BandStrip';
-
-export const TASKS = ['Morph', 'Bands', 'Split', 'Route', 'Mod'] as const;
-export type Task = (typeof TASKS)[number];
 
 export const EFFECT_MODULES = [
     { id: 'distortion', label: 'Drive', hint: 'Clip, fold, or scrape the active band.' },
@@ -76,11 +72,6 @@ export function formatValue(v: number, unit: string): string {
     }
 
     return `${v.toFixed(2)}`;
-}
-
-export function getPresetCategories(): string[] {
-    const categories = ['All', ...new Set(BACTERIA_PRESETS.map((preset) => preset.category))];
-    return categories;
 }
 
 export function getModuleMeta(moduleId: string) {

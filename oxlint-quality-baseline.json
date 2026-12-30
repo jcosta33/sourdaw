@@ -15153,11 +15153,6 @@
             "count": 1
         }
     },
-    "tests/e2e/bacteriaCulturesSearchTestId.spec.ts": {
-        "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 2
-        }
-    },
     "tests/e2e/browserAndDeviceDeep.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
             "count": 3
