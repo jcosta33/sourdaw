@@ -158,7 +158,9 @@ describe('Fermenter range anchors through Command', () => {
         seed(fermenter({ deviceState, parameterValues: { filterCutoff: 700 } }));
         const tracksBefore = structuredClone(trackStore.value);
 
-        await expect(writeRange()).rejects.toThrow('Action conflicts with current project state: automateParameterRange');
+        await expect(writeRange()).rejects.toThrow(
+            'Action conflicts with current project state: automateParameterRange'
+        );
 
         expect(automationStore.value?.lanes).toEqual([]);
         expect(trackStore.value).toEqual(tracksBefore);
