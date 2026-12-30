@@ -433,7 +433,7 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
                             setNewName(clip?.name ?? '');
                         }}
                     >
-                        Rename Clip
+                        Rename Clip…
                     </DawMenuButton>
 
                     <DawMenuButton

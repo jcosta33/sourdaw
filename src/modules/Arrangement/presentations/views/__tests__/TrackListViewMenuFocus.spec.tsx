@@ -636,7 +636,7 @@ describe('TrackListView focus after a header menu removes its row', () => {
 
     it('returns focus to the row after closing the Bounce dialog, and the next arrow changes tracks', async () => {
         renderList(threeTracks());
-        chooseFromMenu('b', 'Bounce...');
+        chooseFromMenu('b', 'Bounce…');
         const dialog = await screen.findByRole('dialog', { name: 'Bounce Track b' });
 
         fireEvent.keyDown(dialog, { key: 'Escape' });

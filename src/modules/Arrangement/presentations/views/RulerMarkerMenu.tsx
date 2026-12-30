@@ -59,7 +59,7 @@ const MarkerItems = ({ menu, markerColor, onClose, onRename, onColor, onDelete }
                 onClose();
             }}
         >
-            Rename Marker
+            Rename Marker…
         </DawMenuButton>
         <DawMenuMutedRow>Color</DawMenuMutedRow>
         <MarkerColorRow markerColor={markerColor} onPick={(color) => onColor(menu.markerId, color)} onClose={onClose} />

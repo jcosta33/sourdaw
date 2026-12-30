@@ -106,7 +106,7 @@ export const SectionBarMenu = ({
                     </DawMenuButton>
                     <DawMenuSeparator />
                     <DawMenuButton onClick={() => choose(() => onRename(menu.sectionId, menu.fromKeyboard))}>
-                        Rename
+                        Rename…
                     </DawMenuButton>
                     <DawMenuMutedRow>Color</DawMenuMutedRow>
                     <SectionColorSwatches

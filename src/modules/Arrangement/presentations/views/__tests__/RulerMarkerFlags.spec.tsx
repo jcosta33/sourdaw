@@ -310,7 +310,7 @@ describe('Ctrl with a left press', () => {
         fireEvent.mouseMove(window, { clientX: 180 });
         fireEvent.mouseUp(window, { clientX: 180 });
 
-        expect(screen.getByRole('button', { name: 'Rename Marker' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Rename Marker…' })).toBeInTheDocument();
         expect(executeUserAppAction).not.toHaveBeenCalled();
         expect(seekPlayhead).not.toHaveBeenCalled();
     });
@@ -547,7 +547,7 @@ describe('the marker menus', () => {
 
         openMenu(flag('Intro'), 120);
 
-        expect(screen.getByRole('button', { name: 'Rename Marker' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Rename Marker…' })).toBeInTheDocument();
         expect(screen.getByText('Color')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Delete Marker' })).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /Add Marker/ })).not.toBeInTheDocument();
@@ -606,7 +606,7 @@ describe('renaming at the flag', () => {
         if (entry === 'menu') {
             screen.getByRole('button', { name: 'Prior control' }).focus();
             openMenu(flag('Intro'), 100);
-            const rename = screen.getByRole('button', { name: 'Rename Marker' });
+            const rename = screen.getByRole('button', { name: 'Rename Marker…' });
             act(() => rename.focus());
             fireEvent.click(rename);
         } else {
@@ -763,7 +763,7 @@ describe('renaming at the flag', () => {
         const button = focusFlag('Intro');
         await pressKey(button, { key: 'F10', shiftKey: true });
 
-        fireEvent.click(screen.getByRole('button', { name: 'Rename Marker' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Rename Marker…' }));
 
         expect(screen.getByRole('textbox')).toHaveFocus();
     });
@@ -927,7 +927,7 @@ describe('the flags by keyboard', () => {
     it('returns the focus to the flag after a rename from a menu a key opened', async () => {
         render(<BeatRulerBar />);
         await pressKey(focusFlag('Verse'), { key: 'F10', shiftKey: true });
-        fireEvent.click(screen.getByRole('button', { name: 'Rename Marker' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Rename Marker…' }));
 
         fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
 
@@ -937,7 +937,7 @@ describe('the flags by keyboard', () => {
     it('takes no focus to the flag after a rename from a menu the mouse opened', () => {
         render(<BeatRulerBar />);
         openMenu(flag('Verse'), 80);
-        fireEvent.click(screen.getByRole('button', { name: 'Rename Marker' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Rename Marker…' }));
 
         fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
 
@@ -1155,7 +1155,7 @@ describe('long press for touch and pen', () => {
         expect(screen.queryByRole('menu')).not.toBeInTheDocument();
         wait(1);
 
-        expect(screen.getByRole('button', { name: 'Rename Marker' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Rename Marker…' })).toBeInTheDocument();
     });
 
     it('opens the add menu on the bare ruler without seeking or ending the loop', () => {
@@ -1182,7 +1182,7 @@ describe('long press for touch and pen', () => {
         expect(fireEvent.mouseDown(flag('Intro'), { button: 0, clientX: 100 })).toBe(false);
         fireEvent.mouseUp(flag('Intro'), { clientX: 100 });
 
-        expect(screen.getByRole('button', { name: 'Rename Marker' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Rename Marker…' })).toBeInTheDocument();
     });
 
     it.each([
@@ -1260,7 +1260,7 @@ describe('long press for touch and pen', () => {
         expect(seekPlayhead).not.toHaveBeenCalled();
         expect(setLoopRegion).not.toHaveBeenCalled();
         expect(executeUserAppAction).not.toHaveBeenCalled();
-        expect(screen.getByRole('button', { name: 'Rename Marker' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Rename Marker…' })).toBeInTheDocument();
     });
 
     it.each([
@@ -1278,7 +1278,7 @@ describe('long press for touch and pen', () => {
         fireEvent.pointerUp(window, { pointerId: 1 });
         fireEvent.mouseUp(ruler(), { clientX: 180, shiftKey });
 
-        expect(screen.getByRole('button', { name: 'Rename Marker' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Rename Marker…' })).toBeInTheDocument();
         expect(seekPlayhead).not.toHaveBeenCalled();
         expect(setLoopRegion).not.toHaveBeenCalled();
         expect(executeUserAppAction).not.toHaveBeenCalled();
@@ -1295,7 +1295,7 @@ describe('long press for touch and pen', () => {
         fireEvent.mouseUp(flag('Intro'), { clientX: 100 });
         wait(500);
 
-        expect(screen.getByRole('button', { name: 'Rename Marker' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Rename Marker…' })).toBeInTheDocument();
         expect(executeUserAppAction).not.toHaveBeenCalled();
         expect(seekPlayhead).not.toHaveBeenCalled();
     });
@@ -1312,7 +1312,7 @@ describe('long press for touch and pen', () => {
         press(row, 100);
         wait(500);
 
-        expect(screen.getByRole('button', { name: 'Rename Marker' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Rename Marker…' })).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /^Add Marker/ })).not.toBeInTheDocument();
         expect(seekPlayhead).not.toHaveBeenCalled();
         expect(disableLooping).not.toHaveBeenCalled();

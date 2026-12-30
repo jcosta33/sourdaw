@@ -290,7 +290,7 @@ describe('TrackContextMenu', () => {
         );
         const track = screen.getByTestId('track');
         fireEvent.contextMenu(track);
-        expect(screen.getByText('Bounce...')).toBeInTheDocument();
+        expect(screen.getByText('Bounce…')).toBeInTheDocument();
     });
 
     it('omits audio-path actions and Solo Safe for VCA tracks', () => {
@@ -309,7 +309,7 @@ describe('TrackContextMenu', () => {
         expect(screen.queryByText('Import MIDI…')).not.toBeInTheDocument();
         expect(screen.queryByText('Arm for Recording')).not.toBeInTheDocument();
         expect(screen.queryByText('Freeze')).not.toBeInTheDocument();
-        expect(screen.queryByText('Bounce...')).not.toBeInTheDocument();
+        expect(screen.queryByText('Bounce…')).not.toBeInTheDocument();
         expect(screen.getByText('Duplicate Track')).toBeInTheDocument();
         expect(screen.getByText('Rename…')).toBeInTheDocument();
         expect(screen.getByText('Delete Track')).toBeInTheDocument();
@@ -323,7 +323,7 @@ describe('TrackContextMenu', () => {
         );
 
         fireEvent.contextMenu(screen.getByText('Track Content'));
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Bounce...' }));
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Bounce…' }));
 
         const dialog = screen.getByRole('dialog', { name: 'Bounce Test Track' });
         fireEvent.click(within(dialog).getByRole('button', { name: 'Render' }));

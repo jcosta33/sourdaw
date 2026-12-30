@@ -751,7 +751,7 @@ describe('ClipContextMenu', () => {
 
     it('renames the clip on submit when the new name is non-empty', () => {
         render(<ClipContextMenu x={0} y={0} clipId="clip1" splitBeat={4} onClose={mockOnClose} />);
-        fireEvent.click(screen.getByRole('button', { name: 'Rename Clip' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Rename Clip…' }));
         const changeInput = screen.getByTestId('inline-editor').querySelector('input') as HTMLInputElement;
         fireEvent.change(changeInput, { target: { value: '  Renamed  ' } });
         fireEvent.click(screen.getByText('Submit'));
@@ -763,7 +763,7 @@ describe('ClipContextMenu', () => {
 
     it('does not rename when the submitted name is blank', () => {
         render(<ClipContextMenu x={0} y={0} clipId="clip1" splitBeat={4} onClose={mockOnClose} />);
-        fireEvent.click(screen.getByRole('button', { name: 'Rename Clip' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Rename Clip…' }));
         const changeInput = screen.getByTestId('inline-editor').querySelector('input') as HTMLInputElement;
         fireEvent.change(changeInput, { target: { value: '   ' } });
         fireEvent.click(screen.getByText('Submit'));
@@ -773,7 +773,7 @@ describe('ClipContextMenu', () => {
 
     it('cancels rename without renaming', () => {
         render(<ClipContextMenu x={0} y={0} clipId="clip1" splitBeat={4} onClose={mockOnClose} />);
-        fireEvent.click(screen.getByRole('button', { name: 'Rename Clip' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Rename Clip…' }));
         fireEvent.click(screen.getByText('Cancel'));
         expect(executeUserAppAction).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'renameClip' }));
     });
@@ -932,7 +932,7 @@ describe('ClipContextMenu', () => {
         // A clipId that matches no clip leaves `clip` undefined, so the
         // `clip?.name ?? ''` fallback seeds an empty rename input.
         render(<ClipContextMenu x={0} y={0} clipId="missing" splitBeat={4} onClose={mockOnClose} />);
-        fireEvent.click(screen.getByRole('button', { name: 'Rename Clip' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Rename Clip…' }));
         const input = screen.getByTestId('inline-editor').querySelector('input') as HTMLInputElement;
         expect(input.value).toBe('');
     });
