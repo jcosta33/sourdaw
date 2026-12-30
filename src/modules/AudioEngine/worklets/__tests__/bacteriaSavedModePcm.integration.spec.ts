@@ -37,9 +37,9 @@ import {
 import {
     clearRuntimeCachedAudioBuffers,
     getCachedAudioBuffer,
+    prepareCachedAudioBuffersFromIdb,
     readAudioEngine,
     renderOffline,
-    restoreCachedAudioBuffersFromIdb,
 } from '../../useCases';
 
 const RATE = 48_000;
@@ -208,12 +208,11 @@ describe('Bacteria saved crossover audio', () => {
         expect(projectStore.value?.identityPersistencePending).not.toBe(true);
         await clearRuntimeCachedAudioBuffers();
         expect(getCachedAudioBuffer({ bufferId: BUFFER_ID })).toBeNull();
-        expect(
-            await restoreCachedAudioBuffersFromIdb({
-                audioContext: createMockAudioContext(),
-                bufferIds: [BUFFER_ID],
-            })
-        ).toBe(1);
+        const prepared = await prepareCachedAudioBuffersFromIdb({
+            audioContext: createMockAudioContext(),
+            bufferIds: [BUFFER_ID],
+        });
+        expect(prepared?.publish()).toBe(1);
         const restoredTone = getCachedAudioBuffer({ bufferId: BUFFER_ID });
         if (!restoredTone) {
             throw new Error('Stored synthetic audio did not reopen');
