@@ -1552,14 +1552,16 @@ describe('WaveformEditor', () => {
     });
 
     it('should show the drop overlay while dragging over and hide it on drag leave', () => {
+        vi.mocked(getCachedAudioBuffer).mockReturnValue(audioBufferOfSeconds(2));
         render(<WaveformEditor {...defaultProps} />);
         const dropZone = screen.getByLabelText('Waveform editor').parentElement as HTMLElement;
+        expect(screen.queryByText('Drop an audio file here')).not.toBeInTheDocument();
 
         fireEvent.dragOver(dropZone);
-        expect(screen.getByText('Drop audio file here')).toBeInTheDocument();
+        expect(screen.getByText('Drop an audio file here')).toBeInTheDocument();
 
         fireEvent.dragLeave(dropZone);
-        expect(screen.queryByText('Drop audio file here')).not.toBeInTheDocument();
+        expect(screen.queryByText('Drop an audio file here')).not.toBeInTheDocument();
     });
 
     it('should dismiss the context menu when clicking outside of it', () => {
@@ -1741,28 +1743,6 @@ describe('WaveformEditor', () => {
     // which one is on screen. Deciding on it painted the placeholder sine bars
     // and "drop an audio file" over silent audio that had loaded perfectly well.
     describe('empty-looking peaks', () => {
-        const installCanvasStub = (): { fillText: ReturnType<typeof vi.fn>; fill: ReturnType<typeof vi.fn> } => {
-            const canvasContext = {
-                scale: vi.fn(),
-                fillRect: vi.fn(),
-                beginPath: vi.fn(),
-                moveTo: vi.fn(),
-                lineTo: vi.fn(),
-                stroke: vi.fn(),
-                closePath: vi.fn(),
-                fill: vi.fn(),
-                setLineDash: vi.fn(),
-                fillText: vi.fn(),
-            };
-            Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
-                configurable: true,
-                value: vi.fn((contextId: string) => (contextId === '2d' ? canvasContext : null)),
-            });
-            Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 127 });
-            Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => 48 });
-            return canvasContext;
-        };
-
         // The file-level `beforeEach` is `vi.clearAllMocks()`, which clears calls
         // but keeps implementations — so a `mockReturnValue` installed here would
         // stay installed for every later test in the file. Put the module mock's
@@ -1772,43 +1752,28 @@ describe('WaveformEditor', () => {
             vi.mocked(getCachedAudioBufferWaveformPeaks).mockImplementation(() => new Float32Array([0.35, 0.15]));
         });
 
-        it('should render placeholder waveform bars and the drop hint when no buffer is loaded', () => {
+        it('should ask for an audio file when no buffer is loaded', () => {
             vi.mocked(getCachedAudioBuffer).mockReturnValue(null);
-            vi.mocked(getCachedAudioBufferWaveformPeaks).mockReturnValue(new Float32Array([0, 0, 0]));
-            const canvasContext = installCanvasStub();
+            showClipsInStore([audioClip()]);
 
             render(<WaveformEditor {...defaultProps} />);
 
-            expect(canvasContext.fillText).toHaveBeenCalledWith(
-                'Audio clip — drop an audio file to load waveform',
-                expect.any(Number),
-                expect.any(Number)
-            );
+            expect(screen.getByText('Drop an audio file here')).toBeInTheDocument();
         });
 
         it('should draw a flat line and no drop hint for a loaded but silent buffer', () => {
-            vi.mocked(getCachedAudioBuffer).mockReturnValue({
-                numberOfChannels: 1,
-                length: 4,
-                sampleRate: 48_000,
-                duration: 4 / 48_000,
-                getChannelData: () => new Float32Array(4),
-                copyFromChannel: () => {},
-                copyToChannel: () => {},
-            });
-            vi.mocked(getCachedAudioBufferWaveformPeaks).mockReturnValue(new Float32Array([0, 0, 0]));
-            const canvasContext = installCanvasStub();
+            vi.mocked(getCachedAudioBuffer).mockReturnValue(audioBufferOfSeconds(2));
+            vi.mocked(getCachedAudioBufferWaveformPeaks).mockImplementation(({ numBins }) => new Float32Array(numBins));
+            const context = stubCanvasContext();
+            sizeElements(127, 48);
+            showClipsInStore([audioClip()]);
 
             render(<WaveformEditor {...defaultProps} />);
 
             // The clip holds audio; telling the user to drop a file would be a lie.
-            expect(canvasContext.fillText).not.toHaveBeenCalledWith(
-                'Audio clip — drop an audio file to load waveform',
-                expect.any(Number),
-                expect.any(Number)
-            );
-            // The peak path ran instead, which at zero amplitude is a flat line.
-            expect(canvasContext.fill).toHaveBeenCalled();
+            expect(screen.queryByText('Drop an audio file here')).not.toBeInTheDocument();
+            // The wave is 30 tall below the ruler, so silence is half a pixel either side of 33.
+            expect(context.lineTo).toHaveBeenCalledWith(expect.any(Number), 32.5);
         });
     });
 
@@ -1822,23 +1787,41 @@ describe('WaveformEditor', () => {
     });
 
     it('should redraw the waveform when the ResizeObserver reports a resize', () => {
+        const reportResizes: (() => void)[] = [];
         class MockResizeObserver {
             private readonly callback: ResizeObserverCallback;
             constructor(callback: ResizeObserverCallback) {
                 this.callback = callback;
             }
             observe(): void {
-                this.callback([], this);
+                reportResizes.push(() => this.callback([], this));
             }
             unobserve(): void {}
             disconnect(): void {}
         }
         const originalResizeObserver = global.ResizeObserver;
         global.ResizeObserver = MockResizeObserver;
+        const context = stubCanvasContext();
+        sizeElements(200, 100);
 
-        expect(() => render(<WaveformEditor {...defaultProps} />)).not.toThrow();
+        try {
+            render(<WaveformEditor {...defaultProps} />);
+            const canvas = screen.getByLabelText('Waveform editor');
+            expect(canvas.style.width).toBe('200px');
+            context.fillRect.mockClear();
 
-        global.ResizeObserver = originalResizeObserver;
+            sizeElements(300, 100);
+            act(() => {
+                for (const reportResize of reportResizes) {
+                    reportResize();
+                }
+            });
+
+            expect(canvas.style.width).toBe('300px');
+            expect(context.fillRect).toHaveBeenCalledWith(0, 0, 300, 100);
+        } finally {
+            global.ResizeObserver = originalResizeObserver;
+        }
     });
 
     describe('in song time', () => {
