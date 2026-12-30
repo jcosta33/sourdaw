@@ -388,12 +388,10 @@ mod tests {
     }
 }
 
-/// Golden-fixture conformance between the two independent `.sdaw` codecs: the
-/// one here and the TypeScript encoder/decoder. Each language decodes bytes the
-/// *other* language produced, so neither side can drift without the other going
-/// red.
-///
-/// The canonical bundles below are mirrored exactly by the TypeScript
-/// conformance cases. Change one and you must change both.
+/// Golden-fixture conformance between the two independent `.sdaw` codecs:
+/// `encode_sdaw` / `decode_sdaw` here and `encodeSdawFile` / `decodeSdawFile` in
+/// TypeScript. Each codec decodes bytes the *other* produced, so neither can
+/// drift without the other going red. The canonical bundles and which codec
+/// writes each fixture live in the shared fixture manifest.
 #[cfg(test)]
 mod conformance;

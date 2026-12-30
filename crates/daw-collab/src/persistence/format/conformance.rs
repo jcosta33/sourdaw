@@ -1,7 +1,75 @@
 use super::*;
 use automerge::transaction::{CommitOptions, Transactable};
 use automerge::{ActorId, AutoCommit, ObjType, ReadDoc, ScalarValue, Value};
+use serde::Deserialize;
 use std::path::PathBuf;
+
+const FIXTURE_MANIFEST: &str = "manifest.json";
+
+#[derive(Clone, Copy)]
+enum FixtureCodec {
+    Rust,
+    TypeScript,
+}
+
+impl FixtureCodec {
+    fn from_written_by(written_by: &str) -> Self {
+        match written_by {
+            "rust" => Self::Rust,
+            "typescript" => Self::TypeScript,
+            other => panic!("unknown fixture codec {other}"),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct FixtureManifest {
+    bundles: Vec<CanonicalBundle>,
+    fixtures: Vec<FixtureEntry>,
+}
+
+#[derive(Deserialize)]
+struct CanonicalBundle {
+    name: String,
+    documents: Vec<CanonicalDocument>,
+}
+
+#[derive(Deserialize)]
+struct CanonicalDocument {
+    id: String,
+    #[serde(default)]
+    bytes: Vec<u8>,
+    automerge: Option<CanonicalAutomerge>,
+}
+
+#[derive(Deserialize)]
+struct CanonicalAutomerge {
+    actors: CanonicalAutomergeActors,
+    fields: Vec<(String, String)>,
+}
+
+#[derive(Deserialize)]
+struct CanonicalAutomergeActors {
+    rust: String,
+    typescript: String,
+}
+
+impl CanonicalAutomergeActors {
+    fn for_codec(&self, codec: FixtureCodec) -> &str {
+        match codec {
+            FixtureCodec::Rust => &self.rust,
+            FixtureCodec::TypeScript => &self.typescript,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FixtureEntry {
+    name: String,
+    bundle: String,
+    written_by: String,
+}
 
 fn fixture_path(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -14,32 +82,59 @@ fn read_fixture(name: &str) -> Vec<u8> {
     std::fs::read(&path).unwrap_or_else(|e| panic!("missing fixture {}: {e}", path.display()))
 }
 
+fn fixture_manifest() -> FixtureManifest {
+    let path = fixture_path(FIXTURE_MANIFEST);
+    let contents = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("missing fixture manifest {}: {e}", path.display()));
+    serde_json::from_str(&contents)
+        .unwrap_or_else(|e| panic!("invalid fixture manifest {}: {e}", path.display()))
+}
+
+fn canonical_bundle(name: &str, codec: FixtureCodec) -> HashMap<DocId, Vec<u8>> {
+    let manifest = fixture_manifest();
+    let bundle = manifest
+        .bundles
+        .iter()
+        .find(|bundle| bundle.name == name)
+        .unwrap_or_else(|| panic!("fixture manifest has no bundle {name}"));
+
+    bundle
+        .documents
+        .iter()
+        .map(|document| {
+            let bytes = match &document.automerge {
+                Some(automerge) => {
+                    automerge_doc(automerge.actors.for_codec(codec), &automerge.fields)
+                }
+                None => document.bytes.clone(),
+            };
+            (document.id.clone(), bytes)
+        })
+        .collect()
+}
+
 fn canonical_empty() -> HashMap<DocId, Vec<u8>> {
-    HashMap::new()
+    canonical_bundle("empty", FixtureCodec::Rust)
 }
 
 fn canonical_single() -> HashMap<DocId, Vec<u8>> {
-    HashMap::from([("root".to_string(), vec![1u8, 2, 3, 4])])
+    canonical_bundle("single", FixtureCodec::Rust)
 }
 
-/// Four documents whose ids are deliberately *not* in alphabetical order when
-/// inserted on the TypeScript side, and whose framed record sizes are all
-/// distinct (16, 20, 22 and 19 bytes). Both properties matter: the first keeps
-/// the two multi-document fixtures genuinely different, and the second
-/// means a total-length comparison cannot be fooled by a duplicated record
-/// standing in for a dropped one.
+/// Four documents in the manifest's deliberately non-alphabetical order,
+/// which `encodeSdawFile` inserts on the wire in that order, and whose framed
+/// record sizes are all distinct (16, 20, 22 and 19 bytes). Both properties
+/// matter: the first keeps the two multi-document fixtures genuinely
+/// different, and the second means a total-length comparison cannot be
+/// fooled by a duplicated record standing in for a dropped one.
 fn canonical_multi() -> HashMap<DocId, Vec<u8>> {
-    HashMap::from([
-        ("root".to_string(), vec![1u8, 2, 3, 4]),
-        ("track_kick".to_string(), vec![5u8, 6]),
-        ("track_snare".to_string(), vec![7u8, 8, 9]),
-        ("track_bass".to_string(), vec![10u8]),
-    ])
+    canonical_bundle("multi", FixtureCodec::Rust)
 }
 
 /// A hand-built bundle whose single DocId is not valid UTF-8 (`0xFF 0xFE`).
-/// Neither encoder can produce this — `DocId` is a `String` on both sides — so
-/// it stands in for a corrupted or hostile file that the decoders must reject.
+/// Neither `encode_sdaw` nor `encodeSdawFile` can produce this — `DocId` is a
+/// `String` in both codecs — so it stands in for a corrupted or hostile file
+/// that the decoders must reject.
 const CORRUPT_INVALID_UTF8_DOCID: &[u8] = &[
     b'S', b'D', b'A', b'W', // magic
     0x01, 0x00, // version 1
@@ -78,16 +173,15 @@ fn split_records(bytes: &[u8]) -> Option<(Vec<u8>, Vec<Vec<u8>>)> {
 /// them by their raw bytes. Every byte in the result was produced by
 /// `encode_sdaw`; nothing is hand-written, and crucially nothing is re-encoded
 /// per record, so a defect that only manifests for multi-document bundles still
-/// reaches the fixture and still reaches the TypeScript side.
+/// reaches the fixture and still reaches `decodeSdawFile`.
 ///
-/// This canonicalises the fixture only. `encode_sdaw` is untouched, and whether
-/// it should sort remains an open decision.
+/// This canonicalises the fixture only; `encode_sdaw` is untouched.
 fn encode_sdaw_sorted(bundle: &HashMap<DocId, Vec<u8>>) -> Vec<u8> {
     let encoded = encode_sdaw(bundle);
     // Canonicalising order is a fixture convenience, not a validity check. If the
     // encoder emits something that cannot be walked as records, write it verbatim
-    // rather than refusing — a broken encoder has to reach the other language's
-    // decoder, which is the whole point of the fixture.
+    // rather than refusing — a broken encoder has to reach `decodeSdawFile`, which
+    // is the whole point of the fixture.
     let Some((mut out, mut records)) = split_records(&encoded) else {
         return encoded;
     };
@@ -105,31 +199,16 @@ fn encode_sdaw_sorted(bundle: &HashMap<DocId, Vec<u8>>) -> Vec<u8> {
 /// fixture differ and leaves a reviewer unable to verify a checked-in
 /// artifact by regenerating it.
 #[allow(deprecated)] // Pinned actor bytes keep canonical test fixtures reproducible.
-fn automerge_doc(actor: &str, fields: &[(&str, &str)]) -> Vec<u8> {
+fn automerge_doc(actor: &str, fields: &[(String, String)]) -> Vec<u8> {
     let mut doc = AutoCommit::new()
         .with_actor(ActorId::try_from(actor).expect("actor id"))
         .expect("select actor");
     for (key, value) in fields {
-        doc.put(automerge::ROOT, *key, *value).expect("put field");
+        doc.put(automerge::ROOT, key.as_str(), value.as_str())
+            .expect("put field");
     }
     doc.commit_with(CommitOptions::default().with_time(0));
     doc.save()
-}
-
-fn canonical_automerge() -> HashMap<DocId, Vec<u8>> {
-    HashMap::from([
-        (
-            "root".to_string(),
-            automerge_doc(
-                "00000000000000000000000000000001",
-                &[("name", "conformance"), ("kind", "root")],
-            ),
-        ),
-        (
-            "track_a".to_string(),
-            automerge_doc("00000000000000000000000000000002", &[("label", "alpha")]),
-        ),
-    ])
 }
 
 /// Read a root-level string.
@@ -191,10 +270,10 @@ fn decodes_every_document_of_the_typescript_written_multi_document_bundle() {
 #[test]
 fn encodes_the_canonical_multi_document_bundle_to_the_same_records_typescript_wrote() {
     // The multi-document check is deliberately asymmetric, and this is the
-    // weaker half: byte-for-byte multi-document equality is asserted only from
-    // the TypeScript side. `encode_sdaw` cannot mirror it, because it iterates a
-    // `HashMap` and so emits records in a per-process random order that will not
-    // match the TypeScript side's order.
+    // weaker half: byte-for-byte multi-document equality is asserted only by
+    // the `encodeSdawFile` conformance tests. `encode_sdaw` cannot match
+    // `encodeSdawFile`'s record order, because it iterates a `HashMap` and so
+    // emits records in a per-process random order.
     //
     // What *is* assertable order-independently, and still at the byte level, is
     // the multiset of raw record bytes. Comparing only the total length would be
@@ -216,7 +295,7 @@ fn encodes_the_canonical_multi_document_bundle_to_the_same_records_typescript_wr
 fn re_encodes_the_typescript_written_multi_document_bundle_to_an_equivalent_bundle() {
     // Byte equality is not assertable here: `encode_sdaw` iterates a `HashMap` and
     // therefore emits records in a per-process random order, so it cannot reproduce
-    // the TypeScript side's record order. Equivalence of the decoded bundle is what
+    // `encodeSdawFile`'s record order. Equivalence of the decoded bundle is what
     // the format actually guarantees.
     let decoded = decode_sdaw(&read_fixture("ts-written-multi.sdaw")).expect("decode");
     let round_tripped = decode_sdaw(&encode_sdaw(&decoded)).expect("re-decode");
@@ -240,27 +319,99 @@ fn rejects_a_docid_that_is_not_valid_utf8() {
     assert_eq!(error, SdawDecodeError::InvalidDocIdUtf8 { index: 0 });
 }
 
+#[test]
+fn the_corrupt_fixture_is_the_hand_built_bundle() {
+    assert_eq!(
+        read_fixture("corrupt-invalid-utf8-docid.sdaw").as_slice(),
+        CORRUPT_INVALID_UTF8_DOCID
+    );
+}
+
+#[test]
+fn the_fixture_manifest_pins_the_bundle_inventory_and_fixture_mapping() {
+    let manifest = fixture_manifest();
+
+    let mut bundles: Vec<&str> = manifest
+        .bundles
+        .iter()
+        .map(|bundle| bundle.name.as_str())
+        .collect();
+    bundles.sort_unstable();
+    assert_eq!(bundles, vec!["automerge", "empty", "multi", "single"]);
+
+    let expected = [
+        ("rust-written-empty.sdaw", "empty", "rust"),
+        ("rust-written-single.sdaw", "single", "rust"),
+        ("rust-written-multi.sdaw", "multi", "rust"),
+        ("rust-written-automerge.sdaw", "automerge", "rust"),
+        ("ts-written-empty.sdaw", "empty", "typescript"),
+        ("ts-written-single.sdaw", "single", "typescript"),
+        ("ts-written-multi.sdaw", "multi", "typescript"),
+        ("ts-written-automerge.sdaw", "automerge", "typescript"),
+    ];
+
+    for (name, bundle, written_by) in expected {
+        let matches = manifest
+            .fixtures
+            .iter()
+            .filter(|fixture| {
+                fixture.name == name && fixture.bundle == bundle && fixture.written_by == written_by
+            })
+            .count();
+        assert_eq!(
+            matches, 1,
+            "expected exactly one fixture {name} for bundle {bundle} written by {written_by}"
+        );
+    }
+    assert_eq!(manifest.fixtures.len(), expected.len());
+}
+
+#[test]
+fn rust_authored_fixtures_encode_their_manifest_bundles() {
+    for fixture in fixture_manifest().fixtures {
+        if fixture.written_by != "rust" {
+            continue;
+        }
+        let encoded = encode_sdaw_sorted(&canonical_bundle(
+            &fixture.bundle,
+            FixtureCodec::from_written_by(&fixture.written_by),
+        ));
+        assert_eq!(
+            encoded,
+            read_fixture(&fixture.name),
+            "fixture {} does not match its manifest bundle {}",
+            fixture.name,
+            fixture.bundle
+        );
+    }
+}
+
 /// Regenerates the Rust-authored fixtures, plus the shared corrupt fixture.
 /// Ignored by default; run it after deliberately changing this encoder, then
-/// re-run the TypeScript conformance checks — that is what proves the change is
-/// still readable from the other side:
+/// re-run the `encodeSdawFile`/`decodeSdawFile` conformance suite — that is
+/// what proves the change is still readable by the other codec:
 ///
 ///   cargo test -p daw-collab -- --ignored write_rust_authored_fixtures
 ///
-/// Output is fully reproducible: records go out in DocId order via
+/// Output is fully reproducible: records go out sorted by their raw bytes via
 /// `encode_sdaw_sorted`, and the Automerge documents pin their actor id and commit
 /// time. Regenerating against an unchanged encoder is a no-op diff, so a reviewer
 /// can verify the checked-in artifacts by re-running this.
 #[test]
 #[ignore = "fixture generator; see the doc comment for the regeneration command"]
 fn write_rust_authored_fixtures() {
-    for (name, bundle) in [
-        ("rust-written-empty.sdaw", canonical_empty()),
-        ("rust-written-single.sdaw", canonical_single()),
-        ("rust-written-multi.sdaw", canonical_multi()),
-        ("rust-written-automerge.sdaw", canonical_automerge()),
-    ] {
-        std::fs::write(fixture_path(name), encode_sdaw_sorted(&bundle)).expect("write fixture");
+    for fixture in fixture_manifest().fixtures {
+        if fixture.written_by != "rust" {
+            continue;
+        }
+        std::fs::write(
+            fixture_path(&fixture.name),
+            encode_sdaw_sorted(&canonical_bundle(
+                &fixture.bundle,
+                FixtureCodec::from_written_by(&fixture.written_by),
+            )),
+        )
+        .expect("write fixture");
     }
     std::fs::write(
         fixture_path("corrupt-invalid-utf8-docid.sdaw"),
