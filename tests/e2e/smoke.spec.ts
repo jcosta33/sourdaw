@@ -618,8 +618,8 @@ async function clearCrdtDatabase(page: Page): Promise<void> {
 async function recentProjectKey(page: Page, name: string): Promise<string> {
     return page.evaluate(
         ({ name, recentProjectsKey }) => {
-            // The recent-projects index is stored as superjson, which wraps the
-            // entry array as `{ json: [...] }`.
+            // The app persists the recent-projects index with superjson, which
+            // wraps the entry array as `{ json: [...] }`.
             const raw = localStorage.getItem(recentProjectsKey);
             const stored: unknown = raw === null ? null : JSON.parse(raw);
             const entries: unknown =

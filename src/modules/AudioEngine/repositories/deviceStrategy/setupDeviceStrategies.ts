@@ -44,7 +44,7 @@ export function createDeviceRegistry({
     );
 
     // The matcher and the strategy factory read the same native device table,
-    // so the registry claims exactly the devices the factory can build.
+    // so every device the factory can build is claimed by the registry.
     registry.register(isNativeDspDevice, createNativeDspStrategy);
 
     return registry;
