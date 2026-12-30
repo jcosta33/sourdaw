@@ -278,7 +278,7 @@ export const useTempoEditorState = (): TempoEditorState => {
     const [editingChangeTempo, setEditingChangeTempo] = useState('');
 
     const startEditChange = (change: TempoChangeView): void => {
-        const tempo = String(change.tempo);
+        const tempo = String(roundToHundredths(change.tempo));
         openChangeRef.current = { id: change.id, tempo };
         setEditingChangeId(change.id);
         setEditingChangeTempo(tempo);

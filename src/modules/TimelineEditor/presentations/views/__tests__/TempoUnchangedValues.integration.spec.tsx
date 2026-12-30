@@ -322,9 +322,24 @@ describe('leaving a tempo control with its value unchanged', () => {
                 payload: { edit: { type: 'add', beat: 1, tempo: tempoAtBeat1, curve: 'instant' } },
             },
         ]);
-        expect(screen.getByRole('button', { name: `${tempoAtBeat1} BPM at beat 1. Click to edit.` })).toHaveTextContent(
+        expect(screen.getByRole('button', { name: '123.33 BPM at beat 1. Click to edit.' })).toHaveTextContent(
             /^123\.33$/
         );
+    });
+
+    it('writes nothing for a tempo change with more than two decimals opened and left', async () => {
+        tempoMapStore.set({ changes: [{ id: 'c1', beat: 4, tempo: 380 / 3, curve: 'instant' }] });
+        const headsBefore = documentHeads();
+        renderEditor();
+        openTempo();
+
+        fireEvent.click(screen.getByRole('button', { name: '126.67 BPM at beat 4. Click to edit.' }));
+        expect(screen.getByRole('spinbutton', { name: 'Edit tempo at beat 4' })).toHaveValue(126.67);
+        await pressOutsideUntilClosed('Tempo');
+
+        expect(dispatched).toHaveLength(0);
+        expect(tempoMapStore.value?.changes).toMatchObject([{ id: 'c1', tempo: 380 / 3 }]);
+        await expectNothingWritten(headsBefore);
     });
 
     it('moves an untouched offer with the song tempo while the popover is open', () => {

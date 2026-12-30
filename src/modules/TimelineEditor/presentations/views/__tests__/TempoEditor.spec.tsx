@@ -615,6 +615,24 @@ describe('TempoEditor', () => {
         const columns = ['grid', 'grid-cols-[5rem_5rem_minmax(0,1fr)_1.5rem]', 'gap-1', 'px-1.5'];
         expect(mapRow).toHaveClass(...columns);
         expect(addRow).toHaveClass(...columns);
+        // Without the same reserved gutter, a scrolling list would push its columns off the add row's.
+        expect(mapRow?.parentElement).toHaveClass('overflow-y-auto', '[scrollbar-gutter:stable]');
+        expect(addRow).toHaveClass('overflow-hidden', '[scrollbar-gutter:stable]');
+    });
+
+    it('should name a row with the two decimals it shows', () => {
+        mockState.tempoMap = { changes: [{ id: 'c1', beat: 16 / 3, tempo: 380 / 3, curve: 'linear' }] };
+        const { rerender } = render(<TempoEditor />);
+
+        const value = screen.getByRole('button', { name: '126.67 BPM at beat 5.33. Click to edit.' });
+        expect(value).toHaveTextContent(/^126\.67$/);
+        expect(screen.getByText('Beat 5.33')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Remove tempo change at beat 5.33' })).toBeInTheDocument();
+
+        mockState.editingChangeId = 'c1';
+        rerender(<TempoEditor />);
+
+        expect(screen.getByRole('spinbutton', { name: 'Edit tempo at beat 5.33' })).toBeInTheDocument();
     });
 
     it('should remove a tempo change when the trash button is clicked', () => {

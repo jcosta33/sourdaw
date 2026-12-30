@@ -69,7 +69,7 @@ const TempoChangeField = ({ time, change }: TempoChangeRowProps): ReactElement =
         max={999}
         step={0.1}
         autoFocus
-        aria-label={`Edit tempo at beat ${change.beat}`}
+        aria-label={`Edit tempo at beat ${roundToHundredths(change.beat)}`}
     />
 );
 
@@ -77,11 +77,13 @@ export const TempoChangeRow = ({ time, change }: TempoChangeRowProps): ReactElem
     const editing = time.editingChangeId === change.id;
     const valueRef = useRef<HTMLButtonElement>(null);
     useFocusAfterEdit(editing, valueRef);
+    const shownBeat = roundToHundredths(change.beat);
+    const shownTempo = roundToHundredths(change.tempo);
 
     return (
         <div className={cn(TEMPO_MAP_COLUMNS_CLASS_NAME, 'items-center rounded py-1 text-xs hover:bg-accent/30')}>
             <span className="min-w-16 whitespace-nowrap tabular-nums text-muted-foreground">
-                Beat {roundToHundredths(change.beat)}
+                Beat {shownBeat}
             </span>
 
             <Row gap={1}>
@@ -94,9 +96,9 @@ export const TempoChangeRow = ({ time, change }: TempoChangeRowProps): ReactElem
                         size="xs"
                         className="min-w-0 flex-1 text-center tabular-nums"
                         onClick={() => time.startEditChange(change)}
-                        aria-label={`${change.tempo} BPM at beat ${change.beat}. Click to edit.`}
+                        aria-label={`${shownTempo} BPM at beat ${shownBeat}. Click to edit.`}
                     >
-                        {roundToHundredths(change.tempo)}
+                        {shownTempo}
                     </Button>
                 )}
                 <span className="shrink-0 text-muted-foreground">BPM</span>
@@ -112,7 +114,7 @@ export const TempoChangeRow = ({ time, change }: TempoChangeRowProps): ReactElem
                     focusBesideRow(event.currentTarget.parentElement);
                     time.removeChange(change.id);
                 }}
-                aria-label={`Remove tempo change at beat ${change.beat}`}
+                aria-label={`Remove tempo change at beat ${shownBeat}`}
                 data-remove-change
             >
                 <Trash2 className="size-3" />
