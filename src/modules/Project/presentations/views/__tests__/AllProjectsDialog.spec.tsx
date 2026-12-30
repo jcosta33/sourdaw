@@ -51,6 +51,7 @@ const readableEntry = (
 describe('AllProjectsDialog', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        vi.unstubAllGlobals();
         mocks.projectState = {
             initialized: true,
             createdAt: 1_700_000_000_000,
@@ -81,6 +82,22 @@ describe('AllProjectsDialog', () => {
         expect(screen.queryByRole('button', { name: /delete/i })).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: /Open Song/ })).toHaveAttribute('aria-current', 'true');
         expect(screen.getByRole('button', { name: /Older Song/ })).not.toHaveAttribute('aria-current');
+    });
+
+    it.each([
+        ['the browser', false, 'stored in this browser'],
+        ['the desktop app', true, 'stored on this computer'],
+    ])('says where the projects are stored in %s', async (_host, isDesktop, words) => {
+        if (isDesktop) {
+            vi.stubGlobal('sourdaw', {});
+        }
+
+        render(<AllProjectsDialog open onClose={vi.fn()} />);
+
+        expect(screen.getByRole('dialog', { name: 'All Projects' })).toHaveAccessibleDescription(
+            expect.stringContaining(words)
+        );
+        expect(await screen.findByText('No stored projects found.')).toBeInTheDocument();
     });
 
     it('closes from the Close key', async () => {
