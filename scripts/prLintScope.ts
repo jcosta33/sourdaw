@@ -249,10 +249,7 @@ function hasFocusedPlanKeys(plan: Record<string, unknown>, mode: 'files' | 'skip
 
 type FocusedPlanHeader = { checkout: string; diff: string; changes: LintChange[]; skipped: LintSkip[] };
 
-function focusedPlanHeader(
-    plan: Record<string, unknown>,
-    expectedCheckout: string
-): FocusedPlanHeader | undefined {
+function focusedPlanHeader(plan: Record<string, unknown>, expectedCheckout: string): FocusedPlanHeader | undefined {
     const { checkout, diff, changes, skipped } = plan;
     if (
         typeof checkout !== 'string' ||
@@ -266,10 +263,7 @@ function focusedPlanHeader(
     return { checkout, diff, changes, skipped };
 }
 
-function declaredPlanFiles(
-    mode: 'files' | 'skipped',
-    plan: Record<string, unknown>
-): string[] | undefined | null {
+function declaredPlanFiles(mode: 'files' | 'skipped', plan: Record<string, unknown>): string[] | undefined | null {
     if (mode === 'skipped') {
         return undefined;
     }
