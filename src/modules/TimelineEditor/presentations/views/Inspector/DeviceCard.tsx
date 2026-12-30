@@ -361,11 +361,7 @@ export const DeviceCard = ({
                 title={slot.editorFailure ?? slot.activationMessage}
                 // Focusable only from script: it is where a pointer leaves focus, so it draws no ring.
                 tabIndex={-1}
-                className={cn(
-                    'group/device min-w-0 outline-none',
-                    RECESSED_SURFACE_CLASS_NAME,
-                    FORCED_EDGE_CLASS_NAME
-                )}
+                className={cn('group/device min-w-0 outline-none', RECESSED_SURFACE_CLASS_NAME, FORCED_EDGE_CLASS_NAME)}
                 draggable
                 onDragStart={(event) => {
                     event.dataTransfer.setData('text/plain', device.id);
