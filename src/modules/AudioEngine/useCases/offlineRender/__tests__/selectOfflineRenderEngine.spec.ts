@@ -1572,7 +1572,7 @@ describe('selectOfflineRenderEngine — the choice and its reason (#2225)', () =
         const hostedRuntime: NativeOfflineHostedRuntime = {
             loadedInstanceIds: new Set(['inst-synth-a']),
             onDesktopRuntime: true,
-            pluginKind: (externalPluginId) => (externalPluginId === 'synth-a' ? 'instrument' : null),
+            pluginKind: ({ externalPluginId }) => (externalPluginId === 'synth-a' ? 'instrument' : null),
         };
 
         it('admits a MIDI track routed to a hosted instrument destination to the native render', async () => {

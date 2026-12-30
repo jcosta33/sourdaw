@@ -3729,7 +3729,14 @@ describe('renderTrackSubgraphOffline', () => {
         });
 
         it('prints a muted routed source in native and Web isolated renders alike', async () => {
-            const destination = TrackDummy.create({
+            const webDestination = TrackDummy.create({
+                id: 'destination',
+                kind: 'midi',
+                devices: [
+                    { id: 'fermenter-1', name: 'Fermenter', type: 'fermenter', bypassed: false, parameterValues: {} },
+                ],
+            });
+            const hostedDestination = TrackDummy.create({
                 id: 'destination',
                 kind: 'midi',
                 devices: [hostedTone],
@@ -3741,34 +3748,35 @@ describe('renderTrackSubgraphOffline', () => {
                 midiOutputTrackId: 'destination',
                 clips: [midiClip({ id: 'clip-1', trackId: 'source' })],
             });
-            trackStore.set({ tracks: [source, destination], selectedTrackId: null, ghostClips: [] });
+            trackStore.set({ tracks: [source, webDestination], selectedTrackId: null, ghostClips: [] });
             mocks.readNativeOfflineHostedRuntime.mockReturnValue({
                 loadedInstanceIds: new Set(['instance-1']),
                 onDesktopRuntime: true,
                 pluginKind: () => 'instrument',
             });
-            const input = {
+            const renderInput = (destination: Track) => ({
                 targetTrackId: destination.id,
                 renderTracks: [source, destination],
                 startBeat: 0,
                 endBeat: 4,
-            };
+            });
 
             mocks.probeNativeGraphTransport.mockResolvedValue({
                 available: false,
                 reason: 'test browser',
                 runtime: 'browser',
             });
-            mocks.buildDeviceChain.mockResolvedValue([createInstrumentEntry('plugin-1', 'external-plugin')]);
+            mocks.buildDeviceChain.mockResolvedValue([createInstrumentEntry('fermenter-1', 'fermenter')]);
             mocks.instrumentNoteOn.mockClear();
-            await renderTrackSubgraphOffline(input);
+            await renderTrackSubgraphOffline(renderInput(webDestination));
 
             expect(mocks.instrumentNoteOn).toHaveBeenCalledWith(69, 100, undefined, 0);
 
             const { transport, commands, renderGraphOffline } = createNativeCaptureTransport();
             mocks.probeNativeGraphTransport.mockResolvedValue({ available: true, transport });
+            trackStore.set({ tracks: [source, hostedDestination], selectedTrackId: null, ghostClips: [] });
             mocks.instrumentNoteOn.mockClear();
-            await renderTrackSubgraphOffline(input);
+            await renderTrackSubgraphOffline(renderInput(hostedDestination));
 
             expect(renderGraphOffline).toHaveBeenCalledTimes(1);
             expect(mocks.instrumentNoteOn).not.toHaveBeenCalled();
@@ -3786,7 +3794,14 @@ describe('renderTrackSubgraphOffline', () => {
         });
 
         it('suppresses a MIDI-only Toaster source’s audio strip and send in both renders while its routed notes print', async () => {
-            const destination = TrackDummy.create({
+            const webDestination = TrackDummy.create({
+                id: 'destination',
+                kind: 'midi',
+                devices: [
+                    { id: 'fermenter-1', name: 'Fermenter', type: 'fermenter', bypassed: false, parameterValues: {} },
+                ],
+            });
+            const hostedDestination = TrackDummy.create({
                 id: 'destination',
                 kind: 'midi',
                 devices: [hostedTone],
@@ -3811,7 +3826,7 @@ describe('renderTrackSubgraphOffline', () => {
             });
             const returnBus = TrackDummy.create({ id: 'return-bus', kind: 'bus' });
             trackStore.set({
-                tracks: [destination, source, padChild, returnBus],
+                tracks: [webDestination, source, padChild, returnBus],
                 selectedTrackId: null,
                 ghostClips: [],
             });
@@ -3820,14 +3835,14 @@ describe('renderTrackSubgraphOffline', () => {
                 onDesktopRuntime: true,
                 pluginKind: () => 'instrument',
             });
-            const input = {
+            const renderInput = (destination: Track) => ({
                 targetTrackId: destination.id,
                 renderTracks: [destination, source, returnBus],
                 printTrackIds: ['return-bus'],
                 midiOnlyTrackIds: [source.id],
                 startBeat: 0,
                 endBeat: 4,
-            };
+            });
 
             const webWarnings: string[] = [];
             mocks.probeNativeGraphTransport.mockResolvedValue({
@@ -3835,10 +3850,10 @@ describe('renderTrackSubgraphOffline', () => {
                 reason: 'test browser',
                 runtime: 'browser',
             });
-            mocks.buildDeviceChain.mockResolvedValue([createInstrumentEntry('plugin-1', 'external-plugin')]);
+            mocks.buildDeviceChain.mockResolvedValue([createInstrumentEntry('fermenter-1', 'fermenter')]);
             mocks.instrumentNoteOn.mockClear();
             await renderTrackSubgraphOffline({
-                ...input,
+                ...renderInput(webDestination),
                 onWarning: (message) => webWarnings.push(message),
             });
 
@@ -3849,10 +3864,15 @@ describe('renderTrackSubgraphOffline', () => {
 
             const { transport, commands, renderGraphOffline } = createNativeCaptureTransport();
             mocks.probeNativeGraphTransport.mockResolvedValue({ available: true, transport });
+            trackStore.set({
+                tracks: [hostedDestination, source, padChild, returnBus],
+                selectedTrackId: null,
+                ghostClips: [],
+            });
             mocks.instrumentNoteOn.mockClear();
             const nativeWarnings: string[] = [];
             await renderTrackSubgraphOffline({
-                ...input,
+                ...renderInput(hostedDestination),
                 onWarning: (message) => nativeWarnings.push(message),
             });
 
@@ -3890,7 +3910,14 @@ describe('renderTrackSubgraphOffline', () => {
                     ({ events }) =>
                         events.map((event) => ({ ...event, timePpq: event.timePpq ?? 0 })),
             });
-            const destination = TrackDummy.create({
+            const webDestination = TrackDummy.create({
+                id: 'destination',
+                kind: 'midi',
+                devices: [
+                    { id: 'fermenter-1', name: 'Fermenter', type: 'fermenter', bypassed: false, parameterValues: {} },
+                ],
+            });
+            const hostedDestination = TrackDummy.create({
                 id: 'destination',
                 kind: 'midi',
                 devices: [hostedTone],
@@ -3902,27 +3929,34 @@ describe('renderTrackSubgraphOffline', () => {
                 devices: [{ id: 'yeast-source', name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} }],
                 clips: [midiClip({ id: 'clip-1', trackId: 'source' })],
             });
-            trackStore.set({ tracks: [source, destination], selectedTrackId: null, ghostClips: [] });
+            trackStore.set({ tracks: [source, hostedDestination], selectedTrackId: null, ghostClips: [] });
             mocks.readNativeOfflineHostedRuntime.mockReturnValue({
                 loadedInstanceIds: new Set(['instance-1']),
                 onDesktopRuntime: true,
                 pluginKind: () => 'instrument',
             });
-            const { transport, commands, renderGraphOffline } = createNativeCaptureTransport();
-            mocks.probeNativeGraphTransport.mockResolvedValue({ available: true, transport });
-            mocks.buildDeviceChain.mockResolvedValue([createInstrumentEntry('plugin-1', 'external-plugin')]);
-            mocks.instrumentNoteOn.mockClear();
-
-            await renderTrackSubgraphOffline({
+            const renderInput = (destination: Track) => ({
                 targetTrackId: destination.id,
                 renderTracks: [source, destination],
                 midiOnlyTrackIds: [source.id],
                 startBeat: 0,
                 endBeat: 4,
             });
+            const { transport, commands, renderGraphOffline } = createNativeCaptureTransport();
+            mocks.probeNativeGraphTransport.mockResolvedValue({ available: true, transport });
+            mocks.buildDeviceChain.mockResolvedValue([createInstrumentEntry('plugin-1', 'external-plugin')]);
+            mocks.instrumentNoteOn.mockClear();
+
+            await renderTrackSubgraphOffline(renderInput(hostedDestination));
 
             expect(renderGraphOffline).not.toHaveBeenCalled();
             expect(commands).toEqual([]);
+
+            trackStore.set({ tracks: [source, webDestination], selectedTrackId: null, ghostClips: [] });
+            mocks.buildDeviceChain.mockResolvedValue([createInstrumentEntry('fermenter-1', 'fermenter')]);
+            mocks.instrumentNoteOn.mockClear();
+            await renderTrackSubgraphOffline(renderInput(webDestination));
+
             expect(mocks.instrumentNoteOn).toHaveBeenCalledWith(69, 100, undefined, 0);
         });
 
