@@ -34,7 +34,10 @@ fn assert_callback_pcm(
 
     let mut left = vec![f32::NAN; expected.len()];
     let mut right = vec![f32::NAN; expected.len()];
-    assert_eq!(engine.read_master_pcm(&mut left, &mut right), expected.len());
+    assert_eq!(
+        engine.read_master_pcm(&mut left, &mut right),
+        expected.len()
+    );
     for (index, &(expected_left, expected_right)) in expected.iter().enumerate() {
         assert_eq!(left[index], expected_left, "left frame {index}");
         assert_eq!(right[index], expected_right, "right frame {index}");
@@ -100,7 +103,12 @@ fn callback_recovery_resumes_exact_stereo_pcm_and_transport_after_a_watched_stal
     let mut report_error = stream_error_sink(StreamSide::Output, event_tx, fault);
 
     let material: Vec<_> = (0..32)
-        .map(|frame| ((frame + 1) as f32 / 128.0, -((2 * frame + 3) as f32) / 128.0))
+        .map(|frame| {
+            (
+                (frame + 1) as f32 / 128.0,
+                -((2 * frame + 3) as f32) / 128.0,
+            )
+        })
         .collect();
     engine
         .send_graph_batch(vec![
