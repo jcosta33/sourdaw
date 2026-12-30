@@ -95,9 +95,9 @@ async function captureHit(page: Page, label: string): Promise<Hit> {
             }
             const tap = new AudioWorkletNode(context, name, { outputChannelCount: [1] });
             const readiness = new Promise<number | string>((resolve) => {
-                tap.port.onmessage = (
-                    { data }: MessageEvent<Hit | { ready: true; baselinePeak: number } | { error: string }>
-                ) => {
+                tap.port.onmessage = ({
+                    data,
+                }: MessageEvent<Hit | { ready: true; baselinePeak: number } | { error: string }>) => {
                     if ('ready' in data) {
                         resolve(data.baselinePeak);
                     } else if ('error' in data) {
@@ -178,8 +178,8 @@ test('Toaster 16 Levels velocity auditions the selected stock drum at distinct l
                 const device = track?.devices.find((candidate) => candidate.type === 'toaster');
                 return Boolean(
                     track &&
-                        audio.getTrackStrip(track.id)?.deviceNodes.find((node) => node.deviceId === device?.id)
-                            ?.toasterControls?.ready
+                    audio.getTrackStrip(track.id)?.deviceNodes.find((node) => node.deviceId === device?.id)
+                        ?.toasterControls?.ready
                 );
             }, ENTRY)
         )
