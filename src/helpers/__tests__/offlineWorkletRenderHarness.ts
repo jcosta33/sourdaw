@@ -59,7 +59,9 @@ function createPortPair(): { outer: HarnessPort; inner: HarnessPort } {
         postMessage: (message) => {
             const event = { data: message } as MessageEvent;
             inner.onmessage?.(event);
-            for (const listener of innerListeners) listener(event);
+            for (const listener of innerListeners) {
+                listener(event);
+            }
         },
         addEventListener: (_type, listener) => {
             outerListeners.add(listener);
@@ -74,7 +76,9 @@ function createPortPair(): { outer: HarnessPort; inner: HarnessPort } {
         postMessage: (message) => {
             const event = { data: message } as MessageEvent;
             outer.onmessage?.(event);
-            for (const listener of outerListeners) listener(event);
+            for (const listener of outerListeners) {
+                listener(event);
+            }
         },
         addEventListener: (_type, listener) => {
             innerListeners.add(listener);

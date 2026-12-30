@@ -61,22 +61,26 @@ function savedTracks() {
                 name: id,
                 kind: 'audio',
                 gain: 1,
-                clips: [{
-                    id: `${id}-clip`,
-                    trackId: id,
-                    name: 'Synthetic tone',
-                    startBeat: 0,
-                    endBeat: 1,
-                    type: 'audio',
-                    audioBufferId: BUFFER_ID,
-                    fadeInBeats: 0,
-                    fadeOutBeats: 0,
-                    gain: 1,
-                    color: '#fff',
-                    locked: false,
-                    muted: false,
-                }],
-                devices: [{ id: `${id}-device`, name: 'Bacteria', type: 'bacteria', bypassed: false, parameterValues: values }],
+                clips: [
+                    {
+                        id: `${id}-clip`,
+                        trackId: id,
+                        name: 'Synthetic tone',
+                        startBeat: 0,
+                        endBeat: 1,
+                        type: 'audio',
+                        audioBufferId: BUFFER_ID,
+                        fadeInBeats: 0,
+                        fadeOutBeats: 0,
+                        gain: 1,
+                        color: '#fff',
+                        locked: false,
+                        muted: false,
+                    },
+                ],
+                devices: [
+                    { id: `${id}-device`, name: 'Bacteria', type: 'bacteria', bypassed: false, parameterValues: values },
+                ],
             });
         })
     );
@@ -99,7 +103,8 @@ describe('Bacteria saved crossover audio', () => {
         const harness = createOfflineWorkletRenderHarness();
         harness.installWorkletGlobals({ sampleRate: RATE });
         await import('../bacteriaProcessor');
-        const bytes = new Uint8Array(readFileSync(resolve(process.cwd(), 'public/wasm/daw-dsp/daw_dsp_bg.wasm')));
+        const wasmPath = resolve(process.cwd(), 'public/wasm/daw-dsp/daw_dsp_bg.wasm');
+        const bytes = new Uint8Array(readFileSync(wasmPath));
         vi.stubGlobal('fetch', vi.fn(async () => new Response(bytes)));
         vi.stubGlobal('AudioContext', createMockAudioContext);
         vi.stubGlobal('OfflineAudioContext', harness.OfflineAudioContext);
@@ -128,15 +133,15 @@ describe('Bacteria saved crossover audio', () => {
         if (!built) {
             throw new Error('Project save failed');
         }
-        const disk: unknown = JSON.parse(JSON.stringify(built.data));
+        const projectBytes = new TextEncoder().encode(JSON.stringify(built.data));
+        const disk: unknown = JSON.parse(new TextDecoder().decode(projectBytes));
         expect(await applyImportedProjectData({ data: disk, outgoingProject: 'discard' })).toBe(true);
         const tracks = trackStore.value?.tracks;
         if (!tracks) {
             throw new Error('Project did not reopen');
         }
-        expect(tracks.map((track) => track.devices[0]?.parameterValues.linearCrossoverRevision)).toEqual([
-            undefined, 2, undefined, 2,
-        ]);
+        const revisions = tracks.map((track) => track.devices[0]?.parameterValues.linearCrossoverRevision);
+        expect(revisions).toEqual([undefined, 2, undefined, 2]);
         expect(tracks.map((track) => track.devices[0]?.parameterValues.crossoverMode)).toEqual([0, 0, 1, 1]);
 
         const engine = readAudioEngine();
