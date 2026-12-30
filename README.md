@@ -71,12 +71,6 @@ pnpm dev
 
 Open the local URL printed by Vite. Run `pnpm build` for a production build.
 
-If you’re running the optional collaboration relay, install its dependencies separately.
-
-```sh
-npm --prefix server ci --include=dev
-```
-
 ### Desktop app
 
 ```sh
@@ -95,7 +89,7 @@ The build stays on your machine. See the [release guide](./docs/release.md).
 | Studio        | [Product modules](./src/modules/) and [app setup](./src/app/) use TypeScript, React, Vite and Web Audio. An Automerge document ties editing, undo, persistence and collaboration together. |
 | Desktop       | [Electron](./electron/) runs the same app and connects it to native audio through a preload bridge and IPC.                                                                                |
 | Audio         | [Rust crates](./crates/) handle DSP, audio I/O and desktop hosting for CLAP and VST® 3 plugins. The repository also includes prebuilt WebAssembly packages.                                |
-| Collaboration | Sessions connect directly over WebRTC. There’s an [optional authenticated WebSocket relay](./server/) and native LAN discovery. Sourdaw doesn’t run a hosted collaboration service.        |
+| Collaboration | Sessions connect directly over WebRTC and native LAN discovery. Sourdaw doesn’t run a hosted collaboration service.        |
 
 [Developer docs](./docs/README.md) · [Contributing](./CONTRIBUTING.md) · [Security](./SECURITY.md) · [Privacy](./PRIVACY.md)
 

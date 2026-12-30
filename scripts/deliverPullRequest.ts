@@ -31,13 +31,19 @@ import {
     type DeliveryReceiptPayload,
     type ManualTestReport,
 } from './deliveryReceipt.ts';
-import { readLiveDeliveryTarget } from './deliveryRemoteInspection.ts';
+import {
+    classifiedDeliveryPort,
+    classifyDeliveryTarget,
+    observeDeliveryPair,
+    readLiveDeliveryTarget,
+    retryDeliveryClassification,
+    type DeliveryPair,
+} from './deliveryRemoteInspection.ts';
 import { readDeliveryReviewAuthorization } from './deliveryReviewAuthorization.ts';
 import {
     AUTHOR_BOT_NODE_ID,
     AUTHOR_MINT_PERMISSIONS,
     DELIVER_AUTHOR_WORKFLOW_MINT_PERMISSIONS,
-    authorWorkflowWriteRequired,
     isOrchestratorUserNodeId,
     isHistoricalMergerActor,
     assertRequiredRepository,
@@ -141,8 +147,6 @@ export type CheckEvidencePort = {
 };
 
 export type { GateProvenanceFacts } from './healthGateProvenance.ts';
-
-type DeliveryPair = ReturnType<typeof readLiveDeliveryTarget>;
 
 export type DeliveryPort = CheckEvidencePort &
     LedgerMeasurementReadPort & {
@@ -2856,14 +2860,6 @@ function validateHistoricalMerger(pullRequest: PullRequestSnapshot): void {
     }
 }
 
-function observeDeliveryPair(number: number, head: string, port: DeliveryPort): DeliveryPair {
-    const target = port.liveDeliveryTarget(number);
-    if (target.head !== head) {
-        fail(`PR #${number} live delivery target does not match the approved head and base`);
-    }
-    return target;
-}
-
 function proveDeliveryPair(number: number, pair: DeliveryPair, port: DeliveryPort): void {
     validateLintLedgerCrossing(
         { number, headRefOid: pair.head },
@@ -2887,7 +2883,7 @@ function deliverPullRequestWithCiAdmission(
     ciAdmissionMode: CiAdmissionMode,
     markRemoteMutationKnownAbsent?: () => void,
     manualTestReport?: ManualTestReport
-): void {
+): string {
     port.fetch();
     const rawInitial = port.pullRequest(number);
     if (rawInitial.state === PR_STATE.CLOSED) {
@@ -2932,7 +2928,7 @@ function deliverPullRequestWithCiAdmission(
                 const target = trackerCompletionTarget(initial);
                 if (remaining.length === 0 && target === undefined) {
                     port.log(`PR #${number} was already merged; repaired 0 remaining dependent(s)`);
-                    return;
+                    return initial.headRefOid;
                 }
                 if (target !== undefined) {
                     assertClosingTargetBoundToMergeCommit(initial, target, port);
@@ -2956,7 +2952,7 @@ function deliverPullRequestWithCiAdmission(
         completeIssueAfterMerge(number, receiptPayload.closingIssue, tracker);
         persistTerminalDeliveryReceiptAuthority(number, receipt, recoveryPostMergeValidation, port);
         port.log(`PR #${number} was already merged; repaired ${remaining.length} remaining dependent(s)`);
-        return;
+        return initial.headRefOid;
     }
     validateBaseBranch(initial);
     const initialTrackerTarget = trackerCompletionTarget(initial);
@@ -3030,7 +3026,7 @@ function deliverPullRequestWithCiAdmission(
         completeIssueAfterMerge(number, recoveredPayload.closingIssue, tracker);
         persistTerminalDeliveryReceiptAuthority(number, recoveredReceipt, preparedPostMergeValidation, port);
         port.log(`PR #${number} became merged during delivery; repaired ${finalDependents.length} dependent(s)`);
-        return;
+        return finalSnapshot.headRefOid;
     }
     const { finalDependents, finalTrackerTarget, finalReceipt, finalReceiptPayload, preMergeArmedAuthority } =
         withRestorablePreArmedDeliveryReceiptAuthority(
@@ -3146,6 +3142,7 @@ function deliverPullRequestWithCiAdmission(
         persistedPreparedPostMergeValidation(finalSnapshot, finalTrackerTarget),
         port
     );
+    return mergedSnapshot.headRefOid;
 }
 
 export function deliverPullRequest(
@@ -3154,8 +3151,8 @@ export function deliverPullRequest(
     tracker: TrackerCompletionPort,
     markRemoteMutationKnownAbsent?: () => void,
     manualTestReport?: ManualTestReport
-): void {
-    deliverPullRequestWithCiAdmission(
+): string {
+    return deliverPullRequestWithCiAdmission(
         number,
         port,
         tracker,
@@ -4320,7 +4317,7 @@ export type DeliveryCoordinatorDependencies = {
         tracker: TrackerCompletionPort,
         markRemoteMutationKnownAbsent?: () => void,
         manualTestReport?: ManualTestReport
-    ) => void;
+    ) => string;
 };
 
 function defaultDeliveryCoordinatorDependencies(cwd: string): DeliveryCoordinatorDependencies {
@@ -4406,29 +4403,18 @@ export async function coordinateDelivery(
     manualTestReport?: ManualTestReport
 ): Promise<void> {
     const primaryRoot = dependencies.primaryRoot();
-    const deliveredHead = await dependencies.serializeDelivery(
-        primaryRoot,
-        number,
-        async ({ markRemoteMutationAttempt, markRemoteMutationKnownAbsent }) => {
+    const deliveredHead = await dependencies.serializeDelivery(primaryRoot, number, (boundary) => {
+        async function deliverAttempt(markAttempt: () => void, observedPair?: DeliveryPair): Promise<string> {
             let authorAuth = await dependencies.authenticateAuthor(primaryRoot, AUTHOR_MINT_PERMISSIONS);
             let trackerAuth: DeliveryAuthentication | undefined;
             try {
                 const repository = dependencies.repositoryName(authorAuth.session, primaryRoot);
                 assertRequiredRepository(repository);
-                // The snapshot read itself needs a session token, so delivery authenticates
-                // ordinarily first and classifies the pull request's committed merge diff
-                // afterwards: GitHub refuses a merge whose diff changes workflows unless the
-                // merging token carries workflows write. The derivation is fixed here, never
-                // caller input, and runs before any remote mutation.
-                const classificationPort = dependencies.deliveryPort(
-                    repository,
-                    authorAuth,
-                    primaryRoot,
-                    markRemoteMutationAttempt
-                );
+                const classificationPort = dependencies.deliveryPort(repository, authorAuth, primaryRoot, markAttempt);
                 classificationPort.fetch();
                 const mergeSnapshot = classificationPort.pullRequest(number);
-                if (authorWorkflowWriteRequired(primaryRoot, mergeSnapshot.baseRefOid, mergeSnapshot.headRefOid)) {
+                const classification = classifyDeliveryTarget(primaryRoot, mergeSnapshot, observedPair);
+                if (classification.workflow) {
                     const ordinary = authorAuth;
                     authorAuth = await dependencies.authenticateAuthor(
                         primaryRoot,
@@ -4443,12 +4429,18 @@ export async function coordinateDelivery(
                 trackerAuth = authenticatedTracker;
                 const trackerPort = markTrackerMutationAttempts(
                     dependencies.trackerPort(authenticatedTracker.session),
-                    markRemoteMutationAttempt
+                    markAttempt
                 );
+                let verifiedHead: string;
                 try {
-                    dependencies.deliver(
+                    verifiedHead = dependencies.deliver(
                         number,
-                        dependencies.deliveryPort(repository, authorAuth, primaryRoot, markRemoteMutationAttempt),
+                        classifiedDeliveryPort(
+                            number,
+                            primaryRoot,
+                            classification,
+                            dependencies.deliveryPort(repository, authorAuth, primaryRoot, markAttempt)
+                        ),
                         {
                             complete: (issueNumber) =>
                                 dependencies.completeIssue(
@@ -4457,7 +4449,7 @@ export async function coordinateDelivery(
                                     trackerPort
                                 ),
                         },
-                        markRemoteMutationKnownAbsent,
+                        boundary.markRemoteMutationKnownAbsent,
                         manualTestReport
                     );
                 } catch (error) {
@@ -4467,19 +4459,21 @@ export async function coordinateDelivery(
                     return await dispatchRequiredLedgerMeasurement(error, repository, primaryRoot, dependencies);
                 }
                 sweepLedgerMeasurementRefsAfterDelivery(
-                    mergeSnapshot.headRefOid,
+                    verifiedHead,
                     repository,
                     authorAuth,
                     primaryRoot,
                     dependencies
                 );
-                return mergeSnapshot.headRefOid;
+                return verifiedHead;
             } finally {
                 trackerAuth?.session.dispose();
                 authorAuth.session.dispose();
             }
         }
-    );
+
+        return retryDeliveryClassification(deliverAttempt, boundary, number);
+    });
     // Cleanup is local follow-up work. A retained lane must never turn a completed merge into failure.
     if (dependencies.cleanupAfterDelivery !== undefined) {
         try {

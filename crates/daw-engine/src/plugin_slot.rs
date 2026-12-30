@@ -295,6 +295,20 @@ pub trait NativePlugin: Any + Send {
         false
     }
 
+    fn write_live_parameter_on_audio_thread(&mut self, _id: u32, _value: f64) -> bool {
+        false
+    }
+
+    fn parameter_event_generation(&self) -> Option<u64> {
+        None
+    }
+
+    /// Atomically reserve the first Touch value and remove this parameter's
+    /// deferred scheduled writes. A refusal leaves every pending value intact.
+    fn acquire_parameter_on_audio_thread(&mut self, _id: u32, _value: f64) -> bool {
+        false
+    }
+
     /// Get the plugin's name (for logging).
     fn name(&self) -> &str;
 
