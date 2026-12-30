@@ -82,7 +82,8 @@ const recordingCanvas = (): {
         setTransform: vi.fn(),
         clearRect: vi.fn(),
         save: () => {
-            savedShifts.push(shift);        },
+            savedShifts.push(shift);
+        },
         translate: (x: number) => {
             shift += x;
         },
