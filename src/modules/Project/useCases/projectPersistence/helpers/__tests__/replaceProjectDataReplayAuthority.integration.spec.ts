@@ -272,7 +272,8 @@ describe('replaceProjectData replay authority integration', () => {
                 throw new Error('Expected the MIDI track in the project snapshot');
             }
 
-            const clip = (id: string, startBeat: number): ProjectData['arrangement']['tracks'][number]['clips'][number] => ({
+            type ProjectClip = ProjectData['arrangement']['tracks'][number]['clips'][number];
+            const clip = (id: string, startBeat: number): ProjectClip => ({
                 id,
                 trackId,
                 name: id,
@@ -320,7 +321,11 @@ describe('replaceProjectData replay authority integration', () => {
             if (!importedClips || !importedNotes || !importedInstance || !importedSibling) {
                 throw new Error('Expected the imported clips and notes');
             }
-            expect(importedInstance).toMatchObject({ parentClipId: parent.id, overrides: { notes: true, gain: false } });
+            expect(importedClips.map((item) => item.id)).toEqual(originals.map((item) => item.id));
+            expect(importedInstance).toMatchObject({
+                parentClipId: parent.id,
+                overrides: { notes: true, gain: false },
+            });
             expect(Object.hasOwn(importedSibling, 'parentClipId')).toBe(false);
             expect(Object.hasOwn(importedSibling, 'overrides')).toBe(false);
             expect(originals.map((item) => importedNotes[item.id]?.map(({ id, pitch }) => ({ id, pitch })))).toEqual([
@@ -330,6 +335,7 @@ describe('replaceProjectData replay authority integration', () => {
             ]);
             const originalClips = structuredClone(importedClips);
             const originalNotes = structuredClone(importedNotes);
+            const originalNoteIds = Object.values(originalNotes).flat().map((note) => note.id);
             const sourceNotes = importedNotes[instance.id];
             const parentNotes = importedNotes[parent.id];
             if (!sourceNotes || !parentNotes) {
@@ -338,28 +344,26 @@ describe('replaceProjectData replay authority integration', () => {
             const withoutIds = (notes: typeof sourceNotes) => notes.map(({ id: _id, ...note }) => note);
             expect(withoutIds(sourceNotes)).not.toEqual(withoutIds(parentNotes));
 
-            const expectState = (hasCopy: boolean): string | undefined => {
+            const readState = () => {
                 flushAutomergeStorageWrites();
                 const raw = getCrdtDoc<{ tracks: { tracks: Track[] }; midi: MidiStoreState }>('root');
                 const projectedClips = trackStore.value?.tracks.find((item) => item.id === trackId)?.clips;
                 const rawClips = raw?.tracks.tracks.find((item) => item.id === trackId)?.clips;
                 const projectedNotes = midiStore.value?.notesByClipId;
-                expect(projectedClips?.filter((item) => item.id !== copyId)).toEqual(originalClips);
-                expect(rawClips).toEqual(projectedClips);
-                expect(raw?.midi.notesByClipId).toEqual(projectedNotes);
-                for (const item of originals) {
-                    expect(projectedNotes?.[item.id]).toEqual(originalNotes[item.id]);
-                }
+                return { raw, rawClips, projectedClips, projectedNotes };
+            };
+
+            const expectCopy = (): string | undefined => {
+                const { raw, rawClips, projectedClips, projectedNotes } = readState();
                 const copy = projectedClips?.find((item) => item.id === copyId);
                 const copyNotes = projectedNotes?.[copyId];
-                if (!hasCopy) {
-                    expect(copy).toBeUndefined();
-                    expect(copyNotes).toBeUndefined();
-                    return undefined;
-                }
                 if (!copy || !copyNotes) {
                     throw new Error('Expected the independent duplicate and its notes');
                 }
+                expect(projectedClips?.filter((item) => item.id !== copyId)).toEqual(originalClips);
+                expect(rawClips).toEqual(projectedClips);
+                expect(projectedNotes).toEqual({ ...originalNotes, [copyId]: copyNotes });
+                expect(raw?.midi.notesByClipId).toEqual({ ...originalNotes, [copyId]: copyNotes });
                 expect(Object.hasOwn(copy, 'parentClipId')).toBe(false);
                 expect(Object.hasOwn(copy, 'overrides')).toBe(false);
                 expect(withoutIds(copyNotes)).toEqual(withoutIds(sourceNotes));
@@ -367,12 +371,12 @@ describe('replaceProjectData replay authority integration', () => {
                 expect(copyNotes).toHaveLength(1);
                 const noteId = copyNotes[0]?.id;
                 expect(noteId).toBeTruthy();
-                expect(Object.values(originalNotes).flat().map((note) => note.id)).not.toContain(noteId);
+                expect(originalNoteIds).not.toContain(noteId);
                 return noteId;
             };
 
             await executeAppAction({ type: 'duplicateClip', payload: { clipId: instance.id, targetClipId: copyId } });
-            const firstNoteId = expectState(true);
+            const firstNoteId = expectCopy();
             await persistCrdtProject();
             const witness = captureDurableDocumentWitness();
             expect(sessionStorage.getItem(sessionKey)).not.toBeNull();
@@ -383,14 +387,18 @@ describe('replaceProjectData replay authority integration', () => {
             expect(captureDurableDocumentWitness()).toBe(witness);
             reconcileSessionUndoForProject({ projectId, captureWitness: captureDurableDocumentWitness });
             expect(undoHistoryStore.value?.past).toHaveLength(1);
-            expect(expectState(true)).toBe(firstNoteId);
+            expect(expectCopy()).toBe(firstNoteId);
 
             await undo();
-            expectState(false);
+            const undone = readState();
+            expect(undone.projectedClips).toEqual(originalClips);
+            expect(undone.rawClips).toEqual(originalClips);
+            expect(undone.projectedNotes).toEqual(originalNotes);
+            expect(undone.raw?.midi.notesByClipId).toEqual(originalNotes);
             expect(undoHistoryStore.value?.past).toHaveLength(0);
             expect(undoHistoryStore.value?.future).toHaveLength(1);
             await redo();
-            const redoNoteId = expectState(true);
+            const redoNoteId = expectCopy();
             expect(redoNoteId).not.toBe(firstNoteId);
             expect(undoHistoryStore.value?.past).toHaveLength(1);
             expect(undoHistoryStore.value?.future).toHaveLength(0);
