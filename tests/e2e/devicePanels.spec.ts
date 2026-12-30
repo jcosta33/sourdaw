@@ -69,13 +69,13 @@ test.describe('Device Panels & Inspector', () => {
         await expect(closePanel).not.toBeVisible();
     });
 
-    for (const device of ['Toaster', 'Gluten'] as const) {
+    for (const device of ['Toaster', 'Gluten', 'Bacteria'] as const) {
         test(`packaged family observer reaches ${device} controls and restores opener focus`, async ({ page }) => {
             const row = freshFamilyObservations().devices.find((entry) => entry.device === device);
             if (!row) {
                 throw new Error(`Missing packaged observer route for ${device}`);
             }
-            if (device === 'Gluten') {
+            if (device !== 'Toaster') {
                 await add_midi_track(page);
             }
             const browser = page.getByRole('complementary', { name: 'Browser panel', exact: true });

@@ -122,13 +122,13 @@ describe('ReverbDecay', () => {
         const [predelayLabel, decayLabel] = fillTextCalls;
         expect(predelayLabel).toMatchObject({
             text: '20ms',
-            font: '10px monospace',
+            font: '500 11px monospace',
             fillStyle: '#4c4540',
             textAlign: 'left',
         });
         expect(decayLabel).toMatchObject({
             text: '1.2s',
-            font: '10px monospace',
+            font: '500 11px monospace',
             fillStyle: '#4c4540',
             textAlign: 'right',
         });

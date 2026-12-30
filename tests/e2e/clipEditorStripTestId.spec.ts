@@ -8,8 +8,11 @@ const NARROW_WINDOW = { width: 1024, height: 768 };
 const CLIP_COUNT = 8;
 const LONG_TRACK_NAME = 'Rhodes electric piano, left hand comping under the second verse, take two';
 const LONG_CLIP_NAME = 'Verse two left hand voicings with the pushed anticipations kept in';
-const FOCUS_RING_PX = 1;
-const NAMES_SHRINK_BELOW_PX = 575;
+const ROW_HEIGHT_PX = 38;
+const SLOT_HEIGHT_PX = 26;
+const MANY_CLIP_COUNT = 30;
+const SLOT_MIN_WIDTH_PX = 96;
+const SLOT_MAX_WIDTH_PX = 180;
 
 type Box = { x: number; y: number; width: number; height: number };
 
@@ -28,13 +31,12 @@ function expectInside(inner: Box, outer: Box, margin = 0): void {
     expect(inner.y + inner.height + margin).toBeLessThanOrEqual(outer.y + outer.height);
 }
 
-function clipEditorStrip(page: Page): Locator {
-    return page.getByTestId('selected-track-clip-count').locator('..');
+function toolRow(page: Page): Locator {
+    return page.getByRole('toolbar', { name: 'Clip editor tools' });
 }
 
-/** The strip draws its names in its own child boxes; the clip keys, which repeat the clip's name, lie deeper. */
-function headerClipName(strip: Locator): Locator {
-    return strip.locator(':scope > div > span[title]').nth(1);
+function clipSlot(page: Page): Locator {
+    return toolRow(page).locator('button[aria-haspopup="menu"]');
 }
 
 /** One MIDI track with one clip, open in the dock's clip editor. */
@@ -79,74 +81,126 @@ async function giveLongNames(page: Page): Promise<void> {
     await clipInput.press('Enter');
 }
 
-test.describe('Clip editor strip beside long names', () => {
-    test('keeps one key row, its controls and the last key in reach at 1024 wide', async ({ page }) => {
+/** The long names are on the slot: the clip's cut on screen and whole in its tooltip, the track's in what is said. */
+async function expectLongNamesCut(page: Page): Promise<void> {
+    const slot = clipSlot(page);
+    await expect(slot).toHaveAccessibleName(new RegExp(`^${LONG_CLIP_NAME} .*${LONG_TRACK_NAME}`));
+    const name = slot.getByTitle(LONG_CLIP_NAME, { exact: true });
+    await expect(name).toBeVisible();
+    expect(await name.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeGreaterThan(0);
+
+    const slotBox = await boxOf(slot);
+    expect(slotBox.height).toBe(SLOT_HEIGHT_PX);
+    expect(slotBox.width).toBeGreaterThanOrEqual(SLOT_MIN_WIDTH_PX);
+    expect(slotBox.width).toBeLessThanOrEqual(SLOT_MAX_WIDTH_PX);
+}
+
+/** The open clip's row has the focus and lies inside the menu, and the next arrow press reaches its neighbour. */
+async function expectMenuAtOpenClip(page: Page, openIndex: number): Promise<void> {
+    const menu = page.getByRole('menu');
+    const rows = menu.getByRole('menuitemradio');
+    const openRow = rows.nth(openIndex);
+    await expect(openRow).toHaveAttribute('aria-checked', 'true');
+    await expect(openRow).toBeFocused();
+    expect(await menu.evaluate((element) => element.scrollHeight - element.clientHeight)).toBeGreaterThan(0);
+    expectInside(await boxOf(openRow), await boxOf(menu));
+
+    await page.keyboard.press('ArrowDown');
+    await expect(rows.nth(openIndex + 1)).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await expect(clipSlot(page)).toBeFocused();
+}
+
+test.describe('Clip editor tool row beside long names', () => {
+    test('keeps one row, its controls and every clip in reach at 1024 wide', async ({ page }) => {
         test.setTimeout(150_000);
         await setupWorkspace(page);
         await launch_new_project(page);
         await openClipEditor(page);
         await duplicateSelectedClip(page, 2);
 
-        const strip = clipEditorStrip(page);
-        const heightWithoutOverflow = (await boxOf(strip)).height;
-        expect(heightWithoutOverflow).toBe(34);
+        const row = toolRow(page);
+        expect((await boxOf(row)).height).toBe(ROW_HEIGHT_PX);
 
         for (let count = 3; count <= CLIP_COUNT; count += 1) {
             await duplicateSelectedClip(page, count);
         }
         await giveLongNames(page);
         await page.setViewportSize(NARROW_WINDOW);
+        await expectLongNamesCut(page);
 
-        await expect(strip).toContainText(LONG_TRACK_NAME);
-        await expect(headerClipName(strip)).toContainText(LONG_CLIP_NAME);
-
-        const keys = strip.locator('[data-slot="key-slot"]').getByRole('button');
-        await expect(keys).toHaveCount(CLIP_COUNT);
-        const scroller = strip.locator('.overflow-x-auto');
-        const overflow = await scroller.evaluate((element) => element.scrollWidth - element.clientWidth);
-        expect(overflow).toBeGreaterThan(0);
-
-        const scrollerWidth = (await boxOf(scroller)).width;
-        for (const key of await keys.all()) {
-            expect((await boxOf(key)).width).toBeLessThanOrEqual(scrollerWidth - 2 * FOCUS_RING_PX);
-        }
-
-        const stripBox = await boxOf(strip);
-        const keyHeight = (await boxOf(keys.first())).height;
-        expect(stripBox.height).toBe(heightWithoutOverflow);
-        expect(stripBox.height).toBeLessThan(2 * keyHeight);
-        expectInside(await boxOf(page.getByTestId('toggle-automation-tray-button')), stripBox);
+        const rowBox = await boxOf(row);
+        const slot = clipSlot(page);
+        const automation = page.getByTestId('toggle-automation-tray-button');
+        expect(rowBox.height).toBe(ROW_HEIGHT_PX);
+        expectInside(await boxOf(slot), rowBox);
+        expectInside(await boxOf(automation), rowBox);
         expectInside(
             await boxOf(page.getByTestId('clip-editor-tray')),
             await boxOf(page.locator('#bottom-dock-tabpanel'))
         );
 
-        await scroller.evaluate((element) => {
-            element.scrollLeft = 0;
-        });
-        await keys.first().focus();
-        for (let step = 1; step < CLIP_COUNT; step += 1) {
-            await page.keyboard.press('Tab');
-        }
-        const lastKey = keys.last();
-        await expect(lastKey).toBeFocused();
-        expectInside(await boxOf(lastKey), await boxOf(scroller), FOCUS_RING_PX);
-        await expect(lastKey).not.toHaveCSS('box-shadow', 'none');
+        const restingShadow = await slot.evaluate((element) => getComputedStyle(element).boxShadow);
+        await slot.focus();
+        await page.keyboard.press('Tab');
+        await expect(automation).toBeFocused();
+        await page.keyboard.press('Shift+Tab');
+        await expect(slot).toBeFocused();
+        await expect(slot).not.toHaveCSS('box-shadow', restingShadow);
 
-        // Forced colours drop that shadow and show the key's outline, which lies further out.
+        // Forced colours drop that shadow and thicken the slot's outline instead.
         await page.emulateMedia({ forcedColors: 'active' });
-        await expect(lastKey).toHaveCSS('outline-style', 'solid');
-        const outlineReach = await lastKey.evaluate((element) => {
-            const style = getComputedStyle(element);
-            return parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth);
-        });
-        expect(outlineReach).toBeGreaterThan(FOCUS_RING_PX);
-        expectInside(await boxOf(lastKey), await boxOf(scroller), outlineReach);
-        for (let index = CLIP_COUNT - 2; index >= 0; index -= 1) {
-            await page.keyboard.press('Shift+Tab');
-            await expect(keys.nth(index)).toBeFocused();
-            expectInside(await boxOf(keys.nth(index)), await boxOf(scroller), outlineReach);
+        await expect(slot).toHaveCSS('outline-style', 'solid');
+        await expect(slot).toHaveCSS('outline-width', '2px');
+
+        await page.keyboard.press('Enter');
+        const menu = page.getByRole('menu');
+        await expect(menu).toContainText(LONG_TRACK_NAME);
+        const rows = menu.getByRole('menuitemradio');
+        await expect(rows).toHaveCount(CLIP_COUNT);
+        const viewport = { x: 0, y: 0, ...NARROW_WINDOW };
+        expectInside(await boxOf(menu), viewport);
+
+        // The renamed first clip is the open one, so the menu opens on its row.
+        await expect(rows.first()).toHaveAttribute('aria-checked', 'true');
+        await expect(rows.first()).toBeFocused();
+        for (let index = 1; index < CLIP_COUNT; index += 1) {
+            await page.keyboard.press('ArrowDown');
+            await expect(rows.nth(index)).toBeFocused();
+            await expect(rows.nth(index)).toHaveCSS('outline-style', 'solid');
+            expectInside(await boxOf(rows.nth(index)), await boxOf(menu));
         }
+
+        await page.keyboard.press('Enter');
+        await expect(menu).toHaveCount(0);
+        await expect(slot).toBeFocused();
+    });
+
+    test('opens a long clip menu at the open clip, by keyboard and by mouse', async ({ page }) => {
+        test.setTimeout(150_000);
+        await setupWorkspace(page);
+        await launch_new_project(page);
+        await openClipEditor(page);
+        for (let count = 2; count <= MANY_CLIP_COUNT; count += 1) {
+            await duplicateSelectedClip(page, count);
+        }
+
+        // Choose a clip far down the list, with a neighbour under it.
+        const openIndex = MANY_CLIP_COUNT - 3;
+        const slot = clipSlot(page);
+        await slot.press('Enter');
+        const rows = page.getByRole('menuitemradio');
+        await expect(rows).toHaveCount(MANY_CLIP_COUNT);
+        await rows.nth(openIndex).click();
+        await expect(rows).toHaveCount(0);
+        await expect(slot).toBeFocused();
+
+        await page.keyboard.press('Enter');
+        await expectMenuAtOpenClip(page, openIndex);
+
+        await slot.click();
+        await expectMenuAtOpenClip(page, openIndex);
     });
 
     test('keeps both audio mode keys whole beside long names at 1024 wide', async ({ page }) => {
@@ -156,33 +210,18 @@ test.describe('Clip editor strip beside long names', () => {
         await openAudioClipEditor(page);
         await duplicateSelectedClip(page, 2);
 
-        const strip = clipEditorStrip(page);
-        const heightWithShortNames = (await boxOf(strip)).height;
-
+        const row = toolRow(page);
         await giveLongNames(page);
         await page.setViewportSize(NARROW_WINDOW);
-        await expect(strip).toContainText(LONG_TRACK_NAME);
-        await expect(headerClipName(strip)).toContainText(LONG_CLIP_NAME);
+        await expectLongNamesCut(page);
 
-        const stripBox = await boxOf(strip);
-        expect(
-            stripBox.width,
-            `the strip must be under ${NAMES_SHRINK_BELOW_PX}px wide, or the names never shrink to their floor`
-        ).toBeLessThan(NAMES_SHRINK_BELOW_PX);
-        expect(stripBox.height).toBe(heightWithShortNames);
+        const rowBox = await boxOf(row);
+        expect(rowBox.height).toBe(ROW_HEIGHT_PX);
         const dockBox = await boxOf(page.locator('#bottom-dock-tabpanel'));
         for (const name of ['Waveform', 'Knead (Pitch)']) {
-            const modeKey = await boxOf(strip.getByRole('button', { name, exact: true }));
-            expectInside(modeKey, stripBox);
+            const modeKey = await boxOf(row.getByRole('button', { name, exact: true }));
+            expectInside(modeKey, rowBox);
             expectInside(modeKey, dockBox);
-        }
-
-        const scroller = strip.locator('.overflow-x-auto');
-        const scrollerWidth = (await boxOf(scroller)).width;
-        const keys = scroller.getByRole('button');
-        await expect(keys).toHaveCount(2);
-        for (const key of await keys.all()) {
-            expect((await boxOf(key)).width).toBeLessThanOrEqual(scrollerWidth - 2 * FOCUS_RING_PX);
         }
     });
 });

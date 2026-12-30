@@ -66,8 +66,8 @@ export type ClipLabelTexture = {
     /**
      * Device-px offset from the label's pen position to the raster's top-left
      * corner. Zero for a plain Latin run; negative when the glyphs' ink
-     * overhangs the pen — an italic's left side bearing, an emoji or a stacked
-     * diacritic reaching above the block's nominal ascent.
+     * overhangs the pen — a slanted letter's left side bearing, an emoji or a
+     * stacked diacritic reaching above the block's nominal ascent.
      *
      * Always whole numbers, so a caller that rounds the pen position keeps the
      * quad on the texel grid.
@@ -100,6 +100,8 @@ export type ClipLabelTextureCache = {
      * legal once the command buffer using it has been submitted.
      */
     endFrame: () => void;
+    /** Destroy every held texture, between frames, so each label is rasterised again. */
+    clear: () => void;
     /** Destroy every held texture and remove the label canvas. */
     dispose: () => void;
 };
@@ -221,7 +223,7 @@ export function createClipLabelTextureCache({
         }
 
         // The advance width is where the *pen* ends up, not where the ink does.
-        // An italic's final glyph leans past it, an emoji is drawn wider than it
+        // A slanted final glyph leans past it, an emoji is drawn wider than it
         // advances, and several scripts carry marks outside it on either side —
         // all of which a raster cut to the advance shears off. Where the engine
         // reports the ink box, size to that instead.
@@ -331,7 +333,17 @@ export function createClipLabelTextureCache({
         };
     }
 
+    function clear(): void {
+        for (const entry of entries.values()) {
+            entry.texture.destroy();
+        }
+        entries.clear();
+        pinnedThisFrame.clear();
+    }
+
     return {
+        clear,
+
         acquire({ text, font, fill, maxWidthCssPx, dpr }: AcquireClipLabelInput): ClipLabelTexture | null {
             if (text.length === 0 || maxWidthCssPx <= 0) {
                 return null;
@@ -375,11 +387,7 @@ export function createClipLabelTextureCache({
         },
 
         dispose(): void {
-            for (const entry of entries.values()) {
-                entry.texture.destroy();
-            }
-            entries.clear();
-            pinnedThisFrame.clear();
+            clear();
             labelCanvas?.remove();
             labelCanvas = null;
         },

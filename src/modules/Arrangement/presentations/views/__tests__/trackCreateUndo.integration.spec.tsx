@@ -249,7 +249,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getMasterAnalyser: vi.fn(() => null),
         getMasterPeakLevel: vi.fn(() => null),
         getMasterSpectrumAnalyser: vi.fn(),
-        isNativeCarryingTracks: vi.fn(() => false),
+        isMasterSpectrumWholeMix: vi.fn(() => true),
         getRuntimeGraphRevision: vi.fn(() => 0),
         getTrackAnalyser: vi.fn(() => null),
         getTrackStrip: vi.fn(),

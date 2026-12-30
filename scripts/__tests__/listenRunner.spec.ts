@@ -1,6 +1,8 @@
+import { within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { parseDeviceName } from '../listening/runner/audioDevices.ts';
+import { type LoopRegionSource, readLoopRegionOffer } from '../listening/runner/exportDriver.ts';
 import { HarnessError } from '../listening/runner/harnessError.ts';
 import { classifyLock } from '../listening/runner/lockFile.ts';
 import { parseLoopRegionLabel, parsePlayheadBeat } from '../listening/runner/playheadText.ts';
@@ -55,13 +57,43 @@ describe('playhead text', () => {
     });
 
     it('reads the loop beats from the export range label', () => {
-        expect(
-            parseLoopRegionLabel('Whole project Loop region (beat 96.00 → 112.00) Marquee selection (none)')
-        ).toEqual({
-            startBeat: 96,
-            endBeat: 112,
-        });
+        expect(parseLoopRegionLabel('Loop region (beat 96.00 → 112.00)')).toEqual({ startBeat: 96, endBeat: 112 });
         expect(parseLoopRegionLabel('Loop region (set a loop first)')).toBeNull();
+    });
+});
+
+/** Answers the driver's locator calls from real markup, matching names the way a screen reader reads them. */
+function sourceFor(element: HTMLElement): LoopRegionSource {
+    return {
+        getByRole: (role, options) => sourceFor(within(element).getByRole(role, options)),
+        getAttribute: (name) => Promise.resolve(element.getAttribute(name)),
+    };
+}
+
+/** The range choice as the Export dialog draws it: the name and the position sit in the text with no brackets. */
+function exportRangeDialog(loopName: string, loopDetail: string): HTMLElement {
+    const dialog = document.createElement('div');
+    dialog.innerHTML = `
+        <div role="radiogroup" aria-label="Render range">
+            <button role="radio" aria-checked="true" aria-label="Whole project">Whole project<span>0:08.0</span></button>
+            <button role="radio" aria-checked="false" aria-label="${loopName}">Loop region<span>${loopDetail}</span></button>
+            <button role="radio" aria-checked="false" aria-label="Marquee selection (none)">Marquee selection<span>none</span></button>
+        </div>
+    `;
+    return dialog;
+}
+
+describe('export loop region', () => {
+    it('reads the loop beats from the accessible name of the loop range', async () => {
+        const dialog = exportRangeDialog('Loop region (beat 96.00 → 112.00)', 'beat 96.00 → 112.00');
+
+        await expect(readLoopRegionOffer(sourceFor(dialog))).resolves.toEqual({ startBeat: 96, endBeat: 112 });
+    });
+
+    it('reads no loop while the dialog offers none', async () => {
+        const dialog = exportRangeDialog('Loop region (set a loop first)', 'set a loop first');
+
+        await expect(readLoopRegionOffer(sourceFor(dialog))).resolves.toBeNull();
     });
 });
 

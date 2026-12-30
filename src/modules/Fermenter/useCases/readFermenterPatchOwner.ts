@@ -1,7 +1,9 @@
 import { getObjectId } from '@automerge/automerge';
 
-import { captureProjectIdentity, getCrdtDoc } from '#/modules/CrdtDocument/useCases';
+import { getCrdtDoc } from '#/modules/CrdtDocument/useCases';
 import { isRecord } from '#/utils/structuralEquality';
+
+import { readFermenterProjectIdentity } from './readFermenterProjectIdentity';
 
 /** Identify the live raw device incarnation without treating a patch value as its owner. */
 export function readFermenterPatchOwner(deviceId: string): string | null {
@@ -35,5 +37,5 @@ export function readFermenterPatchOwner(deviceId: string): string | null {
     if (!trackIdentity || !deviceIdentity) {
         return null;
     }
-    return JSON.stringify([captureProjectIdentity(), trackIdentity, deviceIdentity]);
+    return JSON.stringify([...readFermenterProjectIdentity(project.projectMeta), trackIdentity, deviceIdentity]);
 }
