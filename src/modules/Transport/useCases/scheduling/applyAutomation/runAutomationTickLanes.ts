@@ -52,6 +52,10 @@ function createMixerRetirement(tick: AutomationTick) {
     }
 
     function retire(lane: AutomationLane, track: Track): void {
+        if (lane.parameterId === 'gain' && track.kind === 'vca') {
+            restoreBaseAtTick(tick, lane, track);
+            return;
+        }
         const pending = targets(lane.parameterId);
         if (!pending) {
             restoreBaseAtTick(tick, lane, track);
@@ -63,7 +67,10 @@ function createMixerRetirement(tick: AutomationTick) {
         }
     }
 
-    function written(lane: AutomationLane): void {
+    function written(lane: AutomationLane, track: Track): void {
+        if (lane.parameterId === 'gain' && track.kind === 'vca') {
+            return;
+        }
         targets(lane.parameterId)?.set(lane.trackId, null);
     }
 
@@ -419,7 +426,7 @@ export function runAutomationTickLanes(tick: AutomationTick): void {
                 gainAutomationTrackIds: tick.gainAutomationTrackIds,
             })
         ) {
-            mixerRetirement.written(lane);
+            mixerRetirement.written(lane, track);
             continue;
         }
         runDeviceLane({ tick, lane, track, clipOwnedDeviceParams, value });
