@@ -35,6 +35,9 @@ const OPTO = 1;
 const FET = 2;
 const DIODE = 3;
 
+/** The Color each VCA type position sets along with it. */
+const VCA_TYPE_COLORS = [0, 0.003, 0.008];
+
 function renderAdvanced(parameterValues: Record<string, number> = {}): void {
     addGlutenDevice(parameterValues);
     render(<GlutenPanel deviceId="a" />, { wrapper: TooltipProvider });
@@ -73,6 +76,7 @@ async function expectOnlyALaterWrite(): Promise<void> {
     const writes = updateDeviceParam.mock.calls;
     expect(updateDeviceParam).toHaveBeenCalledWith('track', 'a', 'lookahead', 0.5);
     expect(writes).toEqual(writes.map(() => ['track', 'a', 'lookahead', 0.5]));
+    expect(writes.length).toBeLessThanOrEqual(2);
     expect(undoStepCount()).toBe(1);
 }
 
@@ -189,6 +193,10 @@ describe('the Advanced knobs', () => {
         );
         const written = updateDeviceParam.mock.calls.map(([track, device, param]) => `${track}/${device}/${param}`);
         expect(new Set(written)).toEqual(new Set([row.param, ...row.linked].map((param) => `track/a/${param}`)));
+        const linkedWrites = row.linked.map((linked) =>
+            updateDeviceParam.mock.calls.findLast(([, , param]) => param === linked)
+        );
+        expect(linkedWrites).toEqual(row.linked.map((linked) => ['track', 'a', linked, VCA_TYPE_COLORS[dragged]]));
         expect(savedGlutenValue(row.param)).toBe(row.from);
         expect(undoStepCount()).toBe(0);
 

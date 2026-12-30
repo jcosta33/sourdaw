@@ -159,6 +159,7 @@ describe('the Routing strip', () => {
         const writes = updateDeviceParam.mock.calls;
         expect(updateDeviceParam).toHaveBeenCalledWith('track', 'a', 'stereoMode', MID);
         expect(writes).toEqual(writes.map(() => ['track', 'a', 'stereoMode', MID]));
+        expect(writes.length).toBeLessThanOrEqual(2);
         expect(savedGlutenValue('stereoLink')).toBe(0.4);
         expect(undoStepCount()).toBe(1);
     });

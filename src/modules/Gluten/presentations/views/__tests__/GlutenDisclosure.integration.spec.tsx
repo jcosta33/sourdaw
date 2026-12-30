@@ -938,6 +938,7 @@ describe('Gluten complete editor through the real project action', () => {
         const [held, ...after] = updateDeviceParam.mock.calls.filter(([, , key]) => key === 'blendAmount');
         expect(held).toEqual(['track', 'a', 'blendAmount', 0.5]);
         expect(after.length).toBeGreaterThan(0);
+        expect(after.length).toBeLessThanOrEqual(2);
         expect(after).toEqual(after.map(() => ['track', 'a', 'blendAmount', 0]));
         expect(panelAmount()).toBe(0);
         expect(undoHistoryStore.value?.past).toHaveLength(1);
