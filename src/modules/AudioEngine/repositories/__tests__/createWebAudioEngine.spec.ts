@@ -621,10 +621,10 @@ describe('AudioEngine', () => {
     });
 
     // The live master ceiling is the fader's `+6 dB` headroom, not unity — the
-    // same ceiling `renderOffline`'s master gain node applies, and the offline
-    // test is the only one that pins it. Left unobserved here, a revert of the
-    // live clamp back to `Math.min(1, value)` reds nothing and reintroduces
-    // live-versus-offline divergence with the offline test still green.
+    // same ceiling `renderOffline`'s master gain node applies, and it is pinned
+    // only on the offline path. Left unobserved here, a revert of the live clamp
+    // back to `Math.min(1, value)` reds nothing and reintroduces
+    // live-versus-offline divergence with the offline path still green.
     it('should clamp master gain to the fader headroom ceiling, not to unity', () => {
         engine.setMasterGain(2.5);
         expect(engine.masterGainNode.gain.setTargetAtTime).toHaveBeenCalledWith(

@@ -56,9 +56,9 @@ export const INIT_SAB_MESSAGE_TYPE = 'init-sab';
 // and the guard below silently dropped every offline waveform automation
 // message. Reading the table means the next ordinal cannot repeat it.
 //
-// `models/` is the one layer both this worklet and the engine node may import —
-// the reverse direction is forbidden — and the table is inert data, so nothing
-// app-side follows it into the worklet bundle.
+// The shared model layer is the one layer both this worklet and the engine node
+// may import — the reverse direction is forbidden — and the table is inert
+// data, so nothing app-side follows it into the worklet bundle.
 const AUTOMATION_PARAM_COUNT = Object.keys(FERMENTER_AUTOMATION_PARAM_IDS).length;
 
 // The live transport schedules 100 ms ahead. At Web Audio's maximum valid

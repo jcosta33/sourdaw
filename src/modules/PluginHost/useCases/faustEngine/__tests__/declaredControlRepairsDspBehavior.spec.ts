@@ -14,7 +14,7 @@ import { loadFaustCompilerForSpec } from '../../../testing/loadFaustCompilerForS
 /**
  * Behavior proof for the three built-ins that a cross-check found drifting
  * once it compared EVERY declared address against the compiled node, not just
- * the two devices the report named:
+ * the two devices previously named:
  *
  *  - `/tape_delay/tone` was declared with no `hslider` behind it at all;
  *  - `/Gain_Utility/invert_phase` had a checkbox that Faust folded away,

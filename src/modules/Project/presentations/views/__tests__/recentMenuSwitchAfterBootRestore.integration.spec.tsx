@@ -132,7 +132,7 @@ vi.mock('#/modules/WorkspaceShell/useCases', async (importOriginal) => ({
     openExportDialog: vi.fn(),
 }));
 
-// Shared UI chrome — mocked exactly as the component-level menu spec mocks it.
+// Shared UI chrome — mocked in the same shape the menu renders it.
 vi.mock('#/components/daw/DawKeycap', () => ({
     DawKeycap: ({ children }: { children: React.ReactNode }) => <kbd data-testid="keycap">{children}</kbd>,
 }));

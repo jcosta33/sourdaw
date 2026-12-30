@@ -112,7 +112,7 @@ export type NativeOfflineGraphBackendDeps = Readonly<{
     sampleRate: number;
     /**
      * The command carrier: `createDesktopNativeGraphTransport()` in
-     * production, the built addon in-process in the null test. Everything
+     * production, the built addon in-process in tests. Everything
      * law-bearing happens on this side of it.
      */
     transport: NativeGraphTransport;
