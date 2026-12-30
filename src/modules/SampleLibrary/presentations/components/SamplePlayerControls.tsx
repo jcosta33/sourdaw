@@ -46,7 +46,10 @@ export function SamplePlayerControls({
                 <span id={syncNoteId} className="sr-only">
                     {SYNC_NOTE}
                 </span>
-                <span className="truncate text-[11px] leading-[14px] text-text-secondary tabular-nums">
+                <span
+                    className="truncate text-[11px] leading-[14px] text-text-secondary tabular-nums"
+                    title={syncResult}
+                >
                     {syncResult}
                 </span>
             </div>

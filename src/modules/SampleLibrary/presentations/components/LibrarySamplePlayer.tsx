@@ -39,6 +39,8 @@ export function LibrarySamplePlayer({
     cueNotice,
 }: LibrarySamplePlayerProps): ReactElement {
     const problemId = useId();
+    const lineHasWords =
+        cueNotice !== undefined || sourceBpmProblem !== undefined || fit.key !== undefined || fit.tempo !== undefined;
 
     return (
         <div
@@ -50,7 +52,8 @@ export function LibrarySamplePlayer({
                 {...screen}
                 sourceBpmDescribedBy={sourceBpmProblem === undefined ? undefined : problemId}
             />
-            <p className="h-4 truncate px-1 text-xs leading-4 text-foreground">
+            {/* With no words it takes no room, but stays mounted so a later notice is announced. */}
+            <p className={lineHasWords ? 'h-4 truncate px-1 text-xs leading-4 text-foreground' : 'sr-only'}>
                 <span role="status">{cueNotice}</span>
                 {cueNotice === undefined ? <FitLine fit={fit} sourceBpmProblem={sourceBpmProblem} /> : null}
                 {sourceBpmProblem === undefined ? null : (

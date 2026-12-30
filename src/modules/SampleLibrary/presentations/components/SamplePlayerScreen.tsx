@@ -17,7 +17,7 @@ type SamplePlayerScreenProps = {
     sourceBpmDescribedBy?: string;
 };
 
-const FIGURE_CLASS_NAME = 'block font-display text-[19px] leading-6 tabular-nums';
+const FIGURE_CLASS_NAME = 'block font-display text-[19px] [font-weight:var(--weight-medium)] leading-6 tabular-nums';
 const CAPTION_CLASS_NAME = 'block text-[11px] leading-[14px] text-screen-label';
 
 export function SamplePlayerScreen({

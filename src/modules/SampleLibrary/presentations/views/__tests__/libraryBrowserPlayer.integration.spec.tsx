@@ -169,7 +169,19 @@ describe('Library sample player', () => {
         expect(screen.getByText('A minor')).toBeInTheDocument();
         expect(screen.getByText('of 0:01.0')).toBeInTheDocument();
         expect(fitLine()).toHaveTextContent('Relative key, 4 BPM slower');
-        expect(screen.getByText('136 BPM, +0.5 semitones')).toBeInTheDocument();
+        expect(screen.getByText('136 BPM, +0.5 semitones')).toHaveAttribute('title', '136 BPM, +0.5 semitones');
+    });
+
+    it('gives the line under the screen room only when it has something to say', () => {
+        renderLibrary(createPreview().preview);
+        expect(fitLine()).not.toHaveClass('sr-only');
+
+        fireEvent.keyDown(screen.getByRole('option', { name: /^Sample Loop/ }), { key: 'ArrowDown' });
+        expect(fitLine()).toHaveClass('sr-only');
+        expect(screen.getByRole('status')).toBeEmptyDOMElement();
+
+        fireEvent.click(screen.getByRole('button', { name: SYNC_NAME }));
+        expect(fitLine()).not.toHaveClass('sr-only');
     });
 
     it('latches Sync and plays the next audition on the schedule the preview prepares', () => {
@@ -197,6 +209,7 @@ describe('Library sample player', () => {
         expect(input).toHaveFocus();
         expect(input).toHaveAttribute('min', '20');
         expect(input).toHaveAttribute('max', '400');
+        expect(input).toHaveClass('[appearance:textfield]', '[&::-webkit-inner-spin-button]:appearance-none');
         fireEvent.keyDown(input, { key: 'Escape' });
 
         enterSourceBpm('120', 'Enter');
