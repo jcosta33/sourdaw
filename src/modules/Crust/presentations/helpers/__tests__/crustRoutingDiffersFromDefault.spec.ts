@@ -13,6 +13,7 @@ describe('crustRoutingDiffersFromDefault', () => {
     it.each<[string, Partial<CrustPatch>]>([
         ['the punchy style', { style: 'punchy', algorithm: 'punchy' }],
         ['the loud style', { style: 'loud', algorithm: 'wall' }],
+        ['the wall algorithm alone', { algorithm: 'wall' }],
         ['the multiband setting', { multiBand: '3band' }],
         ['the stereo mode', { stereoMode: 'ms' }],
         ['the dither', { dither: 'powr2' }],

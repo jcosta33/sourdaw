@@ -10,9 +10,7 @@ const ROWS = [
 
 function renderRows(chosen: 'slow' | 'fast' = 'slow', rowHeight: 'list' | 'tall' = 'tall') {
     const onChoose = vi.fn<(value: 'slow' | 'fast') => void>();
-    render(
-        <CrustCurveRows name="Characters" rows={ROWS} chosen={chosen} rowHeight={rowHeight} onChoose={onChoose} />
-    );
+    render(<CrustCurveRows name="Characters" rows={ROWS} chosen={chosen} rowHeight={rowHeight} onChoose={onChoose} />);
     const group = within(screen.getByRole('group', { name: 'Characters' }));
 
     return { onChoose, row: (name: string) => group.getByRole('button', { name }) };
