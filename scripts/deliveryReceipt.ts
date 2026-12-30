@@ -288,6 +288,19 @@ function renderManualTestReport(report: ManualTestReport): string[] {
     ];
 }
 
+export function assertManualTestReportForHead(
+    report: ManualTestReport | undefined,
+    head: string
+): asserts report is ManualTestReport {
+    if (report === undefined) {
+        fail('open delivery requires --manual-test-report with the reviewed head and manual test results');
+    }
+    if (report.head !== head) {
+        fail('manual test report is for a different head than the live pull request');
+    }
+    parseManualTestReport(serializeManualTestReport(report));
+}
+
 export function sameDeliveryReceiptKey(left: DeliveryReceiptPayload, right: DeliveryReceiptPayload): boolean {
     return (
         left.pullRequest === right.pullRequest &&
@@ -330,4 +343,12 @@ export function sameManualTestReport(left: DeliveryReceiptPayload, right: Delive
         return leftReport === rightReport;
     }
     return canonicalJson(leftReport) === canonicalJson(rightReport);
+}
+
+export function sameReceiptModeAndReport(left: DeliveryReceiptPayload, right: DeliveryReceiptPayload): boolean {
+    return sameDeliveryReceiptMode(left, right) && sameManualTestReport(left, right);
+}
+
+export function receiptHasReport(body: string | undefined): boolean {
+    return body !== undefined && parseDeliveryReceipt(body)?.manualTestReport !== undefined;
 }
