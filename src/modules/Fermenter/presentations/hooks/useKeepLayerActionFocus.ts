@@ -14,7 +14,7 @@ type KeepLayerActionFocus = {
 
 export function useKeepLayerActionFocus(): KeepLayerActionFocus {
     const actionsRef = useRef<Record<LayerAction, HTMLButtonElement | null>>({ add: null, remove: null });
-    const chosenKeyRef = useRef<HTMLButtonElement | null>(null);
+    const chosenLayerKeyRef = useRef<HTMLButtonElement | null>(null);
     const focusedRef = useRef<LayerAction | null>(null);
 
     // Refs are detached before a button leaves the page, so a focused one is still the active element there.
@@ -27,7 +27,7 @@ export function useKeepLayerActionFocus(): KeepLayerActionFocus {
             return;
         }
         const other = action === 'add' ? 'remove' : 'add';
-        (actionsRef.current[action] ?? actionsRef.current[other] ?? chosenKeyRef.current)?.focus();
+        (actionsRef.current[action] ?? actionsRef.current[other] ?? chosenLayerKeyRef.current)?.focus();
     });
 
     function actionRef(action: LayerAction): RefCallback<HTMLButtonElement> {
@@ -43,9 +43,9 @@ export function useKeepLayerActionFocus(): KeepLayerActionFocus {
     }
 
     function chosenKeyRef(node: HTMLButtonElement | null): () => void {
-        chosenKeyRef.current = node;
+        chosenLayerKeyRef.current = node;
         return () => {
-            chosenKeyRef.current = null;
+            chosenLayerKeyRef.current = null;
         };
     }
 

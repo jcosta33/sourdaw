@@ -35,44 +35,11 @@ function usePresetBenchReveal(
     }, [presetsOpen, presetsRef, editorRef]);
 }
 
-type FermenterPanelViewInput = {
-    deviceId: string;
-    patch: FermenterPatch;
-    patchOwner: string | null;
-    remountKey: string;
-    userPatches: FermenterUserPatches;
-    currentPresetId: string | null;
-    onStepPreset: (presetId: string) => void;
-};
-
-function useFermenterPanelView(
-    {
-        deviceId,
-        patch,
-        patchOwner,
-        remountKey,
-        userPatches,
-        currentPresetId,
-        onStepPreset,
-    }: FermenterPanelViewInput,
-    presetsRef: RefObject<HTMLElement | null>,
-    editorRef: RefObject<HTMLElement | null>,
+function usePresetBenchControls(
+    presetsOpen: boolean,
+    setLeftView: (view: 'section' | 'presets') => void,
     presetsKeyRef: RefObject<HTMLButtonElement | null>
 ) {
-    const [section, setSection] = useState<FermenterSection>('osc');
-    const [chosenMacro, setChosenMacro] = useState(0);
-    const sectionId = useId();
-    const sectionTabIdPrefix = `fermenter-${sectionId}-section`;
-    const sectionPanelId = `fermenter-${sectionId}-panel`;
-    const flow = useSignalFlowJump(remountKey, setSection, sectionTabIdPrefix, sectionPanelId);
-    const presetsId = useId();
-    const [leftView, setLeftView] = useState<'section' | 'presets'>('section');
-    const presetsOpen = leftView === 'presets';
-    const bands = useDeviceWindowBands();
-    const macroGesture = useFermenterMacroGesture({ deviceId, patchOwner, patch });
-
-    usePresetBenchReveal(presetsOpen, presetsRef, editorRef);
-
     function closePresets(): void {
         setLeftView('section');
         presetsKeyRef.current?.focus();
@@ -99,6 +66,44 @@ function useFermenterPanelView(
         event.stopPropagation();
         closePresets();
     }
+
+    return { closePresets, togglePresets, handlePresetsKeyDown };
+}
+
+type FermenterPanelViewInput = {
+    deviceId: string;
+    patch: FermenterPatch;
+    patchOwner: string | null;
+    remountKey: string;
+    userPatches: FermenterUserPatches;
+    currentPresetId: string | null;
+    onStepPreset: (presetId: string) => void;
+};
+
+function useFermenterPanelView(
+    { deviceId, patch, patchOwner, remountKey, userPatches, currentPresetId, onStepPreset }: FermenterPanelViewInput,
+    presetsRef: RefObject<HTMLElement | null>,
+    editorRef: RefObject<HTMLElement | null>,
+    presetsKeyRef: RefObject<HTMLButtonElement | null>
+) {
+    const [section, setSection] = useState<FermenterSection>('osc');
+    const [chosenMacro, setChosenMacro] = useState(0);
+    const sectionId = useId();
+    const sectionTabIdPrefix = `fermenter-${sectionId}-section`;
+    const sectionPanelId = `fermenter-${sectionId}-panel`;
+    const flow = useSignalFlowJump(remountKey, setSection, sectionTabIdPrefix, sectionPanelId);
+    const presetsId = useId();
+    const [leftView, setLeftView] = useState<'section' | 'presets'>('section');
+    const presetsOpen = leftView === 'presets';
+    const bands = useDeviceWindowBands();
+    const macroGesture = useFermenterMacroGesture({ deviceId, patchOwner, patch });
+
+    usePresetBenchReveal(presetsOpen, presetsRef, editorRef);
+    const { closePresets, togglePresets, handlePresetsKeyDown } = usePresetBenchControls(
+        presetsOpen,
+        setLeftView,
+        presetsKeyRef
+    );
 
     function showSection(next: FermenterSection): void {
         flow.forgetEffect();
