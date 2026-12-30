@@ -27,22 +27,22 @@ export function applyFermenterParamAutomation(host: FermenterParamAutomationHost
     for (let scheduleIndex = 0; scheduleIndex < schedules.length; scheduleIndex++) {
         const schedule = schedules[scheduleIndex];
         if (!schedule) {
-            continue;
+            throw new TypeError('Fermenter parameter automation schedule is missing');
         }
         const segments = schedule.segments;
         while (schedule.segmentIndex < segments.length - 1) {
             const currentSegment = segments[schedule.segmentIndex];
             if (!currentSegment) {
-                break;
+                throw new TypeError('Fermenter parameter automation segment is missing');
             }
-            if (frame < currentSegment.endFrame) {
+            if (!(frame >= currentSegment.endFrame)) {
                 break;
             }
             schedule.segmentIndex++;
         }
         const segment = segments[schedule.segmentIndex];
         if (!segment) {
-            continue;
+            throw new TypeError('Fermenter parameter automation segment is missing');
         }
         const value = evaluateAutomationSegment(segment, frame);
         if (value !== schedule.lastValue) {

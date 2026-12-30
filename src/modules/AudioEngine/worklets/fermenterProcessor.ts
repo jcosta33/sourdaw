@@ -304,7 +304,10 @@ class FermenterProcessor extends AudioWorkletProcessor {
             const right = this._queue[rightIndex];
             const childIndex = right && queuedEventComesBefore(right, left) ? rightIndex : leftIndex;
             const child = this._queue[childIndex];
-            if (!child || !queuedEventComesBefore(child, tail)) {
+            if (!child) {
+                throw new TypeError('Fermenter scheduled-event heap child is missing');
+            }
+            if (!queuedEventComesBefore(child, tail)) {
                 break;
             }
             this._queue[index] = child;

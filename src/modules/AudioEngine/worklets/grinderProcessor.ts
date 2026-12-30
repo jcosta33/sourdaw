@@ -390,8 +390,9 @@ class GrinderProcessor extends AudioWorkletProcessor {
         // Revalidate and re-read the output views before copying out, or we
         // would read from a detached, zero-length view and emit silence.
         this._refreshWasmViewsIfMemoryChanged();
-        this._copyProcessedOutput(input, output, out0, frames);
-        this._publishMeters(inst);
+        if (this._copyProcessedOutput(input, output, out0, frames)) {
+            this._publishMeters(inst);
+        }
     }
 
     private _copyProcessedOutput(
@@ -399,12 +400,12 @@ class GrinderProcessor extends AudioWorkletProcessor {
         output: Float32Array[],
         out0: Float32Array,
         frames: number
-    ): void {
+    ): boolean {
         const outLeft = this._wasmOutputLeft;
         const outRight = this._wasmOutputRight;
         if (!outLeft || !outRight) {
             this._passthrough(input, output);
-            return;
+            return false;
         }
         const out1 = output[1];
         for (let frame = 0; frame < frames; frame++) {
@@ -413,6 +414,7 @@ class GrinderProcessor extends AudioWorkletProcessor {
                 out1[frame] = outRight[frame] ?? 0;
             }
         }
+        return true;
     }
 
     private _publishMeters(inst: GrinderInstance): void {
