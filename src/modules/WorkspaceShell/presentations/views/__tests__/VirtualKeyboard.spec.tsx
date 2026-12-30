@@ -249,6 +249,9 @@ describe('VirtualKeyboard', () => {
         };
 
         const computerKeyCode = (letter: string | null): string => {
+            if (letter === null) {
+                throw new Error('a printed letter has no text');
+            }
             if (letter === ';') {
                 return 'Semicolon';
             }
@@ -346,6 +349,12 @@ describe('VirtualKeyboard', () => {
 
         it('leaves the accent in place for a colour that cannot be read', () => {
             selectTrack('rebeccapurple');
+            render(<VirtualKeyboard />);
+            expect(heldColor()).toBe('');
+        });
+
+        it('leaves the accent in place for hex without its #, which CSS refuses', () => {
+            selectTrack('ff0000');
             render(<VirtualKeyboard />);
             expect(heldColor()).toBe('');
         });

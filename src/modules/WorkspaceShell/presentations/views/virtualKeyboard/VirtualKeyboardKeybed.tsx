@@ -81,9 +81,12 @@ const BlackKey = ({ midiNote, leftPx, isPressed, letter, handlers }: KeyProps & 
     </div>
 );
 
-/** A colour that cannot be read is left out, so the held fill takes the app's accent. */
+/** How the colour forms CSS accepts begin. The parser also reads hex without its `#`, which CSS does not. */
+const CSS_COLOR_START = /^(?:#|rgba?\(|oklch\()/;
+
+/** A colour that cannot be read or painted is left out, so the held fill takes the app's accent. */
 function heldKeyColorStyle(color: string | null): CSSProperties & { '--track-color'?: string } {
-    if (color === null || parseCssColor(color) === null) {
+    if (color === null || !CSS_COLOR_START.test(color) || parseCssColor(color) === null) {
         return {};
     }
     return { '--track-color': color };
