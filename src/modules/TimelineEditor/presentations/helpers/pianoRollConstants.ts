@@ -29,7 +29,7 @@ export const getPaintedNoteLeft = (startBeat: number, beatWidth: number): number
 export const getPaintedNoteWidth = (width: number): number => Math.max(3, width - 1);
 export const getPaintedNoteHeight = (rowHeight: number): number => rowHeight - 2;
 
-/** The pointer target of a note and its resize zones, narrower than what is painted. */
+/** These place a note's resize zones: inset from its ends, each a share of the width between. */
 export const HIT_NOTE_INSET_X = 1;
 export const getHitNoteWidth = (width: number): number => Math.max(4, width - 2 * HIT_NOTE_INSET_X);
 
