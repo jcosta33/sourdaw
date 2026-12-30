@@ -83,7 +83,9 @@ describe('master Proof target playback', () => {
                 constructor(...args: ConstructorParameters<typeof WorkletNode>) {
                     super(...args);
                     this.port.close = vi.fn();
-                    queueMicrotask(() => this.port.onmessage?.(new MessageEvent('message', { data: { type: 'ready' } })));
+                    queueMicrotask(() => {
+                        this.port.onmessage?.(new MessageEvent('message', { data: { type: 'ready' } }));
+                    });
                 }
             }
         );
@@ -149,12 +151,16 @@ describe('master Proof target playback', () => {
         configureRuntimeGraphProjectRevisionValidator((revision) => revision === captureProjectRevision());
         configureRuntimeGraphTopologyValidator(runtimeGraphTopology.matchesCurrentProject);
         initEngineDeviceCollaborators();
+        const initialization = projectTrackToLiveStrip({ trackId: 'master-track' });
+        expect(initialization, JSON.stringify(initialization)).toMatchObject({
+            acceptance: 'accepted',
+            application: 'applied',
+        });
         await vi.waitFor(() => {
-            const initialization = projectTrackToLiveStrip({ trackId: 'master-track' });
-            expect(initialization, JSON.stringify(initialization)).toMatchObject({
-                acceptance: 'accepted',
-                application: 'applied',
-            });
+            const diagnostics = readAudioEngine().getDeviceReadinessDiagnostics();
+            for (const deviceId of ['a', 'c']) {
+                expect(diagnostics.devices.find((device) => device.deviceId === deviceId)?.status).toBe('ready');
+            }
         });
 
         const engine = readAudioEngine();
