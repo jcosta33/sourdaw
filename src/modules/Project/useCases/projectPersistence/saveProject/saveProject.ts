@@ -558,12 +558,20 @@ async function persistProjectSnapshot(
     }
 
     try {
+        // Enter the identity migration in the save's own synchronous turn:
+        // the join cleanup read below yields, and the snapshot must wait for
+        // the migration the save started.
+        const identityMigration = migrateActiveProjectIdentity();
+        // A cleanup refusal returns before the await below; consume a
+        // rejection here so it does not escape unhandled.
+        void identityMigration.catch(() => undefined);
+
         if (!(await settlePendingJoinIdentityCleanupForSave(recentKey, project.projectId, isCurrent))) {
             return false;
         }
         assertRecentKeyOwnedByProject(recentKey, project.projectId);
 
-        await migrateActiveProjectIdentity();
+        await identityMigration;
         if (!isCurrent()) {
             return false;
         }
