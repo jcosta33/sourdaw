@@ -51,7 +51,9 @@ for (const theme of ['light', 'dark']) {
             await page.setViewportSize({ width: 1440, height: 900 });
             await page.emulateMedia({ forcedColors });
             await setupWorkspace(page, {
-                localStorage: [{ name: PREFERENCES_STORAGE_KEY, value: JSON.stringify({ json: { theme, uiScale: 1 } }) }],
+                localStorage: [
+                    { name: PREFERENCES_STORAGE_KEY, value: JSON.stringify({ json: { theme, uiScale: 1 } }) },
+                ],
             });
             await launch_new_project(page);
             await expect(page.locator('html')).toHaveClass(new RegExp(`(?:^|\\s)${theme}(?:\\s|$)`));
