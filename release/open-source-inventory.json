@@ -147,7 +147,7 @@
             "digests": [
                 "sha256:c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4:LICENSE",
                 "sha256:c148064afc3d904d474c5f20ee39052ff86085a02d148552ce59f4d0ebd7aeb9:NOTICE",
-                "sha256:37699e9be5728ca228957211c1655b8f4d08b16c40e93f6c24d863689388ffbf:public/legal/DEPENDENCY-LICENSES.txt",
+                "sha256:ecf2dac299b9dce8e8435deff69ffdc45cc98aa94067826be34dda757cb6bbff:public/legal/DEPENDENCY-LICENSES.txt",
                 "sha256:4e2e066a17c4982eb2ba13c1ec0b11cbd5641ddcfd33b4532131cfaa3f10b24b:@curated-packages:release/dependency-license-proofs.json"
             ],
             "licenses": [
@@ -266,7 +266,7 @@
                 "exact pnpm lock graph"
             ],
             "digests": [
-                "sha256:9a5eca1bb11ab0630ce04cd7caa2ea3bb6c5d1d124ca996d847741ac1812d858",
+                "sha256:2ad6a00d1b9f4f0e1cb27ac8a33134ea1c649a3091e26f520701ccfed3f5d58a",
                 "sha256:da20539796075e22f2ad7f835eb6f1be13a6b540a503d633a85173c02c2aa5c7:public/legal/MLC-WEB-NOTICES.txt",
                 "sha256:1dc8d3c09d233180cd37ef2bd8a2c6733855853ea001ec2985a7d2ccde7ec4a8:public/legal/THIRD-PARTY-NOTICES.md"
             ],
@@ -1366,7 +1366,7 @@
                 "wasm-opt bundled-by-wasm-pack@0.15.1"
             ],
             "digests": [
-                "sha256:b4605d0975c629e94329c542f9bb079b392fa2b02702e4c7243ed4e7e6318683:public/wasm/manifest.json"
+                "sha256:a50c9039ec30c7b76f933bd48931a1cf0e9f05a95d4060023f5045849a02fff0:public/wasm/manifest.json"
             ],
             "licenses": [
                 "Apache-2.0",
@@ -1908,7 +1908,7 @@
         },
         {
             "path": "pnpm-lock.yaml",
-            "sha256": "9a5eca1bb11ab0630ce04cd7caa2ea3bb6c5d1d124ca996d847741ac1812d858"
+            "sha256": "2ad6a00d1b9f4f0e1cb27ac8a33134ea1c649a3091e26f520701ccfed3f5d58a"
         },
         {
             "path": "Cargo.toml",
@@ -1925,7 +1925,7 @@
         },
         {
             "path": "public/wasm/manifest.json",
-            "sha256": "b4605d0975c629e94329c542f9bb079b392fa2b02702e4c7243ed4e7e6318683"
+            "sha256": "a50c9039ec30c7b76f933bd48931a1cf0e9f05a95d4060023f5045849a02fff0"
         }
     ],
     "externalReferences": [
