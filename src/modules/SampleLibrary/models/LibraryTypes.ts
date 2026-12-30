@@ -130,6 +130,23 @@ export function parseMusicalKey(raw: string): MusicalKey | undefined {
     return makeMusicalKey(normalizedPitch, minor ? 'minor' : 'major');
 }
 
+export type KeyParts = {
+    /** Pitch class, C = 0. */
+    pitchClass: number;
+    mode: KeyMode;
+};
+
+/** The pitch class and mode of a key label, or `undefined` when the label is not a key. */
+export function readKeyParts(raw: string): KeyParts | undefined {
+    const key = parseMusicalKey(raw);
+    if (key === undefined) {
+        return undefined;
+    }
+    const mode: KeyMode = key.endsWith('m') ? 'minor' : 'major';
+    const pitch = mode === 'minor' ? key.slice(0, -1) : key;
+    return { pitchClass: PITCH_CLASSES.findIndex((name) => name === pitch), mode };
+}
+
 export type SampleAnalysis = {
     bpm?: Bpm;
     key?: MusicalKey;

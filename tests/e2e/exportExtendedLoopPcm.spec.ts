@@ -119,16 +119,16 @@ async function exportWav(page: Page, path: string): Promise<WavData> {
         await page.getByRole('menuitem', { name: /^Export Audio/ }).click();
         const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
         await expect(dialog).toBeVisible();
-        await expect(dialog.getByTestId('export-format-wav')).toHaveAttribute('aria-checked', 'true');
+        await expect(dialog.getByTestId('export-format-wav')).toBeChecked();
         for (const format of ['mp3', 'flac', 'ogg', 'opus']) {
-            await expect(dialog.getByTestId(`export-format-${format}`)).toHaveAttribute('aria-checked', 'false');
+            await expect(dialog.getByTestId(`export-format-${format}`)).not.toBeChecked();
         }
         const loop = dialog.getByRole('radio', { name: 'Loop region (beat 0.00 → 16.00)', exact: true });
         await loop.check();
         await expect(loop).toBeChecked();
-        await dialog.getByLabel('Output channels', { exact: true }).selectOption('2');
+        await dialog.getByRole('radio', { name: 'Stereo', exact: true }).check();
         for (const name of ['48.0k', '32-bit', 'As mixed', 'Off']) {
-            await dialog.getByRole('button', { name, exact: true }).click();
+            await dialog.getByRole('radio', { name, exact: true }).click();
         }
         await dialog.getByLabel('Auto-detect', { exact: true }).uncheck();
         await dialog.getByLabel('Tail seconds', { exact: true }).fill('0');

@@ -25,7 +25,8 @@ async function paintVisibleC4(page: Page): Promise<void> {
             throw new Error('Piano row or viewport has no bounds');
         }
         const center = row.y + row.height / 2;
-        if (center >= bounds.y && center <= bounds.y + bounds.height) {
+        // The top of the viewport holds the ruler.
+        if (center >= bounds.y + 18 && center <= bounds.y + bounds.height) {
             break;
         }
         const previous = await viewport.evaluate((element) => element.scrollTop);
