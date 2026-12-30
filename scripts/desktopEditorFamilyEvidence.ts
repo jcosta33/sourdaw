@@ -6,7 +6,7 @@ const DEVICE_ROUTES = [
     ['Grand Boule', 'instrument', 'Grand Boule', 'Grand Boule controls'],
     ['Dutch Oven', 'audio-effect', 'Dutch Oven', 'Decay'],
     ['Gluten', 'audio-effect', 'Gluten', 'Search Gluten presets'],
-    ['Bacteria', 'audio-effect', 'Bacteria', 'Search Bacteria presets'],
+    ['Bacteria', 'audio-effect', 'Bacteria', 'Input'],
     ['Grinder', 'audio-effect', 'Grinder', 'Search Grinder presets'],
     ['Proof', 'audio-effect', 'Proof', 'Mastering desk'],
     ['Scoring', 'audio-effect', 'Scoring', 'Concert A reference'],

@@ -72,6 +72,7 @@ describe('BacteriaPanel morph wiring', () => {
         bacteriaStore.set({ 'dev-1': makeState() });
         render(<BacteriaPanel deviceId="dev-1" />);
 
+        fireEvent.click(screen.getByRole('tab', { name: 'Motion' }));
         fireEvent.click(screen.getByText('morph pad'));
 
         expect(applyBacteriaMorphWithAudio).toHaveBeenCalledWith('dev-1', 0.25, 0.75);
@@ -82,6 +83,7 @@ describe('BacteriaPanel morph wiring', () => {
         bacteriaStore.set({ 'dev-1': makeState() });
         render(<BacteriaPanel deviceId="dev-1" />);
 
+        fireEvent.click(screen.getByRole('tab', { name: 'Motion' }));
         fireEvent.click(screen.getByRole('button', { name: 'Capture snapshot A' }));
         expect(captureBacteriaSnapshot).toHaveBeenLastCalledWith('dev-1', 0);
 
@@ -99,6 +101,7 @@ describe('BacteriaPanel morph wiring', () => {
         bacteriaStore.set({ 'dev-1': state });
         render(<BacteriaPanel deviceId="dev-1" />);
 
+        fireEvent.click(screen.getByRole('tab', { name: 'Motion' }));
         const populatedCapture = screen.getByRole('button', { name: 'Capture snapshot A' });
         const emptyCapture = screen.getByRole('button', { name: 'Capture snapshot B' });
         expect(populatedCapture).not.toHaveAttribute('aria-pressed');

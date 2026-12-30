@@ -75,11 +75,11 @@ function renderedControl(body: Locator, row: DeviceObservation): Locator {
         case 'Grand Boule':
             return body.getByRole('region', { name, exact: true });
         case 'Dutch Oven':
+        case 'Bacteria':
             return body.getByRole('slider', { name, exact: true });
         case 'Scoring':
         case 'Toaster':
         case 'Levain':
-        case 'Bacteria':
         case 'Grinder':
         case 'Gluten':
             return body.getByLabel(name, { exact: true });
