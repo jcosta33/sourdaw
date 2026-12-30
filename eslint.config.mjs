@@ -1,7 +1,7 @@
 /// <reference types="node" />
 /// <reference path="./scripts/types/eslint-plugin-promise.d.ts" />
 // @ts-check
-// Oxlint executes supported public JS plugins.
+// Oxlint executes supported public JS plugins in .oxlint-plugins.json.
 // These rules retain ESLint's parser services or core semantics.
 import { readFileSync } from 'node:fs';
 

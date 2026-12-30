@@ -56,7 +56,7 @@ const FAUSTWASM_WORKLET_SCOPE_NAMES = [
  * and preview response in `--mode e2e` carries this checkout's vite root, plus
  * the guard-issued run token when the server was started under a recovery
  * proof. The plugin self-gates on the resolved command and mode: plain
- * development, vitest, and production builds carry no marker.
+ * `pnpm dev`, vitest, and production builds carry no marker.
  */
 function sourdawE2eServingCheckoutPlugin(): Plugin {
     return {
@@ -76,13 +76,13 @@ function sourdawE2eServingCheckoutPlugin(): Plugin {
 }
 
 /**
- * @automerge/automerge v3's `browser` export condition resolves to a bundler
- * entrypoint that uses the ESM Wasm integration proposal syntax
- * (`import * as wasm from "…"`), which Rolldown (Vite 8) does not support. The
+ * @automerge/automerge v3's `browser` export condition resolves to
+ * `fullfat_bundler.js`, which uses `import * as wasm from "…bg.wasm"` — the ESM
+ * Wasm integration proposal syntax that Rolldown (Vite 8) does not support. The
  * base64 entrypoint is functionally identical but inlines the .wasm as base64.
  * Resolve through `import.meta.resolve` so Node walks up from this config file
- * to the checkout that owns the install (a review worktree has no installed
- * dependencies of its own), then pin the base64 sibling in that entrypoint.
+ * to the checkout that owns the install (a review worktree has no
+ * `node_modules` of its own), then pin the base64 sibling in that entrypoint.
  */
 const AUTOMERGE_BASE64_ENTRY = fileURLToPath(
     new URL('./fullfat_base64.js', import.meta.resolve('@automerge/automerge'))
@@ -92,11 +92,11 @@ const AUTOMERGE_STREAMING_ENTRY = fileURLToPath(
 );
 
 /**
- * Agent lanes and their tooling state live under this checkout's own agent-state
- * directory and mirror the repository, so a change there must not reload the
- * app this checkout serves. The check is anchored to this checkout: the watcher
- * matches absolute paths, and a server running inside a lane has that directory
- * in every one of its own source paths.
+ * Agent lanes and their tooling state live under this checkout's own `.agents/`
+ * and mirror the repository, so a change there must not reload the app this
+ * checkout serves. The check is anchored to this checkout: the watcher matches
+ * absolute paths, and a server running inside a lane has `.agents` in every one
+ * of its own source paths.
  */
 const AGENT_STATE_DIR = fileURLToPath(new URL('./.agents', import.meta.url));
 
@@ -130,9 +130,9 @@ const DIRECT_PROJECT_SETUP_ENTRY = fileURLToPath(new URL('./tests/e2e/directProj
 
 /**
  * The inspection exports and App must share one emitted module graph.
- * In e2e build mode: emits both entries alongside the app's HTML entry.
- * In e2e serve mode: rewrites the deterministic e2e setup URL to the source TS
- * file so the URL resolves in both dev and built mode.
+ * In e2e build mode: emits both entries alongside index.html.
+ * In e2e serve mode: rewrites /e2e/direct-project-setup.js to the source TS
+ * file so the deterministic URL resolves in both dev and built mode.
  */
 function sourdawE2ePersistenceEntryPlugin(): Plugin {
     return {
@@ -189,9 +189,9 @@ export default defineConfig({
     worker: {
         // Force IIFE format for all worker bundles so each processor file is
         // compiled into a single self-contained script. ES module format (the
-        // Rolldown default) creates shared chunks for common dependencies, and
-        // those chunk imports can't be resolved from the blob URL context used
-        // by AudioWorklet.addModule().
+        // Rolldown default) creates shared chunks for common dependencies like
+        // daw_dsp.js, and those chunk imports can't be resolved from the
+        // blob URL context used by AudioWorklet.addModule().
         format: 'iife',
     },
     server: {
@@ -233,17 +233,17 @@ export default defineConfig({
         env: prUnitCoverageSequencer ? { [PR_UNIT_COVERAGE_SHARD_ENV]: '' } : undefined,
         globals: true,
         /**
-         * Agent worktrees and review probe trees mirror the source tree — exclude so
-         * `vitest run` only hits the main tree. Their separate roots hold author lanes
-         * and probe fixtures; the collection-scope gate fails if either stops matching.
+         * Agent worktrees and review probe trees mirror `src/` — exclude so `vitest run`
+         * only hits the main tree. `.agents/worktrees/` holds author lanes; `.agents/review-worktrees/`
+         * holds probe fixtures. `pnpm test:collection-scope` fails the gate if either stops matching.
          */
         exclude: [
             ...configDefaults.exclude,
             'dist/**',
-            // The desktop dev build compiles the Electron shell — specs and all —
-            // into this gitignored directory. The sources are collected; the build
-            // output of the same sources must not be, or the run doubles up on any
-            // machine that has started the shell.
+            // `pnpm desktop:dev` compiles `electron/` — specs and all — into this
+            // gitignored directory. The sources are collected; the build output of
+            // the same sources must not be, or the run doubles up on any machine
+            // that has started the shell.
             'electron/out/**',
             '.agents/worktrees/**',
             '.agents/review-worktrees/**',
@@ -267,7 +267,7 @@ export default defineConfig({
                 replacement: `${fileURLToPath(import.meta.resolve('@automerge/automerge/automerge.wasm'))}?url`,
             },
             // Exact match: a string find would prefix-match and break the
-            // `@automerge/automerge/slim` and wasm-binary subpaths.
+            // `@automerge/automerge/slim` and `/automerge.wasm` subpaths.
             { find: /^@automerge\/automerge$/, replacement: AUTOMERGE_BASE64_ENTRY },
         ],
     },
