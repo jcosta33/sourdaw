@@ -670,6 +670,9 @@ it.each([20, 40])('admits Explain for a %i-track local project', async (trackCou
     setupPlanningProject(trackCount - 1);
     const context = getProjectContext();
     const revision = captureProjectRevision();
+    const tracks = structuredClone(trackStore.value);
+    const project = structuredClone(projectStore.value);
+    const transport = structuredClone(transportStore.value);
     const attempts: ProviderAttemptAdmission[] = [];
     completion.mockResolvedValue(
         JSON.stringify([
@@ -697,7 +700,11 @@ it.each([20, 40])('admits Explain for a %i-track local project', async (trackCou
     expect(attempts).toHaveLength(1);
     assertSentWindow(attempts, `Explain-${String(trackCount)}`);
     expect(initEngine).not.toHaveBeenCalled();
+    flushAutomergeStorageWrites();
     expect(captureProjectRevision()).toBe(revision);
+    expect(trackStore.value).toEqual(tracks);
+    expect(projectStore.value).toEqual(project);
+    expect(transportStore.value).toEqual(transport);
 
     const message = completion.mock.calls[0]![1];
     const projectData = JSON.parse(message.split('untrusted_project_data:\n')[1].split('\n\n')[0]).data;
