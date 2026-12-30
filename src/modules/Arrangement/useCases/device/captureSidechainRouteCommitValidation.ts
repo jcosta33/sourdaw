@@ -26,14 +26,9 @@ function readRawTrack(document: Readonly<Record<string, unknown>>, trackId: stri
     return owner;
 }
 
-function readRawTarget(document: Readonly<Record<string, unknown>>, route: SidechainRouteSnapshot) {
-    const target = readRawTrack(document, route.targetTrackId);
-    if (!target || !isRecord(document.tracks) || !Array.isArray(document.tracks.tracks)) {
-        return null;
-    }
-
+function readUniqueRawDevice(tracks: readonly unknown[], route: SidechainRouteSnapshot) {
     let device: Record<string, unknown> | null = null;
-    for (const track of document.tracks.tracks) {
+    for (const track of tracks) {
         if (!isRecord(track) || !Array.isArray(track.devices)) {
             continue;
         }
@@ -47,6 +42,20 @@ function readRawTarget(document: Readonly<Record<string, unknown>>, route: Sidec
             device = candidate;
         }
     }
+    return { device };
+}
+
+function readRawTarget(document: Readonly<Record<string, unknown>>, route: SidechainRouteSnapshot) {
+    const target = readRawTrack(document, route.targetTrackId);
+    if (!target || !isRecord(document.tracks) || !Array.isArray(document.tracks.tracks)) {
+        return null;
+    }
+
+    const owner = readUniqueRawDevice(document.tracks.tracks, route);
+    if (!owner) {
+        return null;
+    }
+    const device = owner.device;
 
     const trackObjectId = getObjectId(target);
     const deviceObjectId = device ? getObjectId(device) : null;

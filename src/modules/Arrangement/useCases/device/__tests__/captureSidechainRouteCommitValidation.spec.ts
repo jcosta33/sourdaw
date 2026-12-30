@@ -121,7 +121,7 @@ describe('stock sidechain target commit validation', () => {
     it('requires a lone Add to leave its exact route and live endpoints in the candidate', () => {
         const guard = captureSidechainRouteCommitValidation(ROUTE, undefined);
         const connected = candidate((draft) => {
-            draft.sidechainRoutes.routes.push({ ...ROUTE });
+            draft.sidechainRoutes.routes.push(ROUTE);
         });
         const missingSource = change(clone(connected), (draft) => {
             draft.tracks.tracks.splice(0, 1);
@@ -155,7 +155,7 @@ describe('stock sidechain target commit validation', () => {
         const guard = captureSidechainRouteCommitValidation(ROUTE, undefined);
         const connected = candidate((draft) => {
             target(draft).devices.push(device());
-            draft.sidechainRoutes.routes.push({ ...ROUTE });
+            draft.sidechainRoutes.routes.push(ROUTE);
         });
 
         expect(guard?.beforeCommit()).toBeNull();
@@ -184,7 +184,7 @@ describe('stock sidechain target commit validation', () => {
         });
         const guard = captureSidechainRouteCommitValidation(ROUTE, undefined);
         const connected = candidate((draft) => {
-            draft.sidechainRoutes.routes.push({ ...ROUTE });
+            draft.sidechainRoutes.routes.push(ROUTE);
         });
 
         expect(guard).toBeDefined();
@@ -197,7 +197,7 @@ describe('stock sidechain target commit validation', () => {
         const guard = captureSidechainRouteCommitValidation(ROUTE, undefined);
         const duplicated = candidate((draft) => {
             target(draft).devices.push(device());
-            draft.sidechainRoutes.routes.push({ ...ROUTE });
+            draft.sidechainRoutes.routes.push(ROUTE);
         });
 
         expect(guard?.validateDocument(duplicated)).toBe('The stock sidechain target changed before commit');
