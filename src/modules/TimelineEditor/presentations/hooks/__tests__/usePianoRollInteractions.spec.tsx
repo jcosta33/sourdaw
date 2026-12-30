@@ -983,7 +983,10 @@ describe('usePianoRollInteractions', () => {
         });
 
         it.each([
-            ['released on the ruler', (canvas: HTMLElement) => fireEvent.mouseUp(canvas, { clientX: 45, clientY: 270 })],
+            [
+                'released on the ruler',
+                (canvas: HTMLElement) => fireEvent.mouseUp(canvas, { clientX: 45, clientY: 270 }),
+            ],
             ['left', (canvas: HTMLElement) => fireEvent.mouseLeave(canvas, { clientX: 45, clientY: 270 })],
         ])('adds no note when a press just under the ruler is dragged up and %s', (_end, release) => {
             const viewport = document.createElement('div');
