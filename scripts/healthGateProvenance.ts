@@ -57,7 +57,7 @@ const DRAFT_SKIPPED_SCOPE_JOB_NAME = 'Plan required checks';
 const REAL_JOB_FAILURE_CONCLUSIONS = new Set(['failure', 'timed_out']);
 
 /**
- * Positively identifies the `Gate` deliver relies on: no commit status may claim the name, every
+ * Positively identifies the `Gate` delivery relies on: no commit status may claim the name, every
  * `Gate` check run must be a GitHub Actions job in a required-check workflow `pull_request` run for this
  * exact head, and the newest of them must be the succeeded `Gate` job of the newest run's latest
  * attempt. Check-run ids are allocated in increasing order, so the highest id is the newest run.
