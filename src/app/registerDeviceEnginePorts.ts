@@ -21,6 +21,7 @@ import {
     getFermenterFactoryPresets,
     mapFermenterParamToDspParam,
     mapFermenterPatchToDspPatch,
+    readFermenterAutomationParameterValues,
     readFermenterEngineParameterValues,
 } from '#/modules/Fermenter/useCases';
 import { glutenParameterPersistencePort } from '#/modules/Gluten/useCases';
@@ -205,7 +206,9 @@ export function registerDeviceEnginePorts(): void {
     registerAudioEngine(productionEngine);
     productionPorts ??= buildProductionPorts();
     nativeBodyVocabularyRegistry.configure(productionPorts.nativeBodyVocabularies);
-    engineParameterAdmissionRegistry.configure(productionPorts.engineParameterAdmissions);
+    engineParameterAdmissionRegistry.configure(productionPorts.engineParameterAdmissions, {
+        fermenter: readFermenterAutomationParameterValues,
+    });
     deviceRuntimeParameterWriters.configure(productionPorts.runtimeParameterWriters);
     deviceFactoryPresetSources.configure(productionPorts.factoryPresetSources);
     liveMidiProcessor.configure(productionPorts.liveMidiProcessor);
