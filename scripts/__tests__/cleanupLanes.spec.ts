@@ -300,8 +300,9 @@ describe('automatic lane cleanup', { timeout: 30_000 }, () => {
         const f = fixture();
         try {
             const seeded = seedProtectedReplacement(f);
+            const reconcile = () => reconcileCleanupRecord(f.port, seeded.key);
             expect(() =>
-                withCleanupLock(f.root, f.shell, () => reconcileCleanupRecord(f.port, seeded.key))
+                withCleanupLock(f.root, f.shell, reconcile)
             ).toThrow('cleanup worker is already running');
             expect(readCleanupRecords(f.root)[0]).toMatchObject({ status: 'protected' });
         } finally {
