@@ -3,6 +3,7 @@ use super::*;
 
 use symphonia::core::checksum::{Crc16Ansi, Crc8Ccitt, Md5};
 use symphonia::core::codecs::audio::{AudioCodecParameters, AudioDecoder, VerificationCheck};
+use symphonia::core::io::Monitor;
 use symphonia::core::packet::Packet;
 use symphonia::core::units::{Duration, Timestamp};
 
