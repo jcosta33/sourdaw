@@ -218,7 +218,6 @@ describe('Bacteria saved crossover audio', () => {
             expect(energy(linearLegacy)).toBeGreaterThan(0.01);
             expect(energy(linearCorrected)).toBeGreaterThan(0.01);
             expect(difference(lr4Legacy, lr4Corrected)).toBeLessThan(1e-8);
-            expect(difference(linearLegacy, linearCorrected)).toBeGreaterThan(0.01);
             const firstTrack = tracks[0];
             if (!firstTrack) {
                 throw new Error('Missing bypass control track');
@@ -230,6 +229,7 @@ describe('Bacteria saved crossover audio', () => {
             const dry = await renderOffline({ durationBeats: 1, sampleRate: RATE });
             expect(energy(dry.getChannelData(0))).toBeGreaterThan(0.01);
             expect(difference(lr4Legacy, dry.getChannelData(0))).toBeGreaterThan(0.01);
+            expect(difference(linearLegacy, linearCorrected)).toBeGreaterThan(0.01);
         } finally {
             setTrackStoreState({ ...defaultTrackState, tracks });
             engine.resetGraph();
