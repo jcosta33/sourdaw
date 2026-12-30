@@ -80,9 +80,7 @@ function clipStacksUnder(spans: readonly DrawnClipSpan[], left: number, right: n
             continue;
         }
         const middle = (from + to) / 2;
-        const stack = spans
-            .filter((span) => span.left <= middle && middle < span.right)
-            .map(({ color }) => color);
+        const stack = spans.filter((span) => span.left <= middle && middle < span.right).map(({ color }) => color);
         if (stack.length === 0) {
             continue;
         }

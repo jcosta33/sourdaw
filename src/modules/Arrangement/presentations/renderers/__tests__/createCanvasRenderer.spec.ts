@@ -14,7 +14,7 @@ import {
     type TimelineRenderModel,
     type TrackRenderModel,
 } from '../../../models/TimelineRenderModel';
-import { clipFade, clipInkVariant, CONTENT_SHARE_BEHIND_TAKE_NAME } from '../clipAppearance';
+import { clipColor, clipFade, clipInkVariant, CONTENT_SHARE_BEHIND_TAKE_NAME } from '../clipAppearance';
 import { type ClipCanvas, type ClipRow } from '../clipDrawingTypes';
 import { CLIP_LABEL_INSET_CSS_PX } from '../clipLabel';
 import { createCanvasRenderer } from '../createCanvasRenderer';
@@ -1170,11 +1170,7 @@ describe('createCanvasRenderer', () => {
                 for (const paint of [ink.bodyTop, ink.bodyBottom]) {
                     const body = over(paint.rgba, fade.body, lane);
                     bodies.push(body);
-                    outline.push(
-                        body,
-                        over(ink.content.rgba, fade.content, body),
-                        over(ink.content.rgba, 1, body)
-                    );
+                    outline.push(body, over(ink.content.rgba, fade.content, body), over(ink.content.rgba, 1, body));
                     underName.push(
                         body,
                         over(ink.content.rgba, fade.content * CONTENT_SHARE_BEHIND_TAKE_NAME, body),
@@ -1218,8 +1214,7 @@ describe('createCanvasRenderer', () => {
             const palette = readTimelinePalette();
             const line = borders[0]!;
             const fill = fills.find(
-                (entry) =>
-                    entry.h === 15 && entry.ink === palette.takeInk('#336699', [['#336699']], selected).fill.css
+                (entry) => entry.h === 15 && entry.ink === palette.takeInk('#336699', [['#336699']], selected).fill.css
             )!;
             const name = fillTextLog.find((entry) => entry.text === 'Take 0')!;
             expect(fill.alpha).toBe(selected ? 0.65 : 0.6);
@@ -1235,9 +1230,12 @@ describe('createCanvasRenderer', () => {
             const laneFilled = lanes.map((colour) => over(rgbaOf(fill.ink), fill.alpha, colour));
             // The chosen take's line is read on the clips and its own fill; another's on its own veil
             // and on the bare lane.
-            const lineGrounds = selected
-                ? [...ground.bodies, ...filled, ...lanes, ...laneFilled]
-                : [palette.lane.rgba, ...filled];
+            let lineGrounds: Rgba[];
+            if (selected) {
+                lineGrounds = [...ground.bodies, ...filled, ...lanes, ...laneFilled];
+            } else {
+                lineGrounds = [palette.lane.rgba, ...filled];
+            }
             const nameGrounds = [...ground.underName, ...lanes].map((colour) =>
                 over(rgbaOf(fill.ink), fill.alpha, colour)
             );
@@ -1298,9 +1296,12 @@ describe('createCanvasRenderer', () => {
                 const lanes = [palette.lane.rgba, palette.folderRow.rgba, palette.folderLane.rgba];
                 const filled = ground.outline.map((colour) => over(fillInk, fill.alpha, colour));
                 const laneFilled = lanes.map((colour) => over(fillInk, fill.alpha, colour));
-                const lineGrounds = selected
-                    ? [...ground.bodies, ...filled, ...lanes, ...laneFilled]
-                    : [palette.lane.rgba, ...filled];
+                let lineGrounds: Rgba[];
+                if (selected) {
+                    lineGrounds = [...ground.bodies, ...filled, ...lanes, ...laneFilled];
+                } else {
+                    lineGrounds = [palette.lane.rgba, ...filled];
+                }
                 const nameGrounds = [...ground.underName, ...lanes].map((behind) => over(fillInk, fill.alpha, behind));
 
                 for (const tint of tints) {
@@ -1310,6 +1311,71 @@ describe('createCanvasRenderer', () => {
                     }
                     for (const behind of nameGrounds) {
                         expect(contrast(rgbaOf(name.fillStyle), tint(behind))).toBeGreaterThanOrEqual(4.5);
+                    }
+                }
+            }
+        });
+
+        it('inks chosen and other takes over an empty-colour clip from the colour Canvas draws', () => {
+            const trackColor = theme === 'dark' ? '#000000' : '#ffffff';
+            const clip = () => createTestClip({ id: 'c', color: '', startBeat: 0, endBeat: 16 });
+            const painted = clipColor(clip(), '');
+            expect(painted).not.toBe(trackColor);
+            takeLaneMock.takeLanes = {
+                lanes: [
+                    { trackId: 'chosen', takes: [{ ...takes_of(1, true)[0]!, clipId: 'c' }], activeCompRegions: [] },
+                    {
+                        trackId: 'other',
+                        takes: [{ ...takes_of(1)[0]!, id: 'take-other', name: 'Take other', clipId: 'c' }],
+                        activeCompRegions: [],
+                    },
+                ],
+            };
+            const tracks = [
+                createTestTrack({ id: 'chosen', index: 0, color: trackColor, height: 64, clips: [clip()] }),
+                createTestTrack({ id: 'other', index: 1, color: trackColor, height: 64, clips: [clip()] }),
+            ];
+            const renderer = createCanvasRenderer(canvas);
+            renderer.resize(400, 200);
+            const { borders, fills } = recordTakes();
+
+            renderer.render(createTestModel({ tracks }));
+
+            const palette = readTimelinePalette();
+            const chosen = palette.takeInk(trackColor, [[painted]], true);
+            const other = palette.takeInk(trackColor, [[painted]], false);
+            const takeFills = fills.filter((entry) => entry.h === 15);
+            expect(borders.map((border) => border.ink)).toEqual([chosen.line.css, other.line.css]);
+            expect(takeFills.map(({ ink, alpha }) => ({ ink, alpha }))).toEqual([
+                { ink: chosen.fill.css, alpha: chosen.fillAlpha },
+                { ink: other.fill.css, alpha: other.fillAlpha },
+            ]);
+
+            const ground = clipGrounds(painted);
+            const lanes = [palette.lane.rgba, palette.folderRow.rgba, palette.folderLane.rgba];
+            const tints = [
+                (colour: Rgba) => colour,
+                (colour: Rgba) => over(palette.comp.rgba, COMP_REGION_ALPHA, colour),
+            ];
+            for (const [index, selected] of [
+                [0, true],
+                [1, false],
+            ] as const) {
+                const line = borders[index]!;
+                const fill = takeFills[index]!;
+                const fillInk = rgbaOf(fill.ink);
+                const filled = ground.outline.map((colour) => over(fillInk, fill.alpha, colour));
+                const laneFilled = lanes.map((colour) => over(fillInk, fill.alpha, colour));
+                let lineGrounds: Rgba[];
+                if (selected) {
+                    lineGrounds = [...ground.bodies, ...filled, ...lanes, ...laneFilled];
+                } else {
+                    lineGrounds = [palette.lane.rgba, ...filled];
+                }
+                for (const tint of tints) {
+                    for (const body of lineGrounds) {
+                        const drawnLine = over(rgbaOf(line.ink), line.alpha, body);
+                        expect(contrast(tint(drawnLine), tint(body))).toBeGreaterThanOrEqual(3);
                     }
                 }
             }

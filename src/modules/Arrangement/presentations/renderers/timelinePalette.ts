@@ -318,15 +318,14 @@ function createClipInkMixer(tokens: Tokens, settings: Theme): TimelinePalette['c
 
 /** The cached value for `key`, made and kept when it is not there yet. */
 function cacheValue<T>(cache: Map<string, T>, key: string, make: () => T): T {
-    const cached = cache.get(key);
-    if (cached !== undefined) {
-        return cached;
+    let value = cache.get(key);
+    if (value === undefined) {
+        value = make();
+        if (cache.size >= MAX_CACHED_CLIP_COLOURS) {
+            cache.clear();
+        }
+        cache.set(key, value);
     }
-    const value = make();
-    if (cache.size >= MAX_CACHED_CLIP_COLOURS) {
-        cache.clear();
-    }
-    cache.set(key, value);
     return value;
 }
 
@@ -360,18 +359,16 @@ type ClipPaint = { body: Rgba; bodyAlpha: number; content: Rgba; contentAlphas: 
 
 /** A clip colour's paints over one ground: its body alone, and each look with its content. */
 function clipPaints(color: string, level: number, thinned: boolean, sources: TakeSources): ClipPaint[] {
-    const { clipInk } = sources;
     return CLIP_VARIANTS.flatMap((variant) => {
-        const ink = clipInk(color, variant);
+        const ink = sources.clipInk(color, variant);
         return VARIANT_FADES[variant].flatMap((fade) => {
             const bodyAlpha = fade.body * (level > 0 ? OVERLAP_BODY_ALPHA : 1);
-            const share = thinned ? CONTENT_SHARE_BEHIND_TAKE_NAME : 1;
             const alphas = fade.content === 1 ? [1] : [fade.content, 1];
             return [ink.bodyTop, ink.bodyBottom].map((paint) => ({
                 body: paint.rgba,
                 bodyAlpha,
                 content: ink.content.rgba,
-                contentAlphas: alphas.map((alpha) => alpha * share),
+                contentAlphas: alphas.map((alpha) => alpha * (thinned ? CONTENT_SHARE_BEHIND_TAKE_NAME : 1)),
             }));
         });
     });
@@ -491,11 +488,11 @@ function takeGrounds(stacks: ClipStacks, sources: TakeSources): TakeGrounds {
         const parts = stacks.filter((stack) => stack.length > 0).map((stack) => {
             let bodies = boundsOfPoints([sources.tokens.lane.rgba]);
             let all = boundsOfPoints([sources.tokens.lane.rgba]);
-            stack.forEach((color, index) => {
+            for (const [index, color] of stack.entries()) {
                 const paints = clipPaints(color, index, false, sources);
                 bodies = boundsOfPoints(composePaints(corners(bodies), paints, true));
                 all = boundsOfPoints(composePaints(corners(all), paints, false));
-            });
+            }
             return { bodies, all };
         });
         return {
@@ -510,11 +507,11 @@ function takeGrounds(stacks: ClipStacks, sources: TakeSources): TakeGrounds {
     for (const stack of stacks) {
         let stackBodies = [sources.tokens.lane.rgba];
         let stackAll = [sources.tokens.lane.rgba];
-        stack.forEach((color, index) => {
+        for (const [index, color] of stack.entries()) {
             const paints = clipPaints(color, index, false, sources);
             stackBodies = composePaints(stackBodies, paints, true);
             stackAll = composePaints(stackAll, paints, false);
-        });
+        }
         bodies = bodies.concat(stackBodies);
         all = all.concat(stackAll);
     }
@@ -625,25 +622,29 @@ function createTakeInk(sources: TakeSources): TimelinePalette['takeInk'] {
         const own = takeGrounds(clipStacks, sources);
         if (!chosen) {
             const lane = tokens.lane.rgba;
-            const grounds = own.boxed
-                ? mergeBoxes(boundsOfPoints([lane]), overBox(lane, OTHER_TAKE_VEIL_ALPHA, own.all))
-                : [lane].concat(own.all.map((ground) => over(lane, OTHER_TAKE_VEIL_ALPHA, ground)));
+            let grounds: Grounds;
+            if (own.boxed) {
+                grounds = mergeBoxes(boundsOfPoints([lane]), overBox(lane, OTHER_TAKE_VEIL_ALPHA, own.all));
+            } else {
+                grounds = [lane].concat(own.all.map((ground) => over(lane, OTHER_TAKE_VEIL_ALPHA, ground)));
+            }
             const reads = lineReads(grounds, tokens);
             const grey = tokens.textSecondary.rgba;
-            const line =
-                (reads(grey) ? fadedTo(grey, lane, reads) : fallbackTakeLine(reads, grey, tokens)) ??
-                tokens.textPrimary.rgba;
-            return { fill: tokens.lane, fillAlpha: OTHER_TAKE_VEIL_ALPHA, line: inkOf(line) };
+            const ink = reads(grey) ? fadedTo(grey, lane, reads) : fallbackTakeLine(reads, grey, tokens);
+            return { fill: tokens.lane, fillAlpha: OTHER_TAKE_VEIL_ALPHA, line: inkOf(ink ?? tokens.textPrimary.rgba) };
         }
-        const nameGrounds: Grounds = Array.isArray(own.underName)
-            ? own.underName.concat(lanes)
-            : mergeBoxes(own.underName, boundsOfPoints(lanes));
+        const below = own.underName;
+        const nameGrounds = Array.isArray(below) ? below.concat(lanes) : mergeBoxes(below, boundsOfPoints(lanes));
         const accepts = (fill: Rgba): boolean =>
             nameReads(nameGrounds, fill, tokens) &&
             chosenTakeLine(chosenOutlineGrounds(own, fill, lanes), shown, tokens) !== null;
-        const moved = hasLightName(tokens)
-            ? (kept: number) => clampRgba(scaleLightness(shown, kept))
-            : (kept: number) => clampRgba(mixOklab(shown, kept, WHITE));
+        const lightName = hasLightName(tokens);
+        const moved = (kept: number): Rgba => {
+            if (lightName) {
+                return clampRgba(scaleLightness(shown, kept));
+            }
+            return clampRgba(mixOklab(shown, kept, WHITE));
+        };
         let kept = 1;
         let fill = shown;
         if (!nameReads(nameGrounds, fill, tokens)) {

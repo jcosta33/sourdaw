@@ -339,10 +339,10 @@ type TakeRow = Pick<LaidTakeLane, 'trackColor' | 'trackY' | 'trackHeight'> & { c
 /** Where one clip of a row is drawn across, in device px, in the row's draw order. */
 type DrawnClipSpan = { color: string; left: number; right: number };
 
-function drawnClipSpans(clips: readonly ClipRenderModel[], view: DeviceView, trackColor: string): DrawnClipSpan[] {
+function drawnClipSpans(clips: readonly ClipRenderModel[], view: DeviceView): DrawnClipSpan[] {
     const stacking = getRowStacking(clips);
     return clips.map((clip, index) => ({
-        color: clipColor(clip, trackColor),
+        color: clipColor(clip, ''),
         left: drawnClipLeft(clip.startBeat, view),
         right: drawnClipRight(clip, view, stacking?.[index]?.endCovered ?? false),
     }));
@@ -368,9 +368,7 @@ function clipStacksUnder(spans: readonly DrawnClipSpan[], left: number, right: n
             continue;
         }
         const middle = (from + to) / 2;
-        const stack = spans
-            .filter((span) => span.left <= middle && middle < span.right)
-            .map(({ color }) => color);
+        const stack = spans.filter((span) => span.left <= middle && middle < span.right).map(({ color }) => color);
         if (stack.length === 0) {
             continue;
         }
@@ -394,7 +392,7 @@ function layOutTakeLane(frame: CanvasFrame, lane: TakeLane, row: TakeRow): LaidT
     const scrolled = model.scrollY * dpr;
     const bounds = { laneBottom: (trackY + trackHeight) * dpr - scrolled, rowHeight };
     const named = takeNameShows(rowHeight);
-    const spans = drawnClipSpans(row.clips, view, row.trackColor);
+    const spans = drawnClipSpans(row.clips, view);
     const takes = lane.takes.map((take, index) => {
         const box = takeBox(take, view, bounds, index);
         const clipStacks = clipStacksUnder(spans, box.left, box.right);

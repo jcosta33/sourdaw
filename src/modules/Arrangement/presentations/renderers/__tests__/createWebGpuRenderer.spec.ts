@@ -3951,11 +3951,7 @@ describe('createWebGpuRenderer frame composition', () => {
                 for (const paint of [ink.bodyTop, ink.bodyBottom]) {
                     const body = over(paint.rgba, fade.body, lane);
                     bodies.push(body);
-                    outline.push(
-                        body,
-                        over(ink.content.rgba, fade.content, body),
-                        over(ink.content.rgba, 1, body)
-                    );
+                    outline.push(body, over(ink.content.rgba, fade.content, body), over(ink.content.rgba, 1, body));
                     underName.push(
                         body,
                         over(ink.content.rgba, fade.content * CONTENT_SHARE_BEHIND_TAKE_NAME, body),
@@ -4038,9 +4034,12 @@ describe('createWebGpuRenderer frame composition', () => {
                     const lanes = [palette.lane.rgba, palette.folderRow.rgba, palette.folderLane.rgba];
                     const filled = grounds.outline.map((ground) => over(fillInk, fill!.alpha, ground));
                     const laneFilled = lanes.map((lane) => over(fillInk, fill!.alpha, lane));
-                    const lineGrounds = selected
-                        ? [...grounds.bodies, ...filled, ...lanes, ...laneFilled]
-                        : [palette.lane.rgba, ...filled];
+                    let lineGrounds: Rgba[];
+                    if (selected) {
+                        lineGrounds = [...grounds.bodies, ...filled, ...lanes, ...laneFilled];
+                    } else {
+                        lineGrounds = [palette.lane.rgba, ...filled];
+                    }
                     const nameGrounds = [...grounds.underName, ...lanes].map((behind) =>
                         over(fillInk, fill!.alpha, behind)
                     );
