@@ -49,14 +49,14 @@ function findUndeclaredParameterIds(presets: readonly SoundPreset[]): string[] {
     return failures;
 }
 
-function makePresetFixture(id: string, device: DevicePreset): SoundPreset {
+function makePresetFixture(id: string, ...devices: DevicePreset[]): SoundPreset {
     return {
         id,
         name: id,
         category: 'fx',
         description: 'Synthetic fixture for the descriptor parameter guard',
         trackKind: 'midi',
-        devices: [device],
+        devices,
         tags: [],
         author: 'Fixture',
         isFactory: true,
@@ -203,6 +203,37 @@ describe('factory preset parameter descriptor guard', () => {
             'reverb-macro / Reverb (builtin-reverb) / macro0',
         ]);
     });
+
+    it('reports an undeclared parameter id on a later device of a multi-device preset', () => {
+        const preset = makePresetFixture(
+            'multi-device',
+            {
+                type: 'builtin-reverb',
+                name: 'First Reverb',
+                parameterValues: { 'rev-decay': 2 },
+            },
+            {
+                type: 'builtin-reverb',
+                name: 'Second Reverb',
+                parameterValues: { 'rev-decay': 2, 'rev-decayy': 2 },
+            }
+        );
+
+        expect(findUndeclaredParameterIds([preset])).toEqual([
+            'multi-device / Second Reverb (builtin-reverb) / rev-decayy',
+        ]);
+    });
+
+    it('resolves a legacy device type through getPluginById', () => {
+        const preset = makePresetFixture('legacy-drum-kit', {
+            type: 'drum-kit',
+            name: 'Legacy Drum Kit',
+            parameterValues: { level: 0.8, kit: 0 },
+        });
+
+        expect(getPluginById('drum-kit')).toBeDefined();
+        expect(findUndeclaredParameterIds([preset])).toEqual(['legacy-drum-kit / Legacy Drum Kit (drum-kit) / kit']);
+    });
 });
 
 describe('getFactoryPresets platform cache', () => {
@@ -244,7 +275,7 @@ describe('getFactoryPresets platform cache', () => {
         expect(webPresets.every(({ id }) => nativePresetIds.includes(id))).toBe(true);
     });
 
-    it('stores only descriptor-declared parameter ids, except the Fermenter owner-read macro slots, across the factory catalogue', async () => {
+    it('keeps factory preset parameter ids declared or in the named Fermenter owner-read macro set', async () => {
         const { getFactoryPresets: freshGetFactoryPresets } = await import('../soundPresetLibrary');
         const { registerDeviceEnginePorts: registerFreshDeviceEnginePorts } =
             await import('#/app/registerDeviceEnginePorts');
