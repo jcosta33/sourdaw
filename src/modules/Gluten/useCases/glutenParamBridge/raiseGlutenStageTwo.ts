@@ -6,8 +6,8 @@ import { GLUTEN_PARAM_IDS } from '../../models/GlutenParamIds';
 import { type GlutenTopology } from '../../models/GlutenPatch';
 import { getGlutenState, setGlutenParam } from '../../stores/glutenStore';
 
-import { bridgeDeps, paramBatcher, TOPOLOGY_INDEX } from './helpers';
 import { glutenPreviewLedger } from './glutenParamPreviewLedger';
+import { bridgeDeps, paramBatcher, TOPOLOGY_INDEX } from './helpers';
 
 /**
  * Bring the second stage in: its type and its full amount, as one edit that one undo takes back. Both go
