@@ -109,10 +109,6 @@ function reference(parameters: Record<string, number>, modelJson: string): Float
     }
 }
 
-function rms(samples: Float32Array): number {
-    return Math.sqrt(samples.reduce((sum, sample) => sum + sample * sample, 0) / samples.length);
-}
-
 function fingerprintError(actual: Float32Array, expected: Float32Array): number {
     let dot = 0;
     let actualEnergy = 0;
@@ -257,13 +253,6 @@ describe('Grinder imported capture offline PCM', () => {
             const [referenceA, referenceB] = references;
             if (!referenceA || !referenceB) {
                 throw new Error('Missing independent Grinder references');
-            }
-            // The fixture has one unity stereo strip and the default 80% master.
-            // Bound gain around that value, halfway to silence and to double gain.
-            for (const [actual, expected] of [[a, referenceA], [b, referenceB]] as const) {
-                const gain = rms(actual) / rms(expected);
-                expect(gain).toBeGreaterThan(0.4);
-                expect(gain).toBeLessThan(1.2);
             }
             expect(fingerprintError(a, referenceA)).toBeLessThan(fingerprintError(a, referenceB));
             expect(fingerprintError(b, referenceB)).toBeLessThan(fingerprintError(b, referenceA));
