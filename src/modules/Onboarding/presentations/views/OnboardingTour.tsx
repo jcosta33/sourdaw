@@ -396,10 +396,9 @@ export const OnboardingTour = (): ReactElement | null => {
                     </p>
                     <Button
                         variant="bare"
-                        size="bare"
                         type="button"
                         onClick={dismissOnboardingTour}
-                        className="h-6 text-xs text-text-tertiary hover:text-text-primary"
+                        className="-mr-3.5 text-text-tertiary hover:text-text-primary"
                     >
                         Skip tour
                     </Button>

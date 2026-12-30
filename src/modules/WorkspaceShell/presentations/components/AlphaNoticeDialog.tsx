@@ -40,7 +40,7 @@ export const AlphaNoticeDialog = ({ open, onOpenChange }: AlphaNoticeDialogProps
                     variant="primary"
                     type="button"
                     fullWidth
-                    className="mt-6 h-10"
+                    className="mt-6"
                     onClick={() => {
                         onOpenChange(false);
                     }}

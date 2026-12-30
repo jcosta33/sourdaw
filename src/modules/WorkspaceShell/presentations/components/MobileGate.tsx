@@ -55,12 +55,12 @@ export const MobileGate = ({ children }: MobileGateProps): ReactElement => {
                         track.
                     </p>
                     <div className="mt-5.5 grid w-full grid-cols-2 gap-2">
-                        <Button asChild className="h-11">
+                        <Button asChild>
                             <a href={PROJECT_LINKS.discussions} target="_blank" rel="noopener noreferrer">
                                 Discussions
                             </a>
                         </Button>
-                        <Button asChild className="h-11">
+                        <Button asChild>
                             <a href={PROJECT_LINKS.bugReport} target="_blank" rel="noopener noreferrer">
                                 Report a bug
                             </a>
