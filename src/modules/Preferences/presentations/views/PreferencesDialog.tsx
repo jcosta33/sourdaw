@@ -16,6 +16,7 @@ import { cn } from '#/utils/Styles/cn';
 import { type PreferencesSection } from '../../events/PreferencesEvents';
 import { defaultPreferences, type Preferences } from '../../models/Preferences';
 import { preferencesStore } from '../../stores/preferencesStore';
+import { AUDIO_PROCESSING_PROFILE_GUIDANCE } from '../../useCases/audioProcessingProfileGuidance';
 import { resetPreferences } from '../../useCases/resetPreferences';
 import { SHORTCUT_PREFERENCES_LABELS } from '../../useCases/shortcutPreferencesLabels';
 import { updatePreferences } from '../../useCases/updatePreferences';
@@ -60,7 +61,7 @@ const NAV_ITEMS: NavItem[] = [
     { id: 'layout', label: 'Layout', icon: <LayoutTemplate className="size-3.5" /> },
     { id: 'audio', label: 'Audio', icon: <AudioLines className="size-3.5" /> },
     { id: 'midi', label: 'MIDI', icon: <KeyboardMusic className="size-3.5" /> },
-    { id: 'performance', label: 'Performance', icon: <Cpu className="size-3.5" /> },
+    { id: 'performance', label: AUDIO_PROCESSING_PROFILE_GUIDANCE.section, icon: <Cpu className="size-3.5" /> },
     { id: 'ai', label: 'AI', icon: <Sparkles className="size-3.5" /> },
     { id: 'shortcuts', label: SHORTCUT_PREFERENCES_LABELS.section, icon: <Keyboard className="size-3.5" /> },
 ];
