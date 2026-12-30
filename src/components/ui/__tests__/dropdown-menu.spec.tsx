@@ -93,6 +93,23 @@ describe('DropdownMenu', () => {
         expect(item.querySelector('svg')).toHaveClass('icon-dot');
     });
 
+    it('draws the tick of a checked item with no lit colour', async () => {
+        render(
+            <DropdownMenu open>
+                <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+                <DropdownMenuContent>
+                    <DropdownMenuCheckboxItem checked>Chosen</DropdownMenuCheckboxItem>
+                </DropdownMenuContent>
+            </DropdownMenu>
+        );
+
+        const item = await screen.findByRole('menuitemcheckbox', { name: 'Chosen' });
+
+        expect(item.querySelector('svg')).toBeInTheDocument();
+        expect(item).not.toHaveClass('text-lit');
+        expect(item.querySelector('.text-lit')).toBeNull();
+    });
+
     it('keeps a checked disabled checkbox at its value colour, and an unchecked one unavailable', async () => {
         render(
             <DropdownMenu open>

@@ -53,7 +53,8 @@ export const BipolarSlider = ({
     };
     // A modifier click resets to the default as one complete edit.
     const handleResetPointerDown = (event: PointerEvent<HTMLDivElement>): void => {
-        if (!event.metaKey && !event.ctrlKey) {
+        // A press inside the typed-value box belongs to the text there.
+        if ((!event.metaKey && !event.ctrlKey) || event.target instanceof HTMLInputElement) {
             return;
         }
         event.preventDefault();
