@@ -71,6 +71,21 @@ describe('BacteriaPanel', () => {
         expect(tab('Signal')).toHaveFocus();
     });
 
+    it('opens a newly chosen tab at its top and leaves the chosen one where it was', () => {
+        render(<BacteriaPanel deviceId="dev-1" />);
+        const controls = screen.getByRole('region', { name: 'Bacteria controls' });
+        controls.scrollTop = 120;
+
+        fireEvent.click(tab('Signal'));
+
+        expect(controls.scrollTop).toBe(120);
+
+        fireEvent.click(tab('Motion'));
+
+        expect(screen.getByRole('region', { name: 'Bacteria controls' })).toBe(controls);
+        expect(controls.scrollTop).toBe(0);
+    });
+
     it('preserves Band 6 and Body across the tabs', () => {
         bacteriaStore.set({
             'dev-1': {

@@ -1,4 +1,4 @@
-import { type ReactElement, useId, useState } from 'react';
+import { type ReactElement, useId, useRef, useState } from 'react';
 
 import { getDawTabId } from '#/components/daw/DawTabStrip';
 import { Stack } from '#/components/layout';
@@ -24,7 +24,16 @@ export const BacteriaPanel = ({ deviceId }: { deviceId: string }): ReactElement 
     const [section, setSection] = useState<BacteriaSection>('Signal');
     const tabsId = useId();
     const panelId = useId();
+    const controlsRef = useRef<HTMLElement>(null);
     const SectionContent = SECTION_CONTENT[section];
+
+    // The sections share one scroller, so a newly chosen one would otherwise open where the last was left.
+    const selectSection = (next: BacteriaSection): void => {
+        if (next !== section && controlsRef.current) {
+            controlsRef.current.scrollTop = 0;
+        }
+        setSection(next);
+    };
 
     return (
         <div className="flex h-full min-h-0 min-w-0 flex-col">
@@ -33,9 +42,10 @@ export const BacteriaPanel = ({ deviceId }: { deviceId: string }): ReactElement 
                 section={section}
                 tabsId={tabsId}
                 panelId={panelId}
-                onSelectSection={setSection}
+                onSelectSection={selectSection}
             />
             <Stack
+                ref={controlsRef}
                 as="section"
                 aria-label="Bacteria controls"
                 tabIndex={0}

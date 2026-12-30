@@ -291,6 +291,21 @@ describe('Bacteria factory preset history', () => {
         expect(getBacteriaState(DEVICE).patch.name).toBe('Init');
     });
 
+    it('loads the previous preset, not the next one, from the Previous preset key', async () => {
+        render(<BacteriaPanel deviceId={DEVICE} />);
+        const next = screen.getByRole('button', { name: 'Next preset' });
+
+        fireEvent.click(next);
+        await waitFor(() => expect(getBacteriaState(DEVICE).patch.name).toBe('Warm Tape'));
+        fireEvent.click(next);
+        await waitFor(() => expect(getBacteriaState(DEVICE).patch.name).toBe('Tube Crunch'));
+
+        fireEvent.click(screen.getByRole('button', { name: 'Previous preset' }));
+
+        await waitFor(() => expect(getBacteriaState(DEVICE).patch.name).toBe('Warm Tape'));
+        expect(undoDepth()).toBe(3);
+    });
+
     it('writes Bypass once each way and, as before, adds no undo step', async () => {
         render(<BacteriaPanel deviceId={DEVICE} />);
         const bypass = screen.getByRole('button', { name: 'Bypass' });

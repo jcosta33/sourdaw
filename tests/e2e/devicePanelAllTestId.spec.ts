@@ -203,6 +203,14 @@ test.describe('All device panels — open, verify, close', () => {
             'aria-description',
             'Populated; capturing overwrites the stored snapshot'
         );
+        // The tabs wrap inside the short title row here, so take the keyboard route to the other one.
+        await motion.focus();
+        await page.keyboard.press('ArrowLeft');
+        const signal = dialog.getByRole('tab', { name: 'Signal', exact: true });
+        await expect(signal).toBeFocused();
+        await page.keyboard.press('Enter');
+        await expect(signal).toHaveAttribute('aria-selected', 'true');
+        await expect.poll(() => controls.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
         await closePanel(page, 'Bacteria');
     });
 
