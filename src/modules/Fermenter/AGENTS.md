@@ -8,7 +8,7 @@ Public surface: `useCases/index.ts`, `stores/index.ts`, `presentations/views/ind
 
 ## Key Subsystems
 
-- **Patch Model** (`models/FermenterPatch.ts`): Patch state spanning 7 oscillator engines, 6 filter models (SVF, Moog, Diode, Formant, MS-20, SEM), modulation matrix routings, envelopes, LFOs, and per-voice FX.
+- **Patch Model** (`models/FermenterPatch.ts`): Patch state spanning 7 oscillator engines, 6 filter models (SVF, Moog, Diode, Formant, MS-20, SEM), modulation matrix routings, envelopes, LFOs, and per-voice FX. `models/FermenterParams.ts` holds each parameter's range, default and label.
 - **Param Bridge** (`useCases/fermenterParamBridge/`): Descriptor-to-DSP parameter name mapping (`mapFermenterParamToDspParam`) and audio engine patch push (`loadFermenterPatchWithAudio`).
 - **Preset Morphing** (`useCases/presetMorph/`): Bilinear and linear interpolation (`lerpPatch`, `bilinearPatch`) for XY morph pads.
 - **User Patches** (`useCases/user-patches/`, `repositories/user-patches/`): Local storage persistence for user-defined sound designs.

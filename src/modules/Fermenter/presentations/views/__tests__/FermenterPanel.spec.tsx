@@ -1,8 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest';
 
-import { DEFAULT_PATCH } from '../../../models/FermenterPatch';
+import { DevicePanelHeaderProvider } from '#/components/daw/DevicePanelHeader';
+
+import { DEFAULT_PATCH, MACRO_LABELS } from '../../../models/FermenterPatch';
 import { acquireFermenterTelemetry } from '../../../stores/fermenterTelemetryStore';
 import { FermenterPanel, randomizePatch } from '../FermenterPanel';
 
@@ -11,12 +13,16 @@ const presetBrowserMock = vi.hoisted(() =>
         ({
             userPatches,
             onLoadPreset,
+            closeKey,
         }: {
             userPatches: Array<{ id: string; name: string; patch?: unknown }>;
             onLoadPreset: (presetId: string) => void;
+            closeKey?: import('react').ReactNode;
         }) => (
             <div data-testid="preset-browser">
                 {JSON.stringify(userPatches)}
+                <input aria-label="Stand-in preset search" />
+                {closeKey}
                 <button type="button" onClick={() => onLoadPreset('fermenter-init')}>
                     Load Init
                 </button>
@@ -75,6 +81,14 @@ vi.mock('#/infra/store/useStoreSelector', async (importOriginal) => {
     };
 });
 
+// The Spectrum tab asks the engine for its sample rate and the device's output, and no engine is composed here.
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
+    getAudioSampleRate: () => 48_000,
+    isEngineAudioAvailable: () => true,
+    getDeviceOutputNode: () => null,
+}));
+
 vi.mock('../../components/PresetBrowser', () => ({
     PresetBrowser: presetBrowserMock,
 }));
@@ -129,6 +143,32 @@ function renderPanel(deviceId = 'fermenter-1') {
     );
 }
 
+/** Draws the panel into a window's tab row, under the name the window gives that row, and returns the row. */
+function renderPanelWithTabRow(): HTMLElement {
+    const hosts = {
+        preset: document.createElement('div'),
+        actions: document.createElement('div'),
+        tabs: document.createElement('div'),
+    };
+    hosts.tabs.dataset.testid = 'floating-device-panel-tabs';
+    document.body.append(hosts.preset, hosts.actions, hosts.tabs);
+    onTestFinished(() => {
+        for (const host of Object.values(hosts)) {
+            host.remove();
+        }
+    });
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+        <QueryClientProvider client={client}>
+            <DevicePanelHeaderProvider hosts={hosts}>
+                <FermenterPanel deviceId="fermenter-1" />
+            </DevicePanelHeaderProvider>
+        </QueryClientProvider>
+    );
+    return screen.getByTestId('floating-device-panel-tabs');
+}
+
 function renderSameAndDistinctPanels() {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     return render(
@@ -161,6 +201,8 @@ describe('FermenterPanel', () => {
         vi.clearAllMocks();
         window.localStorage.clear();
         storeState.value = makeState();
+        // jsdom has no scrolling; opening the preset list scrolls it into view.
+        Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
     });
 
     describe('randomizePatch', () => {
@@ -198,8 +240,38 @@ describe('FermenterPanel', () => {
         it('shows the project patch selected layer in the oscillator context', () => {
             storeState.value = makeState({ activeLayer: 1, numLayers: 1 });
             renderPanel();
-            expect(screen.getByText('Layer 2 edit target · inactive')).toBeInTheDocument();
+            const layerTwo = within(screen.getByRole('group', { name: 'Layer' })).getByRole('button', {
+                name: 'Layer 2',
+            });
+            expect(layerTwo).toHaveAttribute('aria-pressed', 'true');
+            expect(layerTwo).toHaveAttribute('aria-disabled', 'true');
             expect(screen.getByText('Patch settings may differ from individual layers')).toBeInTheDocument();
+        });
+
+        it('presses and names the layer the engine edits for a fractional activeLayer', () => {
+            storeState.value = makeState({ numLayers: 2, activeLayer: 1.7 });
+            const { container } = renderPanel();
+
+            const rowKeys = within(screen.getByRole('group', { name: 'Layer' }));
+            expect(rowKeys.getByRole('button', { name: 'Layer 2' })).toHaveAttribute('aria-pressed', 'true');
+            const display = container.querySelector<HTMLElement>('[data-oscillator-display]');
+            expect(within(display!).getByText('Layer 2')).toBeInTheDocument();
+
+            fireEvent.click(screen.getByRole('tab', { name: 'Layers' }));
+            const stack = within(screen.getByRole('tabpanel', { name: 'Layers' }));
+            expect(stack.getByRole('button', { name: /^Layer 2/u })).toHaveAttribute('aria-pressed', 'true');
+        });
+
+        it('fills the Layers tab with the chosen layer’s picture, which has no keys', () => {
+            storeState.value = makeState({ numLayers: 2, activeLayer: 1 });
+            renderPanel();
+            fireEvent.click(screen.getByRole('tab', { name: 'Layers' }));
+            const panel = screen.getByRole('tabpanel', { name: 'Layers' });
+            const display = panel.querySelector<HTMLElement>('[data-oscillator-display]');
+
+            expect(within(display!).getByText('Layer 2')).toBeInTheDocument();
+            expect(within(display!).queryByRole('button')).not.toBeInTheDocument();
+            expect(panel).toHaveClass('flex', 'flex-1', 'flex-col');
         });
 
         it('shows the filter controls when the Filter tab is clicked', () => {
@@ -251,25 +323,27 @@ describe('FermenterPanel', () => {
             renderPanel();
             fireEvent.click(screen.getByRole('tab', { name: /envelopes/i }));
             expect(
-                within(screen.getByRole('tabpanel', { name: 'Envelopes' })).getByRole('button', { name: 'AMP' })
+                within(screen.getByRole('tabpanel', { name: 'Envelopes' })).getByRole('button', { name: 'Amp' })
             ).toBeInTheDocument();
         });
 
         it('shows the modulation controls when the Modulation tab is clicked', () => {
             renderPanel();
             fireEvent.click(screen.getByRole('tab', { name: /modulation/i }));
+            const panel = within(screen.getByRole('tabpanel', { name: 'Modulation' }));
+            expect(panel.getByRole('img', { name: /^Contour:/u })).toBeInTheDocument();
             expect(
-                within(screen.getByRole('tabpanel', { name: 'Modulation' })).getByRole('slider', {
-                    name: 'MSEG to filter',
-                })
-            ).toBeInTheDocument();
+                within(panel.getByRole('group', { name: 'Contour' })).getByTestId('midi-learn-knob')
+            ).toHaveAttribute('data-paramid', 'msegToFilter');
         });
 
         it('shows the effect controls when the Effects tab is clicked', () => {
             renderPanel();
             fireEvent.click(screen.getByRole('tab', { name: /effects/i }));
             expect(
-                within(screen.getByRole('tabpanel', { name: 'Effects' })).getByRole('button', { name: 'Dist' })
+                within(screen.getByRole('tabpanel', { name: 'Effects' })).getByRole('button', {
+                    name: 'Distortion, Off',
+                })
             ).toBeInTheDocument();
         });
 
@@ -291,10 +365,10 @@ describe('FermenterPanel', () => {
                     return within(screen.getByRole('tabpanel', { name }));
                 }
 
-                expect(openTask('Layers').getByRole('button', { name: 'Increase layer count' })).toBeInTheDocument();
-                expect(openTask('Signal Flow').getByText(/Signal flow/i)).toBeInTheDocument();
-                expect(openTask('Scene Morph').getByText('Scene morph')).toBeInTheDocument();
-                expect(openTask('Spectrum').getByRole('img', { name: 'Spectrum analyzer' })).toBeInTheDocument();
+                expect(openTask('Layers').getByRole('button', { name: 'Add layer' })).toBeInTheDocument();
+                expect(openTask('Signal Flow').getByRole('group', { name: 'Signal flow' })).toBeInTheDocument();
+                expect(openTask('Scene Morph').getByRole('group', { name: 'Scene morph' })).toBeInTheDocument();
+                expect(openTask('Spectrum').getByRole('img', { name: 'Spectrum, no sound' })).toBeInTheDocument();
 
                 expect({
                     params: setFermenterParamWithAudioMock.mock.calls.length,
@@ -522,21 +596,42 @@ describe('FermenterPanel', () => {
             expectRouted('lfoFilterAmount', 1.3);
         });
 
-        it('renders the portamento slider and its zero-state readout', () => {
+        it('renders the portamento knob and its zero-state readout', () => {
             storeState.value = makeState({ portamentoTime: 0 });
             renderPanel();
             fireEvent.click(screen.getByRole('tab', { name: /modulation/i }));
-            // The Slider has an accessible name via aria-label.
-            expect(screen.getByLabelText('Portamento time')).toBeInTheDocument();
-            // portamentoTime 0 → "Off" readout (the falsy branch of the ternary).
+            expect(within(screen.getByRole('group', { name: 'Glide' })).getByTestId('midi-learn-knob')).toHaveAttribute(
+                'data-paramid',
+                'portamentoTime'
+            );
             expect(screen.getByText('Off')).toBeInTheDocument();
         });
 
+        it('routes the modulation knobs and glide keys to their param keys', () => {
+            renderPanel();
+            fireEvent.click(screen.getByRole('tab', { name: /modulation/i }));
+            const emitted = [
+                ['msegToFilter', 1],
+                ['seqRate', 5],
+                ['seqToPitch', 1],
+                ['chaosAmount', 1],
+                ['chaosSpeed', 2],
+                ['oscDrift', 1],
+                ['portamentoTime', 1],
+            ] as const;
+            for (const [paramId, value] of emitted) {
+                clickKnobByParamId(paramId);
+                expectRouted(paramId, value);
+            }
+            fireEvent.click(screen.getByRole('button', { name: 'Legato' }));
+            const legato = setFermenterParamWithAudioMock.mock.calls.find(([, key]) => key === 'portamentoMode');
+            expect(legato?.slice(0, 3)).toEqual(['fermenter-1', 'portamentoMode', 1]);
+        });
+
         it('routes the unison section knobs (engine 0 default) to their param keys', () => {
-            // oscEngine 0 → renderEngineControls falls through to UnisonSection.
+            // oscEngine 0 has no controls of its own, so the source row shows its Unison group.
             storeState.value = makeState({ oscEngine: 0, unisonVoices: 2, unisonDetune: 0.1, unisonSpread: 0.5 });
             renderPanel();
-            // Unison section renders in the oscillator section's engine-controls pane.
             for (const paramId of ['unisonVoices', 'unisonDetune', 'unisonSpread']) {
                 clickKnobByParamId(paramId);
             }
@@ -563,10 +658,10 @@ describe('FermenterPanel', () => {
         it('routes the filter model + mode chip selections to filterModel/filterMode', () => {
             renderPanel();
             fireEvent.click(screen.getAllByRole('tab', { name: /^Filter$/ })[0]!);
-            // FILTER_MODE_NAMES[2] = 'Band Pass' (rendered as a chip).
-            fireEvent.click(screen.getByText('Band Pass'));
+            // FILTER_MODE_NAMES[2] = 'Band Pass', the key's accessible name.
+            fireEvent.click(screen.getByRole('button', { name: 'Band Pass' }));
             // FILTER_MODEL_NAMES[1] = 'Moog (Warm)'.
-            fireEvent.click(screen.getByText('Moog (Warm)'));
+            fireEvent.click(screen.getByRole('button', { name: 'Moog (Warm)' }));
             expect(selectFermenterFilterChoiceMock.mock.calls).toEqual([
                 ['fermenter-1', 'filterMode', 2],
                 ['fermenter-1', 'filterModel', 1],
@@ -588,8 +683,8 @@ describe('FermenterPanel', () => {
             storeState.value = makeState({ lfoShape: 0 });
             renderPanel();
             fireEvent.click(screen.getByRole('tab', { name: /envelopes/i }));
-            // LFO_SHAPE_NAMES sliced to 3 chars: 'Sin','Tri','Saw','Squ'. Click 'Tri' (index 1).
-            fireEvent.click(screen.getByText('Tri'));
+            // LFO_SHAPE_NAMES[1] = 'Triangle'.
+            fireEvent.click(screen.getByRole('button', { name: 'Triangle' }));
             expectRouted('lfoShape', 1);
         });
     });
@@ -599,8 +694,8 @@ describe('FermenterPanel', () => {
             storeState.value = makeState({ numLayers: 2, activeLayer: 0 });
             renderPanel();
             fireEvent.click(screen.getByRole('tab', { name: 'Layers' }));
-            // Click the "+" button to increment numLayers (2 → 3).
-            const plusBtn = screen.getByRole('button', { name: 'Increase layer count' });
+            // Click "Add layer" to increment numLayers (2 → 3).
+            const plusBtn = screen.getByRole('button', { name: 'Add layer' });
             fireEvent.click(plusBtn);
             expectRouted('numLayers', 3);
             // Click "Layer 2" to set activeLayer.
@@ -612,7 +707,9 @@ describe('FermenterPanel', () => {
             renderPanel();
             fireEvent.click(screen.getByRole('tab', { name: 'Signal Flow' }));
             expect(
-                within(screen.getByRole('tabpanel', { name: 'Signal Flow' })).getByText(/Signal flow/i)
+                within(screen.getByRole('tabpanel', { name: 'Signal Flow' })).getByRole('group', {
+                    name: 'Signal flow',
+                })
             ).toBeInTheDocument();
         });
 
@@ -621,15 +718,50 @@ describe('FermenterPanel', () => {
             fireEvent.click(screen.getByRole('tab', { name: 'Signal Flow' }));
 
             const flowPanel = screen.getByRole('tabpanel', { name: 'Signal Flow' });
-            const canvas = flowPanel.querySelector('canvas');
-            if (!canvas) {
-                throw new Error('Signal Flow canvas did not mount');
-            }
-            fireEvent.click(canvas, { clientX: 55, clientY: 24 });
+            fireEvent.click(within(flowPanel).getByRole('button', { name: /^Oscillator,/ }));
 
             const oscillator = screen.getByRole('tab', { name: 'Oscillator' });
             expect(oscillator).toHaveFocus();
             expect(screen.getByRole('tabpanel', { name: 'Oscillator' })).toBeInTheDocument();
+        });
+
+        function openFromFlow(stage: RegExp): void {
+            fireEvent.click(screen.getByRole('tab', { name: 'Signal Flow' }));
+            fireEvent.click(
+                within(screen.getByRole('tabpanel', { name: 'Signal Flow' })).getByRole('button', { name: stage })
+            );
+        }
+
+        const chainKey = (name: RegExp) =>
+            within(screen.getByRole('group', { name: 'Effect chain' })).getByRole('button', { name });
+
+        it('focuses the Filter tab after its stage is opened', () => {
+            renderPanel();
+            openFromFlow(/^Filter,/);
+
+            expect(screen.getByRole('tab', { name: 'Filter' })).toHaveFocus();
+        });
+
+        it.each([
+            ['Voice', /^Voice,/],
+            ['Reverb', /^Reverb,/],
+            ['Output', /^Output,/],
+        ])('opens Effects with %s chosen and focused from its stage', (_name, stage) => {
+            renderPanel();
+            openFromFlow(stage);
+
+            expect(screen.getByRole('tab', { name: 'Effects' })).toHaveAttribute('aria-selected', 'true');
+            expect(chainKey(stage)).toHaveAttribute('aria-pressed', 'true');
+            expect(chainKey(stage)).toHaveFocus();
+        });
+
+        it('opens Effects on Distortion again from its own tab after a stage opened another effect', () => {
+            renderPanel();
+            openFromFlow(/^Reverb,/);
+            fireEvent.click(screen.getByRole('tab', { name: 'Signal Flow' }));
+            fireEvent.click(screen.getByRole('tab', { name: 'Effects' }));
+
+            expect(chainKey(/^Distortion,/)).toHaveAttribute('aria-pressed', 'true');
         });
     });
 
@@ -639,28 +771,28 @@ describe('FermenterPanel', () => {
         it('renders the FM section when oscEngine is 2', () => {
             storeState.value = makeState({ oscEngine: 2 });
             renderPanel();
-            expect(screen.getByText('FM Engine')).toBeInTheDocument();
+            expect(screen.getByRole('group', { name: 'Modulation' })).toBeInTheDocument();
         });
 
         it('renders the Karplus section when oscEngine is 3', () => {
             storeState.value = makeState({ oscEngine: 3 });
             renderPanel();
-            // KarplusSection renders the "String Model" sub-section header.
-            expect(screen.getByText('String Model')).toBeInTheDocument();
+            // KarplusSection renders the "String" group.
+            expect(screen.getByRole('group', { name: 'String' })).toBeInTheDocument();
         });
 
         it('renders the Granular section when oscEngine is 4', () => {
             storeState.value = makeState({ oscEngine: 4 });
             renderPanel();
-            // GranularSection renders the "Grain Cloud" sub-section header.
-            expect(screen.getByText('Grain Cloud')).toBeInTheDocument();
+            // GranularSection renders the "Grains" group.
+            expect(screen.getByRole('group', { name: 'Grains' })).toBeInTheDocument();
         });
 
         it('renders the Additive section when oscEngine is 5', () => {
             storeState.value = makeState({ oscEngine: 5 });
             renderPanel();
-            // AdditiveSection renders a "Partials" knob label.
-            expect(screen.getByText('Partials')).toBeInTheDocument();
+            // AdditiveSection renders the "Partials" group.
+            expect(screen.getByRole('group', { name: 'Partials' })).toBeInTheDocument();
         });
 
         it('renders the Crumbs/Sampler section when oscEngine is 6', () => {
@@ -700,29 +832,37 @@ describe('FermenterPanel', () => {
 
         it('keeps the editor scroll region, performance controls, and preset jump available', () => {
             storeState.value = makeState({ oscEngine: 0 });
-            renderPanel();
+            const tabRow = renderPanelWithTabRow();
 
             const controls = screen.getByRole('region', { name: 'Fermenter editor controls' });
-            const browser = within(controls).getByRole('complementary', { name: 'Preset bench' });
             const inspector = within(controls).getByRole('region', { name: 'Fermenter inspector' });
             const performance = within(controls).getByRole('complementary', { name: 'Macro rig' });
 
-            expect(within(browser).getByRole('button', { name: 'Load Init' })).toBeInTheDocument();
             expect(within(inspector).getByRole('tabpanel', { name: 'Oscillator' })).toBeInTheDocument();
-            expect(within(inspector).getByText('Voices unavailable')).toBeInTheDocument();
-            expect(within(performance).getByRole('combobox', { name: 'Macro' })).toBeInTheDocument();
+            // In a wide window the readouts are in the tab row; a narrow one is covered with the patch row.
+            expect(within(tabRow).getByRole('tablist', { name: 'Fermenter sections' })).toBeInTheDocument();
+            expect(within(tabRow).getByText('Voices unavailable')).toBeInTheDocument();
+            const macroNames = MACRO_LABELS.map((name) => within(performance).getByRole('button', { name }));
+            expect(macroNames.map((name) => name.getAttribute('aria-pressed'))).toEqual(
+                MACRO_LABELS.map((name) => String(name === 'Brightness'))
+            );
 
             expect(controls.tabIndex).toBe(0);
             controls.focus();
             expect(controls).toHaveFocus();
 
             const presets = screen.getByRole('button', { name: 'Presets' });
-            expect(presets).toHaveAttribute('aria-controls', browser.id);
+            const browser = document.getElementById(presets.getAttribute('aria-controls') ?? '');
+            if (!browser || !controls.contains(browser)) {
+                throw new Error('Presets must control a list inside the editor scroll region');
+            }
             const revealBench = vi.fn();
             Object.defineProperty(browser, 'scrollIntoView', { value: revealBench });
             fireEvent.click(presets);
             expect(browser).toHaveFocus();
             expect(revealBench).toHaveBeenCalledOnce();
+            expect(browser).toHaveAccessibleName('Preset bench');
+            expect(within(browser).getByRole('button', { name: 'Load Init' })).toBeInTheDocument();
         });
 
         it('mounts the Spectrum analyzer only in its active task', () => {
@@ -732,13 +872,13 @@ describe('FermenterPanel', () => {
             expect(screen.getByRole('tab', { name: 'Spectrum' })).toBeInTheDocument();
             expect(
                 within(screen.getByRole('tabpanel', { name: 'Oscillator' })).queryByRole('img', {
-                    name: 'Spectrum analyzer',
+                    name: 'Spectrum, no sound',
                 })
             ).not.toBeInTheDocument();
             fireEvent.click(screen.getByRole('tab', { name: 'Spectrum' }));
             expect(
                 within(screen.getByRole('tabpanel', { name: 'Spectrum' })).getByRole('img', {
-                    name: 'Spectrum analyzer',
+                    name: 'Spectrum, no sound',
                 })
             ).toBeInTheDocument();
         });
@@ -747,15 +887,203 @@ describe('FermenterPanel', () => {
             renderPanel();
             fireEvent.click(screen.getByRole('tab', { name: 'Scene Morph' }));
             const scenePanel = screen.getByRole('tabpanel', { name: 'Scene Morph' });
-            const transformCanvas = within(scenePanel)
-                .getByText('Scene morph')
-                .parentElement?.parentElement?.querySelector('canvas');
-            expect(transformCanvas).not.toBeNull();
+            const morphPad = within(scenePanel).getByRole('group', { name: 'Scene morph' });
 
             fireEvent.click(screen.getByRole('tab', { name: 'Spectrum' }));
-            expect(transformCanvas?.closest('[hidden]')).toHaveAttribute('hidden');
+            expect(morphPad.closest('[hidden]')).toHaveAttribute('hidden');
             fireEvent.click(screen.getByRole('tab', { name: 'Scene Morph' }));
-            expect(screen.getByRole('tabpanel', { name: 'Scene Morph' }).querySelector('canvas')).toBe(transformCanvas);
+            expect(
+                within(screen.getByRole('tabpanel', { name: 'Scene Morph' })).getByRole('group', {
+                    name: 'Scene morph',
+                })
+            ).toBe(morphPad);
+        });
+    });
+
+    describe('preset list', () => {
+        function presetsKey(): HTMLElement {
+            return screen.getByRole('button', { name: 'Presets' });
+        }
+
+        function openList(): HTMLElement {
+            fireEvent.click(presetsKey());
+            return screen.getByRole('complementary', { name: 'Preset bench' });
+        }
+
+        function expectListClosed(): void {
+            expect(presetsKey()).toHaveAttribute('aria-expanded', 'false');
+            expect(screen.queryByRole('complementary', { name: 'Preset bench' })).not.toBeInTheDocument();
+            expect(screen.getByRole('region', { name: 'Fermenter inspector' })).toBeInTheDocument();
+        }
+
+        it('opens in place of the section and closes again from the Presets key', () => {
+            renderPanel();
+            expectListClosed();
+
+            const bench = openList();
+            expect(presetsKey()).toHaveAttribute('aria-expanded', 'true');
+            expect(presetsKey()).toHaveAttribute('aria-controls', bench.id);
+            expect(bench).toHaveFocus();
+            expect(screen.queryByRole('tabpanel')).not.toBeInTheDocument();
+            expect(screen.queryByRole('region', { name: 'Fermenter inspector' })).not.toBeInTheDocument();
+            expect(screen.getByRole('complementary', { name: 'Macro rig' })).toBeInTheDocument();
+            expect(screen.getByRole('tablist', { name: 'Fermenter sections' })).toBeInTheDocument();
+
+            presetsKey().focus();
+            fireEvent.click(presetsKey());
+            expectListClosed();
+            expect(presetsKey()).toHaveFocus();
+        });
+
+        it('heads the open list with a heading only a screen reader reads', () => {
+            renderPanel();
+
+            const heading = within(openList()).getByRole('heading', { level: 3, name: 'Preset bench' });
+
+            expect(heading).toHaveClass('sr-only');
+        });
+
+        it("draws the panel's own focus ring round the tab panel and the preset list", () => {
+            renderPanel();
+            const ring = [
+                'focus-visible:outline-1',
+                'focus-visible:-outline-offset-1',
+                'focus-visible:outline-ring',
+                'forced-colors:focus-visible:outline-2',
+                'forced-colors:focus-visible:-outline-offset-2',
+            ];
+
+            expect(screen.getByRole('tabpanel')).toHaveClass(...ring);
+            expect(openList()).toHaveClass(...ring);
+        });
+
+        it('closes from its Close key and returns focus to the Presets key', () => {
+            renderPanel();
+            const bench = openList();
+
+            fireEvent.click(within(bench).getByRole('button', { name: 'Close presets' }));
+
+            expectListClosed();
+            expect(presetsKey()).toHaveFocus();
+        });
+
+        it('closes on Escape, claims the key press, and returns focus to the Presets key', () => {
+            renderPanel();
+            const bench = openList();
+
+            const unclaimed = fireEvent.keyDown(within(bench).getByRole('textbox'), { key: 'Escape' });
+
+            expect(unclaimed).toBe(false);
+            expectListClosed();
+            expect(presetsKey()).toHaveFocus();
+        });
+
+        it('leaves an Escape that cancels a text composition to the field, and closes on the next one', () => {
+            renderPanel();
+            const search = within(openList()).getByRole('textbox');
+            search.focus();
+
+            const unclaimed = fireEvent.keyDown(search, { key: 'Escape', isComposing: true });
+
+            expect(unclaimed).toBe(true);
+            expect(presetsKey()).toHaveAttribute('aria-expanded', 'true');
+            expect(search).toHaveFocus();
+
+            fireEvent.keyDown(search, { key: 'Escape' });
+
+            expectListClosed();
+        });
+
+        // Safari ends a composition before the key press that cancelled it, so that press carries only the code.
+        it('stays open on the Escape that cancels a composition in the name field, as Safari reports it', () => {
+            renderPanel();
+            openList();
+            fireEvent.click(screen.getByRole('button', { name: 'Open save preset dialog' }));
+            const field = screen.getByRole('textbox', { name: 'Preset name' });
+            field.focus();
+
+            const unclaimed = fireEvent.keyDown(field, { key: 'Escape', keyCode: 229, isComposing: false });
+
+            expect(unclaimed).toBe(true);
+            expect(presetsKey()).toHaveAttribute('aria-expanded', 'true');
+            expect(field).toHaveFocus();
+        });
+
+        it.each(['Filter', 'Oscillator'])('closes when the %s tab is chosen and leaves focus on the tab', (name) => {
+            renderPanel();
+            openList();
+            const tab = screen.getByRole('tab', { name });
+
+            tab.focus();
+            fireEvent.click(tab);
+
+            expectListClosed();
+            expect(screen.getByRole('tabpanel', { name })).toBeInTheDocument();
+            expect(tab).toHaveFocus();
+        });
+
+        it('stays open after loading a preset', () => {
+            renderPanel();
+            const bench = openList();
+
+            fireEvent.click(within(bench).getByRole('button', { name: 'Load Sub Bass' }));
+
+            expect(presetsKey()).toHaveAttribute('aria-expanded', 'true');
+            expect(screen.getByRole('complementary', { name: 'Preset bench' })).toBeInTheDocument();
+        });
+
+        it('keeps what was typed in the list across closing and opening', () => {
+            renderPanel();
+            fireEvent.change(within(openList()).getByRole('textbox'), { target: { value: 'reese' } });
+
+            fireEvent.click(presetsKey());
+            expectListClosed();
+
+            expect(within(openList()).getByRole('textbox')).toHaveValue('reese');
+        });
+    });
+
+    describe('tab row readouts and output waveform', () => {
+        const SECTION_NAMES = [
+            'Oscillator',
+            'Filter',
+            'Envelopes',
+            'Modulation',
+            'Effects',
+            'Layers',
+            'Signal Flow',
+            'Scene Morph',
+            'Spectrum',
+        ];
+
+        it('shows the voice count and both output levels on every tab and with the preset list open', () => {
+            renderPanel();
+            function expectReadouts(): void {
+                expect(screen.getByText('Voices unavailable')).toBeVisible();
+                expect(screen.getByRole('meter', { name: 'Left output level' })).toBeVisible();
+                expect(screen.getByRole('meter', { name: 'Right output level' })).toBeVisible();
+            }
+
+            for (const name of SECTION_NAMES) {
+                fireEvent.click(screen.getByRole('tab', { name }));
+                expectReadouts();
+            }
+            fireEvent.click(screen.getByRole('button', { name: 'Presets' }));
+            expectReadouts();
+        });
+
+        it('shows the output waveform on the Spectrum tab only', () => {
+            renderPanel();
+
+            for (const name of SECTION_NAMES) {
+                fireEvent.click(screen.getByRole('tab', { name }));
+                const headings = screen.queryAllByRole('heading', { name: 'Waveform' });
+                expect(headings).toHaveLength(name === 'Spectrum' ? 1 : 0);
+                expect(screen.queryAllByRole('img', { name: 'Output waveform, no sound' })).toHaveLength(
+                    name === 'Spectrum' ? 1 : 0
+                );
+                expect(screen.queryByRole('heading', { name: 'Output' })).not.toBeInTheDocument();
+            }
         });
     });
 

@@ -806,6 +806,10 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // Two import tokens and four native writes apply detected loop points to the current sample; no project-state writes.
         'src/modules/Crumbs/useCases/smartLoopPoints.ts': 6,
         'src/modules/Fermenter/useCases/fermenterParamBridge/loadFermenterPatchWithAudio.ts': 1,
+        // Count provenance: measured 4 — the loader's imported identifier,
+        // module-specifier string and the drag's per-sample write and cancel
+        // restore. Both calls delegate the guarded engine and project writes.
+        'src/modules/Fermenter/useCases/beginFermenterMacroGesture.ts': 4,
         // Count provenance: measured 3 each — loader identifier import,
         // module-specifier string and call. These adapters delegate the actual
         // guarded write to preparation and the shared Command frame.

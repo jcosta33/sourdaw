@@ -84,10 +84,13 @@ import {
     readFermenterPatchFromProjectDevice,
 } from '../../../models/FermenterPatchState';
 import { fermenterStore, getFermenterState, loadFermenterPatch } from '../../../stores/fermenterStore';
+import { applyFermenterMacroMapping } from '../../../useCases/applyFermenterMacroMapping';
 import { commitFermenterPatch } from '../../../useCases/commitFermenterPatch';
 import { commitFermenterPatchFrame } from '../../../useCases/commitFermenterPatchFrame';
 import { setFermenterDependencies } from '../../../useCases/fermenterDependencies';
+import { fermenterPatchBatcher } from '../../../useCases/fermenterParamBridge/fermenterParamBatcher';
 import { loadFermenterPatchWithAudio } from '../../../useCases/fermenterParamBridge/loadFermenterPatchWithAudio';
+import { mapFermenterPatchToDspPatch } from '../../../useCases/fermenterParamBridge/mapFermenterPatchToDspPatch';
 import { setFermenterParamWithAudio } from '../../../useCases/fermenterParamBridge/setFermenterParamWithAudio';
 import { resolveFermenterPresetPatch } from '../../../useCases/fermenterPatchOperations';
 import { FERMENTER_PRESETS } from '../../../useCases/fermenterQueries/helpers';
@@ -97,10 +100,13 @@ import { prepareFermenterPatchWrite } from '../../../useCases/prepareFermenterPa
 import { applyMorphedPatch } from '../../../useCases/presetMorph/applyMorphedPatch';
 import { readFermenterPatchOwner } from '../../../useCases/readFermenterPatchOwner';
 import { selectFermenterFilterChoice } from '../../../useCases/selectFermenterFilterChoice';
+import { selectFermenterOscillatorEngine } from '../../../useCases/selectFermenterOscillatorEngine';
 import { FermenterPanel } from '../FermenterPanel';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
+    // jsdom has no scrolling; opening the preset list scrolls it into view.
+    Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
 });
 
 const audio = vi.hoisted(() => ({
@@ -159,6 +165,10 @@ function renderPanel(deviceId = DEVICE_ID): void {
             <FermenterPanel deviceId={deviceId} />
         </QueryClientProvider>
     );
+}
+
+function openPresets(): void {
+    fireEvent.click(screen.getByRole('button', { name: 'Presets' }));
 }
 
 function replaceTrack(track: Track): void {
@@ -295,6 +305,8 @@ describe('Fermenter whole-patch auditioning through Command', () => {
 
     afterEach(() => {
         cleanup();
+        // A case that failed with frames held must not leave its write waiting for the next one.
+        fermenterPatchBatcher.cancel(DEVICE_ID);
         vi.restoreAllMocks();
         agentProjectRepairStateStore.set(null);
         registerCrdtStorageRuntime();
@@ -310,6 +322,7 @@ describe('Fermenter whole-patch auditioning through Command', () => {
     async function modifiedAudition(): Promise<FermenterPatch> {
         renderPanel();
         await waitFor(() => expect(getFermenterState(DEVICE_ID).patch).toEqual(initialPatch));
+        openPresets();
         fireEvent.click(screen.getByRole('button', { name: /^Superloaf$/ }));
         await waitFor(() => expect(depth()).toBe(1));
         const previousMacro = getFermenterState(DEVICE_ID).patch.macros[0];
@@ -325,6 +338,7 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         await waitFor(() => expect(committedPatch()).toEqual(edited));
         raf.mockRestore();
         expect(screen.getByText('Modified')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Show patch A' })).not.toHaveAttribute('aria-disabled');
         expect(screen.getByRole('button', { name: 'Show patch A' })).toBeEnabled();
         return edited;
     }
@@ -332,13 +346,417 @@ describe('Fermenter whole-patch auditioning through Command', () => {
     async function uneditedAudition(): Promise<FermenterPatch> {
         renderPanel();
         await waitFor(() => expect(getFermenterState(DEVICE_ID).patch).toEqual(initialPatch));
+        openPresets();
         fireEvent.click(screen.getByRole('button', { name: /^Superloaf$/ }));
         await waitFor(() => expect(depth()).toBe(1));
         const auditioned = cloneFermenterPatch(getFermenterState(DEVICE_ID).patch);
         expect(committedPatch()).toEqual(auditioned);
+        expect(screen.getByRole('button', { name: 'Show patch A' })).not.toHaveAttribute('aria-disabled');
         expect(screen.getByRole('button', { name: 'Show patch A' })).toBeEnabled();
         expect(screen.queryByText('Modified')).toBeNull();
         return auditioned;
+    }
+
+    function macroPad(): HTMLElement {
+        const pad = screen.getByRole('group', { name: 'Motion and Bright pad' });
+        vi.spyOn(pad, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 100));
+        return pad;
+    }
+
+    it('writes both pad axes to the project on each pointer move and adds no undo entry', async () => {
+        renderPanel();
+        await waitFor(() => expect(getFermenterState(DEVICE_ID).patch).toEqual(initialPatch));
+        const pad = macroPad();
+
+        fireEvent.pointerDown(pad, at(20, 30, 1));
+        await waitFor(() => expect(committedPatch()).toEqual(withPair(initialPatch, 0.2, 0.7)));
+        expect(screen.getByRole('slider', { name: /^Brightness$/ })).toHaveAttribute('aria-valuenow', '0.2');
+        expect(screen.getByRole('slider', { name: /^Motion$/ })).toHaveAttribute('aria-valuenow', '0.7');
+        expect(undoStore.value).toMatchObject({ past: [], future: [] });
+
+        fireEvent.pointerMove(pad, at(60, 40, 1));
+        await waitFor(() => expect(committedPatch()).toEqual(withPair(initialPatch, 0.6, 0.6)));
+        expect(undoStore.value).toMatchObject({ past: [], future: [] });
+
+        fireEvent.pointerMove(pad, at(80, 10, 1));
+        await waitFor(() => expect(committedPatch()).toEqual(withPair(initialPatch, 0.8, 0.9)));
+        await act(async () => {
+            fireEvent.pointerUp(pad, at(80, 10, 1));
+        });
+        // Said at the release, and gone a second later.
+        expect(pad.querySelector('[aria-live="polite"]')!.textContent).toBe('Bright 80%, Motion 90%');
+        await waitFor(() => expect(committedPatch().macros[1]).toBe(0.9));
+        expect(committedPatch().macros.slice(0, 2)).toEqual([0.8, 0.9]);
+        expect(undoStore.value).toMatchObject({ past: [], future: [] });
+        expect(pad.querySelector('span.sr-only:not([aria-live])')!.textContent).toBe('Bright 80%, Motion 90%');
+    });
+
+    it('keeps A/B and Modified while each paired macro pad sample writes the project', async () => {
+        const auditioned = await uneditedAudition();
+        const pad = macroPad();
+
+        fireEvent.pointerDown(pad, at(20, 30, 1));
+        fireEvent.pointerMove(pad, at(60, 40, 1));
+        await waitFor(() => expect(committedPatch()).toEqual(withPair(auditioned, 0.6, 0.6)));
+        expect(screen.getByRole('slider', { name: /^Brightness$/ })).toHaveAttribute('aria-valuenow', '0.6');
+        expect(screen.getByRole('slider', { name: /^Motion$/ })).toHaveAttribute('aria-valuenow', '0.6');
+        expect(depth()).toBe(1);
+        expect(screen.getByText('Modified')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Show patch A' })).not.toHaveAttribute('aria-disabled', 'true');
+
+        fireEvent.pointerUp(pad, at(80, 10, 1));
+        await waitFor(() => expect(committedPatch()).toEqual(withPair(auditioned, 0.8, 0.9)));
+        expect(screen.getByRole('slider', { name: /^Brightness$/ })).toHaveAttribute('aria-valuenow', '0.8');
+        expect(screen.getByRole('slider', { name: /^Motion$/ })).toHaveAttribute('aria-valuenow', '0.9');
+        expect(depth()).toBe(1);
+        expect(screen.getByText('Modified')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Show patch A' })).not.toHaveAttribute('aria-disabled', 'true');
+        expect(screen.getByRole('button', { name: 'Show patch A' })).toBeEnabled();
+    });
+
+    function at(clientX: number, clientY: number, pointerId: number) {
+        return { clientX, clientY, pointerId };
+    }
+
+    function withPair(patch: FermenterPatch, x: number, y: number): FermenterPatch {
+        return applyFermenterMacroMapping({
+            patch: applyFermenterMacroMapping({ patch, index: 0, value: x }),
+            index: 1,
+            value: y,
+        });
+    }
+
+    it('writes both paired macro axes to the project on each pointer move and retains them through recall', async () => {
+        const fixture = cloneFermenterPatch(initialPatch);
+        fixture.macros = [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5];
+        fixture.macroMappings = [
+            {
+                targets: [
+                    { target: 'filterCutoff', center: 1000, depth: 500, min: 20, max: 20000, curve: 'linear' },
+                    { target: 'filterResonance', center: 1, depth: 0.25, min: 0.5, max: 20, curve: 'linear' },
+                ],
+            },
+            {
+                targets: [{ target: 'lfoFilterAmount', center: 0, depth: 1, min: -1, max: 1, curve: 'linear' }],
+            },
+            ...initialPatch.macroMappings!.slice(2),
+        ];
+        fixture.filterCutoff = 1000;
+        fixture.filterResonance = 1;
+        fixture.lfoFilterAmount = 0;
+        expect(await commit(fixture, 'XY macro fixture')).toBe(true);
+        fermenterStore.set({});
+        renderPanel();
+        await waitFor(() => expect(getFermenterState(DEVICE_ID).patch).toEqual(fixture));
+        expect(depth()).toBe(1);
+
+        const pad = macroPad();
+        const callbacks: FrameRequestCallback[] = [];
+        vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((callback) => {
+            callbacks.push(callback);
+            return callbacks.length;
+        });
+        const flushLatestFrame = async (): Promise<void> => {
+            const callback = callbacks.pop();
+            if (!callback) {
+                throw new Error('Expected a queued Fermenter animation frame');
+            }
+            act(() => callback(0));
+            await waitFor(() => expect(committedPatch()).toEqual(getFermenterState(DEVICE_ID).patch));
+        };
+
+        fireEvent.pointerDown(pad, at(50, 50, 1));
+        fireEvent.pointerMove(pad, at(80, 10, 1));
+        const topRight = getFermenterState(DEVICE_ID).patch;
+        expect(topRight.macros[0]).toBeCloseTo(0.8, 10);
+        expect(topRight.macros[1]).toBeCloseTo(0.9, 10);
+        expect(topRight.filterCutoff).toBeCloseTo(1300, 8);
+        expect(topRight.filterResonance).toBeCloseTo(1.15, 8);
+        expect(topRight.lfoFilterAmount).toBeCloseTo(0.8, 8);
+        await flushLatestFrame();
+        expect(committedPatch()).toEqual(topRight);
+        expect(committedPatch().macroMappings).toEqual(fixture.macroMappings);
+        expect(depth()).toBe(1);
+
+        fireEvent.pointerMove(pad, at(20, 80, 1));
+        const bottomLeft = getFermenterState(DEVICE_ID).patch;
+        expect(bottomLeft.macros[0]).toBeCloseTo(0.2, 10);
+        expect(bottomLeft.macros[1]).toBeCloseTo(0.2, 10);
+        expect(bottomLeft.filterCutoff).toBeCloseTo(700, 8);
+        expect(bottomLeft.filterResonance).toBeCloseTo(0.85, 8);
+        expect(bottomLeft.lfoFilterAmount).toBeCloseTo(-0.6, 8);
+        await flushLatestFrame();
+        expect(committedPatch()).toEqual(bottomLeft);
+        expect(committedPatch().macroMappings).toEqual(fixture.macroMappings);
+        expect(depth()).toBe(1);
+        fireEvent.pointerUp(pad, at(20, 80, 1));
+
+        fireEvent.keyDown(screen.getByRole('slider', { name: /^Brightness$/ }), { key: 'ArrowUp' });
+        const brighter = getFermenterState(DEVICE_ID).patch;
+        expect(brighter.macros[0]).toBeCloseTo(0.21, 10);
+        expect(brighter.macros[1]).toBeCloseTo(0.2, 10);
+        expect(brighter.filterCutoff).toBeCloseTo(710, 8);
+        expect(brighter.filterResonance).toBeCloseTo(0.855, 8);
+        expect(brighter.lfoFilterAmount).toBeCloseTo(-0.6, 8);
+        await flushLatestFrame();
+        expect(committedPatch()).toEqual(brighter);
+        expect(committedPatch().macroMappings).toEqual(fixture.macroMappings);
+        expect(depth()).toBe(1);
+
+        fireEvent.keyDown(screen.getByRole('slider', { name: /^Motion$/ }), { key: 'ArrowUp' });
+        const moved = getFermenterState(DEVICE_ID).patch;
+        expect(moved.macros[0]).toBeCloseTo(0.21, 10);
+        expect(moved.macros[1]).toBeCloseTo(0.21, 10);
+        expect(moved.filterCutoff).toBeCloseTo(710, 8);
+        expect(moved.filterResonance).toBeCloseTo(0.855, 8);
+        expect(moved.lfoFilterAmount).toBeCloseTo(-0.58, 8);
+        await flushLatestFrame();
+        expect(committedPatch()).toEqual(moved);
+        expect(committedPatch().macroMappings).toEqual(fixture.macroMappings);
+        expect(depth()).toBe(1);
+
+        flushAutomergeStorageWrites();
+        const committed = committedPatch();
+        act(() => {
+            fermenterStore.set({});
+            hydrateFermenterFromProject(DEVICE_ID);
+        });
+        const recalled = getFermenterState(DEVICE_ID).patch;
+        expect(recalled.macros[0]).toBeCloseTo(0.21, 10);
+        expect(recalled.macros[1]).toBeCloseTo(0.21, 10);
+        expect(recalled.filterCutoff).toBeCloseTo(710, 8);
+        expect(recalled.filterResonance).toBeCloseTo(0.855, 8);
+        expect(recalled.lfoFilterAmount).toBeCloseTo(-0.58, 8);
+        expect(recalled.macroMappings).toEqual(fixture.macroMappings);
+        expect(recalled).toEqual(committed);
+    });
+
+    it.each([1, 5, 6.9])('changes nothing for a press and release %spx off the pad dot', async (distance) => {
+        renderPanel();
+        await waitFor(() => expect(getFermenterState(DEVICE_ID).patch).toEqual(initialPatch));
+        const pad = macroPad();
+        // Brightness 0.11 and Motion 0.22 put the dot at (11, 78) on a 100px square.
+        const press = { clientX: 11 + distance, clientY: 78, pointerId: 1 };
+        audio.updateDevicePatch.mockClear();
+
+        fireEvent.pointerDown(pad, press);
+        await act(async () => {
+            fireEvent.pointerUp(pad, press);
+        });
+
+        expect(committedPatch()).toEqual(initialPatch);
+        expect(depth()).toBe(0);
+        const original = mapFermenterPatchToDspPatch({ patch: initialPatch });
+        for (const [, , sent] of audio.updateDevicePatch.mock.calls) {
+            expect(sent).toEqual(original);
+        }
+    });
+
+    it('labels Motion top left and Bright bottom right, and names the knobs that set them', async () => {
+        renderPanel();
+        await waitFor(() => expect(getFermenterState(DEVICE_ID).patch).toEqual(initialPatch));
+        const pad = macroPad();
+
+        expect(within(pad).getByText('Motion')).toHaveClass('top-[7px]', 'left-2.5');
+        expect(within(pad).getByText('Bright')).toHaveClass('right-2.5', 'bottom-[7px]');
+        expect(pad).toHaveAccessibleDescription(
+            'Pointer control. The Brightness and Motion knobs set the same values.'
+        );
+    });
+
+    it('shows a knob edit made during a pad drag at once and keeps it over the release', async () => {
+        renderPanel();
+        await waitFor(() => expect(getFermenterState(DEVICE_ID).patch).toEqual(initialPatch));
+        const pad = macroPad();
+        const knob = (name: RegExp) => screen.getByRole('slider', { name });
+        const callbacks: FrameRequestCallback[] = [];
+        const raf = vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((callback) => {
+            callbacks.push(callback);
+            return callbacks.length;
+        });
+        fireEvent.pointerDown(pad, { clientX: 80, clientY: 10, pointerId: 1 });
+        expect(knob(/^Motion$/)).toHaveAttribute('aria-valuenow', '0.9');
+
+        fireEvent.keyDown(knob(/^Brightness$/), { key: 'Home' });
+
+        expect(knob(/^Brightness$/)).toHaveAttribute('aria-valuenow', '0');
+        expect(knob(/^Motion$/)).toHaveAttribute('aria-valuenow', '0.9');
+        act(() => {
+            for (const callback of callbacks) {
+                callback(0);
+            }
+        });
+        raf.mockRestore();
+        await act(async () => {
+            fireEvent.pointerUp(pad, { clientX: 80, clientY: 10, pointerId: 1 });
+        });
+        await waitFor(() => expect(committedPatch().macros.slice(0, 2)).toEqual([0, 0.9]));
+        expect(depth()).toBe(0);
+    });
+
+    it('cancels a pad drag on Escape without an undo step, restoring knobs and engine', async () => {
+        renderPanel();
+        await waitFor(() => expect(getFermenterState(DEVICE_ID).patch).toEqual(initialPatch));
+        const pad = macroPad();
+        const knob = (name: RegExp) => screen.getByRole('slider', { name });
+        const callbacks: FrameRequestCallback[] = [];
+        const raf = vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((callback) => {
+            callbacks.push(callback);
+            return callbacks.length;
+        });
+        fireEvent.pointerDown(pad, { clientX: 20, clientY: 30, pointerId: 1 });
+        fireEvent.pointerMove(pad, { clientX: 80, clientY: 10, pointerId: 1 });
+        act(() => {
+            for (const callback of callbacks) {
+                callback(0);
+            }
+        });
+        raf.mockRestore();
+        expect(audio.updateDevicePatch).toHaveBeenCalled();
+
+        fireEvent.keyDown(pad, { key: 'Escape' });
+
+        const original = mapFermenterPatchToDspPatch({ patch: initialPatch });
+        await waitFor(() => expect(audio.updateDevicePatch.mock.lastCall?.[2]).toEqual(original));
+        expect(knob(/^Brightness$/)).toHaveAttribute('aria-valuenow', '0.11');
+        expect(knob(/^Motion$/)).toHaveAttribute('aria-valuenow', '0.22');
+        await waitFor(() => expect(committedPatch()).toEqual(initialPatch));
+        await act(async () => {
+            fireEvent.pointerUp(pad, { clientX: 80, clientY: 10, pointerId: 1 });
+        });
+        expect(depth()).toBe(0);
+
+        fireEvent.pointerDown(pad, { clientX: 80, clientY: 10, pointerId: 2 });
+        await act(async () => {
+            fireEvent.pointerUp(pad, { clientX: 80, clientY: 10, pointerId: 2 });
+        });
+        await waitFor(() => expect(committedPatch().macros.slice(0, 2)).toEqual([0.8, 0.9]));
+        expect(depth()).toBe(0);
+    });
+
+    /** Drags the pad to Brightness 0 and Motion 1, which the two knobs reach with Home and End. */
+    async function dragPadToCorner(): Promise<void> {
+        const pad = macroPad();
+        fireEvent.pointerDown(pad, { clientX: 20, clientY: 30, pointerId: 1 });
+        fireEvent.pointerMove(pad, { clientX: 0, clientY: 0, pointerId: 1 });
+        await act(async () => {
+            fireEvent.pointerUp(pad, { clientX: 0, clientY: 0, pointerId: 1 });
+        });
+        await waitFor(() => expect(committedPatch().macros.slice(0, 2)).toEqual([0, 1]));
+    }
+
+    async function turnKnobsToCorner(): Promise<void> {
+        fireEvent.keyDown(screen.getByRole('slider', { name: /^Brightness$/ }), { key: 'Home' });
+        await waitFor(() => expect(committedPatch().macros[0]).toBe(0));
+        fireEvent.keyDown(screen.getByRole('slider', { name: /^Motion$/ }), { key: 'End' });
+        await waitFor(() => expect(committedPatch().macros[1]).toBe(1));
+    }
+
+    function historyLabels() {
+        return {
+            past: undoStore.value?.past.map((entry) => entry.label),
+            future: undoStore.value?.future.map((entry) => entry.label),
+        };
+    }
+
+    async function loadPresetEdit(): Promise<void> {
+        openPresets();
+        fireEvent.click(screen.getByRole('button', { name: /^Superloaf$/ }));
+        await waitFor(() => expect(depth()).toBe(1));
+    }
+
+    async function chooseEngineEdit(): Promise<void> {
+        await act(() => selectFermenterOscillatorEngine(DEVICE_ID, 2));
+        expect(depth()).toBe(1);
+    }
+
+    it.each([
+        ['a preset', loadPresetEdit],
+        ['an Engine choice', chooseEngineEdit],
+    ])('leaves Undo after %s the same whether the pad or the knobs moved the macros', async (_edit, edit) => {
+        const starting = trackStore.value!;
+
+        async function undoAfter(move: () => Promise<void>) {
+            renderPanel();
+            await waitFor(() => expect(getFermenterState(DEVICE_ID).patch).toEqual(initialPatch));
+            await edit();
+            await move();
+            await act(() => undo());
+            const outcome = {
+                committed: committedPatch(),
+                shown: getFermenterState(DEVICE_ID).patch,
+                engine: projectedTrack().devices[0]?.parameterValues.oscEngine,
+                notices: notices.map((notice) => notice.message),
+                history: historyLabels(),
+            };
+
+            // Back to the untouched project for the other way of moving the macros.
+            cleanup();
+            trackStore.set(starting);
+            flushAutomergeStorageWrites();
+            clearUndoHistory();
+            fermenterStore.set({});
+            notices.length = 0;
+            return outcome;
+        }
+
+        const afterKnobs = await undoAfter(turnKnobsToCorner);
+        const afterPad = await undoAfter(dragPadToCorner);
+
+        expect(afterPad).toEqual(afterKnobs);
+    });
+
+    it.each([
+        ['the pad', releasePadAtCorner],
+        ['a knob', pressBrightnessHome],
+    ])('keeps the write of %s when the panel closes right after it', async (_control, write) => {
+        renderPanel();
+        await waitFor(() => expect(getFermenterState(DEVICE_ID).patch).toEqual(initialPatch));
+
+        await write();
+        cleanup();
+
+        await waitFor(() => expect(committedPatch().macros[0]).toBe(0));
+        expect(committedPatch(OTHER_DEVICE_ID)).toEqual(otherPatch);
+    });
+
+    it.each([
+        ['the pad', releasePadAtCorner],
+        ['a knob', pressBrightnessHome],
+    ])('leaves a device replaced right after %s writes as it was put there', async (_control, write) => {
+        renderPanel();
+        await waitFor(() => expect(getFermenterState(DEVICE_ID).patch).toEqual(initialPatch));
+        const replacement = patchNamed('Replacement', 3000);
+
+        await write();
+        const track = projectedTrack();
+        replaceTrack({
+            ...track,
+            devices: track.devices.map((device) => {
+                if (device.id !== DEVICE_ID) {
+                    return device;
+                }
+                return { ...device, deviceState: toFermenterDeviceState(replacement) };
+            }),
+        });
+        flushAutomergeStorageWrites();
+        await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 50))));
+
+        expect(committedPatch()).toEqual(replacement);
+        expect(committedPatch(OTHER_DEVICE_ID)).toEqual(otherPatch);
+        expect(depth()).toBe(0);
+    });
+
+    async function releasePadAtCorner(): Promise<void> {
+        const pad = macroPad();
+        fireEvent.pointerDown(pad, { clientX: 0, clientY: 0, pointerId: 1 });
+        await act(async () => {
+            fireEvent.pointerUp(pad, { clientX: 0, clientY: 0, pointerId: 1 });
+        });
+    }
+
+    async function pressBrightnessHome(): Promise<void> {
+        fireEvent.keyDown(screen.getByRole('slider', { name: /^Brightness$/ }), { key: 'Home' });
     }
 
     it('replays a mounted waveform choice as one owning edit', async () => {
@@ -555,6 +973,7 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         fireEvent.click(screen.getByRole('tab', { name: 'Oscillator' }));
         fireEvent.click(screen.getByRole('button', { name: 'Sine' }));
         await waitFor(() => expect(depth()).toBe(2));
+        expect(screen.getByRole('button', { name: 'Show patch A' })).not.toHaveAttribute('aria-disabled');
         expect(screen.getByRole('button', { name: 'Show patch A' })).toBeEnabled();
         expect(screen.getByText('Modified')).toBeInTheDocument();
     });
@@ -610,6 +1029,7 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         await waitFor(() => expect(committedPatch()).toEqual(edited));
         raf.mockRestore();
         expect(screen.getByText('Modified')).toBeInTheDocument();
+        openPresets();
         fireEvent.click(screen.getByRole('button', { name: /^Superloaf$/ }));
         await waitFor(() => expect(getFermenterState(DEVICE_ID).patch.name).toContain('Superloaf'));
         fireEvent.click(screen.getByRole('button', { name: 'Show patch A' }));
@@ -716,6 +1136,7 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         fermenterStore.set({});
         renderPanel();
         await waitFor(() => expect(getFermenterState(DEVICE_ID).patch).toEqual(firstPatch));
+        openPresets();
         fireEvent.click(screen.getByRole('button', { name: /^Synth$/ }));
         fireEvent.click(screen.getByRole('button', { name: 'Next preset' }));
         await waitFor(() => expect(committedPatch()).toEqual(secondPatch));
@@ -731,6 +1152,7 @@ describe('Fermenter whole-patch auditioning through Command', () => {
             throw new Error('Expected a non-init Fermenter preset');
         }
 
+        openPresets();
         fireEvent.click(screen.getByRole('button', { name: preset.name.replace('Fermenter — ', '') }));
         await waitFor(() => expect(getFermenterState(DEVICE_ID).patch.name).toBe(preset.name));
         expect(depth()).toBe(1);
@@ -773,9 +1195,21 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         expect(screen.getByText('Modified')).toBeInTheDocument();
         await act(() => undo());
         await waitFor(() => expect(committedPatch()).toEqual(initialPatch));
-        expect(screen.getByRole('button', { name: 'Show patch A' })).toBeDisabled();
-        expect(screen.getByRole('button', { name: 'Show patch B' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Show patch A' })).toHaveAttribute('aria-disabled', 'true');
+        expect(screen.getByRole('button', { name: 'Show patch B' })).toHaveAttribute('aria-disabled', 'true');
         expect(screen.queryByText('Modified')).toBeNull();
+    });
+
+    it('keeps the focus on the A key when Undo ends the comparison', async () => {
+        await uneditedAudition();
+        const compareA = screen.getByRole('button', { name: 'Show patch A' });
+        compareA.focus();
+
+        await act(() => undo());
+
+        await waitFor(() => expect(compareA).toHaveAttribute('aria-disabled', 'true'));
+        expect(compareA).not.toBeDisabled();
+        expect(compareA).toHaveFocus();
     });
 
     it('keeps the mounted owner when a current-format partial track arrives', async () => {
@@ -846,7 +1280,9 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         };
         expect(committedPatch()).toEqual(auditioned);
         expect(readFermenterPatchOwner(DEVICE_ID)).toBe(ownerToken);
+        expect(screen.getByRole('button', { name: 'Show patch A' })).not.toHaveAttribute('aria-disabled');
         expect(screen.getByRole('button', { name: 'Show patch A' })).toBeEnabled();
+        expect(screen.getByRole('button', { name: 'Show patch B' })).not.toHaveAttribute('aria-disabled');
         expect(screen.getByRole('button', { name: 'Show patch B' })).toBeEnabled();
         const next = resolveFermenterPresetPatch('fermenter-init', []);
         if (!next) {
@@ -894,6 +1330,7 @@ describe('Fermenter whole-patch auditioning through Command', () => {
             expect(projectedTrack().id).toBe(TRACK_ID);
             expect(screen.getByRole('slider', { name: /^Brightness$/ })).toBeInTheDocument();
             expect(readFermenterPatchOwner(DEVICE_ID)).toBe(ownerToken);
+            expect(screen.getByRole('button', { name: 'Show patch A' })).not.toHaveAttribute('aria-disabled');
             expect(screen.getByRole('button', { name: 'Show patch A' })).toBeEnabled();
         }
     });
@@ -902,8 +1339,10 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         await modifiedAudition();
         const foreign = patchNamed('Foreign project patch', 1200);
         expect(await commit(foreign)).toBe(true);
-        await waitFor(() => expect(screen.getByRole('button', { name: 'Show patch A' })).toBeDisabled());
-        expect(screen.getByRole('button', { name: 'Show patch B' })).toBeDisabled();
+        await waitFor(() =>
+            expect(screen.getByRole('button', { name: 'Show patch A' })).toHaveAttribute('aria-disabled', 'true')
+        );
+        expect(screen.getByRole('button', { name: 'Show patch B' })).toHaveAttribute('aria-disabled', 'true');
         expect(screen.queryByText('Modified')).toBeNull();
         expect(committedPatch()).toEqual(foreign);
     });
@@ -920,8 +1359,10 @@ describe('Fermenter whole-patch auditioning through Command', () => {
             replaceTrack(successor);
             flushAutomergeStorageWrites();
         });
-        await waitFor(() => expect(screen.getByRole('button', { name: 'Show patch A' })).toBeDisabled());
-        expect(screen.getByRole('button', { name: 'Show patch B' })).toBeDisabled();
+        await waitFor(() =>
+            expect(screen.getByRole('button', { name: 'Show patch A' })).toHaveAttribute('aria-disabled', 'true')
+        );
+        expect(screen.getByRole('button', { name: 'Show patch B' })).toHaveAttribute('aria-disabled', 'true');
         expect(screen.queryByText('Modified')).toBeNull();
         expect(committedPatch()).toEqual(edited);
     });
@@ -935,8 +1376,10 @@ describe('Fermenter whole-patch auditioning through Command', () => {
             replaceTrack(owner);
             flushAutomergeStorageWrites();
         });
-        await waitFor(() => expect(screen.getByRole('button', { name: 'Show patch A' })).toBeDisabled());
-        expect(screen.getByRole('button', { name: 'Show patch B' })).toBeDisabled();
+        await waitFor(() =>
+            expect(screen.getByRole('button', { name: 'Show patch A' })).toHaveAttribute('aria-disabled', 'true')
+        );
+        expect(screen.getByRole('button', { name: 'Show patch B' })).toHaveAttribute('aria-disabled', 'true');
         expect(screen.queryByText('Modified')).toBeNull();
         expect(committedPatch()).toEqual(edited);
     });
@@ -953,8 +1396,10 @@ describe('Fermenter whole-patch auditioning through Command', () => {
             replaceTrack(successor);
             flushAutomergeStorageWrites();
         });
-        await waitFor(() => expect(screen.getByRole('button', { name: 'Show patch A' })).toBeDisabled());
-        expect(screen.getByRole('button', { name: 'Show patch B' })).toBeDisabled();
+        await waitFor(() =>
+            expect(screen.getByRole('button', { name: 'Show patch A' })).toHaveAttribute('aria-disabled', 'true')
+        );
+        expect(screen.getByRole('button', { name: 'Show patch B' })).toHaveAttribute('aria-disabled', 'true');
         expect(screen.queryByText('Modified')).toBeNull();
         expect(committedPatch()).toEqual(auditioned);
     });
@@ -968,8 +1413,10 @@ describe('Fermenter whole-patch auditioning through Command', () => {
             replaceTrack(owner);
             flushAutomergeStorageWrites();
         });
-        await waitFor(() => expect(screen.getByRole('button', { name: 'Show patch A' })).toBeDisabled());
-        expect(screen.getByRole('button', { name: 'Show patch B' })).toBeDisabled();
+        await waitFor(() =>
+            expect(screen.getByRole('button', { name: 'Show patch A' })).toHaveAttribute('aria-disabled', 'true')
+        );
+        expect(screen.getByRole('button', { name: 'Show patch B' })).toHaveAttribute('aria-disabled', 'true');
         expect(screen.queryByText('Modified')).toBeNull();
         expect(committedPatch()).toEqual(auditioned);
     });
@@ -981,14 +1428,16 @@ describe('Fermenter whole-patch auditioning through Command', () => {
             replaceTrack({ ...owner, devices: owner.devices.filter((device) => device.id !== DEVICE_ID) });
             flushAutomergeStorageWrites();
         });
-        await waitFor(() => expect(screen.getByRole('button', { name: 'Show patch A' })).toBeDisabled());
+        await waitFor(() =>
+            expect(screen.getByRole('button', { name: 'Show patch A' })).toHaveAttribute('aria-disabled', 'true')
+        );
         act(() => {
             replaceTrack(owner);
             flushAutomergeStorageWrites();
         });
         await waitFor(() => expect(committedPatch()).toEqual(auditioned));
-        expect(screen.getByRole('button', { name: 'Show patch A' })).toBeDisabled();
-        expect(screen.getByRole('button', { name: 'Show patch B' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Show patch A' })).toHaveAttribute('aria-disabled', 'true');
+        expect(screen.getByRole('button', { name: 'Show patch B' })).toHaveAttribute('aria-disabled', 'true');
     });
 
     it('makes Reset and Randomize one undo step each', async () => {
@@ -1034,6 +1483,7 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         if (!preset) {
             throw new Error('Expected a non-init Fermenter preset');
         }
+        openPresets();
         fireEvent.click(screen.getByRole('button', { name: preset.name.replace('Fermenter — ', '') }));
         await waitFor(() => expect(getFermenterState(DEVICE_ID).patch.name).toBe(preset.name));
 
@@ -1048,8 +1498,8 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         await act(() => undo());
         await waitFor(() => expect(getFermenterState(DEVICE_ID).patch).toEqual(initialPatch));
 
-        expect(screen.getByRole('button', { name: 'Show patch A' })).toBeDisabled();
-        expect(screen.getByRole('button', { name: 'Show patch B' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Show patch A' })).toHaveAttribute('aria-disabled', 'true');
+        expect(screen.getByRole('button', { name: 'Show patch B' })).toHaveAttribute('aria-disabled', 'true');
         expect(screen.queryByText('Modified')).toBeNull();
     });
 
@@ -1082,126 +1532,6 @@ describe('Fermenter whole-patch auditioning through Command', () => {
             hydratedMacro: hydrated!.macros[0],
             hydratedCenter: hydrated!.macroMappings![0]!.targets[0]!.center,
         }).toEqual({ rawMacro: 0.8, rawCenter: 0.42, hydratedMacro: 0.8, hydratedCenter: 0.42 });
-    });
-
-    it('applies both XY macro axes from one diagonal gesture and retains them through recall', async () => {
-        const fixture = cloneFermenterPatch(initialPatch);
-        fixture.macros = [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5];
-        fixture.macroMappings = [
-            {
-                targets: [
-                    { target: 'filterCutoff', center: 1000, depth: 500, min: 20, max: 20000, curve: 'linear' },
-                    { target: 'filterResonance', center: 1, depth: 0.25, min: 0.5, max: 20, curve: 'linear' },
-                ],
-            },
-            {
-                targets: [{ target: 'lfoFilterAmount', center: 0, depth: 1, min: -1, max: 1, curve: 'linear' }],
-            },
-            ...initialPatch.macroMappings!.slice(2),
-        ];
-        fixture.filterCutoff = 1000;
-        fixture.filterResonance = 1;
-        fixture.lfoFilterAmount = 0;
-        expect(await commit(fixture, 'XY macro fixture')).toBe(true);
-        fermenterStore.set({});
-        renderPanel();
-        await waitFor(() => expect(getFermenterState(DEVICE_ID).patch).toEqual(fixture));
-        expect(depth()).toBe(1);
-
-        const macroRig = screen.getByRole('complementary', { name: 'Macro rig' });
-        const canvas = macroRig.querySelector('canvas');
-        if (!canvas) {
-            throw new Error('Expected the XY pad canvas in the Macro rig');
-        }
-        vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({
-            width: 100,
-            height: 100,
-            left: 0,
-            top: 0,
-            right: 100,
-            bottom: 100,
-            x: 0,
-            y: 0,
-            toJSON: () => ({}),
-        });
-        const callbacks: FrameRequestCallback[] = [];
-        vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((callback) => {
-            callbacks.push(callback);
-            return callbacks.length;
-        });
-        const flushLatestFrame = async (): Promise<void> => {
-            const callback = callbacks.pop();
-            if (!callback) {
-                throw new Error('Expected a queued Fermenter animation frame');
-            }
-            act(() => callback(0));
-            await waitFor(() => expect(committedPatch()).toEqual(getFermenterState(DEVICE_ID).patch));
-        };
-
-        fireEvent.pointerDown(canvas, { clientX: 50, clientY: 50, pointerId: 1 });
-        fireEvent.pointerMove(canvas, { clientX: 80, clientY: 10, pointerId: 1 });
-        const topRight = getFermenterState(DEVICE_ID).patch;
-        expect(topRight.macros[0]).toBeCloseTo(0.8, 10);
-        expect(topRight.macros[1]).toBeCloseTo(0.9, 10);
-        expect(topRight.filterCutoff).toBeCloseTo(1300, 8);
-        expect(topRight.filterResonance).toBeCloseTo(1.15, 8);
-        expect(topRight.lfoFilterAmount).toBeCloseTo(0.8, 8);
-        await flushLatestFrame();
-        expect(committedPatch()).toEqual(topRight);
-        expect(committedPatch().macroMappings).toEqual(fixture.macroMappings);
-        expect(depth()).toBe(1);
-
-        fireEvent.pointerMove(canvas, { clientX: 20, clientY: 80, pointerId: 1 });
-        const bottomLeft = getFermenterState(DEVICE_ID).patch;
-        expect(bottomLeft.macros[0]).toBeCloseTo(0.2, 10);
-        expect(bottomLeft.macros[1]).toBeCloseTo(0.2, 10);
-        expect(bottomLeft.filterCutoff).toBeCloseTo(700, 8);
-        expect(bottomLeft.filterResonance).toBeCloseTo(0.85, 8);
-        expect(bottomLeft.lfoFilterAmount).toBeCloseTo(-0.6, 8);
-        await flushLatestFrame();
-        expect(committedPatch()).toEqual(bottomLeft);
-        expect(committedPatch().macroMappings).toEqual(fixture.macroMappings);
-        expect(depth()).toBe(1);
-        fireEvent.pointerUp(canvas, { pointerId: 1 });
-
-        fireEvent.keyDown(screen.getByRole('slider', { name: /^Brightness$/ }), { key: 'ArrowUp' });
-        const brighter = getFermenterState(DEVICE_ID).patch;
-        expect(brighter.macros[0]).toBeCloseTo(0.21, 10);
-        expect(brighter.macros[1]).toBeCloseTo(0.2, 10);
-        expect(brighter.filterCutoff).toBeCloseTo(710, 8);
-        expect(brighter.filterResonance).toBeCloseTo(0.855, 8);
-        expect(brighter.lfoFilterAmount).toBeCloseTo(-0.6, 8);
-        await flushLatestFrame();
-        expect(committedPatch()).toEqual(brighter);
-        expect(committedPatch().macroMappings).toEqual(fixture.macroMappings);
-        expect(depth()).toBe(1);
-
-        fireEvent.keyDown(screen.getByRole('slider', { name: /^Motion$/ }), { key: 'ArrowUp' });
-        const moved = getFermenterState(DEVICE_ID).patch;
-        expect(moved.macros[0]).toBeCloseTo(0.21, 10);
-        expect(moved.macros[1]).toBeCloseTo(0.21, 10);
-        expect(moved.filterCutoff).toBeCloseTo(710, 8);
-        expect(moved.filterResonance).toBeCloseTo(0.855, 8);
-        expect(moved.lfoFilterAmount).toBeCloseTo(-0.58, 8);
-        await flushLatestFrame();
-        expect(committedPatch()).toEqual(moved);
-        expect(committedPatch().macroMappings).toEqual(fixture.macroMappings);
-        expect(depth()).toBe(1);
-
-        flushAutomergeStorageWrites();
-        const committed = committedPatch();
-        act(() => {
-            fermenterStore.set({});
-            hydrateFermenterFromProject(DEVICE_ID);
-        });
-        const recalled = getFermenterState(DEVICE_ID).patch;
-        expect(recalled.macros[0]).toBeCloseTo(0.21, 10);
-        expect(recalled.macros[1]).toBeCloseTo(0.21, 10);
-        expect(recalled.filterCutoff).toBeCloseTo(710, 8);
-        expect(recalled.filterResonance).toBeCloseTo(0.855, 8);
-        expect(recalled.lfoFilterAmount).toBeCloseTo(-0.58, 8);
-        expect(recalled.macroMappings).toEqual(fixture.macroMappings);
-        expect(recalled).toEqual(committed);
     });
 
     it('redo preserves a whole patch after a pending macro patch', async () => {

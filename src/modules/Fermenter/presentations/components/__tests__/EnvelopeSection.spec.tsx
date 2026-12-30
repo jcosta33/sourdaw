@@ -1,6 +1,6 @@
 import { type ReactElement } from 'react';
 
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
 import { type RotaryKnobComponent } from '#/components/daw/RotaryKnob';
@@ -29,20 +29,18 @@ function TestKnob({
     );
 }
 
-// Capture the props the section passes to ADSREnvelope so we can assert the
-// active-env colour and onParamChange routing without the real canvas visualiser.
-let adsrProps: {
-    attack: number;
-    decay: number;
-    sustain: number;
-    release: number;
-    color: string;
-    onParamChange?: (paramId: string, value: number) => void;
+// Capture the props the section passes to the picture so we can assert which envelope it
+// lets the user drag, and where its writes go, without the real canvas.
+let picture: {
+    chosen: string;
+    amp: { attack: number; sustain: number };
+    filter: { attack: number; sustain: number };
+    onChange: (stage: 'attack' | 'sustain', value: number) => void;
 };
-vi.mock('#/components/daw/visualizers/ADSREnvelope', () => ({
-    ADSREnvelope: (props: typeof adsrProps) => {
-        adsrProps = props;
-        return <div data-testid="adsr" />;
+vi.mock('../EnvelopeDisplay', () => ({
+    EnvelopeDisplay: (props: typeof picture) => {
+        picture = props;
+        return <div data-testid="envelope-picture" />;
     },
 }));
 
@@ -67,44 +65,73 @@ function defaultProps(overrides: Record<string, unknown> = {}) {
     };
 }
 
+const choose = (name: 'Amp' | 'Filter') => fireEvent.click(screen.getByRole('button', { name }));
+
+const paramIdsIn = (group: string) =>
+    within(screen.getByRole('group', { name: group }))
+        .getAllByTestId('knob')
+        .map((element) => element.dataset.paramid);
+
 describe('EnvelopeSection', () => {
     describe('amp/filter toggle', () => {
-        it('defaults to the amp envelope, passing amp values and the mint colour to the ADSR hero', () => {
+        it('defaults to the amp envelope as the one to drag', () => {
             render(<_Section {...defaultProps()} />);
-            // ADSR receives the amp values + mint colour (computed output).
-            expect(adsrProps.color).toBe('var(--color-accent-mint)');
-            expect(adsrProps.attack).toBe(0.1);
-            // The amp-prefixed paramIds confirm the amp envelope is active.
-            const knobs = screen.getAllByTestId('knob');
-            expect(knobs[0]!.getAttribute('data-paramid')).toBe('ampAttack');
+
+            expect(picture.chosen).toBe('Amp');
+            expect(picture.amp.attack).toBe(0.1);
+            expect(screen.getByRole('button', { name: 'Amp' })).toHaveAttribute('aria-pressed', 'true');
+            expect(screen.getByRole('button', { name: 'Filter' })).toHaveAttribute('aria-pressed', 'false');
         });
 
-        it('switches to the filter envelope on FILTER click, passing filter values and cyan colour', () => {
+        it('hands the filter envelope to the picture on Filter click', () => {
             render(<_Section {...defaultProps()} />);
-            fireEvent.click(screen.getByText('FILTER'));
-            expect(adsrProps.color).toBe('var(--color-accent-cyan)');
-            // ADSR now receives the filter values.
-            expect(adsrProps.attack).toBe(0.05);
-            expect(adsrProps.sustain).toBe(0.4);
+            choose('Filter');
+
+            expect(picture.chosen).toBe('Filter');
+            expect(picture.filter.attack).toBe(0.05);
+            expect(picture.filter.sustain).toBe(0.4);
         });
 
-        it('switches back to amp on AMP click', () => {
+        it('switches back to amp on Amp click', () => {
             render(<_Section {...defaultProps()} />);
-            fireEvent.click(screen.getByText('FILTER'));
-            fireEvent.click(screen.getByText('AMP'));
-            expect(adsrProps.color).toBe('var(--color-accent-mint)');
-            expect(adsrProps.attack).toBe(0.1);
+            choose('Filter');
+            choose('Amp');
+
+            expect(picture.chosen).toBe('Amp');
+        });
+
+        it('keeps all eight knobs, in order, and writes nothing when the choice changes', () => {
+            const onAmpChange = vi.fn();
+            const onFilterChange = vi.fn();
+            render(<_Section {...defaultProps({ onAmpChange, onFilterChange })} />);
+            const amp = ['ampAttack', 'ampDecay', 'ampSustain', 'ampRelease'];
+            const filter = ['filterAttack', 'filterDecay', 'filterSustain', 'filterRelease'];
+
+            for (const name of ['Filter', 'Amp'] as const) {
+                choose(name);
+                expect(paramIdsIn('Amp envelope')).toEqual(amp);
+                expect(paramIdsIn('Filter envelope')).toEqual(filter);
+            }
+            expect(onAmpChange).not.toHaveBeenCalled();
+            expect(onFilterChange).not.toHaveBeenCalled();
         });
     });
 
     describe('knob value formatting', () => {
-        it('renders attack/decay/release as milliseconds and sustain as a percentage', () => {
+        it('renders times in ms, from a second up in s, and sustain as a percentage', () => {
             render(<_Section {...defaultProps({ ampA: 0.12, ampD: 0.34, ampS: 0.6, ampR: 2.5 })} />);
-            // A=0.12s→120ms, D=0.34s→340ms, S=0.6→60%, R=2.5s→2500ms
-            expect(screen.getByText('120ms')).toBeTruthy();
-            expect(screen.getByText('340ms')).toBeTruthy();
+
+            expect(screen.getByText('120 ms')).toBeTruthy();
+            expect(screen.getByText('340 ms')).toBeTruthy();
             expect(screen.getByText('60%')).toBeTruthy();
-            expect(screen.getByText('2500ms')).toBeTruthy();
+            expect(screen.getByText('2.50 s')).toBeTruthy();
+        });
+
+        it('shows a stored value that is no number as the default', () => {
+            render(<_Section {...defaultProps({ ampA: Number.NaN })} />);
+
+            expect(screen.getByText('10 ms')).toBeTruthy();
+            expect(picture.amp.attack).toBe(0.01);
         });
     });
 
@@ -112,61 +139,34 @@ describe('EnvelopeSection', () => {
         it('routes amp Attack knob changes to onAmpChange with the ampAttack key', () => {
             const onAmpChange = vi.fn();
             render(<_Section {...defaultProps({ onAmpChange })} />);
-            // the Attack knob is the first; clicking it calls onChange(0.42)
-            const attackKnob = screen.getAllByTestId('knob')[0]!;
-            fireEvent.click(attackKnob);
+            // the amp Attack knob is the first; clicking it calls onChange(0.42)
+            fireEvent.click(screen.getAllByTestId('knob')[0]!);
             expect(onAmpChange).toHaveBeenCalledWith('ampAttack', 0.42);
         });
 
         it('routes filter Sustain knob changes to onFilterChange with the filterSustain key', () => {
             const onFilterChange = vi.fn();
             render(<_Section {...defaultProps({ onFilterChange })} />);
-            fireEvent.click(screen.getByText('FILTER'));
-            // Sustain is the 3rd knob (A,D,S,R)
-            const sustainKnob = screen.getAllByTestId('knob')[2]!;
-            fireEvent.click(sustainKnob);
+            // the filter knobs follow the four amp knobs; Sustain is the third of them
+            fireEvent.click(screen.getAllByTestId('knob')[6]!);
             expect(onFilterChange).toHaveBeenCalledWith('filterSustain', 0.42);
-        });
-
-        it('passes the prefixed paramId to each knob', () => {
-            render(<_Section {...defaultProps()} />);
-            const knobs = screen.getAllByTestId('knob');
-            expect(knobs[0]!.getAttribute('data-paramid')).toBe('ampAttack');
-            expect(knobs[3]!.getAttribute('data-paramid')).toBe('ampRelease');
-        });
-
-        it('passes the filter-prefixed paramId after switching to the filter envelope', () => {
-            render(<_Section {...defaultProps()} />);
-            fireEvent.click(screen.getByText('FILTER'));
-            const knobs = screen.getAllByTestId('knob');
-            expect(knobs[0]!.getAttribute('data-paramid')).toBe('filterAttack');
-            expect(knobs[2]!.getAttribute('data-paramid')).toBe('filterSustain');
         });
     });
 
-    describe('ADSR hero onParamChange routing', () => {
-        it('routes an ADSR attack drag to onAmpChange in amp mode', () => {
+    describe('picture drag routing', () => {
+        it('routes a picture attack drag to onAmpChange in amp mode', () => {
             const onAmpChange = vi.fn();
             render(<_Section {...defaultProps({ onAmpChange })} />);
-            adsrProps.onParamChange!('attack', 0.9);
+            picture.onChange('attack', 0.9);
             expect(onAmpChange).toHaveBeenCalledWith('ampAttack', 0.9);
         });
 
-        it('routes an ADSR sustain drag to onFilterChange in filter mode', () => {
+        it('routes a picture sustain drag to onFilterChange in filter mode', () => {
             const onFilterChange = vi.fn();
             render(<_Section {...defaultProps({ onFilterChange })} />);
-            fireEvent.click(screen.getByText('FILTER'));
-            adsrProps.onParamChange!('sustain', 0.3);
+            choose('Filter');
+            picture.onChange('sustain', 0.3);
             expect(onFilterChange).toHaveBeenCalledWith('filterSustain', 0.3);
-        });
-
-        it('ignores an unknown ADSR paramId', () => {
-            const onAmpChange = vi.fn();
-            const onFilterChange = vi.fn();
-            render(<_Section {...defaultProps({ onAmpChange, onFilterChange })} />);
-            adsrProps.onParamChange!('unknownParam', 1);
-            expect(onAmpChange).not.toHaveBeenCalled();
-            expect(onFilterChange).not.toHaveBeenCalled();
         });
     });
 });
