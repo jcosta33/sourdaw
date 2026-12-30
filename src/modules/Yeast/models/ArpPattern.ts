@@ -258,10 +258,10 @@ export function encodeArpPatternParams(steps: readonly ArpStep[]): Record<string
 export function decodeArpPatternParams(params: Readonly<Record<string, number>> | undefined): ArpStep[] {
     const source = params ?? {};
     const headerLength = source[ARP_PATTERN_LENGTH_PARAM];
-    const length =
-        headerLength !== undefined && Number.isFinite(headerLength)
-            ? clampArpPatternLength(headerLength)
-            : carriedStepCount(source);
+    let length = carriedStepCount(source);
+    if (headerLength !== undefined && Number.isFinite(headerLength)) {
+        length = clampArpPatternLength(headerLength);
+    }
     const base = defaultStep();
     const steps: ArpStep[] = [];
     for (let index = 0; index < length; index++) {

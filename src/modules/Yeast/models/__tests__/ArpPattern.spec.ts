@@ -159,7 +159,7 @@ describe('arp pattern param codec', () => {
         expect(decodeArpPatternParams({ pattern_9_volume: 40 })).toEqual(defaults);
         expect(decodeArpPatternParams({ pattern_9_velocity_extra: 40 })).toEqual(defaults);
         expect(decodeArpPatternParams({ pattern_negative_velocity: 40 })).toEqual(defaults);
-        expect(decodeArpPatternParams({ pattern_-1_velocity: 40 })).toEqual(defaults);
+        expect(decodeArpPatternParams({ 'pattern_-1_velocity': 40 })).toEqual(defaults);
         expect(decodeArpPatternParams({ pattern_09_velocity: 40 })).toEqual(defaults);
     });
 
