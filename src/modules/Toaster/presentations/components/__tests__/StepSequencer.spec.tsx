@@ -4,8 +4,8 @@ import { describe, it, expect, vi } from 'vitest';
 import { clipSelectionStore, defaultClipSelectionState } from '#/modules/Arrangement/stores';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { setCommandEventBus } from '#/modules/Command/useCases';
-import { shortcutStore } from '#/modules/CommandInterface/stores';
 import { useGlobalKeyboardShortcuts } from '#/modules/CommandInterface/presentations/views';
+import { shortcutStore } from '#/modules/CommandInterface/stores';
 import { defaultProjectStoreState, projectLoadFailureStore, projectStore } from '#/modules/Project/stores';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { stylesheetRules } from '#/styles/testing/mainStylesheetRules';
@@ -304,7 +304,10 @@ describe('StepSequencer keyboard shortcuts', () => {
         try {
             projectLoadFailureStore.set(null);
             projectStore.set({ ...defaultProjectStoreState, loading: false, initialized: true });
-            clipSelectionStore.set({ ...defaultClipSelectionState, marqueeSelection: { startBeat: 2, endBeat: 10, trackIds: ['t1'] } });
+            clipSelectionStore.set({
+                ...defaultClipSelectionState,
+                marqueeSelection: { startBeat: 2, endBeat: 10, trackIds: ['t1'] },
+            });
             transportStore.set({ ...defaultTransportState, loopStart: 0, loopEnd: 4, isLooping: false });
             shortcutStore.set({ ...previousShortcuts, customMappings: {} });
             setCommandEventBus({ emit: async () => {} });
@@ -325,7 +328,9 @@ describe('StepSequencer keyboard shortcuts', () => {
                         onSetSoundLock={vi.fn()}
                     />
                     <input aria-label="Device text" />
-                    <div role="menu"><button>Nested action</button></div>
+                    <div role="menu">
+                        <button>Nested action</button>
+                    </div>
                 </div>
             );
 

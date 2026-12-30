@@ -1540,8 +1540,16 @@ describe('handleKeydown', () => {
 
     it('routes the resolved loop selection binding from a device control while protecting editing and text entry', () => {
         shortcutStoreMock.value.definitions = [
-            callbackDefinition({ id: 'arrangement.loopFromSelection', key: 'mod+l', callbackId: 'loopFromSelection' }),
-            callbackDefinition({ id: 'arrangement.deleteTimeRange', key: 'mod+Backspace', callbackId: 'deleteTimeRange' }),
+            callbackDefinition({
+                id: 'arrangement.loopFromSelection',
+                key: 'mod+l',
+                callbackId: 'loopFromSelection',
+            }),
+            callbackDefinition({
+                id: 'arrangement.deleteTimeRange',
+                key: 'mod+Backspace',
+                callbackId: 'deleteTimeRange',
+            }),
         ];
         clipSelectionStoreMock.value.marqueeSelection = { startBeat: 2, endBeat: 10, trackIds: ['t1'] };
 
