@@ -4325,11 +4325,6 @@
             "count": 1
         }
     },
-    "src/modules/Arrangement/presentations/views/BounceOptionsDialog.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/Arrangement/presentations/views/ClipContextMenu.tsx": {
         "eslint/complexity": {
             "count": 1
@@ -12989,11 +12984,6 @@
     },
     "src/modules/SampleLibrary/models/LibraryTypes.ts": {
         "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
-    "src/modules/SampleLibrary/presentations/components/SampleRow.tsx": {
-        "eslint/max-lines-per-function": {
             "count": 1
         }
     },
