@@ -37,7 +37,7 @@ function ChatEmptyState(): ReactElement {
     return (
         <Stack className="gap-[3px]">
             <h3 className="text-sm leading-5 text-text-primary">The kitchen is quiet</h3>
-            <p className="text-xs leading-[18px] text-text-secondary">
+            <p className="text-xs leading-normal text-text-secondary">
                 Say something to get the dough rising. Ask about music production, finding your way around, or your
                 project.
             </p>
@@ -49,7 +49,7 @@ function TurnDivider(): ReactElement {
     return (
         <div
             aria-hidden="true"
-            className="-mx-3 mt-[7px] mb-[9px] h-px shrink-0 bg-shadow-edge shadow-[0_1px_0_var(--color-light-edge)]"
+            className="-mx-3 mt-[7px] mb-[9px] h-px shrink-0 bg-shadow-edge shadow-[0_1px_0_var(--color-light-edge)] forced-colors:bg-[CanvasText]"
         />
     );
 }

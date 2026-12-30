@@ -38,7 +38,7 @@ export const AnswerEvidenceDisclosure = ({ evidence }: AnswerEvidenceDisclosureP
                 <ul
                     id={regionId}
                     aria-label="Evidence"
-                    className="w-full pl-[15px] text-xs leading-[18px] text-text-tertiary"
+                    className="w-full pl-[15px] text-xs leading-normal text-text-tertiary"
                 >
                     {evidence.map((entry) => (
                         <li key={entry.callId}>

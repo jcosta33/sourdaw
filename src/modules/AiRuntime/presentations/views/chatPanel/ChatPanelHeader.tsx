@@ -62,7 +62,10 @@ export function ChatPanelHeader({ isGenerating }: { isGenerating: boolean }): Re
                     <X className="size-3.5" />
                 </Button>
             </Row>
-            <div aria-hidden="true" className="h-px shrink-0 bg-shadow-edge shadow-[0_1px_0_var(--color-light-edge)]" />
+            <div
+                aria-hidden="true"
+                className="h-px shrink-0 bg-shadow-edge shadow-[0_1px_0_var(--color-light-edge)] forced-colors:bg-[CanvasText]"
+            />
         </>
     );
 }

@@ -38,11 +38,11 @@ function getPlaceholder({
     isCheckingLlmAvailability,
     isGenerating,
 }: Pick<ChatComposerProps, 'llmAvailable' | 'isCheckingLlmAvailability' | 'isGenerating'>): string {
-    if (!llmAvailable && !isCheckingLlmAvailability) {
-        return 'No AI model is ready';
-    }
     if (isGenerating) {
         return 'AI is thinking...';
+    }
+    if (!llmAvailable && !isCheckingLlmAvailability) {
+        return 'No AI model is ready';
     }
     return 'Ask, or say what to change';
 }
@@ -75,8 +75,9 @@ function ComposerField({
                 onKeyDown={onKeyDown}
                 placeholder={placeholder}
                 aria-label="Chat message input"
+                title="Shift+Enter for a new line"
                 data-testid="chat-composer-input"
-                className="block h-full w-full resize-none bg-transparent py-[9px] pr-9 pl-2.5 text-xs leading-[18px] text-text-primary placeholder:text-text-tertiary scrollbar-thin scrollbar-thumb-white/10 outline-none focus-visible:outline-none"
+                className="block h-full w-full resize-none bg-transparent py-[9px] pr-9 pl-2.5 text-xs leading-normal text-text-primary placeholder:text-text-tertiary scrollbar-thin scrollbar-thumb-white/10 outline-none focus-visible:outline-none"
                 disabled={isGenerating}
                 rows={1}
             />
@@ -105,7 +106,7 @@ function ModeSlot({
     'executionMode' | 'executionModes' | 'isGenerating' | 'onExecutionModeChange'
 >): ReactElement {
     return (
-        <label className="daw-recess relative flex h-[26px] min-w-0 items-center gap-1.5 rounded-sm pl-[9px]">
+        <label className="daw-recess relative flex h-[26px] min-w-0 grow basis-[118px] items-center gap-1.5 rounded-sm pl-[9px]">
             {/* The longest mode label only fits the cell without the visible word. */}
             <span className={executionMode === 'apply' ? 'sr-only' : 'text-xs text-text-tertiary'}>Mode</span>
             <select
@@ -113,7 +114,7 @@ function ModeSlot({
                 value={executionMode}
                 onChange={(event) => onExecutionModeChange(event.target.value as AgentExecutionMode)}
                 disabled={isGenerating}
-                className="daw-select-chevron [--select-chevron-inset:8px] h-full min-w-0 flex-1 cursor-pointer truncate rounded-sm bg-transparent pr-[20px] text-xs text-text-primary outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:text-text-secondary"
+                className={`daw-select-chevron [--select-chevron-inset:8px] h-full min-w-0 flex-1 cursor-pointer truncate rounded-sm bg-transparent pr-[20px] text-xs text-text-primary outline-none ${FORCED_EDGE_CLASS_NAME} focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:text-text-secondary`}
             >
                 {executionModes.map((mode) => (
                     <option key={mode} value={mode}>
@@ -133,13 +134,13 @@ function ModelSlot({
     if (llmAvailable) {
         // The pixel of padding keeps a badge key's focus ring inside the clipped cell.
         return (
-            <div className="flex h-[26px] min-w-0 items-center overflow-hidden px-px *:min-w-0 *:shrink">
+            <div className="flex h-[26px] min-w-0 flex-auto items-center overflow-hidden px-px *:min-w-0 *:shrink">
                 {routeBadge}
             </div>
         );
     }
     return (
-        <div className="daw-recess flex h-[26px] min-w-0 items-center gap-1.5 rounded-sm px-[9px]">
+        <div className="daw-recess flex h-[26px] min-w-0 flex-auto items-center gap-1.5 rounded-sm px-[9px]">
             <span className="text-xs text-text-tertiary">Model</span>
             <span className="truncate text-xs text-text-primary">
                 {isCheckingLlmAvailability ? 'Checking…' : 'None'}
@@ -176,31 +177,32 @@ export const ChatComposer = ({
             onStop={onStop}
             placeholder={getPlaceholder({ llmAvailable, isCheckingLlmAvailability, isGenerating })}
         />
-        <div className="mt-2 grid grid-cols-[minmax(0,118px)_minmax(0,1fr)_66px] gap-1.5">
+        <div className="mt-2 flex flex-wrap gap-1.5">
             <ModeSlot
                 executionMode={executionMode}
                 executionModes={executionModes}
                 isGenerating={isGenerating}
                 onExecutionModeChange={onExecutionModeChange}
             />
-            <ModelSlot
-                llmAvailable={llmAvailable}
-                isCheckingLlmAvailability={isCheckingLlmAvailability}
-                routeBadge={routeBadge}
-            />
-            <Button
-                variant="default"
-                size="sm"
-                type="button"
-                fullWidth
-                className="text-xs"
-                aria-pressed={enableReasoning}
-                onClick={onToggleReasoning}
-                disabled={isGenerating}
-                title="Toggle model's thinking process"
-            >
-                Think
-            </Button>
+            <div className="flex min-w-0 grow-[999] basis-auto gap-1.5">
+                <ModelSlot
+                    llmAvailable={llmAvailable}
+                    isCheckingLlmAvailability={isCheckingLlmAvailability}
+                    routeBadge={routeBadge}
+                />
+                <Button
+                    variant="default"
+                    size="sm"
+                    type="button"
+                    className="w-[66px] shrink-0 text-xs"
+                    aria-pressed={enableReasoning}
+                    onClick={onToggleReasoning}
+                    disabled={isGenerating}
+                    title="Toggle model's thinking process"
+                >
+                    Think
+                </Button>
+            </div>
         </div>
     </div>
 );

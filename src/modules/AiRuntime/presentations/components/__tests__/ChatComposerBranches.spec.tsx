@@ -57,6 +57,11 @@ describe('ChatComposer — placeholder text', () => {
         expect(screen.getByRole('textbox')).toHaveAttribute('placeholder', 'No AI model is ready');
     });
 
+    it('keeps the thinking placeholder while generating even when the AI is unavailable', () => {
+        render(<ChatComposer {...defaultProps({ llmAvailable: false, isGenerating: true })} />);
+        expect(screen.getByRole('textbox')).toHaveAttribute('placeholder', 'AI is thinking...');
+    });
+
     it('does not say no model is ready while availability is still being checked', () => {
         render(<ChatComposer {...defaultProps({ llmAvailable: false, isCheckingLlmAvailability: true })} />);
         expect(screen.getByRole('textbox')).toHaveAttribute('placeholder', 'Ask, or say what to change');

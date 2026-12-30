@@ -11,7 +11,7 @@ import { ReasoningBlock } from './ReasoningBlock';
 export type { ChatMessageItemProps } from './chatMessageItemProps';
 
 const REQUEST_CLASS_NAME = 'text-sm leading-5 text-text-primary';
-const ANSWER_CLASS_NAME = 'text-xs leading-[18px] text-text-secondary';
+const ANSWER_CLASS_NAME = 'text-xs leading-normal text-text-secondary';
 
 const MARKDOWN_CLASS_NAME = [
     'break-words [&>*+*]:mt-1.5',

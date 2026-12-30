@@ -908,7 +908,7 @@ describe('ChatPanel', () => {
         expect(within(composer).getByRole('status')).toHaveTextContent('Answering with Browser · Pro');
     });
 
-    it('marks a failed answer in words as well as with its lamp', () => {
+    it('marks a failed answer in words', () => {
         (useStore as ReturnType<typeof vi.fn>).mockReturnValue({
             ...chatState,
             messages: [
@@ -1258,6 +1258,7 @@ describe('ChatPanel', () => {
         expect(screen.getByText('The mix peaks at -1.2 dBFS.')).toBeInTheDocument();
         expect(screen.getByText('Assistant')).toBeInTheDocument();
         expect(screen.queryByText('Action')).not.toBeInTheDocument();
+        expect(screen.queryByText('Failed')).not.toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Confirm pending actions' })).not.toBeInTheDocument();
         const toggle = screen.getByRole('button', { name: /Evidence/ });
         expect(toggle).toHaveAttribute('aria-expanded', 'false');
