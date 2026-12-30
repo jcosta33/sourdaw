@@ -100,16 +100,31 @@ function drawRulerBand({ ctx, frame, palette }: PaintInput): void {
     ctx.fillRect(0, 0, frame.width, RULER_HEIGHT);
 }
 
-export function drawWaveform({ canvas, devicePixelRatio, frame, scene }: WaveformRendererInput): void {
+// Assigning either dimension reallocates the backing store, so a scroll repaint leaves them alone.
+function prepareCanvas(
+    canvas: HTMLCanvasElement,
+    ctx: CanvasRenderingContext2D,
+    { frame, devicePixelRatio }: WaveformRendererInput
+): void {
+    const width = Math.round(frame.width * devicePixelRatio);
+    const height = Math.round(frame.height * devicePixelRatio);
+    if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+        canvas.style.width = `${frame.width}px`;
+        canvas.style.height = `${frame.height}px`;
+    }
+    ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+    ctx.clearRect(0, 0, frame.width, frame.height);
+}
+
+export function drawWaveform(input: WaveformRendererInput): void {
+    const { canvas, frame, scene } = input;
     const ctx = canvas.getContext('2d');
     if (!ctx || !(frame.width > 0) || !(frame.height > 0)) {
         return;
     }
-    canvas.width = frame.width * devicePixelRatio;
-    canvas.height = frame.height * devicePixelRatio;
-    canvas.style.width = `${frame.width}px`;
-    canvas.style.height = `${frame.height}px`;
-    ctx.scale(devicePixelRatio, devicePixelRatio);
+    prepareCanvas(canvas, ctx, input);
 
     const layout = resolveWaveformLayout(frame.height);
     const palette = getWaveformPalette(scene.color);

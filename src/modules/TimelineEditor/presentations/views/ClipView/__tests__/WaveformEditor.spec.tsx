@@ -355,7 +355,8 @@ describe('WaveformEditor', () => {
     const stubCanvasContext = () => {
         const context = {
             fillStyle: '',
-            scale: vi.fn(),
+            setTransform: vi.fn(),
+            clearRect: vi.fn(),
             fillRect: vi.fn(),
             beginPath: vi.fn(),
             moveTo: vi.fn(),

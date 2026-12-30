@@ -85,17 +85,17 @@ export const WaveformSurface = (props: WaveformSurfaceProps): ReactElement => {
     });
 
     return (
-        <div className="flex min-h-0 flex-1">
+        <div
+            className="flex min-h-0 flex-1"
+            onDragOver={drop.handleDragOver}
+            onDragLeave={drop.handleDragLeave}
+            onDrop={drop.handleDrop}
+        >
             <WaveformLevelRail height={viewport.size.height} clipGain={source.clip?.gain ?? null} />
             <WaveformCanvasArea
                 scrollerRef={scrollerRef}
                 onScroll={viewport.handleScroll}
                 spacerWidth={viewport.spacerWidth}
-                dropHandlers={{
-                    onDragOver: drop.handleDragOver,
-                    onDragLeave: drop.handleDragLeave,
-                    onDrop: drop.handleDrop,
-                }}
                 isDraggingFile={drop.isDragging}
                 hasAudio={source.buffer !== null}
                 canvasProps={{

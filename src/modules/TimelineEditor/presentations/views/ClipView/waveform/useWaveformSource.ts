@@ -32,13 +32,13 @@ type WaveformSource = {
     formatPosition: (beat: number) => string;
 };
 
-const readWaveformBuffer = (bufferId: string, _bufferVersion: number): AudioBuffer | null =>
-    getCachedAudioBuffer({ bufferId });
-
-export const useWaveformSource = ({ clipId, bufferId, bufferVersion }: UseWaveformSourceOptions): WaveformSource => {
+const useCachedBuffer = (bufferId: string, _bufferVersion: number): AudioBuffer | null => {
     // The buffer cache is filled without any notice, so every render has to read it again.
     'use no memo';
+    return getCachedAudioBuffer({ bufferId });
+};
 
+export const useWaveformSource = ({ clipId, bufferId, bufferVersion }: UseWaveformSourceOptions): WaveformSource => {
     const trackState = useStore(trackStore, defaultTrackState);
     const envelopes = useStore(gainEnvelopeStore, defaultGainEnvelopeStoreState).envelopes;
     const tempo = useStore(transportStore, defaultTransportState).tempo;
@@ -52,7 +52,7 @@ export const useWaveformSource = ({ clipId, bufferId, bufferVersion }: UseWavefo
         clip,
         color: clip?.color || track?.color || DEFAULT_WAVE_COLOR,
         envelope: envelopes[clipId],
-        buffer: readWaveformBuffer(bufferId, bufferVersion),
+        buffer: useCachedBuffer(bufferId, bufferVersion),
         clock: { tempo, changes },
         formatPosition: (beat) => formatBarBeatTick({ ...meter, beat }),
     };

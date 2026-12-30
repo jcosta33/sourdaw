@@ -69,7 +69,7 @@ function fillOutline(ctx: CanvasRenderingContext2D, columns: Column[], layout: W
     ctx.beginPath();
     for (const run of splitRuns(columns)) {
         const points = run.flatMap(({ x, level }) => {
-            const half = Math.max(MIN_HALF_THICKNESS, level * layout.halfLevel);
+            const half = Math.min(layout.waveHeight / 2, Math.max(MIN_HALF_THICKNESS, level * layout.halfLevel));
             return [
                 { x, half },
                 { x: x + COLUMN_WIDTH, half },
@@ -126,7 +126,7 @@ export function drawWave({ ctx, frame, layout, palette, scene }: DrawWaveInput):
         }
         const beat = beatAtX(frame, column.x);
         const gain = timeline.heardFadeGainAt(beat) * envelopeGainAt(envelope, beat - clip.startBeat);
-        return { x: column.x, level: Math.min(1, column.level * gain) };
+        return { x: column.x, level: column.level * gain };
     });
     fillOutline(ctx, shaped, layout, palette.wave);
 }

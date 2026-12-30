@@ -7,7 +7,6 @@ type WaveformCanvasAreaProps = {
     scrollerRef: RefObject<HTMLDivElement | null>;
     onScroll: () => void;
     spacerWidth: number;
-    dropHandlers: Pick<ComponentProps<'div'>, 'onDragOver' | 'onDragLeave' | 'onDrop'>;
     isDraggingFile: boolean;
     hasAudio: boolean;
     canvasProps: ComponentProps<'canvas'>;
@@ -17,12 +16,11 @@ export const WaveformCanvasArea = ({
     scrollerRef,
     onScroll,
     spacerWidth,
-    dropHandlers,
     isDraggingFile,
     hasAudio,
     canvasProps,
 }: WaveformCanvasAreaProps): ReactElement => (
-    <div className="relative min-w-0 flex-1" {...dropHandlers}>
+    <div className="relative min-w-0 flex-1">
         <div ref={scrollerRef} className="absolute inset-0 overflow-x-auto overflow-y-hidden" onScroll={onScroll}>
             <div className="h-full min-w-full" style={{ width: spacerWidth }}>
                 <canvas aria-label="Waveform editor" {...canvasProps} />
@@ -36,7 +34,9 @@ export const WaveformCanvasArea = ({
                     isDraggingFile && 'bg-[var(--color-choice-fill)]'
                 )}
             >
-                <span className="text-xs text-foreground">Drop an audio file here</span>
+                <span className={cn('text-xs text-foreground', hasAudio && 'rounded-sm bg-surface-overlay px-2 py-1')}>
+                    Drop an audio file here
+                </span>
             </Row>
         ) : null}
     </div>

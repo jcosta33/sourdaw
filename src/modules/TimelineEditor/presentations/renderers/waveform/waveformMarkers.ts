@@ -9,6 +9,8 @@ const FLAG_HEIGHT = 6.5;
 const LABEL_INSET = 5;
 const LABEL_BASELINE_GAP = 5;
 const LABEL_GAP = 4;
+const LABEL_ASCENT = 9;
+const LABEL_HEIGHT = 12;
 /** How far left of the view a marker can stand and still reach into it with its label. */
 const LABEL_REACH = 120;
 const SAME_BEAT = 1e-6;
@@ -58,8 +60,20 @@ export function drawWarpMarkers({ ctx, frame, layout, palette, scene }: DrawMark
         if (Math.abs(beat - originalBeat) > SAME_BEAT) {
             text = `was ${formatPosition(originalBeat)}`;
         }
+        const textWidth = ctx.measureText(text).width;
+        const baseline = waveBottom - LABEL_BASELINE_GAP;
+        ctx.fillStyle = rowColorAt(beat, scene, palette);
+        ctx.fillRect(labelX - 1, baseline - LABEL_ASCENT, textWidth + 2, LABEL_HEIGHT);
         ctx.fillStyle = palette.label;
-        ctx.fillText(text, labelX, waveBottom - LABEL_BASELINE_GAP);
-        labelEnd = labelX + ctx.measureText(text).width + LABEL_GAP;
+        ctx.fillText(text, labelX, baseline);
+        labelEnd = labelX + textWidth + LABEL_GAP;
     }
+}
+
+function rowColorAt(beat: number, scene: WaveformScene, palette: WaveformPalette): string {
+    const clipWindow = scene.timeline.clipWindow;
+    if (clipWindow && beat >= clipWindow.startBeat && beat < clipWindow.endBeat) {
+        return palette.row;
+    }
+    return palette.rowShaded;
 }

@@ -46,7 +46,11 @@ export const WaveformLevelRail = ({ height, clipGain }: WaveformLevelRailProps):
     const layout = resolveWaveformLayout(height);
 
     return (
-        <div className="flex w-[66px] shrink-0 flex-col border-r border-[var(--color-piano-roll-gap)] bg-[var(--color-piano-roll-rail)] text-[11px] leading-none text-[var(--color-text-secondary)]">
+        // As tall as the canvas, so a visible scrollbar below it does not move the labels off their levels.
+        <div
+            className="flex w-[66px] shrink-0 flex-col self-start overflow-hidden border-r border-[var(--color-piano-roll-gap)] bg-[var(--color-piano-roll-rail)] text-[11px] leading-none text-[var(--color-text-secondary)]"
+            style={{ height }}
+        >
             <div aria-hidden="true" className="h-[18px] shrink-0 bg-[var(--color-piano-roll-ruler,#080707)]" />
             <div aria-hidden="true" className="relative min-h-0 flex-1">
                 {levelLabels(layout.waveHeight).map((label) => (

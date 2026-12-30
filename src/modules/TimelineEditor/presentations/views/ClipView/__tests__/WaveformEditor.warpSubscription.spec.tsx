@@ -1,7 +1,14 @@
 import { act, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { __resetWarpStatesForTest, addWarpMarker, setWarpState, trackStore } from '#/modules/Arrangement/stores';
+import {
+    __resetWarpStatesForTest,
+    addWarpMarker,
+    type Clip,
+    normalizeTrack,
+    setWarpState,
+    trackStore,
+} from '#/modules/Arrangement/stores';
 
 import { WaveformEditor } from '../WaveformEditor';
 
@@ -138,5 +145,38 @@ describe('WaveformEditor warp store subscription', () => {
         });
 
         expect(screen.getByText('1 marker')).toBeTruthy();
+    });
+
+    it('paints again for a write to its clip and not for a write to another track', () => {
+        const clip: Clip = {
+            id: 'clip-a',
+            trackId: 'track-a',
+            name: 'Clip',
+            type: 'audio',
+            startBeat: 0,
+            endBeat: 4,
+            fadeInBeats: 0,
+            fadeOutBeats: 0,
+            gain: 1,
+            color: '#000',
+            locked: false,
+            muted: false,
+        };
+        const edited = normalizeTrack({ id: 'track-a', name: 'Edited', kind: 'audio', clips: [clip] });
+        const other = normalizeTrack({ id: 'track-b', name: 'Other', kind: 'audio', clips: [] });
+        const storeTracks = (tracks: (typeof edited)[]) =>
+            act(() => {
+                trackStore.set({ tracks, selectedTrackId: null, ghostClips: [] });
+            });
+        storeTracks([edited, other]);
+        render(<WaveformEditor clipId="clip-a" audioBufferId="buf-a" />);
+        const paint = vi.spyOn(HTMLCanvasElement.prototype, 'getContext');
+
+        storeTracks([edited, { ...other, volume: 0.5 }]);
+        expect(paint).not.toHaveBeenCalled();
+
+        storeTracks([{ ...edited, clips: [{ ...clip, gain: 0.5 }] }, other]);
+        expect(paint).toHaveBeenCalled();
+        paint.mockRestore();
     });
 });
