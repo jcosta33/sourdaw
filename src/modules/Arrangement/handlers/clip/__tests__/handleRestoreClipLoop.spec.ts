@@ -48,7 +48,7 @@ describe('handleRestoreClipLoop — execute', () => {
         // The restore leg forwards the payload's anchor as the third argument
         // (#5198); a keyless replacement payload forwards the absent anchor —
         // the legacy-restoration form.
-        expect(mockedSetLoop).toHaveBeenCalledWith('c1', false, undefined);
+        expect(mockedSetLoop).toHaveBeenCalledWith('c1', false, undefined, 'unchanged');
     });
 
     it('returns conflict when expected does not match', () => {
@@ -89,7 +89,7 @@ describe('handleRestoreClipLoop — execute', () => {
                 replacement: { present: false, enabled: false },
             },
         });
-        expect(mockedSetLoop).toHaveBeenCalledWith('c1', undefined, undefined);
+        expect(mockedSetLoop).toHaveBeenCalledWith('c1', undefined, undefined, 'unchanged');
     });
 
     it('returns conflict instead of no-write when setClipLoop returns false', () => {
@@ -152,6 +152,20 @@ describe('handleRestoreClipLoop — isNoop', () => {
         ).toBe(false);
     });
 
+    it('returns false when a recorded replacement loop length differs from the clip', () => {
+        setClip({ id: 'c1', loopEnabled: true, loopLength: 4 });
+        expect(
+            handleRestoreClipLoop.isNoop!({
+                type: 'restoreClipLoop',
+                payload: {
+                    clipId: 'c1',
+                    expected: { present: true, enabled: true, loopLength: 4 },
+                    replacement: { present: true, enabled: true, loopLength: 8 },
+                },
+            })
+        ).toBe(false);
+    });
+
     it('returns false when expected diverges from live clip even if replacement matches live loop state', () => {
         setClip({ id: 'c1', loopEnabled: false });
         const action = {
@@ -179,6 +193,32 @@ describe('handleRestoreClipLoop — isNoop', () => {
                 },
             })
         ).toBe(false);
+    });
+
+    it('returns true only when the clip holds the recorded replacement loop length', () => {
+        setClip({ id: 'c1', loopEnabled: true, loopLength: 8 });
+        expect(
+            handleRestoreClipLoop.isNoop!({
+                type: 'restoreClipLoop',
+                payload: {
+                    clipId: 'c1',
+                    expected: { present: true, enabled: true, loopLength: 4 },
+                    replacement: { present: true, enabled: true, loopLength: 8 },
+                },
+            })
+        ).toBe(true);
+
+        setClip({ id: 'c1', loopEnabled: true });
+        expect(
+            handleRestoreClipLoop.isNoop!({
+                type: 'restoreClipLoop',
+                payload: {
+                    clipId: 'c1',
+                    expected: { present: true, enabled: true, loopLength: 8 },
+                    replacement: { present: true, enabled: true, loopLength: null },
+                },
+            })
+        ).toBe(true);
     });
 
     it('conflicts without writing when the captured expected loopOriginBeat differs from the live anchor', () => {

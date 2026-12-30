@@ -16,7 +16,7 @@ import { prepareTempoAudioSourceWrite } from './comping/prepareTempoAudioSourceW
  * intent is minted at each synchronous set, before listeners can run. */
 export function applyTempoAudioSources(
     input: Parameters<typeof prepareTempoAudioSourceWrite>[0] & {
-        readonly context?: Pick<HandlerValidationContext, 'actions' | 'actionIndex'>;
+        readonly context?: Pick<HandlerValidationContext, 'actions' | 'actionIndex' | 'replaysRecordedHistory'>;
     }
 ) {
     const prepared = prepareTempoAudioSourceWrite(input);

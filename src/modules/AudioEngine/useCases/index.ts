@@ -105,6 +105,7 @@ export { buildLevainZoneTables } from './buildLevainZoneTables';
 export { engineParameterAdmissionRegistry } from './engineParameterAdmissionRegistry';
 export { getAgentBuiltinDeviceRuntimeManifest } from './getAgentBuiltinDeviceRuntimeManifest';
 export { resolveToasterPadBinding } from './resolveToasterPadBinding';
+export { readSoloWithheldPadIndexes } from './readSoloWithheldPadIndexes';
 
 export { decodeAudioFile } from './decodeAudioFile';
 export { decodeAudioFileBuffer } from './decodeAudioFileBuffer';

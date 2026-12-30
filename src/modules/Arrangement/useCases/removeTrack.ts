@@ -197,12 +197,8 @@ export const removeTrack = inject({ eventBus: ArrangementEventBus })(
                 for (const memberId of formerMemberIds) {
                     effects.push(() => engineSetTrackVcaMultiplier(memberId, 1));
                 }
-                if (
-                    removedTrack.kind === 'vca' &&
-                    (formerMemberIds.length > 0 || removedTrack.muted || removedTrack.soloed)
-                ) {
-                    effects.push(() => applySoloLogic());
-                }
+                // Removing a strip, its routing and any VCA membership changes what an engaged solo has to silence.
+                effects.push(() => applySoloLogic());
                 if (!options.suppressRemovedEvent) {
                     effects.push(() => {
                         void eventBus.emit('track.removed', { trackId });

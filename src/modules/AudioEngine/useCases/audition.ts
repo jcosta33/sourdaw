@@ -13,6 +13,7 @@ import { hasPadOutputHost } from './deviceCapabilities/hasPadOutputHost';
 import { hostsPadOutputs } from './deviceCapabilities/hostsPadOutputs';
 import { readAudioEngine } from './engineAccess/readAudioEngine';
 import { startFaustNote } from './faustScheduler/startFaustNote';
+import { readSoloWithheldPadIndexes } from './readSoloWithheldPadIndexes';
 import { resolveAuditionNoteReceiver } from './resolveAuditionNoteReceiver';
 import { builtinSynthVoice } from './scheduling/builtinSynthVoice';
 
@@ -113,6 +114,14 @@ function startWorkletSynthAudition(
     return () => {
         dn[controlsKey]?.noteOff(pitch);
     };
+}
+
+/** The pad a preview starts, or null when the key names none or solo withholds it. */
+function startableAuditionPad(deviceId: string, pad: number | null): number | null {
+    if (pad === null || pad < 0 || readSoloWithheldPadIndexes(deviceId).has(pad)) {
+        return null;
+    }
+    return pad;
 }
 
 function startAuditionNote(trackId: string, pitch: number, velocity: number): () => void {
@@ -222,13 +231,14 @@ function startAuditionNote(trackId: string, pitch: number, velocity: number): ()
                 pad = children.findIndex((time) => time.id === trackId);
                 note = pitch;
             }
-            if (pad === null || pad < 0) {
+            const startedPad = startableAuditionPad(dn.deviceId, pad);
+            if (startedPad === null) {
                 return () => {};
             }
 
-            dn.toasterControls.noteOn(pad, velocity, note);
+            dn.toasterControls.noteOn(startedPad, velocity, note);
             return () => {
-                dn.toasterControls?.noteOff(pad);
+                dn.toasterControls?.noteOff(startedPad);
             };
         }
         return () => {};

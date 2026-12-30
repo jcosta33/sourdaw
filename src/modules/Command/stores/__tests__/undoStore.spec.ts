@@ -765,6 +765,26 @@ describe('undoStore / pushUndo', () => {
         });
     });
 
+    it('keeps a valid forward origin and drops an unknown one on both mirror edges', async () => {
+        const { createUndoEntry, undoStore } = await loadSubject();
+        const valid = createUndoEntry('Reverted trim', { type: 'togglePlayback' }, { type: 'togglePlayback' });
+        valid.forwardOrigin = 'revert';
+        const invalid = createUndoEntry('Unknown origin', { type: 'togglePlayback' }, { type: 'togglePlayback' });
+        Reflect.set(invalid, 'forwardOrigin', 'future');
+        undoStore.set({ past: [invalid, valid], future: [] });
+
+        await flushPersistence();
+
+        const parsed = parsePersistedUndoState(sessionStorage.getItem(UNDO_SESSION_KEY));
+        expect(parsed.past).toEqual([expect.objectContaining({ id: valid.id, forwardOrigin: 'revert' })]);
+        expect(parsed.future).toEqual([]);
+        const reloaded = await loadSubject();
+        expect(reloaded.undoStore.value?.past).toEqual([
+            expect.objectContaining({ id: valid.id, forwardOrigin: 'revert' }),
+        ]);
+        expect(reloaded.undoStore.value?.future).toEqual([]);
+    });
+
     it('persists a guarded selectTake undo entry and rehydrates it (#4072)', async () => {
         const { createUndoEntry, pushUndo } = await loadSubject();
         const action = {
@@ -941,6 +961,16 @@ describe('undoStore / pushUndo', () => {
                 inverseActionOperationVersion: 2,
                 timestamp: 2009,
                 source: 'ai',
+            },
+            {
+                id: 'undo-unknown-forward-origin',
+                kind: 'action',
+                label: 'Unknown forward origin',
+                action: { type: 'togglePlayback' },
+                inverseAction: { type: 'togglePlayback' },
+                forwardOrigin: 'future',
+                timestamp: 2010,
+                source: 'manual',
             },
         ];
         sessionStorage.setItem(
