@@ -1269,7 +1269,6 @@
                 "src/modules/TimelineEditor/presentations/views/Inspector/resolveDevicePlugin.ts",
                 "src/modules/Toaster/presentations/components/PadGrid.tsx",
                 "src/modules/Transport/useCases/scheduling/__tests__/controllerTakePlayback.integration.spec.ts",
-                "src/modules/Transport/useCases/scheduling/__tests__/scheduleMidiNotes.spec.ts",
                 "src/modules/WorkspaceShell/presentations/hooks/__tests__/usePromptExecution.spec.ts",
                 "src/modules/Yeast/workers/__tests__/MidiRack.spec.ts",
                 "src/modules/Yeast/workers/processorFactory.ts",

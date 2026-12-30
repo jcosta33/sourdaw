@@ -1,0 +1,182 @@
+import '../../../__tests__/scheduleMidiNotesMocks';
+
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+import { trackStore } from '#/modules/Arrangement/stores';
+import { midiStore } from '#/modules/MIDI/stores';
+import { projectClipMidiEvents } from '#/modules/MIDI/useCases';
+import { scheduleNote } from '#/modules/Synth/useCases';
+import { processYeastMidi } from '#/modules/Yeast/useCases';
+
+import { midiClip, midiTrack, resetScheduleMidiNotesMocks } from '../../../__tests__/scheduleMidiNotesHarness';
+import { defaultTransportState } from '../../../models/TransportState';
+import { tempoMapStore } from '../../../stores/tempoMapStore';
+import { timeSignatureMapStore } from '../../../stores/timeSignatureMapStore';
+import { scheduleMidiNotes } from '../scheduleMidiNotes';
+
+describe('scheduleMidiNotes', () => {
+    beforeEach(resetScheduleMidiNotesMocks);
+
+    // §3 — The Yeast block's beats↔samples conversion must use the tempo map's
+    // value at the block, not the flat transport tempo.
+    it('uses the tempo map (not flat transport tempo) for Yeast beats↔samples (§3)', async () => {
+        const track = midiTrack({ clips: [midiClip()], devices: [{ id: 'y', type: 'yeast' }] });
+        (trackStore as { value: unknown }).value = { tracks: [track] };
+        (midiStore as { value: unknown }).value = {
+            notesByClipId: { 'clip-1': [{ id: 'n0', pitch: 60, startBeat: 1, duration: 1, velocity: 100 }] },
+        };
+        // Tempo map reports 240bpm at the block; transport.tempo stays at 120.
+        (tempoMapStore as { value: unknown }).value = {
+            changes: [{ id: 'tempo-0', beat: 0, tempo: 240, curve: 'instant' }],
+        };
+
+        let seenNoteOnSample: number | undefined;
+        const processYeast = vi.fn<typeof processYeastMidi>(async (input) => {
+            seenNoteOnSample = input.events.find((e) => e.kind.type === 'noteOn')?.timeSamples;
+            return [...input.events];
+        });
+        vi.mocked(processYeastMidi).mockImplementation(processYeast);
+
+        await scheduleMidiNotes(0, 4, 0, new Set<string>(), [], defaultTransportState, 120);
+
+        // spb = 240/60 = 4; beat 1 => round(1 * 48000 / 4) = 12000.
+        // Flat-tempo (buggy) spb = 120/60 = 2 would give 24000.
+        expect(seenNoteOnSample).toBe(12000);
+    });
+
+    it('uses integrated samples and drains a spanning note-off in the post-change Worker block', async () => {
+        const track = midiTrack({
+            clips: [midiClip({ endBeat: 8 })],
+            devices: [{ id: 'y', type: 'yeast' }],
+        });
+        (trackStore as { value: unknown }).value = { tracks: [track] };
+        (midiStore as { value: unknown }).value = {
+            notesByClipId: {
+                'clip-1': [{ id: 'n0', pitch: 60, startBeat: 3, duration: 2, velocity: 100 }],
+            },
+        };
+        (tempoMapStore as { value: unknown }).value = {
+            changes: [
+                { id: 'tempo-0', beat: 0, tempo: 120, curve: 'instant' },
+                { id: 'tempo-1', beat: 4, tempo: 240, curve: 'instant' },
+            ],
+        };
+        type YeastMidiEvent = Awaited<ReturnType<typeof processYeastMidi>>[number];
+        const retained: YeastMidiEvent[] = [];
+        const processYeast = vi.fn<typeof processYeastMidi>(async (input) => {
+            retained.push(...input.events);
+            const due = retained.filter((event) => event.timeSamples < input.blockEndSamples);
+            const future = retained.filter((event) => event.timeSamples >= input.blockEndSamples);
+            retained.splice(0, retained.length, ...future);
+            return Promise.resolve(due);
+        });
+        vi.mocked(processYeastMidi).mockImplementation(processYeast);
+
+        await scheduleMidiNotes(3, 6, 3, new Set<string>(), [], defaultTransportState, 120);
+
+        expect(processYeast).toHaveBeenCalledTimes(2);
+        expect(processYeast.mock.calls.map(([input]) => input.blockStartSamples)).toEqual([72000, 96000]);
+        expect(processYeast.mock.calls.map(([input]) => input.blockEndSamples)).toEqual([96000, 120000]);
+        expect(processYeast.mock.calls.map(([input]) => input.transport)).toEqual([
+            expect.objectContaining({ bpm: 120, ppqPosition: 3 }),
+            expect.objectContaining({ bpm: 240, ppqPosition: 4 }),
+        ]);
+        expect(processYeast.mock.calls[0]![0].events.map((event) => event.timeSamples)).toEqual([72000]);
+        expect(processYeast.mock.calls[1]![0].events.map((event) => event.timeSamples)).toEqual([108000]);
+        expect(retained).toEqual([]);
+        expect(scheduleNote).toHaveBeenCalledTimes(1);
+        expect(vi.mocked(scheduleNote).mock.calls[0]![4]).toBe(0.75);
+    });
+
+    it('feeds each raw event to one owning block while draining a delayed Yeast note once', async () => {
+        const track = midiTrack({
+            clips: [midiClip({ endBeat: 8 })],
+            devices: [{ id: 'y', type: 'yeast' }],
+        });
+        (trackStore as { value: unknown }).value = { tracks: [track] };
+        (midiStore as { value: unknown }).value = {
+            notesByClipId: {
+                'clip-1': [{ id: 'n0', pitch: 60, startBeat: 3.9, duration: 0.2, velocity: 100 }],
+            },
+        };
+        type YeastMidiEvent = Awaited<ReturnType<typeof processYeastMidi>>[number];
+        const retained: YeastMidiEvent[] = [];
+        const processYeast = vi.fn<typeof processYeastMidi>((input) => {
+            for (const event of input.events) {
+                retained.push({
+                    ...event,
+                    timeSamples: event.timeSamples + 4_800,
+                    timePpq: (event.timePpq ?? 0) + 0.2,
+                });
+            }
+            const due = retained.filter((event) => event.timeSamples < input.blockEndSamples);
+            const future = retained.filter((event) => event.timeSamples >= input.blockEndSamples);
+            retained.splice(0, retained.length, ...future);
+            return Promise.resolve(due);
+        });
+        vi.mocked(processYeastMidi).mockImplementation(processYeast);
+
+        await scheduleMidiNotes(0, 4, 0, new Set<string>(), [], defaultTransportState, 120);
+        await scheduleMidiNotes(4, 8, 4, new Set<string>(), [], defaultTransportState, 120);
+
+        expect(processYeast.mock.calls[0]![0].events.map((event) => event.kind.type)).toEqual(['noteOn']);
+        expect(processYeast.mock.calls[1]![0].events.map((event) => event.kind.type)).toEqual(['noteOff']);
+        expect(scheduleNote).toHaveBeenCalledTimes(1);
+        expect(retained).toEqual([]);
+    });
+
+    // audit row 2 — The Yeast transport metadata (bar index, beat-in-bar, time
+    // signature) must derive from the time-signature map, the same authority the
+    // metronome uses — not the flat transport numerator/denominator. After a
+    // mid-project meter change a bar-aware processor would otherwise read the
+    // wrong bar while the metronome stays correct.
+    it('derives Yeast bar/time-signature metadata from the time-signature map (audit row 2)', async () => {
+        const track = midiTrack({ clips: [midiClip({ endBeat: 12 })], devices: [{ id: 'y', type: 'yeast' }] });
+        (trackStore as { value: unknown }).value = { tracks: [track] };
+        (midiStore as { value: unknown }).value = {
+            notesByClipId: { 'clip-1': [{ id: 'n0', pitch: 60, startBeat: 6, duration: 1, velocity: 100 }] },
+        };
+        // A 3/4 meter from beat 0. transport defaults stay at 4/4 so a flat-numerator
+        // reading would disagree with the map.
+        (timeSignatureMapStore as { value: unknown }).value = {
+            changes: [{ id: 'ts0', beat: 0, numerator: 3, denominator: 4 }],
+        };
+
+        let seenTransport: { barIndex: number; beatInBar: number; timeSigNum: number; timeSigDen: number } | undefined;
+        const processYeast = vi.fn<typeof processYeastMidi>((input) => {
+            seenTransport = input.transport;
+            return Promise.resolve([]);
+        });
+        vi.mocked(processYeastMidi).mockImplementation(processYeast);
+
+        // Block starts at beat 6 — bar 3 (index 2), beat 1 in 3/4. Flat 4/4 (buggy)
+        // would report barIndex floor(6/4)=1, beatInBar 6%4=2, timeSigNum 4.
+        await scheduleMidiNotes(6, 10, 6, new Set<string>(), [], structuredClone(defaultTransportState), 120);
+
+        expect(seenTransport).toBeDefined();
+        expect(seenTransport!.timeSigNum).toBe(3);
+        expect(seenTransport!.timeSigDen).toBe(4);
+        expect(seenTransport!.barIndex).toBe(2);
+        expect(seenTransport!.beatInBar).toBe(0);
+    });
+
+    // §4 — A negative groove offset must clamp a note to the iteration start, not
+    // silently drop it (data loss).
+    it('clamps a note moved earlier by a negative groove offset instead of dropping it (§4)', async () => {
+        const track = midiTrack({ clips: [midiClip()] });
+        (trackStore as { value: unknown }).value = { tracks: [track] };
+        (midiStore as { value: unknown }).value = {
+            notesByClipId: { 'clip-1': [{ id: 'n0', pitch: 60, startBeat: 0, duration: 1, velocity: 100 }] },
+        };
+        vi.mocked(projectClipMidiEvents).mockImplementation((input) =>
+            input.events.map((event) => ({ ...event, startBeat: input.iterationStartBeat }))
+        );
+
+        await scheduleMidiNotes(0, 4, 0, new Set<string>(), [], defaultTransportState, 120);
+
+        // Old behaviour: noteStartBeat (-1) < clip.startBeat (0) => dropped.
+        // New behaviour: clamped to the iteration start (0) and scheduled.
+        expect(scheduleNote).toHaveBeenCalledTimes(1);
+        expect(vi.mocked(scheduleNote).mock.calls[0]![2]).toBe(60);
+    });
+});
