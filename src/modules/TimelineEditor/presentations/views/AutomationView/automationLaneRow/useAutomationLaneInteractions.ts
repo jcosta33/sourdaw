@@ -13,6 +13,8 @@ import {
     addAutomationPoint,
     adjustYZoom,
     deleteSelectedPoints,
+    findFollowerLaneRefusal,
+    hasPendingGainRecordingHistory,
     insertAutomationLanePoints,
     removeAutomationPoint,
 } from '#/modules/Automation/useCases';
@@ -222,34 +224,42 @@ const buildAutomationLanePointHandlers = (options: AutomationLaneInteractionOpti
         if (!point) {
             return;
         }
-        void executeUserAppAction(
-            {
-                type: 'removeAutomationPoint',
-                payload: { laneId: lane.id, pointIndex: lane.points.indexOf(point), expectedPoint: point },
-            },
-            {
-                skipUndo: true,
-                skipMacroRecording: true,
-                onCommitted: () => {
-                    pushUndoEntry(
-                        'Delete automation point',
-                        () => {
-                            if (refuseLinkedAutomationLaneEdit(lane.id)) {
-                                return;
-                            }
-                            addAutomationPoint(lane.id, point);
-                        },
-                        () => {
-                            if (refuseLinkedAutomationLaneEdit(lane.id)) {
-                                return;
-                            }
-                            removeAutomationPoint(lane.id, pointBeat);
-                        }
-                    );
-                    state.setSelectedPoints((prev) => prev.filter((b) => b !== pointBeat));
+        const commitRemovalHistory = () => {
+            pushUndoEntry(
+                'Delete automation point',
+                () => {
+                    if (refuseLinkedAutomationLaneEdit(lane.id)) {
+                        return;
+                    }
+                    addAutomationPoint(lane.id, point);
                 },
-            }
-        );
+                () => {
+                    if (refuseLinkedAutomationLaneEdit(lane.id)) {
+                        return;
+                    }
+                    removeAutomationPoint(lane.id, pointBeat);
+                }
+            );
+            state.setSelectedPoints((prev) => prev.filter((b) => b !== pointBeat));
+        };
+        if (hasPendingGainRecordingHistory(lane.id)) {
+            void executeUserAppAction(
+                {
+                    type: 'removeAutomationPoint',
+                    payload: { laneId: lane.id, pointIndex: lane.points.indexOf(point), expectedPoint: point },
+                },
+                {
+                    skipUndo: true,
+                    skipMacroRecording: true,
+                    authorizeFirstHandler: () => findFollowerLaneRefusal(lane.id, 'edit'),
+                    shouldCommit: () => !refuseLinkedAutomationLaneEdit(lane.id),
+                    onCommitted: commitRemovalHistory,
+                }
+            );
+            return;
+        }
+        removeAutomationPoint(lane.id, pointBeat);
+        commitRemovalHistory();
     };
 
     const onTensionMouseDown = (pointBeat: number, event: MouseEvent<SVGCircleElement>): void => {

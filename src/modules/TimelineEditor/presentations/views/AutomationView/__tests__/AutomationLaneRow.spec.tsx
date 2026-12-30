@@ -550,20 +550,7 @@ describe('AutomationLaneRow', () => {
         expect(menu).toHaveAttribute('data-beat', '8');
 
         fireEvent.doubleClick(captureCircle);
-        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith(
-            {
-                type: 'removeAutomationPoint',
-                payload: { laneId: 'lane-1', pointIndex: 0, expectedPoint: lane.points[0] },
-            },
-            { skipUndo: true, skipMacroRecording: true, onCommitted: expect.any(Function) }
-        );
-        expect(removeAutomationPoint).not.toHaveBeenCalled();
-        expect(pushUndoEntry).not.toHaveBeenCalled();
-        const options = vi.mocked(executeUserAppAction).mock.calls[0]?.[1];
-        if (!options?.onCommitted) {
-            throw new Error('Expected the committed point-deletion observer.');
-        }
-        options.onCommitted();
+        expect(removeAutomationPoint).toHaveBeenCalledWith('lane-1', 8);
         expect(pushUndoEntry).toHaveBeenCalledWith(
             'Delete automation point',
             expect.any(Function),
@@ -574,7 +561,7 @@ describe('AutomationLaneRow', () => {
         undoFn();
         expect(addAutomationPoint).toHaveBeenCalledWith('lane-1', lane.points[0]);
         redoFn();
-        expect(removeAutomationPoint).toHaveBeenCalledExactlyOnceWith('lane-1', 8);
+        expect(removeAutomationPoint).toHaveBeenCalledTimes(2);
     });
 
     it('should select all points on Ctrl+A and delete them on Delete, doing nothing without a selection', () => {

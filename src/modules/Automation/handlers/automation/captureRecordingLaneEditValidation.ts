@@ -34,6 +34,7 @@ export function captureRecordingLaneEditValidation(
     }
     const before = structuredClone(lane.points);
     const comp = structuredClone(lane.writePassComp ?? null);
+    const linkedLaneId = lane.linkedLaneId;
     const rootIdentity = captureProjectRootIdentity();
     const root = getCrdtDoc('root');
     const raw = root && findRawAutomationLane(root, laneId);
@@ -45,6 +46,7 @@ export function captureRecordingLaneEditValidation(
             typeof laneObjectId !== 'string' ||
             captureProjectRootIdentity() !== rootIdentity ||
             getObjectId(current) !== laneObjectId ||
+            current.linkedLaneId !== linkedLaneId ||
             !valuesEqual(current.points, points) ||
             !valuesEqual(readAutomationWritePassComp(current, is_exact_automation_point) ?? null, comp)
         ) {
