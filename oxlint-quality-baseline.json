@@ -10033,11 +10033,7 @@
             "count": 1
         }
     },
-    "src/modules/CrdtDocument/repositories/crdtPersistence/__tests__/crdtPersistencePrimitives.spec.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
+
     "src/modules/CrdtDocument/repositories/crdtPersistence/checkpointOwnerCatalogState.ts": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
