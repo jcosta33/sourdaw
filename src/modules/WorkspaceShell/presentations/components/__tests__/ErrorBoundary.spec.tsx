@@ -71,7 +71,7 @@ describe('ErrorBoundary', () => {
             </ErrorBoundary>
         );
 
-        expect(container.firstElementChild).toHaveStyle({ height: '100vh' });
+        expect(container.firstElementChild).toHaveProperty('style.height', '100vh');
     });
 
     it('says what to do above the message and offers both ways out on the page', () => {
