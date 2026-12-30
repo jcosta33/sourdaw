@@ -18,7 +18,7 @@ export const DawUnlitWindow = ({ children, titleStrip }: DawUnlitWindowProps) =>
         {titleStrip}
         <div aria-hidden className={cn(SHEET, 'h-[38px] shrink-0 [@media(max-height:719px)]:hidden')} />
         <div aria-hidden className={cn(SHEET, 'h-[58px] shrink-0 [@media(max-height:719px)]:hidden')} />
-        <div className="grid min-h-0 flex-1 grid-cols-[222px_minmax(0,1fr)_252px] grid-rows-[minmax(0,1fr)_297px] gap-1.5 max-lg:grid-cols-1 max-lg:grid-rows-1 [@media(max-height:719px)]:grid-cols-1 [@media(max-height:719px)]:grid-rows-1">
+        <div className="grid min-h-0 flex-1 grid-cols-[222px_minmax(0,1fr)_252px] grid-rows-[minmax(min-content,1fr)_minmax(0,297px)] gap-1.5 max-lg:grid-cols-1 max-lg:grid-rows-1 [@media(max-height:719px)]:grid-cols-1 [@media(max-height:719px)]:grid-rows-1">
             <div aria-hidden className={SIDE_SHEET} />
             <div className={cn(SHEET, 'flex min-h-0 min-w-0 flex-col overflow-y-auto')}>
                 <div className="m-auto flex w-full flex-col items-center p-4 text-center">{children}</div>

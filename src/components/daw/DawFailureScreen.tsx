@@ -19,7 +19,7 @@ type DawFailureScreenProps = {
     titleStrip?: ReactNode;
 };
 
-const SENTENCE = 'mt-3.5 max-w-[440px] text-[13px] leading-[17px] text-text-secondary';
+const SENTENCE = 'mt-3.5 max-w-[440px] text-[13px] leading-[17px] text-balance text-text-secondary';
 
 /** A whole screen that says what stopped. It takes everything it shows from its caller and reads no app state. */
 export const DawFailureScreen = ({
@@ -46,7 +46,7 @@ export const DawFailureScreen = ({
             {detail === undefined ? null : (
                 <p
                     id={detailId}
-                    className="daw-recess mt-4 max-h-[142px] w-full max-w-[440px] overflow-y-auto rounded-md px-4 py-3.5 text-[13px] leading-[19px] text-text-secondary select-text wrap-anywhere forced-colors:border"
+                    className="daw-recess mt-4 max-h-[142px] w-full max-w-[440px] overflow-y-auto rounded-md px-4 py-3.5 text-[13px] leading-[19px] text-text-secondary text-pretty select-text wrap-anywhere forced-colors:border"
                 >
                     {detail}
                 </p>
