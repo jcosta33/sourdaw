@@ -186,8 +186,7 @@ async function captureWav(
     expect(saved.aborts).toBe(0);
     expect(saved.requests).toBe(1);
     expect(saved.writables).toBe(1);
-    await expect(dialog.getByRole('button', { name: 'Close' })).toBeVisible();
-    await dialog.getByRole('button', { name: 'Close' }).click();
+    await expect(dialog).toBeHidden({ timeout: 10_000 });
     const path = capture.path;
     const bytes = await readFile(path);
     expect(bytes.length).toBe(saved.bytes);

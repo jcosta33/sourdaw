@@ -36,8 +36,7 @@ async function captureMixdown(page: Page, testInfo: TestInfo, name: string): Pro
         expect(capture.writableCount()).toBe(1);
         const bytes = await readFile(capture.path);
         expect(bytes.length).toBe(capture.bytesWritten());
-        await expect(dialog.getByRole('button', { name: 'Close' })).toBeVisible();
-        await dialog.getByRole('button', { name: 'Close' }).click();
+        await expect(dialog).toBeHidden({ timeout: 10_000 });
         await testInfo.attach(name, { path: capture.path, contentType: 'audio/wav' });
         await capture.retire();
         return bytes;
