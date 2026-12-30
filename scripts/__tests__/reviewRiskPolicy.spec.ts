@@ -695,7 +695,7 @@ describe('planReviewRisk', () => {
 
     it.each([
         [['5\t5\tpnpm-lock.yaml'], 'pnpm-lock.yaml alone'],
-        [['5\t5\tserver/package-lock.json'], 'the server package-lock.json alone'],
+        [['5\t5\tpackage-lock.json'], 'package-lock.json alone'],
         [['5\t5\tscripts/__tests__/x.spec.ts', '5\t5\tpnpm-lock.yaml'], 'a test plus the lockfile'],
         [['5\t5\tdocs/06-testing.md', '5\t5\tpnpm-lock.yaml'], 'docs plus the lockfile'],
     ])('should keep %j (%s) small', (records) => {

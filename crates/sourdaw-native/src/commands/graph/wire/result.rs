@@ -1,3 +1,4 @@
+use crate::commands::hosted_parameter_touch::HostedTouchReply;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -63,6 +64,8 @@ pub struct GraphApplyResultPayload {
     pub engine_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub grinder_models: Option<Vec<GrinderModelReceipt>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) hosted_parameter_touches: Option<Vec<HostedTouchReply>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reports: Option<Vec<StripReportPayload>>,
     /// Instances that were loaded before any engine was running and that this
@@ -163,6 +166,7 @@ impl GraphApplyResultPayload {
             engine_incarnation: None,
             engine_id: None,
             grinder_models: None,
+            hosted_parameter_touches: None,
             reports: None,
             attached_plugins: None,
             attached_crumbs: None,
@@ -217,6 +221,7 @@ impl GraphApplyResultPayload {
             engine_incarnation: None,
             engine_id: None,
             grinder_models: None,
+            hosted_parameter_touches: None,
             reports: Some(reports),
             attached_plugins: Some(attached_plugins),
             attached_crumbs: None,
@@ -245,6 +250,7 @@ impl GraphApplyResultPayload {
             engine_incarnation: None,
             engine_id: None,
             grinder_models: None,
+            hosted_parameter_touches: None,
             reports: Some(reports),
             attached_plugins: None,
             attached_crumbs: None,
@@ -269,6 +275,7 @@ impl GraphApplyResultPayload {
             engine_incarnation: None,
             engine_id: None,
             grinder_models: None,
+            hosted_parameter_touches: None,
             reports: Some(reports),
             attached_plugins: None,
             attached_crumbs: None,
