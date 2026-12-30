@@ -1,10 +1,10 @@
 import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { captureAgentProjectInspectionState } from '#/app/captureCommandBatchPreflightState';
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
+import { captureAgentProjectInspectionState } from '#/app/captureCommandBatchPreflightState';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { TooltipProvider } from '#/components/ui/tooltip';
 import {
@@ -53,9 +53,9 @@ import { type TimelineRenderModel } from '../../../models/TimelineRenderModel';
 import { defaultTimelineEditingState, timelineEditingStore } from '../../../stores/timelineEditingStore';
 import { timelineViewStore } from '../../../stores/timelineViewStore';
 import { trackStore } from '../../../stores/trackStore';
+import { setArrangementEventBus } from '../../../useCases/arrangementEventBus';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 import { resetArrangementStoresForProject } from '../../../useCases/resetArrangementStoresForProject';
-import { setArrangementEventBus } from '../../../useCases/arrangementEventBus';
 import { TimelineSurface } from '../TimelineSurface';
 
 const drawing = vi.hoisted(() => ({ render: vi.fn<(model: TimelineRenderModel) => void>() }));
