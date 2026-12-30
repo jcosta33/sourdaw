@@ -64,6 +64,7 @@ function SliderValueEntry({
             onPointerMove={(pointerEvent) => pointerEvent.stopPropagation()}
             onPointerUp={(pointerEvent) => pointerEvent.stopPropagation()}
             onBlur={onClose}
+            data-pending-edit=""
             onKeyDown={(keyEvent) => {
                 if (keyEvent.nativeEvent.isComposing) {
                     return;

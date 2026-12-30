@@ -93,8 +93,7 @@ export const PlaybackOptions = ({ hasTimelineSurface, ...rows }: PlaybackOptions
 
     // Radix hears Escape first, so what is open inside claims it here.
     const claimEscape = (event: globalThis.KeyboardEvent): void => {
-        const editing = event.target instanceof HTMLElement && event.target.dataset.pendingEdit !== undefined;
-        if (event.isComposing || editing) {
+        if (event.isComposing) {
             event.preventDefault();
             return;
         }

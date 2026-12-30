@@ -1,13 +1,33 @@
-import { type ComponentProps, useState } from 'react';
+import { type ComponentProps, type ReactNode, useState } from 'react';
 
 import { act, fireEvent, render, screen, type RenderResult } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { utilityBody } from '#/styles/testing/controlSurfaces';
 
+import { Dialog, DialogContent, DialogTitle } from '../dialog';
+import { Popover, PopoverContent, PopoverTrigger } from '../popover';
 import { Slider } from '../slider';
 
 type SliderHandler = (value: number[]) => void;
+
+type SurfaceProps = { children: ReactNode; onEscapeKeyDown: () => void };
+
+const PopoverSurface = ({ children, onEscapeKeyDown }: SurfaceProps) => (
+    <Popover defaultOpen>
+        <PopoverTrigger>Open</PopoverTrigger>
+        <PopoverContent onEscapeKeyDown={onEscapeKeyDown}>{children}</PopoverContent>
+    </Popover>
+);
+
+const DialogSurface = ({ children, onEscapeKeyDown }: SurfaceProps) => (
+    <Dialog defaultOpen>
+        <DialogContent aria-describedby={undefined} onEscapeKeyDown={onEscapeKeyDown}>
+            <DialogTitle>Surface</DialogTitle>
+            {children}
+        </DialogContent>
+    </Dialog>
+);
 
 describe('Slider', () => {
     it('should render a slider with one thumb by default', () => {
@@ -551,6 +571,32 @@ describe('Slider', () => {
 
         expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
         expect(thumb).toHaveFocus();
+    });
+
+    it.each([
+        ['popover', PopoverSurface],
+        ['dialog', DialogSurface],
+    ])('keeps a %s open when Escape ends typing in it, and closes it on the next press', (_, Surface) => {
+        const surfaceEscape = vi.fn();
+        render(
+            <Surface onEscapeKeyDown={surfaceEscape}>
+                <Slider defaultValue={[20]} onValueChange={vi.fn()} aria-label="Level" />
+            </Surface>
+        );
+        const thumb = screen.getByRole('slider', { name: 'Level' });
+        fireEvent.doubleClick(thumb);
+
+        fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape' });
+
+        expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+        expect(screen.getByRole('dialog')).toBeInTheDocument();
+        expect(thumb).toHaveFocus();
+        expect(surfaceEscape).not.toHaveBeenCalled();
+
+        fireEvent.keyDown(thumb, { key: 'Escape' });
+
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(surfaceEscape).toHaveBeenCalledTimes(1);
     });
 
     it('leaves focus where it went when typing is left for another control', () => {
