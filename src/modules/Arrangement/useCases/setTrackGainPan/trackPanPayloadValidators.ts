@@ -3,10 +3,8 @@ import { hasExactKeys, isInRange, isObj } from '#/utils/payloadValidationPrimiti
 import { type ArrangementTrackAppAction } from '../../events/arrangementTrackAppActions';
 import { PAN_FIELD_FULL_SCALE } from '../../models/Track';
 
-type TrackPanPayload = Pick<
-    Extract<ArrangementTrackAppAction, { type: 'setTrackPan' }>['payload'],
-    'trackId' | 'pan'
->;
+type TrackPanAction = Extract<ArrangementTrackAppAction, { type: 'setTrackPan' }>;
+type TrackPanPayload = Pick<TrackPanAction['payload'], 'trackId' | 'pan'>;
 
 export const trackPanPayloadValidators = {
     setTrackPan: (param: unknown): param is TrackPanPayload =>
