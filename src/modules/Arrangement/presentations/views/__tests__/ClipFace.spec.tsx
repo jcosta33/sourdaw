@@ -1,0 +1,298 @@
+import { act, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { getCachedAudioBuffer, getCachedAudioBufferWaveformPeaks } from '#/modules/AudioEngine/useCases';
+import { midiStore } from '#/modules/MIDI/stores';
+import { contrastRatio, mix, readThemeToken, THEMES, type Theme } from '#/styles/testing/themeTokens';
+import { CLIP_COLOR_PRESETS, TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
+import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
+
+import { SECTION_COLORS, TRACK_COLOR_PALETTE } from '../../../models/ColorPalette';
+import { forEachMidiPreviewShape } from '../../../models/MidiPreviewGeometry';
+import { type Clip, createTrack } from '../../../models/Track';
+import { trackStore } from '../../../stores/trackStore';
+import { readTimelinePalette } from '../../renderers/timelinePalette';
+import { ClipFace } from '../ClipFace';
+
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
+    getCachedAudioBuffer: vi.fn(() => null),
+    getCachedAudioBufferWaveformPeaks: vi.fn(() => new Float32Array(0)),
+}));
+
+vi.mock('../../../models/MidiPreviewGeometry', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../../models/MidiPreviewGeometry')>();
+    return { ...actual, forEachMidiPreviewShape: vi.fn(actual.forEachMidiPreviewShape) };
+});
+
+/** Every token the clip's inks are mixed from. */
+const INK_TOKENS = [
+    '--color-bg-well',
+    '--color-bg-tray',
+    '--color-timeline-folder-lane',
+    '--color-clip-body-top-ground',
+    '--color-clip-body-bottom-ground',
+    '--color-clip-note-ground',
+    '--color-clip-name',
+    '--color-clip-edge',
+    '--color-clip-mark',
+    '--color-clip-ring',
+    '--color-lit',
+    '--color-text-primary',
+    '--timeline-clip-source',
+    '--track-color-max-chroma',
+    '--timeline-clip-edge-weight',
+    '--timeline-clip-body-top-weight',
+    '--timeline-clip-body-bottom-weight',
+    '--timeline-clip-handle-alpha',
+];
+
+const STOCK_COLOURS = [...TRACK_COLOR_PALETTE, ...SECTION_COLORS, ...TRACK_COLOR_PRESETS, ...CLIP_COLOR_PRESETS];
+
+const NOTES = [
+    { id: 'n1', pitch: 48, startBeat: 0, duration: 1, velocity: 100 },
+    { id: 'n2', pitch: 60, startBeat: 2, duration: 1, velocity: 100 },
+];
+
+function applyTheme(theme: Theme): void {
+    for (const name of INK_TOKENS) {
+        document.documentElement.style.setProperty(name, readThemeToken(theme, name));
+    }
+    resetResolvedTokenCache();
+}
+
+function showClip(clip: Partial<Clip> = {}, trackColor = '#3355aa', muted = false): void {
+    const track = createTrack({ id: 'track-1', name: 'Keys', kind: 'midi', color: trackColor });
+    trackStore.set({
+        tracks: [
+            {
+                ...track,
+                muted,
+                devices: [],
+                clips: [
+                    {
+                        id: 'clip-1',
+                        trackId: 'track-1',
+                        name: 'Intro',
+                        startBeat: 0,
+                        endBeat: 4,
+                        type: 'midi',
+                        fadeInBeats: 0,
+                        fadeOutBeats: 0,
+                        gain: 1,
+                        color: '',
+                        locked: false,
+                        muted: false,
+                        ...clip,
+                    },
+                ],
+            },
+        ],
+        selectedTrackId: null,
+    });
+}
+
+function setNotes(notes: typeof NOTES): void {
+    midiStore.set({ notesByClipId: { 'clip-1': notes }, ccByClipId: {}, pitchBendByClipId: {} });
+}
+
+const face = (marker?: string) => <ClipFace trackId="track-1" clipId="clip-1" marker={marker} />;
+
+function parts(container: HTMLElement) {
+    const body = container.querySelector<HTMLElement>('[data-slot="clip-body"]');
+    return {
+        top: body?.style.getPropertyValue('--clip-top') ?? '',
+        bottom: body?.style.getPropertyValue('--clip-bottom') ?? '',
+        body,
+        preview: container.querySelector('svg'),
+        path: container.querySelector('svg path')?.getAttribute('d') ?? '',
+    };
+}
+
+/** A hex or `rgb()` colour as six-digit hex. */
+function toHex(colour: string): string {
+    if (colour.startsWith('#')) {
+        return colour;
+    }
+    const channels = (colour.match(/[\d.]+/gu) ?? []).slice(0, 3);
+    return `#${channels.map((channel) => Math.round(Number(channel)).toString(16).padStart(2, '0')).join('')}`;
+}
+
+const alphaOf = (colour: string): number => Number(/^rgba\(.*,\s*([\d.]+)\)$/u.exec(colour)?.[1] ?? 1);
+
+/** What a body colour paints: the colour itself, or its wash over the lane. */
+function painted(colour: string, theme: Theme): string {
+    const wash = /^color-mix\(in srgb, (.+) ([\d.]+)%, var\(--color-bg-well\)\)$/u.exec(colour);
+    if (!wash) {
+        return toHex(colour);
+    }
+    return mix(toHex(wash[1] ?? ''), readThemeToken(theme, '--color-bg-well'), Number(wash[2]) / 100);
+}
+
+describe('ClipFace', () => {
+    beforeEach(() => {
+        applyTheme('dark');
+        setNotes(NOTES);
+        showClip();
+        vi.mocked(forEachMidiPreviewShape).mockClear();
+    });
+
+    afterEach(() => {
+        for (const name of INK_TOKENS) {
+            document.documentElement.style.removeProperty(name);
+        }
+        resetResolvedTokenCache();
+    });
+
+    it('shows the clip name, whole in its tooltip', () => {
+        render(face());
+
+        expect(screen.getByText('Intro')).toHaveAttribute('title', 'Intro');
+    });
+
+    it('takes its body from the arrangement inks of the track colour', () => {
+        const { container } = render(face());
+
+        const ink = readTimelinePalette().clipInk('#3355aa', 'rest');
+        expect(parts(container).top).toBe(ink.bodyTop.css);
+        expect(parts(container).bottom).toBe(ink.bodyBottom.css);
+        expect(parts(container).preview).toHaveAttribute('fill', ink.content.css);
+    });
+
+    it('prefers the clip’s own colour to the track’s', () => {
+        showClip({ color: '#aa3355' });
+
+        const { container } = render(face());
+
+        expect(parts(container).top).toBe(readTimelinePalette().clipInk('#aa3355', 'rest').bodyTop.css);
+    });
+
+    it.each([
+        ['its own mute', { muted: true }, false],
+        ['its track’s mute', {}, true],
+    ])('washes the clip into the lane for %s', (_case, clip, trackMuted) => {
+        showClip(clip, '#3355aa', trackMuted);
+
+        const { container } = render(face());
+
+        const palette = readTimelinePalette();
+        const ink = palette.clipInk('#3355aa', 'muted');
+        expect(parts(container).top).toBe(`color-mix(in srgb, ${ink.bodyTop.css} 38%, var(--color-bg-well))`);
+        expect(parts(container).preview).toHaveAttribute('fill', ink.content.css);
+        expect(alphaOf(screen.getByText('Intro').style.color)).toBeCloseTo(alphaOf(palette.clipNameInk(true).css), 2);
+    });
+
+    it('draws the notes as one path', () => {
+        const { container } = render(face());
+
+        expect(container.querySelectorAll('svg path')).toHaveLength(1);
+        expect(parts(container).path.match(/M/gu)).toHaveLength(2);
+    });
+
+    it('draws no picture for a clip with no notes', () => {
+        setNotes([]);
+
+        const { container } = render(face());
+
+        expect(parts(container).preview).toBeNull();
+    });
+
+    it('draws no waveform while the audio is not loaded', () => {
+        showClip({ type: 'audio', audioBufferId: 'take-1' });
+
+        const { container } = render(face());
+
+        expect(parts(container).preview).toBeNull();
+    });
+
+    it('draws the waveform of an audio clip from its cached peaks', () => {
+        showClip({ type: 'audio', audioBufferId: 'take-2' });
+        vi.mocked(getCachedAudioBuffer).mockReturnValueOnce({
+            sampleRate: 48_000,
+            length: 96_000,
+            duration: 2,
+            numberOfChannels: 1,
+            getChannelData: () => new Float32Array(96_000),
+            copyFromChannel: () => undefined,
+            copyToChannel: () => undefined,
+        });
+        vi.mocked(getCachedAudioBufferWaveformPeaks).mockImplementationOnce(({ numBins }) =>
+            new Float32Array(numBins).fill(0.5)
+        );
+
+        const { container } = render(face());
+
+        expect(parts(container).path).toMatch(/^M0 6L0 3/u);
+    });
+
+    it('builds the path again only when the clip’s content changes', () => {
+        const view = render(face());
+        const first = parts(view.container).path;
+
+        view.rerender(face('lamp'));
+        view.rerender(face());
+
+        expect(forEachMidiPreviewShape).toHaveBeenCalledTimes(1);
+
+        act(() => {
+            setNotes([...NOTES, { id: 'n3', pitch: 72, startBeat: 3, duration: 1, velocity: 100 }]);
+        });
+
+        expect(forEachMidiPreviewShape).toHaveBeenCalledTimes(2);
+        expect(parts(view.container).path).not.toBe(first);
+    });
+
+    it('gives the preview way to a marker at the start of its row', () => {
+        const view = render(face());
+        expect(parts(view.container).preview).toHaveClass('w-[90px]');
+
+        view.rerender(face('lamp'));
+
+        expect(screen.getByText('lamp')).toBeInTheDocument();
+        expect(parts(view.container).preview).toHaveClass('w-[73px]');
+    });
+
+    it('keeps an edge in forced colours, where its gradient is dropped', () => {
+        const { container } = render(face());
+
+        expect(parts(container).body).toHaveClass('forced-colors:border', 'forced-colors:bg-none');
+    });
+
+    it('follows a change of theme', async () => {
+        const { container } = render(face());
+        const dark = parts(container).top;
+
+        applyTheme('light');
+
+        await waitFor(() => {
+            expect(parts(container).top).not.toBe(dark);
+        });
+        expect(parts(container).top).toBe(readTimelinePalette().clipInk('#3355aa', 'rest').bodyTop.css);
+    });
+
+    it.each(THEMES.flatMap((theme) => STOCK_COLOURS.map((colour) => [theme, colour] as const)))(
+        'reads in the %s theme on %s, muted or not: name 4.5:1, notes and lamp 3:1',
+        (theme, colour) => {
+            applyTheme(theme);
+            // In light the lamp's amber is carried by the dark ring round it; dark draws no ring.
+            const seat = readThemeToken(theme, '--color-lamp-seat');
+            const lamp = seat === 'transparent' ? readThemeToken(theme, '--color-lamp') : seat;
+
+            for (const muted of [false, true]) {
+                showClip({ muted }, colour);
+                const { container, unmount } = render(face());
+                const bodies = [painted(parts(container).top, theme), painted(parts(container).bottom, theme)];
+                const nameInk = screen.getByText('Intro').style.color;
+                const notes = toHex(parts(container).preview?.getAttribute('fill') ?? '');
+
+                for (const body of bodies) {
+                    const name = mix(toHex(nameInk), body, alphaOf(nameInk));
+                    expect(contrastRatio(name, body)).toBeGreaterThanOrEqual(4.5);
+                    expect(contrastRatio(notes, body)).toBeGreaterThanOrEqual(3);
+                    expect(contrastRatio(lamp, body)).toBeGreaterThanOrEqual(3);
+                }
+                unmount();
+            }
+        }
+    );
+});

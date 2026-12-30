@@ -17,6 +17,12 @@ import type { ClipRenderModel, TimelineRenderModel } from '../../models/Timeline
 
 type SourceTimeline = NonNullable<TimelineRenderModel['sourceTimeline']>;
 
+/** The part of the timeline a waveform's peaks are placed in. */
+type WaveformWindow = Pick<
+    TimelineRenderModel,
+    'viewportStartBeat' | 'viewportEndBeat' | 'pixelsPerBeat' | 'tempo' | 'sourceTimeline'
+>;
+
 function flatSourceTimeline(secondsPerBeat: number): SourceTimeline {
     return {
         secondsAtBeat: (beat) => beat * secondsPerBeat,
@@ -132,7 +138,7 @@ function layoutKey({
     maxBins,
 }: {
     clip: ClipRenderModel;
-    model: TimelineRenderModel;
+    model: WaveformWindow;
     visibleStartBeat: number;
     visibleEndBeat: number;
     sampleRate: number;
@@ -168,7 +174,7 @@ function layoutKey({
 function isCachedLayoutValid(
     cached: CachedLayout | undefined,
     clip: ClipRenderModel,
-    model: TimelineRenderModel,
+    model: WaveformWindow,
     key: string
 ): cached is CachedLayout {
     return (
@@ -253,7 +259,7 @@ type OccurrenceContext = {
     lastIteration: number;
     visibleStartBeat: number;
     visibleEndBeat: number;
-    model: TimelineRenderModel;
+    model: WaveformWindow;
     timeline: SourceTimeline;
     sampleRate: number;
     bufferLength: number;
@@ -436,7 +442,7 @@ export function getAudioWaveformOccurrences({
     maxBins,
 }: {
     clip: ClipRenderModel;
-    model: TimelineRenderModel;
+    model: WaveformWindow;
     sampleRate: number;
     bufferLength: number;
     maxBins: number;
@@ -509,7 +515,7 @@ export function getAudioWaveformPeakBeats({
     binCount,
 }: {
     clip: ClipRenderModel;
-    model: TimelineRenderModel;
+    model: WaveformWindow;
     occurrence: AudioWaveformOccurrence;
     binCount: number;
 }): Float64Array {

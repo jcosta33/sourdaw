@@ -1,0 +1,138 @@
+/** A small picture of what a clip holds: its notes or its waveform, as one SVG path. */
+
+import { getCachedAudioBuffer, getCachedAudioBufferWaveformPeaks } from '#/modules/AudioEngine/useCases';
+
+import { resolveMidiPitchWindow } from '../../models/InlineMidiGeometry';
+import { forEachMidiPreviewShape } from '../../models/MidiPreviewGeometry';
+import { type ClipRenderModel } from '../../models/TimelineRenderModel';
+import { type Clip } from '../../models/Track';
+import { captureWaveformTimeline } from '../../useCases/captureWaveformTimeline';
+import { projectMidiNotes } from '../../useCases/projectMidiNotes';
+
+import { getAudioWaveformOccurrences, getAudioWaveformPeakBeats } from './audioWaveformSpan';
+
+export const CLIP_PREVIEW_WIDTH = 90;
+export const CLIP_PREVIEW_HEIGHT = 12;
+
+/** Notes are placed on device pixels of a dense screen, so their edges stay sharp there. */
+const PIXEL_SCALE = 2;
+
+export type ClipPreviewSource = {
+    clip: Clip;
+    notes: Parameters<typeof projectMidiNotes>[0];
+    drumNotes: boolean;
+    tempo: number;
+    tempoChanges: Parameters<typeof captureWaveformTimeline>[1];
+    warp: ClipRenderModel['warp'];
+};
+
+const paths = new WeakMap<Clip, ClipPreviewSource & { path: string }>();
+
+const round = (value: number): number => Math.round(value * 100) / 100;
+
+function renderClip({ clip, notes, drumNotes, warp }: ClipPreviewSource): ClipRenderModel {
+    return { ...clip, midiNotes: projectMidiNotes(notes), drumNotes, warp };
+}
+
+function notesPath(source: ClipPreviewSource): string {
+    const clip = renderClip(source);
+    if (clip.midiNotes.length === 0 || clip.endBeat <= clip.startBeat) {
+        return '';
+    }
+
+    const frame = {
+        x: 0,
+        width: CLIP_PREVIEW_WIDTH * PIXEL_SCALE,
+        contentTop: 0,
+        contentHeight: CLIP_PREVIEW_HEIGHT * PIXEL_SCALE,
+    };
+    const pitches = resolveMidiPitchWindow(clip.midiNotes, false, CLIP_PREVIEW_HEIGHT);
+    const area = { frame, window: pitches };
+    let path = '';
+    forEachMidiPreviewShape(clip, area, { pixelScale: PIXEL_SCALE }, ({ x, y, width, height }) => {
+        const across = round(width / PIXEL_SCALE);
+        const down = round(height / PIXEL_SCALE);
+        path += `M${round(x / PIXEL_SCALE)} ${round(y / PIXEL_SCALE)}h${across}v${down}h${-across}z`;
+    });
+    return path;
+}
+
+/** Out along the top of one loop pass's peaks and back along the bottom. */
+function outlinePath(beats: Float64Array, peaks: ArrayLike<number>, x: (beat: number) => number): string {
+    const middle = CLIP_PREVIEW_HEIGHT / 2;
+    const points = Array.from(peaks, (peak, index) => ({ across: round(x(beats[index] ?? 0)), peak }));
+    const top = points.map(({ across, peak }) => `L${across} ${round(middle - peak * middle)}`);
+    const bottom = points.toReversed().map(({ across, peak }) => `L${across} ${round(middle + peak * middle)}`);
+    return `M${points[0]?.across ?? 0} ${middle}${top.join('')}${bottom.join('')}z`;
+}
+
+function waveformPath(source: ClipPreviewSource): string {
+    const bufferId = source.clip.audioBufferId;
+    const buffer = bufferId ? getCachedAudioBuffer({ bufferId }) : null;
+    const beatCount = source.clip.endBeat - source.clip.startBeat;
+    if (!bufferId || !buffer || beatCount <= 0) {
+        return '';
+    }
+
+    const timeline = captureWaveformTimeline(source.tempo, source.tempoChanges);
+    const clip = { ...renderClip(source), clipStartTempo: timeline.tempoAtBeat(source.clip.startBeat) };
+    const model = {
+        viewportStartBeat: clip.startBeat,
+        viewportEndBeat: clip.endBeat,
+        pixelsPerBeat: CLIP_PREVIEW_WIDTH / beatCount,
+        tempo: source.tempo,
+        sourceTimeline: timeline,
+    };
+    const occurrences = getAudioWaveformOccurrences({
+        clip,
+        model,
+        sampleRate: buffer.sampleRate,
+        bufferLength: buffer.length,
+        maxBins: CLIP_PREVIEW_WIDTH,
+    });
+
+    return occurrences
+        .map((occurrence) => {
+            const peaks = getCachedAudioBufferWaveformPeaks({
+                bufferId,
+                numBins: occurrence.numBins,
+                startSample: occurrence.span.startSample,
+                endSample: occurrence.span.endSample,
+            });
+            if (peaks.length === 0) {
+                return '';
+            }
+            const beats = getAudioWaveformPeakBeats({ clip, model, occurrence, binCount: peaks.length });
+            return outlinePath(beats, peaks, (beat) => (beat - clip.startBeat) * model.pixelsPerBeat);
+        })
+        .join('');
+}
+
+function isUnchanged(cached: ClipPreviewSource, source: ClipPreviewSource): boolean {
+    return (
+        cached.notes === source.notes &&
+        cached.drumNotes === source.drumNotes &&
+        cached.tempo === source.tempo &&
+        cached.tempoChanges === source.tempoChanges &&
+        cached.warp === source.warp
+    );
+}
+
+/**
+ * The clip's preview in a `CLIP_PREVIEW_WIDTH` by `CLIP_PREVIEW_HEIGHT` box, empty when there is
+ * nothing to draw. It is built again only when the clip or what places its content changes.
+ */
+export function readClipPreviewPath(source: ClipPreviewSource): string {
+    const cached = paths.get(source.clip);
+    if (cached && isUnchanged(cached, source)) {
+        return cached.path;
+    }
+
+    const isMidi = source.clip.type === 'midi';
+    const path = isMidi ? notesPath(source) : waveformPath(source);
+    // An empty waveform may only mean its audio has not loaded yet.
+    if (isMidi || path !== '') {
+        paths.set(source.clip, { ...source, path });
+    }
+    return path;
+}

@@ -1,205 +1,139 @@
 /**
  * Session / Clip Launcher View.
- * Ableton-style vertical grid of clip slots with scene triggers.
- * Each track has a column of clip slots; each row is a scene.
+ * A column of clip slots per track and a row per scene, launched from the keys beside it.
  */
-import { type ReactElement } from 'react';
-
-import { Play, Square, Plus } from 'lucide-react';
+import { type CSSProperties, type ReactElement } from 'react';
 
 import { DawEmptyState } from '#/components/daw/DawEmptyState';
-import { DawGridHeaderCell } from '#/components/daw/DawGridHeaderCell';
-import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
 import { DawPanelSurface } from '#/components/daw/DawPanelSurface';
-import { DawSideRail } from '#/components/daw/DawSideRail';
-import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { useStore } from '#/infra/store/useStore';
 import { cn } from '#/utils/Styles/cn';
+import { parseCssColor } from '#/utils/UI/signalInk';
 
 import { type Track } from '../../models/TrackViewTypes';
 import { sessionLaunchStore, type SessionLaunchState } from '../../stores/sessionLaunchStore';
-import { getLaunchableTracks } from '../../useCases/getLaunchableTracks';
+import { getSessionColumnTracks } from '../../useCases/getSessionColumnTracks';
+import { isSessionSceneLaunched } from '../../useCases/isSessionSceneLaunched';
 import { launchSessionScene } from '../../useCases/sessionLaunch/launchSessionScene';
 import { stopAllSessionSlots } from '../../useCases/sessionLaunch/stopAllSessionSlots';
-import { toggleSessionSlot } from '../../useCases/sessionLaunch/toggleSessionSlot';
 import { useTracks } from '../hooks/useTracks';
 
-const SCENE_COUNT = 8;
+import { SessionSceneKey } from './SessionSceneKey';
+import { SessionSlot } from './SessionSlot';
+
+const SCENES = Array.from({ length: 8 }, (_, index) => index);
 const emptyState: SessionLaunchState = { activeSlots: {} };
+
+type SessionGridProps = { tracks: Track[]; activeSlots: SessionLaunchState['activeSlots'] };
+
+/** A colour that cannot be read is left out, so the strip's own fallback draws. */
+function trackColorStyle(color: string): CSSProperties & { '--track-color'?: string } {
+    return parseCssColor(color) === null ? {} : { '--track-color': color };
+}
+
+const SessionHeads = ({ tracks, activeSlots }: SessionGridProps): ReactElement => (
+    <ul aria-label="Session tracks" className="sticky top-0 z-10 flex bg-surface-base">
+        {tracks.map((track) => {
+            const slot = activeSlots[track.id];
+            const hasLaunchedClip = slot !== undefined && track.clips[slot] !== undefined;
+            return (
+                <li
+                    key={track.id}
+                    title={track.name}
+                    className={cn(
+                        'session-track-head flex h-[30px] w-[105px] shrink-0 items-center gap-[7px] pr-1.5 pl-0.5 text-dense',
+                        hasLaunchedClip ? 'text-text-primary' : 'text-choice-idle'
+                    )}
+                    style={trackColorStyle(track.color)}
+                >
+                    <span aria-hidden="true" className="track-row-strip h-3.5 w-0.5 shrink-0" />
+                    <span className="truncate">{track.name}</span>
+                </li>
+            );
+        })}
+    </ul>
+);
+
+/** Heads and scene keys stay in place while the slots scroll under them, on a floor that does not move. */
+const SessionGrid = ({ tracks, activeSlots }: SessionGridProps): ReactElement => {
+    const trackIds = tracks.map((track) => track.id);
+    return (
+        <>
+            <div aria-hidden="true" className="daw-recess absolute top-[30px] right-0 bottom-0 left-20 rounded-sm" />
+            {/* A pixel wider on the left, so a scene key's focus ring is not cut off. */}
+            <div className="absolute inset-y-0 right-0 -left-px scroll-pt-[30px] scroll-pl-[81px] overflow-auto">
+                <div className="grid w-max grid-cols-[81px_auto] grid-rows-[30px_auto]">
+                    <div className="sticky top-0 left-0 z-20 bg-surface-base" />
+                    <SessionHeads tracks={tracks} activeSlots={activeSlots} />
+                    <div className="sticky left-0 z-10 bg-surface-base pl-px">
+                        {SCENES.map((sceneIndex) => (
+                            <SessionSceneKey
+                                key={sceneIndex}
+                                sceneIndex={sceneIndex}
+                                launched={isSessionSceneLaunched(tracks, activeSlots, sceneIndex)}
+                                onLaunch={() => launchSessionScene(trackIds, sceneIndex)}
+                            />
+                        ))}
+                    </div>
+                    <div className="session-lines grid auto-cols-[105px] grid-flow-col grid-rows-[repeat(8,44px)] pr-px">
+                        {tracks.map((track) =>
+                            SCENES.map((sceneIndex) => (
+                                <SessionSlot
+                                    key={`${track.id}:${sceneIndex}`}
+                                    trackId={track.id}
+                                    trackName={track.name}
+                                    sceneIndex={sceneIndex}
+                                    clip={track.clips[sceneIndex]}
+                                    launched={activeSlots[track.id] === sceneIndex}
+                                />
+                            ))
+                        )}
+                    </div>
+                </div>
+            </div>
+            <div
+                aria-hidden="true"
+                className="pointer-events-none absolute top-[30px] right-0 bottom-0 left-20 rounded-sm shadow-recess"
+            />
+        </>
+    );
+};
 
 export const SessionView = (): ReactElement => {
     const { tracks: allTracks } = useTracks();
-    const tracks = getLaunchableTracks(allTracks);
-    // §83.2 — state lives in a module-level store so panel close/reopen
-    // no longer discards which clips are launched.
-    const state = useStore(sessionLaunchStore, emptyState);
-    const activeSlots = state.activeSlots;
+    const tracks = getSessionColumnTracks(allTracks);
+    // The launched slots live in a module store, so closing and reopening the panel keeps them.
+    const { activeSlots } = useStore(sessionLaunchStore, emptyState);
 
-    const handleLaunchSlot = (trackId: string, sceneIndex: number): void => {
-        toggleSessionSlot(trackId, sceneIndex);
-    };
-
-    const handleLaunchScene = (sceneIndex: number): void => {
-        launchSessionScene(
-            tracks.map((time) => time.id),
-            sceneIndex
-        );
-    };
-
-    const handleStopAll = (): void => {
-        stopAllSessionSlots();
-    };
-
-    const renderGridBody = (): ReactElement => {
-        if (tracks.length === 0) {
-            return (
-                <Row justify="center" className="min-h-full p-6">
-                    <div className="max-w-sm">
+    return (
+        <DawPanelSurface className="px-1.5 pt-1 pb-1.5">
+            <div className="relative min-h-0 flex-1">
+                <Button
+                    size="bar"
+                    type="button"
+                    className="absolute top-px left-0 z-30 w-[74px] gap-[7px] px-0"
+                    aria-label="Stop all clips"
+                    onClick={stopAllSessionSlots}
+                >
+                    <span
+                        aria-hidden="true"
+                        className="size-[9px] rounded-[1.5px] bg-current forced-colors:bg-[ButtonText]"
+                    />
+                    Stop all
+                </Button>
+                {tracks.length > 0 ? (
+                    <SessionGrid tracks={tracks} activeSlots={activeSlots} />
+                ) : (
+                    <div className="daw-recess absolute inset-x-0 top-[30px] bottom-0 flex items-center justify-center overflow-auto rounded-sm">
                         <DawEmptyState
+                            plain
                             title="No session tracks yet"
                             description="Add a track to start launching clips and scenes from the grid."
                         />
                     </div>
-                </Row>
-            );
-        } else {
-            return (
-                <Row align="stretch" className="min-w-max">
-                    <DawSideRail className="w-10">
-                        <DawGridHeaderCell height={24}>Scene</DawGridHeaderCell>
-                        {Array.from({ length: SCENE_COUNT }, (_, index) => (
-                            <Button
-                                variant="bare"
-                                size="bare"
-                                type="button"
-                                key={index}
-                                className="h-10 cursor-pointer border-b border-border-hairline shadow-[inset_0_1px_0_rgba(255,255,255,0.02)] transition-colors hover:bg-surface-raised"
-                                onClick={() => handleLaunchScene(index)}
-                                aria-label={`Launch scene ${index + 1}`}
-                            >
-                                <Row justify="center" className="h-full">
-                                    <Play className="size-3 text-muted-foreground transition-colors hover:text-foreground" />
-                                </Row>
-                            </Button>
-                        ))}
-                    </DawSideRail>
-                    {tracks.map((track: Track) => {
-                        // §142.1 — pre-compute the clip-per-slot map once per track
-                        // during the outer tracks.map rather than re-scanning `tracks`
-                        // inside the scene inner loop. The previous
-                        // getClipForSlot(trackId, sceneIndex) did a full tracks.find()
-                        // per rendered cell → O(tracks × scenes × tracks).
-                        const trackClipIds: Array<string | null> = Array.from(
-                            { length: SCENE_COUNT },
-                            (_, index) => track.clips[index]?.id ?? null
-                        );
-
-                        return (
-                            <Stack shrink={false} className="w-24 border-r border-border-hairline" key={track.id}>
-                                <DawGridHeaderCell
-                                    height={24}
-                                    accentColor={track.color ?? undefined}
-                                    title={track.name}
-                                >
-                                    {track.name}
-                                </DawGridHeaderCell>
-                                {Array.from({ length: SCENE_COUNT }, (_, sceneIndex) => {
-                                    const clipId = trackClipIds[sceneIndex] ?? null;
-                                    const isActive = activeSlots[track.id] === sceneIndex;
-
-                                    const slotBackgroundClass = (): string => {
-                                        if (!clipId) {
-                                            return 'hover:bg-white/[0.03]';
-                                        }
-                                        if (isActive) {
-                                            return 'bg-[var(--color-state-play)]/20 shadow-[inset_0_0_8px_color-mix(in_oklch,var(--color-state-play)_10%,transparent)]';
-                                        }
-                                        return 'bg-surface-inset shadow-[inset_0_1px_2px_rgba(0,0,0,0.3)] hover:bg-surface-raised';
-                                    };
-
-                                    // The active badge takes its background from the
-                                    // play-state class; only a loaded inactive clip on a
-                                    // colored track gets an inline tint.
-                                    const badgeBackgroundColor = (): string | undefined => {
-                                        if (isActive) {
-                                            return undefined;
-                                        }
-                                        return track.color ? `${track.color}20` : undefined;
-                                    };
-
-                                    const renderSlotContent = (): ReactElement => {
-                                        if (!clipId) {
-                                            return <Plus className="size-2.5 text-muted-foreground/30" />;
-                                        }
-                                        return (
-                                            <Row gap={1}>
-                                                {isActive ? (
-                                                    <Play className="size-2.5 fill-[var(--color-state-play)] text-[var(--color-state-play)]" />
-                                                ) : null}
-                                                <span
-                                                    className={cn(
-                                                        'rounded px-1 py-0.5 text-[10px]',
-                                                        isActive
-                                                            ? 'bg-[var(--color-state-play)]/30 text-[var(--color-state-play)]'
-                                                            : 'bg-muted/30 text-muted-foreground'
-                                                    )}
-                                                    style={{
-                                                        backgroundColor: badgeBackgroundColor(),
-                                                    }}
-                                                >
-                                                    Clip
-                                                </span>
-                                            </Row>
-                                        );
-                                    };
-
-                                    return (
-                                        <Button
-                                            variant="bare"
-                                            size="bare"
-                                            type="button"
-                                            key={clipId ?? `empty-${sceneIndex}`}
-                                            className={cn(
-                                                'flex h-10 w-full cursor-pointer items-center justify-center border-b border-border-hairline transition-colors',
-                                                slotBackgroundClass()
-                                            )}
-                                            onClick={() => handleLaunchSlot(track.id, sceneIndex)}
-                                            disabled={!clipId}
-                                            aria-label={`${track.name} scene ${sceneIndex + 1}${clipId ? ' - clip loaded' : ' - empty'}`}
-                                        >
-                                            {renderSlotContent()}
-                                        </Button>
-                                    );
-                                })}
-                            </Stack>
-                        );
-                    })}
-                </Row>
-            );
-        }
-    };
-
-    return (
-        <DawPanelSurface>
-            <DawHeaderBand
-                className="shrink-0"
-                title="Session"
-                titleClassName="text-[11px] font-semibold text-foreground uppercase tracking-wider"
-                actions={
-                    <Button
-                        variant="ghost"
-                        size="icon-xs"
-                        onClick={handleStopAll}
-                        aria-label="Stop all clips"
-                        className="size-5"
-                    >
-                        <Square className="size-2.5" />
-                    </Button>
-                }
-            />
-            {/* Grid */}
-            <div className="flex-1 overflow-auto">{renderGridBody()}</div>
+                )}
+            </div>
         </DawPanelSurface>
     );
 };
