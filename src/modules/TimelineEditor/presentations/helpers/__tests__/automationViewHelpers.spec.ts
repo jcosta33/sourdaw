@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
+import { createTrack, setTrackStoreState } from '#/modules/Arrangement/useCases';
 import { defaultExternalPluginParameterState, externalPluginParameterStore } from '#/modules/PluginHost/stores';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
@@ -49,6 +51,81 @@ describe('getAutomationParameterOptions', () => {
             { id: 'gain', name: 'Volume', min: 0, max: FADER_MAX_GAIN },
             { id: 'pan', name: 'Pan', min: -1, max: 1 },
         ]);
+    });
+
+    it('offers existing sends to buses and hides only their track-level lanes', () => {
+        const previous = trackStore.value;
+        const track = {
+            ...createTrack({ id: 'track-1', name: 'Guitar', kind: 'audio' }),
+            sends: [
+                { busId: 'bus-1', level: 0.5, preFader: false },
+                { busId: 'missing', level: 1, preFader: false },
+                { busId: 'track-2', level: 1, preFader: false },
+            ],
+        };
+        const bus = createTrack({ id: 'bus-1', name: 'Room', kind: 'bus' });
+        const other = createTrack({ id: 'track-2', name: 'Other', kind: 'audio' });
+        const send = { id: 'send:bus-1', name: 'Send: Room', min: 0, max: 1 };
+        const clipLane = { trackId: track.id, clipId: 'clip-1', parameterId: send.id };
+        const trackLane = { trackId: track.id, parameterId: send.id };
+        const isSend = (option: { id: string }) => option.id.startsWith('send:');
+
+        try {
+            setTrackStoreState({ ...defaultTrackState, tracks: [track, bus, other] });
+            const options = getAutomationParameterOptions(track.id, []);
+            const sends = options.filter(isSend);
+            expect(options).toContainEqual(send);
+            expect(sends).toHaveLength(1);
+
+            const clipOptions = getAutomationParameterOptions(track.id, [], [clipLane]);
+            const laneOptions = getAutomationParameterOptions(track.id, [], [trackLane]);
+            expect(clipOptions).toContainEqual(expect.objectContaining({ id: send.id }));
+            expect(laneOptions).not.toContainEqual(expect.objectContaining({ id: send.id }));
+
+            setTrackStoreState({ ...defaultTrackState, tracks: [track, { ...bus, name: 'Hall' }, other] });
+            const renamedOptions = getAutomationParameterOptions(track.id, []);
+            const renamedSend = { id: send.id, name: 'Send: Hall' };
+            expect(renamedOptions).toContainEqual(expect.objectContaining(renamedSend));
+
+            setTrackStoreState({ ...defaultTrackState, tracks: [{ ...track, sends: [] }, bus] });
+            const emptyOptions = getAutomationParameterOptions(track.id, []);
+            expect(emptyOptions.some(isSend)).toBe(false);
+        } finally {
+            setTrackStoreState(previous ?? defaultTrackState);
+        }
+    });
+
+    it('offers the send once when a device id collides with the reserved send target', () => {
+        const previous = trackStore.value;
+        const devices = [
+            { id: 'send', type: 'proof', name: 'Collision', bypassed: false, parameterValues: {} },
+            { id: 'device-1', type: 'proof', name: 'Proof', bypassed: false, parameterValues: {} },
+        ];
+        const source = {
+            ...createTrack({ id: 'source', name: 'Source', kind: 'audio', withoutDefaultDevice: true }),
+            devices,
+            sends: [{ busId: 'lim_lookahead', level: 0.5, preFader: false }],
+        };
+        const bus = createTrack({ id: 'lim_lookahead', name: 'Room', kind: 'bus' });
+        const send = { id: 'send:lim_lookahead', name: 'Send: Room', min: 0, max: 1 };
+        const input = { id: 'device-1:input_gain', name: 'Proof → Input Gain' };
+        const lookahead = {
+            id: 'device-1:lim_lookahead',
+            unavailableReason: expect.stringContaining('Lookahead'),
+        };
+
+        try {
+            setTrackStoreState({ ...defaultTrackState, tracks: [source, bus] });
+            const options = getAutomationParameterOptions(source.id, devices);
+            const matching = options.filter((option) => option.id === send.id);
+            const sends = options.filter((option) => option.id.startsWith('send:'));
+            expect(matching).toEqual([send]);
+            expect(options).toContainEqual(expect.objectContaining(input));
+            expect(options).toContainEqual(expect.objectContaining(lookahead));
+            expect(sends).toHaveLength(1);
+        } finally {
+            setTrackStoreState(previous ?? defaultTrackState);
+        }
     });
 
     it('should append only the automatable params of a known device, skipping non-automatable ones', () => {

@@ -4,6 +4,7 @@ import {
     getAutomationDeviceDescriptor,
 } from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
+import { getSendAutomationBusId } from '#/modules/Automation/useCases';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 import {
     createDeviceAutomationTargetId,
@@ -15,22 +16,44 @@ import { type AutomationPoint } from '../../models/AutomationViewTypes';
 
 export const LANE_HEIGHT = 100;
 
-export const getAutomationParameterOptions = (
-    trackId: string,
-    devices: { id?: string; type: string; name: string; externalInstanceId?: string }[],
-    lanes?: readonly { trackId?: string; clipId?: string; parameterId: string }[]
-): { id: string; name: string; min: number; max: number; unavailableReason?: string }[] => {
-    const params: { id: string; name: string; min: number; max: number; unavailableReason?: string }[] = [
-        // The fader's real ceiling, and the same one `addAutomationLane` writes
-        // into a new gain lane. Both of this helper's callers currently read only
-        // `id` and `name`, so the range is inert — but a stale `1` sitting in a
-        // structure named for parameter ranges hands the next reader who wires it
-        // up a unity lane on a fader with `+6 dB` of headroom.
-        { id: 'gain', name: 'Volume', min: 0, max: FADER_MAX_GAIN },
-        { id: 'pan', name: 'Pan', min: -1, max: 1 },
-    ];
+type AutomationOption = { id: string; name: string; min: number; max: number; unavailableReason?: string };
+type PickerTrack = {
+    id: string;
+    name: string;
+    kind: string;
+    sends: readonly { busId: string }[];
+    devices: readonly { id?: string; type: string; externalInstanceId?: string }[];
+};
+type PickerDevice = { id?: string; type: string; name: string; externalInstanceId?: string };
 
-    const trackDevices = trackStore.value?.tracks.find((track) => track.id === trackId)?.devices ?? [];
+function getDeviceParameterOptions(
+    deviceId: string,
+    deviceName: string,
+    plugin: NonNullable<ReturnType<typeof getAutomationDeviceDescriptor>>
+): AutomationOption[] {
+    const params: AutomationOption[] = [];
+    for (const param of plugin.parameters) {
+        if (param.automatable || param.automationUnavailableReason) {
+            const option: AutomationOption = {
+                id: createDeviceAutomationTargetId(deviceId, param.id),
+                name: `${deviceName} → ${param.name}`,
+                min: param.minValue,
+                max: param.maxValue,
+            };
+            if (getSendAutomationBusId(option.id) !== null) {
+                continue;
+            }
+            if (!param.automatable) {
+                option.unavailableReason = param.automationUnavailableReason;
+            }
+            params.push(option);
+        }
+    }
+    return params;
+}
+
+function getDeviceAutomationOptions(devices: PickerDevice[], trackDevices: PickerTrack['devices']): AutomationOption[] {
+    const params: AutomationOption[] = [];
     for (let index = 0; index < devices.length; index++) {
         const device = devices[index]!;
         const deviceId = device.id ?? trackDevices[index]?.id;
@@ -44,21 +67,44 @@ export const getAutomationParameterOptions = (
         if (!plugin) {
             continue;
         }
-        for (const param of plugin.parameters) {
-            if (param.automatable || param.automationUnavailableReason) {
-                const option: (typeof params)[number] = {
-                    id: createDeviceAutomationTargetId(deviceId, param.id),
-                    name: `${device.name} → ${param.name}`,
-                    min: param.minValue,
-                    max: param.maxValue,
-                };
-                if (!param.automatable) {
-                    option.unavailableReason = param.automationUnavailableReason;
-                }
-                params.push(option);
-            }
+        params.push(...getDeviceParameterOptions(deviceId, device.name, plugin));
+    }
+
+    return params;
+}
+
+function getSendAutomationOptions(track: PickerTrack | undefined, tracks: readonly PickerTrack[]): AutomationOption[] {
+    const options: AutomationOption[] = [];
+    for (const send of track?.sends ?? []) {
+        const bus = tracks.find((candidate) => candidate.id === send.busId && candidate.kind === 'bus');
+        if (bus) {
+            options.push({ id: `send:${bus.id}`, name: `Send: ${bus.name}`, min: 0, max: 1 });
         }
     }
+
+    return options;
+}
+
+export const getAutomationParameterOptions = (
+    trackId: string,
+    devices: PickerDevice[],
+    lanes?: readonly { trackId?: string; clipId?: string; parameterId: string }[],
+    tracks: readonly PickerTrack[] = trackStore.value?.tracks ?? []
+): { id: string; name: string; min: number; max: number; unavailableReason?: string }[] => {
+    const params: { id: string; name: string; min: number; max: number; unavailableReason?: string }[] = [
+        // The fader's real ceiling, and the same one `addAutomationLane` writes
+        // into a new gain lane. Both of this helper's callers currently read only
+        // `id` and `name`, so the range is inert — but a stale `1` sitting in a
+        // structure named for parameter ranges hands the next reader who wires it
+        // up a unity lane on a fader with `+6 dB` of headroom.
+        { id: 'gain', name: 'Volume', min: 0, max: FADER_MAX_GAIN },
+        { id: 'pan', name: 'Pan', min: -1, max: 1 },
+    ];
+
+    const track = tracks.find((candidate) => candidate.id === trackId);
+    const trackDevices = track?.devices ?? [];
+    params.push(...getSendAutomationOptions(track, tracks));
+    params.push(...getDeviceAutomationOptions(devices, trackDevices));
 
     const trackLanes = (lanes ?? automationStore.value?.lanes ?? []).filter(
         (lane) => (lane.trackId === undefined || lane.trackId === trackId) && !lane.clipId
@@ -68,10 +114,10 @@ export const getAutomationParameterOptions = (
             return true;
         }
         const exactLane = trackLanes.some((lane) => lane.parameterId === param.id);
-        if (exactLane || param.id === 'gain' || param.id === 'pan') {
+        if (exactLane || param.id === 'gain' || param.id === 'pan' || param.id.startsWith('send:')) {
             return !exactLane;
         }
-        return !findEquivalentAutomationLane(param.id, trackLanes, devices, trackId);
+        return !findEquivalentAutomationLane(param.id, trackLanes, devices, { storedDevices: trackDevices });
     });
 };
 
@@ -100,9 +146,14 @@ export function findEquivalentAutomationLane<Lane extends { parameterId: string 
     targetId: string,
     lanes: readonly Lane[],
     devices: readonly AutomationTargetDevice[],
-    trackId?: string
+    context?: string | { storedDevices: PickerTrack['devices'] }
 ): Lane | undefined {
-    const storedDevices = trackStore.value?.tracks.find((track) => track.id === trackId)?.devices ?? [];
+    let storedDevices: PickerTrack['devices'];
+    if (typeof context === 'object') {
+        storedDevices = context.storedDevices;
+    } else {
+        storedDevices = trackStore.value?.tracks.find((track) => track.id === context)?.devices ?? [];
+    }
     const candidates = devices.flatMap((device, index) => {
         const storedDevice = storedDevices[index];
         const id = device.id ?? (storedDevice?.type === device.type ? storedDevice.id : null);

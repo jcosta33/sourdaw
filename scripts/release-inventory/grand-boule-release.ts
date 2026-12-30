@@ -44,6 +44,9 @@ const GRAND_BOULE_LIVE_RUNTIME_SHARED_PATHS = [
     'src/modules/Transport/useCases/scheduling/resolveMidiTrackPlayback.ts',
     'src/modules/Transport/useCases/scheduling/scheduleMidiNotes.ts',
     'src/modules/Transport/useCases/scheduling/scheduleMidiTrackWindow.ts',
+    'src/modules/AudioEngine/models/AudioEngineStateOwners/AudioDeviceNode.ts',
+    'src/modules/AudioEngine/models/AudioEngineStateOwners/AudioEngineStatus.ts',
+    'src/modules/AudioEngine/models/AudioEngineStateOwners/AudioGraphStrip.ts',
 ] as const;
 
 export const GRAND_BOULE_RELEASE_REGISTRY = {
