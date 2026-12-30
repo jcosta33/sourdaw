@@ -131,8 +131,7 @@ fn letting_go_of_another_dormant_instance_does_not_wake_the_refused_ones_reattac
     let held_id = "reattach-held-by-a-call";
     let free_id = "reattach-free-beside-a-call";
     park_dormant_plugin(&state, held_id);
-    let call =
-        RuntimeClone::dormant(&state.plugins.lock().expect("plugins lock")[held_id].plugin);
+    let call = RuntimeClone::dormant(&state.plugins.lock().expect("plugins lock")[held_id].plugin);
     take_due_reattach_wake();
 
     let result = apply_a_batch(&state);

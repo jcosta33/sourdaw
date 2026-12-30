@@ -283,9 +283,9 @@ pub(super) fn attached_by_events(
         .iter()
         .all(|id| attached.iter().any(|seen| seen == id))
     {
-        let (event, payload) = events.recv_timeout(EVENT_DEADLINE).unwrap_or_else(|_| {
-            panic!("every instance attaches; attached so far: {attached:?}")
-        });
+        let (event, payload) = events
+            .recv_timeout(EVENT_DEADLINE)
+            .unwrap_or_else(|_| panic!("every instance attaches; attached so far: {attached:?}"));
         assert_eq!(event, PLUGINS_ATTACHED_EVENT);
         attached.extend(
             payload["instance_ids"]

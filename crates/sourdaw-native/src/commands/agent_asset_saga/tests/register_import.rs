@@ -1,7 +1,9 @@
 use serde_json::Value;
 
 use super::super::handles::HandleRefusal;
-use super::super::state::{new_handle_id, parse_owner, read_assets, read_handles, HANDLE_ID_PREFIX};
+use super::super::state::{
+    new_handle_id, parse_owner, read_assets, read_handles, HANDLE_ID_PREFIX,
+};
 use super::super::types::{
     AgentAssetCompensation, AgentAssetFailureKind, AgentAssetSagaError, AgentAssetSagaState,
     AgentWorkOwner,
@@ -150,8 +152,8 @@ fn agent_asset_saga_errors_print_the_text_the_renderer_receives() {
         assert_eq!(error.to_string(), text);
     }
 
-    let malformed = serde_json::from_value::<AgentWorkOwner>(Value::Null)
-        .expect_err("null is not an owner");
+    let malformed =
+        serde_json::from_value::<AgentWorkOwner>(Value::Null).expect_err("null is not an owner");
     let expected = format!("Agent work owner is malformed: {malformed}");
     assert_eq!(
         parse_owner(Value::Null)
