@@ -482,6 +482,24 @@ describe('TrackLevelSection', () => {
             expect(mockSetTrackGain).toHaveBeenLastCalledWith('track-1', 2.5, true, unrecorded);
         });
 
+        it('disarms Touch recording on pointerup on the slider when nothing moved', () => {
+            render(<TrackLevelSection track={{ ...vca, automationMode: 'touch' }} />);
+
+            fireEvent.pointerUp(vcaSlider(), { pointerId: 1 });
+
+            expect(mockReleaseTouchAutomation).toHaveBeenCalledWith('track-1', 'gain');
+            expect(mockExecuteAppAction).not.toHaveBeenCalled();
+        });
+
+        it('disarms Touch recording on keyup on the slider when the key changed nothing', () => {
+            render(<TrackLevelSection track={{ ...vca, automationMode: 'touch' }} />);
+
+            fireEvent.keyUp(vcaSlider(), { key: 'ArrowUp' });
+
+            expect(mockReleaseTouchAutomation).toHaveBeenCalledWith('track-1', 'gain');
+            expect(mockExecuteAppAction).not.toHaveBeenCalled();
+        });
+
         it('keeps the slider’s own typed entry, which would read raw travel, shut', () => {
             render(<TrackLevelSection track={vca} />);
 
