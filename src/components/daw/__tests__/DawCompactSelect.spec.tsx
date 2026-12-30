@@ -363,6 +363,11 @@ describe('DawCompactSelect with an inline label', () => {
 
         expect(recess).toContainElement(label);
         expect(recess).toHaveClass('daw-recess', 'h-[26px]', 'has-[:focus-visible]:ring-1');
+        expect(recess).toHaveClass(
+            'forced-colors:has-[:focus-visible]:outline-2',
+            'forced-colors:has-[:focus-visible]:-outline-offset-2',
+            'forced-colors:has-[:focus-visible]:outline-[CanvasText]'
+        );
         expect(select).not.toHaveClass('daw-recess');
         expect(select).toHaveClass('pr-[24px]', '[--select-chevron-inset:8px]');
         expect(label).toHaveClass('pl-[9px]', 'pr-[6px]', 'text-text-secondary');
@@ -375,6 +380,6 @@ describe('DawCompactSelect with an inline label', () => {
         expect(select).toHaveClass('disabled:text-text-secondary', 'forced-colors:disabled:text-[GrayText]');
         expect(label).toHaveClass('forced-colors:group-has-[select:disabled]/recess:text-[GrayText]');
         expect(select.parentElement).toHaveClass('has-[select:disabled]:pointer-events-none');
-        expect(select.parentElement?.innerHTML).not.toMatch(/opacity-/u);
+        expect(select.parentElement?.outerHTML).not.toMatch(/opacity-/u);
     });
 });

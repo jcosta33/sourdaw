@@ -13,7 +13,8 @@ type SharedSelectProps = Omit<ComponentProps<'select'>, 'size'> & {
 /**
  * `md` is the size of a dropdown in a dialog, `panel` in a device panel, `sidebar` in a side panel, `slot` in a
  * row of 26px controls. `inlineLabel` is a short quiet word inside the recess, before the value; it names the
- * control unless the caller does. With it, `className` goes to the recess and every other prop to the select.
+ * control unless the caller does. A `<label>` element doesn't replace that name: pass `aria-label` or
+ * `aria-labelledby`. With it, `className` goes to the recess and every other prop to the select.
  */
 type DawCompactSelectProps = SharedSelectProps &
     ({ size?: Exclude<SelectSize, 'slot'>; inlineLabel?: never } | { size: 'slot'; inlineLabel?: string });
