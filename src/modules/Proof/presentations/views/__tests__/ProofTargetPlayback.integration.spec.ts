@@ -1,3 +1,4 @@
+import { createElement } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -221,7 +222,12 @@ describe('master Proof target playback', () => {
 
     it('admits playback after selecting the master Proof target alongside Crust', async () => {
         const fixture = await initializeMasterPlayback();
-        await selectProofPatch('a', { kind: 'target', target: 'broadcast' });
+        render(createElement(ProofPanel, { deviceId: 'a' }));
+        fireEvent.change(screen.getByRole('combobox', { name: 'Target' }), { target: { value: 'broadcast' } });
+        await vi.waitFor(() => {
+            const device = trackStore.value?.tracks.find((track) => track.id === 'master-track')?.devices[0];
+            expect(device?.parameterValues).toMatchObject({ target_mode: 3, target_lufs: -23 });
+        });
         flushAutomergeStorageWrites();
         const projected = trackStore.value?.tracks.find((track) => track.id === 'master-track')?.devices[0];
         const persisted = getCrdtDoc<{ tracks: Pick<TrackStoreState, 'tracks'> }>('root')?.tracks.tracks.find(
