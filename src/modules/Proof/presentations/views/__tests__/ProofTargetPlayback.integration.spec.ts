@@ -58,10 +58,21 @@ vi.mock('#/infra/audioWorklet/workletInitShared', async (importOriginal) => {
 fillAudioEngineToken();
 
 describe('master Proof target playback', () => {
-    const context = readAudioEngine().context;
-    const originalProperties = Object.getOwnPropertyDescriptors(context);
+    let restoreAudioPlatform: () => void;
 
     function installAudioPlatform(): void {
+        const context = readAudioEngine().context;
+        const originalProperties = Object.getOwnPropertyDescriptors(context);
+        restoreAudioPlatform = () => {
+            for (const key of Object.keys(Object.getOwnPropertyDescriptors(context))) {
+                const original = originalProperties[key];
+                if (original) {
+                    Object.defineProperty(context, key, original);
+                } else {
+                    Reflect.deleteProperty(context, key);
+                }
+            }
+        };
         const platform = createMockAudioContext();
         const factories = [
             'createGain',
@@ -94,8 +105,8 @@ describe('master Proof target playback', () => {
 
     beforeEach(async () => {
         fillAudioEngineToken();
-        installAudioPlatform();
         configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
+        installAudioPlatform();
         registerDeviceEnginePorts();
         fillCommandRegisteredPorts();
         fillCrdtDocumentRegisteredPorts();
@@ -140,14 +151,7 @@ describe('master Proof target playback', () => {
         removeCrdtDoc('root');
         configureAutomergeStoragePort(null);
         vi.unstubAllGlobals();
-        for (const key of Object.keys(Object.getOwnPropertyDescriptors(context))) {
-            const original = originalProperties[key];
-            if (original) {
-                Object.defineProperty(context, key, original);
-            } else {
-                Reflect.deleteProperty(context, key);
-            }
-        }
+        restoreAudioPlatform();
     });
 
     async function initializeMasterPlayback() {
