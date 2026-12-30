@@ -5,6 +5,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     getCachedAudioBuffer: vi.fn(),
 }));
 
+import { fillCommittedLoopSlotsPort } from '#/app/__tests__/fillCommittedLoopSlotsPort';
 import { type Clip, type Track, trackStore } from '#/modules/Arrangement/stores';
 import { getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
 import { committedLoopStationStore } from '#/modules/SessionLauncher/stores';
@@ -14,6 +15,8 @@ import { defaultProjectStoreState, projectStore } from '../../../../stores/proje
 import { resetProjectStoresForProject } from '../../resetProjectStoresForProject';
 import { initMissingMediaTracking } from '../initMissingMediaTracking';
 import { publishMissingMediaScan } from '../publishMissingMediaScan';
+
+fillCommittedLoopSlotsPort();
 
 function makeClip(overrides: Partial<Clip>): Clip {
     return {

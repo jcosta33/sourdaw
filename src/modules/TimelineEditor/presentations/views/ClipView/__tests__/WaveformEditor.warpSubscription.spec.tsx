@@ -207,7 +207,7 @@ describe('WaveformEditor warp store subscription', () => {
         render(<WaveformEditor clipId="clip-a" audioBufferId="buf-a" />);
         const paint = vi.spyOn(HTMLCanvasElement.prototype, 'getContext');
 
-        storeTracks([edited, { ...other, volume: 0.5 }]);
+        storeTracks([edited, { ...other, gain: 0.5 }]);
         expect(paint).not.toHaveBeenCalled();
 
         storeTracks([{ ...edited, clips: [{ ...clip, gain: 0.5 }] }, other]);

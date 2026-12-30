@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandPaletteLabelsPort } from '#/app/__tests__/fillCommandPaletteLabelsPort';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { captureProjectRevision } from '#/modules/CrdtDocument/useCases';
 
@@ -23,6 +24,7 @@ import { preparePromptPlanning } from '../promptPlanning/preparePromptPlanning';
 import { createPlanningProject } from './planningProjectFixture';
 
 registerDeviceEnginePorts();
+fillCommandPaletteLabelsPort();
 
 const transports = vi.hoisted(() => ({ anthropic: vi.fn(), openAi: vi.fn() }));
 

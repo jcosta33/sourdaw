@@ -1,4 +1,4 @@
-import { envelopeDbAt, isEnvelopeShaping } from './waveformGain';
+import { envelopeDbAt, isEnvelopeShaping, playedGainDb } from './waveformGain';
 import { GAIN_STRIP_HEIGHT, PIXELS_PER_DB, ZERO_DB_OFFSET } from './waveformLayout';
 import { type WaveformPalette } from './waveformPalette';
 import { lineXAtBeat, type WaveformFrame, type WaveformScene, xAtBeat } from './waveformScene';
@@ -67,7 +67,7 @@ function drawEnvelope(input: GainStripInput): void {
     const points = envelope.points.filter((point) => point.beatOffset >= 0 && point.beatOffset <= duration);
     const curve = heldInStrip(top, [
         placed(0, envelopeDbAt(envelope, 0)),
-        ...points.map((point) => placed(point.beatOffset, point.gainDb)),
+        ...points.map((point) => placed(point.beatOffset, playedGainDb(point.gainDb))),
         placed(duration, envelopeDbAt(envelope, duration)),
     ]);
     const trace = (): void => {
