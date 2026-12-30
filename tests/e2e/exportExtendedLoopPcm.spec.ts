@@ -199,14 +199,16 @@ test('WAV export repeats the original stereo period after dragging a looped audi
     await page.mouse.down();
     await page.mouse.move(destination.x, destination.y, { steps: 8 });
     await page.mouse.up();
-    await expect.poll(() => readClip(page)).toMatchObject({
-        id: originalClip.id,
-        startBeat: 0,
-        endBeat: 14,
-        loopEnabled: true,
-        loopLength: 4,
-        tempo: 120,
-    });
+    await expect
+        .poll(() => readClip(page))
+        .toMatchObject({
+            id: originalClip.id,
+            startBeat: 0,
+            endBeat: 14,
+            loopEnabled: true,
+            loopLength: 4,
+            tempo: 120,
+        });
 
     const extended = await exportWav(page, info.outputPath('extended-loop.wav'));
     const windows = [];
@@ -225,7 +227,9 @@ test('WAV export repeats the original stereo period after dragging a looped audi
                     maximumDifference = Math.max(maximumDifference, Math.abs(actual - reference));
                 }
                 const expectedSign = Math.sign(LEVELS[segment][channel]);
-                expect(signedMean * expectedSign, `source segment ${segment}, channel ${channel}`).toBeGreaterThan(0.02);
+                expect(signedMean * expectedSign, `source segment ${segment}, channel ${channel}`).toBeGreaterThan(
+                    0.02
+                );
                 expect(maximumDifference, `pass ${pass}, segment ${segment}, channel ${channel}`).toBeLessThan(1e-5);
                 windows.push({ pass, channel, sourceStart, outputStart, signedMean, maximumDifference });
             }
