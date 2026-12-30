@@ -1,73 +1,83 @@
 /**
- * Sampler engine controls — playback mode, start/end points.
+ * The Sampler engine's group in the Oscillator tab's row: start, end and the play mode.
  */
 import { type ReactElement } from 'react';
 
-import { DawPluginChip } from '#/components/daw/DawPluginChip';
-import { RotaryKnob } from '#/components/daw/RotaryKnob';
-import { Row, Stack } from '#/components/layout';
+import { DawKeySlot } from '#/components/daw/DawKeySlot';
+import { DeviceKnob } from '#/components/daw/DeviceKnob';
+import { Button } from '#/components/ui/button';
 
-const MODE_NAMES = ['One-Shot', 'Loop', 'Ping-Pong'] as const;
+import { fermenterParamDefault } from './fermenterParamDefault';
+import { formatPercent, speakPercent } from './knobValueText';
+import { namedKnob } from './namedKnob';
+import { PartGroup } from './PartGroup';
+
+const MODE_NAMES = ['One-shot', 'Loop', 'Ping-pong'] as const;
+
+const StartKnob = namedKnob('Sampler start');
+const EndKnob = namedKnob('Sampler end');
 
 type CrumbsSectionProps = {
+    className?: string;
     mode: number;
     start: number;
     end: number;
     onParam: (key: string, value: number) => void;
 };
 
-export const CrumbsSection = ({ mode, start, end, onParam }: CrumbsSectionProps): ReactElement => (
-    <Stack gap={2}>
-        <div className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider px-1">Sampler</div>
-        <div className="text-[8px] text-muted-foreground/60 px-1">
-            Sample playback with loop modes. Pitch-tracks to MIDI notes.
-        </div>
-        {/* Mode selector */}
-        <Row align="stretch" gap={0.5} className="px-1">
-            {MODE_NAMES.map((name, i) => (
-                <DawPluginChip
-                    key={name}
-                    active={mode === i}
-                    tone="cyan"
-                    size="xs"
-                    onClick={() => onParam('samplerMode', i)}
-                >
-                    {name}
-                </DawPluginChip>
-            ))}
-        </Row>
-        {/* Start / End */}
-        <Row align="end" gap={3} className="px-1">
-            <Stack align="center" gap={0.5}>
-                <RotaryKnob
-                    aria-label="Sampler start"
+export const CrumbsSection = ({ className = '', mode, start, end, onParam }: CrumbsSectionProps): ReactElement => (
+    <PartGroup name="Sample" className={className}>
+        <div className="flex items-center gap-[18px]">
+            <div className="grid min-w-0 flex-1 grid-cols-2 justify-items-center">
+                <DeviceKnob
+                    size="panel-sm"
+                    tone="fermenter"
+                    rotaryKnob={StartKnob}
+                    paramId="samplerStart"
+                    name="Start"
+                    valueText={formatPercent(start)}
+                    spokenText={speakPercent(start)}
                     value={start}
-                    onChange={(v) => onParam('samplerStart', v)}
+                    onChange={(value) => onParam('samplerStart', value)}
                     min={0}
                     max={1}
                     step={0.01}
-                    defaultValue={0}
-                    size="lg"
-                    tone="sage"
+                    defaultValue={fermenterParamDefault('samplerStart')}
                 />
-                <span className="text-[8px] text-muted-foreground">Start</span>
-                <span className="text-[7px] text-muted-foreground/60 font-mono">{Math.round(start * 100)}%</span>
-            </Stack>
-            <Stack align="center" gap={0.5}>
-                <RotaryKnob
-                    aria-label="Sampler end"
+                <DeviceKnob
+                    size="panel-sm"
+                    tone="fermenter"
+                    rotaryKnob={EndKnob}
+                    paramId="samplerEnd"
+                    name="End"
+                    valueText={formatPercent(end)}
+                    spokenText={speakPercent(end)}
                     value={end}
-                    onChange={(v) => onParam('samplerEnd', v)}
+                    onChange={(value) => onParam('samplerEnd', value)}
                     min={0}
                     max={1}
                     step={0.01}
-                    defaultValue={1}
-                    size="lg"
-                    tone="sage"
+                    defaultValue={fermenterParamDefault('samplerEnd')}
                 />
-                <span className="text-[8px] text-muted-foreground">End</span>
-                <span className="text-[7px] text-muted-foreground/60 font-mono">{Math.round(end * 100)}%</span>
-            </Stack>
-        </Row>
-    </Stack>
+            </div>
+            <div className="w-[86px] shrink-0">
+                <DawKeySlot size="panel" columns={{ most: 1, minWidth: 64 }} role="group" aria-label="Play mode">
+                    {MODE_NAMES.map((name, index) => (
+                        <Button
+                            key={name}
+                            type="button"
+                            variant="segment"
+                            size="panel-segment"
+                            // As high as the noise colour keys beside it.
+                            className="h-[22px]"
+                            aria-pressed={mode === index}
+                            onClick={() => onParam('samplerMode', index)}
+                        >
+                            {name}
+                        </Button>
+                    ))}
+                </DawKeySlot>
+            </div>
+        </div>
+    </PartGroup>
 );

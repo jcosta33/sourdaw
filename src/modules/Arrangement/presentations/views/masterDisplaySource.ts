@@ -1,6 +1,10 @@
 /** Everything the master display reads from the audio engines. */
 
-import { getMasterPeakLevel, getMasterSpectrumAnalyser, isNativeCarryingTracks } from '#/modules/AudioEngine/useCases';
+import {
+    getMasterPeakLevel,
+    getMasterSpectrumAnalyser,
+    isMasterSpectrumWholeMix,
+} from '#/modules/AudioEngine/useCases';
 
 export type MasterSpectrum = { data: Uint8Array<ArrayBuffer>; sampleRate: number };
 
@@ -9,7 +13,7 @@ export type MasterDisplaySource = {
     readLevel: (frameTime: DOMHighResTimeStamp) => number | null;
     /** Throws where there is no engine to read. */
     readSpectrum: () => MasterSpectrum;
-    /** Whether the spectrum hears every track. The analyser is Web Audio's, so it misses native ones. */
+    /** Whether the spectrum hears every track. Where it cannot take in native ones, it misses them. */
     isSpectrumWholeMix: () => boolean;
 };
 
@@ -28,6 +32,6 @@ export function createMasterDisplaySource(): MasterDisplaySource {
             analyser.getByteFrequencyData(spectrum.data);
             return spectrum;
         },
-        isSpectrumWholeMix: () => !isNativeCarryingTracks(),
+        isSpectrumWholeMix: isMasterSpectrumWholeMix,
     };
 }

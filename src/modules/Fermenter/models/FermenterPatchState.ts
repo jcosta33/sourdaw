@@ -171,6 +171,37 @@ export function fermenterPatchesEqual(left: FermenterPatch, right: FermenterPatc
     return JSON.stringify(toFermenterDeviceState(left)) === JSON.stringify(toFermenterDeviceState(right));
 }
 
+/**
+ * The patch a called-off gesture leaves. A field or macro that `current` still holds as the gesture wrote it goes
+ * back to its `held` value; a field or macro changed since then stays as it is.
+ */
+export function revertFermenterPatch({
+    held,
+    written,
+    current,
+}: {
+    held: FermenterPatch;
+    written: FermenterPatch;
+    current: FermenterPatch;
+}): FermenterPatch {
+    const reverted = cloneFermenterPatch(current);
+    const keys = Object.keys({ ...held, ...current }) as (keyof FermenterPatch)[];
+    for (const key of keys) {
+        if (key === 'macros') {
+            for (const index of [0, 1, 2, 3, 4, 5, 6, 7] as const) {
+                if (current.macros[index] === written.macros[index]) {
+                    reverted.macros[index] = held.macros[index];
+                }
+            }
+            continue;
+        }
+        if (fermenterPatchesEqual({ ...written, [key]: current[key] }, written)) {
+            Object.assign(reverted, { [key]: held[key] });
+        }
+    }
+    return reverted;
+}
+
 /** Read the audible project patch: the whole snapshot, overlaid by continuous numeric writes. */
 export function readFermenterPatchFromProjectDevice(device: ProjectDevice): FermenterPatch {
     const persistedPatch = fromFermenterDeviceState(device.deviceState);
