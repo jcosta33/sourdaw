@@ -56,12 +56,7 @@ export class FermenterTelemetryPublisher {
         this._host = host;
     }
 
-    publish(
-        inst: FermenterInstance,
-        outL: Float32Array,
-        outR: Float32Array | null,
-        lifecycleState: number
-    ): void {
+    publish(inst: FermenterInstance, outL: Float32Array, outR: Float32Array | null, lifecycleState: number): void {
         const host = this._host;
         const frames = outL.length;
         const telemetryView = host._telemetryView;

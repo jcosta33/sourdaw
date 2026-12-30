@@ -43,11 +43,7 @@ import {
     type FermenterSchedulingMode,
     type ParamAutomationSchedule,
 } from './fermenterProcessorMessages';
-import {
-    FermenterTelemetryPublisher,
-    PROCESS_LIFECYCLE_SLEEP,
-    TELEMETRY_SLOT_FLOATS,
-} from './fermenterTelemetry';
+import { FermenterTelemetryPublisher, PROCESS_LIFECYCLE_SLEEP, TELEMETRY_SLOT_FLOATS } from './fermenterTelemetry';
 import { WasmView } from './wasmView';
 
 /**

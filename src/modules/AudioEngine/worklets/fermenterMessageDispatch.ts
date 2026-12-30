@@ -1,8 +1,4 @@
-import {
-    camelToSnake,
-    type FermenterControlMsg,
-    type FermenterQueued,
-} from './fermenterProcessorMessages';
+import { camelToSnake, type FermenterControlMsg, type FermenterQueued } from './fermenterProcessorMessages';
 
 import type { FermenterInstance } from '../wasm/daw_dsp.js';
 

@@ -21,6 +21,7 @@ import {
     type ScheduledFallbackScheduling,
     type UnknownRecord,
 } from './grinderControlMessages';
+import { type GrinderPresetAutomation } from './grinderPresetAutomation';
 import {
     applyGrinderPreset,
     applyNeuralPatch,
@@ -28,7 +29,6 @@ import {
     type LoadedNeuralModelDigest,
     type PresetAddress,
 } from './grinderPresetControl';
-import { type GrinderPresetAutomation } from './grinderPresetAutomation';
 
 export type GrinderRuntimeControlHost = {
     readonly port: MessagePort;

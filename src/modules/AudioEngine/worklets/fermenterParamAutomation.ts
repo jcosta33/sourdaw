@@ -1,6 +1,5 @@
-import type { ParamAutomationSegment, ParamAutomationSchedule } from './fermenterProcessorMessages';
-
 import type { FermenterInstance } from '../wasm/daw_dsp.js';
+import type { ParamAutomationSegment, ParamAutomationSchedule } from './fermenterProcessorMessages';
 
 export type FermenterParamAutomationHost = {
     _instance: FermenterInstance | null;
