@@ -1,7 +1,7 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
-import { MENU_READABLE_TEXT_CLASS_NAME } from '#/utils/Styles/menuShape';
+import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 
 import {
     DawMenuSectionLabel,
@@ -99,7 +99,7 @@ describe('DawMenuParts', () => {
         render(
             <DawMenuButton
                 disabled
-                trailingContent={<span className={MENU_READABLE_TEXT_CLASS_NAME}>Arm a track first</span>}
+                trailingContent={<span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>Arm a track first</span>}
             >
                 Overdub
             </DawMenuButton>

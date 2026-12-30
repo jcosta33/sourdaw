@@ -8,12 +8,6 @@ export const MENU_PANEL_CLASS_NAME = 'rounded-[5px] p-1';
 export const MENU_ENTRY_CLASS_NAME =
     'relative min-h-[26px] justify-start rounded-[3px] py-[5px] pl-[26px] pr-2 text-xs focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring focus-visible:outline-solid disabled:text-label-unavailable disabled:opacity-100 forced-colors:disabled:text-[GrayText] forced-colors:disabled:[&_*]:text-[GrayText] forced-colors:data-[disabled]:text-[GrayText] forced-colors:data-[disabled]:[&_*]:text-[GrayText]';
 
-/**
- * For what stays readable inside an entry that can't be used: a reason, a status line or a value. It is important so
- * that it wins over the entry's own colour, which reaches every descendant.
- */
-export const MENU_READABLE_TEXT_CLASS_NAME = 'text-text-secondary! forced-colors:text-[CanvasText]!';
-
 export const MENU_MARGIN_SLOT_CLASS_NAME =
     'absolute left-[7px] top-1/2 flex size-3 -translate-y-1/2 items-center justify-center';
 

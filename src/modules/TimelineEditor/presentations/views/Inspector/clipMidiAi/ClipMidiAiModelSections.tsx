@@ -9,6 +9,7 @@ import { Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { AiRenderClipPreview } from '#/modules/BrowserAi/presentations/views';
 import { openPreferencesDialog } from '#/modules/WorkspaceShell/useCases';
+import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 
 import { type ClipMidiAiActions } from './clipMidiAiActions';
 import { type ClipMidiAiPanelState } from './useClipMidiAiPanelState';
@@ -48,7 +49,9 @@ export const ClipMidiAiVariationsSection = ({ panel, actions }: ClipMidiAiSectio
             {panel.isGeneratingVariations ? (
                 <>
                     <Loader2 className="size-3 mr-1 animate-spin" aria-hidden="true" />
-                    {variationsButtonLabel(panel.isGeneratingVariations, panel.variationTokenCount)}
+                    <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>
+                        {variationsButtonLabel(panel.isGeneratingVariations, panel.variationTokenCount)}
+                    </span>
                 </>
             ) : (
                 <>
@@ -101,7 +104,8 @@ const ClipMidiAiInstrumentForm = ({ panel, actions }: ClipMidiAiSectionProps): R
         >
             {panel.isRenderingDdsp ? (
                 <>
-                    <Loader2 className="size-3 mr-1 animate-spin" aria-hidden="true" /> Rendering…
+                    <Loader2 className="size-3 mr-1 animate-spin" aria-hidden="true" />
+                    <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>Rendering…</span>
                 </>
             ) : (
                 <>

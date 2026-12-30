@@ -256,7 +256,10 @@ describe('IOSection', () => {
 
         const { unmount } = render(<IOSection track={makeBus({ id: 'other-bus', name: 'Other' })} />);
         fireEvent.keyDown(screen.getByRole('button', { name: 'Other input routing' }), { key: 'Enter' });
-        expect(await screen.findByRole('menuitem', { name: 'Default' })).toHaveAttribute('aria-disabled', 'true');
+        const current = await screen.findByRole('menuitem', { name: 'Default' });
+        expect(current).toHaveAttribute('aria-disabled', 'true');
+        // The input the bus is on is a value, so it stays readable.
+        expect(current).toHaveClass('text-text-secondary!');
         expect(screen.queryByRole('menuitem', { name: 'Disconnect CLAP return' })).toBeNull();
         expect(executeUserAppAction).not.toHaveBeenCalled();
         unmount();
@@ -360,9 +363,13 @@ describe('IOSection', () => {
     });
 
     it.each([
-        { reason: null, label: 'No loaded CLAP auxiliary outputs' },
-        { reason: 'The loaded plug-in changed.', label: 'Keys / Harness · The loaded plug-in changed.' },
-    ])('offers a disabled menu entry reading $label', async ({ reason, label }) => {
+        { reason: null, label: 'No loaded CLAP auxiliary outputs', readable: 'No loaded CLAP auxiliary outputs' },
+        {
+            reason: 'The loaded plug-in changed.',
+            label: 'Keys / Harness · The loaded plug-in changed.',
+            readable: '· The loaded plug-in changed.',
+        },
+    ])('offers a disabled menu entry reading $label', async ({ reason, label, readable }) => {
         const { bus } = seedAuxReturnTracks();
         vi.mocked(listClapAuxOutputs).mockResolvedValue({ outputs: [], reason });
 
@@ -370,6 +377,7 @@ describe('IOSection', () => {
         fireEvent.keyDown(screen.getByRole('button', { name: 'Bus input routing' }), { key: 'Enter' });
 
         expect(await screen.findByRole('menuitem', { name: label })).toHaveAttribute('aria-disabled', 'true');
+        expect(screen.getByText(readable)).toHaveClass('text-text-secondary!');
         expect(listClapAuxOutputs).toHaveBeenCalledExactlyOnceWith('loaded');
         expect(executeUserAppAction).not.toHaveBeenCalled();
     });
