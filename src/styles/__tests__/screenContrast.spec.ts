@@ -104,6 +104,11 @@ describe('a device screen', () => {
         expect(contrastOnScreen(theme, '--color-screen-label')).toBeGreaterThanOrEqual(4.5);
     });
 
+    it.each(THEMES)("shows the sample hall's lit and unlit seats in the %s theme", (theme) => {
+        expect(contrastOnScreen(theme, '--color-device-levain')).toBeGreaterThanOrEqual(3);
+        expect(contrastOnScreen(theme, '--color-levain-seat-resting')).toBeGreaterThanOrEqual(3);
+    });
+
     it.each(THEMES)("shows Gluten's curve and its level dot in the %s theme", (theme) => {
         expect(contrastOnScreen(theme, '--color-device-gluten')).toBeGreaterThanOrEqual(3);
         expect(contrastOnScreen(theme, '--color-lit')).toBeGreaterThanOrEqual(3);

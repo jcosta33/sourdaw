@@ -199,6 +199,7 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     { name: '--color-device-proof', darkValue: '#8ac2ce', lightValue: '#1e546c' },
     { name: '--color-device-yeast', darkValue: '#e09aa6', lightValue: '#72303f' },
     { name: '--color-device-scoring', darkValue: '#a9b8ec', lightValue: '#36437b' },
+    { name: '--color-levain-seat-resting', darkValue: '#7b5651', lightValue: '#865f58' },
     { name: '--color-card-floor', darkValue: '#070606', lightValue: '#c9c4bd' },
     { name: '--color-card-floor-hover', darkValue: '#090808', lightValue: '#cdc8c2' },
     { name: '--card-tint', darkValue: '22%', lightValue: '11%' },

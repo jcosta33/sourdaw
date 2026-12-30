@@ -66,6 +66,16 @@ describe('autoLoadLevainSamples', () => {
         expect(setSampleLoadProgress).toHaveBeenCalledWith('d1', 1.0);
     });
 
+    it('hands the recordings being loaded to the progress observer', async () => {
+        const observed = vi.fn();
+        const summary = { instrumentId: 'violin-1', recordings: [] };
+
+        await autoLoadLevainSamples('d1', {} as MessagePort, 'violin-1', undefined, observed);
+        vi.mocked(loadInstrumentFromManifest).mock.calls[0]![0].onBankSummary!(summary);
+
+        expect(observed).toHaveBeenLastCalledWith({ type: 'bank', summary });
+    });
+
     it('forwards real queued activity without changing UI progress and ignores it after abort', async () => {
         const pending = Promise.withResolvers<undefined>();
         vi.mocked(loadInstrumentFromManifest).mockImplementation(() => pending.promise);

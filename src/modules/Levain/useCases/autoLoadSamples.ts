@@ -1,5 +1,6 @@
 import { logger } from '#/infra/logger/appLogger';
 
+import { type LevainLoadProgress } from '../models/LevainBankSummary';
 import { type MicPositionType } from '../models/LevainPatch';
 import { configuredLevainZoneTableBuilder } from '../ports/configureLevainZoneTableBuilder';
 import { WEB_LOD } from '../repositories/sampleLoader/helpers';
@@ -62,7 +63,7 @@ export async function autoLoadLevainSamples(
     nodePort: MessagePort,
     instrumentId: string,
     signal?: AbortSignal,
-    onDecodedProgress?: (progress: number | { type: 'activity' }) => void
+    onDecodedProgress?: (progress: LevainLoadProgress) => void
 ): Promise<readonly (MicPositionType | null)[] | null> {
     // The repository owns the desktop IPC: on desktop it resolves the bundled
     // resource directory (massive sample banks straight from OS resources); on
@@ -100,6 +101,7 @@ export async function autoLoadLevainSamples(
                         }
                         onDecodedProgress?.(progress);
                     },
+                    onBankSummary: (summary) => onDecodedProgress?.({ type: 'bank', summary }),
                     signal,
                 }),
             signal

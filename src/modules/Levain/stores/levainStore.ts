@@ -10,6 +10,7 @@
 
 import { createStore } from '#/infra/store/createStore';
 
+import { type LevainBankSummary } from '../models/LevainBankSummary';
 import {
     type LevainPatch,
     type ArticulationType,
@@ -44,6 +45,11 @@ export type LevainState = {
      * sounding that bank. The Stage card renders only non-null positions.
      */
     loadedMicPositions: readonly (MicPositionType | null)[] | null;
+    /**
+     * The recordings the panel pictures: those of the bank loading now, once its manifest is read, otherwise
+     * those of the bank the engine last committed. Null when neither is known.
+     */
+    loadedBank?: LevainBankSummary | null;
 };
 
 export const defaultLevainState: LevainState = {
@@ -57,6 +63,7 @@ export const defaultLevainState: LevainState = {
     peakR: 0,
     currentArticulationDisplay: 'Long',
     loadedMicPositions: null,
+    loadedBank: null,
 };
 
 type LevainInstances = Record<string, LevainState>;
@@ -197,6 +204,15 @@ export function setLoadedMicPositions(deviceId: string, positions: readonly (Mic
         return;
     }
     levainStore.set({ ...instances, [deviceId]: { ...state, loadedMicPositions: positions } });
+}
+
+export function setLoadedBank(deviceId: string, loadedBank: LevainBankSummary | null): void {
+    const instances = levainStore.value ?? {};
+    const state = instances[deviceId];
+    if (!state || (state.loadedBank ?? null) === loadedBank) {
+        return;
+    }
+    levainStore.set({ ...instances, [deviceId]: { ...state, loadedBank } });
 }
 
 export function setEngineReady(deviceId: string, ready: boolean): void {

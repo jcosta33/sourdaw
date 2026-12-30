@@ -185,6 +185,9 @@
     --color-device-yeast: #e09aa6;
     --color-device-scoring: #a9b8ec;
 
+    /* An unlit seat in Levain's picture of its sample bank. */
+    --color-levain-seat-resting: #7b5651;
+
     /* Browser device cards: floor and how far the device colour tints it. */
     --color-card-floor: #070606;
     --color-card-floor-hover: #090808;
