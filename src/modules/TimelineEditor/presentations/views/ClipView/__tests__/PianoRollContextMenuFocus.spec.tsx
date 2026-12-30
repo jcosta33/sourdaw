@@ -10,6 +10,21 @@ import { PianoRollContextMenu } from '../PianoRollContextMenu';
 // Deliberately NOT mocked: `DawContextMenuSurface` (whose focus management must
 // receive the parent's close callback) and `useContextMenuDismiss`.
 
+const firstEnabledMenuEntry = (menu: HTMLElement): HTMLElement => {
+    const entries = Array.from(
+        menu.querySelectorAll<HTMLElement>(
+            'button, a[href], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]'
+        )
+    );
+    const entry = entries.find(
+        (candidate) => !candidate.hasAttribute('disabled') && candidate.getAttribute('aria-disabled') !== 'true'
+    );
+    if (!entry) {
+        throw new Error('Expected the menu to have an enabled entry');
+    }
+    return entry;
+};
+
 vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     executeAppAction: vi.fn(),
@@ -68,12 +83,13 @@ describe('PianoRollContextMenu focus management', () => {
         fireEvent.contextMenu(screen.getByTestId('piano-roll'));
 
         const menu = screen.getByRole('menu');
-        expect(menu).toHaveFocus();
+        const entry = firstEnabledMenuEntry(menu);
+        expect(entry).toHaveFocus();
 
         // The surface must hold the parent's close callback: a focusout with
         // no inside related target is the surface closing itself, so the
         // piano-roll menu cannot stay open behind ungated keydowns.
-        fireEvent.focusOut(menu, { relatedTarget: document.createElement('button') });
+        fireEvent.focusOut(entry, { relatedTarget: document.createElement('button') });
 
         expect(onClose).toHaveBeenCalledOnce();
         expect(screen.queryByRole('menu')).not.toBeInTheDocument();

@@ -54,14 +54,14 @@ describe('SampleRow — formatDuration display', () => {
         expect(screen.queryByText(/\d+\.\d+s/)).toBeNull();
     });
 
-    it('shows milliseconds for sub-second durations (< 1s)', () => {
-        renderRow(makeSample({ format: { durationSec: 0.5 } }));
-        expect(screen.getByText('500ms')).toBeInTheDocument();
+    it('shows m:ss for sub-second durations (< 1s)', () => {
+        renderRow(makeSample({ format: { durationSec: 0.4 } }));
+        expect(screen.getByText('0:00')).toBeInTheDocument();
     });
 
-    it('shows seconds for durations between 1 and 60', () => {
-        renderRow(makeSample({ format: { durationSec: 2.5 } }));
-        expect(screen.getByText('2.5s')).toBeInTheDocument();
+    it('shows m:ss, rounded to whole seconds, for durations between 1 and 60', () => {
+        renderRow(makeSample({ format: { durationSec: 2.4 } }));
+        expect(screen.getByText('0:02')).toBeInTheDocument();
     });
 
     it('shows m:ss for durations >= 60 seconds', () => {

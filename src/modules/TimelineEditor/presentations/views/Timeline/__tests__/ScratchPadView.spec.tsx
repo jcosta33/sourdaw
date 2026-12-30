@@ -30,6 +30,21 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
 const sectionA = { id: 's1', name: 'Verse', startBeat: 0, endBeat: 8, color: 'oklch(0.5 0.1 260)', order: 0 };
 const sectionB = { id: 's2', name: 'Chorus', startBeat: 8, endBeat: 16, color: 'oklch(0.55 0.12 10)', order: 1 };
 
+const firstEnabledMenuEntry = (menu: HTMLElement): HTMLElement => {
+    const entries = Array.from(
+        menu.querySelectorAll<HTMLElement>(
+            'button, a[href], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]'
+        )
+    );
+    const entry = entries.find(
+        (candidate) => !candidate.hasAttribute('disabled') && candidate.getAttribute('aria-disabled') !== 'true'
+    );
+    if (!entry) {
+        throw new Error('Expected the menu to have an enabled entry');
+    }
+    return entry;
+};
+
 describe('ScratchPadView', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -276,25 +291,26 @@ describe('ScratchPadView', () => {
         expect(screen.getByText('Delete').closest('[role="menu"]')).not.toBeNull();
     });
 
-    const openSectionMenu = (): { opener: HTMLElement; menu: HTMLElement } => {
+    const openSectionMenu = (): { opener: HTMLElement; menu: HTMLElement; entry: HTMLElement } => {
         mockScratchPadState = { sections: [sectionA] };
         render(<ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />);
         const opener = screen.getByRole('button', { name: 'Close scratch pad' });
         opener.focus();
         fireEvent.contextMenu(screen.getByText('Verse'));
-        return { opener, menu: screen.getByRole('menu') };
+        const menu = screen.getByRole('menu');
+        return { opener, menu, entry: firstEnabledMenuEntry(menu) };
     };
 
     it('moves focus into the context menu when it opens', () => {
-        const { menu } = openSectionMenu();
+        const { entry } = openSectionMenu();
 
-        expect(menu).toHaveFocus();
+        expect(entry).toHaveFocus();
     });
 
     it('closes the context menu on Escape', () => {
-        const { menu } = openSectionMenu();
+        const { entry } = openSectionMenu();
 
-        fireEvent.keyDown(menu, { key: 'Escape' });
+        fireEvent.keyDown(entry, { key: 'Escape' });
 
         expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     });
