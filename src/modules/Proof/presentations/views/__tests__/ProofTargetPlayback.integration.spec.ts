@@ -4,6 +4,7 @@ import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
+import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import {
     configureAutomergeStoragePort,
@@ -95,6 +96,7 @@ describe('master Proof target playback', () => {
         fillAudioEngineToken();
         installAudioPlatform();
         configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
+        registerDeviceEnginePorts();
         fillCommandRegisteredPorts();
         fillCrdtDocumentRegisteredPorts();
         configureAutomergeStoragePort(null);
@@ -128,7 +130,8 @@ describe('master Proof target playback', () => {
         flushAutomergeStorageWrites();
     });
 
-    afterEach(() => {
+    afterEach(async () => {
+        await releaseMasterPlayback();
         resetProofForProject();
         clearHandlerRegistry();
         clearUndoHistory();
@@ -198,38 +201,33 @@ describe('master Proof target playback', () => {
     }
 
     async function releaseMasterPlayback(): Promise<void> {
-        await stopPlayback();
-        configureRuntimeGraphProjectRevisionValidator(null);
-        configureRuntimeGraphTopologyValidator(null);
-        readAudioEngine().resetGraph();
-        readAudioEngine().setUseCaseDeviceCollaborators(null);
-        transportStore.set(defaultTransportState);
+        try {
+            await stopPlayback();
+        } finally {
+            configureRuntimeGraphProjectRevisionValidator(null);
+            configureRuntimeGraphTopologyValidator(null);
+            readAudioEngine().resetGraph();
+            readAudioEngine().setUseCaseDeviceCollaborators(null);
+            transportStore.set(defaultTransportState);
+        }
     }
 
     it('admits playback after selecting the master Proof target alongside Crust', async () => {
         const fixture = await initializeMasterPlayback();
-        try {
-            await selectProofPatch('a', { kind: 'target', target: 'broadcast' });
-            flushAutomergeStorageWrites();
-            const projected = trackStore.value?.tracks.find((track) => track.id === 'master-track')?.devices[0];
-            const persisted = getCrdtDoc<{ tracks: Pick<TrackStoreState, 'tracks'> }>('root')?.tracks.tracks.find(
-                (track) => track.id === 'master-track'
-            )?.devices[0];
-            expect(projected?.parameterValues).toMatchObject({ target_mode: 3, target_lufs: -23 });
-            expect(persisted?.parameterValues).toMatchObject({ target_mode: 3, target_lufs: -23 });
-            await expectMasterPlayback(fixture);
-        } finally {
-            await releaseMasterPlayback();
-        }
+        await selectProofPatch('a', { kind: 'target', target: 'broadcast' });
+        flushAutomergeStorageWrites();
+        const projected = trackStore.value?.tracks.find((track) => track.id === 'master-track')?.devices[0];
+        const persisted = getCrdtDoc<{ tracks: Pick<TrackStoreState, 'tracks'> }>('root')?.tracks.tracks.find(
+            (track) => track.id === 'master-track'
+        )?.devices[0];
+        expect(projected?.parameterValues).toMatchObject({ target_mode: 3, target_lufs: -23 });
+        expect(persisted?.parameterValues).toMatchObject({ target_mode: 3, target_lufs: -23 });
+        await expectMasterPlayback(fixture);
     });
 
     it('admits playback with an untouched master Proof and Crust', async () => {
         const fixture = await initializeMasterPlayback();
-        try {
-            expect(fixture.nodes.map((node) => node.deviceId)).toEqual(['a', 'c']);
-            await expectMasterPlayback(fixture);
-        } finally {
-            await releaseMasterPlayback();
-        }
+        expect(fixture.nodes.map((node) => node.deviceId)).toEqual(['a', 'c']);
+        await expectMasterPlayback(fixture);
     });
 });
