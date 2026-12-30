@@ -3,14 +3,13 @@
  * Light inherits every declaration that `:root.light` does not override.
  */
 
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readStylesheet } from './readStylesheet';
 
 export type Theme = 'dark' | 'light';
 
 export const THEMES: readonly Theme[] = ['dark', 'light'];
 
-const tokensStylesheet = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8').replaceAll(
+const tokensStylesheet = readStylesheet('src/styles/tokens.css').replaceAll(
     /\/\*[\s\S]*?\*\//gu,
     ''
 );

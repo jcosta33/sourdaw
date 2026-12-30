@@ -3,9 +3,10 @@ import { resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { readStylesheet } from '../testing/readStylesheet';
 import { contrastRatio, mix, readThemeToken } from '../testing/themeTokens';
 
-const tokensStylesheet = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8').replaceAll(
+const tokensStylesheet = readStylesheet('src/styles/tokens.css').replaceAll(
     /\/\*[\s\S]*?\*\//gu,
     ''
 );

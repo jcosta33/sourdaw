@@ -1,9 +1,7 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-
 import { renderHook, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { readStylesheet } from '#/styles/testing/readStylesheet';
 import { resolveToken } from '#/utils/UI/resolveToken';
 
 import { ROW_HEIGHT, getPianoRollRowTop } from '../../helpers/pianoRollConstants';
@@ -64,7 +62,7 @@ type PianoRollTestTokenName =
     | '--color-piano-roll-grid-c-row'
     | '--color-piano-roll-grid-bar';
 
-const tokenSource = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8');
+const tokenSource = readStylesheet('src/styles/tokens.css');
 const uncommentedTokenSource = tokenSource.replaceAll(/\/\*[\s\S]*?\*\//gu, '');
 
 const readTokenDeclarations = (blockPattern: RegExp): Record<string, string> => {

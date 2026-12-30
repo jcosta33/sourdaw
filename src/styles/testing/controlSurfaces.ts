@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { stylesheetRules } from './mainStylesheetRules';
+import { readStylesheet } from './readStylesheet';
 import { readColour, surfaceBackdrops } from './surfaceBackdrops';
 import {
     contrastRatio,
@@ -18,17 +19,17 @@ import {
     type Theme,
 } from './themeTokens';
 
-function readStylesheet(name: string): string {
-    return readFileSync(resolve(process.cwd(), 'src/styles', name), 'utf8').replaceAll(/\/\*[\s\S]*?\*\//gu, '');
+function readStyleSource(name: string): string {
+    return readStylesheet(`src/styles/${name}`).replaceAll(/\/\*[\s\S]*?\*\//gu, '');
 }
 
-const mainStylesheet = readStylesheet('main.css');
+const mainStylesheet = readStyleSource('main.css');
 
 const KEY_DECLARATION = /(?<![\w-])--key-(?:label-tone|light-strength|light)\s*:/u;
 
 // The helpers read the tone and the strength from the two theme blocks, and the light from the
 // element's class. A declaration anywhere else would change what is painted unread.
-const tokensOutsideThemes = readStylesheet('tokens.css')
+const tokensOutsideThemes = readStyleSource('tokens.css')
     .replace(/^@theme\s*\{[^}]*\}/mu, '')
     .replace(/^:root\.light\s*\{[^}]*\}/mu, '');
 if (KEY_DECLARATION.test(mainStylesheet) || KEY_DECLARATION.test(tokensOutsideThemes)) {

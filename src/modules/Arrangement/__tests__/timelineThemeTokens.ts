@@ -1,8 +1,6 @@
 /** A theme for renderer specs in which every token the timeline reads has its own colour. */
 
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-
+import { readStylesheet } from '#/styles/testing/readStylesheet';
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 
 export const TIMELINE_TEST_TOKENS = {
@@ -58,7 +56,7 @@ function declarationsOf(source: string, selector: string): [string, string][] {
 
 /** The app's own tokens of one theme, read from the stylesheet. */
 export function applyShippedTheme(theme: 'dark' | 'light'): void {
-    const source = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8').replaceAll(
+    const source = readStylesheet('src/styles/tokens.css').replaceAll(
         /\/\*[\s\S]*?\*\//g,
         ''
     );

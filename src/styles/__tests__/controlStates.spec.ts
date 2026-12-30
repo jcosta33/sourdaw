@@ -19,6 +19,7 @@ import { Button } from '#/components/ui/button';
 
 import { utilityBody } from '../testing/controlSurfaces';
 import { stylesheetRules } from '../testing/mainStylesheetRules';
+import { readStylesheet } from '../testing/readStylesheet';
 
 // Every class that draws a control as on or held.
 const onClasses = [
@@ -35,7 +36,7 @@ const onClasses = [
 const stylesDirectory = resolve(process.cwd(), 'src/styles');
 const tailwindStylesheet = resolve(process.cwd(), 'node_modules/tailwindcss/index.css');
 
-const compiler = await compile(readFileSync(resolve(stylesDirectory, 'main.css'), 'utf8'), {
+const compiler = await compile(readStylesheet('src/styles/main.css'), {
     base: stylesDirectory,
     loadStylesheet: (id, base) => {
         const path = id === 'tailwindcss' ? tailwindStylesheet : resolve(base, id);
@@ -223,7 +224,7 @@ describe('lamp under forced colours', () => {
 
 /** The body of every forced-colours block as `main.css` writes it, nested rules included. */
 function forcedBlocks(): string[] {
-    const source = readFileSync(resolve(stylesDirectory, 'main.css'), 'utf8').replaceAll(/\/\*[\s\S]*?\*\//gu, '');
+    const source = readStylesheet('src/styles/main.css').replaceAll(/\/\*[\s\S]*?\*\//gu, '');
     return Array.from(source.matchAll(/@media \(forced-colors: active\) \{/gu), (match) => {
         const start = match.index + match[0].length;
         let depth = 1;
@@ -263,7 +264,7 @@ describe('marks under forced colours', () => {
 // The controls are drawn flat and cast hard shadows: no utility softens or tints what it draws.
 describe('effects', () => {
     it('puts no blur or filter in the shared utilities', () => {
-        const utilities = readFileSync(resolve(stylesDirectory, 'main.css'), 'utf8')
+        const utilities = readStylesheet('src/styles/main.css')
             .replaceAll(/\/\*[\s\S]*?\*\//gu, '')
             .match(/@utility [\w-]+ \{[\s\S]*?\n\}/gu);
 

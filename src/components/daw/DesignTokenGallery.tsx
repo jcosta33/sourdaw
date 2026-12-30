@@ -1,6 +1,6 @@
 import { type ReactElement } from 'react';
 
-import tokenSource from '#/styles/tokens.css?raw';
+import { tokenSource } from '#/styles/tokenSource';
 
 type DesignToken = { name: string; darkValue: string | undefined; lightValue: string | undefined };
 

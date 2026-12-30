@@ -1,0 +1,191 @@
+/* ── DAW-specific utilities ────────────────────────────────────────────── */
+@utility channel-inset {
+    box-shadow: var(--shadow-elevation-inset);
+}
+
+/*
+ * These repeated side lines look redundant, but they decide where Tailwind sorts a utility among
+ * the other classes. `surfaceUtilityOrder.spec.ts` checks the result.
+ */
+@utility daw-panel-surface {
+    background: linear-gradient(180deg, var(--surface-plate-top), var(--surface-base)), var(--surface-base);
+    border: 1px solid var(--color-border-soft);
+    border-top-color: var(--color-border-soft);
+    border-bottom-color: var(--color-border-soft);
+}
+
+@utility daw-inset-surface {
+    background: linear-gradient(180deg, var(--inset-tint-top), var(--inset-tint-bottom)), var(--color-bg-panelInset);
+    border: 1px solid var(--color-shadow-edge);
+    border-top-color: var(--color-shadow-edge);
+    border-bottom-color: var(--color-shadow-edge);
+    box-shadow:
+        inset 0 1px 3px var(--color-recess-cut),
+        0 1px 0 var(--color-light-edge);
+}
+
+@utility daw-floating-surface {
+    /* The metal gradient paints the padding box only. The solid sheet colour is the last layer, and the
+       last clip applies to the colour, so it paints under the border too. The see-through hairline then
+       sits on that solid colour, so what lies behind the sheet never shows through the edge. */
+    background: linear-gradient(180deg, var(--surface-plate-top), var(--surface-base)), var(--surface-base);
+    background-clip: padding-box, border-box;
+    /* The edge is the menu edge unless a dialog or tooltip sets --sheet-edge. Forced colours keep the 1px border. */
+    border: 1px solid var(--sheet-edge, var(--color-edge-menu));
+    border-top-color: var(--sheet-edge, var(--color-edge-menu));
+    box-shadow: var(--sheet-shadow, var(--shadow-sheet-menu));
+}
+
+/* The width inside a device window's borders. The window's body sets it as `100cqw`, where the window is the
+   nearest container. Registered, it is a length from there on, so a panel's own containers do not change it. */
+@property --device-window-width {
+    syntax: '<length>';
+    inherits: true;
+    initial-value: 0px;
+}
+
+/* A device panel's content, on the window's inner edge. It goes on the element directly inside whatever scrolls,
+   filling its width, and the scroller has no side padding. The window's width less its own is then what stands
+   between its right end and the window's border: the room for the resize handle and a scrollbar that takes room.
+   The padding makes up the rest of the edge, and the 1px it does not go below keeps a focus outline from being
+   clipped. Outside a device window the edge is nothing, so it adds nothing. */
+@utility device-window-content {
+    padding-left: var(--device-window-inset, 0px);
+    padding-right: min(
+        var(--device-window-inset, 0px),
+        max(1px, var(--device-window-inset, 0px) - (var(--device-window-width) - 100%))
+    );
+}
+
+/* What stands under a device window's title row: its tab row and body. In a window 240px high or more this is
+   not a box at all. In a lower one (238px inside its borders) it scrolls, so that the tab row scrolls away and
+   leaves the content the whole area. Without a tab row there is nothing to scroll away and it stays no box. */
+@layer utilities {
+    .device-window-below-title {
+        display: contents;
+    }
+
+    @container device-window (height < 238px) {
+        .device-window-below-title:has(> :first-child:not(:empty)) {
+            display: block;
+            flex: 1;
+            min-height: 0;
+            overflow-y: auto;
+            overscroll-behavior: contain;
+            scrollbar-width: none !important;
+        }
+
+        /* The body is as high as the whole area, less the margin it keeps clear of the height handle. */
+        .device-window-below-title:has(> :first-child:not(:empty)) > :last-child {
+            height: calc(100% - 5px);
+        }
+
+        /* A panel's scroller hands the wheel and touch on at its edges, which is the way back to the tabs. */
+        .device-window-below-title:has(> :first-child:not(:empty)) * {
+            overscroll-behavior-y: auto !important;
+        }
+    }
+}
+
+@utility daw-seam {
+    background: var(--color-border-soft);
+}
+
+/* A cut groove, 2px thick: `x` lies level with its light side below, `y` stands with it on the right. */
+@utility daw-groove-x {
+    background: linear-gradient(180deg, var(--color-groove-cut) 1px, var(--color-groove-light) 1px);
+    @media (forced-colors: active) {
+        background: CanvasText;
+    }
+}
+
+@utility daw-groove-y {
+    background: linear-gradient(90deg, var(--color-groove-cut) 1px, var(--color-groove-light) 1px);
+    @media (forced-colors: active) {
+        background: CanvasText;
+    }
+}
+
+@utility daw-scrollbar-thumb {
+    background: linear-gradient(180deg, rgba(255, 249, 242, 0.12), rgba(255, 249, 242, 0.06));
+    border: 1px solid var(--color-border-soft);
+    border-top-color: var(--color-light-edge);
+}
+
+@utility daw-header-band {
+    background: linear-gradient(180deg, var(--surface-plate-top) 0%, var(--surface-base) 100%), var(--surface-base);
+    box-shadow: 0 1px 0 var(--color-light-edge);
+    border-top: 1px solid var(--color-border-soft);
+    border-bottom: 1px solid var(--color-shadow-edge);
+}
+
+@utility daw-control-strip {
+    background:
+        linear-gradient(180deg, rgba(255, 249, 242, 0.02), rgba(255, 249, 242, 0.008)),
+        linear-gradient(180deg, var(--color-bg-panelInset) 0%, var(--color-bg-well) 100%);
+    box-shadow:
+        inset 0 1px 3px var(--color-recess-cut),
+        0 1px 0 var(--color-light-edge);
+    border-top: 1px solid var(--color-shadow-edge);
+    border-bottom: 1px solid var(--color-shadow-edge);
+}
+
+@utility daw-empty-state-surface {
+    background: linear-gradient(180deg, rgba(255, 249, 242, 0.018), rgba(255, 249, 242, 0.008)), var(--color-bg-recess);
+    border: 1px solid var(--color-shadow-edge);
+    border-top-color: var(--color-shadow-edge);
+    border-bottom-color: var(--color-shadow-edge);
+    box-shadow:
+        inset 0 1px 3px var(--color-recess-cut),
+        0 1px 0 var(--color-light-edge);
+}
+
+@utility daw-analysis-card {
+    background: var(--color-screen);
+    box-shadow:
+        inset 0 1px 3px var(--color-recess-cut),
+        0 1px 0 var(--color-light-edge);
+    border: 1px solid var(--color-shadow-edge);
+    border-bottom: 1px solid var(--color-shadow-edge);
+}
+
+@utility daw-display-surface {
+    background: var(--color-bg-panelInset);
+    border: 1px solid var(--color-shadow-edge);
+    border-bottom-color: var(--color-shadow-edge);
+    box-shadow:
+        inset 0 1px 3px var(--color-recess-cut),
+        0 1px 0 var(--color-light-edge);
+}
+
+@utility daw-readout-well {
+    background: var(--color-bg-panelInset);
+    box-shadow:
+        inset 0 1px 3px var(--color-recess-cut),
+        0 1px 0 var(--color-light-edge);
+    border: 1px solid var(--color-shadow-edge);
+    border-top-color: var(--color-shadow-edge);
+    border-bottom-color: var(--color-shadow-edge);
+}
+
+@utility glow-active {
+    box-shadow:
+        0 0 4px var(--glow-color),
+        0 0 12px color-mix(in oklch, var(--glow-color), transparent 60%);
+}
+
+/* The floor and shadow of anything pressed into a sheet: nothing of a key, so it has no border or size. */
+@utility daw-recess {
+    background-color: var(--color-recess-floor);
+    --tw-shadow: var(--shadow-recess);
+    box-shadow:
+        var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
+        var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+}
+
+/* A device's screen: the recess over the screen's own bed, with the screen's edge. */
+@utility daw-screen {
+    @apply daw-recess;
+    background-color: var(--color-screen);
+    --tw-shadow: var(--shadow-screen);
+}
