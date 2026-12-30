@@ -9,48 +9,23 @@ import type { UserConfig } from 'vite';
  * Evaluate an AudioWorklet processor from the **bundled artifact the app loads**,
  * not from its source text.
  *
- * ## Why this exists
- *
- * The previous harness read a processor's `.ts`, transpiled it, deleted its
- * module graph with `transpiled.replaceAll(/^import\s+.*?;$/gm, '')`, and ran the
- * remainder through `new Function` with every stripped symbol hand-supplied as a
- * parameter. That harness could not see module scope at all, so it broke three
- * separate times on imports that were correct in production:
- *
- *   1. `WasmView`                       — added to the injection list
- *   2. `resolveProcessorWasmModule`     — added to the injection list
- *   3. `FERMENTER_AUTOMATION_PARAM_IDS` — PR #1398 moved the ordinal table into
- *      `models/` so the worklet could *derive* its automation bound instead of
- *      restating it; `main` went red with
- *      `ReferenceError: FERMENTER_AUTOMATION_PARAM_IDS is not defined`, and
- *      PR #1399 extended the injection list again.
- *
- * The expensive part was never the fix — it was the diagnosis. A missing
- * *injected global* raises exactly the `ReferenceError` a genuinely missing
- * *binding in the worklet* would raise, so the failure pointed at production code
- * that was correct. Two lanes spent a reproduction on it and it came close to
- * being "fixed" in the processor; one lane settled it only by running
- * `pnpm build` and reading the shipped artifact.
- *
- * ## What this does instead
- *
- * `engine/FermenterNode.ts` loads its processor as
- * `import fermenterProcessorUrl from '../worklets/fermenterProcessor.ts?worker&url'`,
- * and `vite.config.ts` pins `worker.format: 'iife'` so each processor is bundled
- * into one self-contained script — a shared ES chunk cannot be resolved from the
- * blob URL context `AudioWorklet.addModule()` runs in.
- *
- * This harness drives that same `?worker&url` pipeline through Vite's
- * programmatic `build()` and evaluates the emitted asset:
+ * A source-level harness has to strip imports and hand-supply every symbol as a
+ * global, so a missing injected global raises exactly the `ReferenceError` a
+ * genuinely missing binding would raise — failures point at correct production
+ * code. This harness drives the same `?worker&url` pipeline the app uses through
+ * Vite's programmatic `build()` and evaluates the emitted asset:
  *
  *  - **No injection list.** Imports resolve the way they resolve in the browser,
  *    so adding an import to a processor needs no change here.
  *  - **Real class capture.** The constructor comes back through
- *    `registerProcessor`, which is how the browser obtains it, instead of being
- *    spliced out of mutilated source with `return SomeClassName;`.
+ *    `registerProcessor`, which is how the browser obtains it.
  *  - **Shipping settings.** `worker` and `resolve` are read out of the project's
- *    own `vite.config.ts` rather than restated here, so the artifact is produced
- *    with the options that ship instead of a second set that could drift.
+ *    own Vite config rather than restated here, so the artifact is produced with
+ *    the options that ship instead of a second set that could drift.
+ *
+ * `worker.format: 'iife'` bundles each processor into one self-contained script:
+ * a shared ES chunk cannot be resolved from the blob URL context
+ * `AudioWorklet.addModule()` runs in.
  *
  * What it does **not** prove: measured on Vite 8 / Rolldown, flipping
  * `worker.format` from `'iife'` to `'es'` still emits one self-contained script
@@ -66,7 +41,7 @@ import type { UserConfig } from 'vite';
  */
 
 const HARNESS_DIR = path.dirname(fileURLToPath(import.meta.url));
-// src/modules/AudioEngine/worklets/__tests__ -> repository root
+// The harness directory is five levels below the repository root.
 const PROJECT_ROOT = path.resolve(HARNESS_DIR, '../../../../..');
 const PROCESSOR_DIR = path.resolve(HARNESS_DIR, '..');
 const VIRTUAL_ENTRY_ID = 'sourdaw:worklet-bundle-entry';
@@ -123,7 +98,7 @@ async function bundleProcessor(entryPath: string): Promise<string> {
         // The project's own plugins (router codegen, React Compiler babel,
         // Tailwind) never touch a worklet and cost seconds to run. The settings
         // that decide the *artifact shape* — `worker.format` and the module
-        // resolution aliases — are the ones read from vite.config.ts above.
+        // resolution aliases — are the ones read from the project config above.
         configFile: false,
         logLevel: 'error',
         worker: settings.worker,
@@ -183,7 +158,7 @@ async function bundleProcessor(entryPath: string): Promise<string> {
 }
 
 export type LoadWorkletProcessorInput = {
-    /** File name of the processor entry inside `AudioEngine/worklets/`, e.g. `fermenterProcessor.ts`. */
+    /** File name of the processor entry. */
     entryFileName: string;
     /** The name the processor passes to `registerProcessor`, e.g. `fermenter-processor`. */
     registeredName: string;

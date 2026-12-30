@@ -503,6 +503,8 @@ const {
     };
 });
 
+vi.mock('../initHostedPluginTouchRecording', () => ({ initHostedPluginTouchRecording: vi.fn() }));
+
 vi.mock('#/infra/logger/runtimeLogger', () => ({ setRuntimeLogger: noop }));
 
 vi.mock('#/modules/AgentAdapters/useCases', () => ({
@@ -741,9 +743,11 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     captureProjectIdentity: captureProjectIdentityMock,
     captureProjectRootIdentity: captureProjectRootIdentityMock,
     subscribeToActiveRootInstallations: loopStationWiring.subscribeToActiveRootInstallations,
+    subscribeToProjectStoreProjections: () => noop,
     captureProjectRevision: captureProjectRevisionMock,
     settledProjectRevisionMatchesLiveIgnoringSaveWrites: settledProjectRevisionMatchesLiveIgnoringSaveWritesMock,
     whenProjectLoadsSettled: () => Promise.resolve(),
+    waitForBranchTransitionSettlement: () => null,
     createCommandPreviewWorkspace: noop,
     createCommandRecoveryWorkspace: noop,
     getCrdtDoc: noop,

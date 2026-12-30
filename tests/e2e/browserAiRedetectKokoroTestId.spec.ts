@@ -1,12 +1,12 @@
 import { type Page } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { choose_view_entry, launch_new_project, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
 async function openPreferencesAi(page: Page): Promise<void> {
-    await page.getByRole('button', { name: 'Open Preferences' }).click();
+    await choose_view_entry(page, 'toggle-preferences');
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
     await dialog.getByRole('button', { name: 'AI', exact: true }).click();

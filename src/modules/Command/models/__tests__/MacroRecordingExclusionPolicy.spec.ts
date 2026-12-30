@@ -12,6 +12,7 @@ const EXPECTED = new Set<string>([
     'renameMacro',
     'editMidiNotes',
     'insertAutomationLanePoints',
+    'recordHostedParameterTouch',
     'setLevainIdentity',
     'setToasterFactoryKit',
     'setToasterMasterGain',
@@ -24,6 +25,7 @@ const EXPECTED = new Set<string>([
     'setClapAuxReturn',
     'editMixerSnapshot',
     'applyMixerSnapshot',
+    'pruneUnreachableYeastRacks',
 ]);
 
 describe('macroRecordingExcludesActionType', () => {

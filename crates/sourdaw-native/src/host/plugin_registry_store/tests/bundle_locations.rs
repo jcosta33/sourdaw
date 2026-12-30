@@ -4,8 +4,8 @@ use super::support::*;
 use super::*;
 
 /// A `.vst3` bundle as CoreFoundation reads one: the executables under
-/// `Contents/MacOS`, and an `Info.plist` naming which of them is the
-/// bundle's own when `declared_executable` is given.
+/// `Contents/MacOS`, and a property list naming which of them is the bundle's
+/// own when `declared_executable` is given.
 #[cfg(target_os = "macos")]
 fn write_vst3_bundle(
     root: &Path,
@@ -46,13 +46,14 @@ fn write_vst3_bundle(
 }
 
 /// The fingerprint has to follow the file the loader opens, and on macOS
-/// that file is whichever one the plist names. A vendor is free to ship
-/// `Contents/MacOS/Vendor` beside a stem-named stub, and fingerprinting the
-/// stub reads an update to the real module as no change at all — so the
+/// that file is whichever one the plist names. A vendor is free to ship a
+/// vendor-named executable in the bundle's executable directory beside a
+/// stem-named stub, and fingerprinting the stub reads an update to the real
+/// module as no change at all — so the
 /// plugin is never rescanned and the stale row is reused forever.
 ///
-/// Mutation this catches: resolving the stem-named path first, which is
-/// what this did before the plist was read.
+/// Mutation this catches: resolving the stem-named path first instead of the
+/// declared executable.
 #[cfg(target_os = "macos")]
 #[test]
 fn a_macos_bundle_resolves_the_executable_its_plist_names() {
@@ -72,11 +73,11 @@ fn a_macos_bundle_resolves_the_executable_its_plist_names() {
     );
 }
 
-/// A bundle with no `Info.plist` still resolves. CoreFoundation falls back
-/// to the bundle's own name here exactly as the convention does, so this
-/// pins the answer rather than the route to it: a resolver that stopped
-/// answering for a plist-less bundle would leave it unfingerprintable, and
-/// its rows would never be reused again.
+/// A bundle with no property list still resolves. CoreFoundation falls back to
+/// the bundle's own name here exactly as the convention does, so this pins the
+/// answer rather than the route to it: a resolver that stopped answering for a
+/// plist-less bundle would leave it unfingerprintable, and its rows would never
+/// be reused again.
 #[cfg(target_os = "macos")]
 #[test]
 fn a_macos_bundle_with_no_plist_resolves_the_stem_named_executable() {

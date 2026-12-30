@@ -12,8 +12,8 @@
  *
  * The shape is deliberately **a command batch applied to a stateful backend**,
  * not a set of imperative methods, because that is the shape the native side
- * already has: `crates/daw-engine/src/scheduler.rs` drains a lock-free queue of
- * `GraphCommand` on the audio callback, and every variant that carries heap
+ * already has: a lock-free queue of `GraphCommand` on the audio callback, and
+ * every variant that carries heap
  * memory carries it already built. A contract of methods would have to be
  * re-serialised into that queue at the boundary by hand, and each hand
  * translation is somewhere the two runtimes can drift. A contract of commands
@@ -624,6 +624,29 @@ export type AudioGraphWriteDeviceParameterCommand = Readonly<{
     write: AudioGraphStepWrite | AudioGraphHoldWrite;
 }>;
 
+type HostedParameterTouchIdentity = Readonly<{
+    instanceId: string;
+    generation: number;
+    gesture: number;
+}>;
+
+export type AudioGraphHostedParameterTouchCommand = HostedParameterTouchIdentity &
+    Readonly<{
+        kind: 'hosted-parameter-touch';
+        target: AudioGraphDeviceParameterTarget;
+    }> &
+    (Readonly<{ operation: 'acquire' | 'write'; value: number }> | Readonly<{ operation: 'release' }>);
+
+export type NativeHostedParameterTouchReceipt = HostedParameterTouchIdentity &
+    Readonly<{
+        operation: 'acquire' | 'write' | 'release';
+    }> &
+    (
+        | Readonly<{ disposition: 'applied'; frame: number; loopWraps: number; beat: number; sampleRate: number }>
+        | Readonly<{ disposition: 'refused'; reason: string; ownership: 'none' | 'matching' | 'different' }>
+        | Readonly<{ disposition: 'unobserved'; reason: string }>
+    );
+
 /** Update the live registry fold before replaying this strip's raw fader in the same batch. */
 export type AudioGraphSetStripVcaMultiplierCommand = Readonly<{
     kind: 'set-strip-vca-multiplier';
@@ -1167,6 +1190,7 @@ export type AudioGraphCommand =
     | AudioGraphRemoveDeviceCommand
     | AudioGraphWriteParameterCommand
     | AudioGraphWriteDeviceParameterCommand
+    | AudioGraphHostedParameterTouchCommand
     | AudioGraphSetStripVcaMultiplierCommand
     | AudioGraphCreateVcaTrackCommand
     | AudioGraphRemoveVcaTrackCommand
@@ -1358,6 +1382,7 @@ export type AudioGraphApplyResult =
           engineIncarnation?: string;
           engineId?: string;
           grinderModels?: readonly NativeGrinderModelReceipt[];
+          hostedParameterTouches?: readonly NativeHostedParameterTouchReceipt[];
           reports: readonly AudioGraphStripReport[];
           /**
            * External plugin instances this batch handed to the engine.

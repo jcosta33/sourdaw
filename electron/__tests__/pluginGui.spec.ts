@@ -4,8 +4,8 @@
  * The seam's contracts — parent-or-fallback, close wiring before publication,
  * label lifecycle across open/close/reopen, the off-event-thread notify — are
  * all decisions of `createPluginWindowHost`, so they are testable without an
- * Electron process. What stays untested here is the thin `BaseWindow` factory
- * in `main.ts`, which holds no decisions.
+ * Electron process. What stays untested here is the thin `createEditorWindow`
+ * wrapper in the main process, which holds no decisions.
  */
 import { describe, expect, it, vi } from 'vitest';
 

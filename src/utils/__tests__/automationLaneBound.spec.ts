@@ -5,16 +5,13 @@ import { boundAutomationLaneValue } from '../automationLaneBound';
 import { AUTOMATION_BOUND_CASES, type AutomationLaneBoundCase } from './automationCurveCases';
 
 /**
- * The law half of the #2539 lane-bound conformance gate. Do not delete without
- * replacing.
+ * Pins the lane-bound law itself. Do not delete without replacing.
  *
  * `boundAutomationLaneValue` is the single kernel both runtimes route through —
  * the live lookup (`getAutomationValueAtBeat`) and every branch of the offline
  * scheduler (`automationScheduling`). Sharing the function makes live ==
- * offline by construction, but only while both sides keep routing through it;
- * the sibling conformance specs (Automation `useCases` and AudioEngine
- * `offlineScheduler` `automationLaneBoundConformance.spec.ts`) pin that routing,
- * and this spec pins the law itself against the shared case table
+ * offline by construction, but only while both sides keep routing through it.
+ * This test pins the law itself against the shared case table
  * (`AUTOMATION_BOUND_CASES`): a row's `expected` is the one value the law may
  * produce, so a behavioural change to the kernel trips here even if both sides
  * move together — which would be a silent change to every saved project's

@@ -119,10 +119,11 @@ function sealedPlan(
     identity: string | PlanIdentity,
     outcome: AffectedUnitOutcome,
     selectedSpecs: readonly string[] = [],
-    reasons: readonly AffectedUnitReason[] = []
+    reasons: readonly AffectedUnitReason[] = [],
+    affectedCount?: number | null
 ): AffectedUnitPlanManifest {
     return sealAffectedUnitPlan(
-        makePlanContent(outcome, reasons, selectedSpecs, resolveIdentity(identity), 5, ENGINES)
+        makePlanContent(outcome, reasons, selectedSpecs, resolveIdentity(identity), 5, ENGINES, affectedCount)
     );
 }
 
@@ -220,6 +221,55 @@ describe('affected unit execution', () => {
         expect(result.summary).toContain('the complete unit suite is covered by Nightly');
     });
 
+    it('runs only the bounded selected subset for partial and states the omitted affected specs', async () => {
+        const { root, head } = temporaryGitRoot();
+        for (const spec of [ALPHA, BETA, GAMMA]) {
+            writeSpec(root, spec);
+        }
+        writePlan(root, sealedPlan(head, 'partial', [ALPHA], [{ code: 'budget-estimated-cost' }], 3));
+        const { runner, calls } = createRunner();
+
+        const result = await executeAffectedUnitPlan(root, environmentFor(head), runner, echoSelectedSpecs);
+
+        expect(result.exitCode).toBe(0);
+        expect(result.status).toBe('success');
+        expect(calls).toHaveLength(1);
+        expect(calls[0]?.args).toEqual(['test:run', resolve(root, ALPHA), '--maxWorkers=2']);
+        expect(calls[0]?.args).not.toContain(resolve(root, BETA));
+        expect(calls[0]?.args).not.toContain(resolve(root, GAMMA));
+        expect(result.annotations).toHaveLength(1);
+        expect(result.annotations[0]).toContain(
+            `::notice title=${AFFECTED_UNIT_EXECUTION_TITLE}::PARTIAL: 1 of 3 affected unit specs passed`
+        );
+        expect(result.annotations[0]).toContain('2 omitted');
+        expect(result.annotations[0]).toContain('Nightly owns the complete unit suite');
+        expect(result.summary).toContain('PARTIAL selected specs passed');
+        expect(result.summary).toContain('- **Outcome:** `partial`');
+        expect(result.summary).toContain('- **Complete affected set:** 3 v1 unit specs');
+        expect(result.summary).toContain('- **Omitted affected specs:** 2 (not run in this job)');
+        expect(result.summary).toContain('Nightly retains completeness');
+        expect(result.summary).not.toContain('selected unit specs passed');
+    });
+
+    it('propagates a partial selected-test failure and keeps the omission visible', async () => {
+        const { root, head } = temporaryGitRoot();
+        writeSpec(root, ALPHA);
+        writePlan(root, sealedPlan(head, 'partial', [ALPHA], [{ code: 'budget-estimated-cost' }], 3));
+        const { runner, calls } = createRunner({ status: 7 });
+
+        const result = await executeAffectedUnitPlan(root, environmentFor(head), runner, echoSelectedSpecs);
+
+        expect(calls).toHaveLength(1);
+        expect(result.exitCode).toBe(7);
+        expect(result.status).toBe('failure');
+        expect(result.annotations[0]).toContain('PARTIAL: ran 1 of 3 affected unit specs');
+        expect(result.annotations[0]).toContain('exit status 7');
+        expect(result.annotations[0]).toContain('Nightly owns the complete unit suite');
+        expect(result.summary).toContain('PARTIAL selected specs failed');
+        expect(result.summary).toContain('2 affected specs were not run here');
+        expect(result.summary).toContain('fails the Gate');
+    });
+
     it('accepts a checkout whose base and pull-request head are distinct from git HEAD', async () => {
         const { root, identity } = temporaryDistinctCheckoutRoot();
         expect(new Set([identity.base, identity.head, identity.checkout]).size).toBe(3);
@@ -266,82 +316,131 @@ describe('affected unit execution', () => {
     );
 
     it('rejects malformed, empty, inconsistent and non-affected selections before any runner call', async () => {
-        const malformedCases: { name: string; write: (root: string, head: string) => void }[] = [
-            { name: 'missing manifest', write: () => {} },
+        const sixSpecs = Array.from(
+            { length: 6 },
+            (_, index) => `src/modules/Sample/__tests__/overflow-${index}.spec.ts`
+        ).sort();
+        const malformedCases: { name: string; code: string; write: (root: string, head: string) => void }[] = [
+            { name: 'missing manifest', code: 'plan-unreadable', write: () => {} },
             {
                 name: 'invalid JSON',
+                code: 'plan-invalid-json',
                 write: (root) => writeFileSync(join(root, PLAN_FILE_NAME), '{'),
             },
             {
                 name: 'non-object JSON',
+                code: 'plan-invalid',
                 write: (root) => writeFileSync(join(root, PLAN_FILE_NAME), '[]'),
             },
             {
                 name: 'missing version',
+                code: 'plan-version',
                 write: (root, head) => {
                     writeRawPlan(root, withoutKey(sealedPlan(head, 'affected', [ALPHA]), 'version'));
                 },
             },
             {
-                name: 'unsupported version',
+                name: 'version 1',
+                code: 'plan-version',
                 write: (root, head) => {
-                    writeRawPlan(root, { ...sealedPlan(head, 'affected', [ALPHA]), version: 2 });
+                    writeRawPlan(root, { ...sealedPlan(head, 'affected', [ALPHA]), version: 1 });
+                },
+            },
+            {
+                name: 'unsupported version',
+                code: 'plan-version',
+                write: (root, head) => {
+                    writeRawPlan(root, { ...sealedPlan(head, 'affected', [ALPHA]), version: 3 });
                 },
             },
             {
                 name: 'unsupported outcome',
+                code: 'plan-outcome-invalid',
                 write: (root, head) => {
                     writeRawPlan(root, { ...sealedPlan(head, 'affected', [ALPHA]), outcome: 'mystery' });
                 },
             },
             {
                 name: 'empty affected selection',
+                code: 'plan-selection-empty',
                 write: (root, head) => {
                     writeRawPlan(root, {
                         ...sealedPlan(head, 'affected', [ALPHA]),
                         selectedSpecs: [],
                         selectedCount: 0,
+                        skippedCount: 5,
+                        affectedCount: 0,
                     });
                 },
             },
             {
                 name: 'affected selectedCount mismatch',
+                code: 'plan-selection-count-mismatch',
                 write: (root, head) => {
-                    writeRawPlan(root, { ...sealedPlan(head, 'affected', [ALPHA]), selectedCount: 2 });
+                    writeRawPlan(root, {
+                        ...sealedPlan(head, 'affected', [ALPHA]),
+                        selectedCount: 2,
+                        skippedCount: 3,
+                        affectedCount: 2,
+                    });
+                },
+            },
+            {
+                name: 'affected outcome with mismatched affectedCount',
+                code: 'plan-affected-count-mismatch',
+                write: (root, head) => {
+                    writeRawPlan(root, { ...sealedPlan(head, 'affected', [ALPHA]), affectedCount: 2 });
+                },
+            },
+            {
+                name: 'missing affectedCount',
+                code: 'plan-invalid',
+                write: (root, head) => {
+                    writeRawPlan(root, withoutKey(sealedPlan(head, 'affected', [ALPHA]), 'affectedCount'));
                 },
             },
             {
                 name: 'duplicate affected specs',
+                code: 'plan-selection-duplicate',
                 write: (root, head) => {
                     writeRawPlan(root, {
                         ...sealedPlan(head, 'affected', [ALPHA]),
                         selectedSpecs: [ALPHA, ALPHA],
                         selectedCount: 2,
+                        skippedCount: 3,
+                        affectedCount: 2,
                     });
                 },
             },
             {
                 name: 'unsorted affected specs',
+                code: 'plan-selection-unsorted',
                 write: (root, head) => {
                     writeRawPlan(root, {
                         ...sealedPlan(head, 'affected', [ALPHA]),
                         selectedSpecs: [BETA, ALPHA],
                         selectedCount: 2,
+                        skippedCount: 3,
+                        affectedCount: 2,
                     });
                 },
             },
             {
                 name: 'non-string affected spec',
+                code: 'plan-invalid',
                 write: (root, head) => {
                     writeRawPlan(root, {
                         ...sealedPlan(head, 'affected', [ALPHA]),
                         selectedSpecs: [ALPHA, 7],
                         selectedCount: 2,
+                        skippedCount: 3,
+                        affectedCount: 2,
                     });
                 },
             },
             {
                 name: 'malformed selectedSpecs',
+                code: 'plan-invalid',
                 write: (root, head) => {
                     writeRawPlan(root, {
                         ...sealedPlan(head, 'affected', [ALPHA]),
@@ -351,31 +450,171 @@ describe('affected unit execution', () => {
             },
             {
                 name: 'non-affected selection present',
+                code: 'plan-selection-invalid',
                 write: (root, head) => {
                     writeRawPlan(root, {
                         ...sealedPlan(head, 'not-applicable'),
                         selectedSpecs: [ALPHA],
                         selectedCount: 1,
+                        skippedCount: 4,
                     });
                 },
             },
             {
                 name: 'non-affected count non-zero',
+                code: 'plan-selection-invalid',
                 write: (root, head) => {
                     writeRawPlan(root, {
                         ...sealedPlan(head, 'not-applicable'),
                         selectedCount: 4,
+                        skippedCount: 1,
+                    });
+                },
+            },
+            {
+                name: 'not-applicable affectedCount non-zero',
+                code: 'plan-affected-count-invalid',
+                write: (root, head) => {
+                    writeRawPlan(root, {
+                        ...sealedPlan(head, 'not-applicable'),
+                        affectedCount: 1,
+                    });
+                },
+            },
+            {
+                name: 'partial missing affectedCount',
+                code: 'plan-invalid',
+                write: (root, head) => {
+                    writeRawPlan(root, withoutKey(sealedPlan(head, 'partial', [ALPHA], [], 2), 'affectedCount'));
+                },
+            },
+            {
+                name: 'partial null affectedCount',
+                code: 'plan-affected-count-invalid',
+                write: (root, head) => {
+                    writeRawPlan(root, {
+                        ...sealedPlan(head, 'partial', [ALPHA], [], 2),
+                        affectedCount: null,
+                    });
+                },
+            },
+            {
+                name: 'partial affectedCount below selectedCount',
+                code: 'plan-affected-count-invalid',
+                write: (root, head) => {
+                    writeRawPlan(root, {
+                        ...sealedPlan(head, 'partial', [ALPHA], [], 1),
+                        affectedCount: 0,
+                    });
+                },
+            },
+            {
+                name: 'partial empty selection',
+                code: 'plan-selection-empty',
+                write: (root, head) => {
+                    writeRawPlan(root, {
+                        ...sealedPlan(head, 'partial', [ALPHA], [], 2),
+                        selectedSpecs: [],
+                        selectedCount: 0,
+                        skippedCount: 5,
+                    });
+                },
+            },
+            {
+                name: 'partial selectedCount mismatch',
+                code: 'plan-selection-count-mismatch',
+                write: (root, head) => {
+                    writeRawPlan(root, {
+                        ...sealedPlan(head, 'partial', [ALPHA], [], 2),
+                        selectedCount: 2,
+                        skippedCount: 3,
+                    });
+                },
+            },
+            {
+                name: 'full negative affectedCount',
+                code: 'plan-invalid',
+                write: (root, head) => {
+                    writeRawPlan(root, { ...sealedPlan(head, 'full'), affectedCount: -1 });
+                },
+            },
+            {
+                name: 'full non-null affectedCount',
+                code: 'plan-affected-count-invalid',
+                write: (root, head) => {
+                    writeRawPlan(root, { ...sealedPlan(head, 'full'), affectedCount: 2 });
+                },
+            },
+            {
+                name: 'error non-integer affectedCount',
+                code: 'plan-invalid',
+                write: (root, head) => {
+                    writeRawPlan(root, { ...sealedPlan(head, 'error'), affectedCount: 1.5 });
+                },
+            },
+            {
+                name: 'affected skippedCount mismatch',
+                code: 'plan-count-mismatch',
+                write: (root, head) => {
+                    writeRawPlan(root, { ...sealedPlan(head, 'affected', [ALPHA]), skippedCount: 3 });
+                },
+            },
+            {
+                name: 'numeric totalUnitSpecs with null skippedCount',
+                code: 'plan-count-invalid',
+                write: (root, head) => {
+                    writeRawPlan(root, { ...sealedPlan(head, 'affected', [ALPHA]), skippedCount: null });
+                },
+            },
+            {
+                name: 'affected selectedCount exceeds totalUnitSpecs',
+                code: 'plan-count-invalid',
+                write: (root, head) => {
+                    const manifest = sealAffectedUnitPlan(
+                        makePlanContent('affected', [], sixSpecs, resolveIdentity(head), 6, ENGINES)
+                    );
+                    writeRawPlan(root, { ...manifest, totalUnitSpecs: 5, skippedCount: 0 });
+                },
+            },
+            {
+                name: 'partial affectedCount exceeds totalUnitSpecs',
+                code: 'plan-count-invalid',
+                write: (root, head) => {
+                    writeRawPlan(root, sealedPlan(head, 'partial', [ALPHA], [], 6));
+                },
+            },
+            {
+                name: 'affected with null totalUnitSpecs',
+                code: 'plan-count-invalid',
+                write: (root, head) => {
+                    writeRawPlan(root, {
+                        ...sealedPlan(head, 'affected', [ALPHA]),
+                        totalUnitSpecs: null,
+                        skippedCount: null,
+                    });
+                },
+            },
+            {
+                name: 'full with null totalUnitSpecs and numeric skippedCount',
+                code: 'plan-count-invalid',
+                write: (root, head) => {
+                    writeRawPlan(root, {
+                        ...sealedPlan(head, 'full'),
+                        totalUnitSpecs: null,
+                        skippedCount: 5,
                     });
                 },
             },
             {
                 name: 'malformed reasons',
+                code: 'plan-invalid',
                 write: (root, head) => {
                     writeRawPlan(root, { ...sealedPlan(head, 'not-applicable'), reasons: 'none' });
                 },
             },
             {
                 name: 'missing engines',
+                code: 'plan-invalid',
                 write: (root, head) => {
                     writeRawPlan(root, withoutKey(sealedPlan(head, 'not-applicable'), 'engines'));
                 },
@@ -399,6 +638,7 @@ describe('affected unit execution', () => {
             expect(result.annotations.join('\n'), testCase.name).toContain(
                 `::error title=${AFFECTED_UNIT_EXECUTION_TITLE}::`
             );
+            expect(result.summary, testCase.name).toContain(`- **Error:** \`${testCase.code}\``);
             expect(result.summary, testCase.name).toContain('no unit tests were run and no full suite was launched');
         }
     });
@@ -744,46 +984,55 @@ describe('affected unit execution', () => {
         expect(annotation).toContain(ALPHA);
     });
 
-    it('runs no tests and exits 0 for not-applicable with an honest notice', async () => {
+    it('runs no tests and exits non-zero for not-applicable without claiming a pass', async () => {
         const { root, head } = temporaryGitRoot();
         writePlan(root, sealedPlan(head, 'not-applicable', [], [{ code: 'outside-v1-scope', path: 'README.md' }]));
         const { runner, calls } = createRunner();
 
         const result = await executeAffectedUnitPlan(root, environmentFor(head), runner, echoSelectedSpecs);
 
-        expect(result.exitCode).toBe(0);
+        expect(result.exitCode).toBe(1);
         expect(result.status).toBe('not-applicable');
         expect(calls).toHaveLength(0);
         expect(result.annotations).toHaveLength(1);
-        expect(result.annotations[0]).toContain(
-            `::notice title=${AFFECTED_UNIT_EXECUTION_TITLE}::No v1 src unit input changed; not-applicable. No unit tests were run.`
-        );
+        expect(result.annotations[0]).toContain(`::error title=${AFFECTED_UNIT_EXECUTION_TITLE}::not-applicable`);
+        expect(result.annotations[0]).toContain('no unit tests were run');
+        expect(result.annotations[0]).toContain('not a passing test result or affected success');
+        expect(result.annotations[0]).toContain('Nightly owns the complete unit suite');
+        expect(result.annotations[0]).toContain('record not-applicable');
         expect(result.summary).toContain('- **Tests run:** none');
-        expect(result.summary).toContain('no v1 `src/**` unit input changed');
-        expect(result.summary).toContain('this is not a passing test result');
+        expect(result.summary).toContain('no v1 unit test coverage was selected');
+        expect(result.summary).toContain('exits non-zero');
+        expect(result.summary).toContain('not a passing test result or affected success');
+        expect(result.summary).toContain('`outside-v1-scope`');
         expect(result.summary).not.toContain('selected unit specs passed');
     });
 
-    it('explicitly covers a full selection with Nightly without launching tests or a full suite', async () => {
+    it('fails closed for full without running tests or claiming an affected pass', async () => {
         const { root, head } = temporaryGitRoot();
-        writePlan(root, sealedPlan(head, 'full', [], [{ code: 'no-covering-spec', path: 'src/source.ts' }]));
+        writePlan(
+            root,
+            sealedPlan(head, 'full', [], [{ code: 'selector-self-change', path: 'scripts/prAffectedUnitRules.ts' }])
+        );
         const { runner, calls } = createRunner();
 
         const result = await executeAffectedUnitPlan(root, environmentFor(head), runner, echoSelectedSpecs);
 
-        expect(result.exitCode).toBe(0);
+        expect(result.exitCode).toBe(1);
         expect(result.status).toBe('full');
         expect(calls).toHaveLength(0);
         expect(result.annotations).toHaveLength(1);
-        expect(result.annotations[0]).toContain('::notice ');
+        expect(result.annotations[0]).toContain('::error ');
         expect(result.annotations[0]).toContain('Full-unit selection required');
-        expect(result.annotations[0]).toContain('runs no unit tests here');
-        expect(result.annotations[0]).toContain('the complete unit suite is covered by Nightly');
-        expect(result.summary).toContain('full-unit selection required (Nightly coverage)');
+        expect(result.annotations[0]).toContain('runs no unit tests');
+        expect(result.annotations[0]).toContain('not a passing affected-unit result');
+        expect(result.annotations[0]).toContain('record it as full, not affected success');
+        expect(result.annotations[0]).toContain('Nightly owns the complete unit suite');
+        expect(result.summary).toContain('full-suite validation required (fail closed; Nightly coverage)');
         expect(result.summary).toContain('- **Tests run:** none');
-        expect(result.summary).toContain('This required job succeeds explicitly without running unit tests here');
+        expect(result.summary).toContain('not a passing affected-unit result or affected success');
         expect(result.summary).toContain('the complete unit suite is covered by Nightly');
-        expect(result.summary).toContain('`no-covering-spec`');
+        expect(result.summary).toContain('`selector-self-change`');
         expect(result.summary).not.toContain('selected unit specs passed');
     });
 
@@ -806,6 +1055,46 @@ describe('affected unit execution', () => {
         expect(result.summary).toContain('no unit tests were run and no full suite was launched');
         expect(result.summary).toContain('`scope-manifest-digest-mismatch`');
         expect(result.summary).not.toContain('selected unit specs passed');
+    });
+
+    it('accepts an error outcome that records the complete affected count and fails closed', async () => {
+        const { root, head } = temporaryGitRoot();
+        writePlan(
+            root,
+            sealedPlan(head, 'error', [], [{ code: 'budget-estimated-cost' }, { code: 'budget-subset-empty' }], 2)
+        );
+        const { runner, calls } = createRunner();
+
+        const result = await executeAffectedUnitPlan(root, environmentFor(head), runner, echoSelectedSpecs);
+
+        expect(result.exitCode).toBe(1);
+        expect(result.status).toBe('error');
+        expect(calls).toHaveLength(0);
+        expect(result.annotations).toHaveLength(1);
+        expect(result.annotations[0]).toContain('::error ');
+        expect(result.annotations[0]).toContain('Plan reported an error');
+        expect(result.annotations[0]).toContain('not a passing affected-unit result');
+        expect(result.summary).toContain('`budget-estimated-cost`');
+        expect(result.summary).toContain('`budget-subset-empty`');
+        expect(result.summary).toContain('not a passing affected-unit result');
+    });
+
+    it('accepts pre-graph full, not-applicable and error plans without a plan rejection', async () => {
+        const { root, head } = temporaryGitRoot();
+        const identity = identityFor(head);
+
+        for (const outcome of ['full', 'not-applicable', 'error'] as const) {
+            writePlan(root, sealAffectedUnitPlan(makePlanContent(outcome, [], [], identity, null, ENGINES)));
+            const { runner, calls } = createRunner();
+
+            const result = await executeAffectedUnitPlan(root, environmentFor(identity), runner, echoSelectedSpecs);
+
+            expect(result.exitCode, outcome).toBe(1);
+            expect(result.status, outcome).toBe(outcome);
+            expect(calls, outcome).toHaveLength(0);
+            expect(result.summary, outcome).not.toContain('plan rejected (fail closed)');
+            expect(result.annotations.join('\n'), outcome).not.toContain('Plan rejected');
+        }
     });
 
     it('propagates a non-zero selected-test status and keeps the failure visible', async () => {

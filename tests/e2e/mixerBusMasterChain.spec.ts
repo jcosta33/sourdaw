@@ -39,6 +39,7 @@ test.describe('Mixer track→bus→master routing chain', () => {
         await addTrack(page, 'Audio');
         await createBus(page);
         await openMixer(page);
+        await page.getByRole('button', { name: 'Show inputs and outputs' }).click();
     });
 
     test('the full chain routes and holds across a dock tab round-trip', async ({ page }) => {
@@ -46,16 +47,18 @@ test.describe('Mixer track→bus→master routing chain', () => {
         const bus = page.getByRole('row', { name: 'Bus 1 channel' });
 
         // Hop one: Audio channel → Bus 1.
-        const audioOutput = audio.locator('button[aria-haspopup="listbox"]');
+        // The output button is named by the destination it shows.
+        const outputName = /^(Master|Bus 1)$/;
+        const audioOutput = audio.getByRole('button', { name: outputName });
         await expect(audioOutput).toContainText('Master');
         await audioOutput.click();
-        await page.getByRole('listbox', { name: 'Output routing' }).getByRole('option', { name: 'Bus 1' }).click();
+        await page.getByRole('menu', { name: 'Output routing' }).getByRole('menuitemradio', { name: 'Bus 1' }).click();
         await expect(audioOutput).toContainText('Bus 1');
 
         // Hop two: the bus strip feeds Master by default — the chain's exit.
         // (A creation-time default, asserted as such; the user-driven routing
         // path is exercised on the Audio strip above.)
-        const busOutput = bus.locator('button[aria-haspopup="listbox"]');
+        const busOutput = bus.getByRole('button', { name: outputName });
         await expect(busOutput).toContainText('Master');
 
         // The routing is strip state, not view state: unmounting the mixer
@@ -65,7 +68,7 @@ test.describe('Mixer track→bus→master routing chain', () => {
         await page.locator('#bottom-dock-tab-mixer').click();
         await expect(page.getByRole('region', { name: 'Mixer panel' })).toBeVisible({ timeout: 5000 });
 
-        await expect(audio.locator('button[aria-haspopup="listbox"]')).toContainText('Bus 1');
-        await expect(bus.locator('button[aria-haspopup="listbox"]')).toContainText('Master');
+        await expect(audioOutput).toContainText('Bus 1');
+        await expect(busOutput).toContainText('Master');
     });
 });

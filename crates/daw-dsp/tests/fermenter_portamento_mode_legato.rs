@@ -2,7 +2,7 @@
 //!
 //! `portamento_mode` is a two-position switch — 0 = always, 1 = legato only,
 //! the mapping documented on `FermenterPatch.portamentoMode` and offered by
-//! `FermenterDescriptor` as "Glide Mode". Before this file existed
+//! `FermenterDescriptor` as "Glide Mode". Before this switch had an effect,
 //! `Layer::set_param` stored the field and **nothing in the crate read it**:
 //! `Layer::note_on_with_channel` passed `portamento_time` straight to
 //! `Voice::set_portamento` whatever the mode said, so both positions of the
@@ -27,7 +27,7 @@
 //!    matching state is `Voice::held`, which `Voice::note_off` clears while the
 //!    voice stays `active` through its tail. An implementation that reached for
 //!    `is_active` would glide after a release and would still pass every other
-//!    test in this file.
+//!    test here.
 //!  - **There is no tolerance window.** No synth manual or synth engine found
 //!    defines a millisecond legato window; the test is a boolean read of key
 //!    state at the instant the note-on is processed. (Millisecond windows do
@@ -35,7 +35,7 @@
 //!    the predicate here is a plain `any(|voice| voice.held)` and there is
 //!    nothing to calibrate.
 //!
-//! Glide **shape** is untouched by this file and by the change it guards: the
+//! Glide **shape** is untouched by these tests and by the change they guard: the
 //! engine's one-pole ramp is constant-time, which is what the software cohort
 //! this synth sits in defaults to (Serum, Vital and Surge all ship constant
 //! time with per-octave scaling as an opt-in). Adding a rate mode would be its
@@ -101,8 +101,7 @@ const MIN_MAGNITUDE: f32 = 0.001;
 /// not merely nearer to it.
 const MIN_DOMINANCE: f32 = 4.0;
 /// The floor the offline automation binding has to clear before a parameter may
-/// take an ordinal, in the same currency
-/// `dawDspFermenterAutomationOrdinals.spec.ts` measures it.
+/// take an ordinal, in the same currency the binding measures it.
 const MIN_BINDING_DIFFERENCE: f32 = 0.01;
 
 /// What the prior note's key is doing when the probed note arrives.
@@ -121,11 +120,11 @@ enum PriorNote {
 /// in which mode 0 can be observed gliding at all.
 ///
 /// `PriorNote::None` is deliberately absent. A glide runs from the last pitch
-/// the layer played, and with no prior note there is none, so the destination is
-/// substituted and the note snaps in **both** modes — see
-/// `Layer::last_played_freq` and `fermenter_glide_origin.rs`. Before that was
-/// true the first note of a patch swept from a hardcoded 440 Hz, which is what
-/// made mode 0 look like it glided here.
+/// the player played, and with no prior note there is none, so the destination
+/// is substituted and the note snaps in **both** modes — see
+/// `MasterSynth::last_played_freq`. Before that was true the first note of a
+/// patch swept from a hardcoded 440 Hz, which is what made mode 0 look like it
+/// glided here.
 const PRIOR_NOTE_CASES: [PriorNote; 2] = [PriorNote::Ringing, PriorNote::Held];
 
 /// Nothing in the signal path that could move the measured bin: no noise, no
@@ -290,14 +289,10 @@ fn a_suppressed_note_renders_exactly_as_if_glide_were_off() {
 }
 
 /// With nothing played before it, the switch has no effect: neither position
-/// glides, because there is no pitch to glide from.
-///
-/// This case used to be stated as `assert_starts_on_pitch(PriorNote::None)` —
-/// mode 1 snapping while mode 0 was still on its way. Mode 0's half of that
-/// contrast was the engine sweeping from the 440 Hz `Voice::new` seed, and with
-/// the glide origin taken from play history instead there is nothing left for it
-/// to sweep from. The claim the old assertion carried, that mode 1 snaps with no
-/// key down, is unchanged and is still measured — by
+/// glides, because there is no pitch to glide from. Mode 0 used to sweep from
+/// the 440 Hz `Voice::new` seed; with the glide origin taken from play history,
+/// there is nothing left to sweep from. The claim that mode 1 snaps with no key
+/// down is still measured by
 /// `legato_mode_snaps_while_the_previous_note_rings_out_its_release`, whose
 /// fixture has a history and so can still tell the two modes apart, and by
 /// `a_suppressed_note_renders_exactly_as_if_glide_were_off`, which covers this
@@ -333,7 +328,7 @@ fn neither_mode_glides_a_note_with_nothing_played_before_it() {
 /// held even though its release tail is still sounding — Surge XT gates its
 /// glide on `state.gate`, and every manual wording is on key release rather
 /// than on audible decay. An implementation asking `Voice::is_active` instead
-/// of `Voice::held` glides here and passes everything else in this file.
+/// of `Voice::held` glides here and passes every other test here.
 #[test]
 fn legato_mode_snaps_while_the_previous_note_rings_out_its_release() {
     assert_starts_on_pitch(PriorNote::Ringing);
@@ -395,17 +390,16 @@ fn always_mode_glides_whatever_the_previous_key_is_doing() {
 }
 
 /// The claim the offline automation binding rests on, in the currency
-/// `dawDspFermenterAutomationOrdinals.spec.ts` requires before a parameter may
-/// take an ordinal at all: driving this parameter moves the rendered audio by
-/// more than a rounding error. Measured here against the native build, where a
-/// failure names the engine rather than the binding.
+/// the binding requires before a parameter may take an ordinal at all: driving
+/// this parameter moves the rendered audio by more than a rounding error.
+/// Measured here against the native build, where a failure names the engine
+/// rather than the binding.
 ///
 /// Measured over `PriorNote::Ringing` rather than `PriorNote::None`: no key is
 /// down in either, but only the ringing fixture has a pitch for mode 0 to glide
 /// from, and a parameter that moves nothing in the arm it is measured in cannot
-/// evidence a binding. That is the same reason
-/// `dawDspFermenterAutomationOrdinals.spec.ts` plays a `priorNote` on both of
-/// its portamento rows.
+/// evidence a binding. The binding plays a `priorNote` on both of its portamento
+/// rows for the same reason.
 #[test]
 fn the_two_modes_render_differently_when_no_key_is_down() {
     let always = render_probe(

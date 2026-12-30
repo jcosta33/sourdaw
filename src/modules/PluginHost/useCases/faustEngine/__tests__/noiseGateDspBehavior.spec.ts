@@ -12,11 +12,11 @@ import { describe, expect, it, beforeAll } from 'vitest';
 import { loadFaustCompilerForSpec } from '../../../testing/loadFaustCompilerForSpec';
 
 /**
- * Behavior proof for the shipped noise-gate.dsp (review #563): compiled
- * through the app's own Faust path and rendered offline, the gate must SUSTAIN
- * open while the input stays above threshold (the previous en.ar one-shot
- * envelope closed itself by ~111 ms under a loud signal) and must close only
- * after hold + release once the input drops below threshold.
+ * Behavior proof for the shipped noise gate: compiled through the app's own
+ * Faust path and rendered offline, the gate must SUSTAIN open while the input
+ * stays above threshold (the one-shot envelope would close itself by ~111 ms
+ * under a loud signal) and must close only after hold + release once the input
+ * drops below threshold.
  */
 
 const DSP_FILE = 'src/modules/PluginHost/useCases/faustEngine/dsp/noise-gate.dsp';
@@ -89,7 +89,7 @@ describe('noise-gate.dsp behavior (offline render)', () => {
     it('sustains open while the input stays above threshold', async () => {
         const output = await renderGate(generator, 0.01);
 
-        // The en.ar one-shot defect closed the gate by ~111 ms under a loud
+        // A one-shot envelope would close the gate by ~111 ms under a loud
         // signal; both windows must stay at unity gain.
         expect(ratio(output, 0.05, 0.111)).toBeGreaterThan(0.95);
         expect(ratio(output, 0.9, 1.0)).toBeGreaterThan(0.95);

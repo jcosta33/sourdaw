@@ -96,6 +96,6 @@ export function lintImportOrderParity(filename: string) {
                 noNodeFix,
             };
         },
-        { filename, prepare: filename.startsWith('server/') ? undefined : prepare }
+        { filename, prepare }
     );
 }

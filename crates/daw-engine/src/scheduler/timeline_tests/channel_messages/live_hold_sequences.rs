@@ -1,13 +1,11 @@
-//! What a hosted device does with a live pedal or bend it refuses (#7685).
+//! What a hosted device does with a live pedal or bend it refuses.
 //!
-//! The refusal contract is read from a fixture
-//! (`midi/fixtures/live_hold_refusal_cases.txt`), one row per case, run on a
-//! real device. The sequences below then try to strand a
-//! pedal or a bent wheel the player holds: each starts from a sustain and an
-//! off-centre wheel the instrument received, runs one disruption or an
-//! adjacent pair of them, then the player's lift and recentre, and asserts
-//! that the messages the instrument received leave nothing down and the wheel
-//! centred.
+//! The refusal contract is read from a fixture, one row per case, run on a
+//! real device. The sequences below then try to strand a pedal or a bent wheel
+//! the player holds: each starts from a sustain and an off-centre wheel the
+//! instrument received, runs one disruption or an adjacent pair of them, then
+//! the player's lift and recentre, and asserts that the messages the
+//! instrument received leave nothing down and the wheel centred.
 
 use assert_no_alloc::assert_no_alloc;
 
@@ -157,7 +155,7 @@ fn reinsert_instrument() -> GraphCommand {
 }
 
 /// One audio callback: the drain, which pays what the last block could not,
-/// then the render (`audio_thread.rs` runs `update_graph` before every block).
+/// then the graph update and the render that follows it.
 fn callback(harness: &mut Harness, frames: usize) {
     harness.scheduler.update_graph();
     harness.render(frames);

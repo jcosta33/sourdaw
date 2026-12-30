@@ -6,7 +6,7 @@ test.describe('Mixer snapshot recall — restores saved state', () => {
         test.setTimeout(120000);
         await setupWorkspace(page);
         await launch_from_template({ page, template_name: /EDM/i });
-        const dock = page.getByRole('button', { name: 'Toggle bottom dock', exact: true });
+        const dock = page.getByRole('button', { name: 'Mixer: toggle bottom dock', exact: true });
         if ((await dock.getAttribute('aria-pressed')) !== 'true') {
             await dock.click();
         }

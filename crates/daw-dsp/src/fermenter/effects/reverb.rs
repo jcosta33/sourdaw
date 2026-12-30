@@ -2,8 +2,6 @@
 
 use crate::primitives::flush_denormal;
 
-// ── FDN Reverb ─────────────────────────────────────────────────────────────
-
 /// Feedback Delay Network reverb — 4 delay lines with Hadamard mixing matrix.
 /// Produces denser, more diffuse reverb than the plate algorithm.
 pub struct FdnReverb {
@@ -53,14 +51,12 @@ impl FdnReverb {
             return (in_l, in_r);
         }
 
-        // Read from delay lines
         let mut taps = [0.0f32; 4];
         for (i, tap) in taps.iter_mut().enumerate() {
             *tap = self.delays[i][self.write_pos[i]];
         }
 
         // Hadamard-like mixing matrix (orthogonal, unitary)
-        // H = 0.5 * [[1,1,1,1],[1,-1,1,-1],[1,1,-1,-1],[1,-1,-1,1]]
         let mixed = [
             0.5 * (taps[0] + taps[1] + taps[2] + taps[3]),
             0.5 * (taps[0] - taps[1] + taps[2] - taps[3]),
@@ -68,13 +64,12 @@ impl FdnReverb {
             0.5 * (taps[0] - taps[1] - taps[2] + taps[3]),
         ];
 
-        // Apply damping (one-pole lowpass) and decay, write back
         let input_l = in_l * 0.25;
         let input_r = in_r * 0.25;
         let inputs = [input_l, input_r, input_l, input_r];
 
         for i in 0..4 {
-            // DSP-2: the tank feedback state decays toward zero once input stops.
+            // The tank feedback state decays toward zero once input stops.
             let damped = flush_denormal(
                 self.feedback[i] + (1.0 - self.damping) * (mixed[i] - self.feedback[i]),
             );
@@ -84,7 +79,6 @@ impl FdnReverb {
             self.write_pos[i] = (self.write_pos[i] + 1) % len;
         }
 
-        // Output: mix wet (taps 0+2 for L, 1+3 for R)
         let wet_l = (taps[0] + taps[2]) * 0.5;
         let wet_r = (taps[1] + taps[3]) * 0.5;
 
@@ -94,8 +88,6 @@ impl FdnReverb {
         )
     }
 }
-
-// ── Plate Reverb ───────────────────────────────────────────────────────────
 
 // Simplified Dattorro plate reverb.
 // Based on Jon Dattorro's "Effect Design Part 1" (JAES, 1997).
@@ -109,44 +101,34 @@ const APF2_LEN: usize = 107;
 const APF3_LEN: usize = 379;
 const APF4_LEN: usize = 277;
 
-// Tank delay lengths
 const DELAY1_LEN: usize = 672;
 const DELAY2_LEN: usize = 1800;
 const DELAY3_LEN: usize = 908;
 const DELAY4_LEN: usize = 2656;
 
-// Allpass decay coefficients
 const APF_COEFF: f32 = 0.7;
 const DECAY: f32 = 0.5;
 
 /// Ring buffer for the plate's allpasses and tank delays.
 ///
-/// `read`/`write` are **not** an ordering-neutral pair, and every past bug in
-/// this shape came from assuming they were. `write` post-increments, so
-/// `write_pos` always sits one slot *past* the newest sample, and `read`
-/// counts back from that cursor rather than from the newest sample. The same
-/// `read(d)` therefore means two different things depending on when it runs:
+/// `read`/`write` are **not** an ordering-neutral pair: `write` post-increments,
+/// so `write_pos` sits one slot *past* the newest sample and `read(d)` counts
+/// back from that cursor. The same `read(d)` therefore means two different
+/// things depending on when it runs:
 ///
 /// - called **before** `write` in the same step it yields `x[n - d]` — a true
 ///   `d`-sample delay, where `x[n]` is the sample about to be stored;
 /// - called **after** `write` it yields `x[n - d + 1]` — one sample short.
 ///
-/// Issue #1574 was exactly that: four tank sites called `read` after `write`
-/// while the four allpasses called it before, so the tanks circulated on
-/// periods one sample shorter than the constants they were named for.
-/// Rather than document the hazard and leave it reachable, the two orderings
-/// callers actually need are sealed into `tick` and `allpass` below, both of
-/// which read before they write. Keep it that way: `read` and `write` have no
-/// production call sites outside this `impl` — only the test that pins the
-/// cursor semantics calls them directly — and a new one would be free to pick
-/// the wrong order again.
+/// `tick` and `allpass` below both read before they write. Keep it that way:
+/// `read` and `write` have no production call sites outside this `impl`, and a
+/// new one would be free to pick the wrong order again.
 ///
-/// Note for anyone generalising from this: `bacteria/chorus.rs:12` declares a
-/// second struct also named `DelayLine`, with the same post-incrementing
-/// cursor, whose callers write *then* read. It is correct because its `read`
-/// carries the compensating `- 1.0` that this one must not have. Two
-/// same-named types wanting opposite orderings is exactly how this class of
-/// bug travels; check which one you are holding before copying either.
+/// Another struct also named `DelayLine` elsewhere in the crate has the
+/// opposite ordering: its callers write *then* read, and its `read` carries the
+/// compensating `- 1.0` that this one must not have. Two same-named types
+/// wanting opposite orderings is exactly how this class of bug travels; check
+/// which one you are holding before copying either.
 pub(super) struct DelayLine {
     buffer: Vec<f32>,
     write_pos: usize,
@@ -195,12 +177,10 @@ impl DelayLine {
 }
 
 pub struct PlateReverb {
-    // Input diffusion allpasses
     apf1: DelayLine,
     apf2: DelayLine,
     apf3: DelayLine,
     apf4: DelayLine,
-    // Tank delays
     del1: DelayLine,
     del2: DelayLine,
     del3: DelayLine,
@@ -214,7 +194,6 @@ pub struct PlateReverb {
     pub(super) del2_len: usize,
     pub(super) del3_len: usize,
     pub(super) del4_len: usize,
-    // Tank state
     tank_l: f32,
     tank_r: f32,
     decay: f32,
@@ -284,33 +263,27 @@ impl PlateReverb {
     pub fn process(&mut self, left: f32, right: f32) -> (f32, f32) {
         let input = (left + right) * 0.5;
 
-        // Input diffusion
         let d1 = self.apf1.allpass(input, self.apf1_len, APF_COEFF);
         let d2 = self.apf2.allpass(d1, self.apf2_len, APF_COEFF);
 
-        // Tank left
         let in_l = d2 + self.tank_r * self.decay;
         let t1 = self.apf3.allpass(in_l, self.apf3_len, -self.decay);
         let t2 = self.del1.tick(t1, self.del1_len);
-        // Damping (one-pole lowpass)
-        // DSP-2: the tank damping state decays toward zero once the tank empties.
+        // The tank damping state decays toward zero once the tank empties.
         self.damp_state_l =
             flush_denormal(t2 * (1.0 - self.damping) + self.damp_state_l * self.damping);
         let feedback_l = self.damp_state_l * self.decay;
         self.tank_l = self.del2.tick(feedback_l, self.del2_len);
 
-        // Tank right
         let in_r = d2 + self.tank_l * self.decay;
         let t3 = self.apf4.allpass(in_r, self.apf4_len, -self.decay);
         let t4 = self.del3.tick(t3, self.del3_len);
-        // Damping (one-pole lowpass)
-        // DSP-2: the tank damping state decays toward zero once the tank empties.
+        // The tank damping state decays toward zero once the tank empties.
         self.damp_state_r =
             flush_denormal(t4 * (1.0 - self.damping) + self.damp_state_r * self.damping);
         let feedback_r = self.damp_state_r * self.decay;
         self.tank_r = self.del4.tick(feedback_r, self.del4_len);
 
-        // Mix dry/wet
         let wet_l = self.tank_l;
         let wet_r = self.tank_r;
         let dry = 1.0 - self.mix;

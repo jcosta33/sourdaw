@@ -13,22 +13,18 @@
  *   and render with the tail their author dialled in.
  * - **Tail length** is the physical quantity an engine needs: an RT60 in
  *   seconds for the FDN, a stretch factor for a loaded IR in the convolution
- *   engine. The FDN used to skip this conversion and read the raw coefficient
- *   as an RT60, which pinned its tail to 0.1–1.0 s and made the top of the
- *   Decay knob unreachable. Both engines now derive their quantity from the
- *   law below, so one knob position means one tail length device-wide.
+ *   engine. Both engines derive their quantity from the law below, so one knob
+ *   position means one tail length device-wide.
  *
  * The law is exponential, so equal knob travel is an equal *ratio* of tail
- * length rather than an equal number of seconds — the same reason
- * {@link ./audioLevelLaw} spends fader travel in decibels. A linear seconds
- * law would crush the entire useful 0.5–4 s region into the bottom eighth of
- * the control.
+ * length rather than an equal number of seconds — the same reason fader travel
+ * is spent in decibels. A linear seconds law would crush the entire useful
+ * 0.5–4 s region into the bottom eighth of the control.
  *
- * Mirrors `crates/proof-chamber/src/decay_curve.rs`; the two are pinned
- * against each other in `__tests__/reverbDecayLaw.spec.ts`.
+ * The native engine mirrors this law.
  */
 
-/** Top of the declared `decay` range (`NativeDspDescriptors.ts`, `dutch-oven`). */
+/** Top of the declared `decay` range (`dutch-oven`). */
 export const DECAY_MAX = 0.999;
 
 /** Descriptor default for `decay` — the neutral centre of the law. */

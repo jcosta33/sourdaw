@@ -21,42 +21,18 @@ import { type Page } from 'playwright';
 import { findQuarantineReason, type QuarantinedEntry } from './desktopLatencyReadings.ts';
 import { sleep } from './desktopLatencySleep.ts';
 
-/** `PanelToggles.tsx` — the toolbar button that opens the Preferences dialog at its normal width. */
-const OPEN_PREFERENCES_SELECTOR = '[aria-label="Open Preferences"]';
-
-/**
- * `PanelToggles.tsx`'s `compact` branch — used once the transport bar is too
- * narrow for its full button row — replaces the icon button above with a
- * "View and panel controls" popover trigger, inside which "Preferences" is a
- * plain text button with no `aria-label` of its own.
- */
-const VIEW_AND_PANEL_CONTROLS_TRIGGER_NAME = 'View and panel controls';
-const COMPACT_PREFERENCES_BUTTON_NAME = 'Preferences';
+/** `ViewMenu.tsx` — the toolbar button that opens the View menu, and the menu's Preferences entry. */
+const VIEW_MENU_SELECTOR = '[data-testid="view-menu"]';
+const PREFERENCES_ENTRY_SELECTOR = '[data-testid="toggle-preferences"]';
 
 /** `PluginScanSettings.tsx` — its "Retry Quarantined" button and its scan-trigger button's "scanning" text. */
 const RETRY_QUARANTINED_BUTTON_NAME = 'Retry Quarantined';
 const PREFERENCES_SCANNING_BUTTON_NAME = 'Scanning...';
 
-/**
- * Opens Preferences from whichever toolbar shape is showing. A narrow
- * transport bar collapses `[aria-label="Open Preferences"]` behind the
- * "View and panel controls" popover, so the direct button is tried first and
- * the popover route only runs when it is absent — mirroring how
- * `clickPluginScanTrigger` in `measureDesktopLatency.ts` picks between the
- * scan trigger's two shapes.
- */
+/** Opens Preferences from the View menu, which every width of the transport bar draws. */
 async function openPreferencesFromToolbar(page: Page, stepTimeoutMs: number): Promise<void> {
-    const directButton = page.locator(OPEN_PREFERENCES_SELECTOR);
-    if ((await directButton.count()) > 0) {
-        await directButton.click({ timeout: stepTimeoutMs });
-        return;
-    }
-    await page
-        .getByRole('button', { name: VIEW_AND_PANEL_CONTROLS_TRIGGER_NAME, exact: true })
-        .click({ timeout: stepTimeoutMs });
-    await page
-        .getByRole('button', { name: COMPACT_PREFERENCES_BUTTON_NAME, exact: true })
-        .click({ timeout: stepTimeoutMs });
+    await page.locator(VIEW_MENU_SELECTOR).click({ timeout: stepTimeoutMs });
+    await page.locator(PREFERENCES_ENTRY_SELECTOR).click({ timeout: stepTimeoutMs });
 }
 
 /**

@@ -12,9 +12,7 @@ type ToasterControls = {
 type TrackStrip = {
     deviceNodes: Array<{
         // Real device nodes always carry an id — the selector keys on it so a
-        // track hosting two Toasters routes each edit to the right one. The
-        // fixture omitted it, which let a selector that ignored `deviceId`
-        // look correct here.
+        // track hosting two Toasters routes each edit to the right one.
         deviceId?: string;
         toasterControls?: ToasterControls;
     }>;
@@ -156,10 +154,10 @@ describe('setToasterPadParam', () => {
 
     /**
      * The worklet translates a camelCase pad field at its own message door
-     * (`PAD_PARAM_MAP`, `AudioEngine/worklets/toasterProcessor.ts`); the native
-     * body has none, and `Pad::set_param` silently drops a name it has no arm
-     * for. A send that forwarded `sendReverb` verbatim would therefore look
-     * delivered and change nothing about the sound.
+     * (`PAD_PARAM_MAP`); the native body has none, and `Pad::set_param` silently
+     * drops a name it has no arm for. A send that forwarded `sendReverb`
+     * verbatim would therefore look delivered and change nothing about the
+     * sound.
      */
     it('should spell a camelCase pad field the way the engine spells it', () => {
         setToasterPadParam('dev-1', 7, 'sendReverb', 0.75);
@@ -175,8 +173,8 @@ describe('setToasterPadParam', () => {
      * type: `PadState.muted` is a boolean and the wire is numeric. Both halves
      * are asserted here because each has its own failure mode — a store write of
      * `1` survives the session and is dropped by the kit chunk on the next load
-     * (`readPads` only accepts `typeof stored.muted === 'boolean'`), and a
-     * missing engine write leaves the pad audible.
+     * (it only accepts `typeof stored.muted === 'boolean'`), and a missing
+     * engine write leaves the pad audible.
      */
     it('should narrow a boolean pad field for the store while the engine keeps the numeric flag', () => {
         setToasterPadParam('dev-1', 4, 'muted', 1);

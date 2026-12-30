@@ -21,7 +21,3 @@ Public surface: `useCases/index.ts`.
 - No in-process fallback: a failed or timed-out render rejects, and the seed retries on the next launch.
 - Sample ids, order, lengths, channel counts, sample rate, and samples are persisted project references; generators must keep them stable. SampleLibrary re-renders the pack on every launch and re-caches each buffer under its id, so a generator that varies between runs rewrites the audio behind saved clips; use a seeded generator, never `Math.random`.
 - Deterministic seeding: procedural generator logic must produce identical sample buffers across runs given the same seed parameters.
-
-## Verification
-
-- PR CI checks module boundaries; inspect that result after cross-module changes.

@@ -24,7 +24,7 @@ performance?
 - **Claim:** No browser API can load native audio plugins; the full hosting stack
   (CLAP via `clack`, VST3 via the MIT/Apache `vst3`/coupler-rs, out-of-process
   sandboxing via shared memory) belongs in Rust.
-- **Evidence:** `crates/daw-plugin-host/` is empty; `crates/daw-engine/src/scheduler.rs`
+- **Evidence:** `crates/daw-plugin-host/` is empty; `crates/daw-engine/src/scheduler/`
   has stubs/placeholders for `NativePlugin` processing, with no real
   instantiation, native-window GUI hosting, or sandboxing.
 - **Confidence:** medium

@@ -15,24 +15,18 @@ import { type AutomationPoint } from '../../models/Automation';
 import { interpolateAutomationPointValue } from '../automationPointAlgorithms';
 
 /**
- * AU-1 cross-conformance gate — LIVE side. Do not delete without replacing.
+ * Cross-conformance gate for the live evaluator. Do not delete without replacing.
  *
- * The live apply path and the offline compile path — the two runtimes finding
- * AU-1 audited — must evaluate the *same* automation curve, or the mix you
- * monitor is not the mix you bounce. PR #616 deleted the curve-conformance spec
- * that guarded this and the two copies then drifted (documented `stairs`
- * clamping divergence). This spec pins the live evaluator
- * (`interpolateAutomationPointValue`) to the single shared kernel
- * (`#/utils/automationCurve`) that the offline compiler
- * (`compileAutomationEvents`) also routes through; its sibling on the offline
- * side pins that half. If either runtime re-forks the math, one of these trips.
- * Both consume one shared case table (`#/utils/__tests__/automationCurveCases`).
+ * The live apply path and the offline compile path must evaluate the same
+ * automation curve, or the mix you monitor is not the mix you bounce. This
+ * spec pins the live evaluator (`interpolateAutomationPointValue`) to the
+ * single shared kernel (`evaluateAutomationCurve`) that the offline compiler
+ * (`compileAutomationEvents`) also routes through. If either runtime re-forks
+ * the math, the conformance gate for that runtime trips.
  *
- * The kernel encodes the offline-aligned golden semantics (stairs clamped to an
- * integer in [2,32]); the cases that once diverged (`stairs` step counts of 0 /
- * 1 / fractional / >32) are the red-first demonstration of AU-1: the
- * pre-collapse live copy returned NaN / off-by-a-step there while the offline
- * bounce clamped.
+ * The kernel's offline-aligned semantics clamp `stairs` step counts to an
+ * integer in [2,32]; the cases with step counts 0, 1, fractional and >32 pin
+ * that boundary.
  */
 
 function pointFromCase(curveCase: AutomationCurveCase): {

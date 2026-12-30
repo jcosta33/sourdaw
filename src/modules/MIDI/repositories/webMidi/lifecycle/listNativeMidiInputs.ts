@@ -4,11 +4,10 @@ import { desktopInvoke } from '#/utils/desktopBridge';
  * A native input port as this session currently sees it.
  *
  * `id` is the identity the user's saved selection is keyed on. It is built
- * native-side (`MidiDeviceInfo` in `crates/sourdaw-native/src/commands/midi.rs`,
- * the hand-maintained wire mirror of which this type is): midir's own stable
- * port id where the backend supplies one, its name/ordinal fallback where it
- * does not. `portIndex` is the handle `open_midi_input` takes and is only ever
- * true for the enumeration it came from.
+ * native-side (the hand-maintained wire mirror of which this type is): midir's
+ * own stable port id where the backend supplies one, its name/ordinal fallback
+ * where it does not. `portIndex` is the handle `open_midi_input` takes and is
+ * only ever true for the enumeration it came from.
  */
 export type NativeMidiPort = {
     id: string;
@@ -32,8 +31,7 @@ function isNativeMidiDevice(value: unknown): value is NativeMidiDevice {
 /**
  * The device list arrives over IPC, so it is `unknown` until proven otherwise.
  * A bare cast let a malformed payload through as `id: "undefined"`, which then
- * reached `open_midi_input` as `NaN`. Same guard shape as the message-event
- * validation one file over.
+ * reached `open_midi_input` as `NaN`.
  */
 function isNativeMidiDeviceList(value: unknown): value is NativeMidiDevice[] {
     return Array.isArray(value) && value.every(isNativeMidiDevice);
@@ -43,9 +41,9 @@ function isNativeMidiDeviceList(value: unknown): value is NativeMidiDevice[] {
  * Enumerate the native MIDI input ports.
  *
  * The backend identities the list carries are stable across replugs and hub
- * power cycles; the enumeration *order* behind `portIndex` never is (issue
- * #1837 F9), so callers key on `id` and re-resolve `portIndex` from a fresh
- * call every time they open a port.
+ * power cycles; the enumeration *order* behind `portIndex` never is, so callers
+ * key on `id` and re-resolve `portIndex` from a fresh call every time they open
+ * a port.
  *
  * @throws TypeError when the IPC payload is not a device list.
  */

@@ -16,30 +16,27 @@ import { compileEffectFreeFaustPolyDsp } from '../compileEffectFreeFaustPolyDsp'
 vi.mock('@grame/faustwasm', async () => import('@grame/faustwasm/dist/esm/index.js'));
 
 /**
- * Audio oracle for Faust polyphonic voice dispatch (#3721).
+ * Audio oracle for Faust polyphonic voice dispatch.
  *
- * Rhodes and FM Synth compile through `FaustPolyDspGenerator` (see
- * `compileFaustDSP.ts`), whose processor only computes voices that `keyOn`
- * allocated — free voices are skipped entirely, so plain freq/gain/gate
- * parameter writes reach no voice and render silence. Timeline scheduling and
- * piano-roll audition used exactly those parameter writes
+ * Rhodes and FM Synth compile through `FaustPolyDspGenerator`, whose processor
+ * only computes voices that `keyOn` allocated — free voices are skipped
+ * entirely, so plain freq/gain/gate parameter writes reach no voice and render
+ * silence. Timeline scheduling and piano-roll audition used exactly those
+ * parameter writes
  * (`scheduleFaustNote`/`startFaustNote`), while the offline render already
  * voiced through `keyOn`/`keyOff` (`FaustDeviceStrategy.noteOn/noteOff` →
  * `wamControls.keyOn/keyOff` → `node.keyOn`).
  *
  * These tests exercise that same `keyOn`/`keyOff` surface — the vendor maps
  * pitch through `440 * 2^((pitch-69)/12)` and velocity through `velocity/127`
- * — on the shipped rhodes.dsp/fm-synth.dsp sources, compiled with the app's
- * own compiler path, at the same voice count `createFaustNode` uses (8):
+ * — on the shipped Rhodes and FM synth sources, compiled with the app's own
+ * compiler path, at the same voice count the graph node uses (8):
  *
  * - parameter-only writes on a fresh poly processor stay silent (the defect,
  *   and what reverting the scheduler to `scheduleDeviceParam` would restore);
  * - keyOn emits nonzero PCM;
  * - overlapping keyOns allocate distinct voices (a chord keeps both notes);
  * - keyOff releases only its own note.
- *
- * The dispatch wiring from timeline/audition into this surface is pinned by
- * `src/modules/AudioEngine/useCases/faustScheduler/__tests__/`.
  */
 
 const DSP_DIR = 'src/modules/PluginHost/useCases/faustEngine/dsp';
@@ -47,7 +44,7 @@ const COMPILE_TIMEOUT_MS = 240_000;
 
 const SAMPLE_RATE = 48_000;
 const BLOCK_SIZE = 512;
-/** `POLY_VOICES_DEFAULT` in createFaustNode.ts. */
+/** The graph node's default voice count. */
 const VOICES = 8;
 
 /** Rhodes ADSR: body release 0.3 s, bell release 0.1 s — past both after 0.7 s. */

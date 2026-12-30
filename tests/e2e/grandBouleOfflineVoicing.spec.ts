@@ -16,7 +16,7 @@ test.use({ launchOptions: { args: ['--mute-audio'] } });
 async function captureMix(page: Page, info: TestInfo, label: string): Promise<Float32Array> {
     const capture = await installFilePickerCapture(page, info.outputPath(`${label}.wav`));
     try {
-        await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+        await page.getByTestId('project-name').click();
         await page.getByRole('menuitem', { name: /^Export Audio/ }).click();
         const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
         await expect(dialog).toBeVisible();

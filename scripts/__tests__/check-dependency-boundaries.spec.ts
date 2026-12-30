@@ -1689,8 +1689,8 @@ describe('check-dependency-boundaries', () => {
                 reason.includes('CommonJS')
             );
 
-            // `aliased.cjs` and `require-alias.cjs` are each reported once, at the line that names the
-            // runtime object. What the local alias does afterwards no longer has to be classified.
+            // The local-alias and require-alias fixtures are each reported once, at the line that names
+            // the runtime object. What the local alias does afterwards no longer has to be classified.
             expect(findings).toEqual([
                 commonJsSurfaceFinding('src/modules/Foo/repositories/aliased.cjs', 1),
                 commonJsSurfaceFinding('src/modules/Foo/repositories/direct.cjs', 2),
@@ -1894,8 +1894,8 @@ describe('check-dependency-boundaries', () => {
                 ],
             });
             // A third-party package can name a type from another package in its own signature, with
-            // no type-argument path to it. The syntax pass never reads a file outside `src`, so the
-            // signature walk is the only route to it.
+            // no type-argument path to it. The syntax pass never reads a file outside the source
+            // tree, so the signature walk is the only route to it.
             writeFixtureFiles(thirdPartyDirectory, {
                 'package.json': JSON.stringify({
                     name: 'vendorlib',
@@ -2343,7 +2343,7 @@ describe('check-dependency-boundaries', () => {
                 'scaleFillRelay.ts': "export { configureScaleSteps as relayedScaleSteps } from '../ports/scalePort';\n",
             });
             writeFixtureFiles(testHelpersDirectory, {
-                // A test helper may hand a spec the fill, as the ports barrel does for src/app.
+                // A test helper may hand a spec the fill, as the app composition's ports barrel does.
                 'scaleFillHelper.ts': "export { configureScaleSteps } from '../ports/scalePort';\n",
             });
             writeFixtureFiles(useCasesTestHelpersDirectory, {
