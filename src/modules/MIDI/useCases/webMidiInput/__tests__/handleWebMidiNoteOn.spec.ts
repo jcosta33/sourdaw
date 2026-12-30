@@ -3548,13 +3548,7 @@ describe('handleWebMidiNoteOn', () => {
             await fn(2, 60, 100);
 
             expect(ensure_track_strip).toHaveBeenCalledExactlyOnceWith('dest-track');
-            expect(crumbsNoteOn).toHaveBeenCalledExactlyOnceWith(
-                60,
-                100,
-                LIVE_DISPATCH_FRAME,
-                2,
-                expect.any(Number)
-            );
+            expect(crumbsNoteOn).toHaveBeenCalledExactlyOnceWith(60, 100, LIVE_DISPATCH_FRAME, 2, expect.any(Number));
             const voiceId = crumbsNoteOn.mock.calls[0]?.[4];
             const held = activeNotes.get(createWebMidiNoteKey(2, 60));
             expect(held?.trackId).toBe('source-track');

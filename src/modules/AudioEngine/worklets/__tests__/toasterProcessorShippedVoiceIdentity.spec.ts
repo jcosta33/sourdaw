@@ -35,11 +35,12 @@ afterAll(() => {
 });
 
 function openHatSnapshot() {
-    const pads = Array.from({ length: PAD + 1 }, (_, index) =>
-        index === PAD
-            ? { engineType: 'hihat-open', engineParams: {}, chokeGroup: 0, sendReverb: 0, sendDelay: 0 }
-            : null
-    );
+    const pads = Array.from({ length: PAD + 1 }, (_, index) => {
+        if (index === PAD) {
+            return { engineType: 'hihat-open', engineParams: {}, chokeGroup: 0, sendReverb: 0, sendDelay: 0 };
+        }
+        return null;
+    });
     return { version: 1, data: { kit: { pads, reverbMix: 0, delayMix: 0 } } };
 }
 

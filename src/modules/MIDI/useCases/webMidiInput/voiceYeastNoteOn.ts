@@ -25,6 +25,8 @@ type CapturedVoiceRelease = (sampleFrame?: number, releaseVelocity?: number) => 
 
 type YeastVoicingStrip = ReturnType<ReturnType<typeof readAudioEngine>['getTrackStrip']>;
 
+type YeastDeviceNode = NonNullable<YeastVoicingStrip>['deviceNodes'][number];
+
 /** The note surface Fermenter and Levain share: velocity in MIDI units, release by pitch and channel. */
 type KeyboardVoice = Readonly<{
     noteOn: (note: number, velocity: number, sampleFrame?: number, channel?: number) => void;
@@ -103,47 +105,66 @@ function generatedNoteSeconds(input: VoiceYeastNoteOnInput): number {
     return Math.max(0, input.durationSamples) / input.context.sampleRate;
 }
 
+function voiceGrandBoule(
+    input: VoiceYeastNoteOnInput,
+    device: Device,
+    deviceNode: YeastDeviceNode | undefined,
+    scaleVelocity: (velocity: number) => number
+): void {
+    const { note, velocity, channel, sampleFrame, capture } = input;
+    const control = deviceNode?.grandBouleControls;
+    let calibratedVelocity: number | null = null;
+    if (control?.ready && deviceNode) {
+        calibratedVelocity = velocityCalibration
+            .read('voiceYeastNoteOn')
+            .calibratedVelocity(deviceNode.deviceId, velocity);
+    }
+    const scaledVelocity = calibratedVelocity ?? scaleVelocity(velocity);
+    if (control) {
+        capture(
+            () => control.noteOn(note, scaledVelocity, sampleFrame, channel),
+            (releaseFrame, releaseVelocity) => {
+                control.noteOff(note, releaseFrame, releaseVelocity, channel);
+                void input.deps.eventBus.emit('midi.noteOff', {
+                    deviceId: device.id,
+                    midiNote: note,
+                    releaseVelocity,
+                });
+            }
+        );
+    }
+    void input.deps.eventBus.emit('midi.noteOn', { deviceId: device.id, midiNote: note, velocity: scaledVelocity });
+}
+
+function voiceCrumbs(
+    input: VoiceYeastNoteOnInput,
+    deviceNode: YeastDeviceNode | undefined,
+    scaledVelocity: number
+): void {
+    const { note, channel, voiceId, sampleFrame, capture } = input;
+    const control = deviceNode?.crumbsControls;
+    if (control) {
+        capture(
+            () => control.noteOn(note, scaledVelocity, sampleFrame, { channel, voiceId }),
+            (releaseFrame) => control.noteOff(note, releaseFrame, channel, voiceId)
+        );
+    }
+}
+
 function voiceWorkletSynth(input: VoiceYeastNoteOnInput, device: Device): void {
-    const { note, velocity, channel, sampleFrame, voiceId, capture } = input;
+    const { note, velocity, channel, sampleFrame, capture } = input;
     const deviceNode = resolveDeviceNode(input.strip, { deviceId: device.id, type: device.type });
     const liveNoteControls = resolveLiveNoteControls(device.type);
     if (liveNoteControls === null) {
         return;
     }
     if (liveNoteControls.controlsKey === 'grandBouleControls') {
-        const control = deviceNode?.grandBouleControls;
-        let calibratedVelocity: number | null = null;
-        if (control?.ready && deviceNode) {
-            calibratedVelocity = velocityCalibration
-                .read('voiceYeastNoteOn')
-                .calibratedVelocity(deviceNode.deviceId, velocity);
-        }
-        const scaledVelocity = calibratedVelocity ?? liveNoteControls.scaleVelocity(velocity);
-        if (control) {
-            capture(
-                () => control.noteOn(note, scaledVelocity, sampleFrame, channel),
-                (releaseFrame, releaseVelocity) => {
-                    control.noteOff(note, releaseFrame, releaseVelocity, channel);
-                    void input.deps.eventBus.emit('midi.noteOff', {
-                        deviceId: device.id,
-                        midiNote: note,
-                        releaseVelocity,
-                    });
-                }
-            );
-        }
-        void input.deps.eventBus.emit('midi.noteOn', { deviceId: device.id, midiNote: note, velocity: scaledVelocity });
+        voiceGrandBoule(input, device, deviceNode, liveNoteControls.scaleVelocity);
         return;
     }
     const scaledVelocity = liveNoteControls.scaleVelocity(velocity);
     if (liveNoteControls.controlsKey === 'crumbsControls') {
-        const control = deviceNode?.crumbsControls;
-        if (control) {
-            capture(
-                () => control.noteOn(note, scaledVelocity, sampleFrame, { channel, voiceId }),
-                (releaseFrame) => control.noteOff(note, releaseFrame, channel, voiceId)
-            );
-        }
+        voiceCrumbs(input, deviceNode, scaledVelocity);
         return;
     }
     const voice: KeyboardVoice | undefined = deviceNode?.[liveNoteControls.controlsKey];

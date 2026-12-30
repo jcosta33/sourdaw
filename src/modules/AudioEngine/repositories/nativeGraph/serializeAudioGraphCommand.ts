@@ -72,6 +72,7 @@ import {
     type NativeModAssignmentRow,
 } from '../../models/AudioGraphBackend';
 
+import { serializeFade } from './serializeFade';
 import { serializeReleaseLiveHolds } from './serializeReleaseLiveHolds';
 import {
     ROUTE_COMMAND_SET,
@@ -312,23 +313,6 @@ function serializeDevice(device: AudioGraphDevice): NativeGraphWireDevice {
     }
     if (device.grinderModel !== undefined) {
         wire.grinderModel = { requestId: device.grinderModel.requestId, modelJson: device.grinderModel.modelJson };
-    }
-    return wire;
-}
-
-function serializeFade(fade: AudioGraphClipFade): AudioGraphClipFade {
-    let wire: AudioGraphClipFade = { microFadeSeconds: fade.microFadeSeconds };
-    if (fade.fadeIn) {
-        wire = {
-            ...wire,
-            fadeIn: fade.fadeIn.reachesFullAt !== undefined ? { reachesFullAt: fade.fadeIn.reachesFullAt } : {},
-        };
-    }
-    if (fade.fadeOut) {
-        wire = {
-            ...wire,
-            fadeOut: fade.fadeOut.beginsAt !== undefined ? { beginsAt: fade.fadeOut.beginsAt } : {},
-        };
     }
     return wire;
 }

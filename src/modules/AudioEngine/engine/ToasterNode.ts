@@ -123,6 +123,13 @@ function toScheduledPadParamIds(
     return mapped;
 }
 
+function toasterNoteOnOptions(sampleFrameOrOptions: number | ToasterNoteOnOptions | undefined): ToasterNoteOnOptions {
+    if (typeof sampleFrameOrOptions === 'number') {
+        return { sampleFrame: sampleFrameOrOptions };
+    }
+    return sampleFrameOrOptions ?? {};
+}
+
 export type ToasterNodeResult = {
     workletNode: AudioWorkletNode;
     outputNode: GainNode;
@@ -321,10 +328,7 @@ export async function createToasterNode(
             sampleFrameOrOptions?: number | ToasterNoteOnOptions
         ) {
             if (!bypassed) {
-                const options: ToasterNoteOnOptions =
-                    typeof sampleFrameOrOptions === 'number'
-                        ? { sampleFrame: sampleFrameOrOptions }
-                        : sampleFrameOrOptions ?? {};
+                const options = toasterNoteOnOptions(sampleFrameOrOptions);
                 const { sampleFrame, channel, voiceId } = options;
                 const message: ToasterNoteMessage = {
                     type: 'noteOn',

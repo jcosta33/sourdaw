@@ -56,10 +56,7 @@ function releaseVoicesOfWithheldRoutedSources(
  * stop that voice now; the held entry stays for recording and key-up, and a
  * different source's voice on the same destination is untouched.
  */
-function releaseVoicesWhoseRouteMoved(
-    trackState: typeof trackStore.value,
-    engine: RoutedSourceReleaseEngine
-): void {
+function releaseVoicesWhoseRouteMoved(trackState: typeof trackStore.value, engine: RoutedSourceReleaseEngine): void {
     for (const noteData of activeNotes.values()) {
         const sourceTrack = trackState?.tracks.find((track) => track.id === noteData.trackId);
         const resolved =

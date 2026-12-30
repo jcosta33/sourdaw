@@ -147,10 +147,7 @@ describe('resolveInstrumentTrack', () => {
         ],
         [
             'a routing cycle',
-            [
-                create_track({ id: 'source', midi_output: 'hop' }),
-                create_track({ id: 'hop', midi_output: 'source' }),
-            ],
+            [create_track({ id: 'source', midi_output: 'hop' }), create_track({ id: 'hop', midi_output: 'source' })],
         ],
         [
             'a disabled destination',
