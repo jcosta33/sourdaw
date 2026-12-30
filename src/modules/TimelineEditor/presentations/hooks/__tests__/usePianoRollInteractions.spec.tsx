@@ -8,6 +8,7 @@ import { playheadPositionRef } from '#/modules/Transport/stores';
 
 import { ROW_HEIGHT } from '../../helpers/pianoRollConstants';
 import { createPianoRollPointedSignal } from '../../helpers/pianoRollPointedSignal';
+import { drawActiveNotes } from '../../renderers/pianoRoll/noteRenderer';
 import { usePianoRollInteractions } from '../usePianoRollInteractions';
 
 const mocks = vi.hoisted(() => {
@@ -274,6 +275,35 @@ const renderRoll = (
     const args = buildArgs(overrides);
     const view = render(<Harness args={args} />);
     return { canvas: screen.getByLabelText('piano-roll-test-surface'), args, unmount: view.unmount };
+};
+
+/** The edge colour of each note body the renderer strokes for the gesture as it stands, all on pitch 70. */
+const strokedEdges = (args: HarnessArgs, notes: Note[]): unknown[] => {
+    const ctx = document.createElement('canvas').getContext('2d');
+    if (!ctx) {
+        throw new TypeError('expected the 2d canvas stub');
+    }
+    const edges: unknown[] = [];
+    vi.spyOn(ctx, 'stroke').mockImplementation(() => {
+        edges.push(ctx.strokeStyle);
+    });
+    drawActiveNotes({
+        ctx,
+        pitchToRow: new Map([[70, 0]]),
+        notes,
+        beatWidth: BEAT_W,
+        selectedNoteIds: new Set(),
+        tracks: null,
+        trackId: 'track-1',
+        clipId: 'clip-1',
+        view: { leftPx: 0, rightPx: 1000 },
+        dragPreview: args.dragPreviewRef.current,
+        rowHeight: ROW_HEIGHT,
+        rowColorFor: () => '#000000',
+        pointedNoteId: null,
+        audibleWindow: undefined,
+    });
+    return edges;
 };
 
 describe('usePianoRollInteractions', () => {
@@ -1188,6 +1218,24 @@ describe('usePianoRollInteractions', () => {
                 expect.any(Function),
                 expect.any(Function)
             );
+        });
+
+        it('edges every note of a running paint gesture in ink, and none after the release', () => {
+            const ink = '#f0ece7';
+            const { args, canvas } = renderRoll({ paintMode: true, notes: [] });
+            const painted = (): Note[] => mocks.addMidiNote.mock.results.map((result) => result.value);
+
+            fireEvent.mouseDown(canvas, { clientX: 45, clientY: yForPitch(70) });
+            expect(strokedEdges(args, painted())).toEqual([ink]);
+
+            fireEvent.mouseMove(canvas, { clientX: 125, clientY: yForPitch(70) });
+            const running = strokedEdges(args, painted());
+            expect(running.length).toBeGreaterThan(1);
+            expect(running).toEqual(painted().map(() => ink));
+
+            fireEvent.mouseUp(canvas, { clientX: 125, clientY: yForPitch(70) });
+            expect(strokedEdges(args, painted())).toHaveLength(running.length);
+            expect(strokedEdges(args, painted())).not.toContain(ink);
         });
 
         it('paint mode starts in the cell under the pointer, not the nearer grid line', () => {

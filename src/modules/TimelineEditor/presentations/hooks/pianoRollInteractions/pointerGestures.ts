@@ -199,6 +199,8 @@ function beginPaintNoteGesture(ctx: PianoRollInteractionContext, x: number, pitc
     }
     const note = addMidiNote(targets.targetClipId, pitch, beat, args.gridSnap, velocity);
     refs.paintNotesRef.current = new Set([note.id]);
+    // Held like dragged notes, so they are edged in ink: the set itself, which grows with the paint.
+    args.dragPreviewRef.current = { noteIds: refs.paintNotesRef.current, beatDelta: 0, pitchDelta: 0 };
     refs.dragRef.current = createDragState({
         mode: 'paint',
         noteId: null,
