@@ -4,10 +4,13 @@ import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 import { configureDeviceRuntimeSink } from '#/app/configureDeviceRuntimeSink';
-import { createTrack } from '#/modules/Arrangement/useCases';
-
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
-import { DEFAULT_GRINDER_NEURAL_LIBRARY_STATE, grinderNeuralLibraryStore, grinderStore } from '#/modules/Grinder/stores';
+import { createTrack } from '#/modules/Arrangement/useCases';
+import {
+    DEFAULT_GRINDER_NEURAL_LIBRARY_STATE,
+    grinderNeuralLibraryStore,
+    grinderStore,
+} from '#/modules/Grinder/stores';
 import {
     GRINDER_PRESETS,
     importGrinderNeuralModels,
@@ -15,8 +18,11 @@ import {
 } from '#/modules/Grinder/useCases';
 
 import { importWorkletProcessor } from '../testing/importWorkletProcessor';
+import {
+    createNullTestRenderHarness,
+    type HarnessRenderContext,
+} from '../useCases/offlineRender/__tests__/nullTestRenderHarness';
 import { GrinderInstance, initSync } from '../wasm/daw_dsp.js';
-import { createNullTestRenderHarness, type HarnessRenderContext } from '../useCases/offlineRender/__tests__/nullTestRenderHarness';
 
 const mocks = vi.hoisted(() => ({ pickFiles: vi.fn(), persist: vi.fn(), resolveContext: vi.fn(), scheduleClips: vi.fn() }));
 
@@ -55,17 +61,19 @@ function captureFile(name: string, swap: boolean): File {
         version: '0.5.4',
         architecture: 'WaveNet',
         config: {
-            layers: [{
-                input_size: 1,
-                condition_size: 1,
-                head_size: 1,
-                channels: 2,
-                kernel_size: 3,
-                dilations: [1, 2],
-                activation: 'Tanh',
-                gated: false,
-                head_bias: true,
-            }],
+            layers: [
+                {
+                    input_size: 1,
+                    condition_size: 1,
+                    head_size: 1,
+                    channels: 2,
+                    kernel_size: 3,
+                    dilations: [1, 2],
+                    activation: 'Tanh',
+                    gated: false,
+                    head_bias: true,
+                },
+            ],
             head: null,
             head_scale: 0.02,
         },
@@ -160,7 +168,9 @@ async function render(parameters: Record<string, number>) {
     return renderOffline({
         durationBeats: ((WARMUP_BLOCKS + SIGNAL_BLOCKS) * BLOCK / RATE) * 2,
         sampleRate: RATE,
-        onWarning: (message) => { throw new Error(message); },
+        onWarning: (message) => {
+            throw new Error(message);
+        },
     });
 }
 
