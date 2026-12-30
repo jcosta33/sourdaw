@@ -9938,21 +9938,13 @@
             "count": 1
         }
     },
-    "src/modules/ControlSurface/useCases/pushIntegration/__tests__/mapEncoder.spec.ts": {
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
-        }
-    },
+
     "src/modules/ControlSurface/useCases/pushIntegration/__tests__/setEncoderValue.spec.ts": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
         }
     },
-    "src/modules/ControlSurface/useCases/pushIntegration/__tests__/setPadColor.spec.ts": {
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
-        }
-    },
+
     "src/modules/ControlSurface/useCases/validateControllerMappingSchema.ts": {
         "eslint/complexity": {
             "count": 8
