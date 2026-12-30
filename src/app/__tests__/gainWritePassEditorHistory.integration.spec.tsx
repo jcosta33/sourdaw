@@ -1,18 +1,22 @@
+import * as Automerge from '@automerge/automerge';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
+import { type AutomationStoreState } from '#/modules/Automation/stores';
 import { insertAutomationLanePoints } from '#/modules/Automation/useCases';
 import { undoHistoryStore } from '#/modules/Command/stores';
 import { redo, undo } from '#/modules/Command/useCases';
 import { CommandPalette } from '#/modules/CommandInterface/presentations/views';
+import { captureProjectRootIdentity, getCrdtDoc, replaceCrdtDocInLineage } from '#/modules/CrdtDocument/useCases';
 import { AutomationBottomPanel } from '#/modules/TimelineEditor/presentations/views';
 import { transportStore } from '#/modules/Transport/stores';
 import { stopPlayback } from '#/modules/Transport/useCases';
 import { closeCommandPalette, toggleCommandPalette } from '#/modules/WorkspaceShell/useCases';
 import { FADER_MAX_GAIN, faderValueToPosition } from '#/utils/audioLevelLaw';
+import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import {
     gainLane,
@@ -134,6 +138,84 @@ describe('Gain Write history through reachable manual editors', () => {
         );
     });
     afterEach(teardownGainWritePassFixture);
+
+    it('refuses a queued Gain point double-click after an identical same-root lane replacement', async () => {
+        await act(async () => {
+            await insertAutomationLanePoints(gainLane(), {
+                kind: 'point',
+                point: { beat: 9, value: 0.55, curve: 'linear', tension: 0 },
+            });
+        });
+        resetHistory();
+        transportStore.set({ ...transportStore.value!, isLooping: true, loopStart: 2, loopEnd: 8 });
+        await playAt(2);
+        await gestureGain([
+            [2, 0.4],
+            [7, 0.5],
+            [2, 0.6],
+        ]);
+        const before = structuredClone(gainLane());
+        expect(before.writePassComp?.passes.filter((pass) => pass.kind === 'recorded')).toHaveLength(1);
+        expect(rawGainLane()).toEqual(before);
+        const rootIdentity = captureProjectRootIdentity();
+        const originalObjectId = Automerge.getObjectId(rawGainLane());
+        expect(originalObjectId).toEqual(expect.any(String));
+        const history = undoHistoryStore.value;
+        if (!history) {
+            throw new Error('Expected the existing fader history before the queued point edit.');
+        }
+        const historyIds = history.past.map((entry) => entry.id);
+        vi.mocked(notifyUser).mockClear();
+        const row = screen.getByRole('group', { name: 'Gain automation lane' });
+        const points = row.querySelectorAll('[data-auto-point]');
+        expect(points).toHaveLength(before.points.length);
+        const index = before.points.findIndex((point) => point.beat === 9);
+        const capture = points[index]?.querySelector('circle');
+        if (!capture) {
+            throw new Error('Expected the exterior Gain point capture circle before its queued deletion.');
+        }
+        let replacementObjectId: ReturnType<typeof Automerge.getObjectId> | undefined;
+        let beforeInstall: ReturnType<typeof gainLane> | undefined;
+        let installed: ReturnType<typeof gainLane> | undefined;
+        let historyAtInstall: string[] | undefined;
+        await act(async () => {
+            fireEvent.doubleClick(capture);
+            beforeInstall = structuredClone(rawGainLane());
+            historyAtInstall = undoHistoryStore.value?.past.map((entry) => entry.id);
+            const current = getCrdtDoc<{ automation: AutomationStoreState }>('root');
+            if (!current) {
+                throw new Error('Expected the current project before the queued handler resumes.');
+            }
+            const replacement = Automerge.change(Automerge.clone(current), (draft) => {
+                const laneIndex = draft.automation.lanes.findIndex((lane) => lane.id === 'gain-ride');
+                if (laneIndex < 0) {
+                    throw new Error('Expected the Gain lane in the same-root descendant.');
+                }
+                draft.automation.lanes[laneIndex] = before;
+            });
+            replaceCrdtDocInLineage({ id: 'root', doc: replacement });
+            replacementObjectId = Automerge.getObjectId(rawGainLane());
+            installed = structuredClone(rawGainLane());
+        });
+        await vi.waitUntil(
+            () =>
+                vi.mocked(notifyUser).mock.calls.length > 0 ||
+                undoHistoryStore.value?.past.length !== historyIds.length
+        );
+        flushAutomergeStorageWrites();
+        expect(captureProjectRootIdentity()).toBe(rootIdentity);
+        expect(replacementObjectId).toEqual(expect.any(String));
+        expect(replacementObjectId).not.toBe(originalObjectId);
+        expect(beforeInstall).toEqual(before);
+        expect(installed).toEqual(before);
+        expect(historyAtInstall).toEqual(historyIds);
+        expect(Automerge.getObjectId(rawGainLane())).toBe(replacementObjectId);
+        expect(transportStore.value?.isPlaying).toBe(true);
+        expect(gainLane()).toEqual(before);
+        expect(rawGainLane()).toEqual(before);
+        expect(undoHistoryStore.value?.past.map((entry) => entry.id)).toEqual(historyIds);
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/changed/), 'warning');
+    });
 
     it.each(edits)('keeps the initial curve reachable after $name between Write laps', async (edit) => {
         await act(async () => {
