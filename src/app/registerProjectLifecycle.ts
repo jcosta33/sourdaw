@@ -38,6 +38,8 @@ import {
 import { resetTunerForProject } from '#/modules/Tuner/useCases';
 import { hydrateYeastState } from '#/modules/Yeast/useCases';
 
+import { configureProjectCommittedLoopSlots } from './configureProjectCommittedLoopSlots';
+
 type ProjectLifecycleParticipants = Parameters<typeof projectLifecycleRegistry.configure>[0];
 
 let productionParticipants: ProjectLifecycleParticipants | null = null;
@@ -203,4 +205,5 @@ function buildProductionParticipants(): ProjectLifecycleParticipants {
 export function registerProjectLifecycle(): void {
     productionParticipants ??= buildProductionParticipants();
     projectLifecycleRegistry.configure(productionParticipants);
+    configureProjectCommittedLoopSlots();
 }

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
+import { configureProjectCommittedLoopSlots } from '#/app/configureProjectCommittedLoopSlots';
 import { MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
 import { Container } from '#/infra/di/Container';
 import {
@@ -249,6 +250,7 @@ describe('WaveformEditor audio drop authority integration', () => {
     };
 
     beforeEach(async () => {
+        configureProjectCommittedLoopSlots();
         fillCommandRegisteredPorts();
         fillCrdtDocumentRegisteredPorts();
         vi.clearAllMocks();

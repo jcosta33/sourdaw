@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
+import { committedLoopStationStore } from '#/modules/SessionLauncher/stores';
 
+import { committedLoopSlotsPort } from '../../../ports/committedLoopSlotsPort';
 import { type HydratableProjectData } from '../helpers/isHydratableProjectData';
 import { projectLifecycleRegistry } from '../projectLifecycleRegistry';
 
@@ -37,6 +39,22 @@ function createProjectData(): HydratableProjectData {
 describe('project lifecycle registry before registration', () => {
     startFromFreshModules();
 
+    it('refuses unconfigured loop-slot reads and subscriptions without installing a track observer', async () => {
+        const { committedLoopSlotsPort: port } = await import('../../../ports/committedLoopSlotsPort');
+        const { trackStore } = await import('#/modules/Arrangement/stores');
+        const { initMissingMediaTracking } = await import('../helpers/initMissingMediaTracking');
+        const subscribe = vi.spyOn(trackStore, 'subscribe');
+
+        try {
+            expect(() => port.read()).toThrow('no committed loop slots provider is registered');
+            expect(() => port.subscribe(vi.fn())).toThrow('no committed loop slots provider is registered');
+            expect(() => initMissingMediaTracking()).toThrow('no committed loop slots provider is registered');
+            expect(subscribe).not.toHaveBeenCalled();
+        } finally {
+            subscribe.mockRestore();
+        }
+    });
+
     it('refuses a reset instead of leaving the outgoing project in every module', async () => {
         const { resetModuleStoresToDefault } = await import('../helpers/resetModuleStoresToDefault');
 
@@ -53,6 +71,26 @@ describe('project lifecycle registry before registration', () => {
 });
 
 describe('production project lifecycle registration', () => {
+    it('binds loop-slot reads and subscriptions to the committed store, including empty slots', () => {
+        registerProjectLifecycle();
+        expect(committedLoopSlotsPort.read()).toEqual([]);
+        expect(committedLoopSlotsPort.read()).toBe(committedLoopStationStore.value?.slots);
+
+        const stop = vi.fn();
+        const subscribe = vi.spyOn(committedLoopStationStore, 'subscribe').mockReturnValueOnce(stop);
+        const refresh = vi.fn();
+        try {
+            const unsubscribe = committedLoopSlotsPort.subscribe(refresh);
+
+            expect(subscribe).toHaveBeenCalledExactlyOnceWith(refresh);
+            expect(unsubscribe).toBe(stop);
+            unsubscribe();
+            expect(stop).toHaveBeenCalledOnce();
+        } finally {
+            subscribe.mockRestore();
+        }
+    });
+
     it('accepts the production registration again, in the same order', () => {
         registerProjectLifecycle();
         const first = projectLifecycleRegistry.read('spec');

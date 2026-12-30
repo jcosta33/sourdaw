@@ -20,8 +20,10 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
+import { committedLoopStationStore } from '#/modules/SessionLauncher/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { committedLoopSlotsPort } from '../../../ports/committedLoopSlotsPort';
 import { arrangementStore } from '../../../stores/arrangementStore';
 import { missingMediaStore } from '../../../stores/missingMediaStore';
 import { defaultProjectStoreState, projectStore } from '../../../stores/projectStore';
@@ -90,6 +92,10 @@ function rawClip(id: string): Clip {
 
 describe('MissingMediaPanel frozen source recovery', () => {
     beforeEach(async () => {
+        committedLoopSlotsPort.configure({
+            read: () => committedLoopStationStore.value?.slots ?? [],
+            subscribe: (refresh) => committedLoopStationStore.subscribe(refresh),
+        });
         fillCommandRegisteredPorts();
         fillCrdtDocumentRegisteredPorts();
         vi.clearAllMocks();

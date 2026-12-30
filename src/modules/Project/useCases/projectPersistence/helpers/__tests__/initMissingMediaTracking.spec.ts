@@ -9,7 +9,9 @@ import { type Clip, type Track, trackStore } from '#/modules/Arrangement/stores'
 import { getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
 import { committedLoopStationStore } from '#/modules/SessionLauncher/stores';
 
+import { committedLoopSlotsPort } from '../../../../ports/committedLoopSlotsPort';
 import { defaultMissingMediaStoreState, missingMediaStore } from '../../../../stores/missingMediaStore';
+import { setOpenProjectAudioArrivesFromSession } from '../../../../stores/projectAudioArrival';
 import { defaultProjectStoreState, projectStore } from '../../../../stores/projectStore';
 import { resetProjectStoresForProject } from '../../resetProjectStoresForProject';
 import { initMissingMediaTracking } from '../initMissingMediaTracking';
@@ -83,6 +85,10 @@ describe('initMissingMediaTracking', () => {
     let unsubscribe: () => void;
 
     beforeEach(() => {
+        committedLoopSlotsPort.configure({
+            read: () => committedLoopStationStore.value?.slots ?? [],
+            subscribe: (refresh) => committedLoopStationStore.subscribe(refresh),
+        });
         vi.mocked(getCachedAudioBuffer).mockReturnValue(null);
         projectStore.set({
             ...structuredClone(defaultProjectStoreState),
@@ -96,6 +102,7 @@ describe('initMissingMediaTracking', () => {
 
     afterEach(() => {
         unsubscribe();
+        setOpenProjectAudioArrivesFromSession(false);
         committedLoopStationStore.set({ slots: [] });
         missingMediaStore.set(structuredClone(defaultMissingMediaStoreState));
         projectStore.set(structuredClone(defaultProjectStoreState));
@@ -303,15 +310,37 @@ describe('initMissingMediaTracking', () => {
         unsubSpy();
     });
 
-    it('stops reacting to subsequent trackStore edits after unsubscribe is called', () => {
+    it('stops reacting to track and committed-slot edits after unsubscribe is called', () => {
         const clip = makeClip({ id: 'clip-1', name: 'Take 1', audioBufferId: 'missing-1' });
         setTracks([makeTrack({ id: 'track-1', name: 'Vocals', clips: [clip] })]);
         publishMissingMediaScan();
 
         unsubscribe();
         setTracks([makeTrack({ id: 'track-1', name: 'Vocals', clips: [{ ...clip, name: 'After Unsub' }] })]);
+        committedLoopStationStore.set({ slots: [] });
 
         expect(missingMediaStore.value?.items[0]?.label).toBe('Take 1');
+    });
+
+    it('clears shared-session missing media without reading the slot provider or audio cache', () => {
+        setTracks([makeTrack({ clips: [makeClip({})] })]);
+        publishMissingMediaScan();
+        expect(missingMediaStore.value?.items).toHaveLength(1);
+
+        const readSlots = vi.fn(() => {
+            throw new Error('Shared-session scan must not read committed slots');
+        });
+        committedLoopSlotsPort.configure({
+            read: readSlots,
+            subscribe: (refresh) => committedLoopStationStore.subscribe(refresh),
+        });
+        setOpenProjectAudioArrivesFromSession(true);
+        vi.mocked(getCachedAudioBuffer).mockClear();
+
+        expect(publishMissingMediaScan()).toEqual([]);
+        expect(missingMediaStore.value?.items).toEqual([]);
+        expect(readSlots).not.toHaveBeenCalled();
+        expect(getCachedAudioBuffer).not.toHaveBeenCalled();
     });
 
     it('stays empty without publishing after resetProjectStoresForProject clears missingMediaStore', () => {

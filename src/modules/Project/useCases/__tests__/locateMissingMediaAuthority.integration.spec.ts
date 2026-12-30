@@ -27,8 +27,10 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
+import { committedLoopStationStore } from '#/modules/SessionLauncher/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { committedLoopSlotsPort } from '../../ports/committedLoopSlotsPort';
 import { pickFiles } from '../../repositories/nativeFileDialog/pickFiles';
 import { type ArrangementSnapshot, arrangementStore } from '../../stores/arrangementStore';
 import { missingMediaStore } from '../../stores/missingMediaStore';
@@ -108,6 +110,10 @@ function rawClip(id = 'clip-a'): Clip {
 
 describe('missing-media recovery through real CRDT and Command', () => {
     beforeEach(async () => {
+        committedLoopSlotsPort.configure({
+            read: () => committedLoopStationStore.value?.slots ?? [],
+            subscribe: (refresh) => committedLoopStationStore.subscribe(refresh),
+        });
         fillCommandRegisteredPorts();
         fillCrdtDocumentRegisteredPorts();
         vi.clearAllMocks();

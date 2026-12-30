@@ -18,9 +18,11 @@ import {
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
 import { clearClipPitchAnalysis } from '#/modules/Knead/useCases';
+import { committedLoopStationStore } from '#/modules/SessionLauncher/stores';
 import { confirmUser } from '#/utils/Notification/confirmUser';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { committedLoopSlotsPort } from '../../ports/committedLoopSlotsPort';
 import { pickFiles as pickFilesFromNativeDialog } from '../../repositories/nativeFileDialog/pickFiles';
 import { arrangementStore } from '../../stores/arrangementStore';
 import { defaultMissingMediaStoreState, missingMediaStore } from '../../stores/missingMediaStore';
@@ -186,6 +188,10 @@ describe('locateMissingMedia', () => {
         removeCrdtDoc('root');
     });
     beforeEach(() => {
+        committedLoopSlotsPort.configure({
+            read: () => committedLoopStationStore.value?.slots ?? [],
+            subscribe: (refresh) => committedLoopStationStore.subscribe(refresh),
+        });
         fillActionDispatchRegisteredPorts();
         releases = [];
         const subscribe = arrangementStore.subscribe;

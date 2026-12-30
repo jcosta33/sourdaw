@@ -46,8 +46,10 @@ import {
     resetCrdtProjectAuthority,
     sessionUndoWitnessStampPort,
 } from '#/modules/CrdtDocument/useCases';
+import { committedLoopStationStore } from '#/modules/SessionLauncher/stores';
 import { isRecord } from '#/utils/structuralEquality';
 
+import { committedLoopSlotsPort } from '../../ports/committedLoopSlotsPort';
 import { arrangementStore } from '../../stores/arrangementStore';
 import { defaultProjectStoreState, projectStore } from '../../stores/projectStore';
 import { locateMissingMedia } from '../locateMissingMedia';
@@ -55,6 +57,10 @@ import { runProjectLoadTransaction } from '../projectPersistence/helpers/runProj
 import { setProjectIdentityTransitionDependencies } from '../projectPersistence/projectIdentityTransitionDependencies';
 
 beforeEach(() => {
+    committedLoopSlotsPort.configure({
+        read: () => committedLoopStationStore.value?.slots ?? [],
+        subscribe: (refresh) => committedLoopStationStore.subscribe(refresh),
+    });
     fillCommandRegisteredPorts();
     fillCrdtDocumentRegisteredPorts();
 });

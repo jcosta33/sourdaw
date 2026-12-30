@@ -1,6 +1,6 @@
 import { trackStore } from '#/modules/Arrangement/stores';
-import { committedLoopStationStore } from '#/modules/SessionLauncher/stores';
 
+import { committedLoopSlotsPort } from '../../../ports/committedLoopSlotsPort';
 import { missingMediaStore } from '../../../stores/missingMediaStore';
 import { projectStore } from '../../../stores/projectStore';
 
@@ -17,12 +17,12 @@ export function initMissingMediaTracking(): () => void {
         publishMissingMediaScan();
     }
 
+    const stopLoopSlots = committedLoopSlotsPort.subscribe(refresh);
     const stopTracks = trackStore.subscribe(() => {
         if (missingMediaStore.value?.items.length) {
             refresh();
         }
     });
-    const stopLoopSlots = committedLoopStationStore.subscribe(refresh);
     return () => {
         stopTracks();
         stopLoopSlots();

@@ -65,11 +65,13 @@ import { committedLoopStationStore, loopStationStore } from '#/modules/SessionLa
 import { resetLoopStationForProject, stopAllSlots, triggerSlot } from '#/modules/SessionLauncher/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { configureProjectCommittedLoopSlots } from '../configureProjectCommittedLoopSlots';
 import { getProductionCommandHandlerMaps } from '../getProductionCommandHandlerMaps';
 import { initAudioBufferCacheAccess } from '../initAudioBufferCacheAccess';
 import { registerProjectSlotProjections } from '../registerProjectSlotProjections';
 
 beforeEach(() => {
+    configureProjectCommittedLoopSlots();
     fillCommandRegisteredPorts();
 });
 

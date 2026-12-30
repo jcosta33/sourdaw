@@ -21,9 +21,11 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
+import { committedLoopStationStore } from '#/modules/SessionLauncher/stores';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { isTransportIdle } from '#/modules/Transport/useCases';
 
+import { committedLoopSlotsPort } from '../../../ports/committedLoopSlotsPort';
 import { type ArrangementSnapshot, arrangementStore } from '../../../stores/arrangementStore';
 import { missingMediaStore } from '../../../stores/missingMediaStore';
 import { projectLoadFailureStore } from '../../../stores/projectLoadFailureStore';
@@ -158,6 +160,10 @@ describe('switchArrangement', () => {
         removeCrdtDoc('root');
     });
     beforeEach(() => {
+        committedLoopSlotsPort.configure({
+            read: () => committedLoopStationStore.value?.slots ?? [],
+            subscribe: (refresh) => committedLoopStationStore.subscribe(refresh),
+        });
         fillCommandRegisteredPorts();
         fillCrdtDocumentRegisteredPorts();
         fillTransportRegisteredPorts();
