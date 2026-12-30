@@ -2,8 +2,9 @@ import { type FocusEvent, type MouseEvent, type PointerEvent, type ReactElement,
 
 import { cn } from '#/utils/Styles/cn';
 
-import { NOTICE_LAYER } from './dialogServiceLayer';
+import { DIALOG_SERVICE_LAYER, NOTICE_LAYER } from './dialogServiceLayer';
 import { NoticeRow } from './NoticeRow';
+import { useModalDialogOpen } from './useModalDialogOpen';
 import { useNoticeLift } from './useNoticeLift';
 import { useNotificationQueue } from './useNotificationQueue';
 
@@ -52,7 +53,8 @@ const NoticeToast = ({
 }: NoticeToastProps): ReactElement => {
     const toastRef = useRef<HTMLElement>(null);
     const returnFocusRef = useRef<HTMLElement | null>(null);
-    const liftedStyle = useNoticeLift(toastRef);
+    const dialogOpen = useModalDialogOpen();
+    const liftedStyle = useNoticeLift({ cardRef: toastRef, dialogOpen });
 
     const enter = (event: FocusEvent<HTMLElement>): void => {
         const from = event.relatedTarget;
@@ -86,8 +88,9 @@ const NoticeToast = ({
             className={cn(
                 'daw-floating-surface pointer-events-auto fixed right-3 bottom-[38px] max-h-[calc(100dvh-50px)] w-80 max-w-[calc(100vw-24px)] overflow-y-auto rounded-[6px]',
                 'transition-opacity duration-120 motion-reduce:transition-none starting:opacity-0',
-                'min-[680px]:[body:has([data-bottom-right-window])_&]:right-[338px]',
-                NOTICE_LAYER
+                // Under a dialog the shift would move the card onto its buttons, with nothing to measure it again.
+                !dialogOpen && 'min-[680px]:[body:has([data-bottom-right-window])_&]:right-[338px]',
+                dialogOpen ? NOTICE_LAYER : DIALOG_SERVICE_LAYER
             )}
             style={liftedStyle}
             onMouseDown={keepFocusOnPress}

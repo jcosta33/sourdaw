@@ -118,6 +118,25 @@ describe('NotificationToast over the foot of a dialog', () => {
         expect(toast.style.maxHeight).toBe('');
     });
 
+    it('takes the layer above the questions, and gives up its shift, only while a dialog is open', async () => {
+        const shift = 'min-[680px]:[body:has([data-bottom-right-window])_&]:right-[338px]';
+        const view = render(<ToastOverDialog open={false} />);
+        const toast = notifyFailure();
+        expect(toast).toHaveClass('z-[10000]', shift);
+        expect(toast).not.toHaveClass('z-[10001]');
+
+        view.rerender(<ToastOverDialog open />);
+        await settle();
+        expect(toast).toHaveClass('z-[10001]');
+        expect(toast).not.toHaveClass('z-[10000]');
+        expect(toast).not.toHaveClass(shift);
+
+        view.rerender(<ToastOverDialog open={false} />);
+        await settle();
+        expect(toast).toHaveClass('z-[10000]', shift);
+        expect(toast).not.toHaveClass('z-[10001]');
+    });
+
     it('lifts a card already shown when a dialog opens under it', async () => {
         const view = render(<ToastOverDialog open={false} />);
         const toast = notifyFailure();

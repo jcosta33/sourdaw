@@ -1,7 +1,7 @@
 import { type CSSProperties, type RefObject, useLayoutEffect, useState } from 'react';
 
 import { findNoticeLift, liftedNoticeStyle } from './noticeLift';
-import { DIALOG_CONTENT_SELECTOR, useModalDialogOpen } from './useModalDialogOpen';
+import { DIALOG_CONTENT_SELECTOR } from './useModalDialogOpen';
 
 const DIALOG_FOOT_SELECTOR = '[data-slot="dialog-footer"]';
 
@@ -52,9 +52,13 @@ function watchDialogFoot(card: HTMLElement, onLift: (lift: number | undefined) =
     };
 }
 
+type NoticeLiftOptions = {
+    cardRef: RefObject<HTMLElement | null>;
+    dialogOpen: boolean;
+};
+
 /** Where the notice card has to stand so as not to cover the foot of an open dialog. */
-export function useNoticeLift(cardRef: RefObject<HTMLElement | null>): CSSProperties | undefined {
-    const dialogOpen = useModalDialogOpen();
+export function useNoticeLift({ cardRef, dialogOpen }: NoticeLiftOptions): CSSProperties | undefined {
     const [lift, setLift] = useState<number>();
 
     useLayoutEffect(() => {
