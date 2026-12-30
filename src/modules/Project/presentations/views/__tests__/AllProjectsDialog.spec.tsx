@@ -79,6 +79,18 @@ describe('AllProjectsDialog', () => {
         expect(screen.getByText('999')).toBeInTheDocument();
         expect(screen.getByText('This stored project could not be read.')).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /delete/i })).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /Open Song/ })).toHaveAttribute('aria-current', 'true');
+        expect(screen.getByRole('button', { name: /Older Song/ })).not.toHaveAttribute('aria-current');
+    });
+
+    it('closes from the Close key', async () => {
+        const onClose = vi.fn();
+
+        render(<AllProjectsDialog open onClose={onClose} />);
+        expect(await screen.findByText('No stored projects found.')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+
+        expect(onClose).toHaveBeenCalledTimes(1);
     });
 
     it('shows an error alert and retries loading when storage fails', async () => {

@@ -1,10 +1,9 @@
 import { type ReactElement } from 'react';
 
-import { AlertTriangle, Clock, FolderOpen, Loader2 } from 'lucide-react';
+import { AlertTriangle, Loader2 } from 'lucide-react';
 
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
-import { cn } from '#/utils/Styles/cn';
 
 import type {
     ReadableStoredProjectEntry,
@@ -60,17 +59,20 @@ const isActiveEntry = (
 };
 
 const UnreadableStoredProjectRow = ({ entry }: { entry: UnreadableStoredProjectEntry }): ReactElement => (
-    <li className="flex items-start gap-3 rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2.5 text-left">
-        <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-400" aria-hidden="true" />
-        <div className="min-w-0 flex-1">
-            <Row gap={2} className="min-w-0">
-                <span className="truncate text-xs font-medium text-foreground">{entry.label}</span>
-                <span className="shrink-0 rounded-sm border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-amber-300">
-                    Unreadable
-                </span>
+    <li className="px-2 py-[7px]">
+        <Row gap={4}>
+            <span
+                className="min-w-0 flex-1 truncate text-[13px] leading-[18px] text-text-secondary"
+                title={entry.label}
+            >
+                {entry.label}
+            </span>
+            <Row as="span" gap={1.5} shrink={false} className="text-caption text-state-warning">
+                <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
+                Unreadable
             </Row>
-            <p className="mt-0.5 text-[10px] text-muted-foreground">This stored project could not be read.</p>
-        </div>
+        </Row>
+        <p className="text-caption leading-[15px] text-text-tertiary">This stored project could not be read.</p>
     </li>
 );
 
@@ -92,42 +94,40 @@ const ReadableStoredProjectRow = ({
     return (
         <li>
             <Button
-                variant="bare"
-                size="bare"
+                variant="row"
+                size="sm"
                 type="button"
                 disabled={openingKey !== null}
                 aria-busy={isOpening}
+                aria-current={isOpen ? 'true' : undefined}
                 onClick={() => onSelect(entry)}
-                className={cn(
-                    'flex w-full cursor-pointer items-center gap-3 rounded-md border border-border/70 bg-surface-base/40 px-3 py-2.5 text-left transition-colors',
-                    'hover:border-border hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
-                    'disabled:cursor-not-allowed disabled:opacity-60',
-                    isOpen ? 'border-lit/40 bg-lit/5' : ''
-                )}
             >
+                <span className="flex min-w-0 flex-1 items-baseline gap-2">
+                    <span className="truncate text-[13px] leading-7" title={entry.name}>{entry.name}</span>
+                    {isOpen ? <span className="shrink-0 text-caption">Open</span> : null}
+                </span>
                 {isOpening ? (
-                    <Loader2 className="size-4 shrink-0 animate-spin text-muted-foreground" aria-hidden="true" />
-                ) : (
-                    <FolderOpen className="size-4 shrink-0 text-[var(--color-accent-orange)]/80" aria-hidden="true" />
-                )}
-                <div className="min-w-0 flex-1">
-                    <Row gap={2} className="min-w-0">
-                        <span className="truncate text-xs font-medium text-foreground">{entry.name}</span>
-                        {isOpen ? (
-                            <span className="shrink-0 rounded-sm border border-lit/40 bg-lit/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-lit">
-                                Open
-                            </span>
-                        ) : null}
-                    </Row>
-                    <Row gap={1} className="mt-0.5 text-[10px] text-muted-foreground/70">
-                        <Clock className="size-2.5 shrink-0" aria-hidden="true" />
-                        <span>{formatRelativeTime(entry.updatedAt)}</span>
-                    </Row>
-                </div>
+                    <Loader2 className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                ) : null}
+                <span className="shrink-0 text-caption whitespace-nowrap text-text-tertiary">
+                    {formatRelativeTime(entry.updatedAt)}
+                </span>
             </Button>
         </li>
     );
 };
+
+const StoredProjectsError = ({ message, onRetry }: { message: string; onRetry: () => void }): ReactElement => (
+    <Stack align="start" gap={3} role="alert">
+        <Row align="start" gap={2} className="text-dense leading-4 text-state-danger">
+            <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+            <span>{message}</span>
+        </Row>
+        <Button variant="default" size="sm" type="button" onClick={onRetry}>
+            Retry
+        </Button>
+    </Stack>
+);
 
 export const StoredProjectsList = ({
     entries,
@@ -142,50 +142,31 @@ export const StoredProjectsList = ({
     if (loading) {
         return (
             <Row
-                justify="center"
                 gap={2}
                 role="status"
                 aria-live="polite"
                 aria-busy="true"
-                className="py-10 text-xs text-muted-foreground"
+                className="min-h-8 text-caption text-text-tertiary"
             >
-                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                <Loader2 className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
                 <span>Loading stored projects…</span>
             </Row>
         );
     }
 
     if (error !== null) {
-        return (
-            <Stack
-                align="center"
-                gap={3}
-                role="alert"
-                className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-6 text-center"
-            >
-                <Row gap={2} className="text-xs text-destructive">
-                    <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
-                    <span>{error}</span>
-                </Row>
-                <Button variant="default" size="sm" type="button" onClick={onRetry}>
-                    Retry
-                </Button>
-            </Stack>
-        );
+        return <StoredProjectsError message={error} onRetry={onRetry} />;
     }
 
     if (entries.length === 0) {
-        return (
-            <div className="rounded-md border border-border/60 bg-surface-base/40 px-4 py-10 text-center text-xs text-muted-foreground">
-                No stored projects found.
-            </div>
-        );
+        return <p className="text-caption leading-8 text-text-tertiary">No stored projects found.</p>;
     }
 
+    // The rows' own side padding hangs outside the column, so their text shares its left edge.
     return (
         <ul
             aria-label="All stored projects"
-            className="max-h-[60vh] space-y-1.5 overflow-y-auto overscroll-contain pr-1"
+            className="-mx-2 flex max-h-[60vh] min-h-0 flex-col overflow-y-auto overscroll-contain"
         >
             {entries.map((entry) =>
                 entry.status === 'unreadable' ? (
