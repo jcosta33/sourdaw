@@ -195,6 +195,7 @@ describe('master Proof target playback', () => {
         await vi.waitFor(() => {
             expect(transportStore.value?.isPlaying).toBe(true);
             expect(playheadClockRef.generation).toBeGreaterThan(generation);
+            expect(playheadClockRef.hold).toBeNull();
         });
         expect(engine.getTrackStrip('master-track')).toBe(strip);
         expect(strip.deviceNodes).toHaveLength(nodes.length);
