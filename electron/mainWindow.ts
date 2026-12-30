@@ -5,17 +5,17 @@ import { BrowserWindow, type BrowserWindowConstructorOptions } from 'electron';
 import { WINDOW_HIDDEN_CHANGED_CHANNEL, WINDOW_MAXIMIZED_CHANGED_CHANNEL } from './channels.js';
 import { bindMainWindowOwnerTeardown, notifyCurrentWindowDestroying } from './mainWindowTeardown.js';
 import { APP_TITLE, resolveContentRoots, type ContentRoots } from './protocol.js';
-import { completeMacCloseAfterSessionQuiesce, type createRendererSessionQuiescer } from './rendererSessionQuiescer.js';
 import { isRendererReplacingNavigation, type createRendererSessionLifecycle } from './rendererSessionLifecycle.js';
+import { completeMacCloseAfterSessionQuiesce, type createRendererSessionQuiescer } from './rendererSessionQuiescer.js';
 import { requestApprovedWindowClose } from './shellComposition.js';
 import { systemTimers } from './timers.js';
-import { attachWebContentsPolicy } from './windowContentPolicy.js';
 import { getWindowChromeOptions } from './windowChrome.js';
+import { attachWebContentsPolicy } from './windowContentPolicy.js';
 import { reportWindowVisibility } from './windowVisibility.js';
 
 import type { createHostedPluginDocument } from './hostedPluginDocument.js';
-import type { createNativeMenuActionDispatcher } from './nativeMenuActionDispatcher.js';
 import type { NativeHost } from './native.js';
+import type { createNativeMenuActionDispatcher } from './nativeMenuActionDispatcher.js';
 import type { PluginWindowHost } from './pluginGui.js';
 import type { createWindowCloseCoordinator } from './windowCloseCoordinator.js';
 

@@ -1,11 +1,11 @@
 import { isApprovedRendererTerminal } from './mainWindowTeardown.js';
 
-import type { BrowserWindow } from 'electron';
 import type { RendererSessionQuiesceOutcome } from './channels.js';
 import type { createRendererSessionLifecycle } from './rendererSessionLifecycle.js';
 import type { createRendererSessionQuiescer } from './rendererSessionQuiescer.js';
 import type { QuitPreparationOutcome } from './shutdown.js';
 import type { createWindowCloseCoordinator } from './windowCloseCoordinator.js';
+import type { BrowserWindow } from 'electron';
 
 type QuiesceApprovedMainWindowInput = {
     readonly getWindow: () => BrowserWindow | undefined;
