@@ -308,36 +308,64 @@ describe('stock sidechain target device removal', () => {
         expectState(originalDevices.filter((device) => device.id !== deviceId), routes);
     });
 
-    it('refuses Redo when a peer replaces the restored compressor under the same device id', async () => {
-        const originalDevices = await seedStockRoutes();
-        await executeRemoveDeviceAction(removedDeviceId);
-        await undo();
-        expectState(originalDevices, routes);
-        const future = structuredClone(undoStore.value?.future);
-        const peerDevices = originalDevices.map((device) => {
-            if (device.id !== removedDeviceId) {
-                return device;
-            }
-            return { ...device, parameterValues: { ...device.parameterValues, threshold: -33 } };
-        });
-        mutateCrdtDoc<Root>({
-            id: 'root',
-            changeFn: (document) => {
-                const target = document.tracks.tracks.find((track) => track.id === targetTrackId);
-                const replacement = peerDevices.find((device) => device.id === removedDeviceId);
-                if (!target || !replacement) {
-                    throw new Error('Expected the peer replacement target');
+    it.each(['builtin-sidechain-compressor', 'builtin-gain'])(
+        'refuses Redo when a peer replaces the restored compressor with %s under the same device id',
+        async (replacementType) => {
+            const originalDevices = await seedStockRoutes();
+            let replacementTemplate = originalDevices[0]!;
+            if (replacementType === 'builtin-gain') {
+                await executeAppAction({
+                    type: 'addDevice',
+                    payload: { trackId: 'stock-key-retain', deviceId: 'peer-gain-template', deviceType: 'builtin-gain' },
+                });
+                const template = trackStore.value?.tracks
+                    .find((track) => track.id === 'stock-key-retain')
+                    ?.devices.find((device) => device.id === 'peer-gain-template');
+                if (!template) {
+                    throw new Error('Expected the registered ordinary gain device fixture');
                 }
-                const index = target.devices.findIndex((device) => device.id === removedDeviceId);
-                expect(index).toBeGreaterThanOrEqual(0);
-                target.devices[index] = replacement;
-            },
-        });
-        reprojectFromDocument();
-        expectState(peerDevices, routes);
+                replacementTemplate = structuredClone(template);
+            }
+            await executeRemoveDeviceAction(removedDeviceId);
+            await undo();
+            expectState(originalDevices, routes);
+            const future = structuredClone(undoStore.value?.future);
+            const peerDevices = originalDevices.map((device) => {
+                if (device.id !== removedDeviceId) {
+                    return device;
+                }
+                if (replacementType === 'builtin-gain') {
+                    return { ...replacementTemplate, id: removedDeviceId };
+                }
+                return { ...device, parameterValues: { ...device.parameterValues, threshold: -33 } };
+            });
+            const peerRoutes = routes.filter(
+                (route) => replacementType !== 'builtin-gain' || route.targetDeviceId !== removedDeviceId
+            );
+            mutateCrdtDoc<Root>({
+                id: 'root',
+                changeFn: (document) => {
+                    const target = document.tracks.tracks.find((track) => track.id === targetTrackId);
+                    const replacement = peerDevices.find((device) => device.id === removedDeviceId);
+                    if (!target || !replacement) {
+                        throw new Error('Expected the peer replacement target');
+                    }
+                    const index = target.devices.findIndex((device) => device.id === removedDeviceId);
+                    expect(index).toBeGreaterThanOrEqual(0);
+                    target.devices[index] = replacement;
+                    if (replacementType === 'builtin-gain') {
+                        document.sidechainRoutes.routes = document.sidechainRoutes.routes.filter(
+                            (route) => route.targetDeviceId !== removedDeviceId
+                        );
+                    }
+                },
+            });
+            reprojectFromDocument();
+            expectState(peerDevices, peerRoutes);
 
-        await redo({ stepOverConflicts: false });
-        expectState(peerDevices, routes);
-        expect(undoStore.value?.future).toEqual(future);
-    });
+            await redo({ stepOverConflicts: false });
+            expectState(peerDevices, peerRoutes);
+            expect(undoStore.value?.future).toEqual(future);
+        }
+    );
 });
