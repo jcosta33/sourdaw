@@ -122,6 +122,15 @@ import { initBacteriaModAssignmentsPersistence } from '../../../useCases/initBac
 import { resetBacteriaForProject } from '../../../useCases/resetBacteriaForProject';
 import { BacteriaPanel } from '../BacteriaPanel';
 
+/** Renders, then opens the tab that holds the morph pad and its snapshot keys on every panel. */
+function renderOnMotion(panels: Parameters<typeof render>[0]): ReturnType<typeof render> {
+    const view = render(panels);
+    for (const motion of view.getAllByRole('tab', { name: 'Motion' })) {
+        fireEvent.click(motion);
+    }
+    return view;
+}
+
 const TRACK = 'guitar';
 const DEVICE = 'bacteria-guitar';
 const SENTINEL = 'bacteria-sentinel';
@@ -283,7 +292,7 @@ describe('Bacteria snapshot persistence round-trip', () => {
     });
 
     it('persists all four captured morph snapshots through JSON export/import and drives fresh XY interpolation', async () => {
-        const { container } = render(<BacteriaPanel deviceId={DEVICE} />);
+        const { container } = renderOnMotion(<BacteriaPanel deviceId={DEVICE} />);
 
         const cornerStates = [
             { corner: 'A', mix: 0.1, drive: 10, cutoff: 1000 },
@@ -336,7 +345,7 @@ describe('Bacteria snapshot persistence round-trip', () => {
         scalar.mockClear();
         persistSpy.mockClear();
 
-        render(
+        renderOnMotion(
             <>
                 <div data-testid="panel-device">
                     <BacteriaPanel deviceId={DEVICE} />
@@ -410,7 +419,7 @@ describe('Bacteria snapshot persistence round-trip', () => {
         const parsed: unknown = JSON.parse(serialized);
 
         expect(await applyImportedProjectData({ data: parsed, outgoingProject: 'discard' })).toBe(true);
-        const { container } = render(<BacteriaPanel deviceId={DEVICE} />);
+        const { container } = renderOnMotion(<BacteriaPanel deviceId={DEVICE} />);
 
         for (const corner of CORNERS) {
             expectCaptureUnpopulated(container, corner);
@@ -425,7 +434,7 @@ describe('Bacteria snapshot persistence round-trip', () => {
     });
 
     it('preserves captured snapshots in CRDT deviceState and store across factory preset, Undo, and Redo', async () => {
-        const { container } = render(<BacteriaPanel deviceId={DEVICE} />);
+        const { container } = renderOnMotion(<BacteriaPanel deviceId={DEVICE} />);
 
         act(() => {
             setBacteriaParamWithAudio(DEVICE, 'mix', 0.22);
@@ -462,7 +471,7 @@ describe('Bacteria snapshot persistence round-trip', () => {
     });
 
     it('preserves a later snapshot capture across factory preset Undo and Redo', async () => {
-        const { container } = render(<BacteriaPanel deviceId={DEVICE} />);
+        const { container } = renderOnMotion(<BacteriaPanel deviceId={DEVICE} />);
 
         await act(async () => {
             await selectBacteriaFactoryPreset(DEVICE, BITCRUSH);
@@ -564,7 +573,7 @@ describe('Bacteria snapshot persistence round-trip', () => {
             );
         });
 
-        const { container } = render(<BacteriaPanel deviceId={ADDED_DEVICE} />);
+        const { container } = renderOnMotion(<BacteriaPanel deviceId={ADDED_DEVICE} />);
         act(() => {
             setBacteriaParamWithAudio(ADDED_DEVICE, 'mix', 0.22);
             flushRaf();
@@ -638,7 +647,7 @@ describe('Bacteria snapshot persistence round-trip', () => {
         expect(await applyImportedProjectData({ data: parsed, outgoingProject: 'discard' })).toBe(true);
         expect(bacteriaStore.value).toEqual({});
 
-        const { container } = render(<BacteriaPanel deviceId={DEVICE} />);
+        const { container } = renderOnMotion(<BacteriaPanel deviceId={DEVICE} />);
         expectCapturePopulated(container, 'A');
         expectCaptureUnpopulated(container, 'B');
         expectCaptureUnpopulated(container, 'C');
@@ -700,7 +709,7 @@ describe('Bacteria snapshot persistence round-trip', () => {
     it('projects external deviceState snapshot updates into a mounted panel even when parameterValues keeps the same reference', () => {
         seedBacteriaTrack([device(DEVICE, { mix: 0.5, band0_drive: 25 }), device(SENTINEL, { mix: 0.42 })]);
 
-        const { container } = render(<BacteriaPanel deviceId={DEVICE} />);
+        const { container } = renderOnMotion(<BacteriaPanel deviceId={DEVICE} />);
         expectCaptureUnpopulated(container, 'A');
 
         const savedSnapshots: BacteriaSnapshot[] = [
@@ -777,7 +786,7 @@ describe('Bacteria snapshot persistence round-trip', () => {
     it.each(['capture-first', 'preset-first'] as const)(
         'applies Bitcrush Cascade when a snapshot capture races the factory preset (%s)',
         async (order) => {
-            render(<BacteriaPanel deviceId={DEVICE} />);
+            renderOnMotion(<BacteriaPanel deviceId={DEVICE} />);
 
             await act(async () => {
                 if (order === 'capture-first') {
@@ -801,7 +810,7 @@ describe('Bacteria snapshot persistence round-trip', () => {
     );
 
     it('advances the hydrated baseline for a snapshot commit that lands after the panel unmounted', async () => {
-        const view = render(<BacteriaPanel deviceId={DEVICE} />);
+        const view = renderOnMotion(<BacteriaPanel deviceId={DEVICE} />);
         view.unmount();
         act(() => {
             setBacteriaParamWithAudio(DEVICE, 'mix', 0.25);
@@ -897,7 +906,7 @@ describe('Bacteria snapshot persistence round-trip', () => {
             device(SENTINEL, { mix: 0.42 }),
         ]);
 
-        const view = render(<BacteriaPanel deviceId={DEVICE} />);
+        const view = renderOnMotion(<BacteriaPanel deviceId={DEVICE} />);
         await waitFor(() => expect(bacteriaStore.value?.[DEVICE]?.patch.snapshots).toEqual(saved));
         view.unmount();
 
@@ -946,7 +955,7 @@ describe('Bacteria snapshot persistence round-trip', () => {
             device(SENTINEL, { mix: 0.42 }),
         ]);
 
-        const view = render(<BacteriaPanel deviceId={DEVICE} />);
+        const view = renderOnMotion(<BacteriaPanel deviceId={DEVICE} />);
         await waitFor(() => expect(bacteriaStore.value?.[DEVICE]?.patch.snapshots).toEqual(saved));
         view.unmount();
 

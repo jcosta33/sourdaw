@@ -7,18 +7,27 @@
  * edge, so it scrolls out of view with the clip rather than staying pinned to the viewport.
  */
 
-const LABEL_FONT_STACK = '-apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif';
+import { canvasFont } from '#/utils/UI/canvasFont';
 
-/** Font of the clip name and of the lane, folder and take text, in Canvas 2D shorthand. */
-export const CLIP_LABEL_FONT = `500 11px ${LABEL_FONT_STACK}`;
+/**
+ * Font of the clip name and of the lane, folder and take text, in Canvas 2D shorthand. Read when
+ * drawing, not when this module loads, so it follows the stylesheet's family.
+ */
+export function getClipLabelFont(): string {
+    return canvasFont({ family: 'sans', sizePx: 11 });
+}
 
-export const GENERATING_LABEL_FONT = `italic ${CLIP_LABEL_FONT}`;
+/** Font of the label on a clip still being generated, italic to set it apart from a clip's name. */
+export function getGeneratingLabelFont(): string {
+    return canvasFont({ family: 'sans', sizePx: 11, italic: true });
+}
 
 const ELLIPSIS = '\u2026';
 const RIGHT_TO_LEFT_MARK = '\u200F';
 const RIGHT_TO_LEFT_LETTER =
     /[\p{Script=Adlam}\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Nko}\p{Script=Syriac}\p{Script=Thaana}]/u;
 const FIRST_LETTER = /\p{L}/u;
+const LETTER_OR_NUMBER = /[\p{L}\p{N}]/u;
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 /** How far under a whole pixel a width may fall, from arithmetic on beats, and still count as it. */
 const WIDTH_NOISE_CSS_PX = 1e-6;
@@ -55,8 +64,12 @@ function truncate(context: TextMeasurer, text: string, maxWidthCssPx: number): s
             overflows = middle;
         }
     }
-    const fitted = characters.slice(0, fits).join('').trimEnd() + ellipsis;
-    return context.measureText(fitted).width <= maxWidthCssPx ? fitted : '';
+    const head = characters.slice(0, fits).join('').trimEnd();
+    // A lone ellipsis, or one after a mark such as the linked-clip sign, names nothing.
+    if (head === '' || (LETTER_OR_NUMBER.test(text) && !LETTER_OR_NUMBER.test(head))) {
+        return '';
+    }
+    return head + ellipsis;
 }
 
 /**
@@ -92,6 +105,12 @@ export function measureFittedLabel(context: TextMeasurer, text: string): number 
         fittedWidths.set(key, width);
     }
     return width;
+}
+
+/** Forgets every fitted name and width: a font that loads keeps the shorthand they are stored under. */
+export function clearFittedLabels(): void {
+    fittedLabels.clear();
+    fittedWidths.clear();
 }
 
 /** Horizontal gap between the clip's left edge and the first glyph, in CSS px. */

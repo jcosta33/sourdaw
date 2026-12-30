@@ -12,6 +12,9 @@ import { FADER_MAX_GAIN, formatGainDb } from '#/utils/audioLevelLaw';
 
 import { DevicePanelGallery } from './ControlGalleryDevicePanel';
 import { GallerySection } from './ControlGallerySection';
+import { SidebarControlGallery } from './ControlGallerySidebar';
+import { SWATCHES } from './controlGallerySwatches';
+import { ValueReadoutGallery } from './ControlGalleryValueReadouts';
 import { DawCompactCheckbox } from './DawCompactCheckbox';
 import { DawDisplaySurface } from './DawDisplaySurface';
 import { DawKeySlot } from './DawKeySlot';
@@ -59,19 +62,13 @@ const LED_TONES = [
     'sage',
     'copper',
 ] as const;
-const KNOB_SIZES = ['sm', 'md', 'lg', 'xl', 'panel-xs', 'panel-sm', 'panel', 'panel-lg'] as const;
+const KNOB_SIZES = ['sm', 'md', 'lg', 'xl', 'panel-xs', 'panel-sm', 'panel', 'panel-lg', 'card'] as const;
 // Only the knob takes the device colours, so they stay out of the tones the chips share.
 const DEVICE_KNOB_TONES = ['gluten', 'fermenter', 'toaster'] as const;
 const PRESET_NAMES = ['Drum Bus', 'Vocal Glue', 'A preset with a name far too long for the slot'] as const;
 const BUTTON_VARIANTS = ['default', 'primary', 'ghost', 'destructive', 'ghost-danger', 'link'] as const;
 const BUTTON_SIZES = ['xs', 'sm', 'bar', 'default', 'panel-sm', 'panel'] as const;
 const SLOT_CHOICES = ['Left', 'Centre', 'Right'] as const;
-const SWATCHES = [
-    { value: 'var(--color-text-primary)', label: 'Text colour' },
-    { value: 'var(--color-bg-app)', label: 'App colour' },
-    { value: 'var(--color-accent-amber)', label: 'Amber' },
-    { value: 'var(--color-accent-indigo)', label: 'Indigo' },
-] as const;
 const ICON_SIZES = [
     'icon-xs',
     'icon-sm',
@@ -497,6 +494,7 @@ function ReadoutGallery(): ReactElement {
         <GallerySection title="Readout">
             <ValueField value={value} onChange={setValue} unit=" ms" label="Delay" />
             <ValueField value={3} onChange={() => {}} readOnly ariaLabel="Gallery read-only value" />
+            <ValueReadoutGallery />
             <MixerStripValue>-6.0 dB</MixerStripValue>
             <MixerStripValue size="sm">-12.0</MixerStripValue>
             {LED_TONES.map((tone) => (
@@ -609,6 +607,7 @@ export function ControlGallery({ tokenCss = tokenSource }: { tokenCss?: string }
                 <RowGallery />
                 <InlineInputGallery />
                 <SwatchGallery />
+                <SidebarControlGallery />
                 <LatchGallery />
                 <ChipGallery />
                 <SwitchGallery />

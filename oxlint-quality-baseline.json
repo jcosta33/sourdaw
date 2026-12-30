@@ -985,17 +985,6 @@
             "count": 1
         }
     },
-    "src/components/daw/ValueField.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-silent-catch": {
-            "count": 1
-        }
-    },
     "src/components/daw/__tests__/Fader.spec.tsx": {
         "vitest/expect-expect": {
             "count": 1
@@ -15151,11 +15140,6 @@
     "tests/e2e/audioToMidiCommitAcceptance.spec.ts": {
         "sourdaw-craft/no-external-data-assertion": {
             "count": 1
-        }
-    },
-    "tests/e2e/bacteriaCulturesSearchTestId.spec.ts": {
-        "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 2
         }
     },
     "tests/e2e/browserAndDeviceDeep.spec.ts": {
