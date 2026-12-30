@@ -269,6 +269,7 @@ export function buildTimelineRenderModel(
         const trackHeightScale = getTimelineTrackHeightScale(trackHeightMode);
         const automationRows = projectInlineAutomationLanes(visibleTracks, automation);
         const trackHeightPreview = viewState?.trackHeightPreview;
+        const ghosts = (trackState?.ghostClips ?? []).concat(pendingAudioClip?.clip ?? []);
 
         const mappedTracks: TrackRenderModel[] = visibleTracks.map((track, index) => {
             const baseHeight = getTimelineTrackHeight(track, trackHeightScale, trackHeightPreview);
@@ -332,12 +333,7 @@ export function buildTimelineRenderModel(
                 };
             });
 
-            // E1: Add ghost clips for this track
-            const ghosts = (trackState?.ghostClips ?? []).filter((gain) => gain.trackId === track.id);
-            if (pendingAudioClip?.clip.trackId === track.id) {
-                ghosts.push(pendingAudioClip.clip);
-            }
-            for (const ghost of ghosts) {
+            for (const ghost of ghosts.filter((clip) => clip.trackId === track.id)) {
                 const warpClipId = ghost.id === pendingAudioClip?.clip.id ? pendingAudioClip.sourceClipId : ghost.id;
                 mappedClips.push({
                     id: ghost.id,
