@@ -3681,9 +3681,8 @@ describe('createWebGpuRenderer frame composition', () => {
 
             const { rects } = await render([{ ...track_of('t', 0, clips), height: 64 }], 160);
 
-            // Each stack's frontier is below 1024 (428, 503 and 745); their exact union is 1535.
-            // Before the global cap, the chosen fill was rgb(91, 147, 204).
-            expect(rects_in(rects, parseCssColor('rgb(94, 149, 205)')!, 0.65)).toHaveLength(1);
+            // The per-stack frontiers total 1676, above the accumulated cap; the capped boxes emit this fill.
+            expect(rects_in(rects, parseCssColor('rgb(97, 151, 206)')!, 0.65)).toHaveLength(1);
         });
 
         // Takes 1 and 2 of three each veil the strip down to the take below, as wide as their own box,

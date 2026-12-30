@@ -825,6 +825,31 @@ function expectDeepTakeNamesAndOutlines(
     return { take: chosen, nameOnly, frontier: frontier.length };
 }
 
+/** A chosen take over every exact per-stack name frontier and lane, plain and under comp. */
+function multiStackNameContrasts(
+    palette: TimelinePalette,
+    trackColor: string,
+    stacks: readonly (readonly string[])[]
+): {
+    frontiers: number[];
+    minNameContrast: number;
+    minNameContrastUnderComp: number;
+} {
+    const lanes = [palette.lane.rgba, palette.folderRow.rgba, palette.folderLane.rgba];
+    const frontiers = stacks.map((stack) => stackNameFrontier(palette, stack));
+    const grounds = [...frontiers.flat(), ...lanes];
+    const take = palette.takeInk(trackColor, stacks, true);
+    const name = palette[TAKE_NAME_INK].rgba;
+    const comp = (color: Rgba): Rgba => over(palette.comp.rgba, COMP_REGION_ALPHA, color);
+    const behind = grounds.map((ground) => over(emittedFill(take.fill.rgba), take.fillAlpha, ground));
+
+    return {
+        frontiers: frontiers.map((frontier) => frontier.length),
+        minNameContrast: Math.min(...behind.map((ground) => contrast(name, ground))),
+        minNameContrastUnderComp: Math.min(...behind.map((ground) => contrast(name, comp(ground)))),
+    };
+}
+
 describe('take names in the light theme', () => {
     beforeEach(() => applyTheme('light'));
 
@@ -1594,6 +1619,71 @@ describe('deep custom stacks beyond the name-ground cap in the dark theme', () =
         expect(channels(take.fill.rgba)).toEqual(channels(exactNameOnly));
         expect(contrast(name, behind)).toBeGreaterThanOrEqual(4.5);
         expect(contrast(name, tinted)).toBeGreaterThanOrEqual(4.5);
+    });
+});
+
+describe('take names over multiple deep stacks beyond the accumulated cap in the light theme', () => {
+    beforeEach(() => applyTheme('light'));
+
+    it('reads the chosen name over every ground of two 8-deep hex stacks', () => {
+        const palette = readTimelinePalette();
+        const stacks = [
+            ['#2d16b1', '#e068d2', '#46cede', '#3d6222', '#0b6eaf', '#cfe45e', '#6d0a76', '#224135'],
+            ['#3d4391', '#f67f15', '#f7e85b', '#e3ddf8', '#2bb8fa', '#41156d', '#71f691', '#d6f384'],
+        ];
+
+        const checked = multiStackNameContrasts(palette, '#ef4444', stacks);
+
+        // The per-stack frontiers total 1537, above the 1024 accumulated budget.
+        expect(checked.frontiers).toEqual([877, 660]);
+        expect(checked.frontiers.reduce((total, count) => total + count, 0)).toBe(1537);
+        expect(checked.minNameContrast).toBeGreaterThanOrEqual(4.5);
+        expect(checked.minNameContrastUnderComp).toBeGreaterThanOrEqual(4.5);
+    });
+
+    it('reads the chosen name over every ground when the fourth stack crosses the cap', () => {
+        const palette = readTimelinePalette();
+        const stacks = [
+            [
+                'oklch(0.60 0.25 300)',
+                'oklch(0.65 0.20 10)',
+                'oklch(0.88 0.10 230)',
+                'oklch(0.85 0.12 50)',
+                'oklch(0.90 0.15 320)',
+                'oklch(0.90 0.15 165)',
+                'oklch(0.85 0.12 50)',
+                'oklch(0.95 0.05 180)',
+            ],
+            [
+                'oklch(0.88 0.10 230)',
+                'oklch(0.90 0.15 90)',
+                'oklch(0.50 0.20 100)',
+                'oklch(0.75 0.18 260)',
+                'oklch(0.85 0.12 50)',
+                'oklch(0.55 0.22 200)',
+                'oklch(0.75 0.18 260)',
+                'oklch(0.90 0.15 165)',
+            ],
+            [
+                'oklch(0.39 0.07 110)',
+                'oklch(0.42 0.07 250)',
+                'oklch(0.38 0.08 30)',
+                'oklch(0.38 0.09 20)',
+                'oklch(0.40 0.06 340)',
+                'oklch(0.38 0.09 0)',
+                'oklch(0.40 0.07 0)',
+                'oklch(0.40 0.08 70)',
+            ],
+            Array.from({ length: 8 }, () => '#ffffff'),
+        ];
+
+        const checked = multiStackNameContrasts(palette, '#336699', stacks);
+
+        // The per-stack frontiers total 1025; the fourth stack's first clip crosses the budget.
+        expect(checked.frontiers).toEqual([428, 503, 93, 1]);
+        expect(checked.frontiers.reduce((total, count) => total + count, 0)).toBe(1025);
+        expect(checked.minNameContrast).toBeGreaterThanOrEqual(4.5);
+        expect(checked.minNameContrastUnderComp).toBeGreaterThanOrEqual(4.5);
     });
 });
 

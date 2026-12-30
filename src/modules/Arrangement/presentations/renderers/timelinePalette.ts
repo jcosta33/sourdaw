@@ -450,10 +450,11 @@ type TakeGrounds =
     | { boxed: true; bodies: GroundBox; all: GroundBox; underName: Grounds };
 
 /**
- * Every ground the names of the stacks read over. Exact Pareto frontiers are kept up to the cap;
- * past it, a covering box continues through the clips above the cap and covers them all. Above the
- * cap the existing name-only fill is approximated conservatively; the outline and comp-tint
- * guarantees still hold, and the cap adds no other fill movement.
+ * Every ground the names of the stacks read over. Exact per-stack frontiers are kept while their
+ * accumulated length is within the cap; past it, completed stacks keep their boxes and the current
+ * stack's box continues through its remaining clips. The name-only fill is approximated
+ * conservatively above the cap; the outline and comp-tint guarantees still hold, and the cap adds
+ * no other fill movement.
  */
 function takeNameGrounds(stacks: ClipStacks, sources: TakeSources): Grounds {
     const lightName = hasLightName(sources.tokens);
@@ -464,12 +465,13 @@ function takeNameGrounds(stacks: ClipStacks, sources: TakeSources): Grounds {
         for (const [index, color] of stack.entries()) {
             all = hardestGrounds(composePaints(all, clipPaints(color, index, true, sources), false), lightName);
             if (all.length + names.length > MAX_NAME_GROUNDS) {
-                let box = boundsOfPoints(names.concat(all));
+                let box = boundsOfPoints(all);
                 for (const [offset, rest] of stack.slice(index + 1).entries()) {
                     const paints = clipPaints(rest, index + 1 + offset, true, sources);
                     box = boundsOfPoints(composePaints(corners(box), paints, false));
                 }
-                boxes.push(box);
+                // Completed stacks keep their own box; the current stack's later clips apply only to its box.
+                boxes.push(box, boundsOfPoints(names));
                 all = names = [];
                 break;
             }

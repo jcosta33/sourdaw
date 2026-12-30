@@ -941,9 +941,8 @@ describe('createCanvasRenderer', () => {
             })
         );
 
-        // Each stack's frontier is below 1024 (428, 503 and 745); their exact union is 1535.
-        // Before the global cap, the chosen fill was rgb(91, 147, 204).
-        expect(fills.find((fill) => fill.h === 15)).toEqual({ ink: 'rgb(94, 149, 205)', alpha: 0.65 });
+        // The per-stack frontiers total 1676, above the accumulated cap; the capped boxes emit this fill.
+        expect(fills.find((fill) => fill.h === 15)).toMatchObject({ ink: 'rgb(97, 151, 206)', alpha: 0.65 });
     });
 
     it('lays a take on whole device pixels after the scroll, where WebGPU lays it', () => {
