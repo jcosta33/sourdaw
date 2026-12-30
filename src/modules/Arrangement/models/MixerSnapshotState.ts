@@ -35,7 +35,7 @@ function readSnapshot(value: unknown): MixerSnapshot | null {
         return null;
     }
     const channels = value.channels.map(readChannel);
-    if (channels.some((channel) => channel === null)) {
+    if (channels.includes(null)) {
         return null;
     }
     return {

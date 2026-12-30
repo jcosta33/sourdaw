@@ -4,12 +4,9 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import {
-    resolveTrustedExecutable,
-    resolveTrustedLauncherBinding,
-    trustedDependencyGraphs,
-    trustedSnapshotRunsDetached,
-} from '../trustedGithubWriteBootstrap.ts';
+import { trustedDependencyGraphs } from '../trusted-github/command-closures.ts';
+import { trustedSnapshotRunsDetached } from '../trusted-github/snapshot-runner.ts';
+import { resolveTrustedExecutable, resolveTrustedLauncherBinding } from '../trustedGithubWriteBootstrap.ts';
 
 import {
     invokeNativeRetirement,

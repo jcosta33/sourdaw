@@ -5,7 +5,7 @@ import { getSessionLauncherHandlers } from '../getSessionLauncherHandlers';
 describe('getSessionLauncherHandlers', () => {
     it('returns a fresh map containing every session-launcher command handler', () => {
         const map = getSessionLauncherHandlers();
-        for (const key of ['toggleLoopRecord', 'triggerScene'] as const) {
+        for (const key of ['editLoopStationSlot', 'toggleLoopRecord', 'triggerScene'] as const) {
             expect(map[key]).toBeDefined();
             expect(map[key].execute).toBeDefined();
         }

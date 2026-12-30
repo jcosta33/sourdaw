@@ -54,6 +54,11 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
         findActiveVcaTrack: vi.fn(),
         getHeldClips: actual.getHeldClips,
         sanitizeTrackSnapshot: actual.sanitizeTrackSnapshot,
+        readSoloWithheldPadTrackIds: () => new Set<string>(),
+        readSoloPadWithholding: () => ({
+            withheldPadTrackIds: new Set<string>(),
+            withheldPadHostTrackIds: new Set<string>(),
+        }),
         isFrozenTrackRefusingRecording: actual.isFrozenTrackRefusingRecording,
         addWarpMarker: actual.addWarpMarker,
         readMusicalRange: actual.readMusicalRange,
@@ -178,6 +183,8 @@ const scheduleClickSpy = vi.hoisted(() => vi.fn<(time: number, isAccent: boolean
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        engineParameterAdmissionRegistry: actual.engineParameterAdmissionRegistry,
+        readSoloWithheldPadIndexes: actual.readSoloWithheldPadIndexes,
         isBuiltinSynthDevice: actual.isBuiltinSynthDevice,
         findPadOutputHost: actual.findPadOutputHost,
         hostsStoredControllers: actual.hostsStoredControllers,

@@ -20,7 +20,9 @@ import { DawSwatchButton } from '#/components/daw/DawSwatchButton';
 import { SIGNAL_TINT_CLASS, SIGNAL_TOP_LINE_CLASS, signalColorStyle } from '#/components/daw/signalTintStyle';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
+import { focusLandmarkIfUnfocused } from '#/components/ui/dialog';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
+import { logger } from '#/infra/logger/appLogger';
 import { useStore } from '#/infra/store/useStore';
 import { scratchPadStore } from '#/modules/Arrangement/stores';
 import { executeUserAppAction } from '#/modules/Command/useCases';
@@ -80,6 +82,11 @@ export const ScratchPadView = ({
     const [editing, setEditing] = useState<EditingState>(null);
     const menuRef = useRef<HTMLDivElement>(null);
     const inputRef = useRef<HTMLInputElement>(null);
+    const skipRenameBlurRef = useRef(false);
+    const captureButtonRef = useRef<HTMLButtonElement>(null);
+    const clearButtonRef = useRef<HTMLButtonElement>(null);
+    const clearRequestedRef = useRef(false);
+    const closeRequestedRef = useRef(false);
 
     const editingSectionId = editing?.sectionId;
     useEffect(() => {
@@ -88,6 +95,29 @@ export const ScratchPadView = ({
             inputRef.current.select();
         }
     }, [editingSectionId]);
+
+    useEffect(() => {
+        if (sections.length > 0) {
+            return;
+        }
+        if (!clearRequestedRef.current) {
+            return;
+        }
+        clearRequestedRef.current = false;
+        const active = document.activeElement;
+        if (active !== null && active !== document.body && active.isConnected) {
+            return;
+        }
+        captureButtonRef.current?.focus({ preventScroll: true });
+    }, [sections.length]);
+
+    useEffect(() => {
+        return () => {
+            if (closeRequestedRef.current) {
+                focusLandmarkIfUnfocused();
+            }
+        };
+    }, []);
 
     useContextMenuDismiss(menuRef, () => setContextMenu({ kind: 'none' }));
 
@@ -111,6 +141,26 @@ export const ScratchPadView = ({
         setEditing(null);
     };
 
+    const focusRenamedSection = (): void => {
+        inputRef.current?.closest<HTMLElement>('[data-scratch-pad-section]')?.focus({ preventScroll: true });
+    };
+
+    const requestClearScratchPad = async (): Promise<void> => {
+        const sectionCountBefore = scratchPadStore.value?.sections.length ?? 0;
+        clearRequestedRef.current = true;
+
+        try {
+            await executeUserAppAction({ type: 'clearScratchPad' });
+        } catch (error) {
+            logger.error(new Error('Failed to clear the scratch pad', { cause: error }));
+        } finally {
+            const sectionsCleared = sectionCountBefore > 0 && (scratchPadStore.value?.sections.length ?? 0) === 0;
+            if (!sectionsCleared) {
+                clearRequestedRef.current = false;
+            }
+        }
+    };
+
     const effectiveHeight = getScratchPadRenderedHeight(collapsed, height);
 
     return (
@@ -130,6 +180,7 @@ export const ScratchPadView = ({
                 <Tooltip>
                     <TooltipTrigger asChild>
                         <Button
+                            ref={captureButtonRef}
                             variant="default"
                             size="sm"
                             type="button"
@@ -165,11 +216,24 @@ export const ScratchPadView = ({
                     <Tooltip>
                         <TooltipTrigger asChild>
                             <Button
+                                ref={clearButtonRef}
                                 variant="ghost"
                                 size="icon-xs"
                                 type="button"
                                 aria-label="Clear scratch pad"
-                                onClick={() => void executeUserAppAction({ type: 'clearScratchPad' })}
+                                onBlur={() => {
+                                    queueMicrotask(() => {
+                                        if (
+                                            clearButtonRef.current?.isConnected &&
+                                            document.activeElement !== clearButtonRef.current
+                                        ) {
+                                            clearRequestedRef.current = false;
+                                        }
+                                    });
+                                }}
+                                onClick={() => {
+                                    void requestClearScratchPad();
+                                }}
                             >
                                 <Trash2 />
                             </Button>
@@ -190,7 +254,16 @@ export const ScratchPadView = ({
                 </Button>
 
                 {/* Close */}
-                <Button variant="ghost" size="icon-xs" type="button" aria-label="Close scratch pad" onClick={onToggle}>
+                <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    type="button"
+                    aria-label="Close scratch pad"
+                    onClick={() => {
+                        closeRequestedRef.current = true;
+                        onToggle();
+                    }}
+                >
                     <X />
                 </Button>
             </Row>
@@ -216,6 +289,8 @@ export const ScratchPadView = ({
                                 return (
                                     <Stack
                                         key={section.id}
+                                        tabIndex={-1}
+                                        data-scratch-pad-section={section.id}
                                         justify="center"
                                         className={cn(
                                             'relative rounded-micro cursor-default',
@@ -232,6 +307,7 @@ export const ScratchPadView = ({
                                         onContextMenu={(event) => handleContextMenu(event, section)}
                                         onDoubleClick={() => {
                                             if (!isEditing) {
+                                                skipRenameBlurRef.current = false;
                                                 setEditing({ sectionId: section.id, name: section.name });
                                             }
                                         }}
@@ -246,15 +322,23 @@ export const ScratchPadView = ({
                                                 onChange={(event) =>
                                                     setEditing({ ...editing, name: event.target.value })
                                                 }
-                                                onBlur={commitRename}
+                                                onBlur={() => {
+                                                    if (!skipRenameBlurRef.current) {
+                                                        commitRename();
+                                                    }
+                                                }}
                                                 onKeyDown={(event) => {
                                                     if (event.nativeEvent.isComposing) {
                                                         return;
                                                     }
                                                     if (event.key === 'Enter') {
+                                                        skipRenameBlurRef.current = true;
+                                                        focusRenamedSection();
                                                         commitRename();
                                                     }
                                                     if (event.key === 'Escape') {
+                                                        skipRenameBlurRef.current = true;
+                                                        focusRenamedSection();
                                                         setEditing(null);
                                                     }
                                                 }}
@@ -290,6 +374,7 @@ export const ScratchPadView = ({
                 >
                     <DawMenuButton
                         onClick={() => {
+                            skipRenameBlurRef.current = false;
                             setEditing({ sectionId: contextMenu.section.id, name: contextMenu.section.name });
                             setContextMenu({ kind: 'none' });
                         }}

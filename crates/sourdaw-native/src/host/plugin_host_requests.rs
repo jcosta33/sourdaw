@@ -901,6 +901,7 @@ mod tests {
     use daw_engine::timeline::DeviceKind;
     use daw_plugin_host::ClapWrapper;
 
+    mod rescan_enumeration_replacement;
     mod rescan_pending_values;
 
     /// A UI thread that is never the caller's, and runs what it is handed

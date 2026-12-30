@@ -2,13 +2,15 @@ import { createHandler } from '#/utils/createHandler';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { type ClipStretchStateSnapshot } from '../../events/arrangementClipAppActions';
+import { type StretchLoopFields } from '../../useCases/clipStretch/planStretchLoopFields';
 import { restoreClipStretchState } from '../../useCases/clipStretch/restoreClipStretchState';
+import { stretchLoopFieldsForRestore } from '../../useCases/clipStretch/stretchLoopFieldsForRestore';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 import { isRestoreClipStretchStatePayload } from './isClipStretchSessionEntry';
 
-type StretchableClip = {
+type StretchableClip = StretchLoopFields & {
     endBeat: number;
     startBeat: number;
     stretchMode?: 'off' | 'repitch' | 'timestretch';
@@ -37,8 +39,8 @@ function statesMatch(left: ClipStretchStateSnapshot, right: ClipStretchStateSnap
     );
 }
 
-/** Same precondition `execute` writes against, reused by `validate` so a batch preflight refuses
- *  a diverged stretch/repitch geometry instead of executing into a silent overwrite. */
+/** Same geometry precondition `execute` writes against: a diverged stretch/repitch geometry is a
+ *  conflict, while each loop field is restored independently only while it still holds `expected`. */
 function expectedStretchStateMatches(action: RestoreClipStretchStateAction): boolean {
     const clip = getTrackStoreState()
         ?.tracks.flatMap((track) => track.clips)
@@ -58,7 +60,11 @@ export const handleRestoreClipStretchState = createHandler<'restoreClipStretchSt
             return { status: 'conflict' };
         }
         return toHandlerExecutionResult(
-            restoreClipStretchState({ clipId: action.payload.clipId, state: action.payload.replacement })
+            restoreClipStretchState({
+                clipId: action.payload.clipId,
+                expected: action.payload.expected,
+                replacement: action.payload.replacement,
+            })
         );
     },
     describe: () => ({ label: 'Restore clip stretch state', inverseAction: null }),
@@ -66,7 +72,14 @@ export const handleRestoreClipStretchState = createHandler<'restoreClipStretchSt
         const clip = getTrackStoreState()
             ?.tracks.flatMap((track) => track.clips)
             .find((candidate) => candidate.id === action.payload.clipId);
-        return clip ? statesMatch(readStretchState(clip), action.payload.replacement) : false;
+        if (!clip) {
+            return false;
+        }
+        return (
+            statesMatch(readStretchState(clip), action.payload.replacement) &&
+            Object.keys(stretchLoopFieldsForRestore(clip, action.payload.expected, action.payload.replacement))
+                .length === 0
+        );
     },
     validateSessionActionArguments: isRestoreClipStretchStatePayload,
     undoable: false,

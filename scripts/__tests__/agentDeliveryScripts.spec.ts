@@ -21,7 +21,7 @@ import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { parseDocument } from 'yaml';
+import { parse, parseDocument } from 'yaml';
 
 import { runAcceptReviewCli } from '../acceptReview.ts';
 import { checkTrustedSnapshotClosures } from '../checkTrustedSnapshotClosure.ts';
@@ -72,24 +72,31 @@ import { runReviewShadowStatusCli } from '../reviewShadowStatus.ts';
 import { runRulesetHardeningCli } from '../rulesetHardening.ts';
 import {
     BOOTSTRAP_PATH,
-    assertTrustedSourceGraph,
     commandEntries,
-    executeTrustedSnapshot,
+    trustedDependencyGraphs,
+    trustedDependencyPaths,
+    trustedLauncherRuntimeFiles,
+    type TrustedGithubWriteCommand,
+} from '../trusted-github/command-closures.ts';
+import { runTrustedGithubWriteCommand } from '../trusted-github/runtime.ts';
+import { executeTrustedSnapshot, trustedSnapshotEnv } from '../trusted-github/snapshot-runner.ts';
+import { assertTrustedSourceGraph } from '../trusted-github/source-graph.ts';
+import {
     fetchOriginMain,
     GITHUB_ORIGIN_URL,
     resolveTrustedLauncherBinding,
     resolveTrustedExecutable,
-    runTrustedGithubWriteCommand,
-    trustedDependencyGraphs,
-    trustedDependencyPaths,
     trustedGitReadEnv,
-    trustedSnapshotEnv,
-    type TrustedGithubWriteCommand,
     type OriginFetchSpawn,
 } from '../trustedGithubWriteBootstrap.ts';
 import { trustedLocalImportClosure } from '../trustedLocalImportClosure.ts';
 
-import { launcherFixtureOrigin, publishLauncherOrigin, writeLocalLauncher } from './fixtures/trustedLauncherOrigin.ts';
+import {
+    launcherFixtureOrigin,
+    publishLauncherOrigin,
+    writeLocalLauncher,
+    writeTrustedLauncherRuntime,
+} from './fixtures/trustedLauncherOrigin.ts';
 import { spawnBoundedSync } from './helpers/boundedProcessTree.ts';
 import { registerReviewReapprovalScenarios } from './helpers/reviewReapprovalScenarios.ts';
 
@@ -126,6 +133,77 @@ const approvalSources = [
     'scripts/reviewApprovalContext.ts',
     'scripts/reviewPolicyMarker.ts',
     ...stackSummarySources,
+];
+const prContractModuleFiles = [
+    'scripts/pr-contract/shared.ts',
+    'scripts/pr-contract/lane-contract.ts',
+    'scripts/pr-contract/pull-request-body.ts',
+    'scripts/pr-contract/publish-body.ts',
+    'scripts/pr-contract/review-publication.ts',
+    'scripts/pr-contract/supersession.ts',
+    'scripts/pr-contract/adoption-record.ts',
+    'scripts/pr-contract/adoption-ownership.ts',
+    'scripts/pr-contract/adoption-operation.ts',
+];
+const githubAppModuleFiles = [
+    'scripts/github-app/identity-permissions.ts',
+    'scripts/github-app/credentials-jwt.ts',
+    'scripts/github-app/request-retry-mint.ts',
+    'scripts/github-app/authorization.ts',
+    'scripts/github-app/child-env.ts',
+    'scripts/github-app/child-processes.ts',
+    'scripts/github-app/trusted-source.ts',
+];
+const deliverPullRequestModuleFiles = [
+    'scripts/delivery/contracts.ts',
+    'scripts/delivery/delivery-cli.ts',
+    'scripts/delivery/delivery-coordinator.ts',
+    'scripts/delivery/delivery-flow.ts',
+    'scripts/delivery/delivery-receipt-authority.ts',
+    'scripts/delivery/delivery-receipt-recovery.ts',
+    'scripts/delivery/delivery-receipt-state.ts',
+    'scripts/delivery/delivery-receipt-store.ts',
+    'scripts/delivery/delivery-validation.ts',
+    'scripts/delivery/gate-matrix.ts',
+    'scripts/delivery/gate-provenance.ts',
+    'scripts/delivery/gate-required-checks.ts',
+    'scripts/delivery/gate-validation.ts',
+    'scripts/delivery/pull-request-inspection.ts',
+    'scripts/delivery/shell-port.ts',
+];
+const supersedePrModuleFiles = [
+    'scripts/supersede-pr/contracts.ts',
+    'scripts/supersede-pr/validators.ts',
+    'scripts/supersede-pr/lineage.ts',
+    'scripts/supersede-pr/markers.ts',
+    'scripts/supersede-pr/parent-binding.ts',
+    'scripts/supersede-pr/provenance.ts',
+    'scripts/supersede-pr/stacked-proof.ts',
+    'scripts/supersede-pr/compensation.ts',
+    'scripts/supersede-pr/operation.ts',
+    'scripts/supersede-pr/cli.ts',
+];
+const laneRemovalModuleFiles = [
+    'scripts/lane-removal/contracts.ts',
+    'scripts/lane-removal/targets.ts',
+    'scripts/lane-removal/disposable.ts',
+    'scripts/lane-removal/ownership.ts',
+    'scripts/lane-removal/identity.ts',
+    'scripts/lane-removal/removal.ts',
+    'scripts/lane-removal/strand.ts',
+    'scripts/lane-removal/shell.ts',
+    'scripts/lane-removal/cli.ts',
+];
+const publishLaneModuleFiles = [
+    'scripts/publish-lane/contracts.ts',
+    'scripts/publish-lane/cli-args.ts',
+    'scripts/publish-lane/metadata.ts',
+    'scripts/publish-lane/lane-selection.ts',
+    'scripts/publish-lane/authorship.ts',
+    'scripts/publish-lane/publication.ts',
+    'scripts/publish-lane/github-queries.ts',
+    'scripts/publish-lane/adoption.ts',
+    'scripts/publish-lane/ports.ts',
 ];
 
 function removeTemporaryDirectory(root: string): void {
@@ -858,8 +936,10 @@ function runPackageRoute(repository: string, args: string[]): string {
 function trustedPublishFixture(root: string, policy: string): void {
     mkdirSync(join(root, 'scripts'), { recursive: true });
     for (const path of trustedDependencyPaths('lane:publish')) {
+        mkdirSync(dirname(join(root, path)), { recursive: true });
         writeFileSync(join(root, path), 'export {};\n', { flag: 'wx' });
     }
+    writeTrustedLauncherRuntime(root);
     writeFileSync(
         join(root, 'package.json'),
         JSON.stringify({
@@ -1015,6 +1095,15 @@ function trustedReviewMutationFixture(root: string, mutationLog: string): void {
     ]) {
         writeFileSync(join(root, 'scripts', path), 'export {};\n');
     }
+    for (const path of prContractModuleFiles) {
+        mkdirSync(dirname(join(root, path)), { recursive: true });
+        writeFileSync(join(root, path), 'export {};\n');
+    }
+    for (const path of githubAppModuleFiles) {
+        mkdirSync(dirname(join(root, path)), { recursive: true });
+        writeFileSync(join(root, path), 'export {};\n');
+    }
+    writeTrustedLauncherRuntime(root);
     runGit(root, ['init', '-b', 'main']);
     runGit(root, ['config', 'user.name', 'Fixture']);
     runGit(root, ['config', 'user.email', 'fixture@example.com']);
@@ -1083,6 +1172,11 @@ function assertDeclaredClosure(
     const expected = new Set(trustedLocalImportClosure(commandEntries[command].path, readSource));
     for (const path of trustedLocalImportClosure(BOOTSTRAP_PATH, readSource)) {
         expected.add(path);
+    }
+    for (const runtimeFile of trustedLauncherRuntimeFiles) {
+        for (const path of trustedLocalImportClosure(runtimeFile, readSource)) {
+            expected.add(path);
+        }
     }
     expect(new Set(declared), `${command} declared closure`).toEqual(expected);
 }
@@ -2204,11 +2298,14 @@ describe('package scripts and gitignore', () => {
      * about is a squash onto a branch nobody reviewed against. Neither may carry its own literal.
      */
     it('defaults publication and requires delivery against the one trunk constant', () => {
-        const identity = readFileSync(join(import.meta.dirname, '../githubAppIdentity.ts'), 'utf8');
-        expect(identity).toMatch(/export const REQUIRED_BASE_BRANCH = 'main';/);
-        const publish = readFileSync(join(import.meta.dirname, '../publishLane.ts'), 'utf8');
+        const identityPermissions = readFileSync(
+            join(import.meta.dirname, '../github-app/identity-permissions.ts'),
+            'utf8'
+        );
+        expect(identityPermissions).toMatch(/export const REQUIRED_BASE_BRANCH = 'main';/);
+        const publish = readFileSync(join(import.meta.dirname, '../publish-lane/ports.ts'), 'utf8');
         expect(publish).toMatch(/'--base',\s+base \?\? REQUIRED_BASE_BRANCH,/);
-        const deliver = readFileSync(join(import.meta.dirname, '../deliverPullRequest.ts'), 'utf8');
+        const deliver = readFileSync(join(import.meta.dirname, '../delivery/delivery-validation.ts'), 'utf8');
         expect(deliver).toMatch(/baseRefName !== REQUIRED_BASE_BRANCH/);
     });
 
@@ -2216,6 +2313,7 @@ describe('package scripts and gitignore', () => {
         const files = [
             'openLane.ts',
             'publishLane.ts',
+            ...publishLaneModuleFiles.map((path) => path.slice('scripts/'.length)),
             'pullRequestReadiness.ts',
             'prepareReview.ts',
             'reviewBundleRecovery.ts',
@@ -2230,8 +2328,10 @@ describe('package scripts and gitignore', () => {
             'reviewPublicationBinding.ts',
             'reviewApprovalAuthorization.ts',
             'deliverPullRequest.ts',
+            ...deliverPullRequestModuleFiles.map((path) => path.slice('scripts/'.length)),
             'pullRequestMutationLock.ts',
             'removeLane.ts',
+            ...laneRemovalModuleFiles.map((path) => path.slice('scripts/'.length)),
             'cleanupLanes.ts',
             'cleanupLanesCli.ts',
             'installCleanupLanes.ts',
@@ -2244,10 +2344,12 @@ describe('package scripts and gitignore', () => {
             'deliveryLockLegacyIncidents.ts',
             'deliveryRemoteInspection.ts',
             'supersedePullRequest.ts',
+            ...supersedePrModuleFiles.map((path) => path.slice('scripts/'.length)),
             'reconcileTrackerIssue.ts',
             'trackerIssueReconciliation.ts',
             'trustedGithubWriteBootstrap.ts',
             'githubAppIdentity.ts',
+            ...githubAppModuleFiles.map((path) => path.slice('scripts/'.length)),
         ];
         for (const file of files) {
             const source = readFileSync(join(import.meta.dirname, '..', file), 'utf8');
@@ -2267,6 +2369,7 @@ describe('package scripts and gitignore', () => {
         expect(paths).toEqual([
             'scripts/trustedGithubWriteBootstrap.ts',
             'scripts/deliverPullRequest.ts',
+            ...deliverPullRequestModuleFiles,
             'scripts/deliveryReviewAuthorization.ts',
             'scripts/deliverCliArgs.ts',
             'scripts/uniqueKeyJson.ts',
@@ -2286,6 +2389,7 @@ describe('package scripts and gitignore', () => {
             'scripts/e2eServerIdentity.ts',
             'scripts/evidenceSafety.ts',
             'scripts/githubAppIdentity.ts',
+            ...githubAppModuleFiles,
             'scripts/tokenBearingChildPlacement.ts',
             'scripts/guardRecoveryProof.ts',
             'scripts/isolatedGitTransport.ts',
@@ -2298,11 +2402,35 @@ describe('package scripts and gitignore', () => {
             'scripts/pnpmModulesPreflight.ts',
             'scripts/prContract.ts',
             'scripts/guardFailureReceipt.ts',
+            ...prContractModuleFiles,
             'scripts/processSnapshot.ts',
             'scripts/pullRequestMutationLock.ts',
             'scripts/reconcileTrackerIssue.ts',
             'scripts/recoverDeliveryLock.ts',
+            'scripts/lane-removal/contracts.ts',
+            'scripts/lane-removal/targets.ts',
+            'scripts/lane-removal/disposable.ts',
+            'scripts/lane-removal/ownership.ts',
+            'scripts/lane-removal/identity.ts',
+            'scripts/lane-removal/removal.ts',
+            'scripts/lane-removal/strand.ts',
+            'scripts/lane-removal/shell.ts',
+            'scripts/lane-removal/cli.ts',
             'scripts/removeLane.ts',
+            'scripts/resource-guard/cli-args.ts',
+            'scripts/resource-guard/contracts.ts',
+            'scripts/resource-guard/lane.ts',
+            'scripts/resource-guard/lock-state.ts',
+            'scripts/resource-guard/main.ts',
+            'scripts/resource-guard/process-census.ts',
+            'scripts/resource-guard/receipt.ts',
+            'scripts/resource-guard/recovery.ts',
+            'scripts/resource-guard/reservations.ts',
+            'scripts/resource-guard/resource-bounds.ts',
+            'scripts/resource-guard/run-command.ts',
+            'scripts/resource-guard/run-monitor.ts',
+            'scripts/resource-guard/run-result.ts',
+            'scripts/resource-guard/session-admission.ts',
             'scripts/resourceGuard.ts',
             'scripts/resourceGuardAdmissionRoot.ts',
             'scripts/resourceGuardBudgets.ts',
@@ -2331,12 +2459,15 @@ describe('package scripts and gitignore', () => {
             'scripts/wasm-artifacts.ts',
             'scripts/wasmToolchainPins.ts',
             'scripts/workspaceManifestFingerprint.ts',
+            ...trustedLauncherRuntimeFiles,
         ]);
         expect(trustedDependencyPaths('review:resolve')).toEqual([
             'scripts/trustedGithubWriteBootstrap.ts',
             'scripts/resolveThread.ts',
             'scripts/prContract.ts',
             'scripts/guardFailureReceipt.ts',
+            ...prContractModuleFiles,
+            ...trustedLauncherRuntimeFiles,
         ]);
         expect(trustedDependencyPaths('review:publish:recover')).toEqual([
             'scripts/trustedGithubWriteBootstrap.ts',
@@ -2381,11 +2512,14 @@ describe('package scripts and gitignore', () => {
             'scripts/reviewBundleLocator.ts',
             'scripts/pullRequestMutationLock.ts',
             'scripts/githubAppIdentity.ts',
+            ...githubAppModuleFiles,
             'scripts/tokenBearingChildPlacement.ts',
             'scripts/isolatedGitTransport.ts',
             'scripts/prContract.ts',
             'scripts/guardFailureReceipt.ts',
+            ...prContractModuleFiles,
             ...approvalSources,
+            ...trustedLauncherRuntimeFiles,
         ]);
         // A lane holding a different copy of any executed script — mutated, or
         // simply older than main — still delivers, and still runs main's code.
@@ -2465,6 +2599,7 @@ describe('package scripts and gitignore', () => {
                 expected: [
                     'scripts/trustedGithubWriteBootstrap.ts',
                     'scripts/deliverPullRequest.ts',
+                    ...deliverPullRequestModuleFiles,
                     'scripts/deliveryReviewAuthorization.ts',
                     'scripts/deliverCliArgs.ts',
                     'scripts/uniqueKeyJson.ts',
@@ -2484,6 +2619,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/e2eServerIdentity.ts',
                     'scripts/evidenceSafety.ts',
                     'scripts/githubAppIdentity.ts',
+                    ...githubAppModuleFiles,
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/guardRecoveryProof.ts',
                     'scripts/isolatedGitTransport.ts',
@@ -2496,11 +2632,35 @@ describe('package scripts and gitignore', () => {
                     'scripts/pnpmModulesPreflight.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
+                    ...prContractModuleFiles,
                     'scripts/processSnapshot.ts',
                     'scripts/pullRequestMutationLock.ts',
                     'scripts/reconcileTrackerIssue.ts',
                     'scripts/recoverDeliveryLock.ts',
+                    'scripts/lane-removal/contracts.ts',
+                    'scripts/lane-removal/targets.ts',
+                    'scripts/lane-removal/disposable.ts',
+                    'scripts/lane-removal/ownership.ts',
+                    'scripts/lane-removal/identity.ts',
+                    'scripts/lane-removal/removal.ts',
+                    'scripts/lane-removal/strand.ts',
+                    'scripts/lane-removal/shell.ts',
+                    'scripts/lane-removal/cli.ts',
                     'scripts/removeLane.ts',
+                    'scripts/resource-guard/cli-args.ts',
+                    'scripts/resource-guard/contracts.ts',
+                    'scripts/resource-guard/lane.ts',
+                    'scripts/resource-guard/lock-state.ts',
+                    'scripts/resource-guard/main.ts',
+                    'scripts/resource-guard/process-census.ts',
+                    'scripts/resource-guard/receipt.ts',
+                    'scripts/resource-guard/recovery.ts',
+                    'scripts/resource-guard/reservations.ts',
+                    'scripts/resource-guard/resource-bounds.ts',
+                    'scripts/resource-guard/run-command.ts',
+                    'scripts/resource-guard/run-monitor.ts',
+                    'scripts/resource-guard/run-result.ts',
+                    'scripts/resource-guard/session-admission.ts',
                     'scripts/resourceGuard.ts',
                     'scripts/resourceGuardAdmissionRoot.ts',
                     'scripts/resourceGuardBudgets.ts',
@@ -2529,6 +2689,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/wasm-artifacts.ts',
                     'scripts/wasmToolchainPins.ts',
                     'scripts/workspaceManifestFingerprint.ts',
+                    ...trustedLauncherRuntimeFiles,
                 ],
             },
             {
@@ -2573,11 +2734,14 @@ describe('package scripts and gitignore', () => {
                     'scripts/reviewBundleLocator.ts',
                     'scripts/pullRequestMutationLock.ts',
                     'scripts/githubAppIdentity.ts',
+                    ...githubAppModuleFiles,
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/isolatedGitTransport.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
+                    ...prContractModuleFiles,
                     ...approvalSources,
+                    ...trustedLauncherRuntimeFiles,
                 ],
             },
             {
@@ -2621,11 +2785,14 @@ describe('package scripts and gitignore', () => {
                     'scripts/reviewBundleLocator.ts',
                     'scripts/pullRequestMutationLock.ts',
                     'scripts/githubAppIdentity.ts',
+                    ...githubAppModuleFiles,
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/isolatedGitTransport.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
+                    ...prContractModuleFiles,
                     ...approvalSources,
+                    ...trustedLauncherRuntimeFiles,
                 ],
             },
             {
@@ -2675,11 +2842,14 @@ describe('package scripts and gitignore', () => {
                     'scripts/reviewBundleLocator.ts',
                     'scripts/pullRequestMutationLock.ts',
                     'scripts/githubAppIdentity.ts',
+                    ...githubAppModuleFiles,
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/isolatedGitTransport.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
+                    ...prContractModuleFiles,
                     ...approvalSources,
+                    ...trustedLauncherRuntimeFiles,
                 ],
             },
             {
@@ -2710,9 +2880,12 @@ describe('package scripts and gitignore', () => {
                     'scripts/workspaceManifestFingerprint.ts',
                     'scripts/pullRequestMutationLock.ts',
                     'scripts/githubAppIdentity.ts',
+                    ...githubAppModuleFiles,
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
+                    ...prContractModuleFiles,
+                    ...trustedLauncherRuntimeFiles,
                 ],
             },
             {
@@ -2727,9 +2900,12 @@ describe('package scripts and gitignore', () => {
                     'scripts/canonicalRecord.ts',
                     'scripts/pullRequestMutationLock.ts',
                     'scripts/githubAppIdentity.ts',
+                    ...githubAppModuleFiles,
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
+                    ...prContractModuleFiles,
+                    ...trustedLauncherRuntimeFiles,
                 ],
             },
             {
@@ -2741,6 +2917,8 @@ describe('package scripts and gitignore', () => {
                     'scripts/resolveThread.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
+                    ...prContractModuleFiles,
+                    ...trustedLauncherRuntimeFiles,
                 ],
             },
             {
@@ -2751,9 +2929,12 @@ describe('package scripts and gitignore', () => {
                     'scripts/trustedGithubWriteBootstrap.ts',
                     'scripts/reviewShadowStatus.ts',
                     'scripts/githubAppIdentity.ts',
+                    ...githubAppModuleFiles,
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
+                    ...prContractModuleFiles,
+                    ...trustedLauncherRuntimeFiles,
                 ],
             },
             {
@@ -2765,9 +2946,12 @@ describe('package scripts and gitignore', () => {
                     'scripts/rulesetHardening.ts',
                     'scripts/canonicalRecord.ts',
                     'scripts/githubAppIdentity.ts',
+                    ...githubAppModuleFiles,
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
+                    ...prContractModuleFiles,
+                    ...trustedLauncherRuntimeFiles,
                 ],
             },
             {
@@ -2781,19 +2965,23 @@ describe('package scripts and gitignore', () => {
                     'scripts/syncParentFailureAccounting.ts',
                     'scripts/syncParentFailureManifest.ts',
                     'scripts/publishLane.ts',
+                    ...publishLaneModuleFiles,
                     'scripts/pullRequestReadiness.ts',
                     'scripts/sharedGitConfig.ts',
                     'scripts/customLanePath.ts',
                     'scripts/githubAppIdentity.ts',
+                    ...githubAppModuleFiles,
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/isolatedGitTransport.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
+                    ...prContractModuleFiles,
                     'scripts/testInstructionValidation.ts',
                     ...stackSummarySources.slice(0, 3),
                     'scripts/prSizeMeasurement.ts',
                     'scripts/uniqueKeyJson.ts',
                     ...stackSummarySources.slice(3),
+                    ...trustedLauncherRuntimeFiles,
                 ],
             },
             {
@@ -2807,9 +2995,12 @@ describe('package scripts and gitignore', () => {
                     'scripts/reconcileTrackerIssue.ts',
                     'scripts/trackerIssueReconciliation.ts',
                     'scripts/githubAppIdentity.ts',
+                    ...githubAppModuleFiles,
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
+                    ...prContractModuleFiles,
+                    ...trustedLauncherRuntimeFiles,
                 ],
             },
             {
@@ -2824,9 +3015,12 @@ describe('package scripts and gitignore', () => {
                     'scripts/reconcileTrackerIssue.ts',
                     'scripts/trackerIssueReconciliation.ts',
                     'scripts/githubAppIdentity.ts',
+                    ...githubAppModuleFiles,
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
+                    ...prContractModuleFiles,
+                    ...trustedLauncherRuntimeFiles,
                 ],
             },
             {
@@ -2846,9 +3040,12 @@ describe('package scripts and gitignore', () => {
                     'scripts/reconcileTrackerIssue.ts',
                     'scripts/trackerIssueReconciliation.ts',
                     'scripts/githubAppIdentity.ts',
+                    ...githubAppModuleFiles,
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
+                    ...prContractModuleFiles,
+                    ...trustedLauncherRuntimeFiles,
                 ],
             },
         ];
@@ -3090,20 +3287,24 @@ describe('package scripts and gitignore', () => {
         expect(trustedDependencyPaths('lane:publish')).toEqual([
             'scripts/trustedGithubWriteBootstrap.ts',
             'scripts/publishLane.ts',
+            ...publishLaneModuleFiles,
             'scripts/trustedLauncherBinding.ts',
             'scripts/pullRequestReadiness.ts',
             'scripts/sharedGitConfig.ts',
             'scripts/customLanePath.ts',
             'scripts/githubAppIdentity.ts',
+            ...githubAppModuleFiles,
             'scripts/tokenBearingChildPlacement.ts',
             'scripts/isolatedGitTransport.ts',
             'scripts/prContract.ts',
             'scripts/guardFailureReceipt.ts',
+            ...prContractModuleFiles,
             'scripts/testInstructionValidation.ts',
             ...stackSummarySources.slice(0, 3),
             'scripts/prSizeMeasurement.ts',
             'scripts/uniqueKeyJson.ts',
             ...stackSummarySources.slice(3),
+            ...trustedLauncherRuntimeFiles,
         ]);
         const fixtureRoot = mkdtempSync(join(tmpdir(), 'sourdaw-trusted-package-'));
         const checkout = join(fixtureRoot, 'checkout');
@@ -3125,9 +3326,15 @@ describe('package scripts and gitignore', () => {
                 join(checkout, 'scripts/trustedGithubWriteBootstrap.ts'),
                 `${readFileSync(join(checkout, 'scripts/trustedGithubWriteBootstrap.ts'), 'utf8')}\n// lane-local drift\n`
             );
-            expect(() => runPackageRoute(checkout, ['lane:publish', policyLog])).toThrow(
-                /protected primary launcher does not match/
-            );
+            const fixturePin = runGit(checkout, ['rev-parse', 'refs/remotes/origin/main']);
+            const expectedLauncherDrift = [
+                'protected primary launcher does not match its pinned origin/main snapshot',
+                `Pinned GitHub main: ${fixturePin}`,
+                'Trusted lane:publish command has not started.',
+                'Ask the designated protected-primary operator to compare the launcher with live GitHub main and follow Recovering prerequisites in .agents/skills/delivery-orchestration/references/trust-boundary.md before resuming this protected command.',
+            ].join('\n');
+            expect(() => runPackageRoute(checkout, ['lane:publish', policyLog])).toThrow(expectedLauncherDrift);
+            expect(readFileSync(policyLog, 'utf8')).toBe('checkout:ordinary\n');
 
             runGit(checkout, ['restore', 'scripts/trustedGithubWriteBootstrap.ts']);
             runGit(checkout, ['worktree', 'add', '-b', 'agent/test-current-route', lane]);
@@ -3676,41 +3883,46 @@ describe('package scripts and gitignore', () => {
         let resolves = 0;
         let liveOrigin = 'pinned-sha';
 
-        const result = await runTrustedGithubWriteCommand('deliver', ['2495'], {
-            resolveOriginMain: () => {
-                resolves += 1;
-                const resolved = liveOrigin;
-                liveOrigin = 'advanced-sha';
-                return resolved;
-            },
-            readOriginSource: (commit, path) => {
-                expect(liveOrigin).toBe('advanced-sha');
-                originReads.push(`${commit}:${path}`);
-                return trusted.get(path) ?? workflowSources.get(path) ?? '';
-            },
-            executeSnapshot: async (command, args, snapshot) => {
-                expect(command).toBe('deliver');
-                expect(args).toEqual(['2495']);
-                expect(snapshot.commit).toBe('pinned-sha');
-                expect(snapshot.sources).toEqual(trusted);
-                expect(snapshot.gateWorkflow).toEqual({
-                    jobs: {
-                        validation: { name: 'Validation', uses: './.github/workflows/validation.yml' },
-                        gate: { name: 'Gate', needs: 'validation' },
-                    },
-                    called: {
-                        './.github/workflows/validation.yml': {
-                            name: 'Validation',
-                            jobs: { static: { name: 'Types' } },
+        const result = await runTrustedGithubWriteCommand(
+            'deliver',
+            ['2495'],
+            {
+                resolveOriginMain: () => {
+                    resolves += 1;
+                    const resolved = liveOrigin;
+                    liveOrigin = 'advanced-sha';
+                    return resolved;
+                },
+                readOriginSource: (commit, path) => {
+                    expect(liveOrigin).toBe('advanced-sha');
+                    originReads.push(`${commit}:${path}`);
+                    return trusted.get(path) ?? workflowSources.get(path) ?? '';
+                },
+                executeSnapshot: async (command, args, snapshot) => {
+                    expect(command).toBe('deliver');
+                    expect(args).toEqual(['2495']);
+                    expect(snapshot.commit).toBe('pinned-sha');
+                    expect(snapshot.sources).toEqual(trusted);
+                    expect(snapshot.gateWorkflow).toEqual({
+                        jobs: {
+                            validation: { name: 'Validation', uses: './.github/workflows/validation.yml' },
+                            gate: { name: 'Gate', needs: 'validation' },
                         },
-                    },
-                });
-                expect(trustedSnapshotEnv(snapshot).SOURDAW_TRUSTED_GATE_WORKFLOW).toBe(
-                    JSON.stringify(snapshot.gateWorkflow)
-                );
-                return 17;
+                        called: {
+                            './.github/workflows/validation.yml': {
+                                name: 'Validation',
+                                jobs: { static: { name: 'Types' } },
+                            },
+                        },
+                    });
+                    expect(trustedSnapshotEnv(snapshot).SOURDAW_TRUSTED_GATE_WORKFLOW).toBe(
+                        JSON.stringify(snapshot.gateWorkflow)
+                    );
+                    return 17;
+                },
             },
-        });
+            { parseYaml: parse }
+        );
 
         expect(result).toBe(17);
         expect(resolves).toBe(1);
@@ -3840,9 +4052,12 @@ describe('package scripts and gitignore', () => {
             'scripts/reconcileTrackerIssue.ts',
             'scripts/trackerIssueReconciliation.ts',
             'scripts/githubAppIdentity.ts',
+            ...githubAppModuleFiles,
             'scripts/tokenBearingChildPlacement.ts',
             'scripts/prContract.ts',
             'scripts/guardFailureReceipt.ts',
+            ...prContractModuleFiles,
+            ...trustedLauncherRuntimeFiles,
         ]);
     });
 
@@ -3854,9 +4069,12 @@ describe('package scripts and gitignore', () => {
             'scripts/reconcileTrackerIssue.ts',
             'scripts/trackerIssueReconciliation.ts',
             'scripts/githubAppIdentity.ts',
+            ...githubAppModuleFiles,
             'scripts/tokenBearingChildPlacement.ts',
             'scripts/prContract.ts',
             'scripts/guardFailureReceipt.ts',
+            ...prContractModuleFiles,
+            ...trustedLauncherRuntimeFiles,
         ]);
     });
 
@@ -3869,9 +4087,12 @@ describe('package scripts and gitignore', () => {
             'scripts/reconcileTrackerIssue.ts',
             'scripts/trackerIssueReconciliation.ts',
             'scripts/githubAppIdentity.ts',
+            ...githubAppModuleFiles,
             'scripts/tokenBearingChildPlacement.ts',
             'scripts/prContract.ts',
             'scripts/guardFailureReceipt.ts',
+            ...prContractModuleFiles,
+            ...trustedLauncherRuntimeFiles,
         ]);
     });
 
@@ -3889,9 +4110,12 @@ describe('package scripts and gitignore', () => {
             'scripts/reconcileTrackerIssue.ts',
             'scripts/trackerIssueReconciliation.ts',
             'scripts/githubAppIdentity.ts',
+            ...githubAppModuleFiles,
             'scripts/tokenBearingChildPlacement.ts',
             'scripts/prContract.ts',
             'scripts/guardFailureReceipt.ts',
+            ...prContractModuleFiles,
+            ...trustedLauncherRuntimeFiles,
         ]);
     });
 
@@ -3901,9 +4125,12 @@ describe('package scripts and gitignore', () => {
             'scripts/sessionBoard.ts',
             'scripts/sessionBoardGithub.ts',
             'scripts/githubAppIdentity.ts',
+            ...githubAppModuleFiles,
             'scripts/tokenBearingChildPlacement.ts',
             'scripts/prContract.ts',
             'scripts/guardFailureReceipt.ts',
+            ...prContractModuleFiles,
+            ...trustedLauncherRuntimeFiles,
         ]);
     });
 

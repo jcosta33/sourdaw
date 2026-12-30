@@ -19,17 +19,16 @@ pub(in crate::scheduler) fn member_channel(channel: i16) -> Option<u8> {
 /// The full-scale 7-bit MIDI velocity, which is the divisor that turns the
 /// figure a producer wrote into the `0..1` fraction the instrument takes.
 ///
-/// The same divisor the web runtime applies on the way in
-/// (`velocityTransform` in `scheduleMidiNotes.ts`), so one performance sounds
-/// at one dynamic on both runtimes.
+/// The same divisor the web runtime applies on the way in, so one
+/// performance sounds at one dynamic on both runtimes.
 pub(in crate::scheduler) const MIDI_VELOCITY_FULL_SCALE: f32 = 127.0;
 
 /// The full-scale 7-bit controller value, the divisor that turns a continuous
 /// controller's byte into the `0..1` position an instrument takes.
 ///
 /// The same divisor the web runtime applies to CC64 before it reaches the
-/// Grand Boule node (`controlChange.normalized` in `handleWebMidiCC.ts`), so
-/// one pedal sweep lands on one damper curve on both runtimes.
+/// Grand Boule node, so one pedal sweep lands on one damper curve on both
+/// runtimes.
 pub(in crate::scheduler) const MIDI_CONTROLLER_FULL_SCALE: f32 = 127.0;
 
 /// Where a MIDI switch controller reads as engaged, per the specification's

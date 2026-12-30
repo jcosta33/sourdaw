@@ -135,7 +135,7 @@ describe('MixerLevelReadout', () => {
 
     // getMasterPeakLevel() returns null when the engine has no metering tap in the
     // master chain. "-∞" is the readout for a bus that was measured and found
-    // silent, so printing it here claims a measurement nobody took (ADR 0012).
+    // silent, so printing it here claims a measurement nobody took.
     it('reads "n/a" for the master bus when the level is unavailable', () => {
         mocks.getMasterPeakLevel.mockReturnValue(null);
         render(<MixerLevelReadout channelName="Kick" trackId={null} control={null} value={null} />);

@@ -7,6 +7,7 @@ import { DEFAULT_PATCH } from '../../models/FermenterPatch';
 import { cloneFermenterPatch, toFermenterDeviceState } from '../../models/FermenterPatchState';
 import { fermenterStore } from '../../stores/fermenterStore';
 import { hydrateFermenterFromProject } from '../hydrateFermenterFromProject';
+import { readFermenterAutomationParameterValues } from '../readFermenterAutomationParameterValues';
 import { readFermenterEngineParameterValues } from '../readFermenterEngineParameterValues';
 
 function defaultValues(): Record<string, number> {
@@ -169,4 +170,32 @@ describe('readFermenterEngineParameterValues', () => {
 
         expect(readFermenterEngineParameterValues(device)).toEqual(panelValues);
     });
+});
+
+describe('readFermenterAutomationParameterValues', () => {
+    it('reads sparse defaults and stored overrides without changing project truth', () => {
+        const parameterValues = { filterCutoff: 640 };
+        expect(readFermenterAutomationParameterValues({ parameterValues })).toMatchObject({
+            eqLowFreq: 100,
+            filterCutoff: 640,
+        });
+        expect(parameterValues).toEqual({ filterCutoff: 640 });
+    });
+
+    it('uses the whole snapshot before overlaying stored values', () => {
+        const patch = cloneFermenterPatch({ ...DEFAULT_PATCH, eqLowFreq: 280, eqHighFreq: 6500 });
+        expect(
+            readFermenterAutomationParameterValues({
+                parameterValues: { eqHighFreq: 7200 },
+                deviceState: toFermenterDeviceState(patch),
+            })
+        ).toMatchObject({ eqLowFreq: 280, eqHighFreq: 7200 });
+    });
+
+    it.each([null, { version: 99, data: {} }, { version: 1, data: { patch: {} } }])(
+        'refuses an unrecognized snapshot',
+        (deviceState) => {
+            expect(readFermenterAutomationParameterValues({ parameterValues: {}, deviceState })).toBeNull();
+        }
+    );
 });

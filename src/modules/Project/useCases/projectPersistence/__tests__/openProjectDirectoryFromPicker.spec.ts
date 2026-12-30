@@ -144,6 +144,7 @@ describe('openProjectDirectoryFromPicker', () => {
         await expect(openProjectDirectoryFromPicker()).resolves.toBe(true);
 
         expect(mocks.saveProjectBeforeReplacement).toHaveBeenCalledOnce();
+        expect(mocks.saveProjectBeforeReplacement).toHaveBeenCalledWith({ shouldContinue: expect.any(Function) });
     });
 
     it.each([

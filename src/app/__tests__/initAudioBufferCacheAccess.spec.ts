@@ -19,6 +19,9 @@ const registration = vi.hoisted(() => {
     const agentRunStore: { value: { runs: { temporaryAssets: TemporaryAsset[] }[] } | undefined } = {
         value: undefined,
     };
+    const committedLoopStore: { value: { slots: { audioBufferId: string }[] } | undefined } = {
+        value: undefined,
+    };
     const isProjectCurrent = (): boolean => true;
     const projectIdentity = { value: 'project-1' as string };
     const projectTransitionEpoch = {
@@ -51,6 +54,7 @@ const registration = vi.hoisted(() => {
         collectActionIds: vi.fn<(actions: unknown) => string[]>(() => []),
         trackStore,
         agentRunStore,
+        committedLoopStore,
     };
 });
 
@@ -69,6 +73,9 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
 }));
 vi.mock('#/modules/Command/useCases', () => ({
     undoReplayPreparationPort: { setProvider: registration.setReplayProvider },
+}));
+vi.mock('#/modules/SessionLauncher/stores', () => ({
+    committedLoopStationStore: registration.committedLoopStore,
 }));
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
     captureProjectIdentity: registration.captureProjectIdentity,
@@ -134,6 +141,17 @@ describe('initAudioBufferCacheAccess', () => {
             expect(reader()).toEqual(['referenced-take']);
         } finally {
             registration.readUndoHistoryIds.mockReturnValue(new Set());
+        }
+        expect(readRegistered(registration.configureHistoryReferences)).toBe(registration.readUndoHistoryIds);
+    });
+
+    it('keeps committed Loop Station pads live while undo history stays on the history reader', () => {
+        const reader = readRegistered(registration.configureLiveReferences);
+        registration.committedLoopStore.value = { slots: [{ audioBufferId: 'committed-loop-take' }] };
+        try {
+            expect(reader()).toEqual(['referenced-take', 'committed-loop-take']);
+        } finally {
+            registration.committedLoopStore.value = undefined;
         }
         expect(readRegistered(registration.configureHistoryReferences)).toBe(registration.readUndoHistoryIds);
     });

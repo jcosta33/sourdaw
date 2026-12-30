@@ -208,7 +208,7 @@ export class ProofChamberInstance {
     }
     /**
      * Number of non-finite output samples scrubbed to silence since
-     * construction (DSP-8). Non-zero means a poisoned block was caught at the
+     * construction. Non-zero means a poisoned block was caught at the
      * wasm output boundary and surfaced for health telemetry.
      * @returns {number}
      */
@@ -289,7 +289,7 @@ if (Symbol.dispose) ProofChamberInstance.prototype[Symbol.dispose] = ProofChambe
 /**
  * Install `console_error_panic_hook` once at wasm module init so a Rust panic
  * surfaces a readable message on the JS console instead of an opaque
- * `unreachable` trap that silently poisons the AudioWorklet instance (WB-6).
+ * `unreachable` trap that silently poisons the AudioWorklet instance.
  * Wasm-only by construction; the native build is unaffected.
  */
 export function init_panic_hook() {

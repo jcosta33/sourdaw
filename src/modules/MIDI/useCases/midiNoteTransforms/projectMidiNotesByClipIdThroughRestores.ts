@@ -24,6 +24,7 @@ import { midiFxNotesProjectionByActionType, noNotesProjection } from './midiFxNo
 import { projectArpeggiateNotes } from './projectArpeggiateNotes';
 import { projectMidiNoteWrite } from './projectMidiNoteWrite';
 import { projectShortMidiOverlapRemoval } from './projectShortMidiOverlapRemoval';
+import { sessionLauncherNotesProjectionByActionType } from './sessionLauncherNotesProjectionByActionType';
 
 type ActionOf<Type extends AppActionType> = Extract<AppAction, { type: Type }>;
 
@@ -563,8 +564,7 @@ const notesProjectionByActionType: {
     searchSamples: noNotesProjection,
     createCompGroup: noNotesProjection,
     togglePunchRecording: noNotesProjection,
-    toggleLoopRecord: noNotesProjection,
-    triggerScene: noNotesProjection,
+    ...sessionLauncherNotesProjectionByActionType,
     nextSetlistItem: noNotesProjection,
     previousSetlistItem: noNotesProjection,
     createAdjustmentLayer: noNotesProjection,

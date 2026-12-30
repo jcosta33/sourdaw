@@ -24,9 +24,8 @@ const MAX_SCHEDULED_OSCILLATOR_LEAD_SECONDS = 0.1;
 const MANUAL_SAVE_PREFERENCES = superjsonStringify({ autoSave: false });
 const CRDT_MODULE_DOCUMENT = '/src/modules/CrdtDocument/models/CrdtRootLineage.ts';
 const CRDT_DATABASE_NAME = 'sourdaw-crdt-docs';
-// Restated from src: Project/repositories/project/storageSupport.ts (DB_NAME/STORE_NAME),
-// Project/models/ProjectData.ts (RECENT_PROJECTS_KEY) and the private binding schema in
-// Project/repositories/project/projectDirectoryBinding.ts.
+// The fresh-realm setup reads the app's recent-project index from localStorage and clears its saved
+// project record and last folder binding from IndexedDB; these names must match that storage.
 const PROJECT_DATABASE_NAME = 'sourdaw-projects';
 const PROJECT_STORE_NAME = 'projects';
 const RECENT_PROJECTS_KEY = 'sourdaw-recent-projects';
@@ -787,8 +786,8 @@ async function openSavedProjectInFreshPage(
         await installLostFolderGrant(reopenedPage, stage ? FOLDER_PERMISSION_MESSAGE : null);
     }
     const assertOffline = await blockExternalRequests(reopenedPage);
-    // Attached before the navigation so a first-paint timeout here — the wait
-    // that red in #4781's second case — diagnoses itself from the console.
+    // Attached before the navigation so a first-paint timeout here diagnoses
+    // itself from the console.
     const bootTimeline = attach_first_paint_console(reopenedPage);
     stage?.('navigation-start');
     await reopenedPage.goto(appRootUrl);

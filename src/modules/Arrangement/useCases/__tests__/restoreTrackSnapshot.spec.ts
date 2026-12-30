@@ -87,4 +87,41 @@ describe('restoreTrackSnapshot', () => {
             ['folder-a', null],
         ]);
     });
+
+    it('clears invalid MIDI routes and keeps structurally valid ones', () => {
+        restoreTrackSnapshot({
+            tracks: [
+                { id: 'dangling', name: 'Dangling', kind: 'midi', midiOutputTrackId: 'missing' },
+                { id: 'audio-source', name: 'Audio Source', kind: 'audio', midiOutputTrackId: 'valid-dest' },
+                { id: 'valid-source', name: 'Valid Source', kind: 'midi', midiOutputTrackId: 'valid-dest' },
+                { id: 'valid-dest', name: 'Valid Dest', kind: 'midi' },
+            ],
+            selectedTrackId: null,
+        });
+
+        expect(trackStore.value?.tracks.map((track) => [track.id, track.midiOutputTrackId])).toEqual([
+            ['dangling', null],
+            ['audio-source', null],
+            ['valid-source', 'valid-dest'],
+            ['valid-dest', null],
+        ]);
+    });
+
+    it('clears invalid MIDI routes on the version-restore path', () => {
+        restoreTrackSnapshot(
+            {
+                tracks: [
+                    { id: 'cycle-a', name: 'Cycle A', kind: 'midi', midiOutputTrackId: 'cycle-b' },
+                    { id: 'cycle-b', name: 'Cycle B', kind: 'midi', midiOutputTrackId: 'cycle-a' },
+                ],
+                selectedTrackId: null,
+            },
+            { settleInterruptedFreezes: true }
+        );
+
+        expect(trackStore.value?.tracks.map((track) => [track.id, track.midiOutputTrackId])).toEqual([
+            ['cycle-a', null],
+            ['cycle-b', null],
+        ]);
+    });
 });

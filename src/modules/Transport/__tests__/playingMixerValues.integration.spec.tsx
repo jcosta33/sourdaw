@@ -1,0 +1,178 @@
+import { act, render, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { TooltipProvider } from '#/components/ui/tooltip';
+import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
+import { normalizeTrack } from '#/modules/Arrangement/useCases';
+import { scheduleTrackGain, scheduleTrackPan } from '#/modules/AudioEngine/useCases';
+import { automationStore, type AutomationLane } from '#/modules/Automation/stores';
+import { MixerPanel } from '#/modules/MixerConsole/presentations/views';
+import { InspectorPanel } from '#/modules/TimelineEditor/presentations/views';
+
+import { defaultTransportState, transportStore } from '../stores/transportStore';
+import { applyAutomation } from '../useCases/scheduling/applyAutomation/applyAutomation';
+
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
+    getCurrentTime: () => 10,
+    getCompensationDelay: () => 0,
+    scheduleTrackGain: vi.fn(),
+    scheduleTrackPan: vi.fn(),
+}));
+
+const TRACK_ID = 'playing-audio';
+
+function lane(parameterId: 'gain' | 'pan', first: number, second: number): AutomationLane {
+    return {
+        id: `lane-${parameterId}`,
+        trackId: TRACK_ID,
+        parameterId,
+        parameterName: parameterId,
+        points: [
+            { beat: 0, value: first, curve: 'step', tension: 0 },
+            { beat: 4, value: second, curve: 'step', tension: 0 },
+        ],
+        objects: [],
+        visible: true,
+        enabled: true,
+        collapsed: false,
+        minValue: parameterId === 'gain' ? -60 : -1,
+        maxValue: parameterId === 'gain' ? 6 : 1,
+    };
+}
+
+beforeEach(() => {
+    fillAudioEngineToken();
+    vi.clearAllMocks();
+});
+
+afterEach(() => {
+    trackStore.set(defaultTrackState);
+    automationStore.set({ lanes: [] });
+    transportStore.set(defaultTransportState);
+});
+
+describe('playing audio track mixer automation display', () => {
+    it('shows changing scheduled values without moving the base edit controls', async () => {
+        const track = normalizeTrack({
+            id: TRACK_ID,
+            name: 'Playing audio',
+            kind: 'audio',
+            gain: 0.8,
+            pan: 0,
+            automationMode: 'read',
+        });
+        const lanes = [lane('gain', -6.0206, -3), lane('pan', -0.6, 0.6)];
+
+        act(() => {
+            trackStore.set({ tracks: [track], selectedTrackId: TRACK_ID });
+            automationStore.set({ lanes });
+            transportStore.set({ ...defaultTransportState, isPlaying: false });
+        });
+
+        const view = render(
+            <TooltipProvider>
+                <div data-testid="mixer">
+                    <MixerPanel />
+                </div>
+                <div data-testid="inspector">
+                    <InspectorPanel />
+                </div>
+            </TooltipProvider>
+        );
+        const surfaces = [within(view.getByTestId('mixer')), within(view.getByTestId('inspector'))];
+
+        const expectBaseControls = (): void => {
+            for (const [index, surface] of surfaces.entries()) {
+                expect(surface.getByRole('slider', { name: 'Playing audio gain' })).toHaveAttribute(
+                    'aria-valuenow',
+                    index === 0 ? '0.8' : '80'
+                );
+                expect(surface.getByRole('slider', { name: 'Playing audio pan' })).toHaveAttribute(
+                    'aria-valuenow',
+                    '0'
+                );
+            }
+        };
+
+        const readPlaying = () =>
+            surfaces.map((surface) => ({
+                gain: surface.queryByLabelText('Playing gain')?.textContent ?? null,
+                pan: surface.queryByLabelText('Playing pan')?.textContent ?? null,
+            }));
+
+        expectBaseControls();
+        expect(readPlaying()).toEqual([
+            { gain: null, pan: null },
+            { gain: null, pan: null },
+        ]);
+
+        act(() => {
+            transportStore.set({ ...defaultTransportState, isPlaying: true });
+            applyAutomation(0);
+        });
+        expect(vi.mocked(scheduleTrackGain).mock.lastCall?.[1]).toBeCloseTo(0.5, 5);
+        expect(scheduleTrackPan).toHaveBeenLastCalledWith(TRACK_ID, -30, 10);
+        await waitFor(() =>
+            expect(readPlaying()).toEqual([
+                { gain: '-6.0 dB', pan: 'L30' },
+                { gain: '-6.0 dB', pan: 'L30' },
+            ])
+        );
+        expectBaseControls();
+
+        act(() => {
+            applyAutomation(4);
+        });
+        expect(vi.mocked(scheduleTrackGain).mock.lastCall?.[1]).toBeCloseTo(10 ** (-3 / 20), 5);
+        expect(scheduleTrackPan).toHaveBeenLastCalledWith(TRACK_ID, 30, 10);
+        await waitFor(() =>
+            expect(readPlaying()).toEqual([
+                { gain: '-3.0 dB', pan: 'R30' },
+                { gain: '-3.0 dB', pan: 'R30' },
+            ])
+        );
+        expectBaseControls();
+
+        act(() => {
+            automationStore.set({ lanes: lanes.map((item) => ({ ...item, enabled: false })) });
+            applyAutomation(5);
+        });
+        await waitFor(() =>
+            expect(readPlaying()).toEqual([
+                { gain: null, pan: null },
+                { gain: null, pan: null },
+            ])
+        );
+        expectBaseControls();
+        expect(trackStore.value?.tracks[0]).toMatchObject({ gain: 0.8, pan: 0 });
+
+        const firstGain = lane('gain', -6.0206, -3);
+        const lastGain = { ...lane('gain', -12, -9), id: 'lane-gain-last' };
+        act(() => {
+            automationStore.set({ lanes: [firstGain, lastGain] });
+            applyAutomation(0);
+        });
+        expect(vi.mocked(scheduleTrackGain).mock.lastCall?.[1]).toBeCloseTo(10 ** (-12 / 20), 5);
+        await waitFor(() =>
+            expect(readPlaying()).toEqual([
+                { gain: '-12.0 dB', pan: null },
+                { gain: '-12.0 dB', pan: null },
+            ])
+        );
+
+        act(() => {
+            automationStore.set({ lanes: [firstGain, { ...lastGain, enabled: false }] });
+            applyAutomation(1);
+        });
+        expect(scheduleTrackGain).toHaveBeenLastCalledWith(TRACK_ID, 0.8, 10);
+        await waitFor(() =>
+            expect(readPlaying()).toEqual([
+                { gain: null, pan: null },
+                { gain: null, pan: null },
+            ])
+        );
+        expectBaseControls();
+    });
+});

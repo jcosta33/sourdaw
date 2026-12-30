@@ -360,6 +360,7 @@ export const COMMAND_APPLICATION_ID_RULES: { readonly [Type in AppActionType]: C
     searchSamples: noApplicationIdRule,
     createCompGroup: { argument: 'groupId', prefix: 'comp-group-command-' },
     togglePunchRecording: noApplicationIdRule,
+    editLoopStationSlot: noApplicationIdRule,
     toggleLoopRecord: noApplicationIdRule,
     triggerScene: noApplicationIdRule,
     nextSetlistItem: noApplicationIdRule,

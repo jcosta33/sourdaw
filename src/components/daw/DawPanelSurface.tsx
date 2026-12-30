@@ -13,7 +13,7 @@ type DawPanelSurfaceProps = HTMLAttributes<HTMLDivElement> & {
 
 const TONE_CLASS_NAMES: Record<NonNullable<DawPanelSurfaceProps['tone']>, string> = {
     base: 'h-full bg-surface-base',
-    dock: 'border-t border-border-soft bg-surface-base shadow-elevation-inset',
+    dock: 'daw-panel-surface rounded-lg',
     tray: 'contain-strict border-l border-border-hairline bg-surface-tray',
 };
 

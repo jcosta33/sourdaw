@@ -13,16 +13,15 @@ use super::*;
 /// [`BacteriaBody::set_param`] refuses on the audio thread.
 ///
 /// The refusal is only sound if there is a thread where that name *does*
-/// land: a body that dropped `phaserStages` everywhere would satisfy
-/// `a_bacteria_body_drops_the_allocating_names_on_the_audio_thread`
-/// while quietly rendering a saved project's phaser with the wrong stage
-/// count. So the same name is put through
+/// land: a body that dropped `phaserStages` everywhere would look like a
+/// correct refusal while quietly rendering a saved project's phaser with the
+/// wrong stage count. So the same name is put through
 /// [`PluginCore::bacteria_with_patch`] here, where
 /// [`BacteriaBody::load_patch`] writes the engine directly, and the two
 /// stage counts have to render differently.
 ///
-/// Twelve against six because six is what `Phaser::new` builds
-/// (`crates/daw-dsp/src/bacteria/chorus.rs`), so twelve is the count whose
+/// Twelve against six because six is what `Phaser::new` builds,
+/// so twelve is the count whose
 /// `resize_with` reallocates — the arm the audio-thread door exists to
 /// keep off the callback. The phaser is engaged at full mix so the
 /// difference is the whole of the band's output rather than a fraction of
@@ -136,10 +135,9 @@ fn a_bacteria_body_renders_the_same_whatever_the_callback_length() {
 /// from one that never had a row.
 ///
 /// Source `0` and target `1` are LFO1 and band 0's gain offset
-/// (`bacteriaModSourceId`/`bacteriaModTargetId` in
-/// `BacteriaModulationIds.ts`) — the same pair the dock's own add flow
-/// offers first, and the "the band pumps" behaviour this whole slice
-/// exists to carry onto the native engine. LFO1 free-runs every sample
+/// (`bacteriaModSourceId`/`bacteriaModTargetId`) — the same pair the
+/// dock's own add flow offers first, and the "the band pumps" behaviour
+/// this whole slice exists to carry onto the native engine. LFO1 free-runs every sample
 /// regardless of whether anything reads it
 /// (`BacteriaEngine::process_block`), so a table naming it as a source
 /// is exercised on every sample of an 8192-frame burst rather than
@@ -295,7 +293,7 @@ fn a_fenced_mod_assignment_batch_aimed_at_a_non_bacteria_effect_id_is_refused_wi
 /// through [`PluginCore::declared_latency_frames`]: every hold the graph
 /// takes for this device is derived from it, so it is pinned here — 2x
 /// oversampling costs 6.5 base samples
-/// (`crates/daw-dsp/src/primitives/oversample.rs`) and the report is
+/// and the report is
 /// whole-sample, so a one-band serial default reports 7.
 ///
 /// The spectral window is the second assertion because it is the one term

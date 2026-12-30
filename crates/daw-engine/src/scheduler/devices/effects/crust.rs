@@ -7,7 +7,7 @@ use daw_dsp::crust::engine::CrustEngine;
 use daw_dsp::primitives::sanitize::sanitize_block;
 
 /// Frames one run of the Crust body renders, which is the render quantum the
-/// web runtime hands its own instance (`crustProcessor.ts`, an
+/// web runtime hands its own instance (an
 /// `AudioWorkletProcessor` whose `process` is called with 128 frames).
 ///
 /// [`CrustEngine::process_block`] caps a single call at its own `MAX_BLOCK`
@@ -32,12 +32,12 @@ pub(in crate::scheduler::devices) const CRUST_RUN_FRAMES: usize = 128;
 /// algorithm it names outright rather than the simplification of it.
 ///
 /// This is the body's own law rather than a mirror of the web host's: neither
-/// name is a `CrustDescriptor.ts` parameter id, and the web host applies a
+/// name is a device descriptor parameter id, and the web host applies a
 /// device's record in first-insertion order
-/// (`NativeDspDeviceStrategy.ts` walks `Object.entries(device.parameterValues)`)
+/// (`Object.entries(device.parameterValues)`)
 /// over an open record, so there is no order there to mirror. A PLAY tile
-/// persists `style` and the algorithm it derives, in that order
-/// (`setCrustParamWithAudio.ts`, `createFlushHandlers.ts`); a SHAPE pill
+/// persists `style` and the algorithm it derives, in that order;
+/// a SHAPE pill
 /// refines `algorithm` alone. `algorithm` is therefore always the engine's
 /// own pick, and this law exists so the exact pick lands last whatever order
 /// a `HashMap` record draws; a record written before this contract (stale
@@ -59,25 +59,21 @@ pub(in crate::scheduler::devices) const CRUST_PATCH_PRECEDENCE: &[&str] = &["sty
 ///
 /// ## Why this body declares no latency
 ///
-/// Crust's look-ahead is real delay, and it is already compensated — on the
-/// Web Audio side, for the strip the native engine carries. A native-carried
-/// strip's Web Audio chain is built and gated shut rather than torn down
-/// (`startNativeLiveGraphSession.ts`: every carried track is "gated shut at
-/// its Web Audio exits"), so its `CrustNode` goes on receiving
-/// `latency-changed` from the worklet and reporting the figure into
-/// `externalLatencyRegistry` (`wasmDeviceRegistry.ts` calls `reportLatency`
-/// on ready and on every change). `getTrackLatency` and `getCompensationDelay`
+/// Crust's look-ahead is real delay, and it is already compensated for the
+/// strip the native engine carries. A native-carried strip's Web Audio chain
+/// is built and gated shut rather than torn down, so its `CrustNode` goes on
+/// receiving `latency-changed` from the worklet and `crustDescriptor` goes on
+/// reporting the figure through `reportLatency` into `externalLatencyRegistry`
+/// on ready and on every change. `getTrackLatency` and `getCompensationDelay`
 /// turn that into the strip's `compensationDelaySeconds`, which
-/// `projectLiveGraphProgramme.ts` and `projectLiveAutomationWrites.ts` fold
-/// into what the native engine is told to play.
+/// `projectLiveGraphProgramme` and `projectLiveAutomationWrites` fold into what
+/// the native engine is told to play.
 ///
 /// Declaring Crust's figure through [`GraphCommand::SetEffectLatency`] as well
 /// would therefore compensate one delay twice and push every other device on
 /// the strip late by exactly that figure. That command is not reserved for
-/// hosted plugins — [`BacteriaBody`] declares through it too, and the
-/// TypeScript side excludes an engine-hosted body from its own sum for that
-/// body alone — but Crust is not on that footing while its figure still
-/// travels the registry, so this body declares nothing.
+/// hosted plugins — [`BacteriaBody`] declares through it too — but Crust's
+/// figure still travels the registry, so this body declares nothing.
 pub struct CrustBody {
     engine: CrustEngine,
 }
@@ -85,7 +81,7 @@ pub struct CrustBody {
 impl CrustBody {
     /// Build the limiter on the control thread — it allocates its look-ahead
     /// rings, its dry delay line, its block scratch and its loudness meters,
-    /// none of which the audio thread may do (ADR 0020).
+    /// none of which the audio thread may do.
     pub(in crate::scheduler::devices) fn new(sample_rate: f32) -> Self {
         Self {
             engine: CrustEngine::new(sample_rate),

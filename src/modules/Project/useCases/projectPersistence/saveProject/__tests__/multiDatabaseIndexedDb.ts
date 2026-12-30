@@ -106,7 +106,7 @@ function indexMatches(definition: FakeIndexDefinition, value: unknown, key: IDBV
         return indexedKey !== undefined;
     }
     if (definition.multiEntry && Array.isArray(indexedKey)) {
-        return indexedKey.some((candidate) => candidate === key);
+        return indexedKey.includes(key);
     }
     return indexedKey === key;
 }

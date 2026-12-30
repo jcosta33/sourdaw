@@ -689,7 +689,7 @@ describe('TrackContextMenu', () => {
     ])('shows one failure notice for a %s without retrying Flatten', async (kind, error) => {
         vi.mocked(confirmUser).mockResolvedValue(true);
         vi.mocked(getTrackStoreState).mockReturnValue({ tracks: [frozenTrack], selectedTrackId: frozenTrack.id });
-        vi.mocked(executeUserAppAction).mockRejectedValue(error);
+        vi.mocked(executeUserAppAction).mockRejectedValueOnce(error);
         const original = structuredClone(frozenTrack);
         openFrozenMenu();
         await vi.waitFor(() =>

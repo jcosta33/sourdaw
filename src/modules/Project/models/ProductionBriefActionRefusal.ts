@@ -358,6 +358,7 @@ export const productionBriefRefusalByActionType: { readonly [Type in AppActionTy
     searchSamples: 'none',
     createCompGroup: 'none',
     togglePunchRecording: 'none',
+    editLoopStationSlot: 'none',
     toggleLoopRecord: 'none',
     triggerScene: 'none',
     nextSetlistItem: 'none',

@@ -20,8 +20,8 @@ use super::alloc_guards_common::*;
 /// is what publishes the moved figure to the graph, and a refresh that
 /// reached for a dry line — building one, freeing one, or swapping a
 /// fresh ring in for the new figure — would be the very
-/// allocate-and-free ADR 0020 forbids. This body holds no dry line at
-/// all, and the assertion below is what says so.
+/// allocate-and-free the audio thread may not perform. This body holds no
+/// dry line at all, and the assertion below is what says so.
 ///
 /// The moved figure is the oracle: a guard around a refresh that
 /// answered nothing at all would pass on any body, so the write is one
@@ -85,10 +85,6 @@ fn a_bacteria_latency_refresh_runs_under_the_allocation_guard() {
 /// Both bodies carry a patch that makes a landed write audible — the
 /// phaser engaged at full mix with the six stages its constructor
 /// builds — so the refusal is what holds the two renders together.
-/// That the same writes *do* change the render when they land
-/// control-side is
-/// `a_bacteria_patch_applies_the_allocating_names_control_side`; without
-/// it this spec could pass against a name the engine ignores outright.
 ///
 /// The name is sent bare and `band{digit}_`-prefixed, because the
 /// engine reaches its stages both ways — an unmatched bare name is

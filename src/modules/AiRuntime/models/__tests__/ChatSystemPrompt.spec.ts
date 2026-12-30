@@ -24,4 +24,11 @@ describe('CHAT_SYSTEM_PROMPT navigation guidance', () => {
         }
         expect(CHAT_SYSTEM_PROMPT).toContain('Bottom dock');
     });
+
+    it('teaches the icon-only Connect Folder control by its accessible name', () => {
+        expect(CHAT_SYSTEM_PROMPT).not.toContain('Folders > Connect Folder');
+        expect(CHAT_SYSTEM_PROMPT).toContain('Connect Folder control');
+        expect(CHAT_SYSTEM_PROMPT).toContain("Library tab's Folders sub-tab");
+        expect(CHAT_SYSTEM_PROMPT).toContain('then drag samples to the timeline');
+    });
 });

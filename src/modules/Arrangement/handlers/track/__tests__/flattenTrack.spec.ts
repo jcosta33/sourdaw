@@ -113,6 +113,47 @@ describe('handleFlattenTrack', () => {
             expect(desc.inverseAction.payload.replacement).toBe(preFlattenState);
             expect(desc.inverseAction.payload.expected).toEqual([]);
         });
+
+        it('carries the MIDI routes flatten clears in the inverse and their reversal in redo', () => {
+            const destination = TrackDummy.create({ id: 'destination', kind: 'midi' });
+            const incoming = TrackDummy.create({ id: 'incoming', kind: 'midi', midiOutputTrackId: 't1' });
+            const target = frozenTrack({
+                id: 't1',
+                name: 'Synth',
+                kind: 'midi',
+                midiOutputTrackId: 'destination',
+            });
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [target, incoming, destination] });
+
+            const desc = handleFlattenTrack.describe({ type: 'flattenTrack', payload: { trackId: 't1' } });
+            if (!desc.inverseAction || desc.inverseAction.type !== 'restoreTrackClipStates') {
+                throw new Error('expected a restoreTrackClipStates inverse action');
+            }
+            if (!desc.redoAction || desc.redoAction.type !== 'restoreTrackClipStates') {
+                throw new Error('expected a restoreTrackClipStates redo action');
+            }
+
+            const clearedRouting = [
+                {
+                    trackId: 't1',
+                    expected: { outputId: 'master', sends: [], midiOutputTrackId: null },
+                    replacement: { outputId: 'master', sends: [], midiOutputTrackId: 'destination' },
+                },
+                {
+                    trackId: 'incoming',
+                    expected: { outputId: 'master', sends: [], midiOutputTrackId: null },
+                    replacement: { outputId: 'master', sends: [], midiOutputTrackId: 't1' },
+                },
+            ];
+            expect(desc.inverseAction.payload.routingPatches).toEqual(clearedRouting);
+            expect(desc.redoAction.payload.routingPatches).toEqual(
+                clearedRouting.map((patch) => ({
+                    trackId: patch.trackId,
+                    expected: patch.replacement,
+                    replacement: patch.expected,
+                }))
+            );
+        });
     });
 
     it('no inverse and { status: "no-write" } when the flatten refuses', () => {

@@ -1,10 +1,9 @@
 //! `clap.gui`, X11 and embedded only: the editor is one blank child window
-//! inside the host's window. The packaged smoke opens it to prove that the
-//! handle the host passed is a window a plugin can really embed into.
+//! inside the host's window.
 //!
 //! libxcb is loaded at run time so that building this crate needs no X11
-//! development files. Every editor has its own connection, and every request
-//! that can fail is checked, so no error handler is installed for the
+//! development files. Every editor has its own connection, and requests whose
+//! errors matter are checked, so no error handler is installed for the
 //! process.
 
 use crate::plugin::instance_from_plugin;
@@ -17,9 +16,6 @@ use libloading::Library;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{self, NonNull};
 
-/// The size the packaged smoke (`scripts/packagedHarnessPlugin.ts`) expects
-/// back. It differs from the shell's 800x600 placeholder, so reading it
-/// proves the answer came from this editor.
 const EDITOR_WIDTH: u16 = 640;
 const EDITOR_HEIGHT: u16 = 360;
 
@@ -120,31 +116,31 @@ impl Xcb {
     fn load() -> Result<Self, String> {
         // SAFETY: loading libxcb runs no initialiser with preconditions.
         let library = unsafe { Library::new("libxcb.so.1") }.map_err(|error| error.to_string())?;
-        // SAFETY: `Connect` is the signature of `xcb_connect` in `xcb.h`.
+        // SAFETY: `Connect` is the signature of `xcb_connect`.
         let connect = unsafe { symbol::<Connect>(&library, c"xcb_connect") }?;
-        // SAFETY: as declared in `xcb.h`.
+        // SAFETY: `ConnectionHasError` is the signature of `xcb_connection_has_error`.
         let connection_has_error =
             unsafe { symbol::<ConnectionHasError>(&library, c"xcb_connection_has_error") }?;
-        // SAFETY: as declared in `xcb.h`.
+        // SAFETY: `Disconnect` is the signature of `xcb_disconnect`.
         let disconnect = unsafe { symbol::<Disconnect>(&library, c"xcb_disconnect") }?;
-        // SAFETY: as declared in `xcb.h`.
+        // SAFETY: `GenerateId` is the signature of `xcb_generate_id`.
         let generate_id = unsafe { symbol::<GenerateId>(&library, c"xcb_generate_id") }?;
-        // SAFETY: as declared in `xproto.h`.
+        // SAFETY: `CreateWindowChecked` is the signature of `xcb_create_window_checked`.
         let create_window_checked =
             unsafe { symbol::<CreateWindowChecked>(&library, c"xcb_create_window_checked") }?;
-        // SAFETY: as declared in `xproto.h`.
+        // SAFETY: `WindowRequest` is the signature of `xcb_map_window_checked`.
         let map_window_checked =
             unsafe { symbol::<WindowRequest>(&library, c"xcb_map_window_checked") }?;
-        // SAFETY: as declared in `xproto.h`.
+        // SAFETY: `WindowRequest` is the signature of `xcb_destroy_window`.
         let destroy_window = unsafe { symbol::<WindowRequest>(&library, c"xcb_destroy_window") }?;
-        // SAFETY: as declared in `xcb.h`.
+        // SAFETY: `RequestCheck` is the signature of `xcb_request_check`.
         let request_check = unsafe { symbol::<RequestCheck>(&library, c"xcb_request_check") }?;
-        // SAFETY: as declared in `xproto.h`.
+        // SAFETY: `QueryTree` is the signature of `xcb_query_tree`.
         let query_tree = unsafe { symbol::<QueryTree>(&library, c"xcb_query_tree") }?;
-        // SAFETY: as declared in `xproto.h`.
+        // SAFETY: `QueryTreeReplyFn` is the signature of `xcb_query_tree_reply`.
         let query_tree_reply =
             unsafe { symbol::<QueryTreeReplyFn>(&library, c"xcb_query_tree_reply") }?;
-        // SAFETY: as declared in `xcb.h`.
+        // SAFETY: `Flush` is the signature of `xcb_flush`.
         let flush = unsafe { symbol::<Flush>(&library, c"xcb_flush") }?;
         Ok(Self {
             connect,
@@ -328,7 +324,7 @@ unsafe extern "C" fn is_api_supported(
     api: *const c_char,
     is_floating: bool,
 ) -> bool {
-    // SAFETY: `clap/ext/gui.h` requires `api` to be a live C string.
+    // SAFETY: the CLAP GUI extension requires `api` to be a live C string.
     unsafe { is_embedded_x11(api, is_floating) }
 }
 
@@ -340,7 +336,7 @@ unsafe extern "C" fn get_preferred_api(
     if api.is_null() || is_floating.is_null() {
         return false;
     }
-    // SAFETY: non-null (checked above) and, per `clap/ext/gui.h`, writable.
+    // SAFETY: non-null (checked above) and, per the CLAP GUI extension, writable.
     unsafe { *api = CLAP_WINDOW_API_X11.as_ptr() };
     // SAFETY: as above.
     unsafe { *is_floating = false };
@@ -353,7 +349,7 @@ unsafe extern "C" fn create(
     api: *const c_char,
     is_floating: bool,
 ) -> bool {
-    // SAFETY: `clap/ext/gui.h` requires `api` to be a live C string.
+    // SAFETY: the CLAP GUI extension requires `api` to be a live C string.
     unsafe { is_embedded_x11(api, is_floating) }
 }
 
@@ -384,7 +380,7 @@ unsafe extern "C" fn get_size(
     width: *mut u32,
     height: *mut u32,
 ) -> bool {
-    // SAFETY: `clap/ext/gui.h` requires writable out-parameters.
+    // SAFETY: the CLAP GUI extension requires writable out-parameters.
     unsafe { write_size(width, height) }
 }
 
@@ -404,7 +400,7 @@ unsafe extern "C" fn adjust_size(
     width: *mut u32,
     height: *mut u32,
 ) -> bool {
-    // SAFETY: `clap/ext/gui.h` requires writable parameters.
+    // SAFETY: the CLAP GUI extension requires writable parameters.
     unsafe { write_size(width, height) }
 }
 
@@ -416,10 +412,10 @@ unsafe extern "C" fn set_parent(plugin: *const clap_plugin, window: *const clap_
     if window.is_null() {
         return false;
     }
-    // SAFETY: non-null (checked above) and, per `clap/ext/gui.h`, live for
-    // the call.
+    // SAFETY: non-null (checked above) and, per the CLAP GUI extension, live
+    // for the call.
     let window = unsafe { &*window };
-    // SAFETY: `clap/ext/gui.h` requires `api` to be a live C string.
+    // SAFETY: the CLAP GUI extension requires `api` to be a live C string.
     if !unsafe { is_embedded_x11(window.api, false) } {
         return false;
     }
@@ -433,7 +429,6 @@ unsafe extern "C" fn set_parent(plugin: *const clap_plugin, window: *const clap_
             // SAFETY: the host calls this on a live instance.
             let stored = unsafe { store_editor(plugin, Some(editor)) };
             if stored {
-                // The packaged smoke waits for this exact line.
                 report(format_args!("editor embedded in parent {handle:#x}"));
             }
             stored
@@ -487,3 +482,23 @@ pub(crate) static GUI: clap_plugin_gui = clap_plugin_gui {
     show: Some(show),
     hide: Some(hide),
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn get_size_reports_the_editor_dimensions() {
+        let mut width = 0;
+        let mut height = 0;
+        // SAFETY: `width` and `height` are live writable out-parameters, and
+        // `get_size` ignores the plugin pointer.
+        let reported = unsafe { get_size(ptr::null(), &mut width, &mut height) };
+
+        assert!(reported);
+        assert_eq!(
+            (width, height),
+            (u32::from(EDITOR_WIDTH), u32::from(EDITOR_HEIGHT))
+        );
+    }
+}

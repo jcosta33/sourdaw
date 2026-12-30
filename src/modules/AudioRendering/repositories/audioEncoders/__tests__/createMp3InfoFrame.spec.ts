@@ -4,8 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { createMp3InfoFrame } from '../createMp3InfoFrame';
 
 /**
- * A reader written from "Mp3 Info Tag rev 1 specifications, draft 0"
- * (http://gabriel.mp3-tech.org/mp3infotag.html), not from the writer. Offsets count from "Info".
+ * A reader written from "Mp3 Info Tag rev 1 specifications, draft 0", not from
+ * the writer. Offsets count from "Info".
  */
 function readInfoFrame(bytes: Uint8Array, sideInfoBytes: number) {
     const info = 4 + sideInfoBytes;

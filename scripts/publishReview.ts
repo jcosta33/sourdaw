@@ -123,7 +123,7 @@ export type PublishReviewPort = {
     assertApprovalContext?: (number: number, head: string, bundle: string) => ReviewBundleContext;
     /**
      * The live merge base, patch and numstat for the head, read from git objects. A fresh
-     * plan-carrying publication binds its plan and `diff.patch` to them before any remote write.
+     * plan-carrying publication binds its plan and patch to them before any remote write.
      */
     liveReviewComparison?: (number: number, head: string) => LiveReviewComparison;
     liveReviewMergeBase?: (number: number, head: string) => string;
@@ -141,8 +141,8 @@ export type PublishReviewPort = {
         comments: ReviewComment[];
     }) => { id: number; actorNodeId: string; login: string; actorType?: string; commitId?: string };
     /**
-     * The public comments one posted review carries, with their database ids, in creation order
-     * (#3375, spec #3367 AC-004). Needed only when a bundle dossier awaits its publication binding.
+     * The public comments one posted review carries, with their database ids, in creation order.
+     * Needed only when a bundle dossier awaits its publication binding.
      */
     reviewComments?: (number: number, reviewId: number) => PublishedReviewComment[];
     /**
@@ -152,7 +152,7 @@ export type PublishReviewPort = {
     remoteReview?: (number: number, reviewId: number) => RemotePublishedReview | undefined;
     /**
      * The pull request's whole public review history and review comments, read to count reviewer
-     * request-changes rounds for the advisory escalation warning (ADR 0070).
+     * request-changes rounds for the advisory escalation warning.
      */
     publicReviews?: (number: number) => PublicReview[];
     publicReviewComments?: (number: number) => PublicReviewComment[];
@@ -277,7 +277,7 @@ function prepareReviewPublication(
     // Reviewer-model admission bounds a fresh post. The review-round escalation warning is advisory and
     // never blocks. A recorded replay posts nothing and skips the warning. The warning precedes
     // approval context and comment preflight so an escalated pull request is named even when the
-    // manifest cannot be read (#4754).
+    // manifest cannot be read.
     const replaysRecordedPublication = bundleReplaysRecordedPublication(bundle, port, roundBundle);
     assertFreshReviewAdmission({
         number,
@@ -301,9 +301,9 @@ function prepareReviewPublication(
     assertReviewCommentLinesInBundleDiff(document.comments, port.readBundleDiff(join(bundle, 'diff.patch')).toString());
     // A fresh reviewer APPROVE over unresolved review threads can never authorize its head, and the
     // persisted publication then replays forever without an authorization, stranding the head until
-    // a new commit and a full fresh round (#5436). Refused here, on the preflight route every
-    // publication takes, before the dossier is written; replays and the orchestrator acceptance
-    // route (which carries its own thread gate) stay ungated.
+    // a new commit and a full fresh round. Refused here, on the preflight route every publication
+    // takes, before the dossier is written; replays and the orchestrator acceptance route (which
+    // carries its own thread gate) stay ungated.
     if (actorNodeId !== ORCHESTRATOR_USER_NODE_ID && !replaysRecordedPublication && document.event === 'APPROVE') {
         assertApprovalWithoutOpenThreads(number, head, port);
     }
@@ -486,7 +486,7 @@ export function publishReview(
     boundary?: PullRequestReviewPublicationMutationBoundary
 ): number {
     // The open-thread approval gate lives in prepareReviewPublication, on the route every
-    // publication takes (#5436); this wrapper only pairs prepare with the reviewer post.
+    // publication takes; this wrapper only pairs prepare with the reviewer post.
     const prepared = prepareReviewPublication(number, port);
     return publishPreparedReview(number, prepared, port, boundary);
 }

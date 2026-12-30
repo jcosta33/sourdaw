@@ -747,20 +747,17 @@ fn attacks(pcm: &[f32], min_quiet_frames: usize) -> Vec<usize> {
 
 #[test]
 fn time_stretch_wsola_measure_canonical_attacks() {
-    // Test-quality correction, not an AC-006 relaxation: the attack detector's
-    // 5 ms quiet threshold (240 output frames at 48 kHz) used to be evaluated
-    // in output time alone. That made the fixture's source-time intra-burst
-    // gaps speed-dependent: its 129/130 quiet source frames stretch to ~258/260
-    // output frames at 0.5x, so the low late tails were counted as extra
-    // attacks (19 instead of 16). The old natural-rate claim replay masked
-    // this. Evaluate the same 5 ms quiet criterion in source time at every
-    // rate by scaling the output-frame threshold to (240 / speed).round()
-    // (0.5x -> 480, 1.0x -> 240, 1.5x -> 160, 2.0x -> 120). The 0.021
-    // amplitude threshold and expected count of 16 hold at every rate, and the
-    // primary attack positions must match the source clock with zero error;
-    // the dry-input 16-attack self-check at 1x (240 quiet frames) is unchanged.
-    // The separate stereo channel-isolation and finite-output checks are
-    // unchanged.
+    // The attack detector's 5 ms quiet threshold (240 output frames at 48 kHz)
+    // must be evaluated in source time at every rate: the fixture's 129/130
+    // quiet source frames stretch to ~258/260 output frames at 0.5x, so the low
+    // late tails would count as extra attacks (19 instead of 16). Scaling the
+    // output-frame threshold to (240 / speed).round() (0.5x -> 480, 1.0x -> 240,
+    // 1.5x -> 160, 2.0x -> 120) evaluates the same 5 ms criterion in source
+    // time. The 0.021 amplitude threshold and expected count of 16 hold at
+    // every rate, and the primary attack positions must match the source clock
+    // with zero error; the dry-input 16-attack self-check at 1x (240 quiet
+    // frames) is unchanged. The separate stereo channel-isolation and
+    // finite-output checks are unchanged.
     let [input] = fixture::<1>(PERCUSSIVE_ATTACKS);
     let dry = attacks(&input, ATTACK_MIN_QUIET_FRAMES);
     assert_eq!(dry, (0..16).map(|n| n * 12_000).collect::<Vec<_>>());
@@ -1066,8 +1063,8 @@ fn time_stretch_private_callers_zero() {
         collect_rust_sources(&source, &mut files);
     }
 
-    // Exclusions: the defining time-stretch module, its declaration in
-    // primitives/mod.rs, and every test file/directory under the scanned roots.
+    // Exclusions: the defining time-stretch module, its declaration in the
+    // primitives module, and every test file/directory under the scanned roots.
     let defining_module = root.join("crates/daw-dsp/src/primitives/time_stretch");
     let module_declaration = root.join("crates/daw-dsp/src/primitives/mod.rs");
     files.retain(|path| {

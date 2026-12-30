@@ -23,12 +23,13 @@ const mergeClasses = extendTailwindMerge<'token-font-size'>({
                 'sheet-tooltip',
                 'recess',
                 'seam',
+                'screen',
                 'fader-slot',
                 'fader-cap',
                 'slider-cap',
                 'knob-cap',
             ],
-            spacing: ['track-height', 'transport-height', 'sidebar-width', 'inspector-width'],
+            spacing: ['track-height', 'transport-height', 'dock-tab-row', 'sidebar-width', 'inspector-width'],
         },
         classGroups: {
             'token-font-size': [

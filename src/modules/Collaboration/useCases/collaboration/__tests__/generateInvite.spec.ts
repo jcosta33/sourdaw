@@ -18,11 +18,9 @@ const mockRuntime = vi.hoisted(() => {
     const state: {
         peerManager: InvitePeerManager | null;
         pendingInviteId: string | null;
-        sessionSecret: string | null;
     } = {
         peerManager: null,
         pendingInviteId: null,
-        sessionSecret: null,
     };
     return {
         state,
@@ -47,7 +45,6 @@ describe('generateInvite', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mockRuntime.state.pendingInviteId = null;
-        mockRuntime.state.sessionSecret = 'room-secret-1';
         peers = new Map();
         createOffer = vi.fn<() => Promise<string>>().mockResolvedValue('fresh-offer-sdp');
         createPeer = vi.fn<(peerId: string) => InvitePeer>().mockImplementation((peerId) => {
@@ -187,15 +184,8 @@ describe('generateInvite', () => {
             sessionId: 'session-42',
             sdp: 'fresh-offer-sdp',
             pendingPeerId: 'joiner-new',
-            sessionSecret: 'room-secret-1',
         });
         expect(result).toBe(`z:${sentJson}`);
-    });
-
-    it('rejects when the session runtime holds no room secret to hand the joiner', async () => {
-        mockRuntime.state.sessionSecret = null;
-
-        await expect(generateInvite()).rejects.toThrow('No active session');
     });
 
     it('does not let an offer from an old session overwrite its replacement', async () => {
@@ -213,7 +203,6 @@ describe('generateInvite', () => {
         mockRuntime.captureOwner.mockReturnValue(ownerB);
         mockRuntime.state.peerManager = sessionBManager;
         mockRuntime.state.pendingInviteId = 'session-b-invite';
-        mockRuntime.state.sessionSecret = 'session-b-secret';
         collaborationStore.set({
             isEnabled: true,
             sessionId: 'session-b',

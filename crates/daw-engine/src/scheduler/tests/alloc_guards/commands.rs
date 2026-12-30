@@ -323,8 +323,8 @@ fn midi_fx_adds_param_sets_and_removals_apply_without_allocating() {
             None,
         ))
         .unwrap();
-    // Built control-side: these boxes are the allocations the issue
-    // moved off the callback, so they stay outside the guard.
+    // Built control-side: these boxes are the allocations that must
+    // stay off the callback, so they stay outside the guard.
     command_tx
         .push(GraphCommand::AddMidiFx(
             7,
@@ -416,9 +416,9 @@ fn refused_midi_fx_adds_hand_the_carried_instance_off_without_allocating() {
 
 /// A generator's splice carries the line that holds it to the depth of
 /// its strip's input, and a ceiling-sized ring is the whole of that
-/// line's heap. Building one on the callback is the allocation ADR
-/// 0020 forbids, and a refused splice freeing one is the matching
-/// free — so both arms run under the guard.
+/// line's heap. Building one on the callback is the allocation the
+/// audio thread may not perform, and a refused splice freeing one is the
+/// matching free — so both arms run under the guard.
 #[test]
 fn a_generator_insert_applies_without_allocating() {
     let (mut command_tx, mut scheduler, mut retired_rx) = create_scheduler();

@@ -1555,6 +1555,8 @@ describe('live store edits on the existing writer pass', () => {
     });
 
     it('marks the pass for a re-read when the solo mode changes through its owner', async () => {
+        // A mode change re-plans solo, which writes to the registered engine.
+        fillAudioEngineToken();
         await playingWith([]);
         const pass = nativeLiveAutomationWriter.pass!;
         const revision = pass.inputs.revision;

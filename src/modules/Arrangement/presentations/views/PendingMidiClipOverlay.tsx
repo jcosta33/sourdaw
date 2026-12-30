@@ -8,21 +8,41 @@ import { preferencesStore } from '#/modules/Preferences/stores';
 
 import { forEachMidiNoteRect, resolveMidiClipFrame, resolveMidiPitchWindow } from '../../models/InlineMidiGeometry';
 import { getRenderedTrackTops } from '../../models/TimelineTrackExtent';
-import { timelineEditingStore } from '../../stores/timelineEditingStore';
+import { timelineEditingStore, type TimelineEditingState } from '../../stores/timelineEditingStore';
 import { timelineViewStore } from '../../stores/timelineViewStore';
-import { trackStore } from '../../stores/trackStore';
+import { trackStore, type TrackStoreState } from '../../stores/trackStore';
 import { buildTimelineRenderModel } from '../../useCases/buildTimelineRenderModel';
+import { getTimelineRowTracks } from '../../useCases/getTimelineRowTracks';
 
 const source = getPendingMidiClipPreviewSource();
+
+type PendingMidiPreview = NonNullable<ReturnType<typeof source.getSnapshot>>;
+
+function isPreviewTrackShown(
+    preview: PendingMidiPreview,
+    trackState: TrackStoreState | null,
+    editing: TimelineEditingState | null
+): boolean {
+    const shownTracks = getTimelineRowTracks(trackState?.tracks ?? [], editing?.showHiddenTracks ?? false);
+    return shownTracks.some((track) => track.id === preview.trackId && track.kind === 'midi');
+}
+
+function isPreviewOutsideViewport(left: number, top: number, width: number, height: number): boolean {
+    return left + width <= 0 || top + height <= 0 || width <= 0;
+}
 
 export const PendingMidiClipOverlay = () => {
     const preview = useSyncExternalStore(source.subscribeReact, source.getSnapshot);
     const view = useStoreSelector(timelineViewStore, (state) => state);
-    useStore(trackStore);
+    const trackState = useStore(trackStore);
     const editing = useStore(timelineEditingStore);
     const automationLanes = useStoreSelector(automationStore, (state) => state?.lanes ?? null);
     const heightMode = useStoreSelector(preferencesStore, (preferences) => preferences?.trackHeight ?? 'normal');
     if (preview === null || view === null) {
+        return null;
+    }
+
+    if (!isPreviewTrackShown(preview, trackState, editing)) {
         return null;
     }
 
@@ -36,7 +56,7 @@ export const PendingMidiClipOverlay = () => {
     const top = rowTop - view.scrollY;
     const left = preview.startBeat * view.pixelsPerBeat - view.scrollX;
     const width = (preview.endBeat - preview.startBeat) * view.pixelsPerBeat;
-    if (left + width <= 0 || top + row.height <= 0 || width <= 0) {
+    if (isPreviewOutsideViewport(left, top, width, row.height)) {
         return null;
     }
 

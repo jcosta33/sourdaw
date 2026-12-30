@@ -15,8 +15,7 @@ use daw_dsp::levain::LEVAIN_BLOCK_FRAMES;
 /// Note-voices one hosted Levain can sound at once.
 ///
 /// The figure the web runtime builds its own instance with
-/// (`new LevainInstance(sampleRate, 64)`,
-/// `src/modules/AudioEngine/worklets/levainProcessor.ts`), so a strip that
+/// (`new LevainInstance(sampleRate, 64)`), so a strip that
 /// moves between the two runtimes steals voices at the same point rather than
 /// sounding different under load.
 pub(in crate::scheduler::devices) const LEVAIN_MAX_VOICES: u32 = 64;
@@ -25,7 +24,7 @@ pub(in crate::scheduler::devices) const LEVAIN_MAX_VOICES: u32 = 64;
 ///
 /// The web runtime's render quantum: the worklet drains every message stamped
 /// inside the block about to render and then makes one `process` call for
-/// that block (`LevainProcessor.process`, `levainProcessor.ts`), so a
+/// that block (`LevainProcessor.process`), so a
 /// scheduled note sounds from the head of the 128-frame block holding its
 /// frame. The instrument takes no per-note sample offset —
 /// `note_on_with_channel` carries a note, a velocity and a channel and
@@ -57,11 +56,11 @@ const _: () = assert!(LEVAIN_RUN_FRAMES <= LEVAIN_BLOCK_FRAMES);
 /// none.
 ///
 /// No arm of `LevainEngine::set_param`
-/// (`crates/daw-dsp/src/levain/engine.rs`) makes one record name overwrite
+/// makes one record name overwrite
 /// another's input. Each stores, clamps or scales the field it names, or
 /// re-derives derived state from an input it holds: `humanize` writes the
 /// humanizer's `amount` and none of the `humanize_*_max` config fields it scales
-/// (`Humanizer::set_amount`, `levain/humanize.rs`); `attack` and `release`
+/// (`Humanizer::set_amount`); `attack` and `release`
 /// each write their own half of the envelope scaling and then push the pair
 /// recomposed from both halves rather than from the half just written
 /// (`effective_envelope_scaling`), so neither undoes the other;
@@ -72,7 +71,7 @@ const _: () = assert!(LEVAIN_RUN_FRAMES <= LEVAIN_BLOCK_FRAMES);
 ///
 /// The `expression_vibrato_*` range names re-derive the active depth and rate
 /// from the depth control `vibrato_depth` and CC2 store
-/// (`VibratoLfo::apply_depth_control`, `levain/expression.rs`), so a record's
+/// (`VibratoLfo::apply_depth_control`), so a record's
 /// range and control compose in whatever order they arrive.
 ///
 /// Kept as a law rather than special-cased at the call site so the record build
@@ -88,8 +87,8 @@ pub(in crate::scheduler::devices) const LEVAIN_PATCH_PRECEDENCE: &[&str] = &[];
 /// its two 4096-frame channel buffers would set the size of every command the
 /// engine sends.
 ///
-/// This hosts [`LevainInstance`], the object the browser worklet drives
-/// (`levainProcessor.ts`), so an instrument sounds the same under both runtimes
+/// This hosts [`LevainInstance`], the object the browser worklet drives, so
+/// an instrument sounds the same under both runtimes
 /// rather than one of them re-deriving the sampler.
 ///
 /// ## What this body holds, and what it does not
@@ -116,7 +115,7 @@ impl LevainBody {
     /// Take an instance the caller loaded, on the control thread.
     ///
     /// Takes it rather than building it because a bank load is a sequence of
-    /// allocations the audio thread may not perform (ADR 0020) and this
+    /// allocations the audio thread may not perform and this
     /// signature carries nothing a bank could be read from; see
     /// [`PluginCore::levain_with_patch`], the only caller.
     pub(in crate::scheduler::devices) fn new(instance: LevainInstance) -> Self {
@@ -174,17 +173,17 @@ impl LevainBody {
     /// releasing one key cannot silence a different note holding the same pitch
     /// on another channel — the engine honours that narrowing
     /// (`LevainVoicePool::release_note_matching` skips a voice whose channel
-    /// differs, `crates/daw-dsp/src/levain/voice.rs`). A channel MIDI has no
+    /// differs). A channel MIDI has no
     /// address for narrows to nothing ([`member_channel`]), and the note-off
     /// then releases every voice at that pitch: that is the rule
     /// [`FermenterBody::push_event`] already applies for the same reason, and
     /// the rule the worklet applies for a message carrying no channel at all
-    /// (`_dispatch`, `levainProcessor.ts`, which calls the unnarrowed
+    /// (`_dispatch`, which calls the unnarrowed
     /// `note_off` there). A key nothing can ever lift is the one outcome worse
     /// than releasing more than was asked.
     ///
     /// The velocity crosses on the MIDI scale because `LevainEngine::note_on`
-    /// divides by 127 itself (`levain/engine.rs`); dividing here as well would
+    /// divides by 127 itself; dividing here as well would
     /// sound every note at a hundredth of its written dynamic.
     ///
     /// A note-on carrying velocity 0 sounds rather than releasing. The engine
@@ -196,7 +195,7 @@ impl LevainBody {
     ///
     /// A note-on carrying an articulation takes the articulated door, which is
     /// the same door the worklet's `noteOn` arm calls for a note whose clip
-    /// states one (`levainProcessor.ts`); one carrying none takes the plain
+    /// states one; one carrying none takes the plain
     /// door and sounds on the articulation the device already stands on. A
     /// release addresses a key rather than selecting a sound, so it has no
     /// articulated form to take.
@@ -242,7 +241,7 @@ impl LevainBody {
     /// Apply one live controller message to this instrument.
     ///
     /// Every controller reaches the instrument verbatim, through the same
-    /// `handle_cc` door the browser worklet posts to (`levainProcessor.ts`):
+    /// `handle_cc` door the browser worklet posts to:
     /// the engine owns which numbers it understands — expression, dynamics,
     /// vibrato, the sustain pedal, the articulation switch its bank
     /// configured — so this body owns no vocabulary of its own to filter by,
@@ -354,7 +353,7 @@ impl LevainBody {
     /// every arm stores, clamps or recomputes over state the constructor
     /// already sized — `expression_dynamic_crossfade_time` updates the fixed-size
     /// crossfader's time constant in place without allocating
-    /// (`DynamicCrossfader`, `crates/daw-dsp/src/levain/expression.rs`).
+    /// (`DynamicCrossfader`).
     pub(in crate::scheduler::devices) fn set_param(&mut self, name: &str, value: f32) {
         self.instance.set_param(name, value);
     }
