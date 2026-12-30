@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect } from 'react';
+import { useEffect, useLayoutEffect, useSyncExternalStore } from 'react';
 
 import { useStore } from '#/infra/store/useStore';
+import { isModalSurfaceOpen, subscribeToModalSurfaces } from '#/utils/UI/modalSurfaces';
 
 import {
     type AppNotification,
@@ -35,8 +36,9 @@ export function useNotificationQueue({ held = false }: { held?: boolean } = {}):
     const state = useStore(notificationStore, EMPTY_NOTIFICATION_STATE);
     const { items, shownId } = state;
     const dialogOpen = useModalDialogOpen();
+    const modalSurfaceOpen = useSyncExternalStore(subscribeToModalSurfaces, isModalSurfaceOpen);
     const unlisted = findUnlisted(state);
-    const showable = dialogOpen ? unlisted.filter(isShownOverDialog) : unlisted;
+    const showable = dialogOpen || modalSurfaceOpen ? unlisted.filter(isShownOverDialog) : unlisted;
     const current = chooseShownNotification(showable, shownId, held);
 
     useEffect(() => {

@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { Container } from '#/infra/di/Container';
 import { branchStore } from '#/modules/CrdtDocument/stores';
+import { isModalSurfaceOpen } from '#/utils/UI/modalSurfaces';
 
 import { setWorkspaceEventBus, type WorkspaceEventBus } from '../../../useCases/workspaceEventBus';
 import { LaunchScreen } from '../LaunchScreen';
@@ -222,6 +223,15 @@ describe('LaunchScreen', () => {
         expect(newProject).toHaveClass('bg-[var(--color-accent-orange)]/10');
         expect(templates).not.toHaveClass('bg-[var(--color-accent-orange)]/10');
         expect(demos).not.toHaveClass('bg-[var(--color-accent-orange)]/10');
+    });
+
+    it('counts as an open modal surface until it starts to exit', () => {
+        const { rerender } = render(<LaunchScreen exiting={false} />);
+        expect(isModalSurfaceOpen()).toBe(true);
+
+        rerender(<LaunchScreen exiting />);
+
+        expect(isModalSurfaceOpen()).toBe(false);
     });
 
     it('fades out and stops taking pointer input while exiting', () => {

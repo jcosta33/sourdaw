@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Dialog, DialogContent, DialogTitle } from '#/components/ui/dialog';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { type NotificationAction, type NotifyPayload } from '#/utils/Notification/notificationEventBus';
+import { useModalSurface } from '#/utils/UI/modalSurfaces';
 
 import { NotificationHistory } from '../NotificationHistory';
 import { NotificationToast } from '../NotificationToast';
@@ -424,5 +425,74 @@ describe('NotificationToast over a modal dialog', () => {
         // The same press anywhere else outside the dialog does close it.
         await press(document.body);
         expect(onDialogOpenChange).toHaveBeenCalledWith(false);
+    });
+});
+
+/** A modal built by hand, which the shared dialog knows nothing of. */
+const HandBuiltModal = ({ open }: { open: boolean }) => {
+    useModalSurface(open);
+    return null;
+};
+
+const ToastBesideModal = ({ modalOpen }: { modalOpen: boolean }) => (
+    <>
+        <NotificationToast />
+        <HandBuiltModal open={modalOpen} />
+    </>
+);
+
+describe('NotificationToast beside a hand-built modal', () => {
+    beforeEach(() => {
+        injectDependencies(onNotification, { eventBus: mockEventBus });
+        vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    it('holds an info notice while the modal is open, shows an error, and shows the info afterwards', () => {
+        const view = render(<ToastBesideModal modalOpen />);
+
+        notify('Project saved', 'info');
+        expect(queryToast()).not.toBeInTheDocument();
+        expect(screen.getByRole('status')).toHaveTextContent('Project saved');
+
+        notify('Export failed', 'error');
+        expect(getToast()).toHaveTextContent('Export failed');
+        expect(getToast()).toHaveTextContent('1 more notice waiting');
+
+        fireEvent.click(getDismiss());
+        advance(60_000);
+        expect(queryToast()).not.toBeInTheDocument();
+
+        view.rerender(<ToastBesideModal modalOpen={false} />);
+
+        expect(getToast()).toHaveTextContent('Project saved');
+    });
+
+    it('withholds an info card already up when the modal opens, without letting it expire', () => {
+        const view = render(<ToastBesideModal modalOpen={false} />);
+        notify('Project saved', 'info');
+        expect(getToast()).toHaveTextContent('Project saved');
+
+        view.rerender(<ToastBesideModal modalOpen />);
+        expect(queryToast()).not.toBeInTheDocument();
+        advance(60_000);
+
+        view.rerender(<ToastBesideModal modalOpen={false} />);
+        expect(getToast()).toHaveTextContent('Project saved');
+    });
+
+    it('keeps the card on the layer and in the place it has with no dialog open', () => {
+        render(<ToastBesideModal modalOpen />);
+
+        notify('Export failed', 'error');
+
+        expect(getToast()).toHaveClass(
+            'z-[10000]',
+            'min-[680px]:[body:has([data-bottom-right-window])_&]:right-[338px]'
+        );
+        expect(getToast()).not.toHaveClass('z-[10001]');
     });
 });

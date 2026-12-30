@@ -5,6 +5,7 @@ import { FocusScope } from 'radix-ui/internal';
 import { Row } from '#/components/layout';
 import { focusLandmarkIfUnfocused } from '#/components/ui/dialog';
 import { cn } from '#/utils/Styles/cn';
+import { useModalSurface } from '#/utils/UI/modalSurfaces';
 
 import { AmbientGlows } from './launchScreen/LaunchCards';
 import { LaunchHomeView } from './launchScreen/LaunchHomeView';
@@ -39,6 +40,7 @@ const leaveDropTarget = (event: DragEvent<HTMLDivElement>, flow: LaunchFlow): vo
 export const LaunchScreen = ({ exiting }: LaunchScreenProps): ReactElement => {
     const flow = useLaunchFlow();
     const isHome = flow.view === 'home';
+    useModalSurface(!exiting);
 
     return (
         <FocusScope.FocusScope
