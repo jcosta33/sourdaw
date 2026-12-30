@@ -4,6 +4,8 @@ import { valuesEqual } from '#/utils/structuralEquality';
 
 type MidiNote = ReturnType<typeof getNotesForClip>[number];
 
+type MidiSourceMatchOptions = { matchMidiOffset: boolean };
+
 type MidiGenerationSourceGuard = {
     clip: {
         id: string;
@@ -16,8 +18,20 @@ type MidiGenerationSourceGuard = {
     };
     trackId: string;
     notes: MidiNote[];
-    isCurrent: (options?: { matchMidiOffset: boolean }) => boolean;
+    isCurrent: (options?: MidiSourceMatchOptions) => boolean;
 };
+
+function matchesMidiOffset(
+    currentClip: MidiGenerationSourceGuard['clip'],
+    clipSnapshot: MidiGenerationSourceGuard['clip'],
+    options?: MidiSourceMatchOptions
+): boolean {
+    if (!options?.matchMidiOffset) {
+        return true;
+    }
+
+    return (currentClip.midiOffsetBeats ?? 0) === (clipSnapshot.midiOffsetBeats ?? 0);
+}
 
 function areMidiNotesEqual(alpha: MidiNote, beta: MidiNote): boolean {
     return (
@@ -73,8 +87,7 @@ export function createMidiGenerationSourceGuard(clipId: string): MidiGenerationS
                 return false;
             }
 
-            const midiOffsetChanged = (currentClip.midiOffsetBeats ?? 0) !== (clipSnapshot.midiOffsetBeats ?? 0);
-            if (options?.matchMidiOffset && midiOffsetChanged) {
+            if (!matchesMidiOffset(currentClip, clipSnapshot, options)) {
                 return false;
             }
 
