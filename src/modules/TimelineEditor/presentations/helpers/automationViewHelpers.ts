@@ -1,4 +1,4 @@
-import { trackStore, type Track } from '#/modules/Arrangement/stores';
+import { trackStore } from '#/modules/Arrangement/stores';
 import {
     acceptsExternalPluginAutomationParameter,
     getAutomationDeviceDescriptor,
@@ -17,6 +17,13 @@ import { type AutomationPoint } from '../../models/AutomationViewTypes';
 export const LANE_HEIGHT = 100;
 
 type AutomationOption = { id: string; name: string; min: number; max: number; unavailableReason?: string };
+type PickerTrack = {
+    id: string;
+    name: string;
+    kind: string;
+    sends: readonly { busId: string }[];
+    devices: readonly { id?: string; externalInstanceId?: string }[];
+};
 type PickerDevice = { id?: string; type: string; name: string; externalInstanceId?: string };
 
 function getDeviceParameterOptions(
@@ -47,7 +54,7 @@ function getDeviceParameterOptions(
 
 function getDeviceAutomationOptions(
     devices: PickerDevice[],
-    trackDevices: { id?: string; externalInstanceId?: string }[]
+    trackDevices: PickerTrack['devices']
 ): AutomationOption[] {
     const params: AutomationOption[] = [];
     for (let index = 0; index < devices.length; index++) {
@@ -73,7 +80,7 @@ export const getAutomationParameterOptions = (
     trackId: string,
     devices: PickerDevice[],
     lanes?: readonly { trackId?: string; clipId?: string; parameterId: string }[],
-    tracks: readonly Track[] = trackStore.value?.tracks ?? []
+    tracks: readonly PickerTrack[] = trackStore.value?.tracks ?? []
 ): { id: string; name: string; min: number; max: number; unavailableReason?: string }[] => {
     const params: { id: string; name: string; min: number; max: number; unavailableReason?: string }[] = [
         // The fader's real ceiling, and the same one `addAutomationLane` writes
@@ -136,7 +143,7 @@ export function findEquivalentAutomationLane<Lane extends { parameterId: string 
     lanes: readonly Lane[],
     devices: readonly AutomationTargetDevice[],
     trackId?: string,
-    storedDevices = trackStore.value?.tracks.find((track) => track.id === trackId)?.devices ?? []
+    storedDevices: PickerTrack['devices'] = trackStore.value?.tracks.find((track) => track.id === trackId)?.devices ?? []
 ): Lane | undefined {
     const candidates = devices.flatMap((device, index) => {
         const storedDevice = storedDevices[index];

@@ -170,7 +170,9 @@ export const AutomationBottomPanel = (): ReactElement => {
         ? autoState.lanes.filter((length) => length.trackId === selectedTrackId && !length.clipId)
         : [];
 
-    const availableParams = selectedTrack ? getAutomationParameterOptions(selectedTrack.id, selectedTrack.devices, autoState.lanes, trackState.tracks) : [];
+    const availableParams = selectedTrack
+        ? getAutomationParameterOptions(selectedTrack.id, selectedTrack.devices, autoState.lanes, trackState.tracks)
+        : [];
 
     // Filter out params that already have lanes
     const unusedParams = availableParams.filter(
