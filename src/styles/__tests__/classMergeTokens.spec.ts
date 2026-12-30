@@ -86,7 +86,6 @@ const tokensWithoutMerging = [
     '--pad-step-shadow-now',
     '--piano-roll-note-edge-share',
     '--piano-roll-ghost-share',
-    '--piano-roll-fine-line-width',
     '--piano-roll-silent-share',
 ];
 

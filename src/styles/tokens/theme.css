@@ -308,8 +308,6 @@
     --color-piano-roll-note-pointed: rgba(255, 255, 255, 0.3);
     --piano-roll-note-edge-share: 80%;
     --piano-roll-ghost-share: 42%;
-    /* Row and snap lines. */
-    --piano-roll-fine-line-width: 1px;
     /* Frames, lasso, the edge of a dragged note and of the silent span. */
     --color-piano-roll-ink: #f0ece7;
     --color-piano-roll-silent: #000000;

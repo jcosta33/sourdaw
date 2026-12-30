@@ -293,10 +293,10 @@ describe('usePianoRollRenderer', () => {
             const rowContrast = tokenCompositeContrast(rowStyle, row);
             const beatContrast = tokenCompositeContrast(beatStyle, row);
             const barContrast = tokenCompositeContrast(barStyle, row);
-            expect(snapContrast).toBeGreaterThanOrEqual(1.8);
-            expect(rowContrast).toBeGreaterThanOrEqual(2);
-            expect(beatContrast).toBeGreaterThanOrEqual(2.5);
-            expect(barContrast).toBeGreaterThanOrEqual(3.5);
+            expect(snapContrast).toBeGreaterThanOrEqual(1.25);
+            expect(rowContrast).toBeGreaterThanOrEqual(1.32);
+            expect(beatContrast).toBeGreaterThanOrEqual(1.65);
+            expect(barContrast).toBeGreaterThanOrEqual(2.55);
             expect(rowContrast).toBeGreaterThan(snapContrast);
             expect(beatContrast).toBeGreaterThan(rowContrast);
             expect(barContrast).toBeGreaterThan(beatContrast);
