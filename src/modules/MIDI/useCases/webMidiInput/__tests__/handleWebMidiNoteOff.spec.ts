@@ -131,6 +131,7 @@ const { handleWebMidiPitchBend } = await import('../handleWebMidiPitchBend');
 const { handleWebMidiCC } = await import('../handleWebMidiCC');
 const { activeNotes, channelToNote } = await import('../../../repositories/webMidi/state');
 const { resetChannelControllerState } = await import('../../../repositories/webMidi/resetChannelControllerState');
+const { resetLiveInputDispatchFrameFloor } = await import('../../../services/liveInputDispatchFrameFloor');
 
 const { midiLearnRouting } = await import('../midiLearnRouting');
 midiLearnRouting.configure({
@@ -200,6 +201,7 @@ describe('handleWebMidiNoteOff', () => {
         activeNotes.clear();
         channelToNote.clear();
         get_track_strip.mockReset();
+        resetLiveInputDispatchFrameFloor();
         mpe_enabled.value = false;
         audio_clock.currentTime = 2;
         audio_clock.baseLatency = 0;
@@ -1743,6 +1745,7 @@ describe('handleWebMidiNoteOff recording held MPE expression', () => {
         activeNotes.clear();
         channelToNote.clear();
         get_track_strip.mockReset();
+        resetLiveInputDispatchFrameFloor();
         resetChannelControllerState();
         mpe_enabled.value = true;
         audio_clock.currentTime = 0;
@@ -2251,6 +2254,7 @@ describe('handleWebMidiNoteOff recording held MPE expression', () => {
     });
 
     it('releases the routed Crumbs destination with the held source voice identity', async () => {
+        audio_clock.currentTime = 2;
         const crumbsNoteOff = vi.fn();
         get_track_strip.mockReturnValue({
             deviceNodes: [{ deviceId: 'crumbs-1', crumbsControls: { noteOff: crumbsNoteOff } }],

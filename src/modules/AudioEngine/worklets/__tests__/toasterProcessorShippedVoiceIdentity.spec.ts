@@ -113,6 +113,9 @@ it('releases one source-owned voice and leaves the other source sounding on the 
         expect(largestDelta(controlSustaining.right, afterOneRelease.right)).toBeLessThan(1e-6);
 
         scoped.postMessage({ type: 'noteOff', pad: PAD, channel: 2, voiceId: 202 });
+        // The last release fades before the worklet retires it. Measure silence
+        // only after that intentional tail has passed.
+        scoped.render(12);
         const afterAllReleases = scoped.render(12);
         expect(rms(afterAllReleases.left)).toBeLessThan(1e-6);
         expect(rms(afterAllReleases.right)).toBeLessThan(1e-6);
