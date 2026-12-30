@@ -118,6 +118,7 @@ impl AudioScheduler {
         &mut self,
         id: usize,
     ) -> Option<RetiredGraphObjects> {
+        self.hosted_touches.retire_effect(id);
         self.timeline.clear_detector_for_effect(id);
         self.timeline.clear_clap_aux_return_for_effect(id);
         self.remove_effect(id).map(RetiredGraphObjects::effect)

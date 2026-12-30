@@ -244,6 +244,7 @@ export const legacyLoopAnchorInverseByActionType: {
     thinAutomation: keepAction,
     quantizeAutomation: keepAction,
     restoreAutomationLanePoints: keepAction,
+    recordHostedParameterTouch: keepAction,
     restoreAutomationPointPresence: keepAction,
     loadPreset: keepAction,
     restorePresetDeviceChain: keepAction,
