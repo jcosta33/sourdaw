@@ -74,8 +74,10 @@ function savedTracks() {
                 ...defaults,
                 mix: 1,
                 bandCount: 2,
+                globalRouting: 1,
                 crossoverMode: mode,
                 crossoverFreq1: 200,
+                globalRouting: 1,
                 band0_gain: -24,
                 band1_gain: 0,
             };
@@ -190,6 +192,7 @@ describe('Bacteria saved crossover audio', () => {
         for (const track of tracks) {
             expect(track.devices[0]?.parameterValues).toMatchObject({
                 crossoverFreq1: 200,
+                globalRouting: 1,
                 band0_gain: -24,
                 band1_gain: 0,
             });
