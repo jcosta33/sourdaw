@@ -66,17 +66,15 @@ it('warns for new oversized blobs and suppresses unavailable or unchanged sizes'
     );
     expect(shouldWarnFormattingGrowth('same', 'same', sizes({ same: FORMAT_DIAGNOSTIC_BYTE_LIMIT + 1 }))).toBe(false);
     expect(shouldWarnFormattingGrowth('before', 'after', sizes({ before: undefined, after: undefined }))).toBe(false);
-    expect(shouldWarnFormattingGrowth('missing', 'after', sizes({ after: FORMAT_DIAGNOSTIC_BYTE_LIMIT + 1 }))).toBe(false);
+    expect(shouldWarnFormattingGrowth('missing', 'after', sizes({ after: FORMAT_DIAGNOSTIC_BYTE_LIMIT + 1 }))).toBe(
+        false
+    );
 });
 
 it('uses byte counts for multibyte content and excludes production paths', () => {
     const multibyte = Buffer.byteLength('é'.repeat(FORMAT_DIAGNOSTIC_BYTE_LIMIT / 2 + 1), 'utf8');
     expect(
-        shouldWarnFormattingGrowth(
-            'before',
-            'after',
-            sizes({ before: FORMAT_DIAGNOSTIC_BYTE_LIMIT, after: multibyte })
-        )
+        shouldWarnFormattingGrowth('before', 'after', sizes({ before: FORMAT_DIAGNOSTIC_BYTE_LIMIT, after: multibyte }))
     ).toBe(true);
     expect(isFormattingTarget('scripts/__tests__/prChangedFilePreflight.spec.ts')).toBe(true);
     expect(isFormattingTarget('src/production.ts')).toBe(true);
@@ -121,7 +119,10 @@ it('uses byte counts for multibyte content and excludes production paths', () =>
                     next: { oid: 'next', mode: '100644' },
                 },
             ],
-            new Map([['old', FORMAT_DIAGNOSTIC_BYTE_LIMIT], ['next', FORMAT_DIAGNOSTIC_BYTE_LIMIT + 1]])
+            new Map([
+                ['old', FORMAT_DIAGNOSTIC_BYTE_LIMIT],
+                ['next', FORMAT_DIAGNOSTIC_BYTE_LIMIT + 1],
+            ])
         )
     ).toEqual(['scripts/__tests__/large.ts']);
 });
