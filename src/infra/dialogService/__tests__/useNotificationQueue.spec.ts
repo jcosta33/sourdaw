@@ -117,24 +117,110 @@ describe('useNotificationQueue — repeated messages', () => {
         expect(result.current.history[2]).toEqual(replaced);
     });
 
-    it('gives a replaced head its own 8 seconds', () => {
+    it('keeps a new offer that replaces a finished one, instead of running out the old 8 seconds', async () => {
         const { result } = renderHook(() => useNotificationQueue());
         act(() => {
-            emit!({ message: 'same', level: 'error', action });
+            emit!({ message: 'same', level: 'info', action });
+        });
+        await act(async () => {
+            await result.current.runAction(result.current.history[0]!.id);
         });
         act(() => {
             vi.advanceTimersByTime(5000);
-            emit!({ message: 'same', level: 'error', action });
+            emit!({ message: 'same', level: 'info', action });
         });
 
         act(() => {
-            vi.advanceTimersByTime(7999);
+            vi.advanceTimersByTime(60_000);
+        });
+
+        expect(result.current.items).toHaveLength(1);
+        expect(result.current.items[0]).toMatchObject({ actionStatus: 'idle' });
+    });
+
+    it('tells a staying error again, with one history entry that is unread', () => {
+        const { result } = renderHook(() => useNotificationQueue());
+        act(() => {
+            emit!({ message: 'full', level: 'error' });
+            emit!({ message: 'later', level: 'info' });
+        });
+        const firstId = result.current.items[0]!.id;
+        act(() => {
+            result.current.markAllRead();
+        });
+
+        act(() => {
+            emit!({ message: 'full', level: 'error' });
+        });
+
+        expect(result.current.items.map((item) => item.message)).toEqual(['full', 'later']);
+        expect(result.current.items[0]!.id).not.toBe(firstId);
+        expect(result.current.history.map((item) => item.message)).toEqual(['full', 'later']);
+        expect(result.current.history[0]).toMatchObject({ id: result.current.items[0]!.id, read: false });
+    });
+});
+
+describe('useNotificationQueue — which notices stay', () => {
+    it('keeps an error at the head past 8 seconds, with later arrivals queued behind it', () => {
+        const { result } = renderHook(() => useNotificationQueue());
+        act(() => {
+            emit!({ message: 'failure', level: 'error' });
+            emit!({ message: 'later', level: 'info' });
+        });
+
+        act(() => {
+            vi.advanceTimersByTime(60_000);
+        });
+
+        expect(result.current.current?.message).toBe('failure');
+        expect(result.current.items.map((item) => item.message)).toEqual(['failure', 'later']);
+    });
+
+    it.each([
+        { outcome: 'succeeded', isValid: true, answer: true, remaining: 0 },
+        { outcome: 'went stale', isValid: false, answer: true, remaining: 0 },
+        { outcome: 'was refused', isValid: true, answer: false, remaining: 1 },
+    ])('leaves $remaining notice 8 seconds after its action $outcome', async ({ isValid, answer, remaining }) => {
+        const { result } = renderHook(() => useNotificationQueue());
+        act(() => {
+            emit!({
+                message: 'offer',
+                level: 'warning',
+                action: { label: 'Retry', isValid: () => isValid, execute: () => answer },
+            });
+        });
+        act(() => {
+            vi.advanceTimersByTime(60_000);
         });
         expect(result.current.items).toHaveLength(1);
 
-        act(() => {
-            vi.advanceTimersByTime(1);
+        await act(async () => {
+            await result.current.runAction(result.current.history[0]!.id);
         });
+        act(() => {
+            vi.advanceTimersByTime(8000);
+        });
+
+        expect(result.current.items).toHaveLength(remaining);
+    });
+
+    it('does not run the 8 seconds while expiry is paused, and starts them again afterwards', () => {
+        const { result, rerender } = renderHook((expiryPaused: boolean) => useNotificationQueue({ expiryPaused }), {
+            initialProps: true,
+        });
+        act(() => {
+            emit!({ message: 'first', level: 'info' });
+        });
+        act(() => {
+            vi.advanceTimersByTime(60_000);
+        });
+        expect(result.current.items).toHaveLength(1);
+
+        rerender(false);
+        act(() => {
+            vi.advanceTimersByTime(8000);
+        });
+
         expect(result.current.items).toHaveLength(0);
     });
 });

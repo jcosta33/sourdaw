@@ -10,7 +10,7 @@ import { CvOutputStatusBadge } from './CvOutputStatusBadge';
 import { MidiStatusBadge } from './MidiStatusBadge';
 import { MonitorStatusBadge } from './MonitorStatusBadge';
 import { StatusBarMasterOutput } from './StatusBarMasterOutput';
-import { CollaborationButton, SelectionReadout } from './StatusBarReadouts';
+import { CollaborationButton, NoticesButton, SelectionReadout } from './StatusBarReadouts';
 
 const openThirdPartyLicenses = (): void => {
     window.open('/legal/THIRD-PARTY-NOTICES.md', '_blank');
@@ -66,6 +66,7 @@ export const StatusBar = (): ReactElement => {
                 {hasTransportMeter ? null : <StatusBarMasterOutput />}
                 <MonitorStatusBadge />
                 <CvOutputStatusBadge />
+                <NoticesButton />
                 <MidiStatusBadge />
                 <CollaborationButton />
                 <SelectionReadout />

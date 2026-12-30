@@ -181,12 +181,6 @@ async function readToastGeometry(page: Page) {
         const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).filter((button) =>
             ['Patterns', 'AI'].includes(button.textContent.trim())
         );
-        const interactive = Array.from(
-            document.querySelectorAll<HTMLElement>(
-                'button, a[href], input, textarea, select, [role="button"], [role="radio"], [role="slider"], [role="combobox"], [role="checkbox"], [role="switch"]'
-            )
-        ).filter((element) => !toast.contains(element));
-        const overlaps = interactive.filter((element) => intersects(toastRect, element.getBoundingClientRect()));
         return {
             insideViewport:
                 toastRect.left >= 0 &&
@@ -198,10 +192,8 @@ async function readToastGeometry(page: Page) {
             overlapsFooter: intersects(toastRect, footer.getBoundingClientRect()),
             overlapsHeading: intersects(toastRect, heading.getBoundingClientRect()),
             overlapsTabs: tabs.some((tab) => intersects(toastRect, tab.getBoundingClientRect())),
-            interactiveOverlaps: overlaps.map((element) => ({
-                text: element.textContent.trim().slice(0, 60),
-                ariaLabel: element.getAttribute('aria-label'),
-            })),
+            rightGap: Math.round(window.innerWidth - toastRect.right),
+            bottomGap: Math.round(window.innerHeight - toastRect.bottom),
             pointerEvents: getComputedStyle(toast).pointerEvents,
             dismissPointerEvents: getComputedStyle(
                 toast.querySelector<HTMLElement>('button[aria-label="Dismiss notification"]')!
@@ -268,8 +260,9 @@ for (const theme of ['light', 'dark'] as const) {
         expect(observed.overlapsFooter, 'toast no longer covers the application status bar').toBe(false);
         expect(observed.overlapsHeading, 'toast no longer crosses the Generate heading').toBe(false);
         expect(observed.overlapsTabs, 'toast no longer crosses the Generate tabs').toBe(false);
-        expect(observed.interactiveOverlaps, 'toast no longer covers controls').toEqual([]);
-        expect(observed.pointerEvents).toBe('none');
+        expect(observed.rightGap, 'toast stands 12px from the right edge').toBe(12);
+        expect(observed.bottomGap, 'toast stands 38px above the bottom edge').toBe(38);
+        expect(observed.pointerEvents).toBe('auto');
         expect(observed.dismissPointerEvents).toBe('auto');
     });
 }

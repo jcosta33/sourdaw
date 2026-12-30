@@ -1,23 +1,72 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { Dialog, DialogContent, DialogTitle } from '#/components/ui/dialog';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { type NotificationAction, type NotifyPayload } from '#/utils/Notification/notificationEventBus';
 
+import { NotificationHistory } from '../NotificationHistory';
 import { NotificationToast } from '../NotificationToast';
 import { onNotification } from '../onNotification';
 
 const notifyHandlerRef: { current: null | ((payload: NotifyPayload) => void) } = { current: null };
 
+function notify(message: string, level: NotifyPayload['level'], action?: NotificationAction): void {
+    act(() => {
+        notifyHandlerRef.current!({ message, level, action });
+    });
+}
+
+const queryToast = (): HTMLElement | null => screen.queryByTestId('notification-toast');
+
+const getToast = (): HTMLElement => screen.getByTestId('notification-toast');
+
+const getDismiss = (): HTMLElement => within(getToast()).getByRole('button', { name: 'Dismiss notification' });
+
+const advance = (milliseconds: number): void => {
+    act(() => {
+        vi.advanceTimersByTime(milliseconds);
+    });
+};
+
+const focus = (element: HTMLElement): void => {
+    act(() => {
+        element.focus();
+    });
+};
+
 async function showNotice(action?: NotificationAction): Promise<HTMLElement> {
     notifyHandlerRef.current = null;
     render(<NotificationToast />);
     await waitFor(() => expect(notifyHandlerRef.current).not.toBeNull());
-    act(() => {
-        notifyHandlerRef.current!({ message: 'Too long to detect', level: 'error', action });
-    });
-    return screen.getByTestId('notification-toast');
+    notify('Too long to detect', 'error', action);
+    return getToast();
 }
+
+const ToastBesideButton = () => (
+    <>
+        <button type="button">Transport</button>
+        <NotificationToast />
+    </>
+);
+
+const ToastBesideDialog = ({
+    dialogOpen,
+    onDialogOpenChange,
+}: {
+    dialogOpen: boolean;
+    onDialogOpenChange?: (open: boolean) => void;
+}) => (
+    <>
+        <NotificationToast />
+        <NotificationHistory renderTrigger={(label) => <button type="button">{label}</button>} />
+        <Dialog open={dialogOpen} onOpenChange={onDialogOpenChange}>
+            <DialogContent aria-describedby={undefined}>
+                <DialogTitle>Rename track</DialogTitle>
+            </DialogContent>
+        </Dialog>
+    </>
+);
 
 const mockEventBus = {
     on: (event: string, handler: (payload: NotifyPayload) => void) => {
@@ -34,83 +83,49 @@ describe('NotificationToast', () => {
         injectDependencies(onNotification, { eventBus: mockEventBus });
     });
 
-    it('should show a toast bottom-center above the status bar with inert pass-through when ui.notify fires', async () => {
-        notifyHandlerRef.current = null;
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    it('stands at the bottom right above the status bar, and left of another window that stands there', () => {
         render(<NotificationToast />);
-        await waitFor(() => {
-            expect(notifyHandlerRef.current).not.toBeNull();
-        });
-        act(() => {
-            notifyHandlerRef.current!({ message: 'Hello', level: 'warning' });
-        });
-        const alert = screen.getByText('Hello', { selector: 'p' }).closest('div[class*=fixed]')!;
+        notify('Hello', 'warning');
+
+        const toast = screen.getByRole('region', { name: 'Notice' });
+        expect(toast).toBe(getToast());
+        expect(toast).toHaveAttribute('data-notice-toast');
+        expect(toast.className).toContain('right-3');
+        expect(toast.className).toContain('bottom-[38px]');
+        expect(toast.className).toContain('min-[680px]:[body:has([data-bottom-right-window])_&]:right-[338px]');
+        expect(toast.className).not.toContain('left-1/2');
+        expect(toast.className).toContain('z-[10000]');
+        expect(toast.className).toContain('pointer-events-auto');
         expect(screen.getByRole('status')).toHaveTextContent('Hello');
-        expect(alert.className).toContain('bottom-16');
-        expect(alert.className).toContain('left-1/2');
-        expect(alert.className).toContain('-translate-x-1/2');
-        expect(alert.className).not.toContain('top-14');
-        expect(alert.className).not.toContain('right-4');
-        expect(alert.className).toContain('pointer-events-none');
-        expect(alert.className).toContain('z-[10000]');
-
-        const dismissButton = screen.getByRole('button', { name: 'Dismiss notification' });
-        expect(dismissButton.className).toContain('pointer-events-auto');
     });
 
-    it('tints the edge of an error or warning toast with its state colour, and leaves an info toast untinted', async () => {
-        notifyHandlerRef.current = null;
-        render(<NotificationToast />);
-        await waitFor(() => expect(notifyHandlerRef.current).not.toBeNull());
-
-        act(() => {
-            notifyHandlerRef.current!({ message: 'Routine note', level: 'info' });
-        });
-        expect(screen.getByTestId('notification-toast').className).not.toContain(
-            'outline-[var(--color-state-danger)]/40'
-        );
-        expect(screen.getByTestId('notification-toast').className).not.toContain(
-            'outline-[var(--color-state-warning)]/40'
-        );
-
-        act(() => {
-            fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }));
-            notifyHandlerRef.current!({ message: 'Disk nearly full', level: 'warning' });
-        });
-        expect(screen.getByTestId('notification-toast').className).toContain('outline-[var(--color-state-warning)]/40');
-
-        act(() => {
-            fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }));
-            notifyHandlerRef.current!({ message: 'Export failed', level: 'error' });
-        });
-        expect(screen.getByTestId('notification-toast').className).toContain('outline-[var(--color-state-danger)]/40');
-    });
-
-    it('renders the matching decorative icon and colour for each notification level', async () => {
+    it('marks each level with its own decorative icon and colour, with no level-coloured edge', async () => {
         notifyHandlerRef.current = null;
         render(<NotificationToast />);
         await waitFor(() => expect(notifyHandlerRef.current).not.toBeNull());
 
         const cases: Array<{ level: NotifyPayload['level']; iconClass: string; colorClass: string }> = [
-            { level: 'info', iconClass: 'lucide-info', colorClass: 'text-[var(--color-accent-cyan)]' },
-            { level: 'success', iconClass: 'lucide-circle-check', colorClass: 'text-[var(--color-state-success)]' },
-            { level: 'warning', iconClass: 'lucide-triangle-alert', colorClass: 'text-[var(--color-state-warning)]' },
-            { level: 'error', iconClass: 'lucide-circle-alert', colorClass: 'text-[var(--color-state-danger)]' },
+            { level: 'info', iconClass: 'lucide-info', colorClass: 'text-text-tertiary' },
+            { level: 'success', iconClass: 'lucide-check', colorClass: 'text-state-success' },
+            { level: 'warning', iconClass: 'lucide-triangle-alert', colorClass: 'text-state-warning' },
+            { level: 'error', iconClass: 'lucide-circle-x', colorClass: 'text-state-danger' },
         ];
 
         for (const { level, iconClass, colorClass } of cases) {
-            act(() => {
-                notifyHandlerRef.current!({ message: `${level} notice`, level });
-            });
-            const toast = screen.getByTestId('notification-toast');
+            notify(`${level} notice`, level);
+            const toast = getToast();
             const icon = toast.querySelector('svg');
             expect(icon).not.toBeNull();
             expect(icon?.getAttribute('aria-hidden')).toBe('true');
             expect(icon?.getAttribute('class')).toContain(iconClass);
             expect(icon?.getAttribute('class')).toContain(colorClass);
+            expect(toast.className).not.toContain('outline');
 
-            act(() => {
-                fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }));
-            });
+            fireEvent.click(getDismiss());
         }
     });
 
@@ -121,6 +136,8 @@ describe('NotificationToast', () => {
         const urgent = screen.getByRole('alert');
         expect(polite).toBeEmptyDOMElement();
         expect(urgent).toBeEmptyDOMElement();
+        expect(polite).toHaveAttribute('aria-live', 'polite');
+        expect(urgent).toHaveAttribute('aria-live', 'assertive');
         await waitFor(() => expect(notifyHandlerRef.current).not.toBeNull());
 
         act(() => {
@@ -130,78 +147,95 @@ describe('NotificationToast', () => {
         expect(polite).toHaveTextContent('Routine update');
         expect(polite.textContent).toBe('Routine update');
         expect(urgent).toBeEmptyDOMElement();
-        fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }));
+        fireEvent.click(getDismiss());
         expect(screen.getByRole('status')).toBe(polite);
         expect(screen.getByRole('alert')).toBe(urgent);
         expect(polite).toBeEmptyDOMElement();
         expect(urgent.textContent).toBe('Urgent failure');
-        fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }));
+        fireEvent.click(getDismiss());
         expect(urgent).toBeEmptyDOMElement();
     });
 
-    it('dismisses a corrupt MIDI error notification when clicking the dismiss button', async () => {
-        notifyHandlerRef.current = null;
+    it('dismisses a corrupt MIDI error notification when clicking the dismiss button', () => {
         render(<NotificationToast />);
-        await waitFor(() => {
-            expect(notifyHandlerRef.current).not.toBeNull();
-        });
-        act(() => {
-            notifyHandlerRef.current!({
-                message: 'Failed to import "corrupt.mid" - invalid or corrupt MIDI file',
-                level: 'error',
-            });
-        });
+        notify('Failed to import "corrupt.mid" - invalid or corrupt MIDI file', 'error');
         expect(screen.getByRole('alert')).toHaveTextContent(
             'Failed to import "corrupt.mid" - invalid or corrupt MIDI file'
         );
 
-        expect(screen.getByTestId('notification-toast')).toBeVisible();
-        const dismissButton = screen.getByRole('button', { name: 'Dismiss notification' });
-        act(() => {
-            fireEvent.click(dismissButton);
-        });
+        expect(getToast()).toBeVisible();
+        fireEvent.click(getDismiss());
 
-        expect(screen.queryByTestId('notification-toast')).not.toBeInTheDocument();
+        expect(queryToast()).not.toBeInTheDocument();
         expect(screen.getByRole('alert')).toBeEmptyDOMElement();
     });
 
-    it('should advance to the next notification when dismiss is clicked with multiple in queue', async () => {
-        notifyHandlerRef.current = null;
+    it('should advance to the next notification when dismiss is clicked with multiple in queue', () => {
         render(<NotificationToast />);
-        await waitFor(() => {
-            expect(notifyHandlerRef.current).not.toBeNull();
-        });
-        act(() => {
-            notifyHandlerRef.current!({ message: 'First message', level: 'info' });
-            notifyHandlerRef.current!({ message: 'Second message', level: 'error' });
-        });
+        notify('First message', 'info');
+        notify('Second message', 'error');
         expect(screen.getByRole('status')).toHaveTextContent('First message');
 
-        const dismissButton = screen.getByRole('button', { name: 'Dismiss notification' });
-        act(() => {
-            fireEvent.click(dismissButton);
-        });
+        fireEvent.click(getDismiss());
 
         expect(screen.getByRole('alert')).toHaveTextContent('Second message');
     });
 
-    it('should display the +N more indicator when multiple notifications are queued', async () => {
-        notifyHandlerRef.current = null;
+    it('says how many notices are waiting behind the current one', () => {
         render(<NotificationToast />);
-        await waitFor(() => {
-            expect(notifyHandlerRef.current).not.toBeNull();
-        });
-        act(() => {
-            notifyHandlerRef.current!({ message: 'Message 1', level: 'info' });
-            notifyHandlerRef.current!({ message: 'Message 2', level: 'warning' });
-            notifyHandlerRef.current!({ message: 'Message 3', level: 'error' });
-        });
+        notify('Message 1', 'info');
+        notify('Message 2', 'warning');
+        notify('Message 3', 'error');
+
         expect(screen.getByRole('status')).toHaveTextContent('Message 1');
-        expect(screen.getByText('+2 more')).toBeInTheDocument();
+        expect(getToast()).toHaveTextContent('2 more notices waiting');
+
+        fireEvent.click(getDismiss());
+
+        expect(getToast()).toHaveTextContent('1 more notice waiting');
     });
 
-    it("runs the current notice's action from the toast and says how it went", async () => {
-        const execute = vi.fn().mockResolvedValue(true);
+    it('keeps an error past 8 seconds and lets a success notice go after them', () => {
+        vi.useFakeTimers();
+        render(<NotificationToast />);
+        notify('Exported', 'success');
+        advance(8000);
+        expect(queryToast()).not.toBeInTheDocument();
+
+        notify('Export failed', 'error');
+        advance(60_000);
+
+        expect(getToast()).toHaveTextContent('Export failed');
+    });
+
+    it('keeps a notice with an action until the action succeeded, then lets it go after 8 seconds', async () => {
+        vi.useFakeTimers();
+        render(<NotificationToast />);
+        notify('Too long to detect', 'warning', {
+            label: 'Bounce to new track',
+            isValid: () => true,
+            execute: vi.fn(),
+        });
+        advance(60_000);
+
+        await act(async () => {
+            fireEvent.click(within(getToast()).getByRole('button', { name: 'Bounce to new track' }));
+        });
+        advance(7999);
+        expect(queryToast()).toBeInTheDocument();
+        advance(1);
+
+        expect(queryToast()).not.toBeInTheDocument();
+    });
+
+    it("runs the current notice's action once and says how it went in place of the key", async () => {
+        let finish: (result: boolean) => void = () => {};
+        const execute = vi.fn(
+            () =>
+                new Promise<boolean>((resolve) => {
+                    finish = resolve;
+                })
+        );
         const toast = await showNotice({
             label: 'Bounce to new track',
             isValid: () => true,
@@ -209,15 +243,34 @@ describe('NotificationToast', () => {
             successMessage: 'Bounced to a new track.',
         });
         const button = within(toast).getByRole('button', { name: 'Bounce to new track' });
-        expect(button.className).toContain('pointer-events-auto');
+
+        fireEvent.click(button);
+        fireEvent.click(button);
+        expect(execute).toHaveBeenCalledOnce();
+        expect(button).toHaveAccessibleName('Bounce to new track…');
+        expect(button).toHaveAttribute('aria-disabled', 'true');
 
         await act(async () => {
-            fireEvent.click(button);
+            finish(true);
         });
-        fireEvent.click(button);
 
-        expect(execute).toHaveBeenCalledOnce();
+        expect(within(toast).queryByRole('button', { name: /Bounce/ })).not.toBeInTheDocument();
         expect(within(toast).getByRole('status')).toHaveTextContent('Bounced to a new track.');
+    });
+
+    it('keeps the key beside the feedback when the action is refused, so it can be tried again', async () => {
+        const execute = vi.fn().mockResolvedValue(false);
+        const toast = await showNotice({ label: 'Bounce to new track', isValid: () => true, execute });
+
+        await act(async () => {
+            fireEvent.click(within(toast).getByRole('button', { name: 'Bounce to new track' }));
+        });
+        expect(within(toast).getByRole('status')).toHaveTextContent('The action was refused.');
+        await act(async () => {
+            fireEvent.click(within(toast).getByRole('button', { name: 'Bounce to new track' }));
+        });
+
+        expect(execute).toHaveBeenCalledTimes(2);
     });
 
     it('says a stale action from the toast is no longer offered, without running it', async () => {
@@ -234,6 +287,7 @@ describe('NotificationToast', () => {
         });
 
         expect(execute).not.toHaveBeenCalled();
+        expect(within(toast).queryByRole('button', { name: /Bounce/ })).not.toBeInTheDocument();
         expect(within(toast).getByRole('status')).toHaveTextContent('The clip has changed.');
     });
 
@@ -241,13 +295,7 @@ describe('NotificationToast', () => {
         const first = vi.fn<() => boolean>(() => true);
         const second = vi.fn<() => boolean>(() => true);
         const toast = await showNotice({ label: 'Bounce to new track', isValid: () => true, execute: first });
-        act(() => {
-            notifyHandlerRef.current!({
-                message: 'Too long to detect',
-                level: 'error',
-                action: { label: 'Bounce to new track', isValid: () => true, execute: second },
-            });
-        });
+        notify('Too long to detect', 'error', { label: 'Bounce to new track', isValid: () => true, execute: second });
 
         await act(async () => {
             fireEvent.click(within(toast).getByRole('button', { name: 'Bounce to new track' }));
@@ -262,14 +310,12 @@ describe('NotificationToast', () => {
         await act(async () => {
             fireEvent.click(within(toast).getByRole('button', { name: 'Bounce to new track' }));
         });
-        expect(within(toast).getByRole('button', { name: 'Bounce to new track' })).toBeDisabled();
+        expect(within(toast).queryByRole('button', { name: 'Bounce to new track' })).not.toBeInTheDocument();
 
-        act(() => {
-            notifyHandlerRef.current!({
-                message: 'Too long to detect',
-                level: 'error',
-                action: { label: 'Bounce to new track', isValid: () => true, execute: () => true },
-            });
+        notify('Too long to detect', 'error', {
+            label: 'Bounce to new track',
+            isValid: () => true,
+            execute: () => true,
         });
 
         expect(within(toast).getByRole('button', { name: 'Bounce to new track' })).toBeEnabled();
@@ -278,38 +324,163 @@ describe('NotificationToast', () => {
     it('shows only the dismiss button for a notice with no action', async () => {
         const toast = await showNotice();
 
-        expect(within(toast).getAllByRole('button')).toEqual([
-            within(toast).getByRole('button', { name: 'Dismiss notification' }),
-        ]);
+        expect(within(toast).getAllByRole('button')).toEqual([getDismiss()]);
+    });
+});
+
+describe('NotificationToast keyboard and pointer focus', () => {
+    beforeEach(() => {
+        injectDependencies(onNotification, { eventBus: mockEventBus });
+        vi.useFakeTimers();
     });
 
-    it('filters retained notifications by severity and clears unread count when opened', async () => {
-        notifyHandlerRef.current = null;
-        render(<NotificationToast />);
-        await waitFor(() => {
-            expect(notifyHandlerRef.current).not.toBeNull();
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    const transport = (): HTMLElement => screen.getByRole('button', { name: 'Transport' });
+
+    it('takes no focus on arrival, and a pointer press on its buttons moves none', () => {
+        render(<ToastBesideButton />);
+        focus(transport());
+
+        notify('Too long to detect', 'error', { label: 'Bounce', isValid: () => true, execute: () => true });
+
+        expect(transport()).toHaveFocus();
+        expect(fireEvent.mouseDown(getDismiss())).toBe(false);
+        expect(fireEvent.mouseDown(within(getToast()).getByRole('button', { name: 'Bounce' }))).toBe(false);
+    });
+
+    it('stops the 8 seconds while it holds focus and starts them again when focus leaves', () => {
+        render(<ToastBesideButton />);
+        notify('Saved', 'success');
+        focus(transport());
+        focus(getDismiss());
+
+        advance(60_000);
+        expect(queryToast()).toBeInTheDocument();
+        focus(transport());
+        advance(8000);
+
+        expect(queryToast()).not.toBeInTheDocument();
+    });
+
+    it('returns focus to where it was when the last notice is dismissed from inside', () => {
+        render(<ToastBesideButton />);
+        notify('Export failed', 'error');
+        focus(transport());
+        focus(getDismiss());
+
+        fireEvent.click(getDismiss());
+
+        expect(queryToast()).not.toBeInTheDocument();
+        expect(transport()).toHaveFocus();
+    });
+
+    it('keeps focus on the dismiss button of the notice that follows', () => {
+        render(<ToastBesideButton />);
+        notify('Export failed', 'error');
+        notify('Import failed', 'error');
+        focus(getDismiss());
+
+        fireEvent.click(getDismiss());
+
+        expect(getToast()).toHaveTextContent('Import failed');
+        expect(getDismiss()).toHaveFocus();
+    });
+
+    it('still expires later notices after a focused toast is removed', () => {
+        render(<ToastBesideButton />);
+        notify('Export failed', 'error');
+        focus(getDismiss());
+        fireEvent.click(getDismiss());
+
+        notify('Saved', 'success');
+        advance(8000);
+
+        expect(queryToast()).not.toBeInTheDocument();
+    });
+
+    it('moves focus to the dismiss button when the focused action key goes away', async () => {
+        render(<ToastBesideButton />);
+        notify('Too long to detect', 'warning', { label: 'Bounce', isValid: () => true, execute: () => true });
+        const key = within(getToast()).getByRole('button', { name: 'Bounce' });
+        focus(key);
+
+        await act(async () => {
+            fireEvent.click(key);
+        });
+
+        expect(key).not.toBeInTheDocument();
+        expect(getDismiss()).toHaveFocus();
+    });
+});
+
+describe('NotificationToast over a modal dialog', () => {
+    beforeEach(() => {
+        injectDependencies(onNotification, { eventBus: mockEventBus });
+        vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    const settle = async (): Promise<void> => {
+        await act(async () => {});
+    };
+
+    const press = async (element: HTMLElement): Promise<void> => {
+        await act(async () => {
+            fireEvent.pointerDown(element);
+            fireEvent.click(element);
         });
         act(() => {
-            notifyHandlerRef.current!({ message: 'First message', level: 'info' });
-            notifyHandlerRef.current!({ message: 'Second message', level: 'error' });
+            vi.runOnlyPendingTimers();
         });
+        await settle();
+    };
 
-        fireEvent.click(screen.getByRole('button', { name: /Notification history/ }));
-        expect(screen.getByRole('button', { name: 'Notification history' })).toBeInTheDocument();
-        fireEvent.change(screen.getByRole('combobox', { name: 'Filter notifications by severity' }), {
-            target: { value: 'error' },
-        });
+    it('holds an info notice while a dialog is open, shows an error over it, and shows the info afterwards', async () => {
+        const view = render(<ToastBesideDialog dialogOpen />);
+        await settle();
 
-        expect(screen.getByRole('listitem', { name: /Second message/ })).toBeInTheDocument();
-        expect(screen.queryByRole('listitem', { name: /First message/ })).not.toBeInTheDocument();
+        notify('Project saved', 'info');
+        expect(queryToast()).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: '1 new notice', hidden: true })).toBeInTheDocument();
+
+        notify('Export failed', 'error');
+        expect(getToast()).toHaveTextContent('Export failed');
+        expect(getToast()).toHaveTextContent('1 more notice waiting');
+        expect(screen.getByRole('alert')).toHaveTextContent('Export failed');
+
+        fireEvent.click(getDismiss());
+        advance(60_000);
+        expect(queryToast()).not.toBeInTheDocument();
+
+        view.rerender(<ToastBesideDialog dialogOpen={false} />);
+        await settle();
+
+        expect(getToast()).toHaveTextContent('Project saved');
+        expect(screen.getByRole('status')).toHaveTextContent('Project saved');
     });
 
-    it('names the severity select as the control of its label', async () => {
-        await showNotice();
-        fireEvent.click(screen.getByRole('button', { name: /Notification history/ }));
+    it('dismisses an error over an open dialog without closing the dialog', async () => {
+        const onDialogOpenChange = vi.fn();
+        render(<ToastBesideDialog dialogOpen onDialogOpenChange={onDialogOpenChange} />);
+        // The dialog starts to watch for outside presses one task after it opens.
+        act(() => {
+            vi.runOnlyPendingTimers();
+        });
+        await settle();
+        notify('Export failed', 'error');
 
-        const select = screen.getByRole('combobox', { name: 'Filter notifications by severity' });
-        expect(select.id).not.toBe('');
-        expect(screen.getByText('Severity')).toHaveAttribute('for', select.id);
+        await press(getDismiss());
+
+        expect(queryToast()).not.toBeInTheDocument();
+        expect(onDialogOpenChange).not.toHaveBeenCalled();
+        // The same press anywhere else outside the dialog does close it.
+        await press(document.body);
+        expect(onDialogOpenChange).toHaveBeenCalledWith(false);
     });
 });
