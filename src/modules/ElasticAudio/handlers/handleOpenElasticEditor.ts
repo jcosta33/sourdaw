@@ -1,4 +1,4 @@
-import { openElasticEditor } from '#/modules/ElasticAudio/useCases';
+import { openElasticEditor } from '../useCases/elasticAudio/openElasticEditor';
 import { createHandler } from '#/utils/createHandler';
 
 export const handleOpenElasticEditor = createHandler<'openElasticEditor'>({

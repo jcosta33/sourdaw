@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { audioWarpStore, DEFAULT_WARP_SETTINGS, type WarpAlgorithm } from '#/modules/ElasticAudio/stores';
+import { audioWarpStore, DEFAULT_WARP_SETTINGS, type WarpAlgorithm } from '../../stores';
 import {
     type AppAction,
     type HandlerDescribeResult,

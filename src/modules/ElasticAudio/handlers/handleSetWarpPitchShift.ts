@@ -1,5 +1,5 @@
-import { audioWarpStore, DEFAULT_WARP_SETTINGS } from '#/modules/ElasticAudio/stores';
-import { setPitchShift } from '#/modules/ElasticAudio/useCases';
+import { audioWarpStore, DEFAULT_WARP_SETTINGS } from '../stores';
+import { setPitchShift } from '../useCases/audioWarping/setPitchShift';
 import { createExpectedValueHandler } from '#/utils/createExpectedValueHandler';
 import { createExpectedValueSessionEntryValidator } from '#/utils/createExpectedValueSessionEntryValidator';
 

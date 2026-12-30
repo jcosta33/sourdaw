@@ -1,4 +1,4 @@
-import { setElasticTool } from '#/modules/ElasticAudio/useCases';
+import { setElasticTool } from '../useCases/elasticAudio/setElasticTool';
 import { createHandler } from '#/utils/createHandler';
 
 export const handleElasticSetTool = createHandler<'elasticSetTool'>({

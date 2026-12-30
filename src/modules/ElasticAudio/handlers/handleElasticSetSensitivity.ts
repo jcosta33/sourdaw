@@ -1,4 +1,4 @@
-import { setElasticSensitivity } from '#/modules/ElasticAudio/useCases';
+import { setElasticSensitivity } from '../useCases/elasticAudio/setElasticSensitivity';
 import { createHandler } from '#/utils/createHandler';
 
 export const handleElasticSetSensitivity = createHandler<'elasticSetSensitivity'>({
