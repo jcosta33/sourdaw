@@ -21,7 +21,7 @@ type DawSegmentGroupProps<Value extends string> = ClosedProps<{
 const GROUP_CLASS_NAME = cn('flex h-[26px]', KEY_GROUP_LINE_CLASS_NAME);
 
 const PART_CLASS_NAME = cn(
-    'min-w-0 flex-1 truncate px-2 text-xs outline-none select-none focus-visible:outline-solid',
+    'min-w-0 flex-1 truncate px-1 text-xs outline-none select-none focus-visible:outline-solid',
     FOCUS_ROW_CLASS_NAME
 );
 

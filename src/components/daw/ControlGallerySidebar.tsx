@@ -19,9 +19,17 @@ const FOLD_ROWS = [
     { id: 'control-gallery-fold-shaping', label: 'Shaping', value: undefined, startsExpanded: true },
 ] as const;
 
-const SPREAD_SWATCHES = ['amber', 'cyan', 'peach', 'lavender', 'mint', 'rose', 'indigo', 'sage', 'copper'].map(
-    (name) => ({ value: `var(--color-accent-${name})`, label: `Sidebar ${name}` })
-);
+const SPREAD_SWATCHES = [
+    { value: 'oklch(0.62 0.13 25)', label: 'Sidebar red' },
+    { value: 'oklch(0.62 0.13 50)', label: 'Sidebar orange' },
+    { value: 'oklch(0.62 0.13 85)', label: 'Sidebar amber' },
+    { value: 'oklch(0.62 0.13 115)', label: 'Sidebar olive' },
+    { value: 'oklch(0.62 0.13 155)', label: 'Sidebar green' },
+    { value: 'oklch(0.62 0.13 185)', label: 'Sidebar teal' },
+    { value: 'oklch(0.62 0.13 250)', label: 'Sidebar blue' },
+    { value: 'oklch(0.62 0.13 295)', label: 'Sidebar violet' },
+    { value: 'oklch(0.62 0.13 345)', label: 'Sidebar magenta' },
+];
 
 const CARD_KNOBS = [
     { name: 'Attack', valueText: '12 ms' },
@@ -63,7 +71,7 @@ function SidebarFold({ id, label, value, startsExpanded }: (typeof FOLD_ROWS)[nu
 }
 
 export function SidebarControlGallery(): ReactElement {
-    const [color, setColor] = useState('var(--color-accent-amber)');
+    const [color, setColor] = useState('oklch(0.62 0.13 85)');
     return (
         <GallerySection title="Sidebar controls">
             <div className="flex w-[228px] flex-col gap-3">
