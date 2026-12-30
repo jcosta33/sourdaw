@@ -637,7 +637,9 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         raf.mockRestore();
         const original = mapFermenterPatchToDspPatch({ patch: initialPatch });
         await waitFor(() => expect(audio.updateDevicePatch).toHaveBeenCalled());
-        expect(audio.updateDevicePatch.mock.lastCall?.[2]).not.toEqual(original);
+        const dragged = getFermenterState(DEVICE_ID).patch;
+        expect(dragged.macros.slice(0, 2)).toEqual([0.8, 0.9]);
+        expect(audio.updateDevicePatch.mock.lastCall?.[2]).toEqual(mapFermenterPatchToDspPatch({ patch: dragged }));
 
         fireEvent.keyDown(pad, { key: 'Escape' });
 
