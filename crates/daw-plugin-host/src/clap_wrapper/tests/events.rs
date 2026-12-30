@@ -337,6 +337,78 @@ fn events_go_to_the_first_port_speaking_the_clap_dialect() {
 }
 
 #[test]
+fn selected_port_receives_note_channels_and_midi_bytes_at_their_offsets() {
+    use clap_sys::ext::note_ports::{
+        CLAP_NOTE_DIALECT_CLAP as CLAP, CLAP_NOTE_DIALECT_MIDI as MIDI,
+    };
+
+    let _guard = dialect_guard();
+    let _hint = PROCESS_REFUSAL_HINT_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut wrapper = load_with_note_ports(&[MIDI, CLAP | MIDI]);
+    let messages = [
+        host_note(67, 100, 3, true, 11),
+        HostMidiEvent {
+            channel: 5,
+            ..channel_message(
+                HostMidiMessage::ControlChange {
+                    controller: 64,
+                    value: 127,
+                },
+                23,
+            )
+        },
+        HostMidiEvent {
+            channel: 7,
+            ..channel_message(HostMidiMessage::PitchBend { value: 9000 }, 37)
+        },
+        HostMidiEvent {
+            channel: 9,
+            ..channel_message(HostMidiMessage::ChannelPressure { value: 90 }, 51)
+        },
+        host_note(67, 0, 3, false, 65),
+    ];
+
+    process_events(&mut wrapper, &messages, &[]);
+
+    assert_eq!(
+        *PORT_EVENTS.lock().unwrap(),
+        vec![
+            PortEvent::Note {
+                type_: CLAP_EVENT_NOTE_ON,
+                time: 11,
+                port: 1,
+                channel: 3,
+                key: 67,
+            },
+            PortEvent::Midi {
+                time: 23,
+                port: 1,
+                data: [0xB5, 64, 127],
+            },
+            PortEvent::Midi {
+                time: 37,
+                port: 1,
+                data: [0xE7, 40, 70],
+            },
+            PortEvent::Midi {
+                time: 51,
+                port: 1,
+                data: [0xD9, 90, 0],
+            },
+            PortEvent::Note {
+                type_: CLAP_EVENT_NOTE_OFF,
+                time: 65,
+                port: 1,
+                channel: 3,
+                key: 67,
+            },
+        ]
+    );
+}
+
+#[test]
 fn withheld_channel_messages_are_counted_and_reported_once() {
     let _guard = dialect_guard();
     let _hint = PROCESS_REFUSAL_HINT_TEST_LOCK
