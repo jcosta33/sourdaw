@@ -168,7 +168,8 @@ function readCandidateRoutingEdges(document: Readonly<Record<string, unknown>>) 
     if (!isRecord(slot) || !Array.isArray(slot.routes)) {
         return null;
     }
-    const edges: unknown[] = [...slot.routes];
+    const rows: unknown[] = slot.routes;
+    const edges: unknown[] = [...rows];
     if (slot.clapDetectorRoute !== undefined) {
         edges.push(slot.clapDetectorRoute);
     }
