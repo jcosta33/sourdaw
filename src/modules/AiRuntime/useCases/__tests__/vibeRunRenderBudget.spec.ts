@@ -252,7 +252,13 @@ describe('the render count of a vibe run', () => {
             const kick = DRUM_KIT[0]!;
             const arrangementEndBeat = 16;
             const verse = { id: 'verse', name: 'Verse', startBeat: 0, endBeat: 4, color: '#ffffff' };
-            const chorus = { id: 'chorus', name: 'Chorus', startBeat: 4, endBeat: arrangementEndBeat, color: '#ffffff' };
+            const chorus = {
+                id: 'chorus',
+                name: 'Chorus',
+                startBeat: 4,
+                endBeat: arrangementEndBeat,
+                color: '#ffffff',
+            };
             openVibeProject([kick], [verse, chorus], arrangementEndBeat);
 
             const retainRealPair = audioRenderingUseCases.retainAgentAuditionPair;
