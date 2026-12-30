@@ -117,7 +117,7 @@ function LibrarySampleRow({
             isPlaying={previewController.isAuditioning(sample.id)}
             sourceBpmStatus={previewController.sourceBpmStatus(sample)}
             onFocus={syncToProjectTempo ? () => setActiveIndex(index) : undefined}
-            actionTabIndex={syncToProjectTempo && index !== listCursor ? -1 : undefined}
+            actionTabIndex={index === listCursor ? undefined : -1}
             showBrowserDecodeWarnings={showBrowserDecodeWarnings}
             tabIndex={index === listCursor ? 0 : -1}
             onKeyDown={onKeyDown}
@@ -206,7 +206,6 @@ type ActiveLibraryPanelProps = {
     shownFiles: SampleRecord[];
     fileCountIndex: Map<string, number>;
     listCursor: number;
-    auditionCandidate: SampleRecord | undefined;
     searchQuery: string;
     /** True inside a folder with no search: the folder's own "Samples" header replaces the status line. */
     folderView: boolean;
@@ -225,7 +224,6 @@ function ActiveLibraryPanel({
     shownFiles,
     fileCountIndex,
     listCursor,
-    auditionCandidate,
     searchQuery,
     folderView,
     showMap,
@@ -236,12 +234,12 @@ function ActiveLibraryPanel({
     setActiveIndex,
     onAddSample,
 }: ActiveLibraryPanelProps): ReactElement {
-    const soundingSample = rootSamples.find(({ id }) => previewController.isAuditioning(id));
-    const playerSample = soundingSample ?? auditionCandidate;
+    const playerSample = shownFiles[listCursor];
 
     return (
-        <Stack grow className="overflow-hidden">
-            <div className="min-h-0 flex-1 overflow-y-auto">
+        // In a short window the list keeps two rows and the whole column scrolls, so the player stays reachable.
+        <Stack grow className="overflow-y-auto">
+            <div className="min-h-22 flex-1 overflow-y-auto">
                 {showMap ? (
                     <SpatialMapSection
                         rootSamples={rootSamples}
@@ -298,7 +296,6 @@ export function LibraryBrowserExplorer({ state, preview, onAddSample }: LibraryB
     const visible = deriveVisibleLibraryEntries({ rootSamples, currentFolder, searchQuery, favoritesOnly });
     const shownFiles = visible.files.slice(0, 500);
     const listCursor = Math.min(activeIndex, Math.max(0, shownFiles.length - 1));
-    const auditionCandidate = shownFiles[listCursor];
     const nativeRuntimeAvailable = isNativeSampleLibraryRuntimeAvailable();
     const previewController = useLibraryBrowserPreview({
         preview,
@@ -346,7 +343,6 @@ export function LibraryBrowserExplorer({ state, preview, onAddSample }: LibraryB
                     shownFiles={shownFiles}
                     fileCountIndex={fileCountIndex}
                     listCursor={listCursor}
-                    auditionCandidate={auditionCandidate}
                     searchQuery={searchQuery}
                     folderView={!searchQuery.trim()}
                     showMap={showMap}

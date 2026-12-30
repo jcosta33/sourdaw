@@ -343,17 +343,23 @@ export const SampleRow = ({
 }: SampleRowProps): ReactElement => {
     const descriptionId = useId();
     const description = sourceBpmMessage(sourceBpmStatus);
+    const isCursor = tabIndex === 0;
+    let fillClassName = 'hover:bg-choice-fill-hover';
+    if (isPlaying || isCursor) {
+        fillClassName = 'bg-choice-fill daw-forced-on';
+    }
+
     return (
         <Row
             gap={1}
             className={cn(
-                'h-11 rounded px-1 hover:bg-choice-fill-hover relative cursor-grab active:cursor-grabbing group',
-                isPlaying && 'bg-choice-fill',
+                'h-11 rounded px-1 relative cursor-grab active:cursor-grabbing group',
+                fillClassName,
                 FOCUS_ROW_CLASS_NAME,
                 FORCED_EDGE_CLASS_NAME
             )}
             role="option"
-            aria-selected={tabIndex === 0}
+            aria-selected={isCursor}
             aria-describedby={description ? descriptionId : undefined}
             onFocus={onFocus}
             aria-label={sampleRowName(sample, songFit)}

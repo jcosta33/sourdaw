@@ -34,7 +34,11 @@ type UseLibraryBrowserPreviewInput = {
     nativeRuntimeAvailable: boolean;
 };
 
+/** A play the preview would not admit; each one is a new object. */
+export type PlayRefusal = { sampleId: string };
+
 export type LibraryBrowserPreviewController = {
+    playRefusal: PlayRefusal | null;
     syncToProjectTempo: boolean;
     setSyncToProjectTempo: (enabled: boolean) => void;
     loadingSyncId: string | null;
@@ -229,6 +233,7 @@ type PlayLibrarySampleInput = {
     shownFiles: readonly SampleRecord[];
     setActiveIndex: (index: number) => void;
     setLoadingSyncId: (id: string | null) => void;
+    setPlayRefusal: (refusal: PlayRefusal) => void;
     readSourceBpm: (sample: SampleRecord | undefined) => Bpm | undefined;
 };
 
@@ -239,9 +244,14 @@ async function playLibrarySample({
     shownFiles,
     setActiveIndex,
     setLoadingSyncId,
+    setPlayRefusal,
     readSourceBpm,
 }: PlayLibrarySampleInput): Promise<void> {
     stopLibraryPreview(context, setLoadingSyncId);
+    const sampleIndex = shownFiles.findIndex(({ id }) => id === sample.id);
+    if (sampleIndex !== -1) {
+        setActiveIndex(sampleIndex);
+    }
     const requestId = context.previewRequestIdRef.current;
     const request = beginLibraryRequest(
         context.previewRef.current,
@@ -250,15 +260,12 @@ async function playLibrarySample({
         setLoadingSyncId
     );
     if (!request) {
+        setPlayRefusal({ sampleId: sample.id });
         return;
     }
     if (!syncToProjectTempo) {
         await openSamplePreview({ context, sample, requestId, request });
         return;
-    }
-    const sampleIndex = shownFiles.findIndex(({ id }) => id === sample.id);
-    if (sampleIndex !== -1) {
-        setActiveIndex(sampleIndex);
     }
     const sourceBpm = readSourceBpm(sample);
     if (sourceBpm === undefined) {
@@ -293,6 +300,7 @@ export function useLibraryBrowserPreview({
 }: UseLibraryBrowserPreviewInput): LibraryBrowserPreviewController {
     const [syncToProjectTempo, setSyncToProjectTempo] = useState(false);
     const [loadingSyncId, setLoadingSyncId] = useState<string | null>(null);
+    const [playRefusal, setPlayRefusal] = useState<PlayRefusal | null>(null);
     const sourceBpmDrafts = useLibrarySourceBpmDrafts();
     const auditionOutput = useLibraryAuditionOutput();
 
@@ -328,6 +336,7 @@ export function useLibraryBrowserPreview({
         getSourceBpmStatus(syncToProjectTempo, sourceBpmDraft(sample), readSourceBpm(sample));
 
     return {
+        playRefusal,
         syncToProjectTempo,
         setSyncToProjectTempo,
         loadingSyncId,
@@ -341,6 +350,7 @@ export function useLibraryBrowserPreview({
                 shownFiles,
                 setActiveIndex,
                 setLoadingSyncId,
+                setPlayRefusal,
                 readSourceBpm,
             }),
         isAuditioning: (sampleId) => (loadingSyncId ?? preview.playingId) === sampleId,

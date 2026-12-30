@@ -6,29 +6,36 @@ import { describeSampleFit, describeSyncResult } from '../../../models/SamplePla
 import { readKeyRelation } from '../../../models/SampleSongFit';
 import { CUE_UNAVAILABLE_REASONS } from '../../components/AuditionOutputControl';
 import { LibrarySamplePlayer } from '../../components/LibrarySamplePlayer';
-import { sourceBpmMessage } from '../../components/sourceBpmStatus';
+import { describeSourceBpmProblem } from '../../components/sourceBpmStatus';
 import { type LibraryPreview } from '../libraryPreviewTypes';
 
-import { type LibraryBrowserPreviewController } from './useLibraryBrowserPreview';
+import { type LibraryBrowserPreviewController, type PlayRefusal } from './useLibraryBrowserPreview';
 import { usePlayhead } from './usePlayhead';
 import { useSampleOutline } from './useSampleOutline';
 import { useSongSetting } from './useSongFit';
 
-/** Says once why a chosen Cue stopped being usable; the words go when the player moves to another sample. */
+/**
+ * Says why a chosen Cue cannot be used when it stops being usable and again when it refuses a play; the words
+ * go when the player moves to another sample.
+ */
 function useCueNotice(
     { output, availability }: LibraryBrowserPreviewController['auditionOutput'],
-    sampleId: string
+    sampleId: string,
+    refusal: PlayRefusal | null
 ): string | undefined {
     const reason = output === 'cue' ? CUE_UNAVAILABLE_REASONS[availability] : undefined;
-    const [notice, setNotice] = useState<{ reason: string | undefined; sampleId: string | null }>({
-        reason: undefined,
-        sampleId: null,
-    });
+    const [notice, setNotice] = useState<{
+        reason: string | undefined;
+        sampleId: string | null;
+        refusal: PlayRefusal | null;
+    }>({ reason: undefined, sampleId: null, refusal: null });
 
     if (reason !== notice.reason) {
-        setNotice({ reason, sampleId });
+        setNotice({ reason, sampleId, refusal });
+    } else if (refusal !== notice.refusal) {
+        setNotice({ reason, sampleId: refusal?.sampleId ?? null, refusal });
     } else if (notice.sampleId !== null && notice.sampleId !== sampleId) {
-        setNotice({ reason, sampleId: null });
+        setNotice({ reason, sampleId: null, refusal });
     }
     return notice.sampleId === sampleId ? notice.reason : undefined;
 }
@@ -42,10 +49,11 @@ type LibraryPlayerSectionProps = {
 export function LibraryPlayerSection({ preview, previewController, sample }: LibraryPlayerSectionProps): ReactElement {
     const { songTempo, songKey } = useSongSetting();
     const seconds = usePlayhead(previewController.isAuditioning(sample.id) ? sample.id : null, preview.playheadSeconds);
-    const cueNotice = useCueNotice(previewController.auditionOutput, sample.id);
+    const cueNotice = useCueNotice(previewController.auditionOutput, sample.id, previewController.playRefusal);
     const outline = useSampleOutline(sample.id, preview.auditioned);
 
     const sourceBpm = previewController.readSourceBpm(sample);
+    const sourceBpmDraft = previewController.sourceBpmDraft(sample);
     let syncResult: string | undefined;
     if (sourceBpm !== undefined) {
         syncResult = describeSyncResult(sourceBpm, songTempo);
@@ -58,6 +66,10 @@ export function LibraryPlayerSection({ preview, previewController, sample }: Lib
         previewController.setSyncToProjectTempo(enabled);
     };
     const storedKey = sample.analysis?.key;
+    let keyLabel: ReturnType<typeof sampleKeyLabel> | undefined;
+    if (storedKey !== undefined) {
+        keyLabel = sampleKeyLabel(storedKey);
+    }
 
     return (
         <LibrarySamplePlayer
@@ -66,8 +78,8 @@ export function LibraryPlayerSection({ preview, previewController, sample }: Lib
                 outline,
                 seconds,
                 durationSec: outline?.durationSec ?? sample.format.durationSec,
-                keyLabel: storedKey === undefined ? undefined : sampleKeyLabel(storedKey),
-                sourceBpm: previewController.sourceBpmDraft(sample),
+                keyLabel,
+                sourceBpm: sourceBpmDraft,
                 onSourceBpmCommit: (draft) => previewController.writeSourceBpm(sample, draft),
             }}
             controls={{
@@ -79,7 +91,11 @@ export function LibraryPlayerSection({ preview, previewController, sample }: Lib
                 onGainChange: preview.setGain,
             }}
             fit={describeSampleFit({ sourceBpm, songTempo, keyRelation: readKeyRelation(storedKey, songKey) })}
-            sourceBpmProblem={sourceBpmMessage(previewController.sourceBpmStatus(sample))}
+            sourceBpmProblem={describeSourceBpmProblem(
+                previewController.sourceBpmStatus(sample),
+                sourceBpmDraft,
+                sourceBpm
+            )}
             cueNotice={cueNotice}
         />
     );

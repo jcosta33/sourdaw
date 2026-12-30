@@ -1,9 +1,10 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { auditionOutputStore } from '#/modules/ControlRoom/stores';
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import { defaultTransportState, tempoMapStore, transportStore } from '#/modules/Transport/stores';
+import { type SampleOutline } from '#/utils/sampleOutline';
 
 import { makeMusicalKey, toBpm, type SampleRecord } from '../../../models/LibraryTypes';
 import { defaultLibraryState, libraryStore } from '../../../stores/libraryStore';
@@ -47,10 +48,27 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     executeUserAppAction: engine.executeUserAppAction,
 }));
 
-// The map is drawn on a canvas, which these cases do not read.
-vi.mock('../SpatialMapRenderer', () => ({ SpatialMapRenderer: () => <div /> }));
+// The map is drawn on a canvas; one button stands in for the dot of the second sample.
+vi.mock('../SpatialMapRenderer', () => ({
+    SpatialMapRenderer: ({ onSampleClick }: { onSampleClick?: (id: string) => void }) => (
+        <button type="button" onClick={() => onSampleClick?.('sample2')}>
+            Map dot
+        </button>
+    ),
+}));
 
 const SYNC_NAME = 'Sync to project tempo';
+const PROMPT = 'Enter a source BPM, 20 to 400';
+const STEREO_REASON = 'Cue needs an output with at least four channels.';
+const NATIVE_REASON = 'Cue is unavailable while native playback owns the output.';
+
+function createOutline(id: string): SampleOutline {
+    return { id, durationSec: 1, peaks: Array.from({ length: 200 }, () => 0.5) };
+}
+
+function row(name: string): HTMLElement {
+    return screen.getByRole('option', { name: new RegExp(`^Sample ${name}`) });
+}
 
 function createBuffer(): AudioBuffer {
     const samples = new Float32Array(1000).fill(0.5);
@@ -242,6 +260,74 @@ describe('Library sample player', () => {
         expect(fitLine()).toHaveTextContent('Source BPM is invalid.');
     });
 
+    it('opens the source BPM editor on a typed digit and keeps the digit from app shortcuts', () => {
+        const shortcut = vi.fn();
+        window.addEventListener('keydown', shortcut);
+        renderLibrary(createPreview().preview);
+        const figure = sourceBpmFigure();
+        figure.focus();
+
+        expect(fireEvent.keyDown(figure, { key: '9' })).toBe(false);
+
+        const input = screen.getByRole('spinbutton', { name: 'Source BPM' });
+        expect(input).toHaveFocus();
+        expect(input).toHaveValue(9);
+        expect(shortcut).not.toHaveBeenCalled();
+        window.removeEventListener('keydown', shortcut);
+    });
+
+    it('leaves a digit pressed with a modifier to the app', () => {
+        const shortcut = vi.fn();
+        window.addEventListener('keydown', shortcut);
+        renderLibrary(createPreview().preview);
+
+        expect(fireEvent.keyDown(sourceBpmFigure(), { key: '1', metaKey: true })).toBe(true);
+
+        expect(screen.queryByRole('spinbutton')).toBeNull();
+        expect(shortcut).toHaveBeenCalledTimes(1);
+        window.removeEventListener('keydown', shortcut);
+    });
+
+    it('asks for a source BPM in place of an invalid one with Sync off as well', () => {
+        renderLibrary(createPreview().preview);
+
+        enterSourceBpm('401', 'Enter');
+
+        expect(fitLine()).toHaveTextContent(PROMPT);
+        expect(fitLine()).not.toHaveTextContent('turn off Sync');
+        expect(sourceBpmFigure()).toHaveAccessibleDescription(PROMPT);
+        expect(screen.getByRole('button', { name: SYNC_NAME })).toHaveAccessibleDescription(
+            /changes pitch with tempo\. +Enter a source BPM, 20 to 400$/
+        );
+    });
+
+    it('describes Sync with what it does to the sample, or with what it still needs', () => {
+        renderLibrary(createPreview().preview);
+        const sync = screen.getByRole('button', { name: SYNC_NAME });
+        expect(sync).toHaveAccessibleDescription(/next available bar.* 136 BPM, \+0\.5 semitones$/);
+
+        fireEvent.keyDown(row('Loop'), { key: 'ArrowDown' });
+        fireEvent.click(sync);
+
+        expect(sync).toHaveAccessibleDescription(/Needs a source BPM Source BPM is unknown\./);
+    });
+
+    it("keeps only the cursor row's actions in the Tab order, with Sync off or on", () => {
+        renderLibrary(createPreview().preview);
+        const playLoop = screen.getByRole('button', { name: 'Play Loop' });
+        const playShot = screen.getByRole('button', { name: 'Play Shot' });
+        expect(playLoop).not.toHaveAttribute('tabindex', '-1');
+        expect(playShot).toHaveAttribute('tabindex', '-1');
+
+        fireEvent.keyDown(row('Loop'), { key: 'ArrowDown' });
+        expect(playLoop).toHaveAttribute('tabindex', '-1');
+        expect(playShot).not.toHaveAttribute('tabindex', '-1');
+
+        fireEvent.click(screen.getByRole('button', { name: SYNC_NAME }));
+        expect(playLoop).toHaveAttribute('tabindex', '-1');
+        expect(playShot).not.toHaveAttribute('tabindex', '-1');
+    });
+
     it('keeps an unavailable Cue focusable, names it with its reason and does nothing with it', () => {
         renderLibrary(createPreview().preview);
         openOutputMenu();
@@ -250,6 +336,7 @@ describe('Library sample player', () => {
         act(() => cue.focus());
         fireEvent.click(cue);
 
+        expect(screen.getByText('Cue 3/4')).toHaveClass('text-label-unavailable', 'forced-colors:text-[GrayText]');
         expect(cue).toHaveFocus();
         expect(cue).toHaveAttribute('aria-disabled', 'true');
         expect(cue).not.toHaveAttribute('data-disabled');
@@ -277,13 +364,32 @@ describe('Library sample player', () => {
         expect(screen.getByRole('status')).toBeEmptyDOMElement();
 
         act(() => engine.setCueAvailability('native'));
-        expect(screen.getByRole('status')).toHaveTextContent(
-            'Cue is unavailable while native playback owns the output.'
-        );
+        expect(screen.getByText('Cue is unavailable')).toHaveAttribute('aria-hidden', 'true');
+        expect(screen.getByText(NATIVE_REASON)).toHaveClass('sr-only');
+        expect(screen.getByRole('status')).toContainElement(screen.getByText(NATIVE_REASON));
 
         fireEvent.keyDown(screen.getByRole('option', { name: /^Sample Loop/ }), { key: 'ArrowDown' });
         expect(screen.getByRole('status')).toBeEmptyDOMElement();
         fireEvent.keyDown(screen.getByRole('option', { name: 'Sample Shot' }), { key: 'ArrowUp' });
+        expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    });
+
+    it('marks a chosen Cue that cannot be used on its button, and says why again when it refuses a play', () => {
+        auditionOutputStore.set('cue');
+        const { preview } = createPreview();
+        renderLibrary({ ...preview, begin: () => null });
+        const output = screen.getByRole('button', { name: 'Audition output, Cue 3/4' });
+        expect(output).toHaveAttribute('title', STEREO_REASON);
+        expect(output).toHaveAccessibleDescription(STEREO_REASON);
+        expect(within(output).getByText('Cue 3/4')).toHaveClass('text-label-unavailable', 'forced-colors:text-[GrayText]');
+        fireEvent.keyDown(row('Loop'), { key: 'ArrowDown' });
+        expect(screen.getByRole('status')).toBeEmptyDOMElement();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Play Loop' }));
+        expect(screen.getByRole('status')).toHaveTextContent(STEREO_REASON);
+
+        act(() => auditionOutputStore.set('main'));
+        expect(screen.getByRole('button', { name: 'Audition output, Main 1/2' })).not.toHaveAttribute('title');
         expect(screen.getByRole('status')).toBeEmptyDOMElement();
     });
 
@@ -310,18 +416,78 @@ describe('Library sample player', () => {
         expect(screen.queryByRole('group', { name: /^Player/ })).toBeNull();
     });
 
-    it('shows the sounding sample and counts its play position on the readout and the waveform', async () => {
+    it('counts the play position only while the sample at the cursor is the one sounding', async () => {
         const { preview } = createPreview();
-        renderLibrary({
-            ...preview,
-            playingId: 'sample2',
-            auditioned: { id: 'sample2', buffer: createBuffer() },
-            playheadSeconds: () => 0.5,
-        });
+        const sounding = { ...preview, auditioned: createOutline('sample1'), playheadSeconds: () => 0.5 };
+        const view = renderLibrary({ ...sounding, playingId: 'sample1' });
+        expect(await screen.findByText('0:00.5')).toBeInTheDocument();
+        expect(screen.getByRole('img', { name: 'Loop, 0.5 of 1.0 seconds played' })).toBeInTheDocument();
+
+        view.rerender(<LibraryBrowser preview={{ ...sounding, playingId: 'sample2' }} />);
+
+        expect(screen.getByRole('group', { name: 'Player, Loop' })).toBeInTheDocument();
+        expect(screen.getByText('0:00.0')).toBeInTheDocument();
+        expect(screen.getByRole('img', { name: 'Loop, 0.0 of 1.0 seconds played' })).toBeInTheDocument();
+    });
+
+    it("moves the cursor, and the player with it, to a sample played from its row's button", () => {
+        engine.getCachedAudioBuffer.mockReturnValue(createBuffer());
+        const { preview, play } = createPreview();
+        renderLibrary(preview);
+        expect(row('Loop')).toHaveClass('bg-choice-fill', 'daw-forced-on');
+        expect(row('Shot')).toHaveClass('hover:bg-choice-fill-hover');
+
+        fireEvent.click(screen.getByRole('button', { name: 'Play Shot' }));
+
+        expect(play).toHaveBeenCalledWith('sample2', expect.anything());
+        expect(screen.getByRole('group', { name: 'Player, Shot' })).toBeInTheDocument();
+        expect(row('Shot')).toHaveAttribute('aria-selected', 'true');
+        expect(row('Shot')).toHaveClass('bg-choice-fill', 'daw-forced-on');
+        expect(row('Loop')).not.toHaveClass('bg-choice-fill');
+    });
+
+    it('moves the cursor to a sample played from the sound map', () => {
+        engine.getCachedAudioBuffer.mockReturnValue(createBuffer());
+        renderLibrary(createPreview().preview);
+        fireEvent.click(screen.getByRole('button', { name: 'Timbral spatial map' }));
+
+        fireEvent.click(screen.getByRole('button', { name: 'Map dot' }));
 
         expect(screen.getByRole('group', { name: 'Player, Shot' })).toBeInTheDocument();
-        expect(await screen.findByText('0:00.5')).toBeInTheDocument();
-        expect(screen.getByRole('img', { name: 'Shot, 0.5 of 1.0 seconds played' })).toBeInTheDocument();
+        expect(row('Shot')).toHaveAttribute('aria-selected', 'true');
+    });
+
+    it('keeps a source BPM being typed, and its focus, when a playback ends', () => {
+        const { preview } = createPreview();
+        const view = renderLibrary({ ...preview, playingId: 'sample2' });
+        fireEvent.click(sourceBpmFigure());
+        const input = screen.getByRole('spinbutton', { name: 'Source BPM' });
+        fireEvent.change(input, { target: { value: '12' } });
+
+        view.rerender(<LibraryBrowser preview={preview} />);
+
+        expect(input).toHaveFocus();
+        expect(input).toHaveValue(12);
+    });
+
+    it('draws the waveform of audio already resident, the part still to play strong enough to see', async () => {
+        engine.getCachedAudioBuffer.mockReturnValue(createBuffer());
+        renderLibrary(createPreview().preview);
+
+        const waveform = await screen.findByRole('img', { name: 'Loop, 0.0 of 1.0 seconds played' });
+
+        expect(waveform.querySelector('path')).toHaveAttribute('opacity', '0.58');
+    });
+
+    it('keeps the player outside the list, which holds two rows while the column scrolls', () => {
+        renderLibrary(createPreview().preview);
+        const player = screen.getByRole('group', { name: 'Player, Loop' });
+
+        const scroller = screen.getByRole('listbox', { name: 'Samples' }).parentElement?.parentElement;
+
+        expect(scroller).toHaveClass('min-h-22', 'overflow-y-auto');
+        expect(scroller).not.toContainElement(player);
+        expect(player.parentElement).toHaveClass('overflow-y-auto');
     });
 
     it('draws no waveform until the sample has audio', () => {
