@@ -58,11 +58,6 @@
       "count": 1
     }
   },
-  "src/modules/AiRuntime/transformers/promptParser/__tests__/selectedClipReference.spec.ts": {
-    "@eslint-react/naming-convention-context-name": {
-      "count": 2
-    }
-  },
   "src/modules/AiRuntime/useCases/__tests__/aiWorkflowCommandCheckpointRuntime.ts": {
     "no-restricted-syntax": {
       "count": 1

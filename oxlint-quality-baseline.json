@@ -2195,11 +2195,6 @@
             "count": 25
         }
     },
-    "src/modules/AiRuntime/useCases/__tests__/createThinkBlockParser.spec.ts": {
-        "vitest/expect-expect": {
-            "count": 1
-        }
-    },
     "src/modules/AiRuntime/useCases/__tests__/deviceCharacterResolution.spec.ts": {
         "vitest/no-conditional-expect": {
             "count": 1
@@ -11255,11 +11250,6 @@
     "src/modules/Levain/useCases/__tests__/levainInstrumentPersistenceRoundTrip.spec.ts": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
-        }
-    },
-    "src/modules/Levain/useCases/__tests__/setLevainPanelUiLevel.spec.ts": {
-        "vitest/no-conditional-expect": {
-            "count": 4
         }
     },
     "src/modules/Levain/useCases/autoLoadSamples.ts": {
