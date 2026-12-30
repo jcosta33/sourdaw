@@ -139,6 +139,7 @@ test.describe('Crust limiter device', () => {
 
     test('Add-device menu lists Crust and adding it inserts a Crust device card', async ({ page }) => {
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
+        await expect(inspector.getByRole('button', { name: 'Add device' })).toBeVisible();
         const devices_before = await inspector.getByRole('button', { name: /^Bypass /i }).count();
 
         await inspector.getByRole('button', { name: 'Add device' }).click();
@@ -148,7 +149,6 @@ test.describe('Crust limiter device', () => {
         await expect(crust_item).toBeVisible();
 
         await crust_item.click();
-        await page.waitForTimeout(800);
 
         // Crust now ships — a Crust device card is added to the chain.
         const crust_bypass = inspector.getByRole('button', { name: /^Bypass Crust$/i });
