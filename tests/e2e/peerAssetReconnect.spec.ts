@@ -119,7 +119,9 @@ async function state(page: Page, digest = false) {
             const raw = clips(doc?.tracks?.tracks ?? []);
             const projected = clips(arrangement.trackStore.value?.tracks ?? []);
             const clip = projected.find((item) => item.name === name);
-            const buffer = clip?.audioBufferId ? audio.getCachedAudioBuffer({ bufferId: clip.audioBufferId }) : undefined;
+            const buffer = clip?.audioBufferId
+                ? audio.getCachedAudioBuffer({ bufferId: clip.audioBufferId })
+                : undefined;
             const blob = collaboration.getAssetTransfer()?.getAsset(hash);
             let wavDigest: string | null = null;
             let maxError: number | null = null;
@@ -140,6 +142,16 @@ async function state(page: Page, digest = false) {
                     );
                 }
             }
+            let pcm: { frames: number; rate: number; channels: number; maxError: number | null } | null = null;
+            if (buffer) {
+                pcm = {
+                    frames: buffer.length,
+                    rate: buffer.sampleRate,
+                    channels: buffer.numberOfChannels,
+                    maxError,
+                };
+            }
+
             const session = collaborationStores.collaborationStore.value;
             return {
                 raw,
@@ -151,9 +163,7 @@ async function state(page: Page, digest = false) {
                 peers: session?.peers.filter((peer) => peer.isConnected).length ?? 0,
                 bytes: blob?.size ?? null,
                 wavDigest,
-                pcm: buffer
-                    ? { frames: buffer.length, rate: buffer.sampleRate, channels: buffer.numberOfChannels, maxError }
-                    : null,
+                pcm,
             };
         },
         { entry: ENTRY, hash: HASH, name: NAME, expected: WAV.toString('base64'), digest }
@@ -306,12 +316,14 @@ test('guest resumes only the missing asset chunk after Leave and rejoin to the l
             await expect
                 .poll(() => host.evaluate(() => (window as ProbeWindow).reconnectProbe.blocked))
                 .toBeGreaterThan(0);
-            await expect.poll(() => partialChunk(guest, initial.project!)).toEqual({
-                ownerId: initial.project,
-                hash: HASH,
-                indices: [0],
-                bytes: CHUNK_BYTES,
-            });
+            await expect
+                .poll(() => partialChunk(guest, initial.project!))
+                .toEqual({
+                    ownerId: initial.project,
+                    hash: HASH,
+                    indices: [0],
+                    bytes: CHUNK_BYTES,
+                });
             expect(await state(guest)).toMatchObject({ bytes: null, pcm: null });
             const firstRequests = await guest.evaluate(() => (window as ProbeWindow).reconnectProbe.requests);
             expect(firstRequests).toHaveLength(1);
