@@ -57,11 +57,8 @@ const PROMPT_ENGINES: [(f32, &str); 4] = [
 /// Algorithms whose tail must remain continuous once it starts. Spring's tail
 /// repeats with gaps between the repeats, and Reverse's 25 ms output has no
 /// interior tail.
-const CONTINUOUS_ENGINES: [(f32, &str); 3] = [
-    (PLATE, "Plate"),
-    (FDN_8, "FDN-8"),
-    (FDN_16, "FDN-16"),
-];
+const CONTINUOUS_ENGINES: [(f32, &str); 3] =
+    [(PLATE, "Plate"), (FDN_8, "FDN-8"), (FDN_16, "FDN-16")];
 
 struct Render {
     left: Vec<f32>,
@@ -113,8 +110,9 @@ fn process_stereo_block(
     for i in 0..BLOCK {
         // SAFETY: `left_ptr` and `right_ptr` point to the instance's `out_left`
         // and `out_right`, each an initialised `PROOF_CHAMBER_BLOCK_FRAMES`-sample
-        // buffer allocated at construction and never resized; `i < BLOCK`, and
-        // the instance is not touched before both reads.
+        // buffer allocated at construction and never resized; `get_right_ptr`
+        // only returns `out_right`'s address; neither buffer is mutated or
+        // reallocated before both reads, and `i < BLOCK`.
         left[i] = unsafe { *left_ptr.add(i) };
         right[i] = unsafe { *right_ptr.add(i) };
     }
