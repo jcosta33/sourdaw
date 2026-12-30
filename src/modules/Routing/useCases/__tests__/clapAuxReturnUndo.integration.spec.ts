@@ -2,6 +2,7 @@ import { change, clone, getConflicts, merge, type Doc } from '@automerge/automer
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCommittedLoopSlotsPort } from '#/app/__tests__/fillCommittedLoopSlotsPort';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import * as automergeStorage from '#/infra/store/storage/createAutomergeStorage';
@@ -42,6 +43,8 @@ import { getClapAuxReturn } from '../clapAuxReturn/getClapAuxReturn';
 import { prepareLiveClapAuxReturnRemoval } from '../clapAuxReturn/prepareLiveClapAuxReturnRemoval';
 import { rememberClapAuxReturnWitness } from '../clapAuxReturn/rememberClapAuxReturnWitness';
 import { resetClapAuxReturnWitnesses } from '../clapAuxReturn/resetClapAuxReturnWitnesses';
+
+fillCommittedLoopSlotsPort();
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
