@@ -541,14 +541,14 @@ describe('waveform colours', () => {
         ['light', LIGHT],
     ] as const)('keeps the drop sentence readable on both rows in the %s theme', (theme, tokens) => {
         const text = readThemeToken(theme, '--color-text-primary');
-        const [, red, green, blue, alpha] =
-            /^rgb\((\d+) (\d+) (\d+) \/ ([\d.]+)\)$/u.exec(readThemeToken(theme, '--color-choice-fill')) ?? [];
-        const fill = hex(`rgb(${red}, ${green}, ${blue})`);
+        const chosen = readThemeToken(theme, '--color-choice-fill');
+        const fill = hex(chosen);
+        const alpha = parseCssColor(chosen)?.[3] ?? Number.NaN;
 
         for (const row of [tokens.row, tokens.rowShaded]) {
             expect(contrastRatio(text, row)).toBeGreaterThanOrEqual(4.5);
             // A dragged file lays the chosen fill over the row.
-            expect(contrastRatio(text, mix(fill, row, Number(alpha)))).toBeGreaterThanOrEqual(4.5);
+            expect(contrastRatio(text, mix(fill, row, alpha))).toBeGreaterThanOrEqual(4.5);
         }
     });
 

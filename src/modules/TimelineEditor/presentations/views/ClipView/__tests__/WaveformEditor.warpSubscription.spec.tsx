@@ -5,8 +5,8 @@ import {
     __resetWarpStatesForTest,
     addWarpMarker,
     type Clip,
-    normalizeTrack,
     setWarpState,
+    type Track,
     trackStore,
 } from '#/modules/Arrangement/stores';
 
@@ -162,9 +162,43 @@ describe('WaveformEditor warp store subscription', () => {
             locked: false,
             muted: false,
         };
-        const edited = normalizeTrack({ id: 'track-a', name: 'Edited', kind: 'audio', clips: [clip] });
-        const other = normalizeTrack({ id: 'track-b', name: 'Other', kind: 'audio', clips: [] });
-        const storeTracks = (tracks: (typeof edited)[]) =>
+        const audioTrack = (id: string, name: string, clips: Clip[]): Track => ({
+            id,
+            name,
+            kind: 'audio',
+            muted: false,
+            soloed: false,
+            armed: false,
+            gain: 1,
+            pan: 0,
+            color: '#ff0000',
+            clips,
+            devices: [],
+            midiFx: [],
+            sends: [],
+            frozen: false,
+            freezeState: { status: 'unfrozen' },
+            parentId: null,
+            collapsed: false,
+            inputMonitoring: 'auto',
+            hidden: false,
+            disabled: false,
+            height: 100,
+            outputId: 'master',
+            automationMode: 'read',
+            groupId: null,
+            soloSafe: false,
+            notes: '',
+            inputId: null,
+            activeAlternativeId: 'alt-1',
+            alternatives: [],
+            vcaGroupId: null,
+            midiOutputTrackId: null,
+            followChordTrack: false,
+        });
+        const edited = audioTrack('track-a', 'Edited', [clip]);
+        const other = audioTrack('track-b', 'Other', []);
+        const storeTracks = (tracks: Track[]) =>
             act(() => {
                 trackStore.set({ tracks, selectedTrackId: null, ghostClips: [] });
             });
