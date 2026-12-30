@@ -26,9 +26,7 @@ function sourceWav(): Buffer {
     for (let frame = 0; frame < SOURCE_RATE; frame += 1) {
         const phase = (2 * Math.PI * frame) / SOURCE_RATE;
         left[frame] =
-            0.16 * Math.sin(PILOT_HZ * phase) +
-            0.12 * Math.sin(30_000 * phase) +
-            0.12 * Math.sin(STOPBAND_HZ * phase);
+            0.16 * Math.sin(PILOT_HZ * phase) + 0.12 * Math.sin(30_000 * phase) + 0.12 * Math.sin(STOPBAND_HZ * phase);
         right[frame] = 0.11 * Math.sin(RIGHT_PILOT_HZ * phase);
     }
     return Buffer.from(writeWav({ sampleRate: SOURCE_RATE, channels: [left, right], format: 'float32' }));
@@ -184,7 +182,9 @@ function expectStereoIdentity(bins: ReturnType<typeof stereoBins>, label: string
     expect(bins, `${label}: stereo channels`).toHaveLength(2);
     expect(bins[0].leftPilot, `${label}: left pilot`).toBeGreaterThan(0.04);
     expect(bins[1].rightPilot, `${label}: right pilot`).toBeGreaterThan(0.025);
-    expect(relativeDb(bins[0].rightPilot, bins[1].rightPilot), `${label}: right to left crosstalk, dB`).toBeLessThan(-90);
+    expect(relativeDb(bins[0].rightPilot, bins[1].rightPilot), `${label}: right to left crosstalk, dB`).toBeLessThan(
+        -90
+    );
     expect(relativeDb(bins[1].leftPilot, bins[0].leftPilot), `${label}: left to right crosstalk, dB`).toBeLessThan(-90);
 }
 
@@ -215,8 +215,12 @@ test('mixed-rate stereo import rejects ingress alias and delivered WAV rejects t
     expect(imported.sampleRate, 'imported working PCM rate').toBe(48_000);
     expect(imported.length, 'imported working PCM frames').toBe(48_000);
     expectStereoIdentity(importedBins, 'imported working PCM');
-    expect(Math.abs(relativeDb(importedBins[0].leftPilot, 0.16)), 'import left pilot error, dB').toBeLessThanOrEqual(0.1);
-    expect(Math.abs(relativeDb(importedBins[1].rightPilot, 0.11)), 'import right pilot error, dB').toBeLessThanOrEqual(0.1);
+    expect(Math.abs(relativeDb(importedBins[0].leftPilot, 0.16)), 'import left pilot error, dB').toBeLessThanOrEqual(
+        0.1
+    );
+    expect(Math.abs(relativeDb(importedBins[1].rightPilot, 0.11)), 'import right pilot error, dB').toBeLessThanOrEqual(
+        0.1
+    );
     expect(
         relativeDb(importedBins[0].ingressFold, 0.12),
         'import 18 kHz fold relative to input 30 kHz, dB'
