@@ -5000,6 +5000,59 @@ describe('createWebGpuRenderer content behind the name of a take', () => {
         expect(alphas(above)).toEqual(new Set([0.35]));
     });
 
+    it.each([false, true])('backs an inline MIDI take name over notes, comp %s', async (comp) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 400;
+        canvas.height = 80;
+        const handles = install_webgpu_mocks(canvas);
+        const renderer = await createWebGpuRenderer(canvas);
+        if (!renderer) {
+            throw new Error('expected WebGPU renderer');
+        }
+
+        mocks.takeLanes = {
+            lanes: [{
+                id: 'lane', trackId: 'row-0', takes: [take(2, 6)],
+                activeCompRegions: comp ? [{ startBeat: 2, endBeat: 6, takeId: 'take' }] : [],
+            }],
+        };
+        const clip = full_width_clip('c', {
+            type: 'midi', audioBufferId: undefined, isInlineEditing: true,
+            midiNotes: [
+                { id: 'low', pitch: 61, startBeat: 0, duration: 16, velocity: 100 },
+                { id: 'high', pitch: 71, startBeat: 0, duration: 16, velocity: 100 },
+            ],
+        });
+        renderer.render({
+            ...create_test_model(), tracks: [one_clip_track(0, 40, clip)],
+            selectedClipId: 'c', selectedClipIds: ['c'],
+        });
+
+        const labels = handles.labelFillText.mock.calls.filter(([text]) => text === 'Take A');
+        expect(labels).toHaveLength(1);
+        expect(mocks.acquired).toContain('Take A');
+        const rects = decode_rects(handles, canvas);
+        const palette = readTimelinePalette();
+        const notes = rects_in(rects, palette.clipInk('#336699', 'selected').content.rgba, 1);
+        // The named take starts at beat 2, with its baseline 12 px below the box top.
+        const x = 56;
+        const baseline = 34;
+        expect(notes.some((rect) =>
+            rect.x1 < x + 10 && rect.x2 > x && rect.y1 < baseline && rect.y2 > baseline - 10
+        )).toBe(true);
+        const backing = rects_in(rects, palette.lane.rgba, 1).findLast((rect) =>
+            rect.x1 <= x && rect.x2 >= x + 10 && rect.y1 <= baseline - 10 && rect.y2 >= baseline
+        );
+        expect(backing).toBeDefined();
+        const lastNote = Math.max(...notes.map((note) => rects.indexOf(note)));
+        expect(rects.indexOf(backing!)).toBeGreaterThan(lastNote);
+        if (comp) {
+            const tint = rects_in(rects, palette.comp.rgba, COMP_REGION_ALPHA).at(-1);
+            expect(tint).toBeDefined();
+            expect(rects.indexOf(backing!)).toBeGreaterThan(rects.indexOf(tint!));
+        }
+    });
+
     it('dims nothing of the notes under inline editing', async () => {
         const midiNotes = Array.from({ length: 24 }, (_unused, index) => ({
             ...note,

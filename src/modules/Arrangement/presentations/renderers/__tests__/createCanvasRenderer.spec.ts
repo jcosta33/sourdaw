@@ -679,6 +679,84 @@ describe('createCanvasRenderer', () => {
         expect(fillTextLog.map((entry) => entry.text).filter((text) => text.startsWith('Take '))).toHaveLength(3);
     });
 
+    it.each([false, true])('backs an inline MIDI take name over notes, comp %s', async (comp) => {
+        const { drawClip } = await vi.importActual<typeof import('../clipDrawing')>('../clipDrawing');
+        mocks.drawClip.mockImplementation(drawClip);
+        Object.assign(ctx, { createLinearGradient: () => ({ addColorStop: vi.fn() }), roundRect: vi.fn() });
+
+        const paints: { x: number; y: number; w: number; h: number; ink: string; alpha: number }[] = [];
+        const fillRect = ctx.fillRect;
+        const fillText = ctx.fillText;
+        const roundRect = ctx.roundRect;
+        const notePaintCounts: number[] = [];
+        const notes: { x: number; y: number; w: number; h: number }[] = [];
+        const noteInk = readTimelinePalette().clipInk('#000', 'selected').content.css;
+        ctx.roundRect = (x, y, w, h, radii) => {
+            if (ctx.fillStyle === noteInk) {
+                notePaintCounts.push(paints.length);
+                notes.push({ x, y, w, h });
+            }
+            roundRect.call(ctx, x, y, w, h, radii);
+        };
+        const labels: { text: string; x: number; y: number; ink: string; paintCount: number }[] = [];
+        ctx.fillRect = (x, y, w, h) => {
+            paints.push({ x, y, w, h, ink: typeof ctx.fillStyle === 'string' ? ctx.fillStyle : '', alpha: ctx.globalAlpha });
+            fillRect.call(ctx, x, y, w, h);
+        };
+        ctx.fillText = (text, x, y) => {
+            labels.push({ text, x, y, ink: cssInk(ctx.fillStyle), paintCount: paints.length });
+            fillText.call(ctx, text, x, y);
+        };
+
+        const take = { id: 'take', name: 'Take A', startBeat: 2, endBeat: 6, selected: false };
+        takeLaneMock.takeLanes = {
+            lanes: [{
+                trackId: 't1',
+                takes: [take],
+                activeCompRegions: comp ? [{ startBeat: 2, endBeat: 6, takeId: 'take' }] : [],
+            }],
+        };
+        const clip = createTestClip({
+            id: 'c', startBeat: 2, endBeat: 6, type: 'midi', isInlineEditing: true,
+            midiNotes: [
+                { id: 'low', pitch: 61, startBeat: 0, duration: 4, velocity: 100 },
+                { id: 'high', pitch: 71, startBeat: 0, duration: 4, velocity: 100 },
+            ],
+        });
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+
+        try {
+            renderer.render(createTestModel({
+                tracks: [createTestTrack({ id: 't1', index: 0, kind: 'midi', height: 40, clips: [clip] })],
+                selectedClipId: 'c', selectedClipIds: ['c'],
+            }));
+
+            const label = labels.find(({ text }) => text === 'Take A');
+            expect(label).toBeDefined();
+            expect(notes.some(({ x, y, w, h }) =>
+                x < label!.x + 10 && x + w > label!.x && y < label!.y && y + h > label!.y - 10
+            )).toBe(true);
+
+            const palette = readTimelinePalette();
+            const lastNotePaint = Math.max(...notePaintCounts);
+            const backing = paints.slice(0, label!.paintCount).findLast((paint, index) =>
+                index >= lastNotePaint && paint.ink === palette.lane.css && paint.alpha === 1 &&
+                paint.x <= label!.x && paint.x + paint.w >= label!.x + 10 &&
+                paint.y <= label!.y - 10 && paint.y + paint.h >= label!.y
+            );
+            expect(label!.ink).toBe(palette.textPrimary.css);
+            expect(backing).toBeDefined();
+            if (comp) {
+                const tint = paints.findLastIndex(({ ink, alpha }) => ink === palette.comp.css && alpha === COMP_REGION_ALPHA);
+                expect(tint).toBeGreaterThanOrEqual(0);
+                expect(paints.indexOf(backing!)).toBeGreaterThan(tint);
+            }
+        } finally {
+            mocks.drawClip.mockReset();
+        }
+    });
+
     it('writes a take name where a clip name starts, and hands the box behind it to the clips of the row', () => {
         const take = { id: 'take', name: 'Take 0', startBeat: 2, endBeat: 6, selected: false };
         takeLaneMock.takeLanes = { lanes: [{ trackId: 't1', takes: [take], activeCompRegions: [] }] };
