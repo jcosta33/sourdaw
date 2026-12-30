@@ -82,9 +82,7 @@ export const TempoChangeRow = ({ time, change }: TempoChangeRowProps): ReactElem
 
     return (
         <div className={cn(TEMPO_MAP_COLUMNS_CLASS_NAME, 'items-center rounded py-1 text-xs hover:bg-accent/30')}>
-            <span className="min-w-16 whitespace-nowrap tabular-nums text-muted-foreground">
-                Beat {shownBeat}
-            </span>
+            <span className="min-w-16 whitespace-nowrap tabular-nums text-muted-foreground">Beat {shownBeat}</span>
 
             <Row gap={1}>
                 {editing ? (
