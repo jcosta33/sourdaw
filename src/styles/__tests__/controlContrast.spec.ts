@@ -31,6 +31,7 @@ import {
     shortfalls,
     textColor,
     tokenColor,
+    utilityBody,
     type Painted,
 } from '../testing/controlSurfaces';
 import { faderCapLine } from '../testing/faderCapLine';
@@ -556,9 +557,54 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
 
         const lamp = lampColor(theme, key);
 
-        expect(shortfalls(theme, lamp, [lampGround(theme)], 3)).toEqual([]);
+        expect(shortfalls(theme, lamp, [lampGround(theme, key)], 3)).toEqual([]);
         // Lit must not read as the unlit dot.
         expect(colorDistance(lamp.color, readThemeToken(theme, '--color-lamp-off'))).toBeGreaterThanOrEqual(12);
+    });
+
+    it.each([
+        {
+            name: 'lit latch',
+            element: () => createElement(LatchButton, { active: true, size: 'icon-sm' }, 'On'),
+        },
+        ...(['solo', 'mute', 'record', 'play'] as const).map((variant) => ({
+            name: `${variant} latch`,
+            element: () => createElement(LatchButton, { active: true, variant, size: 'icon-sm' }, 'On'),
+        })),
+        ...(['default', 'destructive', 'ghost'] as const).map((variant) => ({
+            name: `${variant} Button`,
+            element: () => createElement(Button, { variant, size: 'icon-sm', 'aria-pressed': true }, 'On'),
+        })),
+    ])('keeps the bare line of the pressed $name at 3:1 or better on its key', ({ element }) => {
+        render(element());
+        const key = screen.getByRole('button', { name: 'On' });
+        // Every case is one the line is drawn on, not the dot.
+        expect(key.className).toContain('daw-lamp-line');
+
+        expect(shortfalls(theme, lampColor(theme, key), [litKeySurface(theme)], 3)).toEqual([]);
+    });
+
+    it('keeps the mute and record lines apart', () => {
+        const mute = readThemeToken(theme, '--color-lamp-line-mute');
+        const record = readThemeToken(theme, '--color-lamp-line-record');
+
+        expect(colorDistance(mute, record)).toBeGreaterThanOrEqual(8);
+    });
+
+    it.each(['', '-record', '-mute', '-solo', '-play'])("gives the dark line%s its lamp's colour", (meaning) => {
+        expect(readThemeToken('dark', `--color-lamp-line${meaning}`)).toBe(
+            readThemeToken('dark', `--color-lamp${meaning}`)
+        );
+    });
+
+    // The unavailable colour and a key's tone both arrive through `--lamp`, which the line must leave to them.
+    it('takes the unavailable colour on the line of a latch that cannot be used', () => {
+        render(createElement(LatchButton, { active: true, variant: 'solo', size: 'icon-sm', disabled: true }, 'On'));
+        const key = screen.getByRole('button', { name: 'On' });
+
+        expect(key).toHaveClass('daw-lamp-line', 'disabled:unavailable-lamp');
+        expect(utilityBody('unavailable-lamp')).toContain('--lamp: var(--color-label-unavailable);');
+        expect(utilityBody('daw-lamp-line')).not.toMatch(/(?<![\w-])--lamp:/u);
     });
 
     it.each(['default'] as const)(

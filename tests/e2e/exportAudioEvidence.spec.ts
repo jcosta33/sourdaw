@@ -109,12 +109,12 @@ test('exports a 30 s loop region of the Nebula Drift mix as a stereo WAV', async
         await expect(loopRegion).toBeChecked();
         await expect(dialog.getByRole('radio', { name: 'Whole project' })).not.toBeChecked();
         // Auto-detect tail defaults on, so the manual Tail-seconds field is disabled
-        // and empty until it is toggled off. Toggling exposes the default (2s).
+        // and shows the detected figure. Toggling exposes the default (2s).
         const autoTail = dialog.getByLabel('Auto-detect');
         await expect(autoTail).toBeChecked();
         const tailInput = dialog.getByLabel('Tail seconds');
         await expect(tailInput).toBeDisabled();
-        await expect(tailInput).toHaveValue('');
+        await expect(tailInput).toHaveValue(/^\d+\.\d{2}$/);
         await autoTail.uncheck();
         await expect(tailInput).toBeEnabled();
         await expect(tailInput).toHaveValue(String(MANUAL_TAIL_SECONDS));
