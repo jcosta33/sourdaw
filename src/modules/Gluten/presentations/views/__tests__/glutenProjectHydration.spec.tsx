@@ -11,6 +11,10 @@ import { GlutenPanel } from '../GlutenPanel';
 const DEVICE_ID = 'gluten-project-device';
 
 function glutenTrack(parameterValues: Record<string, number>, presetName?: string): Track {
+    const data: { disclosureTier: string; presetName?: string } = { disclosureTier: 'lab' };
+    if (presetName) {
+        data.presetName = presetName;
+    }
     return {
         ...createTrack({ id: 'track-1', name: 'Drum bus', kind: 'audio' }),
         devices: [
@@ -20,7 +24,7 @@ function glutenTrack(parameterValues: Record<string, number>, presetName?: strin
                 type: 'gluten',
                 bypassed: false,
                 parameterValues,
-                deviceState: { version: 1, data: { disclosureTier: 'lab', ...(presetName ? { presetName } : {}) } },
+                deviceState: { version: 1, data },
             },
         ],
     };
