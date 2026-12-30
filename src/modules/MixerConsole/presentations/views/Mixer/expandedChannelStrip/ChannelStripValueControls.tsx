@@ -15,6 +15,7 @@ import { type ChannelStripWidth } from '../MixerStripFrame';
 import { AutomatedStripValue } from './AutomatedStripValue';
 import { ChannelStripMarks, hasStripMarks, visibleStripMarks } from './ChannelStripToggles';
 import { type ChannelValueMenuController } from './useChannelValueMenu';
+import { useKeyStepping } from './useKeyStepping';
 
 type ValueControlProps = {
     track: Track;
@@ -45,6 +46,7 @@ function GainControl({
 }: ValueControlProps & { width: ChannelStripWidth; menu: ChannelValueMenuController }): ReactElement {
     const { controlRef, onControlContextMenu, onControlKeyDown, invalidate } = menu;
     const descriptionId = useId();
+    const stepping = useKeyStepping();
     // Beside the armed key a narrow line has no room for the automation sign unless it is closed up.
     const armedOnNarrow = track.armed && width === 'narrow';
     return (
@@ -68,9 +70,17 @@ function GainControl({
                     className="flex flex-1 flex-col"
                     data-testid={`channel-gain-${track.id}`}
                     onPointerUp={actions.releaseGainAutomation}
-                    onKeyUp={actions.releaseGainAutomation}
+                    onKeyUp={(event) => {
+                        stepping.onKeyUp(event);
+                        actions.releaseGainAutomation();
+                    }}
+                    onBlur={stepping.onBlur}
                     onContextMenu={onControlContextMenu}
-                    onKeyDown={onControlKeyDown}
+                    onKeyDown={(event) => {
+                        // Read first: the menu's own keys are claimed by the line after.
+                        stepping.onKeyDown(event);
+                        onControlKeyDown(event);
+                    }}
                 >
                     <Fader
                         // Mid-drag the strip draws the gesture, not project truth: the
@@ -106,7 +116,7 @@ function GainControl({
                     parameter="gain"
                     value={shown}
                     baseValue={`${formatGainDb(actions.displayGain)} dB`}
-                    followsPlaying={!clipped && !actions.isSettingGain}
+                    followsPlaying={!clipped && !actions.isSettingGain && !stepping.isStepping}
                     descriptionId={descriptionId}
                 />
             )}
@@ -127,6 +137,7 @@ function PanControl({
     const { controlRef, onControlContextMenu, onControlKeyDown, invalidate } = menu;
     const descriptionId = useId();
     const panReadout = formatPanReadout(actions.displayPan);
+    const stepping = useKeyStepping();
     return (
         <Row justify="center" className={cn('h-[25px] w-full shrink-0', width === 'narrow' ? 'gap-1' : 'gap-1.5')}>
             <div
@@ -135,9 +146,16 @@ function PanControl({
                 className="shrink-0"
                 data-testid={`channel-pan-${track.id}`}
                 onPointerUp={actions.releasePanAutomation}
-                onKeyUp={actions.releasePanAutomation}
+                onKeyUp={(event) => {
+                    stepping.onKeyUp(event);
+                    actions.releasePanAutomation();
+                }}
+                onBlur={stepping.onBlur}
                 onContextMenu={onControlContextMenu}
-                onKeyDown={onControlKeyDown}
+                onKeyDown={(event) => {
+                    stepping.onKeyDown(event);
+                    onControlKeyDown(event);
+                }}
             >
                 <RotaryKnob
                     value={actions.displayPan}
@@ -164,7 +182,7 @@ function PanControl({
                         parameter="pan"
                         value={panReadout}
                         baseValue={panReadout}
-                        followsPlaying={!actions.isSettingPan}
+                        followsPlaying={!actions.isSettingPan && !stepping.isStepping}
                         descriptionId={descriptionId}
                     />
                 </MixerStripValue>

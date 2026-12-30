@@ -12,6 +12,7 @@ import {
     scheduleTrackPan,
 } from '#/modules/AudioEngine/useCases';
 import { automationStore, type AutomationLane } from '#/modules/Automation/stores';
+import { executeAppAction } from '#/modules/Command/useCases';
 import { MixerPanel } from '#/modules/MixerConsole/presentations/views';
 import { InspectorPanel } from '#/modules/TimelineEditor/presentations/views';
 
@@ -60,6 +61,7 @@ beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(getCompensationDelay).mockReturnValue(0);
     vi.mocked(getTrackPeakLevel).mockReturnValue(0);
+    vi.mocked(executeAppAction).mockImplementation(() => Promise.resolve());
 });
 
 afterEach(() => {
@@ -276,6 +278,111 @@ describe('playing audio track mixer automation display', () => {
         expect(panSlider).not.toHaveAccessibleDescription();
         expect(strip.queryByTitle(/^Base /)).toBeNull();
         expect(strip.queryAllByTestId('automation-sign')).toHaveLength(0);
+    });
+
+    it('keeps the set value on the strip while a key steps it, across the commit of each repeat', async () => {
+        const track = normalizeTrack({
+            id: TRACK_ID,
+            name: 'Playing audio',
+            kind: 'audio',
+            gain: 0.8,
+            pan: 0,
+            automationMode: 'read',
+        });
+        const write = (change: { gain: number } | { pan: number }): void => {
+            trackStore.set({ tracks: [{ ...track, ...change }], selectedTrackId: TRACK_ID });
+        };
+        vi.mocked(executeAppAction).mockImplementation((action) => {
+            if (action.type === 'setTrackGain') {
+                write({ gain: action.payload.gain });
+            }
+            if (action.type === 'setTrackPan') {
+                write({ pan: action.payload.pan });
+            }
+            return Promise.resolve();
+        });
+        const commitLands = (count: number) =>
+            act(() => vi.waitFor(() => expect(executeAppAction).toHaveBeenCalledTimes(count)));
+
+        act(() => {
+            trackStore.set({ tracks: [track], selectedTrackId: TRACK_ID });
+            automationStore.set({ lanes: [lane('gain', -6.0206, -3), lane('pan', -0.6, 0.6)] });
+            transportStore.set({ ...defaultTransportState, isPlaying: true });
+            applyAutomation(0);
+        });
+        const view = render(
+            <TooltipProvider>
+                <MixerPanel />
+            </TooltipProvider>
+        );
+        const strip = within(view.getByTestId(`channel-${TRACK_ID}`));
+        const gainSlider = strip.getByRole('slider', { name: 'Playing audio gain' });
+        const panSlider = strip.getByRole('slider', { name: 'Playing audio pan' });
+        const playing = (parameter: 'gain' | 'pan') =>
+            strip.queryByLabelText(`Playing ${parameter}`)?.textContent ?? null;
+        await waitFor(() => expect(playing('gain')).toBe('-6.0'));
+        await waitFor(() => expect(playing('pan')).toBe('L30'));
+
+        fireEvent.keyDown(gainSlider, { key: 'ArrowUp' });
+        await commitLands(1);
+        expect(strip.getByText('-1.8')).toBeInTheDocument();
+        expect(playing('gain')).toBeNull();
+
+        fireEvent.keyDown(gainSlider, { key: 'ArrowUp', repeat: true });
+        await commitLands(2);
+        fireEvent.keyUp(gainSlider, { key: 'Shift' });
+        expect(strip.getByText('-1.7')).toBeInTheDocument();
+        expect(playing('gain')).toBeNull();
+
+        fireEvent.keyUp(gainSlider, { key: 'ArrowUp' });
+        expect(playing('gain')).toBe('-6.0');
+
+        fireEvent.keyDown(panSlider, { key: 'End' });
+        await commitLands(3);
+        expect(strip.getByText('R50')).toBeInTheDocument();
+        expect(playing('pan')).toBeNull();
+
+        fireEvent.blur(panSlider);
+        expect(playing('pan')).toBe('L30');
+    });
+
+    it('marks nothing on a strip that leaves Read for Touch while playing', async () => {
+        const track = normalizeTrack({
+            id: TRACK_ID,
+            name: 'Playing audio',
+            kind: 'audio',
+            gain: 0.8,
+            pan: 0,
+            automationMode: 'read',
+        });
+
+        act(() => {
+            trackStore.set({ tracks: [track], selectedTrackId: TRACK_ID });
+            automationStore.set({ lanes: [lane('gain', -6.0206, -3), lane('pan', -0.6, 0.6)] });
+            transportStore.set({ ...defaultTransportState, isPlaying: true });
+            applyAutomation(0);
+        });
+        const view = render(
+            <TooltipProvider>
+                <MixerPanel />
+            </TooltipProvider>
+        );
+        const strip = within(view.getByTestId(`channel-${TRACK_ID}`));
+        await waitFor(() => expect(strip.getAllByTestId('automation-sign')).toHaveLength(2));
+
+        // No tick follows, so the values applied under Read are still on record.
+        act(() => {
+            trackStore.set({ tracks: [{ ...track, automationMode: 'touch' }], selectedTrackId: TRACK_ID });
+        });
+
+        expect(strip.queryAllByTestId('automation-sign')).toHaveLength(0);
+        expect(strip.queryByTitle(/^Base /)).toBeNull();
+        expect(strip.getByRole('slider', { name: 'Playing audio gain' })).not.toHaveAccessibleDescription();
+        expect(strip.getByRole('slider', { name: 'Playing audio pan' })).not.toHaveAccessibleDescription();
+        expect(strip.queryByLabelText('Playing gain')).toBeNull();
+        expect(strip.queryByLabelText('Playing pan')).toBeNull();
+        expect(strip.getByText('-1.9')).toBeInTheDocument();
+        expect(strip.getByText('C')).toBeInTheDocument();
     });
 
     it.each([
