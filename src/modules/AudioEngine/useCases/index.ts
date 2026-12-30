@@ -1,4 +1,3 @@
-// Elastic-audio editor + audioWarping use cases moved to ElasticAudio (ADR 0011 W4).
 export { MomentaryLUFS } from './advancedMetering/lufs/MomentaryLUFS';
 export { ShortTermLUFS } from './advancedMetering/lufs/ShortTermLUFS';
 export { IntegratedLUFS } from './advancedMetering/lufs/IntegratedLUFS';

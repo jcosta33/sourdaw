@@ -1,7 +1,8 @@
-import { audioWarpStore, DEFAULT_WARP_SETTINGS } from '#/modules/ElasticAudio/stores';
-import { setPitchShift } from '#/modules/ElasticAudio/useCases';
 import { createExpectedValueHandler } from '#/utils/createExpectedValueHandler';
 import { createExpectedValueSessionEntryValidator } from '#/utils/createExpectedValueSessionEntryValidator';
+
+import { audioWarpStore, DEFAULT_WARP_SETTINGS } from '../stores/audioWarp';
+import { setPitchShift } from '../useCases/audioWarping/setPitchShift';
 
 function normalizeZero(value: number): number {
     return value === 0 ? 0 : value;

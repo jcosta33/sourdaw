@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { clearUndoHistory, executeAppActionBatch, redo, undo } from '#/modules/Command/useCases';
-import { audioWarpStore, DEFAULT_WARP_SETTINGS } from '#/modules/ElasticAudio/stores';
 
+import { audioWarpStore, DEFAULT_WARP_SETTINGS } from '../../stores/audioWarp';
 import { handleSetWarpAlgorithm } from '../handleSetWarpAlgorithm';
 import { handleSetWarpPitchShift } from '../handleSetWarpPitchShift';
 

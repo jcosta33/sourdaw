@@ -616,13 +616,12 @@ code: no (all dormant).
   `WarpAlgorithm` written by `setWarpAlgorithm` (via the `setWarpAlgorithm`
   AppAction / `handleSetWarpAlgorithm`) lands in `audioWarpStore.clipSettings`
   and is read only by the ElasticEditorPanel UI; no engine, worklet, scheduling,
-  or offline-render path reads it to select a stretch algorithm (the sole
-  cross-module consumer of `ElasticAudio/stores` is the write handler). The gap
+  or offline-render path reads it to select a stretch algorithm. The gap
   moved intact into ElasticAudio in #415. Options: wire the algorithm through to
   the time-stretch DSP vs remove the selectable-algorithm surface. Blocks code:
   no. Source: `src/modules/ElasticAudio/stores/audioWarp.ts:22-30`,
   `src/modules/ElasticAudio/useCases/audioWarping/setWarpAlgorithm.ts`,
-  `src/modules/AudioEngine/handlers/finalFeature/handleSetWarpAlgorithm.ts`.
+  `src/modules/ElasticAudio/handlers/handleSetWarpAlgorithm.ts`.
 
 ## GrandBoule
 

@@ -1,7 +1,8 @@
-import { audioWarpStore, DEFAULT_WARP_SETTINGS, type WarpAlgorithm } from '#/modules/ElasticAudio/stores';
-import { setWarpAlgorithm } from '#/modules/ElasticAudio/useCases';
 import { createExpectedValueHandler } from '#/utils/createExpectedValueHandler';
 import { createExpectedValueSessionEntryValidator } from '#/utils/createExpectedValueSessionEntryValidator';
+
+import { audioWarpStore, DEFAULT_WARP_SETTINGS, type WarpAlgorithm } from '../stores/audioWarp';
+import { setWarpAlgorithm } from '../useCases/audioWarping/setWarpAlgorithm';
 
 export const handleSetWarpAlgorithm = createExpectedValueHandler<'setWarpAlgorithm', string>({
     canReportConflict: true,
