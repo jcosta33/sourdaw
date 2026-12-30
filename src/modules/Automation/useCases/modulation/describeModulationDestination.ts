@@ -1,8 +1,7 @@
 import { type Track } from '#/modules/Arrangement/stores';
 
-import { type MappingTarget } from './removeMapping';
-
 import { readModulationDisplayDependencies } from './readModulationDisplayDependencies';
+import { type MappingTarget } from './removeMapping';
 
 export type ModulationDestination = {
     trackName: string;
@@ -22,4 +21,3 @@ export function describeModulationDestination(tracks: Track[], mapping: MappingT
     }
     return { trackName: track.name, deviceName: device.name, paramName };
 }
-
