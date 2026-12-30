@@ -88,7 +88,6 @@ const sessionState: SessionState = {
     cleanupProjectionBridge: null,
     playheadBroadcastInterval: null,
     pendingInviteId: null,
-    sessionSecret: null,
     branchSession: null,
     unsubscribeBranchStore: null,
     unsubscribeAutomergeChanges: null,
@@ -119,7 +118,6 @@ function cleanupSubsystems(
     sessionState.openedSharedProject = null;
     sessionState.synchronizeAssetOwner = null;
     sessionState.pendingInviteId = null;
-    sessionState.sessionSecret = null;
     sessionState.sessionEndedByHostDeparture = false;
     sessionPresence.stopPlayheadBroadcast(sessionState);
     // Captured before the stop clears it: an unfinished restore is retried
@@ -333,7 +331,6 @@ export const sessionRuntimePrimitives = {
     endSessionAfterHostDeparture: () => sessionPeerRoster.endSessionAfterHostDeparture(sessionState),
     generatePeerId: sessionIdentity.generatePeerId,
     generateSessionId: sessionIdentity.generateSessionId,
-    generateSessionSecret: sessionIdentity.generateSessionSecret,
     pickPeerColor: sessionIdentity.pickPeerColor,
     compressInvite: sessionInviteCodec.compressInvite,
     decompressInvite: sessionInviteCodec.decompressInvite,
