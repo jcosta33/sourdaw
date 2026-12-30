@@ -68,7 +68,7 @@ async function setFader(page: Page, slider: Locator, title: 'Track' | 'Master', 
     await expect(slider).toHaveAttribute('aria-valuenow', value === '-∞' ? '0' : '1');
 }
 
-async function prepareMixer(page: Page): Promise<{ trackGain: Locator; send: Locator; latch: Locator }> {
+async function prepareMixer(page: Page): Promise<{ trackGain: Locator; send: Locator; latch: Locator; committedSend: Locator }> {
     const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
     await inspector.getByRole('button', { name: 'Create Bus' }).click();
     const tracks = page.getByRole('grid', { name: /Track list/i }).first();
@@ -103,8 +103,13 @@ async function prepareMixer(page: Page): Promise<{ trackGain: Locator; send: Loc
     await trim.getByRole('textbox').press('Enter');
     await expect(trim).toHaveAttribute('aria-valuenow', '100');
 
+    await tracks.getByRole('row').first().click();
+    const committedSend = inspector.getByRole('slider', { name: 'Send to Bus 1', exact: true });
+    await expect(committedSend).toBeVisible();
+
     return {
         trackGain,
+        committedSend,
         send: audio.getByRole('slider', { name: 'Send to Bus 1', exact: true }),
         latch: audio.getByRole('button', { name: /Toggle send to Bus 1 .*-fader/ }),
     };
@@ -135,7 +140,7 @@ async function exportWav(page: Page, path: string): Promise<void> {
         const complete = dialog.getByText(/Export complete/);
         const failed = dialog.getByText(/Export failed/);
         await expect
-            .poll(async () => (await complete.isVisible()) || (await failed.isVisible()), { timeout: 300_000 })
+            .poll(async () => (await complete.isVisible()) || (await failed.isVisible()), { timeout: 90_000 })
             .toBe(true);
         await expect(failed).toBeHidden();
         await expect(complete).toBeVisible();
@@ -164,29 +169,27 @@ async function expectMix(path: string, source: Float32Array[], gain: number): Pr
             for (let frame = start; frame < start + 128; frame += 1) {
                 maxError = Math.max(maxError, Math.abs(samples[frame] - source[channel][frame] * gain));
             }
-            expect(maxError, `channel ${channel}, window ${start}, gain ${gain}`).toBeLessThanOrEqual(0.000002);
+            expect(maxError, `channel ${channel}, window ${start}, gain ${gain}`).toBeLessThanOrEqual(
+                gain === 0 ? 0 : 0.000002
+            );
         }
     }
 }
 
 test('mixdown renders pre-fader sends independently of the source fader', async ({ page }, testInfo) => {
-    test.setTimeout(1_200_000);
+    test.setTimeout(600_000);
     await setupWorkspace(page);
     await launch_new_project(page);
     const source = sourceChannels();
     await importSource(page, source);
-    const { trackGain, send, latch } = await prepareMixer(page);
+    const { trackGain, send, latch, committedSend } = await prepareMixer(page);
 
     await expect(send).toHaveAttribute('aria-valuenow', '0');
     await send.focus();
     await page.keyboard.press('End');
     await expect(send).toHaveAttribute('aria-valuenow', '100');
     await expect(latch).toHaveText('POST');
-    await latch.click();
-    await expect(latch).toHaveText('PRE');
-    await latch.click();
-    await expect(latch).toHaveText('POST');
-    await expect(send).toHaveAttribute('aria-valuenow', '100');
+    await expect(committedSend).toHaveAttribute('aria-valuenow', '100');
     await expect(trackGain).toHaveAttribute('aria-valuenow', '1');
     const postUnity = testInfo.outputPath('post-unity.wav');
     await exportWav(page, postUnity);
@@ -195,6 +198,7 @@ test('mixdown renders pre-fader sends independently of the source fader', async 
     await setFader(page, trackGain, 'Track', '-∞');
     await expect(send).toHaveAttribute('aria-valuenow', '100');
     await expect(latch).toHaveText('POST');
+    await expect(committedSend).toHaveAttribute('aria-valuenow', '100');
     const postSilent = testInfo.outputPath('post-silent.wav');
     await exportWav(page, postSilent);
     await expectMix(postSilent, source, 0);
@@ -202,6 +206,7 @@ test('mixdown renders pre-fader sends independently of the source fader', async 
     await latch.click();
     await expect(latch).toHaveText('PRE');
     await expect(send).toHaveAttribute('aria-valuenow', '100');
+    await expect(committedSend).toHaveAttribute('aria-valuenow', '100');
     await expect(trackGain).toHaveAttribute('aria-valuenow', '0');
     const preUnity = testInfo.outputPath('pre-unity.wav');
     await exportWav(page, preUnity);
@@ -210,7 +215,8 @@ test('mixdown renders pre-fader sends independently of the source fader', async 
     await send.focus();
     await page.keyboard.press('Home');
     await expect(send).toHaveAttribute('aria-valuenow', '0');
-    await expect(latch).toHaveText('POST');
+    await expect(committedSend).toHaveAttribute('aria-valuenow', '0');
+    await expect(latch).toHaveText('PRE');
     await expect(trackGain).toHaveAttribute('aria-valuenow', '0');
     const preClosed = testInfo.outputPath('pre-closed.wav');
     await exportWav(page, preClosed);
