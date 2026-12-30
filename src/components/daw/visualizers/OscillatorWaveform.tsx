@@ -169,7 +169,7 @@ export const OscillatorWaveform = ({
         ctx.fillStyle = visualizerLabelColor(canvas);
         ctx.font = visualizerFont('sans');
         ctx.textAlign = 'right';
-        const label = waveform.charAt(0).toUpperCase() + waveform.slice(1, 3).toUpperCase();
+        const label = waveform.charAt(0).toUpperCase() + waveform.slice(1, 3).toLowerCase();
         ctx.fillText(label, width - pad, pad + 8);
 
         if (osc2Mix > 0 && osc2Waveform) {

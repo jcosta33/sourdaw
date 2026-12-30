@@ -227,11 +227,11 @@ export const CompressorCurve = ({
         ctx.fillStyle = labelColor;
         ctx.font = visualizerFont('sans');
         ctx.textAlign = 'center';
-        ctx.fillText('IN', width / 2, height - 1);
+        ctx.fillText('In',width / 2, height - 1);
         ctx.save();
         ctx.translate(10, height / 2);
         ctx.rotate(-Math.PI / 2);
-        ctx.fillText('OUT', 0, 0);
+        ctx.fillText('Out',0, 0);
         ctx.restore();
 
         // Ratio text

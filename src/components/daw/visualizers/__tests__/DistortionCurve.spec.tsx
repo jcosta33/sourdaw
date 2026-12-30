@@ -52,8 +52,8 @@ describe('DistortionCurve', () => {
         render(<DistortionCurve {...values} />);
 
         expect(written).toEqual([
-            ['IN', 'right', 192, 119],
-            ['OUT', 'left', 8, 9],
+            ['In', 'right', 192, 119],
+            ['Out', 'left', 8, 9],
         ]);
     });
 
