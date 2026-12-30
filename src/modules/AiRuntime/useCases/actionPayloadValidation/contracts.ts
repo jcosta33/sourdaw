@@ -10,10 +10,6 @@ export type PayloadValidator<ActionType extends RuntimeActionType> = (
     payload: unknown
 ) => payload is PayloadOf<ActionType>;
 
-export type PayloadValidatorPool = {
-    [ActionType in RuntimeActionType]?: PayloadValidator<ActionType> | 'unchecked';
-};
-
 type TransportContributedActionType = keyof typeof transportTimelinePayloadValidators & RuntimeActionType;
 
 export type OwnedPayloadValidatorPool = {
