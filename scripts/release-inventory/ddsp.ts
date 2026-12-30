@@ -88,8 +88,7 @@ export function ddspModelsReleaseInventoryContract(root: string): Partial<Releas
     }
     const protocolSource = readFileSync(resolve(root, 'electron/protocol.ts'), 'utf8');
     const checkpointHosts = ['storage.googleapis.com', 'magentadata'];
-    const referencesCheckpointHost = (source: string): boolean =>
-        checkpointHosts.some((host) => source.includes(host));
+    const referencesCheckpointHost = (source: string): boolean => checkpointHosts.some((host) => source.includes(host));
     const protocolCodeLiterals = stringLiterals(protocolSource);
     if (protocolCodeLiterals.some(referencesCheckpointHost)) {
         throw new Error(
