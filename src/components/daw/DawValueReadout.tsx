@@ -5,7 +5,9 @@ import {
     type PointerEvent,
     type ReactElement,
     type Ref,
+    type RefObject,
     type SyntheticEvent,
+    useLayoutEffect,
     useRef,
     useState,
 } from 'react';
@@ -110,15 +112,24 @@ function useTypedEntry({
     const [draft, setDraft] = useState<string | null>(null);
     /** The text the entry opened with; `null` once it has been settled. */
     const openedTextRef = useRef<string | null>(null);
-
-    if (readOnly && draft !== null) {
-        setDraft(null);
-    }
+    const inputRef = useRef<HTMLInputElement>(null);
 
     const close = (): void => {
         openedTextRef.current = null;
         setDraft(null);
     };
+
+    // Turning read-only discards the entry. Removing a focused input would drop focus to the page.
+    useLayoutEffect(() => {
+        if (!readOnly || openedTextRef.current === null) {
+            return;
+        }
+        const hadFocus = document.activeElement === inputRef.current;
+        close();
+        if (hadFocus) {
+            focusControl();
+        }
+    });
 
     const open = (): void => {
         const { text } = format(value);
@@ -138,7 +149,8 @@ function useTypedEntry({
             return;
         }
         const parsed = parse(text);
-        if (parsed === null) {
+        // `NaN` would pass through the clamp and be written; the infinities are held at an end.
+        if (parsed === null || Number.isNaN(parsed)) {
             return;
         }
         const next = Math.min(max, Math.max(min, parsed));
@@ -157,35 +169,45 @@ function useTypedEntry({
         focusControl();
     };
 
-    return { draft, setDraft, open, accept, submit, cancel };
+    return { draft, setDraft, inputRef, open, accept, submit, cancel };
 }
 
 /** Which gesture a pointer or key event on the control is. */
 function useReadoutGestures({
     scrub,
+    isTyping,
     openEntry,
     reset,
 }: {
     scrub: ReturnType<typeof useValueScrub>;
+    isTyping: boolean;
     openEntry: () => void;
     reset: () => void;
 }): ElementHandlers {
+    const pressPointerIdRef = useRef<number | null>(null);
     const pressYRef = useRef(0);
     const hasDraggedRef = useRef(false);
+    const pressedWhileTypingRef = useRef(false);
 
     return {
         onPointerDown: (event: PointerEvent<HTMLDivElement>) => {
             if (!scrub.isDragging) {
+                pressPointerIdRef.current = event.pointerId;
                 pressYRef.current = event.clientY;
                 hasDraggedRef.current = false;
+                pressedWhileTypingRef.current = isTyping;
             }
-            // A modified press is a reset or, on a Mac with Ctrl, the context menu.
-            if (event.metaKey || event.ctrlKey) {
+            // A press while typing only settles the entry, by taking its focus. A modified press is a
+            // reset or, on a Mac with Ctrl, the context menu.
+            if (isTyping || event.metaKey || event.ctrlKey) {
                 return;
             }
             scrub.onPointerDown(event);
         },
         onPointerMove: (event: PointerEvent<HTMLDivElement>) => {
+            if (event.pointerId !== pressPointerIdRef.current) {
+                return;
+            }
             const travel = Math.abs(event.clientY - pressYRef.current);
             if (!hasDraggedRef.current && travel < DRAG_START_DISTANCE_PX) {
                 return;
@@ -198,12 +220,12 @@ function useReadoutGestures({
         onLostPointerCapture: scrub.onPointerInterrupt,
         onClick: (event: MouseEvent<HTMLDivElement>) => {
             const hasResetModifier = isMacPlatform() ? event.metaKey : event.ctrlKey;
-            if (hasResetModifier && !hasDraggedRef.current) {
+            if (hasResetModifier && !hasDraggedRef.current && !pressedWhileTypingRef.current) {
                 reset();
             }
         },
         onDoubleClick: (event: MouseEvent<HTMLDivElement>) => {
-            if (event.metaKey || event.ctrlKey) {
+            if (event.metaKey || event.ctrlKey || hasDraggedRef.current) {
                 return;
             }
             openEntry();
@@ -271,7 +293,7 @@ function useReadoutControl({
         }
         onChange(resetValue);
     };
-    const handlers = useReadoutGestures({ scrub, openEntry, reset });
+    const handlers = useReadoutGestures({ scrub, isTyping: entry.draft !== null, openEntry, reset });
 
     const attachRoot = (node: HTMLDivElement | null) => {
         rootRef.current = node;
@@ -326,14 +348,8 @@ function ReadoutFace({
     );
 }
 
-function selectOnMount(node: HTMLInputElement | null): void {
-    if (node) {
-        node.focus();
-        node.select();
-    }
-}
-
 type ReadoutEntryProps = {
+    inputRef: RefObject<HTMLInputElement | null>;
     accessibleName: string;
     align: 'left' | 'right';
     draft: string;
@@ -344,6 +360,7 @@ type ReadoutEntryProps = {
 };
 
 function ReadoutEntry({
+    inputRef,
     accessibleName,
     align,
     draft,
@@ -352,6 +369,11 @@ function ReadoutEntry({
     onSubmit,
     onCancel,
 }: ReadoutEntryProps): ReactElement {
+    useLayoutEffect(() => {
+        inputRef.current?.focus();
+        inputRef.current?.select();
+    }, [inputRef]);
+
     const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
         event.stopPropagation();
         if (event.nativeEvent.isComposing) {
@@ -368,11 +390,16 @@ function ReadoutEntry({
 
     return (
         <input
-            ref={selectOnMount}
+            ref={inputRef}
             aria-label={accessibleName}
             value={draft}
             onChange={(event) => onDraftChange(event.target.value)}
-            onBlur={() => onAccept(draft)}
+            onBlur={(event) => {
+                // Still the active element: the window lost focus, not the field, so the entry stays open.
+                if (document.activeElement !== event.currentTarget) {
+                    onAccept(draft);
+                }
+            }}
             onKeyDown={handleKeyDown}
             className={cn(
                 'absolute bottom-0 h-6 w-full min-w-[6ch] rounded-sm bg-transparent p-0 text-text-primary',
@@ -454,6 +481,7 @@ export function DawValueReadout({
             </div>
             {entry.draft === null ? null : (
                 <ReadoutEntry
+                    inputRef={entry.inputRef}
                     accessibleName={accessibleName}
                     align={align}
                     draft={entry.draft}

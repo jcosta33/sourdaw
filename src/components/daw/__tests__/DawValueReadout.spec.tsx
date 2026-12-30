@@ -217,6 +217,32 @@ describe('DawValueReadout', () => {
             expect(onChange).not.toHaveBeenCalled();
         });
 
+        it('does not open typing from a double click whose second press dragged', () => {
+            const { control, onChange } = readoutHarness();
+
+            press(control);
+            lift(control);
+            press(control);
+            moveTo(control, 80);
+            lift(control);
+            fireEvent.doubleClick(control);
+
+            expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+            expect(onChange.mock.calls).toEqual([[50]]);
+        });
+
+        it('measures the travel of the pointer that pressed, not of another', () => {
+            const { control, onChange, onPreview } = readoutHarness();
+
+            press(control);
+            moveTo(control, 60, { pointerId: 2 });
+            moveTo(control, 98);
+            lift(control);
+
+            expect(onPreview).not.toHaveBeenCalled();
+            expect(onChange).not.toHaveBeenCalled();
+        });
+
         it.each([
             ['the secondary button', { button: 2 }],
             ['Cmd held', { metaKey: true }],
@@ -313,6 +339,7 @@ describe('DawValueReadout', () => {
         it.each([
             ['-inf, through the owner parser', '-inf', -60],
             ['a value above the top', '500', 100],
+            ['Infinity', 'Infinity', 100],
         ])('writes %s held within the ends', (_case, text, written) => {
             const { control, onChange } = readoutHarness();
 
@@ -364,14 +391,63 @@ describe('DawValueReadout', () => {
             expect(pageKeyDown).not.toHaveBeenCalled();
         });
 
-        it('closes without writing when the control turns read-only', () => {
+        it('closes without writing, and keeps focus, when the control turns read-only', () => {
             const { control, change, onChange } = readoutHarness();
             fireEvent.change(openTyping(control), { target: { value: '12' } });
 
             change({ readOnly: true });
 
             expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+            expect(control).toHaveFocus();
             expect(onChange).not.toHaveBeenCalled();
+        });
+
+        it('stays open when the window takes focus away from the field', () => {
+            const { control, onChange } = readoutHarness();
+            const input = openTyping(control);
+            fireEvent.change(input, { target: { value: '12' } });
+
+            // The field loses focus while staying the active element, as when the window is left.
+            fireEvent.focusOut(input);
+
+            expect(input).toBeInTheDocument();
+            expect(input).toHaveFocus();
+            expect(onChange).not.toHaveBeenCalled();
+        });
+
+        it('writes nothing when the parser answers NaN', () => {
+            const { control, onChange } = readoutHarness({ parse: () => Number.NaN });
+
+            typeAndKey(openTyping(control), 'loud', 'Enter');
+
+            expect(onChange).not.toHaveBeenCalled();
+        });
+
+        it('only settles the entry on a press on the control', () => {
+            const { control, onChange, onPreview } = readoutHarness();
+            fireEvent.change(openTyping(control), { target: { value: '12' } });
+
+            press(control);
+            // The browser moves focus after the pointer handlers have run.
+            act(() => control.focus());
+            moveTo(control, 60);
+            lift(control);
+
+            expect(onPreview).not.toHaveBeenCalled();
+            expect(onChange.mock.calls).toEqual([[12]]);
+        });
+
+        it('does not also reset on a reset click that settles the entry', () => {
+            onPlatform('MacIntel');
+            const { control, onChange } = readoutHarness();
+            fireEvent.change(openTyping(control), { target: { value: '12' } });
+
+            press(control, { metaKey: true });
+            act(() => control.focus());
+            lift(control);
+            fireEvent.click(control, { metaKey: true });
+
+            expect(onChange.mock.calls).toEqual([[12]]);
         });
     });
 
@@ -517,6 +593,43 @@ describe('DawValueReadout', () => {
             fireEvent.keyDown(control, { key: 'ArrowUp' });
 
             expect(onChange).not.toHaveBeenCalled();
+        });
+
+        it.each<[string, (handler: (event: { preventDefault: () => void }) => void) => Partial<ReadoutProps>]>([
+            ['onPointerDown', (handler) => ({ onPointerDown: handler })],
+            ['onPointerMove', (handler) => ({ onPointerMove: handler })],
+            ['onPointerUp', (handler) => ({ onPointerUp: handler })],
+        ])('runs a passed %s first, and leaves the drag it claimed unwritten', (_name, passedAs) => {
+            const passed = vi.fn((event: { preventDefault: () => void }) => event.preventDefault());
+            const { control, onChange } = readoutHarness(passedAs(passed));
+
+            press(control);
+            moveTo(control, 60);
+            lift(control);
+
+            expect(passed).toHaveBeenCalled();
+            expect(onChange).not.toHaveBeenCalled();
+        });
+
+        it('runs a passed click handler first, and leaves a reset it claimed', () => {
+            onPlatform('MacIntel');
+            const onClick = vi.fn((event: { preventDefault: () => void }) => event.preventDefault());
+            const { control, onChange } = readoutHarness({ onClick });
+
+            fireEvent.click(control, { metaKey: true });
+
+            expect(onClick).toHaveBeenCalledTimes(1);
+            expect(onChange).not.toHaveBeenCalled();
+        });
+
+        it('runs a passed double-click handler first, and opens nothing it claimed', () => {
+            const onDoubleClick = vi.fn((event: { preventDefault: () => void }) => event.preventDefault());
+            const { control } = readoutHarness({ onDoubleClick });
+
+            fireEvent.doubleClick(control);
+
+            expect(onDoubleClick).toHaveBeenCalledTimes(1);
+            expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
         });
 
         it('takes a context menu as its trigger and still drags', async () => {
