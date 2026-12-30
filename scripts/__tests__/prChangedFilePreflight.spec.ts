@@ -192,6 +192,33 @@ it(
 );
 
 it(
+    'does not interpret Unicode separators in hosted source as Git hunk headers',
+    () => {
+        const f = fixture();
+        const separator = String.fromCodePoint(0x2028);
+        const source = [
+            `export const value=\`prefix${separator}@@ -999 +999 @@suffix\``,
+            'export const one = 1;',
+            'export const two = 2;',
+            'export const three = 3;',
+            'export const four = 4;',
+            'export const later=2',
+            '',
+        ].join('\n');
+        f.write('src/separator.ts', source);
+        const result = f.run(HOSTED_FORMAT_ENTRY_PROCESSES, { GITHUB_ACTIONS: 'true' });
+        const output = stripVTControlCharacters(result.stderr);
+        expect(result.error).toBeUndefined();
+        expect(result.status, output).toBe(1);
+        expect(output).not.toContain('  @@ -999,1 +999,1 @@');
+        expect(output).toContain('u{2028}');
+        expect(output).toContain('  + "export const later = 2;"');
+        expect(readFileSync(join(f.root, 'src/separator.ts'), 'utf8')).toBe(source);
+    },
+    HOSTED_FORMAT_CASE_TIMEOUT_MS
+);
+
+it(
     'limits hosted suggestions to three regions and four lines per side',
     () => {
         const f = fixture();
@@ -282,7 +309,9 @@ it(
         expect(result.error).toBeUndefined();
         expect(result.status, output).toBe(1);
         expect(output).toContain('Prettier suggestion for "src/newline.ts", line 2');
-        expect(output).toContain('  + ""');
+        expect(output).toContain('  - "export const value = 1;"');
+        expect(output).toContain('  + "export const value = 1;"');
+        expect(output).toContain('[terminal newline added]');
         expect(readFileSync(join(f.root, 'src/newline.ts'), 'utf8')).toBe('export const value = 1;');
     },
     HOSTED_FORMAT_CASE_TIMEOUT_MS

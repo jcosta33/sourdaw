@@ -123,7 +123,11 @@ function formattingRegions(source: string, formatted: string): Region[] {
             return [];
         }
         const regions: Region[] = [];
-        for (const match of result.stdout.matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gmu)) {
+        for (const record of result.stdout.split('\n')) {
+            const match = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/u.exec(record);
+            if (!match) {
+                continue;
+            }
             regions.push({
                 before: Number(match[1]),
                 removed: Number(match[2] ?? 1),
@@ -154,22 +158,9 @@ function reportFormattingRegions(target: string, source: string, formatted: stri
     const lines = [`Prettier suggestion for ${diagnosticText(target)}, line ${line + 1}`];
     for (const region of regions.slice(0, 3)) {
         lines.push(`  @@ -${region.before},${region.removed} +${region.after},${region.added} @@`);
-        let oldStart = region.removed === 0 ? region.before : region.before - 1;
-        let newStart = region.added === 0 ? region.after : region.after - 1;
-        let removed = region.removed;
-        let added = region.added;
-        if (
-            removed === 1 &&
-            added === 1 &&
-            before[oldStart] === after[newStart] &&
-            oldStart === before.length - 1 &&
-            newStart === after.length - 2 &&
-            formatted.endsWith('\n')
-        ) {
-            oldStart++;
-            newStart++;
-            removed = 0;
-        }
+        const oldStart = region.removed === 0 ? region.before : region.before - 1;
+        const newStart = region.added === 0 ? region.after : region.after - 1;
+        const { removed, added } = region;
         for (const value of before.slice(oldStart, oldStart + Math.min(removed, 4))) {
             lines.push(`  - ${diagnosticText(value)}`);
         }
@@ -179,6 +170,9 @@ function reportFormattingRegions(target: string, source: string, formatted: stri
         if (removed > 4 || added > 4) {
             lines.push('  … [additional lines truncated]');
         }
+    }
+    if (!source.endsWith('\n') && formatted.endsWith('\n')) {
+        lines.push('  [terminal newline added]');
     }
     if (regions.length > 3) {
         lines.push('  … [additional regions truncated]');
@@ -296,7 +290,7 @@ async function checkFormatting(root: string, batch: string[], budget: Suggestion
             }
             budget.remaining--;
             try {
-                await formattingSuggestion(root, target);
+                await formattingSuggestion(root, target, budget);
             } catch {
                 console.error('Prettier suggestion unavailable.');
             }
