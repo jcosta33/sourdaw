@@ -23,6 +23,20 @@ function withinStrip(top: number, y: number): number {
     return Math.max(top, Math.min(top + GAIN_STRIP_HEIGHT, y));
 }
 
+type CurvePoint = { x: number; y: number };
+
+/** The curve with every y held in the strip, bending where a segment truly crosses an edge of it. */
+function heldInStrip(top: number, curve: readonly CurvePoint[]): CurvePoint[] {
+    return curve.flatMap((to, index) => {
+        const from = curve[index - 1] ?? to;
+        const crossings = [top, top + GAIN_STRIP_HEIGHT]
+            .filter((edge) => (from.y - edge) * (to.y - edge) < 0)
+            .toSorted((left, right) => Math.abs(left - from.y) - Math.abs(right - from.y))
+            .map((edge) => ({ x: from.x + ((edge - from.y) / (to.y - from.y)) * (to.x - from.x), y: edge }));
+        return [...crossings, { x: to.x, y: withinStrip(top, to.y) }];
+    });
+}
+
 function strokeFlatLine({ ctx, frame, palette, scene, top }: GainStripInput): void {
     const clipWindow = scene.timeline.clipWindow;
     if (!clipWindow) {
@@ -46,28 +60,22 @@ function drawEnvelope(input: GainStripInput): void {
     }
 
     const duration = clipWindow.endBeat - clipWindow.startBeat;
-    const placed = (offset: number, db: number): { x: number; y: number } => ({
+    const placed = (offset: number, db: number): CurvePoint => ({
         x: xAtBeat(frame, clipWindow.startBeat + offset),
         y: yAtDb(top, db),
     });
     const points = envelope.points.filter((point) => point.beatOffset >= 0 && point.beatOffset <= duration);
-    const curve = [
+    const curve = heldInStrip(top, [
         placed(0, envelopeDbAt(envelope, 0)),
         ...points.map((point) => placed(point.beatOffset, point.gainDb)),
         placed(duration, envelopeDbAt(envelope, duration)),
-    ];
+    ]);
     const trace = (): void => {
         ctx.moveTo(curve[0]?.x ?? 0, curve[0]?.y ?? 0);
         for (const point of curve) {
             ctx.lineTo(point.x, point.y);
         }
     };
-
-    // Clipping the line, not its values, keeps its slope where it leaves the strip.
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(0, top, frame.width, GAIN_STRIP_HEIGHT);
-    ctx.clip();
 
     ctx.fillStyle = palette.envelopeArea;
     ctx.beginPath();
@@ -82,7 +90,6 @@ function drawEnvelope(input: GainStripInput): void {
     ctx.beginPath();
     trace();
     ctx.stroke();
-    ctx.restore();
 
     ctx.fillStyle = palette.wave;
     for (const point of points) {

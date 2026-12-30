@@ -56,7 +56,7 @@ type FilledShape = { color: string; top: number; points: [number, number][] };
 const recordingCanvas = (): {
     canvas: HTMLCanvasElement;
     fills: FilledShape[];
-    strokes: { color: string; points: [number, number][]; clipBox?: number[] }[];
+    strokes: { color: string; points: [number, number][] }[];
     fonts: string[];
     texts: string[];
     rulerTexts: { text: string; x: number }[];
@@ -65,7 +65,7 @@ const recordingCanvas = (): {
 } => {
     const arcs: [number, number][] = [];
     const fills: FilledShape[] = [];
-    const strokes: { color: string; points: [number, number][]; clipBox?: number[] }[] = [];
+    const strokes: { color: string; points: [number, number][] }[] = [];
     const fonts: string[] = [];
     const texts: string[] = [];
     const rulerTexts: { text: string; x: number }[] = [];
@@ -73,9 +73,6 @@ const recordingCanvas = (): {
     let points: [number, number][] = [];
     let shift = 0;
     const savedShifts: number[] = [];
-    let pathRect: number[] | undefined;
-    let clipBox: number[] | undefined;
-    const savedClips: (number[] | undefined)[] = [];
     const context = {
         fillStyle: '',
         strokeStyle: '',
@@ -85,21 +82,12 @@ const recordingCanvas = (): {
         setTransform: vi.fn(),
         clearRect: vi.fn(),
         save: () => {
-            savedShifts.push(shift);
-            savedClips.push(clipBox);
-        },
+            savedShifts.push(shift);        },
         translate: (x: number) => {
             shift += x;
         },
         restore: () => {
             shift = savedShifts.pop() ?? 0;
-            clipBox = savedClips.pop();
-        },
-        rect: (x: number, y: number, width: number, height: number) => {
-            pathRect = [x, y, width, height];
-        },
-        clip: () => {
-            clipBox = pathRect;
         },
         fillRect: (x: number, y: number, width: number, height: number) => {
             rects.push({ color: context.fillStyle, box: [x + shift, y, width, height], textsBefore: texts.length });
@@ -118,7 +106,7 @@ const recordingCanvas = (): {
             arcs.push([x, y]);
         },
         stroke: () => {
-            strokes.push({ color: context.strokeStyle, points, clipBox });
+            strokes.push({ color: context.strokeStyle, points });
         },
         fill: () => {
             const top = Math.min(...points.map(([, y]) => y));
@@ -430,15 +418,38 @@ describe('drawWaveform detail', () => {
         const { strokes, arcs, palette } = drawScene(sceneFor(audioClip(), envelope));
 
         const curve = strokes.find((stroke) => stroke.color === palette.wave);
-        expect(curve?.clipBox).toEqual([0, 172, 160, 47]);
-        // The floor is at 219, and the line reaches it just past beat 1, at x 41.25.
-        const [, [fromX, fromY] = [0, 0], [toX, toY] = [0, 0]] = curve?.points ?? [];
-        expect(fromX + ((219 - fromY) / (toY - fromY)) * (toX - fromX)).toBeCloseTo(41.25);
+        // The floor is at 219. The line reaches it just past beat 1, at x 41.25, and runs along it.
+        expect(curve?.points).toEqual([
+            [0, 186],
+            [0, 186],
+            [0, 186],
+            [41.25, 219],
+            [160, 219],
+            [160, 219],
+        ]);
         // The point below the strip still shows at its floor.
         expect(arcs).toEqual([
             [0, 186],
             [160, 219],
         ]);
+    });
+
+    it('runs a gain line that lies wholly below the strip along its floor', () => {
+        const envelope: ClipGainEnvelope = {
+            clipId: 'clip-1',
+            enabled: true,
+            points: [{ id: 'a', beatOffset: 0, gainDb: -20 }],
+        };
+
+        const { strokes, arcs, palette } = drawScene(sceneFor(audioClip(), envelope));
+
+        expect(strokes.find((stroke) => stroke.color === palette.wave)?.points).toEqual([
+            [0, 219],
+            [0, 219],
+            [0, 219],
+            [160, 219],
+        ]);
+        expect(arcs).toEqual([[0, 219]]);
     });
 
     // Quiet on purpose: the line only says that nothing is shaped.
