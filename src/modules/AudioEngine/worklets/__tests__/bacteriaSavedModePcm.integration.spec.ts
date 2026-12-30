@@ -146,6 +146,13 @@ describe('Bacteria saved crossover audio', () => {
         const revisions = tracks.map((track) => track.devices[0]?.parameterValues.linearCrossoverRevision);
         expect(revisions).toEqual([undefined, 2, undefined, 2]);
         expect(tracks.map((track) => track.devices[0]?.parameterValues.crossoverMode)).toEqual([0, 0, 1, 1]);
+        for (const track of tracks) {
+            expect(track.devices[0]?.parameterValues).toMatchObject({
+                crossoverFreq1: 200,
+                band0_gain: -24,
+                band1_gain: 0,
+            });
+        }
 
         const engine = readAudioEngine();
         audioBufferCache.holdForSession(BUFFER_ID, makeTone());
@@ -171,6 +178,7 @@ describe('Bacteria saved crossover audio', () => {
                 throw new Error('Missing rendered crossover');
             }
             expect(energy(lr4Legacy)).toBeGreaterThan(0.01);
+            expect(energy(linearLegacy)).toBeGreaterThan(0.01);
             expect(energy(linearCorrected)).toBeGreaterThan(0.01);
             expect(difference(lr4Legacy, lr4Corrected)).toBeLessThan(1e-8);
             expect(difference(linearLegacy, linearCorrected)).toBeGreaterThan(0.01);
