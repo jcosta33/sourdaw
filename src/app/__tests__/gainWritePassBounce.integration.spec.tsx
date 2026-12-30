@@ -1,3 +1,4 @@
+import { getObjectId } from '@automerge/automerge';
 import { act } from '@testing-library/react';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,6 +12,7 @@ import { getAutomationValueAtBeat, insertAutomationLanePoints } from '#/modules/
 import { undoHistoryStore } from '#/modules/Command/stores';
 import { executeAppAction, redo, undo } from '#/modules/Command/useCases';
 import { getCrdtDoc, inspectCurrentAgentProjectRepairState } from '#/modules/CrdtDocument/useCases';
+import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { captureAgentProjectInspectionState } from '../captureCommandBatchPreflightState';
 import { registerSupportingServicePorts } from '../registerSupportingServicePorts';
@@ -57,6 +59,15 @@ function rawCopiedLane(trackId: string) {
     return getCrdtDoc<{ automation: AutomationStoreState }>('root')?.automation.lanes.find(
         (lane) => lane.trackId === trackId
     );
+}
+
+function copiedLaneObjectId(trackId: string): string {
+    const lane = rawCopiedLane(trackId);
+    const id = lane && getObjectId(lane);
+    if (typeof id !== 'string') {
+        throw new Error('Expected the raw copied lane identity.');
+    }
+    return id;
 }
 
 function rawTracks(): Tracks {
@@ -145,6 +156,7 @@ describe('recorded Gain comp copied by the production keep-live Bounce action', 
         );
         expect(bounced.clips).toHaveLength(1);
         const copy = structuredClone(copiedLane(bounced.id));
+        const copyObjectId = copiedLaneObjectId(bounced.id);
         const copyComp = copy.writePassComp;
         if (!copyComp) {
             throw new Error('Expected the copied Gain sources.');
@@ -196,6 +208,23 @@ describe('recorded Gain comp copied by the production keep-live Bounce action', 
         expect(getAutomationValueAtBeat(copy.id, 5)).toBeCloseTo(0.7, 8);
         expect(getAutomationValueAtBeat(source.id, 5)).toBeCloseTo(0.4, 8);
         expect(gainLane()).toEqual(source);
+        const selectedCopy = structuredClone(copiedLane(bounced.id));
+        expect(rawCopiedLane(bounced.id)).toEqual(selectedCopy);
+        await act(async () => {
+            expect((await undo()).headConsumed).toBe(true);
+        });
+        expect(copiedLane(bounced.id)).toEqual(copy);
+        expect(rawCopiedLane(bounced.id)).toEqual(copy);
+        const onCompCommitted = vi.fn();
+        await act(async () => {
+            await redo({ onCommitted: onCompCommitted });
+        });
+        expect(onCompCommitted).toHaveBeenCalledOnce();
+        expect(copiedLane(bounced.id)).toEqual(selectedCopy);
+        expect(rawCopiedLane(bounced.id)).toEqual(selectedCopy);
+        expect(copiedLaneObjectId(bounced.id)).toBe(copyObjectId);
+        expect(gainLane()).toEqual(source);
+        expect(rawGainLane()).toEqual(source);
         await act(async () => {
             expect((await undo()).headConsumed).toBe(true);
         });
@@ -220,12 +249,29 @@ describe('recorded Gain comp copied by the production keep-live Bounce action', 
         flushAutomergeStorageWrites();
         expect(rawCopiedLane(bounced.id)).toEqual(copy);
         expect(rawTracks()).toEqual(tracksAfter);
+        expect(copiedLaneObjectId(bounced.id)).not.toBe(copyObjectId);
+        const futureEntryId = undoHistoryStore.value?.future[0]?.id;
+        const pastLength = undoHistoryStore.value?.past.length;
+        expect(futureEntryId).toBeDefined();
+        const onStaleCommitted = vi.fn();
+        vi.mocked(notifyUser).mockClear();
         await act(async () => {
-            await redo();
+            await redo({ onCommitted: onStaleCommitted });
         });
-        expect(rawCopiedLane(bounced.id)).toEqual(copiedLane(bounced.id));
-        expect(getAutomationValueAtBeat(copy.id, 5)).toBeCloseTo(0.7, 8);
+        expect(notifyUser).toHaveBeenCalledWith(
+            'Cannot redo "Comp gain automation pass": project state has changed',
+            'warning'
+        );
+        expect(onStaleCommitted).not.toHaveBeenCalled();
+        expect(undoHistoryStore.value?.future[0]?.id).toBe(futureEntryId);
+        expect(undoHistoryStore.value?.past).toHaveLength(pastLength);
+        expect(copiedLane(bounced.id)).toEqual(copy);
+        expect(rawCopiedLane(bounced.id)).toEqual(copy);
+        expect(getAutomationValueAtBeat(copy.id, 5)).toBeCloseTo(0.4, 8);
         expect(gainLane()).toEqual(source);
+        expect(rawGainLane()).toEqual(source);
+        expect(trackStore.value!.tracks).toEqual(tracksAfter);
+        expect(rawTracks()).toEqual(tracksAfter);
         expectValidProjectIdentity();
     });
 });
