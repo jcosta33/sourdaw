@@ -232,7 +232,7 @@ export const BounceOptionsDialog = ({
                     </Button>
                 </Row>
 
-                {/* Last in the document, so opening the dialog still puts focus on the first choice. */}
+                {/* Last in the document, so opening the dialog still puts focus on the chosen destination. */}
                 <DialogClose asChild>
                     <Button variant="ghost" size="icon-sm" aria-label="Close" className="absolute top-4 right-[15px]">
                         <XIcon className="size-4" />
