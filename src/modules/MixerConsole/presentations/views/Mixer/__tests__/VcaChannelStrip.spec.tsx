@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
@@ -213,6 +213,55 @@ describe('VcaChannelStrip', () => {
         renderWithTooltip(<VcaChannelStrip track={vca} isSelected={false} width="normal" />);
 
         expect(screen.getByRole('button', { name: '1 track moved by Drums VCA' })).toHaveTextContent('1 track');
+    });
+
+    const renderVcaMovingKick = () => {
+        const vca = makeTrack({ id: 'vca-1', name: 'Drums VCA' });
+        const kick = makeTrack({ id: 'kick', name: 'Kick', kind: 'audio', vcaGroupId: 'vca-1' });
+        trackStore.set({ tracks: [vca, kick] as ProjectTrack[], selectedTrackId: null, ghostClips: [] });
+        renderWithTooltip(<VcaChannelStrip track={vca} isSelected={false} width="normal" />);
+
+        return {
+            strip: screen.getByRole('row', { name: 'Drums VCA VCA channel' }),
+            count: screen.getByRole('button', { name: '1 track moved by Drums VCA' }),
+            removeKick: () => {
+                act(() => {
+                    trackStore.set({ tracks: [vca] as ProjectTrack[], selectedTrackId: null, ghostClips: [] });
+                });
+            },
+        };
+    };
+
+    it('hands the focus to the strip when the last track leaves while the count holds it', () => {
+        const { strip, count, removeKick } = renderVcaMovingKick();
+        count.focus();
+
+        removeKick();
+
+        expect(screen.getByText('No tracks')).toBeInTheDocument();
+        expect(strip).toHaveFocus();
+    });
+
+    it('hands the focus to the strip when the last track leaves while the list of names holds it', async () => {
+        const { strip, count, removeKick } = renderVcaMovingKick();
+        count.focus();
+        fireEvent.click(count);
+        const panel = screen.getByRole('dialog', { name: 'Tracks moved by Drums VCA' });
+        await waitFor(() => expect(panel).toHaveFocus());
+
+        removeKick();
+
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        await waitFor(() => expect(strip).toHaveFocus());
+    });
+
+    it('opens no other menu from a right-click inside the list of names', () => {
+        const { count } = renderVcaMovingKick();
+        fireEvent.click(count);
+
+        // A default left standing would open the browser's own menu.
+        expect(fireEvent.contextMenu(screen.getByRole('listitem'))).toBe(false);
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     });
 
     it('supports inline rename, mute/solo toggles, and minimal context menu without Arm or VCA assignment', async () => {

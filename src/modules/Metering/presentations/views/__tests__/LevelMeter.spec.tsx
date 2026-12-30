@@ -36,8 +36,10 @@ vi.mock('#/utils/DOM/AnimationScheduler', () => ({
     },
 }));
 
-const renderMeter = (trackId: string | null = null) => {
-    const { container, unmount } = render(<LevelMeter trackId={trackId} />);
+type MeterProps = Parameters<typeof LevelMeter>[0];
+
+const renderMeter = (props: MeterProps = { side: 'left' }) => {
+    const { container, unmount } = render(<LevelMeter {...props} />);
     const meter = container.querySelector<HTMLElement>('[role="meter"]')!;
     const bar = container.querySelector<HTMLElement>('[data-role="meter-bar"]')!;
     const vu = container.querySelector<HTMLElement>('[data-role="meter-vu"]')!;
@@ -50,9 +52,10 @@ const renderMeter = (trackId: string | null = null) => {
 const covered = (element: HTMLElement): string => element.style.getPropertyValue('--meter-covered');
 const coveredPercent = (element: HTMLElement): number => Number.parseFloat(covered(element));
 
-/** One frame at `time` with the master bus reading `level`. */
+/** One frame at `time` with both sides of the master bus reading `level`. */
 const tickMaster = (level: number | null, time = 0): void => {
-    mocks.getMasterPeakLevel.mockReturnValue(level);
+    const reading = level === null ? null : { left: level, right: level };
+    mocks.getMasterStereoPeak.mockReturnValue(reading);
     mocks.scheduledTick!(time, 16);
 };
 
@@ -60,12 +63,12 @@ describe('LevelMeter', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.scheduledTick = null;
-        mocks.getMasterPeakLevel.mockReturnValue(0);
+        mocks.getMasterStereoPeak.mockReturnValue({ left: 0, right: 0 });
         mocks.getTrackPeakLevel.mockReturnValue(0);
     });
 
     it('is a named meter that reads "unavailable" and draws no bar before the first frame', () => {
-        const { meter, bar, hold } = renderMeter();
+        const { meter, bar, hold } = renderMeter({ trackId: 'track-17' });
 
         expect(meter).toHaveAccessibleName('Level meter');
         expect(meter).toHaveAttribute('aria-valuemin', '-60');
@@ -290,17 +293,25 @@ describe('LevelMeter', () => {
         expect(mocks.unregister).toHaveBeenCalledWith(id);
     });
 
-    it.each([null, 'track-17'])('forwards the exact scheduler frame to the %s peak query', (trackId) => {
-        renderMeter(trackId);
+    it('forwards the exact scheduler frame to the master side peak query', () => {
+        renderMeter({ side: 'right' });
         expect(mocks.scheduledTick).not.toBeNull();
+
         mocks.scheduledTick!(123.456, 16);
-        if (trackId === null) {
-            expect(mocks.getMasterPeakLevel).toHaveBeenCalledExactlyOnceWith(123.456);
-            expect(mocks.getTrackPeakLevel).not.toHaveBeenCalled();
-        } else {
-            expect(mocks.getTrackPeakLevel).toHaveBeenCalledExactlyOnceWith(trackId, 123.456);
-            expect(mocks.getMasterPeakLevel).not.toHaveBeenCalled();
-        }
+
+        expect(mocks.getMasterStereoPeak).toHaveBeenCalledExactlyOnceWith(123.456);
+        expect(mocks.getTrackPeakLevel).not.toHaveBeenCalled();
+    });
+
+    it('forwards the exact scheduler frame to the track peak query', () => {
+        renderMeter({ trackId: 'track-17' });
+        expect(mocks.scheduledTick).not.toBeNull();
+
+        mocks.scheduledTick!(123.456, 16);
+
+        expect(mocks.getTrackPeakLevel).toHaveBeenCalledExactlyOnceWith('track-17', 123.456);
+        expect(mocks.getMasterPeakLevel).not.toHaveBeenCalled();
+        expect(mocks.getMasterStereoPeak).not.toHaveBeenCalled();
     });
 
     it('draws one side of the master bus per meter, and no bar while nothing is measured', () => {

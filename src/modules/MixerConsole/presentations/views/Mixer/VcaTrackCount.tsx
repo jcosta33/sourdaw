@@ -5,32 +5,39 @@ import { cn } from '#/utils/Styles/cn';
 
 import { type Track } from '../../../models/TrackViewTypes';
 
+import { useStripFocusOnRemoval } from './useStripFocusOnRemoval';
+
 type VcaTrackCountProps = {
     vca: Track;
     assignedTracks: readonly Track[];
+};
+
+type VcaTrackListProps = VcaTrackCountProps & {
+    count: string;
 };
 
 const describeCount = (count: number): string => {
     if (count === 0) {
         return 'No tracks';
     }
-    return count === 1 ? '1 track' : `${count} tracks`;
+    if (count === 1) {
+        return '1 track';
+    }
+    return `${count} tracks`;
 };
 
 const LINE_CLASS_NAME = 'h-[25px] w-full shrink-0 text-center text-[11px] leading-[25px] text-text-secondary';
 
-/** How many tracks a VCA moves, and on request which. */
-export const VcaTrackCount = ({ vca, assignedTracks }: VcaTrackCountProps): ReactElement => {
-    const count = describeCount(assignedTracks.length);
-
-    if (assignedTracks.length === 0) {
-        return <span className={LINE_CLASS_NAME}>{count}</span>;
-    }
+/** The count of a VCA that moves tracks, which opens their names. */
+const VcaTrackList = ({ vca, assignedTracks, count }: VcaTrackListProps): ReactElement => {
+    // The count and its panel leave with the last member.
+    const countRef = useStripFocusOnRemoval<HTMLButtonElement>();
 
     return (
         <Popover>
             <PopoverTrigger asChild>
                 <button
+                    ref={countRef}
                     type="button"
                     aria-label={`${count} moved by ${vca.name}`}
                     className={cn(
@@ -50,7 +57,10 @@ export const VcaTrackCount = ({ vca, assignedTracks }: VcaTrackCountProps): Reac
                 className="w-48"
                 onClick={(event) => event.stopPropagation()}
                 onDoubleClick={(event) => event.stopPropagation()}
-                onContextMenu={(event) => event.stopPropagation()}
+                onContextMenu={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                }}
             >
                 <ul data-testid={`vca-assigned-tracks-${vca.id}`} className="flex flex-col gap-1">
                     {assignedTracks.map((member) => (
@@ -71,4 +81,15 @@ export const VcaTrackCount = ({ vca, assignedTracks }: VcaTrackCountProps): Reac
             </PopoverContent>
         </Popover>
     );
+};
+
+/** How many tracks a VCA moves, and on request which. */
+export const VcaTrackCount = ({ vca, assignedTracks }: VcaTrackCountProps): ReactElement => {
+    const count = describeCount(assignedTracks.length);
+
+    if (assignedTracks.length === 0) {
+        return <span className={LINE_CLASS_NAME}>{count}</span>;
+    }
+
+    return <VcaTrackList vca={vca} assignedTracks={assignedTracks} count={count} />;
 };

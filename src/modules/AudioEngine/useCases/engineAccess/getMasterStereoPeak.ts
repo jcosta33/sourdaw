@@ -1,10 +1,11 @@
 import { channelPeak } from '../../engine/analyserFallbackMeter';
+import { getMasterStereoTap } from '../../repositories/webAudioEngine/getMasterStereoTap';
 import { readNativeEngineMasterPeak } from '../livePlayback/readNativeEngineMasterPeak';
 
 import { createMeterFrameReader } from './createMeterFrameReader';
 import { getMasterPeakLevel } from './getMasterPeakLevel';
-import { getMasterStereoAnalysers } from './getMasterStereoAnalysers';
-import { getNativeMasterDisplayAnalysers } from './nativeMasterDisplayFeed';
+import { getNativeMasterDisplayAnalysers, hasRecentNativeMasterPcm } from './nativeMasterDisplayFeed';
+import { readAudioEngine } from './readAudioEngine';
 
 type MasterStereoPeak = { left: number; right: number };
 
@@ -35,12 +36,22 @@ function readSide(level: number, sidePeak: number, louderPeak: number): number {
     return level * share;
 }
 
+/** The display's own tap on whatever carries the mix: the analysis bus while native sounds. */
+function readDisplayTap(): ReturnType<typeof getMasterStereoTap> {
+    const composite = getNativeMasterDisplayAnalysers();
+    if (composite) {
+        return getMasterStereoTap(composite.context, composite.analysisBus);
+    }
+    const engine = readAudioEngine();
+    return getMasterStereoTap(engine.context, engine.masterAnalyser);
+}
+
 /**
- * The native engine reports one number for both sides. It stands under each of them only while the
- * analysers do not hear the native output; once they do, their balance is the real one.
+ * The native engine reports one number for both sides. It stands under each of them until native PCM
+ * has lately reached the analysers; from then on their balance is the real one.
  */
 function readUnheardNativePeak(): number {
-    if (getNativeMasterDisplayAnalysers()) {
+    if (hasRecentNativeMasterPcm()) {
         return 0;
     }
     return readNativeEngineMasterPeak() ?? 0;
@@ -51,7 +62,7 @@ const readFrame = createMeterFrameReader((frameTime: DOMHighResTimeStamp | undef
     if (level === null) {
         return null;
     }
-    const { left, right } = getMasterStereoAnalysers();
+    const { left, right } = readDisplayTap();
     const leftPeak = readAnalyserPeak(left);
     const rightPeak = readAnalyserPeak(right);
     const louderPeak = Math.max(leftPeak, rightPeak);
@@ -65,9 +76,9 @@ const readFrame = createMeterFrameReader((frameTime: DOMHighResTimeStamp | undef
 /**
  * Linear master peak of each side, or `null` when nothing measured the output.
  *
- * {@link getMasterPeakLevel} sets the level and the analysers set only the balance: they hold the last
- * few milliseconds, so their own peaks would miss a transient. Omit frameTime for an immediate read; UI
- * consumers pass their scheduler's RAF timestamp.
+ * {@link getMasterPeakLevel} sets the level, and a display-only tap sets only the balance, so both
+ * sides stay on the master meter's own scale. Omit frameTime for an immediate read; UI consumers pass
+ * their scheduler's RAF timestamp.
  */
 export function getMasterStereoPeak(frameTime?: DOMHighResTimeStamp): MasterStereoPeak | null {
     return readFrame(frameTime, frameTime);

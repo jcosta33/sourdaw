@@ -15,6 +15,7 @@ import { readAudioEngine } from './readAudioEngine';
 const NATIVE_MASTER_PCM_FEED_ID = 'audio-engine/native-master-pcm-display';
 const MAX_POLL_FRAMES = 8_192;
 const PUMP_IDLE_TIMEOUT_MS = 250;
+const PCM_RECENT_MS = 250;
 const RESET_WARN_INTERVAL_MS = 10_000;
 
 type MasterFeedState = {
@@ -28,6 +29,7 @@ type MasterFeedState = {
     observedFeedEpoch: number;
     observedRearmEpoch: number;
     lastConsumerAt: number;
+    lastPcmWriteAt: number | null;
     lastResetWarnAt: number | null;
     leftBuffer: Float32Array | null;
     rightBuffer: Float32Array | null;
@@ -44,6 +46,7 @@ const state: MasterFeedState = {
     observedFeedEpoch: -1,
     observedRearmEpoch: -1,
     lastConsumerAt: 0,
+    lastPcmWriteAt: null,
     lastResetWarnAt: null,
     leftBuffer: null,
     rightBuffer: null,
@@ -62,6 +65,7 @@ function stopPump(): void {
         animationScheduler.unregister(NATIVE_MASTER_PCM_FEED_ID);
     }
     state.running = false;
+    state.lastPcmWriteAt = null;
     // Invalidate outstanding read/reset completions. `readInFlight` and
     // `resetInFlight` clear only in their own `.finally`, so a retired request
     // can never overlap a same-kind operation of a new run.
@@ -73,6 +77,7 @@ function disposeComposite(): void {
         state.composite.dispose();
     }
     state.composite = null;
+    state.lastPcmWriteAt = null;
 }
 
 function hasDiscontinuityChanged(): boolean {
@@ -93,6 +98,7 @@ function syncDiscontinuityIfNeeded(): void {
     state.epoch += 1;
     state.pendingRustReset = true;
     state.composite.ring.flush();
+    state.lastPcmWriteAt = null;
 }
 
 function reportResetFailure(error: unknown): void {
@@ -166,6 +172,7 @@ function startNormalReadIfReady(composite: MasterDisplayAnalysers): void {
                 isNativeMasterFeedActive()
             ) {
                 composite.ring.write(left, right, chunk.frames, chunk.sampleRate);
+                state.lastPcmWriteAt = performance.now();
             }
             return;
         })
@@ -221,7 +228,16 @@ function startPump(composite: MasterDisplayAnalysers): void {
     state.epoch += 1;
     state.running = true;
     composite.ring.flush();
+    state.lastPcmWriteAt = null;
     animationScheduler.register(NATIVE_MASTER_PCM_FEED_ID, pollMasterPcmOnce);
+}
+
+/**
+ * Whether native PCM was lately written towards the composite. Until it is, after a start or a flush,
+ * the composite's analysers hear nothing of the native output.
+ */
+export function hasRecentNativeMasterPcm(): boolean {
+    return state.lastPcmWriteAt !== null && performance.now() - state.lastPcmWriteAt <= PCM_RECENT_MS;
 }
 
 /**

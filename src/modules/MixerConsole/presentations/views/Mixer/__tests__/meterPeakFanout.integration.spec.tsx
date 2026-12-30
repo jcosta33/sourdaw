@@ -6,7 +6,6 @@ import { TooltipProvider } from '#/components/ui/tooltip';
 import {
     getAudioContext,
     getMasterPeakLevel,
-    getMasterStereoAnalysers,
     initializeAudioEngine,
     resetAudioGraph,
 } from '#/modules/AudioEngine/useCases';
@@ -33,7 +32,7 @@ const hardware = await vi.hoisted(async () => {
             return node;
         })
     );
-    return { meters };
+    return { context, createMockAudioNode, meters };
 });
 
 const scheduler = vi.hoisted(() => new Map<string, (time: number, delta: number) => void>());
@@ -76,14 +75,19 @@ describe('real master peak fanout into mixer displays', () => {
     });
 
     it('shares the actual drained master sample between the peak hold and both sides in one frame', () => {
-        const sides = { left: 0.5, right: 0.25 };
-        const { left, right } = getMasterStereoAnalysers();
-        vi.spyOn(left, 'getFloatTimeDomainData').mockImplementation((samples) => {
-            samples.fill(sides.left);
-        });
-        vi.spyOn(right, 'getFloatTimeDomainData').mockImplementation((samples) => {
-            samples.fill(sides.right);
-        });
+        // Only their ratio is the meter's to use, so no amplitude here equals a level the accumulator holds.
+        const sides = { left: 0.375, right: 0.1875 };
+        const tapAnalyser = (side: keyof typeof sides) => {
+            const analyser = hardware.createMockAudioNode('analyser');
+            analyser.getFloatTimeDomainData.mockImplementation((samples: Float32Array) => {
+                samples.fill(sides[side]);
+            });
+            return analyser;
+        };
+        // The display tap is built on the first meter read, so its two analysers are the next ones made.
+        hardware.context.createAnalyser
+            .mockImplementationOnce(() => tapAnalyser('left'))
+            .mockImplementationOnce(() => tapAnalyser('right'));
         const sideValues = () => screen.getAllByRole('meter').map((meter) => meter.getAttribute('aria-valuetext'));
         render(
             <TooltipProvider>
@@ -103,7 +107,7 @@ describe('real master peak fanout into mixer displays', () => {
         expect(hold).toHaveAttribute('title', 'Peak -6.0 dB. Click to reset');
         expect(sideValues()).toEqual(['-6.0 dB', '-12.0 dB']);
         accumulator[0] = 0.25;
-        sides.left = 0.25;
+        sides.left = 0.1875;
         for (const tick of scheduler.values()) {
             act(() => tick(1235, 16));
         }
@@ -120,7 +124,7 @@ describe('real master peak fanout into mixer displays', () => {
         fireEvent.click(hold);
         expect(hold).toHaveAttribute('title', 'Peak -∞ dB. Click to reset');
         accumulator[0] = 1;
-        sides.left = 1;
+        sides.left = 0.375;
         for (const tick of scheduler.values()) {
             act(() => tick(1237, 16));
         }

@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type ReactElement, useEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, type MouseEvent, type ReactElement, useEffect, useRef, useState } from 'react';
 
 import { logger } from '#/infra/logger/appLogger';
 import { useStore } from '#/infra/store/useStore';
@@ -21,6 +21,7 @@ import { useStripMenu } from './expandedChannelStrip/useStripMenu';
 import { MasterGainControl } from './MasterGainControl';
 import { MasterStripMenu } from './MasterStripMenu';
 import { MixerLevelReadout } from './MixerLevelReadout';
+import { useStripFocusOnRemoval } from './useStripFocusOnRemoval';
 
 type MasterChannelStripProps = {
     /** The master's track row; the strip selects and mutes it. Absent until a project has one. */
@@ -420,7 +421,13 @@ function createMasterGainClipboardActions(
 
 const MasterMuteButton = ({ track }: { track: Track }): ReactElement => {
     const actions = useChannelStripActions(track);
-    return <MuteToggle track={track} actions={actions} leavesOnUnmute />;
+    // Unmuting from elsewhere, by undo or a peer, removes the key as well.
+    const keyRef = useStripFocusOnRemoval<HTMLSpanElement>();
+    return (
+        <span ref={keyRef} className="contents">
+            <MuteToggle track={track} actions={actions} leavesOnUnmute />
+        </span>
+    );
 };
 
 const MasterChannelSurface = ({
@@ -444,6 +451,12 @@ const MasterChannelSurface = ({
         handleRovingRowKeyDown(event, 'horizontal', () => selectTrack(masterTrackId));
     };
 
+    const handleContextMenu = (event: MouseEvent<HTMLDivElement>): void => {
+        // The menu gives the focus back to whatever held it, which must not be the key that Mute removes.
+        event.currentTarget.focus();
+        stripMenu.openAtPointer(event);
+    };
+
     return (
         <div
             className="mixer-strip mixer-strip-ground mixer-strip-master flex w-24 shrink-0 cursor-pointer flex-col items-center gap-2 px-1.5 pt-2.5 pb-[7px]"
@@ -455,7 +468,7 @@ const MasterChannelSurface = ({
             data-selected={isSelected || undefined}
             onClick={track ? () => selectTrack(track.id) : undefined}
             onKeyDown={track ? (event) => handleKeyDown(event, track.id) : undefined}
-            onContextMenu={track ? stripMenu.openAtPointer : undefined}
+            onContextMenu={track ? handleContextMenu : undefined}
         >
             <span className="grid h-7 shrink-0 place-items-center text-[11px] text-text-secondary">Stereo out</span>
             <MixerLevelReadout

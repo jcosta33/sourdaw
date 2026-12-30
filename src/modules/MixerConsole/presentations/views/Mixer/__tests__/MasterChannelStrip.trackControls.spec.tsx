@@ -1,3 +1,5 @@
+import { useState } from 'react';
+
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -79,6 +81,7 @@ const renderStrip = (props: { track?: Track; isSelected?: boolean }) =>
 describe('MasterChannelStrip track controls', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.executeUserAppAction.mockReset();
     });
 
     it('shows the lit mute key only while the master is muted', () => {
@@ -167,6 +170,64 @@ describe('MasterChannelStrip track controls', () => {
         );
         expect(screen.getByRole('row', { name: 'Master channel' })).toHaveFocus();
         expect(mocks.selectTrack).not.toHaveBeenCalled();
+    });
+
+    it('leaves the focus on the strip after Mute in the menu opened from the unmute key', () => {
+        // The mute change and the menu closing reach the screen together, as they do in the app.
+        const MutedMaster = () => {
+            const [muted, setMuted] = useState(true);
+            mocks.executeUserAppAction.mockImplementation(() => setMuted(false));
+            return <MasterChannelStrip track={createMasterTrack({ muted })} />;
+        };
+        render(
+            <TooltipProvider>
+                <MutedMaster />
+            </TooltipProvider>
+        );
+        const key = screen.getByTestId('channel-mute-master');
+        key.focus();
+        fireEvent.contextMenu(key);
+
+        fireEvent.click(screen.getByRole('menuitemcheckbox', { name: /Mute/ }));
+
+        expect(key).not.toBeInTheDocument();
+        expect(screen.getByRole('row', { name: 'Master channel' })).toHaveFocus();
+    });
+
+    const viewStrip = (muted: boolean) => (
+        <TooltipProvider>
+            <button type="button">Elsewhere</button>
+            <MasterChannelStrip track={createMasterTrack({ muted })} />
+        </TooltipProvider>
+    );
+
+    it('hands the focus to the strip when the master is unmuted from elsewhere while the key holds it', () => {
+        const { rerender } = render(viewStrip(true));
+        screen.getByTestId('channel-mute-master').focus();
+
+        rerender(viewStrip(false));
+
+        expect(screen.getByRole('row', { name: 'Master channel' })).toHaveFocus();
+    });
+
+    it('leaves the focus where it is when the unmute key goes away without it', () => {
+        const { rerender } = render(viewStrip(true));
+        const elsewhere = screen.getByRole('button', { name: 'Elsewhere' });
+        elsewhere.focus();
+
+        rerender(viewStrip(false));
+
+        expect(screen.queryByTestId('channel-mute-master')).not.toBeInTheDocument();
+        expect(elsewhere).toHaveFocus();
+    });
+
+    it('opens no other menu from a right-click inside the strip menu', () => {
+        renderStrip({ track: createMasterTrack() });
+        fireEvent.contextMenu(screen.getByRole('row', { name: 'Master channel' }));
+
+        // A default left standing would open the browser's own menu.
+        expect(fireEvent.contextMenu(screen.getByRole('menuitemcheckbox', { name: 'Mute' }))).toBe(false);
+        expect(screen.getAllByRole('menu')).toHaveLength(1);
     });
 
     it('has no solo control', () => {

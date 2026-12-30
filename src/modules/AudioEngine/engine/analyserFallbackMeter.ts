@@ -32,11 +32,15 @@ export function createAnalyserFallbackMeter(context: AudioContext, panNode: Ster
     };
 }
 
-/** Loudest absolute sample one channel's time-domain data holds. */
+/** Loudest absolute sample one channel's time-domain data holds, passing over any NaN. */
 export function channelPeak(buffer: Float32Array): number {
     let peak = 0;
     for (const sample of buffer) {
-        peak = Math.max(peak, Math.abs(sample));
+        const magnitude = Math.abs(sample);
+        // NaN compares false, where `Math.max` would hand it on as the peak.
+        if (magnitude > peak) {
+            peak = magnitude;
+        }
     }
     return peak;
 }

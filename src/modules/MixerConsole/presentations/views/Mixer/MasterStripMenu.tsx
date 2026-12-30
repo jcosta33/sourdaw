@@ -33,7 +33,10 @@ export const MasterStripMenu = ({ track, position, menuRef, onClose }: MasterStr
             anchorY="auto"
             onClose={onClose}
             onClick={(event) => event.stopPropagation()}
-            onContextMenu={(event) => event.stopPropagation()}
+            onContextMenu={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+            }}
             onKeyDown={handleMenuArrowKeys}
             className="min-w-[160px]"
             role="menu"

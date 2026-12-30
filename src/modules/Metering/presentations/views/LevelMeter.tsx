@@ -1,11 +1,11 @@
 import { type CSSProperties, type ReactElement, type RefObject, useEffect, useRef, useState } from 'react';
 
-import { getTrackPeakLevel, getMasterPeakLevel, getMasterStereoPeak, VUMeter } from '#/modules/AudioEngine/useCases';
+import { getTrackPeakLevel, getMasterStereoPeak, VUMeter } from '#/modules/AudioEngine/useCases';
 import { METER_CLIP_DB, METER_FLOOR_DB, METER_HOT_DB } from '#/utils/audioLevelLaw';
 import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
 
-/** A track's level, or the master bus for `null`; or one side of the master bus. */
-type LevelMeterProps = { trackId: string | null; side?: never } | { trackId?: never; side: 'left' | 'right' };
+/** A track's level, or one side of the master bus. */
+type LevelMeterProps = { trackId: string; side?: never } | { trackId?: never; side: 'left' | 'right' };
 
 const MIN_DB = METER_FLOOR_DB;
 const PEAK_HOLD_DURATION_MS = 1500;
@@ -33,17 +33,6 @@ const METER_FILL_CLASS_NAME =
 const METER_FILL_STYLE: CSSProperties = { clipPath: 'inset(var(--meter-covered, 100%) 0 0 0)' };
 const METER_GAPS_CLASS_NAME =
     'absolute inset-0 [background:repeating-linear-gradient(0deg,transparent_0_2px,var(--color-bg-well)_2px_3px)] forced-colors:hidden';
-
-const readPeak = (
-    trackId: LevelMeterProps['trackId'],
-    side: LevelMeterProps['side'],
-    frameTime: DOMHighResTimeStamp
-): number | null => {
-    if (side) {
-        return getMasterStereoPeak(frameTime)?.[side] ?? null;
-    }
-    return trackId ? getTrackPeakLevel(trackId, frameTime) : getMasterPeakLevel(frameTime);
-};
 
 type MeterRefs = {
     meter: RefObject<HTMLDivElement | null>;
@@ -136,15 +125,16 @@ function createMeterPainters({ meter: meterRef, bar: barRef, vu: vuRef, hold: ho
     return { announceMeterValue, paintBar, paintVu, paintHold };
 }
 
-function useMeterFrame(
-    trackId: LevelMeterProps['trackId'],
-    side: LevelMeterProps['side'],
-    schedulerId: string,
-    refs: MeterRefs
-): void {
+function useMeterFrame(source: LevelMeterProps, schedulerId: string, refs: MeterRefs): void {
     const { meter, bar, vu, hold } = refs;
 
     useEffect(() => {
+        const readPeak = (frameTime: DOMHighResTimeStamp): number | null => {
+            if (source.side === undefined) {
+                return getTrackPeakLevel(source.trackId, frameTime);
+            }
+            return getMasterStereoPeak(frameTime)?.[source.side] ?? null;
+        };
         const vuMeter = new VUMeter();
         const vuSample = new Float32Array(1);
         let heldPeak = 0;
@@ -152,7 +142,7 @@ function useMeterFrame(
         const { announceMeterValue, paintBar, paintVu, paintHold } = createMeterPainters({ meter, bar, vu, hold });
 
         const tick = (currentTime: DOMHighResTimeStamp, deltaMs: number) => {
-            const rawPeak = readPeak(trackId, side, currentTime);
+            const rawPeak = readPeak(currentTime);
             if (rawPeak === null) {
                 // Master bus with no meter tap wired. A fully covered bar is the picture of
                 // a genuinely silent mix, so draw no bar at all.
@@ -192,10 +182,10 @@ function useMeterFrame(
         return () => {
             animationScheduler.unregister(schedulerId);
         };
-    }, [schedulerId, trackId, side, meter, bar, vu, hold]);
+    }, [schedulerId, source.trackId, source.side, meter, bar, vu, hold]);
 }
 
-export const LevelMeter = ({ trackId, side }: LevelMeterProps): ReactElement => {
+export const LevelMeter = (props: LevelMeterProps): ReactElement => {
     const [schedulerId] = useState(() => `meter-${crypto.randomUUID()}`);
     /** The `role="meter"` element, updated imperatively by the tick. */
     const meterRef = useRef<HTMLDivElement>(null);
@@ -206,7 +196,12 @@ export const LevelMeter = ({ trackId, side }: LevelMeterProps): ReactElement => 
     /** The peak-hold line; its top position is the held level. */
     const holdRef = useRef<HTMLDivElement>(null);
 
-    useMeterFrame(trackId, side, schedulerId, { meter: meterRef, bar: barRef, vu: vuRef, hold: holdRef });
+    useMeterFrame(props, schedulerId, { meter: meterRef, bar: barRef, vu: vuRef, hold: holdRef });
+
+    let name = 'Level meter';
+    if (props.side !== undefined) {
+        name = `Level meter, ${props.side}`;
+    }
 
     return (
         <div
@@ -214,7 +209,7 @@ export const LevelMeter = ({ trackId, side }: LevelMeterProps): ReactElement => 
             className="relative h-full w-[5px] forced-colors:outline-1 forced-colors:outline-[CanvasText]"
             style={COLOUR_STEPS}
             role="meter"
-            aria-label={side ? `Level meter, ${side}` : 'Level meter'}
+            aria-label={name}
             aria-valuemin={MIN_DB}
             aria-valuemax={0}
             // Pre-tick state: nothing has been measured, so the announced value is

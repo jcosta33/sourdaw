@@ -212,7 +212,7 @@ test('narrow Mixer exposes and uses horizontal channel scrolling', async ({ page
 
     await expect(master.getByRole('button', { name: /^(Mute|Unmute)$/ })).toHaveCount(0);
     await master.getByText('Stereo out', { exact: true }).click({ button: 'right' });
-    await page
+    await app
         .getByRole('menu', { name: 'Master channel actions', exact: true })
         .getByRole('menuitemcheckbox', { name: 'Mute', exact: true })
         .click();
