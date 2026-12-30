@@ -120,6 +120,11 @@ function clearTouchPointer(event: PointerEvent<HTMLDivElement>): void {
     }
 }
 
+/** React bubbles a key here from a dialog or menu that is rendered from inside the list but drawn outside it. */
+function isFromOutsideElement(event: KeyboardEvent<HTMLElement>): boolean {
+    return !(event.target instanceof Node && event.currentTarget.contains(event.target));
+}
+
 export const TrackListView = ({
     style,
     extraHeaderHeight = 0,
@@ -258,7 +263,7 @@ export const TrackListView = ({
         // this container; they must edit text, not navigate or delete —
         // the same gate the global shortcut layer applies to itself.
         const target = event.target as HTMLElement;
-        if (isKeyboardEditableTarget(target)) {
+        if (isFromOutsideElement(event) || isKeyboardEditableTarget(target)) {
             return;
         }
 
@@ -295,7 +300,7 @@ export const TrackListView = ({
         // The inline rename input sits inside this subtree too; its
         // keystrokes must edit text, not delete the track.
         const target = event.target as HTMLElement;
-        if (isKeyboardEditableTarget(target)) {
+        if (isFromOutsideElement(event) || isKeyboardEditableTarget(target)) {
             return;
         }
 

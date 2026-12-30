@@ -119,10 +119,18 @@ let currentTracks: Track[] = [];
 
 const renderList = (
     tracks: Track[],
-    options: { confirmDialog?: boolean; swapToLandmarkWhenEmpty?: boolean; outsideControl?: boolean } = {}
+    options: {
+        confirmDialog?: boolean;
+        swapToLandmarkWhenEmpty?: boolean;
+        outsideControl?: boolean;
+        selectedTrackId?: string;
+    } = {}
 ): { rerender: () => void } => {
     currentTracks = tracks;
-    vi.mocked(useTracks).mockImplementation(() => ({ tracks: currentTracks, selectedTrackId: null }));
+    vi.mocked(useTracks).mockImplementation(() => ({
+        tracks: currentTracks,
+        selectedTrackId: options.selectedTrackId ?? null,
+    }));
     const renderUi = () => (
         <TooltipProvider>
             <main data-focus-landmark="" tabIndex={-1}>
@@ -749,6 +757,64 @@ describe('TrackListView focus after a header menu removes its row', () => {
         await waitFor(() => expect(getRow('b')).toHaveFocus());
         expect(screen.getByRole('main')).not.toHaveFocus();
         expect(executeUserAppAction).not.toHaveBeenCalled();
+    });
+});
+
+describe('TrackListView keys pressed in what a row opens outside the list', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        vi.mocked(confirmUser).mockResolvedValue(false);
+    });
+
+    const renderSelected = (): void => {
+        renderList([makeTrack('a'), makeTrack('b'), makeTrack('c')], { selectedTrackId: 'b' });
+    };
+
+    const openBounceDialog = async (): Promise<HTMLElement> => {
+        renderSelected();
+        chooseFromMenu('b', 'Bounce…');
+        const dialog = await screen.findByRole('dialog', { name: 'Bounce Track b' });
+        const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
+        act(() => cancel.focus());
+        return cancel;
+    };
+
+    it.each(['Delete', 'Backspace'])('asks to delete no track on %s in the Bounce dialog', async (key) => {
+        const cancel = await openBounceDialog();
+
+        fireEvent.keyDown(cancel, { key });
+
+        expect(confirmUser).not.toHaveBeenCalled();
+    });
+
+    it.each(['ArrowDown', 'ArrowUp'])('leaves the selection and %s to the Bounce dialog', async (key) => {
+        const cancel = await openBounceDialog();
+        const event = createEvent.keyDown(cancel, { key });
+
+        fireEvent(cancel, event);
+
+        expect(selectTrack).not.toHaveBeenCalled();
+        expect(event.defaultPrevented).toBe(false);
+        expect(cancel).toHaveFocus();
+    });
+
+    it('asks to delete no track on Delete in a row menu', () => {
+        renderSelected();
+        fireEvent.contextMenu(within(getRow('b')).getByText('Track b'));
+
+        fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Duplicate Track' }), { key: 'Delete' });
+
+        expect(confirmUser).not.toHaveBeenCalled();
+    });
+
+    it('still moves the selection and asks before deleting on keys from a row', () => {
+        renderSelected();
+
+        fireEvent.keyDown(getRow('b'), { key: 'ArrowDown' });
+        fireEvent.keyDown(getRow('b'), { key: 'Delete' });
+
+        expect(selectTrack).toHaveBeenCalledExactlyOnceWith('c');
+        expect(confirmUser).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: 'Delete "Track b"?' }));
     });
 });
 
