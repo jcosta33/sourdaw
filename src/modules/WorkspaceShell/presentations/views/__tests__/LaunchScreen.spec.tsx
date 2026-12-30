@@ -1,8 +1,9 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { Container } from '#/infra/di/Container';
 import { branchStore } from '#/modules/CrdtDocument/stores';
+import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 
 import { setWorkspaceEventBus, type WorkspaceEventBus } from '../../../useCases/workspaceEventBus';
 import { LaunchScreen } from '../LaunchScreen';
@@ -105,6 +106,8 @@ describe('LaunchScreen', () => {
         Container.clear();
         vi.clearAllMocks();
         branchStore.set(branchListFixture());
+        // The launch screen stands while no project is open.
+        projectStore.set(structuredClone(defaultProjectStoreState));
         eventBus = createFakeWorkspaceEventBus();
         setWorkspaceEventBus(eventBus);
         mocks.createFromTemplate.mockResolvedValue(true);
@@ -125,7 +128,9 @@ describe('LaunchScreen', () => {
             </>
         );
         const dialog = screen.getByRole('dialog', { name: /Sourdaw — start a project/ });
-        const tabbables = Array.from(dialog.querySelectorAll<HTMLElement>('button:not([disabled])'));
+        const tabbables = Array.from(
+            dialog.querySelectorAll<HTMLElement>('button:not([disabled]):not([tabindex="-1"])')
+        );
         const first = tabbables[0];
         const last = tabbables[tabbables.length - 1];
         expect(first).toBeDefined();
@@ -209,27 +214,103 @@ describe('LaunchScreen', () => {
         expect(screen.getByRole('button', { name: /New Project/ })).toBeInTheDocument();
     });
 
-    it('makes a blank project the primary action and templates and demos secondary', () => {
+    it('makes a blank project the one primary key, beside the templates and demos', () => {
+        mocks.getTemplates.mockReturnValue([
+            { id: 'basic-band', name: 'Basic Band', description: 'A band', category: 'music' },
+            { id: 'demo', name: 'Demo Session', description: 'A demo', category: 'demo' },
+        ]);
+
         render(<LaunchScreen exiting={false} />);
 
         expect(screen.getByRole('heading', { name: 'Create a project' })).toBeInTheDocument();
-        const newProject = screen.getByRole('button', { name: /New Project/ });
-        const templates = screen.getByRole('button', { name: /Templates/ });
-        const demos = screen.getByRole('button', { name: /Demos/ });
-        expect(newProject).toHaveTextContent('Start with an empty project');
-        expect(newProject).toHaveClass('bg-[var(--color-accent-orange)]/10');
-        expect(templates).not.toHaveClass('bg-[var(--color-accent-orange)]/10');
-        expect(demos).not.toHaveClass('bg-[var(--color-accent-orange)]/10');
+        const newProject = screen.getByRole('button', { name: 'New Project' });
+        expect(newProject).toHaveAccessibleDescription('Start with an empty project');
+        expect(newProject).toHaveAttribute('data-variant', 'primary');
+        expect(newProject).toHaveAttribute('data-size', 'xl');
+        const dialog = screen.getByRole('dialog', { name: /Sourdaw — start a project/ });
+        expect(dialog.querySelectorAll('[data-variant="primary"]')).toHaveLength(1);
+        expect(screen.getByRole('button', { name: 'Basic Band' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Demo Session' })).toBeInTheDocument();
     });
 
-    it('fades out and stops taking pointer input while exiting', () => {
+    it('leaves the empty template out of the gallery, where New Project does its work', () => {
+        mocks.getTemplates.mockReturnValue([
+            { id: 'empty', name: 'Empty Project', description: 'A blank canvas', category: 'empty' },
+            { id: 'basic-band', name: 'Basic Band', description: 'A band', category: 'music' },
+        ]);
+
+        render(<LaunchScreen exiting={false} />);
+
+        expect(screen.getByRole('button', { name: 'Basic Band' })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Empty Project' })).not.toBeInTheDocument();
+    });
+
+    it('starts with the focus on New Project', () => {
+        mocks.getRecentProjects.mockReturnValue([{ key: 'recent-1', name: 'Recent Mix', updatedAt: Date.now() }]);
+
+        render(<LaunchScreen exiting={false} />);
+
+        expect(screen.getByRole('button', { name: 'New Project' })).toHaveFocus();
+    });
+
+    it('tabs from New Project to the recent projects, the DAWproject keys, the tabs and the cards', () => {
+        mocks.getRecentProjects.mockReturnValue([{ key: 'recent-1', name: 'Recent Mix', updatedAt: Date.now() }]);
+        mocks.getTemplates.mockReturnValue([
+            { id: 'demo', name: 'Demo Session', description: 'A demo', category: 'demo' },
+            { id: 'basic-band', name: 'Basic Band', description: 'A band', category: 'music' },
+        ]);
+
+        render(<LaunchScreen exiting={false} />);
+
+        const dialog = screen.getByRole('dialog', { name: /Sourdaw — start a project/ });
+        const tabbables = Array.from(
+            dialog.querySelectorAll<HTMLElement>('button:not([disabled]):not([tabindex="-1"])')
+        );
+        expect(tabbables.map((button) => button.getAttribute('aria-label') ?? button.textContent)).toEqual([
+            'New Project',
+            'All projects…',
+            'Open recent project Recent Mix',
+            'Import .dawproject',
+            'Export .dawproject',
+            'All',
+            'Basic Band',
+            'Demo Session',
+        ]);
+    });
+
+    it('moves between the category tabs with the arrow keys', () => {
+        render(<LaunchScreen exiting={false} />);
+        const all = screen.getByRole('tab', { name: 'All' });
+        all.focus();
+
+        fireEvent.keyDown(all, { key: 'ArrowRight' });
+
+        expect(screen.getByRole('tab', { name: 'Demos' })).toHaveFocus();
+    });
+
+    it('follows the chosen theme rather than holding a dark one', () => {
+        render(<LaunchScreen exiting={false} />);
+
+        const dialog = screen.getByRole('dialog', { name: /Sourdaw — start a project/ });
+        expect(dialog).not.toHaveAttribute('data-surface-theme');
+        expect(dialog.querySelector('[data-surface-theme]')).toBeNull();
+    });
+
+    it('fades out, without growing, and stops taking pointer input while exiting', () => {
         const { rerender } = render(<LaunchScreen exiting={false} />);
         const dialog = screen.getByRole('dialog', { name: /Sourdaw — start a project/ });
         expect(dialog).not.toHaveClass('opacity-0');
 
         rerender(<LaunchScreen exiting />);
 
-        expect(dialog).toHaveClass('opacity-0', 'pointer-events-none', 'motion-reduce:transition-none');
+        expect(dialog).toHaveClass(
+            'opacity-0',
+            'pointer-events-none',
+            'transition-opacity',
+            'duration-200',
+            'motion-reduce:transition-none'
+        );
+        expect(dialog.className).not.toContain('scale');
     });
 
     it('starts a new project in the click handler before shortcuts can run', () => {
@@ -253,6 +334,7 @@ describe('LaunchScreen', () => {
     });
 
     it('should dispatch a payloadless export action from the export click', () => {
+        projectStore.set({ ...structuredClone(defaultProjectStoreState), initialized: true, loading: false });
         render(<LaunchScreen exiting={false} />);
 
         fireEvent.click(screen.getByRole('button', { name: /Export \.dawproject/ }));
@@ -260,14 +342,25 @@ describe('LaunchScreen', () => {
         expect(mocks.executeUserAppAction).toHaveBeenCalledWith({ type: 'exportDawProject' });
     });
 
-    it('opens the template grid and creates the selected template', async () => {
+    it('keeps Export off, but focusable, while no project is open', () => {
+        render(<LaunchScreen exiting={false} />);
+        const exportKey = screen.getByRole('button', { name: 'Export .dawproject' });
+
+        exportKey.focus();
+        fireEvent.click(exportKey);
+
+        expect(exportKey).toHaveFocus();
+        expect(exportKey).toHaveAttribute('aria-disabled', 'true');
+        expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
+    });
+
+    it('creates the project of a template card chosen on the launch screen', async () => {
         mocks.getTemplates.mockReturnValue([
             { id: 'basic-band', name: 'Basic Band', description: 'A band', category: 'music' },
             { id: 'demo', name: 'Demo Session', description: 'A demo', category: 'demo' },
         ]);
 
         render(<LaunchScreen exiting={false} />);
-        fireEvent.click(screen.getByRole('button', { name: /Templates/ }));
 
         expect(screen.getByRole('button', { name: /Basic Band/ })).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: /Basic Band/ }));
@@ -282,7 +375,6 @@ describe('LaunchScreen', () => {
         ]);
 
         render(<LaunchScreen exiting={false} />);
-        fireEvent.click(screen.getByRole('button', { name: /Templates/ }));
         fireEvent.click(screen.getByRole('tab', { name: 'Podcast' }));
         fireEvent.click(screen.getByRole('button', { name: /Podcast One/ }));
 
@@ -293,12 +385,11 @@ describe('LaunchScreen', () => {
     it('restores the home view when template project activation fails', async () => {
         mocks.createFromTemplate.mockResolvedValue(false);
         mocks.getTemplates.mockReturnValue([
-            { id: 'empty', name: 'Empty Project', description: 'A blank canvas', category: 'empty' },
+            { id: 'basic-band', name: 'Basic Band', description: 'A band', category: 'music' },
         ]);
 
         render(<LaunchScreen exiting={false} />);
-        fireEvent.click(screen.getByRole('button', { name: /Templates/ }));
-        fireEvent.click(screen.getByRole('button', { name: /Empty Project/ }));
+        fireEvent.click(screen.getByRole('button', { name: /Basic Band/ }));
 
         await waitFor(() => {
             expect(mocks.notifyUser).toHaveBeenCalledWith('Failed to create a new project.', 'error');
@@ -313,7 +404,7 @@ describe('LaunchScreen', () => {
         ]);
 
         render(<LaunchScreen exiting={false} />);
-        fireEvent.click(screen.getByRole('button', { name: /Demos/ }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Demos' }));
 
         expect(screen.getByRole('button', { name: /Demo Session/ })).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /Basic Band/ })).not.toBeInTheDocument();
@@ -335,10 +426,7 @@ describe('LaunchScreen', () => {
             },
             {
                 route: 'a template',
-                choose: () => {
-                    fireEvent.click(screen.getByRole('button', { name: /Templates/ }));
-                    fireEvent.click(screen.getByRole('button', { name: /Basic Band/ }));
-                },
+                choose: () => fireEvent.click(screen.getByRole('button', { name: /Basic Band/ })),
                 chosenFrom: /Basic Band/,
                 replacement: mocks.createFromTemplate,
             },
@@ -489,20 +577,32 @@ describe('LaunchScreen', () => {
         expect(busyButton).toHaveAttribute('aria-disabled', 'true');
         expect(busyButton).toHaveAttribute('aria-busy', 'true');
 
-        // A second click while in flight must not start a second import.
+        // A second click while in flight must not start a second import, and the other key waits too.
         fireEvent.click(busyButton);
         expect(mocks.pickAndImportDawProject).toHaveBeenCalledTimes(1);
+        fireEvent.click(screen.getByRole('button', { name: 'Export .dawproject' }));
+        expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
 
         await act(async () => {
             settleImport(false);
         });
 
         await waitFor(() => {
-            expect(screen.getByRole('button', { name: /Import \.dawproject/ })).toHaveAttribute(
-                'aria-disabled',
-                'false'
-            );
+            expect(screen.getByRole('button', { name: /Import \.dawproject/ })).not.toHaveAttribute('aria-disabled');
         });
+        expect(screen.getByRole('button', { name: /Import \.dawproject/ })).toHaveAttribute('aria-busy', 'false');
+    });
+
+    it('refuses both DAWproject keys while an import runs over an open project', () => {
+        projectStore.set({ ...structuredClone(defaultProjectStoreState), initialized: true, loading: false });
+        mocks.pickAndImportDawProject.mockReturnValue(new Promise(() => {}));
+        render(<LaunchScreen exiting={false} />);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Import .dawproject' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Export .dawproject' }));
+
+        expect(screen.getByRole('button', { name: 'Export .dawproject' })).toHaveAttribute('aria-disabled', 'true');
+        expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
     });
 
     it('dispatches dropped files and renders import failures', async () => {
@@ -604,7 +704,6 @@ describe('LaunchScreen', () => {
         ]);
 
         render(<LaunchScreen exiting={false} />);
-        fireEvent.click(screen.getByRole('button', { name: /Templates/ }));
 
         // Both visible under "All"
         expect(screen.getByRole('button', { name: /Basic Band/ })).toBeInTheDocument();
@@ -616,17 +715,38 @@ describe('LaunchScreen', () => {
         expect(screen.getByRole('button', { name: /Podcast One/ })).toBeInTheDocument();
     });
 
-    it('navigates back from the grid to home', () => {
+    it('puts All projects in the gallery place, and Back to home brings the gallery back', async () => {
         mocks.getTemplates.mockReturnValue([
             { id: 'basic-band', name: 'Basic Band', description: 'A band', category: 'music' },
         ]);
         render(<LaunchScreen exiting={false} />);
-        fireEvent.click(screen.getByRole('button', { name: /Templates/ }));
-        expect(screen.getByRole('button', { name: /Basic Band/ })).toBeInTheDocument();
 
-        fireEvent.click(screen.getByRole('button', { name: /Back to home/ }));
+        act(() => {
+            eventBus.fire('dialog.openAllProjects');
+        });
+        expect(await screen.findByRole('heading', { name: 'All projects' })).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /Basic Band/ })).not.toBeInTheDocument();
-        expect(screen.getByRole('button', { name: /New Project/ })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'New Project' })).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Back to home' }));
+
+        expect(screen.getByRole('button', { name: /Basic Band/ })).toBeInTheDocument();
+        expect(screen.queryByRole('heading', { name: 'All projects' })).not.toBeInTheDocument();
+    });
+
+    it('takes a drop while All projects is open', async () => {
+        const audioFile = new File(['audio'], 'drums.wav', { type: 'audio/wav' });
+        render(<LaunchScreen exiting={false} />);
+        act(() => {
+            eventBus.fire('dialog.openAllProjects');
+        });
+        expect(await screen.findByRole('heading', { name: 'All projects' })).toBeInTheDocument();
+
+        fireEvent.drop(screen.getByRole('dialog', { name: /Sourdaw — start a project/ }), {
+            dataTransfer: { files: [audioFile] },
+        });
+
+        await waitFor(() => expect(mocks.importDroppedLaunchFiles).toHaveBeenCalledWith({ files: [audioFile] }));
     });
 
     // ── Drag-and-drop visual feedback ─────────────────────────────────────────────
@@ -635,12 +755,14 @@ describe('LaunchScreen', () => {
         render(<LaunchScreen exiting={false} />);
         const dialog = screen.getByRole('dialog', { name: /Sourdaw — start a project/ });
         const dropHint = screen.getByText('Drop audio or MIDI to start instantly');
+        const dropField = screen.getByTestId('launch-drop-field');
 
         fireEvent.dragOver(dialog, { dataTransfer: { dropEffect: 'none' } });
-        expect(dropHint.parentElement).toHaveClass('bg-[var(--color-accent-orange)]/10');
+        expect(dropField).toHaveAttribute('data-holding', 'true');
+        expect(dropField).toHaveClass('outline-border-focus');
 
         fireEvent(dialog, new MouseEvent('dragleave', { bubbles: true, relatedTarget: dropHint }));
-        expect(dropHint.parentElement).toHaveClass('bg-[var(--color-accent-orange)]/10');
+        expect(dropField).toHaveAttribute('data-holding', 'true');
     });
 
     it.each([
@@ -649,13 +771,13 @@ describe('LaunchScreen', () => {
     ])('clears the drop highlight when the drag leaves the dialog for $destination', ({ relatedTarget }) => {
         render(<LaunchScreen exiting={false} />);
         const dialog = screen.getByRole('dialog', { name: /Sourdaw — start a project/ });
-        const dropZone = screen.getByText('Drop audio or MIDI to start instantly').parentElement;
+        const dropField = screen.getByTestId('launch-drop-field');
 
         fireEvent.dragOver(dialog, { dataTransfer: { dropEffect: 'none' } });
-        expect(dropZone).toHaveClass('bg-[var(--color-accent-orange)]/10');
+        expect(dropField).toHaveAttribute('data-holding', 'true');
 
         fireEvent(dialog, new MouseEvent('dragleave', { bubbles: true, relatedTarget }));
-        expect(dropZone).not.toHaveClass('bg-[var(--color-accent-orange)]/10');
+        expect(dropField).toHaveAttribute('data-holding', 'false');
     });
 
     it('clears the drop highlight when the drag leaves the dialog for a window', () => {
@@ -666,16 +788,16 @@ describe('LaunchScreen', () => {
             </>
         );
         const dialog = screen.getByRole('dialog', { name: /Sourdaw — start a project/ });
-        const dropZone = screen.getByText('Drop audio or MIDI to start instantly').parentElement;
+        const dropField = screen.getByTestId('launch-drop-field');
         // Vitest aliases the global window, so use a native DOM Window from the frame.
         const relatedTarget = container.querySelector('iframe')?.contentWindow;
         expect(relatedTarget).toBeTruthy();
 
         fireEvent.dragOver(dialog, { dataTransfer: { dropEffect: 'none' } });
-        expect(dropZone).toHaveClass('bg-[var(--color-accent-orange)]/10');
+        expect(dropField).toHaveAttribute('data-holding', 'true');
 
         fireEvent(dialog, new MouseEvent('dragleave', { bubbles: true, relatedTarget }));
-        expect(dropZone).not.toHaveClass('bg-[var(--color-accent-orange)]/10');
+        expect(dropField).toHaveAttribute('data-holding', 'false');
     });
 
     it('formats recent-project timestamps as relative time (just now / Xm ago / Xh ago / Xd ago)', () => {
@@ -698,6 +820,36 @@ describe('LaunchScreen', () => {
         mocks.getRecentProjects.mockReturnValue([]);
         render(<LaunchScreen exiting={false} />);
         expect(screen.queryByRole('list', { name: /Recent projects/ })).not.toBeInTheDocument();
+        expect(screen.queryByRole('heading', { name: 'Recent Projects' })).not.toBeInTheDocument();
+    });
+
+    it('shows nothing about earlier projects on a first visit', async () => {
+        render(<LaunchScreen exiting={false} />);
+
+        await waitFor(() => expect(mocks.listStoredProjects).toHaveBeenCalled());
+        await act(async () => {});
+
+        expect(screen.queryByRole('button', { name: 'All projects…' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('heading', { name: 'Recent Projects' })).not.toBeInTheDocument();
+    });
+
+    it('lists up to ten recent projects by name and time, the name giving way before the time', () => {
+        mocks.getRecentProjects.mockReturnValue(
+            Array.from({ length: 12 }, (_, index) => ({
+                key: `recent-${String(index + 1)}`,
+                name: `Take ${String(index + 1)}`,
+                updatedAt: Date.now(),
+            }))
+        );
+
+        render(<LaunchScreen exiting={false} />);
+
+        const list = screen.getByRole('list', { name: 'Recent projects' });
+        const rows = within(list).getAllByRole('button');
+        expect(rows).toHaveLength(10);
+        expect(rows.map((row) => row.textContent)).toContain('Take 1just now');
+        expect(within(list).getByText('Take 1')).toHaveClass('truncate', 'min-w-0');
+        expect(within(list).getAllByText('just now')[0]).toHaveClass('shrink-0');
     });
 
     it('shows All projects… in the Recent Projects header when recent projects exist', () => {
@@ -771,7 +923,7 @@ describe('LaunchScreen', () => {
 
         render(<LaunchScreen exiting={false} />);
 
-        const allProjectsButton = screen.getByRole('button', { name: 'All projects…' });
+        const allProjectsButton = await screen.findByRole('button', { name: 'All projects…' });
         fireEvent.click(allProjectsButton);
 
         expect(await screen.findByRole('alert')).toHaveTextContent('Could not load stored projects.');
@@ -795,7 +947,7 @@ describe('LaunchScreen', () => {
 
         render(<LaunchScreen exiting={false} />);
 
-        fireEvent.click(screen.getByRole('button', { name: 'All projects…' }));
+        fireEvent.click(await screen.findByRole('button', { name: 'All projects…' }));
         fireEvent.click(await screen.findByRole('button', { name: /Superseded Song/ }));
 
         await waitFor(() => expect(mocks.loadRecentProject).toHaveBeenCalledWith('sourdaw:project:800'));
