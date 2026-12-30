@@ -1,6 +1,10 @@
 /** Everything the master display reads from the audio engines. */
 
-import { getMasterPeakLevel, getMasterSpectrumAnalyser, isMasterSpectrumWholeMix } from '#/modules/AudioEngine/useCases';
+import {
+    getMasterPeakLevel,
+    getMasterSpectrumAnalyser,
+    isMasterSpectrumWholeMix,
+} from '#/modules/AudioEngine/useCases';
 
 export type MasterSpectrum = { data: Uint8Array<ArrayBuffer>; sampleRate: number };
 
