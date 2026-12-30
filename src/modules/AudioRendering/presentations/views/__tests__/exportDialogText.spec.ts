@@ -1,6 +1,18 @@
 import { describe, expect, it } from 'vitest';
 
-import { getMarqueeRangeLabel } from '../exportDialogText';
+import { formatRangeLength, getMarqueeRangeLabel } from '../exportDialogText';
+
+describe('formatRangeLength', () => {
+    it.each([
+        [0, '0:00.0'],
+        [8, '0:08.0'],
+        [203.6, '3:23.6'],
+        [59.94, '0:59.9'],
+        [59.96, '1:00.0'],
+    ])('writes %f seconds as %s', (seconds, expected) => {
+        expect(formatRangeLength(seconds)).toBe(expected);
+    });
+});
 
 describe('getMarqueeRangeLabel', () => {
     it('rounds a fractional marquee duration to two decimal places', () => {
