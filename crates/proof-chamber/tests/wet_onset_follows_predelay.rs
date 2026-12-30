@@ -15,11 +15,11 @@
 //! turned 0 into 24 000. The only thing that catches it is listening to the
 //! output and noticing it was not there yet, which is what these tests do.
 //!
-//! Both assertions sweep every algorithm the `algorithm` wire value actually
-//! selects. That is not decoration: the FDN pair and Spring each reach the same
-//! Pre-Delay control through their own inline implementation, reading *before*
-//! advancing the write position and correct — the sweep is what records that
-//! the implementations agree, and what would catch the next one that does not.
+//! The prompt sweep covers every selectable engine except Reverse; the continuity
+//! sweep covers only Plate, FDN-8 and FDN-16. That is not decoration: the FDN
+//! pair and Spring each reach the same Pre-Delay control through their own inline
+//! implementation, reading *before* advancing the write position and correct —
+//! the sweeps record that they agree and catch the next one that does not.
 
 #![allow(
     clippy::unwrap_used,
