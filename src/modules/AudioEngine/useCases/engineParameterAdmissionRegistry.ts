@@ -21,7 +21,10 @@ const automationValues = new WeakMap<EngineParameterDevice, CachedAutomationValu
 
 let registeredAdmissions: ReadonlyMap<string, EngineParameterAdmission> | null = null;
 
-function findChangedDeviceType<Value>(current: ReadonlyMap<string, Value>, next: ReadonlyMap<string, Value>): string | null {
+function findChangedDeviceType<Value>(
+    current: ReadonlyMap<string, Value>,
+    next: ReadonlyMap<string, Value>
+): string | null {
     for (const deviceType of new Set([...current.keys(), ...next.keys()])) {
         if (current.get(deviceType) !== next.get(deviceType)) {
             return deviceType;
