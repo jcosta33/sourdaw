@@ -253,6 +253,14 @@
             "specifier": "/src/modules/AudioEngine/repositories/createWebAudioEngine.ts"
         },
         {
+            "file": "tests/e2e/loopStationFolderReplay.ts",
+            "specifier": "/src/modules/AudioEngine/repositories/createWebAudioEngine.ts"
+        },
+        {
+            "file": "tests/e2e/loopStationStoppedFolderReopen.spec.ts",
+            "specifier": "/src/modules/CrdtDocument/models/CrdtRootLineage.ts"
+        },
+        {
             "file": "tests/e2e/metricGoalAdmission.spec.ts",
             "specifier": "/src/modules/AiRuntime/stores/chatStore.ts"
         },

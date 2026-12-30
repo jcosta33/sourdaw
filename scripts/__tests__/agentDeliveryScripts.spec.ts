@@ -3326,9 +3326,15 @@ describe('package scripts and gitignore', () => {
                 join(checkout, 'scripts/trustedGithubWriteBootstrap.ts'),
                 `${readFileSync(join(checkout, 'scripts/trustedGithubWriteBootstrap.ts'), 'utf8')}\n// lane-local drift\n`
             );
-            expect(() => runPackageRoute(checkout, ['lane:publish', policyLog])).toThrow(
-                /protected primary launcher does not match/
-            );
+            const fixturePin = runGit(checkout, ['rev-parse', 'refs/remotes/origin/main']);
+            const expectedLauncherDrift = [
+                'protected primary launcher does not match its pinned origin/main snapshot',
+                `Pinned GitHub main: ${fixturePin}`,
+                'Trusted lane:publish command has not started.',
+                'Ask the designated protected-primary operator to compare the launcher with live GitHub main and follow Recovering prerequisites in .agents/skills/delivery-orchestration/references/trust-boundary.md before resuming this protected command.',
+            ].join('\n');
+            expect(() => runPackageRoute(checkout, ['lane:publish', policyLog])).toThrow(expectedLauncherDrift);
+            expect(readFileSync(policyLog, 'utf8')).toBe('checkout:ordinary\n');
 
             runGit(checkout, ['restore', 'scripts/trustedGithubWriteBootstrap.ts']);
             runGit(checkout, ['worktree', 'add', '-b', 'agent/test-current-route', lane]);

@@ -1,19 +1,15 @@
 //! Does a Dutch Oven still sound like itself after the algorithm changes?
 //!
-//! `ProofChamberInstance::set_param("algorithm", n)` replaces `self.engine`
-//! with a freshly constructed one. Before the parameter cache, it replayed
-//! nothing into it, so every parameter the user had set was discarded on every
-//! algorithm change: a round-tripped plate rendered `max_delta 0e0` against an
-//! engine that had been told nothing at all — bit-identical to factory-fresh.
-//! `mix` went the same way.
+//! Selecting another algorithm resets the engine it selects to constructor
+//! state, so every parameter the user had set must be replayed into it. A
+//! round-tripped plate that loses that replay renders `max_delta 0e0` against
+//! an engine that had been told nothing at all — bit-identical to
+//! factory-fresh. `mix` goes the same way.
 //!
-//! Per ADR 0015 the load-bearing assertion here is an **output measurement**,
-//! and it is one from the first row rather than a later hardening pass. The
-//! obvious alternative — assert that `set_param` was called once per cached
-//! name after a switch — would have been sensitive to the cache code and blind
-//! to the thing that matters, which is whether the samples come back. #1519
-//! produced two findings of exactly that shape: assertions that were rigorous
-//! about an array which was thrown away one call later. A green-to-red
+//! The load-bearing assertion here is an **output measurement**. The obvious
+//! alternative — assert that `set_param` was called once per cached name after
+//! a switch — would have been sensitive to the cache code and blind to the
+//! thing that matters, which is whether the samples come back. A green-to-red
 //! mutation table proves a guard is sensitive to the code it watches; it says
 //! nothing about whether it watches the layer where the behaviour lives.
 //!
@@ -27,8 +23,8 @@
 //! * **Interior points.** Every value below is set away from both ends of its
 //!   declared range, so a replay that only survived the extremes still reds.
 //! * **Per engine.** A cache that replays into the plate and not the spring is
-//!   this campaign's recurring shape, so each exposed algorithm gets its own
-//!   round trip rather than trusting one representative.
+//!   a recurring defect shape, so each exposed algorithm gets its own round trip
+//!   rather than trusting one representative.
 //! * **Non-vacuity.** Every retention row also asserts that the parameters it
 //!   writes actually move that engine's output, so a row cannot pass by
 //!   comparing two identical silences.
@@ -81,10 +77,10 @@ const BURST_HZ: f32 = 220.0;
 const BURST_AMP: f32 = 0.9;
 const RENDER_FRAMES: usize = 48_000;
 
-/// `PARAMETER_CACHE_CAPACITY` in `lib.rs`, which is private. Duplicated rather
-/// than exported: the capacity is an implementation bound, not a contract, and
-/// the row that uses it only needs *a* number that fills the cache. If the two
-/// drift apart the row still fills it, provided this one is not smaller.
+/// The private parameter cache capacity, duplicated rather than exported: the
+/// capacity is an implementation bound, not a contract, and the row that uses
+/// it only needs *a* number that fills the cache. If the two drift apart the
+/// row still fills it, provided this one is not smaller.
 const PARAMETER_CACHE_LIMIT: usize = 64;
 
 /// One `set_param` call. Scripts include `algorithm` writes, because the
@@ -129,7 +125,6 @@ fn stimulus(index: usize) -> f32 {
     BURST_AMP * phase.sin()
 }
 
-/// Apply `script` in order to a fresh instance, then render the burst.
 fn render(script: &[Step]) -> Vec<f32> {
     let mut instance = ProofChamberInstance::new(SAMPLE_RATE);
     for &(name, value) in script {
@@ -172,17 +167,17 @@ fn render_instance(instance: &mut ProofChamberInstance) -> Vec<f32> {
 
 /// Three platform-independent scalars of a render.
 ///
-/// Same instrument as `plate_parameter_surface.rs`'s, duplicated because Rust
+/// The same instrument as the parameter-surface guard, duplicated because Rust
 /// integration tests are separate crates and this is four lines of arithmetic;
-/// the reasoning for their tolerances is written out there and not repeated.
+/// the reasoning for its tolerances is not repeated here.
 ///
 /// `onset` is the weakest of the three and is documented as such rather than
 /// quietly relied on. Even at `mix = 1` the 30 ms smoothing ramp leaves the dry
-/// burst in the opening samples, so it measures 0 here and in the sibling, and
-/// neither can reproduce #1547's shape — the dry path was never silent. What it
-/// does catch is a render that stops sounding or starts wholesale late.
-/// `wet_onset_follows_predelay.rs` is the file that carries the #1547 shape, on
-/// a stimulus with the ramp pre-rolled away.
+/// burst in the opening samples, so it measures 0 here, and it cannot reproduce
+/// a delay-length failure where the dry path was never silent. What it does
+/// catch is a render that stops sounding or starts wholesale late. A dedicated
+/// onset guard covers the delay-length shape on a stimulus with the ramp
+/// pre-rolled away.
 struct RenderShape {
     peak: f32,
     rms: f32,
@@ -199,9 +194,8 @@ fn shape(output: &[f32]) -> RenderShape {
     RenderShape { peak, rms, onset }
 }
 
-/// See the sibling file for how these two are sized. In short: a hundred times
-/// looser than the measured retune, ten times tighter
-/// than any level move worth shipping.
+/// A hundred times looser than the measured retune, ten times tighter than any
+/// level move worth shipping.
 const SHAPE_LEVEL_TOLERANCE_DB: f32 = 0.1;
 const SHAPE_ONSET_TOLERANCE: usize = 4;
 
@@ -236,7 +230,6 @@ fn assert_shape(actual: &RenderShape, expected: &RenderShape, label: &str) {
     );
 }
 
-/// Peak absolute sample-by-sample difference between two renders.
 fn max_delta(a: &[f32], b: &[f32]) -> f32 {
     assert_eq!(a.len(), b.len(), "renders must be the same length");
     a.iter()
@@ -273,7 +266,6 @@ fn assert_bit_identical(a: &[f32], b: &[f32], label: &str) {
     }
 }
 
-/// Build a script: select `algorithm`, apply `writes`.
 fn settled(algorithm: f32, writes: &[Step]) -> Vec<Step> {
     let mut script = vec![("algorithm", algorithm)];
     script.extend_from_slice(writes);
@@ -290,10 +282,6 @@ fn round_tripped(algorithm: f32, via: f32, writes: &[Step]) -> Vec<Step> {
     script.push(("algorithm", algorithm));
     script
 }
-
-// ---------------------------------------------------------------------------
-// Round-trip identity
-// ---------------------------------------------------------------------------
 
 #[test]
 fn a_plate_round_tripped_through_reverse_renders_what_it_did_before_the_switch() {
@@ -371,10 +359,6 @@ fn mix_survives_an_algorithm_round_trip() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// A parameter the intermediate engine drops
-// ---------------------------------------------------------------------------
-
 #[test]
 fn gravity_written_while_the_spring_is_selected_reaches_the_plate_that_reads_it() {
     // `gravity` is a plate-only control: `SpringReverb::set_param` has no arm
@@ -440,10 +424,6 @@ fn matrix_written_while_the_plate_is_selected_reaches_the_fdn_that_reads_it() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// Ordering
-// ---------------------------------------------------------------------------
-
 #[test]
 fn the_replay_preserves_most_recent_write_order() {
     // `diffusion` is a derived write: `ProofChamberInstance::set_param`
@@ -490,42 +470,17 @@ fn the_replay_preserves_most_recent_write_order() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// First construction
-// ---------------------------------------------------------------------------
-
-// What an untold constructor Plate must prove.
+// This file owns constructor/cache/algorithm-switch parity, not Plate's
+// independent render character or audible damping; other guards own those. The
+// retained shape below is the cross-platform scalar contract for an untouched
+// constructor Plate; the exact fine-structure contract is only same-process
+// parity with the first explicit Plate selection while the cache is empty.
 //
-// This file owns constructor/cache/algorithm-switch parity. It does not own
-// Plate's independent historical render character, which is guarded by the
-// Plate render-surface tests. The retained shape below is the cross-platform
-// scalar contract for an untouched constructor Plate; the exact fine-structure
-// contract is only same-process parity with the first explicit Plate selection
-// while the cache is empty.
-//
-// Moved once, by #1546, when the plate constructor's `damping` went from
-// 0.0005 to 0.3. That is a deliberate voicing change, re-measured on this
-// stimulus in the same commit as the constructor edit.
-// What it means in the render is 9.66 dB of 6-12 kHz shed across the tail
-// against 4.88 dB before, and a late window that sits 8.45 dB *below* the
-// midrange instead of 0.21 dB above it — measured in
-// `tests/plate_default_damping.rs`, which pins the audible behaviour.
-//
-// It does **not** mean existing projects sound different. `addDevice` writes
-// the descriptor's `damping` into `Device.parameterValues` at add time and
+// Stored values override constructor defaults: `addDevice` writes the
+// descriptor's `damping` into `Device.parameterValues` at add time and
 // `projectTrackToLiveStrip` replays every stored value on load, so a saved
-// project carrying 0.0005 still gets 0.0005 written over the constructor.
-// Only a newly added Dutch Oven reaches this state.
-//
-// Moved a second time, by #1547, and for the same reason as its sibling in
-// `plate_parameter_surface.rs` — the two measure the same engine from two
-// stimuli and move together. `DelayLine::read` and
-// `EarlyReflections::process` now count back from the most recently written
-// sample rather than from the slot after it, so a request for zero delay is
-// zero delay rather than a whole buffer. That is what stops Pre-Delay 0 ms
-// rendering 503 ms of silence, and it lengthens every delay in the engine by
-// one sample on the way, which is why a stimulus that never writes `predelay`
-// moves at all.
+// project keeps its own damping. Only a newly added Dutch Oven runs on the
+// constructor state.
 //
 // The retained render crosses platform `libm` implementations, so the stable
 // contract is its readable shape plus an exact same-process comparison with
@@ -538,16 +493,10 @@ fn the_replay_preserves_most_recent_write_order() {
 /// `onset: 1` is measured, not a placeholder — see `RenderShape` for why it is
 /// near 0 even at `mix = 1`, and for what it can and cannot see.
 ///
-/// Updated for #2292: seeding `EarlyReflections` at 0.75 instead of 0.5 shifts
-/// early reflection tap arrivals to match the documented plate room size, moving
-/// the measured peak from 8.290293e-1 to 9.8297787e-1 and RMS from 1.515884e-1
-/// to 1.7570771e-1 on this stimulus.
-///
-/// Updated again for #4430's render-preserving arm: the input diffusers are
-/// seeded at the `set_param` diffusion formula's output at the declared
-/// default 0.75, so the untouched render is the sound every app-created unit
-/// has always rendered. Measured on this stimulus, the peak moved from
-/// 9.8297787e-1 to 9.9530500e-1 and RMS from 1.7570771e-1 to 1.7399131e-1.
+/// These values are the untouched render: early-reflection taps are seeded at
+/// 0.75 for the documented plate room size, and the input diffusers at the
+/// `set_param` diffusion formula's output for the declared default 0.75, so the
+/// untouched render is the sound every app-created unit has always rendered.
 const UNTOLD_INSTANCE_SHAPE: RenderShape = RenderShape {
     peak: 9.953_05e-1,
     rms: 1.7399131e-1,
@@ -579,13 +528,13 @@ fn an_untold_constructor_plate_keeps_shape_and_matches_empty_cache_plate_selecti
     );
 }
 
-/// Prints the table quoted in the change description. The rows above carry the
-/// assertions; this exists so the numbers stay reproducible.
+/// Prints the retention table. The rows above carry the assertions; this exists
+/// so the numbers stay reproducible.
 ///
 /// `vs settled` is the defect: how far a round-tripped engine is from the one
-/// it was before the switch. `vs untold` is the diagnosis: on `main` it is
-/// exactly zero for every engine, because the round trip does not merely lose
-/// some parameters, it lands on factory-fresh.
+/// it was before the switch. `vs untold` is the diagnosis: a round trip that
+/// loses everything is exactly zero against an engine told nothing, because it
+/// does not merely lose some parameters, it lands on factory-fresh.
 #[test]
 fn measurement_table() {
     println!("{:<10} {:>12} {:>12}", "engine", "vs settled", "vs untold");
@@ -643,14 +592,10 @@ fn every_engine_reached_after_a_detour_renders_what_it_does_when_reached_directl
     }
 }
 
-// ---------------------------------------------------------------------------
-// Plate shimmer restoration after freeze
-// ---------------------------------------------------------------------------
-
 #[test]
 fn a_freeze_that_was_switched_off_leaves_shimmer_on_after_a_round_trip() {
     // Both the live engine and the round trip preserve shimmer when freeze
-    // clears (#2294).
+    // clears.
     //
     // Shimmer is dynamically derived at process time (`shimmer && !freeze`),
     // so `freeze = 1, freeze = 0` leaves `shimmer` enabled on the live plate
@@ -688,10 +633,6 @@ fn a_freeze_that_was_switched_off_leaves_shimmer_on_after_a_round_trip() {
         "the round-tripped plate must land exactly on shimmer-on"
     );
 }
-
-// ---------------------------------------------------------------------------
-// The capacity bound
-// ---------------------------------------------------------------------------
 
 #[test]
 fn a_full_cache_keeps_the_newest_write_and_drops_its_oldest() {
@@ -735,10 +676,6 @@ fn a_full_cache_keeps_the_newest_write_and_drops_its_oldest() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// The other construction site
-// ---------------------------------------------------------------------------
-
 #[test]
 fn the_unexposed_engine_selector_replays_the_cache_too() {
     // `select_unexposed_engine` is the crate's second engine-construction
@@ -777,9 +714,8 @@ fn selecting_each_engine_on_a_fresh_instance_matches_its_constructor_defaults() 
     // directly and once after a detour that wrote nothing, so a replay that
     // invented state at either construction shows up as a difference.
     //
-    // The platform-independent constructor Plate shape contract lives in
-    // `an_untold_constructor_plate_keeps_shape_and_matches_empty_cache_plate_selection`;
-    // this row is the per-engine spread around it.
+    // The platform-independent constructor Plate shape contract is asserted
+    // above; this row is the per-engine spread around it.
     for (name, algorithm) in EXPOSED {
         let once = render(&settled(algorithm, &[("mix", 1.0)]));
         let after_detour = render(&[

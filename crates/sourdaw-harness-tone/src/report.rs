@@ -41,7 +41,7 @@ fn message(line: std::fmt::Arguments<'_>) -> String {
     format!("\n[harness-tone] {line}\n")
 }
 
-/// `harnessEnvironment` in `scripts/packagedHarnessPlugin.ts` parses these.
+/// The packaged smoke's environment parser reads these exact lines.
 fn environment_messages(pid: u32, value_of: impl Fn(&str) -> Option<OsString>) -> Vec<String> {
     REPORTED_VARIABLES
         .iter()
@@ -57,9 +57,7 @@ fn environment_messages(pid: u32, value_of: impl Fn(&str) -> Option<OsString>) -
 mod tests {
     use super::*;
 
-    /// `harnessEnvironment` in `scripts/packagedHarnessPlugin.ts` parses these
-    /// exact bytes, and `scripts/__tests__/linuxAppImageSmoke.spec.ts` feeds
-    /// it the same shape.
+    /// The packaged smoke's environment parser reads these exact bytes.
     #[test]
     fn each_set_variable_is_one_line_naming_the_process() {
         let messages = environment_messages(4321, |name| match name {

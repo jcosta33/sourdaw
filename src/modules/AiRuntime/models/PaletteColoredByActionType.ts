@@ -353,6 +353,7 @@ export const paletteColoredByActionType: { readonly [Type in AppActionType]: boo
     searchSamples: false,
     createCompGroup: false,
     togglePunchRecording: false,
+    editLoopStationSlot: false,
     toggleLoopRecord: false,
     triggerScene: false,
     nextSetlistItem: false,

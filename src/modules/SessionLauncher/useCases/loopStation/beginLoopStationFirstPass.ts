@@ -21,8 +21,10 @@ import { getNextLayerId } from '../../repositories/loopStationIdCounter/getNextL
 import { loopStationStore } from '../../stores/loopStationStore';
 
 import { createLoopRecordClock } from './createLoopRecordClock';
+import { describeCommittedLoopSlot } from './describeCommittedLoopSlot';
 import { loopSlotAudio, type LoopSlotCapture } from './loopSlotAudio';
 import { prepareCapturedLoop } from './prepareCapturedLoop';
+import { publishCommittedLoopTake } from './publishCommittedLoopTake';
 import { stopSlot } from './stopSlot';
 import { triggerSlot } from './triggerSlot';
 import { updateLoopSlot } from './updateLoopSlot';
@@ -284,14 +286,13 @@ async function publishFirstFrame(pass: FirstPass): Promise<void> {
 }
 
 async function publishTerminal(pass: FirstPass): Promise<void> {
-    const { slotId, capture, timing } = pass;
+    const { capture, timing } = pass;
     const terminal = await capture.terminal;
     if (!ownsCurrentPass(pass)) {
         return;
     }
     const result = validateTerminalCapture(pass, terminal);
     const { end } = pass;
-    const { quantized } = timing;
     const buffer = prepareCapturedLoop({
         buffer: result.buffer,
         compensationSeconds: timing.playbackDelay + (result.inputLatencySeconds ?? 0),
@@ -301,10 +302,7 @@ async function publishTerminal(pass: FirstPass): Promise<void> {
         throw new Error('Loop Station captured no audio after latency compensation.');
     }
     pass.unsubscribeClock?.();
-    installCapturedLoop(slotId, buffer, timing, end?.lengthBeats ?? null);
-    if (!quantized || timing.fixed) {
-        triggerSlot(slotId);
-    }
+    await installCapturedLoop(pass, buffer, end?.lengthBeats ?? null);
 }
 
 function validateTerminalCapture(pass: FirstPass, result: CaptureTerminal): CompletedCapture {
@@ -342,38 +340,57 @@ function matchesAdmittedCapture(
     );
 }
 
-function installCapturedLoop(
-    slotId: string,
-    buffer: AudioBuffer,
-    { tempoChanges, anchorBeat, tempo }: FirstPassTiming,
-    selectedBeats: number | null
-): void {
+async function installCapturedLoop(pass: FirstPass, buffer: AudioBuffer, selectedBeats: number | null): Promise<void> {
+    const {
+        slotId,
+        timing: { tempoChanges, anchorBeat, tempo, quantized, fixed },
+    } = pass;
+    const slot = loopStationStore.value?.slots.find((candidate) => candidate.id === slotId);
+    if (!slot) {
+        return;
+    }
     const layerId = getNextLayerId();
+    const lengthBeats =
+        selectedBeats ?? beatAtSecondsFromAnchor(tempoChanges, anchorBeat, buffer.duration, tempo) - anchorBeat;
+    const committed = describeCommittedLoopSlot({
+        ...slot,
+        audioBufferId: layerId,
+        lengthBeats,
+        layers: [{ id: layerId, layerIndex: 0, recordedAt: new Date().toISOString(), muted: false, volume: 1 }],
+    });
+    if (!committed) {
+        throw new Error('Loop Station did not prepare a committed slot.');
+    }
     const cacheHold = openCachedAudioBufferHold();
+    const publication = { holdTransferred: false };
     try {
         cacheHold.retain(layerId);
         cacheAudioBuffer({ buffer, bufferId: layerId });
-        const lengthBeats =
-            selectedBeats ?? beatAtSecondsFromAnchor(tempoChanges, anchorBeat, buffer.duration, tempo) - anchorBeat;
-        loopSlotAudio.set(slotId, { kind: 'loop', bufferId: layerId, cacheHold, playing: null });
-        updateLoopSlot(slotId, (current) => ({
-            ...current,
-            state: selectedBeats === null ? 'stopped' : 'ready',
-            audioBufferId: layerId,
-            lengthBeats,
-            layers: [
-                {
-                    id: layerId,
-                    layerIndex: 0,
-                    recordedAt: new Date().toISOString(),
-                    muted: false,
-                    volume: 1,
-                },
-            ],
-        }));
-    } catch (error) {
-        cacheHold.release();
-        throw error;
+        await publishCommittedLoopTake({
+            slot: committed,
+            isCurrent: () =>
+                ownsCurrentPass(pass) &&
+                getAllTracks().some((track) => track.id === pass.trackId && track.kind === 'audio'),
+            install: () => {
+                publication.holdTransferred = true;
+                loopSlotAudio.set(slotId, { kind: 'loop', bufferId: layerId, cacheHold, playing: null });
+                updateLoopSlot(slotId, (current) => ({
+                    ...current,
+                    ...committed,
+                    state: selectedBeats === null ? 'stopped' : 'ready',
+                }));
+                if (!quantized || fixed) {
+                    triggerSlot(slotId);
+                }
+            },
+        });
+        if (!publication.holdTransferred && ownsCurrentPass(pass)) {
+            throw new Error('The captured loop did not commit.');
+        }
+    } finally {
+        if (!publication.holdTransferred) {
+            cacheHold.release();
+        }
     }
 }
 

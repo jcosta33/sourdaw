@@ -23,6 +23,7 @@ const EXPECTED = new Set<string>([
     'setProofPatchSelection',
     'setAuditionOutput',
     'setClapAuxReturn',
+    'editLoopStationSlot',
     'editMixerSnapshot',
     'applyMixerSnapshot',
     'pruneUnreachableYeastRacks',

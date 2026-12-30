@@ -292,6 +292,56 @@ describe('collectDurableOwnedAudioBufferIds', () => {
         await expect(collectOwnedIds()).resolves.toEqual([]);
     });
 
+    it('retains each committed loop from named snapshots and from the live document', async () => {
+        const named = projectDataFixture({ clips: [] });
+        const slot = {
+            id: 'loop-named',
+            trackId: 'track-1',
+            row: 0,
+            column: 0,
+            lengthBeats: 2,
+            audioBufferId: 'named-layer',
+            layers: [
+                { id: 'named-layer', layerIndex: 0, recordedAt: '2026-12-10T12:00:00.000Z', muted: false, volume: 1 },
+            ],
+            volume: 1,
+            quantize: true,
+            fadeBeats: 0.125,
+        };
+        await persistSavedProject('Saved loop', PROJECT_A_CREATED_AT, { ...named, loopStation: { slots: [slot] } });
+
+        const crdt = await import('#/modules/CrdtDocument/useCases');
+        if (!crdt.getCrdtDoc(crdt.DOC_PREFIX_ROOT)) {
+            crdt.createCrdtDoc(crdt.DOC_PREFIX_ROOT);
+        }
+        crdt.mutateCrdtDoc({
+            id: crdt.DOC_PREFIX_ROOT,
+            changeFn: (root) => {
+                root.loopStation = {
+                    slots: [
+                        {
+                            ...slot,
+                            id: 'loop-live',
+                            audioBufferId: 'live-layer',
+                            layers: slot.layers.map((layer) => ({ ...layer, id: 'live-layer' })),
+                        },
+                    ],
+                };
+            },
+        });
+        const census = await modules.collectDurableOwnedAudioBufferIds();
+        expect(census.ids).toEqual(['named-layer', 'live-layer']);
+        expect(census.isCurrent()).toBe(true);
+        crdt.mutateCrdtDoc({
+            id: crdt.DOC_PREFIX_ROOT,
+            changeFn: (root) => {
+                root.loopStation = { slots: [] };
+            },
+        });
+        expect(census.isCurrent()).toBe(false);
+        await expect(collectOwnedIds()).resolves.toEqual(['named-layer']);
+    });
+
     it('invalidates the local census when a pending track projection changes before its CRDT flush', async () => {
         const census = await modules.collectDurableOwnedAudioBufferIds();
         expect(census.isCurrent()).toBe(true);

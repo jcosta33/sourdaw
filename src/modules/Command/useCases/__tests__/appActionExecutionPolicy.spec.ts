@@ -106,6 +106,7 @@ describe('app action execution policy', () => {
                 'disableTrack',
                 'duplicateClip',
                 'duplicateClipToNextBar',
+                'editLoopStationSlot',
                 'enableMpe',
                 'extractGroove',
                 'fitClipToBeats',
