@@ -340,6 +340,15 @@ test('loop WAV carries the visible stepped Gain lane and excludes seam markers f
             }
             expect(error, `${label}, channel ${channel}`).toBeLessThan(0.000003);
         }
+        // The closing 3 ms ramp spans 144 frames; allow one frame of ramp amplitude plus PCM rounding.
+        for (const [label, frame, fadeGain] of [
+            ['closing ramp quarter elapsed', 95_892, 0.75],
+            ['closing ramp three quarters elapsed', 95_964, 0.25],
+        ] as const) {
+            const unfaded = control.sample(frame + 24_000, channel) * 0.25;
+            const error = Math.abs(bounded.sample(frame, channel) - unfaded * fadeGain);
+            expect(error, `${label}, channel ${channel}`).toBeLessThan(Math.abs(unfaded) / 144 + 0.000003);
+        }
         let tailPeak = 0;
         for (let frame = 96_000; frame < bounded.frames; frame++) {
             tailPeak = Math.max(tailPeak, Math.abs(bounded.sample(frame, channel)));
