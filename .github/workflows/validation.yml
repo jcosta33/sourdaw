@@ -743,17 +743,19 @@ jobs:
           PR_LINT_PLAN: ${{ inputs.lint }}
         run: node scripts/prLintScope.ts
 
-  # Required affected-unit execution: this job validates the sealed affected-unit plan and, for
-  # outcome=affected, runs only the selected v1 unit specs; a failure fails validation-gate/Gate.
-  # not-applicable runs no tests. full runs no tests and states explicitly that Nightly covers the
-  # complete unit suite; error fails closed. No full suite is launched here; Nightly owns the
-  # complete unit suite and coverage.
+  # Required affected-unit execution: this job validates the sealed affected-unit plan and runs
+  # only the selected v1 unit specs for outcome=affected or partial; a failure fails the Gate.
+  # full and not-applicable skip the runner, and the validation gate records that Nightly owns
+  # the complete unit suite or that no v1 specs are affected. error fails closed. No full suite
+  # is launched here; Nightly owns the complete unit suite and coverage.
   affected-unit:
     name: Affected unit tests
     needs: decide
     if: needs.decide.outputs.web == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    outputs:
+      outcome: ${{ steps.plan.outputs.outcome }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -798,7 +800,8 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Run selected affected unit specs or record Nightly coverage
+      - name: Run selected affected unit specs
+        if: steps.plan.outputs.outcome == 'affected' || steps.plan.outputs.outcome == 'partial'
         timeout-minutes: 16
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -1364,7 +1367,35 @@ jobs:
             (.decide.outputs | [.rust, .e2e, .web, .code, .tooling, .wasm] | all(. == "true" or . == "false")) and
             .lint.result == selected(.decide.outputs.code) and
             .["affected-unit"].result == selected(.decide.outputs.web) and
+            (if .decide.outputs.web == "true"
+             then
+               (.["affected-unit"].outputs.outcome? // "") as $outcome |
+               ($outcome == "affected" or $outcome == "partial" or $outcome == "full" or $outcome == "not-applicable")
+             else
+               (.["affected-unit"].outputs.outcome? // "") == ""
+             end) and
             .rust.result == selected(.decide.outputs.rust) and
             .["wasm-freshness"].result == selected(.decide.outputs.wasm) and
             .["dependency-review"].result == selected($pr) and
             .["pr-secrets"].result == selected($pr)'
+          AFFECTED_UNIT_OUTCOME="$(printf '%s' "$RESULTS" | jq -r '.["affected-unit"].outputs.outcome? // ""')"
+          case "$AFFECTED_UNIT_OUTCOME" in
+            full)
+              echo "Affected unit tests: full suite required; Nightly owns the complete unit suite."
+              if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+                printf '### Affected unit tests\n\n**Full suite required.** The PR CI selector did not run affected unit specs; Nightly owns the complete unit suite.\n' >> "$GITHUB_STEP_SUMMARY"
+              fi
+              ;;
+            not-applicable)
+              echo "Affected unit tests: not applicable; no v1 unit specs are affected."
+              if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+                printf '### Affected unit tests\n\n**Not applicable.** No v1 unit specs are affected; no affected unit tests ran.\n' >> "$GITHUB_STEP_SUMMARY"
+              fi
+              ;;
+            affected|partial|"")
+              ;;
+            *)
+              echo "Unexpected affected-unit outcome: $AFFECTED_UNIT_OUTCOME" >&2
+              exit 1
+              ;;
+          esac

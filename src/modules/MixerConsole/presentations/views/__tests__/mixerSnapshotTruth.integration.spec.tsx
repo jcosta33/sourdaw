@@ -21,6 +21,7 @@ import * as history from '#/modules/Command/stores';
 import * as command from '#/modules/Command/useCases';
 import * as crdt from '#/modules/CrdtDocument/useCases';
 
+import { MixerDockActions } from '../MixerDockActions';
 import { MixerPanel } from '../MixerPanel';
 
 const runtime = { arrangement, stores, crdt, command, history };
@@ -110,11 +111,16 @@ describe('mounted mixer snapshot project truth and history', () => {
     it('recalls saved mix through transactional Undo and Redo while retaining unmatched tracks and later clip edits', async () => {
         render(
             <TooltipProvider>
+                <MixerDockActions />
                 <MixerPanel />
             </TooltipProvider>
         );
+        const openMenu = (): void => {
+            fireEvent.pointerDown(screen.getByRole('button', { name: 'Mixer options' }), { pointerId: 1 });
+        };
         const saved = mix();
-        await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save mixer snapshot' })));
+        openMenu();
+        await act(async () => fireEvent.click(screen.getByRole('menuitem', { name: 'Save Snapshot' })));
         expect(runtime.arrangement.getMixerSnapshots()).toHaveLength(1);
 
         await act(async () => {
@@ -151,9 +157,10 @@ describe('mounted mixer snapshot project truth and history', () => {
         const liveMute = vi.spyOn(readAudioEngine(), 'setTrackMute');
         const liveSoloGate = vi.spyOn(readAudioEngine(), 'setTrackSoloGate');
         expectAuthority();
-        fireEvent.click(screen.getByRole('button', { name: 'Recall mixer snapshot' }));
-        await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Snapshot 1' })));
-        expect(screen.queryByRole('button', { name: 'Snapshot 1' })).not.toBeInTheDocument();
+        openMenu();
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Recall Snapshot' }));
+        await act(async () => fireEvent.click(screen.getByRole('menuitem', { name: 'Snapshot 1' })));
+        expect(screen.queryByRole('menuitem', { name: 'Snapshot 1' })).not.toBeInTheDocument();
         expect(mix()).toEqual([...saved, beforeRecall[2]]);
         expect(liveGain).toHaveBeenCalledWith('snapshot-a', 0.25);
         expect(livePan).toHaveBeenCalledWith('snapshot-a', -30);
@@ -223,14 +230,19 @@ describe('mounted mixer snapshot project truth and history', () => {
         async ({ soloMode, beforeRecallSoloed, recalledGain }) => {
             render(
                 <TooltipProvider>
+                    <MixerDockActions />
                     <MixerPanel />
                 </TooltipProvider>
             );
+            const openMenu = (): void => {
+                fireEvent.pointerDown(screen.getByRole('button', { name: 'Mixer options' }), { pointerId: 1 });
+            };
             const rootIdentity = runtime.crdt.captureProjectRootIdentity();
             expect(runtime.stores.soloModeStore.value?.soloMode).toBe('sip');
 
             const savedMix = mix();
-            await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save mixer snapshot' })));
+            openMenu();
+            await act(async () => fireEvent.click(screen.getByRole('menuitem', { name: 'Save Snapshot' })));
             const [snapshot] = runtime.arrangement.getMixerSnapshots();
             if (!snapshot) {
                 throw new Error('Expected the mounted Mixer to save a snapshot');
@@ -298,8 +310,9 @@ describe('mounted mixer snapshot project truth and history', () => {
                 expect(observeLiveControls()).toEqual({ gain: 0.375, pan: 20 });
                 runtime.arrangement.setSoloMode(soloMode);
 
-                fireEvent.click(screen.getByRole('button', { name: 'Recall mixer snapshot' }));
-                await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Snapshot 1' })));
+                openMenu();
+                fireEvent.click(screen.getByRole('menuitem', { name: 'Recall Snapshot' }));
+                await act(async () => fireEvent.click(screen.getByRole('menuitem', { name: 'Snapshot 1' })));
                 const recall = observeLiveControls();
                 expect(mix()).toEqual(savedMix);
                 expectAuthority();
