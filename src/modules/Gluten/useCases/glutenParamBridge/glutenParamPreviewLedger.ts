@@ -4,7 +4,6 @@ import { GLUTEN_PARAM_IDS } from '../../models/GlutenParamIds';
 import { type GlutenPatch } from '../../models/GlutenPatch';
 import { setGlutenParam } from '../../stores/glutenStore';
 
-import { createFlushHandlers } from './createFlushHandlers';
 import { glutenParamPreviewLedgerHelpers as previewHelpers } from './glutenParamPreviewLedgerHelpers';
 import {
     type GestureSource,
@@ -19,8 +18,6 @@ import {
 import { bridgeDeps, type GlutenBatchEntry, paramBatcher } from './helpers';
 import { type GlutenLinkedParamId } from './isGlutenParamId';
 import { type GlutenPreviewOwner, restingGlutenValue } from './restingGlutenValue';
-
-const { previewParam } = createFlushHandlers(bridgeDeps);
 
 type GlutenPatchKey = keyof GlutenPatch;
 type GlutenPatchValue = GlutenPatch[GlutenPatchKey];
@@ -90,8 +87,11 @@ function currentNavigationRevision(): number {
     return undoNavigationStore.value?.revision ?? 0;
 }
 
-function previewSingle(deviceId: string, paramId: GlutenPatchKey, engine: number): void {
-    previewParam(parameterKey(deviceId, paramId), { deviceId, key: paramId, value: engine });
+function previewSingle(owner: GlutenPreviewOwner | undefined, paramId: GlutenPatchKey, engine: number): void {
+    if (owner === undefined || restingGlutenValue(owner.deviceId, paramId, owner) === undefined) {
+        return;
+    }
+    bridgeDeps.updateDeviceParam(owner.trackId, owner.deviceId, paramId, engine);
 }
 
 function setPanelValue(deviceId: string, paramId: GlutenPatchKey, panel: GlutenPatchValue): void {
@@ -358,7 +358,7 @@ function reconcilePreviewDecision(deviceId: string, paramId: GlutenPatchKey, fal
         return;
     }
     setPanelValue(deviceId, paramId, preview.panel);
-    previewSingle(deviceId, paramId, preview.engine);
+    previewSingle(latest?.owner, paramId, preview.engine);
 }
 
 function reapplyNewerPreviews(deviceId: string, moves: readonly GlutenCommitMove[]): void {
@@ -569,7 +569,7 @@ function scheduleTransientPreview(input: {
     paramBatcher.schedule(parameterKey(input.deviceId, input.key), input.entry, () => {
         for (const move of scheduled) {
             if (scheduledMoveIsCurrent(input.deviceId, move)) {
-                previewSingle(input.deviceId, move.paramId, move.engine);
+                previewSingle(move.owner, move.paramId, move.engine);
             }
         }
     });
