@@ -1,134 +1,109 @@
-//! Custom waveshaper with Bezier transfer function for Bacteria.
+//! Custom waveshaper for Bacteria: a drawn transfer function f(x).
 //!
-//! Users draw a transfer function f(x) using cubic Bezier segments.
-//! The curve is evaluated in real-time using the Bernstein basis
-//! with C1 continuity preservation.
+//! The curve is one cubic Bezier from (-1, -1) to (1, 1) with two movable
+//! handles. Keeping both handle x values inside -1..1 keeps x non-decreasing
+//! along the curve, so it is a function of its input.
 
-/// A single cubic Bezier segment of the transfer function.
-#[derive(Clone)]
-pub struct BezierSegment {
-    pub p0: (f32, f32), // Start point
-    pub p1: (f32, f32), // Control point 1
-    pub p2: (f32, f32), // Control point 2
-    pub p3: (f32, f32), // End point
+/// Entries in the lookup table spanning inputs -1..1.
+const LUT_SIZE: usize = 1024;
+
+/// Points walked along the curve to fill the table.
+const CURVE_STEPS: usize = 1024;
+
+/// One of the four numbers that place the curve's two handles.
+#[derive(Clone, Copy)]
+pub enum HandleCoordinate {
+    X1,
+    Y1,
+    X2,
+    Y2,
 }
 
-impl BezierSegment {
-    /// Evaluate the curve at parameter t ∈ [0, 1].
-    /// P(t) = (1-t)³P₀ + 3(1-t)²tP₁ + 3(1-t)t²P₂ + t³P₃
-    fn evaluate(&self, t: f32) -> (f32, f32) {
-        let t2 = t * t;
-        let t3 = t2 * t;
-        let mt = 1.0 - t;
-        let mt2 = mt * mt;
-        let mt3 = mt2 * mt;
-
-        let x = mt3 * self.p0.0
-            + 3.0 * mt2 * t * self.p1.0
-            + 3.0 * mt * t2 * self.p2.0
-            + t3 * self.p3.0;
-        let y = mt3 * self.p0.1
-            + 3.0 * mt2 * t * self.p1.1
-            + 3.0 * mt * t2 * self.p2.1
-            + t3 * self.p3.1;
-        (x, y)
-    }
-}
-
-/// Custom waveshaper using piecewise cubic Bezier transfer function.
 pub struct CustomWaveshaper {
-    segments: Vec<BezierSegment>,
-    /// Pre-computed lookup table for fast evaluation (1024 entries for [-1, 1]).
+    /// `[x1, y1, x2, y2]`, each within -1..1.
+    handles: [f32; 4],
     lut: Vec<f32>,
-    lut_size: usize,
+    /// The curve's level at input 0, taken off every output so that silence in
+    /// stays exactly silent.
+    rest_level: f32,
     lut_dirty: bool,
 }
 
 impl CustomWaveshaper {
     pub fn new() -> Self {
-        // Default: identity transfer function (y = x)
-        let segments = vec![BezierSegment {
-            p0: (-1.0, -1.0),
-            p1: (-0.33, -0.33),
-            p2: (0.33, 0.33),
-            p3: (1.0, 1.0),
-        }];
-
-        let mut ws = Self {
-            segments,
-            lut: vec![0.0; 1024],
-            lut_size: 1024,
+        let mut waveshaper = Self {
+            handles: [-0.33, -0.33, 0.33, 0.33],
+            lut: vec![0.0; LUT_SIZE],
+            rest_level: 0.0,
             lut_dirty: true,
         };
-        ws.rebuild_lut();
-        ws
+        waveshaper.rebuild_lut();
+        waveshaper
     }
 
-    /// Set the transfer function from a flat array of control points.
-    /// Format: [p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y, ...]
-    /// Each 8 floats define one Bezier segment.
-    pub fn set_curve(&mut self, points: &[f32]) {
-        self.segments.clear();
-        let mut i = 0;
-        while i + 7 < points.len() {
-            self.segments.push(BezierSegment {
-                p0: (points[i], points[i + 1]),
-                p1: (points[i + 2], points[i + 3]),
-                p2: (points[i + 4], points[i + 5]),
-                p3: (points[i + 6], points[i + 7]),
-            });
-            i += 8;
+    /// Move one handle coordinate, clamped to -1..1. A non-finite value is
+    /// ignored.
+    pub fn set_handle(&mut self, coordinate: HandleCoordinate, value: f32) {
+        if !value.is_finite() {
+            return;
         }
-        if self.segments.is_empty() {
-            // Fallback: identity
-            self.segments.push(BezierSegment {
-                p0: (-1.0, -1.0),
-                p1: (-0.33, -0.33),
-                p2: (0.33, 0.33),
-                p3: (1.0, 1.0),
-            });
+
+        let value = value.clamp(-1.0, 1.0);
+        let slot = &mut self.handles[coordinate as usize];
+        if *slot != value {
+            *slot = value;
+            self.lut_dirty = true;
         }
-        self.lut_dirty = true;
     }
 
-    /// Rebuild the lookup table from current Bezier segments.
+    fn point_at(&self, t: f32) -> (f32, f32) {
+        let [x1, y1, x2, y2] = self.handles;
+        let mt = 1.0 - t;
+        let start = mt * mt * mt;
+        let first = 3.0 * mt * mt * t;
+        let second = 3.0 * mt * t * t;
+        let end = t * t * t;
+
+        (
+            first * x1 + second * x2 + end - start,
+            first * y1 + second * y2 + end - start,
+        )
+    }
+
+    /// Fill the table in one pass along the curve. Runs on the audio thread, so
+    /// it must not allocate.
     fn rebuild_lut(&mut self) {
-        // Sample each segment across its x range and interpolate into LUT
-        // First, collect all (x, y) pairs by evaluating each segment densely
-        let mut samples: Vec<(f32, f32)> = Vec::with_capacity(256);
-        for seg in &self.segments {
-            for step in 0..64 {
-                let t = step as f32 / 63.0;
-                let (x, y) = seg.evaluate(t);
-                samples.push((x, y));
-            }
-        }
+        let mut step = 0;
+        let mut previous = (-1.0, -1.0);
+        let mut next = previous;
 
-        // Sort by x
-        samples.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
-
-        // Interpolate into LUT
-        for i in 0..self.lut_size {
-            let x = -1.0 + 2.0 * (i as f32) / (self.lut_size - 1) as f32;
-
-            // Find surrounding samples
-            let mut y = x; // default: identity
-            for w in samples.windows(2) {
-                if x >= w[0].0 && x <= w[1].0 {
-                    let t = if (w[1].0 - w[0].0).abs() > 1e-6 {
-                        (x - w[0].0) / (w[1].0 - w[0].0)
-                    } else {
-                        0.5
-                    };
-                    y = w[0].1 + t * (w[1].1 - w[0].1);
-                    break;
-                }
+        for index in 0..LUT_SIZE {
+            let x = -1.0 + 2.0 * index as f32 / (LUT_SIZE - 1) as f32;
+            while next.0 < x && step < CURVE_STEPS {
+                step += 1;
+                previous = next;
+                next = self.point_at(step as f32 / CURVE_STEPS as f32);
             }
 
-            self.lut[i] = y.clamp(-1.5, 1.5);
+            let span = next.0 - previous.0;
+            self.lut[index] = if span > 0.0 {
+                previous.1 + (x - previous.0) / span * (next.1 - previous.1)
+            } else {
+                next.1
+            };
         }
 
+        self.rest_level = self.lookup(0.0);
         self.lut_dirty = false;
+    }
+
+    fn lookup(&self, input: f32) -> f32 {
+        let x = input.clamp(-1.0, 1.0);
+        let position = (x + 1.0) * 0.5 * (LUT_SIZE - 1) as f32;
+        let lower = (position as usize).min(LUT_SIZE - 2);
+        let fraction = position - lower as f32;
+
+        self.lut[lower] * (1.0 - fraction) + self.lut[lower + 1] * fraction
     }
 
     /// Process a single sample through the transfer function.
@@ -137,18 +112,7 @@ impl CustomWaveshaper {
             self.rebuild_lut();
         }
 
-        // LUT lookup with linear interpolation
-        let x = input.clamp(-1.0, 1.0);
-        let idx_f = (x + 1.0) * 0.5 * (self.lut_size - 1) as f32;
-        let i0 = (idx_f as usize).min(self.lut_size - 2);
-        let i1 = i0 + 1;
-        let frac = idx_f - i0 as f32;
-
-        self.lut[i0] * (1.0 - frac) + self.lut[i1] * frac
-    }
-
-    pub fn reset(&mut self) {
-        // LUT persists — no state to reset
+        self.lookup(input) - self.rest_level
     }
 }
 

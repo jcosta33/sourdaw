@@ -8,7 +8,6 @@ use super::super::hilbert::HilbertShifter;
 use super::super::lofi::LofiProcessor;
 use super::super::params::SmoothedParam;
 use super::super::stft::StftProcessor;
-use super::super::waveshaper::CustomWaveshaper;
 use super::alignment::AlignmentDelay;
 use super::alignment::ALIGNMENT_RING_LEN;
 use super::modulation::BandModOffsets;
@@ -22,7 +21,6 @@ mod tests;
 pub(super) struct BandChain {
     // DSP processors
     distortion: DistortionProcessor,
-    waveshaper: CustomWaveshaper,
     filter_l: SvfFilter,
     filter_r: SvfFilter,
     chorus: ChorusFlanger,
@@ -67,7 +65,6 @@ impl BandChain {
     pub(super) fn new(sample_rate: f32) -> Self {
         Self {
             distortion: DistortionProcessor::new(),
-            waveshaper: CustomWaveshaper::new(),
             filter_l: SvfFilter::new(sample_rate),
             filter_r: SvfFilter::new(sample_rate),
             chorus: ChorusFlanger::new(sample_rate),
@@ -399,7 +396,6 @@ impl BandChain {
     /// value glides to its target in its usual few milliseconds.
     pub(super) fn reset(&mut self) {
         self.distortion.reset();
-        self.waveshaper.reset();
         self.filter_l.reset();
         self.filter_r.reset();
         self.chorus.reset();
