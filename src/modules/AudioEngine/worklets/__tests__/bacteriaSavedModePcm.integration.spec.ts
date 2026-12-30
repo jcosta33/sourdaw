@@ -16,7 +16,7 @@ import { audioBufferCache } from '#/modules/AudioEngine/stores';
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import { applyImportedProjectData, buildProjectData } from '#/modules/Project/useCases';
 
-import { readAudioEngine, renderTrackSubgraphOffline } from '../../useCases';
+import { readAudioEngine, renderOffline } from '../../useCases';
 
 const RATE = 48_000;
 const FRAMES = 24_000;
@@ -133,17 +133,13 @@ describe('Bacteria saved crossover audio', () => {
             const rendered: Float32Array[] = [];
             for (const track of tracks) {
                 const warnings: string[] = [];
-                const buffer = await renderTrackSubgraphOffline({
-                    targetTrackId: track.id,
-                    renderTracks: [track],
-                    startBeat: 0,
-                    endBeat: 1,
+                setTrackStoreState({ ...defaultTrackState, tracks: [track] });
+                const buffer = await renderOffline({
+                    durationBeats: 1,
+                    sampleRate: RATE,
                     onWarning: (warning) => warnings.push(warning),
                 });
                 expect(warnings).toEqual([]);
-                if (!buffer) {
-                    throw new Error('Offline render returned no buffer');
-                }
                 const channel = buffer.getChannelData(0);
                 expect(channel.every(Number.isFinite)).toBe(true);
                 rendered.push(channel);
@@ -157,6 +153,7 @@ describe('Bacteria saved crossover audio', () => {
             expect(difference(lr4Legacy, lr4Corrected)).toBeLessThan(1e-8);
             expect(difference(linearLegacy, linearCorrected)).toBeGreaterThan(0.01);
         } finally {
+            setTrackStoreState({ ...defaultTrackState, tracks });
             engine.resetGraph();
             audioBufferCache.clear();
         }
