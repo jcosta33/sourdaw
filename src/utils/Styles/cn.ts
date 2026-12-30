@@ -46,7 +46,6 @@ const mergeClasses = extendTailwindMerge<'token-font-size'>({
                         'value',
                         'body',
                         'heading',
-                        'subheading',
                     ],
                 },
             ],

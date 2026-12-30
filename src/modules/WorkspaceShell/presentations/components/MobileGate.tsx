@@ -46,11 +46,7 @@ export const MobileGate = ({ children }: MobileGateProps): ReactElement => {
                 <Stack align="center" shrink={false} className="m-auto w-full max-w-[340px] text-center">
                     <SourdawLogo className="size-28" paused />
                     <h1 className="mt-4.5 text-heading leading-[30px] text-text-primary">Sourdaw</h1>
-                    <p className="mt-1 text-xs leading-[15px] text-text-tertiary">Desktop DAW</p>
-                    <p className="mt-4 text-subheading leading-5 text-text-primary">
-                        This dough needs more room to rise.
-                    </p>
-                    <p className="mt-1.5 text-[13px] leading-[19px] text-pretty text-text-secondary">
+                    <p className="mt-4 text-[13px] leading-[19px] text-pretty text-text-secondary">
                         Sourdaw is crafted for desktop or tablet. Open it on a larger screen to start baking your next
                         track.
                     </p>

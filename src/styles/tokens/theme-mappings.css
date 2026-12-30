@@ -92,8 +92,6 @@
     --text-body: 0.75rem;
     /* The title of a screen that stands in for the app: the name being opened, or what went wrong. */
     --text-heading: 1.4375rem;
-    /* The one line such a screen is there to say, under its title. */
-    --text-subheading: 0.9375rem;
 
     /* Each size carries the weight for its on-screen size (`--text-<name>--font-weight`), so a utility
        of that size sets it. The default Tailwind steps are listed too, since a size's weight is set here. */
@@ -107,7 +105,6 @@
     --text-value--font-weight: var(--weight-small);
     --text-body--font-weight: var(--weight-small);
     --text-heading--font-weight: var(--weight-large);
-    --text-subheading--font-weight: var(--weight-medium);
     --text-xs--font-weight: var(--weight-small);
     --text-sm--font-weight: var(--weight-medium);
     --text-base--font-weight: var(--weight-medium);

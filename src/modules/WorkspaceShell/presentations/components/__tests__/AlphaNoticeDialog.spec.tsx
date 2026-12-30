@@ -5,10 +5,10 @@ import { expectExternalProjectLink } from '../../__tests__/expectExternalProject
 import { AlphaNoticeDialog } from '../AlphaNoticeDialog';
 
 describe('AlphaNoticeDialog', () => {
-    it('should render welcome content when open', () => {
+    it('should render the notice when open', () => {
         const onOpenChange = vi.fn();
         render(<AlphaNoticeDialog open onOpenChange={onOpenChange} />);
-        expect(screen.getByText(/Welcome to the/)).toBeInTheDocument();
+        expect(screen.getByRole('dialog', { name: 'Alpha notice' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: /Let me cook/ })).toBeInTheDocument();
     });
 
@@ -56,15 +56,17 @@ describe('AlphaNoticeDialog', () => {
         }
 
         expect(screen.getByRole('button', { name: /Let me cook/ })).toHaveAttribute('data-variant', 'primary');
-        expect(screen.getByRole('heading', { name: /Welcome to the Test Kitchen/ })).toHaveClass('text-text-primary');
+        expect(screen.getByText(/Alpha Version/)).toHaveClass('text-text-tertiary');
         expect(screen.getByText(/This app is in early alpha/)).toHaveClass('text-text-secondary');
     });
 
-    it('names and describes the dialog with its title and body text', () => {
+    it('names the dialog for screen readers only and describes it with the body text', () => {
         render(<AlphaNoticeDialog open onOpenChange={vi.fn()} />);
 
-        const dialog = screen.getByRole('dialog', { name: 'Welcome to the Test Kitchen' });
+        const dialog = screen.getByRole('dialog', { name: 'Alpha notice' });
         expect(dialog).toHaveAccessibleDescription(/This app is in early alpha/);
+        expect(screen.getByRole('heading', { name: 'Alpha notice' })).toHaveClass('sr-only');
+        expect(screen.queryByText(/Test Kitchen/)).not.toBeInTheDocument();
     });
 
     it('offers one button, the dismiss key, and no corner close', () => {
