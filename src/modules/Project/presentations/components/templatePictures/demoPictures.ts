@@ -109,7 +109,11 @@ const GLASS_LANES: readonly TemplatePictureLane[] = [
 const AMBER_LANES: readonly TemplatePictureLane[] = [
     hit('Toaster Kick', [0, 1.66, 2.58, 4, 5.66, 6.58], { width: 3 }),
     hit('Toaster Snare', [1.04, 3.04, 5.04, 7.04], { width: 3 }),
-    hit('Toaster Closed HH', every(0.5).map((beat, index) => beat + (index % 2) * 0.1), { opacity: 0.55 }),
+    hit(
+        'Toaster Closed HH',
+        every(0.5).map((beat, index) => beat + (index % 2) * 0.1),
+        { opacity: 0.55 }
+    ),
     hit('Toaster Open HH', [3.66, 7.33, 7.66], { opacity: 0.45 }),
     notes(
         'Warm Sub Bass',
