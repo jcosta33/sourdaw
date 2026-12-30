@@ -104,14 +104,15 @@ export const PreferencesIndex = ({ items, current, onSelect }: PreferencesIndexP
             <SectionRows items={items} current={current} onSelect={onSelect} />
             <SectionSelect items={items} current={current} onSelect={onSelect} />
 
-            <p className="mt-auto shrink-0 px-2 pt-3 pb-1.5 text-caption leading-[15px] text-text-tertiary @max-[640px]:hidden">
-                Changes apply at once.
-            </p>
             <Button
                 variant="bare"
                 size="bare"
                 type="button"
-                className={cn(ROW_CLASS_NAME, IDLE_ROW_CLASS_NAME, '@max-[640px]:ml-auto @max-[640px]:w-auto')}
+                className={cn(
+                    ROW_CLASS_NAME,
+                    IDLE_ROW_CLASS_NAME,
+                    'mt-auto @max-[640px]:mt-0 @max-[640px]:ml-auto @max-[640px]:w-auto'
+                )}
                 onClick={() => setAskingToReset(true)}
             >
                 Reset Defaults

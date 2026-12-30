@@ -23,10 +23,7 @@ export const PreferencesPage = ({ title, actions, children }: PreferencesPagePro
             {actions ? <div className="shrink-0">{actions}</div> : null}
         </Row>
 
-        <DawDialogBody
-            scrollable
-            className="mb-4 min-h-0 flex-1 gap-5 px-8 pt-0 pb-3 @max-[640px]:px-4 [&>*]:shrink-0"
-        >
+        <DawDialogBody scrollable className="mb-4 min-h-0 flex-1 gap-5 px-8 pt-0 pb-3 @max-[640px]:px-4 [&>*]:shrink-0">
             {children}
         </DawDialogBody>
     </Stack>
