@@ -563,6 +563,28 @@ describe('Explain reaches the shared answer kernel', () => {
         }
     );
 
+    it('grounds browser audio processing profile navigation through Explain', async () => {
+        await selectHostedFixture();
+        const profileAnswer =
+            'In the browser, use Preferences → Performance → Audio Processing Profile. Takes effect after reloading Sourdaw.';
+        script([[{ ...answer, arguments: { answer: profileAnswer, receiptIds: [] } }]]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage('Where can I change the browser audio processing profile?', { mode: 'explain' });
+        } finally {
+            verifyProject();
+        }
+
+        expect(agentRunStore.value?.runs[0]?.phase).toBe('completed');
+        expect(chatStore.value?.messages.at(-1)?.content).toBe(profileAnswer);
+        expect(boundary.cloud).toHaveBeenCalledTimes(1);
+        const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
+        expect(systemPrompt).toEqual(expect.any(String));
+        expect(systemPrompt).toContain('In the browser');
+        expect(systemPrompt).toContain('Preferences → Performance → Audio Processing Profile');
+        expect(systemPrompt).toContain('Takes effect after reloading Sourdaw');
+    });
+
     it.each([
         { mode: 'explain', fragments: ['The Prompt Bar is in the center of the top transport bar.'] },
         { mode: 'plan', fragments: ['command.batch.propose', 'When a supplied specialized workflow'] },
