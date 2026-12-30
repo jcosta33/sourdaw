@@ -1,6 +1,6 @@
 import { type ReactElement, useRef } from 'react';
 
-import { act, render } from '@testing-library/react';
+import { act, render, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
@@ -108,5 +108,23 @@ describe('useWaveformEditorRenderer fonts', () => {
         });
 
         expect(ctx.font).toContain('Later Sans');
+    });
+
+    it('repaints when the document theme changes', async () => {
+        Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 400 });
+        Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => 200 });
+        const ctx = document.createElement('canvas').getContext('2d');
+        if (!ctx) {
+            throw new Error('expected the 2d canvas stub');
+        }
+        const proto: { getContext: GetContext2d } = HTMLCanvasElement.prototype;
+        const paint = vi.spyOn(proto, 'getContext').mockReturnValue(ctx);
+        render(<WaveformHost />);
+        paint.mockClear();
+
+        document.documentElement.classList.add('light');
+
+        await waitFor(() => expect(paint).toHaveBeenCalled());
+        document.documentElement.classList.remove('light');
     });
 });

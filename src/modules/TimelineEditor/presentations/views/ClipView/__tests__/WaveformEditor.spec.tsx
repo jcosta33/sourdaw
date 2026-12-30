@@ -1565,6 +1565,29 @@ describe('WaveformEditor', () => {
         expect(screen.queryByText('Drop an audio file here')).not.toBeInTheDocument();
     });
 
+    it('takes a file over the level rail and grounds the sentence over the shown recording', () => {
+        stubCanvasContext();
+        sizeElements(400, 219);
+        showClipsInStore([audioClip()]);
+        vi.mocked(getCachedAudioBuffer).mockReturnValue(audioBufferOfSeconds(2));
+        render(<WaveformEditor {...defaultProps} />);
+
+        fireEvent.dragOver(screen.getByText('Gain'));
+
+        expect(screen.getByText('Drop an audio file here')).toHaveClass('bg-surface-overlay');
+    });
+
+    it('keeps the level rail as tall as the canvas viewport', () => {
+        stubCanvasContext();
+        sizeElements(400, 219);
+        showClipsInStore([audioClip()]);
+
+        render(<WaveformEditor {...defaultProps} />);
+
+        const rail = screen.getByText('Gain').parentElement?.parentElement;
+        expect(rail).toHaveStyle({ height: '219px' });
+    });
+
     it('should dismiss the context menu when clicking outside of it', () => {
         render(<WaveformEditor {...defaultProps} />);
         fireEvent.contextMenu(screen.getByLabelText('Waveform editor'), { clientX: 32, clientY: 48 });
