@@ -12,7 +12,9 @@ use crate::predelay_transition::PredelayTransition;
 // followed by an amplifier's tone stack, and every spring emulation puts its
 // filters after the tank for the same reason. Shared with the plate and the
 // FDN so Hi Cut, Lo Cut and Width mean one thing across the Dutch Oven.
-use crate::decay_eq::{one_pole_magnitude, DecayRateEq, MAX_MULTIPLIER, MIN_MULTIPLIER, NUM_PROBES};
+use crate::decay_eq::{
+    one_pole_magnitude, DecayRateEq, MAX_MULTIPLIER, MIN_MULTIPLIER, NUM_PROBES,
+};
 use crate::output_stage::OutputStage;
 
 const DRIP_ATTACK_SECONDS: f32 = 0.00015;

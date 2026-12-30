@@ -245,8 +245,6 @@ fn soft_saturate(x: f32, saturation_type: u8) -> f32 {
             let clamped = x.clamp(-1.5, 1.5);
             clamped - clamped * clamped * clamped / 3.0
         }
-        _ => {
-            x.clamp(-1.0, 1.0)
-        }
+        _ => x.clamp(-1.0, 1.0),
     }
 }
