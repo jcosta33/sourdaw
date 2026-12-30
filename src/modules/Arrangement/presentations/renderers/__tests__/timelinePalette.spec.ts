@@ -693,13 +693,24 @@ function expectDeepTakeReadable(
     palette: TimelinePalette,
     trackColor: string,
     stack: readonly string[]
-): { outlines: number; names: number } {
+): {
+    outlinesRead: boolean;
+    outlinesReadUnderComp: boolean;
+    minNameContrast: number;
+    minNameContrastUnderComp: number;
+    outlineChecks: number;
+    nameChecks: number;
+} {
     const boxes = stackBoxes(palette, stack);
     const lanes = [palette.lane.rgba, palette.folderRow.rgba, palette.folderLane.rgba];
     const laneBox = groundBox(lanes);
     const names = [...stackNameFrontier(palette, stack), ...lanes];
     const comp = (color: Rgba): Rgba => over(palette.comp.rgba, COMP_REGION_ALPHA, color);
     const name = palette[TAKE_NAME_INK].rgba;
+    let outlinesRead = true;
+    let outlinesReadUnderComp = true;
+    let minNameContrast = Number.POSITIVE_INFINITY;
+    let minNameContrastUnderComp = Number.POSITIVE_INFINITY;
     let outlineChecks = 0;
     let nameChecks = 0;
 
@@ -719,21 +730,36 @@ function expectDeepTakeReadable(
         }
         const label = chosen ? 'chosen' : 'other';
 
-        expect(readsBox(lineGrounds, take.line.rgba), `${label} outline`).toBe(true);
-        expect(
-            readsBox(overBox(palette.comp.rgba, COMP_REGION_ALPHA, lineGrounds), comp(take.line.rgba)),
-            `${label} outline under comp`
-        ).toBe(true);
+        const plainOutlineReads = readsBox(lineGrounds, take.line.rgba);
+        const compOutlineReads = readsBox(
+            overBox(palette.comp.rgba, COMP_REGION_ALPHA, lineGrounds),
+            comp(take.line.rgba)
+        );
+        expect(plainOutlineReads, `${label} outline`).toBe(true);
+        expect(compOutlineReads, `${label} outline under comp`).toBe(true);
+        outlinesRead = outlinesRead && plainOutlineReads;
+        outlinesReadUnderComp = outlinesReadUnderComp && compOutlineReads;
         outlineChecks += 2;
 
         for (const ground of names) {
             const behind = over(take.fill.rgba, take.fillAlpha, ground);
-            expect(contrast(name, behind), `${label} name`).toBeGreaterThanOrEqual(4.5);
-            expect(contrast(name, comp(behind)), `${label} name under comp`).toBeGreaterThanOrEqual(4.5);
+            const plainContrast = contrast(name, behind);
+            const compContrast = contrast(name, comp(behind));
+            expect(plainContrast, `${label} name`).toBeGreaterThanOrEqual(4.5);
+            expect(compContrast, `${label} name under comp`).toBeGreaterThanOrEqual(4.5);
+            minNameContrast = Math.min(minNameContrast, plainContrast);
+            minNameContrastUnderComp = Math.min(minNameContrastUnderComp, compContrast);
             nameChecks += 2;
         }
     }
-    return { outlines: outlineChecks, names: nameChecks };
+    return {
+        outlinesRead,
+        outlinesReadUnderComp,
+        minNameContrast,
+        minNameContrastUnderComp,
+        outlineChecks,
+        nameChecks,
+    };
 }
 
 /**
@@ -1394,8 +1420,12 @@ describe.each(['dark', 'light'] as const)('deep overlapping take stacks in the %
         const palette = readTimelinePalette();
 
         const checked = expectDeepTakeReadable(palette, TRACK_COLOR_PALETTE[0], TRACK_COLOR_PALETTE.slice(0, depth));
-        expect(checked.outlines).toBeGreaterThan(0);
-        expect(checked.names).toBeGreaterThan(0);
+        expect(checked.outlinesRead).toBe(true);
+        expect(checked.outlinesReadUnderComp).toBe(true);
+        expect(checked.minNameContrast).toBeGreaterThanOrEqual(4.5);
+        expect(checked.minNameContrastUnderComp).toBeGreaterThanOrEqual(4.5);
+        expect(checked.outlineChecks).toBeGreaterThan(0);
+        expect(checked.nameChecks).toBeGreaterThan(0);
     });
 
     it('keeps every offered track at the name-only fill over 4-deep and 8-deep offered stacks', () => {
