@@ -46,6 +46,7 @@ import { loopSlotAudio } from '../loopSlotAudio';
 import { projectCommittedLoopSlots } from '../projectCommittedLoopSlots';
 import { publishCommittedLoopTake } from '../publishCommittedLoopTake';
 import { resetLoopStationForProject } from '../resetLoopStationForProject';
+import { toggleArm } from '../toggleArm';
 import { updateLoopSlot } from '../updateLoopSlot';
 
 const notifications = vi.hoisted(() => ({ notifyUser: vi.fn() }));
@@ -90,18 +91,21 @@ function savedLoops(): readonly CommittedLoopSlot[] {
 }
 
 /** Publishes a finished take the way a first pass and an overdub both do. */
-async function finishTake(...bufferIds: string[]): Promise<void> {
-    const slot = loopOf(...bufferIds);
+async function publishTake(slot: CommittedLoopSlot): Promise<void> {
     const publication: Parameters<typeof publishCommittedLoopTake>[0] = {
         slot,
         isCurrent: () => true,
-        install: () => updateLoopSlot(PAD.id, (current) => ({ ...current, ...slot, state: 'stopped' })),
+        install: () => updateLoopSlot(slot.id, (current) => ({ ...current, ...slot, state: 'stopped' })),
     };
-    const previous = committed()?.[0];
+    const previous = committed()?.find(({ id }) => id === slot.id);
     if (previous) {
         publication.previousBufferId = previous.audioBufferId;
     }
     await publishCommittedLoopTake(publication);
+}
+
+function finishTake(...bufferIds: string[]): Promise<void> {
+    return publishTake(loopOf(...bufferIds));
 }
 
 /** The handlers and replay contracts a boot registers. */
@@ -118,12 +122,39 @@ function reloadPage(): void {
     projectCommittedLoopSlots();
 }
 
-function pressUndoKey(): Promise<void> {
+function pressSlotKey(direction: 'undo' | 'redo'): Promise<void> {
     return executeUserAppAction(
-        { type: 'toggleLoopRecord', payload: { slotId: PAD.id, direction: 'undo' } },
+        { type: 'toggleLoopRecord', payload: { slotId: PAD.id, direction } },
         { skipMacroRecording: true }
     );
 }
+
+function pressUndoKey(): Promise<void> {
+    return pressSlotKey('undo');
+}
+
+/** The runtime an overdub leaves behind, which lets the slot's own keys swap the two mixes. */
+function holdOverdubRuntime(): void {
+    audio.buffers.set('take-1', audioBuffer());
+    audio.buffers.set('mix', audioBuffer());
+    loopSlotAudio.set(PAD.id, {
+        kind: 'loop',
+        bufferId: 'mix',
+        cacheHold: openCachedAudioBufferHold(),
+        playing: null,
+        history: {
+            bufferId: 'take-1',
+            cacheHold: openCachedAudioBufferHold(),
+            layers: loopOf('take-1').layers,
+            direction: 'undo',
+            root: captureProjectRootIdentity(),
+        },
+    });
+    updateLoopSlot(PAD.id, (current) => ({ ...current, overdubHistory: 'undo' }));
+}
+
+const REDO_HOLDS_TAKE =
+    'Redo still holds a recording. Use the app’s Redo to bring it back, or the app’s Undo to go further back.';
 
 function audioBuffer(): AudioBuffer {
     const data = new Float32Array(4);
@@ -278,22 +309,7 @@ describe('Loop Station takes in app history', () => {
     it('agrees with the slot’s Undo key on an overdub', async () => {
         await finishTake('take-1');
         await finishTake('take-1', 'mix');
-        audio.buffers.set('take-1', audioBuffer());
-        audio.buffers.set('mix', audioBuffer());
-        loopSlotAudio.set(PAD.id, {
-            kind: 'loop',
-            bufferId: 'mix',
-            cacheHold: openCachedAudioBufferHold(),
-            playing: null,
-            history: {
-                bufferId: 'take-1',
-                cacheHold: openCachedAudioBufferHold(),
-                layers: loopOf('take-1').layers,
-                direction: 'undo',
-                root: captureProjectRootIdentity(),
-            },
-        });
-        updateLoopSlot(PAD.id, (current) => ({ ...current, overdubHistory: 'undo' }));
+        holdOverdubRuntime();
 
         await pressUndoKey();
         expect(committed()).toEqual([loopOf('take-1')]);
@@ -304,6 +320,63 @@ describe('Loop Station takes in app history', () => {
         expect(committed()).toEqual([loopOf('take-1')]);
         await undo();
         expect(committed()).toEqual([]);
+    });
+
+    it('refuses the slot’s Undo key while Redo holds an overdub of that slot', async () => {
+        await finishTake('take-1');
+        await finishTake('take-1', 'mix');
+        await undo();
+
+        await pressUndoKey();
+
+        expect(committed()).toEqual([loopOf('take-1')]);
+        expect(notifications.notifyUser).toHaveBeenCalledWith(REDO_HOLDS_TAKE, 'warning');
+        await redo();
+        expect(committed()).toEqual([loopOf('take-1', 'mix')]);
+    });
+
+    it('refuses the slot’s Undo key while Redo holds another slot’s take', async () => {
+        const other = { ...PAD, id: 'slot-b', row: 1 };
+        const otherTake = { ...loopOf('take-b'), ...other };
+        await executeUserAppAction({ type: 'editLoopStationSlot', payload: { kind: 'create', pad: other } });
+        await finishTake('take-1');
+        await publishTake(otherTake);
+        await undo();
+
+        await pressUndoKey();
+
+        expect(committed()).toEqual([loopOf('take-1')]);
+        await redo();
+        expect(committed()).toEqual([loopOf('take-1'), otherTake]);
+    });
+
+    it('refuses the slot’s Redo key while Redo holds a take', async () => {
+        const other = { ...PAD, id: 'slot-b', row: 1 };
+        const otherTake = { ...loopOf('take-b'), ...other };
+        await executeUserAppAction({ type: 'editLoopStationSlot', payload: { kind: 'create', pad: other } });
+        await finishTake('take-1');
+        await finishTake('take-1', 'mix');
+        holdOverdubRuntime();
+        await pressUndoKey();
+        await publishTake(otherTake);
+        await undo();
+
+        await pressSlotKey('redo');
+
+        expect(committed()).toEqual([loopOf('take-1')]);
+        await redo();
+        expect(committed()).toEqual([loopOf('take-1'), otherTake]);
+    });
+
+    it('keeps the slot’s Undo key working while Redo holds only a step without a take', async () => {
+        await finishTake('take-1');
+        toggleArm();
+        await undo();
+
+        await pressUndoKey();
+
+        expect(committed()).toEqual([]);
+        expect(notifications.notifyUser).not.toHaveBeenCalled();
     });
 
     it('leaves a first pass that is still recording alone on app Undo and Redo', async () => {
