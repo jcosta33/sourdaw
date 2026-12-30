@@ -208,7 +208,7 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
     // ── Loading: progress indicator ─────────────────────────────────────────
     if (status.state === 'loading') {
         return (
-            <Row gap={1.5} title={status.text}>
+            <Row gap={1.5} shrink={false} title={status.text}>
                 <Loader2 className="size-3 shrink-0 animate-spin text-lit" aria-hidden="true" />
                 <span className="truncate text-[11px] text-lit tabular-nums">
                     {Math.round(status.progress * 100)}%

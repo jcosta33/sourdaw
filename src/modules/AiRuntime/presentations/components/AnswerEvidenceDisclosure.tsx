@@ -29,7 +29,7 @@ export const AnswerEvidenceDisclosure = ({ evidence }: AnswerEvidenceDisclosureP
                 onClick={() => setExpanded(!expanded)}
                 aria-expanded={expanded}
                 aria-controls={regionId}
-                className={`-ml-[3px] h-6 gap-[5px] text-[11px] leading-[14px] text-text-tertiary hover:text-text-secondary ${FORCED_EDGE_CLASS_NAME}`}
+                className={`-ml-1.5 h-6 gap-[5px] px-[3px] text-[11px] leading-[14px] text-text-tertiary hover:text-text-secondary ${FORCED_EDGE_CLASS_NAME} forced-colors:focus-visible:outline-solid`}
             >
                 {expanded ? <ChevronDown className="size-2.5" /> : <ChevronRight className="size-2.5" />}
                 <span>Evidence</span>
