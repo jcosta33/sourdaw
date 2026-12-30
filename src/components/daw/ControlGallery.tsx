@@ -14,6 +14,7 @@ import { DevicePanelGallery } from './ControlGalleryDevicePanel';
 import { GallerySection } from './ControlGallerySection';
 import { SidebarControlGallery } from './ControlGallerySidebar';
 import { SWATCHES } from './controlGallerySwatches';
+import { ValueReadoutGallery } from './ControlGalleryValueReadouts';
 import { DawCompactCheckbox } from './DawCompactCheckbox';
 import { DawDisplaySurface } from './DawDisplaySurface';
 import { DawKeySlot } from './DawKeySlot';
@@ -493,6 +494,7 @@ function ReadoutGallery(): ReactElement {
         <GallerySection title="Readout">
             <ValueField value={value} onChange={setValue} unit=" ms" label="Delay" />
             <ValueField value={3} onChange={() => {}} readOnly ariaLabel="Gallery read-only value" />
+            <ValueReadoutGallery />
             <MixerStripValue>-6.0 dB</MixerStripValue>
             <MixerStripValue size="sm">-12.0</MixerStripValue>
             {LED_TONES.map((tone) => (
