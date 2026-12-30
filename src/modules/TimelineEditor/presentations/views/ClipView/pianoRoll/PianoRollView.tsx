@@ -264,6 +264,8 @@ function PianoRollCanvasRegion({ surface }: { surface: PianoRollViewSurface }): 
                     if (!openingScroll.isOpeningScroll(event.currentTarget)) {
                         openingScroll.settle();
                     }
+                    // What lay under a resting pointer has moved on; its next move points again.
+                    surface.pointed.set(null);
                     const sl = event.currentTarget.scrollLeft;
                     props.onScrollChange?.(sl);
                     if (expressionScrollRef.current) {

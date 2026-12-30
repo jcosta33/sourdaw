@@ -249,6 +249,27 @@ describe('PianoRoll key rail geometry', () => {
         expect(within(rail).queryByText('C#4')).toBeNull();
     });
 
+    it('forgets the pointed row when the roll scrolls under a resting pointer', () => {
+        projectState.scaleName = 'chromatic';
+        projectState.keyRoot = 0;
+        const { rail, scroller } = renderRoll();
+        const lastCall = vi.mocked(usePianoRollInteractions).mock.lastCall;
+        if (lastCall === undefined) {
+            throw new TypeError('the roll did not use the interactions hook');
+        }
+        const pointed = lastCall[0].pointed;
+        act(() => {
+            pointed.set({ pitch: 61, noteId: null });
+        });
+        expect(within(rail).queryByText('C#4')).not.toBeNull();
+
+        scroller.scrollTop = 300;
+        fireEvent.scroll(scroller);
+
+        expect(pointed.get()).toBeNull();
+        expect(within(rail).queryByText('C#4')).toBeNull();
+    });
+
     it('takes the rail edge off so the keys keep their width and the first bar line shows', () => {
         const { rail } = renderRoll();
 
