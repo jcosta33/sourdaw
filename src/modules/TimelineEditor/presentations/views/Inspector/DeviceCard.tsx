@@ -44,9 +44,12 @@ const CATEGORY_ICONS: Record<DeviceCategory, LucideIcon> = {
 /** The head's keys show under the pointer and to keyboard focus, and always beside the head where a finger may tap. */
 const REVEALED_CLASS_NAME =
     'opacity-0 group-hover/device:opacity-100 group-has-[:focus-visible]/device:opacity-100 [@media(hover:none)]:static [@media(hover:none)]:opacity-100 [@media(any-pointer:coarse)]:static [@media(any-pointer:coarse)]:opacity-100';
-/** The kind makes room for those keys, unless they already have their own. */
+/**
+ * The kind makes room for those keys, unless they already have their own. The group selectors outrank a
+ * bare media query, so the two that bring the kind back are important.
+ */
 const CONCEALED_CLASS_NAME =
-    'group-hover/device:opacity-0 group-has-[:focus-visible]/device:opacity-0 [@media(hover:none)]:min-w-0 [@media(hover:none)]:opacity-100 [@media(any-pointer:coarse)]:min-w-0 [@media(any-pointer:coarse)]:opacity-100';
+    'group-hover/device:opacity-0 group-has-[:focus-visible]/device:opacity-0 [@media(hover:none)]:min-w-0 [@media(hover:none)]:opacity-100! [@media(any-pointer:coarse)]:min-w-0 [@media(any-pointer:coarse)]:opacity-100!';
 
 function describeDeviceKind(device: Device, scannedFormat: string | undefined) {
     const descriptor = getPluginById(device.type);
@@ -62,18 +65,18 @@ function describeDeviceKind(device: Device, scannedFormat: string | undefined) {
     return { Icon, label: name };
 }
 
-/** A pointer must not leave a key of the card focused, or Space presses it instead of reaching transport. */
-function releaseFocusWithin(element: Element): void {
-    const focused = document.activeElement;
-    if (focused instanceof HTMLElement && element.contains(focused)) {
-        focused.blur();
-    }
+/**
+ * A pointer must not leave focus on a key, where Space presses it instead of reaching transport. Nor on
+ * nothing: a panel being replaced takes that as leave to focus its own opener again. The card holds it.
+ */
+function holdFocusOnCard(card: HTMLElement | null): void {
+    card?.focus({ preventScroll: true });
 }
 
 function openDevice(event: MouseEvent<HTMLButtonElement>, device: Device, onSelectDevice: (id: string) => void): void {
     // Before the panel opens: it hands focus back to whatever holds it now.
     if (event.detail > 0) {
-        releaseFocusWithin(event.currentTarget);
+        holdFocusOnCard(event.currentTarget.closest<HTMLElement>('[data-device-card]'));
     }
     if (!getPluginById(device.type)?.hasCustomUI) {
         onSelectDevice(device.id);
@@ -316,22 +319,16 @@ type DeviceCardProps = {
     onRemove: (deviceId: string, handsFocusOn: boolean) => void;
 };
 
-export const DeviceCard = ({
-    trackId,
-    device,
-    slot,
-    onSelectDevice,
-    onReplaceState,
-    onRemove,
-}: DeviceCardProps): ReactElement => {
-    const [menuAnchor, setMenuAnchor] = useState<{ x: number; y: number; fromKeyboard: boolean } | null>(null);
+/** Where the card's menu is open, and the two ways to ask for it. */
+function useCardMenu() {
+    const [menuAnchor, setMenuAnchor] = useState<{ x: number; y: number } | null>(null);
 
-    const openMenuAtPointer = (event: MouseEvent): void => {
+    const openMenuAtPointer = (event: MouseEvent<HTMLDivElement>): void => {
         event.preventDefault();
         event.stopPropagation();
         // The menu returns focus to what held it on opening.
-        releaseFocusWithin(event.currentTarget);
-        setMenuAnchor({ x: event.clientX, y: event.clientY, fromKeyboard: false });
+        holdFocusOnCard(event.currentTarget);
+        setMenuAnchor({ x: event.clientX, y: event.clientY });
     };
     const openMenuFromKey = (event: KeyboardEvent): void => {
         const asksForMenu = event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey);
@@ -341,8 +338,23 @@ export const DeviceCard = ({
         event.preventDefault();
         event.stopPropagation();
         const bounds = event.currentTarget.getBoundingClientRect();
-        setMenuAnchor({ x: bounds.left, y: bounds.bottom, fromKeyboard: true });
+        setMenuAnchor({ x: bounds.left, y: bounds.bottom });
     };
+    const closeMenu = (): void => setMenuAnchor(null);
+
+    return { menuAnchor, openMenuAtPointer, openMenuFromKey, closeMenu };
+}
+
+export const DeviceCard = ({
+    trackId,
+    device,
+    slot,
+    onSelectDevice,
+    onReplaceState,
+    onRemove,
+}: DeviceCardProps): ReactElement => {
+    const { menuAnchor, openMenuAtPointer, openMenuFromKey, closeMenu } = useCardMenu();
+    const remove = (handsFocusOn: boolean): void => onRemove(device.id, handsFocusOn);
 
     return (
         <>
@@ -350,8 +362,15 @@ export const DeviceCard = ({
                 role="group"
                 aria-label={`${device.name} device`}
                 data-testid={`device-card-${device.id}`}
+                data-device-card=""
                 title={slot.editorFailure ?? slot.activationMessage}
-                className={cn('group/device min-w-0', RECESSED_SURFACE_CLASS_NAME, FORCED_EDGE_CLASS_NAME)}
+                // Focusable only from script: it is where a pointer leaves focus, so it draws no ring.
+                tabIndex={-1}
+                className={cn(
+                    'group/device min-w-0 focus:outline-none',
+                    RECESSED_SURFACE_CLASS_NAME,
+                    FORCED_EDGE_CLASS_NAME
+                )}
                 draggable
                 onDragStart={(event) => {
                     event.dataTransfer.setData('text/plain', device.id);
@@ -369,11 +388,7 @@ export const DeviceCard = ({
                     <DevicePowerKey device={device} unavailable={slot.unavailable} />
                     <div className="relative flex h-full min-w-0 flex-1 items-center">
                         <DeviceOpenKey device={device} slot={slot} onSelectDevice={onSelectDevice} />
-                        <DeviceHeadKeys
-                            device={device}
-                            slot={slot}
-                            onRemove={(handsFocusOn) => onRemove(device.id, handsFocusOn)}
-                        />
+                        <DeviceHeadKeys device={device} slot={slot} onRemove={remove} />
                     </div>
                 </div>
                 <DeviceCardStatus trackId={trackId} device={device} slot={slot} onReplaceState={onReplaceState} />
@@ -388,8 +403,8 @@ export const DeviceCard = ({
                             toggleEditor(slot.editor);
                         }
                     }}
-                    onRemove={() => onRemove(device.id, menuAnchor.fromKeyboard)}
-                    onClose={() => setMenuAnchor(null)}
+                    onRemove={remove}
+                    onClose={closeMenu}
                 />
             ) : null}
         </>

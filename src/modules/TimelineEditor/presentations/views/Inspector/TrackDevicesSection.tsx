@@ -82,13 +82,19 @@ function useDeviceHostState(): DeviceHostState {
     };
 }
 
+type PendingRemoval = {
+    trackId: string;
+    deviceId: string;
+    index: number;
+};
+
 /**
  * Removes a device. After a removal made by keyboard, focus that fell with the card goes to the card
  * that took its place, else the one before it, else the add key.
  */
 function useDeviceRemoval(track: Track) {
     const rackRef = useRef<HTMLDivElement>(null);
-    const removalRef = useRef<{ trackId: string; deviceId: string; index: number } | null>(null);
+    const removalRef = useRef<PendingRemoval | null>(null);
 
     useLayoutEffect(() => {
         const removal = removalRef.current;
@@ -107,10 +113,19 @@ function useDeviceRemoval(track: Track) {
         (neighbour ?? rack.querySelector<HTMLElement>('[data-device-add]'))?.focus();
     }, [track.id, track.devices]);
 
+    const dispatchRemoval = async (deviceId: string, removal: PendingRemoval | null): Promise<void> => {
+        const { status } = await executeRemoveDeviceAction(deviceId);
+        // A refused removal leaves no focus to hand on, even if the device goes later by another hand.
+        if (status === 'not-applied' && removalRef.current === removal) {
+            removalRef.current = null;
+        }
+    };
+
     const removeDevice = (deviceId: string, handsFocusOn: boolean): void => {
         const index = track.devices.findIndex((device) => device.id === deviceId);
-        removalRef.current = handsFocusOn ? { trackId: track.id, deviceId, index } : null;
-        void executeRemoveDeviceAction(deviceId);
+        const removal = handsFocusOn ? { trackId: track.id, deviceId, index } : null;
+        removalRef.current = removal;
+        void dispatchRemoval(deviceId, removal);
     };
 
     return { rackRef, removeDevice };

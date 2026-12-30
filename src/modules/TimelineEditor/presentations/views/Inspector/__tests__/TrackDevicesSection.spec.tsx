@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor, within, type RenderResult } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within, type RenderResult } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { TrackDevicesSection } from '../TrackDevicesSection';
@@ -42,6 +42,7 @@ const mockRemoveDevice = vi.fn<(deviceId: string) => void>();
 const mockAddDevice = vi.fn<(trackId: string, pluginName: string) => void>();
 const mockExecuteAddDeviceAction = vi.fn<(trackId: string, deviceType: string) => void>();
 const mockExecuteRemoveDeviceAction = vi.fn<(deviceId: string) => void>();
+const mockRemovalStatus = vi.fn<() => 'applied' | 'not-applied'>(() => 'applied');
 const mockCompileReorderDevicesAction = vi.fn();
 const mockProjectTrackToLiveStrip =
     vi.fn<(input: { trackId: string; activateDormantExternalPlugins: boolean }) => void>();
@@ -67,7 +68,7 @@ vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => {
         },
         executeRemoveDeviceAction: (deviceId: string): Promise<unknown> => {
             mockExecuteRemoveDeviceAction(deviceId);
-            return Promise.resolve({ status: 'applied' });
+            return Promise.resolve({ status: mockRemovalStatus() });
         },
         compileReorderDevicesAction: (trackId: string, deviceId: string, targetDeviceId: string): unknown =>
             mockCompileReorderDevicesAction(trackId, deviceId, targetDeviceId),
@@ -299,6 +300,8 @@ describe('TrackDevicesSection', () => {
             'Open Compressor',
             'Remove Compressor',
         ]);
+        // The card takes focus from script only, never from Tab.
+        expect(card).toHaveAttribute('tabindex', '-1');
         for (const control of controls) {
             expect(control).not.toHaveAttribute('tabindex', '-1');
             expect(control.querySelector('button')).toBeNull();
@@ -1138,11 +1141,42 @@ describe('TrackDevicesSection', () => {
         fireEvent.click(head, { detail });
 
         expect(focusedAtOpening).toHaveLength(1);
-        expect(focusedAtOpening[0]).toBe(keepsFocus ? head : document.body);
+        expect(focusedAtOpening[0]).toBe(keepsFocus ? head : screen.getByTestId('device-card-device-1'));
+    });
+
+    it('does not restore the first opener when a pointer replaces an open panel', () => {
+        mockGetPluginById.mockReturnValue({ name: 'Dynamics', category: 'effect', hasCustomUI: true });
+        const panel = document.body.appendChild(document.createElement('div'));
+        panel.tabIndex = -1;
+        const openers: Array<Element | null> = [];
+        // Stands for the floating panel: one being replaced focuses its opener again if focus is inside it
+        // or nowhere, and the next one then records what holds focus.
+        const openPanel = (): void => {
+            const replaced = openers.at(-1);
+            const fellToPanel = panel.contains(document.activeElement) || document.activeElement === document.body;
+            if (replaced instanceof HTMLElement && fellToPanel) {
+                replaced.focus();
+            }
+            openers.push(document.activeElement);
+            panel.focus();
+        };
+        mockShowDevicePanelForType.mockImplementationOnce(openPanel).mockImplementationOnce(openPanel);
+        render(<TrackDevicesSection track={mockTrack} onSelectDevice={mockOnSelectDevice} />);
+        const first = screen.getByRole('button', { name: 'Open Compressor' });
+        first.focus();
+        fireEvent.click(first, { detail: 0 });
+        const second = screen.getByRole('button', { name: 'Open EQ' });
+        second.focus();
+
+        fireEvent.click(second, { detail: 1 });
+
+        expect(openers).toHaveLength(2);
+        expect(openers[1]).toBe(screen.getByTestId('device-card-device-2'));
+        panel.remove();
     });
 
     it.each(['Open Compressor', 'Bypass Compressor'])(
-        'leaves %s without focus once a menu the pointer opened closes',
+        'returns focus to the card, not %s, once a menu the pointer opened closes',
         (keyName) => {
             render(<TrackDevicesSection track={mockTrack} onSelectDevice={mockOnSelectDevice} />);
             const key = screen.getByRole('button', { name: keyName });
@@ -1152,7 +1186,7 @@ describe('TrackDevicesSection', () => {
             fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Remove' }), { key: 'Escape' });
 
             expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-            expect(document.body).toHaveFocus();
+            expect(screen.getByTestId('device-card-device-1')).toHaveFocus();
         }
     );
 
@@ -1185,6 +1219,41 @@ describe('TrackDevicesSection', () => {
         rerender(rackWith(mockDevices.slice(1)));
 
         expect(screen.getByRole('button', { name: 'Open EQ' })).toHaveFocus();
+    });
+
+    it('moves focus on when a key activates Remove in a menu the pointer opened', () => {
+        const { rerender } = render(rackWith(mockDevices));
+
+        fireEvent.contextMenu(screen.getByTestId('device-card-device-1'));
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }));
+        rerender(rackWith(mockDevices.slice(1)));
+
+        expect(screen.getByRole('button', { name: 'Open EQ' })).toHaveFocus();
+    });
+
+    it('moves no focus on when the pointer clicks Remove in a menu the keyboard opened', () => {
+        const { rerender } = render(rackWith(mockDevices));
+        const head = screen.getByRole('button', { name: 'Open Compressor' });
+        head.focus();
+
+        fireEvent.keyDown(head, { key: 'ContextMenu' });
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }), { detail: 1 });
+        rerender(rackWith(mockDevices.slice(1)));
+
+        expect(document.body).toHaveFocus();
+    });
+
+    it('moves no focus for a later removal of a device whose removal by keyboard was refused', async () => {
+        mockRemovalStatus.mockReturnValueOnce('not-applied');
+        const { rerender } = render(rackWith(mockDevices));
+        const remove = screen.getByRole('button', { name: 'Remove Compressor' });
+        remove.focus();
+
+        fireEvent.click(remove);
+        await act(() => Promise.resolve());
+        rerender(rackWith(mockDevices.slice(1)));
+
+        expect(document.body).toHaveFocus();
     });
 
     it('moves focus to no other card after a removal by pointer', () => {

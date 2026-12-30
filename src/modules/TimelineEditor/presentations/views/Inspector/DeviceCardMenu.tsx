@@ -11,7 +11,7 @@ type DeviceCardMenuProps = {
     anchor: { x: number; y: number };
     editor: DeviceEditor | null;
     onToggleEditor: () => void;
-    onRemove: () => void;
+    onRemove: (handsFocusOn: boolean) => void;
     onClose: () => void;
 };
 
@@ -46,7 +46,8 @@ export const DeviceCardMenu = ({
                     {editor.isOpen ? 'Close editor' : 'Open editor'}
                 </DawMenuButton>
             ) : null}
-            <DawMenuButton role="menuitem" onClick={() => run(onRemove)}>
+            {/* Only a key press hands focus on, however the menu was opened. */}
+            <DawMenuButton role="menuitem" onClick={(event) => run(() => onRemove(event.detail === 0))}>
                 Remove
             </DawMenuButton>
         </DawContextMenuSurface>
