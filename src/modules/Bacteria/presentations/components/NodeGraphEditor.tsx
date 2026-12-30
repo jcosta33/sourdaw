@@ -399,7 +399,7 @@ export const NodeGraphEditor = ({
                 className="rounded-lg border border-border/30 bg-surface-inset"
             >
                 <desc id={descriptionId}>
-                    {`${ROUTING_MODE_LABELS[globalRouting]} routing. ${connectionsDescription}.${nodesDescription}${soloIgnored ? '. Solo ignored in M/S' : ''}`}
+                    {`${ROUTING_MODE_LABELS[globalRouting]} routing. ${connectionsDescription}. ${nodesDescription}${soloIgnored ? '. Solo ignored in M/S' : ''}`}
                 </desc>
                 <defs>
                     <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse">
