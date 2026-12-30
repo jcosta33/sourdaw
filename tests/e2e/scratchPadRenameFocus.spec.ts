@@ -4,14 +4,7 @@ import { launch_new_project, PREFERENCES_STORAGE_KEY, setupWorkspace } from './e
 import type { Locator } from '@playwright/test';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
-const HIDE_FOCUS_PAINT = `
-    input:focus {
-        border-bottom-color: transparent !important;
-        outline: none !important;
-        box-shadow: none !important;
-        caret-color: transparent !important;
-    }
-`;
+const HIDE_FOCUSED_INPUT = 'input:focus { opacity: 0 !important; }';
 
 async function readPixels(input: Locator, screenshot: Buffer) {
     return input.evaluate(async (_element, png) => {
@@ -81,10 +74,58 @@ for (const theme of ['light', 'dark']) {
             await input.press('ArrowLeft');
             expect(await input.evaluate((element) => element.matches(':focus-visible'))).toBe(true);
 
-            const painted = await input.screenshot({ animations: 'disabled', caret: 'hide' });
-            const hidden = await input.screenshot({ animations: 'disabled', caret: 'hide', style: HIDE_FOCUS_PAINT });
+            await input.scrollIntoViewIfNeeded();
+            const box = await input.boundingBox();
+            if (!box) {
+                throw new Error('Rename input has no visible geometry');
+            }
+
+            const painted = await page.screenshot({ animations: 'disabled', caret: 'hide', clip: box });
+            const clone = page.locator('[data-scratch-pad-focus-baseline]');
+            let unfocused: Buffer;
+            try {
+                await input.evaluate((element) => {
+                    const parent = element.parentElement;
+                    const copy = element.cloneNode(false);
+                    if (!(element instanceof HTMLInputElement) || !(copy instanceof HTMLInputElement) || !parent) {
+                        throw new Error('Rename input cannot be cloned');
+                    }
+                    const rect = element.getBoundingClientRect();
+                    const parentRect = parent.getBoundingClientRect();
+                    copy.value = element.value;
+                    copy.inert = true;
+                    copy.tabIndex = -1;
+                    copy.setAttribute('aria-hidden', 'true');
+                    copy.setAttribute('data-scratch-pad-focus-baseline', '');
+                    Object.assign(copy.style, {
+                        position: 'absolute',
+                        left: `${rect.left - parentRect.left - parent.clientLeft + parent.scrollLeft}px`,
+                        top: `${rect.top - parentRect.top - parent.clientTop + parent.scrollTop}px`,
+                        width: `${rect.width}px`,
+                        height: `${rect.height}px`,
+                        boxSizing: 'border-box',
+                        margin: '0',
+                        pointerEvents: 'none',
+                    });
+                    parent.appendChild(copy);
+                });
+                expect(await clone.boundingBox()).toEqual(box);
+                await expect(clone).not.toBeFocused();
+                expect(await clone.evaluate((element) => element.matches(':focus-visible'))).toBe(false);
+                await expect(input).toBeFocused();
+                unfocused = await page.screenshot({
+                    animations: 'disabled',
+                    caret: 'hide',
+                    clip: box,
+                    style: HIDE_FOCUSED_INPUT,
+                });
+                await expect(input).toBeFocused();
+            } finally {
+                await clone.evaluateAll((elements) => elements.forEach((element) => element.remove()));
+            }
+            await expect(input).toBeFocused();
             const actual = await readPixels(input, painted);
-            const baseline = await readPixels(input, hidden);
+            const baseline = await readPixels(input, unfocused);
             let coveredColumns = 0;
             for (let x = 0; x < actual.width; x += 1) {
                 let visible = false;
@@ -101,13 +142,14 @@ for (const theme of ['light', 'dark']) {
                 }
             }
             await testInfo.attach('focused-input', { body: painted, contentType: 'image/png' });
-            await testInfo.attach('focus-paint-hidden', { body: hidden, contentType: 'image/png' });
+            await testInfo.attach('unfocused-input', { body: unfocused, contentType: 'image/png' });
             await testInfo.attach('focus-measurement', {
                 body: JSON.stringify({ width: actual.width, height: actual.height, coveredColumns }),
                 contentType: 'application/json',
             });
             expect(coveredColumns).toBeGreaterThanOrEqual(actual.width * 0.4);
 
+            await expect(input).toBeFocused();
             await input.fill('Renamed section');
             await input.press('Enter');
             await expect(page.getByText('Renamed section', { exact: true })).toBeVisible();
