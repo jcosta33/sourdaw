@@ -27,9 +27,6 @@ export function useStruckPads(liveCount: number) {
         );
     }
 
-    // Prune the pending timer for any pad that leaves the rendered list so its deferred callback can't set
-    // state for a removed pad (Finding #33). A stale entry left in the set for a departed index is
-    // harmless — it is only read for live indices.
     useEffect(() => {
         for (const [index, timer] of timersRef.current) {
             if (index >= liveCount) {
@@ -37,6 +34,19 @@ export function useStruckPads(liveCount: number) {
                 timersRef.current.delete(index);
             }
         }
+
+        setStruckPads((previous) => {
+            const departed = [...previous].filter((index) => index >= liveCount);
+            if (departed.length === 0) {
+                return previous;
+            }
+
+            const next = new Set(previous);
+            for (const index of departed) {
+                next.delete(index);
+            }
+            return next;
+        });
     }, [liveCount]);
 
     useEffect(() => {
