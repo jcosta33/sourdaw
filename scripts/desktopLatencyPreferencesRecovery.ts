@@ -9,9 +9,8 @@
  * Quarantined" button, so a first scan that did not list the plugin is routed
  * there before the find step gives up on it.
  *
- * Split out of the measurement driver to keep that driver under the
- * repository's per-file line budget; these helpers still drive a live `Page`,
- * so this file is not unit-testable without Playwright.
+ * These helpers drive a live `Page`, so they are not unit-testable without
+ * Playwright.
  */
 
 import { type Page } from 'playwright';
