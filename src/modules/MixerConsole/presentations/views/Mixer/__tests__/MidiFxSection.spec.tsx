@@ -378,17 +378,33 @@ describe('MidiFxSection', () => {
     it.each([
         {
             entry: 'Remove',
+            when: 'before the commit',
             failure: new Error('The storage refused the write.'),
             message: 'The MIDI effect could not be removed from the project.',
             level: 'error',
         },
         {
+            entry: 'Remove',
+            when: 'after the commit',
+            failure: createAppActionCommittedError({ actionType: 'removeMidiFx', cause: new Error('receipt') }),
+            message: 'The MIDI effect was removed from the project, but completion needs attention.',
+            level: 'warning',
+        },
+        {
             entry: 'Bypass',
+            when: 'before the commit',
+            failure: new Error('The storage refused the write.'),
+            message: 'The MIDI effect bypass could not be changed in the project.',
+            level: 'error',
+        },
+        {
+            entry: 'Bypass',
+            when: 'after the commit',
             failure: createAppActionCommittedError({ actionType: 'bypassMidiFx', cause: new Error('receipt') }),
             message: 'The MIDI effect bypass was changed in the project, but completion needs attention.',
             level: 'warning',
         },
-    ])('tells the person when $entry fails', async ({ entry, failure, message, level }) => {
+    ])('tells the person when $entry fails $when', async ({ entry, failure, message, level }) => {
         vi.spyOn(logger, 'error').mockImplementation(() => undefined);
         mocks.executeUserAppAction.mockRejectedValue(failure);
         render(

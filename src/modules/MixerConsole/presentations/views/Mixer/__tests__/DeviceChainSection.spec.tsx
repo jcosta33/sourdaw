@@ -1,6 +1,8 @@
 import { act, render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 
+import { logger } from '#/infra/logger/appLogger';
+
 import { DeviceChainSection } from '../DeviceChainSection';
 
 import type { Device, Track } from '../../../../models/TrackViewTypes';
@@ -18,7 +20,10 @@ const mocks = vi.hoisted(() => ({
     compileReorderDevicesAction: vi.fn(),
     getPlatformPlugins: vi.fn<() => PluginStub[]>(() => []),
     openInspector: vi.fn(),
+    notifyUser: vi.fn(),
 }));
+
+vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));
 
 vi.mock('#/modules/Arrangement/useCases', () => ({
     selectTrack: mocks.selectTrack,
@@ -31,6 +36,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
 
 vi.mock('#/modules/Command/useCases', () => ({
     isAppActionConflictError: vi.fn(() => false),
+    isAppActionCommittedError: vi.fn(() => false),
     commitUndoEntry: vi.fn(),
     createUndoEntry: vi.fn(),
     resetActionReplayAuthority: () => {
@@ -279,6 +285,41 @@ describe('DeviceChainSection', () => {
         expect(screen.queryByRole('menuitem', { name: 'Velocity' })).not.toBeInTheDocument();
     });
 
+    it.each([
+        {
+            what: 'a reorder',
+            change: () => chooseInRowMenu('Chorus', 'Move Up'),
+            message: 'The device could not be moved in the project.',
+        },
+        {
+            what: 'a device bypass',
+            change: () => fireEvent.doubleClick(row('Chorus')),
+            message: 'The device bypass could not be changed in the project.',
+        },
+        {
+            what: 'adding a MIDI effect',
+            change: () => {
+                openAddMenu('Track 1');
+                fireEvent.click(screen.getByRole('menuitem', { name: 'Velocity' }));
+            },
+            message: 'The MIDI effect could not be added to the project.',
+        },
+    ])('reports and logs $what that fails before it is committed', async ({ change, message }) => {
+        const errorLog = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+        const failure = new Error('The storage refused the write.');
+        mocks.compileReorderDevicesAction.mockReturnValue({ type: 'reorderDevices', payload: { trackId: 'track-1' } });
+        mocks.executeUserAppAction.mockRejectedValueOnce(failure);
+        render(<DeviceChainSection track={{ ...baseTrack, kind: 'midi', devices: threeDevices() }} />);
+
+        change();
+
+        await vi.waitFor(() => {
+            expect(mocks.notifyUser).toHaveBeenCalledExactlyOnceWith(message, 'error');
+        });
+        expect(errorLog).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ cause: failure }));
+        errorLog.mockRestore();
+    });
+
     it('offers no MIDI effect slot types on a track that is not MIDI', () => {
         render(<DeviceChainSection track={baseTrack} />);
 
@@ -497,7 +538,7 @@ describe('DeviceChainSection', () => {
     it('tells a row has more actions, by right-click and by Shift+F10', () => {
         render(<DeviceChainSection track={{ ...baseTrack, devices: [makeDevice()] }} />);
 
-        expect(row('Delay')).toHaveAttribute('aria-keyshortcuts', 'Shift+F10');
+        expect(row('Delay')).toHaveAttribute('aria-keyshortcuts', 'Shift+F10 Delete Backspace');
         expect(row('Delay')).toHaveAttribute(
             'title',
             'Delay — click to inspect, double-click to bypass, right-click for more actions'

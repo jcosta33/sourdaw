@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { clipSelectionStore, defaultClipSelectionState, trackStore, type Track } from '#/modules/Arrangement/stores';
@@ -45,8 +45,11 @@ const strip = (name: string): HTMLElement => screen.getByRole('row', { name });
 
 const vox = () => within(strip('Vox channel'));
 
+const togglePlayback = vi.fn();
+
 describe('the mixer under the app Delete shortcut', () => {
     beforeEach(() => {
+        togglePlayback.mockClear();
         projectLoadFailureStore.set(null);
         projectStore.set({ ...structuredClone(defaultProjectStoreState), loading: false, initialized: true });
         // The app routes no shortcut until some command handler is registered.
@@ -55,8 +58,14 @@ describe('the mixer under the app Delete shortcut', () => {
             togglePlayback: {
                 executionKind: 'runtime',
                 undoable: false,
-                execute: () => {},
+                execute: togglePlayback,
                 describe: () => ({ label: 'togglePlayback' }),
+            },
+            renameTrack: {
+                executionKind: 'runtime',
+                undoable: false,
+                execute: () => {},
+                describe: () => ({ label: 'renameTrack' }),
             },
         });
         workspaceStore.set({ ...defaultWorkspaceState, mixerInsertsShown: true, mixerSendsShown: true });
@@ -109,6 +118,39 @@ describe('the mixer under the app Delete shortcut', () => {
         expect(fireEvent.keyDown(field, { key: 'Delete' })).toBe(true);
         expect(fireEvent.keyDown(field, { key: 'Backspace' })).toBe(true);
         expect(selectedClips()).toEqual([clip.id]);
+    });
+
+    it.each([
+        { key: 'Enter', stripName: 'Vox channel', name: 'Vox' },
+        { key: 'Escape', stripName: 'Group VCA channel', name: 'Group' },
+    ])('returns focus to the strip when $key ends a rename', ({ key, stripName, name }) => {
+        fireEvent.doubleClick(within(strip(stripName)).getByText(name));
+        fireEvent.keyDown(within(strip(stripName)).getByRole('textbox'), { key });
+
+        expect(document.activeElement).toBe(strip(stripName));
+        fireEvent.keyDown(strip(stripName), { key: 'Delete' });
+        expect(selectedClips()).toEqual([clip.id]);
+    });
+
+    it('leaves the focus where the person went to end a rename', () => {
+        fireEvent.doubleClick(vox().getByText('Vox'));
+        const elsewhere = screen.getByRole('slider', { name: 'Verb gain' });
+
+        act(() => elsewhere.focus());
+
+        expect(vox().queryByRole('textbox')).toBeNull();
+        expect(document.activeElement).toBe(elsewhere);
+    });
+
+    it('still plays on Space from a focused fader', async () => {
+        const fader = screen.getByRole('slider', { name: 'Vox gain' });
+        fader.focus();
+
+        fireEvent.keyDown(fader, { key: ' ', code: 'Space' });
+
+        await vi.waitFor(() => {
+            expect(togglePlayback).toHaveBeenCalledOnce();
+        });
     });
 
     it('still deletes the selected clips on Delete away from the mixer', () => {

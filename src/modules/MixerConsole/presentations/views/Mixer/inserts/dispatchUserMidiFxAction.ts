@@ -6,6 +6,10 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 type FailureNotice = { committed: string; failed: string };
 
 const FAILURE_NOTICES: Partial<Record<AppActionType, FailureNotice>> = {
+    addMidiFx: {
+        committed: 'The MIDI effect was added to the project, but completion needs attention.',
+        failed: 'The MIDI effect could not be added to the project.',
+    },
     removeMidiFx: {
         committed: 'The MIDI effect was removed from the project, but completion needs attention.',
         failed: 'The MIDI effect could not be removed from the project.',

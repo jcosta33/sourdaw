@@ -72,7 +72,7 @@ export const InsertMenuRow = ({ title, actions, ...rowProps }: InsertMenuRowProp
                 {...rowProps}
                 data-insert-row={rowId}
                 title={`${title}, right-click for more actions`}
-                aria-keyshortcuts="Shift+F10"
+                aria-keyshortcuts="Shift+F10 Delete Backspace"
                 aria-expanded={expanded}
                 aria-controls={controls}
                 onContextMenu={handleContextMenu}

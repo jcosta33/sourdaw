@@ -1,5 +1,6 @@
 import { type HTMLAttributes, type ReactElement, useId } from 'react';
 
+import { logger } from '#/infra/logger/appLogger';
 import {
     compileReorderDevicesAction,
     executeRemoveDeviceAction,
@@ -34,6 +35,8 @@ async function reorderDevice(trackId: string, deviceId: string, targetDeviceId: 
     try {
         await executeUserAppAction(action);
     } catch (error) {
+        logger.error(new Error('Failed to reorder devices', { cause: error }));
+
         if (isAppActionCommittedError(error)) {
             notifyUser('The device was moved in the project, but completion needs attention.', 'warning');
             return;
@@ -46,6 +49,8 @@ async function setDeviceBypass(deviceId: string, bypassed: boolean): Promise<voi
     try {
         await executeUserAppAction({ type: 'bypassDevice', payload: { deviceId, bypassed } });
     } catch (error) {
+        logger.error(new Error('Failed to change the device bypass', { cause: error }));
+
         if (isAppActionCommittedError(error)) {
             notifyUser('The device bypass was changed in the project, but completion needs attention.', 'warning');
             return;

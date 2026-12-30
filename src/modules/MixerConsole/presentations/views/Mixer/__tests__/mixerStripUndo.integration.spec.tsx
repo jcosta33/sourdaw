@@ -1438,6 +1438,7 @@ describe('mixer strip writes reach the project through the recorded path', () =>
             await vi.waitFor(() => {
                 expect(insertRow('Delay')).toHaveAccessibleDescription('Bypassed');
             });
+            expect(notify).not.toHaveBeenCalled();
 
             await undo();
             expect(storedInserts()[0]).toEqual({ name: 'Delay', bypassed: false });
