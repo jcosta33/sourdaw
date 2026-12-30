@@ -61,7 +61,7 @@ export const ExportLoudnessChoice = ({ draft, exporting }: LoudnessProps): React
             ]}
             disabled={exporting}
             fill
-            describedBy={LOUDNESS_HELP_ID}
+            describedBy={draft.normalization === 'r128' ? LOUDNESS_HELP_ID : undefined}
             onChoose={draft.updateNormalization}
         />
     </ExportSettingRow>
@@ -93,15 +93,16 @@ export const ExportCeilingField = ({ draft, exporting }: LoudnessProps): ReactEl
     />
 );
 
-/** The one explanatory line that stays on screen. */
-export const ExportLoudnessHelp = ({ draft }: { draft: ExportDialogDraftModel }): ReactElement => {
+/** What reaching the chosen loudness target does to the file. */
+export const ExportLoudnessHelp = ({ draft }: { draft: ExportDialogDraftModel }): ReactElement | null => {
+    if (draft.normalization !== 'r128') {
+        return null;
+    }
     const target = `${withMinusSign(draft.targetLufs)} LUFS`;
     const ceiling = `${withMinusSign(padDecimal(draft.ceilingDbTp))} dBTP`;
     return (
         <p id={LOUDNESS_HELP_ID} className="text-caption leading-[15px] text-balance text-text-tertiary">
-            {draft.normalization === 'r128'
-                ? `Measures programme loudness and inter-sample peaks, then applies one gain to reach ${target} without exceeding ${ceiling}.`
-                : 'No loudness gain is applied in As mixed. The true peak ceiling applies only when loudness normalization is selected.'}
+            {`Measures programme loudness and inter-sample peaks, then applies one gain to reach ${target} without exceeding ${ceiling}.`}
         </p>
     );
 };

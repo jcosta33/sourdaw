@@ -9,12 +9,14 @@ const HIDE_GLYPH_PAINT = '* { -webkit-text-fill-color: transparent !important; }
 const DISABLE_MOTION = '*, *::before, *::after { transition: none !important; animation: none !important; }';
 
 const FORMATS = [
-    { id: 'wav', label: 'WAV', description: 'Crisp, lossless' },
-    { id: 'mp3', label: 'MP3', description: 'Lossy crust' },
-    { id: 'flac', label: 'FLAC', description: 'Gluten-free lossless' },
-    { id: 'ogg', label: 'Ogg Vorbis', description: 'Variable quality 4' },
-    { id: 'opus', label: 'Opus', description: '128 kbps VBR · 48 kHz' },
+    { id: 'wav', label: 'WAV' },
+    { id: 'mp3', label: 'MP3' },
+    { id: 'flac', label: 'FLAC' },
+    { id: 'ogg', label: 'Ogg Vorbis' },
+    { id: 'opus', label: 'Opus' },
 ] as const;
+/** From this width the five formats stand in one row. */
+const ONE_ROW_VIEWPORT_WIDTH = 1280;
 
 const THEMES = ['light', 'dark'] as const;
 const VIEWPORTS = [
@@ -40,11 +42,7 @@ type TileTextGeometry = {
 
 type TileGeometry = { id: string; rectangle: Rectangle; texts: TileTextGeometry[] };
 
-type ContrastSample = { name: string; label: number; description: number };
-
-function escapeRegExp(value: string): string {
-    return value.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
+type ContrastSample = { name: string; label: number };
 
 function relativeLuminance(red: number, green: number, blue: number): number {
     const linear = (channel: number): number => {
@@ -150,7 +148,6 @@ async function readFormatGeometry(dialog: Locator, formats: readonly Format[]): 
     const expected = formats.map((format) => ({
         id: `export-format-${format.id}`,
         label: format.label,
-        description: format.description,
     }));
     return dialog.evaluate((dialogElement, expectedTiles) => {
         const toRectangle = (rectangle: DOMRect): Rectangle => ({
@@ -193,19 +190,16 @@ async function readFormatGeometry(dialog: Locator, formats: readonly Format[]): 
             return {
                 id: format.id,
                 rectangle: toRectangle(tile.getBoundingClientRect()),
-                texts: [findText(format.label), findText(format.description)].map(toTextGeometry),
+                texts: [toTextGeometry(findText(format.label))],
             };
         });
     }, expected);
 }
 
-async function scrollIngredientsIntoView(dialog: Locator): Promise<void> {
-    await dialog
-        .getByText('Ingredients', { exact: true })
-        .first()
-        .evaluate((element) => {
-            (element.closest('section') ?? element).scrollIntoView({ block: 'center' });
-        });
+async function scrollFormatsIntoView(dialog: Locator): Promise<void> {
+    await dialog.getByRole('group', { name: 'Format', exact: true }).evaluate((element) => {
+        (element.closest('section') ?? element).scrollIntoView({ block: 'center' });
+    });
     await dialog
         .page()
         .evaluate(
@@ -228,15 +222,12 @@ async function openExportDialog(page: Page, theme: Theme, viewport: Viewport): P
     return dialog;
 }
 
-test('Export types stay apart and the subtitle stands under the title at 360px width', async ({ page }) => {
+test('Export types stay apart at 360px width', async ({ page }) => {
     // Opened at the narrowest listed size first: the project is launched at a width the launch screen is made for.
     const dialog = await openExportDialog(page, 'dark', { width: 420, height: 800 });
     await page.setViewportSize({ width: 360, height: 800 });
-    const names = ['Mixdown (Whole loaf)', 'Stems (Slices)', 'Render to clip (Inline)'];
+    const names = ['Mixdown', 'Stems', 'Render to clip'];
 
-    for (const second of ['Whole loaf', 'Slices', 'Inline']) {
-        await expect(dialog.getByText(second, { exact: true })).toBeHidden();
-    }
     const keys = await Promise.all(
         names.map((name) =>
             dialog.getByRole('radio', { name, exact: true }).evaluate((element) => {
@@ -248,13 +239,6 @@ test('Export types stay apart and the subtitle stands under the title at 360px w
     expect(keys.map((key) => key.clipped)).toEqual([false, false, false]);
     expect(keys[0].right).toBeLessThanOrEqual(keys[1].left + GEOMETRY_TOLERANCE);
     expect(keys[1].right).toBeLessThanOrEqual(keys[2].left + GEOMETRY_TOLERANCE);
-
-    const title = await dialog.getByRole('heading', { name: 'Export audio' }).boundingBox();
-    const subtitle = await dialog.getByText('The Sourdaw bakery — fresh mixes, ready to share.').boundingBox();
-    if (title === null || subtitle === null) {
-        throw new Error('The export dialog has no title or subtitle box');
-    }
-    expect(subtitle.y).toBeGreaterThanOrEqual(title.y + title.height - GEOMETRY_TOLERANCE);
 });
 
 for (const theme of THEMES) {
@@ -267,21 +251,18 @@ for (const theme of THEMES) {
             const selectedSamples: ContrastSample[] = [];
             const unselectedSamples: ContrastSample[] = [];
 
-            await scrollIngredientsIntoView(dialog);
+            await scrollFormatsIntoView(dialog);
 
             const readFormatContrast = async (format: Format, selected: boolean): Promise<void> => {
                 const box = dialog.getByTestId(`export-format-${format.id}`);
                 await expect(box).toBeChecked({ checked: selected });
                 const tile = dialog.locator('label').filter({ has: page.getByTestId(`export-format-${format.id}`) });
-                await expect(tile.locator('span:not(:has(*))')).toHaveCount(2);
+                await expect(tile.locator('span:not(:has(*))')).toHaveCount(1);
                 const label = tile.getByText(format.label, { exact: true });
-                const description = tile.getByText(format.description, { exact: true });
                 await expect(label).toHaveCount(1);
-                await expect(description).toHaveCount(1);
                 const sample: ContrastSample = {
                     name: format.label,
                     label: await minimumTextContrast(label),
-                    description: await minimumTextContrast(description),
                 };
                 if (selected) {
                     selectedSamples.push(sample);
@@ -291,9 +272,6 @@ for (const theme of THEMES) {
                 const state = selected ? 'selected' : 'unselected';
                 expect
                     .soft(sample.label, `${theme} ${viewportLabel} ${state} ${format.label} label contrast`)
-                    .toBeGreaterThanOrEqual(MINIMUM_CONTRAST);
-                expect
-                    .soft(sample.description, `${theme} ${viewportLabel} ${state} ${format.label} description contrast`)
                     .toBeGreaterThanOrEqual(MINIMUM_CONTRAST);
             };
 
@@ -305,8 +283,7 @@ for (const theme of THEMES) {
             for (const format of FORMATS) {
                 const tile = dialog.getByTestId(`export-format-${format.id}`);
                 await expect(tile).toHaveRole('checkbox');
-                await expect(tile).toHaveAccessibleName(new RegExp(escapeRegExp(format.label)));
-                await expect(tile).toHaveAccessibleName(new RegExp(escapeRegExp(format.description)));
+                await expect(tile).toHaveAccessibleName(format.label);
             }
 
             // Reproduce the reported state: all five formats selected through the real controls.
@@ -322,7 +299,7 @@ for (const theme of THEMES) {
                 await expect(dialog.getByTestId(`export-format-${format.id}`)).toBeChecked();
             }
 
-            await scrollIngredientsIntoView(dialog);
+            await scrollFormatsIntoView(dialog);
 
             const dialogBox = await dialog.boundingBox();
             expect(dialogBox, 'the export dialog has a bounding box').not.toBeNull();
@@ -367,13 +344,11 @@ for (const theme of THEMES) {
                 scrollHeight: number;
                 clientHeight: number;
             }> = [];
-            const stackingViolations: Array<{ tile: string; labelBottom: number; descriptionTop: number }> = [];
 
             for (let index = 0; index < tiles.length; index += 1) {
                 const tile = tiles[index];
                 const format = FORMATS[index];
-                expect(tile.texts.map((text) => text.text)).toEqual([format.label, format.description]);
-                const [label, description] = tile.texts;
+                expect(tile.texts.map((text) => text.text)).toEqual([format.label]);
 
                 for (const text of tile.texts) {
                     const overflow = {
@@ -396,13 +371,28 @@ for (const theme of THEMES) {
                         });
                     }
                 }
-                if (description.rectangle.top < label.rectangle.bottom - GEOMETRY_TOLERANCE) {
-                    stackingViolations.push({
-                        tile: tile.id,
-                        labelBottom: label.rectangle.bottom,
-                        descriptionTop: description.rectangle.top,
-                    });
+            }
+
+            if (viewport.width >= ONE_ROW_VIEWPORT_WIDTH) {
+                const heading = await dialog.getByRole('heading', { name: 'Delivery targets' }).boundingBox();
+                if (heading === null) {
+                    throw new Error('The export dialog has no Delivery targets heading box');
                 }
+                for (const tile of tiles) {
+                    expect
+                        .soft(
+                            Math.abs(tile.texts[0].rectangle.top - heading.y),
+                            `${theme} ${viewportLabel}: ${tile.id} stands on the Delivery targets line`
+                        )
+                        .toBeLessThanOrEqual(GEOMETRY_TOLERANCE);
+                }
+                const steps = tiles.slice(1).map((tile, index) => tile.rectangle.left - tiles[index].rectangle.left);
+                expect
+                    .soft(
+                        Math.max(...steps) - Math.min(...steps),
+                        `${theme} ${viewportLabel}: the formats stand on even columns`
+                    )
+                    .toBeLessThanOrEqual(1);
             }
 
             const overlapViolations: Array<{
@@ -441,17 +431,11 @@ for (const theme of THEMES) {
             expect
                 .soft(
                     containmentViolations,
-                    `${theme} ${viewportLabel}: every format label and description rect stays inside its own tile`
+                    `${theme} ${viewportLabel}: every format label rect stays inside its own tile`
                 )
                 .toEqual([]);
             expect
                 .soft(clippingViolations, `${theme} ${viewportLabel}: format text is wrapped, not clipped`)
-                .toEqual([]);
-            expect
-                .soft(
-                    stackingViolations,
-                    `${theme} ${viewportLabel}: each format tile stacks its label above its description`
-                )
                 .toEqual([]);
             expect
                 .soft(overlapViolations, `${theme} ${viewportLabel}: no format text intersects another tile's text`)
@@ -471,7 +455,7 @@ for (const theme of THEMES) {
                 .toBeGreaterThanOrEqual(MINIMUM_CONTRAST);
 
             const minimumOf = (samples: ContrastSample[]): number =>
-                Math.min(...samples.flatMap((sample) => [sample.label, sample.description]));
+                Math.min(...samples.map((sample) => sample.label));
             console.log(
                 `[export-dialog-readability] ${theme} ${viewportLabel}: selected format text min ${minimumOf(selectedSamples).toFixed(2)}:1; unselected format text min ${minimumOf(unselectedSamples).toFixed(2)}:1; enabled Export mixdown text min ${startContrast.toFixed(2)}:1`
             );

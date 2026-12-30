@@ -7,12 +7,12 @@ import { AUDIO_EXPORT_LABELS } from '../../useCases/audioExportLabels';
 import { BROWSER_EXPORT_UNAVAILABLE_ID } from './BrowserExportUnavailableNotice';
 import { type ExportMode } from './exportDialogDraft';
 
-export const FORMAT_OPTIONS: { value: ExportFormat; label: string; desc: string }[] = [
-    { value: 'wav', label: AUDIO_EXPORT_LABELS.wav, desc: 'Crisp, lossless' },
-    { value: 'mp3', label: 'MP3', desc: 'Lossy crust' },
-    { value: 'flac', label: 'FLAC', desc: 'Gluten-free lossless' },
-    { value: 'ogg', label: 'Ogg Vorbis', desc: 'Variable quality 4' },
-    { value: 'opus', label: 'Opus', desc: '128 kbps VBR · 48 kHz' },
+export const FORMAT_OPTIONS: { value: ExportFormat; label: string }[] = [
+    { value: 'wav', label: AUDIO_EXPORT_LABELS.wav },
+    { value: 'mp3', label: 'MP3' },
+    { value: 'flac', label: 'FLAC' },
+    { value: 'ogg', label: 'Ogg Vorbis' },
+    { value: 'opus', label: 'Opus' },
 ];
 
 export const DITHER_OPTIONS: readonly { value: ExportDither; label: string }[] = [

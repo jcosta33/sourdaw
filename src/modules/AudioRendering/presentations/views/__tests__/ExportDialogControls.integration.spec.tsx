@@ -68,14 +68,13 @@ describe('ExportDialog controls', () => {
     });
 
     // An idle segment's label colour is dim already, so anything that fades part of it takes it under 4.5:1.
-    it('draws each mode name whole, with no part of it faded', () => {
+    it('draws each mode name whole, as one piece of text with nothing beside it', () => {
         render(<ExportDialog open onClose={() => {}} />);
 
-        for (const name of ['Whole loaf', 'Slices', 'Inline']) {
-            const faded = Array.from(screen.getByText(name).classList).filter((className) =>
-                /(?:^|:)(?:opacity-|text-\w+-?\w*\/)/u.test(className)
-            );
-            expect(faded).toEqual([]);
+        for (const name of ['Mixdown', 'Stems', 'Render to clip']) {
+            const key = screen.getByRole('radio', { name });
+            expect(key.textContent).toBe(name);
+            expect(key.children).toHaveLength(0);
         }
     });
 
@@ -143,10 +142,21 @@ describe('ExportDialog controls', () => {
         expect(screen.getByTestId('export-format-wav')).toBeVisible();
         expect(screen.getByTestId('export-format-mp3')).toBeVisible();
         expect(screen.getByTestId('export-format-flac')).toBeVisible();
-        expect(screen.getByTestId('export-format-wav')).toHaveAccessibleName('WAV Crisp, lossless');
-        expect(screen.getByTestId('export-format-flac')).toHaveAccessibleName('FLAC Gluten-free lossless');
+        expect(screen.getByTestId('export-format-wav')).toHaveAccessibleName('WAV');
+        expect(screen.getByTestId('export-format-flac')).toHaveAccessibleName('FLAC');
         expect(screen.getByText('WAV', { selector: 'label > span' })).toBeVisible();
         expect(screen.getByText('FLAC', { selector: 'label > span' })).toBeVisible();
+    });
+
+    it('names the format group and lists the five formats by name alone', () => {
+        render(<ExportDialog open onClose={() => {}} />);
+
+        const group = screen.getByRole('group', { name: 'Format' });
+        const names = within(group)
+            .getAllByRole('checkbox')
+            .map((box) => box.closest('label')?.textContent);
+        expect(names).toEqual(['WAV', 'MP3', 'FLAC', 'Ogg Vorbis', 'Opus']);
+        expect(screen.queryByRole('heading', { name: 'Ingredients' })).not.toBeInTheDocument();
     });
 
     it('toggles the FLAC format checkbox on and off', () => {
@@ -233,17 +243,17 @@ describe('ExportDialog controls', () => {
         });
     });
 
-    it('draws the title light beside its caption, with the footer on the same side padding', () => {
+    it('draws the title light and alone, with the footer on the same side padding', () => {
+        vi.stubGlobal('showSaveFilePicker', vi.fn());
         render(<ExportDialog open onClose={() => {}} />);
 
         const title = screen.getByRole('heading', { name: 'Export audio' });
-        const description = screen.getByText('The Sourdaw bakery — fresh mixes, ready to share.');
         const footer = screen.getByTestId('export-foot');
 
         expect(title).toHaveClass('text-xl', 'font-light');
         expect(title).not.toHaveClass('tracking-tight');
-        expect(description).toHaveClass('text-caption', 'text-text-tertiary');
-        expect(title.parentElement).toContainElement(description);
+        expect(title.parentElement?.textContent).toBe('Export audio');
+        expect(screen.getByRole('dialog', { name: 'Export audio' })).not.toHaveAttribute('aria-describedby');
         expect(footer).toHaveClass('px-6');
     });
 

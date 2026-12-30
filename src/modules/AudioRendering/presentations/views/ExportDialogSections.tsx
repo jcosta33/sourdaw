@@ -19,7 +19,7 @@ export type ExportDialogSectionsProps = {
     loweredNotice: Parameters<typeof LoweredFilesNotice>[0];
 };
 
-/** Delivery targets beside ingredients, stacked once the window is too narrow for both. */
+/** Delivery targets beside the formats and their settings, stacked once the window is too narrow for both. */
 const ExportDialogColumns = ({ draft, exporting }: { draft: ExportDialogDraftModel; exporting: boolean }) => (
     <div className="mt-2 grid shrink-0 grid-cols-1 items-start gap-x-5 gap-y-4 @min-[732px]:grid-cols-[216px_minmax(0,1fr)]">
         <DeliveryTargetsSection draft={draft} exporting={exporting} />
