@@ -202,6 +202,20 @@ describe('TemplateGallery', () => {
         expect(onSelect).not.toHaveBeenCalled();
     });
 
+    it('stands up to five templates and four demos across on the launch shelf, and four in the dialog', () => {
+        const { rerender } = render(<TemplateGallery templates={TEMPLATES} onSelect={vi.fn()} layout="launch" />);
+        const gridOf = (name: string) => card(name).parentElement;
+
+        expect(gridOf('Pop Song')).toHaveClass('min-[960px]:@min-[802px]:grid-cols-5');
+        expect(gridOf('Nebula Drift')).toHaveClass('min-[960px]:@min-[556px]:grid-cols-4');
+        expect(gridOf('Nebula Drift')).not.toHaveClass('min-[960px]:@min-[802px]:grid-cols-5');
+
+        rerender(<TemplateGallery templates={TEMPLATES} onSelect={vi.fn()} />);
+
+        expect(gridOf('Pop Song')).toHaveClass('@min-[880px]:grid-cols-4');
+        expect(gridOf('Nebula Drift')).toHaveClass('@min-[880px]:grid-cols-4');
+    });
+
     it('places the heading it is given in the tabs row', () => {
         render(<TemplateGallery templates={TEMPLATES} onSelect={vi.fn()} heading={<h2>New project</h2>} />);
 
