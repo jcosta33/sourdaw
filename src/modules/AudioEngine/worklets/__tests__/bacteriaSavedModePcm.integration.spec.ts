@@ -79,7 +79,13 @@ function savedTracks() {
                     },
                 ],
                 devices: [
-                    { id: `${id}-device`, name: 'Bacteria', type: 'bacteria', bypassed: false, parameterValues: values },
+                    {
+                        id: `${id}-device`,
+                        name: 'Bacteria',
+                        type: 'bacteria',
+                        bypassed: false,
+                        parameterValues: values,
+                    },
                 ],
             });
         })
