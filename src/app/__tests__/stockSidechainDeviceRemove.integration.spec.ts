@@ -5,7 +5,7 @@ import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomer
 import { trackStore } from '#/modules/Arrangement/stores';
 import { executeRemoveDeviceAction } from '#/modules/Arrangement/useCases';
 import { readAudioEngine } from '#/modules/AudioEngine/useCases';
-import { undoStore } from '#/modules/Command/stores';
+import { undoHistoryStore } from '#/modules/Command/stores';
 import { executeAppAction, executeAppActionBatch, redo, undo } from '#/modules/Command/useCases';
 import { captureProjectRootIdentity, getCrdtDoc, mutateCrdtDoc } from '#/modules/CrdtDocument/useCases';
 import { sidechainStore } from '#/modules/Routing/stores';
@@ -228,7 +228,7 @@ describe('stock sidechain target device removal', () => {
             { groupId: 'clear-then-remove-stock-device' }
         );
         expect(result.status).toBe('committed');
-        const entry = undoStore.value?.past.at(-1);
+        const entry = undoHistoryStore.value?.past.at(-1);
         expect(entry?.kind === 'action' && entry.inverseAction).toMatchObject({
             type: 'restoreDevice',
             payload: { sidechainRouteSnapshots: [] },
@@ -254,7 +254,7 @@ describe('stock sidechain target device removal', () => {
             { groupId: 'remove-stock-device-then-track' }
         );
         expect(result.status).toBe('committed');
-        const entry = undoStore.value?.past.at(-1);
+        const entry = undoHistoryStore.value?.past.at(-1);
         expect(entry?.kind === 'action' && entry.inverseAction).toMatchObject({
             type: 'restoreTrack',
             payload: { sidechainRouteSnapshots: routes.filter((route) => route.targetDeviceId === retainedDeviceId) },
@@ -283,7 +283,7 @@ describe('stock sidechain target device removal', () => {
             { groupId: 'add-stock-route-then-remove-device' }
         );
         expect(result.status).toBe('committed');
-        const entry = undoStore.value?.past.at(-1);
+        const entry = undoHistoryStore.value?.past.at(-1);
         expect(entry?.kind === 'action' && entry.inverseAction).toMatchObject({
             type: 'restoreDevice',
             payload: { sidechainRouteSnapshots: [routes[0]] },
@@ -351,7 +351,7 @@ describe('stock sidechain target device removal', () => {
         expect(typeof publishedGainObjectId).toBe('string');
         expect(typeof trackObjectId).toBe('string');
         const rootIdentity = captureProjectRootIdentity();
-        const history = structuredClone(undoStore.value);
+        const history = structuredClone(undoHistoryStore.value);
         const retainedRoutes = routes.filter((route) => route.targetDeviceId === retainedDeviceId);
         expectState(structuredClone(targetDevices(root())), retainedRoutes);
 
@@ -386,7 +386,7 @@ describe('stock sidechain target device removal', () => {
         expect(Automerge.getObjectId(currentTrack)).toBe(trackObjectId);
         expect(captureProjectRootIdentity()).toBe(rootIdentity);
         expectState(peerDevices, retainedRoutes);
-        expect(undoStore.value).toEqual(history);
+        expect(undoHistoryStore.value).toEqual(history);
 
         await undo({ stepOverConflicts: false });
         flushAutomergeStorageWrites();
@@ -399,7 +399,7 @@ describe('stock sidechain target device removal', () => {
             saved: observeDocument(saved),
             liveDeviceObjectId: liveDevice ? Automerge.getObjectId(liveDevice) : undefined,
             savedDeviceObjectId: savedDevice ? Automerge.getObjectId(savedDevice) : undefined,
-            history: structuredClone(undoStore.value),
+            history: structuredClone(undoHistoryStore.value),
         };
         const expected = {
             devices: peerDevices,
@@ -425,7 +425,7 @@ describe('stock sidechain target device removal', () => {
         }
         await executeRemoveDeviceAction(removedDeviceId);
         await undo();
-        const future = structuredClone(undoStore.value?.future);
+        const future = structuredClone(undoHistoryStore.value?.future);
         mutateCrdtDoc<Root>({
             id: 'root',
             changeFn: (document) => {
@@ -445,7 +445,7 @@ describe('stock sidechain target device removal', () => {
 
         await redo({ stepOverConflicts: false });
         expectState(originalDevices, peerRoutes);
-        expect(undoStore.value?.future).toEqual(future);
+        expect(undoHistoryStore.value?.future).toEqual(future);
     });
 
     it('keeps an ordinary unkeyed device inverse compatible without sidechain snapshot data', async () => {
@@ -458,7 +458,7 @@ describe('stock sidechain target device removal', () => {
         const originalDevices = structuredClone(targetDevices(root()));
         expectState(originalDevices, routes);
         await executeRemoveDeviceAction(deviceId);
-        const entry = undoStore.value?.past.at(-1);
+        const entry = undoHistoryStore.value?.past.at(-1);
         expect(entry?.kind === 'action' && entry.inverseAction).toMatchObject({ type: 'restoreDevice' });
         if (entry?.kind !== 'action' || entry.inverseAction?.type !== 'restoreDevice') {
             throw new Error('Expected the ordinary device removal inverse');
@@ -504,7 +504,7 @@ describe('stock sidechain target device removal', () => {
             await executeRemoveDeviceAction(removedDeviceId);
             await undo();
             expectState(originalDevices, routes);
-            const future = structuredClone(undoStore.value?.future);
+            const future = structuredClone(undoHistoryStore.value?.future);
             const peerDevices = originalDevices.map((device) => {
                 if (device.id !== removedDeviceId) {
                     return device;
@@ -540,7 +540,7 @@ describe('stock sidechain target device removal', () => {
 
             await redo({ stepOverConflicts: false });
             expectState(peerDevices, peerRoutes);
-            expect(undoStore.value?.future).toEqual(future);
+            expect(undoHistoryStore.value?.future).toEqual(future);
         }
     );
 });
