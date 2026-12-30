@@ -5,7 +5,7 @@
  * - Each white key is a fixed 28px wide. The full keyboard is 9 octaves = 63 whites + C8 = 64 whites = 1792px total.
  * - Black keys are absolutely positioned over the white key row using exact pixel math.
  * - The keyboard container scrolls horizontally. On mount and on each octave change it puts the
- *   octave below the playable one at the left edge.
+ *   octave below the playable one at the left edge, or as much of it as fits beside the playable keys.
  * - Mouse: pointerdown = noteOn, pointerup = noteOff. Drag across keys glides. A white-key
  *   pointerdown calls setPointerCapture, so dragging off the key keeps it sounding until
  *   pointerup; re-entering the same held key does not re-trigger it. A global pointerup AND
@@ -33,7 +33,7 @@ import { trackStore, type TrackStoreState } from '#/modules/Arrangement/stores';
 
 import { defaultWorkspaceState, workspaceStore } from '../../stores/workspaceStore';
 
-import { KEY_W, octaveToFirstWhiteIdx } from './virtualKeyboard/keyboardKeys';
+import { octaveScrollLeft } from './virtualKeyboard/keyboardKeys';
 import { useVirtualKeyboardInput } from './virtualKeyboard/useVirtualKeyboardInput';
 import { useVirtualKeyboardNotes, useVirtualKeyboardTeardown } from './virtualKeyboard/useVirtualKeyboardNotes';
 import { useVirtualKeyboardPointer } from './virtualKeyboard/useVirtualKeyboardPointer';
@@ -83,12 +83,12 @@ export const VirtualKeyboard = ({ onClose }: VirtualKeyboardProps): ReactElement
         releaseSoundingNotes: notes.releaseSoundingNotes,
     });
 
-    // One octave below the playable one stands at the left edge; the browser clamps at the far end.
+    // Only mount and an octave change move the strip, so a render never undoes the musician's scrolling.
     useLayoutEffect(() => {
         if (!scrollRef.current) {
             return;
         }
-        scrollRef.current.scrollLeft = octaveToFirstWhiteIdx(octave - 1) * KEY_W;
+        scrollRef.current.scrollLeft = octaveScrollLeft(octave, scrollRef.current.clientWidth);
     }, [octave]);
 
     return (

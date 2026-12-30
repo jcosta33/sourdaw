@@ -76,7 +76,7 @@ export function whiteIdxToMidi(whiteIdx: number): number {
 }
 
 /** First white-key index (in full keyboard) for a given display octave */
-export function octaveToFirstWhiteIdx(displayOctave: number): number {
+function octaveToFirstWhiteIdx(displayOctave: number): number {
     // C-1 is white idx 0, C0 is 7, C4 is 35, etc.
     return (displayOctave + 1) * WHITES_PER_OCT;
 }
@@ -143,6 +143,16 @@ export function computerKeyLetters(octave: number): ReadonlyMap<number, string> 
     const rootMidi = (octave + 1) * 12;
     const mapped = Object.entries({ ...KEYBOARD_WHITE_MAP, ...KEYBOARD_BLACK_MAP });
     return new Map(mapped.map(([code, semitone]) => [rootMidi + semitone, computerKeyLetter(code)]));
+}
+
+/**
+ * Where the strip scrolls for an octave: one octave of white keys ahead of the playable root, or as much of
+ * that as the keybed can spare beside the white keys the computer keyboard plays.
+ */
+export function octaveScrollLeft(octave: number, keybedWidth: number): number {
+    const playableWidth = Object.keys(KEYBOARD_WHITE_MAP).length * KEY_W;
+    const lead = Math.min(WHITES_PER_OCT * KEY_W, Math.max(0, keybedWidth - playableWidth));
+    return octaveToFirstWhiteIdx(octave) * KEY_W - lead;
 }
 
 /** Physical-key codes for octave down / up (Z / X). */

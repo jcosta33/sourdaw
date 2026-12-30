@@ -256,6 +256,19 @@ describe('VirtualKeyboard', () => {
             expect(triggerLiveNoteOn).toHaveBeenCalledTimes(LETTERS_FROM_C4.length);
         });
 
+        it('tells a screen reader which computer key plays each lettered key', () => {
+            render(<VirtualKeyboard />);
+            const keys = panelRegion().querySelectorAll('[aria-keyshortcuts]');
+            const shortcuts = Array.from(keys, (key): [number, string | null] => [
+                Number(key.getAttribute('data-midi-note')),
+                key.getAttribute('aria-keyshortcuts'),
+            ]);
+
+            expect(shortcuts.sort(([first], [second]) => first - second)).toEqual(LETTERS_FROM_C4);
+            // The shortcut is told beside the name, which stays the note's.
+            expect(screen.getByLabelText('C4 (MIDI 60)')).toHaveAttribute('aria-keyshortcuts', 'A');
+        });
+
         it('names the C keys', () => {
             render(<VirtualKeyboard />);
             expect(screen.getByLabelText('C4 (MIDI 60)')).toHaveTextContent('C4');
@@ -312,16 +325,41 @@ describe('VirtualKeyboard', () => {
     });
 
     describe('scroll position', () => {
-        const scrollLeft = (): number | undefined =>
-            screen.getByLabelText('C4 (MIDI 60)').closest('.overflow-x-auto')?.scrollLeft;
+        const scroller = (): HTMLElement | null =>
+            screen.getByLabelText('C4 (MIDI 60)').closest<HTMLElement>('.overflow-x-auto');
+        const scrollLeft = (): number | undefined => scroller()?.scrollLeft;
+
+        // jsdom lays nothing out, so each case says how wide the keybed is.
+        let keybedWidth: { mockReturnValue: (width: number) => unknown; mockRestore: () => void };
+
+        beforeEach(() => {
+            keybedWidth = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get');
+            keybedWidth.mockReturnValue(784);
+        });
+
+        afterEach(() => {
+            keybedWidth.mockRestore();
+        });
 
         // Each octave is seven 28px white keys, and C-1 is the first key of the strip.
         it.each([
             { octave: 4, left: 784 },
             { octave: 1, left: 196 },
             { octave: 0, left: 0 },
-        ])('opens octave $octave with the octave below it at the left edge', ({ octave, left }) => {
+        ])('opens octave $octave with the whole octave below it at the left edge', ({ octave, left }) => {
             workspaceState.virtualKeyboardOctave = octave;
+            render(<VirtualKeyboard />);
+            expect(scrollLeft()).toBe(left);
+        });
+
+        // Octave 4's root is 980px along, and the ten white keys the computer keyboard plays take 280px.
+        it.each([
+            { width: 476, left: 784, shown: 'the whole octave below' },
+            { width: 364, left: 896, shown: 'the three keys below that fit' },
+            { width: 280, left: 980, shown: 'the playable root' },
+            { width: 200, left: 980, shown: 'the playable root' },
+        ])('puts $shown at the left edge of a $width px keybed', ({ width, left }) => {
+            keybedWidth.mockReturnValue(width);
             render(<VirtualKeyboard />);
             expect(scrollLeft()).toBe(left);
         });
@@ -331,6 +369,14 @@ describe('VirtualKeyboard', () => {
             workspaceState.virtualKeyboardOctave = 5;
             rerender(<VirtualKeyboard />);
             expect(scrollLeft()).toBe(980);
+        });
+
+        it('leaves the strip where it was scrolled to on any other render', () => {
+            const { rerender } = render(<VirtualKeyboard />);
+            scroller()!.scrollLeft = 300;
+            workspaceState.virtualKeyboardVelocity = 40;
+            rerender(<VirtualKeyboard />);
+            expect(scrollLeft()).toBe(300);
         });
     });
 

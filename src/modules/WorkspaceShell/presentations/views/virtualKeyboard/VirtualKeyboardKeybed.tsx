@@ -54,6 +54,7 @@ const WhiteKey = ({ midiNote, isPressed, letter, handlers }: KeyProps): ReactEle
             data-playable={letter === undefined ? undefined : true}
             aria-label={keyAriaLabel(midiNote)}
             aria-pressed={isPressed}
+            aria-keyshortcuts={letter}
             role="button"
         >
             {letter === undefined ? null : <span className="virtual-keyboard-letter">{letter}</span>}
@@ -73,6 +74,7 @@ const BlackKey = ({ midiNote, leftPx, isPressed, letter, handlers }: KeyProps & 
         data-midi-note={midiNote}
         aria-label={keyAriaLabel(midiNote)}
         aria-pressed={isPressed}
+        aria-keyshortcuts={letter}
         role="button"
     >
         {letter === undefined ? null : <span className="virtual-keyboard-letter">{letter}</span>}

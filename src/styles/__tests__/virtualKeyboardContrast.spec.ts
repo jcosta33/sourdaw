@@ -90,17 +90,33 @@ const heldFill = (theme: Theme, color: string): string => {
     return withLightnessAndChroma(mixed, lightness);
 };
 
+/** The weakest pairing of the held ink, which draws a held key's letter and bar, with the fill behind it. */
+const worstHeldContrast = (theme: Theme): number => {
+    const ink = readThemeToken(theme, '--color-virtual-key-held-ink');
+    const colors = [...TRACK_COLORS, readThemeToken(theme, '--color-lit')];
+    return Math.min(...colors.map((color) => contrastRatio(ink, heldFill(theme, color))));
+};
+
 describe.each(THEMES)('on-screen keyboard contrast in the %s theme', (theme) => {
     const ratio = (ink: string, ground: string): number =>
         contrastRatio(readThemeToken(theme, ink), readThemeToken(theme, ground));
 
     it('keeps the letter on a held key at 4.5:1 or better for any track colour', () => {
-        const ink = readThemeToken(theme, '--color-virtual-key-held-ink');
-        const colors = [...TRACK_COLORS, readThemeToken(theme, '--color-lit')];
-        const ratios = colors.map((color) => contrastRatio(ink, heldFill(theme, color)));
-
-        expect(Math.min(...ratios)).toBeGreaterThanOrEqual(4.5);
+        expect(worstHeldContrast(theme)).toBeGreaterThanOrEqual(4.5);
     });
+
+    it('keeps the bar on a held key at 3:1 or better against its fill for any track colour', () => {
+        expect(worstHeldContrast(theme)).toBeGreaterThanOrEqual(3);
+    });
+
+    it.each([".virtual-keyboard-white[aria-pressed='true']::before", ".virtual-keyboard-black[aria-pressed='true']"])(
+        'draws the bar along the foot of %s, under the top shade',
+        (selector) => {
+            expect(declarationOf(selector, 'box-shadow')).toBe(
+                'inset 0 2px 1px rgb(0 0 0 / 0.4), inset 0 -4px var(--color-virtual-key-held-ink)'
+            );
+        }
+    );
 
     it.each(['--color-virtual-key-near-top', '--color-virtual-key-near-bottom'])(
         'keeps the letter on a playable white key at 4.5:1 or better on %s',
