@@ -13,7 +13,7 @@ import { registerKernelPorts } from '#/app/registerKernelPorts';
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
-import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
+import { createMockAudioContext, MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
 import { createOfflineWorkletRenderHarness } from '#/helpers/__tests__/offlineWorkletRenderHarness';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
@@ -127,6 +127,7 @@ describe('Bacteria saved crossover audio', () => {
             vi.fn(async () => new Response(bytes))
         );
         vi.stubGlobal('AudioContext', createMockAudioContext);
+        vi.stubGlobal('AudioBuffer', MockAudioBuffer);
         vi.stubGlobal('OfflineAudioContext', harness.OfflineAudioContext);
         class LiveWorkletNode {
             port = {
