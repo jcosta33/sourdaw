@@ -72,5 +72,5 @@ export function formattingGrowthWarnings(
 }
 
 export function isFormattingAdvisoryRow(row: FormattingSizeRow): boolean {
-    return row.category === 'test' && isFormattingTarget(row.path);
+    return row.category === 'test' && isFormattingTarget(row.path) && !unsafeFormattingTarget(row.path);
 }
