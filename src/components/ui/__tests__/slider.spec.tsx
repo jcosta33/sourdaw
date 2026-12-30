@@ -378,6 +378,16 @@ describe('Slider', () => {
         expect(screen.getByRole('textbox')).toBe(box);
     });
 
+    it.each(['cap', 'bar'] as const)('keeps the typed text on a double click in the box of a %s slider', (look) => {
+        render(<Slider look={look} defaultValue={[20]} aria-label="Send" />);
+        fireEvent.doubleClick(screen.getByRole('slider', { name: 'Send' }));
+        fireEvent.change(screen.getByRole('textbox'), { target: { value: '75' } });
+
+        fireEvent.doubleClick(screen.getByRole('textbox'));
+
+        expect(screen.getByRole('textbox')).toHaveValue('75');
+    });
+
     describe('gesture completion', () => {
         type Harness = {
             view: RenderResult;

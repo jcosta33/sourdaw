@@ -275,8 +275,9 @@ function SliderThumbNode({
                     style={editBox.style}
                     value={editVal}
                     onChange={(changeEvent) => setEditVal(changeEvent.target.value)}
-                    // A press that places the caret must not reach the thumb or the slider.
+                    // A press that places the caret or selects a word must not reach the thumb or the slider.
                     onPointerDown={(pointerEvent) => pointerEvent.stopPropagation()}
+                    onDoubleClick={(mouseEvent) => mouseEvent.stopPropagation()}
                     onBlur={() => setIsEditing(false)}
                     onKeyDown={(keyEvent) => {
                         if (keyEvent.nativeEvent.isComposing) {
