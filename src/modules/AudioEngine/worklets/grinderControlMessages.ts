@@ -75,9 +75,7 @@ type SequencedCorrelation = { workletGeneration: number; controlSequence: number
 
 function isWorkletGenerationCorrelation(value: unknown): value is WorkletGenerationCorrelation {
     return (
-        isRecord(value) &&
-        hasOnlyKeys(value, ['workletGeneration']) &&
-        isPositiveSafeInteger(value.workletGeneration)
+        isRecord(value) && hasOnlyKeys(value, ['workletGeneration']) && isPositiveSafeInteger(value.workletGeneration)
     );
 }
 
