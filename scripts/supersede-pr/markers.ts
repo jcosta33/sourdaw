@@ -217,6 +217,7 @@ export function closureMarkerIds(
 
 export function assertCommentReceipt(value: AddedIssueCommentReceipt, expectedClientMutationId: string): string {
     if (
+        typeof value.id !== 'string' ||
         value.id === '' ||
         !isDecimalId(value.fullDatabaseId) ||
         !isAuthorBotActor(value.authorNodeId, value.authorType) ||

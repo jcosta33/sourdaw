@@ -55,7 +55,7 @@ export function assertStableOpen(value: SupersededPullRequest, number: number, h
 }
 
 export function assertCloseReceipt(receipt: PullRequestCloseReceipt): void {
-    if (receipt.closedAt === '') {
+    if (typeof receipt.closedAt !== 'string' || receipt.closedAt === '') {
         fail('closePullRequest returned an invalid result');
     }
 }
