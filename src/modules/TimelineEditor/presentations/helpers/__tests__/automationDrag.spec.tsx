@@ -214,7 +214,8 @@ describe('automationDrag', () => {
             });
 
             fireEvent.mouseDown(surface, { clientX: 50, clientY: 40 });
-            expect(setSelectedPoints).toHaveBeenCalledWith([]);
+            const clear = setSelectedPoints.mock.lastCall?.[0];
+            expect(clear([3])).toEqual([]);
             expect(setRubberBand).toHaveBeenCalledWith({ x1: 50, y1: 40, x2: 50, y2: 40 });
 
             fireEvent.mouseUp(window, { clientX: 50, clientY: 40 });
@@ -249,7 +250,8 @@ describe('automationDrag', () => {
 
             // beats 5..15, values low→high from the y extremes
             expect(mocks.selectPointsInRange).toHaveBeenCalledWith('lane-1', 5, 15, expect.closeTo(0.2), 0.6);
-            expect(setSelectedPoints).toHaveBeenLastCalledWith([1, 2]);
+            const select = setSelectedPoints.mock.lastCall?.[0];
+            expect(select([])).toEqual([1, 2]);
             expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
             expect(setRubberBand).toHaveBeenLastCalledWith(null);
         });

@@ -58,16 +58,20 @@ const Harness = (): ReactElement | null => {
     );
 };
 
-const renderLane = (points: AutomationPoint[]): HTMLElement => {
-    automationStore.set({ lanes: [makeLane(points)] });
-    const { container } = render(<Harness />);
+const curveSurface = (container: HTMLElement): SVGSVGElement => {
     const svg = [...container.querySelectorAll('svg')].find(
         (element) => element.querySelector('rect[fill="transparent"]') !== null
     );
     if (!svg) {
         throw new Error('Expected the automation curve SVG');
     }
-    svg.getBoundingClientRect = () => new DOMRect(0, 0, CONTAINER_WIDTH, 100);
+    return svg;
+};
+
+const renderLane = (points: AutomationPoint[]): HTMLElement => {
+    automationStore.set({ lanes: [makeLane(points)] });
+    const { container } = render(<Harness />);
+    curveSurface(container).getBoundingClientRect = () => new DOMRect(0, 0, CONTAINER_WIDTH, 100);
     return container;
 };
 
@@ -487,6 +491,48 @@ describe('AutomationLaneRow edit history', () => {
             pressDelete();
 
             expect(storedPoints().map((point) => point.id)).toEqual(['stays']);
+        });
+
+        it.each([
+            {
+                name: 'deleting an unselected point',
+                edit: async (container: HTMLElement) => {
+                    fireEvent.doubleClick(pointTarget(container, 2));
+                    await undoLast();
+                },
+            },
+            {
+                name: 'a Shift-drag over empty lane',
+                edit: (container: HTMLElement) => {
+                    const svg = curveSurface(container);
+                    fireEvent.mouseDown(svg, { button: 0, clientX: 300, clientY: 5, shiftKey: true });
+                    fireEvent.mouseMove(window, { clientX: 350, clientY: 15 });
+                    fireEvent.mouseUp(window, { clientX: 350, clientY: 15 });
+                },
+            },
+        ])('still returns to the dragged point after $name', async ({ edit }) => {
+            const third: AutomationPoint = { id: 'third', beat: 12, value: 0.5, curve: 'linear', tension: 0 };
+            const container = renderLane([...movePoints(), third]);
+            toggleSelection(container, 0);
+            dropOntoSecondPoint(container);
+            await edit(container);
+
+            await undoLast();
+            pressDelete();
+
+            expect(storedPoints().map((point) => point.id)).toEqual(['stays', 'third']);
+        });
+
+        it('selects both beats again when a move away from a jump is redone', async () => {
+            const partner: AutomationPoint = { id: 'partner', beat: 2, value: 0.9, curve: 'linear', tension: 0 };
+            const container = renderLane(movePoints().toSpliced(1, 0, partner));
+            selectAndDrag(container);
+            fireEvent.mouseUp(window, { clientX: 100, clientY: 50 });
+
+            await undoLast();
+            await redoLast();
+
+            expect(screen.getByText('2 sel')).toBeInTheDocument();
         });
 
         it('keeps the other half of a jump selected', () => {

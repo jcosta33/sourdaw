@@ -33,6 +33,7 @@ import {
     onRubberBandStart,
     onTensionMouseDown as startTensionDrag,
 } from '../../../helpers/automationDrag';
+import { keepUnchangedSelection } from '../../../helpers/keepUnchangedSelection';
 import { refuseLinkedAutomationLaneEdit } from '../../../helpers/refuseLinkedAutomationLaneEdit';
 import { removeAutomationLaneWithUndo } from '../../../helpers/removeAutomationLaneWithUndo';
 
@@ -249,7 +250,7 @@ const buildAutomationLanePointHandlers = (options: AutomationLaneInteractionOpti
                 removeAutomationPoint(lane.id, pointBeat);
             }
         );
-        state.setSelectedPoints((prev) => prev.filter((b) => b !== pointBeat));
+        state.setSelectedPoints((prev) => keepUnchangedSelection(prev, prev.filter((b) => b !== pointBeat)));
     };
 
     const onTensionMouseDown = (pointBeat: number, event: MouseEvent<SVGCircleElement>): void => {
@@ -357,13 +358,14 @@ const buildAutomationLaneKeyboard = (
         }
         if (event.key === 'a' && (event.metaKey || event.ctrlKey)) {
             event.preventDefault();
-            state.setSelectedPoints(lane.points.map((param) => param.beat));
+            const beats = lane.points.map((param) => param.beat);
+            state.setSelectedPoints((prev) => keepUnchangedSelection(prev, beats));
         }
         // A live drag owns Escape: it cancels itself, and the selection being dragged stays. Once
         // none is live, only the plain press the drag owners act on clears it, so a held key's
         // repeat after the cancel cannot drop the selection.
         if (isPlainEscapePress(event) && !isDragGestureActive()) {
-            state.setSelectedPoints([]);
+            state.setSelectedPoints((prev) => keepUnchangedSelection(prev, []));
         }
     };
 

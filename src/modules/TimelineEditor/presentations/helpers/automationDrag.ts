@@ -22,6 +22,7 @@ import { resolveAutomationCurveSplit } from '#/utils/resolveAutomationCurveSplit
 import { type AutomationLane, type AutomationCurveType } from '../../models/AutomationViewTypes';
 
 import { pointsSharingCurveEdit, pushPointShapeUndo, writePointShapes } from './automationPointShapeUndo';
+import { keepUnchangedSelection } from './keepUnchangedSelection';
 import { startMouseDrag } from './mouseDrag';
 import { refuseLinkedAutomationLaneEdit } from './refuseLinkedAutomationLaneEdit';
 
@@ -114,7 +115,7 @@ export const onRubberBandStart = (
     const isShift = event.shiftKey;
 
     if (!isShift) {
-        setSelectedPoints([]);
+        setSelectedPoints((prev) => keepUnchangedSelection(prev, []));
     }
     setRubberBand({ x1: x, y1: y, x2: x, y2: y });
 
@@ -141,6 +142,9 @@ export const onRubberBandStart = (
                 );
                 if (isShift) {
                     setSelectedPoints((prev) => {
+                        if (found.length === 0) {
+                            return prev;
+                        }
                         const set = new Set(prev);
                         for (const beat of found) {
                             if (set.has(beat)) {
@@ -149,10 +153,10 @@ export const onRubberBandStart = (
                                 set.add(beat);
                             }
                         }
-                        return [...set];
+                        return keepUnchangedSelection(prev, [...set]);
                     });
                 } else {
-                    setSelectedPoints(found);
+                    setSelectedPoints((prev) => keepUnchangedSelection(prev, found));
                 }
             } else if (!isShift && !refuseLinkedAutomationLaneEdit(lane.id)) {
                 void insertAutomationLanePoints(lane, {
