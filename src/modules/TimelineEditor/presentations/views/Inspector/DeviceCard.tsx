@@ -1,0 +1,372 @@
+import { type DragEvent, type KeyboardEvent, type MouseEvent, type ReactElement, useState } from 'react';
+
+import {
+    BarChart3,
+    FileUp,
+    LayoutGrid,
+    type LucideIcon,
+    Piano,
+    Plug,
+    RefreshCw,
+    Settings2,
+    Sliders,
+    Trash2,
+} from 'lucide-react';
+
+import { RECESSED_SURFACE_CLASS_NAME } from '#/components/daw/recessedSurface';
+import { Button } from '#/components/ui/button';
+import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
+import {
+    compileReorderDevicesAction,
+    executeRemoveDeviceAction,
+    getPluginById,
+    projectTrackToLiveStrip,
+} from '#/modules/Arrangement/useCases';
+import { executeUserAppAction } from '#/modules/Command/useCases';
+import { closePluginGui, openPluginGui } from '#/modules/PluginHost/useCases';
+import { showDevicePanelForType } from '#/modules/WorkspaceShell/useCases';
+import { cn } from '#/utils/Styles/cn';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
+
+import { type Device } from '../../../models/TrackViewTypes';
+
+import { type DeviceEditor, type DeviceSlot } from './deriveDeviceSlot';
+import { DeviceCardMenu } from './DeviceCardMenu';
+
+type DeviceCategory = NonNullable<ReturnType<typeof getPluginById>>['category'];
+
+const CATEGORY_ICONS: Record<DeviceCategory, LucideIcon> = {
+    instrument: Piano,
+    effect: Sliders,
+    analyzer: BarChart3,
+    utility: Settings2,
+};
+
+/** The head's keys show under the pointer and to keyboard focus, and always where nothing can point. */
+const REVEALED_CLASS_NAME =
+    'opacity-0 group-hover/device:opacity-100 group-has-[:focus-visible]/device:opacity-100 [@media(hover:none)]:static [@media(hover:none)]:opacity-100';
+/** The kind makes room for those keys. */
+const CONCEALED_CLASS_NAME =
+    'group-hover/device:opacity-0 group-has-[:focus-visible]/device:opacity-0 [@media(hover:none)]:opacity-100';
+
+function describeDeviceKind(deviceType: string, scannedFormat: string | undefined) {
+    const category = getPluginById(deviceType)?.category;
+    if (!category) {
+        return { Icon: Plug, label: scannedFormat?.toUpperCase() ?? '' };
+    }
+    return { Icon: CATEGORY_ICONS[category], label: `${category.charAt(0).toUpperCase()}${category.slice(1)}` };
+}
+
+function openDevice(event: MouseEvent, device: Device, onSelectDevice: (id: string) => void): void {
+    if (!getPluginById(device.type)?.hasCustomUI) {
+        onSelectDevice(device.id);
+        return;
+    }
+    if (event.isTrusted && event.button === 0 && event.detail > 0) {
+        showDevicePanelForType(device.type, device.id, {
+            x: event.clientX,
+            y: event.clientY,
+            pointerType: event.nativeEvent instanceof PointerEvent ? event.nativeEvent.pointerType : undefined,
+        });
+        return;
+    }
+    showDevicePanelForType(device.type, device.id);
+}
+
+function reorderDevice(event: DragEvent, trackId: string, targetDeviceId: string): void {
+    event.preventDefault();
+    const draggedDeviceId = event.dataTransfer.getData('text/plain');
+    const action = compileReorderDevicesAction(trackId, draggedDeviceId, targetDeviceId);
+    if (action) {
+        void executeUserAppAction(action);
+    }
+}
+
+function toggleEditor(editor: DeviceEditor): void {
+    if (editor.isOpen) {
+        void closePluginGui(editor.instanceId);
+        return;
+    }
+    void openPluginGui(editor.instanceId);
+}
+
+const DevicePowerKey = ({ device, unavailable }: { device: Device; unavailable: boolean }): ReactElement => {
+    const lit = !device.bypassed && !unavailable;
+
+    return (
+        <Button
+            variant="bare"
+            size="bare"
+            // The drawn key is 20px wide; the pseudo element keeps 24px to hit.
+            className="relative h-[26px] w-5 rounded-micro disabled:opacity-100 after:absolute after:-inset-x-0.5 after:inset-y-0 after:content-['']"
+            aria-label={
+                unavailable ? `${device.name} unavailable` : `${device.bypassed ? 'Enable' : 'Bypass'} ${device.name}`
+            }
+            aria-pressed={device.bypassed}
+            disabled={unavailable}
+            data-testid={`device-bypass-${device.id}`}
+            onClick={() => {
+                void executeUserAppAction({
+                    type: 'bypassDevice',
+                    payload: { deviceId: device.id, bypassed: !device.bypassed },
+                });
+            }}
+        >
+            <span
+                aria-hidden="true"
+                className={cn(
+                    'size-[5px] rounded-full',
+                    lit
+                        ? 'daw-led [--lamp:var(--color-lamp-play)]'
+                        : 'bg-(--color-lamp-off) forced-colors:border forced-colors:border-[CanvasText]'
+                )}
+            />
+        </Button>
+    );
+};
+
+type DeviceOpenKeyProps = {
+    device: Device;
+    slot: DeviceSlot;
+    onSelectDevice: (id: string) => void;
+};
+
+const DeviceOpenKey = ({ device, slot, onSelectDevice }: DeviceOpenKeyProps): ReactElement => {
+    const { Icon, label } = describeDeviceKind(device.type, slot.scannedFormat);
+    const quiet = device.bypassed || slot.unavailable;
+
+    return (
+        <Button
+            variant="bare"
+            size="bare"
+            className="h-full min-w-0 flex-1 cursor-grab justify-start gap-2 rounded-sm text-left active:cursor-grabbing"
+            aria-label={`Open ${device.name}`}
+            onClick={(event) => openDevice(event, device, onSelectDevice)}
+        >
+            <span
+                aria-hidden="true"
+                className={cn(
+                    'grid w-6 shrink-0 place-items-center',
+                    quiet ? 'text-choice-idle' : 'text-(--color-browser-row-glyph)'
+                )}
+            >
+                <Icon className="size-3.5" />
+            </span>
+            <span
+                className={cn(
+                    'min-w-0 flex-1 truncate text-[13px] leading-[17px]',
+                    quiet ? 'text-choice-idle' : 'text-text-primary'
+                )}
+            >
+                {device.name}
+            </span>
+            <span
+                className={cn(
+                    'shrink-0 text-right text-[11px] leading-[14px]',
+                    slot.editor ? 'min-w-[52px]' : 'min-w-[26px]',
+                    quiet ? 'text-choice-idle' : 'text-text-secondary',
+                    CONCEALED_CLASS_NAME
+                )}
+            >
+                {label}
+            </span>
+        </Button>
+    );
+};
+
+type DeviceHeadKeysProps = {
+    device: Device;
+    slot: DeviceSlot;
+    onRemove: () => void;
+};
+
+const DeviceHeadKeys = ({ device, slot, onRemove }: DeviceHeadKeysProps): ReactElement => {
+    const { editor } = slot;
+
+    return (
+        <div className={cn('absolute inset-y-0 right-0 flex items-center', REVEALED_CLASS_NAME)}>
+            {editor ? (
+                <Tooltip>
+                    <TooltipTrigger asChild>
+                        <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={`${editor.isOpen ? 'Close' : 'Open'} editor for ${device.name}`}
+                            aria-pressed={editor.isOpen}
+                            onClick={() => toggleEditor(editor)}
+                        >
+                            <LayoutGrid className="size-3.5" />
+                        </Button>
+                    </TooltipTrigger>
+                    <TooltipContent side="top">
+                        {slot.editorFailure ?? (editor.isOpen ? 'Close plugin editor' : 'Open plugin editor')}
+                    </TooltipContent>
+                </Tooltip>
+            ) : null}
+            <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Remove ${device.name}`}
+                data-testid={`device-remove-${device.id}`}
+                onClick={onRemove}
+            >
+                <Trash2 className="size-3.5" />
+            </Button>
+        </div>
+    );
+};
+
+type DeviceCardStatusProps = {
+    trackId: string;
+    device: Device;
+    slot: DeviceSlot;
+    onReplaceState: (deviceId: string) => void;
+};
+
+/** What the slot has to say, and the ways out of it. It never hides behind the pointer. */
+const DeviceCardStatus = ({ trackId, device, slot, onReplaceState }: DeviceCardStatusProps): ReactElement | null => {
+    const { unavailable, activationMessage, canReplaceState } = slot;
+    if (!unavailable && !activationMessage && !canReplaceState) {
+        return null;
+    }
+    const messageId = `device-activation-message-${device.id}`;
+
+    return (
+        <div className="flex items-start pr-2.5 pb-2 pl-[34px]">
+            <div className="min-w-0 flex-1">
+                {unavailable ? (
+                    <span className="block text-[11px] leading-[14px] text-text-secondary">Unavailable</span>
+                ) : null}
+                {activationMessage ? (
+                    <span
+                        id={messageId}
+                        className="block break-words text-[length:var(--text-nano)] leading-tight text-[var(--color-state-warning)]"
+                        data-testid={messageId}
+                    >
+                        {activationMessage}
+                    </span>
+                ) : null}
+            </div>
+            {unavailable && device.externalInstanceId ? (
+                <Tooltip>
+                    <TooltipTrigger asChild>
+                        <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={`Retry ${device.name}`}
+                            aria-describedby={activationMessage ? messageId : undefined}
+                            onClick={() => {
+                                projectTrackToLiveStrip({ trackId, activateDormantExternalPlugins: true });
+                            }}
+                        >
+                            <RefreshCw className="size-3.5" />
+                        </Button>
+                    </TooltipTrigger>
+                    <TooltipContent side="top">Retry plugin activation</TooltipContent>
+                </Tooltip>
+            ) : null}
+            {canReplaceState ? (
+                <Tooltip>
+                    <TooltipTrigger asChild>
+                        <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={`Replace saved state for ${device.name}`}
+                            data-testid={`device-replace-state-${device.id}`}
+                            onClick={() => onReplaceState(device.id)}
+                        >
+                            <FileUp className="size-3.5" />
+                        </Button>
+                    </TooltipTrigger>
+                    <TooltipContent side="top">
+                        Plugin rejected its saved state on load — load a state file from the plugin to replace it
+                    </TooltipContent>
+                </Tooltip>
+            ) : null}
+        </div>
+    );
+};
+
+type DeviceCardProps = {
+    trackId: string;
+    device: Device;
+    slot: DeviceSlot;
+    onSelectDevice: (id: string) => void;
+    onReplaceState: (deviceId: string) => void;
+};
+
+export const DeviceCard = ({
+    trackId,
+    device,
+    slot,
+    onSelectDevice,
+    onReplaceState,
+}: DeviceCardProps): ReactElement => {
+    const [menuAnchor, setMenuAnchor] = useState<{ x: number; y: number } | null>(null);
+
+    const remove = (): void => {
+        void executeRemoveDeviceAction(device.id);
+    };
+    const openMenuAtPointer = (event: MouseEvent): void => {
+        event.preventDefault();
+        event.stopPropagation();
+        setMenuAnchor({ x: event.clientX, y: event.clientY });
+    };
+    const openMenuFromKey = (event: KeyboardEvent): void => {
+        const asksForMenu = event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey);
+        if (!asksForMenu) {
+            return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        const bounds = event.currentTarget.getBoundingClientRect();
+        setMenuAnchor({ x: bounds.left, y: bounds.bottom });
+    };
+
+    return (
+        <>
+            <div
+                role="group"
+                aria-label={`${device.name} device`}
+                data-testid={`device-card-${device.id}`}
+                title={slot.editorFailure ?? slot.activationMessage}
+                className={cn('group/device min-w-0', RECESSED_SURFACE_CLASS_NAME, FORCED_EDGE_CLASS_NAME)}
+                draggable
+                onDragStart={(event) => {
+                    event.dataTransfer.setData('text/plain', device.id);
+                    event.dataTransfer.effectAllowed = 'move';
+                }}
+                onDragOver={(event) => {
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = 'move';
+                }}
+                onDrop={(event) => reorderDevice(event, trackId, device.id)}
+                onContextMenu={openMenuAtPointer}
+                onKeyDown={openMenuFromKey}
+            >
+                <div className="flex h-[38px] items-center gap-2 pr-2.5 pl-1.5">
+                    <DevicePowerKey device={device} unavailable={slot.unavailable} />
+                    <div className="relative flex h-full min-w-0 flex-1 items-center">
+                        <DeviceOpenKey device={device} slot={slot} onSelectDevice={onSelectDevice} />
+                        <DeviceHeadKeys device={device} slot={slot} onRemove={remove} />
+                    </div>
+                </div>
+                <DeviceCardStatus trackId={trackId} device={device} slot={slot} onReplaceState={onReplaceState} />
+            </div>
+            {menuAnchor ? (
+                <DeviceCardMenu
+                    deviceName={device.name}
+                    anchor={menuAnchor}
+                    editor={slot.editor}
+                    onToggleEditor={() => {
+                        if (slot.editor) {
+                            toggleEditor(slot.editor);
+                        }
+                    }}
+                    onRemove={remove}
+                    onClose={() => setMenuAnchor(null)}
+                />
+            ) : null}
+        </>
+    );
+};

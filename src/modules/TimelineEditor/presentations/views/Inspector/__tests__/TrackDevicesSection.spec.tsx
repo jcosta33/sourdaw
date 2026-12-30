@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor, type RenderResult } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within, type RenderResult } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { TrackDevicesSection } from '../TrackDevicesSection';
@@ -12,6 +12,7 @@ type TestPlatformPlugin = {
 };
 
 type TestPluginDescriptor = {
+    category: 'instrument' | 'effect' | 'analyzer' | 'utility';
     hasCustomUI?: boolean;
 } | null;
 
@@ -169,20 +170,12 @@ vi.mock('#/utils/platformCapabilities', () => ({
     DISABLED_REASONS: { nativePlugins: 'Desktop app required' },
 }));
 
-vi.mock('#/components/daw/DawBlockedState', () => ({
-    DawBlockedState: ({ title }: { title: string }) => <div data-testid="blocked-state">{title}</div>,
-}));
-
-vi.mock('#/components/daw/DawHeaderBand', () => ({
-    DawHeaderBand: ({ title, actions }: { title?: string; actions?: React.ReactNode }) => (
-        <div data-testid="header-band">
-            <span>{title}</span>
-            {actions ? <div data-testid="header-actions">{actions}</div> : null}
-        </div>
-    ),
-}));
-
 vi.mock('#/components/daw/DawMenuParts', () => ({
+    DawMenuButton: ({ children, ...props }: React.ComponentProps<'button'>) => (
+        <button type="button" {...props}>
+            {children}
+        </button>
+    ),
     DawMenuSectionLabel: ({ children }: { children: React.ReactNode }) => (
         <div data-testid="menu-label">{children}</div>
     ),
@@ -213,35 +206,6 @@ vi.mock('#/components/ui/tooltip', () => ({
     Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
     TooltipContent: ({ children }: { children: React.ReactNode }) => <>{children}</>,
     TooltipTrigger: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-}));
-
-vi.mock('../../../components/Inspector/ChoiceCard', () => ({
-    ChoiceCard: ({
-        children,
-        onClick,
-        onDragStart,
-        onDrop,
-        className,
-        title,
-    }: {
-        children: React.ReactNode;
-        onClick?: () => void;
-        onDragStart?: (event: React.DragEvent<HTMLDivElement>) => void;
-        onDrop?: (event: React.DragEvent<HTMLDivElement>) => void;
-        className?: string;
-        title?: string;
-    }) => (
-        <div
-            data-testid="choice-card"
-            className={className}
-            title={title}
-            onClick={onClick}
-            onDragStart={onDragStart}
-            onDrop={onDrop}
-        >
-            {children}
-        </div>
-    ),
 }));
 
 describe('TrackDevicesSection', () => {
@@ -319,17 +283,80 @@ describe('TrackDevicesSection', () => {
 
     it('should call onSelectDevice when device is clicked', () => {
         render(<TrackDevicesSection track={mockTrack} onSelectDevice={mockOnSelectDevice} />);
-        const choiceCards = screen.getAllByTestId('choice-card');
-        const firstCard = choiceCards[0];
-        if (!firstCard) {
-            throw new Error('expected a choice card');
-        }
-        fireEvent.click(firstCard);
+        const head = screen.getByRole('button', { name: 'Open Compressor' });
+        fireEvent.click(head);
         expect(mockOnSelectDevice).toHaveBeenCalledWith('device-1');
     });
 
+    it('keeps every card control a tab stop and never one button inside another', () => {
+        render(<TrackDevicesSection track={mockTrack} onSelectDevice={mockOnSelectDevice} />);
+        const card = screen.getByTestId('device-card-device-1');
+        const controls = within(card).getAllByRole('button');
+
+        expect(controls.map((control) => control.getAttribute('aria-label'))).toEqual([
+            'Bypass Compressor',
+            'Open Compressor',
+            'Remove Compressor',
+        ]);
+        for (const control of controls) {
+            expect(control).not.toHaveAttribute('tabindex', '-1');
+            expect(control.querySelector('button')).toBeNull();
+        }
+    });
+
+    it('removes a device from the menu a right-click opens on its card', () => {
+        render(<TrackDevicesSection track={mockTrack} onSelectDevice={mockOnSelectDevice} />);
+
+        fireEvent.contextMenu(screen.getByTestId('device-card-device-1'));
+        const menu = screen.getByRole('menu', { name: 'Compressor actions' });
+        expect(within(menu).queryByRole('menuitem', { name: /editor/ })).not.toBeInTheDocument();
+        fireEvent.click(within(menu).getByRole('menuitem', { name: 'Remove' }));
+
+        expect(mockExecuteRemoveDeviceAction).toHaveBeenCalledExactlyOnceWith('device-1');
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+
+    it.each([
+        { key: 'ContextMenu', shiftKey: false },
+        { key: 'F10', shiftKey: true },
+    ])('opens the card menu from the $key key and returns focus on Escape', (press) => {
+        render(<TrackDevicesSection track={mockTrack} onSelectDevice={mockOnSelectDevice} />);
+        const head = screen.getByRole('button', { name: 'Open Compressor' });
+        head.focus();
+
+        fireEvent.keyDown(head, press);
+        expect(screen.getByRole('menuitem', { name: 'Remove' })).toHaveFocus();
+        fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Remove' }), { key: 'Escape' });
+
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        expect(head).toHaveFocus();
+    });
+
+    it('opens and closes the editor from the card menu', () => {
+        mockGetPlatformCapabilities.mockReturnValue({ hasNativePlugins: true });
+        mockScanState.mockReturnValue({ scannedPlugins: [{ id: 'path-hash', name: 'Menu CLAP', format: 'clap' }] });
+        mockActivationState.mockReturnValue({ byInstanceId: { 'menu-instance': { status: 'active' } } });
+        const rack = () => (
+            <TrackDevicesSection
+                track={externalPluginTrack('path-hash', 'menu-instance', 'Menu CLAP')}
+                onSelectDevice={mockOnSelectDevice}
+            />
+        );
+        const { rerender } = render(rack());
+
+        fireEvent.contextMenu(screen.getByTestId('device-card-external-slot'));
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Open editor' }));
+        expect(mockOpenPluginGui).toHaveBeenCalledExactlyOnceWith('menu-instance');
+
+        mockGuiState.mockReturnValue({ byInstanceId: { 'menu-instance': { isOpen: true } } });
+        rerender(rack());
+        fireEvent.contextMenu(screen.getByTestId('device-card-external-slot'));
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Close editor' }));
+        expect(mockClosePluginGui).toHaveBeenCalledExactlyOnceWith('menu-instance');
+    });
+
     it('opens a custom device editor without pointer metadata for a detail-less activation', () => {
-        mockGetPluginById.mockReturnValue({ hasCustomUI: true });
+        mockGetPluginById.mockReturnValue({ category: 'effect', hasCustomUI: true });
         render(<TrackDevicesSection track={mockTrack} onSelectDevice={mockOnSelectDevice} />);
 
         fireEvent.click(screen.getByText('Compressor'), { detail: 0 });
@@ -375,12 +402,8 @@ describe('TrackDevicesSection', () => {
         mockCompileReorderDevicesAction.mockReturnValue(action);
         render(<TrackDevicesSection track={mockTrack} onSelectDevice={mockOnSelectDevice} />);
 
-        const cards = screen.getAllByTestId('choice-card');
-        const draggedCard = cards[0];
-        const targetCard = cards[1];
-        if (!draggedCard || !targetCard) {
-            throw new Error('expected device cards');
-        }
+        const draggedCard = screen.getByTestId('device-card-device-1');
+        const targetCard = screen.getByTestId('device-card-device-2');
         const dataTransfer = {
             effectAllowed: '',
             dropEffect: '',
@@ -618,7 +641,7 @@ describe('TrackDevicesSection', () => {
 
         expect(screen.getByText('Unavailable')).toBeInTheDocument();
         expect(screen.getByText('Native activation failed')).toBeVisible();
-        expect(screen.getByTestId('choice-card')).toHaveAttribute('title', 'Native activation failed');
+        expect(screen.getByTestId('device-card-broken-clap-slot')).toHaveAttribute('title', 'Native activation failed');
         expect(screen.getByLabelText('Retry Broken CLAP')).toHaveAccessibleDescription('Native activation failed');
         fireEvent.click(screen.getByLabelText('Retry Broken CLAP'));
         expect(mockProjectTrackToLiveStrip).toHaveBeenCalledWith({
@@ -646,11 +669,11 @@ describe('TrackDevicesSection', () => {
 
         expect(screen.getByText('Unavailable')).toBeInTheDocument();
         expect(screen.getByText(message)).toBeVisible();
-        expect(screen.getByTestId('choice-card')).toHaveAttribute('title', message);
+        expect(screen.getByTestId('device-card-external-slot')).toHaveAttribute('title', message);
         expect(screen.getByLabelText('Retry Big Reverb')).toHaveAccessibleDescription(message);
     });
 
-    it('dims the parts of a failed slot around its reason, not the reason', () => {
+    it('quiets a failed slot around its reason, not the reason', () => {
         const message = 'Big Reverb stopped responding';
         mockGetPlatformCapabilities.mockReturnValue({ hasNativePlugins: true });
         mockActivationState.mockReturnValue({
@@ -664,10 +687,10 @@ describe('TrackDevicesSection', () => {
             />
         );
 
-        expect(screen.getByText(message).closest('.opacity-50')).toBeNull();
-        expect(screen.getByText('Big Reverb').closest('.opacity-50')).not.toBeNull();
-        expect(screen.getByText('Unavailable').closest('.opacity-50')).not.toBeNull();
-        expect(screen.getByLabelText('Retry Big Reverb').closest('.opacity-50')).not.toBeNull();
+        expect(screen.getByText(message).closest('.text-choice-idle')).toBeNull();
+        expect(screen.getByText(message)).toHaveClass('text-[var(--color-state-warning)]');
+        expect(screen.getByText('Big Reverb')).toHaveClass('text-choice-idle');
+        expect(screen.getByLabelText('Retry Big Reverb')).toBeEnabled();
     });
 
     it('shows only that a failed slot is unavailable when the failure recorded no reason', () => {
@@ -683,7 +706,7 @@ describe('TrackDevicesSection', () => {
 
         expect(screen.getByText('Unavailable')).toBeInTheDocument();
         expect(screen.queryByTestId('device-activation-message-external-slot')).not.toBeInTheDocument();
-        expect(screen.getByTestId('choice-card')).not.toHaveAttribute('title');
+        expect(screen.getByTestId('device-card-external-slot')).not.toHaveAttribute('title');
         expect(screen.getByLabelText('Retry Silent CLAP')).not.toHaveAttribute('aria-describedby');
     });
 
@@ -703,7 +726,7 @@ describe('TrackDevicesSection', () => {
             />
         );
 
-        expect(screen.getByTestId('choice-card')).toHaveAttribute('title', 'Plugin GUI is already open');
+        expect(screen.getByTestId('device-card-external-slot')).toHaveAttribute('title', 'Plugin GUI is already open');
         expect(screen.getByText('Native activation failed')).toBeVisible();
     });
 
@@ -740,7 +763,7 @@ describe('TrackDevicesSection', () => {
 
         render(<TrackDevicesSection track={trackWithDormantClap} onSelectDevice={mockOnSelectDevice} />);
 
-        const card = screen.getByTestId('choice-card');
+        const card = screen.getByTestId('device-card-dormant-clap-slot');
         expect(card).toHaveAttribute(
             'title',
             'Loaded without a running native engine — this plugin processes no audio yet.'
@@ -775,7 +798,7 @@ describe('TrackDevicesSection', () => {
             'text-[length:var(--text-nano)]'
         );
         // The editor failure keeps the hover title; the reason is not hidden by it.
-        expect(screen.getByTestId('choice-card')).toHaveAttribute('title', 'Plugin GUI is already open');
+        expect(screen.getByTestId('device-card-external-slot')).toHaveAttribute('title', 'Plugin GUI is already open');
         expect(screen.queryByText('Unavailable')).not.toBeInTheDocument();
         expect(screen.getByLabelText('Open editor for Out CLAP')).toBeEnabled();
     });
@@ -801,12 +824,7 @@ describe('TrackDevicesSection', () => {
 
     it('leaves a healthy device without a degradation tooltip', () => {
         render(<TrackDevicesSection track={mockTrack} onSelectDevice={mockOnSelectDevice} />);
-        const cards = screen.getAllByTestId('choice-card');
-        const firstCard = cards[0];
-        if (!firstCard) {
-            throw new Error('expected a choice card');
-        }
-        expect(firstCard).not.toHaveAttribute('title');
+        expect(screen.getByTestId('device-card-device-1')).not.toHaveAttribute('title');
     });
 
     const externalPluginTrack = (externalPluginId: string, externalInstanceId: string, name: string): Track => ({
@@ -1065,16 +1083,22 @@ describe('TrackDevicesSection', () => {
             />
         );
 
-        expect(screen.getByTestId('choice-card')).toHaveAttribute('title', 'Plugin GUI is already open');
+        expect(screen.getByTestId('device-card-external-slot')).toHaveAttribute('title', 'Plugin GUI is already open');
     });
 
-    it('should apply opacity to bypassed devices', () => {
+    it('draws a bypassed device with its lamp out and its name quiet', () => {
         render(<TrackDevicesSection track={mockTrack} onSelectDevice={mockOnSelectDevice} />);
-        const choiceCards = screen.getAllByTestId('choice-card');
-        const bypassedCard = choiceCards[1];
-        if (!bypassedCard) {
-            throw new Error('expected a bypassed choice card');
-        }
-        expect(bypassedCard.className).toContain('opacity-50');
+
+        expect(screen.getByLabelText('Bypass Compressor').firstElementChild).toHaveClass('daw-led');
+        expect(screen.getByText('Compressor')).not.toHaveClass('text-choice-idle');
+        expect(screen.getByLabelText('Enable EQ').firstElementChild).not.toHaveClass('daw-led');
+        expect(screen.getByText('EQ')).toHaveClass('text-choice-idle');
+    });
+
+    it('names each card with the kind the catalog gives its device', () => {
+        mockGetPluginById.mockReturnValue({ category: 'instrument' });
+        render(<TrackDevicesSection track={mockTrack} onSelectDevice={mockOnSelectDevice} />);
+
+        expect(within(screen.getByTestId('device-card-device-1')).getByText('Instrument')).toBeInTheDocument();
     });
 });

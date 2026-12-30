@@ -1200,8 +1200,11 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // import and its call in `SendCard`; level commits go through
         // `commitSendLevel`. The compiled send action is committed through
         // executeAppAction; no store or device write.
+        // Count provenance: new file entry, measured 2 — the `compileReorderDevicesAction`
+        // import and its call on a device card drop. The compiled action is committed
+        // through executeUserAppAction; no device write.
+        'src/modules/TimelineEditor/presentations/views/Inspector/DeviceCard.tsx': 2,
         'src/modules/TimelineEditor/presentations/views/Inspector/SendsEditor.tsx': 2,
-        'src/modules/TimelineEditor/presentations/views/Inspector/TrackDevicesSection.tsx': 2,
         'src/modules/Toaster/useCases/compileToasterTrackStackActions.ts': 3,
         'src/modules/Toaster/useCases/index.ts': 2,
     },
