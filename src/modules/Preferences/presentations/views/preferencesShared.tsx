@@ -1,11 +1,11 @@
 /**
  * Shared presentational primitives used across all preferences sections.
  */
-import { type ReactElement, useState, useEffect, useRef } from 'react';
+import { type ReactElement, useState, useEffect, useId, useRef } from 'react';
 
 import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
 import { DawKeySlot } from '#/components/daw/DawKeySlot';
-import { Row, Stack } from '#/components/layout';
+import { Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Switch } from '#/components/ui/switch';
 
@@ -25,23 +25,47 @@ export const FieldGroup = ({ label, children }: { label: string; children: React
     </Stack>
 );
 
+// ── SettingRow ────────────────────────────────────────────────────────
+
+/** One setting: its name, its control and, where there is more to say, a caption. A narrow dialog stacks them. */
+export const SettingRow = ({
+    label,
+    labelId,
+    caption,
+    children,
+}: {
+    label: string;
+    labelId?: string;
+    caption?: React.ReactNode;
+    children: React.ReactNode;
+}): ReactElement => (
+    <div className="grid grid-cols-[140px_276px_minmax(0,1fr)] items-start gap-x-5 gap-y-1 @max-[780px]:grid-cols-[140px_minmax(0,1fr)] @max-[640px]:grid-cols-1">
+        <span id={labelId} className="text-xs leading-[26px] text-text-secondary">
+            {label}
+        </span>
+        <div className="flex min-h-[26px] min-w-0 items-center gap-2.5">{children}</div>
+        {caption ? (
+            <div className="pt-[5.5px] text-caption leading-[15px] text-pretty text-text-tertiary @max-[780px]:col-start-2 @max-[780px]:pt-0 @max-[640px]:col-start-1">
+                {caption}
+            </div>
+        ) : null}
+    </div>
+);
+
 // ── ToggleRow ─────────────────────────────────────────────────────────
 
 export const ToggleRow = ({
     label,
     value,
     onChange,
-    descriptionId,
 }: {
     label: string;
     value: boolean;
     onChange: (v: boolean) => void;
-    descriptionId?: string;
 }): ReactElement => (
-    <Row justify="between">
-        <span className="text-xs text-foreground">{label}</span>
-        <Switch checked={value} onCheckedChange={onChange} aria-label={label} aria-describedby={descriptionId} />
-    </Row>
+    <SettingRow label={label}>
+        <Switch checked={value} onCheckedChange={onChange} aria-label={label} />
+    </SettingRow>
 );
 
 // ── VoiceKeyEditor ────────────────────────────────────────────────────
@@ -75,41 +99,26 @@ export const VoiceKeyEditor = ({
     }, [listening, onChange]);
 
     return (
-        <FieldGroup label="Voice Command Key">
-            <Row gap={2}>
-                <CaptureKeyButton
-                    ref={ref}
-                    listening={listening}
-                    // The visible hint is a sibling span, so the button's own
-                    // accessible name must carry it: assistive tech (and the
-                    // display-scale E2E) address this control by that hint.
-                    aria-label={
-                        listening ? undefined : `Voice command key ${currentKey.toUpperCase()} — ${VOICE_KEY_IDLE_HINT}`
-                    }
-                    className="px-3 py-1.5 text-xs"
-                    onClick={() => setListening(true)}
-                >
-                    {listening ? 'Press a key...' : currentKey.toUpperCase()}
-                </CaptureKeyButton>
-                <span className="text-caption text-text-tertiary">
-                    {listening ? 'Listening for keypress' : VOICE_KEY_IDLE_HINT}
-                </span>
-            </Row>
-        </FieldGroup>
+        <SettingRow label="Voice Command Key" caption={listening ? 'Listening for keypress' : VOICE_KEY_IDLE_HINT}>
+            <CaptureKeyButton
+                ref={ref}
+                listening={listening}
+                // The visible hint sits outside the button, so the button's own
+                // accessible name must carry it: assistive tech (and the
+                // display-scale E2E) address this control by that hint.
+                aria-label={
+                    listening ? undefined : `Voice command key ${currentKey.toUpperCase()} — ${VOICE_KEY_IDLE_HINT}`
+                }
+                className="h-[26px] min-w-16 px-3 text-xs"
+                onClick={() => setListening(true)}
+            >
+                {listening ? 'Press a key...' : currentKey.toUpperCase()}
+            </CaptureKeyButton>
+        </SettingRow>
     );
 };
 
 // ── GridSubdivisionSection ────────────────────────────────────────────
-
-const GRID_GROUPS: { label: string; options: GridSnapOption[] }[] = [
-    { label: 'Standard', options: ['bar', 'beat', '1/2', '1/4', '1/8', '1/16', '1/32'] },
-    { label: 'Triplet', options: ['1/4T', '1/8T', '1/16T'] },
-    { label: 'Dotted', options: ['1/4D', '1/8D'] },
-    { label: '', options: ['off'] },
-];
-
-const gridSnapLabel = (option: GridSnapOption): string =>
-    GRID_SNAP_OPTIONS.find((entry) => entry.value === option)?.label ?? option;
 
 export const GridSubdivisionSection = ({
     value,
@@ -117,27 +126,25 @@ export const GridSubdivisionSection = ({
 }: {
     value: GridSnapOption;
     onChange: (v: GridSnapOption) => void;
-}): ReactElement => (
-    <FieldGroup label="Grid Snap">
-        <Stack gap={1.5}>
-            {GRID_GROUPS.map((group) => (
-                <Row gap={1} key={group.label}>
-                    <span className="text-[11px] text-muted-foreground w-12 shrink-0">{group.label}</span>
-                    <DawKeySlot outlined={false}>
-                        {group.options.map((opt) => (
-                            <Button
-                                key={opt}
-                                variant="segment"
-                                size="sm"
-                                aria-pressed={value === opt}
-                                onClick={() => onChange(opt)}
-                            >
-                                {gridSnapLabel(opt)}
-                            </Button>
-                        ))}
-                    </DawKeySlot>
-                </Row>
-            ))}
-        </Stack>
-    </FieldGroup>
-);
+}): ReactElement => {
+    const labelId = useId();
+
+    return (
+        <SettingRow label="Grid Snap" labelId={labelId} caption="Note values in 4/4. T is a triplet, D is dotted.">
+            <DawKeySlot size="panel" columns={{ most: 7, minWidth: 34 }} role="group" aria-labelledby={labelId}>
+                {GRID_SNAP_OPTIONS.map((option) => (
+                    <Button
+                        key={option.value}
+                        variant="segment"
+                        size="panel-segment"
+                        className="px-0"
+                        aria-pressed={value === option.value}
+                        onClick={() => onChange(option.value)}
+                    >
+                        {option.label}
+                    </Button>
+                ))}
+            </DawKeySlot>
+        </SettingRow>
+    );
+};

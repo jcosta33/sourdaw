@@ -14,15 +14,17 @@ const StoredGeneralSection = () => {
     return <GeneralSection prefs={prefs} update={(patch) => updatePreferences({ patch })} />;
 };
 
+const radiosIn = (group: string) => within(screen.getByRole('radiogroup', { name: group })).getAllByRole('radio');
+
 describe('GeneralSection', () => {
     it('marks the active track height as selected and calls update on click', () => {
         const update = vi.fn();
         render(<GeneralSection prefs={{ ...defaultPreferences, trackHeight: 'compact' }} update={update} />);
 
-        expect(screen.getByRole('button', { name: 'compact' })).toHaveAttribute('aria-pressed', 'true');
-        expect(screen.getByRole('button', { name: 'normal' })).toHaveAttribute('aria-pressed', 'false');
+        expect(screen.getByRole('radio', { name: 'Compact' })).toBeChecked();
+        expect(screen.getByRole('radio', { name: 'Normal' })).not.toBeChecked();
 
-        fireEvent.click(screen.getByRole('button', { name: 'large' }));
+        fireEvent.click(screen.getByRole('radio', { name: 'Large' }));
 
         expect(update).toHaveBeenCalledWith({ trackHeight: 'large' });
     });
@@ -38,38 +40,34 @@ describe('GeneralSection', () => {
         expect(update).toHaveBeenCalledWith({ gridSubdivision: '1/8' });
     });
 
-    it('toggles Snap to Grid, Snap to Zero Crossing, Auto Save and Show Minimap', () => {
-        const update = vi.fn();
-        render(
-            <GeneralSection
-                prefs={{
-                    ...defaultPreferences,
-                    snapToGrid: true,
-                    snapToZeroCrossing: false,
-                    autoSave: true,
-                    showMinimap: false,
-                }}
-                update={update}
-            />
-        );
+    it.each([
+        { name: 'Snap to Grid', key: 'snapToGrid' },
+        { name: 'Snap to Zero Crossing', key: 'snapToZeroCrossing' },
+        { name: 'Auto Save', key: 'autoSave' },
+        { name: 'Show Minimap', key: 'showMinimap' },
+        { name: 'Metronome', key: 'metronomeEnabled' },
+        { name: 'Pre-roll', key: 'preRollEnabled' },
+    ] as const)('shows and toggles the $name switch', ({ name, key }) => {
+        resetPreferences();
+        updatePreferences({
+            patch: {
+                snapToGrid: false,
+                snapToZeroCrossing: false,
+                autoSave: false,
+                showMinimap: false,
+                metronomeEnabled: false,
+                preRollEnabled: false,
+            },
+        });
+        render(<StoredGeneralSection />);
+        const toggle = screen.getByRole('switch', { name });
+        expect(toggle).not.toBeChecked();
 
-        const switches = screen.getAllByRole('switch');
-        expect(switches[0]!).toHaveAttribute('aria-checked', 'true');
-        expect(switches[1]!).toHaveAttribute('aria-checked', 'false');
-        expect(switches[2]!).toHaveAttribute('aria-checked', 'true');
-        expect(switches[3]!).toHaveAttribute('aria-checked', 'false');
+        fireEvent.click(toggle);
 
-        fireEvent.click(switches[0]!);
-        expect(update).toHaveBeenCalledWith({ snapToGrid: false });
-
-        fireEvent.click(switches[1]!);
-        expect(update).toHaveBeenCalledWith({ snapToZeroCrossing: true });
-
-        fireEvent.click(switches[2]!);
-        expect(update).toHaveBeenCalledWith({ autoSave: false });
-
-        fireEvent.click(switches[3]!);
-        expect(update).toHaveBeenCalledWith({ showMinimap: true });
+        expect(screen.getByRole('switch', { name })).toBe(toggle);
+        expect(toggle).toBeChecked();
+        expect(preferencesStore.value?.[key]).toBe(true);
     });
 
     it('configures the autosave interval and explains that crash recovery remains active', () => {
@@ -93,6 +91,20 @@ describe('GeneralSection', () => {
         expect(update).toHaveBeenCalledWith({ autoSaveIntervalMs: 60_000 });
     });
 
+    it('offers the autosave interval only while Auto Save is on, and keeps the chosen one', () => {
+        resetPreferences();
+        updatePreferences({ patch: { autoSaveIntervalMs: 120_000 } });
+        render(<StoredGeneralSection />);
+        const toggle = screen.getByRole('switch', { name: 'Auto Save' });
+
+        fireEvent.click(toggle);
+        expect(screen.queryByRole('combobox', { name: 'Auto-save interval' })).not.toBeInTheDocument();
+        expect(toggle).toHaveAccessibleDescription(/crash-recovery data still updates/i);
+
+        fireEvent.click(toggle);
+        expect(screen.getByRole('combobox', { name: 'Auto-save interval' })).toHaveValue('120000');
+    });
+
     it('hides the metronome volume slider when the metronome is disabled', () => {
         render(<GeneralSection prefs={{ ...defaultPreferences, metronomeEnabled: false }} update={vi.fn()} />);
 
@@ -109,67 +121,34 @@ describe('GeneralSection', () => {
         );
 
         const slider = screen.getByRole('slider', { name: 'Metronome volume' });
+        expect(screen.getByText('50%')).toBeInTheDocument();
         fireEvent.keyDown(slider, { key: 'ArrowRight' });
 
         expect(update).toHaveBeenCalledWith({ metronomeVolume: expect.any(Number) });
-    });
-
-    it('toggles the metronome enabled switch', () => {
-        const update = vi.fn();
-        render(<GeneralSection prefs={{ ...defaultPreferences, metronomeEnabled: false }} update={update} />);
-
-        const enabledSwitch = (screen.getByText('Enabled').parentElement as HTMLElement).querySelector(
-            'button[role="switch"]'
-        ) as HTMLElement;
-        fireEvent.click(enabledSwitch);
-
-        expect(update).toHaveBeenCalledWith({ metronomeEnabled: true });
     });
 
     it('marks the active count-in and calls update with the clicked bar count', () => {
         const update = vi.fn();
         render(<GeneralSection prefs={{ ...defaultPreferences, recordCountIn: 1 }} update={update} />);
 
-        const countInRow = screen.getByText('Count-In (bars)').parentElement as HTMLElement;
-        const countInButtons = Array.from(countInRow.querySelectorAll('button'));
-        const findCountIn = (label: string): HTMLElement | undefined =>
-            countInButtons.find((button) => button.textContent === label);
+        expect(radiosIn('Count-In (bars)').map((radio) => radio.textContent)).toEqual(['Off', '1', '2', '4']);
+        const group = within(screen.getByRole('radiogroup', { name: 'Count-In (bars)' }));
+        expect(group.getByRole('radio', { name: '1' })).toBeChecked();
 
-        expect(findCountIn('1')).toHaveAttribute('aria-pressed', 'true');
-        expect(findCountIn('Off')).toHaveAttribute('aria-pressed', 'false');
-        expect(findCountIn('2')).toHaveAttribute('aria-pressed', 'false');
-        expect(findCountIn('4')).toHaveAttribute('aria-pressed', 'false');
-
-        fireEvent.click(findCountIn('4') as HTMLElement);
+        fireEvent.click(group.getByRole('radio', { name: '4' }));
 
         expect(update).toHaveBeenCalledWith({ recordCountIn: 4 });
     });
 
-    it('hides the pre-roll bars when pre-roll is disabled and toggles it on', () => {
+    it('offers the pre-roll bars only while pre-roll is on', () => {
         const update = vi.fn();
         render(<GeneralSection prefs={{ ...defaultPreferences, preRollEnabled: false }} update={update} />);
 
-        const preRollRow = screen.getByText('Pre-roll').closest('div') as HTMLElement;
-        const toggleButton = preRollRow.querySelector('button') as HTMLElement;
-        expect(toggleButton).toHaveTextContent('Off');
-        expect(screen.queryByText('Pre-roll bars')).not.toBeInTheDocument();
+        expect(screen.queryByRole('radiogroup', { name: 'Pre-roll bars' })).not.toBeInTheDocument();
 
-        fireEvent.click(toggleButton);
+        fireEvent.click(screen.getByRole('switch', { name: 'Pre-roll' }));
 
         expect(update).toHaveBeenCalledWith({ preRollEnabled: true });
-    });
-
-    it('announces whether pre-roll is on', () => {
-        const update = vi.fn();
-        const { rerender } = render(
-            <GeneralSection prefs={{ ...defaultPreferences, preRollEnabled: false }} update={update} />
-        );
-        const toggle = screen.getByText('Pre-roll').closest('div')?.querySelector('button');
-        expect(toggle).toHaveAttribute('aria-pressed', 'false');
-
-        rerender(<GeneralSection prefs={{ ...defaultPreferences, preRollEnabled: true }} update={update} />);
-
-        expect(toggle).toHaveAttribute('aria-pressed', 'true');
     });
 
     it('shows the pre-roll bars and calls update with the clicked bar count when pre-roll is enabled', () => {
@@ -178,29 +157,24 @@ describe('GeneralSection', () => {
             <GeneralSection prefs={{ ...defaultPreferences, preRollEnabled: true, preRollBars: 2 }} update={update} />
         );
 
-        const barsRow = screen.getByText('Pre-roll bars').parentElement as HTMLElement;
-        const barButtons = Array.from(barsRow.querySelectorAll('button'));
-        const findBar = (label: string): HTMLElement | undefined =>
-            barButtons.find((button) => button.textContent === label);
+        const group = within(screen.getByRole('radiogroup', { name: 'Pre-roll bars' }));
+        expect(group.getByRole('radio', { name: '2' })).toBeChecked();
 
-        expect(findBar('2')).toHaveAttribute('aria-pressed', 'true');
-        expect(findBar('1')).toHaveAttribute('aria-pressed', 'false');
-        expect(findBar('4')).toHaveAttribute('aria-pressed', 'false');
-
-        fireEvent.click(findBar('4') as HTMLElement);
+        fireEvent.click(group.getByRole('radio', { name: '4' }));
 
         expect(update).toHaveBeenCalledWith({ preRollBars: 4 });
     });
 
-    it('marks the active solo mode and calls update with the clicked mode', () => {
+    it('marks the active solo mode, explains it and calls update with the clicked mode', () => {
         const update = vi.fn();
         render(<GeneralSection prefs={{ ...defaultPreferences, soloMode: 'sip' }} update={update} />);
 
-        expect(screen.getByRole('button', { name: 'SIP' })).toHaveAttribute('aria-pressed', 'true');
-        expect(screen.queryByRole('button', { name: 'AFL' })).toBeNull();
-        expect(screen.getByRole('button', { name: 'PFL' })).toHaveAttribute('aria-pressed', 'false');
+        expect(screen.getByRole('radio', { name: 'SIP' })).toBeChecked();
+        expect(screen.queryByRole('radio', { name: 'AFL' })).toBeNull();
+        expect(screen.getByRole('radio', { name: 'PFL' })).not.toBeChecked();
+        expect(screen.getByText('Solo In Place: mute all others. This is the standard.')).toBeInTheDocument();
 
-        fireEvent.click(screen.getByRole('button', { name: 'PFL' }));
+        fireEvent.click(screen.getByRole('radio', { name: 'PFL' }));
 
         expect(update).toHaveBeenCalledWith({ soloMode: 'pfl' });
     });
@@ -221,10 +195,7 @@ describe('GeneralSection', () => {
         resetPreferences();
         updatePreferences({ patch: { gridSubdivision: '1/4' } });
         render(<StoredGeneralSection />);
-        const section = screen.getByText('Grid Snap').closest('section');
-        if (section === null) {
-            throw new Error('Grid Snap has no section');
-        }
+        const section = screen.getByRole('group', { name: 'Grid Snap' });
         const options = within(section).getAllByRole('button');
         const pressed = () => {
             expect(options.filter((option) => option.getAttribute('aria-pressed') === 'false')).toHaveLength(
@@ -245,59 +216,33 @@ describe('GeneralSection', () => {
     });
 
     it.each([
+        { group: 'Track Height', options: ['Compact', 'Normal', 'Large'], start: 'Compact' },
         { group: 'Count-In (bars)', options: ['Off', '1', '2', '4'], start: 'Off' },
         { group: 'Pre-roll bars', options: ['1', '2', '4'], start: '1' },
         { group: 'Solo Mode', options: ['SIP', 'PFL'], start: 'SIP' },
-    ])('draws $group as segments with exactly the chosen one pressed', ({ group, options, start }) => {
+    ])('draws $group as segments with exactly the chosen one checked', ({ group, options, start }) => {
         resetPreferences();
-        updatePreferences({ patch: { recordCountIn: 0, preRollEnabled: true, preRollBars: 1, soloMode: 'sip' } });
+        updatePreferences({
+            patch: {
+                trackHeight: 'compact',
+                recordCountIn: 0,
+                preRollEnabled: true,
+                preRollBars: 1,
+                soloMode: 'sip',
+            },
+        });
         render(<StoredGeneralSection />);
-        const buttons = within(screen.getByRole('group', { name: group })).getAllByRole('button');
-        const pressed = () =>
-            buttons
-                .filter((button) => button.getAttribute('aria-pressed') === 'true')
-                .map((button) => button.textContent);
+        const radios = radiosIn(group);
+        const checked = () =>
+            radios.filter((radio) => radio.getAttribute('aria-checked') === 'true').map((radio) => radio.textContent);
 
-        expect(buttons.map((button) => button.textContent)).toEqual(options);
-        for (const button of buttons) {
-            expect(button).toHaveAttribute('data-variant', 'segment');
-        }
-        expect(pressed()).toEqual([start]);
+        expect(radios.map((radio) => radio.textContent)).toEqual(options);
+        expect(checked()).toEqual([start]);
 
-        fireEvent.click(buttons.at(-1)!);
+        fireEvent.click(radios.at(-1)!);
+        expect(checked()).toEqual([options.at(-1)]);
 
-        expect(pressed()).toEqual([options.at(-1)]);
-    });
-
-    it('names the pre-roll key "Pre-roll" whether it is on or off', () => {
-        resetPreferences();
-        updatePreferences({ patch: { preRollEnabled: false } });
-        render(<StoredGeneralSection />);
-        const key = screen.getByRole('button', { name: 'Pre-roll' });
-        expect(key).toHaveTextContent('Off');
-        expect(key).toHaveAttribute('aria-pressed', 'false');
-
-        fireEvent.click(key);
-
-        expect(screen.getByRole('button', { name: 'Pre-roll' })).toBe(key);
-        expect(key).toHaveTextContent('On');
-        expect(key).toHaveAttribute('aria-pressed', 'true');
-    });
-
-    it('presses exactly the chosen track height', () => {
-        resetPreferences();
-        updatePreferences({ patch: { trackHeight: 'compact' } });
-        render(<StoredGeneralSection />);
-        const pressed = () =>
-            ['compact', 'normal', 'large'].map((name) =>
-                screen.getByRole('button', { name }).getAttribute('aria-pressed')
-            );
-        expect(pressed()).toEqual(['true', 'false', 'false']);
-
-        fireEvent.click(screen.getByRole('button', { name: 'large' }));
-        expect(pressed()).toEqual(['false', 'false', 'true']);
-
-        fireEvent.click(screen.getByRole('button', { name: 'normal' }));
-        expect(pressed()).toEqual(['false', 'true', 'false']);
+        fireEvent.click(radios[0]!);
+        expect(checked()).toEqual([options[0]]);
     });
 });
