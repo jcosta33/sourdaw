@@ -9,7 +9,7 @@ import {
 } from '#/modules/Arrangement/stores';
 import { projectMidiClipPlayback } from '#/modules/MIDI/useCases';
 
-import { readClipPlayheadBeat } from '../clipPlayheadBeat';
+import { readClipBeatAtSongBeat, readClipPlayheadBeat } from '../clipPlayheadBeat';
 
 type MidiNote = Parameters<typeof projectMidiClipPlayback>[0]['notes'][number];
 
@@ -118,7 +118,29 @@ function assertRoundTripPlayback(clip: Clip, playheadBeat: number, clipBeat: num
     expect(matching).toHaveLength(1);
     expect(matching[0]?.startBeat).toBeCloseTo(playheadBeat, 10);
     expect(matching[0]?.beatsIntoNote).toBeUndefined();
+    expect(readClipBeatAtSongBeat(clip.id, playheadBeat)).toBe(clipBeat);
 }
+
+describe('readClipBeatAtSongBeat', () => {
+    let originalTrackState: TrackStoreState | null;
+
+    beforeEach(() => {
+        originalTrackState = trackStore.value;
+        seedClip({ startBeat: 1, endBeat: 12 });
+    });
+
+    afterEach(() => {
+        trackStore.set(originalTrackState ?? defaultTrackState);
+    });
+
+    it.each([
+        { label: 'a clip that is not in the arrangement', clipId: 'missing-clip', songBeat: 4 },
+        { label: 'a song beat before the clip', clipId: CLIP_ID, songBeat: 0.5 },
+        { label: "a song beat on the clip's end", clipId: CLIP_ID, songBeat: 12 },
+    ])('has no clip beat for $label', ({ clipId, songBeat }) => {
+        expect(readClipBeatAtSongBeat(clipId, songBeat)).toBeUndefined();
+    });
+});
 
 describe('readClipPlayheadBeat', () => {
     let originalTrackState: TrackStoreState | null;

@@ -4,23 +4,29 @@ import { createAttachedCanvas } from '#/utils/UI/createAttachedCanvas';
 
 import { type MidiNote } from '../../../models/MidiNoteViewTypes';
 import { drawPianoRollLasso } from '../../helpers/drawPianoRollLasso';
+import { getDefaultNoteVelocity } from '../../helpers/getDefaultNoteVelocity';
 import {
     PITCH_RAIL_WIDTH,
     type PianoRollLassoPath,
     getPianoRollContentHeight,
     getPianoRollRowTop,
+    getScaleIntervals,
     getVisiblePitches,
 } from '../../helpers/pianoRollConstants';
+import { isShadedRow } from '../../helpers/pianoRollPitchKind';
+import { type PianoRollPointed, type PianoRollPointedSignal } from '../../helpers/pianoRollPointedSignal';
 
-import { drawBackground, drawBeatRuler, drawNoteGrid } from './gridRenderer';
-import { drawActiveNotes, drawGhostNotes, drawOpenedClipNotes } from './noteRenderer';
-import { drawPreview, drawRubberBand, drawSilentRegions, drawStepCursor } from './overlayRenderer';
+import { drawBackground, drawNoteGrid, resolveRowColors } from './gridRenderer';
+import { drawActiveNotes, drawGhostNotes, drawNotePreview, drawOpenedClipNotes } from './noteRenderer';
+import { drawRubberBand, drawSilentRegions, drawStepCursor } from './overlayRenderer';
 import {
+    type PianoRollClipWindow,
     type PianoRollRenderTrack,
     type ViewportRange,
     buildPitchToRow,
     resolvePrimaryClipWindow,
 } from './pianoRollGeometry';
+import { paintRuler } from './rulerRenderer';
 
 /**
  * Extra grid cached either side of the viewport, as a fraction of the viewport
@@ -35,6 +41,9 @@ export type PianoRollRef<Value> = { current: Value };
 
 export type PianoRollRendererDeps = {
     canvasRef: PianoRollRef<HTMLCanvasElement | null>;
+    /** The ruler's own canvas, which stays at the top of the view while the rows scroll. */
+    rulerRef: PianoRollRef<HTMLCanvasElement | null>;
+    pointed: Pick<PianoRollPointedSignal, 'get'>;
     /**
      * The `overflow-auto` scroll container that owns the piano roll's scroll
      * position. Its `scrollLeft` is the drawing origin and its `clientWidth`
@@ -114,6 +123,9 @@ export type PianoRollRendererSentinels = {
     prevLassoLengthRef: PianoRollRef<number>;
     prevGhostRef: PianoRollRef<boolean | null>;
     prevScrollRef: PianoRollRef<number | null>;
+    prevPointedRef: PianoRollRef<PianoRollPointed | null>;
+    /** The scroll offset the ruler was last painted at. */
+    rulerScrollRef: PianoRollRef<number | null>;
 };
 
 export type PianoRollFrameState = {
@@ -321,7 +333,8 @@ function resolveFrameDirty(
     const lasso: FrameLasso = { path: lassoPath, length: lassoPath?.length ?? 0 };
     const noteStateDirty = isNoteStateDirty(snapshot, state, deps, lasso);
     const ghostDirty = snapshot.props.showGhostNotes !== state.sentinels.prevGhostRef.current;
-    const needsRepaint = grid.gridDirty || grid.scrollDirty || noteStateDirty || ghostDirty;
+    const pointedDirty = deps.pointed.get() !== state.sentinels.prevPointedRef.current;
+    const needsRepaint = grid.gridDirty || grid.scrollDirty || noteStateDirty || ghostDirty || pointedDirty;
     return { ...grid, lasso, needsRepaint };
 }
 
@@ -344,6 +357,7 @@ function rememberFrameState(
     sentinels.prevLassoLengthRef.current = dirty.lasso.length;
     sentinels.prevGhostRef.current = snapshot.props.showGhostNotes;
     sentinels.prevScrollRef.current = snapshot.scrollDevicePx;
+    sentinels.prevPointedRef.current = deps.pointed.get();
 }
 
 function rebuildGridCache(state: PianoRollFrameState, snapshot: FrameSnapshot, dirty: FrameDirty): void {
@@ -368,13 +382,6 @@ function rebuildGridCache(state: PianoRollFrameState, snapshot: FrameSnapshot, d
     drawBackground(gCtx, cacheWidth, snapshot.height);
     // From here the cache draws in content coordinates.
     gCtx.translate(-windowStartPx, 0);
-    drawBeatRuler({
-        ctx: gCtx,
-        startPx: windowStartPx,
-        widthPx: cacheWidth,
-        beatWidth: snapshot.props.beatWidth,
-        gridSnap: snapshot.props.gridSnap,
-    });
     gCtx.save();
     gCtx.translate(0, getPianoRollRowTop(0));
     drawNoteGrid({
@@ -387,10 +394,59 @@ function rebuildGridCache(state: PianoRollFrameState, snapshot: FrameSnapshot, d
         scaleType: snapshot.props.scaleType,
         scaleRoot: snapshot.props.scaleRoot,
         rowHeight: snapshot.props.rowHeight,
+        dpr: snapshot.dpr,
     });
     gCtx.restore();
     cache.gridCacheKeyRef.current = dirty.gridKey;
     cache.gridWindowStartRef.current = dirty.windowStartDevicePx;
+}
+
+function buildRowColorFor({ scaleType, scaleRoot }: MirroredProps): (pitch: number) => string {
+    const scaleIntervals = getScaleIntervals(scaleType);
+    const colors = resolveRowColors();
+    return (pitch) => {
+        if (isShadedRow({ pitch, scaleIntervals, scaleRoot })) {
+            return colors.shaded;
+        }
+        return colors.plain;
+    };
+}
+
+/** Notes of the other open clips, then the focused clip's own on top. */
+function drawNoteLayers(
+    ctx: CanvasRenderingContext2D,
+    snapshot: FrameSnapshot,
+    deps: PianoRollRendererDeps,
+    audibleWindow: PianoRollClipWindow | undefined
+): void {
+    const shared = {
+        ctx,
+        audibleWindow,
+        pitchToRow: snapshot.pitchToRow,
+        beatWidth: snapshot.props.beatWidth,
+        selectedNoteIds: snapshot.props.selectedNoteIds,
+        view: snapshot.view,
+        dragPreview: deps.dragPreviewRef.current,
+        rowHeight: snapshot.props.rowHeight,
+        rowColorFor: buildRowColorFor(snapshot.props),
+        pointedNoteId: deps.pointed.get()?.noteId ?? null,
+    };
+    if (snapshot.openedIds.length > 0 && snapshot.openedNotes && snapshot.tracks) {
+        drawOpenedClipNotes({
+            ...shared,
+            notesByClipId: snapshot.openedNotes,
+            tracks: snapshot.tracks,
+            primaryClipId: snapshot.props.clipId,
+            openedClipIds: snapshot.openedIds,
+        });
+    }
+    drawActiveNotes({
+        ...shared,
+        notes: snapshot.notes,
+        tracks: snapshot.tracks,
+        trackId: snapshot.props.trackId,
+        clipId: snapshot.props.clipId,
+    });
 }
 
 function drawFrameLayers(
@@ -399,13 +455,13 @@ function drawFrameLayers(
     deps: PianoRollRendererDeps,
     lassoPath: PianoRollLassoPath | null
 ): void {
-    const dragPreview = deps.dragPreviewRef.current;
     // The primary clip's silent span is a background: other open
     // clips' notes sit at their own beats and play by their own
     // spans, so no note layer is painted over.
+    const audibleWindow = resolvePrimaryClipWindow(snapshot.tracks, snapshot.props.clipId);
     drawSilentRegions({
         ctx,
-        window: resolvePrimaryClipWindow(snapshot.tracks, snapshot.props.clipId),
+        window: audibleWindow,
         beatWidth: snapshot.props.beatWidth,
         view: snapshot.view,
         noteAreaHeight: snapshot.noteAreaHeight,
@@ -423,35 +479,7 @@ function drawFrameLayers(
             rowHeight: snapshot.props.rowHeight,
         });
     }
-    // A9: draw notes from other simultaneously-open clips at 55% opacity
-    if (snapshot.openedIds.length > 0 && snapshot.openedNotes && snapshot.tracks) {
-        drawOpenedClipNotes({
-            ctx,
-            pitchToRow: snapshot.pitchToRow,
-            beatWidth: snapshot.props.beatWidth,
-            notesByClipId: snapshot.openedNotes,
-            tracks: snapshot.tracks,
-            primaryClipId: snapshot.props.clipId,
-            openedClipIds: snapshot.openedIds,
-            selectedNoteIds: snapshot.props.selectedNoteIds,
-            view: snapshot.view,
-            dragPreview,
-            rowHeight: snapshot.props.rowHeight,
-        });
-    }
-    drawActiveNotes({
-        ctx,
-        pitchToRow: snapshot.pitchToRow,
-        notes: snapshot.notes,
-        beatWidth: snapshot.props.beatWidth,
-        selectedNoteIds: snapshot.props.selectedNoteIds,
-        tracks: snapshot.tracks,
-        trackId: snapshot.props.trackId,
-        clipId: snapshot.props.clipId,
-        view: snapshot.view,
-        dragPreview,
-        rowHeight: snapshot.props.rowHeight,
-    });
+    drawNoteLayers(ctx, snapshot, deps, audibleWindow);
     if (snapshot.props.stepInput) {
         drawStepCursor({
             ctx,
@@ -465,11 +493,15 @@ function drawFrameLayers(
             rowHeight: snapshot.props.rowHeight,
         });
     }
-    drawPreview({
+    drawNotePreview({
         ctx,
         pitchToRow: snapshot.pitchToRow,
         beatWidth: snapshot.props.beatWidth,
         preview: deps.drawPreviewRef.current,
+        velocity: getDefaultNoteVelocity(),
+        tracks: snapshot.tracks,
+        trackId: snapshot.props.trackId,
+        clipId: snapshot.props.clipId,
         rowHeight: snapshot.props.rowHeight,
     });
     drawRubberBand(ctx, deps.rubberBandRef.current);
@@ -528,6 +560,17 @@ export function renderPianoRollFrame(state: PianoRollFrameState, deps: PianoRoll
     if (dirty.gridDirty) {
         rebuildGridCache(state, snapshot, dirty);
     }
+    paintRuler({
+        ruler: deps.rulerRef.current,
+        paintedScrollRef: state.sentinels.rulerScrollRef,
+        gridDirty: dirty.gridDirty,
+        dpr: snapshot.dpr,
+        targetWidth: snapshot.targetW,
+        viewportWidth: snapshot.viewportWidth,
+        scrollPx: snapshot.scrollPx,
+        scrollDevicePx: snapshot.scrollDevicePx,
+        beatWidth: snapshot.props.beatWidth,
+    });
     paintFrame({ ctx, snapshot, state, deps, dirty });
 }
 
