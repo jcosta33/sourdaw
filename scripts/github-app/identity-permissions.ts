@@ -37,9 +37,9 @@ export function isAuthorBotNodeId(nodeId: string | undefined | null): boolean {
 }
 export const REQUIRED_REPOSITORY = 'jcosta33/sourdaw';
 /**
- * The one branch a pull request may target. Publication opens every pull request against it and
- * delivery merges into nothing else, so a base that is not this branch is a retarget the delivery
- * flow did not make.
+ * The branch delivery merges into and the base a standalone pull request opens against. A stacked
+ * pull request targets its verified parent branch; any other base for a standalone pull request is
+ * a retarget the delivery flow did not make.
  */
 export const REQUIRED_BASE_BRANCH = 'main';
 export const GITHUB_HTTPS_REMOTE = `https://github.com/${REQUIRED_REPOSITORY}.git`;

@@ -3,9 +3,10 @@ import { CREDENTIAL_GLOBS, credentialShaped } from '../laneOperationProbe.ts';
 import type { ShellRunner } from './contracts.ts';
 
 /**
- * Regenerable output is matched at an exact worktree-root path, never by a bare prefix, so a
- * tracked sibling whose name begins with a root is not discarded. Anything not listed, including
- * protected operational state, is left alone.
+ * These regenerable output roots match only as a complete path component, never as a bare prefix,
+ * so a tracked sibling whose name begins with a root is not discarded. Only the fixture-scratch
+ * root is admitted within operational agent state; the older sibling root is deliberately not
+ * listed and stays protected. Other admission rules handle the remaining disposable paths.
  */
 const DISPOSABLE_ROOT_PATHS = ['electron/out', 'release/desktop', '.agents/guard-storage-fixtures'];
 
