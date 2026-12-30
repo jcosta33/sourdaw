@@ -280,13 +280,13 @@ describe('XYPad', () => {
             return onPointerChange.mock.calls.at(-1) as [number, number];
         }
 
-        it.each([1, 5, 6.9])('gives the starting pair itself for a press and release %spx off centre', (distance) => {
+        it.each([1, 5, 6.9])('sends no sample for a press and release %spx off centre', (distance) => {
             const { pad, onPointerChange } = renderDot();
 
             fireEvent.pointerDown(pad, { clientX: 60 + distance, clientY: 30, pointerId: 1 });
             fireEvent.pointerUp(pad, { clientX: 60 + distance, clientY: 30, pointerId: 1 });
 
-            expect(onPointerChange.mock.calls).toEqual([[0.3, 0.7]]);
+            expect(onPointerChange.mock.calls).toEqual([]);
         });
 
         it.each([1, 10])('moves the dot as far as a %spx move after an off-centre grab', (move) => {
@@ -332,7 +332,7 @@ describe('XYPad', () => {
             const { pad, onPointerChange } = renderDot(1, 0.7);
 
             fireEvent.pointerDown(pad, { clientX: 195, clientY: 30, pointerId: 1 });
-            expect(onPointerChange.mock.calls).toEqual([[1, 0.7]]);
+            expect(onPointerChange.mock.calls).toEqual([]);
             fireEvent.pointerMove(pad, { clientX: 185, clientY: 30, pointerId: 1 });
 
             expect(lastPair(onPointerChange)[0]).toBeCloseTo(0.95, 10);
@@ -796,9 +796,9 @@ describe('XYPad', () => {
             leave();
             laterPointerEnds();
 
-            // The pad reports any release; its owner has only the held pair, so it writes nothing.
+            // The pad reports any release; its owner has had no sample, so it writes nothing.
             expect(onRelease).toHaveBeenCalledTimes(1);
-            expect(onSample.mock.calls).toEqual([[0.4, 0.3]]);
+            expect(onSample.mock.calls).toEqual([]);
             expect(changes()).toEqual([]);
             expect(readout.textContent).toBe('');
             expect(partOf(READABLE_VALUES).textContent).toBe('Cutoff 40%, Reso 30%');
