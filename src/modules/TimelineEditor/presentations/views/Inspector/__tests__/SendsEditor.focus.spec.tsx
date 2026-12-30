@@ -335,6 +335,23 @@ describe('SendsEditor focus and presses', () => {
         expect(mockPreviewSend).not.toHaveBeenCalled();
     });
 
+    it('writes nothing for a field left as it opened after the level changed elsewhere', async () => {
+        writeProject([{ ...silentSend, level: 0.5 }]);
+        render(<InspectedSends />);
+        fireEvent.doubleClick(sendSlider());
+        act(() => writeProject([{ ...silentSend, level: 0.25 }]));
+        const field = screen.getByRole('textbox');
+        expect(screen.getByText('-12.0 dB')).toBeInTheDocument();
+        expect(field).toHaveValue('-6.0');
+
+        await act(async () => {
+            fireEvent.keyDown(field, { key: 'Enter' });
+        });
+
+        expect(mockExecuteAppAction).not.toHaveBeenCalled();
+        expect(mockPreviewSend).not.toHaveBeenCalled();
+    });
+
     it('does not move the level on a Ctrl-click on a Mac, and still does on a plain press', () => {
         const platform = vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel');
         writeProject([{ ...silentSend, level: 0.5 }]);

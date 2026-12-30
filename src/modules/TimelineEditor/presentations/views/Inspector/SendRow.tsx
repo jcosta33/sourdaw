@@ -50,12 +50,11 @@ function parseSendDb(text: string): number | null {
 
 /** The slider counts in control travel, so its typed-value box is read and written in decibels here. */
 function sendTypedText(level: number) {
-    const shown = formatGainDb(level);
     return {
-        print: (): string => shown,
-        read: (text: string): number | null => {
-            // The readout is rounded, so text left as it opened must not rewrite the level.
-            if (text === shown) {
+        print: (): string => formatGainDb(level),
+        read: (text: string, openedText: string): number | null => {
+            // Left as it opened, the text must write nothing: it is rounded, and the level may have moved since.
+            if (text === openedText) {
                 return null;
             }
             const db = parseSendDb(text);

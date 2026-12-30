@@ -36,7 +36,7 @@ function SliderValueEntry({
     opening: { text: string };
     place: SliderEntryPlace;
     /** The value the typed text stands for, or `null` for text that writes nothing. */
-    read: (text: string) => number | null;
+    read: (text: string, openedText: string) => number | null;
     onAccept: (value: number) => void;
     /** Typing was left for something else. */
     onClose: () => void;
@@ -69,7 +69,7 @@ function SliderValueEntry({
                     return;
                 }
                 if (keyEvent.key === 'Enter') {
-                    const value = read(text);
+                    const value = read(text, opening.text);
                     if (value !== null) {
                         onAccept(value);
                     }

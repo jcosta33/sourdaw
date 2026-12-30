@@ -100,7 +100,7 @@ function computeValues({ value, defaultValue, min, max }: SliderValues): number[
 /** How the typed-value box shows a value and reads it back; `read` returns null for text that writes nothing. */
 type SliderTypedText = {
     print: (value: number) => string;
-    read: (text: string) => number | null;
+    read: (text: string, openedText: string) => number | null;
 };
 
 const PLAIN_NUMBER_TEXT: SliderTypedText = {
