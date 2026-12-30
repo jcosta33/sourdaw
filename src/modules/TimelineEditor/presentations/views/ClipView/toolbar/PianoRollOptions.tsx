@@ -218,6 +218,7 @@ type OptionsKeyProps = {
 
 /** The word, or an ellipsis in a narrow row. It is one button either way, so it keeps the focus it has. */
 function OptionsKey({ asIcon, triggerRef }: OptionsKeyProps): ReactElement {
+    const [tooltipOpen, setTooltipOpen] = useState(false);
     let content = (
         <>
             Options
@@ -229,7 +230,7 @@ function OptionsKey({ asIcon, triggerRef }: OptionsKeyProps): ReactElement {
     }
 
     return (
-        <Tooltip open={asIcon ? undefined : false}>
+        <Tooltip open={asIcon && tooltipOpen} onOpenChange={setTooltipOpen}>
             <PopoverTrigger asChild>
                 <TooltipTrigger asChild>
                     <Button

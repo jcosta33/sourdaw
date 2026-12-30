@@ -472,6 +472,8 @@ describe('PianoRollToolbar in a narrow row', () => {
         { from: 265, to: 264 },
         { from: 264, to: 265 },
     ])('keeps the Options key, its focus and its open list from $from px to $to px', ({ from, to }) => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
         measured.width = from;
         const toolbar = renderToolbar();
         const key = screen.getByRole('button', { name: 'Options' });
@@ -481,6 +483,10 @@ describe('PianoRollToolbar in a narrow row', () => {
         measured.width = to;
         toolbar.rerender(<Toolbar />);
 
+        expect(warn).not.toHaveBeenCalled();
+        expect(error).not.toHaveBeenCalled();
+        warn.mockRestore();
+        error.mockRestore();
         expect(screen.getByRole('button', { name: 'Options' })).toBe(key);
         expect(key).toHaveFocus();
         expect(screen.getByRole('dialog', { name: 'Options' })).toBe(list);
