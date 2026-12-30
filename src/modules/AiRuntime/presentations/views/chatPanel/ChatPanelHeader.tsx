@@ -1,69 +1,71 @@
-import { type ReactElement, type ReactNode } from 'react';
+import { type ReactElement } from 'react';
 
-import { Bot, Trash2, X } from 'lucide-react';
+import { Ellipsis, X } from 'lucide-react';
 
-import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from '#/components/ui/dropdown-menu';
+import { showBottomDockAgent } from '#/modules/WorkspaceShell/useCases';
 
+import { toggleMixAnalysisPanel } from '../../../stores/mixAnalysisStore';
 import { toggleChat } from '../../../useCases/aiPanelActions/toggleChat';
 import { clearChatThread } from '../../../useCases/clearChatThread';
+import { toggleAiHistoryPanel } from '../../../useCases/toggleAiHistoryPanel';
 
-export function ChatPanelHeader({
-    isGenerating,
-    llmAvailable,
-    isCheckingLlmAvailability,
-    routeBadge,
-}: {
-    isGenerating: boolean;
-    llmAvailable: boolean;
-    isCheckingLlmAvailability: boolean;
-    routeBadge?: ReactNode;
-}): ReactElement {
+function ChatPanelMoreMenu({ isGenerating }: { isGenerating: boolean }): ReactElement {
     return (
-        <DawHeaderBand
-            sticky
-            className="h-10 px-3"
-            title={
-                <Row as="span" gap={1.5}>
-                    <Bot className="size-3.5 text-[var(--color-accent-lavender)]" />
-                    AI Chat
-                </Row>
-            }
-            titleClassName="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
-            actions={
-                <Row gap={1}>
-                    <Button
-                        variant="ghost"
-                        size="icon-xs"
-                        onClick={clearChatThread}
-                        className="text-muted-foreground hover:text-foreground hover:bg-muted"
-                        title="Clear Chat History"
-                        aria-label="Clear chat history"
-                        disabled={isGenerating}
-                    >
-                        <Trash2 className="size-3.5" />
-                    </Button>
-                    <Button
-                        variant="ghost"
-                        size="icon-xs"
-                        onClick={toggleChat}
-                        className="text-muted-foreground hover:text-foreground hover:bg-muted"
-                        title="Close Chat Panel"
-                        aria-label="Close chat panel"
-                    >
-                        <X className="size-3.5" />
-                    </Button>
-                </Row>
-            }
-        >
-            {llmAvailable ? (
-                routeBadge
-            ) : (
-                <span className="ml-1 rounded-sm border border-edge-sheet bg-destructive/10 px-1.5 py-[2px] text-[11px] capitalize tracking-normal text-destructive">
-                    {isCheckingLlmAvailability ? 'Checking AI availability' : 'AI Not Available'}
-                </span>
-            )}
-        </DawHeaderBand>
+        <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+                <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    title="More"
+                    aria-label="More chat actions"
+                    className="text-text-tertiary aria-expanded:bg-accent aria-expanded:text-text-primary"
+                >
+                    <Ellipsis className="size-3.5" />
+                </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-[178px]">
+                <DropdownMenuItem onSelect={toggleAiHistoryPanel}>Action history</DropdownMenuItem>
+                <DropdownMenuItem onSelect={toggleMixAnalysisPanel}>Mix analysis</DropdownMenuItem>
+                <DropdownMenuItem onSelect={showBottomDockAgent}>Open the Agent tab</DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem disabled={isGenerating} onSelect={clearChatThread}>
+                    Clear chat history
+                </DropdownMenuItem>
+            </DropdownMenuContent>
+        </DropdownMenu>
+    );
+}
+
+export function ChatPanelHeader({ isGenerating }: { isGenerating: boolean }): ReactElement {
+    return (
+        <>
+            <Row gap={0.5} shrink={false} className="h-12 pr-[9px] pl-3">
+                <h2 className="min-w-0 flex-1 truncate text-base leading-5 text-text-primary">Agent</h2>
+                <ChatPanelMoreMenu isGenerating={isGenerating} />
+                <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={toggleChat}
+                    title="Close Chat Panel"
+                    aria-label="Close chat panel"
+                    className="text-text-tertiary"
+                >
+                    <X className="size-3.5" />
+                </Button>
+            </Row>
+            <div
+                aria-hidden="true"
+                className="h-px shrink-0 bg-shadow-edge shadow-[0_1px_0_var(--color-light-edge)] forced-colors:bg-[CanvasText]"
+            />
+        </>
     );
 }
