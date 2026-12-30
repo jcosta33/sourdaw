@@ -2667,13 +2667,7 @@ describe('handleWebMidiNoteOn', () => {
             await strike_remove_yeast_and_lift({ id: 'f', type: 'faust-epiano' }, generated_from_key(67));
 
             expect(schedule_device_key_on).toHaveBeenCalledExactlyOnceWith('track-1', 'f', 67, 100, 96_240 / 48_000);
-            expect(schedule_device_key_off).toHaveBeenCalledExactlyOnceWith(
-                'track-1',
-                'f',
-                67,
-                0,
-                96_240 / 48_000
-            );
+            expect(schedule_device_key_off).toHaveBeenCalledExactlyOnceWith('track-1', 'f', 67, 0, 96_240 / 48_000);
         });
 
         it('releases a Crumbs voice', async () => {
@@ -2687,12 +2681,7 @@ describe('handleWebMidiNoteOn', () => {
                 channel: 0,
                 voiceId,
             });
-            expect(nodes.crumbs.crumbsControls.noteOff).toHaveBeenCalledExactlyOnceWith(
-                67,
-                96_240,
-                0,
-                voiceId
-            );
+            expect(nodes.crumbs.crumbsControls.noteOff).toHaveBeenCalledExactlyOnceWith(67, 96_240, 0, voiceId);
         });
 
         it('releases a Levain voice', async () => {
@@ -2717,12 +2706,7 @@ describe('handleWebMidiNoteOn', () => {
                 channel: 0,
                 voiceId,
             });
-            expect(nodes.toaster.toasterControls.noteOff).toHaveBeenCalledExactlyOnceWith(
-                0,
-                96_240,
-                0,
-                voiceId
-            );
+            expect(nodes.toaster.toasterControls.noteOff).toHaveBeenCalledExactlyOnceWith(0, 96_240, 0, voiceId);
         });
 
         it('releases a voice Yeast started with no note instance of its own', async () => {
@@ -3259,12 +3243,7 @@ describe('handleWebMidiNoteOn', () => {
                 channel: 0,
                 voiceId,
             });
-            expect(nodes.crumbs.crumbsControls.noteOff).toHaveBeenCalledExactlyOnceWith(
-                72,
-                undefined,
-                0,
-                voiceId
-            );
+            expect(nodes.crumbs.crumbsControls.noteOff).toHaveBeenCalledExactlyOnceWith(72, undefined, 0, voiceId);
         });
 
         it('releases a generated note on the Toaster pad it struck', async () => {
@@ -3282,12 +3261,7 @@ describe('handleWebMidiNoteOn', () => {
                 channel: 0,
                 voiceId,
             });
-            expect(nodes.toaster.toasterControls.noteOff).toHaveBeenCalledExactlyOnceWith(
-                0,
-                undefined,
-                0,
-                voiceId
-            );
+            expect(nodes.toaster.toasterControls.noteOff).toHaveBeenCalledExactlyOnceWith(0, undefined, 0, voiceId);
         });
 
         it('keys a generated note on a Faust instrument off', async () => {
