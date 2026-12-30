@@ -278,7 +278,11 @@ describe('drawWaveform', () => {
             frame: { ...FRAME, leftBeat: -3 },
             scene: {
                 ...scene,
-                warpState: { ...scene.warpState, enabled: true, markers: [{ id: 'm', originalBeat: 0, warpedBeat: 3 }] },
+                warpState: {
+                    ...scene.warpState,
+                    enabled: true,
+                    markers: [{ id: 'm', originalBeat: 0, warpedBeat: 3 }],
+                },
                 formatPosition: (beat) => `b${beat}`,
             },
         });
