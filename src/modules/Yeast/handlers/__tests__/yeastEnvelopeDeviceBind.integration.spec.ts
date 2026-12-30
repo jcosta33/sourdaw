@@ -999,7 +999,10 @@ describe('Yeast addYeastProcessor command envelope device binding', () => {
         };
         const addAction = addProcessorAction({ processorId: 'new-processor' });
         const result = await executeAppActionBatch([discardCreatedTracks, addAction], {
-            commandEnvelopes: [compileAnyEnvelope(discardCreatedTracks, GROUP_ID), compileEnvelope(addAction, GROUP_ID)],
+            commandEnvelopes: [
+                compileAnyEnvelope(discardCreatedTracks, GROUP_ID),
+                compileEnvelope(addAction, GROUP_ID),
+            ],
             groupId: GROUP_ID,
         });
         flushAutomergeStorageWrites();
