@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { configureAudioEngineRuntime } from '#/app/configureAudioEngineRuntime';
@@ -33,8 +33,23 @@ const RATE = 48_000;
 const FRAMES = 24_000;
 const BUFFER_ID = 'bacteria-synthetic-tone';
 
+const workletGlobals = ['currentFrame', 'sampleRate'] as const;
+let originalDescriptors: Array<PropertyDescriptor | undefined>;
+
+beforeEach(() => {
+    originalDescriptors = workletGlobals.map((key) => Object.getOwnPropertyDescriptor(globalThis, key));
+});
+
 afterEach(() => {
     vi.unstubAllGlobals();
+    for (const [index, key] of workletGlobals.entries()) {
+        const descriptor = originalDescriptors[index];
+        if (descriptor) {
+            Object.defineProperty(globalThis, key, descriptor);
+        } else {
+            Reflect.deleteProperty(globalThis, key);
+        }
+    }
 });
 
 function makeTone(): AudioBuffer {
