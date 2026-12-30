@@ -312,6 +312,8 @@ describe('replaceProjectData replay authority integration', () => {
                 midi: { notesByClipId, ccByClipId: {}, pitchBendByClipId: {} },
             };
             expect(await applyImportedProjectData({ data: legacy })).toBe(true);
+            clearHandlerRegistry();
+            registerProductionCommandHandlers(getProductionCommandHandlerMaps({ canMutateBranchMetadata: () => true }));
             clearUndoHistory();
             const projectId = projectStore.value?.projectId;
             reconcileSessionUndoForProject({ projectId, captureWitness: captureDurableDocumentWitness });
@@ -385,7 +387,16 @@ describe('replaceProjectData replay authority integration', () => {
             expect(liveEntry).toMatchObject({ action: { type: 'duplicateClip' } });
             await persistCrdtProject();
             const witness = captureDurableDocumentWitness();
-            expect(sessionStorage.getItem(sessionKey)).not.toBeNull();
+            const savedMirror = sessionStorage.getItem(sessionKey);
+            if (savedMirror === null) {
+                throw new Error('Expected the persisted session mirror');
+            }
+            const mirror: unknown = JSON.parse(savedMirror);
+            expect(mirror).toMatchObject({
+                projectId,
+                witness,
+                past: [{ action: { type: 'duplicateClip' } }],
+            });
             removeCrdtDoc('root');
             createCrdtDoc('root');
             await expect(loadCrdtProject()).resolves.toBe(true);
