@@ -1,0 +1,83 @@
+import { type Locator, type Page } from '@playwright/test';
+
+import { buildSineWav } from './audioClipFixture';
+import { expect, test } from './e2eTest';
+import { launch_new_project, setupWorkspace } from './e2eUtils';
+
+function metric(controls: Locator, label: 'Input' | 'Output'): Locator {
+    return controls.getByText(label, { exact: true }).last().locator('..').locator('span').last();
+}
+
+async function readMeters(controls: Locator): Promise<{ input: number; output: number }> {
+    const input = Number.parseFloat(await metric(controls, 'Input').innerText());
+    const output = Number.parseFloat(await metric(controls, 'Output').innerText());
+    return { input, output };
+}
+
+async function importToneOnAudioTrack(page: Page): Promise<void> {
+    const tracks = page.getByRole('grid', { name: /Track list/i }).first();
+    const rows = tracks.locator('[data-track-id]');
+    const existing = await rows.evaluateAll((elements) => elements.map((element) => element.getAttribute('data-track-id')));
+    const modifier = process.platform === 'darwin' ? 'Meta' : 'Control';
+    await page.keyboard.press(`${modifier}+k`);
+    await page.getByPlaceholder('Type a command...', { exact: true }).fill('Add Audio Track');
+    await page.getByRole('option', { name: 'Add Audio Track' }).click();
+
+    await expect(rows).toHaveCount(existing.length + 1);
+    const addedId = await rows.evaluateAll(
+        (elements, previous) =>
+            elements.map((element) => element.getAttribute('data-track-id')).find((id) => !previous.includes(id)),
+        existing
+    );
+    if (!addedId) {
+        throw new Error('Added audio track is missing');
+    }
+    const row = tracks.locator(`[data-track-id="${addedId}"]`);
+    await row.click({ button: 'right' });
+    const chooser = page.waitForEvent('filechooser');
+    await page.getByRole('menuitem', { name: /Import Audio/i }).click();
+    await (await chooser).setFiles({ name: 'bacteria-tone.wav', mimeType: 'audio/wav', buffer: buildSineWav(8) });
+    await row.click();
+}
+
+test('Bacteria input and output meters follow a playing track and output trim', async ({ page }) => {
+    test.setTimeout(120000);
+    await setupWorkspace(page);
+    await launch_new_project(page);
+    await importToneOnAudioTrack(page);
+
+    const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
+    await inspector.getByRole('button', { name: 'Add device' }).click();
+    await page.getByRole('menuitem', { name: 'Bacteria', exact: true }).click();
+    await inspector.getByRole('button', { name: 'Bypass Bacteria' }).waitFor();
+    await inspector.getByText('Bacteria', { exact: true }).first().click();
+    const controls = page.getByRole('region', { name: 'Bacteria controls' });
+    const output = controls.getByRole('slider', { name: 'Output', exact: true });
+    await expect(output).toHaveAttribute('aria-valuenow', '0');
+
+    await page.getByTestId('transport-play').click();
+    await expect
+        .poll(async () => {
+            const levels = await readMeters(controls);
+            return levels.input > -30 && levels.output > -30;
+        }, { timeout: 6000 })
+        .toBe(true);
+
+    await output.focus();
+    await page.keyboard.press('Home');
+    await expect(output).toHaveAttribute('aria-valuenow', '-24');
+    await expect
+        .poll(async () => {
+            const levels = await readMeters(controls);
+            return levels.input > -30 && levels.output < levels.input - 12 && levels.output > -60;
+        }, { timeout: 5000 })
+        .toBe(true);
+
+    await page.getByTestId('transport-stop').click();
+    await expect
+        .poll(async () => {
+            const levels = await readMeters(controls);
+            return levels.input < -60 && levels.output < -60;
+        }, { timeout: 10000 })
+        .toBe(true);
+});
