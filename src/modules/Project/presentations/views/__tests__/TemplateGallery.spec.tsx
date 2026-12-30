@@ -171,10 +171,13 @@ describe('TemplateGallery', () => {
         ['Empty Project', 'Blank'],
         ['Pop Song', 'Music'],
         ['Podcast Booth', 'Podcast'],
-    ])('writes the category of the %s card as %s', (name, word) => {
+    ])('says the category of the %s card as %s, and does not show it', (name, word) => {
         render(<TemplateGallery templates={TEMPLATES} onSelect={vi.fn()} />);
 
-        expect(within(card(name)).getByText(word)).toBeInTheDocument();
+        const description = TEMPLATES.find((template) => template.name === name)?.description;
+        expect(card(name)).toHaveAccessibleDescription(`${word}. ${description}`);
+        expect(within(card(name)).queryByText(word)).not.toBeInTheDocument();
+        expect(within(card(name)).getByText(`${word}. ${description}`)).toHaveClass('sr-only');
     });
 
     it.each([
@@ -195,7 +198,7 @@ describe('TemplateGallery', () => {
     it('shows the long description on a card that has no picture', () => {
         render(<TemplateGallery templates={TEMPLATES} onSelect={vi.fn()} />);
 
-        expect(card('Empty Project')).toHaveTextContent('A blank canvas.');
+        expect(within(card('Empty Project')).getByText('A blank canvas.')).not.toHaveClass('sr-only');
     });
 
     it('disables every card while disabled', () => {
