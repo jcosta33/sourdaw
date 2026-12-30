@@ -19,6 +19,7 @@ test.describe('Toaster and Fermenter device panels', () => {
 
     test('Toaster panel opens with Close button', async ({ page }) => {
         await open_browser_instrument({ page, instrument: 'Toaster' });
+        await page.getByRole('button', { name: 'Kits', exact: true }).click();
         await expect(page.getByRole('textbox', { name: 'Search Toaster kits' })).toBeVisible();
     });
 
@@ -35,6 +36,7 @@ test.describe('Toaster and Fermenter device panels', () => {
 
     test('Toaster panel can be closed', async ({ page }) => {
         await open_browser_instrument({ page, instrument: 'Toaster' });
+        await page.getByRole('button', { name: 'Kits', exact: true }).click();
         await expect(page.getByRole('textbox', { name: 'Search Toaster kits' })).toBeVisible();
         await closeInstrument(page, 'Toaster');
         await expect(page.getByRole('textbox', { name: 'Search Toaster kits' })).toHaveCount(0);
@@ -45,6 +47,7 @@ test.describe('Toaster and Fermenter device panels', () => {
         await expect(page.getByRole('combobox', { name: 'Macro' })).toBeVisible();
         await closeInstrument(page, 'Fermenter');
         await open_browser_instrument({ page, instrument: 'Toaster' });
+        await page.getByRole('button', { name: 'Kits', exact: true }).click();
         await expect(page.getByRole('textbox', { name: 'Search Toaster kits' })).toBeVisible();
     });
 });
