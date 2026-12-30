@@ -162,12 +162,15 @@ async function seedFirstPlay(page: Page, track: Locator, observations: CrumbsSam
     const chunk = Buffer.alloc(8);
     chunk.write('MTrk');
     chunk.writeUInt32BE(events.length, 4);
-    await (await chooser).setFiles({
+    const midiFile = {
         name: 'crumbs-pad-one.mid',
         mimeType: 'audio/midi',
         buffer: Buffer.concat([headerBytes, chunk, events]),
-    });
-    await page.getByRole('complementary', { name: 'Inspector panel', exact: true }).getByText(/^Clips \(1\)$/u).waitFor();
+    };
+    const fileChooser = await chooser;
+    await fileChooser.setFiles(midiFile);
+    const inspector = page.getByRole('complementary', { name: 'Inspector panel', exact: true });
+    await inspector.getByText(/^Clips \(1\)$/u).waitFor();
     assert.equal(await list.locator('[data-track-id][aria-selected="true"]').getAttribute('data-track-id'), sourceId);
     assert.equal(await list.locator('[data-track-id]').count(), trackCount, 'MIDI import created a fallback track');
     const point = { x: 10, y: header.y + 12 - surface.y };
@@ -237,11 +240,11 @@ async function observeFirstPlay(page: Page, observer: Capture, observations: Cru
     try {
         await play.click();
         await playback.getByRole('button', { name: 'Pause', exact: true }).waitFor();
-        await until(
-            async () =>
-                (await page.locator('[title^="Engine: "]').getAttribute('title'))?.startsWith('Engine: native running') ===
-                true
-        );
+        const engineStatus = page.locator('[title^="Engine: "]');
+        await until(async () => {
+            const title = await engineStatus.getAttribute('title');
+            return title?.startsWith('Engine: native running') === true;
+        });
         const frame = await anchor.evaluate((state) => state.read());
         assert(frame !== null, 'Play did not receive a trusted pointer');
         const positive = await captureWindow(observer, observations, frame + 4096, 8192);
