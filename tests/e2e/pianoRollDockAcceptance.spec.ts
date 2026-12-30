@@ -23,19 +23,32 @@ const MIN_USABLE_VIEWPORT_HEIGHT = RULER_HEIGHT + 3 * ROW_HEIGHT;
 const DEFAULT_DOCK_REQUESTED_HEIGHT = '360px';
 const MIN_DOCK_HEIGHT = 280;
 const CONTROL_VISIBILITY_TOLERANCE = 0.5;
+type OptionsControl = {
+    kind: 'snap' | 'scale' | 'checkbox' | 'slider' | 'navigator';
+    role: 'button' | 'checkbox' | 'slider';
+    name: string | RegExp;
+};
+
 // The row's Tab stops after the tools. What a narrow row has no room for is listed in Options.
-const TOOLBAR_STOPS = [
-    { name: /^Snap /, optionsRole: { role: 'button', name: /^Snap / } },
-    { name: /^Scale, /, optionsRole: { role: 'button', name: /^Scale, / } },
-    { name: /^Toggle fold to scale$/, optionsRole: { role: 'checkbox', name: 'Fold' } },
-    { name: /^Constrain notes to scale$/, optionsRole: { role: 'checkbox', name: 'Constrain' } },
-    { name: /^Horizontal zoom$/, optionsRole: { role: 'slider', name: 'Horizontal zoom' } },
-    { name: /^Vertical zoom$/, optionsRole: { role: 'slider', name: 'Vertical zoom' } },
-    { name: /^Options$/, optionsRole: null },
-] as const;
+const TOOLBAR_STOPS: readonly { name: RegExp; inOptions: OptionsControl | null }[] = [
+    { name: /^Snap /, inOptions: { kind: 'snap', role: 'button', name: /^Snap / } },
+    { name: /^Scale, /, inOptions: { kind: 'scale', role: 'button', name: /^Scale, / } },
+    { name: /^Toggle fold to scale$/, inOptions: { kind: 'checkbox', role: 'checkbox', name: 'Fold' } },
+    { name: /^Constrain notes to scale$/, inOptions: { kind: 'checkbox', role: 'checkbox', name: 'Constrain' } },
+    { name: /^Horizontal zoom$/, inOptions: { kind: 'slider', role: 'slider', name: 'Horizontal zoom' } },
+    { name: /^Vertical zoom$/, inOptions: { kind: 'slider', role: 'slider', name: 'Vertical zoom' } },
+    { name: /^Options$/, inOptions: null },
+];
 // The tools are one Tab stop; the arrows walk the others from Paint and come back to it.
 const TOOLS_FROM_PAINT = ['Chord', 'Lasso', 'Step input', 'Select', 'Paint'] as const;
-const OPTIONS_ROWS = [/^Ghost notes/, /^Preview on hover/, /^First lane/, /^Second lane/] as const;
+// What Options lists at every width, after what the row has no room for.
+const OPTIONS_ROWS: readonly OptionsControl[] = [
+    { kind: 'checkbox', role: 'checkbox', name: /^Ghost notes/ },
+    { kind: 'checkbox', role: 'checkbox', name: /^Preview on hover/ },
+    { kind: 'checkbox', role: 'checkbox', name: /^First lane/ },
+    { kind: 'checkbox', role: 'checkbox', name: /^Second lane/ },
+    { kind: 'navigator', role: 'button', name: 'Note navigator…' },
+];
 const FIRST_LANE = /^First lane/;
 const SECOND_LANE = /^Second lane/;
 
@@ -58,6 +71,8 @@ type ToolbarState = {
     gridScrollLeft: number;
     rootScrollLeft: number;
     toolbarScrollLeft: number;
+    toolbarScrollWidth: number;
+    toolbarClientWidth: number;
     visibleViewport: Rect;
 };
 type AutomationTrayState = { selector: Rect; tray: Rect; visibleTray: Rect };
@@ -450,6 +465,8 @@ async function toolbarState(frame: Frame): Promise<ToolbarState> {
             gridScrollLeft: grid.scrollLeft,
             rootScrollLeft: root.scrollLeft,
             toolbarScrollLeft: toolbar.scrollLeft,
+            toolbarScrollWidth: toolbar.scrollWidth,
+            toolbarClientWidth: toolbar.clientWidth,
             visibleViewport,
         };
     });
@@ -464,7 +481,14 @@ function isFullyVisible(inner: Rect, outer: Rect): boolean {
     );
 }
 
+/** The row holds all it shows, so nothing in it can ever need scrolling. */
+function assertRowNeedsNoScroll(state: ToolbarState): void {
+    expect(state.toolbarScrollWidth).toBeLessThanOrEqual(state.toolbarClientWidth);
+    expect(state.toolbarScrollLeft).toBe(0);
+}
+
 function assertToolbarFocus(state: ToolbarState, expectedName: string): void {
+    assertRowNeedsNoScroll(state);
     expect(state.activeName).toBe(expectedName);
     const control = requireValue(
         state.controls.find((candidate) => candidate.name === expectedName),
@@ -504,31 +528,93 @@ async function assertFoldedToolMenu(frame: Frame): Promise<void> {
     assertToolbarFocus(await toolbarState(frame), 'Tool: Paint');
 }
 
+/** Flips the row with Space and puts it back with Enter. */
+async function useCheckbox(_frame: Frame, checkbox: Locator): Promise<void> {
+    const before = requireValue(await checkbox.getAttribute('aria-checked'), 'Checkbox state');
+    await checkbox.press('Space');
+    await expect(checkbox).toHaveAttribute('aria-checked', String(before !== 'true'));
+    await checkbox.press('Enter');
+    await expect(checkbox).toHaveAttribute('aria-checked', before);
+}
+
+/** One step up and one back, so the grid keeps the zoom the gestures are measured at. */
+async function useSlider(_frame: Frame, slider: Locator): Promise<void> {
+    const before = requireValue(await slider.getAttribute('aria-valuenow'), 'Slider value');
+    await slider.press('ArrowRight');
+    await expect(slider).not.toHaveAttribute('aria-valuenow', before);
+    await slider.press('ArrowLeft');
+    await expect(slider).toHaveAttribute('aria-valuenow', before);
+}
+
+async function useSnapRow(frame: Frame, row: Locator): Promise<void> {
+    await row.press('Enter');
+    await frame.getByRole('menuitemradio', { name: '1/4', exact: true }).press('Enter');
+    await expect(frame.getByRole('menu')).toHaveCount(0);
+    await expect(row).toHaveAccessibleName('Snap 1/4');
+}
+
+async function useScaleRow(frame: Frame, row: Locator): Promise<void> {
+    await row.press('Enter');
+    const scale = frame.getByRole('dialog', { name: 'Scale', exact: true });
+    const roots = scale.getByRole('radiogroup', { name: 'Scale root note' });
+    for (const name of ['D', 'C']) {
+        const root = roots.getByRole('radio', { name, exact: true });
+        await root.press('Space');
+        await expect(root).toHaveAttribute('aria-checked', 'true');
+    }
+    await pressFromActiveControl(frame, 'Escape');
+    await expect(scale).toHaveCount(0);
+}
+
+const USE_BY_KEYBOARD: Record<OptionsControl['kind'], (frame: Frame, control: Locator) => Promise<void>> = {
+    snap: useSnapRow,
+    scale: useScaleRow,
+    checkbox: useCheckbox,
+    slider: useSlider,
+    // Opening the note list closes Options, so here it is only reached.
+    navigator: () => Promise.resolve(),
+};
+
+/** Opens Options by keyboard, then reaches each control with Tab, in order, and uses it from the keys. */
+async function assertOptionsKeyboard(frame: Frame, listed: readonly OptionsControl[]): Promise<void> {
+    const key = frame.getByTestId('toolbar-options');
+    await key.press('Enter');
+    const options = frame.getByRole('dialog', { name: 'Options', exact: true });
+    await expect(options).toBeVisible();
+
+    for (const [index, { kind, role, name }] of [...listed, ...OPTIONS_ROWS].entries()) {
+        if (index > 0) {
+            await pressFromActiveControl(frame, 'Tab');
+        }
+        const control = options.getByRole(role, { name, exact: true });
+        await expect(control).toBeFocused();
+        await USE_BY_KEYBOARD[kind](frame, control);
+        await expect(control).toBeFocused();
+    }
+
+    await pressFromActiveControl(frame, 'Escape');
+    await expect(options).toHaveCount(0);
+    await expect(key).toBeFocused();
+}
+
 async function assertToolbarKeyboardTraversal(frame: Frame): Promise<void> {
     let state = await toolbarState(frame);
     const rowNames = state.controls.map((control) => control.name);
     const stops: string[] = [];
-    const listed: { role: 'button' | 'checkbox' | 'slider'; name: string | RegExp }[] = [];
+    const listed: OptionsControl[] = [];
     for (const stop of TOOLBAR_STOPS) {
         const inRow = rowNames.find((name) => stop.name.test(name));
         if (inRow !== undefined) {
             stops.push(inRow);
             continue;
         }
-        listed.push(requireValue(stop.optionsRole, `Row control ${String(stop.name)}`));
+        listed.push(requireValue(stop.inOptions, `Row control ${String(stop.name)}`));
     }
-    expect(state.toolbarScrollLeft).toBe(0);
+    assertRowNeedsNoScroll(state);
     expect(state.rootScrollLeft).toBe(0);
     expect(state.gridScrollLeft).toBe(0);
 
-    await withPianoRollOptions(frame, async (options) => {
-        for (const name of OPTIONS_ROWS) {
-            await expect(options.getByRole('checkbox', { name })).toBeVisible();
-        }
-        for (const { role, name } of listed) {
-            await expect(options.getByRole(role, { name, exact: true })).toBeVisible();
-        }
-    });
+    await assertOptionsKeyboard(frame, listed);
 
     // The clip slot is the row's first control and stands before the tools.
     const anchor = frame
@@ -864,7 +950,8 @@ async function openPianoRoll(page: Page, frame: Frame, scale: number): Promise<v
     const afterPaint = await toolbarState(frame);
     expect(beforePaint.rootScrollLeft).toBe(0);
     expect(afterPaint.rootScrollLeft).toBe(0);
-    expect(afterPaint.toolbarScrollLeft).toBe(0);
+    assertRowNeedsNoScroll(beforePaint);
+    assertRowNeedsNoScroll(afterPaint);
     expect((await pianoRollGeometry(frame)).scrollLeft).toBe(0);
 }
 

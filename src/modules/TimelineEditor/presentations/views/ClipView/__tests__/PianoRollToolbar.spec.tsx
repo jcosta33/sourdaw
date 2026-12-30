@@ -219,6 +219,55 @@ describe('PianoRollToolbar', () => {
         await waitFor(() => expect(slot).toHaveFocus());
     });
 
+    const SCALE_TYPES = [
+        ['major', 'Major'],
+        ['minor', 'Minor'],
+        ['harmonicMinor', 'Harmonic Minor'],
+        ['melodicMinor', 'Melodic Minor'],
+        ['dorian', 'Dorian'],
+        ['phrygian', 'Phrygian'],
+        ['lydian', 'Lydian'],
+        ['mixolydian', 'Mixolydian'],
+        ['pentatonicMajor', 'Pentatonic Major'],
+        ['pentatonicMinor', 'Pentatonic Minor'],
+        ['blues', 'Blues'],
+        ['wholeTone', 'Whole Tone'],
+        ['diminished', 'Diminished'],
+        ['chromatic', 'Chromatic'],
+    ];
+
+    it('lists every scale type by its name as a word, under its identifier', () => {
+        renderToolbar();
+
+        const types = within(openScale()).getByRole('radiogroup', { name: 'Scale type' });
+        const listed = within(types)
+            .getAllByRole('radio')
+            .map((type) => [type.getAttribute('value'), type.textContent]);
+
+        expect(listed).toEqual(SCALE_TYPES);
+    });
+
+    it('reports each scale type by its own identifier when chosen', () => {
+        // A chosen type reports nothing when chosen again, so none may be chosen at the start.
+        renderToolbar({ scaleType: 'none' });
+        const types = within(openScale()).getByRole('radiogroup', { name: 'Scale type' });
+
+        for (const [, name] of SCALE_TYPES) {
+            fireEvent.click(within(types).getByRole('radio', { name }));
+        }
+
+        expect(handlers.onScaleTypeChange.mock.calls).toEqual(SCALE_TYPES.map(([value]) => [value]));
+    });
+
+    it('keeps the Scale slot at its width and cuts a long scale name inside it', () => {
+        renderToolbar({ scaleType: 'pentatonicMajor' });
+
+        const slot = screen.getByTestId('toolbar-scale');
+
+        expect(slot).toHaveStyle({ minWidth: '96px' });
+        expect(within(slot).getByText('C Pentatonic Major')).toHaveClass('min-w-0', 'truncate');
+    });
+
     it('presses Fold and Constrain only while they are on', () => {
         renderToolbar({ isFolded: true });
 
@@ -408,13 +457,48 @@ describe('PianoRollToolbar in a narrow row', () => {
         const word = key.textContent;
         act(() => key.focus());
 
+        const icon = key.querySelector('svg.lucide-ellipsis');
         fireEvent.click(key);
         fireEvent.keyDown(screen.getByRole('dialog', { name: 'Options' }), { key: 'Escape' });
 
         expect(word).toBe('');
+        expect(icon).not.toBeNull();
         expect(key).toHaveAttribute('data-testid', 'toolbar-options');
         expect(screen.queryByRole('dialog', { name: 'Options' })).not.toBeInTheDocument();
         await waitFor(() => expect(key).toHaveFocus());
+    });
+
+    it.each([
+        { from: 265, to: 264 },
+        { from: 264, to: 265 },
+    ])('keeps the Options key, its focus and its open list from $from px to $to px', ({ from, to }) => {
+        measured.width = from;
+        const toolbar = renderToolbar();
+        const key = screen.getByRole('button', { name: 'Options' });
+        const list = openOptions();
+        act(() => key.focus());
+
+        measured.width = to;
+        toolbar.rerender(<Toolbar />);
+
+        expect(screen.getByRole('button', { name: 'Options' })).toBe(key);
+        expect(key).toHaveFocus();
+        expect(screen.getByRole('dialog', { name: 'Options' })).toBe(list);
+        expect(key).toHaveAttribute('aria-expanded', 'true');
+    });
+
+    it.each([
+        { width: 265, described: false },
+        { width: 264, described: true },
+    ])('describes the focused Options key only as an ellipsis: $width px', ({ width, described }) => {
+        measured.width = width;
+        renderToolbar();
+        const key = screen.getByRole('button', { name: 'Options' });
+
+        act(() => key.focus());
+
+        expect(key.hasAttribute('aria-describedby')).toBe(described);
+        expect(key).toHaveClass('aria-expanded:daw-key-on');
     });
 
     const toolMenuKey = (name: string) => screen.getByRole('button', { name: `Tool: ${name}` });

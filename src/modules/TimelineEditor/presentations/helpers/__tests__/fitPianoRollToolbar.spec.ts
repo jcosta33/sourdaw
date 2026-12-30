@@ -65,6 +65,19 @@ describe('fitPianoRollToolbar', () => {
         expect(row(450, { showsChordType: true }).snapInOptions).toBe(true);
     });
 
+    it.each([
+        [781, ['sliders']],
+        [780, ['sliders', 'constrain']],
+        [693, ['sliders', 'constrain']],
+        [692, ['sliders', 'constrain', 'fold']],
+        [636, ['sliders', 'constrain', 'fold']],
+        [635, ['sliders', 'constrain', 'fold', 'scale']],
+        [528, ['sliders', 'constrain', 'fold', 'scale']],
+        [527, ['sliders', 'constrain', 'fold', 'scale', 'snap']],
+    ])('lists in Options at %d px with the chord type shown: %j', (width, parts) => {
+        expect(listed(row(width, { showsChordType: true }))).toEqual(parts);
+    });
+
     it('keeps a key that is on in the row while there is room for it', () => {
         const constrain = { constrainOn: true };
         expect(row(460, constrain)).toMatchObject({ constrainInOptions: true, constrainInRow: true });

@@ -73,6 +73,15 @@ export async function togglePianoRollOption(surface: Surface, name: RegExp): Pro
     await withPianoRollOptions(surface, (options) => options.getByRole('checkbox', { name }).click());
 }
 
+/** A checkbox row's `aria-checked` as the page has it, for a spec that records it. */
+export async function readPianoRollOption(surface: Surface, name: RegExp): Promise<string | null> {
+    let checked: string | null = null;
+    await withPianoRollOptions(surface, async (options) => {
+        checked = await options.getByRole('checkbox', { name }).getAttribute('aria-checked');
+    });
+    return checked;
+}
+
 export async function expectPianoRollOption(surface: Surface, name: RegExp, on: boolean): Promise<void> {
     await withPianoRollOptions(surface, (options) =>
         expect(options.getByRole('checkbox', { name })).toHaveAttribute('aria-checked', String(on))

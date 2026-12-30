@@ -114,6 +114,38 @@ async function expectMenuAtOpenClip(page: Page, openIndex: number): Promise<void
     await expect(clipSlot(page)).toBeFocused();
 }
 
+/** Presses Tab until the control has the focus, at most `most` times. */
+async function tabTo(page: Page, control: Locator, most: number): Promise<void> {
+    for (let presses = 0; presses < most; presses += 1) {
+        if (await control.evaluate((element) => element === element.ownerDocument.activeElement)) {
+            break;
+        }
+        await page.keyboard.press('Tab');
+    }
+    await expect(control).toBeFocused();
+}
+
+/** From the slot, by keyboard alone: into Options, to the first lane's switch, whole on screen, off and on. */
+async function expectLaneSwitchInKeyboardReach(page: Page, slot: Locator): Promise<void> {
+    const options = page.getByTestId('toolbar-options');
+    const laneSwitch = page.getByRole('checkbox', { name: /^First lane/ });
+    const tray = page.getByTestId('clip-editor-tray');
+
+    await slot.focus();
+    await tabTo(page, options, 10);
+    await page.keyboard.press('Enter');
+    await tabTo(page, laneSwitch, 10);
+    expectInside(await boxOf(laneSwitch), { x: 0, y: 0, ...NARROW_WINDOW });
+    await page.keyboard.press('Space');
+    await expect(laneSwitch).toHaveAttribute('aria-checked', 'false');
+    await expect(tray).toHaveCount(0);
+    await page.keyboard.press('Space');
+    await expect(laneSwitch).toHaveAttribute('aria-checked', 'true');
+    await expect(tray).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(options).toBeFocused();
+}
+
 test.describe('Clip editor tool row beside long names', () => {
     test('keeps one row, its controls and every clip in reach at 1024 wide', async ({ page }) => {
         test.setTimeout(150_000);
@@ -143,6 +175,8 @@ test.describe('Clip editor tool row beside long names', () => {
             await boxOf(page.getByTestId('clip-editor-tray')),
             await boxOf(page.locator('#bottom-dock-tabpanel'))
         );
+
+        await expectLaneSwitchInKeyboardReach(page, slot);
 
         const restingShadow = await slot.evaluate((element) => getComputedStyle(element).boxShadow);
         await slot.focus();

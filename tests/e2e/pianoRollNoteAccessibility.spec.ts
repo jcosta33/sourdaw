@@ -71,7 +71,9 @@ test('piano-roll notes can be selected and edited from the keyboard', async ({ p
     await expect(page.getByLabel(/^1 note in /)).toBeVisible();
     await expect(trigger).toBeVisible();
 
-    await openPianoRollNoteNavigator(page);
+    // This opening is by mouse, so the list takes the focus from a click too.
+    await trigger.click();
+    await page.getByRole('button', { name: 'Note navigator…', exact: true }).click();
     await expect(listbox).toBeFocused();
     await expect(first).toBeVisible();
     await expect(second).toHaveCount(0);

@@ -7,7 +7,7 @@ import { isBuiltE2eShardRun } from '../../scripts/e2eServerIdentity';
 import { buildSineWav } from './audioClipFixture';
 import { test, expect } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
-import { expectPianoRollOption, togglePianoRollOption } from './helpers/pianoRollToolbar';
+import { expectPianoRollOption, readPianoRollOption, togglePianoRollOption } from './helpers/pianoRollToolbar';
 
 const ENTRY = isBuiltE2eShardRun(env) ? '/e2e/persisted-hydration.js' : '/tests/e2e/persistedHydrationEntry.ts';
 
@@ -249,7 +249,7 @@ test('audio editor omits MIDI automation and preserves MIDI tray preference', as
         const midiSnapshot = await snapshot(page);
         expect(midiSnapshot).toEqual(before);
         const midiState = {
-            firstLaneShown: shown,
+            firstLaneChecked: await readPianoRollOption(page, firstLane),
             trayCount: await page.getByTestId('clip-editor-tray').count(),
             selectedStart: await page.getByTestId('selected-clip-start-beat').textContent(),
         };
