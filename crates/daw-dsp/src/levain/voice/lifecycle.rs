@@ -2,7 +2,7 @@ use super::super::humanize::NoteHumanization;
 use super::super::mic::MAX_MIC_POSITIONS;
 use super::super::types::*;
 use super::super::zone::SamplePool;
-use super::transitions::crossfade_rate_for;
+use super::crossfade_rate_for;
 use super::AdsrEnvelope;
 use super::LevainVoice;
 use super::NoteOnEvent;
