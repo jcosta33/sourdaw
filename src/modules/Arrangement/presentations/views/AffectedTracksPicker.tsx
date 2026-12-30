@@ -1,4 +1,4 @@
-import { type ReactElement } from 'react';
+import { type ReactElement, useRef } from 'react';
 
 import { DawCompactCheckbox } from '#/components/daw/DawCompactCheckbox';
 import { Row, Stack } from '#/components/layout';
@@ -52,6 +52,8 @@ export const AffectedTracksPicker = ({
     onClose,
     onChange,
 }: AffectedTracksPickerProps): ReactElement | null => {
+    const sheetRef = useRef<HTMLDivElement>(null);
+
     if (!layer) {
         return null;
     }
@@ -76,7 +78,16 @@ export const AffectedTracksPicker = ({
                 }
             }}
         >
-            <DialogContent aria-modal="true" className="w-[320px] sm:max-w-[320px]">
+            <DialogContent
+                ref={sheetRef}
+                aria-modal="true"
+                className="daw-sheet-focus w-[320px] sm:max-w-[320px]"
+                // Opened on a checkbox, one Space press would change which tracks the layer reaches.
+                onOpenAutoFocus={(event) => {
+                    event.preventDefault();
+                    sheetRef.current?.focus();
+                }}
+            >
                 <DialogHeader>
                     <DialogTitle className="pr-6 text-base wrap-anywhere">Affected Tracks for {layer.name}</DialogTitle>
                     <AffectedTracksSummary count={selected.size} />

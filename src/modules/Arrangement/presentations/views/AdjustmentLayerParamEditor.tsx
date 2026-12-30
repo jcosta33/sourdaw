@@ -1,4 +1,4 @@
-import { type ReactElement } from 'react';
+import { type ReactElement, useRef } from 'react';
 
 import { Row, Stack } from '#/components/layout';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '#/components/ui/dialog';
@@ -61,6 +61,7 @@ export const AdjustmentLayerParamEditor = ({
 }: AdjustmentLayerParamEditorProps): ReactElement => {
     const presetParams = EFFECT_PRESETS[layer.effectType];
     const paramByName = new Map(layer.parameters.map((p) => [p.name, p]));
+    const sheetRef = useRef<HTMLDivElement>(null);
 
     return (
         <Dialog
@@ -71,7 +72,17 @@ export const AdjustmentLayerParamEditor = ({
                 }
             }}
         >
-            <DialogContent aria-modal="true" aria-describedby={undefined} className="w-[380px] sm:max-w-[380px]">
+            <DialogContent
+                ref={sheetRef}
+                aria-modal="true"
+                aria-describedby={undefined}
+                className="daw-sheet-focus w-[380px] sm:max-w-[380px]"
+                // Opened on a slider, one arrow press would change the sound.
+                onOpenAutoFocus={(event) => {
+                    event.preventDefault();
+                    sheetRef.current?.focus();
+                }}
+            >
                 <DialogHeader>
                     <DialogTitle className="pr-6 text-base wrap-anywhere">{layer.name}</DialogTitle>
                 </DialogHeader>

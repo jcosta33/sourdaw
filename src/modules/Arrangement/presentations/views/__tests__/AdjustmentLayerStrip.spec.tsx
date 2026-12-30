@@ -1078,6 +1078,22 @@ describe('AdjustmentLayerStrip', () => {
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
 
+    it('opens the affected-tracks picker on its sheet, where an arrow changes nothing and Escape closes it', () => {
+        mocks.layers = [layerWithRegion()];
+        mocks.tracks = [{ id: 't1', name: 'Guitar' }];
+        renderStrip();
+        fireEvent.click(screen.getByRole('button', { name: 'Affected tracks' }));
+        const dialog = screen.getByRole('dialog');
+
+        expect(dialog).toHaveFocus();
+        expect(dialog).toHaveClass('daw-sheet-focus');
+        fireEvent.keyDown(dialog, { key: 'ArrowLeft' });
+        expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
+        expect(fireEvent.keyDown(dialog, { key: 'Tab' })).toBe(true);
+        fireEvent.keyDown(dialog, { key: 'Escape' });
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
     it('toggles track membership in the affected-tracks picker', () => {
         mocks.layers = [layerWithRegion()];
         mocks.tracks = [
@@ -1186,6 +1202,20 @@ describe('AdjustmentLayerStrip', () => {
             expect(inspector.queryByText('eq')).not.toBeInTheDocument();
             expect(parameterControl(inspector, 'Mix').getByText('25%')).toBeInTheDocument();
             expect(screen.getByRole('dialog')).not.toHaveAttribute('aria-describedby');
+        });
+
+        it('opens on its sheet, where an arrow changes nothing and Escape closes it', () => {
+            renderStrip();
+            openInspector('2.00 to 8.00', 'EQ Layer');
+            const dialog = screen.getByRole('dialog');
+
+            expect(dialog).toHaveFocus();
+            expect(dialog).toHaveClass('daw-sheet-focus');
+            fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' });
+            expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
+            expect(fireEvent.keyDown(dialog, { key: 'Tab' })).toBe(true);
+            fireEvent.keyDown(dialog, { key: 'Escape' });
+            expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
         });
 
         it('shows saved values and preset defaults for the region opened after dismissal', () => {
