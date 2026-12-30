@@ -176,8 +176,7 @@ vi.mock('#/modules/TimelineEditor/presentations/views', async () => {
 
 // Spread `importOriginal` first: an exhaustive factory resolves any export added
 // to the barrel later to `undefined`, and the transport bar renders these, so the
-// whole file reds. That is exactly how a Project-only diff once reddened this
-// file when Project gained `MissingMediaPanel`.
+// whole file fails.
 vi.mock('#/modules/Project/presentations/views', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Project/presentations/views')>()),
     RecentProjectsMenu: ({ name }: { name: string }) => (
@@ -208,16 +207,15 @@ vi.mock('#/components/daw/DawInlineHint', () => ({
 let voiceStatus = { isListening: false, transcribing: false };
 let voiceInputAvailable = false;
 
-/*
- * Taken from the shipped stylesheet rather than written out here: the modifier class the row
- * renders is inert in jsdom, so only the shipped selector can say whether the
- * window still hands that row to the drag region and insets it past the
- * platform's own controls.
- */
-const DRAG_REGION_SELECTOR = selectorDeclaring('app-region', 'drag');
+// jsdom applies no CSS, so a rendered class name proves nothing about the drag
+// region; match the element against the selector declared for the property.
+const STYLESHEET_DRAG_REGION_SELECTOR = selectorDeclaring('app-region', 'drag');
 // The env values count from the window's edge and the row starts 6px in, so both declarations take that off.
-const TITLEBAR_INSET_SELECTOR = selectorDeclaring('margin-left', 'max(0px, env(titlebar-area-x, 0px) - 6px)');
-const TITLEBAR_WIDTH_SELECTOR = selectorDeclaring(
+const STYLESHEET_TITLEBAR_INSET_SELECTOR = selectorDeclaring(
+    'margin-left',
+    'max(0px, env(titlebar-area-x, 0px) - 6px)'
+);
+const STYLESHEET_TITLEBAR_WIDTH_SELECTOR = selectorDeclaring(
     'width',
     'min(env(titlebar-area-width, 100%), 100% - max(0px, env(titlebar-area-x, 0px) - 6px))'
 );
@@ -622,8 +620,8 @@ describe('TransportBar', () => {
         renderTransportBar();
 
         const region = screen.getByTestId('window-titlebar-region');
-        expect(region.matches(DRAG_REGION_SELECTOR)).toBe(false);
-        expect(region.matches(TITLEBAR_INSET_SELECTOR)).toBe(false);
+        expect(region.matches(STYLESHEET_DRAG_REGION_SELECTOR)).toBe(false);
+        expect(region.matches(STYLESHEET_TITLEBAR_INSET_SELECTOR)).toBe(false);
     });
 
     it('marks the titlebar row as the frameless drag region and mounts the window controls', () => {
@@ -632,9 +630,9 @@ describe('TransportBar', () => {
 
         const region = screen.getByTestId('window-titlebar-region');
         expect(region).toHaveClass('desktop-titlebar-region--frameless');
-        expect(region.matches(DRAG_REGION_SELECTOR)).toBe(true);
+        expect(region.matches(STYLESHEET_DRAG_REGION_SELECTOR)).toBe(true);
         // Linux draws its own controls inside the row, so nothing insets it.
-        expect(region.matches(TITLEBAR_INSET_SELECTOR)).toBe(false);
+        expect(region.matches(STYLESHEET_TITLEBAR_INSET_SELECTOR)).toBe(false);
         expect(screen.getByTestId('window-controls')).toBeInTheDocument();
     });
 
@@ -643,9 +641,9 @@ describe('TransportBar', () => {
         renderTransportBar();
 
         const region = screen.getByTestId('window-titlebar-region');
-        expect(region.matches(TITLEBAR_INSET_SELECTOR)).toBe(true);
-        expect(region.matches(TITLEBAR_WIDTH_SELECTOR)).toBe(true);
-        expect(region.matches(DRAG_REGION_SELECTOR)).toBe(true);
+        expect(region.matches(STYLESHEET_TITLEBAR_INSET_SELECTOR)).toBe(true);
+        expect(region.matches(STYLESHEET_TITLEBAR_WIDTH_SELECTOR)).toBe(true);
+        expect(region.matches(STYLESHEET_DRAG_REGION_SELECTOR)).toBe(true);
         // The traffic lights are the platform's own; the app draws none.
         expect(screen.queryByTestId('window-controls')).not.toBeInTheDocument();
     });
@@ -661,8 +659,8 @@ describe('TransportBar', () => {
         renderTransportBar();
 
         const strip = screen.getByTestId('window-titlebar-strip');
-        expect(strip.matches(DRAG_REGION_SELECTOR)).toBe(true);
-        expect(strip.matches(TITLEBAR_INSET_SELECTOR)).toBe(false);
+        expect(strip.matches(STYLESHEET_DRAG_REGION_SELECTOR)).toBe(true);
+        expect(strip.matches(STYLESHEET_TITLEBAR_INSET_SELECTOR)).toBe(false);
         fireEvent.doubleClick(strip);
         expect(windowChromeMocks.toggleMaximize).toHaveBeenCalledTimes(1);
     });
@@ -672,8 +670,8 @@ describe('TransportBar', () => {
         renderTransportBar();
 
         const strip = screen.getByTestId('window-titlebar-strip');
-        expect(strip.matches(DRAG_REGION_SELECTOR)).toBe(true);
-        expect(strip.matches(TITLEBAR_INSET_SELECTOR)).toBe(false);
+        expect(strip.matches(STYLESHEET_DRAG_REGION_SELECTOR)).toBe(true);
+        expect(strip.matches(STYLESHEET_TITLEBAR_INSET_SELECTOR)).toBe(false);
         fireEvent.doubleClick(strip);
         expect(windowChromeMocks.toggleMaximize).not.toHaveBeenCalled();
     });

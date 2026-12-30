@@ -52,6 +52,7 @@ vi.mock('#/modules/Automation/useCases', async (importOriginal) => ({
 }));
 
 vi.mock('#/modules/Command/useCases', () => ({
+    executeAppAction: vi.fn(),
     executeUserAppAction: mocks.executeUserAppAction,
     commitUndoEntry: vi.fn(),
     createUndoEntry: vi.fn(),
