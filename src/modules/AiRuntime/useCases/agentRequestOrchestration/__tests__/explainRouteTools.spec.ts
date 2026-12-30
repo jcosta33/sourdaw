@@ -36,6 +36,7 @@ import { transportStore } from '#/modules/Transport/stores';
 import { AiRuntimeConfigurationChangedError } from '../../../errors/AiRuntimeConfigurationChangedError';
 import { DEFAULT_AGENT_RESOURCE_LIMITS } from '../../../models/AgentResourceLimits';
 import { type ToolCallResult } from '../../../models/ToolCallResult';
+import { type ToolSchema } from '../../../models/ToolDefinitions';
 import { WORKFLOW_ACTION_TOOL_NAMES } from '../../../models/WorkflowCapability';
 import { cloudSession } from '../../../repositories/cloudLlm/cloudSession';
 import { engineState } from '../../../repositories/webLlm/engineLifecycleState';
@@ -330,6 +331,42 @@ afterEach(async () => {
 });
 
 describe('Explain reaches the shared answer kernel', () => {
+    it.each(['explain', 'plan'] as const)(
+        'supplies desktop stereo WAV export guidance only to Explain in %s mode',
+        async (mode) => {
+            await selectHostedFixture();
+            const reply = 'Use the export dialog to configure the project mix.';
+            script([[{ ...answer, arguments: { answer: reply, receiptIds: [] } }]]);
+            const verifyProject = observeProject();
+            try {
+                await sendChatMessage('Where do I export a stereo project mix as WAV on desktop?', { mode });
+            } finally {
+                verifyProject();
+            }
+
+            expect(agentRunStore.value?.runs[0]).toMatchObject({ mode, phase: 'completed' });
+            expect(chatStore.value?.messages.at(-1)?.content).toBe(reply);
+            expect(boundary.cloud).toHaveBeenCalledTimes(1);
+            const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
+            expect(systemPrompt).toEqual(expect.any(String));
+            const guidance =
+                'In the desktop app, open Command Palette and choose Export Audio. For a stereo project mix, select Mixdown (Whole loaf), set Output channels to Stereo, and choose WAV.';
+            expect(systemPrompt?.includes(guidance)).toBe(mode === 'explain');
+
+            if (mode === 'explain') {
+                const tools: readonly ToolSchema[] = boundary.cloud.mock.calls[0]?.[2];
+                expect(tools.map((tool) => tool.function.name).sort()).toEqual([
+                    'agent.command-index.search',
+                    'analysis.measure',
+                    'answer.respond',
+                    'command.batch.decline',
+                    'project.query',
+                    'recipe.discover',
+                ]);
+            }
+        }
+    );
+
     it('carries conditional fader undo guidance through read-only command search receipts', async () => {
         clearHandlerRegistry();
         registerHandlerMap(getArrangementHandlers());
