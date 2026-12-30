@@ -1,6 +1,6 @@
 # ContentBrowser module — Agent Guidelines
 
-Workspace sidebar presentation container and navigation tabs (Project, Instruments, Effects, Samples, Online Samples, Macros), sidebar favorites persistence, and content auditioning (sample database indexing belongs to SampleLibrary; audio synthesis and hosting belong to PluginHost / AudioEngine).
+Workspace sidebar presentation container, its navigation tabs (Instruments, Effects, Library) and its menu-opened views (Macros, Project Settings), sidebar favorites persistence, and content auditioning (sample database indexing belongs to SampleLibrary; audio synthesis and hosting belong to PluginHost / AudioEngine).
 
 ## Public Contract Surface
 
@@ -9,7 +9,7 @@ Public surface: `presentations/views/index.ts`, `useCases/index.ts`. `placeLibra
 ## Key Subsystems
 
 - **Sidebar Shell**: Multi-tab rail navigation container (`presentations/views/Sidebar.tsx`, shared `DawTabStrip` from `#/components/daw` for its main and Library tab rows, `RailBackBar`).
-- **Browser Tabs**: Specialized tab views in `presentations/views/Sidebar/` (`ProjectTab`, `InstrumentsTab`, `EffectsTab`, `SamplesTab`, `OnlineSampleBrowser`, `MacrosPanel`).
+- **Browser Content**: Specialized tab and view content in `presentations/views/Sidebar/` (`InstrumentsTab`, `EffectsTab`, `SamplesTab`, `OnlineSampleBrowser`; `MacrosPanel` and `ProjectTab` are views with a back row, not tabs).
 - **Sidebar Components**: `presentations/components/Sidebar/` (`ChoiceCard`, `PresetItem`, `InstrumentCard`, `PreviewButton`, `SearchSummary`, `EmptyState`).
 - **Favorites Persistence**: Local storage persistence for favorited instruments, effects, and samples (`useCases/sidebar-favorites/`, `repositories/sidebar-favorites/`).
 - **Audio Preview Hook**: `presentations/hooks/usePreviewAudio.ts` connects browser items to `AudioEngine` for sound auditioning prior to track insertion.

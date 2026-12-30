@@ -4,12 +4,14 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { DawDialogSection } from '#/components/daw/DawDialogSection';
+import { DawPickButton } from '#/components/daw/DawPickButton';
 import { DawPickerRow } from '#/components/daw/DawPickerRow';
 import { DawPluginChip } from '#/components/daw/DawPluginChip';
 import { DawPluginLed } from '#/components/daw/DawPluginLed';
 import { DawTabStrip } from '#/components/daw/DawTabStrip';
 import { Fader } from '#/components/daw/Fader';
 import { LatchButton } from '#/components/daw/LatchButton';
+import { LED } from '#/components/daw/LED';
 import { MechanicalSwitch } from '#/components/daw/MechanicalSwitch';
 import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Button } from '#/components/ui/button';
@@ -401,6 +403,53 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
         expect(labelColor(theme, selectedTab)).not.toEqual(labelColor(theme, idleTab));
     });
 
+    it('keeps the title size tab labels at 4.5:1 on the pressed floor and on the sheet', () => {
+        render(
+            createElement(DawTabStrip<string>, {
+                label: 'Letters',
+                idPrefix: 'letters-tab',
+                size: 'title',
+                items: [
+                    { id: 'a', label: 'Alpha' },
+                    { id: 'b', label: 'Beta' },
+                ],
+                activeId: 'a',
+                onChange: () => undefined,
+            })
+        );
+        const selectedTab = screen.getByRole('tab', { name: 'Alpha', selected: true });
+        const idleTab = screen.getByRole('tab', { name: 'Beta', selected: false });
+
+        expect([
+            ...shortfalls(theme, labelColor(theme, selectedTab), [tokenColor(theme, '--color-recess-floor')], 4.5),
+            ...shortfalls(
+                theme,
+                labelColor(theme, idleTab),
+                [
+                    tokenColor(theme, '--surface-plate-top'),
+                    tokenColor(theme, '--surface-base'),
+                    tokenColor(theme, '--surface-default'),
+                ],
+                4.5
+            ),
+        ]).toEqual([]);
+    });
+
+    it('keeps a pick field value at 4.5:1 and its chevron at 3:1 on the pressed floor', () => {
+        render(createElement(DawPickButton, null, 'Sub bass'));
+        const field = screen.getByRole('button', { name: 'Sub bass' });
+        const chevron = field.querySelector('svg');
+        if (chevron === null) {
+            throw new TypeError('The pick field draws no chevron');
+        }
+        const floor = [tokenColor(theme, '--color-recess-floor')];
+
+        expect([
+            ...shortfalls(theme, labelColor(theme, field), floor, 4.5),
+            ...shortfalls(theme, labelColor(theme, chevron), floor, 3),
+        ]).toEqual([]);
+    });
+
     it('keeps the chosen picker row label at 4.5:1 on its fill and the idle row label at 4.5:1 on the sheet', () => {
         render(
             createElement(DawPickerRow, {
@@ -677,5 +726,52 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
         const { line, surfaces } = faderCapLine(theme, face);
 
         expect(shortfalls(theme, line, surfaces, 3)).toEqual([]);
+    });
+});
+
+/** Where a list row lies: a panel, a popover or dialog sheet, or a raised header. */
+const rowGrounds = (theme: Theme): Painted[] => [
+    ...gradientSurfaces(theme, 'daw-panel-surface'),
+    ...gradientSurfaces(theme, 'daw-floating-surface'),
+    tokenColor(theme, '--surface-raised'),
+];
+
+describe.each(THEMES)('list row lamp contrast in %s', (theme) => {
+    // Dark reads the lamp itself against the row; light reads its dark socket, and the lamp inside that.
+    it.each(['mint', 'amber', 'red', 'cyan'] as const)('keeps the lit %s row lamp at 3:1 or better', (variant) => {
+        const { container } = render(createElement(LED, { on: true, variant, size: 'xs' }));
+        const element = container.firstElementChild;
+        if (element === null) {
+            throw new Error('LED draws nothing');
+        }
+        const lamp = lampColor(theme, element);
+        const socket = theme === 'dark' ? lamp : tokenColor(theme, '--color-lamp-seat');
+        const failures = shortfalls(theme, socket, rowGrounds(theme), 3);
+        if (theme === 'light') {
+            failures.push(...shortfalls(theme, lamp, [socket], 3));
+        }
+
+        expect(failures).toEqual([]);
+    });
+});
+
+describe.each(THEMES)('list row level bar contrast in %s', (theme) => {
+    // The row's ground, not the slot, is what both fills are held to: light's slot is a mid tone near the fills.
+    it.each([
+        { name: 'on', off: false },
+        { name: 'off', off: true },
+    ])('keeps the fill of a bar that is $name at 3:1 or better on the row', ({ off }) => {
+        const { container } = render(createElement(Slider, { look: 'bar', off, value: [50], 'aria-label': 'Send' }));
+        const fill = container.querySelector('[data-slot="slider-range"]');
+        if (fill === null) {
+            throw new Error('The Slider draws no fill');
+        }
+        const name = Array.from(fill.classList).find((className) => className.startsWith('bg-'));
+        if (name === undefined) {
+            throw new Error(`No fill among: ${fill.className}`);
+        }
+        const color = tokenColor(theme, `--color-${name.slice('bg-'.length)}`);
+
+        expect(shortfalls(theme, color, rowGrounds(theme), 3)).toEqual([]);
     });
 });
