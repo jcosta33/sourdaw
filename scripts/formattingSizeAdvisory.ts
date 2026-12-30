@@ -11,6 +11,20 @@ export function isFormattingTarget(path: string): boolean {
     return /^(?:src\/.+\.tsx?|(?:scripts|electron|tests\/e2e)\/.+\.ts)$/u.test(path);
 }
 
+const UNSAFE_CHARACTERS = '*?[]{}!\\:';
+
+export function unsafeFormattingTarget(path: string): boolean {
+    return [...path].some((character) => {
+        const code = character.codePointAt(0)!;
+        return (
+            code < 32 ||
+            code === 127 ||
+            code === 0xfffd ||
+            UNSAFE_CHARACTERS.includes(character)
+        );
+    });
+}
+
 export function shouldWarnFormattingGrowth(
     before: string | undefined,
     after: string | undefined,
@@ -25,7 +39,10 @@ export function shouldWarnFormattingGrowth(
     }
     const beforeSize = before === undefined ? undefined : sizes.get(before);
     const afterSize = after === undefined ? undefined : sizes.get(after);
-    if ((before !== undefined && beforeSize === undefined) || (after !== undefined && afterSize === undefined)) {
+    if (
+        (before !== undefined && beforeSize === undefined) ||
+        (after !== undefined && afterSize === undefined)
+    ) {
         return false;
     }
     const limit = FORMAT_DIAGNOSTIC_BYTE_LIMIT;
@@ -38,11 +55,18 @@ export function shouldWarnFormattingGrowth(
     return afterSize > beforeSize;
 }
 
-export function formattingGrowthWarnings(rows: readonly FormattingSizeRow[], sizes: ReadonlyMap<string, number | undefined>): string[] {
+export function formattingGrowthWarnings(
+    rows: readonly FormattingSizeRow[],
+    sizes: ReadonlyMap<string, number | undefined>
+): string[] {
     return rows
         .filter(isFormattingAdvisoryRow)
         .filter((row) =>
-            shouldWarnFormattingGrowth(row.old?.oid, row.next?.oid, (objects) => new Map(objects.map((object) => [object, sizes.get(object)])))
+            shouldWarnFormattingGrowth(
+                row.old?.oid,
+                row.next?.oid,
+                (objects) => new Map(objects.map((object) => [object, sizes.get(object)]))
+            )
         )
         .map((row) => row.path);
 }

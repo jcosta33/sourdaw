@@ -6,7 +6,13 @@ import { stripVTControlCharacters } from 'node:util';
 import { afterEach, expect, it } from 'vitest';
 
 import { spawnBoundedSync } from './helpers/boundedProcessTree.ts';
-import { FORMAT_DIAGNOSTIC_BYTE_LIMIT, formattingGrowthWarnings, isFormattingTarget, shouldWarnFormattingGrowth } from '../formattingSizeAdvisory.ts';
+import {
+    FORMAT_DIAGNOSTIC_BYTE_LIMIT,
+    formattingGrowthWarnings,
+    isFormattingTarget,
+    shouldWarnFormattingGrowth,
+    unsafeFormattingTarget,
+} from '../formattingSizeAdvisory.ts';
 
 const repository = resolve(import.meta.dirname, '../..');
 const entry = join(repository, 'scripts/prChangedFilePreflight.ts');
@@ -76,6 +82,7 @@ it('uses byte counts for multibyte content and excludes production paths', () =>
     expect(isFormattingTarget('scripts/__tests__/prChangedFilePreflight.spec.ts')).toBe(true);
     expect(isFormattingTarget('src/production.ts')).toBe(true);
     expect(isFormattingTarget('crates/native/src/production.rs')).toBe(false);
+    expect(unsafeFormattingTarget('src/unsafe[glob].ts')).toBe(true);
     expect(
         formattingGrowthWarnings(
             [

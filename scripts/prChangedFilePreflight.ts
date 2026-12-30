@@ -11,19 +11,15 @@ import { stripVTControlCharacters } from 'node:util';
 import { parseQualityReport, readQualityBudget, reconcileQualityBudget } from './lintQualityBudget.ts';
 import { parseChangedRecords, readCheckoutDiff } from './prValidationScopeCheckout.ts';
 import { buildPublicPluginsArgv, expectedPluginFiles, lintThreads } from './runLint.ts';
-import { FORMAT_DIAGNOSTIC_BYTE_LIMIT, isFormattingTarget } from './formattingSizeAdvisory.ts';
+import {
+    FORMAT_DIAGNOSTIC_BYTE_LIMIT,
+    isFormattingTarget,
+    unsafeFormattingTarget,
+} from './formattingSizeAdvisory.ts';
 
 // Git pathspecs, Prettier and Oxlint interpret metacharacters in target names.
 // Leave those names to the existing full validation rather than broadening a target.
 const SUPPORTED_PATH = isFormattingTarget;
-const UNSAFE_CHARACTERS = '*?[]{}!\\:';
-
-function unsafeTarget(path: string): boolean {
-    return [...path].some((character) => {
-        const code = character.codePointAt(0)!;
-        return code < 32 || code === 127 || code === 0xfffd || UNSAFE_CHARACTERS.includes(character);
-    });
-}
 const MAX_BATCH_BYTES = 16_000;
 
 function changedTargets(root: string, diff: string): string[] {
@@ -37,7 +33,7 @@ function changedTargets(root: string, diff: string): string[] {
         if (/^[RC]/u.test(record.status)) {
             record = records[++index]!;
         }
-        if (record.status === 'D' || !SUPPORTED_PATH.test(record.path) || unsafeTarget(record.path)) {
+        if (record.status === 'D' || !SUPPORTED_PATH.test(record.path) || unsafeFormattingTarget(record.path)) {
             continue;
         }
         if (lstatSync(resolve(root, record.path), { throwIfNoEntry: false })?.isFile()) {
