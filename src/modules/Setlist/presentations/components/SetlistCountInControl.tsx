@@ -1,6 +1,6 @@
 import { type ReactElement, useId } from 'react';
 
-import { Info, Timer } from 'lucide-react';
+import { Info } from 'lucide-react';
 
 import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { Row } from '#/components/layout';
@@ -18,16 +18,15 @@ export const SetlistCountInControl = ({ countInBars }: SetlistCountInControlProp
     const reasonId = useId();
 
     return (
-        <Row gap={1} className="text-[10px] text-muted-foreground">
+        <Row gap={1} className="text-xs text-text-tertiary">
             <Tooltip>
                 <TooltipTrigger asChild>
-                    <span className="inline-flex cursor-not-allowed items-center gap-1">
-                        <Timer className="size-3" aria-hidden="true" />
+                    <span className="inline-flex cursor-not-allowed items-center gap-2">
                         <span>Count-in</span>
                         <DawCompactInput
                             size="micro"
                             align="center"
-                            className="w-10"
+                            className="w-[38px]"
                             type="number"
                             min={0}
                             max={8}

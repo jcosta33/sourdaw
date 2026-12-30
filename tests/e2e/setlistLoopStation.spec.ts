@@ -70,11 +70,17 @@ test.describe('Bottom Dock — Setlist & Loop Station', () => {
 
         // setlistLoopStationTestId owns Add and the named new item.
 
-        test('Previous and next buttons are interactive', async ({ page }) => {
-            const prev = page.getByRole('button', { name: 'Previous item' });
-            const next = page.getByRole('button', { name: 'Next item' });
+        test('Previous and next keys are offered once the set has songs', async ({ page }) => {
+            const add = page.getByTestId('setlist-add-item');
+            await add.click();
+            await add.click();
+
+            const prev = page.getByRole('button', { name: 'Previous song', exact: true });
+            const next = page.getByRole('button', { name: 'Next song, Song 2', exact: true });
             await expect(prev).toBeVisible();
+            await expect(prev).toBeDisabled();
             await expect(next).toBeVisible();
+            await expect(next).toBeEnabled();
         });
 
         // midiModSetlistDeep owns the auto-advance pressed-state change.

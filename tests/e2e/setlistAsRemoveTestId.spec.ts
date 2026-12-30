@@ -29,7 +29,7 @@ async function addOneItem(page: Page): Promise<void> {
     await expect(list).toBeVisible();
 }
 
-test.describe('Setlist per-item controls — AS toggle and Remove', () => {
+test.describe('Setlist per-item controls — Stop after and Remove', () => {
     test.beforeEach(async ({ page }) => {
         await setupWorkspace(page);
         await launch_new_project(page);
@@ -50,10 +50,8 @@ test.describe('Setlist per-item controls — AS toggle and Remove', () => {
         const row = items.filter({ hasText: 'Song 1' });
         await expect(row).toHaveCount(1);
 
-        // The remove/move cluster is opacity-0 until the row is hovered
-        // (group-hover). Hovering the row first satisfies the gate the same
-        // way a user would; opacity alone does not block Playwright, but the
-        // hover keeps the click on the visible affordance.
+        // The remove/move keys take no room until the row is pointed at, so the
+        // row is hovered first, the way a user reaches them.
         await row.hover();
 
         const remove = row.getByRole('button', { name: 'Remove Song 1' });
@@ -67,28 +65,27 @@ test.describe('Setlist per-item controls — AS toggle and Remove', () => {
         await expect(page.getByRole('button', { name: 'Add first item' })).toBeVisible();
     });
 
-    test('AS auto-stop toggle flips aria-pressed and its label', async ({ page }) => {
+    test('Stop after toggle flips aria-pressed and keeps its name', async ({ page }) => {
         await addOneItem(page);
 
         const items = page.getByRole('grid', { name: 'Setlist items' }).getByRole('row');
         await expect(items).toHaveCount(1);
 
-        // The AS toggle sits outside the hover-gated cluster, so it is always
-        // reachable. Its accessible name and aria-pressed mirror item.autoStop,
+        // The key is shown on every row, so it is always reachable. Its name
+        // says which song it belongs to, and aria-pressed mirrors item.autoStop,
         // which addSetlistItem defaults to true — start the flip from "on".
-        const toggle = page.getByRole('button', { name: /AS: Auto-stop/i });
-        await expect(toggle).toHaveAccessibleName('AS: Auto-stop on');
+        const toggle = page.getByRole('button', { name: 'Stop after Song 1', exact: true });
+        await expect(toggle).toBeVisible();
         await expect(toggle).toHaveAttribute('aria-pressed', 'true');
 
         await toggle.click();
 
-        await expect(toggle).toHaveAccessibleName('AS: Auto-stop off');
         await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+        await expect(toggle).toHaveAccessibleName('Stop after Song 1');
 
         // Round-trip back to on so both edges of the flip are covered.
         await toggle.click();
 
-        await expect(toggle).toHaveAccessibleName('AS: Auto-stop on');
         await expect(toggle).toHaveAttribute('aria-pressed', 'true');
     });
 });

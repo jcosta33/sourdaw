@@ -40,9 +40,8 @@ test.describe('Setlist per-item controls — Move up / Move down reorder', () =>
         await addItems(page, 3);
         const items = page.getByRole('grid', { name: 'Setlist items' }).getByRole('row');
 
-        // The move cluster is opacity-0 until the row is hovered
-        // (group-hover); hovering the row first keeps the click on the
-        // visible affordance, same as the Remove control.
+        // The move keys take no room until the row is pointed at; the row is
+        // hovered first, the way a user reaches them, same as Remove.
         const song1 = items.filter({ hasText: 'Song 1' });
         await song1.hover();
         await song1.getByRole('button', { name: 'Move down' }).click();
