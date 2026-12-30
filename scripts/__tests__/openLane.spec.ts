@@ -883,10 +883,7 @@ describe('lane open', () => {
             'model:fix/cleanup:glm-5.3-flash',
             'lock:/repo/.agents/worktrees/fix--cleanup',
         ]);
-        expect(logs).toEqual([
-            'authoring model: glm-5.3-flash',
-            '/repo/.agents/worktrees/fix--cleanup',
-        ]);
+        expect(logs).toEqual(['authoring model: glm-5.3-flash', '/repo/.agents/worktrees/fix--cleanup']);
     });
 
     /**
