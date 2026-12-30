@@ -41,7 +41,11 @@ const hex = (color: string): string => {
         throw new Error(`unreadable colour ${color}`);
     }
     const [red, green, blue] = parsed;
-    const channels = [red, green, blue].map((channel) => Math.round(channel * 255).toString(16).padStart(2, '0'));
+    const channels = [red, green, blue].map((channel) =>
+        Math.round(channel * 255)
+            .toString(16)
+            .padStart(2, '0')
+    );
     return `#${channels.join('')}`;
 };
 
@@ -150,7 +154,12 @@ const sceneFor = (clip: Clip, envelope?: ClipGainEnvelope, sourceSeconds = 2): W
             clock: { tempo: 120, changes: [] },
         }),
         clip,
-        audio: { bufferId: 'buffer', lengthSamples: sourceSeconds * 48_000, sampleRate: 48_000, samplesPerBeat: 24_000 },
+        audio: {
+            bufferId: 'buffer',
+            lengthSamples: sourceSeconds * 48_000,
+            sampleRate: 48_000,
+            samplesPerBeat: 24_000,
+        },
         envelope,
         warpState,
         color: '#5a9673',

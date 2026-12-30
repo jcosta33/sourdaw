@@ -179,6 +179,7 @@ export const useWaveformAudioDrop = (
     options: UseWaveformAudioDropOptions
 ): {
     isDragging: boolean;
+    /** Counts buffer replacements. Passing a new one down renders the surface again, which re-reads the cache. */
     bufferVersion: number;
     handleDragOver: (event: DragEvent<HTMLDivElement>) => void;
     handleDragLeave: (event: DragEvent<HTMLDivElement>) => void;

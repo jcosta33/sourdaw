@@ -45,7 +45,7 @@ export const WaveformSurface = (props: WaveformSurfaceProps): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const scrollerRef = useRef<HTMLDivElement>(null);
     const leftBeatRef = useRef(0);
-    const source = useWaveformSource({ clipId, bufferId, bufferVersion: drop.bufferVersion });
+    const source = useWaveformSource({ clipId, bufferId });
     const beatWidth = Math.max(1, 40 * zoom);
 
     const timelineInput: WaveformTimelineInput = {
@@ -114,7 +114,10 @@ export const WaveformSurface = (props: WaveformSurfaceProps): ReactElement => {
                 }}
             />
             {drop.isDragging ? (
-                <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[var(--color-choice-fill)]" />
+                <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 bg-[var(--color-choice-fill)]"
+                />
             ) : null}
         </div>
     );

@@ -5,14 +5,7 @@ import { drawGainStrip } from './waveformGainStrip';
 import { resolveWaveformLayout, type WaveformLayout } from './waveformLayout';
 import { drawWarpMarkers } from './waveformMarkers';
 import { getWaveformPalette, type WaveformPalette } from './waveformPalette';
-import {
-    beatAtX,
-    leftOffset,
-    lineXAtBeat,
-    type WaveformFrame,
-    type WaveformScene,
-    xAtBeat,
-} from './waveformScene';
+import { beatAtX, leftOffset, lineXAtBeat, type WaveformFrame, type WaveformScene, xAtBeat } from './waveformScene';
 import { drawWave } from './waveformWave';
 
 const FADE_LINE_WIDTH = 1.2;
