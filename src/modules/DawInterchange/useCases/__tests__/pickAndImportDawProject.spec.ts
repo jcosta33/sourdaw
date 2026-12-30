@@ -119,7 +119,7 @@ describe('pickAndImportDawProject', () => {
         expect(importDawProject).not.toHaveBeenCalled();
     });
 
-    it('pre-saves the open project, then imports the picked file with the allocated transaction', async () => {
+    it('settles the outgoing project, then imports the picked file with the allocated transaction', async () => {
         vi.mocked(pickFiles).mockResolvedValue([new File([new Uint8Array([1, 2, 3])], 'song.dawproject')]);
 
         await expect(pickAndImportDawProject()).resolves.toBe(true);

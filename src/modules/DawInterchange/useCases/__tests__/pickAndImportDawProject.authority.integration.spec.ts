@@ -966,6 +966,38 @@ describe('pickAndImportDawProject authority and delayed read intent', () => {
         expect(notifications[1]?.message).toBe('Imported Current Import (2 tracks)');
     });
 
+    it('imports a DAWproject from the cold start screen without a phantom save', async () => {
+        runtime.projectStores.projectStore.set({
+            ...runtime.projectStores.defaultProjectStoreState,
+            loading: false,
+            initialized: false,
+        });
+        runtime.projectStores.projectLoadFailureStore.set(null);
+
+        const { settleOutgoingProject: actualSettleOutgoingProject } =
+            await vi.importActual<typeof import('#/modules/Project/useCases')>('#/modules/Project/useCases');
+        mocks.settleOutgoingProject.mockImplementationOnce(actualSettleOutgoingProject);
+
+        const { file } = createDawProjectFile(
+            'cold-start.dawproject',
+            dawProjectBytes('Cold Start Import', 'Cold Lead')
+        );
+        mocks.pickFiles.mockResolvedValueOnce([file]);
+
+        await expect(runtime.picker.pickAndImportDawProject()).resolves.toBe(true);
+
+        flushAutomergeStorageWrites();
+        expect(mocks.settleOutgoingProject).toHaveBeenCalledOnce();
+        expect(mocks.settleOutgoingProject).toHaveBeenCalledWith({ shouldContinue: expect.any(Function) });
+        expect(runtime.projectStores.projectStore.value).toMatchObject({
+            name: 'Cold Start Import',
+            initialized: true,
+            loading: false,
+        });
+        expect(notifications.filter((notice) => notice.level === 'error')).toEqual([]);
+        expect(confirms).toEqual([]);
+    });
+
     it('keeps New Session intact without error toasts or confirmUser prompts when real pre-save saveProject is superseded', async () => {
         const { installNativePreparationWorker, holdNextNativePreparation, settleNativePreparationWorkers } =
             await import('#/helpers/__tests__/nativePreparationWorker');
