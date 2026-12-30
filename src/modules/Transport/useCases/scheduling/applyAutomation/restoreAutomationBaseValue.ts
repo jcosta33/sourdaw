@@ -16,6 +16,7 @@ import {
     UNRESOLVED_DEVICE_AUTOMATION_TARGET,
 } from '#/utils/automationDeviceTarget';
 
+import { automationState } from './automationState';
 import { deviceAcceptsAutomationParameter } from './deviceAcceptsAutomationParameter';
 import { deviceRuntimeParameterWriters } from './deviceRuntimeParameterWriters';
 import { restoreCompoundAutomation } from './restoreCompoundAutomation';
@@ -121,6 +122,7 @@ function restoreTrackGainBaseValue({
         // Dedicated `vcaGainNode` applies VCA scaling post-fader, so the track
         // fader restores its own raw base gain directly.
         scheduleTrackGain(lane.trackId, track.gain, landTime);
+        automationState.appliedMixerGains.delete(lane.trackId);
         return;
     }
     const multiplier = track.disabled ? 1 : track.gain;
@@ -146,6 +148,7 @@ export function restoreAutomationBaseValue(input: RestoreAutomationBaseValueInpu
     if (lane.parameterId === 'pan') {
         // track.pan is already the canonical −50..50 the engine accepts.
         scheduleTrackPan(lane.trackId, track.pan, landTime);
+        automationState.appliedMixerPans.delete(lane.trackId);
         return;
     }
 

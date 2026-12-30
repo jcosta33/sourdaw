@@ -2,6 +2,7 @@ import { type ReactElement, useEffect, useId, useState } from 'react';
 
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { type Track } from '#/modules/Arrangement/stores';
+import { automationStore } from '#/modules/Automation/stores';
 import { formatGainDb } from '#/utils/audioLevelLaw';
 import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
 
@@ -65,7 +66,10 @@ function ActivePlayingMixerValue({
     }
 
     return (
-        <span className="flex min-w-0 flex-wrap items-center justify-center gap-x-1 text-[10px] text-muted-foreground">
+        <span
+            data-playing-mixer-value=""
+            className="flex min-w-0 flex-wrap items-center justify-center gap-x-1 text-[10px] text-muted-foreground"
+        >
             <span>
                 Base {parameter} {baseValue}
             </span>
@@ -76,6 +80,32 @@ function ActivePlayingMixerValue({
                 </span>
             </span>
         </span>
+    );
+}
+
+function CandidatePlayingMixerValue({
+    trackId,
+    parameter,
+    baseValue,
+}: Omit<PlayingMixerValueProps, 'automationMode'>): ReactElement | null {
+    const hasLane = useStoreSelector(
+        automationStore,
+        (state) =>
+            state?.lanes.some(
+                (lane) => lane.trackId === trackId && lane.parameterId === parameter && lane.enabled !== false
+            ) ?? false
+    );
+    if (!hasLane) {
+        return null;
+    }
+
+    return (
+        <ActivePlayingMixerValue
+            key={`${trackId}-${parameter}`}
+            trackId={trackId}
+            parameter={parameter}
+            baseValue={baseValue}
+        />
     );
 }
 
@@ -91,7 +121,7 @@ export function PlayingMixerValue({
     }
 
     return (
-        <ActivePlayingMixerValue
+        <CandidatePlayingMixerValue
             key={`${trackId}-${parameter}`}
             trackId={trackId}
             parameter={parameter}

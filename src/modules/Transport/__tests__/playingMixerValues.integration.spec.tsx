@@ -147,5 +147,32 @@ describe('playing audio track mixer automation display', () => {
         );
         expectBaseControls();
         expect(trackStore.value?.tracks[0]).toMatchObject({ gain: 0.8, pan: 0 });
+
+        const firstGain = lane('gain', -6.0206, -3);
+        const lastGain = { ...lane('gain', -12, -9), id: 'lane-gain-last' };
+        act(() => {
+            automationStore.set({ lanes: [firstGain, lastGain] });
+            applyAutomation(0);
+        });
+        expect(vi.mocked(scheduleTrackGain).mock.lastCall?.[1]).toBeCloseTo(10 ** (-12 / 20), 5);
+        await waitFor(() =>
+            expect(readPlaying()).toEqual([
+                { gain: '-12.0 dB', pan: null },
+                { gain: '-12.0 dB', pan: null },
+            ])
+        );
+
+        act(() => {
+            automationStore.set({ lanes: [firstGain, { ...lastGain, enabled: false }] });
+            applyAutomation(1);
+        });
+        expect(scheduleTrackGain).toHaveBeenLastCalledWith(TRACK_ID, 0.8, 10);
+        await waitFor(() =>
+            expect(readPlaying()).toEqual([
+                { gain: null, pan: null },
+                { gain: null, pan: null },
+            ])
+        );
+        expectBaseControls();
     });
 });

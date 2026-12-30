@@ -266,7 +266,7 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
                     role="grid"
                     aria-label="Mixer channels"
                     align="stretch"
-                    className="h-full min-h-[205px] w-max min-w-full"
+                    className="h-full min-h-[205px] w-max min-w-full has-[[data-playing-mixer-value]]:h-auto has-[[data-playing-mixer-value]]:min-h-[max(100%,205px)]"
                 >
                     {channelTracks.map((track, index) =>
                         track.kind === 'vca' ? (
