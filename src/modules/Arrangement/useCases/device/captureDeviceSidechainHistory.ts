@@ -7,11 +7,7 @@ import {
     type HandlerCommitValidation,
     type HandlerDeviceOwnerChange,
 } from '#/utils/handlerContract';
-import {
-    type RoutingCycleSidechainRoute,
-    type RoutingCycleTrack,
-    wouldCreateRoutingCycle,
-} from '#/utils/routingCycle';
+import { type RoutingCycleSidechainRoute, type RoutingCycleTrack, wouldCreateRoutingCycle } from '#/utils/routingCycle';
 import { isRecord, valuesEqual } from '#/utils/structuralEquality';
 
 import { type SidechainRouteSnapshot } from '../../events/arrangementTrackSnapshots';
@@ -36,6 +32,14 @@ type StockRouteEndpoint = Pick<
     SidechainRouteSnapshot,
     'sourceTrackId' | 'targetTrackId' | 'targetDeviceId' | 'targetParameterId'
 >;
+type CandidatePublicationInput = {
+    document: Readonly<Record<string, unknown>>;
+    target: Target;
+    expected: ReturnType<typeof readStagedCandidate> | undefined;
+    restoredRoutes: readonly SidechainRouteSnapshot[] | undefined;
+    trackObjectId: string | undefined;
+    recordReplacement: RecordReplacementOwner | undefined;
+};
 
 function readRouteSlot(document: Readonly<Record<string, unknown>>) {
     const slot = document.sidechainRoutes;
@@ -259,6 +263,25 @@ function validateRestoredRoutes(
     return null;
 }
 
+function validateCandidatePublication({
+    document,
+    target,
+    expected,
+    restoredRoutes,
+    trackObjectId,
+    recordReplacement,
+}: CandidatePublicationInput): string | null {
+    const candidate = readCandidate(document, target);
+    if (!expected || !candidate || !valuesEqual(expected, candidate)) {
+        return 'The device sidechain edit did not reach its recorded owners';
+    }
+    const routeRefusal = validateRestoredRoutes(document, restoredRoutes);
+    if (routeRefusal) {
+        return routeRefusal;
+    }
+    return recordCandidateReplacement(document, target, trackObjectId, recordReplacement);
+}
+
 export function captureDeviceSidechainHistory(
     target: Target,
     isHistoryCurrent?: () => boolean,
@@ -311,22 +334,16 @@ export function captureDeviceSidechainHistory(
             },
             beforeMutation: validateSource,
             validateDocument: (document) => {
-                const candidate = readCandidate(document, target);
-                if (!expected || !candidate || !valuesEqual(expected, candidate)) {
-                    return 'The device sidechain edit did not reach its recorded owners';
-                }
-                const routeRefusal = validateRestoredRoutes(document, restoredRoutes);
-                if (routeRefusal) {
-                    return routeRefusal;
-                }
-                const replacementRefusal = recordCandidateReplacement(
+                const refusal = validateCandidatePublication({
                     document,
                     target,
-                    source.owner?.trackObjectId,
-                    recordReplacement
-                );
-                if (replacementRefusal) {
-                    return replacementRefusal;
+                    expected,
+                    restoredRoutes,
+                    trackObjectId: source.owner?.trackObjectId,
+                    recordReplacement,
+                });
+                if (refusal) {
+                    return refusal;
                 }
                 if (restoration) {
                     const owner = readRawDevicePatchOwner(document, target);
