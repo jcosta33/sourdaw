@@ -60,15 +60,18 @@ vi.mock('../../../components/Inspector/InspectorDetailHeader', () => ({
         title,
         onBack,
         parentName,
+        kind,
         actions,
     }: {
         title: React.ReactNode;
         onBack: () => void;
         parentName?: string;
+        kind?: string;
         actions?: React.ReactNode;
     }) => (
         <div data-testid="inspector-header">
             <div data-testid="header-parent">{parentName}</div>
+            <div data-testid="header-kind">{kind}</div>
             <div data-testid="header-title">{title}</div>
             <button data-testid="back-btn" onClick={onBack}>
                 Back
@@ -500,6 +503,12 @@ describe('DeviceInspector external plugin', () => {
         pluginScanStore.set(defaultPluginScanState);
         externalPluginActivationStore.set(defaultExternalPluginActivationState);
         externalPluginParameterStore.set(defaultExternalPluginParameterState);
+    });
+
+    it('titles a scanned plugin with its format', () => {
+        seedPlugin(scannedReverb({ format: 'vst3' }), 'active');
+        render(<DeviceInspector device={addedPluginDevice()} trackId="track-1" onBack={mockOnBack} />);
+        expect(screen.getByTestId('header-kind')).toHaveTextContent('VST3');
     });
 
     it('points at the Open editor control and lists the published parameters when the plugin has an editor and is active', () => {

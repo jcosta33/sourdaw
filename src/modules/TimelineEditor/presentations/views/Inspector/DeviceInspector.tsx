@@ -10,7 +10,7 @@ import {
     externalPluginActivationStore,
     pluginScanStore,
 } from '#/modules/PluginHost/stores';
-import { isSupportedPluginFormat } from '#/modules/PluginHost/useCases';
+import { findScannedPluginForDevice, isSupportedPluginFormat } from '#/modules/PluginHost/useCases';
 
 import { type DeviceParameterView as DeviceParameter } from '../../../models/PluginDescriptorViewTypes';
 import { type Device } from '../../../models/TrackViewTypes';
@@ -121,6 +121,10 @@ export const DeviceInspector = ({ device, trackId, onBack }: DeviceInspectorProp
     const plugin = resolveDevicePlugin(getBuiltinPlugins(), device);
     const { tracks } = useTracks();
     const track = tracks.find((candidate) => candidate.id === trackId);
+    // A third-party plugin's title says its format, once the scan knows the plugin.
+    const pluginFormat = isExternalPluginDeviceType(device.type)
+        ? findScannedPluginForDevice(device, pluginScanState.scannedPlugins)?.format.toUpperCase()
+        : undefined;
 
     // Use static descriptor params, or derive from parameterValues for Faust/dynamic devices
     const parameters = plugin?.parameters ?? deriveParamsFromValues(device);
@@ -163,6 +167,7 @@ export const DeviceInspector = ({ device, trackId, onBack }: DeviceInspectorProp
                     backLabel="Back to track"
                     parentName={track?.name}
                     color={track?.color}
+                    kind={pluginFormat}
                     actions={
                         // The 28px switch lies on the 20px title line, keeping its whole hit target.
                         <div className="-my-1 shrink-0">
