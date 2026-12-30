@@ -1248,8 +1248,8 @@ const PANEL_FILES: readonly { readonly file: string; readonly declared?: number;
     { file: 'src/modules/ProofChamber/presentations/views/ProofChamberPanelParts.tsx', readable: 0 },
     { file: 'src/modules/ProofChamber/presentations/views/ProofChamberPanelSections.tsx', declared: 17, readable: 17 },
     { file: 'src/modules/Toaster/presentations/views/MasterKnob.tsx', declared: 1, readable: 1 },
-    { file: 'src/modules/Toaster/presentations/views/toaster/panelControls.tsx', readable: 0 },
-    { file: 'src/modules/Toaster/presentations/views/toaster/performanceSection.tsx', readable: 0 },
+    { file: 'src/modules/Toaster/presentations/views/toaster/kitKnobs.tsx', readable: 0 },
+    { file: 'src/modules/Toaster/presentations/views/toaster/padKnobs.tsx', readable: 0 },
     { file: 'src/modules/Tuner/presentations/views/TunerPanelSections.tsx', readable: 0 },
 ];
 

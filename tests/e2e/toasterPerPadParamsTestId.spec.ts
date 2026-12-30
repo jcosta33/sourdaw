@@ -7,7 +7,6 @@ test.describe('Toaster per-pad Tone isolation', () => {
         await setupWorkspace(page);
         await launch_new_project(page);
         await open_browser_instrument({ page, instrument: 'Toaster' });
-        await page.getByRole('button', { name: 'Pad', exact: true }).click();
     });
 
     test('Kick Tone step does not change Snare Tone and survives reselect', async ({ page }) => {
@@ -38,14 +37,16 @@ test('Rye 909 capabilities follow pad selection and preserve values', async ({ p
     await setupWorkspace(page);
     await launch_new_project(page);
     await open_browser_instrument({ page, instrument: 'Toaster' });
+    await page.getByRole('button', { name: 'Kits', exact: true }).click();
     await page.getByRole('button', { name: 'Load kit Rye 909', exact: true }).click();
-    await page.getByRole('button', { name: 'Pad', exact: true }).click();
     const tone = page.getByRole('slider', { name: 'Tone', exact: true });
     const hit = page.getByRole('slider', { name: 'Hit', exact: true });
     await page.getByRole('button', { name: 'Trigger Clap', exact: true }).click();
     await expect(tone).toHaveAttribute('aria-disabled', 'true');
     await expect(tone).toHaveAttribute('title', 'Tone is unavailable for this pad sound');
-    await expect(page.getByText('Unavailable · 50%')).toBeVisible();
+    await expect(tone).toHaveAttribute('aria-valuetext', '50%');
+    await tone.focus();
+    await expect(page.getByRole('tooltip').getByText('Tone is unavailable for this pad sound')).toBeVisible();
     const clapTone = await tone.getAttribute('aria-valuenow');
     await tone.focus();
     await page.keyboard.press('ArrowUp');
