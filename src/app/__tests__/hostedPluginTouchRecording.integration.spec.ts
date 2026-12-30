@@ -310,7 +310,15 @@ describe('hosted editor Touch composed with the real recorder and Command transa
             startAutomationRecording();
             nativeCurrent = true;
             const fresh = { ...address, gesture: 2 };
+            expect(transportStore.value?.isPlaying).toBe(true);
+            expect(trackStore.value?.tracks[0]?.automationMode).toBe('touch');
+            expect(automationStore.value?.lanes[0]?.enabled).toBe(true);
             await emit({ ...fresh, kind: 'value', value: 0.7 }, 3);
+            expect(applyNativeHostedParameterTouch).toHaveBeenNthCalledWith(
+                3,
+                expect.objectContaining({ operation: 'acquire', generation: 55, gesture: 2, value: 0.7 }),
+                expect.any(Function)
+            );
             await emit({ ...fresh, kind: 'release' }, 4);
             expect(applyNativeHostedParameterTouch).toHaveBeenNthCalledWith(
                 4,
@@ -319,6 +327,9 @@ describe('hosted editor Touch composed with the real recorder and Command transa
             );
             await stopPlayback();
             expect(automationStore.value?.lanes[0]?.points.some((point) => point.value === 0.7)).toBe(true);
+            flushAutomergeStorageWrites();
+            const recordedDocument = getCrdtDoc<{ automation: NonNullable<typeof automationStore.value> }>('root');
+            expect(recordedDocument?.automation.lanes[0]?.points).toEqual(automationStore.value?.lanes[0]?.points);
             expect(
                 undoHistoryStore.value?.past.filter(
                     (entry) => entry.kind === 'action' && entry.action.type === 'restoreAutomationLanePoints'
