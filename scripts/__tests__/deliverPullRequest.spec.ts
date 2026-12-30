@@ -11951,7 +11951,8 @@ describe('delivery author authentication', () => {
                         if (cleanupCode === null) {
                             const rejectCleanup = vi.fn<() => Promise<void>>();
                             rejectCleanup.mockRejectedValue('private diagnostic\nsecond line');
-                            return rejectCleanup();
+                            await rejectCleanup();
+                            return;
                         }
                         if (cleanupCode === 'THROWING_ACCESSOR') {
                             const error = new Error('private diagnostic\nsecond line');
