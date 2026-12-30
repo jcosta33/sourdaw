@@ -401,6 +401,38 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
         expect(labelColor(theme, selectedTab)).not.toEqual(labelColor(theme, idleTab));
     });
 
+    it('keeps the title size tab labels at 4.5:1 on the pressed floor and on the sheet', () => {
+        render(
+            createElement(DawTabStrip<string>, {
+                label: 'Letters',
+                idPrefix: 'letters-tab',
+                size: 'title',
+                items: [
+                    { id: 'a', label: 'Alpha' },
+                    { id: 'b', label: 'Beta' },
+                ],
+                activeId: 'a',
+                onChange: () => undefined,
+            })
+        );
+        const selectedTab = screen.getByRole('tab', { name: 'Alpha', selected: true });
+        const idleTab = screen.getByRole('tab', { name: 'Beta', selected: false });
+
+        expect([
+            ...shortfalls(theme, labelColor(theme, selectedTab), [tokenColor(theme, '--color-recess-floor')], 4.5),
+            ...shortfalls(
+                theme,
+                labelColor(theme, idleTab),
+                [
+                    tokenColor(theme, '--surface-plate-top'),
+                    tokenColor(theme, '--surface-base'),
+                    tokenColor(theme, '--surface-default'),
+                ],
+                4.5
+            ),
+        ]).toEqual([]);
+    });
+
     it('keeps the chosen picker row label at 4.5:1 on its fill and the idle row label at 4.5:1 on the sheet', () => {
         render(
             createElement(DawPickerRow, {

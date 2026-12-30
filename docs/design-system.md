@@ -78,6 +78,7 @@ Use the existing control components and their real states:
 - `LED` for discrete status such as idle, signal, or record.
 - `DawMeterBar` for a live level projection.
 - `DawDisplaySurface` for readouts and focused status.
+- `DawTabStrip` for tabs; `size="title"` stands them in a window's title row, and a tab's `lamp` marks it with a lamp whose label is read while it is on.
 
 Keep shared controls presentation-only. Pass values and callbacks through props; stores, use cases, and project writes stay with the owning module. For shadcn components, adapt the existing primitive in `src/components/ui/` with a CVA variant and token-based styles. Do not create a parallel component for a visual variation or accumulate long utility-class overrides at each call site.
 
