@@ -183,9 +183,9 @@ test.describe('Direct project setup', () => {
         expect(midiTracks).toHaveLength(2);
         const [target, neighbor] = midiTracks;
         if (
-            typeof target?.id !== 'string' ||
+            typeof target.id !== 'string' ||
             typeof target.name !== 'string' ||
-            typeof neighbor?.id !== 'string' ||
+            typeof neighbor.id !== 'string' ||
             typeof neighbor.name !== 'string'
         ) {
             throw new TypeError('Expected two named MIDI tracks in the live document');
