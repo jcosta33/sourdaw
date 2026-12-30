@@ -266,9 +266,7 @@ export const TimelineEmptyMenu = ({ x, y, trackId, beat, onClose }: TimelineEmpt
             <NearbyMarkerColorMenu beat={beat} onClose={onClose} />
             <DawMenuSeparator />
             <DawMenuMutedRow tone="strong">
-                <span className={MENU_MARGIN_SLOT_CLASS_NAME}>
-                    <span className="inline-block size-2.5 rounded-full bg-[var(--color-accent-lavender)]/60" />
-                </span>
+                <span className={MENU_MARGIN_SLOT_CLASS_NAME} />
                 AI Generate
             </DawMenuMutedRow>
             <DawMenuButton
