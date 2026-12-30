@@ -11,6 +11,7 @@ import { resolveToasterPadIndex, TOASTER_NEUTRAL_MIDI_NOTE } from '#/utils/toast
 
 import { type midiMessageHandlerDependencies } from './midiMessageHandlerDependencies';
 import { resolveDeviceNode } from './resolveDeviceNode';
+import { startsToasterPad } from './startsToasterPad';
 import { velocityCalibration } from './velocityCalibration';
 
 /**
@@ -146,7 +147,7 @@ function voiceWorkletSynth(input: VoiceYeastNoteOnInput, device: Device): void {
 function voiceToaster(input: VoiceYeastNoteOnInput, device: Device): void {
     const control = resolveDeviceNode(input.strip, { deviceId: device.id, type: 'toaster' })?.toasterControls;
     const target = toasterPad(input.note, input.toasterChildPad);
-    if (!control || !target) {
+    if (!control || !target || !startsToasterPad(device.id, target.pad)) {
         return;
     }
     input.capture(

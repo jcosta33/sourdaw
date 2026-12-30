@@ -20,7 +20,8 @@ export type { SoloMode };
  *
  * `audible` folds in both individual mute and solo-implied muting (mute ∪ solo),
  * honouring the solo mode (SIP / PFL), `soloSafe`, and solo-in-place
- * routing (soloing a bus keeps the tracks feeding it audible).
+ * routing (soloing a bus keeps the tracks feeding it audible, and every strip
+ * a soloed track plays through stays open).
  */
 
 export type EffectiveAudibilityInput = {
@@ -32,6 +33,8 @@ export type EffectiveAudibilityInput = {
      * this set does not engage, mirroring the live path.
      */
     stripTrackIds: ReadonlySet<string>;
+    /** The live-strip folders that host the pad outputs of a kit. */
+    padHostTrackIds?: ReadonlySet<string>;
 };
 
 export type EffectiveAudibility = {
@@ -45,6 +48,10 @@ export type EffectiveAudibility = {
      * a solo-gated track must feed nothing at all.
      */
     soloGatedByTrackId: ReadonlyMap<string, boolean>;
+    /** The kit pads whose notes solo withholds (the planner's rule). */
+    withheldPadTrackIds: ReadonlySet<string>;
+    /** The pad-host kit folders solo withholds (the planner's rule). */
+    withheldPadHostTrackIds: ReadonlySet<string>;
 };
 
 export function hasActiveSolo({
@@ -61,16 +68,18 @@ export function deriveEffectiveAudibility({
     tracks,
     soloMode,
     stripTrackIds,
+    padHostTrackIds,
 }: EffectiveAudibilityInput): EffectiveAudibility {
-    // A fresh, stateless plan: solo-in-place gain bookkeeping (PFL saved gains) is
-    // a live-only concern, so audibility is derived from a plan with no carried
-    // gain state. Each eligible strip track receives exactly one `setMute`, whose
-    // negation is that track's audibility.
-    const { actions, soloGatedTrackIds } = applySoloLogic({
+    // A fresh, stateless plan: which strips PFL holds at unity is a live-only
+    // concern, so audibility is derived from a plan with no carried hold. Each
+    // eligible strip track receives exactly one `setMute`, whose negation is
+    // that track's audibility.
+    const { actions, soloGatedTrackIds, withheldPadTrackIds, withheldPadHostTrackIds } = applySoloLogic({
         tracks,
         soloMode,
-        savedGains: new Map(),
+        unityHeldTrackIds: new Set(),
         liveStripTrackIds: stripTrackIds,
+        padHostTrackIds,
     });
 
     const audibleByTrackId = new Map<string, boolean>();
@@ -82,5 +91,11 @@ export function deriveEffectiveAudibility({
         }
     }
 
-    return { anySoloed: hasActiveSolo({ tracks, stripTrackIds }), audibleByTrackId, soloGatedByTrackId };
+    return {
+        anySoloed: hasActiveSolo({ tracks, stripTrackIds }),
+        audibleByTrackId,
+        soloGatedByTrackId,
+        withheldPadTrackIds,
+        withheldPadHostTrackIds,
+    };
 }

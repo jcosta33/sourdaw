@@ -99,6 +99,7 @@ function buildNativeStripCommands({
             pan: number;
             muted: boolean;
             soloGated: boolean;
+            soloGateAuthoritative?: boolean;
             vcaMultiplier: number;
             soloed?: boolean;
             soloSafe?: boolean;
@@ -108,6 +109,7 @@ function buildNativeStripCommands({
             pan: track.pan,
             muted: track.muted,
             soloGated: soloGatedByTrackId.get(track.id) ?? false,
+            soloGateAuthoritative: true,
             vcaMultiplier: activeVca ? 1 : (vcaMultiplierByTrackId.get(track.id) ?? 1),
         };
         if (track.soloed) {
