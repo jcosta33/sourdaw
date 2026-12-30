@@ -1,4 +1,4 @@
-import { type ReactElement } from 'react';
+import { type ReactElement, useLayoutEffect, useRef } from 'react';
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -88,6 +88,29 @@ const InspectedSends = (): ReactElement | null => {
     const { tracks } = useTracks();
     const track = tracks.find((candidate) => candidate.id === source.id);
     return track ? <SendsEditor track={track} /> : null;
+};
+
+const FieldTakingFocus = (): ReactElement => {
+    const fieldRef = useRef<HTMLInputElement>(null);
+    useLayoutEffect(() => {
+        fieldRef.current?.focus();
+    }, []);
+    return <input ref={fieldRef} aria-label="Elsewhere" />;
+};
+
+/** The sends, with a field that takes focus in the same commit that takes the last send away. */
+const SendsBesideNewField = (): ReactElement | null => {
+    const { tracks } = useTracks();
+    const track = tracks.find((candidate) => candidate.id === source.id);
+    if (!track) {
+        return null;
+    }
+    return (
+        <>
+            {track.sends.length === 0 ? <FieldTakingFocus /> : null}
+            <SendsEditor track={track} />
+        </>
+    );
 };
 
 const addKey = (): HTMLElement => screen.getByRole('button', { name: 'Add send' });
@@ -215,6 +238,16 @@ describe('SendsEditor focus and presses', () => {
         act(() => writeProject([]));
 
         expect(elsewhere).toHaveFocus();
+    });
+
+    it('leaves focus with what took it in the commit that removed the focused row', () => {
+        writeProject([silentSend]);
+        render(<SendsBesideNewField />);
+        act(() => sendSlider().focus());
+
+        act(() => writeProject([]));
+
+        expect(screen.getByRole('textbox', { name: 'Elsewhere' })).toHaveFocus();
     });
 
     it('opens the row menu from the focused slider and hands focus back to it', () => {
