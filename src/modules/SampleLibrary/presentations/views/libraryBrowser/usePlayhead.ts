@@ -11,7 +11,13 @@ export function usePlayhead(playingId: string | null, readSeconds: LibraryPrevie
             return undefined;
         }
         let frame = requestAnimationFrame(function read() {
-            setPosition({ id: playingId, seconds: readSeconds() ?? 0 });
+            const seconds = readSeconds() ?? 0;
+            setPosition((previous) => {
+                if (previous.id === playingId && previous.seconds === seconds) {
+                    return previous;
+                }
+                return { id: playingId, seconds };
+            });
             frame = requestAnimationFrame(read);
         });
         return () => cancelAnimationFrame(frame);
