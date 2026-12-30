@@ -308,7 +308,8 @@ describe('WaveformEditor grips', () => {
         // The label "Fade in 2 beats" runs from 247.5 to 341.5 in a view 400 wide.
         const row = screen.getByTestId('waveform-grip-tip-row');
         expect(row.style.clipPath).toBe(
-            'inset(clamp(-40px, (0.01px - max(var(--beat-layer-offset) - 247.5px, -58.5px - var(--beat-layer-offset))) * 100000, 100%))'
+            'inset(clamp(-40px, (0.01px - max(var(--beat-layer-offset) - 247.5px, ' +
+                '-58.5px - var(--beat-layer-offset))) * 100000, 100%))'
         );
         expect(emptiedAt(row, 0)).toBe(true);
         expect(emptiedAt(row, 247)).toBe(true);
@@ -927,7 +928,8 @@ describe('WaveformEditor grips', () => {
         const element = grip('Clip start');
 
         expect(element.style.clipPath).toBe(
-            'inset(clamp(-40px, (max(var(--beat-layer-offset) - 164px, -240px - var(--beat-layer-offset)) + 0.01px) * 100000, 100%))'
+            'inset(clamp(-40px, (max(var(--beat-layer-offset) - 164px, ' +
+                '-240px - var(--beat-layer-offset)) + 0.01px) * 100000, 100%))'
         );
         expect(emptiedAt(element, 163)).toBe(false);
         expect(emptiedAt(element, 164)).toBe(true);
