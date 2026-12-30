@@ -119,8 +119,6 @@
     "src/modules/Arrangement/presentations/views/TrackContextMenu.tsx": 600,
     "src/modules/Arrangement/presentations/views/TrackHeader.tsx": 600,
     "src/modules/Arrangement/presentations/views/TrackListView.tsx": 600,
-    "src/modules/Arrangement/repositories/presets/expandedPresets.ts": 1319,
-    "src/modules/Arrangement/repositories/presets/faustInstrumentPresets.ts": 1312,
     "src/modules/Arrangement/stores/adjustmentLayer.ts": 600,
     "src/modules/Arrangement/useCases/buildTimelineRenderModel.ts": 600,
     "src/modules/Arrangement/useCases/clip/duplicateClipCore.ts": 600,

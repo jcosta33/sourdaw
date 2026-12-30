@@ -427,8 +427,6 @@
                 "src/modules/Arrangement/presentations/views/TrackContextMenu.tsx",
                 "src/modules/Arrangement/presentations/views/TrackHeader.tsx",
                 "src/modules/Arrangement/presentations/views/TrackListView.tsx",
-                "src/modules/Arrangement/repositories/presets/expandedPresets.ts",
-                "src/modules/Arrangement/repositories/presets/faustInstrumentPresets.ts",
                 "src/modules/Arrangement/stores/adjustmentLayer.ts",
                 "src/modules/Arrangement/useCases/buildTimelineRenderModel.ts",
                 "src/modules/Arrangement/useCases/clip/duplicateClipCore.ts",

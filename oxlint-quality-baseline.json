@@ -306,17 +306,6 @@
             "count": 1
         }
     },
-    "scripts/__tests__/publishLane.spec.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 11
-        },
-        "sourdaw-craft/no-external-data-assertion": {
-            "count": 4
-        },
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
-        }
-    },
     "scripts/__tests__/publishReview.spec.ts": {
         "sourdaw-craft/no-conditional-empty-spread": {
             "count": 9
@@ -8093,11 +8082,6 @@
             "count": 8
         }
     },
-    "src/modules/Automation/useCases/automation/addAutomationLane.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/Automation/useCases/automation/automationTimeStateCodec.ts": {
         "eslint/complexity": {
             "count": 1
@@ -11855,7 +11839,7 @@
             "count": 2
         },
         "eslint/max-params": {
-            "count": 2
+            "count": 1
         }
     },
     "src/modules/MIDI/useCases/webMidiInput/initWebMidi.ts": {
@@ -13301,7 +13285,7 @@
     },
     "src/modules/TimelineEditor/presentations/helpers/automationViewHelpers.ts": {
         "eslint/complexity": {
-            "count": 2
+            "count": 1
         },
         "eslint/max-lines-per-function": {
             "count": 1
@@ -13360,9 +13344,6 @@
     "src/modules/TimelineEditor/presentations/views/AutomationBottomPanel.tsx": {
         "eslint/max-lines-per-function": {
             "count": 2
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
         },
         "typescript/no-non-null-assertion": {
             "count": 2
@@ -14120,17 +14101,6 @@
     },
     "src/modules/Transport/useCases/scheduling/__tests__/scheduleMetronome.spec.ts": {
         "sourdaw-craft/no-long-array-chain": {
-            "count": 1
-        }
-    },
-    "src/modules/Transport/useCases/scheduling/__tests__/scheduleMidiNotes.spec.ts": {
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 9
-        },
-        "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
         }
     },
