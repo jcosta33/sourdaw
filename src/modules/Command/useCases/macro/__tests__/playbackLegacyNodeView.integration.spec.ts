@@ -29,6 +29,7 @@ describe('stored node view macros', () => {
         const { defaultTransportState, getTransportHandlers } = await import('#/modules/Transport/useCases');
         const { clearHandlerRegistry, registerHandlerMap } = await import('../../../stores/handlerRegistry');
         const { macroStore } = await import('../../../stores/macroStore');
+        const { undoStore } = await import('../../../stores/undoStore');
         const { clearUndoHistory } = await import('../../clearUndoHistory');
         const { undo } = await import('../../undo');
         const { redo } = await import('../../redo');
@@ -55,22 +56,33 @@ describe('stored node view macros', () => {
         sidechainStore.set({ routes });
         transportStore.set(defaultTransportState);
 
+        const historyTypes = (entries: NonNullable<typeof undoStore.value>['past']) =>
+            entries.map((entry) => (entry.kind === 'action' ? entry.action.type : entry.kind));
+
         try {
             expect(macroStore.value?.macros[0]?.id).toBe('legacy-view');
             await playMacro('legacy-view');
             expect(transportStore.value?.countInEnabled).toBe(true);
             expect(transportStore.value?.preRollEnabled).toBe(true);
             expect(sidechainStore.value?.routes).toEqual(routes);
+            expect(historyTypes(undoStore.value?.past ?? [])).toEqual(['toggleCountIn', 'togglePreRoll']);
 
             await undo();
             expect(transportStore.value?.countInEnabled).toBe(false);
             expect(transportStore.value?.preRollEnabled).toBe(false);
             expect(sidechainStore.value?.routes).toEqual(routes);
+            expect(undoStore.value?.past).toEqual([]);
+            expect(historyTypes(undoStore.value?.future ?? [])).toHaveLength(2);
+            expect(historyTypes(undoStore.value?.future ?? [])).toEqual(
+                expect.arrayContaining(['toggleCountIn', 'togglePreRoll'])
+            );
 
             await redo();
             expect(transportStore.value?.countInEnabled).toBe(true);
             expect(transportStore.value?.preRollEnabled).toBe(true);
             expect(sidechainStore.value?.routes).toEqual(routes);
+            expect(historyTypes(undoStore.value?.past ?? [])).toEqual(['toggleCountIn', 'togglePreRoll']);
+            expect(undoStore.value?.future).toEqual([]);
         } finally {
             clearUndoHistory();
             clearHandlerRegistry();
