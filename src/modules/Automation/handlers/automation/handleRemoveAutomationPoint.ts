@@ -1,11 +1,18 @@
+import { getObjectId } from '@automerge/automerge';
+
+import { captureProjectRootIdentity, getCrdtDoc } from '#/modules/CrdtDocument/useCases';
 import { createHandler } from '#/utils/createHandler';
-import { type AppAction } from '#/utils/handlerContract';
+import { type AppAction, type HandlerCommitValidation, type HandlerValidationContext } from '#/utils/handlerContract';
+import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type AutomationPointSnapshot } from '../../events/automationSnapshots';
 import { type AutomationLane, type AutomationPoint } from '../../models/Automation';
+import { findRawAutomationLane } from '../../services/findRawAutomationLane';
 import { is_exact_automation_point } from '../../stores/automationStore';
+import { readAutomationWritePassComp } from '../../stores/readAutomationWritePassComp';
 import { removeAutomationPoint } from '../../useCases/automation/removeAutomationPoint';
 import { removeAutomationPointById } from '../../useCases/automation/removeAutomationPointById';
+import { captureGainRecordingHistoryBoundary } from '../../useCases/automationRecording/captureGainRecordingHistoryBoundary';
 import { getAutomationStoreState } from '../../useCases/getAutomationStoreState';
 
 import { automationPointSnapshotsMatch } from './automationPointSnapshotsMatch';
@@ -104,6 +111,62 @@ function createAddAutomationPointInversePayload(
     return inversePayload;
 }
 
+function captureRemovalRecordingValidation(
+    laneId: string,
+    pointId: string,
+    context: HandlerValidationContext | undefined
+): HandlerCommitValidation | undefined {
+    if (context?.recordedRedo !== undefined || context?.replaysRecordedHistory === true) {
+        return undefined;
+    }
+    const lane = getAutomationStoreState()?.lanes.find((candidate) => candidate.id === laneId);
+    if (!lane) {
+        return undefined;
+    }
+    const completeRecording = captureGainRecordingHistoryBoundary(lane);
+    if (completeRecording === undefined) {
+        return undefined;
+    }
+    const before = structuredClone(lane.points);
+    const after = before.filter((point) => point.id !== pointId);
+    const comp = structuredClone(lane.writePassComp ?? null);
+    const rootIdentity = captureProjectRootIdentity();
+    const root = getCrdtDoc('root');
+    const raw = root && findRawAutomationLane(root, laneId);
+    const laneObjectId = raw && getObjectId(raw);
+    const conflict = 'The automation lane changed before its point removal could be applied.';
+    function check(document: Readonly<Record<string, unknown>>, points: readonly AutomationPointSnapshot[]) {
+        const current = findRawAutomationLane(document, laneId);
+        if (
+            !current ||
+            typeof laneObjectId !== 'string' ||
+            captureProjectRootIdentity() !== rootIdentity ||
+            getObjectId(current) !== laneObjectId ||
+            !valuesEqual(current.points, points) ||
+            !valuesEqual(readAutomationWritePassComp(current, is_exact_automation_point) ?? null, comp)
+        ) {
+            return conflict;
+        }
+        return null;
+    }
+    return {
+        documentId: 'root',
+        beforeCommit: () => {
+            const current = getCrdtDoc('root');
+            return current ? check(current, before) : conflict;
+        },
+        beforeMutation: (document) => check(document, before),
+        validateDocument: (document) => check(document, after),
+        afterPublication: () => {
+            const current = getCrdtDoc('root');
+            if (current && check(current, after) === null) {
+                completeRecording();
+            }
+        },
+        release: () => undefined,
+    };
+}
+
 export const handleRemoveAutomationPoint = createHandler<'removeAutomationPoint'>({
     canReportConflict: true,
     // An identified point that is already gone, or that an earlier member of the batch adds, needs
@@ -136,7 +199,7 @@ export const handleRemoveAutomationPoint = createHandler<'removeAutomationPoint'
         hasValidOptionalExpectedPoint(action.payload) &&
         isNonEmptyPointId(action.payload.pointId) &&
         getTargetPoint(action.payload) === undefined,
-    execute: (action) => {
+    execute: (action, context) => {
         if (!hasValidOptionalPointId(action.payload) || !hasValidOptionalExpectedPoint(action.payload)) {
             return { status: 'conflict' };
         }
@@ -151,8 +214,13 @@ export const handleRemoveAutomationPoint = createHandler<'removeAutomationPoint'
             return { status: 'conflict' };
         }
         if (isNonEmptyPointId(action.payload.pointId)) {
+            const commitValidation = captureRemovalRecordingValidation(
+                action.payload.laneId,
+                action.payload.pointId,
+                context
+            );
             removeAutomationPointById(action.payload.laneId, action.payload.pointId);
-            return { status: 'written' };
+            return { status: 'written', commitValidation };
         }
         removeAutomationPoint(action.payload.laneId, point.beat);
         return { status: 'written' };
