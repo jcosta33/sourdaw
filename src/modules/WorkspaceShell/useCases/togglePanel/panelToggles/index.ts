@@ -27,7 +27,6 @@ export { closeScratchPad } from './closeScratchPad';
 export { closeUndoHistory } from './closeUndoHistory';
 export { openInspector } from './openInspector';
 export { openMixer } from './openMixer';
-export { openVirtualKeyboard } from './openVirtualKeyboard';
 export { setChannelStripWidth } from './setChannelStripWidth';
 export { setSnapValue } from './setSnapValue';
 export { setTrackListWidth } from './setTrackListWidth';
