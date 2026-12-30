@@ -1,6 +1,7 @@
 import { type Dispatch, type DragEvent, type SetStateAction, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 
+import { executeUserAppAction } from '#/modules/Command/useCases';
 import { getBranchesLostOnReplacement } from '#/modules/CrdtDocument/useCases';
 import { pickAndImportDawProject } from '#/modules/DawInterchange/useCases';
 import {
@@ -330,6 +331,8 @@ export type LaunchFlow = {
     handleStoredProjectSelect: (entry: ReadableStoredProject) => void;
     handleTemplateSelect: (templateId: string) => void;
     handleDrop: (event: DragEvent<HTMLDivElement>) => void;
+    handleExportDawProject: () => void;
+    handleOpenGrid: (category: string) => void;
 };
 
 const useStoredProjectsState = () => {
@@ -441,6 +444,15 @@ export const useLaunchFlow = (): LaunchFlow => {
         stored.requestRefresh();
     };
 
+    const handleExportDawProject = (): void => {
+        void executeUserAppAction({ type: 'exportDawProject' });
+    };
+
+    // The templates and demos are on the home view.
+    const handleOpenGrid = (): void => {
+        setView('home');
+    };
+
     return {
         view,
         loadingName,
@@ -459,6 +471,8 @@ export const useLaunchFlow = (): LaunchFlow => {
         handleRetryStoredProjects: stored.requestRefresh,
         handleDrop,
         handleImportDawProject,
+        handleExportDawProject,
+        handleOpenGrid,
         ...projectActions,
     };
 };
