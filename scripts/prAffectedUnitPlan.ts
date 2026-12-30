@@ -7,7 +7,8 @@
  * subset because the complete affected set exceeds the budget or a changed input is uncovered),
  * full (an explicit guaranteed-full safety fallback), not-applicable (no v1 unit coverage was
  * selected), or error (fail closed, including when affected specs exist but none fits the
- * budget). Full and not-applicable run no tests here; Nightly owns the complete unit suite.
+ * budget or a changed v1 spec is omitted by the bounded selection). Full and not-applicable
+ * run no tests here; Nightly owns the complete unit suite.
  * Execution validates the sealed manifest and runs only affected or partial selections.
  */
 
@@ -159,17 +160,38 @@ export async function buildAffectedUnitPlan(
     }
 
     const completeAffected = [...affected].sort(compareText);
-    const bounded = boundAffectedUnitSelection(completeAffected);
+    const bounded = boundAffectedUnitSelection(completeAffected, classification.changedSpecs);
+    const selectedSet = new Set(bounded.selectedSpecs);
+    const omittedChangedSpecs = classification.changedSpecs.filter(
+        (path) => affected.has(path) && !selectedSet.has(path)
+    );
+    const omittedChangedReasons = omittedChangedSpecs.map(
+        (path): AffectedUnitReason => ({ code: 'changed-spec-budget-omitted', path })
+    );
     if (bounded.selectedSpecs.length === 0) {
         return make(
             'error',
-            [...bounded.reasons, { code: 'budget-subset-empty' }, ...coverageGaps, ...classification.outsideV1Reasons],
+            [
+                ...bounded.reasons,
+                ...omittedChangedReasons,
+                { code: 'budget-subset-empty' },
+                ...coverageGaps,
+                ...classification.outsideV1Reasons,
+            ],
             [],
             bounded.affectedCount
         );
     }
 
-    const selectedSet = new Set(bounded.selectedSpecs);
+    if (omittedChangedReasons.length > 0) {
+        return make(
+            'error',
+            [...bounded.reasons, ...omittedChangedReasons, ...coverageGaps, ...classification.outsideV1Reasons],
+            [],
+            bounded.affectedCount
+        );
+    }
+
     const reasons: AffectedUnitReason[] = [
         ...bounded.reasons,
         ...coverageGaps,
