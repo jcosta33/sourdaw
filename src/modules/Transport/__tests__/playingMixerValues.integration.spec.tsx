@@ -1,11 +1,16 @@
-import { act, render, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { normalizeTrack } from '#/modules/Arrangement/useCases';
-import { getCompensationDelay, scheduleTrackGain, scheduleTrackPan } from '#/modules/AudioEngine/useCases';
+import {
+    getCompensationDelay,
+    getTrackPeakLevel,
+    scheduleTrackGain,
+    scheduleTrackPan,
+} from '#/modules/AudioEngine/useCases';
 import { automationStore, type AutomationLane } from '#/modules/Automation/stores';
 import { MixerPanel } from '#/modules/MixerConsole/presentations/views';
 import { InspectorPanel } from '#/modules/TimelineEditor/presentations/views';
@@ -17,8 +22,16 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     getCurrentTime: () => 10,
     getCompensationDelay: vi.fn(() => 0),
+    getTrackPeakLevel: vi.fn(() => 0),
     scheduleTrackGain: vi.fn(),
     scheduleTrackPan: vi.fn(),
+    setTrackGain: vi.fn(),
+    setTrackPan: vi.fn(),
+}));
+
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
+    executeAppAction: vi.fn(() => Promise.resolve()),
 }));
 
 const TRACK_ID = 'playing-audio';
@@ -46,6 +59,7 @@ beforeEach(() => {
     fillAudioEngineToken();
     vi.clearAllMocks();
     vi.mocked(getCompensationDelay).mockReturnValue(0);
+    vi.mocked(getTrackPeakLevel).mockReturnValue(0);
 });
 
 afterEach(() => {
@@ -117,7 +131,7 @@ describe('playing audio track mixer automation display', () => {
         expect(scheduleTrackPan).toHaveBeenLastCalledWith(TRACK_ID, -30, 10);
         await waitFor(() =>
             expect(readPlaying()).toEqual([
-                { gain: '-6.0 dB', pan: 'L30' },
+                { gain: '-6.0', pan: 'L30' },
                 { gain: '-6.0 dB', pan: 'L30' },
             ])
         );
@@ -130,7 +144,7 @@ describe('playing audio track mixer automation display', () => {
         expect(scheduleTrackPan).toHaveBeenLastCalledWith(TRACK_ID, 30, 10);
         await waitFor(() =>
             expect(readPlaying()).toEqual([
-                { gain: '-3.0 dB', pan: 'R30' },
+                { gain: '-3.0', pan: 'R30' },
                 { gain: '-3.0 dB', pan: 'R30' },
             ])
         );
@@ -158,7 +172,7 @@ describe('playing audio track mixer automation display', () => {
         expect(vi.mocked(scheduleTrackGain).mock.lastCall?.[1]).toBeCloseTo(10 ** (-12 / 20), 5);
         await waitFor(() =>
             expect(readPlaying()).toEqual([
-                { gain: '-12.0 dB', pan: null },
+                { gain: '-12.0', pan: null },
                 { gain: '-12.0 dB', pan: null },
             ])
         );
@@ -170,11 +184,98 @@ describe('playing audio track mixer automation display', () => {
         expect(vi.mocked(scheduleTrackGain).mock.lastCall?.[1]).toBeCloseTo(0.5, 5);
         await waitFor(() =>
             expect(readPlaying()).toEqual([
-                { gain: '-6.0 dB', pan: null },
+                { gain: '-6.0', pan: null },
                 { gain: '-6.0 dB', pan: null },
             ])
         );
         expectBaseControls();
+    });
+
+    it('shows what plays in the strip numbers and keeps the set values in tooltips and descriptions', async () => {
+        const track = normalizeTrack({
+            id: TRACK_ID,
+            name: 'Playing audio',
+            kind: 'audio',
+            gain: 0.8,
+            pan: 0,
+            automationMode: 'read',
+        });
+
+        act(() => {
+            trackStore.set({ tracks: [track], selectedTrackId: TRACK_ID });
+            automationStore.set({ lanes: [lane('gain', -6.0206, -3), lane('pan', -0.6, 0.6)] });
+            transportStore.set({ ...defaultTransportState, isPlaying: false });
+        });
+
+        const view = render(
+            <TooltipProvider>
+                <MixerPanel />
+            </TooltipProvider>
+        );
+        const strip = within(view.getByTestId(`channel-${TRACK_ID}`));
+        const gainSlider = strip.getByRole('slider', { name: 'Playing audio gain' });
+        const panSlider = strip.getByRole('slider', { name: 'Playing audio pan' });
+
+        expect(strip.getByText('-1.9')).toBeInTheDocument();
+        expect(strip.getByText('C')).toBeInTheDocument();
+        expect(strip.queryByTitle(/^Base /)).toBeNull();
+        expect(gainSlider).not.toHaveAccessibleDescription();
+        expect(panSlider).not.toHaveAccessibleDescription();
+        expect(strip.queryAllByTestId('automation-sign')).toHaveLength(0);
+
+        act(() => {
+            transportStore.set({ ...defaultTransportState, isPlaying: true });
+            applyAutomation(0);
+        });
+        await waitFor(() => expect(strip.getByLabelText('Playing gain').textContent).toBe('-6.0'));
+        await waitFor(() => expect(strip.getByLabelText('Playing pan').textContent).toBe('L30'));
+
+        expect(strip.queryByText('-1.9')).toBeNull();
+        // The only text naming a base value is the one a screen reader gets.
+        expect(strip.queryByText(/Base (gain|pan)/, { ignore: '.sr-only' })).toBeNull();
+        expect(strip.getByLabelText('Playing gain')).toHaveAttribute('title', 'Base gain -1.9 dB');
+        expect(strip.getByLabelText('Playing pan')).toHaveAttribute('title', 'Base pan C');
+        expect(gainSlider).toHaveAccessibleDescription('Automation drives this gain. Base gain -1.9 dB');
+        expect(panSlider).toHaveAccessibleDescription('Automation drives this pan. Base pan C');
+        expect(strip.getAllByTestId('automation-sign')).toHaveLength(2);
+
+        const faderTrack = gainSlider.querySelector<HTMLElement>('[data-role="fader-track"]');
+        if (!faderTrack) {
+            throw new Error('The gain fader has no track to drag on');
+        }
+        vi.spyOn(faderTrack, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 40, 100));
+        fireEvent.pointerDown(gainSlider, { button: 0, pointerId: 1, clientY: 100 });
+
+        expect(strip.getByText('-∞')).toHaveAttribute('title', 'Base gain -∞ dB');
+        expect(strip.queryByLabelText('Playing gain')).toBeNull();
+
+        fireEvent.pointerUp(gainSlider, { pointerId: 1 });
+        await waitFor(() => expect(strip.getByLabelText('Playing gain').textContent).toBe('-6.0'));
+
+        fireEvent.pointerDown(panSlider, { button: 0, pointerId: 2, clientY: 100 });
+        fireEvent.pointerMove(panSlider, { pointerId: 2, clientY: 70 });
+
+        expect(strip.getByText('R20')).toHaveAttribute('title', 'Base pan R20');
+        expect(strip.queryByLabelText('Playing pan')).toBeNull();
+
+        fireEvent.pointerUp(panSlider, { pointerId: 2 });
+        await waitFor(() => expect(strip.getByLabelText('Playing pan').textContent).toBe('L30'));
+
+        vi.mocked(getTrackPeakLevel).mockReturnValue(1.5);
+        await waitFor(() => expect(strip.getByText(/^\+3\.5/)).toBeInTheDocument());
+
+        expect(strip.queryByLabelText('Playing gain')).toBeNull();
+        expect(gainSlider).toHaveAccessibleDescription('Automation drives this gain. Base gain -1.9 dB');
+        expect(strip.getAllByTestId('automation-sign')).toHaveLength(2);
+
+        act(() => {
+            transportStore.set({ ...defaultTransportState, isPlaying: false });
+        });
+
+        expect(gainSlider).not.toHaveAccessibleDescription();
+        expect(panSlider).not.toHaveAccessibleDescription();
+        expect(strip.queryByTitle(/^Base /)).toBeNull();
+        expect(strip.queryAllByTestId('automation-sign')).toHaveLength(0);
     });
 
     it.each([

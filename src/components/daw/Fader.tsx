@@ -86,6 +86,8 @@ type FaderProps = ClosedProps<{
      * so those labels vanished silently.
      */
     'aria-label'?: string;
+    /** Id of the text that describes the control. */
+    'aria-describedby'?: string;
     /**
      * audit M-083: unit for the announced value (e.g. `dB`). When set, the
      * slider reports `aria-valuetext` so assistive tech reads "-10 dB" rather
@@ -153,6 +155,7 @@ export const Fader = ({
     valueScale = 'linear',
     unityValue,
     'aria-label': ariaLabel,
+    'aria-describedby': ariaDescribedBy,
 }: FaderProps): ReactElement => {
     const [isDragging, setIsDragging] = useState(false);
     const draggingRef = useRef(false);
@@ -469,6 +472,7 @@ export const Fader = ({
             role="slider"
             tabIndex={0}
             aria-label={ariaLabel ?? 'Level'}
+            aria-describedby={ariaDescribedBy}
             aria-orientation="vertical"
             aria-valuemin={min}
             aria-valuemax={max}

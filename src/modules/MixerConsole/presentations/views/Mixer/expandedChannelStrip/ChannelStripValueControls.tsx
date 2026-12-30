@@ -1,10 +1,9 @@
-import { type ReactElement } from 'react';
+import { type ReactElement, useId } from 'react';
 
 import { Fader } from '#/components/daw/Fader';
 import { MixerStripValue } from '#/components/daw/MixerStripValue';
 import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Row } from '#/components/layout';
-import { PlayingMixerValue } from '#/modules/Transport/presentations/views';
 import { FADER_MAX_GAIN, formatGainDb } from '#/utils/audioLevelLaw';
 import { cn } from '#/utils/Styles/cn';
 
@@ -13,6 +12,7 @@ import { type ChannelStripActions } from '../../../hooks/useChannelStripActions'
 import { MixerLevelReadout } from '../MixerLevelReadout';
 import { type ChannelStripWidth } from '../MixerStripFrame';
 
+import { AutomatedStripValue } from './AutomatedStripValue';
 import { ChannelStripMarks, hasStripMarks, visibleStripMarks } from './ChannelStripToggles';
 import { type ChannelValueMenuController } from './useChannelValueMenu';
 
@@ -44,6 +44,9 @@ function GainControl({
     menu,
 }: ValueControlProps & { width: ChannelStripWidth; menu: ChannelValueMenuController }): ReactElement {
     const { controlRef, onControlContextMenu, onControlKeyDown, invalidate } = menu;
+    const descriptionId = useId();
+    // Beside the armed key a narrow line has no room for the automation sign unless it is closed up.
+    const armedOnNarrow = track.armed && width === 'narrow';
     return (
         <MixerLevelReadout
             trackId={track.id}
@@ -91,14 +94,26 @@ function GainControl({
                         defaultValue={1}
                         height="fill"
                         aria-label={`${track.name} gain`}
+                        aria-describedby={descriptionId}
                     />
                 </div>
             }
             value={formatGainDb(actions.displayGain)}
+            wrapValue={(shown, clipped) => (
+                <AutomatedStripValue
+                    trackId={track.id}
+                    automationMode={track.automationMode}
+                    parameter="gain"
+                    value={shown}
+                    baseValue={`${formatGainDb(actions.displayGain)} dB`}
+                    followsPlaying={!clipped && !actions.isSettingGain}
+                    descriptionId={descriptionId}
+                />
+            )}
             marks={
                 hasStripMarks(track) ? <ChannelStripMarks track={track} actions={actions} width={width} /> : undefined
             }
-            tightMarks={visibleStripMarks(track, width).length > 0}
+            tightMarks={armedOnNarrow || visibleStripMarks(track, width).length > 0}
         />
     );
 }
@@ -110,6 +125,8 @@ function PanControl({
     menu,
 }: ValueControlProps & { width: ChannelStripWidth; menu: ChannelValueMenuController }): ReactElement {
     const { controlRef, onControlContextMenu, onControlKeyDown, invalidate } = menu;
+    const descriptionId = useId();
+    const panReadout = formatPanReadout(actions.displayPan);
     return (
         <Row justify="center" className={cn('h-[25px] w-full shrink-0', width === 'narrow' ? 'gap-1' : 'gap-1.5')}>
             <div
@@ -134,12 +151,23 @@ function PanControl({
                     size="strip"
                     arcColor="var(--mixer-track-mark)"
                     aria-label={`${track.name} pan`}
+                    aria-describedby={descriptionId}
                     bipolar
                 />
             </div>
             {/* A fixed width keeps the knob still while the text under it changes. */}
             <span className="flex w-[22px] justify-center">
-                <MixerStripValue>{formatPanReadout(actions.displayPan)}</MixerStripValue>
+                <MixerStripValue>
+                    <AutomatedStripValue
+                        trackId={track.id}
+                        automationMode={track.automationMode}
+                        parameter="pan"
+                        value={panReadout}
+                        baseValue={panReadout}
+                        followsPlaying={!actions.isSettingPan}
+                        descriptionId={descriptionId}
+                    />
+                </MixerStripValue>
             </span>
         </Row>
     );
@@ -154,18 +182,6 @@ export const ChannelStripValueControls = ({
 }: ChannelStripValueControlsProps): ReactElement => (
     <>
         <PanControl track={track} actions={actions} width={width} menu={panMenu} />
-        <PlayingMixerValue
-            trackId={track.id}
-            automationMode={track.automationMode}
-            parameter="pan"
-            baseValue={formatPanReadout(actions.displayPan)}
-        />
         <GainControl track={track} actions={actions} width={width} menu={gainMenu} />
-        <PlayingMixerValue
-            trackId={track.id}
-            automationMode={track.automationMode}
-            parameter="gain"
-            baseValue={`${formatGainDb(actions.displayGain)} dB`}
-        />
     </>
 );
