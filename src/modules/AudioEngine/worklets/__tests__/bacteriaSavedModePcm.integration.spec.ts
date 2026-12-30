@@ -103,7 +103,20 @@ describe('Bacteria saved crossover audio', () => {
         vi.stubGlobal('fetch', vi.fn(async () => new Response(bytes)));
         vi.stubGlobal('AudioContext', createMockAudioContext);
         vi.stubGlobal('OfflineAudioContext', harness.OfflineAudioContext);
-        vi.stubGlobal('AudioWorkletNode', harness.AudioWorkletNode);
+        class LiveWorkletNode {
+            port = {
+                postMessage: vi.fn(),
+                onmessage: null as ((event: MessageEvent) => void) | null,
+                close: vi.fn(),
+            };
+            connect = vi.fn();
+            disconnect = vi.fn();
+
+            constructor() {
+                queueMicrotask(() => this.port.onmessage?.(new MessageEvent('message', { data: { type: 'ready' } })));
+            }
+        }
+        vi.stubGlobal('AudioWorkletNode', LiveWorkletNode);
         registerDeviceEnginePorts();
         registerProjectLifecycle();
         registerSupportingServicePorts();
@@ -130,6 +143,7 @@ describe('Bacteria saved crossover audio', () => {
         audioBufferCache.holdForSession(BUFFER_ID, makeTone());
         try {
             await engine.initialize();
+            vi.stubGlobal('AudioWorkletNode', harness.AudioWorkletNode);
             const rendered: Float32Array[] = [];
             for (const track of tracks) {
                 const warnings: string[] = [];
