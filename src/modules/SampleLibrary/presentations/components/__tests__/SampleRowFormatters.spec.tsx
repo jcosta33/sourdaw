@@ -8,7 +8,7 @@ import type { SampleRecord } from '../../../models/LibraryTypes';
 /**
  * Specs for SampleRow's display formatting and interaction branches.
  * The existing spec only covers the risky-format badge. These cover
- * formatDuration (4 branches), formatSize (3 branches), play/stop toggle,
+ * the length column, formatSize (3 branches), play/stop toggle,
  * favorite toggle, and conditional add-to-track button.
  */
 
@@ -49,7 +49,7 @@ beforeEach(() => {
     vi.clearAllMocks();
 });
 
-describe('SampleRow — formatDuration display', () => {
+describe('SampleRow — length display', () => {
     it('shows nothing for missing duration', () => {
         renderRow(makeSample({ format: {} }));
         // No duration text rendered.
