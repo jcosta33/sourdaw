@@ -31,7 +31,7 @@ type PinnedDismissal = {
 function usePinnedDismissal({ pinned, iconRef, textRef, dismiss }: PinnedDismissal): void {
     useEffect(() => {
         if (!pinned) {
-            return;
+            return undefined;
         }
 
         const handlePointerDown = ({ target }: Event) => {
