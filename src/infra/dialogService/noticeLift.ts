@@ -4,17 +4,12 @@ import type { CSSProperties } from 'react';
 const RESTING_BOTTOM = 38;
 const TOP_MARGIN = 12;
 const GAP_ABOVE_FOOT = 8;
-/** The height of the shared dialog foot, taken for a dialog that marks none. */
-const UNMARKED_FOOT_HEIGHT = 64;
-
-type Box = Pick<DOMRectReadOnly, 'left' | 'right' | 'top' | 'bottom'>;
 
 type NoticeLiftInput = {
     /** `height` is what all the card says needs, whether or not the card is clamped now. */
     card: { left: number; right: number; height: number };
-    dialog: Box;
-    /** The dialog's button row, where it marks one. */
-    foot: Box | undefined;
+    /** The dialog's button row. */
+    foot: Pick<DOMRectReadOnly, 'left' | 'right' | 'top' | 'bottom'>;
     viewportHeight: number;
 };
 
@@ -22,13 +17,8 @@ type NoticeLiftInput = {
  * The bottom offset that stands the card just above the dialog's foot, or nothing while the card at rest
  * leaves the foot uncovered.
  */
-export function findNoticeLift({ card, dialog, foot, viewportHeight }: NoticeLiftInput): number | undefined {
-    const { left, right, top, bottom } = foot ?? {
-        left: dialog.left,
-        right: dialog.right,
-        top: dialog.bottom - UNMARKED_FOOT_HEIGHT,
-        bottom: dialog.bottom,
-    };
+export function findNoticeLift({ card, foot, viewportHeight }: NoticeLiftInput): number | undefined {
+    const { left, right, top, bottom } = foot;
     const restingBottom = viewportHeight - RESTING_BOTTOM;
     const restingTop = Math.max(restingBottom - card.height, TOP_MARGIN);
 

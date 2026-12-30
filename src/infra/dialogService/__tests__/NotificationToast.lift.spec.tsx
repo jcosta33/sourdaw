@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from '#/components/ui/dialog';
@@ -20,16 +20,27 @@ const mockEventBus = {
     emit: vi.fn(),
 };
 
-const resizeReports: (() => void)[] = [];
+const sizeWatches: { target: Element; report: () => void }[] = [];
 
 class ReportingResizeObserver implements ResizeObserver {
-    constructor(callback: ResizeObserverCallback) {
-        resizeReports.push(() => callback([], this));
+    constructor(private readonly callback: ResizeObserverCallback) {}
+    observe(target: Element): void {
+        sizeWatches.push({ target, report: () => this.callback([], this) });
     }
-    observe(): void {}
     unobserve(): void {}
     disconnect(): void {}
 }
+
+/** Reports a new size the way the browser does: only to whoever observes the element that changed. */
+const resize = (selector: string): void => {
+    act(() => {
+        for (const watch of sizeWatches) {
+            if (watch.target.matches(selector)) {
+                watch.report();
+            }
+        }
+    });
+};
 
 /** In a window 1024 by 768: the card at rest in the corner, over the foot of a dialog in the middle. */
 const boxes = { card: new DOMRect(), dialog: new DOMRect(), foot: new DOMRect() };
@@ -77,7 +88,7 @@ const notifyFailure = (): HTMLElement => {
 describe('NotificationToast over the foot of a dialog', () => {
     beforeEach(() => {
         injectDependencies(onNotification, { eventBus: mockEventBus });
-        resizeReports.length = 0;
+        sizeWatches.length = 0;
         vi.stubGlobal('ResizeObserver', ReportingResizeObserver);
         boxes.card = new DOMRect(692, 670, 320, 60);
         boxes.dialog = new DOMRect(152, 100, 720, 592);
@@ -118,11 +129,11 @@ describe('NotificationToast over the foot of a dialog', () => {
         expect(toast.style.bottom).toBe('136px');
     });
 
-    it('keeps the card above the bottom 64px of a dialog that marks no foot', async () => {
+    it('leaves the card in its place over a dialog that marks no foot', async () => {
         render(<ToastOverDialog open markedFoot={false} />);
         await settle();
 
-        expect(notifyFailure().style.bottom).toBe('148px');
+        expect(notifyFailure().style.bottom).toBe('');
     });
 
     it('returns the card to its place when the window leaves it room beside the dialog', async () => {
@@ -138,17 +149,27 @@ describe('NotificationToast over the foot of a dialog', () => {
         expect(toast.style.bottom).toBe('');
     });
 
-    it('follows the foot when the card or the dialog changes size', async () => {
+    it.each([
+        { changed: 'card', selector: '[data-notice-toast]' },
+        { changed: 'dialog', selector: '[data-slot="dialog-content"]' },
+    ])('follows the foot when the $changed changes size', async ({ selector }) => {
         render(<ToastOverDialog open />);
         await settle();
         const toast = notifyFailure();
 
         boxes.foot = new DOMRect(152, 600, 720, 92);
-        act(() => {
-            for (const report of resizeReports) {
-                report();
-            }
-        });
+        resize(selector);
+
+        expect(toast.style.bottom).toBe('176px');
+    });
+
+    it('follows a foot that scrolls with a part of the dialog', async () => {
+        render(<ToastOverDialog open />);
+        await settle();
+        const toast = notifyFailure();
+
+        boxes.foot = new DOMRect(152, 600, 720, 92);
+        fireEvent.scroll(screen.getByRole('button', { name: 'Export' }));
 
         expect(toast.style.bottom).toBe('176px');
     });

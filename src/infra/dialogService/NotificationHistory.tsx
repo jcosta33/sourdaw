@@ -8,7 +8,7 @@ import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '#/compon
 import { useStore } from '#/infra/store/useStore';
 import { cn } from '#/utils/Styles/cn';
 
-import { DIALOG_SERVICE_LAYER } from './dialogServiceLayer';
+import { NOTICE_LAYER } from './dialogServiceLayer';
 import { NoticeRow } from './NoticeRow';
 import {
     type AppNotification,
@@ -193,7 +193,7 @@ export const NotificationHistory = ({ renderTrigger }: NotificationHistoryProps)
                 data-bottom-right-window=""
                 className={cn(
                     'flex max-h-[min(36rem,var(--radix-popover-content-available-height))] w-80 flex-col overflow-hidden rounded-[6px] p-0',
-                    DIALOG_SERVICE_LAYER
+                    NOTICE_LAYER
                 )}
                 onOpenAutoFocus={(event) => {
                     event.preventDefault();

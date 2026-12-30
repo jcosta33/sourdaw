@@ -85,7 +85,7 @@ describe('NotificationToast', () => {
         expect(toast.className).toContain('bottom-[38px]');
         expect(toast.className).toContain('min-[680px]:[body:has([data-bottom-right-window])_&]:right-[338px]');
         expect(toast.className).not.toContain('left-1/2');
-        expect(toast.className).toContain('z-[10000]');
+        expect(toast.className).toContain('z-[10001]');
         expect(toast.className).toContain('pointer-events-auto');
         expect(screen.getByRole('status')).toHaveTextContent('Hello');
     });

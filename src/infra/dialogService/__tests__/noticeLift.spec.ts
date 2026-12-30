@@ -5,17 +5,11 @@ import { findNoticeLift, liftedNoticeStyle } from '../noticeLift';
 /** At rest this card spans 692 to 1012 across and 670 to 730 down a window 768 high. */
 const card = { left: 692, right: 1012, height: 60 };
 
-const dialog = { left: 152, right: 872, top: 100, bottom: 692 };
-
 const foot = { left: 152, right: 872, top: 640, bottom: 692 };
 
 describe('findNoticeLift', () => {
     it('stands the card 8px above a foot it would cover', () => {
-        expect(findNoticeLift({ card, dialog, foot, viewportHeight: 768 })).toBe(136);
-    });
-
-    it('takes the bottom 64px of a dialog that marks no foot', () => {
-        expect(findNoticeLift({ card, dialog, foot: undefined, viewportHeight: 768 })).toBe(148);
+        expect(findNoticeLift({ card, foot, viewportHeight: 768 })).toBe(136);
     });
 
     it.each([
@@ -23,20 +17,19 @@ describe('findNoticeLift', () => {
         { place: 'below a foot that ends above it', covered: { ...foot, top: 618, bottom: 670 } },
         { place: 'above a foot that starts below it', covered: { ...foot, top: 730, bottom: 768 } },
     ])('leaves a card at rest $place where it is', ({ covered }) => {
-        expect(findNoticeLift({ card, dialog, foot: covered, viewportHeight: 768 })).toBeUndefined();
+        expect(findNoticeLift({ card, foot: covered, viewportHeight: 768 })).toBeUndefined();
     });
 
     it('lifts a taller card off a foot that a shorter one leaves clear', () => {
         const higher = { ...foot, top: 600, bottom: 660 };
 
-        expect(findNoticeLift({ card, dialog, foot: higher, viewportHeight: 768 })).toBeUndefined();
-        expect(findNoticeLift({ card: { ...card, height: 100 }, dialog, foot: higher, viewportHeight: 768 })).toBe(176);
+        expect(findNoticeLift({ card, foot: higher, viewportHeight: 768 })).toBeUndefined();
+        expect(findNoticeLift({ card: { ...card, height: 100 }, foot: higher, viewportHeight: 768 })).toBe(176);
     });
 
     it('follows the same rule in a window 360 wide', () => {
         const lift = findNoticeLift({
-            card: { left: 12, right: 348, height: 60 },
-            dialog: { left: 16, right: 344, top: 120, bottom: 612 },
+            card: { left: 28, right: 348, height: 60 },
             foot: { left: 16, right: 344, top: 560, bottom: 612 },
             viewportHeight: 640,
         });

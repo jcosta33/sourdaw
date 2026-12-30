@@ -2,7 +2,7 @@ import { type FocusEvent, type MouseEvent, type PointerEvent, type ReactElement,
 
 import { cn } from '#/utils/Styles/cn';
 
-import { DIALOG_SERVICE_LAYER } from './dialogServiceLayer';
+import { NOTICE_LAYER } from './dialogServiceLayer';
 import { NoticeRow } from './NoticeRow';
 import { useNoticeLift } from './useNoticeLift';
 import { useNotificationQueue } from './useNotificationQueue';
@@ -87,7 +87,7 @@ const NoticeToast = ({
                 'daw-floating-surface pointer-events-auto fixed right-3 bottom-[38px] max-h-[calc(100dvh-50px)] w-80 max-w-[calc(100vw-24px)] overflow-y-auto rounded-[6px]',
                 'transition-opacity duration-120 motion-reduce:transition-none starting:opacity-0',
                 'min-[680px]:[body:has([data-bottom-right-window])_&]:right-[338px]',
-                DIALOG_SERVICE_LAYER
+                NOTICE_LAYER
             )}
             style={liftedStyle}
             onMouseDown={keepFocusOnPress}

@@ -5,13 +5,12 @@ import { DIALOG_CONTENT_SELECTOR, useModalDialogOpen } from './useModalDialogOpe
 
 const DIALOG_FOOT_SELECTOR = '[data-slot="dialog-footer"]';
 
-function readLift(card: HTMLElement, dialog: Element, foot: Element | null): number | undefined {
+function readLift(card: HTMLElement, foot: Element): number | undefined {
     const { left, right, height } = card.getBoundingClientRect();
     return findNoticeLift({
         // A clamped card is measured by all it holds, so that lifting it does not change the answer.
         card: { left, right, height: Math.max(height, card.scrollHeight) },
-        dialog: dialog.getBoundingClientRect(),
-        foot: foot?.getBoundingClientRect(),
+        foot: foot.getBoundingClientRect(),
         viewportHeight: window.innerHeight,
     });
 }
@@ -34,22 +33,22 @@ function watchDialogFoot(card: HTMLElement, onLift: (lift: number | undefined) =
             }
         }
         contents.observe(dialog, { childList: true, subtree: true });
-        onLift(readLift(card, dialog, foot));
+        onLift(foot ? readLift(card, foot) : undefined);
     };
     const sizes = new ResizeObserver(measure);
     const contents = new MutationObserver(measure);
 
     contents.observe(document.body, { childList: true });
     window.addEventListener('resize', measure);
-    // A dialog that is still opening is drawn smaller than it will be, and growing into place resizes nothing.
-    document.addEventListener('animationend', measure);
+    // Captured, because a scroll does not bubble and a foot can sit in a part of the dialog that scrolls.
+    document.addEventListener('scroll', measure, true);
     measure();
 
     return () => {
         sizes.disconnect();
         contents.disconnect();
         window.removeEventListener('resize', measure);
-        document.removeEventListener('animationend', measure);
+        document.removeEventListener('scroll', measure, true);
     };
 }
 
