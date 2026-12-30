@@ -35,11 +35,7 @@ import { captureDeviceHistoryRebind } from './captureDeviceHistoryRebind';
 import { captureHistoryReplayWrite } from './captureHistoryReplayWrite';
 import { captureRecordedRedoContext } from './captureRecordedRedoContext';
 import { commitRedoInverseCapture } from './commitRedoInverseCapture';
-import {
-    compensateRollbackAndAbort,
-    type AbortFailures,
-    type AttemptedAction,
-} from './compensateRollbackAndAbort';
+import { compensateRollbackAndAbort, type AbortFailures, type AttemptedAction } from './compensateRollbackAndAbort';
 import { createExecutionCommandEnvelope } from './createExecutionCommandEnvelope';
 import { createSingleActionMaterializationContext } from './createSingleActionMaterializationContext';
 import { describeReplayAction } from './describeReplayAction';
