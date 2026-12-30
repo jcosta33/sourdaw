@@ -20,7 +20,7 @@ export const AlphaNoticeDialog = ({ open, onOpenChange }: AlphaNoticeDialogProps
             <DialogContent
                 frame="none"
                 showCloseButton={false}
-                overlayClassName="bg-dim backdrop-blur-none"
+                overlayClassName="bg-dim"
                 className={cn(
                     'w-[460px] sm:max-w-[calc(100%-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto justify-items-center gap-0 p-8 text-center',
                     LIFTED_SURFACE_CLASS_NAME
