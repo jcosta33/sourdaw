@@ -76,6 +76,8 @@ export function LibrarySamplePlayer({
     if (sourceBpmProblem !== undefined) {
         shownProblemId = problemId;
     }
+    // A source BPM problem keeps the visible line, and the Cue words are then only spoken.
+    const showsFitLine = cueNotice === undefined || sourceBpmProblem !== undefined;
 
     return (
         <div
@@ -95,12 +97,12 @@ export function LibrarySamplePlayer({
                     {cueNotice === undefined ? null : (
                         // A live region speaks what is inserted, so each turn inserts the words anew.
                         <Fragment key={cueNotice.turn}>
-                            <span aria-hidden="true">Cue is unavailable</span>
+                            {showsFitLine ? null : <span aria-hidden="true">Cue is unavailable</span>}
                             <span className="sr-only">{cueNotice.words}</span>
                         </Fragment>
                     )}
                 </span>
-                {cueNotice === undefined ? <FitLine fit={fit} sourceBpmProblem={sourceBpmProblem} /> : null}
+                {showsFitLine ? <FitLine fit={fit} sourceBpmProblem={sourceBpmProblem} /> : null}
                 {sourceBpmProblem === undefined ? null : (
                     <span id={problemId} className="sr-only">
                         {sourceBpmProblem}

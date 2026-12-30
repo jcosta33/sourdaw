@@ -252,7 +252,7 @@ function ActiveLibraryPanel({
     return (
         // In a short window the list keeps two rows and the whole column scrolls, so the player stays reachable.
         <Stack grow className="overflow-y-auto">
-            <div className="min-h-22 flex-1 overflow-y-auto">
+            <div className="min-h-22 flex-1 overflow-x-hidden overflow-y-auto">
                 {showMap ? (
                     <SpatialMapSection
                         rootSamples={rootSamples}

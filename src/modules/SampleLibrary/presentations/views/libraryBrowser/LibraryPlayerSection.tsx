@@ -12,7 +12,7 @@ import { type LibraryPreview } from '../libraryPreviewTypes';
 import { type LibraryBrowserPreviewController, type PlayRefusal } from './useLibraryBrowserPreview';
 import { usePlayhead } from './usePlayhead';
 import { useSampleOutline } from './useSampleOutline';
-import { useSongSetting } from './useSongFit';
+import { useHasOneTempo, useSongSetting } from './useSongFit';
 
 /**
  * Says why a chosen Cue cannot be used when it stops being usable and again each time it refuses a play; the
@@ -59,6 +59,7 @@ export function LibraryPlayerSection({
     onPick,
 }: LibraryPlayerSectionProps): ReactElement {
     const { songTempo, songKey } = useSongSetting();
+    const hasOneTempo = useHasOneTempo();
     const seconds = usePlayhead(previewController.isAuditioning(sample.id) ? sample.id : null, preview.playheadSeconds);
     const cueNotice = useCueNotice(previewController.auditionOutput, sample.id, previewController.playRefusal);
     const outline = useSampleOutline(sample.id, preview.auditioned);
@@ -67,7 +68,11 @@ export function LibraryPlayerSection({
     const sourceBpmDraft = previewController.sourceBpmDraft(sample);
     let syncResult: string | undefined;
     if (sourceBpm !== undefined) {
-        syncResult = describeSyncResult(sourceBpm, songTempo);
+        // Sync launches at the tempo of the next bar, so with several tempos no one figure holds.
+        syncResult = 'Follows the tempo map';
+        if (hasOneTempo) {
+            syncResult = describeSyncResult(sourceBpm, songTempo);
+        }
     } else if (previewController.syncToProjectTempo) {
         syncResult = 'Needs a source BPM';
     }

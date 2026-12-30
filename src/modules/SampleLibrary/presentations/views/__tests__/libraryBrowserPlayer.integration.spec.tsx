@@ -197,6 +197,39 @@ describe('Library sample player', () => {
         expect(screen.getByText('136 BPM, +0.5 semitones')).toHaveAttribute('title', '136 BPM, +0.5 semitones');
     });
 
+    it.each([
+        ['a change to another tempo', 'instant'],
+        ['a ramp', 'linear'],
+    ] as const)('states no Sync figure once the song holds %s', (_what, curve) => {
+        renderLibrary(createPreview().preview);
+
+        act(() =>
+            tempoMapStore.set({
+                changes: [
+                    { id: 'start', beat: 0, tempo: 136, curve },
+                    { id: 'later', beat: 64, tempo: 100, curve: 'instant' },
+                ],
+            })
+        );
+
+        expect(screen.getByText('Follows the tempo map')).toBeInTheDocument();
+        expect(screen.queryByText(/semitones/)).toBeNull();
+        expect(fitLine()).toHaveTextContent('Relative key, 4 BPM slower');
+    });
+
+    it('keeps the Sync figure while every tempo change holds the same tempo', () => {
+        tempoMapStore.set({
+            changes: [
+                { id: 'start', beat: 0, tempo: 136, curve: 'linear' },
+                { id: 'later', beat: 64, tempo: 136, curve: 'instant' },
+            ],
+        });
+
+        renderLibrary(createPreview().preview);
+
+        expect(screen.getByText('136 BPM, +0.5 semitones')).toBeInTheDocument();
+    });
+
     it('gives the line under the screen room only when it has something to say', () => {
         renderLibrary(createPreview().preview);
         expect(fitLine()).not.toHaveClass('sr-only');
@@ -225,6 +258,17 @@ describe('Library sample player', () => {
         expect(preview.stop).toHaveBeenCalled();
         expect(preview.prepareSync).toHaveBeenLastCalledWith(132);
         expect(play).toHaveBeenLastCalledWith('sample1', buffer, schedule);
+    });
+
+    it('narrows the open source BPM editor, and sets the key aside for it in a narrow player', () => {
+        renderLibrary(createPreview().preview);
+        const key = screen.getByText('Key').parentElement;
+
+        fireEvent.click(sourceBpmFigure());
+
+        expect(screen.getByRole('spinbutton', { name: 'Source BPM' })).toHaveClass('w-13');
+        expect(key).toHaveClass('@max-[188px]:group-has-[input]/figures:sr-only');
+        expect(key?.parentElement).toHaveClass('group/figures');
     });
 
     it('keeps a typed source BPM on Enter or leaving, drops it on Escape, and returns focus to the figure', () => {
@@ -400,6 +444,22 @@ describe('Library sample player', () => {
         expect(screen.getByRole('status')).toBeEmptyDOMElement();
         fireEvent.keyDown(screen.getByRole('option', { name: 'Sample Shot' }), { key: 'ArrowUp' });
         expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    });
+
+    it('shows a source BPM problem while the Cue notice is up, and still speaks the notice', () => {
+        engine.setCueAvailability('available');
+        auditionOutputStore.set('cue');
+        renderLibrary(createPreview().preview);
+        enterSourceBpm('401', 'Enter');
+
+        act(() => engine.setCueAvailability('native'));
+
+        expect(within(fitLine()!).getByText(SHORT_PROMPT)).toHaveAttribute('aria-hidden', 'true');
+        expect(screen.queryByText('Cue is unavailable')).toBeNull();
+        expect(screen.getByRole('status')).toContainElement(screen.getByText(NATIVE_REASON));
+
+        enterSourceBpm('120', 'Enter');
+        expect(screen.getByText('Cue is unavailable')).toHaveAttribute('aria-hidden', 'true');
     });
 
     it('marks a chosen Cue that cannot be used on its button, and says why again when it refuses a play', () => {
@@ -612,6 +672,14 @@ describe('Library sample player', () => {
         expect(scroller).toHaveClass('min-h-22', 'overflow-y-auto');
         expect(scroller).not.toContainElement(player);
         expect(player.parentElement).toHaveClass('overflow-y-auto');
+    });
+
+    it('clips the list sideways, so the sound map canvas cannot scroll a narrow column', () => {
+        renderLibrary(createPreview().preview);
+
+        const scroller = screen.getByRole('listbox', { name: 'Samples' }).parentElement?.parentElement;
+
+        expect(scroller).toHaveClass('overflow-x-hidden');
     });
 
     it('draws no waveform until the sample has audio', () => {
