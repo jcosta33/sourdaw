@@ -7,9 +7,10 @@ import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomer
 import { trackStore } from '#/modules/Arrangement/stores';
 import { captureOfflineRenderInput, readAudioEngine, renderOfflineInput } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
-import { getAutomationValueAtBeat } from '#/modules/Automation/useCases';
+import { getAutomationValueAtBeat, insertAutomationLanePoints } from '#/modules/Automation/useCases';
 import { clearHandlerRegistry, undoStore } from '#/modules/Command/stores';
 import {
+    executeAppAction,
     reconcileSessionUndoForProject,
     redo,
     registerProductionCommandHandlers,
@@ -21,6 +22,7 @@ import {
     projectCrdtToStores,
     replaceCrdtDocInLineage,
 } from '#/modules/CrdtDocument/useCases';
+import { projectStore } from '#/modules/Project/stores';
 import { stopPlayback } from '#/modules/Transport/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -30,6 +32,7 @@ import { readWalkProjectId } from './editUndoWalkBoot';
 import {
     gainLane,
     playAt,
+    rawGainLane,
     recordFader,
     resetHistory,
     setupGainWritePassFixture,
@@ -65,12 +68,102 @@ function installOfflineContext(): void {
     vi.stubGlobal('OfflineAudioContext', GainOfflineContext);
 }
 
+type Brief = NonNullable<typeof projectStore.value>['productionBrief'];
+
+function rawBrief() {
+    return getCrdtDoc<{ projectMeta: { productionBrief: Brief } }>('root')?.projectMeta.productionBrief;
+}
+
+async function prepareProtectedComp(startBeat: number, endBeat: number) {
+    await executeAppAction({
+        type: 'restoreAutomationLanePoints',
+        payload: {
+            laneId: gainLane().id,
+            points: [2, 8].map((beat) => ({ beat, value: 0.2, curve: 'linear', tension: 0 })),
+        },
+    });
+    await recordFader(0.4);
+    await recordFader(0.7);
+    const source = gainLane().writePassComp?.passes.find((pass) => pass.kind === 'recorded');
+    const current = projectStore.value?.productionBrief;
+    if (!source || !current) {
+        throw new Error('Expected recorded Gain passes and the project brief.');
+    }
+    const brief: Brief = {
+        ...structuredClone(current),
+        revision: current.revision + 1,
+        updatedAt: current.updatedAt + 1,
+        locks: [
+            ...current.locks,
+            {
+                id: 'gain-comp-range-lock',
+                scope: { kind: 'range', startBeat, endBeat },
+                statement: 'Preserve this Gain interval',
+                createdAt: current.updatedAt + 1,
+            },
+        ],
+    };
+    await executeAppAction({
+        type: 'setProductionBrief',
+        payload: { expectedRevision: current.revision, brief },
+    });
+    expect(projectStore.value?.productionBrief).toEqual(brief);
+    expect(rawBrief()).toEqual(brief);
+    expect(gainLane().points.map((point) => point.beat)).toEqual([2, 8]);
+    expect(source.points.map((point) => point.beat)).toEqual([2, 8]);
+    const sourceValue = expect.closeTo(0.4, 8);
+    const activeValue = expect.closeTo(0.7, 8);
+    expect(source.points.map((point) => point.value)).toEqual([sourceValue, sourceValue]);
+    expect(gainLane().points.map((point) => point.value)).toEqual([activeValue, activeValue]);
+    resetHistory();
+    vi.mocked(notifyUser).mockClear();
+    return { passId: source.id, before: structuredClone(gainLane()), brief };
+}
+
 describe('Gain Write pass comp through production composition', () => {
     beforeEach(() => {
         setupGainWritePassFixture();
         offlineGains.length = 0;
     });
     afterEach(teardownGainWritePassFixture);
+
+    it('refuses Gain comp across an interior protected range without changing lane or history', async () => {
+        const { passId, before, brief } = await prepareProtectedComp(4, 6);
+        await act(async () => {
+            await insertAutomationLanePoints(gainLane(), {
+                kind: 'recorded-pass-region',
+                passId,
+                startBeat: 2,
+                endBeat: 8,
+            });
+        });
+        expect(gainLane()).toEqual(before);
+        expect(rawGainLane()).toEqual(before);
+        expect(projectStore.value?.productionBrief).toEqual(brief);
+        expect(rawBrief()).toEqual(brief);
+        expect(undoStore.value?.past).toHaveLength(0);
+        expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining('was refused'), 'warning');
+    });
+
+    it('admits Gain comp ending where protection starts and preserves its closing exterior', async () => {
+        const { passId, brief } = await prepareProtectedComp(8, 9);
+        await act(async () => {
+            await insertAutomationLanePoints(gainLane(), {
+                kind: 'recorded-pass-region',
+                passId,
+                startBeat: 2,
+                endBeat: 8,
+            });
+        });
+        expect(getAutomationValueAtBeat(gainLane().id, 5)).toBeCloseTo(0.4, 8);
+        expect(getAutomationValueAtBeat(gainLane().id, 8)).toBeCloseTo(0.7, 8);
+        expect(getAutomationValueAtBeat(gainLane().id, 9)).toBeCloseTo(0.7, 8);
+        expect(rawGainLane()).toEqual(gainLane());
+        expect(projectStore.value?.productionBrief).toEqual(brief);
+        expect(rawBrief()).toEqual(brief);
+        expect(undoStore.value?.past).toHaveLength(1);
+        expect(notifyUser).not.toHaveBeenCalled();
+    });
 
     it('records real fader passes, swipes a prior interval, and replays it after a cold document projection', async () => {
         await recordFader(0.4);
