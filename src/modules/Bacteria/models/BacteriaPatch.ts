@@ -46,6 +46,14 @@ export type BacteriaBand = {
     tubeBias: number; // 0 – 1
     breakdownDepth: number; // 0 – 4 (octaves)
 
+    // The curve `custom` shapes with: a cubic Bezier from (-1, -1) to (1, 1)
+    // and its two handles. Until one is drawn, `custom` sounds as `soft-clip`.
+    driveCurveDrawn: boolean;
+    driveCurveX1: number; // -1 to 1
+    driveCurveY1: number; // -1 to 1
+    driveCurveX2: number; // -1 to 1
+    driveCurveY2: number; // -1 to 1
+
     filterMode: BacteriaFilterMode;
     filterCutoff: number; // Hz (20 – 20000)
     filterResonance: number; // 0 – 1
@@ -206,6 +214,12 @@ export const DEFAULT_BAND: BacteriaBand = {
     sampleRateReduce: 1,
     tubeBias: 0.5,
     breakdownDepth: 1,
+
+    driveCurveDrawn: false,
+    driveCurveX1: -0.33,
+    driveCurveY1: -0.33,
+    driveCurveX2: 0.33,
+    driveCurveY2: 0.33,
 
     filterMode: 'lowpass',
     filterCutoff: 8000,

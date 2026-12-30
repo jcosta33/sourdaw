@@ -11,6 +11,7 @@ import {
     type BacteriaModAssignment,
     type BacteriaPatch,
     type BacteriaRoutingMode,
+    DEFAULT_BAND,
     DEFAULT_PATCH,
 } from '../models/BacteriaPatch';
 import { fromBacteriaSnapshotsState, snapshotsEqual } from '../models/BacteriaSnapshotsState';
@@ -125,6 +126,13 @@ const NUMERIC_BAND_FIELDS = [
     'codecArtifact',
     'convolutionMix',
     'convolutionSeparation',
+] as const satisfies readonly (keyof BacteriaBand)[];
+
+const DRIVE_CURVE_HANDLE_FIELDS = [
+    'driveCurveX1',
+    'driveCurveY1',
+    'driveCurveX2',
+    'driveCurveY2',
 ] as const satisfies readonly (keyof BacteriaBand)[];
 
 const BOOLEAN_BAND_FIELDS = [
@@ -427,7 +435,29 @@ function hydrateBandFromProject(
         }
     }
 
-    return hydrateBandModes(next, storedBandValue);
+    return hydrateBandModes(hydrateDriveCurve(next, storedBandValue), storedBandValue);
+}
+
+/**
+ * A band with no stored curve has none: it never had one, or undo took its
+ * first drawing back.
+ */
+function hydrateDriveCurve(band: BacteriaBand, storedBandValue: (key: string) => number | undefined): BacteriaBand {
+    let next = band;
+
+    const drawn = isStoredTrue(storedBandValue('driveCurveDrawn') ?? 0);
+    if (next.driveCurveDrawn !== drawn) {
+        next = { ...next, driveCurveDrawn: drawn };
+    }
+
+    for (const field of DRIVE_CURVE_HANDLE_FIELDS) {
+        const stored = storedBandValue(field) ?? DEFAULT_BAND[field];
+        if (isFiniteNumber(stored) && !Object.is(next[field], stored)) {
+            next = { ...next, [field]: stored };
+        }
+    }
+
+    return next;
 }
 
 function hydrateBandModes(band: BacteriaBand, storedBandValue: (key: string) => number | undefined): BacteriaBand {

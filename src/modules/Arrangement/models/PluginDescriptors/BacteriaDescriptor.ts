@@ -9,6 +9,7 @@
 import {
     BACTERIA_CORRECTED_LINEAR_CROSSOVER_REVISION,
     BACTERIA_LINEAR_CROSSOVER_REVISION_KEY,
+    BACTERIA_MAX_BANDS,
 } from '#/utils/bacteriaParameterReplay';
 
 import { type DeviceParameter, type PluginDescriptor, type PluginParamDef } from '../DeviceParameterTypes';
@@ -146,18 +147,20 @@ const BACTERIA_DESCRIPTOR_DATA: PluginDescriptor = {
         }
         return parameter;
     }),
-    // Each band's body (`bandN_convolutionIr`, one per possible band) is a
-    // panel choice rather than a declared parameter. A band that has never had
-    // one plays no body, -1, so undoing its first choice returns the record to
-    // having none.
-    undeclaredParameterDefaults: {
-        band0_convolutionIr: -1,
-        band1_convolutionIr: -1,
-        band2_convolutionIr: -1,
-        band3_convolutionIr: -1,
-        band4_convolutionIr: -1,
-        band5_convolutionIr: -1,
-    },
+    // Each band's body and drive curve are panel choices rather than declared
+    // parameters. A band that has never had a body plays none, -1, and one that
+    // has never had a curve drawn holds the undrawn flag and resting handles,
+    // so undoing a first choice returns the record to having none.
+    undeclaredParameterDefaults: Object.fromEntries(
+        Array.from({ length: BACTERIA_MAX_BANDS }, (_value, band) => [
+            [`band${band}_convolutionIr`, -1],
+            [`band${band}_driveCurveDrawn`, 0],
+            [`band${band}_driveCurveX1`, -0.33],
+            [`band${band}_driveCurveY1`, -0.33],
+            [`band${band}_driveCurveX2`, 0.33],
+            [`band${band}_driveCurveY2`, 0.33],
+        ]).flat()
+    ),
 };
 
 export const BACTERIA_DESCRIPTOR = applySingleDescriptorGuidance(

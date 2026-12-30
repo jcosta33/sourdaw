@@ -185,6 +185,41 @@ describe('Bacteria factory preset history', () => {
         removeCrdtDoc('root');
     });
 
+    it('puts a drawn curve back to not drawn inside the preset’s own undo step', async () => {
+        seedDevices(ROWS, {
+            band0_driveCurveDrawn: 1,
+            band0_driveCurveX1: -0.5,
+            band0_driveCurveY1: 0.8,
+            band0_driveCurveX2: 0.25,
+            band0_driveCurveY2: 0.9,
+        });
+        const initial = rawDevice();
+        const cleared = {
+            band0_driveCurveDrawn: 0,
+            band0_driveCurveX1: -0.33,
+            band0_driveCurveY1: -0.33,
+            band0_driveCurveX2: 0.33,
+            band0_driveCurveY2: 0.33,
+        };
+        render(<BacteriaPanel deviceId={DEVICE} />);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Presets' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Bitcrush Cascade' }));
+        await waitFor(() => expect(rawDevice().parameterValues).toHaveProperty('band2_bitDepth', 4));
+
+        expect(undoDepth()).toBe(1);
+        expect(rawDevice().parameterValues).toMatchObject(cleared);
+        expect(patch).toHaveBeenCalledWith(TRACK, DEVICE, expect.objectContaining(cleared));
+        expect(getBacteriaState(DEVICE).patch.bands[0]?.driveCurveDrawn).toBe(false);
+
+        await act(async () => {
+            await undo();
+        });
+
+        expect(rawDevice().parameterValues).toEqual(initial.parameterValues);
+        await waitFor(() => expect(getBacteriaState(DEVICE).patch.bands[0]?.driveCurveDrawn).toBe(true));
+    });
+
     it('undos and redoes Bitcrush Cascade separately from the preceding Input edit', async () => {
         const initial = rawDevice();
         const sentinel = rawDevice(SENTINEL);

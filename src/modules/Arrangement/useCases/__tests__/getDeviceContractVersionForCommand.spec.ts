@@ -49,8 +49,9 @@ const INTENTIONAL_DESCRIPTOR_VERSION_BUMPS: Readonly<Record<string, string>> = {
     proof: 'descriptor-v1:e1e0d77a',
     // Gluten Lookahead is unavailable for latency-changing automation.
     gluten: 'descriptor-v1:03cf88ff',
-    // Bacteria records its immutable Linear crossover revision at creation.
-    bacteria: 'descriptor-v1:1e89c7af',
+    // Bacteria records its immutable Linear crossover revision at creation, and
+    // records what an absent drive curve holds.
+    bacteria: 'descriptor-v1:e5b1caa2',
     // Crust True Peak and Lookahead are unavailable for latency-changing automation.
     crust: 'descriptor-v1:391f1e97',
     // The compressor declares its Auto Makeup switch (ADR 0064).
