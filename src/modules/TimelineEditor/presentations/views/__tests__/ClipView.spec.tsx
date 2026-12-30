@@ -37,7 +37,7 @@ vi.mock('#/components/daw/DawBlockedState', () => ({
 }));
 
 vi.mock('#/components/daw/DawControlStrip', () => ({
-    DawControlStrip: ({ children }: any) => <div>{children}</div>,
+    DawControlStrip: ({ children, className }: any) => <div className={className}>{children}</div>,
 }));
 
 vi.mock('#/components/daw/DawEmptyState', () => ({
@@ -832,6 +832,8 @@ describe('ClipView', () => {
         const toggleButton = screen.getByTestId('toggle-automation-tray-button');
         expect(toggleButton).toBeInTheDocument();
         expect(toggleButton).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByTestId('selected-track-clip-count').parentElement).toHaveClass('overflow-x-auto');
+        expect(toggleButton).toHaveClass('sticky', 'right-3');
         expect(screen.getByTestId('clip-editor-tray')).toBeInTheDocument();
 
         fireEvent.click(toggleButton);

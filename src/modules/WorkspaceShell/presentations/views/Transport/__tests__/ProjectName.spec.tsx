@@ -41,6 +41,7 @@ describe('ProjectName', () => {
         renderWithTooltip(<ProjectName name="My Song" dirty={false} />);
 
         expect(screen.getByText('My Song')).toBeInTheDocument();
+        expect(screen.getByTestId('project-name')).toHaveClass('h-[26px]');
     });
 
     it('keeps the whole of a long name on the truncated text', () => {
@@ -121,6 +122,7 @@ describe('ProjectName', () => {
 
         const input = await openRenameField();
         expect(input).toHaveFocus();
+        expect(input).toHaveClass('h-[26px]');
         fireEvent.change(input, { target: { value: 'New Name' } });
         fireEvent.blur(input);
 

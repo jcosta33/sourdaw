@@ -235,7 +235,7 @@ export const ClipView = (): ReactElement => {
 
     return (
         <DawPanelSurface>
-            <DawControlStrip className="px-3 py-1.5 whitespace-nowrap">
+            <DawControlStrip className="overflow-x-auto px-3 py-1.5 whitespace-nowrap">
                 <HeaderName name={selectedTrack.name} className="font-medium text-foreground">
                     {selectedTrack.name}
                 </HeaderName>
@@ -308,7 +308,7 @@ export const ClipView = (): ReactElement => {
                     <Button
                         variant={showAutomationTray ? 'default' : 'ghost'}
                         size="xs"
-                        className="ml-auto h-5 px-2"
+                        className="sticky right-3 ml-auto h-5 shrink-0 px-2"
                         onClick={() => setShowAutomationTray((prev) => !prev)}
                         aria-label="Toggle automation lane"
                         aria-pressed={showAutomationTray}

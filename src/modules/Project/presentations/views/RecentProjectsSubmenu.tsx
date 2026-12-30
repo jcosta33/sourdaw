@@ -141,7 +141,10 @@ export const RecentProjectsSubmenu = (): ReactElement => (
     <DropdownMenuSub>
         <DropdownMenuSubTrigger>Recent</DropdownMenuSubTrigger>
         <DropdownMenuPortal>
-            <DropdownMenuSubContent loop className="w-56 max-h-[calc(100vh-3rem)] overflow-y-auto overscroll-contain">
+            <DropdownMenuSubContent
+                loop
+                className="w-56 max-h-(--radix-dropdown-menu-content-available-height) overflow-y-auto overscroll-contain"
+            >
                 <RecentProjectEntries />
             </DropdownMenuSubContent>
         </DropdownMenuPortal>
