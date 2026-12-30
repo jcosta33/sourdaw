@@ -54,11 +54,7 @@ impl Plugin {
     fn new() -> Self {
         // SAFETY: the static factory and terminated ID are live; the fixture ignores the host.
         let plugin = unsafe {
-            FACTORY.create_plugin.unwrap()(
-                &FACTORY,
-                ptr::null(),
-                STATE_PLUGIN_ID.as_ptr().cast(),
-            )
+            FACTORY.create_plugin.unwrap()(&FACTORY, ptr::null(), STATE_PLUGIN_ID.as_ptr().cast())
         };
         assert!(!plugin.is_null());
         Self(plugin)
