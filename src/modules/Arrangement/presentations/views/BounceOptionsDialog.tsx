@@ -136,7 +136,7 @@ const SignalChainRow = ({
     onChange: (options: BounceOptions) => void;
 }): ReactElement => (
     <NamedRow name="Signal Chain">
-        <div role="group" aria-label="Signal Chain" className="mt-[5px] flex flex-col gap-2.5">
+        <div role="group" aria-label="Signal Chain" className="mt-[2px] flex flex-col gap-2.5">
             {SIGNAL_CHAIN_CHOICES.map((choice) => (
                 <Row
                     key={choice.key}
@@ -179,7 +179,7 @@ export const BounceOptionsDialog = ({
         <Dialog open={open} onOpenChange={onOpenChange}>
             {/* The 1px border is part of the 480px, so the 23px side paddings put the content 24px in. */}
             <DialogContent frame="flush" showCloseButton={false} className="w-[480px] sm:max-w-[calc(100%-2rem)]">
-                <div className="pt-4 pr-[53px] pb-[15px] pl-[23px]">
+                <div className="pt-[18px] pr-[53px] pb-[13px] pl-[23px]">
                     <DialogTitle className="text-xl leading-[26px] font-light wrap-anywhere">
                         Bounce {track.name}
                     </DialogTitle>
