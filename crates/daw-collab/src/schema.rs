@@ -1,15 +1,19 @@
 //! Root-document key names for the native Automerge project bundle.
 //!
 //! This file owns the **root** document's field names only — the keys
-//! `DocumentStore` writes when it creates a project. The track, clip, and
-//! automation shapes are TypeScript-owned: the root slots come from the
-//! `trackStore`, `arrangementStore`, and `automationStore` stores (their
-//! `Track`, `ProjectTrack`, and `AutomationStoreState` types), while the
-//! portable project-data shape is mapped by `serializeArrangementTracks` /
-//! `hydrateArrangementTracks` and `ProjectAutomation`. Rust mirrors none of
-//! these names: a Rust copy would be a second definition that nothing ties to
-//! the TypeScript owners, so a rename on either side would keep compiling and
-//! surface only when a user opens a shared project and finds fields missing.
+//! `DocumentStore` writes when it creates a project. Track, arrangement, and
+//! automation field names are TypeScript-owned: the `trackStore`,
+//! `arrangementStore`, and `automationStore` stores shape the root `tracks`,
+//! `arrangements`, and `automation` slots through their `TrackStoreState`,
+//! `ArrangementStoreState`, and `AutomationStoreState` types. The portable
+//! project-data shape is defined by `ProjectData` and its `ProjectAutomation`:
+//! `serializeArrangementTracks` / `hydrateArrangementTracks` map its track and
+//! clip fields, while `captureProjectSnapshot` /
+//! `hydrateArrangementStoreFromProjectData` write and read its automation.
+//! Rust mirrors none of those field names: a Rust copy would be a second
+//! definition that nothing ties to the TypeScript owners, so a rename on either
+//! side would keep compiling and surface only when a user opens a shared
+//! project and finds fields missing.
 //!
 //! A constant belongs here when native Rust code writes or reads that key. Add
 //! nothing on speculation.
