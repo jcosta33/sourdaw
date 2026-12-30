@@ -58,7 +58,7 @@ const LoudnessReportsChoice = ({ draft, exporting }: DeliveryProps): ReactElemen
     const helpId = useId();
     const help = 'Stems, WAV only: a .loudness.json beside each stem measures the exact file written.';
     return (
-        <div className="mt-2.5 px-2" title={help}>
+        <div className="relative mt-2.5 px-2" title={help}>
             <Row as="label" gap={2} className="h-[26px] text-xs text-foreground">
                 <DawCompactCheckbox
                     aria-label="WAV loudness reports"

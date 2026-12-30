@@ -143,8 +143,8 @@ describe('ExportDialog controls', () => {
         expect(screen.getByTestId('export-format-wav')).toBeVisible();
         expect(screen.getByTestId('export-format-mp3')).toBeVisible();
         expect(screen.getByTestId('export-format-flac')).toBeVisible();
-        expect(screen.getByRole('checkbox', { name: 'WAV' })).toHaveAccessibleDescription('Crisp, lossless');
-        expect(screen.getByRole('checkbox', { name: 'FLAC' })).toHaveAccessibleDescription('Gluten-free lossless');
+        expect(screen.getByTestId('export-format-wav')).toHaveAccessibleName('WAV Crisp, lossless');
+        expect(screen.getByTestId('export-format-flac')).toHaveAccessibleName('FLAC Gluten-free lossless');
         expect(screen.getByText('WAV', { selector: 'label > span' })).toBeVisible();
         expect(screen.getByText('FLAC', { selector: 'label > span' })).toBeVisible();
     });

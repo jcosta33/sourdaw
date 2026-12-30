@@ -24,7 +24,7 @@ export const ExportSettingRow = ({
         )}
     >
         <div className="pr-2 text-xs leading-4 text-text-secondary">{name}</div>
-        <div className="min-w-0">{children}</div>
+        <div className="relative min-w-0">{children}</div>
     </div>
 );
 

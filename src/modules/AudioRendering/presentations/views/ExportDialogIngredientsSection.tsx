@@ -25,6 +25,7 @@ const FormatChoices = ({ draft, exporting }: IngredientsProps): ReactElement => 
             {FORMAT_OPTIONS.map((format) => {
                 const active = draft.formats.has(format.value);
                 const boxId = `${idPrefix}-${format.value}`;
+                const nameId = `${boxId}-name`;
                 const detailId = `${boxId}-detail`;
                 return (
                     <label
@@ -39,13 +40,14 @@ const FormatChoices = ({ draft, exporting }: IngredientsProps): ReactElement => 
                         <DawCompactCheckbox
                             id={boxId}
                             data-testid={`export-format-${format.value}`}
-                            aria-label={format.label}
-                            aria-describedby={detailId}
+                            aria-labelledby={`${nameId} ${detailId}`}
                             checked={active}
                             disabled={exporting}
                             onChange={() => draft.toggleFormat(format.value)}
                         />
-                        <span className="text-[13px] leading-[18px]">{format.label}</span>
+                        <span id={nameId} className="text-[13px] leading-[18px]">
+                            {format.label}
+                        </span>
                         <span id={detailId} className="col-start-2 text-caption leading-[15px] text-text-tertiary">
                             {format.desc}
                         </span>
