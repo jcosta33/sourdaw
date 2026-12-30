@@ -985,17 +985,6 @@
             "count": 1
         }
     },
-    "src/components/daw/ValueField.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-silent-catch": {
-            "count": 1
-        }
-    },
     "src/components/daw/__tests__/Fader.spec.tsx": {
         "vitest/expect-expect": {
             "count": 1
