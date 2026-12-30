@@ -429,44 +429,82 @@ describe('NotePropertyLane', () => {
             const handle = container.querySelectorAll<HTMLElement>('div.cursor-ns-resize')[0]!;
             expect(handle.style.top).toBe('calc(100% - 6px)');
 
-            fireEvent.pointerDown(handle, { pointerId: 3, clientX: 20, clientY: 138 });
-            fireEvent.pointerMove(handle, { pointerId: 3, clientX: 20, clientY: 138 });
-            fireEvent.pointerUp(handle, { pointerId: 3, clientX: 20, clientY: 138 });
+            fireEvent.pointerDown(handle, { pointerId: 3, clientX: 23, clientY: 134 });
+            fireEvent.pointerMove(handle, { pointerId: 3, clientX: 23, clientY: 134 });
+            fireEvent.pointerUp(handle, { pointerId: 3, clientX: 23, clientY: 134 });
 
-            expect(laneMocks.midiState.notesByClipId['clip-1']?.map((note) => note.velocity)).toEqual([0, 100]);
+            expect(liveSetValue).not.toHaveBeenCalled();
             expect(pushUndoEntry).not.toHaveBeenCalled();
         });
 
         it.each([
-            { drag: 'straight up', clientX: 20, clientY: 44, value: 94 },
-            { drag: 'sideways', clientX: 60, clientY: 138, value: 0 },
-        ])('moves a held ramp handle from its own value when dragged $drag', ({ clientX, clientY, value }) => {
+            { drag: 'straight up', clientX: 23, clientY: 40, value: 94 },
+            { drag: 'sideways', clientX: 63, clientY: 134, value: 0 },
+        ])('moves a ramp handle pressed off its centre by the travel $drag', ({ clientX, clientY, value }) => {
             seedNotes([makeNote('n1', 0, 0), makeNote('n3', 4, 100)]);
             const { container } = render(
                 <NotePropertyLane {...defaultProps} setValue={liveSetValue} selectedNoteIds={new Set(['n1', 'n3'])} />
             );
             const handle = container.querySelectorAll<HTMLElement>('div.cursor-ns-resize')[0]!;
 
-            fireEvent.pointerDown(handle, { pointerId: 3, clientX: 20, clientY: 138 });
+            fireEvent.pointerDown(handle, { pointerId: 3, clientX: 23, clientY: 134 });
             fireEvent.pointerMove(handle, { pointerId: 3, clientX, clientY });
 
-            expect(liveSetValue).toHaveBeenCalledWith('clip-1', 'n1', value);
+            expect(laneMocks.midiState.notesByClipId['clip-1']?.map((note) => note.velocity)).toEqual([value, 100]);
         });
 
-        it('returns a held ramp handle to its own value, with no undo entry, when dragged away and back', () => {
-            seedNotes([makeNote('n1', 0, 0), makeNote('n3', 4, 100)]);
+        it('does not jump an interior ramp handle pressed off its centre', () => {
+            seedNotes([makeNote('n1', 0, 20), makeNote('n3', 4, 100)]);
             const { container } = render(
                 <NotePropertyLane {...defaultProps} setValue={liveSetValue} selectedNoteIds={new Set(['n1', 'n3'])} />
             );
+            const handle = container.querySelectorAll<HTMLElement>('div.cursor-ns-resize')[1]!;
+
+            fireEvent.pointerDown(handle, { pointerId: 3, clientX: 180, clientY: 47 });
+            fireEvent.pointerMove(handle, { pointerId: 3, clientX: 180, clientY: 37 });
+
+            expect(laneMocks.midiState.notesByClipId['clip-1']?.map((note) => note.velocity)).toEqual([20, 110]);
+        });
+
+        it('keeps a note off the ramp line, stored finer than shown, when the handle is moved sideways', () => {
+            seedNotes([makeNote('n1', 0, 100), makeNote('n2', 2, 30.5), makeNote('n3', 4, 100)]);
+            const { container } = render(
+                <NotePropertyLane
+                    {...defaultProps}
+                    setValue={liveSetValue}
+                    selectedNoteIds={new Set(['n1', 'n2', 'n3'])}
+                />
+            );
             const handle = container.querySelectorAll<HTMLElement>('div.cursor-ns-resize')[0]!;
 
-            fireEvent.pointerDown(handle, { pointerId: 3, clientX: 20, clientY: 138 });
-            fireEvent.pointerMove(handle, { pointerId: 3, clientX: 20, clientY: 44 });
-            fireEvent.pointerMove(handle, { pointerId: 3, clientX: 20, clientY: 138 });
-            fireEvent.pointerUp(handle, { pointerId: 3, clientX: 20, clientY: 138 });
+            fireEvent.pointerDown(handle, { pointerId: 3, clientX: 23, clientY: 47 });
+            fireEvent.pointerMove(handle, { pointerId: 3, clientX: 63, clientY: 47 });
+            fireEvent.pointerUp(handle, { pointerId: 3, clientX: 63, clientY: 47 });
 
-            expect(liveSetValue).toHaveBeenLastCalledWith('clip-1', 'n3', 100);
-            expect(liveSetValue).toHaveBeenCalledWith('clip-1', 'n1', 0);
+            expect(liveSetValue).not.toHaveBeenCalled();
+            expect(pushUndoEntry).not.toHaveBeenCalled();
+        });
+
+        it('restores every ramped note, with no undo entry, when a handle is dragged away and back', () => {
+            seedNotes([makeNote('n1', 0, 100), makeNote('n2', 2, 30.5), makeNote('n3', 4, 100)]);
+            const { container } = render(
+                <NotePropertyLane
+                    {...defaultProps}
+                    setValue={liveSetValue}
+                    selectedNoteIds={new Set(['n1', 'n2', 'n3'])}
+                />
+            );
+            const handle = container.querySelectorAll<HTMLElement>('div.cursor-ns-resize')[0]!;
+            const velocities = () => laneMocks.midiState.notesByClipId['clip-1']?.map((note) => note.velocity);
+
+            fireEvent.pointerDown(handle, { pointerId: 3, clientX: 23, clientY: 47 });
+            fireEvent.pointerMove(handle, { pointerId: 3, clientX: 23, clientY: 87 });
+            expect(velocities()).toEqual([60, 80, 100]);
+
+            fireEvent.pointerMove(handle, { pointerId: 3, clientX: 23, clientY: 47 });
+            fireEvent.pointerUp(handle, { pointerId: 3, clientX: 23, clientY: 47 });
+
+            expect(velocities()).toEqual([100, 30.5, 100]);
             expect(pushUndoEntry).not.toHaveBeenCalled();
         });
 
@@ -568,7 +606,7 @@ describe('NotePropertyLane', () => {
             const handles = container.querySelectorAll('div.cursor-ns-resize');
             expect(handles).toHaveLength(2);
 
-            fireEvent.pointerDown(handles[1]!, { pointerId: 3 });
+            fireEvent.pointerDown(handles[1]!, { pointerId: 3, clientY: 44 });
             fireEvent.pointerMove(handles[1]!, { pointerId: 3, clientY: 2 });
 
             expect(liveSetValue).toHaveBeenCalledWith('clip-1', 'n1', 100);
@@ -663,7 +701,7 @@ describe('NotePropertyLane', () => {
                 );
                 const handles = container.querySelectorAll('div.cursor-ns-resize');
 
-                fireEvent.pointerDown(handles[1]!, { pointerId: 3 });
+                fireEvent.pointerDown(handles[1]!, { pointerId: 3, clientY: 84 });
                 fireEvent.pointerMove(handles[1]!, { pointerId: 3, clientY: 2 });
                 expect(readVelocities()).toEqual({ n1: 100, n3: 127 });
 
@@ -875,7 +913,7 @@ describe('NotePropertyLane', () => {
                 );
 
                 const leftHandle = container.querySelectorAll('div.cursor-ns-resize')[0]!;
-                fireEvent.pointerDown(leftHandle, { pointerId: 3, clientY: 81 });
+                fireEvent.pointerDown(leftHandle, { pointerId: 3, clientY: 44 });
                 fireEvent.pointerMove(leftHandle, { pointerId: 3, clientY: 2 });
 
                 expect(liveSetValue).toHaveBeenCalledWith('clip-1', 'n1', 127);
@@ -1015,7 +1053,7 @@ describe('NotePropertyLane', () => {
                 );
                 const handle = view.container.querySelectorAll('div.cursor-ns-resize')[1]!;
 
-                fireEvent.pointerDown(handle, { pointerId: 3, pointerType: 'touch', clientY: 81 });
+                fireEvent.pointerDown(handle, { pointerId: 3, pointerType: 'touch', clientY: 44 });
                 fireEvent.pointerMove(handle, { pointerId: 3, clientY: 2 });
                 expect(readVelocity('n3')).toBe(127);
 
@@ -1244,7 +1282,7 @@ describe('NotePropertyLane', () => {
                 );
                 const handle = container.querySelectorAll('div.cursor-ns-resize')[1]!;
 
-                fireEvent.pointerDown(handle, { pointerId: 3, pointerType: 'touch', clientY: 81 });
+                fireEvent.pointerDown(handle, { pointerId: 3, pointerType: 'touch', clientY: 44 });
                 fireEvent.pointerMove(handle, { pointerId: 3, pointerType: 'touch', clientY: 2 });
                 expect(readVelocity('n3')).toBe(127);
 
@@ -1271,7 +1309,7 @@ describe('NotePropertyLane', () => {
                 );
                 const handles = container.querySelectorAll('div.cursor-ns-resize');
 
-                fireEvent.pointerDown(handles[0]!, { pointerId: 3, pointerType: 'touch', clientY: 81 });
+                fireEvent.pointerDown(handles[0]!, { pointerId: 3, pointerType: 'touch', clientY: 44 });
                 fireEvent.pointerDown(handles[1]!, { pointerId: 4, pointerType: 'touch', clientY: 81 });
 
                 // Still the left handle's gesture: dragging pointer 3 to the top lifts n1, not n3.
@@ -1292,7 +1330,7 @@ describe('NotePropertyLane', () => {
                 const handle = container.querySelectorAll('div.cursor-ns-resize')[0]!;
                 const capture = vi.spyOn(handle, 'setPointerCapture');
 
-                fireEvent.pointerDown(handle, { pointerId: 5, clientY: 81 });
+                fireEvent.pointerDown(handle, { pointerId: 5, clientY: 44 });
 
                 expect(capture).toHaveBeenCalledWith(5);
                 capture.mockRestore();

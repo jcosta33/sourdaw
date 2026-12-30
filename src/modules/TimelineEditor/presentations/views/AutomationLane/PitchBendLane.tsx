@@ -14,12 +14,7 @@ import { readClipPlayheadBeat } from '../../helpers/clipPlayheadBeat';
 import { refuseNoteEditOnFrozenTrack } from '../../helpers/refuseNoteEditOnFrozenTrack';
 import { useLaneDragSession, type LanePointerPosition } from '../../hooks/useLaneDragSession';
 
-import {
-    POINT_HANDLE_HALF,
-    heldHandleOffset,
-    laneScaleAtY,
-    laneYForValue,
-} from './notePropertyLane/notePropertyLaneModel';
+import { beatDraggedBy, laneScaleAtY, laneYForValue } from './notePropertyLane/notePropertyLaneModel';
 import { PointLaneCurve } from './pointLane/PointLaneCurve';
 import { PointLaneHandle } from './pointLane/PointLaneHandle';
 import { usePointLane } from './pointLane/usePointLane';
@@ -134,15 +129,17 @@ export const PitchBendLane = ({ clipId, beatWidth, scrollRef }: PitchBendLanePro
         const origValue = origPoint?.value ?? 0;
 
         const rect = container.getBoundingClientRect();
-        const offsetX = heldHandleOffset(origBeat * beatWidth, POINT_HANDLE_HALF, rect.width);
-        const offsetY = heldHandleOffset(bendToY(origValue, rect.height), POINT_HANDLE_HALF, rect.height);
+        const pressX = event.clientX;
+        const pressY = event.clientY;
 
+        // The drag is relative to the press, so a press off the handle's centre moves nothing.
         const onMove = ({ clientX, clientY }: LanePointerPosition) => {
-            const mx = clientX - rect.left + offsetX;
-            const my = clientY - rect.top + offsetY;
+            const beat = beatDraggedBy(origBeat, clientX - pressX, beatWidth);
 
-            const beat = Math.max(0, mx / beatWidth);
-            const value = bendFromY(my, rect.height);
+            let value = origValue;
+            if (clientY !== pressY) {
+                value = bendFromY(bendToY(origValue, rect.height) + clientY - pressY, rect.height);
+            }
 
             movePitchBend(clipId, pbId, beat, value);
         };

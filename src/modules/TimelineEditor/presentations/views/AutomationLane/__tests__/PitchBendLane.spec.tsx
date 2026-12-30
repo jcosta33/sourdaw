@@ -353,10 +353,11 @@ describe('PitchBendLane', () => {
             return point!;
         };
 
-        // Drag target. Derived, never hand-written. The seeded point is at beat 0, whose handle is held
-        // 5px in, so it travels 5px less than the pointer's own position.
-        const draggedBeat = beatFromX(88 - 5, 40);
+        // Drag target. Derived, never hand-written.
+        const draggedBeat = beatFromX(88, 40);
         const draggedValue = valueFromY(20, 80);
+        // The seeded point's own position, so that a drag from it ends where the pointer does.
+        const pressAtPoint = { clientX: 0, clientY: valueToY(20, 80) };
 
         it('holds the handle of the lowest bend at beat 0 inside the lane, where a press changes nothing', () => {
             laneMocks.midiState.pitchBendByClipId['clip-1'] = [
@@ -368,40 +369,53 @@ describe('PitchBendLane', () => {
             expect([point.style.left, point.style.top]).toEqual(['5px', '75px']);
             expect(container.querySelector('polyline')).toHaveAttribute('points', `0,80 80,${valueToY(0, 80)}`);
 
-            fireEvent.pointerDown(point, { pointerId: 2, button: 0, clientX: 5, clientY: 75 });
-            fireEvent.pointerMove(point, { pointerId: 2, clientX: 5, clientY: 75 });
-            fireEvent.pointerUp(point, { pointerId: 2, clientX: 5, clientY: 75 });
+            fireEvent.pointerDown(point, { pointerId: 2, button: 0, clientX: 9, clientY: 71 });
+            fireEvent.pointerMove(point, { pointerId: 2, clientX: 9, clientY: 71 });
+            fireEvent.pointerUp(point, { pointerId: 2, clientX: 9, clientY: 71 });
 
+            expect(movePitchBend).toHaveBeenLastCalledWith('clip-1', 'pb-a', 0, -8192);
             expect(pushUndoEntry).not.toHaveBeenCalled();
             expect(readPoint()).toMatchObject({ beat: 0, value: -8192 });
         });
 
         it.each([
-            { drag: 'straight up', clientX: 5, clientY: 40, beat: 0, value: valueFromY(45, 80) },
-            { drag: 'sideways', clientX: 45, clientY: 75, beat: 1, value: -8192 },
-        ])('moves a held point from its own position when dragged $drag', ({ clientX, clientY, beat, value }) => {
+            { drag: 'straight up', clientX: 9, clientY: 40, beat: 0, value: valueFromY(49, 80) },
+            { drag: 'sideways', clientX: 49, clientY: 71, beat: 1, value: -8192 },
+        ])('moves a point pressed off its centre by the travel $drag', ({ clientX, clientY, beat, value }) => {
             laneMocks.midiState.pitchBendByClipId['clip-1'] = [{ id: 'pb-a', value: -8192, beat: 0, channel: 0 }];
             const { container } = render(<PitchBendLane {...defaultProps} />);
             const point = getPoint(container);
 
-            fireEvent.pointerDown(point, { pointerId: 2, button: 0, clientX: 5, clientY: 75 });
+            fireEvent.pointerDown(point, { pointerId: 2, button: 0, clientX: 9, clientY: 71 });
             fireEvent.pointerMove(point, { pointerId: 2, clientX, clientY });
 
             expect(readPoint()).toMatchObject({ beat, value });
         });
 
-        it('returns a held point to its own position, with no undo entry, when dragged away and back', () => {
+        it('restores a point pressed off its centre, with no undo entry, when dragged away and back', () => {
             laneMocks.midiState.pitchBendByClipId['clip-1'] = [{ id: 'pb-a', value: -8192, beat: 0, channel: 0 }];
             const { container } = render(<PitchBendLane {...defaultProps} />);
             const point = getPoint(container);
 
-            fireEvent.pointerDown(point, { pointerId: 2, button: 0, clientX: 5, clientY: 75 });
-            fireEvent.pointerMove(point, { pointerId: 2, clientX: 45, clientY: 40 });
-            fireEvent.pointerMove(point, { pointerId: 2, clientX: 5, clientY: 75 });
-            fireEvent.pointerUp(point, { pointerId: 2, clientX: 5, clientY: 75 });
+            fireEvent.pointerDown(point, { pointerId: 2, button: 0, clientX: 9, clientY: 71 });
+            fireEvent.pointerMove(point, { pointerId: 2, clientX: 49, clientY: 40 });
+            fireEvent.pointerMove(point, { pointerId: 2, clientX: 9, clientY: 71 });
+            fireEvent.pointerUp(point, { pointerId: 2, clientX: 9, clientY: 71 });
 
             expect(readPoint()).toMatchObject({ beat: 0, value: -8192 });
             expect(pushUndoEntry).not.toHaveBeenCalled();
+        });
+
+        it('does not jump an interior point pressed off its centre', () => {
+            laneMocks.midiState.pitchBendByClipId['clip-1'] = [{ id: 'pb-a', value: 1234, beat: 2, channel: 0 }];
+            const { container } = render(<PitchBendLane {...defaultProps} />);
+            const point = getPoint(container);
+            const pressY = valueToY(1234, 80) - 3;
+
+            fireEvent.pointerDown(point, { pointerId: 2, button: 0, clientX: 83, clientY: pressY });
+            fireEvent.pointerMove(point, { pointerId: 2, clientX: 123, clientY: pressY });
+
+            expect(readPoint()).toMatchObject({ beat: 3, value: 1234 });
         });
 
         it('leaves a point before the start of the clip outside the lane', () => {
@@ -416,7 +430,7 @@ describe('PitchBendLane', () => {
             const { container } = render(<PitchBendLane {...defaultProps} />);
             const point = getPoint(container);
 
-            fireEvent.pointerDown(point, { pointerId: 2, button: 0, clientX: 8, clientY: 76 });
+            fireEvent.pointerDown(point, { pointerId: 2, button: 0, ...pressAtPoint });
             fireEvent.pointerMove(point, { pointerId: 2, clientX: 88, clientY: 20 });
 
             expect(movePitchBend).toHaveBeenCalledWith('clip-1', 'pb-a', draggedBeat, draggedValue);
@@ -444,8 +458,8 @@ describe('PitchBendLane', () => {
             const { container } = render(<PitchBendLane {...defaultProps} />);
             const point = getPoint(container);
 
-            fireEvent.pointerDown(point, { pointerId: 2, button: 0, clientX: 8, clientY: 76 });
-            fireEvent.pointerUp(point, { pointerId: 2, clientX: 8, clientY: 76 });
+            fireEvent.pointerDown(point, { pointerId: 2, button: 0, ...pressAtPoint });
+            fireEvent.pointerUp(point, { pointerId: 2, ...pressAtPoint });
 
             expect(pushUndoEntry).not.toHaveBeenCalled();
         });
@@ -469,7 +483,7 @@ describe('PitchBendLane', () => {
                 const { container } = render(<PitchBendLane {...defaultProps} />);
                 const point = getPoint(container);
 
-                fireEvent.pointerDown(point, { pointerId: 7, pointerType: 'touch', clientX: 8, clientY: 76 });
+                fireEvent.pointerDown(point, { pointerId: 7, pointerType: 'touch', ...pressAtPoint });
                 fireEvent.pointerMove(point, { pointerId: 7, pointerType: 'touch', clientX: 88, clientY: 20 });
 
                 expect(readPoint()).toEqual(expect.objectContaining({ beat: draggedBeat, value: draggedValue }));
@@ -480,7 +494,7 @@ describe('PitchBendLane', () => {
                 const { container } = render(<PitchBendLane {...defaultProps} />);
                 const point = getPoint(container);
 
-                fireEvent.pointerDown(point, { pointerId: 9, pointerType: 'pen', clientX: 8, clientY: 76 });
+                fireEvent.pointerDown(point, { pointerId: 9, pointerType: 'pen', ...pressAtPoint });
                 fireEvent.pointerMove(point, { pointerId: 9, pointerType: 'pen', clientX: 88, clientY: 20 });
 
                 expect(readPoint()?.value).toBe(draggedValue);
@@ -509,7 +523,7 @@ describe('PitchBendLane', () => {
                 const point = getPoint(container);
                 const capture = vi.spyOn(point, 'setPointerCapture');
 
-                fireEvent.pointerDown(point, { pointerId: 6, button: 0, clientX: 8, clientY: 76 });
+                fireEvent.pointerDown(point, { pointerId: 6, button: 0, ...pressAtPoint });
 
                 // jsdom's setPointerCapture is a no-op stub, so this establishes
                 // only that the call is made on the pressed handle with the
@@ -535,7 +549,7 @@ describe('PitchBendLane', () => {
                 };
                 window.addEventListener('error', swallow, true);
                 try {
-                    fireEvent.pointerDown(point, { pointerId: 3, button: 0, clientX: 8, clientY: 76 });
+                    fireEvent.pointerDown(point, { pointerId: 3, button: 0, ...pressAtPoint });
                 } finally {
                     window.removeEventListener('error', swallow, true);
                 }
@@ -548,7 +562,7 @@ describe('PitchBendLane', () => {
                 // Arming first would leave a session with no capture, and the live-session guard
                 // would then refuse every later press — the lane would be dead until it remounts.
                 capture.mockRestore();
-                fireEvent.pointerDown(point, { pointerId: 4, button: 0, clientX: 8, clientY: 76 });
+                fireEvent.pointerDown(point, { pointerId: 4, button: 0, ...pressAtPoint });
                 fireEvent.pointerMove(point, { pointerId: 4, clientX: 88, clientY: 20 });
                 expect(readPoint()?.beat).toBe(draggedBeat);
             });
@@ -558,13 +572,13 @@ describe('PitchBendLane', () => {
                 const { container } = render(<PitchBendLane {...defaultProps} />);
                 const point = getPoint(container);
 
-                fireEvent.pointerDown(point, { pointerId: 4, button: 2, clientX: 8, clientY: 76 });
+                fireEvent.pointerDown(point, { pointerId: 4, button: 2, ...pressAtPoint });
                 fireEvent.pointerMove(point, { pointerId: 4, clientX: 88, clientY: 20 });
 
                 expect(movePitchBend).not.toHaveBeenCalled();
 
                 // …and no gesture was latched, so the next primary press still drags.
-                fireEvent.pointerDown(point, { pointerId: 5, button: 0, clientX: 8, clientY: 76 });
+                fireEvent.pointerDown(point, { pointerId: 5, button: 0, ...pressAtPoint });
                 fireEvent.pointerMove(point, { pointerId: 5, clientX: 88, clientY: 20 });
                 expect(readPoint()?.beat).toBe(draggedBeat);
             });
@@ -574,7 +588,7 @@ describe('PitchBendLane', () => {
                 const { container } = render(<PitchBendLane {...defaultProps} />);
                 const point = getPoint(container);
 
-                fireEvent.pointerDown(point, { pointerId: 2, button: 0, clientX: 8, clientY: 76 });
+                fireEvent.pointerDown(point, { pointerId: 2, button: 0, ...pressAtPoint });
                 fireEvent.pointerMove(point, { pointerId: 2, clientX: 88, clientY: 20 });
                 expect(readPoint()?.value).toBe(draggedValue);
 
@@ -600,7 +614,7 @@ describe('PitchBendLane', () => {
                 const point = getPoint(container);
                 const lane = screen.getByRole('toolbar');
 
-                fireEvent.pointerDown(point, { pointerId: 2, button: 0, clientX: 8, clientY: 76 });
+                fireEvent.pointerDown(point, { pointerId: 2, button: 0, ...pressAtPoint });
                 fireEvent.pointerMove(point, { pointerId: 2, clientX: 88, clientY: 20 });
                 fireEvent.keyDown(window, { key: 'Escape' });
 
@@ -619,7 +633,7 @@ describe('PitchBendLane', () => {
                 const { container } = render(<PitchBendLane {...defaultProps} />);
                 const point = getPoint(container);
 
-                fireEvent.pointerDown(point, { pointerId: 2, button: 0, clientX: 8, clientY: 76 });
+                fireEvent.pointerDown(point, { pointerId: 2, button: 0, ...pressAtPoint });
                 fireEvent.pointerMove(point, { pointerId: 2, clientX: 88, clientY: 20 });
                 expect(readPoint()).toEqual(expect.objectContaining({ beat: draggedBeat, value: draggedValue }));
                 expect(point.className).toContain('cursor-grabbing');
@@ -643,7 +657,7 @@ describe('PitchBendLane', () => {
                 const { container } = render(<PitchBendLane {...defaultProps} />);
                 const point = getPoint(container);
 
-                fireEvent.pointerDown(point, { pointerId: 2, button: 0, clientX: 8, clientY: 76 });
+                fireEvent.pointerDown(point, { pointerId: 2, button: 0, ...pressAtPoint });
                 fireEvent.pointerMove(point, { pointerId: 2, clientX: 88, clientY: 20 });
 
                 fireEvent(window, new Event('blur'));
@@ -664,7 +678,7 @@ describe('PitchBendLane', () => {
                 const { container } = render(<PitchBendLane {...defaultProps} />);
                 const point = getPoint(container);
 
-                fireEvent.pointerDown(point, { pointerId: 2, button: 0, clientX: 8, clientY: 76 });
+                fireEvent.pointerDown(point, { pointerId: 2, button: 0, ...pressAtPoint });
                 fireEvent.pointerMove(point, { pointerId: 2, clientX: 88, clientY: 20 });
 
                 setVisibility('hidden');
@@ -686,7 +700,7 @@ describe('PitchBendLane', () => {
                 const { container } = render(<PitchBendLane {...defaultProps} />);
                 const point = getPoint(container);
 
-                fireEvent.pointerDown(point, { pointerId: 2, button: 0, clientX: 8, clientY: 76 });
+                fireEvent.pointerDown(point, { pointerId: 2, button: 0, ...pressAtPoint });
                 setVisibility('visible');
                 fireEvent(document, new Event('visibilitychange'));
 
@@ -701,7 +715,7 @@ describe('PitchBendLane', () => {
                 const { container } = render(<PitchBendLane {...defaultProps} />);
                 const point = getPoint(container);
 
-                fireEvent.pointerDown(point, { pointerId: 2, button: 0, clientX: 8, clientY: 76 });
+                fireEvent.pointerDown(point, { pointerId: 2, button: 0, ...pressAtPoint });
                 fireEvent.pointerMove(point, { pointerId: 2, clientX: 88, clientY: 20 });
                 fireEvent.lostPointerCapture(point, { pointerId: 2 });
 
@@ -717,7 +731,7 @@ describe('PitchBendLane', () => {
                 const view = render(<PitchBendLane {...defaultProps} />);
                 const point = getPoint(view.container);
 
-                fireEvent.pointerDown(point, { pointerId: 2, pointerType: 'touch', clientX: 8, clientY: 76 });
+                fireEvent.pointerDown(point, { pointerId: 2, pointerType: 'touch', ...pressAtPoint });
                 fireEvent.pointerMove(point, { pointerId: 2, clientX: 88, clientY: 20 });
                 expect(readPoint()?.value).toBe(draggedValue);
 
@@ -740,14 +754,14 @@ describe('PitchBendLane', () => {
                 const { container } = render(<PitchBendLane {...defaultProps} />);
                 const point = getPoint(container);
 
-                fireEvent.pointerDown(point, { pointerId: 1, pointerType: 'touch', clientX: 8, clientY: 76 });
+                fireEvent.pointerDown(point, { pointerId: 1, pointerType: 'touch', ...pressAtPoint });
                 fireEvent.pointerMove(point, { pointerId: 1, clientX: 88, clientY: 20 });
                 fireEvent.pointerUp(point, { pointerId: 2, pointerType: 'touch', clientX: 208, clientY: 40 });
 
                 expect(pushUndoEntry).not.toHaveBeenCalled();
 
                 fireEvent.pointerMove(point, { pointerId: 1, clientX: 48, clientY: 40 });
-                expect(readPoint()?.beat).toBe(beatFromX(48 - 5, 40));
+                expect(readPoint()?.beat).toBe(beatFromX(48, 40));
             });
 
             it('a second finger moving does not steer the drag owned by the first', () => {
@@ -755,7 +769,7 @@ describe('PitchBendLane', () => {
                 const { container } = render(<PitchBendLane {...defaultProps} />);
                 const point = getPoint(container);
 
-                fireEvent.pointerDown(point, { pointerId: 1, pointerType: 'touch', clientX: 8, clientY: 76 });
+                fireEvent.pointerDown(point, { pointerId: 1, pointerType: 'touch', ...pressAtPoint });
                 fireEvent.pointerMove(point, { pointerId: 2, pointerType: 'touch', clientX: 88, clientY: 20 });
 
                 expect(readPoint()?.beat).toBe(0);
@@ -770,7 +784,7 @@ describe('PitchBendLane', () => {
                 const { container } = render(<PitchBendLane {...defaultProps} />);
                 const point = getPoint(container);
 
-                fireEvent.pointerDown(point, { pointerId: 1, pointerType: 'touch', clientX: 8, clientY: 76 });
+                fireEvent.pointerDown(point, { pointerId: 1, pointerType: 'touch', ...pressAtPoint });
                 fireEvent.pointerDown(point, { pointerId: 2, pointerType: 'touch', clientX: 208, clientY: 40 });
 
                 // Pointer 1 still owns the gesture, so its move is the one that lands.
@@ -792,7 +806,7 @@ describe('PitchBendLane', () => {
                 const view = render(<PitchBendLane {...defaultProps} />);
                 const point = getPoint(view.container);
 
-                fireEvent.pointerDown(point, { pointerId: 2, button: 0, clientX: 8, clientY: 76 });
+                fireEvent.pointerDown(point, { pointerId: 2, button: 0, ...pressAtPoint });
                 fireEvent.pointerMove(point, { pointerId: 2, clientX: 88, clientY: 20 });
                 expect(pushUndoEntry).not.toHaveBeenCalled();
 
@@ -810,7 +824,7 @@ describe('PitchBendLane', () => {
                 const { container } = render(<PitchBendLane {...defaultProps} />);
                 const point = getPoint(container);
 
-                fireEvent.pointerDown(point, { pointerId: 2, button: 0, clientX: 8, clientY: 76 });
+                fireEvent.pointerDown(point, { pointerId: 2, button: 0, ...pressAtPoint });
                 fireEvent.pointerMove(point, { pointerId: 2, clientX: 88, clientY: 20 });
 
                 // Browsers throw InvalidPointerId when capture was already dropped (e.g. on cancel).

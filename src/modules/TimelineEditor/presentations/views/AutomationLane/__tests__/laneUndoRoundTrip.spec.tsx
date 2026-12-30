@@ -47,8 +47,11 @@ const clickBeat = beatFromX(CLICK.clientX, 40);
 const clickValue = valueFromY(CLICK.clientY, 80);
 const draggedBeat = beatFromX(DRAGGED.clientX, 40);
 const draggedValue = valueFromY(DRAGGED.clientY, 80);
-// A point at beat 0 has its handle held 5px in, so a drag from there travels 5px less.
-const fromStartDraggedBeat = beatFromX(DRAGGED.clientX - 5, 40);
+// Where a seeded point at beat 0 sits, so that a drag from it ends where the pointer does.
+const atScale = (value: number): { clientX: number; clientY: number } => ({
+    clientX: 0,
+    clientY: 17 + (1 - value / 127) * (80 - 17),
+});
 // The pitch-bend lane writes the signed wire delta, 0 at the middle of the value scale.
 const pitchBendFromY = (y: number, height: number): number =>
     Math.max(-8192, Math.min(8191, Math.round((scaleFromY(y, height) / 63.5 - 1) * 8192)));
@@ -163,12 +166,12 @@ describe('lane undo round-trips (#4795)', () => {
             const point = document.querySelector('[data-cc-point="true"]');
             expect(point).not.toBeNull();
 
-            fireEvent.pointerDown(point!, { pointerId: 2, button: 0, clientX: 8, clientY: 76 });
+            fireEvent.pointerDown(point!, { pointerId: 2, button: 0, ...atScale(20) });
             fireEvent.pointerMove(point!, { pointerId: 2, clientX: DRAGGED.clientX, clientY: DRAGGED.clientY });
             fireEvent.pointerUp(point!, { pointerId: 2, clientX: DRAGGED.clientX, clientY: DRAGGED.clientY });
 
             expect(storedCCs()).toEqual([
-                { id: 'cc-a', controller: 1, value: draggedValue, beat: fromStartDraggedBeat, channel: 0 },
+                { id: 'cc-a', controller: 1, value: draggedValue, beat: draggedBeat, channel: 0 },
             ]);
             const entry = lastEntry();
 
@@ -177,7 +180,7 @@ describe('lane undo round-trips (#4795)', () => {
 
             entry.redo();
             expect(storedCCs()).toEqual([
-                { id: 'cc-a', controller: 1, value: draggedValue, beat: fromStartDraggedBeat, channel: 0 },
+                { id: 'cc-a', controller: 1, value: draggedValue, beat: draggedBeat, channel: 0 },
             ]);
 
             entry.undo();
@@ -185,7 +188,7 @@ describe('lane undo round-trips (#4795)', () => {
 
             entry.redo();
             expect(storedCCs()).toEqual([
-                { id: 'cc-a', controller: 1, value: draggedValue, beat: fromStartDraggedBeat, channel: 0 },
+                { id: 'cc-a', controller: 1, value: draggedValue, beat: draggedBeat, channel: 0 },
             ]);
         });
 
@@ -394,11 +397,12 @@ describe('lane undo round-trips (#4795)', () => {
             const point = document.querySelector('[data-pb-point="true"]');
             expect(point).not.toBeNull();
 
-            fireEvent.pointerDown(point!, { pointerId: 2, button: 0, clientX: 8, clientY: 76 });
+            // A bend of 20 sits this far up the 0 to 127 scale.
+            fireEvent.pointerDown(point!, { pointerId: 2, button: 0, ...atScale((20 / 8192 + 1) * 63.5) });
             fireEvent.pointerMove(point!, { pointerId: 2, clientX: DRAGGED.clientX, clientY: DRAGGED.clientY });
             fireEvent.pointerUp(point!, { pointerId: 2, clientX: DRAGGED.clientX, clientY: DRAGGED.clientY });
 
-            const moved = { id: 'pb-a', value: draggedPitchBend, beat: fromStartDraggedBeat, channel: 0 };
+            const moved = { id: 'pb-a', value: draggedPitchBend, beat: draggedBeat, channel: 0 };
             expect(storedPBs()).toEqual([moved]);
             const entry = lastEntry();
 

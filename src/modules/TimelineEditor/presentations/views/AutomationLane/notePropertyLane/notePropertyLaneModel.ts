@@ -108,12 +108,14 @@ export const holdHandleInside = (centre: number, half: number, extent: number): 
     return Math.min(Math.max(centre, half), end - half);
 };
 
-/** What a drag adds to the pointer so that a held handle moves from its own position. */
-export const heldHandleOffset = (centre: number, half: number, extent: number): number =>
-    centre - holdHandleInside(centre, half, extent);
-
-/** Half the 10px press area of a controller or bend point. */
-export const POINT_HANDLE_HALF = 5;
+/** A point's beat after the pointer has travelled `dx` pixels from its press. */
+export const beatDraggedBy = (beat: number, dx: number, beatWidth: number): number => {
+    // Without travel the beat is returned as it was, so an unmoved drag records nothing.
+    if (dx === 0) {
+        return beat;
+    }
+    return Math.max(0, beat + dx / beatWidth);
+};
 
 /** Half the 12px press area of a ramp handle. */
 export const RAMP_HANDLE_HALF = 6;

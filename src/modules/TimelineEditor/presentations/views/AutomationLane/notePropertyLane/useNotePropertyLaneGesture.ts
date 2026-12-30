@@ -10,11 +10,9 @@ import {
     type NotePropertyReader,
     type NotePropertyWriter,
     type PianoRollTakeNotes,
-    RAMP_HANDLE_HALF,
     captureInitialValues,
     collectUndoChanges,
     frozenOwnerOf,
-    heldHandleOffset,
     laneYForValue,
     pushGestureUndo,
     rampAnchors,
@@ -86,9 +84,9 @@ const createFrozenValueWriter = ({
         pendingFrozenValuesRef.current.clear();
     };
     /**
-     * Abandon a gesture without an undo entry. Frozen-take values were only buffered, so dropping
-     * the buffer reverts them; every stored value the gesture changed, the press's own write
-     * included, goes back to what it held at the press through the same setter its undo uses.
+     * Put the notes back as they were at the press, with no undo entry. Frozen-take values were only
+     * buffered, so dropping the buffer reverts them; every stored value the gesture changed, the
+     * press's own write included, goes back through the same setter its undo uses.
      */
     const revertGesture = (initialValues: GestureStartValues): void => {
         pendingFrozenValuesRef.current.clear();
@@ -269,10 +267,16 @@ const onRampPointerDown = (
     const initialValues = captureInitialValues(context.sortedSelected, context, context.takeProjections);
     const captureTarget = event.currentTarget;
     const pressedValue = side === 'left' ? startLeftVal : startRightVal;
-    const offsetY = heldHandleOffset(laneYForValue(pressedValue, h), RAMP_HANDLE_HALF, h);
+    const pressY = event.clientY;
 
     const onMove = (position: LanePointerPosition): void => {
-        const newVal = valueFromLaneY(toLanePoint(context, position.clientX, position.clientY).y + offsetY, h);
+        // A ramp at its press height is the notes as they were: writing the line again would move
+        // the notes off it and round values finer than the lane shows.
+        if (position.clientY === pressY) {
+            context.frozen.revertGesture(initialValues);
+            return;
+        }
+        const newVal = valueFromLaneY(laneYForValue(pressedValue, h) + position.clientY - pressY, h);
         let currentLeft = startLeftVal;
         let currentRight = startRightVal;
         if (side === 'left') {

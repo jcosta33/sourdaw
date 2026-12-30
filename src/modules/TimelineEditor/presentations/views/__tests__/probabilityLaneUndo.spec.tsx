@@ -258,7 +258,8 @@ describe('ProbabilityLane undo', () => {
         if (!leftHandle) {
             throw new Error('Expected the left ramp handle');
         }
-        fireEvent.pointerDown(leftHandle, { pointerId: 1, clientX: xForBeat(0), clientY: yForValue(50) });
+        // The handle of an unset probability sits at 100.
+        fireEvent.pointerDown(leftHandle, { pointerId: 1, clientX: xForBeat(0), clientY: yForValue(100) });
         fireEvent.pointerMove(leftHandle, { pointerId: 1, clientX: xForBeat(0), clientY: yForValue(50) });
         release(leftHandle);
         const ramped = storedNotes();

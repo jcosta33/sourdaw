@@ -2,7 +2,10 @@ import { type MouseEvent, type PointerEvent, type ReactElement } from 'react';
 
 import { cn } from '#/utils/Styles/cn';
 
-import { POINT_HANDLE_HALF, holdHandleInside } from '../notePropertyLane/notePropertyLaneModel';
+import { holdHandleInside } from '../notePropertyLane/notePropertyLaneModel';
+
+/** Half the 10px press area. */
+const HANDLE_HALF = 5;
 
 type PointLaneHandleProps = {
     /** Marks the element so that a click on it adds no second point. */
@@ -40,8 +43,8 @@ export const PointLaneHandle = ({
             isDragging ? 'cursor-grabbing' : 'cursor-grab'
         )}
         style={{
-            left: holdHandleInside(x, POINT_HANDLE_HALF, laneWidth),
-            top: holdHandleInside(y, POINT_HANDLE_HALF, laneHeight),
+            left: holdHandleInside(x, HANDLE_HALF, laneWidth),
+            top: holdHandleInside(y, HANDLE_HALF, laneHeight),
             touchAction: 'none',
         }}
         title={title}
