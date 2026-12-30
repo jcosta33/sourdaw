@@ -411,6 +411,7 @@ const hasUnprojectedAudioSourceWriteByActionType: {
     searchSamples: noUnprojectedWrite,
     createCompGroup: noUnprojectedWrite,
     togglePunchRecording: noUnprojectedWrite,
+    editLoopStationSlot: noUnprojectedWrite,
     toggleLoopRecord: noUnprojectedWrite,
     triggerScene: noUnprojectedWrite,
     nextSetlistItem: noUnprojectedWrite,

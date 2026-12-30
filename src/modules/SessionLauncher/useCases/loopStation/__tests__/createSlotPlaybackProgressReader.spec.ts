@@ -17,6 +17,7 @@ function voice(startFrame: number) {
         sampleRate: 48000,
         ready: Promise.resolve(),
         isSounding: vi.fn(() => true),
+        prepareBufferReplacement: vi.fn(() => ({ commit: vi.fn(), cancel: vi.fn() })),
         replaceBuffer: vi.fn(),
         openOverdubPreview: vi.fn(() => ({
             prepare: vi.fn().mockResolvedValue(undefined),

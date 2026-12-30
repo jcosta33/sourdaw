@@ -1,7 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { logger } from '#/infra/logger/appLogger';
-
 import {
     createNativeMasterPcmRing,
     type NativeMasterPcmRing,
@@ -618,6 +616,7 @@ describe('master native analysis selection and pump', () => {
         const composite = makeComposite(engine.context);
         mocks.createComposite.mockReturnValue(composite);
         mocks.resetPcm.mockRejectedValue(new Error('ipc down'));
+        const { logger } = await import('#/infra/logger/appLogger');
         const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
         const { getNativeMasterDisplayAnalysers } = await import('../nativeMasterDisplayFeed');
 

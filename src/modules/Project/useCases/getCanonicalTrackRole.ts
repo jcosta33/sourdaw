@@ -373,7 +373,7 @@ function authoredRole(input: RoleInput): CanonicalTrackRoleProjection | null {
         return null;
     }
     const roles = authored.map((entry) => CANONICAL_TRACK_ROLES.find((role) => role === entry.role));
-    if (roles.some((role) => role === undefined)) {
+    if (roles.includes(undefined)) {
         return { role: 'unknown', source: 'authored', evidence: 'unsupported-authored-role' };
     }
     if (new Set(roles).size !== 1) {

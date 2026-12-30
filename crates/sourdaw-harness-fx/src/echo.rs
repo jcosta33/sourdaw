@@ -15,9 +15,10 @@ pub const GAIN_DEFAULT: f64 = 0.5;
 pub(crate) const CHANNELS: usize = 2;
 
 const ECHO_LEVEL: f32 = 0.5;
+const MAX_LATENCY_FRAMES: usize = 128;
 /// One frame more than the oldest one read, so the frame written this sample
 /// never overwrites `x[n - L - E]` before it is read.
-const HISTORY_FRAMES: usize = LATENCY_FRAMES + ECHO_FRAMES + 1;
+const HISTORY_FRAMES: usize = MAX_LATENCY_FRAMES + ECHO_FRAMES + 1;
 
 /// The process call, counted from zero, that a failing class answers with a
 /// failure. Not the first, so a host's handling of a failure partway through a
@@ -57,6 +58,7 @@ impl ProcessCalls {
 /// (the gain, the recorded modes and frame counts) is atomic.
 pub(crate) struct Echo {
     gain: AtomicU64,
+    latency_frames: AtomicU32,
     history: [Box<[Cell<f32>]>; CHANNELS],
     write_position: Cell<usize>,
     configured_mode: AtomicI32,
@@ -69,6 +71,7 @@ impl Echo {
     pub(crate) fn new() -> Self {
         Self {
             gain: AtomicU64::new(GAIN_DEFAULT.to_bits()),
+            latency_frames: AtomicU32::new(LATENCY_FRAMES as u32),
             history: [silent_history(), silent_history()],
             write_position: Cell::new(0),
             configured_mode: AtomicI32::new(MODE_NEVER_SET),
@@ -76,6 +79,19 @@ impl Echo {
             declared_min_frames: AtomicU32::new(FRAMES_NEVER_RECORDED),
             smallest_block_frames: AtomicU32::new(FRAMES_NEVER_RECORDED),
         }
+    }
+
+    pub(crate) fn latency_frames(&self) -> u32 {
+        self.latency_frames.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn activate_latency(&self, long_delay: bool) {
+        let frames = if long_delay {
+            MAX_LATENCY_FRAMES
+        } else {
+            LATENCY_FRAMES
+        };
+        self.latency_frames.store(frames as u32, Ordering::Relaxed);
     }
 
     pub(crate) fn gain(&self) -> f64 {
@@ -101,8 +117,9 @@ impl Echo {
     pub(crate) fn next_frame(&self, input: [f32; CHANNELS]) -> [f32; CHANNELS] {
         let gain = self.gain() as f32;
         let position = self.write_position.get();
-        let delayed = (position + HISTORY_FRAMES - LATENCY_FRAMES) % HISTORY_FRAMES;
-        let echoed = (position + HISTORY_FRAMES - LATENCY_FRAMES - ECHO_FRAMES) % HISTORY_FRAMES;
+        let latency = self.latency_frames() as usize;
+        let delayed = (position + HISTORY_FRAMES - latency) % HISTORY_FRAMES;
+        let echoed = (position + HISTORY_FRAMES - latency - ECHO_FRAMES) % HISTORY_FRAMES;
         let mut output = [0.0; CHANNELS];
         for (channel, history) in self.history.iter().enumerate() {
             history[position].set(input[channel]);

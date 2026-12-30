@@ -17,6 +17,7 @@ import {
     startCrdtAutoSave,
 } from '#/modules/CrdtDocument/useCases';
 import { migrateAbsoluteMidiNotes, readLegacyChordTrackMigration } from '#/modules/MIDI/useCases';
+import { readCommittedLoopStation } from '#/utils/loopStationProjectData';
 
 import { projectOriginalMediaPort } from '../../ports/projectOriginalMediaPort';
 import {
@@ -212,6 +213,14 @@ async function persistDirectorySnapshot(
     return { status: 'persisted', durable };
 }
 
+function collectRootAudioBufferIds(root: { tracks?: unknown; loopStation?: unknown } | undefined): string[] {
+    const bufferIds = new Set(collectTrackStateAudioBufferIds(root?.tracks));
+    for (const slot of readCommittedLoopStation(root?.loopStation).slots) {
+        bufferIds.add(slot.audioBufferId);
+    }
+    return [...bufferIds];
+}
+
 async function runLegacyChordTrackMigration(
     rootDoc: { chordTrack?: unknown } | undefined,
     isCurrent: () => boolean
@@ -336,8 +345,8 @@ export async function loadProject({
 
     let directoryDurable = true;
     try {
-        const rootDoc = getCrdtDoc<{ chordTrack?: unknown; tracks?: unknown }>(DOC_PREFIX_ROOT);
-        const referencedBufferIds = collectTrackStateAudioBufferIds(rootDoc?.tracks);
+        const rootDoc = getCrdtDoc<{ chordTrack?: unknown; tracks?: unknown; loopStation?: unknown }>(DOC_PREFIX_ROOT);
+        const referencedBufferIds = collectRootAudioBufferIds(rootDoc);
         const preparedBuffers =
             preparedDirectoryAudio ??
             (await prepareStoredProjectAudio(directory, referencedBufferIds, isTransactionCurrent));

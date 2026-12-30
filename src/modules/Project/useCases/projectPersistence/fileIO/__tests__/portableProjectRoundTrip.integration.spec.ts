@@ -93,9 +93,15 @@ import {
     getCachedAudioBuffer,
 } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
-import { clearUndoHistory, executeAppAction, resetActionReplayAuthority } from '#/modules/Command/useCases';
+import { clearUndoHistory, executeAppAction, resetActionReplayAuthority, undo } from '#/modules/Command/useCases';
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
-import { registerCrdtStorageRuntime, removeCrdtDoc, resetCrdtProjectAuthority } from '#/modules/CrdtDocument/useCases';
+import {
+    captureProjectRootIdentity,
+    getCrdtDoc,
+    registerCrdtStorageRuntime,
+    removeCrdtDoc,
+    resetCrdtProjectAuthority,
+} from '#/modules/CrdtDocument/useCases';
 import { getTransportHandlers } from '#/modules/Transport/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -520,6 +526,58 @@ describe('portableProjectRoundTrip integration', () => {
         const inactiveFrozenAsset = manifest.assets.find((asset) => asset.bufferIds.includes('buf-frozen'));
         expect(activeFrozenAsset?.freezeProjectIds?.['buf-active-frozen']).toBe(createdAt);
         expect(inactiveFrozenAsset?.freezeProjectIds?.['buf-frozen']).toBe(createdAt);
+    });
+
+    it('preserves the open project and undo after invalid portable import, then accepts a valid retry', async () => {
+        await executeAppAction({
+            type: 'addTrack',
+            payload: { id: 'incoming-midi', name: 'Incoming MIDI', kind: 'midi', select: false },
+        });
+        const incomingProject = projectStore.value!;
+        await exportProjectFile();
+        expect(capturedFile.blob).not.toBeNull();
+        const validBundle = capturedFile.blob!;
+
+        await newProject('Outgoing Project');
+        await executeAppAction({
+            type: 'addTrack',
+            payload: { id: 'outgoing-midi', name: 'Outgoing MIDI', kind: 'midi', select: false },
+        });
+        const expectedOutgoingProject = {
+            projectId: projectStore.value!.projectId,
+            name: 'Outgoing Project',
+            initialized: true,
+            loading: false,
+        };
+        expect(projectStore.value).toMatchObject(expectedOutgoingProject);
+        const outgoingRoot = captureProjectRootIdentity();
+        const outgoingTrack = expect.objectContaining({ id: 'outgoing-midi', name: 'Outgoing MIDI', kind: 'midi' });
+        const readAuthorityTracks = () =>
+            getCrdtDoc<{ tracks: NonNullable<typeof trackStore.value> }>('root')?.tracks.tracks;
+        expect(expectedOutgoingProject.projectId).not.toBe(incomingProject.projectId);
+        capturedFile.blob = validBundle.slice(0, 4);
+        vi.mocked(notifyUser).mockClear();
+
+        await expect(pickAndImportProjectFile()).resolves.toBe(false);
+        expect(notifyUser).toHaveBeenCalledWith('Failed to read project file', 'error');
+        expect(projectStore.value).toMatchObject(expectedOutgoingProject);
+        expect(captureProjectRootIdentity()).toBe(outgoingRoot);
+        expect(readAuthorityTracks()).toContainEqual(outgoingTrack);
+        expect(trackStore.value?.tracks).toContainEqual(outgoingTrack);
+
+        await undo();
+        expect(readAuthorityTracks()).not.toContainEqual(outgoingTrack);
+        expect(trackStore.value?.tracks).not.toContainEqual(outgoingTrack);
+        expect(projectStore.value).toMatchObject(expectedOutgoingProject);
+        expect(captureProjectRootIdentity()).toBe(outgoingRoot);
+
+        capturedFile.blob = validBundle;
+        await expect(pickAndImportProjectFile()).resolves.toBe(true);
+        expect(projectStore.value).toMatchObject({ projectId: incomingProject.projectId, name: incomingProject.name });
+        expect(captureProjectRootIdentity()).not.toBe(outgoingRoot);
+        const incomingTrack = expect.objectContaining({ id: 'incoming-midi', name: 'Incoming MIDI', kind: 'midi' });
+        expect(readAuthorityTracks()).toContainEqual(incomingTrack);
+        expect(trackStore.value?.tracks).toContainEqual(incomingTrack);
     });
 
     it('exports and re-imports a freeze-only buffer named only by a top-level frozenBufferId', async () => {

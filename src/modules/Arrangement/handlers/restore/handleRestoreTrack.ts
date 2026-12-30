@@ -29,6 +29,7 @@ import { refreshToasterPadBindings } from '../../useCases/refreshToasterPadBindi
 import { restoreTrackMatchesState } from '../../useCases/restoreTrackMatchesState';
 import { setTrackState } from '../../useCases/setTrackState';
 import { applySoloLogic } from '../../useCases/toggleTrackState/applySoloLogic';
+import { trackLoopOwnership } from '../../useCases/trackLoopOwnership';
 import { getPlannedTrackState } from '../getPlannedTrackState';
 import { hasAnyProjectEntityIdCollision } from '../projectEntityIdCollision';
 import { collectPlannedRemainingTracks } from '../projectTrackThroughPriorBatchActions';
@@ -95,6 +96,15 @@ function appendRestoredVcaEffects(
     }
 }
 
+function stageCommittedLoopRestore(
+    committedLoopSlots: Extract<AppAction, { type: 'restoreTrack' }>['payload']['committedLoopSlots']
+): (() => void) | undefined {
+    if (committedLoopSlots === undefined || committedLoopSlots.length === 0) {
+        return undefined;
+    }
+    return trackLoopOwnership.read('restoreTrack').stageRestore(committedLoopSlots);
+}
+
 /**
  * Inverse-action handler for `removeTrack`. Replays snapshot data carried in the
  * action payload — does not compute state itself.
@@ -144,6 +154,8 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
             selectedTrackId,
         });
 
+        const finalizeLoopRestore = stageCommittedLoopRestore(alpha.payload.committedLoopSlots);
+
         restoreTrackSatellitesAndMidi(alpha.payload, restored.takeLanes);
 
         restoreTrackModulationReferences({
@@ -162,15 +174,17 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
                 if (undoEntryId !== undefined) {
                     forgetDiscardedPluginStates(undoEntryId);
                 }
-                const effects: Array<() => void | Promise<void>> = [
-                    () => {
-                        projectTrackToLiveStrip({
-                            trackId: alpha.payload.trackId,
-                            deferSidechainWiring: true,
-                            activateDormantExternalPlugins: true,
-                        });
-                    },
-                ];
+                const effects: Array<() => void | Promise<void>> = [];
+                if (finalizeLoopRestore) {
+                    effects.push(finalizeLoopRestore);
+                }
+                effects.push(() => {
+                    projectTrackToLiveStrip({
+                        trackId: alpha.payload.trackId,
+                        deferSidechainWiring: true,
+                        activateDormantExternalPlugins: true,
+                    });
+                });
                 if (trackKind === 'bus') {
                     effects.push(() => {
                         if (getTrackStrip(alpha.payload.trackId) !== undefined) {
@@ -201,15 +215,17 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
                     runtimeAuthority.guard(() => wireSidechainRoutes())();
                     return;
                 }
-                const effects: Array<() => void | Promise<void>> = [
-                    () => {
-                        projectTrackToLiveStrip({
-                            trackId: committedTrack.id,
-                            deferSidechainWiring: true,
-                            activateDormantExternalPlugins: true,
-                        });
-                    },
-                ];
+                const effects: Array<() => void | Promise<void>> = [];
+                if (finalizeLoopRestore) {
+                    effects.push(finalizeLoopRestore);
+                }
+                effects.push(() => {
+                    projectTrackToLiveStrip({
+                        trackId: committedTrack.id,
+                        deferSidechainWiring: true,
+                        activateDormantExternalPlugins: true,
+                    });
+                });
                 if (committedTrack.kind === 'bus') {
                     effects.push(() => {
                         if (getTrackStrip(committedTrack.id) !== undefined) {

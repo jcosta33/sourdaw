@@ -10,7 +10,12 @@ export function isDeviceEditorControlTarget(target: EventTarget | null): boolean
     ) {
         return false;
     }
-    if (target instanceof HTMLInputElement && !['range', 'checkbox', 'radio', 'button'].includes(target.type)) {
+    // A value field marks itself while nothing is being typed in it: Undo then belongs to the device.
+    if (
+        target instanceof HTMLInputElement &&
+        !target.hasAttribute('data-value-field') &&
+        !['range', 'checkbox', 'radio', 'button'].includes(target.type)
+    ) {
         return false;
     }
     const surface = target.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]');
