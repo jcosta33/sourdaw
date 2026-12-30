@@ -65,7 +65,7 @@ function copiedLaneObjectId(trackId: string): string {
     const lane = rawCopiedLane(trackId);
     const id = lane && getObjectId(lane);
     if (typeof id !== 'string') {
-        throw new Error('Expected the raw copied lane identity.');
+        throw new TypeError('Expected the raw copied lane identity.');
     }
     return id;
 }

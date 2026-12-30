@@ -60,9 +60,7 @@ describe('Gain Write recording authority across lane and manual-edit boundaries'
                         type: 'setAutomationMode',
                         payload: { trackId: 'track', mode: 'read' },
                     });
-                    replacement = structuredClone(
-                        automationStore.value?.lanes.find((lane) => lane.id === 'gain-ride')
-                    );
+                    replacement = structuredClone(automationStore.value?.lanes.find((lane) => lane.id === 'gain-ride'));
                     const raw = getCrdtDoc<{ automation: AutomationStoreState }>('root');
                     const lane = raw?.automation.lanes.find((candidate) => candidate.id === 'gain-ride');
                     if (lane) {
