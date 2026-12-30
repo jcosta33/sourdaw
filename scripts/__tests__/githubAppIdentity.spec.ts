@@ -1721,6 +1721,22 @@ describe('trusted import closure', () => {
             );
         });
     });
+
+    it('compares the whole closure against an explicit revision when given one', () => {
+        withScratch('sourdaw-closure-revision-', (root) => {
+            const entry = importClosureRepository(root);
+            const pinned = fixtureGit(root, ['rev-parse', 'HEAD']);
+            writeFileSync(join(root, 'scripts', 'b.ts'), 'export const b = 2;\n');
+            fixtureGit(root, ['add', 'scripts/b.ts']);
+            fixtureGit(root, ['commit', '-q', '-m', 'chore: move closure']);
+            fixtureGit(root, ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
+
+            expect(() => assertTrustedImportClosure(entry, root, snapshotImportSpecifiers)).not.toThrow();
+            expect(() => assertTrustedImportClosure(entry, root, snapshotImportSpecifiers, undefined, pinned)).toThrow(
+                `scripts/b.ts does not match ${pinned}; refusing to run a mutated copy`
+            );
+        });
+    });
 });
 
 const STERILE_ENVS = [

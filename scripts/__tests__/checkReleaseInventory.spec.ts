@@ -2943,8 +2943,8 @@ describe('release inventory', () => {
     // edits; it used to sit inside this boundary's tracked set, so an
     // unrelated bootstrap.ts edit moved the Grand Boule digest. Deleting the
     // `src/app/composeGrandBoule.ts` entries from GRAND_BOULE_RELEASE_REGISTRY's
-    // `grand-boule-project-state` boundary (scripts/release-inventory/grand-boule-release.ts) turns
-    // this red: bootstrap.ts would move the digest again, and composeGrandBoule.ts would not.
+    // `grand-boule-project-state` boundary turns this red: bootstrap.ts would
+    // move the digest again, and composeGrandBoule.ts would not.
     it('tracks composeGrandBoule.ts in project-state and leaves bootstrap.ts untracked (#3089)', () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-grand-boule-compose-boundary-'));
         writeGrandBouleReleaseFixture(root);
@@ -2961,7 +2961,7 @@ describe('release inventory', () => {
     // distributes, so editing one must leave the released provenance alone.
     // Deleting the `:(exclude,glob)src/modules/GrandBoule/**/__tests__/**`
     // pathspec from GRAND_BOULE_RELEASE_REGISTRY's `grand-boule-project-state`
-    // boundary (scripts/release-inventory/grand-boule-release.ts) turns this red.
+    // boundary turns this red.
     it('keeps a Grand Boule module spec out of the project-state tracked set (#2931)', () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-grand-boule-spec-exclusion-'));
         writeGrandBouleReleaseFixture(root);
@@ -2977,8 +2977,8 @@ describe('release inventory', () => {
 
     // #2931: the module AGENTS.md is agent guidance, not a distributed artifact.
     // Deleting the `:(exclude)src/modules/GrandBoule/AGENTS.md` pathspec from
-    // GRAND_BOULE_RELEASE_REGISTRY's `grand-boule-project-state` boundary
-    // (scripts/release-inventory/grand-boule-release.ts) turns this red.
+    // GRAND_BOULE_RELEASE_REGISTRY's `grand-boule-project-state` boundary turns
+    // this red.
     it('keeps the Grand Boule module AGENTS.md out of the project-state tracked set (#2931)', () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-grand-boule-agents-exclusion-'));
         writeGrandBouleReleaseFixture(root);
@@ -2995,7 +2995,7 @@ describe('release inventory', () => {
     // #2931: narrowing the boundary must not stop it binding the sources the
     // surface does distribute. Widening the exclusions past specs and the module
     // AGENTS.md in GRAND_BOULE_RELEASE_REGISTRY's `grand-boule-project-state`
-    // boundary (scripts/release-inventory/grand-boule-release.ts) turns this red.
+    // boundary turns this red.
     it('tracks a distributed Grand Boule source in project-state only (#2931)', () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-grand-boule-distributed-source-'));
         writeGrandBouleReleaseFixture(root);
@@ -4252,8 +4252,7 @@ describe('release inventory', () => {
             // A single stale label names exactly that boundary, its recorded and
             // current entries, its tracked-set pathspecs, and the remedy — not a
             // bare "digests does not match" with no boundary to fix. Deleting the
-            // per-label formatting in `formatDigestsMismatch` (scripts/release-inventory/surfaces.ts)
-            // turns this red.
+            // per-label formatting in `formatDigestsMismatch` turns this red.
             const realProjectStateEntry = findDigestByLabel(current.digests, 'grand-boule-project-state');
             const staleProjectStateEntry = `tracked-set-sha256:${'0'.repeat(64)}:grand-boule-project-state`;
             const projectStateBoundary = GRAND_BOULE_RELEASE_REGISTRY.boundaries.find(

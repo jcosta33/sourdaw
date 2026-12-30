@@ -1,6 +1,6 @@
 /**
- * Public facade for the delivery-script contract. Owners live under `scripts/pr-contract/`; every
- * exported name is explicit here so consumers keep one import path and no public name is implicit.
+ * Public facade for the delivery-script contract. Owners live in dedicated modules; every exported
+ * name is explicit here so consumers keep one import path and no public name is implicit.
  */
 export {
     GUARD_FAILURES_DIR,

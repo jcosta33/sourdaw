@@ -1,7 +1,6 @@
 /**
- * Public facade for GitHub App identity and authenticated command helpers. Owners live under
- * `scripts/github-app/`; the JSON/GraphQL parsers and trusted-import closure check stay in this
- * entry.
+ * Public facade for GitHub App identity and authenticated command helpers. Owners live in dedicated
+ * modules; the JSON/GraphQL parsers and trusted-import closure check stay in this entry.
  */
 import { readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
@@ -121,17 +120,18 @@ export type ImportSpecifierScanner = (source: string) => readonly string[];
 
 /**
  * Asserts that the entry and every module it reaches through relative imports, walked from the
- * working tree, are byte-identical to their `origin/main` blobs. Paths are taken relative to the
- * directory above the entry's own, where every executable script lives. Every relative import joins
- * the walked set, so none can escape the check; one resolving outside the repository has no blob and
- * refuses. The scanner is injected because the syntax-walking one lives in the launcher, which this
- * module must not import.
+ * working tree, are byte-identical to their blobs at the selected revision (default `origin/main`).
+ * Paths are taken relative to the directory above the entry's own, where every executable script
+ * lives. Every relative import joins the walked set, so none can escape the check; one resolving
+ * outside the repository has no blob and refuses. The scanner is injected because the syntax-walking
+ * one lives in the launcher, which this module must not import.
  */
 export function assertTrustedImportClosure(
     executingFile: string,
     cwd: string,
     scanImportSpecifiers: ImportSpecifierScanner,
-    readFile: (path: string) => string = (path) => readFileSync(path, 'utf8')
+    readFile: (path: string) => string = (path) => readFileSync(path, 'utf8'),
+    revision: string = 'origin/main'
 ): void {
     const repositoryRoot = dirname(dirname(executingFile));
     const sources = new Map<string, string>();
@@ -150,7 +150,7 @@ export function assertTrustedImportClosure(
         }
     }
     for (const [path, source] of sources) {
-        assertTrustedExecutingBlob(path, path, originMainBlob(path, cwd), source);
+        assertTrustedExecutingBlob(path, path, originMainBlob(path, cwd, undefined, 'git', revision), source, revision);
     }
 }
 

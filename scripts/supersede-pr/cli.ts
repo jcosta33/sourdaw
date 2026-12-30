@@ -4,6 +4,7 @@ import {
     AUTHOR_BOT_NODE_ID,
     assertRequiredRepository,
     assertTrustedExecutingBlob,
+    assertTrustedImportClosure,
     authenticateRole,
     isAuthorBotNodeId,
     originMainBlob,
@@ -13,6 +14,7 @@ import {
 import { fail, TRUSTED_PRIMARY_ROOT_ENV, TRUSTED_ORIGIN_COMMIT_ENV } from '../prContract.ts';
 import { shellPort } from '../supersedePullRequestGh.ts';
 import { parseSupersedeInvocationArgs, type SupersedePullRequestArgs } from '../supersedeStaleLineageRecovery.ts';
+import { snapshotImportSpecifiers } from '../trusted-github/import-scan.ts';
 
 import { readFindingLineageFile } from './lineage.ts';
 import { serializedSupersedePullRequest } from './operation.ts';
@@ -45,7 +47,8 @@ async function runParentCompletionInspection(
     if (source === undefined) {
         fail('parent inspection source is unavailable');
     }
-    assertTrustedExecutingBlob('scripts/supersedePullRequest.ts', rootEntryPath, source);
+    assertTrustedExecutingBlob('scripts/supersedePullRequest.ts', rootEntryPath, source, undefined, sourceCommit);
+    assertTrustedImportClosure(rootEntryPath, primaryRoot, snapshotImportSpecifiers, undefined, sourceCommit);
     const auth = await authenticateRole({ primaryRoot, role: 'author' });
     try {
         if (!isAuthorBotNodeId(auth.minted.actorNodeId)) {
@@ -90,6 +93,7 @@ export async function runSupersedePullRequestCliAtEntry(args: string[], rootEntr
         rootEntryPath,
         originMainBlob('scripts/supersedePullRequest.ts', cwd)
     );
+    assertTrustedImportClosure(rootEntryPath, cwd, snapshotImportSpecifiers);
     const primaryRoot = resolvePrimaryRoot();
     const auth = await authenticateRole({ primaryRoot, role: 'author' });
     try {

@@ -21,12 +21,13 @@ export function assertTrustedExecutingBlob(
     repoRelativePath: string,
     executingFile: string,
     originBlob: string | undefined,
-    executingSource: string = readFileSync(executingFile, 'utf8')
+    executingSource: string = readFileSync(executingFile, 'utf8'),
+    revision: string = 'origin/main'
 ): void {
     if (originBlob === undefined) {
-        fail(`${repoRelativePath} has no blob on origin/main; refusing to run an unverifiable copy`);
+        fail(`${repoRelativePath} has no blob on ${revision}; refusing to run an unverifiable copy`);
     }
     if (originBlob !== executingSource) {
-        fail(`${repoRelativePath} does not match origin/main; refusing to run a mutated copy`);
+        fail(`${repoRelativePath} does not match ${revision}; refusing to run a mutated copy`);
     }
 }

@@ -143,9 +143,8 @@ const ENTITLEMENTS_PATTERN = /^build\/entitlements[^/]*\.plist$/u;
  * justification is set membership, not per-file execution: the declared closure is a deliberate
  * superset of what a command executes (type-only edges included), and the loader is declared though
  * it never mints a role identity. Listed explicitly rather than by prefix — most of `scripts/` is
- * unprivileged tooling — and a spec pins this list to the closure union in
- * `command-closures.ts`, so adding a file to a closure without listing it here reddens
- * that spec.
+ * unprivileged tooling — and a spec pins this list to the closure union in the trusted
+ * command-closure manifest, so adding a file to a closure without listing it here reddens that spec.
  */
 export const GOVERNANCE_TRANSITION_PATHS = [
     'scripts/acceptReview.ts',

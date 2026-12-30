@@ -1,4 +1,4 @@
-/** Shared failure and trusted-launcher environment contract for the `pr-contract` owners. */
+/** Shared failure and trusted-launcher environment contract for the delivery-script contract owners. */
 export function fail(message: string): never {
     throw new Error(message);
 }
@@ -6,8 +6,8 @@ export function fail(message: string): never {
 /**
  * Environment names the trusted launcher hands each runner. Pinned command scripts share these
  * spellings through this leaf; they cannot live in the self-contained, primary-resident
- * `trustedGithubWriteBootstrap.ts` entry because pinned snapshot scripts may not import that entry.
- * The snapshot runner/launcher boundary keeps its own copies.
+ * trusted write bootstrap entry because pinned snapshot scripts may not import that entry. The
+ * snapshot runner/launcher boundary keeps its own copies.
  */
 export const TRUSTED_PRIMARY_ROOT_ENV = 'SOURDAW_TRUSTED_PRIMARY_ROOT';
 export const TRUSTED_COMMON_DIR_ENV = 'SOURDAW_TRUSTED_COMMON_DIR';
