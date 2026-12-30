@@ -17,6 +17,8 @@ mod descriptor;
 mod factory;
 #[cfg(target_os = "linux")]
 mod gui;
+#[cfg(target_os = "linux")]
+mod gesture;
 mod instance;
 mod params;
 mod plugin;

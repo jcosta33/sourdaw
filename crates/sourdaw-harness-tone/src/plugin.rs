@@ -87,8 +87,10 @@ pub(crate) unsafe extern "C" fn destroy(plugin: *const clap_plugin) {
     if plugin.is_null() {
         return;
     }
-    // SAFETY: `plugin` is non-null (checked above) and, per this function's
-    // `# Safety` contract, a live `clap_plugin` from `factory::create_plugin`.
+    #[cfg(target_os = "linux")]
+    // SAFETY: destruction has exclusive access to this live instance.
+    unsafe { crate::gesture::close(plugin, true) };
+    // SAFETY: the non-null plugin is live until this unique destruction completes.
     let data = unsafe { (*plugin).plugin_data };
     if !data.is_null() {
         // SAFETY: a non-null `plugin_data` is the pointer
@@ -193,6 +195,12 @@ pub(crate) unsafe extern "C" fn get_extension(
     if id == CLAP_EXT_GUI {
         return &raw const GUI as *const c_void;
     }
+    #[cfg(target_os = "linux")]
+    {
+        // SAFETY: extension queries carry a live plugin instance.
+        unsafe { crate::gesture::extension(plugin, id) }
+    }
+    #[cfg(not(target_os = "linux"))]
     ptr::null()
 }
 
@@ -224,6 +232,11 @@ pub(crate) unsafe extern "C" fn process(
     // SAFETY: this function's `# Safety` contract guarantees `in_events`
     // satisfies `apply_parameter_events`'s requirement.
     unsafe { apply_parameter_events(tone, process_ref.in_events) };
+    #[cfg(target_os = "linux")]
+    if let Some(gesture) = &instance.gesture {
+        // SAFETY: the host provides the output list for this process call.
+        unsafe { gesture.drain(tone, process_ref.out_events) };
+    }
     // SAFETY: this function's `# Safety` contract guarantees the buffers
     // satisfy `render_block`'s requirement.
     unsafe { render_block(tone, process_ref) };
