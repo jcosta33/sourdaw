@@ -15,7 +15,7 @@ import { type SampleRecord, isBrowserDecodeRisky } from '../../models/LibraryTyp
 import { sampleKeyLabel } from '../../models/SampleKeyLabel';
 import { formatSampleLength } from '../../models/SamplePlayerText';
 import { fitsSong, type SampleSongFit } from '../../models/SampleSongFit';
-import { useFirstVisible, type VisibleRequest } from '../hooks/useFirstVisible';
+import { useVisibleRequest, type VisibleRequest } from '../hooks/useVisibleRequest';
 
 import { SampleWaveform } from './SampleWaveform';
 import { sourceBpmMessage, type SourceBpmStatus } from './sourceBpmStatus';
@@ -33,7 +33,7 @@ type SampleRowProps = {
     songFit: SampleSongFit;
     /** `expected` holds room for them. Without either the name is drawn alone, in the middle. */
     peaks?: readonly number[] | 'expected';
-    /** Asks for the peaks once the row is seen. */
+    /** Asks for the peaks while the row is in view. */
     peaksRequest?: VisibleRequest;
     isPlaying: boolean;
     /** The player under the list shows this sample's figures. */
@@ -337,7 +337,7 @@ type SampleRowNameProps = {
 };
 
 function SampleRowName({ name, peaks, peaksRequest, playing }: SampleRowNameProps): ReactElement {
-    const ref = useFirstVisible<HTMLSpanElement>(peaksRequest);
+    const ref = useVisibleRequest<HTMLSpanElement>(peaksRequest);
     return (
         <span ref={ref} className="mr-1 min-w-0 flex-1">
             <span className="block truncate text-xs text-foreground">{name}</span>

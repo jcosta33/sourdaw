@@ -53,9 +53,6 @@ async function drawFileWaveform(sample: SampleRecord, claim: SampleWaveform): Pr
 }
 
 async function drawWaveform(sample: SampleRecord, claim: SampleWaveform): Promise<void> {
-    if (!isClaimed(sample.id, claim)) {
-        return;
-    }
     if (sample.libraryRootId === FACTORY_LIBRARY_ROOT_ID) {
         settleClaim(sample.id, claim, await readFactorySamplePeaks(sample.id));
         return;
@@ -76,15 +73,21 @@ export async function requestSampleWaveform(sample: SampleRecord): Promise<void>
     if (waveformStore.value?.bySampleId.get(sample.id)?.version === version) {
         return;
     }
-    const claim: SampleWaveform = { libraryRootId: sample.libraryRootId, version, status: 'pending' };
-    setSampleWaveform(sample.id, claim);
+    const queued: SampleWaveform = { libraryRootId: sample.libraryRootId, version, status: 'queued' };
+    setSampleWaveform(sample.id, queued);
 
     await runInPeaksQueue(async () => {
+        // Withdrawn or forgotten while it waited, so the slot goes straight to the next one.
+        if (!isClaimed(sample.id, queued)) {
+            return;
+        }
+        const reading: SampleWaveform = { libraryRootId: sample.libraryRootId, version, status: 'reading' };
+        setSampleWaveform(sample.id, reading);
         try {
-            await drawWaveform(sample, claim);
+            await drawWaveform(sample, reading);
         } catch (error) {
             logger.warn('[libraryWaveforms] A sample has no waveform', { sampleId: sample.id, error });
-            settleClaim(sample.id, claim, undefined);
+            settleClaim(sample.id, reading, undefined);
         }
     });
 }

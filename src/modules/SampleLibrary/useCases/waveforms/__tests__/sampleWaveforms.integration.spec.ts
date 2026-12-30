@@ -15,10 +15,11 @@ import { ROW_PEAK_COUNT } from '../../../models/SamplePeaks';
 import { readStoredPeaks } from '../../../repositories/libraryPeaks/readStoredPeaks';
 import { defaultLibraryState, libraryStore } from '../../../stores/libraryStore';
 import { type SampleWaveform, waveformStore } from '../../../stores/waveformStore';
+import { forgetFactoryWaveforms } from '../forgetFactoryWaveforms';
 import { forgetLibraryRootWaveforms } from '../forgetLibraryRootWaveforms';
-import { forgetFactoryWaveforms } from '../readFactorySamplePeaks';
 import { requestSampleWaveform } from '../requestSampleWaveform';
 import { scanAndRetakeWaveforms } from '../scanAndRetakeWaveforms';
+import { withdrawSampleWaveformRequest } from '../withdrawSampleWaveformRequest';
 
 const engine = vi.hoisted(() => ({
     getCachedAudioBuffer: vi.fn<(input: { bufferId: string }) => unknown>(),
@@ -198,6 +199,29 @@ describe('requestSampleWaveform', () => {
         expect(peaksOf('three')).toHaveLength(ROW_PEAK_COUNT);
     });
 
+    it('takes back a request still waiting its turn, and leaves one already being read', async () => {
+        const pending: PromiseWithResolvers<DecodedSound>[] = [];
+        decode.mockImplementation(() => {
+            const decoding = Promise.withResolvers<DecodedSound>();
+            pending.push(decoding);
+            return decoding.promise;
+        });
+        const requests = ['one', 'two', 'three'].map((id) => requestSampleWaveform(createSample(id)));
+        await vi.waitFor(() => expect(decode).toHaveBeenCalledTimes(2));
+        expect(statusOf('three')).toBe('queued');
+
+        withdrawSampleWaveformRequest('three');
+        withdrawSampleWaveformRequest('one');
+        expect(statusOf('three')).toBeUndefined();
+        expect(statusOf('one')).toBe('reading');
+
+        for (const decoding of pending) {
+            decoding.resolve(createSound(0.5));
+        }
+        await Promise.all(requests);
+        expect(decode).toHaveBeenCalledTimes(2);
+    });
+
     it('leaves a sample that cannot be decoded without a waveform and does not try it again', async () => {
         decode.mockRejectedValue(new Error('unknown format'));
 
@@ -279,8 +303,45 @@ describe('scanAndRetakeWaveforms', () => {
         libraryStore.set({ ...defaultLibraryState, roots: [createRoot('root-a')], samples });
     }
 
+    const unprovenSample = (): SampleRecord => ({
+        ...createSample('one'),
+        sync: { exists: true, status: 'indexed' },
+    });
+
+    it('lets no unproven request still being read store peaks during the scan', async () => {
+        const sample = unprovenSample();
+        seedSamples([sample]);
+        const decoding = Promise.withResolvers<DecodedSound>();
+        decode.mockReturnValue(decoding.promise);
+        const request = requestSampleWaveform(sample);
+        await vi.waitFor(() => expect(decode).toHaveBeenCalled());
+
+        await scanAndRetakeWaveforms('root-a', async () => {
+            decoding.resolve(createSound(0.5));
+            await request;
+        });
+
+        await expect(readStoredPeaks('one')).resolves.toBeUndefined();
+    });
+
+    it('retries a request that is still unanswered when the scan ends', async () => {
+        const sample = createSample('one');
+        seedSamples([sample]);
+        const decoding = Promise.withResolvers<DecodedSound>();
+        decode.mockReturnValue(decoding.promise);
+        const request = requestSampleWaveform(sample);
+        await vi.waitFor(() => expect(decode).toHaveBeenCalled());
+
+        await scanAndRetakeWaveforms('root-a', scan);
+        expect(statusOf('one')).toBeUndefined();
+
+        decoding.resolve(createSound(0.5));
+        await request;
+        expect(statusOf('one')).toBeUndefined();
+    });
+
     it('retakes a sample whose record cannot prove its file is unchanged', async () => {
-        const sample: SampleRecord = { ...createSample('one'), sync: { exists: true, status: 'indexed' } };
+        const sample = unprovenSample();
         seedSamples([sample]);
         await requestSampleWaveform(sample);
         decode.mockImplementation(() => Promise.resolve(createSound(0.25)));

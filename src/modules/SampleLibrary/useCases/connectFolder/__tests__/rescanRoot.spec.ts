@@ -28,7 +28,7 @@ vi.mock('../../../stores/libraryStore', () => ({
 vi.mock('../../factoryLibrary/rescanFactoryLibrary', () => ({
     rescanFactoryLibrary: mocks.rescanFactoryLibrary,
 }));
-vi.mock('../../waveforms/readFactorySamplePeaks', () => ({
+vi.mock('../../waveforms/forgetFactoryWaveforms', () => ({
     forgetFactoryWaveforms: mocks.forgetFactoryWaveforms,
 }));
 vi.mock('../../waveforms/scanAndRetakeWaveforms', () => ({

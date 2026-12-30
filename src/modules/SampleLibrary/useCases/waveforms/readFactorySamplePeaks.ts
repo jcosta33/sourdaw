@@ -4,18 +4,17 @@ import { readBufferChannels } from '#/utils/sampleOutline';
 
 import { ROW_PEAK_COUNT, readSampleFileVersion } from '../../models/SamplePeaks';
 import { reduceSamplePeaks } from '../../repositories/libraryPeaks/reduceSamplePeaks';
+import {
+    type FactoryPackPeaks,
+    countFactoryPackDrops,
+    holdFactoryPackPeaks,
+    readFactoryPackPeaks,
+} from '../../stores/factoryPackPeaks';
 import { libraryStore } from '../../stores/libraryStore';
-import { type SampleWaveform, removeRootWaveforms, setSampleWaveforms } from '../../stores/waveformStore';
-
-type PackPeaks = ReadonlyMap<string, number[] | undefined>;
-
-// One render serves every factory row, and only its peaks are kept. A failed one stays failed, so a row does
-// not start another; a rescan of the pack forgets it.
-let packPeaks: Promise<PackPeaks> | undefined;
-let rescans = 0;
+import { type SampleWaveform, setSampleWaveforms } from '../../stores/waveformStore';
 
 /** Draws every factory row the render answers for, leaving those whose own buffer is resident to it. */
-function publishPackPeaks(peaks: PackPeaks): void {
+function publishPackPeaks(peaks: FactoryPackPeaks): void {
     const drawn: [string, SampleWaveform][] = [];
     for (const record of libraryStore.value?.samples ?? []) {
         const found = peaks.get(record.id);
@@ -29,25 +28,18 @@ function publishPackPeaks(peaks: PackPeaks): void {
     setSampleWaveforms(drawn);
 }
 
-async function takePackPeaks(): Promise<PackPeaks> {
-    const rescansBefore = rescans;
+async function takePackPeaks(): Promise<FactoryPackPeaks> {
+    const dropsBefore = countFactoryPackDrops();
     const samples = await renderFactorySamples(getAudioContext());
     // Rendered for this call alone, so the audio is handed to the worker as it is.
     const sounds = samples.map((sample) => readBufferChannels(sample.buffer));
     const reduced = await reduceSamplePeaks({ sounds, count: ROW_PEAK_COUNT });
 
     const peaks = new Map(samples.map((sample, index) => [sample.id, reduced[index]]));
-    if (rescans === rescansBefore) {
+    if (countFactoryPackDrops() === dropsBefore) {
         publishPackPeaks(peaks);
     }
     return peaks;
-}
-
-/** Drops the render and every factory row's waveform, so the rows take them from the rescanned pack. */
-export function forgetFactoryWaveforms(): void {
-    rescans += 1;
-    packPeaks = undefined;
-    removeRootWaveforms(FACTORY_LIBRARY_ROOT_ID);
 }
 
 /**
@@ -62,6 +54,13 @@ export async function readFactorySamplePeaks(sampleId: string): Promise<number[]
         const [peaks] = await reduceSamplePeaks({ sounds: [copies], count: ROW_PEAK_COUNT });
         return peaks;
     }
-    packPeaks ??= takePackPeaks();
-    return (await packPeaks).get(sampleId);
+
+    // One render serves every factory row, and only its peaks are kept. A failed one stays held, so a row does
+    // not start another; a rescan of the pack drops it.
+    let render = readFactoryPackPeaks();
+    if (!render) {
+        render = takePackPeaks();
+        holdFactoryPackPeaks(render);
+    }
+    return (await render).get(sampleId);
 }

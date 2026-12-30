@@ -60,9 +60,10 @@ export function createFolderHandle(files: ReadonlyMap<string, File>): FileSystem
 
 type VisibilityCallback = (entries: { isIntersecting: boolean }[]) => void;
 
-/** Nothing is in view until the test says so. */
+/** Nothing is in view until the test says so. A new observer is told where things stand, as a real one is. */
 export function installVisibility(): { show: (isIntersecting: boolean) => void } {
     const watching = new Set<VisibilityCallback>();
+    let isInView = false;
     vi.stubGlobal(
         'IntersectionObserver',
         class {
@@ -74,6 +75,11 @@ export function installVisibility(): { show: (isIntersecting: boolean) => void }
 
             observe(): void {
                 watching.add(this.callback);
+                queueMicrotask(() => {
+                    if (watching.has(this.callback)) {
+                        this.callback([{ isIntersecting: isInView }]);
+                    }
+                });
             }
 
             disconnect(): void {
@@ -83,6 +89,7 @@ export function installVisibility(): { show: (isIntersecting: boolean) => void }
     );
     return {
         show: (isIntersecting) => {
+            isInView = isIntersecting;
             for (const callback of watching) {
                 callback([{ isIntersecting }]);
             }

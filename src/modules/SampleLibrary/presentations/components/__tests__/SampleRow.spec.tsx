@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { afterEach, describe, it, expect, vi } from 'vitest';
 
 import { installVisibility } from '../../../__tests__/waveformPlatform';
@@ -65,6 +65,7 @@ describe('SampleRow', () => {
 describe('SampleRow — waveform under the name', () => {
     afterEach(() => {
         vi.unstubAllGlobals();
+        vi.clearAllMocks();
     });
 
     function nameColumn(): HTMLElement | null {
@@ -104,19 +105,37 @@ describe('SampleRow — waveform under the name', () => {
         expect(screen.getByRole('option')).toHaveClass('h-11');
     });
 
-    it('asks for the peaks only once the row is seen, and only once', () => {
+    const ask = vi.fn<() => void>();
+    const withdraw = vi.fn<() => void>();
+
+    function requestingRow(isAsked: boolean) {
+        const peaksRequest = { key: 's1', isAsked, ask, withdraw };
+        return <SampleRow sample={createSample()} isPlaying={false} {...baseProps} peaksRequest={peaksRequest} />;
+    }
+
+    it('asks for the peaks while the row is in view, and withdraws once it leaves', () => {
         const visibility = installVisibility();
-        const run = vi.fn();
-        render(
-            <SampleRow sample={createSample()} isPlaying={false} {...baseProps} peaksRequest={{ key: 's1', run }} />
-        );
+        render(requestingRow(false));
+        expect(ask).not.toHaveBeenCalled();
+
+        visibility.show(true);
+        expect(ask).toHaveBeenCalledTimes(1);
+        expect(withdraw).not.toHaveBeenCalled();
 
         visibility.show(false);
-        expect(run).not.toHaveBeenCalled();
+        expect(withdraw).toHaveBeenCalledTimes(1);
+    });
 
+    it('asks again for a row still in view when its request is taken back', async () => {
+        const visibility = installVisibility();
+        const { rerender } = render(requestingRow(false));
         visibility.show(true);
-        visibility.show(true);
-        expect(run).toHaveBeenCalledTimes(1);
+        rerender(requestingRow(true));
+        ask.mockClear();
+
+        rerender(requestingRow(false));
+
+        await waitFor(() => expect(ask).toHaveBeenCalled());
     });
 });
 

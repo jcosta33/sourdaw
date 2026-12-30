@@ -4,7 +4,7 @@ import { FACTORY_LIBRARY_ROOT_ID } from '#/modules/FactorySynthesis/useCases';
 
 import { libraryStore, updateLibraryRootStatus } from '../../stores/libraryStore';
 import { rescanFactoryLibrary } from '../factoryLibrary/rescanFactoryLibrary';
-import { forgetFactoryWaveforms } from '../waveforms/readFactorySamplePeaks';
+import { forgetFactoryWaveforms } from '../waveforms/forgetFactoryWaveforms';
 import { scanAndRetakeWaveforms } from '../waveforms/scanAndRetakeWaveforms';
 
 import { scanBrowserDirectory } from './scanBrowserDirectory';
