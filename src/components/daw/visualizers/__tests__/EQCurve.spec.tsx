@@ -97,11 +97,7 @@ describe('EQCurve', () => {
         { width: 220, midGain: 0 },
         { width: 220, midGain: -12 },
         { width: 220, midGain: 0, lowFreq: 30 },
-    ])('keeps the curve whole over the zero reference at $width px and $midGain dB', ({
-        width,
-        midGain,
-        lowFreq = 120,
-    }) => {
+    ])('keeps the curve whole at $width px and $midGain dB', ({ width, midGain, lowFreq = 120 }) => {
         applyTokens(LIGHT_THEME_TOKENS);
 
         const ctx = document.createElement('canvas').getContext('2d')!;
