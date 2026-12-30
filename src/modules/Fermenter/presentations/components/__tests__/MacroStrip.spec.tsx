@@ -4,6 +4,9 @@ import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { MACRO_LABELS } from '../../../models/FermenterPatch';
 import { MacroStrip } from '../MacroStrip';
 
+/** Which macro's moves show; these cases only turn knobs. */
+const CHOICE = { chosen: 0, onChoose: () => undefined };
+
 function stubScrollIntoView() {
     const descriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
     const scrolled: Array<{ element: HTMLElement; options: unknown }> = [];
@@ -37,7 +40,7 @@ describe('MacroStrip', () => {
     });
 
     it('renders one labeled knob per macro (eight total)', () => {
-        render(<MacroStrip values={[0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8]} onChange={vi.fn()} />);
+        render(<MacroStrip {...CHOICE} values={[0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8]} onChange={vi.fn()} />);
         for (const label of MACRO_LABELS) {
             expect(screen.getByText(label)).toBeInTheDocument();
         }
@@ -45,7 +48,7 @@ describe('MacroStrip', () => {
 
     it('routes the first macro knob change to onChange(0, value)', () => {
         const onChange = vi.fn();
-        render(<MacroStrip values={[0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]} onChange={onChange} />);
+        render(<MacroStrip {...CHOICE} values={[0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]} onChange={onChange} />);
         const firstSlider = screen.getAllByRole('slider')[0]!;
         firstSlider.focus();
         fireEvent.keyDown(firstSlider, { key: 'ArrowUp' });
@@ -54,7 +57,7 @@ describe('MacroStrip', () => {
 
     it('routes the fourth macro knob change to onChange(3, value)', () => {
         const onChange = vi.fn();
-        render(<MacroStrip values={[0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]} onChange={onChange} />);
+        render(<MacroStrip {...CHOICE} values={[0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]} onChange={onChange} />);
         const fourthSlider = screen.getAllByRole('slider')[3]!;
         fourthSlider.focus();
         fireEvent.keyDown(fourthSlider, { key: 'ArrowUp' });
@@ -63,17 +66,15 @@ describe('MacroStrip', () => {
 
     it('falls back to 0.5 for any macro without an explicit value', () => {
         // Only provide the first value; the rest must default to 0.5.
-        render(<MacroStrip values={[0.2]} onChange={vi.fn()} />);
+        render(<MacroStrip {...CHOICE} values={[0.2]} onChange={vi.fn()} />);
         const sliders = screen.getAllByRole('slider');
         // Slider 1 (Motion, index 1) has no value → 0.5.
         expect(sliders[1]!.getAttribute('aria-valuenow')).toBe('0.5');
     });
 
-    it('renders all eight macro knobs and routes correctly in compact mode', () => {
+    it('renders all eight macro knobs and routes the last one', () => {
         const onChange = vi.fn();
-        // compact only changes presentation (size + grid layout); routing is
-        // identical. Verify behaviour rather than CSS.
-        render(<MacroStrip values={[0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]} onChange={onChange} compact />);
+        render(<MacroStrip {...CHOICE} values={[0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]} onChange={onChange} />);
         expect(screen.getAllByRole('slider')).toHaveLength(8);
         const lastSlider = screen.getAllByRole('slider')[7]!;
         lastSlider.focus();
@@ -85,7 +86,7 @@ describe('MacroStrip', () => {
         const { scrolled, restore } = stubScrollIntoView();
 
         try {
-            render(<MacroStrip values={[0.5, 0.25, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]} onChange={vi.fn()} compact />);
+            render(<MacroStrip {...CHOICE} values={[0.5, 0.25, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]} onChange={vi.fn()} />);
             const slider = screen.getByRole('slider', { name: 'Motion' });
             slider.focus();
 
@@ -107,9 +108,9 @@ describe('MacroStrip', () => {
         try {
             const { rerender } = render(
                 <MacroStrip
+                    {...CHOICE}
                     values={[0.5, 0.25, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]}
                     onChange={vi.fn()}
-                    compact
                     revealKey={false}
                 />
             );
@@ -119,7 +120,12 @@ describe('MacroStrip', () => {
             scrolled.length = 0;
 
             rerender(
-                <MacroStrip values={[0.5, 0.25, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]} onChange={vi.fn()} compact revealKey />
+                <MacroStrip
+                    {...CHOICE}
+                    values={[0.5, 0.25, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]}
+                    onChange={vi.fn()}
+                    revealKey
+                />
             );
 
             expect(scrolled).toHaveLength(1);
@@ -144,9 +150,9 @@ describe('MacroStrip', () => {
                         <button type="button">Outside</button>
                     </div>
                     <MacroStrip
+                        {...CHOICE}
                         values={[0.5, 0.25, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]}
                         onChange={vi.fn()}
-                        compact
                         revealKey={false}
                     />
                 </>
@@ -161,9 +167,9 @@ describe('MacroStrip', () => {
                         <button type="button">Outside</button>
                     </div>
                     <MacroStrip
+                        {...CHOICE}
                         values={[0.5, 0.25, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]}
                         onChange={vi.fn()}
-                        compact
                         revealKey
                     />
                 </>
