@@ -188,7 +188,7 @@ pub struct EngineHandle {
     /// ring by any route, because the typed methods are not the only door: a
     /// public [`GraphCommand`] batch registers consumers too. An id joins on a
     /// registration, and leaves on an unregistration or on any command that
-    /// finally drops its effect — exactly the set [`final_dropped_effect_id`]
+    /// finally drops its effect — exactly the set [`crate::engine_handle::commands::final_dropped_effect_id`]
     /// names, which is `RemovePlugin` together with the retired
     /// track- and bus-device variants, not plugin removals alone. That mirrors
     /// the callback, which prunes the bus inside its own final drop.

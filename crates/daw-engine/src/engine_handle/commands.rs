@@ -104,7 +104,7 @@ impl EngineHandle {
     /// The typed methods below stay the ordinary path; this exists for callers
     /// that validate and build a whole *batch* of commands control-side (the
     /// `AudioGraphBackend` transport). The batch crosses the ring behind a
-    /// [`scheduler::GraphCommand::BeginBatch`] fence the audio thread's drain
+    /// [`crate::scheduler::GraphCommand::BeginBatch`] fence the audio thread's drain
     /// respects: the callback applies either none of it or all of it between
     /// two rendered blocks, so a live block boundary can never observe half a
     /// topology — a strip without its frame-0 state write, a splice without

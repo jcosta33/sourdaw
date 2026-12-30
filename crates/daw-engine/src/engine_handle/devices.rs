@@ -163,7 +163,7 @@ impl EngineHandle {
     /// (ADR 0020). It lands whole or not at all: a plugin registered without a
     /// store, or a batch past that store's free capacity, is refused on the
     /// callback and counted in
-    /// [`ActiveMidiRtDiagnosticsSnapshot::midi_note_batches_refused`], because
+    /// [`crate::midi::diagnostics::ActiveMidiRtDiagnosticsSnapshot::midi_note_batches_refused`], because
     /// only the callback knows what the store is already holding.
     ///
     /// The batch is put in frame order here, and stably, so two notes a
@@ -183,7 +183,7 @@ impl EngineHandle {
     /// cannot fail, but this call still can — refused by the store on the
     /// same terms as any other batch: over capacity, unordered, or naming a
     /// note the store cannot address — and counted in
-    /// [`ActiveMidiRtDiagnosticsSnapshot::midi_note_batches_refused`]. A
+    /// [`crate::midi::diagnostics::ActiveMidiRtDiagnosticsSnapshot::midi_note_batches_refused`]. A
     /// refusal leaves the clear applied and the window empty regardless: the
     /// sounding note it stripped a note-off from is released at the head of
     /// whatever renders next, exactly as an unreplaced clear would release
