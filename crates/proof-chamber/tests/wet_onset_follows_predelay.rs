@@ -108,13 +108,20 @@ fn process_stereo_block(
     let mut left = [0.0_f32; BLOCK];
     let mut right = [0.0_f32; BLOCK];
     for i in 0..BLOCK {
-        // SAFETY: `left_ptr` and `right_ptr` point to the instance's `out_left`
-        // and `out_right`, each an initialised `PROOF_CHAMBER_BLOCK_FRAMES`-sample
-        // buffer allocated at construction and never resized; `get_right_ptr`
-        // only returns `out_right`'s address; neither buffer is mutated or
-        // reallocated before both reads, and `i < BLOCK`.
-        left[i] = unsafe { *left_ptr.add(i) };
-        right[i] = unsafe { *right_ptr.add(i) };
+        // SAFETY: `left_ptr` is the instance's `out_left`, a fixed, initialised
+        // `PROOF_CHAMBER_BLOCK_FRAMES`-sample buffer allocated at construction
+        // and never resized, and `i < BLOCK`.
+        let left_slot = unsafe { left_ptr.add(i) };
+        // SAFETY: `left_slot` is in bounds of that initialised buffer, and
+        // neither buffer is mutated or reallocated before the reads.
+        left[i] = unsafe { *left_slot };
+        // SAFETY: `get_right_ptr` only returns `out_right`'s address, a fixed,
+        // initialised `PROOF_CHAMBER_BLOCK_FRAMES`-sample buffer allocated at
+        // construction and never resized, and `i < BLOCK`.
+        let right_slot = unsafe { right_ptr.add(i) };
+        // SAFETY: `right_slot` is in bounds of that initialised buffer, and
+        // neither buffer is mutated or reallocated before the reads.
+        right[i] = unsafe { *right_slot };
     }
     (left, right)
 }

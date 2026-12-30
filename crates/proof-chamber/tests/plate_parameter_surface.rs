@@ -49,11 +49,13 @@ fn process_block(instance: &mut ProofChamberInstance, input: &[f32; BLOCK]) -> [
 
     let mut output = [0.0_f32; BLOCK];
     for (i, sample) in output.iter_mut().enumerate() {
-        // SAFETY: `ptr` is the instance's `out_left`, an initialised buffer of
-        // `PROOF_CHAMBER_BLOCK_FRAMES` samples allocated at construction and
-        // never resized; `i < BLOCK`, and nothing writes the instance before
-        // this read.
-        *sample = unsafe { *ptr.add(i) };
+        // SAFETY: `ptr` is the instance's `out_left`, a fixed, initialised
+        // `PROOF_CHAMBER_BLOCK_FRAMES`-sample buffer allocated at construction
+        // and never resized, and `i < BLOCK`.
+        let slot = unsafe { ptr.add(i) };
+        // SAFETY: `slot` is in bounds of that initialised buffer, and nothing
+        // writes the instance before this read.
+        *sample = unsafe { *slot };
     }
     output
 }
