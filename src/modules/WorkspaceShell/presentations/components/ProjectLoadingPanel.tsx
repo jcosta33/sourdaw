@@ -40,7 +40,7 @@ export const ProjectLoadingPanel = ({ projectName, preparing = false }: ProjectL
 
     useEffect(() => {
         if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-            return;
+            return undefined;
         }
         const rotation = setInterval(() => {
             setQuipIndex((previous) => (previous + 1) % LOADING_QUIPS.length);

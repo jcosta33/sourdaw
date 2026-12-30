@@ -19,23 +19,32 @@ type SourdawLogoProps = {
     paused?: boolean;
 };
 
-export const SourdawLogo = ({ className, paused }: SourdawLogoProps): ReactElement => {
-    // Generate unique animation names once per render (React Compiler memoizes automatically)
-    const styleBlock = paused
-        ? ''
-        : LOGO_PIECES.map((param, index) => {
-              const dist = param.dir === 'up' ? -20 : 20;
-              return `
+/** One float-and-fade rule per piece, rising or sinking by the side of the loaf it sits on. */
+const buildFloatKeyframes = (): string =>
+    LOGO_PIECES.map((param, index) => {
+        const dist = param.dir === 'up' ? -20 : 20;
+        return `
 @keyframes sdl-p${index} {
   0% { opacity: 0; transform: translateY(0) scale(0.4); }
   12% { opacity: 1; transform: translateY(0) scale(1); }
   65% { opacity: 0.8; transform: translateY(${dist * 0.6}px) scale(0.95); }
   100% { opacity: 0; transform: translateY(${dist}px) scale(0.5); }
 }`;
-          }).join('\n');
+    }).join('\n');
+
+export const SourdawLogo = ({ className, paused }: SourdawLogoProps): ReactElement => {
+    let styleBlock = '';
+    if (!paused) {
+        styleBlock = buildFloatKeyframes();
+    }
 
     return (
-        <div className={className} style={{ position: 'relative', aspectRatio: 1 }} role="img" aria-label="Sourdaw logo">
+        <div
+            className={className}
+            style={{ position: 'relative', aspectRatio: 1 }}
+            role="img"
+            aria-label="Sourdaw logo"
+        >
             {!paused ? <style>{styleBlock}</style> : null}
             <img
                 src={LOGO_LOAF.src}
