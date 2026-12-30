@@ -117,11 +117,15 @@ async function prepareRoutes(page: Page): Promise<Fixture> {
                 () =>
                     page.evaluate(
                         async ({ entry, wetId, dryId, deviceId }) => {
-                            const { arrangement, audio }: typeof import('./persistedHydrationEntry') = await import(entry);
+                            const { arrangement, audio }: typeof import('./persistedHydrationEntry') = await import(
+                                entry
+                            );
                             const tracks = arrangement.trackStore.value?.tracks ?? [];
                             const master = tracks.find((track) => track.kind === 'master');
                             return {
-                                mounted: audio.getTrackStrip(wetId)?.deviceNodes.some((node) => node.deviceId === deviceId),
+                                mounted: audio
+                                    .getTrackStrip(wetId)
+                                    ?.deviceNodes.some((node) => node.deviceId === deviceId),
                                 wetLatency: audio.getTrackLatency(wetId).deviceLatencyMs,
                                 dryLatency: audio.getTrackLatency(dryId).deviceLatencyMs,
                                 routes: [wetId, dryId].map((id) => {
@@ -290,15 +294,12 @@ test('fixed-latency limiter and dry routes retain their frame stagger in deliver
     }));
 
     for (const [index, position] of positions.entries()) {
-        expect(
-            Math.abs(position.dry - position.wet - DRY_STAGGER),
-            'cross-route frame alignment'
-        ).toBeLessThanOrEqual(2);
-        expect(Math.abs(position.wet - MARKER_FRAMES[index]), 'wet timeline frame').toBeLessThanOrEqual(2);
-        expect(
-            Math.abs(position.dry - MARKER_FRAMES[index] - DRY_STAGGER),
-            'dry timeline frame'
-        ).toBeLessThanOrEqual(2);
+        const staggerError = Math.abs(position.dry - position.wet - DRY_STAGGER);
+        const wetFrameError = Math.abs(position.wet - MARKER_FRAMES[index]);
+        const dryFrameError = Math.abs(position.dry - MARKER_FRAMES[index] - DRY_STAGGER);
+        expect(staggerError, 'cross-route frame alignment').toBeLessThanOrEqual(2);
+        expect(wetFrameError, 'wet timeline frame').toBeLessThanOrEqual(2);
+        expect(dryFrameError, 'dry timeline frame').toBeLessThanOrEqual(2);
         expectMarker(wet, WET_MARKERS[index], position.wet);
         expectMarker(dry, DRY_MARKERS[index], position.dry);
     }
@@ -308,9 +309,8 @@ test('fixed-latency limiter and dry routes retain their frame stagger in deliver
     const drySentinel = sentinelMean(dry, DRY_STAGGER) / dryScale;
     expect(wetSentinel, 'active limiter preserves positive signal').toBeGreaterThan(0.1);
     expect(wetSentinel, 'active limiter attenuates the sentinel').toBeLessThanOrEqual(10 ** (-12 / 20) + 0.001);
-    expect(Math.abs(drySentinel + SENTINEL_LEVEL), 'dry sentinel remains negative and unattenuated').toBeLessThan(
-        0.001
-    );
+    const drySentinelError = Math.abs(drySentinel + SENTINEL_LEVEL);
+    expect(drySentinelError, 'dry sentinel remains negative and unattenuated').toBeLessThan(0.001);
     await testInfo.attach('fixed-latency-route-pcm', {
         contentType: 'application/json',
         body: JSON.stringify({
