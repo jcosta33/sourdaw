@@ -190,9 +190,7 @@ describe('createSidechainRouting', () => {
         expect(routing.connectionCount()).toBe(1);
 
         const readyInput = createFakeNode(2);
-        const later = createStrip([
-            { deviceId: 'sc2', type: 'builtin-sidechain-compressor', inputNode: readyInput },
-        ]);
+        const later = createStrip([{ deviceId: 'sc2', type: 'builtin-sidechain-compressor', inputNode: readyInput }]);
         strips.set('later', later.strip);
         routing.reconnectTrack('later', later.strip);
 
