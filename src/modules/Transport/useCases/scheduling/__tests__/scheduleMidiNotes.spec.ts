@@ -50,6 +50,19 @@ import type { SchedulerCancellation } from '../schedulerCancellation';
 
 type MidiNote = MidiStoreState['notesByClipId'][string][number];
 
+function toasterStripNodes(trackId: string, noteOn: ReturnType<typeof vi.fn>) {
+    if (trackId === 'toaster-parent') {
+        return [
+            {
+                deviceId: 'toaster',
+                type: 'toaster',
+                toasterControls: { ready: true, noteOn },
+            },
+        ];
+    }
+    return [];
+}
+
 registerDeviceEnginePorts();
 
 /** Types withheld only inside tests that exercise the generic admission guard. */
@@ -266,12 +279,15 @@ describe('scheduleMidiNotes', () => {
             }))
         );
         vi.mocked(projectClipMidiEvents).mockImplementation((input) =>
-            input.events.map((event) => ({
-                ...event,
-                startBeat: input.eventsAreAbsolute
-                    ? event.startBeat
-                    : input.iterationStartBeat + event.startBeat - input.midiOffsetBeats,
-            }))
+            input.events.map((event) => {
+                if (input.eventsAreAbsolute) {
+                    return { ...event, startBeat: event.startBeat };
+                }
+                return {
+                    ...event,
+                    startBeat: input.iterationStartBeat + event.startBeat - input.midiOffsetBeats,
+                };
+            })
         );
         // The projection has its own spec (loops, offsets, carry); here it only
         // places a plain clip's rows the way a note at that content beat is placed,
@@ -741,16 +757,7 @@ describe('scheduleMidiNotes', () => {
                     ({
                         gainNode: {},
                         preFaderTap: { connect: vi.fn() },
-                        deviceNodes:
-                            trackId === 'toaster-parent'
-                                ? [
-                                      {
-                                          deviceId: 'toaster',
-                                          type: 'toaster',
-                                          toasterControls: { ready: true, noteOn: toasterNoteOn },
-                                      },
-                                  ]
-                                : [],
+                        deviceNodes: toasterStripNodes(trackId, toasterNoteOn),
                     }) as never
             );
 
@@ -815,16 +822,7 @@ describe('scheduleMidiNotes', () => {
                 ({
                     gainNode: {},
                     preFaderTap: { connect: vi.fn() },
-                    deviceNodes:
-                        trackId === 'toaster-parent'
-                            ? [
-                                  {
-                                      deviceId: 'toaster',
-                                      type: 'toaster',
-                                      toasterControls: { ready: true, noteOn: toasterNoteOn },
-                                  },
-                              ]
-                            : [],
+                    deviceNodes: toasterStripNodes(trackId, toasterNoteOn),
                 }) as never
         );
 
@@ -913,16 +911,7 @@ describe('scheduleMidiNotes', () => {
                 ({
                     gainNode: {},
                     preFaderTap: { connect: vi.fn() },
-                    deviceNodes:
-                        trackId === 'toaster-parent'
-                            ? [
-                                  {
-                                      deviceId: 'toaster',
-                                      type: 'toaster',
-                                      toasterControls: { ready: true, noteOn: toasterNoteOn },
-                                  },
-                              ]
-                            : [],
+                    deviceNodes: toasterStripNodes(trackId, toasterNoteOn),
                 }) as never
         );
 
@@ -969,16 +958,7 @@ describe('scheduleMidiNotes', () => {
                 ({
                     gainNode: {},
                     preFaderTap: { connect: vi.fn() },
-                    deviceNodes:
-                        trackId === 'toaster-parent'
-                            ? [
-                                  {
-                                      deviceId: 'toaster',
-                                      type: 'toaster',
-                                      toasterControls: { ready: true, noteOn: toasterNoteOn },
-                                  },
-                              ]
-                            : [],
+                    deviceNodes: toasterStripNodes(trackId, toasterNoteOn),
                 }) as never
         );
 
@@ -1301,26 +1281,28 @@ describe('scheduleMidiNotes', () => {
                 ccByClipId: {},
                 pitchBendByClipId: {},
             };
-            vi.mocked(resolveClipsWithComping).mockReturnValue([
-                frozen
-                    ? {
-                          ...fragment,
-                          midiTakeId: 'pass-1',
-                          midiTakeSource: {
-                              sourceClipId: 'clip-1',
-                              sourceEntryBeat: 5,
-                              sourceEndBeat: 9,
-                              phaseHeadBeat: 0,
-                              passLengthBeats: 4,
-                              rows: {
-                                  notes: { present: true, value: rows },
-                                  controlChanges: { present: false, value: [] },
-                                  pitchBends: { present: false, value: [] },
-                              },
-                          },
-                      }
-                    : fragment,
-            ]);
+            if (frozen) {
+                vi.mocked(resolveClipsWithComping).mockReturnValue([
+                    {
+                        ...fragment,
+                        midiTakeId: 'pass-1',
+                        midiTakeSource: {
+                            sourceClipId: 'clip-1',
+                            sourceEntryBeat: 5,
+                            sourceEndBeat: 9,
+                            phaseHeadBeat: 0,
+                            passLengthBeats: 4,
+                            rows: {
+                                notes: { present: true, value: rows },
+                                controlChanges: { present: false, value: [] },
+                                pitchBends: { present: false, value: [] },
+                            },
+                        },
+                    },
+                ]);
+            } else {
+                vi.mocked(resolveClipsWithComping).mockReturnValue([fragment]);
+            }
             await scheduleMidiNotes(0, 9, 0, new Set<string>(), [], defaultTransportState, 120);
             return vi
                 .mocked(scheduleNote)
@@ -3891,16 +3873,18 @@ describe('scheduleMidiNotes', () => {
 
         it('plays no pad for a child track under a bypassed parent Toaster', async () => {
             const toasterNoteOn = vi.fn();
-            engineStub.nodesFor = (trackId) =>
-                trackId === 'toaster-parent'
-                    ? [
-                          {
-                              type: 'toaster',
-                              deviceId: 'toaster-1',
-                              toasterControls: { ready: true, noteOn: toasterNoteOn },
-                          },
-                      ]
-                    : [];
+            engineStub.nodesFor = (trackId) => {
+                if (trackId === 'toaster-parent') {
+                    return [
+                        {
+                            type: 'toaster',
+                            deviceId: 'toaster-1',
+                            toasterControls: { ready: true, noteOn: toasterNoteOn },
+                        },
+                    ];
+                }
+                return [];
+            };
             const parent = midiTrack({
                 id: 'toaster-parent',
                 kind: 'folder',
@@ -4497,16 +4481,7 @@ describe('scheduleMidiNotes', () => {
                     ({
                         gainNode: {},
                         preFaderTap: { connect: vi.fn() },
-                        deviceNodes:
-                            trackId === 'toaster-parent'
-                                ? [
-                                      {
-                                          deviceId: 'toaster',
-                                          type: 'toaster',
-                                          toasterControls: { ready: true, noteOn: toasterNoteOn },
-                                      },
-                                  ]
-                                : [],
+                        deviceNodes: toasterStripNodes(trackId, toasterNoteOn),
                     }) as never
             );
 
@@ -4666,16 +4641,7 @@ describe('scheduleMidiNotes', () => {
                     ({
                         gainNode: {},
                         preFaderTap: { connect: vi.fn() },
-                        deviceNodes:
-                            trackId === 'toaster-parent'
-                                ? [
-                                      {
-                                          deviceId: 'toaster',
-                                          type: 'toaster',
-                                          toasterControls: { ready: true, noteOn: toasterNoteOn },
-                                      },
-                                  ]
-                                : [],
+                        deviceNodes: toasterStripNodes(trackId, toasterNoteOn),
                     }) as never
             );
 
@@ -6443,10 +6409,12 @@ describe('scheduleMidiNotes', () => {
                 id: 'destination',
                 devices: [{ id: 'levain-destination', type: 'levain' }],
             });
-            engineStub.nodesFor = (trackId) =>
-                trackId === 'source'
-                    ? [levainNode('levain-source', sourceNoteOn)]
-                    : [levainNode('levain-destination', destinationNoteOn)];
+            engineStub.nodesFor = (trackId) => {
+                if (trackId === 'source') {
+                    return [levainNode('levain-source', sourceNoteOn)];
+                }
+                return [levainNode('levain-destination', destinationNoteOn)];
+            };
             (trackStore as { value: unknown }).value = { tracks: [source, destination] };
             (midiStore as { value: unknown }).value = {
                 notesByClipId: { 'clip-1': [{ id: 'n1', pitch: 60, startBeat: 0, duration: 0.5, velocity: 100 }] },
@@ -6523,8 +6491,7 @@ describe('scheduleMidiNotes', () => {
                 return [levainNode('levain-destination')];
             };
             (trackStore as { value: unknown }).value = {
-                tracks:
-                    midiOutputTrackId === 'second' ? [source, second] : [source, destination],
+                tracks: midiOutputTrackId === 'second' ? [source, second] : [source, destination],
             };
             (midiStore as { value: unknown }).value = {
                 notesByClipId: { 'clip-1': [{ id: 'n1', pitch: 60, startBeat: 0, duration: 0.5, velocity: 100 }] },
@@ -6537,9 +6504,7 @@ describe('scheduleMidiNotes', () => {
         });
 
         it('withholds a disabled routed destination and chases its stored controllers when enabled', async () => {
-            vi.mocked(projectClipControllerRestore).mockImplementation(
-                realMidiUseCases.projectClipControllerRestore
-            );
+            vi.mocked(projectClipControllerRestore).mockImplementation(realMidiUseCases.projectClipControllerRestore);
             const handleCc = vi.fn();
             const noteOn = vi.fn();
             const source = midiTrack({
@@ -6561,22 +6526,24 @@ describe('scheduleMidiNotes', () => {
                 };
             };
             setTracks();
-            engineStub.nodesFor = (trackId) =>
-                trackId === 'destination'
-                    ? [
-                          {
-                              type: 'levain',
-                              deviceId: 'lev-1',
-                              levainControls: {
-                                  ready: true,
-                                  noteOn,
-                                  noteOff: vi.fn(),
-                                  noteExpression: vi.fn(),
-                                  handleCc,
-                              },
-                          },
-                      ]
-                    : [];
+            engineStub.nodesFor = (trackId) => {
+                if (trackId === 'destination') {
+                    return [
+                        {
+                            type: 'levain',
+                            deviceId: 'lev-1',
+                            levainControls: {
+                                ready: true,
+                                noteOn,
+                                noteOff: vi.fn(),
+                                noteExpression: vi.fn(),
+                                handleCc,
+                            },
+                        },
+                    ];
+                }
+                return [];
+            };
             (midiStore as { value: unknown }).value = {
                 notesByClipId: {
                     'clip-1': [{ id: 'n1', pitch: 60, startBeat: 0.5, duration: 0.5, velocity: 100 }],
@@ -6614,10 +6581,12 @@ describe('scheduleMidiNotes', () => {
                 id: 'destination',
                 devices: [{ id: 'levain-destination', type: 'levain' }],
             });
-            engineStub.nodesFor = (trackId) =>
-                trackId === 'source'
-                    ? [levainNode('levain-source')]
-                    : [levainNode('levain-destination', destinationNoteOn)];
+            engineStub.nodesFor = (trackId) => {
+                if (trackId === 'source') {
+                    return [levainNode('levain-source')];
+                }
+                return [levainNode('levain-destination', destinationNoteOn)];
+            };
             (trackStore as { value: unknown }).value = { tracks: [source, destination] };
             (midiStore as { value: unknown }).value = {
                 notesByClipId: { 'clip-1': [{ id: 'n1', pitch: 60, startBeat: 0, duration: 0.5, velocity: 100 }] },
@@ -6646,10 +6615,12 @@ describe('scheduleMidiNotes', () => {
                 devices: [{ id: 'levain-destination', type: 'levain' }],
                 freezeState: { status: 'frozen', frozenBufferId: 'frozen-destination' },
             });
-            engineStub.nodesFor = (trackId) =>
-                trackId === 'source'
-                    ? [levainNode('levain-source')]
-                    : [levainNode('levain-destination', destinationNoteOn)];
+            engineStub.nodesFor = (trackId) => {
+                if (trackId === 'source') {
+                    return [levainNode('levain-source')];
+                }
+                return [levainNode('levain-destination', destinationNoteOn)];
+            };
             (trackStore as { value: unknown }).value = { tracks: [source, destination] };
             (midiStore as { value: unknown }).value = {
                 notesByClipId: { 'clip-1': [{ id: 'n1', pitch: 60, startBeat: 0, duration: 0.5, velocity: 100 }] },
@@ -6690,9 +6661,10 @@ describe('scheduleMidiNotes', () => {
                         },
                     ];
                 }
-                return trackId === 'source'
-                    ? [levainNode('levain-source')]
-                    : [levainNode('levain-pad')];
+                if (trackId === 'source') {
+                    return [levainNode('levain-source')];
+                }
+                return [levainNode('levain-pad')];
             };
             (trackStore as { value: unknown }).value = { tracks: [source, host, pad] };
             (midiStore as { value: unknown }).value = {

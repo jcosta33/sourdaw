@@ -240,13 +240,6 @@ function deviceChainGateReason(
     return null;
 }
 
-/**
- * Why the modulator rack or the adjustment-layer stack keeps this render off
- * the native engine, or `null` when neither applies. Mirrors what the Web
- * Audio render carries: a modulator's block-sampled schedule, a DSP layer's
- * bus chain, and every volume/pan layer's mix adjustment — steady or moving —
- * are all web-only.
- */
 /** Live `resolveAffectedTrackIds`: the explicit list, or every track below the stack position. */
 function layerAffectsRenderableTracks(
     layer: OfflineRenderGateAdjustmentLayer,
@@ -259,12 +252,16 @@ function layerAffectsRenderableTracks(
     return allTrackIds.slice(layer.insertionIndex).some((trackId) => trackIds.has(trackId));
 }
 
-function modulationAndLayerGateReason(input: SelectOfflineRenderEngineInput): string | null {
+function modulatorGateReason(input: SelectOfflineRenderEngineInput): string | null {
     for (const modulator of input.modulators ?? []) {
         if (modulator.enabled && modulator.mappings.length > 0) {
             return `modulator "${modulator.name}" drives device parameters, which the native render does not carry`;
         }
     }
+    return null;
+}
+
+function adjustmentLayerGateReason(input: SelectOfflineRenderEngineInput): string | null {
     const trackIds = new Set(input.renderableTracks.map((track) => track.id));
     const allTrackIds = input.projectTrackIds ?? input.renderableTracks.map((track) => track.id);
     for (const layer of input.adjustmentLayers ?? []) {
@@ -286,6 +283,17 @@ function modulationAndLayerGateReason(input: SelectOfflineRenderEngineInput): st
         return `adjustment layer "${layer.name}" routes DSP the native engine has no bus for`;
     }
     return null;
+}
+
+/**
+ * Why the modulator rack or the adjustment-layer stack keeps this render off
+ * the native engine, or `null` when neither applies. Mirrors what the Web
+ * Audio render carries: a modulator's block-sampled schedule, a DSP layer's
+ * bus chain, and every volume/pan layer's mix adjustment — steady or moving —
+ * are all web-only.
+ */
+function modulationAndLayerGateReason(input: SelectOfflineRenderEngineInput): string | null {
+    return modulatorGateReason(input) ?? adjustmentLayerGateReason(input);
 }
 
 /** The largest frame count the native wire's u32 carries. */
@@ -449,12 +457,12 @@ function busTrackOutputGateReason(renderableTracks: readonly Track[], projectTra
     return null;
 }
 
-/** The first gate that holds, or `null` when the native engine can take it. */
-function contentGateReason(input: SelectOfflineRenderEngineInput): string | null {
-    const { renderableTracks, scheduledTracks, midiProgrammeTracks } = input;
+function renderableTrackGateReason(
+    input: SelectOfflineRenderEngineInput,
+    hostedRuntime: NativeOfflineHostedRuntime
+): string | null {
     const keyedDeviceIds = new Set(input.sidechainRoutes.map((route) => route.targetDeviceId));
-    const hostedRuntime = input.hostedPluginRuntime ?? readNativeOfflineHostedRuntime();
-    for (const track of renderableTracks) {
+    for (const track of input.renderableTracks) {
         if (track.freezeState.status === 'frozen') {
             return `track "${track.name}" is frozen and replays a pre-rendered buffer`;
         }
@@ -463,14 +471,21 @@ function contentGateReason(input: SelectOfflineRenderEngineInput): string | null
             return chainGate;
         }
     }
-    for (const track of scheduledTracks) {
+    return null;
+}
+
+function scheduledTrackGateReason(
+    input: SelectOfflineRenderEngineInput,
+    hostedRuntime: NativeOfflineHostedRuntime
+): string | null {
+    for (const track of input.scheduledTracks) {
         const kneadGate = kneadPitchEditGateReason(track);
         if (kneadGate !== null) {
             return kneadGate;
         }
         const reason = trackClipGateReason({
             track,
-            renderableTracks,
+            renderableTracks: input.renderableTracks,
             hostedRuntime,
             gainEnvelopes: input.gainEnvelopes,
             regionStartBeat: input.regionStartBeat,
@@ -479,32 +494,56 @@ function contentGateReason(input: SelectOfflineRenderEngineInput): string | null
             return reason;
         }
     }
-    if (midiProgrammeTracks) {
-        const scheduledTrackIds = new Set(scheduledTracks.map((track) => track.id));
-        for (const track of midiProgrammeTracks) {
-            if (
-                scheduledTrackIds.has(track.id) ||
-                track.kind !== 'midi' ||
-                !track.midiOutputTrackId
-            ) {
-                continue;
-            }
-            const kneadGate = kneadPitchEditGateReason(track);
-            if (kneadGate !== null) {
-                return kneadGate;
-            }
-            const reason = trackClipGateReason({
-                track,
-                midiOnly: true,
-                renderableTracks: midiProgrammeTracks,
-                hostedRuntime,
-                gainEnvelopes: input.gainEnvelopes,
-                regionStartBeat: input.regionStartBeat,
-            });
-            if (reason !== null) {
-                return reason;
-            }
+    return null;
+}
+
+function midiProgrammeGateReason(
+    input: SelectOfflineRenderEngineInput,
+    hostedRuntime: NativeOfflineHostedRuntime
+): string | null {
+    const { midiProgrammeTracks, scheduledTracks } = input;
+    if (!midiProgrammeTracks) {
+        return null;
+    }
+    const scheduledTrackIds = new Set(scheduledTracks.map((track) => track.id));
+    for (const track of midiProgrammeTracks) {
+        if (scheduledTrackIds.has(track.id) || track.kind !== 'midi' || !track.midiOutputTrackId) {
+            continue;
         }
+        const kneadGate = kneadPitchEditGateReason(track);
+        if (kneadGate !== null) {
+            return kneadGate;
+        }
+        const reason = trackClipGateReason({
+            track,
+            midiOnly: true,
+            renderableTracks: midiProgrammeTracks,
+            hostedRuntime,
+            gainEnvelopes: input.gainEnvelopes,
+            regionStartBeat: input.regionStartBeat,
+        });
+        if (reason !== null) {
+            return reason;
+        }
+    }
+    return null;
+}
+
+/** The first gate that holds, or `null` when the native engine can take it. */
+function contentGateReason(input: SelectOfflineRenderEngineInput): string | null {
+    const { renderableTracks, scheduledTracks } = input;
+    const hostedRuntime = input.hostedPluginRuntime ?? readNativeOfflineHostedRuntime();
+    const renderableGate = renderableTrackGateReason(input, hostedRuntime);
+    if (renderableGate !== null) {
+        return renderableGate;
+    }
+    const scheduledGate = scheduledTrackGateReason(input, hostedRuntime);
+    if (scheduledGate !== null) {
+        return scheduledGate;
+    }
+    const programmeGate = midiProgrammeGateReason(input, hostedRuntime);
+    if (programmeGate !== null) {
+        return programmeGate;
     }
     return (
         routedUnscheduledClipGateReason({

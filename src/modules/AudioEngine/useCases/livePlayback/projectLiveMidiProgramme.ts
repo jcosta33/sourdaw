@@ -60,7 +60,6 @@ import {
 import { resolveClipLoopPassGrid } from '#/utils/clipLoopOrigin';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 import { CC_RESET_ALL_CONTROLLERS } from '#/utils/midiControllerNumbers';
-import { resolveMidiOutputDestinationTrack } from '#/utils/midiOutputRouting';
 import { CC_SOSTENUTO_PEDAL, CC_SUSTAIN_PEDAL, CC_UNA_CORDA_PEDAL } from '#/utils/pianoPedalController';
 import { applyTrackMidiFx } from '#/utils/trackMidiFx/applyTrackMidiFx';
 
@@ -78,13 +77,13 @@ import {
     type OfflineMidiProbabilitySelector,
 } from '../../repositories/offlineScheduler/offlineMidiEventProjectorState';
 import { type OfflinePpqEndpointProjector } from '../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
-import { isMidiTransformDevice } from '../deviceCapabilities/isMidiTransformDevice';
 import { getSourceOccurrenceOffset } from '../offlineRender/getSourceOccurrenceOffset';
 import { resolveTrackClipsWithComping, type ResolvedClip } from '../offlineRender/resolveTrackClipsWithComping';
 
 import { channelMessagesInSpan } from './channelMessagesInSpan';
 import { chaseHostedChannelState } from './chaseHostedChannelState';
 import { chaseRegisteredParameterState } from './chaseRegisteredParameterState';
+import { collectDestinationSourceTracks } from './collectDestinationSourceTracks';
 import { compareMidiEventsOnFrames } from './compareMidiEventsOnFrames';
 import { firstAdmittedSeconds } from './firstAdmittedSeconds';
 import { type ResolutionTempoTimeline } from './liveTempoTimeline';
@@ -750,49 +749,6 @@ function scheduledTarget(
     };
 }
 
-function isRoutedDestinationSourceTrack(
-    candidate: Track,
-    destinationTrack: Track,
-    stripTracks: readonly Track[],
-    bakedStripIds: ReadonlySet<string>,
-    honorMuted: boolean
-): boolean {
-    if (
-        candidate.id === destinationTrack.id ||
-        candidate.kind !== 'midi' ||
-        candidate.disabled ||
-        (honorMuted && candidate.muted) ||
-        bakedStripIds.has(candidate.id)
-    ) {
-        return false;
-    }
-    if (!candidate.midiOutputTrackId) {
-        return false;
-    }
-    if (candidate.devices.some((device) => isMidiTransformDevice(device.type))) {
-        return false;
-    }
-    return resolveMidiOutputDestinationTrack(stripTracks, candidate)?.id === destinationTrack.id;
-}
-
-function collectDestinationSourceTracks(
-    destinationTrack: Track,
-    stripTracks: readonly Track[],
-    bakedStripIds: ReadonlySet<string>,
-    honorMuted: boolean
-): Track[] {
-    const sourceTracks: Track[] = [];
-    if (!destinationTrack.midiOutputTrackId) {
-        sourceTracks.push(destinationTrack);
-    }
-    for (const candidate of stripTracks) {
-        if (isRoutedDestinationSourceTrack(candidate, destinationTrack, stripTracks, bakedStripIds, honorMuted)) {
-            sourceTracks.push(candidate);
-        }
-    }
-    return sourceTracks;
-}
-
 function projectDestinationClipNotes(
     sourceTracks: readonly Track[],
     deviceType: string,
@@ -857,7 +813,12 @@ export function projectLiveMidiProgramme(input: LiveMidiProgrammeInput): LiveMid
         }
         nativeVoicedStripIds.add(track.id);
 
-        const sourceTracks = collectDestinationSourceTracks(track, stripTracks, bakedStripIds, honorMuted);
+        const sourceTracks = collectDestinationSourceTracks({
+            destinationTrack: track,
+            stripTracks,
+            bakedStripIds,
+            honorMuted,
+        });
         const { clips, notes } = projectDestinationClipNotes(
             sourceTracks,
             sink.device.type,

@@ -81,7 +81,8 @@ import { resolveTrackClipsWithComping } from '../offlineRender/resolveTrackClips
 import { frozenBake } from './frozenBake';
 import { isLiveClip, LIVE_REGION_START_BEAT } from './isLiveClip';
 import { loopSeamFrames, type LoopSeconds } from './loopSeamFrames';
-import { hasReplacedLocalInstrument, projectLiveTrackCarrierRouting } from './projectLiveTrackCarrierRouting';
+import { hasReplacedLocalInstrument } from './hasReplacedLocalInstrument';
+import { projectLiveTrackCarrierRouting } from './projectLiveTrackCarrierRouting';
 import { splitPlaybackAtLoopSeam } from './splitPlaybackAtLoopSeam';
 
 export type LiveGraphProgrammeExclusion = Readonly<{

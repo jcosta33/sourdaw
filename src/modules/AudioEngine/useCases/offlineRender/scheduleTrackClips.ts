@@ -30,7 +30,7 @@ import { type OfflineYeastMidiProcessor } from '../../repositories/offlineSchedu
 import { audioBufferCache } from '../../stores/audioBufferCache';
 import { type DeviceNodeEntry, buildDeviceChain } from '../buildDeviceChain';
 import { type LatencyCompensationInput } from '../latencyCompensation/compensation/LatencyCompensationInput';
-import { hasReplacedLocalInstrument } from '../livePlayback/projectLiveTrackCarrierRouting';
+import { hasReplacedLocalInstrument } from '../livePlayback/hasReplacedLocalInstrument';
 
 import { type captureOfflineSchedulingInput } from './captureOfflineSchedulingInput';
 import { collectOfflineRoutedMidiClipsIntoTarget } from './collectOfflineRoutedTrackClips';
@@ -496,14 +496,11 @@ async function runTrackMidiPipeline(
     publisher.flush();
 }
 
-export async function scheduleTrackClips(input: ScheduleTrackClipsInput): Promise<void> {
-    checkCallerAbort(input.abortSignal);
-    const midiRouteReplacesLocal = hasReplacedLocalInstrument(input.track, input.allTracks ?? [input.track]);
-    const prepared = await prepareOfflineTrackRender(input, midiRouteReplacesLocal);
-    if (prepared.playedFrozenBufferId !== null) {
-        return;
-    }
-    const { clock, deviceEntries, automationLanes, modulatorPlans, deviceParameterLaw } = prepared;
+function collectOwnTrackClips(
+    input: ScheduleTrackClipsInput,
+    clock: OfflineTrackClock,
+    midiRouteReplacesLocal: boolean
+): OfflineTrackClipPass[] {
     const clipsToProcess: OfflineTrackClipPass[] = [];
     for (const clip of resolveTrackClipsWithComping(
         input.track.id,
@@ -516,17 +513,108 @@ export async function scheduleTrackClips(input: ScheduleTrackClipsInput): Promis
         }
         clipsToProcess.push({ clip, padIndex: -1, sourceTrack: input.track });
     }
+    return clipsToProcess;
+}
+
+function recordWithheldDeviceTypes(
+    deviceEntries: Awaited<ReturnType<typeof prepareOfflineTrackRender>>['deviceEntries'],
+    tally: ScheduleTrackClipsInput['tally']
+): void {
+    if (!tally) {
+        return;
+    }
+    for (const entry of deviceEntries.filter((candidate) => candidate.releaseWithheld)) {
+        if (!tally.withheldDeviceTypes.includes(entry.deviceType)) {
+            tally.withheldDeviceTypes.push(entry.deviceType);
+        }
+    }
+}
+
+function collectToasterChildClips({
+    input,
+    clock,
+    clipsToProcess,
+    withholding,
+}: {
+    input: ScheduleTrackClipsInput;
+    clock: OfflineTrackClock;
+    clipsToProcess: OfflineTrackClipPass[];
+    withholding: ReturnType<typeof resolveToasterPadWithholding>;
+}): void {
+    if (!input.allTracks) {
+        return;
+    }
+    const children = input.allTracks.filter((candidate) => candidate.parentId === input.track.id);
+    const playableChildren = children
+        .map((childTrack, index) => ({ childTrack, index }))
+        .filter(({ childTrack }) => !withholding.isPadKeptOutOfKit(childTrack, input.honorMuted !== false));
+    for (const { childTrack, index } of playableChildren) {
+        if (readPlayedFrozenBufferId(childTrack) !== null) {
+            continue;
+        }
+        const childClips = resolveTrackClipsWithComping(
+            childTrack.id,
+            childTrack.clips,
+            input.captured?.takeLanes,
+            clock.tempoTimeline
+        );
+        for (const clip of childClips) {
+            if (clip.type === 'midi' && childTrack.midiOutputTrackId) {
+                continue;
+            }
+            clipsToProcess.push({ clip, padIndex: index, sourceTrack: childTrack });
+        }
+        if (!childTrack.midiOutputTrackId) {
+            collectOfflineRoutedMidiClipsIntoTarget({
+                targetTrackId: childTrack.id,
+                padIndex: index,
+                allTracks: input.allTracks,
+                honorMuted: input.honorMuted !== false,
+                takeLanes: input.captured?.takeLanes,
+                tempoTimeline: clock.tempoTimeline,
+                clipsToProcess,
+            });
+        }
+    }
+}
+
+function collectRoutedMidiClips({
+    input,
+    clock,
+    clipsToProcess,
+}: {
+    input: ScheduleTrackClipsInput;
+    clock: OfflineTrackClock;
+    clipsToProcess: OfflineTrackClipPass[];
+}): void {
+    if (!input.allTracks || input.track.midiOutputTrackId) {
+        return;
+    }
+    collectOfflineRoutedMidiClipsIntoTarget({
+        targetTrackId: input.track.id,
+        padIndex: -1,
+        allTracks: input.allTracks,
+        honorMuted: input.honorMuted !== false,
+        takeLanes: input.captured?.takeLanes,
+        tempoTimeline: clock.tempoTimeline,
+        clipsToProcess,
+    });
+}
+
+export async function scheduleTrackClips(input: ScheduleTrackClipsInput): Promise<void> {
+    checkCallerAbort(input.abortSignal);
+    const midiRouteReplacesLocal = hasReplacedLocalInstrument(input.track, input.allTracks ?? [input.track]);
+    const prepared = await prepareOfflineTrackRender(input, midiRouteReplacesLocal);
+    if (prepared.playedFrozenBufferId !== null) {
+        return;
+    }
+    const { clock, deviceEntries, automationLanes, modulatorPlans, deviceParameterLaw } = prepared;
+    const clipsToProcess = collectOwnTrackClips(input, clock, midiRouteReplacesLocal);
 
     // Reported off the chain this render actually built, not re-derived from `track.devices`: the tally must describe
     // the graph, and a second reading of release admission here could disagree with the one that placed the stand-in.
     // `detectSilentBake` reads this to refuse a bake that would otherwise be excused by an automation abstention.
-    if (input.tally) {
-        for (const entry of deviceEntries.filter((candidate) => candidate.releaseWithheld)) {
-            if (!input.tally.withheldDeviceTypes.includes(entry.deviceType)) {
-                input.tally.withheldDeviceTypes.push(entry.deviceType);
-            }
-        }
-    }
+    recordWithheldDeviceTypes(deviceEntries, input.tally);
 
     const target = resolveOfflineTrackNoteTargets({
         track: input.track,
@@ -554,50 +642,9 @@ export async function scheduleTrackClips(input: ScheduleTrackClipsInput): Promis
         withheldPadTrackIds: input.withheldPadTrackIds,
     });
 
-    if (target.isToaster && input.allTracks) {
-        const children = input.allTracks.filter((candidate) => candidate.parentId === input.track.id);
-        const playableChildren = children
-            .map((childTrack, index) => ({ childTrack, index }))
-            .filter(({ childTrack }) => !withholding.isPadKeptOutOfKit(childTrack, input.honorMuted !== false));
-        for (const { childTrack, index } of playableChildren) {
-            if (readPlayedFrozenBufferId(childTrack) !== null) {
-                continue;
-            }
-            const childClips = resolveTrackClipsWithComping(
-                childTrack.id,
-                childTrack.clips,
-                input.captured?.takeLanes,
-                clock.tempoTimeline
-            );
-            for (const clip of childClips) {
-                if (clip.type === 'midi' && childTrack.midiOutputTrackId) {
-                    continue;
-                }
-                clipsToProcess.push({ clip, padIndex: index, sourceTrack: childTrack });
-            }
-            if (!childTrack.midiOutputTrackId) {
-                collectOfflineRoutedMidiClipsIntoTarget({
-                    targetTrackId: childTrack.id,
-                    padIndex: index,
-                    allTracks: input.allTracks,
-                    honorMuted: input.honorMuted !== false,
-                    takeLanes: input.captured?.takeLanes,
-                    tempoTimeline: clock.tempoTimeline,
-                    clipsToProcess,
-                });
-            }
-        }
+    if (target.isToaster) {
+        collectToasterChildClips({ input, clock, clipsToProcess, withholding });
     }
-    if (input.allTracks && !input.track.midiOutputTrackId) {
-        collectOfflineRoutedMidiClipsIntoTarget({
-            targetTrackId: input.track.id,
-            padIndex: -1,
-            allTracks: input.allTracks,
-            honorMuted: input.honorMuted !== false,
-            takeLanes: input.captured?.takeLanes,
-            tempoTimeline: clock.tempoTimeline,
-            clipsToProcess,
-        });
-    }
+    collectRoutedMidiClips({ input, clock, clipsToProcess });
     await runTrackMidiPipeline(input, clock, target, clipsToProcess);
 }

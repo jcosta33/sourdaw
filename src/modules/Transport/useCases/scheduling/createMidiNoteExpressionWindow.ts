@@ -167,13 +167,19 @@ function createChannelBendReaderFor(
 // after a mute lists the moves from the start of the timeline, because the
 // instrument was told none of what the mute kept from it, and a note still
 // sounding is given the bend in force.
-function postHeldNoteExpressionFor(
-    state: CreateMidiNoteExpressionWindowInput,
-    track: SchedulerTrack,
-    instrumentTrackId: string,
-    posts: SameFramePostQueue,
-    resumesAfterMute: boolean
-): void {
+function postHeldNoteExpressionFor({
+    state,
+    track,
+    instrumentTrackId,
+    posts,
+    resumesAfterMute,
+}: {
+    state: CreateMidiNoteExpressionWindowInput;
+    track: SchedulerTrack;
+    instrumentTrackId: string;
+    posts: SameFramePostQueue;
+    resumesAfterMute: boolean;
+}): void {
     for (const { pitch, channel, change } of takeHeldNoteExpression({
         trackId: track.id,
         fromBeat: state.fromBeat,
@@ -265,7 +271,7 @@ export function createMidiNoteExpressionWindow(state: CreateMidiNoteExpressionWi
             return createChannelBendReaderFor(state, track, instrumentTrackId);
         },
         postHeldNoteExpression(track, instrumentTrackId, posts, resumesAfterMute) {
-            postHeldNoteExpressionFor(state, track, instrumentTrackId, posts, resumesAfterMute);
+            postHeldNoteExpressionFor({ state, track, instrumentTrackId, posts, resumesAfterMute });
         },
         keepHeldNoteExpressionOnReceiver(trackId, receiverId) {
             keepOnReceiver(trackId, receiverId);

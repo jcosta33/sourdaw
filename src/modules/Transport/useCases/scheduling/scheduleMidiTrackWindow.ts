@@ -206,13 +206,19 @@ function scheduleFrozenTrackIfNeeded(
     }
 }
 
-function settleGapTrack(
-    context: MidiTrackWindowContext,
-    track: SchedulerTrack,
-    instrumentTrack: SchedulerTrack,
-    playback: MidiTrackPlayback,
-    resumesAfterMute: boolean
-): void {
+function settleGapTrack({
+    context,
+    track,
+    instrumentTrack,
+    playback,
+    resumesAfterMute,
+}: {
+    context: MidiTrackWindowContext;
+    track: SchedulerTrack;
+    instrumentTrack: SchedulerTrack;
+    playback: MidiTrackPlayback;
+    resumesAfterMute: boolean;
+}): void {
     let target: StoredControllerTarget | null = null;
     if ((context.opensAtRelocation || resumesAfterMute) && !playback.hasYeastTransform) {
         const strip = ensureTrackStrip(instrumentTrack.id);
@@ -367,22 +373,20 @@ function runIterationNotes({
     return true;
 }
 
-/**
- * Runs one MIDI track's share of a scheduler window after the entry has chosen
- * it. It owns the per-track order: receiver keep, withhold, frozen dedup, gap
- * settle, yeast preparation, then the clip/pass/note emission and the closing
- * expression and stored-controller work. It returns false when the window was
- * cancelled, so the entry stops before the final release sweep.
- */
-export async function scheduleMidiTrackWindow(
+type PreparedMidiTrackWindow = {
+    playback: MidiTrackPlayback;
+    instrumentTrack: SchedulerTrack;
+};
+
+function prepareMidiTrackWindow(
     context: MidiTrackWindowContext,
     track: SchedulerTrack
-): Promise<boolean> {
+): PreparedMidiTrackWindow | null {
     const instrumentRoute = resolveScheduledMidiInstrument(context.tracks, track);
     if (!instrumentRoute) {
         context.expressions.keepHeldNoteExpressionOnReceiver(track.id, undefined);
         completeTrack(context, track);
-        return true;
+        return null;
     }
     const { instrumentTrack, routed, frozenBufferId } = instrumentRoute;
     const playback = createMidiTrackPlayback({
@@ -398,23 +402,45 @@ export async function scheduleMidiTrackWindow(
     // instrument starts on that pitch.
     context.expressions.keepHeldNoteExpressionOnReceiver(track.id, playback.playbackReceiverId);
 
-    const withheld = routed
-        ? context.storedControllers.withholdRoutedTrack(track, instrumentTrack)
-        : context.storedControllers.withholdTrack(track);
+    let withheld: boolean;
+    if (routed) {
+        withheld = context.storedControllers.withholdRoutedTrack(track, instrumentTrack);
+    } else {
+        withheld = context.storedControllers.withholdTrack(track);
+    }
     if (withheld) {
         completeTrack(context, track);
-        return true;
+        return null;
     }
     if (frozenBufferId) {
         scheduleFrozenTrackIfNeeded(context, track, frozenBufferId);
         completeTrack(context, track);
+        return null;
+    }
+    return { playback, instrumentTrack };
+}
+
+/**
+ * Runs one MIDI track's share of a scheduler window after the entry has chosen
+ * it. It owns the per-track order: receiver keep, withhold, frozen dedup, gap
+ * settle, yeast preparation, then the clip/pass/note emission and the closing
+ * expression and stored-controller work. It returns false when the window was
+ * cancelled, so the entry stops before the final release sweep.
+ */
+export async function scheduleMidiTrackWindow(
+    context: MidiTrackWindowContext,
+    track: SchedulerTrack
+): Promise<boolean> {
+    const prepared = prepareMidiTrackWindow(context, track);
+    if (!prepared) {
         return true;
     }
+    const { playback, instrumentTrack } = prepared;
 
     const resumesAfterMute = context.storedControllers.takeResumeAfterMute(track);
     const activeMidiClips = resolveMidiWindowClips(track, context.fromBeat, context.toBeat);
     if (activeMidiClips.length === 0) {
-        settleGapTrack(context, track, instrumentTrack, playback, resumesAfterMute);
+        settleGapTrack({ context, track, instrumentTrack, playback, resumesAfterMute });
         completeTrack(context, track);
         return true;
     }

@@ -113,11 +113,7 @@ function withholdRoutedTrackUnit(
     source: SchedulerTrack,
     destination: SchedulerTrack
 ): boolean {
-    const destinationWithheld = shouldWithholdTrackMidi(
-        destination,
-        state.busTrackIds,
-        state.withheldPadTrackIds
-    );
+    const destinationWithheld = shouldWithholdTrackMidi(destination, state.busTrackIds, state.withheldPadTrackIds);
     if (!source.disabled && !source.muted && !destinationWithheld) {
         return false;
     }
@@ -266,12 +262,7 @@ function settleGapWindowUnit(state: StoredWindowState, request: SettleGapWindowR
     }
     const queue = createSameFramePostQueue();
     if (request.resumesAfterMute) {
-        state.postHeldNoteExpression(
-            request.track,
-            request.instrumentTrack.id,
-            queue,
-            request.resumesAfterMute
-        );
+        state.postHeldNoteExpression(request.track, request.instrumentTrack.id, queue, request.resumesAfterMute);
     }
     if (target) {
         restoreStoredControllersOnTrack(state, request.instrumentTrack, target, queue);

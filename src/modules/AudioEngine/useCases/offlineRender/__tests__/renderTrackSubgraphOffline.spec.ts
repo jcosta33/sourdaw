@@ -3796,7 +3796,9 @@ describe('renderTrackSubgraphOffline', () => {
                 id: 'midi-source',
                 kind: 'midi',
                 midiOutputTrackId: 'destination',
-                devices: [{ id: 'toaster-source', name: 'Toaster', type: 'toaster', bypassed: false, parameterValues: {} }],
+                devices: [
+                    { id: 'toaster-source', name: 'Toaster', type: 'toaster', bypassed: false, parameterValues: {} },
+                ],
                 clips: [
                     midiClip({ id: 'clip-1', trackId: 'midi-source' }),
                     {
@@ -3859,7 +3861,9 @@ describe('renderTrackSubgraphOffline', () => {
             expect(
                 commands.some((command) => command.kind === 'create-track-strip' && command.trackId === source.id)
             ).toBe(false);
-            expect(commands.some((command) => command.kind === 'add-send' && command.trackId === source.id)).toBe(false);
+            expect(
+                commands.some((command) => command.kind === 'add-send' && command.trackId === source.id)
+            ).toBe(false);
             expect(
                 commands.some(
                     (command) => command.kind === 'schedule-clip' && command.playback.trackId === source.id

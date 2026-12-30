@@ -72,13 +72,19 @@ type OfflineTrackClipIteration = {
     absoluteOccurrenceIndex: number;
 };
 
-function projectClipNote(
-    input: PlanOfflineTrackMidiPassesInput,
-    clip: ResolvedClip,
-    note: SchedulerProjectedNote,
-    toasterPadIndex: number,
-    sourceTrack: Track
-): ScheduledMidiNote {
+function projectClipNote({
+    input,
+    clip,
+    note,
+    toasterPadIndex,
+    sourceTrack,
+}: {
+    input: PlanOfflineTrackMidiPassesInput;
+    clip: ResolvedClip;
+    note: SchedulerProjectedNote;
+    toasterPadIndex: number;
+    sourceTrack: Track;
+}): ScheduledMidiNote {
     const endpoints = input.clock.projectNoteEndpoints(
         note.startBeat,
         note.startBeat + note.duration,
@@ -171,7 +177,15 @@ function projectScheduledClipNotes(
         loopOriginBeat: state.clip.loopOriginBeat,
         phase: 'complete',
     });
-    return notes.map((note) => projectClipNote(input, state.clip, note, state.toasterPadIndex, state.sourceTrack));
+    return notes.map((note) =>
+        projectClipNote({
+            input,
+            clip: state.clip,
+            note,
+            toasterPadIndex: state.toasterPadIndex,
+            sourceTrack: state.sourceTrack,
+        })
+    );
 }
 
 function resolveOfflineTrackClipLoopState(state: OfflineTrackMidiPassState): OfflineTrackClipLoopState {

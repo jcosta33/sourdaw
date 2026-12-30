@@ -3,6 +3,7 @@ import { resolveMidiOutputDestinationTrack } from '#/utils/midiOutputRouting';
 import { isMidiTransformDevice } from '../deviceCapabilities/isMidiTransformDevice';
 
 import { frozenBake } from './frozenBake';
+import { hasReplacedLocalInstrument } from './hasReplacedLocalInstrument';
 import { nativeMidiNoteSink } from './nativeMidiNoteSink';
 
 import type { Track } from '#/modules/Arrangement/stores';
@@ -23,13 +24,40 @@ type TrackCarrierPlan = {
     readonly destinationNativeVoiced: boolean;
 };
 
-/** Whether a track's MIDI output route replaces its own instrument, valid or broken. */
-export function hasReplacedLocalInstrument(track: Track, stripTracks: readonly Track[]): boolean {
-    if (track.kind !== 'midi' || !track.midiOutputTrackId) {
+function resolveCarrierDestination(track: Track, stripTracks: readonly Track[]): Track | null {
+    if (track.kind !== 'midi') {
+        return track;
+    }
+    return resolveMidiOutputDestinationTrack(stripTracks, track);
+}
+
+function isDestinationBlockedForSource(input: {
+    track: Track;
+    destination: Track;
+    bakedStripIds: ReadonlySet<string>;
+    midiYeastSource: boolean;
+}): boolean {
+    const { track, destination, bakedStripIds, midiYeastSource } = input;
+    if (destination.id === track.id) {
         return false;
     }
-    const destination = resolveMidiOutputDestinationTrack(stripTracks, track);
-    return destination === null || destination.id !== track.id;
+    if (bakedStripIds.has(destination.id)) {
+        return true;
+    }
+    return track.muted && !midiYeastSource;
+}
+
+function resolveDestinationNativeVoiced(input: {
+    destination: Track;
+    hasYeast: boolean;
+    attachedInstanceIds: ReadonlySet<string>;
+    bakedStripIds: ReadonlySet<string>;
+}): boolean {
+    const { destination, hasYeast, attachedInstanceIds, bakedStripIds } = input;
+    if (hasYeast) {
+        return false;
+    }
+    return nativeMidiNoteSink({ track: destination, attachedInstanceIds, bakedStripIds }).outcome === 'voiced';
 }
 
 function indexFrozenBakes(
@@ -66,7 +94,7 @@ function resolveTrackCarrierPlan(input: {
     if (!routedAway && track.freezeState.status === 'frozen' && track.freezeState.frozenBufferId) {
         return null;
     }
-    const destination = track.kind === 'midi' ? resolveMidiOutputDestinationTrack(stripTracks, track) : track;
+    const destination = resolveCarrierDestination(track, stripTracks);
     if (destination === null || destination.disabled) {
         return null;
     }
@@ -74,15 +102,18 @@ function resolveTrackCarrierPlan(input: {
     const midiYeastSource = track.kind === 'midi' && hasYeast;
     // A routed Yeast source may be unmuted mid-play. Its destination has to stay
     // Web Audio-carried from the start so that unmute can sound through it.
-    if (destination.id !== track.id && (bakedStripIds.has(destination.id) || (track.muted && !midiYeastSource))) {
+    if (isDestinationBlockedForSource({ track, destination, bakedStripIds, midiYeastSource })) {
         return null;
     }
     return {
         destinationId: destination.id,
         markYeastDestinationWebVoiced: midiYeastSource,
-        destinationNativeVoiced:
-            !hasYeast &&
-            nativeMidiNoteSink({ track: destination, attachedInstanceIds, bakedStripIds }).outcome === 'voiced',
+        destinationNativeVoiced: resolveDestinationNativeVoiced({
+            destination,
+            hasYeast,
+            attachedInstanceIds,
+            bakedStripIds,
+        }),
     };
 }
 
