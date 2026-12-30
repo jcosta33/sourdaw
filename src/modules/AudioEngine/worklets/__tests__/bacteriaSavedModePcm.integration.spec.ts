@@ -1,0 +1,164 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { configureOfflineRenderProjections } from '#/app/configureOfflineRenderProjections';
+import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
+import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
+import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
+import { createOfflineWorkletRenderHarness } from '#/helpers/__tests__/offlineWorkletRenderHarness';
+import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
+import { getAddedDeviceParameterValues, normalizeTrack, setTrackStoreState } from '#/modules/Arrangement/useCases';
+import { audioBufferCache } from '#/modules/AudioEngine/stores';
+import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
+import { applyImportedProjectData, buildProjectData } from '#/modules/Project/useCases';
+
+import { readAudioEngine, renderTrackSubgraphOffline } from '../../useCases';
+
+const RATE = 48_000;
+const FRAMES = 24_000;
+const BUFFER_ID = 'bacteria-synthetic-tone';
+
+afterEach(() => {
+    vi.unstubAllGlobals();
+});
+
+function makeTone(): AudioBuffer {
+    const buffer = createMockAudioContext().createBuffer(2, FRAMES, RATE);
+    for (let frame = 0; frame < FRAMES; frame++) {
+        const tone = Math.sin((2 * Math.PI * 1000 * frame) / RATE);
+        buffer.getChannelData(0)[frame] = 0.3 * tone;
+        buffer.getChannelData(1)[frame] = -0.17 * tone;
+    }
+    return buffer;
+}
+
+function savedTracks() {
+    const defaults = getAddedDeviceParameterValues('bacteria');
+    if (!defaults) {
+        throw new Error('Bacteria must be available');
+    }
+    return [0, 1].flatMap((mode) =>
+        [false, true].map((corrected) => {
+            const id = `bacteria-${mode}-${corrected}`;
+            const values: Record<string, number> = {
+                ...defaults,
+                mix: 1,
+                bandCount: 2,
+                crossoverMode: mode,
+                crossoverFreq1: 4000,
+                band0_gain: -24,
+                band1_gain: 0,
+            };
+            if (!corrected) {
+                delete values.linearCrossoverRevision;
+            }
+            return normalizeTrack({
+                id,
+                name: id,
+                kind: 'audio',
+                gain: 1,
+                clips: [{
+                    id: `${id}-clip`,
+                    trackId: id,
+                    name: 'Synthetic tone',
+                    startBeat: 0,
+                    endBeat: 1,
+                    type: 'audio',
+                    audioBufferId: BUFFER_ID,
+                    fadeInBeats: 0,
+                    fadeOutBeats: 0,
+                    gain: 1,
+                    color: '#fff',
+                    locked: false,
+                    muted: false,
+                }],
+                devices: [{ id: `${id}-device`, name: 'Bacteria', type: 'bacteria', bypassed: false, parameterValues: values }],
+            });
+        })
+    );
+}
+
+function energy(samples: Float32Array): number {
+    return samples.slice(2048, 8192).reduce((sum, sample) => sum + sample * sample, 0);
+}
+
+function difference(left: Float32Array, right: Float32Array): number {
+    let sum = 0;
+    for (let frame = 2048; frame < 8192; frame++) {
+        sum += ((left[frame] ?? 0) - (right[frame] ?? 0)) ** 2;
+    }
+    return sum;
+}
+
+describe('Bacteria saved crossover audio', () => {
+    it('renders the saved linear revision through the offline device graph and preserves LR4', async () => {
+        const harness = createOfflineWorkletRenderHarness();
+        harness.installWorkletGlobals({ sampleRate: RATE });
+        await import('../bacteriaProcessor');
+        const bytes = new Uint8Array(readFileSync(resolve(process.cwd(), 'public/wasm/daw-dsp/daw_dsp_bg.wasm')));
+        vi.stubGlobal('fetch', vi.fn(async () => new Response(bytes)));
+        vi.stubGlobal('AudioContext', createMockAudioContext);
+        vi.stubGlobal('OfflineAudioContext', harness.OfflineAudioContext);
+        vi.stubGlobal('AudioWorkletNode', harness.AudioWorkletNode);
+        registerDeviceEnginePorts();
+        registerProjectLifecycle();
+        registerSupportingServicePorts();
+        configureOfflineRenderProjections();
+        fillAudioEngineToken();
+        projectStore.set({ ...defaultProjectStoreState, loading: false, initialized: true });
+        setTrackStoreState({ ...defaultTrackState, tracks: savedTracks() });
+        const built = await buildProjectData();
+        if (!built) {
+            throw new Error('Project save failed');
+        }
+        const disk: unknown = JSON.parse(JSON.stringify(built.data));
+        expect(await applyImportedProjectData({ data: disk, outgoingProject: 'discard' })).toBe(true);
+        const tracks = trackStore.value?.tracks;
+        if (!tracks) {
+            throw new Error('Project did not reopen');
+        }
+        expect(tracks.map((track) => track.devices[0]?.parameterValues.linearCrossoverRevision)).toEqual([
+            undefined, 2, undefined, 2,
+        ]);
+        expect(tracks.map((track) => track.devices[0]?.parameterValues.crossoverMode)).toEqual([0, 0, 1, 1]);
+
+        const engine = readAudioEngine();
+        audioBufferCache.holdForSession(BUFFER_ID, makeTone());
+        try {
+            await engine.initialize();
+            const rendered: Float32Array[] = [];
+            for (const track of tracks) {
+                const warnings: string[] = [];
+                const buffer = await renderTrackSubgraphOffline({
+                    targetTrackId: track.id,
+                    renderTracks: [track],
+                    startBeat: 0,
+                    endBeat: 1,
+                    onWarning: (warning) => warnings.push(warning),
+                });
+                expect(warnings).toEqual([]);
+                if (!buffer) {
+                    throw new Error('Offline render returned no buffer');
+                }
+                const channel = buffer.getChannelData(0);
+                expect(channel.every(Number.isFinite)).toBe(true);
+                rendered.push(channel);
+            }
+            const [lr4Legacy, lr4Corrected, linearLegacy, linearCorrected] = rendered;
+            if (!lr4Legacy || !lr4Corrected || !linearLegacy || !linearCorrected) {
+                throw new Error('Missing rendered crossover');
+            }
+            expect(energy(lr4Legacy)).toBeGreaterThan(0.01);
+            expect(energy(linearCorrected)).toBeGreaterThan(0.01);
+            expect(difference(lr4Legacy, lr4Corrected)).toBeLessThan(1e-8);
+            expect(difference(linearLegacy, linearCorrected)).toBeGreaterThan(0.01);
+        } finally {
+            engine.resetGraph();
+            audioBufferCache.clear();
+        }
+    });
+});
