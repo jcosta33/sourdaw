@@ -141,7 +141,7 @@ export const CrustRoutingView = ({ patch, setParam }: ViewProps): ReactElement =
                         minKeyWidth={84}
                     />
                 </div>
-                <p className="mt-1 text-[11px] leading-[14px] text-muted-foreground">{style?.description}</p>
+                <p className="mt-1 text-[11px] leading-[14px] text-text-tertiary">{style?.description}</p>
             </RoutingRow>
             <RoutingRow label="Bands">
                 <div className="max-w-72">

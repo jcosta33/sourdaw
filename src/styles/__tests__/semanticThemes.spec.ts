@@ -59,6 +59,18 @@ const crustPanelSource = readFileSync(
     resolve(process.cwd(), 'src/modules/Crust/presentations/views/CrustPanel.tsx'),
     'utf8'
 );
+const crustLimiterModeSource = readFileSync(
+    resolve(process.cwd(), 'src/modules/Crust/presentations/components/CrustLimiterModeControls.tsx'),
+    'utf8'
+);
+const crustRoutingSource = readFileSync(
+    resolve(process.cwd(), 'src/modules/Crust/presentations/components/CrustRoutingView.tsx'),
+    'utf8'
+);
+const crustTargetMenuSource = readFileSync(
+    resolve(process.cwd(), 'src/modules/Crust/presentations/components/CrustTargetMenu.tsx'),
+    'utf8'
+);
 const grinderPanelSource = [
     'src/modules/Grinder/presentations/views/GrinderPanel.tsx',
     'src/modules/Grinder/presentations/views/grinderPanel/GrinderPanelPrimitives.tsx',
@@ -273,14 +285,14 @@ const grinderWindowStops = (readColor: ThemeColorReader = readLightColor): MainW
     mainWindowStops('grinder-window', readColor);
 const crustWindowStops = (): MainWindowStops => mainWindowStops('crust-window');
 
-const grinderFaceplateStops = (readColor: ThemeColorReader = readLightColor): Record<string, string> => {
+const faceplateStops = (utility: string, readColor: ThemeColorReader): Record<string, string> => {
     const layers = Array.from(
-        utilityBlock('grinder-faceplate').matchAll(/rgba\(\s*\d+,\s*\d+,\s*\d+,\s*[\d.]+\)/gu),
+        utilityBlock(utility).matchAll(/rgba\(\s*\d+,\s*\d+,\s*\d+,\s*[\d.]+\)/gu),
         (match) => parseCssColor(match[0])
     );
     const [topWhite, bottomWhite, accent] = layers;
     if (topWhite === undefined || bottomWhite === undefined || accent === undefined) {
-        throw new Error('Missing Grinder faceplate gradient layers');
+        throw new Error(`Missing ${utility} gradient layers`);
     }
     const raised = readColor('--color-bg-panelRaised');
     const panel = readColor('--color-bg-panel');
@@ -289,6 +301,9 @@ const grinderFaceplateStops = (readColor: ThemeColorReader = readLightColor): Re
         faceplateBottom: composite(bottomWhite.color, panel, bottomWhite.alpha),
     };
 };
+
+const grinderFaceplateStops = (readColor: ThemeColorReader = readLightColor): Record<string, string> =>
+    faceplateStops('grinder-faceplate', readColor);
 
 describe('semantic light theme', () => {
     it('keeps Automation labels, counts, icons, and empty states opaque on every floating-surface stop', () => {
@@ -817,17 +832,13 @@ describe('semantic light theme', () => {
         }
     });
 
-    it('keeps Crust desk, section, and choice-detail text opaque and readable on real window stops', () => {
-        expect(crustPanelSource).not.toMatch(/text-\[var\(--color-accent-copper\)\]\/\d+/u);
+    it('keeps the Crust desk and section headings opaque and readable on real window stops', () => {
+        for (const source of [crustPanelSource, controlZoneSource, crustLimiterModeSource]) {
+            expect(source).not.toMatch(/text-\[var\(--color-accent-copper\)\]\/\d+/u);
+            expect(source).not.toMatch(/\btext-(?:muted-foreground|foreground)\/\d+/u);
+        }
         expect(crustPanelSource).toContain('titleClassName="text-muted-foreground"');
-
-        const choiceRowSource = readFileSync(
-            resolve(process.cwd(), 'src/components/daw/DawPluginChoiceRow.tsx'),
-            'utf8'
-        );
-        const detailClass = /<span className="([^"]*tracking-\[0\.2em\][^"]*)">/u.exec(choiceRowSource)?.[1] ?? '';
-        expect(detailClass).toContain('text-muted-foreground');
-        expect(detailClass).not.toMatch(/text-muted-foreground\//u);
+        expect(controlZoneSource).toContain('titleClassName="text-[var(--color-accent-copper)]"');
 
         for (const token of ['--color-accent-copper', '--color-text-secondary']) {
             const foreground = readLightColor(token);
@@ -835,6 +846,43 @@ describe('semantic light theme', () => {
                 expect(contrast(foreground, background), `${token} on Crust ${stop}`).toBeGreaterThanOrEqual(4.5);
             }
         }
+    });
+
+    it.each(THEMES)('keeps the Crust Routing and Target text dim, opaque and readable in %s', (theme) => {
+        for (const source of [crustRoutingSource, crustTargetMenuSource]) {
+            expect(source).not.toMatch(
+                /\btext-(?:muted-foreground|foreground|text-[a-z]+|\[var\(--color-[a-z-]+\)\])\/\d+/u
+            );
+        }
+        // The Routing view's printed names and its Style description share the one dim colour.
+        const routingColours = crustRoutingSource.match(/\btext-(?:muted-foreground|foreground|text-[a-z]+)\b/gu);
+        expect([...new Set(routingColours)]).toEqual(['text-text-tertiary']);
+        expect(crustTargetMenuSource).toContain('text-text-tertiary');
+
+        // The Routing view lies on the panel's faceplate; Target and its list lie on the window's own sheet.
+        const readColor = theme === 'light' ? readLightColor : readDarkColor;
+        const sheetStops = surfaceBackdrops(theme, 'daw-floating-surface');
+        const surfaces = {
+            ...faceplateStops('crust-faceplate', readColor),
+            ...Object.fromEntries(sheetStops.map((color, end) => [`windowSheet${end}`, color])),
+            focusedMenuRow: readColor('--color-accent'),
+        };
+        for (const token of ['--color-text-tertiary', '--color-text-secondary']) {
+            const foreground = readColor(token);
+            for (const [surface, background] of Object.entries(surfaces)) {
+                expect(contrast(foreground, background), `${token} on ${surface}`).toBeGreaterThanOrEqual(4.5);
+            }
+        }
+    });
+
+    it('keeps the shared choice row detail text opaque', () => {
+        const choiceRowSource = readFileSync(
+            resolve(process.cwd(), 'src/components/daw/DawPluginChoiceRow.tsx'),
+            'utf8'
+        );
+        const detailClass = /<span className="([^"]*tracking-\[0\.2em\][^"]*)">/u.exec(choiceRowSource)?.[1] ?? '';
+        expect(detailClass).toContain('text-muted-foreground');
+        expect(detailClass).not.toMatch(/text-muted-foreground\//u);
     });
 
     it.each(['ghost', 'default'] as const)('keeps active %s text readable on its lit key in Light', (variant) => {

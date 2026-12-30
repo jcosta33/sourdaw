@@ -1,3 +1,5 @@
+import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
+
 import { getCrustState } from '../stores/crustStore';
 
 import { CRUST_PRESET_GROUPS, type CrustPreset } from './crustPresets';
@@ -21,7 +23,14 @@ function neighbouringPreset(name: string, step: CrustPresetStep): CrustPreset | 
 
 /** Loads the factory preset before or after the current one, each step one history entry. */
 export function stepCrustFactoryPreset(deviceId: string, step: CrustPresetStep): Promise<void> {
+    const pressedIn = captureProjectIdentity();
+
     async function load(): Promise<void> {
+        // A step still waiting when another project replaces this one was never meant for it.
+        if (captureProjectIdentity() !== pressedIn) {
+            return;
+        }
+
         const preset = neighbouringPreset(getCrustState(deviceId).patch.name, step);
         if (preset) {
             await selectCrustFactoryPreset(deviceId, preset.id);

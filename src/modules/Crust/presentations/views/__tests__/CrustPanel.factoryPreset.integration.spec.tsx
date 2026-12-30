@@ -39,7 +39,7 @@ import {
     setNotificationEventBus,
 } from '#/utils/Notification/notificationEventBus';
 
-import { crustMeterStore, crustStore, getCrustState } from '../../../stores/crustStore';
+import { crustMeterStore, crustStore, getCrustState, setCrustParam } from '../../../stores/crustStore';
 import { selectCrustFactoryPreset } from '../../../useCases/selectCrustFactoryPreset';
 import { CrustPanel } from '../CrustPanel';
 
@@ -300,6 +300,40 @@ describe('Crust factory preset history on the mounted panel', () => {
         expect(rawTrack()).toEqual(before);
         expect(shownPreset()).toHaveTextContent('Custom');
         expect(next).toHaveFocus();
+    });
+    it('steps back from an unlisted name to the last listed preset', async () => {
+        render(<CrustPanel deviceId="a" />);
+        expect(getCrustState('a').patch.name).toBe('Init');
+
+        fireEvent.click(screen.getByRole('button', { name: 'Previous preset' }));
+
+        await waitFor(() => expect(undoHistoryStore.value?.past).toHaveLength(1));
+        expect(shownPreset()).toHaveTextContent('Warm Analog');
+        expect(undoHistoryStore.value?.past).toMatchObject([
+            { action: { type: 'setCrustFactoryPreset', payload: { presetId: 'warm-analog' } } },
+        ]);
+    });
+    it('checks the loaded preset in the list, and no preset once the name reads Custom', async () => {
+        render(<CrustPanel deviceId="a" />);
+        const trigger = openPreset();
+        fireEvent.click(screen.getByRole('menuitemradio', { name: /Punchy Bus/ }));
+        await waitFor(() => {
+            expect(shownPreset()).toHaveTextContent('Punchy Bus');
+            expect(trigger).toHaveFocus();
+        });
+
+        openPreset();
+        const loaded = screen.getByRole('menuitemradio', { name: /Punchy Bus/ });
+        expect(loaded).toHaveAttribute('aria-checked', 'true');
+        act(() => loaded.focus());
+        fireEvent.keyDown(loaded, { key: 'Escape' });
+        await waitFor(() => expect(trigger).toHaveFocus());
+        act(() => setCrustParam('a', 'truePeak', false));
+        expect(shownPreset()).toHaveTextContent('Custom');
+        openPreset();
+
+        expect(screen.getByRole('menuitemradio', { name: /Punchy Bus/ })).toHaveAttribute('aria-checked', 'false');
+        expect(screen.queryByRole('menuitemradio', { checked: true })).not.toBeInTheDocument();
     });
     it('reasserts an already selected preset without another project write or history entry', async () => {
         await selectCrustFactoryPreset('a', 'punchy-bus');

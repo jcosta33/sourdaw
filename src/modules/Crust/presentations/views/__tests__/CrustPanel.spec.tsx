@@ -85,6 +85,26 @@ function instanceWith(patchPartial: Partial<typeof DEFAULT_CRUST_PATCH>): CrustI
     return { patch: { ...DEFAULT_CRUST_PATCH, ...patchPartial } };
 }
 
+/** Stands in for the panel's gesture, so a case sees what the panel starts and writes through it. */
+function spyOnGesture() {
+    const start = vi.fn(() => 1);
+    const change = vi.fn(() => Promise.resolve());
+    vi.spyOn(gestureUseCase, 'createCrustParameterGesture').mockReturnValueOnce({
+        start,
+        change,
+        isCurrent: () => true,
+        settle: () => Promise.resolve(),
+        cancel: () => undefined,
+        dispose: () => undefined,
+    });
+    return { start, change };
+}
+
+function chooseTarget(name: RegExp): void {
+    fireEvent.keyDown(screen.getByRole('button', { name: /^Loudness target:/ }), { key: 'Enter' });
+    fireEvent.click(screen.getByRole('menuitemradio', { name }));
+}
+
 describe('CrustPanel', () => {
     afterEach(() => vi.restoreAllMocks());
     beforeEach(() => {
@@ -137,25 +157,30 @@ describe('CrustPanel', () => {
     );
 
     it('writes the chosen target’s true peak to the ceiling once, after the target is accepted', async () => {
-        const start = vi.fn(() => 1);
-        const change = vi.fn(() => Promise.resolve());
-        vi.spyOn(gestureUseCase, 'createCrustParameterGesture').mockReturnValueOnce({
-            start,
-            change,
-            isCurrent: () => true,
-            settle: () => Promise.resolve(),
-            cancel: () => undefined,
-            dispose: () => undefined,
-        });
-        useCaseMocks.setCrustStreamingPreset.mockResolvedValue(true);
+        const { start, change } = spyOnGesture();
+        const accepted = Promise.withResolvers<boolean>();
+        useCaseMocks.setCrustStreamingPreset.mockReturnValue(accepted.promise);
         render(<CrustPanel deviceId="crust-1" />);
 
-        fireEvent.keyDown(screen.getByRole('button', { name: /^Loudness target:/ }), { key: 'Enter' });
-        fireEvent.click(screen.getByRole('menuitemradio', { name: /Amazon Music/ }));
+        chooseTarget(/Amazon Music/);
 
-        await waitFor(() => expect(change).toHaveBeenCalledExactlyOnceWith('ceiling', -2, false, true));
-        expect(start).toHaveBeenCalledExactlyOnceWith('ceiling');
         expect(useCaseMocks.setCrustStreamingPreset).toHaveBeenCalledExactlyOnceWith('crust-1', 'amazon');
+        expect(start).not.toHaveBeenCalled();
+        expect(change).not.toHaveBeenCalled();
+        await act(async () => accepted.resolve(true));
+        expect(start).toHaveBeenCalledExactlyOnceWith('ceiling');
+        expect(change).toHaveBeenCalledExactlyOnceWith('ceiling', -2, false, true);
+    });
+
+    it('leaves the ceiling alone when the target is refused', async () => {
+        const { change } = spyOnGesture();
+        useCaseMocks.setCrustStreamingPreset.mockResolvedValue(false);
+        render(<CrustPanel deviceId="crust-1" />);
+
+        await act(async () => chooseTarget(/Amazon Music/));
+
+        expect(useCaseMocks.setCrustStreamingPreset).toHaveBeenCalledExactlyOnceWith('crust-1', 'amazon');
+        expect(change).not.toHaveBeenCalled();
     });
 
     it('lists loudness figures for every target but Custom, which sets neither', () => {
@@ -163,27 +188,26 @@ describe('CrustPanel', () => {
 
         fireEvent.keyDown(screen.getByRole('button', { name: /^Loudness target:/ }), { key: 'Enter' });
 
-        expect(screen.getByRole('menuitemradio', { name: /Amazon Music/ })).toHaveTextContent('-14 LUFS · TP -2.0');
-        expect(screen.getByRole('menuitemradio', { name: /Custom/ })).toHaveTextContent(/^Custom…$/u);
+        expect(screen.getAllByRole('menuitemradio').map((item) => item.textContent)).toEqual([
+            'Spotify / Apple Music-14 LUFS · TP -1.0',
+            'YouTube-14 LUFS · TP -1.0',
+            'Tidal-14 LUFS · TP -1.0',
+            'Amazon Music-14 LUFS · TP -2.0',
+            'EBU R128-23 LUFS · TP -1.0',
+            'ATSC A/85 (US TV)-24 LUFS · TP -2.0',
+            'CD Master-9 LUFS · TP -0.1',
+            'Club / Dance-8 LUFS · TP -0.3',
+            'Hi-Fi Streaming-12 LUFS · TP -1.0',
+            'Custom…',
+        ]);
     });
 
     it('leaves the ceiling alone for the Custom target', async () => {
-        const change = vi.fn(() => Promise.resolve());
-        vi.spyOn(gestureUseCase, 'createCrustParameterGesture').mockReturnValueOnce({
-            start: () => 1,
-            change,
-            isCurrent: () => true,
-            settle: () => Promise.resolve(),
-            cancel: () => undefined,
-            dispose: () => undefined,
-        });
+        const { change } = spyOnGesture();
         useCaseMocks.setCrustStreamingPreset.mockResolvedValue(true);
         render(<CrustPanel deviceId="crust-1" />);
 
-        fireEvent.keyDown(screen.getByRole('button', { name: /^Loudness target:/ }), { key: 'Enter' });
-        await act(async () => {
-            fireEvent.click(screen.getByRole('menuitemradio', { name: /Custom/ }));
-        });
+        await act(async () => chooseTarget(/Custom/));
 
         expect(useCaseMocks.setCrustStreamingPreset).toHaveBeenCalledExactlyOnceWith('crust-1', 'custom');
         expect(change).not.toHaveBeenCalled();
@@ -323,7 +347,7 @@ describe('CrustPanel', () => {
         const panel = render(<CrustPanel deviceId="crust-1" />);
 
         fireEvent.click(screen.getByRole('tab', { name: 'Routing' }));
-        crustInstancesForTest = { 'crust-1': instanceWith({ style: 'loud' }) };
+        crustInstancesForTest = { 'crust-1': instanceWith({ style: 'loud', uiLevel: 1 }) };
         useCaseMocks.useCrustMeters.mockReturnValue({ ...INITIAL_METERS, lufsShortTerm: -9 });
         panel.rerender(<CrustPanel deviceId="crust-1" />);
 

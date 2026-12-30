@@ -11,6 +11,10 @@ const selection = vi.hoisted(() => ({
 
 vi.mock('../selectCrustFactoryPreset', () => ({ selectCrustFactoryPreset: selection.selectCrustFactoryPreset }));
 
+const project = vi.hoisted(() => ({ identity: 'opened' }));
+
+vi.mock('#/modules/CrdtDocument/useCases', () => ({ captureProjectIdentity: () => project.identity }));
+
 function showName(deviceId: string, name: string): void {
     crustStore.set({ ...crustStore.value, [deviceId]: { patch: { ...DEFAULT_CRUST_PATCH, name } } });
 }
@@ -24,6 +28,7 @@ function load(deviceId: string, presetId: string): Promise<void> {
 describe('stepCrustFactoryPreset', () => {
     beforeEach(() => {
         crustStore.set({});
+        project.identity = 'opened';
         selection.selectCrustFactoryPreset.mockReset();
         selection.selectCrustFactoryPreset.mockImplementation(load);
     });
@@ -66,5 +71,20 @@ describe('stepCrustFactoryPreset', () => {
 
         expect(selection.selectCrustFactoryPreset).toHaveBeenLastCalledWith('busy', 'loud-club');
         expect(selection.selectCrustFactoryPreset).toHaveBeenCalledTimes(3);
+    });
+
+    it('selects nothing for a step still waiting when the project changes', async () => {
+        showName('moved', 'Transparent Master');
+        const held = Promise.withResolvers<void>();
+        selection.selectCrustFactoryPreset.mockImplementationOnce(() => held.promise);
+        const first = stepCrustFactoryPreset('moved', 1);
+        const second = stepCrustFactoryPreset('moved', 1);
+        await vi.waitFor(() => expect(selection.selectCrustFactoryPreset).toHaveBeenCalledTimes(1));
+
+        project.identity = 'another';
+        held.resolve();
+        await Promise.all([first, second]);
+
+        expect(selection.selectCrustFactoryPreset).toHaveBeenCalledExactlyOnceWith('moved', 'allround-streaming');
     });
 });
