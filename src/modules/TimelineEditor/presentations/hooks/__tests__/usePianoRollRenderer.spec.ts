@@ -308,7 +308,7 @@ describe('usePianoRollRenderer', () => {
         expect(drawn.rowFillAt(32)).toBeUndefined();
     });
 
-    it('keeps the prior dark piano-roll grid alphas as rendered ink when resolveToken uses its fallback', () => {
+    it('draws the grid in the dark theme tokens when every token resolves to its fallback', () => {
         // Supplying the fallback path is the point: the rendered grid ink must
         // equal the dark alphas the fallback declares, not light-theme ink.
         vi.mocked(resolveToken).mockImplementation((_token, fallback) => fallback);

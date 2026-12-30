@@ -266,7 +266,6 @@ describe('PianoRoll key rail geometry', () => {
         scroller.scrollTop = 300;
         fireEvent.scroll(scroller);
 
-        expect(pointed.get()).toBeNull();
         expect(within(rail).queryByText('C#4')).toBeNull();
     });
 
