@@ -13,7 +13,13 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTrackState, sanitizeTrackSnapshot, trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, getPluginById, setDeviceParameter } from '#/modules/Arrangement/useCases';
-import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from '#/modules/Command/stores';
+import {
+    clearHandlerRegistry,
+    macroStore,
+    registerHandlerMap,
+    undoNavigationStore,
+    undoStore,
+} from '#/modules/Command/stores';
 import {
     captureUndoHistory,
     clearUndoHistory,
@@ -492,6 +498,22 @@ describe('Gluten Amount survives save and reopen', () => {
 
         await redo();
         expect(savedSettings()).toEqual(saved);
+    });
+
+    it('advances undo navigation revision when grouped undo and redo write project truth', async () => {
+        placeGluten();
+        await commitGroup([AMOUNT_90, THRESHOLD_MINUS_20]);
+        expect(savedSettings()).toEqual([90, -20, 2 + 6 * 0.9]);
+
+        const committed = undoNavigationStore.value?.revision ?? 0;
+        await undo();
+        const undone = undoNavigationStore.value?.revision ?? 0;
+        expect(undone).toBeGreaterThan(committed);
+        expect(savedSettings()).toEqual([50, -18, 4]);
+
+        await redo();
+        expect(undoNavigationStore.value?.revision ?? 0).toBeGreaterThan(undone);
+        expect(savedSettings()).toEqual([90, -20, 2 + 6 * 0.9]);
     });
 
     it.each([

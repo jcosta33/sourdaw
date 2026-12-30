@@ -271,6 +271,14 @@ async function flushRafBatch(): Promise<void> {
     await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
 }
 
+/** Queues a no-op action behind a released commit so its settlement has finished. */
+async function settleActions(): Promise<void> {
+    await executeAppAction({
+        type: 'setDeviceParameter',
+        payload: { deviceId: DEVICE_ID, paramId: 'attack', value: 10, deleteParameter: true },
+    });
+}
+
 function installAbortAfterWriteHandler(abortContexts: (HandlerValidationContext | undefined)[]): void {
     const handlers = getArrangementHandlers();
     const realHandler = handlers.setDeviceParameter;
@@ -1022,6 +1030,50 @@ describe('Gluten parameter changes are undoable', () => {
         expect(lastEngineWrite('threshold')).toBe(-20);
     });
 
+    it(
+        'keeps a newer Threshold preview when redoing a pinned Amount replay leaves target truth unchanged',
+        async () => {
+            trackStore.set({
+                tracks: [glutenBus({ amount: 80, threshold: -9, ratio: 3 })],
+                selectedTrackId: TRACK_ID,
+                ghostClips: [],
+            });
+            await executeAppAction({
+                type: 'setDeviceParameter',
+                payload: {
+                    deviceId: DEVICE_ID,
+                    paramId: 'amount',
+                    value: 90,
+                    expectedDeviceType: 'gluten',
+                    linkedValues: {
+                        threshold: { value: -9, expectedValue: -9 },
+                        ratio: { value: 3, expectedValue: 3 },
+                    },
+                },
+            });
+            expect(storedParam('amount')).toBe(90);
+            expect(storedThreshold()).toBe(-9);
+
+            await undo();
+            expect(storedParam('amount')).toBe(80);
+            expect(storedThreshold()).toBe(-9);
+
+            setGlutenParamWithAudio(DEVICE_ID, 'threshold', -20, true);
+            await flushRafBatch();
+            expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-20);
+            expect(lastEngineWrite('threshold')).toBe(-20);
+
+            const revision = currentNavigationRevision();
+            await redo();
+
+            expect(currentNavigationRevision()).toBeGreaterThan(revision);
+            expect(storedParam('amount')).toBe(90);
+            expect(storedThreshold()).toBe(-9);
+            expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-20);
+            expect(lastEngineWrite('threshold')).toBe(-20);
+        }
+    );
+
     it('drops an Amount target frame when undo changes Amount but keeps an explicit saved Threshold', async () => {
         trackStore.set({
             tracks: [glutenBus({ amount: 80, threshold: -9, ratio: 3 })],
@@ -1258,11 +1310,10 @@ describe('Gluten parameter changes are undoable', () => {
         trackStore.set({ ...trackStore.value!, tracks: [{ ...track, kind: 'vca' }] });
 
         commitRelease.resolve();
-        await vi.waitFor(() => {
-            expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-20);
-            expect(lastEngineWrite('threshold')).toBe(-20);
-            expect(glutenPreviewLedger.isGlutenParamPreviewLive(DEVICE_ID, 'threshold')).toBe(true);
-        });
+        await settleActions();
+        expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-20);
+        expect(lastEngineWrite('threshold')).toBe(-20);
+        expect(glutenPreviewLedger.isGlutenParamPreviewLive(DEVICE_ID, 'threshold')).toBe(true);
     });
 
     it('restores truth to the recorded track when an earlier duplicate device id makes it ineligible', async () => {
@@ -1313,6 +1364,8 @@ describe('Gluten parameter changes are undoable', () => {
 
         setGlutenParamWithAudio(DEVICE_ID, 'threshold', -9);
 
+        // No project owner can supply truth, so the panel keeps its last preview without an engine write.
+        expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-9);
         expect(engineWrites).toHaveLength(writesBeforeRelease);
         expect(glutenPreviewLedger.isGlutenParamPreviewLive(DEVICE_ID, 'threshold')).toBe(false);
     });
