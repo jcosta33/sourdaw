@@ -14,6 +14,7 @@ export function captureRecordedRedoContext(action: AppAction): HandlerValidation
     const inverseAction = entry.inverseAction;
     const context: NonNullable<HandlerValidationContext['recordedRedo']> = {
         inverseAction,
+        forwardOrigin: entry.forwardOrigin,
         isCurrent: () =>
             recordedRedoBindings.contexts.get(context) === binding &&
             undoStore.value?.future.includes(entry) === true &&

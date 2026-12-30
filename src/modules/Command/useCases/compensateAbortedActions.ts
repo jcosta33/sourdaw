@@ -2,6 +2,7 @@ import { type AppAction, type HandlerExecutionResult } from '#/utils/handlerCont
 
 import { createExecutionCommandEnvelope } from './createExecutionCommandEnvelope';
 import { getCommandHandler } from './getCommandHandler';
+import { recordedHistoryExecutionContext } from './recordedHistoryExecutionContext';
 
 type TransactionScope = <Result>(callback: () => Result) => Result;
 
@@ -46,14 +47,24 @@ export async function compensateAbortedActions(
             if (!inverseHandler) {
                 throw new Error(`No registered handler for inverse action: ${inverseAction.type}`);
             }
+            const replayContext = recordedHistoryExecutionContext(attempted.commandId);
+            const description = inverseHandler.describe(inverseAction, {
+                ...replayContext,
+                actions: [inverseAction],
+                actionIndex: 0,
+            });
             const compensation = createExecutionCommandEnvelope({
                 action: inverseAction,
                 dependencyIds: [attempted.commandId],
-                expectedEffect: inverseHandler.describe(inverseAction).label,
+                expectedEffect: description.label,
                 options: { groupId: attempted.groupId, source: 'ai' },
             });
             const result: HandlerExecutionResult | void = await scope(() =>
-                inverseHandler.execute(compensation.action)
+                inverseHandler.execute(compensation.action, {
+                    ...replayContext,
+                    actions: [compensation.action],
+                    actionIndex: 0,
+                })
             );
             if (result?.status === 'conflict' || result?.status === 'no-write') {
                 throw new Error(`Runtime compensation did not apply for ${inverseAction.type}`);

@@ -83,6 +83,7 @@ vi.mock('#/modules/Automation/useCases', () => ({
 }));
 vi.mock('#/modules/MIDI/useCases', () => ({
     decodeMidiClipDataSnapshots: vi.fn(),
+    getNotesForClip: vi.fn(() => []),
     replaceFrozenMidiTakeRow: vi.fn(),
     restoreMidiClipData: vi.fn(),
 }));

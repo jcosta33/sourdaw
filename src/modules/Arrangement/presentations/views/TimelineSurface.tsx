@@ -37,10 +37,12 @@ import { ClipContextMenu } from './ClipContextMenu';
 import { PendingGainAutomationOverlay } from './PendingGainAutomationOverlay';
 import { PendingMidiClipOverlay } from './PendingMidiClipOverlay';
 import { PresenceOverlayHost } from './PresenceOverlayHost';
+import { TimelineCanvas } from './TimelineCanvas';
 import { TimelineEmptyMenu } from './TimelineEmptyMenu';
 import { TimelineVScrollbar } from './TimelineVScrollbar';
 
 const GPU_LOSS_FALLBACK_WINDOW_MS = 10_000;
+
 const DIRTY_STORES: readonly { subscribe: (listener: () => void) => () => void }[] = [
     transportStore,
     timelineViewStore,
@@ -507,28 +509,11 @@ export const TimelineSurface = (): ReactElement => {
                     </Row>
                 </Row>
             ) : null}
-            <canvas
+            <TimelineCanvas
                 key={canvasGeneration}
-                ref={canvasRef}
-                // `peer`: while it is pressed, the vertical scrollbar's thumb takes no pointer.
-                className="peer absolute inset-0 touch-none"
-                style={{ cursor: interactions.getCursor() }}
-                aria-label="Timeline editor surface"
-                aria-description="Arrangement timeline showing tracks, clips, and playhead position. Scroll to pan, Ctrl+scroll to zoom. Click to set playhead. Click clips to select. Double-click clip to edit."
-                tabIndex={0}
-                onMouseDown={(e) => {
-                    closeContextMenu();
-                    interactions.handleMouseDown(e);
-                }}
-                onMouseMove={interactions.handleMouseMove}
-                onMouseUp={interactions.handleMouseUp}
-                onMouseLeave={interactions.handleMouseLeave}
-                onDoubleClick={interactions.handleDoubleClick}
-                onContextMenu={interactions.handleContextMenu}
-                onPointerDown={interactions.handlePointerDown}
-                onPointerMove={interactions.handlePointerMove}
-                onPointerUp={interactions.handlePointerUp}
-                onPointerCancel={interactions.handlePointerCancel}
+                canvasRef={canvasRef}
+                interactions={interactions}
+                closeContextMenu={closeContextMenu}
             />
 
             <PresenceOverlayHost

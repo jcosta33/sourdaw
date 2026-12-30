@@ -3835,7 +3835,7 @@
     },
     "src/modules/Arrangement/handlers/clip/handleSetClipLoop.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 3
+            "count": 2
         }
     },
     "src/modules/Arrangement/handlers/clip/handleSetClipLoopLength.ts": {
@@ -3846,11 +3846,6 @@
     "src/modules/Arrangement/handlers/clip/handleSplitClip.ts": {
         "eslint/complexity": {
             "count": 2
-        }
-    },
-    "src/modules/Arrangement/handlers/clip/handleTrimClipStart.ts": {
-        "eslint/complexity": {
-            "count": 1
         }
     },
     "src/modules/Arrangement/handlers/clip/midiRowCoordinateReplay.ts": {
@@ -3879,11 +3874,6 @@
     },
     "src/modules/Arrangement/handlers/clip/validateClipReplacementSessionEntries.ts": {
         "eslint/complexity": {
-            "count": 1
-        }
-    },
-    "src/modules/Arrangement/handlers/clipStretch/handleFitClipToBeats.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
             "count": 1
         }
     },
@@ -4992,11 +4982,6 @@
     "src/modules/Arrangement/useCases/clipEditing/audioClipTrimTakeSources.ts": {
         "eslint/complexity": {
             "count": 2
-        }
-    },
-    "src/modules/Arrangement/useCases/clipEditing/captureClipSplitSource.ts": {
-        "eslint/max-params": {
-            "count": 1
         }
     },
     "src/modules/Arrangement/useCases/clipEditing/captureRestoreClipCommitValidation.ts": {
@@ -9813,9 +9798,6 @@
     "src/modules/ContentBrowser/presentations/views/Sidebar.tsx": {
         "eslint/max-lines-per-function": {
             "count": 1
-        },
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
         }
     },
     "src/modules/ContentBrowser/presentations/views/Sidebar/EffectsTab.tsx": {
@@ -9835,11 +9817,6 @@
     "src/modules/ContentBrowser/presentations/views/Sidebar/MacrosPanel.tsx": {
         "eslint/max-lines-per-function": {
             "count": 2
-        }
-    },
-    "src/modules/ContentBrowser/presentations/views/Sidebar/SamplesTab.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 3
         }
     },
     "src/modules/ContentBrowser/repositories/sidebar-favorites/write-sidebar-favorites-text.ts": {
@@ -13302,15 +13279,7 @@
             "count": 1
         }
     },
-    "src/modules/SampleLibrary/presentations/components/LibraryRootCard.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/SampleLibrary/presentations/components/SampleRow.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "eslint/max-lines-per-function": {
             "count": 1
         }

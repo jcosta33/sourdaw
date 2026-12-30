@@ -140,7 +140,7 @@ export function projectTrackThroughPriorBatchActions(
             projected.devices = devices;
             continue;
         }
-        projectTrackAction(projected, action);
+        projectTrackAction(projected, action, context);
     }
     return projected;
 }
