@@ -467,4 +467,5 @@ fn grand_boule_remains_in_the_native_cost_bench() {
 /// returns `None` for everything, and the census would report a clean crate
 /// forever.
 #[cfg(test)]
+#[path = "quantum_bench_census/the_extractor_can_go_red.rs"]
 mod the_extractor_can_go_red;
