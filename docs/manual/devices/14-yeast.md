@@ -92,8 +92,9 @@ The header also shows `N/M enabled`, an **Error** status if the runtime reports 
 > [#2411](https://github.com/jcosta33/sourdaw/issues/2411)
 
 The **Arp** step pattern sits beside these controls on **Phrase** and binds the first Arpeggiator.
-When no Arpeggiator is in the rack, it reads **Add an Arpeggiator to program a step pattern.** Click
-a step to toggle it. Drag in the cell for velocity. Cycle octave, step type (**Note**, **Rest**,
+When no Arpeggiator is in the rack, **Phrase** offers **Add Arpeggiator**. Add one to show its
+controls and step pattern. Click a step to toggle it. Drag in the cell for velocity. Cycle octave,
+step type (**Note**, **Rest**,
 **Tie**, **Chord**, **Random**), and note selector (**Next**, **Previous**, **Lowest**, **Highest**,
 **Random**).
 

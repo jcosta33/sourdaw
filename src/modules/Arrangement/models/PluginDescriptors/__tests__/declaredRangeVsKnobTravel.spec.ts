@@ -2954,7 +2954,9 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             fermenter: 8,
             // The morph position in ToasterPanel is persisted kit state, not a
             // DSP descriptor parameter, so its range input has no parameter id.
-            toaster: 1,
+            // The two Euclidean fill-tool fields are UI-only pattern drafts, not
+            // DSP descriptor parameters, and carry numeric bounds without ids.
+            toaster: 3,
             levain: 1,
             gluten: 0,
             // The one pre-existing blind knob, plus the two XY morph crosshair

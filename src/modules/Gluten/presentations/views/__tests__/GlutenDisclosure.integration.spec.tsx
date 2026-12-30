@@ -422,7 +422,14 @@ describe('Gluten complete editor through the real project action', () => {
             });
             const after = {
                 ...before,
-                devices: [{ ...device, parameterValues: GENTLE_GLUE_PARAMETERS }, neighbor],
+                devices: [
+                    {
+                        ...device,
+                        parameterValues: GENTLE_GLUE_PARAMETERS,
+                        deviceState: { version: 1, data: { presetName: 'Gentle Glue' } },
+                    },
+                    neighbor,
+                ],
             };
             expect(rawTrack()).toEqual(after);
             expect(trackStore.value?.tracks[0]).toEqual(after);

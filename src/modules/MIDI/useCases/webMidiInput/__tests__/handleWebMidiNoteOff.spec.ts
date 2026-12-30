@@ -132,6 +132,13 @@ const { handleWebMidiCC } = await import('../handleWebMidiCC');
 const { activeNotes, channelToNote } = await import('../../../repositories/webMidi/state');
 const { resetChannelControllerState } = await import('../../../repositories/webMidi/resetChannelControllerState');
 
+const { midiLearnRouting } = await import('../midiLearnRouting');
+midiLearnRouting.configure({
+    getMidiLearnState: () => null,
+    completeMidiLearn: () => undefined,
+    applyMidiMappings: () => undefined,
+});
+
 type HandleWebMidiNoteOffDependencies = Parameters<typeof handleWebMidiNoteOff._factory>[0];
 
 function make_dependencies(

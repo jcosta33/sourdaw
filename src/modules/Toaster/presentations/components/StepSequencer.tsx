@@ -123,7 +123,7 @@ export const StepSequencer = ({
     onSetProbability,
     onSetMicroTiming,
 }: StepSequencerProps): ReactElement => {
-    const dragRef = useRef<{ padIndex: number; stepIndex: number; startY: number } | null>(null);
+    const dragRef = useRef<{ padIndex: number; stepIndex: number; startY: number; startVelocity: number } | null>(null);
     const [menuState, setMenuState] = useState<{
         padIndex: number;
         stepIndex: number;
@@ -142,6 +142,7 @@ export const StepSequencer = ({
     function handleStepPointerDown(
         padIndex: number,
         stepIndex: number,
+        startVelocity: number,
         event: React.PointerEvent<HTMLDivElement>
     ): void {
         if (event.button !== 0 && event.button !== undefined) {
@@ -149,7 +150,7 @@ export const StepSequencer = ({
         }
 
         if (event.altKey) {
-            dragRef.current = { padIndex, stepIndex, startY: event.clientY };
+            dragRef.current = { padIndex, stepIndex, startY: event.clientY, startVelocity };
             event.currentTarget.setPointerCapture(event.pointerId);
             return;
         }
@@ -163,7 +164,7 @@ export const StepSequencer = ({
         }
 
         const delta = dragRef.current.startY - event.clientY;
-        const velocity = Math.max(0.05, Math.min(1, 0.5 + delta / 100));
+        const velocity = Math.max(0.05, Math.min(1, dragRef.current.startVelocity + delta / 100));
         onSetVelocity(dragRef.current.padIndex, dragRef.current.stepIndex, velocity);
     }
 
@@ -250,7 +251,7 @@ export const StepSequencer = ({
                                                     : undefined,
                                             }}
                                             onPointerDown={(event) =>
-                                                handleStepPointerDown(track.padIndex, stepIndex, event)
+                                                handleStepPointerDown(track.padIndex, stepIndex, step.velocity, event)
                                             }
                                             onContextMenu={(event) => {
                                                 event.preventDefault();

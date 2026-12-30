@@ -34,7 +34,7 @@ import {
     getVariationLanesItems,
     type MenuItem,
 } from './TrackContextMenu/trackSwitchItems';
-import { focusTrackRow } from './TrackHeader/openTrackMenu';
+import { focusTrackRow, restoreTrackListFocusAfterRemoval, useTrackRowMenuFocus } from './TrackHeader/openTrackMenu';
 
 const INPUT_MON_OPTIONS: { value: InputMonitoring; label: string }[] = [
     { value: 'auto', label: 'Auto' },
@@ -219,6 +219,7 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
     };
 
     useContextMenuDismiss(menuRef, close);
+    const { rowContainerRef, focusRow } = useTrackRowMenuFocus(position !== null);
 
     // Opening a sub-view removes the item that held focus; the menu takes it back, so the keyboard
     // stays inside it.
@@ -269,7 +270,13 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
         void bounceTrack(track.id, options);
     };
 
+    const openBounceDialog = () => {
+        focusRow();
+        setShowBounceDialog(true);
+    };
+
     const handleFlatten = () => {
+        focusRow();
         close();
         const projectAuthority = captureProjectTransitionAuthority();
         const arrangementId = arrangementStore.value?.activeArrangementId;
@@ -373,7 +380,7 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
         ...getInputMonitorItems(track, () => setShowInputMon(true)),
         ...getAudioInputItems(track, () => setShowAudioInputs(true)),
         ...getVariationLanesItems(track, close),
-        ...getFreezeAndBounceItems(track, close, handleFlatten, () => setShowBounceDialog(true)),
+        ...getFreezeAndBounceItems(track, close, handleFlatten, openBounceDialog),
         { label: '---' },
         {
             label: 'Save as Template',
@@ -386,6 +393,9 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
         {
             label: 'Delete Track',
             action: () => {
+                const trackId = track.id;
+                const rowContainer = rowContainerRef.current;
+                focusRow();
                 close();
                 void (async () => {
                     const ok = await confirmUser({
@@ -401,7 +411,8 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
                         // `removeTrack` handler snapshots clips, devices,
                         // routing, automation lanes, MIDI and takes for its
                         // `restoreTrack` inverse — route through it.
-                        void executeUserAppAction({ type: 'removeTrack', payload: { trackId: track.id } });
+                        await executeUserAppAction({ type: 'removeTrack', payload: { trackId } });
+                        restoreTrackListFocusAfterRemoval(trackId, rowContainer);
                     }
                 })();
             },
@@ -529,7 +540,7 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
     }
 
     return (
-        <div onContextMenu={handleContextMenu}>
+        <div ref={rowContainerRef} onContextMenu={handleContextMenu}>
             <input
                 ref={fileInputRef}
                 type="file"

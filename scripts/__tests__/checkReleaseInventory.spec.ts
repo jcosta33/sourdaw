@@ -5179,13 +5179,21 @@ describe('release inventory', () => {
             }
         }
 
-        type ProofPackages = Record<string, { assembled?: { licenses: string[] }; files?: Array<{ sha256: string }> }>;
+        type ProofPackages = Record<
+            string,
+            {
+                assembled?: {
+                    metadata: Array<{ sourcePath: string; sha256: string }>;
+                    licenses: string[];
+                };
+            }
+        >;
 
-        function firstProof(manifest: Record<string, unknown>, kind: 'assembled' | 'files') {
+        function firstProof(manifest: Record<string, unknown>) {
             const packages = manifest.packages as ProofPackages;
-            const entry = Object.values(packages).find((proof) => proof[kind] !== undefined);
+            const entry = Object.values(packages).find((proof) => proof.assembled !== undefined);
             if (entry === undefined) {
-                throw new Error(`the live proof manifest has no ${kind} proof`);
+                throw new Error('the live proof manifest has no assembled proof');
             }
             return entry;
         }
@@ -5194,13 +5202,13 @@ describe('release inventory', () => {
             [
                 'a curated licence election',
                 (manifest: Record<string, unknown>) => {
-                    firstProof(manifest, 'assembled').assembled!.licenses = ['Zlib'];
+                    firstProof(manifest).assembled!.licenses = ['Zlib'];
                 },
             ],
             [
                 'a curated legal file entry',
                 (manifest: Record<string, unknown>) => {
-                    firstProof(manifest, 'files').files![0]!.sha256 = '0'.repeat(64);
+                    firstProof(manifest).assembled!.metadata[0]!.sha256 = '0'.repeat(64);
                 },
             ],
         ])('moves the curated proof digest on %s', (_change, edit) => {
@@ -5478,6 +5486,7 @@ describe('release inventory', () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-release-inventory-'));
         mkdirSync(join(root, 'crates/plugin-host/src'), { recursive: true });
         mkdirSync(join(root, 'public'), { recursive: true });
+        mkdirSync(join(root, 'scripts'), { recursive: true });
         writeFileSync(
             join(root, 'crates/plugin-host/src/descriptor.rs'),
             'static URL: &[u8] = b"https://app.example.net\\0";\n'
