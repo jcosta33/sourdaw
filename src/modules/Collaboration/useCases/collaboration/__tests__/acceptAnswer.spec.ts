@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { type CollaborationState } from '../../../models/CollaborationTypes';
+import { type CollaborationState, JOIN_VERSION } from '../../../models/CollaborationTypes';
 import { collaborationStore } from '../../../stores/collaborationStore';
 import { acceptAnswer } from '../acceptAnswer';
 import { generateInvite } from '../generateInvite';
@@ -21,11 +21,9 @@ const mockRuntime = vi.hoisted(() => {
     const state: {
         peerManager: AnswerPeerManager | null;
         pendingInviteId: string | null;
-        sessionSecret: string | null;
     } = {
         peerManager: null,
         pendingInviteId: null,
-        sessionSecret: null,
     };
     return {
         state,
@@ -60,6 +58,7 @@ function makeAnswer(overrides: Record<string, unknown> = {}): Record<string, unk
         name: 'Joiner',
         sdp: 'answer-sdp',
         pendingPeerId: 'pending-1',
+        joinVersion: JOIN_VERSION,
         ...overrides,
     };
 }
@@ -119,7 +118,6 @@ describe('acceptAnswer', () => {
             peers.delete(peerId);
         });
         mockRuntime.state.peerManager = { createPeer, getPeer, rekeyPeer, removePeer };
-        mockRuntime.state.sessionSecret = 'session-secret';
         mockRuntime.compressInvite.mockImplementation((json: string) => Promise.resolve(`z:${json}`));
         mockRuntime.decompressInvite.mockImplementation((raw: string) => Promise.resolve(raw));
         mockRuntime.generatePeerId.mockReturnValue('pending-new');
@@ -195,6 +193,37 @@ describe('acceptAnswer', () => {
         mockRuntime.decompressInvite.mockResolvedValueOnce(JSON.stringify(makeAnswer({ type: 'offer' })));
         await expect(acceptAnswer('raw')).rejects.toThrow('Invalid answer');
     });
+
+    it.each([
+        { label: 'no join version', joinVersion: undefined },
+        { label: 'a lower join version', joinVersion: JOIN_VERSION - 1 },
+        { label: 'a join version that is not a number', joinVersion: String(JOIN_VERSION) },
+    ])(
+        'refuses an answer with $label before the peer is rekeyed or given the SDP, then accepts a current one',
+        async ({ joinVersion }) => {
+            const message =
+                'This answer comes from an older version of Sourdaw that could overwrite your project. Ask them to update, then join again with the same invite.';
+            const pendingPeer = peers.get('pending-1');
+            mockRuntime.decompressInvite.mockResolvedValueOnce(JSON.stringify(makeAnswer({ joinVersion })));
+
+            await expect(acceptAnswer('old answer')).rejects.toThrow(message);
+
+            expect(rekeyPeer).not.toHaveBeenCalled();
+            expect(acceptAnswerOnPeer).not.toHaveBeenCalled();
+            expect(removePeer).not.toHaveBeenCalled();
+            expect(peers.get('pending-1')).toBe(pendingPeer);
+            expect(mockRuntime.state.pendingInviteId).toBe('pending-1');
+            expect(collaborationStore.value?.error).toBe(message);
+            expect(collaborationStore.value?.peers).toEqual([]);
+
+            mockRuntime.decompressInvite.mockResolvedValueOnce(JSON.stringify(makeAnswer()));
+            await acceptAnswer('current answer');
+
+            expect(acceptAnswerOnPeer).toHaveBeenCalledExactlyOnceWith('answer-sdp');
+            expect(peers.get('joiner-1')).toBe(pendingPeer);
+            expect(collaborationStore.value?.error).toBeNull();
+        }
+    );
 
     it('rejects when there is no active session runtime', async () => {
         mockRuntime.state.peerManager = null;

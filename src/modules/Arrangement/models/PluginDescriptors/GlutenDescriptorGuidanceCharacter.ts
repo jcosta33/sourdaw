@@ -5,7 +5,7 @@ import { NO_SOURCE_SPECIFIC_MODULATION } from './GuidanceProfiles';
 
 /**
  * Per-parameter guidance for Gluten's detector sidechain filters and the
- * topology-owned character controls, taken from `crates/daw-dsp/src/gluten`.
+ * topology-owned character controls.
  *
  * Every sidechain filter conditions only the signal the detector reads: the
  * audio path is never filtered. Each topology owns its own sidechain chain, so

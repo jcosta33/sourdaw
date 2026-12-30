@@ -146,8 +146,8 @@ import { isRestoreClipSessionPayload, isRestoreClipSplitSessionPayload } from '.
 import legacyAudioSplitUndo5812 from './fixtures/legacyAudioSplitUndo5812.json';
 
 // The suite has no Web Audio context; disabling a track reconciles live solo/mute/gate/PFL gain
-// state when trackStore is active, so those strip writes are stubbed while every other AudioEngine
-// export stays real.
+// state when trackStore is active, so those strip writes are stubbed while every other export from
+// that barrel stays real.
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     setTrackGain: vi.fn(),
@@ -3863,7 +3863,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             });
 
             // createHandler marks a handler with no `validate` as a singleton batch action, and duplicateTrack declares
-            // none (src/utils/createHandler.ts), so the batch is described, as a replay reads it, not executed.
+            // none, so the batch is described, as a replay reads it, not executed.
             it('describes a show of the duplicate as the shown copy the duplicate executes, so its redo has no false conflict', () => {
                 const show = { type: 'hideTrack', payload: { trackId: 'track-copy', hidden: false } } as const;
                 const actions: AppAction[] = [

@@ -127,9 +127,8 @@ export async function generateAnthropicToolCalls(input: {
     systemPrompt: string;
     userMessage: string;
     toolSchemas: readonly ToolSchema[];
-    // The admitted provider request (llmOrchestration/inference.ts) is the single source of
-    // truth for this budget — see models/HostedToolPlanLimits.ts. The wire request must use
-    // exactly what was admitted, not a constant of its own, or the two can silently drift.
+    // The admitted provider request is the single source of truth for this budget. The wire
+    // request must use exactly what was admitted, not a constant of its own, or the two can silently drift.
     maxOutputTokens: number;
     directive: HostedToolChoiceDirective;
     /** The loop's earlier turns, replayed natively; empty on the first turn of a run. */
@@ -144,10 +143,9 @@ export async function generateAnthropicToolCalls(input: {
     const wireToolSchemas = narrowToolSchemasForDirective(input.toolSchemas, input.directive);
     const lastToolIndex = wireToolSchemas.length - 1;
     const projectedToolSchemas = wireToolSchemas.map((schema) => projectAnthropicStrictToolSchema(schema));
-    // First-fit admission against Anthropic's combined strict-schema complexity caps
-    // (see selectAnthropicStrictTools.ts): a tool that would blow the tool, optional-
-    // parameter, or union-parameter budget is sent non-strict rather than rejecting
-    // the whole request, per the docs' own "mark only critical tools as strict" tip.
+    // First-fit admission against Anthropic's combined strict-schema complexity caps: a tool
+    // that would blow the tool, optional-parameter, or union-parameter budget is sent
+    // non-strict rather than rejecting the whole request.
     const strictToolAdmission = selectAnthropicStrictTools(projectedToolSchemas);
     // A tool-planning turn reads none of the thinking it asks for: the plan is the tool
     // calls, and any thinking block the response carries is skipped by the parser below.

@@ -1,16 +1,17 @@
-//! Every selectable Bacteria distortion mode must render differently, and the
-//! delay any of them imposes must be the delay the host is told about.
+//! These guards cover Smudge's rendered divergence and reported latency, and
+//! Breakdown's soft-clip fall-through and its inert legacy `breakdownDepth`
+//! parameter (the panel control is retired). They do not cover the other wired
+//! distortion modes or `custom` (8).
 //!
 //! `BacteriaPanel` offers nine modes and `DISTORTION_MODE_INDEX` encodes all
 //! nine down to the engine. A mode that renders bit-identically to another one
-//! is a control that reaches no DSP. Two of them did: before this file,
-//! `breakdown` (6) and `smudge` (7) both fell through to `soft_clip` in
-//! `DistortionProcessor::process_sample`, so the two panel buttons and the
-//! 0–4 octave `breakdownDepth` slider produced a max divergence of exactly
-//! 0.000e0 against `soft-clip`.
-//!
-//! Smudge is now wired. Breakdown is not, and the tests at the bottom of this
-//! file pin *why* rather than leaving it to be rediscovered.
+//! is a control that reaches no DSP. `smudge` (7) must not fall through to
+//! `soft_clip` in `DistortionProcessor::process_sample`. `breakdown` (6) and
+//! `custom` (8) currently do: Breakdown's processor is a stub with no pitch
+//! shift, and Custom's waveshaper is not wired into the signal path. The
+//! `breakdown` and `custom` mode controls currently render as `soft-clip`
+//! rather than reaching DSP; the legacy `breakdownDepth` parameter for
+//! `breakdown` reaches no DSP either.
 
 #![allow(
     clippy::unwrap_used,
@@ -175,8 +176,6 @@ fn peak(samples: &[f32]) -> f32 {
     samples.iter().fold(0.0_f32, |acc, s| acc.max(s.abs()))
 }
 
-// ── Smudge ───────────────────────────────────────────────────────────────────
-
 #[test]
 fn smudge_renders_differently_from_soft_clip() {
     let reference = render(SOFT_CLIP, HARD_DRIVE, 2.0);
@@ -305,8 +304,6 @@ fn smudge_processes_each_channel_independently() {
     );
 }
 
-// ── Latency ──────────────────────────────────────────────────────────────────
-
 /// The window is a real delay and the host has to be told about it.
 ///
 /// Derived from the configured mode, not from `distortionEnabled` — the same
@@ -353,7 +350,6 @@ fn reported_latency_follows_the_smudge_window() {
 /// went unnoticed: at 1, 2, 4 and 8 the requested and effective factors agree.
 #[test]
 fn reported_latency_uses_the_effective_oversampling_factor_not_the_requested_one() {
-    // (requested, effective) — the chain rounds down to the nearest power of two.
     for (requested, effective) in [(3.0_f32, 2.0_f32), (5.0, 4.0), (6.0, 4.0), (7.0, 4.0)] {
         let mut requested_chain = configure(SMUDGE, HARD_DRIVE, 2.0);
         requested_chain.set_param("band0_oversampling", requested);
@@ -437,18 +433,16 @@ fn the_device_delivers_the_smudge_latency_it_reports() {
     );
 }
 
-// ── Breakdown: carried weight, stated ────────────────────────────────────────
-
 /// `distortionMode` 6 renders as `soft-clip` because there is nothing else to
 /// route it to.
 ///
-/// `BreakdownProcessor` in `bacteria/stft.rs` is a stub: `process_sample`
-/// performs no pitch shift (it maps `depth` onto a blur coefficient and says
-/// so in its own comment), `remap_mags` / `remap_phases` are allocated and
-/// never read, `StftProcessor` carries neither the previous-frame phases nor
-/// the synthesis accumulator a phase vocoder needs, and there is no foldback
-/// clipping. Wiring it would put a control labelled "0–4 oct" in front of a
-/// blur knob.
+/// `BreakdownProcessor` is a stub: `process_sample` performs no pitch shift
+/// (it maps `depth` onto a blur coefficient), `remap_mags` / `remap_phases`
+/// are allocated and never read, `StftProcessor` carries neither the
+/// previous-frame phases nor the synthesis accumulator a phase vocoder needs,
+/// and there is no foldback clipping. Wiring it would make the legacy
+/// `breakdownDepth` parameter feed a blur coefficient rather than perform the
+/// pitch shift its name and range imply.
 ///
 /// **This test is carried weight, not a specification.** It goes red the day
 /// breakdown is implemented, and the correct response is to delete it and
@@ -471,8 +465,9 @@ fn breakdown_is_not_implemented_and_renders_as_soft_clip() {
     );
 }
 
-/// The panel's 0–4 octave `breakdownDepth` slider reaches no DSP, for the same
-/// reason. `DistortionProcessor` stores the value and never consults it.
+/// The legacy 0–4 octave `breakdownDepth` parameter reaches no DSP: its panel
+/// control is retired, and `DistortionProcessor` stores the value and never
+/// consults it.
 ///
 /// Carried weight on the same terms as the test above.
 #[test]

@@ -4,9 +4,8 @@ import { setGrandBouleEventBus, initGrandBouleSubscribers } from '#/modules/Gran
 
 import { composeGrandBoule } from '../composeGrandBoule';
 
-// bootstrap.spec.ts mocks this whole module away, so no spec ever executes
-// composeGrandBoule's own body. Mock its two dependencies instead and assert
-// directly on the wiring it performs — see #3089.
+// Mock only the two dependencies, not `composeGrandBoule` itself, so its own
+// wiring runs here.
 vi.mock('#/modules/GrandBoule/useCases', () => ({
     setGrandBouleEventBus: vi.fn(),
     initGrandBouleSubscribers: vi.fn(),

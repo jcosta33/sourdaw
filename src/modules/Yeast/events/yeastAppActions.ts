@@ -195,6 +195,15 @@ export type YeastAppAction =
            */
           type: 'reorderYeastProcessor';
           payload: { processorId: string; toIndex: number; expectedOrder: readonly string[]; deviceId?: string };
+      }
+    | {
+          /**
+           * Internal maintenance: drops stored racks that no live track, stored arrangement or
+           * undo entry can reach, and the groove assignments of their processors. Not undoable,
+           * not provider/agent-visible, and not macro recordable or replayable.
+           */
+          type: 'pruneUnreachableYeastRacks';
+          payload?: undefined;
       };
 
 declare module '#/utils/handlerContract' {

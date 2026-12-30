@@ -1,19 +1,28 @@
 import { type ReactElement } from 'react';
 
-import { DawMicroBadge } from '#/components/daw/DawMicroBadge';
+import { EyeOff } from 'lucide-react';
 
-/** Dims a hidden channel's strip while the session shows hidden tracks. */
-export function getHiddenChannelClass(hidden: boolean): string {
-    return hidden ? 'opacity-50' : '';
-}
+type HiddenChannelBadgeProps = {
+    hidden: boolean;
+    trackId: string;
+    screenReaderOnly?: boolean;
+};
 
-export const HiddenChannelBadge = ({ hidden, trackId }: { hidden: boolean; trackId: string }): ReactElement | null => {
+export const HiddenChannelBadge = ({
+    hidden,
+    trackId,
+    screenReaderOnly = false,
+}: HiddenChannelBadgeProps): ReactElement | null => {
     if (!hidden) {
         return null;
     }
     return (
-        <DawMicroBadge className="uppercase" data-testid={`channel-hidden-${trackId}`}>
-            Hidden
-        </DawMicroBadge>
+        <span
+            className={screenReaderOnly ? 'sr-only' : 'shrink-0 text-text-tertiary'}
+            data-testid={`channel-hidden-${trackId}`}
+        >
+            <EyeOff aria-hidden="true" className="size-[11px]" />
+            <span className="sr-only">Hidden</span>
+        </span>
     );
 };

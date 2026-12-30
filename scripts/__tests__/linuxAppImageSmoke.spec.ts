@@ -61,7 +61,7 @@ async function restarted(): Promise<AutomaticLaunchObservation> {
     };
 }
 
-/** The bytes `crates/sourdaw-harness-tone/src/report.rs` writes for each entry. */
+/** The bytes the native harness-tone reporter writes for each entry. */
 const harnessLines = (pid: number, entries: readonly string[]): string =>
     entries.map((entry) => `\n[harness-tone] process ${String(pid)} has ${entry}\n`).join('');
 

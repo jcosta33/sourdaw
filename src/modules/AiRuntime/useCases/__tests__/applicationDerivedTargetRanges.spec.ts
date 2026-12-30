@@ -10,7 +10,7 @@ import {
 import { markerStore, timelineEditingStore, trackStore, type Clip, type Track } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, setArrangementEventBus } from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
-import { getAutomationHandlers } from '#/modules/Automation/useCases';
+import { getAutomationHandlers, getAutomationValueAtBeat } from '#/modules/Automation/useCases';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -49,6 +49,7 @@ import {
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { cancelPendingChatActions } from '../cancelPendingChatActions';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
+import { getPendingGainAutomationPreviewSource } from '../getPendingGainAutomationPreviewSource';
 import { getPendingMidiClipPreviewSource } from '../getPendingMidiClipPreviewSource';
 import { getProjectContext } from '../getProjectContext';
 import { groundCompiledCommandBatch } from '../groundCompiledCommandBatch';
@@ -397,6 +398,152 @@ const dipSpan = () => [Math.min(...dipBeats()), Math.max(...dipBeats())];
 
 describe('application-derived plan target ranges', () => {
     beforeEach(resetProject);
+
+    async function proposeGainPreview(enabled = true) {
+        registerHandlerMap(getAutomationHandlers());
+        mutateCrdtDoc<{ projectMeta?: { name: string; createdAt: number; updatedAt: number } }>({
+            id: 'root',
+            changeFn: (document) => {
+                document.projectMeta = { name: 'Gain preview', createdAt: 100, updatedAt: 100 };
+            },
+        });
+        automationStore.set({
+            lanes: [
+                {
+                    id: 'gain-ride',
+                    trackId: 'track-bass',
+                    parameterId: 'gain',
+                    parameterName: 'Volume',
+                    minValue: 0,
+                    maxValue: 1,
+                    enabled,
+                    visible: true,
+                    collapsed: false,
+                    objects: [],
+                    points: [
+                        {
+                            beat: 0,
+                            value: 0.8,
+                            curve: 'bezier',
+                            tension: 0.3,
+                            cp1: { x: 0.2, y: 0.1 },
+                            cp2: { x: 0.7, y: 0.9 },
+                        },
+                        { beat: 4, value: 0.4, curve: 'stairs', tension: -0.4, stairSteps: 5 },
+                        { beat: 8, value: 0.7, curve: 'step', tension: 0 },
+                    ],
+                },
+            ],
+        });
+        flushAutomergeStorageWrites();
+        const before = structuredClone(automationStore.value);
+        const authority = getCrdtDoc<{ automation?: typeof before }>('root')?.automation;
+        expect(authority).toMatchObject({
+            lanes: [{ id: 'gain-ride', points: [{ curve: 'bezier' }, { curve: 'stairs' }, { curve: 'step' }] }],
+        });
+        await ask('Scale the Bass volume automation by 2.', {
+            calls: [call('scaleAutomation', { laneId: 'gain-ride', factor: 2 })],
+            targetIds: ['gain-ride', 'track-bass'],
+        });
+        expect(lastReply()?.error).toBeUndefined();
+        const source = getPendingGainAutomationPreviewSource();
+        const preview = source.getSnapshot();
+        expect(preview).toMatchObject({ trackId: 'track-bass', laneId: 'gain-ride' });
+        if (preview === null) {
+            throw new Error('Expected the approval-bound gain proposal');
+        }
+        expect(source.getSnapshot()).toBe(preview);
+        expect(automationStore.value).toEqual(before);
+        expect(getCrdtDoc<{ automation?: typeof before }>('root')?.automation).toEqual(authority);
+        return { preview, before, source, authority };
+    }
+
+    it('projects curved legacy gain without writes, survives save-only writes, and matches Confirm and one Undo', async () => {
+        const { preview, before, source, authority } = await proposeGainPreview();
+        expect(undoHistoryStore.value?.past).toHaveLength(0);
+        expect(preview.points.map((point) => point.value)).toEqual([1.6, 0.8, 1.4]);
+        expect(preview.points[0]?.cp1).toEqual(before?.lanes[0]?.points[0]?.cp1);
+        expect(preview.points[0]?.cp2).toEqual(before?.lanes[0]?.points[0]?.cp2);
+        expect(preview.points[1]).toMatchObject({ curve: 'stairs', tension: -0.4, stairSteps: 5 });
+        expect(preview.valueAtBeat(2)).not.toBe(getAutomationValueAtBeat('gain-ride', 2));
+        mutateCrdtDoc<{ projectMeta: { name: string; createdAt: number; updatedAt: number } }>({
+            id: 'root',
+            changeFn: (document) => {
+                document.projectMeta.updatedAt = 200;
+            },
+        });
+        expect(source.getSnapshot()).not.toBeNull();
+        const beats = [0, 0.5, 2, 3.75, 4, 5.25, 7.75, 8];
+        const sampled = beats.map(preview.valueAtBeat);
+        expect(await confirmPendingChatActions({ confirmationId: preview.confirmationId })).toEqual({
+            status: 'executed',
+        });
+        expect(source.getSnapshot()).toBeNull();
+        expect(automationStore.value?.lanes[0]?.points).toEqual(preview.points);
+        flushAutomergeStorageWrites();
+        expect(getCrdtDoc<{ automation?: typeof before }>('root')?.automation?.lanes[0]?.points).toEqual(
+            preview.points
+        );
+        expect(beats.map((beat) => getAutomationValueAtBeat('gain-ride', beat))).toEqual(sampled);
+        expect(undoHistoryStore.value?.past).toHaveLength(1);
+        expect(await undo()).toEqual({ headConsumed: true });
+        expect(automationStore.value).toEqual(before);
+        flushAutomergeStorageWrites();
+        expect(getCrdtDoc<{ automation?: typeof before }>('root')?.automation).toEqual(authority);
+        expect(source.getSnapshot()).toBeNull();
+    });
+
+    it('retires a cancelled gain proposal without changing its lane or history', async () => {
+        const { preview, before, source, authority } = await proposeGainPreview();
+        const observed: Array<ReturnType<typeof source.getSnapshot>> = [];
+        const unsubscribe = source.subscribe((value) => observed.push(value));
+        try {
+            await cancelPendingChatActions({ confirmationId: preview.confirmationId });
+            expect(source.getSnapshot()).toBeNull();
+            expect(observed).toContain(null);
+            expect(automationStore.value).toEqual(before);
+            flushAutomergeStorageWrites();
+            expect(getCrdtDoc<{ automation?: typeof before }>('root')?.automation).toEqual(authority);
+            expect(undoHistoryStore.value?.past).toHaveLength(0);
+        } finally {
+            unsubscribe();
+        }
+    });
+
+    it('previews a visible disabled gain lane and preserves its disabled state on Confirm', async () => {
+        const { preview } = await proposeGainPreview(false);
+        expect(await confirmPendingChatActions({ confirmationId: preview.confirmationId })).toEqual({
+            status: 'executed',
+        });
+        expect(automationStore.value?.lanes[0]).toMatchObject({ enabled: false, points: preview.points });
+    });
+
+    it.each(['stale content', 'supersession', 'project switch'] as const)(
+        'retires a gain preview on %s',
+        async (change) => {
+            const { source } = await proposeGainPreview();
+            if (change === 'stale content') {
+                mutateCrdtDoc<Record<string, unknown>>({
+                    id: 'root',
+                    changeFn: (document) => {
+                        document.gainPreviewWitness = true;
+                    },
+                });
+            } else if (change === 'supersession') {
+                const state = pendingActionConfirmationStore.value!;
+                pendingActionConfirmationStore.set({
+                    ...state,
+                    confirmations: state.confirmations.map((confirmation) => ({
+                        ...confirmation,
+                        supersededBy: 'replacement',
+                    })),
+                });
+            } else {
+                resetCrdtProjectAuthority('gain preview replacement');
+            }
+            expect(source.getSnapshot()).toBeNull();
+        }
+    );
 
     async function proposeMidiPreview() {
         await ask('Add a MIDI clip named Melody to Bass from beat 32 to 36 and add C4 and G4.', {

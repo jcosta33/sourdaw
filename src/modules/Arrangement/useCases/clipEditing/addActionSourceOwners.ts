@@ -324,6 +324,7 @@ const addActionSourceOwnersByActionType: {
     removeShortMidiOverlaps: addNoOwners,
     createDrumPreviewBranches: addNoOwners,
     deleteDrumPreviewBranches: addNoOwners,
+    pruneUnreachableYeastRacks: addNoOwners,
     copyMidiArticulations: addNoOwners,
     restoreMidiClipNotes: addNoOwners,
     quantizeNoteLengths: addNoOwners,
@@ -400,6 +401,7 @@ const addActionSourceOwnersByActionType: {
     thinAutomation: addNoOwners,
     quantizeAutomation: addNoOwners,
     restoreAutomationLanePoints: addNoOwners,
+    recordHostedParameterTouch: addNoOwners,
     restoreAutomationPointPresence: addNoOwners,
     loadPreset: addNoOwners,
     restorePresetDeviceChain: addNoOwners,
@@ -577,6 +579,10 @@ const addActionSourceOwnersByActionType: {
     discardRecording: addNoOwners,
     restoreRecording: addNoOwners,
     appendOverdubControllers: addNoOwners,
+    addMidiFx: addNoOwners,
+    removeMidiFx: addNoOwners,
+    bypassMidiFx: addNoOwners,
+    updateMidiFxParam: addNoOwners,
     removeOverdubControllers: addNoOwners,
 };
 

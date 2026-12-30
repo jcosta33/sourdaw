@@ -12,8 +12,7 @@
  */
 
 import { type AutomationPoint } from '../../models/Automation';
-// Automation-local enum (docs/architecture/03-typescript-module.md
-// §Model isolation across modules). Mirrors Arrangement's AutomationMode.
+// Automation-local enum. Mirrors Arrangement's AutomationMode.
 type AutomationMode = 'read' | 'write' | 'touch' | 'latch' | 'off';
 
 export type GesturePointProvenance =
@@ -26,7 +25,14 @@ export type GestureLaneSnapshot = {
     origins: GesturePointProvenance[];
 };
 
+export type RecordingLanePin = {
+    laneId: string;
+    isEligible: () => boolean;
+    dispose: () => void;
+};
+
 export type RecordingSession = {
+    lanePin?: RecordingLanePin;
     parameterId: string;
     trackId: string;
     startBeat: number;
@@ -50,6 +56,7 @@ export type RecordingSession = {
      * Absent/`null` until the first value lands.
      */
     lastRawBeat?: number | null;
+    lastNativeLoopWraps?: number;
     /**
      * The compensated beat of the FIRST gesture of the current writing span —
      * where latch's overwrite begins. Tracked on the session rather than read
@@ -81,9 +88,8 @@ export type RecordingSession = {
 
 export const RECORDING_MODES: ReadonlySet<AutomationMode> = new Set(['write', 'touch', 'latch']);
 
-/** The mutable per-session recording state, grouped under the single holder. */
 type RecordingSessionState = {
-    /** Active recording sessions keyed by `makeKey(trackId, parameterId)`. */
+    /** Ordinary control keys and private hosted producer keys. */
     activeRecording: Map<string, RecordingSession>;
     /** Points buffered during a session, flushed to the store on release/stop. */
     pendingPoints: Map<string, AutomationPoint[]>;
@@ -118,13 +124,8 @@ function createRecordingSessionState(): RecordingSessionState {
     };
 }
 
-// The single source of truth for recording-session state. Holder identity is
-// fixed for the module's lifetime; the collections below are mutated in place,
-// never reseated, so every consumer observes the same Map/Set.
 const sessionState: RecordingSessionState = createRecordingSessionState();
 
-// Named bindings onto the single holder — the canonical collections the
-// recording use-cases mutate directly (`.clear()`/`.set()`/`.get()`/`.add()`).
 export const activeRecording = sessionState.activeRecording;
 export const pendingPoints = sessionState.pendingPoints;
 export const pendingOwners = sessionState.pendingOwners;

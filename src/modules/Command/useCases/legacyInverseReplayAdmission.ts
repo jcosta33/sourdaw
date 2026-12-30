@@ -15,9 +15,8 @@ let registeredAdmission: LegacyInverseReplayAdmission | null = null;
 /**
  * Whether a legacy trim's recorded coordinates still hold is clip and trim
  * knowledge Arrangement owns, and Command, the shared execution kernel, may
- * not import Arrangement, so the composition root
- * (`#/app/registerKernelPorts`) fills this once at boot, before any undo can
- * replay an inverse.
+ * not import Arrangement, so the composition root fills this once at boot,
+ * before any undo can replay an inverse.
  */
 export const legacyInverseReplayAdmission = {
     /**

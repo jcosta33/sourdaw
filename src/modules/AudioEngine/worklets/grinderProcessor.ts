@@ -1,8 +1,8 @@
 /**
  * AudioWorkletProcessor for the Grinder amp simulator.
  *
- * Uses the generated wasm-bindgen JS bindings (daw_dsp.js) via initSync so all
- * WASM memory management is handled by the generated glue — no manual malloc/free.
+ * Uses the generated wasm-bindgen JS bindings via initSync so all WASM memory
+ * management is handled by the generated glue — no manual malloc/free.
  *
  * Effect processor: reads from inputs[0], writes to outputs[0].
  */
@@ -47,10 +47,9 @@ import { beginTelemetryPublish, endTelemetryPublish } from './telemetrySeqlock';
 import { createProcessFault, reportProcessFault } from './workletProcessFault';
 
 /**
- * Port message discriminants, restated from the app-side owner
- * `src/infra/audioWorklet/workletPortMessages.ts` because this processor runs
- * in the isolated worklet realm and must not import app-side code; pinned
- * equal by `__tests__/workletPortMessageParity.spec.ts`.
+ * Port message discriminants restated for the isolated worklet realm: the
+ * worklet cannot import app-side code, so the main-thread values are mirrored
+ * here.
  */
 export const INIT_SAB_MESSAGE_TYPE = 'init-sab';
 export const LATENCY_CHANGED_MESSAGE_TYPE = 'latency-changed';
@@ -93,26 +92,20 @@ const MAX_GRINDER_BLOCK_SIZE = 2048;
  * `MAX_GRINDER_BLOCK_SIZE`-wide block per parameter. Both sides compute the
  * start of the value region as *the number of automatable parameters* —
  * `GRINDER_AUTOMATABLE_PARAM_COUNT + index * stride`, here in `process()` and
- * in `apply_automatable_constants` / `apply_automatable_frame`
- * (`crates/daw-dsp/src/grinder/engine.rs`). Rust derives its copy from
- * `GRINDER_AUTOMATABLE_PARAM_CONTRACT.len()`
- * (`crates/daw-dsp/src/grinder/params.rs`), which a crate test pins against
- * this very JSON file via `include_str!` (`grinder/mod.rs`).
+ * in Rust's `apply_automatable_constants` / `apply_automatable_frame`. Rust
+ * derives its copy from `GRINDER_AUTOMATABLE_PARAM_CONTRACT.len()`, its own
+ * parameter contract; a crate test pins that contract against this JSON
+ * contract via `include_str!`, and a WASM layout check welds this derivation to
+ * the shipped binary.
  *
- * This used to be a literal `11` restating `grinderAudioParamContract.json`,
- * which is imported at the top of this file. That is worse than an off-by-one
- * loop bound: a twelfth contract entry moves Rust's base to 12 while a pinned
- * TS base stays at 11, so every parameter's value would be written one float
- * short of where Rust reads it. Rust then reads whatever sits in the slot it
- * *does* index — for the constant (`valueCount === 1`) case that is an untouched
- * `0.0`, which `clamp` accepts, so every knob silently collapses to its minimum
- * and the amp renders near-silent. Nothing traps: the TS view is *smaller* than
- * Rust's `Vec`, so the write stays comfortably in bounds.
- *
- * Deriving it means the two bases cannot drift apart in the first place, and
- * `wasm/__tests__/dawDspGrinderAutomationLayout.spec.ts` welds this derivation
- * to the shipped binary — it drives every contract entry through this exact
- * layout and requires the render to match the engine's own by-name path.
+ * Deriving it means the two bases cannot drift apart: a parameter added to the
+ * contract moves Rust's base, and a pinned literal here would leave every
+ * parameter's value written one float short of where Rust reads it. Rust then
+ * reads whatever sits in the slot it *does* index — for the constant
+ * (`valueCount === 1`) case that is an untouched `0.0`, which `clamp` accepts,
+ * so every knob silently collapses to its minimum and the amp renders
+ * near-silent. Nothing traps: this view is *smaller* than Rust's storage, so
+ * the write stays comfortably in bounds.
  */
 const GRINDER_AUTOMATABLE_PARAM_COUNT = GRINDER_AUDIO_PARAM_DESCRIPTORS.length;
 const GRINDER_AUTOMATION_BUFFER_SIZE =
@@ -186,7 +179,7 @@ class GrinderProcessor extends AudioWorkletProcessor {
     _processFault = createProcessFault();
     _meterCounter = 0;
     _sabView: Float32Array | null = null;
-    /** Int32 view over the same slot bytes — carries the seqlock counter (RT-2). */
+    /** Int32 view over the same slot bytes — carries the seqlock counter. */
     _sabSeqView: Int32Array | null = null;
     _fallbackControlGeneration: number | null = null;
     _fallbackControlTarget: FallbackControlTarget | null = null;
@@ -690,10 +683,10 @@ class GrinderProcessor extends AudioWorkletProcessor {
             this._applyDueFallbackControls();
             // Revalidate cached WASM-memory views each quantum: a Rust-side
             // allocation can grow the linear memory and detach the old buffer,
-            // leaving the init-time views zero-length (audit RT-7). This is a
-            // buffer-identity compare in steady state — no allocation — and only
-            // rebuilds on an actual growth event. The message-path refresh above
-            // does not cover growth that happens purely from process() DSP.
+            // leaving the init-time views zero-length. This is a buffer-identity
+            // compare in steady state — no allocation — and only rebuilds on an
+            // actual growth event. The message-path refresh above does not cover
+            // growth that happens purely from process() DSP.
             this._refreshWasmViewsIfMemoryChanged();
             const inst = this._instance;
             const wasmInputLeft = this._wasmInputLeft;
@@ -731,8 +724,8 @@ class GrinderProcessor extends AudioWorkletProcessor {
             }
 
             // process_automated() may have grown WASM memory and detached the
-            // buffer the cached output views map (audit RT-7): the pre-call refresh
-            // above cannot see growth that happens inside the DSP call itself.
+            // buffer the cached output views map: the pre-call refresh above
+            // cannot see growth that happens inside the DSP call itself.
             // Revalidate and re-read the output views before copying out, or we
             // would read from a detached, zero-length view and emit silence.
             this._refreshWasmViewsIfMemoryChanged();
@@ -754,9 +747,9 @@ class GrinderProcessor extends AudioWorkletProcessor {
             if (this._meterCounter >= 8) {
                 this._meterCounter = 0;
                 if (this._sabView) {
-                    // Seqlock publish (audit RT-2): counter odd, ten non-atomic
-                    // float stores, counter even. Prevents a poll from pairing a
-                    // gate state with a latency from a different quantum.
+                    // Seqlock publish: counter odd, ten non-atomic float stores,
+                    // counter even. Prevents a poll from pairing a gate state with
+                    // a latency from a different quantum.
                     beginTelemetryPublish(this._sabSeqView);
                     this._sabView[0] = inst.get_input_db();
                     this._sabView[1] = inst.get_preamp_db();

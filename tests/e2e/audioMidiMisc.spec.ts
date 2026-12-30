@@ -4,7 +4,7 @@ import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
 
 async function openBottomDock(page: Page): Promise<void> {
-    const toggle = page.getByRole('button', { name: 'Toggle bottom dock', exact: true });
+    const toggle = page.getByRole('button', { name: 'Mixer: toggle bottom dock', exact: true });
     if ((await toggle.getAttribute('aria-pressed')) !== 'true') {
         await toggle.click();
     }
@@ -29,7 +29,7 @@ test.describe('Bottom dock routing', () => {
         await expect(routing.getByText('Routing matrix', { exact: true })).toBeVisible();
         await expect(routing.getByRole('columnheader', { name: 'Master', exact: true })).toBeVisible();
 
-        await page.getByRole('button', { name: 'Close bottom dock' }).click();
+        await page.getByRole('button', { name: 'Toggle bottom dock' }).click();
         await expect(routing).toHaveCount(0);
     });
 });

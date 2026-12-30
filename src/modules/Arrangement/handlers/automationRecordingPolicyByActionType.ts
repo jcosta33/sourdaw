@@ -162,6 +162,7 @@ export const automationRecordingPolicyByActionType: {
     removeShortMidiOverlaps: noPolicy,
     createDrumPreviewBranches: noPolicy,
     deleteDrumPreviewBranches: noPolicy,
+    pruneUnreachableYeastRacks: noPolicy,
     copyMidiArticulations: noPolicy,
     restoreMidiClipNotes: noPolicy,
     quantizeNoteLengths: noPolicy,
@@ -238,6 +239,7 @@ export const automationRecordingPolicyByActionType: {
     thinAutomation: noPolicy,
     quantizeAutomation: noPolicy,
     restoreAutomationLanePoints: noPolicy,
+    recordHostedParameterTouch: noPolicy,
     restoreAutomationPointPresence: noPolicy,
     loadPreset: noPolicy,
     restorePresetDeviceChain: noPolicy,
@@ -415,6 +417,10 @@ export const automationRecordingPolicyByActionType: {
     discardRecording: noPolicy,
     restoreRecording: noPolicy,
     appendOverdubControllers: noPolicy,
+    addMidiFx: noPolicy,
+    removeMidiFx: noPolicy,
+    bypassMidiFx: noPolicy,
+    updateMidiFxParam: noPolicy,
     removeOverdubControllers: noPolicy,
 };
 

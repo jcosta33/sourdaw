@@ -5,11 +5,10 @@ type ScrollTimelineViewportFromWheelInput = {
     deltaY: number;
     shiftKey: boolean;
     /**
-     * F7 — the caller's own real, currently-visible viewport height (e.g. a
-     * wheel event's `event.currentTarget.clientHeight`). Required rather than
+     * The caller's own real, currently-visible viewport height (e.g. a wheel
+     * event's `event.currentTarget.clientHeight`). Required rather than
      * defaulted so a caller cannot silently clamp against another view's
-     * shared `timelineViewStore.viewportHeight` — see the note on
-     * `setScrollY` in `stores/timelineViewStore.ts`.
+     * shared `timelineViewStore.viewportHeight`.
      */
     viewportHeight: number;
 };

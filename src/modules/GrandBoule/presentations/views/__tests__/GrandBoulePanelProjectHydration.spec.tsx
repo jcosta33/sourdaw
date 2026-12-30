@@ -24,23 +24,15 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
 }));
 
 /**
- * Guard for a claim the manual makes about undo.
+ * The panel must re-read project truth when it mounts.
  *
- * `docs/manual/02-concepts.md` tells the reader that undo restores project truth
- * and the sound but not the panel, and that whether reopening the device clears
- * that disagreement depends on the device: the reverb and the piano re-read the
- * project when their panel opens, while Gluten and Grinder never do. That
- * sentence is only safe to print while this panel actually performs the read.
- *
- * `grandBouleParameterPersistence.integration.spec.ts` drives
- * `hydrateGrandBouleConfigFromProject` directly and states in its own docblock
- * that it is "what the panel runs on mount" — an assumption nothing checked.
- * Deleting the `useEffect` at `GrandBoulePanel.tsx:180-182` left that spec, and
- * every other spec in the module, green. This closes the gap at the panel: mount
- * the real component and assert the session store now holds project truth.
- *
- * Asserting the store rather than the effect means a rename or a move of the
- * hydration keeps this green, and only losing the read itself turns it red.
+ * Undo restores project truth and the sound but not the panel, and whether
+ * reopening a device clears that disagreement depends on the device: the reverb
+ * and the piano re-read the project when their panel opens, while some effects
+ * never do. That statement is only safe while this panel actually performs the
+ * read. Mounting the real component and asserting the session store now holds
+ * project truth closes the gap at the panel: losing the read itself turns this
+ * red, while renaming or moving the hydration keeps it green.
  */
 
 const TRACK_ID = 'track-hydration';

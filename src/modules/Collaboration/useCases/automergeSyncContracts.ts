@@ -1,7 +1,8 @@
 import type { runCrdtPersistenceBarrier } from '#/modules/CrdtDocument/useCases';
 import type { SettledProjectIdentity } from '#/modules/Project/stores';
 import type { PeerId, PeerMessage } from '../models/CollaborationTypes';
-import type { Doc, Heads, SyncState } from '@automerge/automerge';
+import type { PeerSyncChannel } from './peerSyncChannel';
+import type { Doc, Heads } from '@automerge/automerge';
 
 /** Transport surface the sync protocol drives; it never owns the transport. */
 export type PeerSyncTransport = {
@@ -15,8 +16,8 @@ export type PeerSyncTransport = {
     sendCrdtSync: (input: { peerId: PeerId; message: PeerMessage }) => Promise<void> | void;
 };
 
-/** Sync state is per-peer per-doc: each document requires its own Automerge SyncState. */
-export type PerDocSyncStateMap = Map<string, SyncState>;
+/** One peer's exchange of each document: its SyncState and any delivery awaiting dependencies. */
+export type PerDocSyncStateMap = Map<string, PeerSyncChannel>;
 export type SyncStateMap = Map<PeerId, PerDocSyncStateMap>;
 
 export type SyncTransitionSettlement =
@@ -166,6 +167,12 @@ export type AutomergeSyncHooks = {
      * layer put up to describe the divergence has to come down with it.
      */
     onSyncQuarantineLifted?: (input: { peerId: PeerId }) => void;
+    /**
+     * Called when a peer delivers a separately created project root. The two
+     * projects cannot be related, so the session must disconnect that peer and
+     * surface the refusal; it is not a quarantine to rejoin from.
+     */
+    onUnrelatedProject?: (input: { peerId: PeerId }) => void;
 };
 
 /** Agreement state the protocol owns: one Automerge SyncState per peer and document. */
@@ -184,6 +191,8 @@ export type AutomergeSyncOutboundPort = {
 
 export type AutomergeSyncSanitationPort = {
     isQuarantined(peerId: PeerId, docId: string): boolean;
+    isChannelClosed(peerId: PeerId, docId: string): boolean;
+    refusePeer(peerId: PeerId): void;
     clearFailures(peerId: PeerId, docId: string): void;
     handleFailure(input: SanitationFailureInput): void;
 };

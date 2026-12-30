@@ -39,8 +39,6 @@ pub struct MergeResultResponse {
     pub new_doc_ids: Vec<String>,
 }
 
-// -- CRDT document commands --
-
 pub fn collab_create_project(
     state: &CollabState,
     name: String,
@@ -132,8 +130,6 @@ pub fn collab_apply_change(
     Ok(true)
 }
 
-// -- LAN discovery commands --
-
 pub fn collab_start_advertising(
     state: &CollabState,
     session_id: String,
@@ -198,8 +194,7 @@ pub fn collab_get_nearby_sessions(state: &CollabState) -> Result<Vec<NearbySessi
 /// `LanDiscovery` is held in managed state for the whole process lifetime, so
 /// without an explicit exit hook the mDNS daemon thread, the browse thread, and
 /// any live advertisement outlive the quit: peers keep seeing the session as
-/// joinable until the record's TTL expires, and joining it fails. Called from
-/// the `RunEvent::Exit` arm in `lib.rs`.
+/// joinable until the record's TTL expires, and joining it fails.
 ///
 /// A poisoned mutex is recovered rather than treated as a reason to skip the
 /// shutdown. Poisoning means a command panicked mid-advertise, which is exactly

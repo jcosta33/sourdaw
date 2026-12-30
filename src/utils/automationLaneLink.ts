@@ -1,17 +1,14 @@
 /**
  * Shared automation lane-link resolution — the single source of truth for how a
- * lane that follows another lane (`linkedLaneId`, scaled by `linkScale`; F3.3
- * linked/inverted automation) resolves to the lane that actually holds the
- * points.
+ * lane that follows another lane (`linkedLaneId`, scaled by `linkScale`)
+ * resolves to the lane that actually holds the points.
  *
  * Both the live apply path (Automation `getAutomationValueAtBeat`) and the
  * offline render path (AudioEngine `scheduleTrackAutomation`) route through this
- * so a linked lane renders in a bounce exactly as it plays live (finding AU-3,
- * AUDIT-automation.md): offline previously read `lane.points` raw and rendered a
- * link-only lane silent. Do not re-implement chain-walking or the cycle guard in
- * either path — share this.
+ * so a linked lane renders in a bounce exactly as it plays live. Do not
+ * re-implement chain-walking or the cycle guard in either path — share this.
  *
- * Semantics (converged from the live recursion):
+ * Semantics:
  *  - a lane with no `linkedLaneId` resolves to itself with scale 1;
  *  - a linked lane *is* its source — it ignores its own points and adopts the
  *    source's, so the walk follows `linkedLaneId` to the first lane that has no

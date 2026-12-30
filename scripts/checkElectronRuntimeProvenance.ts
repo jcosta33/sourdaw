@@ -268,6 +268,9 @@ export function validateElectronRuntimeProvenance(
         if (checksums[target.archive] !== target.sha256) {
             errors.push(`${target.archive}: Electron release checksum drifted`);
         }
+        if (checksums[target.ffmpegArchive] !== target.ffmpegArchiveSha256) {
+            errors.push(`${target.ffmpegArchive}: Electron release checksum drifted`);
+        }
     }
 
     const noticeMarkers = [
@@ -317,13 +320,19 @@ function validateReleaseChecksums(shasums: string, contract: ElectronRuntimeCont
     const records = shasums.split(/\r?\n/u).map((line) => /^([0-9a-f]{64}) \*(.+)$/u.exec(line));
     const errors: string[] = [];
     for (const target of contract.targets) {
-        const matches = records.filter((record) => record?.[2] === target.archive);
-        if (matches.length === 0) {
-            errors.push(`${target.archive}: Electron release checksum record missing`);
-        } else if (matches.length > 1) {
-            errors.push(`${target.archive}: Electron release checksum records duplicated (${matches.length})`);
-        } else if (matches[0]?.[1] !== target.sha256) {
-            errors.push(`${target.archive}: Electron release checksum drifted`);
+        const pinned: ReadonlyArray<readonly [string, string]> = [
+            [target.archive, target.sha256],
+            [target.ffmpegArchive, target.ffmpegArchiveSha256],
+        ];
+        for (const [archive, sha256] of pinned) {
+            const matches = records.filter((record) => record?.[2] === archive);
+            if (matches.length === 0) {
+                errors.push(`${archive}: Electron release checksum record missing`);
+            } else if (matches.length > 1) {
+                errors.push(`${archive}: Electron release checksum records duplicated (${matches.length})`);
+            } else if (matches[0]?.[1] !== sha256) {
+                errors.push(`${archive}: Electron release checksum drifted`);
+            }
         }
     }
     return errors;

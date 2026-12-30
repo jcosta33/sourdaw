@@ -30,6 +30,8 @@ const RELEASE_TOOLING_METADATA = new Set([
     'release/dependency-license-proofs.json',
 ]);
 
+const TRUSTED_TOOLING_METADATA = new Set(['scripts/trusted-github/command-closures.json']);
+
 const OPERATIONAL_PACKAGE_SCRIPTS = new Map([
     ['retarget:plan', 'node scripts/retargetCapabilitySnapshot.ts'],
     ['lane:cleanup', 'node scripts/cleanupLanesCli.ts'],
@@ -59,10 +61,10 @@ export function isDocumentation(path: string): boolean {
 }
 
 function isReviewTooling(path: string): boolean {
-    if (RELEASE_TOOLING_METADATA.has(path)) {
+    if (RELEASE_TOOLING_METADATA.has(path) || TRUSTED_TOOLING_METADATA.has(path)) {
         return true;
     }
-    const source = /^scripts\/([A-Za-z]+)\.ts$/.exec(path)?.[1];
+    const source = /^scripts\/([A-Za-z][A-Za-z0-9-]*(?:\/[A-Za-z][A-Za-z0-9-]*)?)\.ts$/.exec(path)?.[1];
     if (source !== undefined) {
         return REVIEW_TOOLING.has(source);
     }

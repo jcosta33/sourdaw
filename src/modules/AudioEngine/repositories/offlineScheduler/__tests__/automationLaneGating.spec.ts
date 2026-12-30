@@ -110,7 +110,7 @@ describe('offline gain automation obeys the fader level law', () => {
 
     /**
      * The lane's own declared range stops the ramp first, before the fader ever
-     * gets a say — the offline half of live's `clampToLaneRange`.
+     * gets a say.
      */
     it('bounds gain automation at the lane range even when the fader would allow more', () => {
         const { gain } = schedule(

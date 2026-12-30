@@ -8,7 +8,7 @@
  * Usage:
  *   const slot = telemetryAllocator.allocateSlot();
  *   // send { type: INIT_SAB_MESSAGE_TYPE, sab: slot.sab, byteOffset: slot.byteOffset }
- *   // (from `#/infra/audioWorklet/workletPortMessages`) to the worklet port
+ *   // to the worklet port
  *   // read slot.view[GRINDER_IDX.inputDb] in your poll loop
  *   telemetryAllocator.releaseSlot(slot.byteOffset); // on device removal
  */
@@ -34,7 +34,6 @@ export const TELEMETRY_SEQ_IDX = FLOATS_PER_SLOT - 1;
 const MAX_SLOTS = 64;
 const BYTES_PER_SLOT = FLOATS_PER_SLOT * Float32Array.BYTES_PER_ELEMENT;
 
-// ── Field index maps ─────────────────────────────────────────────────────────
 // These MUST match the write order in each AudioWorkletProcessor.
 
 export const GRINDER_IDX = Object.freeze({
@@ -149,12 +148,14 @@ export const PROOF_IDX = Object.freeze({
     latency: 24,
 });
 
+export const CRUMBS_IDX = Object.freeze({
+    activeVoices: 0,
+});
+
 export const TOASTER_IDX = Object.freeze({
     lifecycle: 0,
 });
 
-// ── Wide slot layout: Fermenter ──────────────────────────────────────────────
-//
 // Fermenter's telemetry is a 128-sample oscilloscope waveform plus two peak
 // scalars — 130 floats, which does not fit the pooled 32-float slot. It gets a
 // dedicated SharedArrayBuffer (see {@link createWideTelemetrySlot}) laid out as
@@ -162,10 +163,10 @@ export const TOASTER_IDX = Object.freeze({
 // same scalar header any slot has, {@link TELEMETRY_SEQ_IDX} (31) carries the
 // seqlock generation exactly as it does in every other telemetry SAB, and the
 // waveform follows it. Keeping the counter at one fixed index for every
-// telemetry SAB in the engine is what lets the worklet-side writer
-// (worklets/telemetrySeqlock.ts) and {@link createTelemetryReader} be shared
-// verbatim instead of forked per layout — the scalar indices 2..30 are unused
-// headroom, not padding hiding a different protocol.
+// telemetry SAB in the engine is what lets the worklet-side writer and
+// {@link createTelemetryReader} be shared verbatim instead of forked per
+// layout — the scalar indices 2..30 are unused headroom, not padding hiding a
+// different protocol.
 
 /** Oscilloscope samples Fermenter publishes per telemetry block. */
 export const FERMENTER_SCOPE_SAMPLES = 128;
@@ -193,8 +194,6 @@ export type TelemetrySlot = {
      */
     seqView: Int32Array;
 };
-
-// ── Seqlock reader ───────────────────────────────────────────────────────────
 
 /**
  * Bound the seqlock retry so a misbehaving or stalled writer can never hang a
@@ -241,10 +240,10 @@ function sampleTelemetrySnapshot<TSnapshot>(
 }
 
 /**
- * Build the torn-free reader for one device slot (audit RT-2).
+ * Build the torn-free reader for one device slot.
  *
  * The worklet publishes its fields under a generation counter (odd while
- * writing, even when settled — see worklets/telemetrySeqlock.ts). Each read
+ * writing, even when settled). Each read
  * samples the counter before and after the projection and retries while it is
  * odd or moved, so a poll landing mid-write never mixes fields from two blocks.
  *
@@ -321,8 +320,6 @@ export function createSettledTelemetryReader<TSnapshot>({
     };
 }
 
-// ── Allocator ────────────────────────────────────────────────────────────────
-
 class TelemetryAllocator {
     private sab: SharedArrayBuffer | null = null;
     private freeSlots: number[] = [];
@@ -331,8 +328,8 @@ class TelemetryAllocator {
      * out" from "this slot is already back".
      *
      * Held beside `freeSlots` rather than replacing it because allocation order
-     * matters to nothing and `pop()` is what the existing reuse test pins, but
-     * an `indexOf` scan per release would be O(n) on a hot-ish path.
+     * matters to nothing and `pop()` is what reuses a freed slot, but an
+     * `indexOf` scan per release would be O(n) on a hot-ish path.
      */
     private freeSlotIndices = new Set<number>();
 
@@ -366,11 +363,10 @@ class TelemetryAllocator {
      * Slots currently handed out.
      *
      * Exists so "this render returned the pool to the occupancy it started at"
-     * is an assertable property. Before it, `freeSlots` was private with no
-     * accessor, so the offline leak this pairs with — every metered device an
-     * export builds taking a slot that nothing ever gives back — was invisible
-     * to any test and only observable as meters reading zero after roughly
-     * sixty-four devices' worth of exports.
+     * is an assertable property: an offline leak — every metered device an
+     * export builds taking a slot nothing gives back — would otherwise show
+     * only as meters reading zero after roughly sixty-four devices' worth of
+     * exports.
      *
      * Reads zero before the first allocation, when the SAB has not been minted
      * yet and nothing is out.
@@ -388,12 +384,11 @@ class TelemetryAllocator {
      * **A release of a slot that is already free is refused.** Without the
      * membership check a double release pushed one index onto the free list
      * twice and the next two allocations handed two devices the same bytes, so
-     * each overwrote the other's telemetry. That was unreachable while nothing
-     * called `destroy()`; the offline render teardown is the second caller that
-     * makes it reachable, so the check lands with it.
+     * each overwrote the other's telemetry. The offline render teardown
+     * releases slots too, which makes a double release reachable.
      *
      * A byte offset that never named a pool slot — a wide slot's `0`, a
-     * negative, a non-stride value — is ignored, as before.
+     * negative, a non-stride value — is ignored.
      */
     releaseSlot(byteOffset: number): void {
         const slotIndex = byteOffset / BYTES_PER_SLOT;
@@ -419,7 +414,7 @@ export type CreateWideTelemetrySlotInput = {
 
 /**
  * Mint a standalone telemetry SAB for a device whose payload does not fit the
- * pooled {@link FLOATS_PER_SLOT} slot (today: Fermenter's 128-sample scope).
+ * pooled {@link FLOATS_PER_SLOT} slot (Fermenter's 128-sample scope).
  *
  * It is deliberately NOT part of the 64-slot pool: the pool's slot stride is
  * what makes `releaseSlot(byteOffset)` reversible, and a wide buffer has no
@@ -440,7 +435,7 @@ export function createWideTelemetrySlot({ floats, deviceName }: CreateWideTeleme
     if (typeof SharedArrayBuffer === 'undefined') {
         // Not cross-origin-isolated. Fermenter's audio path does not depend on
         // the slot, so the caller degrades to a flat scope rather than failing
-        // the device — see createFermenterNode.
+        // the device.
         return null;
     }
     const sab = new SharedArrayBuffer(floats * Float32Array.BYTES_PER_ELEMENT);

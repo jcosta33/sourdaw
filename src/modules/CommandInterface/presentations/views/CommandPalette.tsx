@@ -25,6 +25,13 @@ const handlePaletteOpenChange = (open: boolean): void => {
     }
 };
 
+/** A command that put focus somewhere keeps it there; the closing dialog would send it back to its opener. */
+const keepCommandFocus = (event: Event): void => {
+    if (document.activeElement !== document.body) {
+        event.preventDefault();
+    }
+};
+
 type CommandOptionProps = {
     cmd: CommandEntry;
     inapplicabilityReason: string | null;
@@ -239,6 +246,7 @@ export const CommandPalette = (): ReactElement | null => {
                     event.preventDefault();
                     inputRef.current?.focus();
                 }}
+                onCloseAutoFocus={keepCommandFocus}
             >
                 <DialogTitle className="sr-only">Command Palette</DialogTitle>
                 <Row className="daw-header-band rounded-t-lg px-3">

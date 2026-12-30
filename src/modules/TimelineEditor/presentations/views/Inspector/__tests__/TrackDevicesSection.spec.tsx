@@ -186,8 +186,11 @@ vi.mock('#/components/daw/DawMenuParts', () => ({
     DawMenuSectionLabel: ({ children }: { children: React.ReactNode }) => (
         <div data-testid="menu-label">{children}</div>
     ),
-    DawMenuDisabledRow: ({ children }: { children: React.ReactNode }) => (
-        <div data-testid="menu-disabled-row">{children}</div>
+    DawMenuDisabledRow: ({ icon, children }: { icon?: React.ReactNode; children: React.ReactNode }) => (
+        <div data-testid="menu-disabled-row">
+            {icon}
+            {children}
+        </div>
     ),
     DawMenuSeparator: () => <hr data-testid="menu-separator" />,
 }));
@@ -397,10 +400,9 @@ describe('TrackDevicesSection', () => {
 
         render(<TrackDevicesSection track={mockTrack} onSelectDevice={mockOnSelectDevice} />);
 
-        fireEvent.click(screen.getByLabelText('Add device'));
+        fireEvent.pointerDown(screen.getByLabelText('Add device'), { button: 0, ctrlKey: false });
 
         const chorusMenuItem = screen.getByRole('menuitem', { name: 'Chorus' });
-        expect(chorusMenuItem.tagName).toBe('BUTTON');
 
         fireEvent.click(chorusMenuItem);
 
@@ -411,6 +413,61 @@ describe('TrackDevicesSection', () => {
         expect(mockExecuteAddDeviceAction).toHaveBeenCalledWith('track-1', 'chorus');
         expect(mockAddDevice).not.toHaveBeenCalled();
         expect(screen.queryByRole('menuitem', { name: 'Chorus' })).not.toBeInTheDocument();
+    });
+
+    it('navigates the device menu with the keyboard and restores focus on Escape', async () => {
+        mockGetPlatformPlugins.mockReturnValue([
+            { id: 'chorus', name: 'Chorus', category: 'effect' },
+            { id: 'gain', name: 'Gain', category: 'utility' },
+        ]);
+
+        render(<TrackDevicesSection track={mockTrack} onSelectDevice={mockOnSelectDevice} />);
+
+        const trigger = screen.getByRole('button', { name: 'Add device' });
+        trigger.focus();
+        fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+
+        const chorus = screen.getByRole('menuitem', { name: 'Chorus' });
+        const gain = screen.getByRole('menuitem', { name: 'Gain' });
+        await waitFor(() => expect(chorus).toHaveFocus());
+
+        fireEvent.keyDown(chorus, { key: 'ArrowDown' });
+        await waitFor(() => expect(gain).toHaveFocus());
+
+        fireEvent.keyDown(gain, { key: 'Home' });
+        await waitFor(() => expect(chorus).toHaveFocus());
+
+        fireEvent.keyDown(chorus, { key: 'End' });
+        await waitFor(() => expect(gain).toHaveFocus());
+
+        fireEvent.keyDown(gain, { key: 'Escape' });
+        await waitFor(() => expect(trigger).toHaveFocus());
+        expect(screen.queryByRole('menu', { name: 'Add device' })).not.toBeInTheDocument();
+
+        fireEvent.keyDown(trigger, { key: 'Enter' });
+        const reopenedChorus = screen.getByRole('menuitem', { name: 'Chorus' });
+        await waitFor(() => expect(reopenedChorus).toHaveFocus());
+        fireEvent.keyDown(reopenedChorus, { key: 'Enter' });
+        expect(mockExecuteAddDeviceAction).toHaveBeenCalledWith('track-1', 'chorus');
+        await waitFor(() => expect(trigger).toHaveFocus());
+
+        const bypass = screen.getByRole('button', { name: 'Bypass Compressor' });
+        bypass.focus();
+        fireEvent.keyDown(bypass, { key: 'ArrowDown' });
+        expect(bypass).toHaveFocus();
+        expect(screen.queryByRole('menu', { name: 'Add device' })).not.toBeInTheDocument();
+    });
+
+    it('draws the disabled desktop-only entry icon in the unavailable colour, not muted', () => {
+        mockGetPlatformPlugins.mockReturnValue([]);
+        mockGetPlatformCapabilities.mockReturnValue({ hasNativePlugins: false });
+
+        render(<TrackDevicesSection track={mockTrack} onSelectDevice={mockOnSelectDevice} />);
+        fireEvent.pointerDown(screen.getByLabelText('Add device'), { button: 0, ctrlKey: false });
+
+        const icon = screen.getByTestId('menu-disabled-row').querySelector('svg');
+        expect(icon).not.toHaveClass('text-muted-foreground');
+        expect(icon).toHaveClass('text-label-unavailable');
     });
 
     it('offers only the plugin formats the host can load from stale scan state', () => {
@@ -424,7 +481,7 @@ describe('TrackDevicesSection', () => {
         });
 
         render(<TrackDevicesSection track={mockTrack} onSelectDevice={mockOnSelectDevice} />);
-        fireEvent.click(screen.getByLabelText('Add device'));
+        fireEvent.pointerDown(screen.getByLabelText('Add device'), { button: 0, ctrlKey: false });
 
         // The menu tracks what the host can actually load, and VST3 became
         // loadable in #2869 — offering it is now correct, and hiding it was the

@@ -157,7 +157,6 @@ describe('PitchBendLane', () => {
 
             expect(fireEvent.keyDown(screen.getByRole('toolbar'), { key: 'Enter' })).toBe(false);
 
-            // 1001 + (-4000 - 1001) * 3 / 4 = -2749.75, rounded to the wire's integer delta.
             expect(addPitchBend).toHaveBeenCalledWith('clip-1', -2750, 3);
             expect(pushUndoEntry).toHaveBeenCalledWith(
                 'Add pitch bend point',
@@ -449,9 +448,10 @@ describe('PitchBendLane', () => {
 
                 fireEvent.pointerDown(point, { pointerId: 6, button: 0, clientX: 8, clientY: 76 });
 
-                // jsdom's setPointerCapture is a no-op stub (src/setupTests.ts:163), so this
-                // establishes only that the call is made on the pressed handle with the gesture's
-                // pointer id — no test in this repo can prove the browser retargets events.
+                // jsdom's setPointerCapture is a no-op stub, so this establishes
+                // only that the call is made on the pressed handle with the
+                // gesture's pointer id — no test in this repo can prove the
+                // browser retargets events.
                 expect(capture).toHaveBeenCalledWith(6);
             });
 

@@ -18,7 +18,3 @@ Public surface: `presentations/views/index.ts`. The store lives in `stores/chamb
 - The user-facing device ID is "Dutch Oven", but the owning module is `ProofChamber` (there is no separate Dutch Oven module).
 - Algorithmic modes (Plate, FDN) run with zero allocations on the real-time audio thread. Convolution IR mode builds scratch frames per partition boundary and is pinned as an allocation exception in `crates/proof-chamber/tests/reverb_process_rt.rs`.
 - Decay Rate EQ parameters are 6 distinct flat fields (`decayEq0`..`decayEq5`) rather than an array to match single-key parameter mapping and Automerge persistence.
-
-## Verification
-
-- PR CI checks module boundaries; inspect that result after cross-module changes.
