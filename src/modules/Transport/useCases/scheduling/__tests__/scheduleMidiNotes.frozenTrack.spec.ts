@@ -1,13 +1,17 @@
+import '../../../__tests__/scheduleMidiNotesMocks';
+
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+import { trackStore } from '#/modules/Arrangement/stores';
+import { midiStore } from '#/modules/MIDI/stores';
+import { scheduleNote } from '#/modules/Synth/useCases';
+
 import {
     midiClip,
     midiTrack,
     registerScheduledSourceMock,
     resetScheduleMidiNotesMocks,
 } from '../../../__tests__/scheduleMidiNotesHarness';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { trackStore } from '#/modules/Arrangement/stores';
-import { midiStore } from '#/modules/MIDI/stores';
-import { scheduleNote } from '#/modules/Synth/useCases';
 import { defaultTransportState } from '../../../models/TransportState';
 import { schedulerSession } from '../../playheadScheduler/schedulerSession';
 import { scheduleFrozenTrack } from '../scheduleFrozenTrack';

@@ -1,11 +1,15 @@
+import './scheduleMidiNotesMocks';
+
 import { vi } from 'vitest';
+
 import { trackStore } from '#/modules/Arrangement/stores';
+import { midiStore } from '#/modules/MIDI/stores';
 import {
     projectClipControllerEvents,
     projectClipControllerRestore,
     projectClipMidiEvents,
 } from '#/modules/MIDI/useCases';
-import { midiStore } from '#/modules/MIDI/stores';
+
 import { engineStub, midiClip, midiTrack, realMidiUseCases } from './scheduleMidiNotesHarness';
 
 export const BEAT_FRAMES = 24_000;

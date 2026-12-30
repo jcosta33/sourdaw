@@ -1,15 +1,19 @@
+import '../../../__tests__/scheduleMidiNotesMocks';
+
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+import { trackStore } from '#/modules/Arrangement/stores';
+import { resolveClipsWithComping } from '#/modules/Arrangement/useCases';
+import { midiStore } from '#/modules/MIDI/stores';
+import { shouldPlayMidiEvent } from '#/modules/MIDI/useCases';
+import { scheduleNote } from '#/modules/Synth/useCases';
+
 import {
     midiClip,
     midiTrack,
     resetScheduleMidiNotesMocks,
     shouldPlayProbability,
 } from '../../../__tests__/scheduleMidiNotesHarness';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { trackStore } from '#/modules/Arrangement/stores';
-import { resolveClipsWithComping } from '#/modules/Arrangement/useCases';
-import { midiStore } from '#/modules/MIDI/stores';
-import { shouldPlayMidiEvent } from '#/modules/MIDI/useCases';
-import { scheduleNote } from '#/modules/Synth/useCases';
 import { defaultTransportState } from '../../../models/TransportState';
 import { scheduleMidiNotes } from '../scheduleMidiNotes';
 

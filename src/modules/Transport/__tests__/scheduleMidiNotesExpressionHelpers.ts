@@ -1,7 +1,11 @@
+import './scheduleMidiNotesMocks';
+
 import { vi } from 'vitest';
+
 import { trackStore } from '#/modules/Arrangement/stores';
 import { applyNoteExpression, ensureTrackStrip } from '#/modules/AudioEngine/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
+
 import { midiClip, midiTrack } from './scheduleMidiNotesHarness';
 
 export function fermenterStripWithControls() {

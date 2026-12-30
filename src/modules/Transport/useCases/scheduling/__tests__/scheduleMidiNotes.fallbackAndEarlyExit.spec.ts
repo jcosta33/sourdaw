@@ -1,15 +1,20 @@
-import { midiClip, midiTrack, resetScheduleMidiNotesMocks } from '../../../__tests__/scheduleMidiNotesHarness';
+import '../../../__tests__/scheduleMidiNotesMocks';
+
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+
 import { trackStore } from '#/modules/Arrangement/stores';
 import { ensureTrackStrip, getDrumKitByIndex } from '#/modules/AudioEngine/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
 import { projectClipMidiEvents, transposeForChordTrack } from '#/modules/MIDI/useCases';
 import { getDrumKitDefByIndex, scheduleKitNote, scheduleNote } from '#/modules/Synth/useCases';
 import { processYeastMidi } from '#/modules/Yeast/useCases';
+
+import { midiClip, midiTrack, resetScheduleMidiNotesMocks } from '../../../__tests__/scheduleMidiNotesHarness';
 import { defaultTransportState } from '../../../models/TransportState';
 import { tempoMapStore } from '../../../stores/tempoMapStore';
 import { scheduleFrozenTrack } from '../scheduleFrozenTrack';
 import { scheduleMidiNotes } from '../scheduleMidiNotes';
+
 import type { SchedulerCancellation } from '../schedulerCancellation';
 
 describe('scheduleMidiNotes', () => {

@@ -1,11 +1,12 @@
-import { midiClip, midiTrack, resetScheduleMidiNotesMocks } from '../../../__tests__/scheduleMidiNotesHarness';
+import '../../../__tests__/scheduleMidiNotesMocks';
+
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+
 import { trackStore } from '#/modules/Arrangement/stores';
 import { applyNoteExpression, ensureTrackStrip, getCurrentTime } from '#/modules/AudioEngine/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
 import { processYeastMidi } from '#/modules/Yeast/useCases';
-import { defaultTransportState } from '../../../models/TransportState';
-import { scheduleMidiNotes } from '../scheduleMidiNotes';
+
 import {
     appliedAddress,
     appliedExpression,
@@ -13,6 +14,9 @@ import {
     frameAt,
     scheduleFermenterNotes,
 } from '../../../__tests__/scheduleMidiNotesExpressionHelpers';
+import { midiClip, midiTrack, resetScheduleMidiNotesMocks } from '../../../__tests__/scheduleMidiNotesHarness';
+import { defaultTransportState } from '../../../models/TransportState';
+import { scheduleMidiNotes } from '../scheduleMidiNotes';
 
 describe('scheduleMidiNotes', () => {
     beforeEach(resetScheduleMidiNotesMocks);

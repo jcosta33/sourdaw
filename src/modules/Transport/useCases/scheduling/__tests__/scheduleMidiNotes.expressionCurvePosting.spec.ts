@@ -1,10 +1,10 @@
-import { resetScheduleMidiNotesMocks } from '../../../__tests__/scheduleMidiNotesHarness';
+import '../../../__tests__/scheduleMidiNotesMocks';
+
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+
 import { applyNoteExpression, getCompensationDelay } from '#/modules/AudioEngine/useCases';
 import { projectClipMidiEvents } from '#/modules/MIDI/useCases';
-import { defaultTransportState } from '../../../models/TransportState';
-import { tempoMapStore } from '../../../stores/tempoMapStore';
-import { scheduleMidiNotes } from '../scheduleMidiNotes';
+
 import {
     appliedAddress,
     denseCurve,
@@ -13,6 +13,10 @@ import {
     frameAt,
     scheduleFermenterNotes,
 } from '../../../__tests__/scheduleMidiNotesExpressionHelpers';
+import { resetScheduleMidiNotesMocks } from '../../../__tests__/scheduleMidiNotesHarness';
+import { defaultTransportState } from '../../../models/TransportState';
+import { tempoMapStore } from '../../../stores/tempoMapStore';
+import { scheduleMidiNotes } from '../scheduleMidiNotes';
 
 describe('scheduleMidiNotes', () => {
     beforeEach(resetScheduleMidiNotesMocks);

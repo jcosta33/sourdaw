@@ -1,3 +1,13 @@
+import '../../../__tests__/scheduleMidiNotesMocks';
+
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+import { trackStore } from '#/modules/Arrangement/stores';
+import { getDrumKitByIndex, scheduleFaustNote } from '#/modules/AudioEngine/useCases';
+import { midiStore } from '#/modules/MIDI/stores';
+import { getDrumKitDefByIndex, scheduleDrumKitNote, scheduleKitNote, scheduleNote } from '#/modules/Synth/useCases';
+import { dbToGain } from '#/utils/audioLevelLaw';
+
 import {
     engineStub,
     FAUST_INSTRUMENT_TYPE,
@@ -6,12 +16,6 @@ import {
     midiTrack,
     resetScheduleMidiNotesMocks,
 } from '../../../__tests__/scheduleMidiNotesHarness';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { trackStore } from '#/modules/Arrangement/stores';
-import { getDrumKitByIndex, scheduleFaustNote } from '#/modules/AudioEngine/useCases';
-import { midiStore } from '#/modules/MIDI/stores';
-import { getDrumKitDefByIndex, scheduleDrumKitNote, scheduleKitNote, scheduleNote } from '#/modules/Synth/useCases';
-import { dbToGain } from '#/utils/audioLevelLaw';
 import { defaultTransportState } from '../../../models/TransportState';
 import { scheduleMidiNotes } from '../scheduleMidiNotes';
 

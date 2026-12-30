@@ -1,11 +1,11 @@
-import { midiClip, midiTrack, resetScheduleMidiNotesMocks } from '../../../__tests__/scheduleMidiNotesHarness';
+import '../../../__tests__/scheduleMidiNotesMocks';
+
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+
 import { takeLaneStore, trackStore } from '#/modules/Arrangement/stores';
 import { resolveClipsWithComping } from '#/modules/Arrangement/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
-import { defaultTransportState } from '../../../models/TransportState';
-import { takeStoredControllerEngagements } from '../../../services/storedControllerEngagement';
-import { scheduleMidiNotes } from '../scheduleMidiNotes';
+
 import {
     BEAT_FRAMES,
     loadTrack,
@@ -13,6 +13,10 @@ import {
     stripWith,
     useRealProjections,
 } from '../../../__tests__/scheduleMidiNotesControllerHelpers';
+import { midiClip, midiTrack, resetScheduleMidiNotesMocks } from '../../../__tests__/scheduleMidiNotesHarness';
+import { defaultTransportState } from '../../../models/TransportState';
+import { takeStoredControllerEngagements } from '../../../services/storedControllerEngagement';
+import { scheduleMidiNotes } from '../scheduleMidiNotes';
 
 describe('scheduleMidiNotes', () => {
     beforeEach(resetScheduleMidiNotesMocks);

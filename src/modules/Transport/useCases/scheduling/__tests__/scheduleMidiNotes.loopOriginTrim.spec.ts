@@ -1,12 +1,7 @@
-import {
-    engineStub,
-    midiClip,
-    midiTrack,
-    type MidiNote,
-    realMidiUseCases,
-    shouldPlayProbability,
-} from '../../../__tests__/scheduleMidiNotesHarness';
+import '../../../__tests__/scheduleMidiNotesMocks';
+
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+
 import { type Clip, trackStore } from '#/modules/Arrangement/stores';
 import { resolveClipsWithComping } from '#/modules/Arrangement/useCases';
 import { ensureTrackStrip, getCurrentTime } from '#/modules/AudioEngine/useCases';
@@ -16,6 +11,15 @@ import { projectClipMidiEvents, projectCommittedGroove } from '#/modules/MIDI/us
 import { scheduleNote } from '#/modules/Synth/useCases';
 import { processYeastMidi } from '#/modules/Yeast/useCases';
 import { resolveLoopAnchoredStartBeat } from '#/utils/clipLoopOrigin';
+
+import {
+    engineStub,
+    midiClip,
+    midiTrack,
+    type MidiNote,
+    realMidiUseCases,
+    shouldPlayProbability,
+} from '../../../__tests__/scheduleMidiNotesHarness';
 import { defaultTransportState } from '../../../models/TransportState';
 import { forgetStoredControllerEngagements } from '../../../services/storedControllerEngagement';
 import { tempoMapStore } from '../../../stores/tempoMapStore';

@@ -1,16 +1,20 @@
-import {
-    injectedWithheldDeviceTypes,
-    midiClip,
-    midiTrack,
-    resetScheduleMidiNotesMocks,
-} from '../../../__tests__/scheduleMidiNotesHarness';
+import '../../../__tests__/scheduleMidiNotesMocks';
+
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+
 import { trackStore } from '#/modules/Arrangement/stores';
 import { getSynthParamsForTrack } from '#/modules/Arrangement/useCases';
 import { ensureTrackStrip } from '#/modules/AudioEngine/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
 import { projectClipMidiEvents, transposeForChordTrack } from '#/modules/MIDI/useCases';
 import { scheduleNote } from '#/modules/Synth/useCases';
+
+import {
+    injectedWithheldDeviceTypes,
+    midiClip,
+    midiTrack,
+    resetScheduleMidiNotesMocks,
+} from '../../../__tests__/scheduleMidiNotesHarness';
 import { defaultTransportState } from '../../../models/TransportState';
 import { scheduleMidiNotes } from '../scheduleMidiNotes';
 

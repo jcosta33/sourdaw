@@ -1,18 +1,22 @@
+import '../../../__tests__/scheduleMidiNotesMocks';
+
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+import { trackStore } from '#/modules/Arrangement/stores';
+import { resolveClipsWithComping } from '#/modules/Arrangement/useCases';
+import { midiStore } from '#/modules/MIDI/stores';
+import { projectClipControllerEvents, projectClipControllerRestore } from '#/modules/MIDI/useCases';
+
+import { storedController, stripWith } from '../../../__tests__/scheduleMidiNotesControllerHelpers';
 import {
     midiClip,
     midiTrack,
     realMidiUseCases,
     resetScheduleMidiNotesMocks,
 } from '../../../__tests__/scheduleMidiNotesHarness';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { trackStore } from '#/modules/Arrangement/stores';
-import { resolveClipsWithComping } from '#/modules/Arrangement/useCases';
-import { midiStore } from '#/modules/MIDI/stores';
-import { projectClipControllerEvents, projectClipControllerRestore } from '#/modules/MIDI/useCases';
 import { defaultTransportState } from '../../../models/TransportState';
 import { noteStoredControllerPost } from '../../../services/storedControllerEngagement';
 import { scheduleMidiNotes } from '../scheduleMidiNotes';
-import { storedController, stripWith } from '../../../__tests__/scheduleMidiNotesControllerHelpers';
 
 describe('scheduleMidiNotes', () => {
     beforeEach(resetScheduleMidiNotesMocks);

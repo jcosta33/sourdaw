@@ -1,3 +1,13 @@
+import '../../../__tests__/scheduleMidiNotesMocks';
+
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+import { trackStore } from '#/modules/Arrangement/stores';
+import { ensureTrackStrip, scheduleFaustNote } from '#/modules/AudioEngine/useCases';
+import { midiStore } from '#/modules/MIDI/stores';
+import { isFaustInstrumentModule } from '#/modules/PluginHost/useCases';
+import { scheduleNote } from '#/modules/Synth/useCases';
+
 import {
     engineStub,
     FAUST_EFFECT_TYPE,
@@ -6,12 +16,6 @@ import {
     midiTrack,
     resetScheduleMidiNotesMocks,
 } from '../../../__tests__/scheduleMidiNotesHarness';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { trackStore } from '#/modules/Arrangement/stores';
-import { ensureTrackStrip, scheduleFaustNote } from '#/modules/AudioEngine/useCases';
-import { midiStore } from '#/modules/MIDI/stores';
-import { isFaustInstrumentModule } from '#/modules/PluginHost/useCases';
-import { scheduleNote } from '#/modules/Synth/useCases';
 import { defaultTransportState } from '../../../models/TransportState';
 import { scheduleMidiNotes } from '../scheduleMidiNotes';
 

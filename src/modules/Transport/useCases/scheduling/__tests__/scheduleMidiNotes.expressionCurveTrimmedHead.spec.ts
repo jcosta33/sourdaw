@@ -1,21 +1,25 @@
-import {
-    midiClip,
-    midiTrack,
-    realMidiUseCases,
-    resetScheduleMidiNotesMocks,
-} from '../../../__tests__/scheduleMidiNotesHarness';
+import '../../../__tests__/scheduleMidiNotesMocks';
+
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+
 import { trackStore } from '#/modules/Arrangement/stores';
 import { midiStore } from '#/modules/MIDI/stores';
 import { projectClipMidiEvents } from '#/modules/MIDI/useCases';
-import { defaultTransportState } from '../../../models/TransportState';
-import { scheduleMidiNotes } from '../scheduleMidiNotes';
+
 import {
     appliedExpression,
     fermenterStripWithControls,
     frameAt,
     scheduleFermenterNotes,
 } from '../../../__tests__/scheduleMidiNotesExpressionHelpers';
+import {
+    midiClip,
+    midiTrack,
+    realMidiUseCases,
+    resetScheduleMidiNotesMocks,
+} from '../../../__tests__/scheduleMidiNotesHarness';
+import { defaultTransportState } from '../../../models/TransportState';
+import { scheduleMidiNotes } from '../scheduleMidiNotes';
 
 describe('scheduleMidiNotes', () => {
     beforeEach(resetScheduleMidiNotesMocks);
