@@ -325,9 +325,14 @@ describe('stock sidechain commit authority during peer device removal', () => {
         }
     });
 
-    it('admits an Add whose stock device was created by an earlier member of the same batch', async () => {
+    it('refuses a forward batch whose sidechain target has not been created at preflight without writing', async () => {
+        const before = owners();
+        const beforeHistory = structuredClone({
+            raw: root().actionHistory,
+            projected: actionHistoryStore.value,
+            undo: undoHistoryStore.value,
+        });
         const deviceId = 'batch-created-stock-compressor';
-        const route = { ...ROUTE, targetDeviceId: deviceId };
         const result = await executeAppActionBatch([
             {
                 type: 'addDevice',
@@ -342,12 +347,18 @@ describe('stock sidechain commit authority during peer device removal', () => {
             { type: 'addSidechainRoute', payload: { ...routePayload(), targetDeviceId: deviceId } },
         ]);
 
-        expect(result.status).toBe('committed');
-        expectSettledRoutes([route]);
-        const deviceIds = root()
-            .tracks.tracks.find((track) => track.id === TARGET_ID)
-            ?.devices.map((device) => device.id);
-        expect(deviceIds).toEqual([TARGET_DEVICE_ID, OTHER_DEVICE_ID, deviceId]);
+        expect(result).toMatchObject({
+            status: 'conflicted',
+            reason: 'Action conflicts with current project state: addSidechainRoute',
+            actions: [],
+        });
+        expectSettledRoutes([]);
+        expect(owners()).toEqual(before);
+        expect({
+            raw: root().actionHistory,
+            projected: actionHistoryStore.value,
+            undo: undoHistoryStore.value,
+        }).toEqual(beforeHistory);
     });
 
     it('admits a batch that intentionally clears its new stock route before commit', async () => {
