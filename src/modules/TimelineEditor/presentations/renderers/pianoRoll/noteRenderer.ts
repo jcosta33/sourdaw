@@ -1,21 +1,27 @@
 import { clampMidiData7 } from '#/utils/midiData';
+import { formatMidiNoteName } from '#/utils/noteNames';
 import { canvasFont } from '#/utils/UI/canvasFont';
+import { resolveToken } from '#/utils/UI/resolveToken';
 
 import { type MidiNote } from '../../../models/MidiNoteViewTypes';
-import {
-    NOTE_INSET_X,
-    NOTE_NAMES,
-    brightenColor,
-    colorWithAlpha,
-    getPaintedNoteWidth,
-} from '../../helpers/pianoRollConstants';
+import { getPaintedNoteHeight, getPaintedNoteLeft, getPaintedNoteWidth } from '../../helpers/pianoRollConstants';
 
+import { DEFAULT_CLIP_COLOR, type NotePalette, getNotePalette } from './notePalette';
 import {
+    type PianoRollClipWindow,
     type PianoRollDragPreview,
     type PianoRollRenderTrack,
     type ViewportRange,
     isSpanVisible,
 } from './pianoRollGeometry';
+
+const NOTE_RADIUS = 2;
+const EDGE_WIDTH = 1;
+const SELECTED_EDGE_WIDTH = 1.5;
+const POINTED_END_WIDTH = 4;
+const POINTED_MIN_WIDTH = 12;
+const LABEL_MIN_ROW_HEIGHT = 14;
+const LABEL_MIN_WIDTH = 26;
 
 type NoteDisplay = { pitch: number; startBeat: number; duration: number };
 
@@ -44,6 +50,39 @@ function resolveNoteDisplay(note: MidiNote, dragPreview: PianoRollDragPreview): 
     return display;
 }
 
+type NoteRect = { left: number; top: number; width: number; height: number };
+
+function resolveNoteRect(display: NoteDisplay, row: number, beatWidth: number, rowHeight: number): NoteRect {
+    return {
+        left: getPaintedNoteLeft(display.startBeat, beatWidth),
+        top: row * rowHeight + 0.5,
+        width: getPaintedNoteWidth(display.duration * beatWidth),
+        height: getPaintedNoteHeight(rowHeight),
+    };
+}
+
+type NoteBody = NoteRect & {
+    ctx: CanvasRenderingContext2D;
+    fill: string;
+    edge: string;
+    edgeWidth: number;
+};
+
+function paintNoteBody(body: NoteBody): void {
+    const { ctx, left, top, width, height, fill, edge, edgeWidth } = body;
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    ctx.roundRect(left, top, width, height, NOTE_RADIUS);
+    ctx.fill();
+
+    const inset = edgeWidth / 2;
+    ctx.strokeStyle = edge;
+    ctx.lineWidth = edgeWidth;
+    ctx.beginPath();
+    ctx.roundRect(left + inset, top + inset, width - edgeWidth, height - edgeWidth, NOTE_RADIUS - inset);
+    ctx.stroke();
+}
+
 export type GhostNotesInput = {
     ctx: CanvasRenderingContext2D;
     pitchToRow: Map<number, number>;
@@ -56,20 +95,8 @@ export type GhostNotesInput = {
     rowHeight: number;
 };
 
-type GhostNoteInput = {
-    ctx: CanvasRenderingContext2D;
-    pitchToRow: Map<number, number>;
-    beatWidth: number;
-    note: MidiNote;
-    color: string;
-    fillAlpha: number;
-    strokeAlpha: number;
-    view: ViewportRange;
-    rowHeight: number;
-};
-
-function drawGhostNote(input: GhostNoteInput): void {
-    const { ctx, pitchToRow, note, beatWidth, color, fillAlpha, strokeAlpha, view, rowHeight } = input;
+function drawGhostNote(input: GhostNotesInput, note: MidiNote): void {
+    const { ctx, pitchToRow, beatWidth, view, rowHeight } = input;
     const row = pitchToRow.get(note.pitch) ?? -1;
     if (row === -1) {
         return;
@@ -77,54 +104,25 @@ function drawGhostNote(input: GhostNoteInput): void {
     if (!isSpanVisible(note.startBeat, note.duration, beatWidth, view)) {
         return;
     }
-    const x = note.startBeat * beatWidth;
-    const y = row * rowHeight;
-    const w = note.duration * beatWidth;
-
-    ctx.fillStyle = colorWithAlpha(color, fillAlpha);
-    ctx.beginPath();
-    ctx.roundRect(x + NOTE_INSET_X, y + 1, getPaintedNoteWidth(w), rowHeight - 2, 2);
-    ctx.fill();
-
-    ctx.strokeStyle = colorWithAlpha(color, strokeAlpha);
-    ctx.lineWidth = 0.5;
-    ctx.stroke();
+    const top = row * rowHeight + Math.round(rowHeight / 2) - 1;
+    ctx.fillRect(note.startBeat * beatWidth + 1, top, Math.max(3, note.duration * beatWidth - 2), 1.5);
 }
 
-type GhostTrackInput = {
-    input: GhostNotesInput;
-    track: PianoRollRenderTrack;
-    fillAlpha: number;
-    strokeAlpha: number;
-    skipPrimaryClip: boolean;
-};
-
-function drawGhostTrack(input: GhostTrackInput): void {
-    const { input: ghostInput, track, fillAlpha, strokeAlpha, skipPrimaryClip } = input;
+function drawGhostTrack(input: GhostNotesInput, track: PianoRollRenderTrack, skipPrimaryClip: boolean): void {
     for (const clip of track.clips) {
         if (clip.type !== 'midi') {
             continue;
         }
-        if (skipPrimaryClip && clip.id === ghostInput.clipId) {
+        if (skipPrimaryClip && clip.id === input.clipId) {
             continue;
         }
-        const notes = ghostInput.midiNotesByClipId?.[clip.id];
+        const notes = input.midiNotesByClipId?.[clip.id];
         if (!notes) {
             continue;
         }
-        const color = clip.color || track.color;
+        input.ctx.fillStyle = getNotePalette(clip.color || track.color).ghost;
         for (const note of notes) {
-            drawGhostNote({
-                ctx: ghostInput.ctx,
-                pitchToRow: ghostInput.pitchToRow,
-                beatWidth: ghostInput.beatWidth,
-                note,
-                color,
-                fillAlpha,
-                strokeAlpha,
-                view: ghostInput.view,
-                rowHeight: ghostInput.rowHeight,
-            });
+            drawGhostNote(input, note);
         }
     }
 }
@@ -134,48 +132,71 @@ export function drawGhostNotes(input: GhostNotesInput): void {
         if (otherTrack.kind !== 'midi' || otherTrack.id === input.trackId) {
             continue;
         }
-        drawGhostTrack({ input, track: otherTrack, fillAlpha: 0.06, strokeAlpha: 0.1, skipPrimaryClip: false });
+        drawGhostTrack(input, otherTrack, false);
     }
 
     const activeTrack = input.tracks.find((track) => track.id === input.trackId);
     if (activeTrack) {
-        drawGhostTrack({ input, track: activeTrack, fillAlpha: 0.08, strokeAlpha: 0.12, skipPrimaryClip: true });
+        drawGhostTrack(input, activeTrack, true);
     }
 }
 
-export type OpenedClipNotesInput = {
+type ClipNotesInput = {
     ctx: CanvasRenderingContext2D;
     pitchToRow: Map<number, number>;
     beatWidth: number;
-    notesByClipId: Record<string, MidiNote[]>;
-    tracks: readonly PianoRollRenderTrack[];
-    primaryClipId: string;
-    openedClipIds: string[];
     selectedNoteIds: Set<string>;
     view: ViewportRange;
     dragPreview: PianoRollDragPreview;
     rowHeight: number;
+    /** The colour of the row a pitch is drawn on, which parts notes that touch. */
+    rowColorFor: (pitch: number) => string;
+    pointedNoteId: string | null;
+    /** The primary clip's audible beats, outside which the grid is veiled. */
+    audibleWindow: PianoRollClipWindow | undefined;
 };
 
-function resolveClipColor(tracks: readonly PianoRollRenderTrack[], clipId: string): string {
-    let clipColor = 'oklch(0.7 0.12 250)';
-    for (const track of tracks) {
-        const clip = track.clips.find((candidate) => candidate.id === clipId);
-        if (clip) {
-            clipColor = clip.color || track.color;
-            break;
-        }
+type ClipNoteStyle = { palette: NotePalette; edge: string; labelled: boolean };
+
+type NoteColors = { fill: string; labelInk: string; edge: string };
+
+type NoteState = { selected: boolean; dragged: boolean };
+
+function resolveNoteColors(note: MidiNote, style: ClipNoteStyle, { selected, dragged }: NoteState): NoteColors {
+    const { palette } = style;
+    const velocity = clampMidiData7(Math.round(note.velocity));
+    const fills = selected ? palette.selectedFills : palette.fills;
+    const labelInks = selected ? palette.selectedLabelInks : palette.labelInks;
+    let edge = selected ? palette.selectedEdge : style.edge;
+    if (dragged) {
+        edge = resolveToken('--color-piano-roll-ink', '#f0ece7');
     }
-    return clipColor;
+    return {
+        fill: fills[velocity] ?? palette.edge,
+        labelInk: labelInks[velocity] ?? '#ffffff',
+        edge,
+    };
 }
 
-type OpenedClipNoteInput = {
-    input: OpenedClipNotesInput;
-    note: MidiNote;
-    clipColor: string;
-};
+function paintPointedEnds(ctx: CanvasRenderingContext2D, rect: NoteRect): void {
+    if (rect.width < POINTED_MIN_WIDTH) {
+        return;
+    }
+    ctx.fillStyle = resolveToken('--color-piano-roll-note-pointed', 'rgba(255, 255, 255, 0.3)');
+    ctx.fillRect(rect.left, rect.top, POINTED_END_WIDTH, rect.height);
+    ctx.fillRect(rect.left + rect.width - POINTED_END_WIDTH, rect.top, POINTED_END_WIDTH, rect.height);
+}
 
-function drawOpenedClipNote({ input, note, clipColor }: OpenedClipNoteInput): void {
+function paintNoteName(ctx: CanvasRenderingContext2D, rect: NoteRect, pitch: number): void {
+    ctx.fillText(formatMidiNoteName(pitch) ?? '', rect.left + 5, rect.top + rect.height / 2 + 4);
+}
+
+/** A strip in the row's own colour would show on the veil and cut the line at the window's edge. */
+function isOnVeiledGround(startBeat: number, audibleWindow: PianoRollClipWindow | undefined): boolean {
+    return audibleWindow !== undefined && (startBeat <= audibleWindow.startBeat || startBeat >= audibleWindow.endBeat);
+}
+
+function drawClipNote(input: ClipNotesInput, note: MidiNote, style: ClipNoteStyle): void {
     const display = resolveNoteDisplay(note, input.dragPreview);
     const row = input.pitchToRow.get(display.pitch) ?? -1;
     if (row === -1) {
@@ -184,25 +205,54 @@ function drawOpenedClipNote({ input, note, clipColor }: OpenedClipNoteInput): vo
     if (!isSpanVisible(display.startBeat, display.duration, input.beatWidth, input.view)) {
         return;
     }
-    const { ctx, beatWidth, rowHeight, selectedNoteIds } = input;
-    const x = display.startBeat * beatWidth;
-    const y = row * rowHeight;
-    const w = display.duration * beatWidth;
-    const isSelected = selectedNoteIds.has(note.id);
-    const fillAlpha = isSelected ? 0.75 : 0.5;
-    const strokeAlpha = isSelected ? 0.9 : 0.65;
-    ctx.fillStyle = colorWithAlpha(clipColor, fillAlpha);
-    ctx.beginPath();
-    ctx.roundRect(x + NOTE_INSET_X, y + 1, getPaintedNoteWidth(w), rowHeight - 2, 2);
-    ctx.fill();
-    ctx.strokeStyle = colorWithAlpha(clipColor, strokeAlpha);
-    ctx.lineWidth = isSelected ? 1 : 0.5;
-    ctx.stroke();
+    const { ctx, rowHeight } = input;
+    const rect = resolveNoteRect(display, row, input.beatWidth, rowHeight);
+    const selected = input.selectedNoteIds.has(note.id);
+    const dragged = input.dragPreview?.noteIds.has(note.id) === true;
+    const colors = resolveNoteColors(note, style, { selected, dragged });
+
+    if (!isOnVeiledGround(display.startBeat, input.audibleWindow)) {
+        ctx.fillStyle = input.rowColorFor(display.pitch);
+        ctx.fillRect(rect.left - 1, rect.top, 1.5, rect.height);
+    }
+
+    paintNoteBody({
+        ctx,
+        ...rect,
+        fill: colors.fill,
+        edge: colors.edge,
+        edgeWidth: selected ? SELECTED_EDGE_WIDTH : EDGE_WIDTH,
+    });
+
+    if (note.id === input.pointedNoteId) {
+        paintPointedEnds(ctx, rect);
+    }
+    if (style.labelled && rowHeight >= LABEL_MIN_ROW_HEIGHT && rect.width >= LABEL_MIN_WIDTH) {
+        ctx.fillStyle = colors.labelInk;
+        paintNoteName(ctx, rect, display.pitch);
+    }
 }
+
+function resolveClipColor(tracks: readonly PianoRollRenderTrack[], clipId: string): string {
+    for (const track of tracks) {
+        const clip = track.clips.find((candidate) => candidate.id === clipId);
+        if (clip) {
+            return clip.color || track.color;
+        }
+    }
+    return DEFAULT_CLIP_COLOR;
+}
+
+export type OpenedClipNotesInput = ClipNotesInput & {
+    notesByClipId: Record<string, MidiNote[]>;
+    tracks: readonly PianoRollRenderTrack[];
+    primaryClipId: string;
+    openedClipIds: string[];
+};
 
 /**
  * A9: Draw notes from other clips that are simultaneously open in the piano roll.
- * These notes are editable (not read-only ghost notes) so they render at higher opacity.
+ * These notes are editable (not read-only ghost notes), so they are drawn as notes.
  */
 export function drawOpenedClipNotes(input: OpenedClipNotesInput): void {
     for (const openedId of input.openedClipIds) {
@@ -213,100 +263,63 @@ export function drawOpenedClipNotes(input: OpenedClipNotesInput): void {
         if (!openedNotes) {
             continue;
         }
-        const clipColor = resolveClipColor(input.tracks, openedId);
+        const palette = getNotePalette(resolveClipColor(input.tracks, openedId));
         for (const note of openedNotes) {
-            drawOpenedClipNote({ input, note, clipColor });
+            drawClipNote(input, note, { palette, edge: palette.otherClipEdge, labelled: false });
         }
     }
 }
 
-export type ActiveNotesInput = {
-    ctx: CanvasRenderingContext2D;
-    pitchToRow: Map<number, number>;
-    notes: MidiNote[];
-    beatWidth: number;
-    selectedNoteIds: Set<string>;
+type ActiveClip = {
     tracks: readonly PianoRollRenderTrack[] | null;
     trackId: string;
     clipId: string;
-    view: ViewportRange;
-    dragPreview: PianoRollDragPreview;
-    rowHeight: number;
 };
 
-type ActiveNoteInput = {
-    ctx: CanvasRenderingContext2D;
-    note: MidiNote;
-    display: NoteDisplay;
-    row: number;
-    beatWidth: number;
-    rowHeight: number;
-    selected: boolean;
-    clipColor: string;
-    selectedColor: string;
-};
+function resolveActiveClipColor({ tracks, trackId, clipId }: ActiveClip): string {
+    const activeTrack = tracks?.find((track) => track.id === trackId);
+    const activeClip = activeTrack?.clips.find((clip) => clip.id === clipId);
+    return activeClip?.color || activeTrack?.color || DEFAULT_CLIP_COLOR;
+}
 
-function drawActiveNote(input: ActiveNoteInput): void {
-    const { ctx, note, display, row, beatWidth, rowHeight, selected, clipColor, selectedColor } = input;
-    const x = display.startBeat * beatWidth;
-    const y = row * rowHeight;
-    const w = display.duration * beatWidth;
+export type ActiveNotesInput = ClipNotesInput & ActiveClip & { notes: MidiNote[] };
 
-    const alpha = 0.4 + (note.velocity / 127) * 0.6;
-    const noteColor = selected ? selectedColor : clipColor;
+export function drawActiveNotes(input: ActiveNotesInput): void {
+    const palette = getNotePalette(resolveActiveClipColor(input));
+    input.ctx.font = canvasFont({ family: 'sans', sizePx: 11 });
 
-    ctx.fillStyle = colorWithAlpha(noteColor, alpha);
-    ctx.beginPath();
-    ctx.roundRect(x + NOTE_INSET_X, y + 1, getPaintedNoteWidth(w), rowHeight - 2, 2);
-    ctx.fill();
-
-    if (selected) {
-        ctx.strokeStyle = colorWithAlpha(selectedColor, 0.7);
-        ctx.lineWidth = 1;
-        ctx.stroke();
-    }
-
-    const velH = Math.max(1, (note.velocity / 127) * (rowHeight - 4));
-    ctx.fillStyle = colorWithAlpha(noteColor, selected ? 0.3 : 0.25);
-    ctx.fillRect(x + 2, y + rowHeight - 2 - velH, Math.max(2, w - 4), velH);
-
-    ctx.fillStyle = 'rgba(255,255,255,0.2)';
-    ctx.fillRect(x + 1, y + 1, 4, rowHeight - 2);
-    ctx.fillRect(x + w - 5, y + 1, 4, rowHeight - 2);
-
-    if (w > 20 && rowHeight >= 12) {
-        ctx.fillStyle = 'rgba(255,255,255,0.8)';
-        ctx.font = canvasFont({ family: 'sans', sizePx: 9 });
-        const noteName = NOTE_NAMES[display.pitch % 12] ?? '';
-        ctx.fillText(`${noteName}${Math.floor(display.pitch / 12) - 1}`, x + 6, y + 11);
+    for (const note of input.notes) {
+        drawClipNote(input, note, { palette, edge: palette.edge, labelled: true });
     }
 }
 
-export function drawActiveNotes(input: ActiveNotesInput): void {
-    const activeTrack = input.tracks?.find((track) => track.id === input.trackId);
-    const activeClip = activeTrack?.clips.find((clip) => clip.id === input.clipId);
-    const clipColor = activeClip?.color || activeTrack?.color || 'oklch(0.45 0.06 250)';
-    const selectedColor = brightenColor(clipColor, 0.22);
+type NotePreviewInput = ActiveClip & {
+    ctx: CanvasRenderingContext2D;
+    pitchToRow: Map<number, number>;
+    beatWidth: number;
+    preview: { beat: number; pitch: number; duration: number } | null;
+    velocity: number;
+    rowHeight: number;
+};
 
-    for (const note of input.notes) {
-        const display = resolveNoteDisplay(note, input.dragPreview);
-        const row = input.pitchToRow.get(display.pitch) ?? -1;
-        if (row === -1) {
-            continue;
-        }
-        if (!isSpanVisible(display.startBeat, display.duration, input.beatWidth, input.view)) {
-            continue;
-        }
-        drawActiveNote({
-            ctx: input.ctx,
-            note,
-            display,
-            row,
-            beatWidth: input.beatWidth,
-            rowHeight: input.rowHeight,
-            selected: input.selectedNoteIds.has(note.id),
-            clipColor,
-            selectedColor,
-        });
+/** The note being drawn: filled like the note it will become, framed in ink. */
+export function drawNotePreview(input: NotePreviewInput): void {
+    const { ctx, pitchToRow, beatWidth, preview, rowHeight } = input;
+    if (!preview) {
+        return;
     }
+    const row = pitchToRow.get(preview.pitch) ?? -1;
+    if (row === -1) {
+        return;
+    }
+    const palette = getNotePalette(resolveActiveClipColor(input));
+    const display = { pitch: preview.pitch, startBeat: preview.beat, duration: preview.duration };
+
+    paintNoteBody({
+        ctx,
+        ...resolveNoteRect(display, row, beatWidth, rowHeight),
+        fill: palette.fills[clampMidiData7(Math.round(input.velocity))] ?? palette.edge,
+        edge: resolveToken('--color-piano-roll-ink', '#f0ece7'),
+        edgeWidth: EDGE_WIDTH,
+    });
 }

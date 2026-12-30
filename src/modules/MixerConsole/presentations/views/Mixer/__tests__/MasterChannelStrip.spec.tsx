@@ -1,6 +1,7 @@
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { TrackDummy } from '#/modules/Arrangement/__tests__/TrackDummy';
 import { dbToGain, FADER_MAX_GAIN, formatGainDb } from '#/utils/audioLevelLaw';
 
 import { MasterChannelStrip } from '../MasterChannelStrip';
@@ -204,6 +205,18 @@ describe('MasterChannelStrip', () => {
             },
             { onCommitted: expect.any(Function) }
         );
+    });
+
+    it('keeps the strip menu closed on a right-click inside the fader menu', () => {
+        // A right-click opens the strip menu only once the project has a master row.
+        const track = TrackDummy.create({ id: 'master', kind: 'master' });
+        render(<MasterChannelStrip track={track} />);
+        fireEvent.contextMenu(screen.getByRole('slider', { name: 'Master gain' }));
+
+        fireEvent.contextMenu(screen.getByRole('menuitem', { name: 'Reset to Default' }));
+
+        expect(screen.getByRole('menu', { name: 'Master gain actions' })).toBeInTheDocument();
+        expect(screen.queryByRole('menu', { name: 'Master channel actions' })).not.toBeInTheDocument();
     });
 
     it('offers Enter Value from the master gain context menu', () => {

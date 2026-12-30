@@ -150,6 +150,7 @@ export { getMasterAnalyser } from './engineAccess/getMasterAnalyser';
 export { getMasterSpectrumAnalyser } from './engineAccess/getMasterSpectrumAnalyser';
 export { isMasterSpectrumWholeMix } from './engineAccess/isMasterSpectrumWholeMix';
 export { getMasterStereoAnalysers } from './engineAccess/getMasterStereoAnalysers';
+export { getMasterStereoPeak } from './engineAccess/getMasterStereoPeak';
 export { getMasterPeakLevel } from './engineAccess/getMasterPeakLevel';
 export { setMasterGainValue } from './engineAccess/setMasterGainValue';
 export { setMasterComparisonTrimDb } from './engineAccess/setMasterComparisonTrimDb';

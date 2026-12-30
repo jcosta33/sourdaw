@@ -6,6 +6,7 @@ import { applyDocumentTheme } from '#/utils/UI/applyDocumentTheme';
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 
 import { RULER_HEIGHT, ROW_HEIGHT } from '../../helpers/pianoRollConstants';
+import { createPianoRollPointedSignal } from '../../helpers/pianoRollPointedSignal';
 import { usePianoRollRenderer } from '../usePianoRollRenderer';
 
 const mocks = vi.hoisted(() => {
@@ -46,41 +47,23 @@ vi.mock('#/modules/Arrangement/stores', () => ({
 type RendererDeps = Parameters<typeof usePianoRollRenderer>[0];
 
 type PianoRollThemeTokenName =
-    | '--color-bg-overlay'
-    | '--color-bg-panel'
-    | '--color-piano-roll-grid-beat'
-    | '--color-piano-roll-grid-subdivision'
-    | '--color-piano-roll-grid-row'
-    | '--color-piano-roll-grid-c-row'
-    | '--color-piano-roll-grid-bar'
-    | '--color-piano-roll-grid-black-key'
-    | '--color-bg-tray'
-    | '--color-accent-amber';
+    | '--color-piano-roll-row'
+    | '--color-piano-roll-ruler'
+    | '--color-piano-roll-line-beat'
+    | '--color-piano-roll-silent';
 
 const THEME_TOKEN_NAMES: readonly PianoRollThemeTokenName[] = [
-    '--color-bg-overlay',
-    '--color-bg-panel',
-    '--color-piano-roll-grid-beat',
-    '--color-piano-roll-grid-subdivision',
-    '--color-piano-roll-grid-row',
-    '--color-piano-roll-grid-c-row',
-    '--color-piano-roll-grid-bar',
-    '--color-piano-roll-grid-black-key',
-    '--color-bg-tray',
-    '--color-accent-amber',
+    '--color-piano-roll-row',
+    '--color-piano-roll-ruler',
+    '--color-piano-roll-line-beat',
+    '--color-piano-roll-silent',
 ];
 
 const readPianoRollTokens = (theme: Theme): Record<PianoRollThemeTokenName, string> => ({
-    '--color-bg-overlay': readThemeToken(theme, '--color-bg-overlay'),
-    '--color-bg-panel': readThemeToken(theme, '--color-bg-panel'),
-    '--color-piano-roll-grid-beat': readThemeToken(theme, '--color-piano-roll-grid-beat'),
-    '--color-piano-roll-grid-subdivision': readThemeToken(theme, '--color-piano-roll-grid-subdivision'),
-    '--color-piano-roll-grid-row': readThemeToken(theme, '--color-piano-roll-grid-row'),
-    '--color-piano-roll-grid-c-row': readThemeToken(theme, '--color-piano-roll-grid-c-row'),
-    '--color-piano-roll-grid-bar': readThemeToken(theme, '--color-piano-roll-grid-bar'),
-    '--color-piano-roll-grid-black-key': readThemeToken(theme, '--color-piano-roll-grid-black-key'),
-    '--color-bg-tray': readThemeToken(theme, '--color-bg-tray'),
-    '--color-accent-amber': readThemeToken(theme, '--color-accent-amber'),
+    '--color-piano-roll-row': readThemeToken(theme, '--color-piano-roll-row'),
+    '--color-piano-roll-ruler': readThemeToken(theme, '--color-piano-roll-ruler'),
+    '--color-piano-roll-line-beat': readThemeToken(theme, '--color-piano-roll-line-beat'),
+    '--color-piano-roll-silent': readThemeToken(theme, '--color-piano-roll-silent'),
 });
 
 const darkTokens = readPianoRollTokens('dark');
@@ -93,7 +76,7 @@ const normalizeColor = (value: string | undefined): string | undefined => value?
 
 const BEAT_W = 40;
 const VIEWPORT_W = 360;
-const PITCH_RAIL_W = 40;
+const PITCH_RAIL_W = 66;
 const NOTE_AREA_HEIGHT = 128 * ROW_HEIGHT;
 const CANVAS_HEIGHT = NOTE_AREA_HEIGHT + RULER_HEIGHT;
 const CACHE_WIDTH = VIEWPORT_W * 2;
@@ -132,6 +115,8 @@ const runTick = (): void => {
 
 const buildDeps = (overrides: Partial<RendererDeps> = {}): RendererDeps => ({
     canvasRef: { current: document.createElement('canvas') },
+    rulerRef: { current: document.createElement('canvas') },
+    pointed: createPianoRollPointedSignal(),
     scrollRef: scrollContainer(),
     notes: [],
     clipId: 'clip-1',
@@ -158,7 +143,7 @@ type PaintRecorder = {
     backgroundFills: string[];
     rulerFills: string[];
     silentRegionFills: string[];
-    beatLineStrokes: string[];
+    beatLineFills: string[];
 };
 
 const recordPaintCalls = (ctx: CanvasRenderingContext2D): PaintRecorder => {
@@ -166,46 +151,22 @@ const recordPaintCalls = (ctx: CanvasRenderingContext2D): PaintRecorder => {
         backgroundFills: [],
         rulerFills: [],
         silentRegionFills: [],
-        beatLineStrokes: [],
+        beatLineFills: [],
     };
-    let path: Array<[number, number]> = [];
 
-    vi.spyOn(ctx, 'beginPath').mockImplementation(() => {
-        path = [];
-    });
-    vi.spyOn(ctx, 'moveTo').mockImplementation((x, y) => {
-        path = [[x, y]];
-    });
-    vi.spyOn(ctx, 'lineTo').mockImplementation((x, y) => {
-        path.push([x, y]);
-    });
-    vi.spyOn(ctx, 'stroke').mockImplementation(() => {
-        const from = path[0];
-        const to = path[1];
-        const style = ctx.strokeStyle;
-        if (
-            from !== undefined &&
-            to !== undefined &&
-            typeof style === 'string' &&
-            from[0] === to[0] &&
-            from[0] === BEAT_W &&
-            from[1] === 0 &&
-            to[1] === NOTE_AREA_HEIGHT
-        ) {
-            recorder.beatLineStrokes.push(style);
-        }
-    });
-    vi.spyOn(ctx, 'fillRect').mockImplementation((_x, y, width, height) => {
+    vi.spyOn(ctx, 'fillRect').mockImplementation((x, y, width, height) => {
         const style = ctx.fillStyle;
         if (typeof style !== 'string') {
             return;
         }
         if (width === CACHE_WIDTH && height === CANVAS_HEIGHT) {
             recorder.backgroundFills.push(style);
-        } else if (y === 0 && height === RULER_HEIGHT) {
+        } else if (y === 0 && width === VIEWPORT_W && height === RULER_HEIGHT) {
             recorder.rulerFills.push(style);
         } else if (width > 1 && height === NOTE_AREA_HEIGHT) {
             recorder.silentRegionFills.push(style);
+        } else if (x === BEAT_W && width === 1 && height === NOTE_AREA_HEIGHT) {
+            recorder.beatLineFills.push(style);
         }
     });
 
@@ -268,12 +229,18 @@ describe('usePianoRollRenderer theme repaint integration', () => {
         runTick();
 
         expect(recorder.backgroundFills).toHaveLength(1);
-        expect(normalizeColor(recorder.backgroundFills.at(-1))).toBe(normalizeColor(lightTokens['--color-bg-overlay']));
-        expect(normalizeColor(recorder.rulerFills.at(-1))).toBe(normalizeColor(lightTokens['--color-bg-panel']));
-        expect(normalizeColor(recorder.beatLineStrokes.at(-1))).toBe(
-            normalizeColor(lightTokens['--color-piano-roll-grid-beat'])
+        expect(normalizeColor(recorder.backgroundFills.at(-1))).toBe(
+            normalizeColor(lightTokens['--color-piano-roll-row'])
         );
-        expect(normalizeColor(recorder.silentRegionFills.at(-1))).toBe(normalizeColor(lightTokens['--color-bg-tray']));
+        expect(normalizeColor(recorder.rulerFills.at(-1))).toBe(
+            normalizeColor(lightTokens['--color-piano-roll-ruler'])
+        );
+        expect(normalizeColor(recorder.beatLineFills.at(-1))).toBe(
+            normalizeColor(lightTokens['--color-piano-roll-line-beat'])
+        );
+        expect(normalizeColor(recorder.silentRegionFills.at(-1))).toBe(
+            normalizeColor(lightTokens['--color-piano-roll-silent'])
+        );
 
         act(() => {
             applyDocumentTheme('dark');
@@ -283,18 +250,20 @@ describe('usePianoRollRenderer theme repaint integration', () => {
             () => {
                 runTick();
                 expect(normalizeColor(recorder.backgroundFills.at(-1))).toBe(
-                    normalizeColor(darkTokens['--color-bg-overlay'])
+                    normalizeColor(darkTokens['--color-piano-roll-row'])
                 );
             },
             { timeout: 1000 }
         );
 
         expect(recorder.backgroundFills).toHaveLength(2);
-        expect(normalizeColor(recorder.rulerFills.at(-1))).toBe(normalizeColor(darkTokens['--color-bg-panel']));
-        expect(normalizeColor(recorder.beatLineStrokes.at(-1))).toBe(
-            normalizeColor(darkTokens['--color-piano-roll-grid-beat'])
+        expect(normalizeColor(recorder.rulerFills.at(-1))).toBe(normalizeColor(darkTokens['--color-piano-roll-ruler']));
+        expect(normalizeColor(recorder.beatLineFills.at(-1))).toBe(
+            normalizeColor(darkTokens['--color-piano-roll-line-beat'])
         );
-        expect(normalizeColor(recorder.silentRegionFills.at(-1))).toBe(normalizeColor(darkTokens['--color-bg-tray']));
+        expect(normalizeColor(recorder.silentRegionFills.at(-1))).toBe(
+            normalizeColor(darkTokens['--color-piano-roll-silent'])
+        );
 
         // An idle frame must not trigger another grid cache rebuild.
         runTick();
@@ -308,18 +277,22 @@ describe('usePianoRollRenderer theme repaint integration', () => {
             () => {
                 runTick();
                 expect(normalizeColor(recorder.backgroundFills.at(-1))).toBe(
-                    normalizeColor(lightTokens['--color-bg-overlay'])
+                    normalizeColor(lightTokens['--color-piano-roll-row'])
                 );
             },
             { timeout: 1000 }
         );
 
         expect(recorder.backgroundFills).toHaveLength(3);
-        expect(normalizeColor(recorder.rulerFills.at(-1))).toBe(normalizeColor(lightTokens['--color-bg-panel']));
-        expect(normalizeColor(recorder.beatLineStrokes.at(-1))).toBe(
-            normalizeColor(lightTokens['--color-piano-roll-grid-beat'])
+        expect(normalizeColor(recorder.rulerFills.at(-1))).toBe(
+            normalizeColor(lightTokens['--color-piano-roll-ruler'])
         );
-        expect(normalizeColor(recorder.silentRegionFills.at(-1))).toBe(normalizeColor(lightTokens['--color-bg-tray']));
+        expect(normalizeColor(recorder.beatLineFills.at(-1))).toBe(
+            normalizeColor(lightTokens['--color-piano-roll-line-beat'])
+        );
+        expect(normalizeColor(recorder.silentRegionFills.at(-1))).toBe(
+            normalizeColor(lightTokens['--color-piano-roll-silent'])
+        );
     });
 
     it('repaints the grid background when a root inline style token override changes', async () => {
@@ -331,10 +304,12 @@ describe('usePianoRollRenderer theme repaint integration', () => {
         runTick();
 
         expect(recorder.backgroundFills).toHaveLength(1);
-        expect(normalizeColor(recorder.backgroundFills.at(-1))).toBe(normalizeColor(darkTokens['--color-bg-overlay']));
+        expect(normalizeColor(recorder.backgroundFills.at(-1))).toBe(
+            normalizeColor(darkTokens['--color-piano-roll-row'])
+        );
 
         act(() => {
-            document.documentElement.style.setProperty('--color-bg-overlay', '#123456');
+            document.documentElement.style.setProperty('--color-piano-roll-row', '#123456');
         });
 
         await waitFor(
