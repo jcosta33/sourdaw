@@ -19,6 +19,7 @@ import {
     buildLaneGeometry,
     buildRowCurve,
     buildTensionHandles,
+    keyPoints,
     visibleLanePoints,
 } from './rowGeometry';
 import {
@@ -37,6 +38,7 @@ export type AutomationLaneView = {
     parameterUnit: string | undefined;
     containerWidth: number;
     geometry: LaneGeometry;
+    keyedPoints: KeyedPoint[];
     visiblePoints: KeyedPoint[];
     curve: RowCurve;
     tensionHandles: TensionHandle[];
@@ -78,9 +80,10 @@ export const useAutomationLaneView = ({
     const curveColor = resolveCurveColor(lane.color, trackColor);
     const isDisabled = lane.enabled === false;
     const geometry = buildLaneGeometry({ lane, pixelsPerBeat, scrollX, containerWidth });
-    const visiblePoints = visibleLanePoints(lane, geometry);
-    const curve = buildRowCurve({ lane, geometry });
-    const tensionHandles = buildTensionHandles({ lane, geometry });
+    const keyedPoints = keyPoints(lane.points);
+    const visiblePoints = visibleLanePoints(keyedPoints, geometry);
+    const curve = buildRowCurve({ lane, keyedPoints, geometry });
+    const tensionHandles = buildTensionHandles({ lane, keyedPoints, geometry });
     const { currentValue, currentValueRef } = useLanePlayheadReadout({ lane, parameterUnit, transport });
 
     return {
@@ -93,6 +96,7 @@ export const useAutomationLaneView = ({
             parameterUnit,
             containerWidth,
             geometry,
+            keyedPoints,
             visiblePoints,
             curve,
             tensionHandles,
@@ -145,6 +149,7 @@ export const buildAutomationLaneGraphProps = ({ lane, view, state, interactions 
     isDisabled: view.isDisabled,
     isDrawMode: view.isDrawMode,
     parameterUnit: view.parameterUnit,
+    keyedPoints: view.keyedPoints,
     visiblePoints: view.visiblePoints,
     curve: view.curve,
     tensionHandles: view.tensionHandles,

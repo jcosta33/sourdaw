@@ -114,7 +114,25 @@ describe('buildPointValueLabels', () => {
         ]);
     });
 
-    it('does not format a value closer than 12px to the last labelled point', () => {
+    it('asks about the curve a bounded number of times when 2000 crowded points find no place', () => {
+        const curveSpan = vi.fn(() => ({ top: 0, bottom: 100 }));
+
+        const labels = buildPointValueLabels({
+            points: Array.from({ length: 2000 }, (_, index) => point(index, index * 0.4, 50)),
+            width: 800,
+            height: 100,
+            formatValue: () => '1.4 kHz',
+            omittedKey: null,
+            keepClear: [],
+            curveSpan,
+        });
+
+        expect(labels).toEqual([]);
+        expect(curveSpan.mock.calls.length).toBeGreaterThan(0);
+        expect(curveSpan.mock.calls.length).toBeLessThanOrEqual(5 * Math.ceil(800 / 12));
+    });
+
+    it('does not format a value closer than 12px to the last point tried', () => {
         const formatValue = vi.fn(() => '1');
 
         build([point(0, 100, 50), point(1, 108, 50), point(2, 112, 50)], { formatValue });

@@ -135,24 +135,24 @@ export const keyPoints = (points: readonly AutomationPoint[]): KeyedPoint[] => {
 const isBeatInView = (beat: number, geometry: LaneGeometry): boolean =>
     beat >= geometry.viewportStartBeat - VIEW_MARGIN_BEATS && beat <= geometry.viewportEndBeat + VIEW_MARGIN_BEATS;
 
-export const visibleLanePoints = (lane: AutomationLane, geometry: LaneGeometry): KeyedPoint[] =>
-    keyPoints(lane.points).filter(({ point }) => isBeatInView(point.beat, geometry));
+export const visibleLanePoints = (keyedPoints: readonly KeyedPoint[], geometry: LaneGeometry): KeyedPoint[] =>
+    keyedPoints.filter(({ point }) => isBeatInView(point.beat, geometry));
 
 export type RowCurveInput = {
     lane: AutomationLane;
+    keyedPoints: readonly KeyedPoint[];
     geometry: LaneGeometry;
 };
 
 /** One path per segment whose span touches the view, and one fill under the whole run of them. */
-export const buildRowCurve = ({ lane, geometry }: RowCurveInput): RowCurve => {
+export const buildRowCurve = ({ lane, keyedPoints, geometry }: RowCurveInput): RowCurve => {
     const { viewportStartBeat, viewportEndBeat, beatToX, valueToY } = geometry;
-    const keyed = keyPoints(lane.points);
 
     const segments: CurvePathSegment[] = [];
     const curves: string[] = [];
     let start: AutomationPoint | undefined;
     let end: AutomationPoint | undefined;
-    for (const [index, { key, point }] of keyed.entries()) {
+    for (const [index, { key, point }] of keyedPoints.entries()) {
         const next = lane.points[index + 1];
         if (next === undefined) {
             continue;
@@ -178,10 +178,13 @@ export const buildRowCurve = ({ lane, geometry }: RowCurveInput): RowCurve => {
     return { segments, fillD: `${outline} L ${beatToX(end.beat)} ${baseY} L ${startX} ${baseY} Z` };
 };
 
-/** A ring on each bendable segment with both ends in view, on the curve at its middle beat. */
-export const buildTensionHandles = ({ lane, geometry }: RowCurveInput): TensionHandle[] => {
+/**
+ * A ring on each bendable segment with both ends in view, on the curve at its middle beat. Where a
+ * zoomed range puts that outside the lane, the ring stays at the edge, within reach.
+ */
+export const buildTensionHandles = ({ lane, keyedPoints, geometry }: RowCurveInput): TensionHandle[] => {
     const tensionHandles: TensionHandle[] = [];
-    for (const [index, { key, point }] of keyPoints(lane.points).entries()) {
+    for (const [index, { key, point }] of keyedPoints.entries()) {
         const next = lane.points[index + 1];
         if (next === undefined || point.curve === 'step' || point.curve === 'linear') {
             continue;
@@ -200,7 +203,7 @@ export const buildTensionHandles = ({ lane, geometry }: RowCurveInput): TensionH
         tensionHandles.push({
             key,
             cx: geometry.beatToX(middleBeat),
-            cy: geometry.valueToY(value),
+            cy: Math.min(LANE_HEIGHT - LANE_PADDING, Math.max(LANE_PADDING, geometry.valueToY(value))),
             beat: point.beat,
             tension: point.tension ?? 0,
         });

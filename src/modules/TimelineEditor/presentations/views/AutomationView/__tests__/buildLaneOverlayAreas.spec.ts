@@ -1,0 +1,38 @@
+import { describe, expect, it } from 'vitest';
+
+import { type AutomationLane } from '../../../../models/AutomationViewTypes';
+import { buildLaneOverlayAreas } from '../automationLaneRow/buildLaneOverlayAreas';
+import { buildLaneGeometry } from '../automationLaneRow/rowGeometry';
+
+const cutoffLane: AutomationLane = {
+    id: 'lane-1',
+    trackId: 'track-1',
+    parameterId: 'cutoff',
+    parameterName: 'Cutoff',
+    minValue: 20,
+    maxValue: 20000,
+    points: [],
+    objects: [],
+    visible: true,
+    enabled: true,
+    collapsed: false,
+};
+
+const headingRight = (currentValue: number): number | undefined =>
+    buildLaneOverlayAreas({
+        width: 800,
+        lane: cutoffLane,
+        geometry: buildLaneGeometry({ lane: cutoffLane, pixelsPerBeat: 12, scrollX: 0, containerWidth: 800 }),
+        parameterUnit: 'Hz',
+        currentValue,
+        isDrawMode: false,
+        isCollapsible: false,
+        selectedCount: 0,
+    })[0]?.right;
+
+describe('buildLaneOverlayAreas', () => {
+    it('keeps the same room for the heading whatever value it is showing', () => {
+        // "20 Hz" now, and playback can write "999.9 Hz" into the heading without a render.
+        expect(headingRight(20)).toBe(headingRight(999.9));
+    });
+});

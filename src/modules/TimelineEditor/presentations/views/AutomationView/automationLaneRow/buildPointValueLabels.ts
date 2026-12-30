@@ -128,12 +128,14 @@ export const buildPointValueLabels = ({
     const labels: PointValueLabel[] = [];
     const placed: LabelBox[] = [];
     const room: Room = { width, height, keepClear, curveSpan, placed };
-    let lastLabelledX = Number.NEGATIVE_INFINITY;
+    // Advanced by every point tried, placed or not: that bounds the work by the width, not the point count.
+    let lastTriedX = Number.NEGATIVE_INFINITY;
     for (const [index, point] of points.entries()) {
         const isOutsideLane = point.cx < 0 || point.cx > width || point.cy < 0 || point.cy > height;
-        if (isOutsideLane || point.key === omittedKey || point.cx - lastLabelledX < MIN_LABEL_SPACING) {
+        if (isOutsideLane || point.key === omittedKey || point.cx - lastTriedX < MIN_LABEL_SPACING) {
             continue;
         }
+        lastTriedX = point.cx;
         const isPeak = isHigher(point, points[index - 1]) && isHigher(point, points[index + 1]);
         const text = formatValue(point.value);
         const place = orderPlaces(point, { isPeak, height }).find((candidate) =>
@@ -144,7 +146,6 @@ export const buildPointValueLabels = ({
         }
         labels.push({ key: point.key, beat: point.beat, text, ...place });
         placed.push(labelBox(text, place));
-        lastLabelledX = point.cx;
     }
     return labels;
 };

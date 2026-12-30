@@ -180,6 +180,7 @@
     --color-automation-point-chosen: #1d1208;
     --color-automation-label: #dfdbd6;
     --color-automation-label-edge: rgba(58, 46, 34, 0.34);
+    --color-automation-value: #423b36;
     --automation-fill-alpha: 0.2;
     --color-master-corner-wash: color-mix(in oklab, #a8622a 14%, #d7d3cd);
     --color-master-corner-end: #d9d5cf;

@@ -9,12 +9,8 @@ type LaneCurveProps = {
 };
 
 export const LaneCurve = ({ curve, lineColor, isDisabled }: LaneCurveProps): ReactElement => {
-    let fillOpacity = 'var(--automation-fill-alpha)';
-    let strokeOpacity = 1;
     let strokeDasharray: string | undefined;
     if (isDisabled) {
-        fillOpacity = 'calc(var(--automation-fill-alpha) / 2)';
-        strokeOpacity = 0.5;
         strokeDasharray = '4 4';
     }
 
@@ -22,7 +18,12 @@ export const LaneCurve = ({ curve, lineColor, isDisabled }: LaneCurveProps): Rea
         <g pointerEvents="none">
             {/* One fill for the run: neighbouring fills would show a seam where they meet. */}
             {curve.fillD === '' ? null : (
-                <path data-curve-fill="true" d={curve.fillD} fill={lineColor} style={{ fillOpacity }} />
+                <path
+                    data-curve-fill="true"
+                    d={curve.fillD}
+                    fill={lineColor}
+                    style={{ fillOpacity: 'var(--automation-fill-alpha)' }}
+                />
             )}
             {curve.segments.map((segment) => (
                 <path
@@ -31,7 +32,6 @@ export const LaneCurve = ({ curve, lineColor, isDisabled }: LaneCurveProps): Rea
                     d={segment.pathD}
                     fill="none"
                     stroke={lineColor}
-                    strokeOpacity={strokeOpacity}
                     strokeWidth={1.8}
                     strokeLinecap="round"
                     strokeLinejoin="round"

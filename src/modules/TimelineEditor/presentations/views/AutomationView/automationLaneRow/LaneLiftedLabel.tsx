@@ -4,19 +4,23 @@ import { LANE_HEIGHT } from '../../../helpers/automationViewHelpers';
 
 export type LiftedLabel = { x: number; y: number; text: string };
 
+type LaneLiftedLabelProps = LiftedLabel & { laneWidth: number };
+
 /** Space between the point's centre and the label's near edge. */
 const POINT_GAP = 11;
 
-export const LaneLiftedLabel = ({ x, y, text }: LiftedLabel): ReactElement | null => {
+export const LaneLiftedLabel = ({ x, y, text, laneWidth }: LaneLiftedLabelProps): ReactElement | null => {
     if (y < 0 || y > LANE_HEIGHT) {
         return null;
     }
+    // A point dragged past the right edge keeps its label inside, so the lane never scrolls sideways.
+    const anchorX = Math.min(x, laneWidth);
     const estimatedWidth = text.length * 6.2 + 14;
-    const fitsLeft = x - POINT_GAP - estimatedWidth >= 0;
-    let left = x - POINT_GAP;
+    const fitsLeft = anchorX - POINT_GAP - estimatedWidth >= 0;
+    let left = anchorX - POINT_GAP;
     let transform = 'translate(-100%, -50%)';
     if (!fitsLeft) {
-        left = x + POINT_GAP;
+        left = anchorX + POINT_GAP;
         transform = 'translate(0, -50%)';
     }
 

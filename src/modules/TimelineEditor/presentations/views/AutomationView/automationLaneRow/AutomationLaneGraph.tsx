@@ -22,7 +22,6 @@ import {
     type TensionDrag,
     type TensionHandle,
     buildRubberBandRect,
-    keyPoints,
 } from './rowGeometry';
 import { type AutomationLanePointHandlers } from './useAutomationLaneInteractions';
 
@@ -35,6 +34,7 @@ export type AutomationLaneGraphProps = {
     isDisabled: boolean;
     isDrawMode: boolean;
     parameterUnit: string | undefined;
+    keyedPoints: KeyedPoint[];
     visiblePoints: KeyedPoint[];
     curve: RowCurve;
     tensionHandles: TensionHandle[];
@@ -134,7 +134,7 @@ export const AutomationLaneGraph = (props: AutomationLaneGraphProps): ReactEleme
         liftedPointBeat = props.dragPointBeat ?? props.hoveredBeat;
     }
     // Points on one beat share their hover and drag state; the last is drawn on top and takes the pointer.
-    const liftedPoint = keyPoints(lane.points).findLast(({ point }) => point.beat === liftedPointBeat);
+    const liftedPoint = props.keyedPoints.findLast(({ point }) => point.beat === liftedPointBeat);
     const lifted = resolveLiftedLabel({
         point: liftedPoint?.point,
         geometry,
@@ -178,6 +178,7 @@ export const AutomationLaneGraph = (props: AutomationLaneGraphProps): ReactEleme
                 />
                 <LanePointLabels
                     points={lane.points}
+                    keyedPoints={props.keyedPoints}
                     geometry={geometry}
                     containerWidth={containerWidth}
                     formatValue={formatValue}
@@ -195,7 +196,7 @@ export const AutomationLaneGraph = (props: AutomationLaneGraphProps): ReactEleme
                 />
                 <RubberBandOutline rubberBand={props.rubberBand} lineColor={lineColor} />
             </svg>
-            {lifted !== null ? <LaneLiftedLabel x={lifted.x} y={lifted.y} text={lifted.text} /> : null}
+            {lifted !== null ? <LaneLiftedLabel {...lifted} laneWidth={containerWidth} /> : null}
         </>
     );
 };

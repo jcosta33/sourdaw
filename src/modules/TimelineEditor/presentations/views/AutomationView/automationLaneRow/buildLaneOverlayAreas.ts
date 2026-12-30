@@ -1,3 +1,5 @@
+import { getAutomationLaneCeiling } from '#/modules/Automation/useCases';
+
 import { type AutomationLane } from '../../../../models/AutomationViewTypes';
 import { formatParameterRange, formatParameterValue } from '../../../helpers/automationLaneConstants';
 
@@ -34,6 +36,24 @@ const SELECTION_SPACING = 6;
 
 const badgeWidth = (text: string): number => text.length * BADGE_CHARACTER_WIDTH + BADGE_PADDING;
 
+/** Places in the lane's range whose text covers its longest forms: both ends, and fractions with long decimals. */
+const VALUE_PROBES = [0, 1 / 999, 1 / 99, 1 / 9, 1 / 3, 2 / 3, 1];
+
+/** The header's value changes during playback without a render, so room is kept for the widest one. */
+const widestValueText = (lane: AutomationLane, parameterUnit: string | undefined): string => {
+    const parameterRange = { minValue: lane.minValue, maxValue: lane.maxValue };
+    const span = getAutomationLaneCeiling(lane) - lane.minValue;
+    let widest = '';
+    for (const probe of VALUE_PROBES) {
+        const value = lane.minValue + span * probe;
+        const text = formatParameterValue(value, lane.parameterId, parameterUnit, parameterRange);
+        if (text.length > widest.length) {
+            widest = text;
+        }
+    }
+    return widest;
+};
+
 const headingWidth = ({
     lane,
     geometry,
@@ -48,7 +68,7 @@ const headingWidth = ({
         widths.push(HEADING_BUTTON_WIDTH);
     }
     if (currentValue !== null) {
-        widths.push(badgeWidth(formatParameterValue(currentValue, lane.parameterId, parameterUnit, parameterRange)));
+        widths.push(badgeWidth(widestValueText(lane, parameterUnit)));
     }
     if (isDrawMode) {
         widths.push(badgeWidth('DRAW'));

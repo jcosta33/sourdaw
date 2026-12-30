@@ -6,10 +6,11 @@ import { LANE_HEIGHT } from '../../../helpers/automationViewHelpers';
 import { buildCurveSpan } from './buildCurveSpan';
 import { type LaneOverlayArea } from './buildLaneOverlayAreas';
 import { buildPointValueLabels } from './buildPointValueLabels';
-import { type LaneGeometry, keyPoints } from './rowGeometry';
+import { type KeyedPoint, type LaneGeometry } from './rowGeometry';
 
 type LanePointLabelsProps = {
     points: readonly AutomationPoint[];
+    keyedPoints: readonly KeyedPoint[];
     geometry: LaneGeometry;
     containerWidth: number;
     formatValue: (value: number) => string;
@@ -20,6 +21,7 @@ type LanePointLabelsProps = {
 
 export const LanePointLabels = ({
     points,
+    keyedPoints,
     geometry,
     containerWidth,
     formatValue,
@@ -27,7 +29,7 @@ export const LanePointLabels = ({
     keepClear,
 }: LanePointLabelsProps): ReactElement => {
     const labels = buildPointValueLabels({
-        points: keyPoints(points).map(({ key, point }) => ({
+        points: keyedPoints.map(({ key, point }) => ({
             key,
             beat: point.beat,
             value: point.value,
@@ -51,7 +53,7 @@ export const LanePointLabels = ({
                     x={label.x}
                     y={label.y}
                     textAnchor={label.anchor}
-                    className="pointer-events-none fill-[var(--color-text-secondary)] text-caption"
+                    className="pointer-events-none fill-[var(--color-automation-value)] text-caption"
                 >
                     {label.text}
                 </text>

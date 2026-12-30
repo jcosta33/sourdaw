@@ -1,5 +1,7 @@
 import { type ReactElement } from 'react';
 
+import { cn } from '#/utils/Styles/cn';
+
 import { type AutomationLane } from '../../../models/AutomationViewTypes';
 import { LANE_HEIGHT } from '../../helpers/automationViewHelpers';
 
@@ -59,7 +61,7 @@ export const AutomationLaneRow = ({
 
     return (
         <div
-            className={AUTOMATION_LANE_ROW_CLASS}
+            className={cn(AUTOMATION_LANE_ROW_CLASS, view.isDisabled && 'opacity-50')}
             style={{ height: LANE_HEIGHT }}
             role="group"
             aria-label={`${lane.parameterName} automation lane`}

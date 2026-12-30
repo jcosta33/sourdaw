@@ -28,6 +28,8 @@ export const AutomationObjectRegion = ({ object, x, width, lineColor }: Automati
         />
         {object.poolId ? (
             <Link2
+                role="img"
+                aria-label="Linked object"
                 x={x + 4}
                 y={5}
                 width={12}

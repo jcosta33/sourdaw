@@ -4,7 +4,7 @@ import { useStore } from '#/infra/store/useStore';
 import { type TimeSignatureMapStoreState, timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
 import { defaultTransportState } from '#/modules/Transport/useCases';
 
-import { getTimelineGridLines, gridLineLeft } from '../renderers/timelineGrid';
+import { getTimelineGridLines, gridLineLeft, gridLinePixels } from '../renderers/timelineGrid';
 
 type TimelineLaneGridProps = {
     viewportStartBeat: number;
@@ -31,6 +31,9 @@ export const TimelineLaneGrid = ({
     useStore(timeSignatureMapStore, EMPTY_METER_MAP);
     useStore(transportStore, defaultTransportState);
     const lines = getTimelineGridLines(viewportStartBeat, viewportStartBeat + width / pixelsPerBeat, pixelsPerBeat);
+    // Snapped to device pixels as the timeline's own lines are, so the two stay aligned.
+    const dpr = window.devicePixelRatio || 1;
+    const lineWidth = gridLinePixels(dpr) / dpr;
 
     return (
         <g shapeRendering="crispEdges" pointerEvents="none">
@@ -38,9 +41,9 @@ export const TimelineLaneGrid = ({
                 <rect
                     key={line.beat}
                     data-grid-beat={line.beat}
-                    x={gridLineLeft(line.beat, { viewportStartBeat, pixelsPerBeat }, 1)}
+                    x={gridLineLeft(line.beat, { viewportStartBeat, pixelsPerBeat }, dpr) / dpr}
                     y={0}
-                    width={1}
+                    width={lineWidth}
                     height={height}
                     fill={line.strong ? strongInk : quietInk}
                 />
