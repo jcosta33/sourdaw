@@ -1,4 +1,12 @@
-import { type MouseEvent, type ReactElement, useRef, useState } from 'react';
+import {
+    type MouseEvent,
+    type PointerEvent,
+    type ReactElement,
+    type RefObject,
+    useEffect,
+    useRef,
+    useState,
+} from 'react';
 
 import { Info } from 'lucide-react';
 
@@ -9,15 +17,65 @@ import { cn } from '#/utils/Styles/cn';
 /** A `hint` follows the pointer and keyboard focus; a `pinned` tip was pressed and stays until dismissed. */
 type TipState = 'closed' | 'hint' | 'pinned';
 
+type PinnedDismissal = {
+    pinned: boolean;
+    iconRef: RefObject<HTMLButtonElement | null>;
+    textRef: RefObject<HTMLDivElement | null>;
+    dismiss: () => void;
+};
+
+/**
+ * Listens in the capture phase, so that a control which stops its own `pointerdown` still dismisses. A scroll is
+ * watched here too, because the tooltip's close request does not say why it was made.
+ */
+function usePinnedDismissal({ pinned, iconRef, textRef, dismiss }: PinnedDismissal): void {
+    useEffect(() => {
+        if (!pinned) {
+            return;
+        }
+
+        const handlePointerDown = ({ target }: Event) => {
+            const isOnTip = [iconRef, textRef].some(
+                (ref) => target instanceof Node && ref.current?.contains(target) === true
+            );
+            if (!isOnTip) {
+                dismiss();
+            }
+        };
+        const handleScroll = ({ target }: Event) => {
+            if (target instanceof Node && target.contains(iconRef.current)) {
+                dismiss();
+            }
+        };
+
+        document.addEventListener('pointerdown', handlePointerDown, true);
+        document.addEventListener('scroll', handleScroll, true);
+        return () => {
+            document.removeEventListener('pointerdown', handlePointerDown, true);
+            document.removeEventListener('scroll', handleScroll, true);
+        };
+    }, [pinned, iconRef, textRef, dismiss]);
+}
+
+/** Keeps a press on the tip from also acting on whatever surrounds its icon. */
+const stopAtTip = (event: MouseEvent) => event.stopPropagation();
+
 export function DawInfoTip({ about, children }: { about: string; children: string }): ReactElement {
     const [tip, setTip] = useState<TipState>('closed');
-    const triggerRef = useRef<HTMLButtonElement>(null);
-    const wasPinnedAtPointerDownRef = useRef(false);
+    const iconRef = useRef<HTMLButtonElement>(null);
+    const textRef = useRef<HTMLDivElement>(null);
+    const isMainButtonHeldRef = useRef(false);
     const open = tip !== 'closed';
+    const dismiss = () => setTip('closed');
 
-    // The tooltip asks to close on a press of its trigger and when the pointer leaves, neither of which may
-    // close a pinned tip. So a pinned tip is closed only by the handlers below.
+    usePinnedDismissal({ pinned: tip === 'pinned', iconRef, textRef, dismiss });
+
+    // The tooltip also asks to close when its icon is pressed and when the pointer leaves. A held press ignores
+    // the first, so a showing hint doesn't blink before the click, and a pinned tip ignores both.
     const handleOpenChange = (next: boolean) => {
+        if (!next && isMainButtonHeldRef.current) {
+            return;
+        }
         setTip((current) => {
             if (current === 'pinned') {
                 return current;
@@ -26,26 +84,18 @@ export function DawInfoTip({ about, children }: { about: string; children: strin
         });
     };
 
-    const handlePointerDown = () => {
-        wasPinnedAtPointerDownRef.current = tip === 'pinned';
-        // Pinning a showing hint before the tooltip asks to close it keeps it from blinking.
-        if (tip === 'hint') {
-            setTip('pinned');
-        }
+    const handlePointerDown = (event: PointerEvent) => {
+        isMainButtonHeldRef.current = event.button === 0;
+    };
+
+    const handlePointerLeave = () => {
+        isMainButtonHeldRef.current = false;
     };
 
     const handleClick = (event: MouseEvent) => {
-        event.stopPropagation();
-        // A click from the keyboard has no pointer press before it, and counts no presses.
-        const wasPinned = event.detail === 0 ? tip === 'pinned' : wasPinnedAtPointerDownRef.current;
-        setTip(wasPinned ? 'closed' : 'pinned');
-    };
-
-    const handlePointerDownOutside = (event: { target: EventTarget | null }) => {
-        const isOnTrigger = event.target instanceof Node && triggerRef.current?.contains(event.target) === true;
-        if (!isOnTrigger) {
-            setTip('closed');
-        }
+        stopAtTip(event);
+        isMainButtonHeldRef.current = false;
+        setTip(tip === 'pinned' ? 'closed' : 'pinned');
     };
 
     return (
@@ -53,11 +103,13 @@ export function DawInfoTip({ about, children }: { about: string; children: strin
             <TooltipTrigger
                 asChild
                 onPointerDown={handlePointerDown}
+                onPointerLeave={handlePointerLeave}
                 onClick={handleClick}
-                onBlur={() => setTip('closed')}
+                onDoubleClick={stopAtTip}
+                onBlur={dismiss}
             >
                 <Button
-                    ref={triggerRef}
+                    ref={iconRef}
                     type="button"
                     variant="bare"
                     size="bare"
@@ -72,12 +124,12 @@ export function DawInfoTip({ about, children }: { about: string; children: strin
                 </Button>
             </TooltipTrigger>
             <TooltipContent
-                onEscapeKeyDown={() => setTip('closed')}
-                onPointerDownOutside={handlePointerDownOutside}
-                // Pressing the tip's own text must not take focus from the icon, which would close it, and its
-                // events still bubble to whatever surrounds the icon.
+                ref={textRef}
+                onEscapeKeyDown={dismiss}
+                // Pressing the tip's own text must not take focus from the icon, which would close it.
                 onPointerDown={(event) => event.preventDefault()}
-                onClick={(event) => event.stopPropagation()}
+                onClick={stopAtTip}
+                onDoubleClick={stopAtTip}
             >
                 {children}
             </TooltipContent>

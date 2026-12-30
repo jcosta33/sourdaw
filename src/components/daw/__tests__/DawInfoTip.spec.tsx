@@ -127,8 +127,47 @@ describe('DawInfoTip', () => {
 
         tap(icon());
         await nextTask();
+        moveAway(icon());
 
         expect(shown()).toHaveTextContent(FACT);
+    });
+
+    it('closes on a second tap', async () => {
+        renderTip();
+        tap(icon());
+        await nextTask();
+
+        tap(icon());
+
+        expect(shown()).toBeNull();
+    });
+
+    it('does not pin a showing hint on a right press', async () => {
+        renderTip(tip, 0);
+        await hover(icon());
+        await nextTask();
+
+        const rightButton = { pointerType: 'mouse', pointerId: 1, button: 2 };
+        fireEvent.pointerDown(icon(), rightButton);
+        // Only a main-button press holds the hint up, so the tooltip's own close goes through.
+        expect(shown()).toBeNull();
+        fireEvent.contextMenu(icon());
+        fireEvent.pointerUp(icon(), rightButton);
+        moveAway(icon());
+
+        expect(shown()).toBeNull();
+    });
+
+    it('leaves nothing open after a press is dragged off and released elsewhere', async () => {
+        renderTip(tip, 0);
+        await hover(icon());
+        await nextTask();
+
+        fireEvent.pointerDown(icon(), { pointerType: 'mouse', pointerId: 1 });
+        moveAway(icon());
+        fireEvent.pointerUp(document.body, { pointerType: 'mouse', pointerId: 1 });
+
+        expect(shown()).toBeNull();
     });
 
     it('keeps a tip that hover opened showing while it is pressed, and after', async () => {
@@ -186,6 +225,40 @@ describe('DawInfoTip', () => {
         expect(icon()).toHaveFocus();
     });
 
+    it('closes on a press on a control that stops its own pointerdown', async () => {
+        renderTip(
+            <>
+                {tip}
+                <button type="button" onPointerDown={(event) => event.stopPropagation()}>
+                    Fader
+                </button>
+            </>
+        );
+        press(icon());
+        await nextTask();
+
+        fireEvent.pointerDown(screen.getByRole('button', { name: 'Fader' }), { pointerType: 'mouse' });
+
+        expect(shown()).toBeNull();
+    });
+
+    it('closes when a container of the icon scrolls, and not when something else does', async () => {
+        renderTip(
+            <>
+                <div data-testid="container">{tip}</div>
+                <div data-testid="other" />
+            </>
+        );
+        press(icon());
+        await nextTask();
+
+        fireEvent.scroll(screen.getByTestId('other'));
+        expect(shown()).toHaveTextContent(FACT);
+
+        fireEvent.scroll(screen.getByTestId('container'));
+        expect(shown()).toBeNull();
+    });
+
     it('closes on Escape before the dialog it stands in does, keeping focus', async () => {
         const onOpenChange = vi.fn();
         renderTip(
@@ -220,6 +293,7 @@ describe('DawInfoTip', () => {
         );
 
         press(icon());
+        expect(shown()).toHaveTextContent(FACT);
         expect(screen.getByRole('radio')).not.toBeChecked();
 
         fireEvent.click(screen.getByText('Ogg format', { exact: false }));
@@ -242,5 +316,22 @@ describe('DawInfoTip', () => {
 
         expect(chooseRow).not.toHaveBeenCalled();
         expect(shown()).toHaveTextContent(FACT);
+    });
+
+    it('keeps a double press on the icon or on the tip text from reaching the row', () => {
+        const openRow = vi.fn();
+        renderTip(
+            <div role="row" tabIndex={0} onDoubleClick={openRow} onKeyDown={() => {}}>
+                {tip}
+            </div>
+        );
+        press(icon());
+
+        fireEvent.doubleClick(icon());
+        fireEvent.doubleClick(screen.getByRole('tooltip'));
+        expect(openRow).not.toHaveBeenCalled();
+
+        fireEvent.doubleClick(screen.getByRole('row'));
+        expect(openRow).toHaveBeenCalledTimes(1);
     });
 });
