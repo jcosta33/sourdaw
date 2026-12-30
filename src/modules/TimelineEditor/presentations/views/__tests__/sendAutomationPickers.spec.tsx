@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
@@ -60,7 +60,16 @@ describe('send automation pickers', () => {
         } else {
             render(<AutomationBottomPanel />);
         }
-        fireEvent.click(screen.getByRole('button', { name: 'Add Lane' }));
+        if (surface === 'bottom') {
+            const title = screen.getByText('No automation lanes yet');
+            const emptyState = title.closest<HTMLElement>('.daw-empty-state-surface');
+            if (!emptyState) {
+                throw new Error('Missing empty automation state');
+            }
+            fireEvent.click(within(emptyState).getByRole('button', { name: 'Add Lane' }));
+        } else {
+            fireEvent.click(screen.getByRole('button', { name: 'Add Lane' }));
+        }
         expect(screen.queryByRole('button', { name: 'Send: Room' })).not.toBeInTheDocument();
 
         const state = trackStore.value!;

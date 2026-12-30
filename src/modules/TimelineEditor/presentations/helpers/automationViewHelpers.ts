@@ -1,4 +1,4 @@
-import { trackStore } from '#/modules/Arrangement/stores';
+import { trackStore, type Track } from '#/modules/Arrangement/stores';
 import {
     acceptsExternalPluginAutomationParameter,
     getAutomationDeviceDescriptor,
@@ -72,7 +72,8 @@ function getDeviceAutomationOptions(
 export const getAutomationParameterOptions = (
     trackId: string,
     devices: PickerDevice[],
-    lanes?: readonly { trackId?: string; clipId?: string; parameterId: string }[]
+    lanes?: readonly { trackId?: string; clipId?: string; parameterId: string }[],
+    tracks: readonly Track[] = trackStore.value?.tracks ?? []
 ): { id: string; name: string; min: number; max: number; unavailableReason?: string }[] => {
     const params: { id: string; name: string; min: number; max: number; unavailableReason?: string }[] = [
         // The fader's real ceiling, and the same one `addAutomationLane` writes
@@ -84,7 +85,6 @@ export const getAutomationParameterOptions = (
         { id: 'pan', name: 'Pan', min: -1, max: 1 },
     ];
 
-    const tracks = trackStore.value?.tracks ?? [];
     const track = tracks.find((candidate) => candidate.id === trackId);
     const trackDevices = track?.devices ?? [];
     for (const send of track?.sends ?? []) {
@@ -106,7 +106,7 @@ export const getAutomationParameterOptions = (
         if (exactLane || param.id === 'gain' || param.id === 'pan' || param.id.startsWith('send:')) {
             return !exactLane;
         }
-        return !findEquivalentAutomationLane(param.id, trackLanes, devices, trackId);
+        return !findEquivalentAutomationLane(param.id, trackLanes, devices, trackId, track?.devices ?? []);
     });
 };
 
@@ -135,9 +135,9 @@ export function findEquivalentAutomationLane<Lane extends { parameterId: string 
     targetId: string,
     lanes: readonly Lane[],
     devices: readonly AutomationTargetDevice[],
-    trackId?: string
+    trackId?: string,
+    storedDevices = trackStore.value?.tracks.find((track) => track.id === trackId)?.devices ?? []
 ): Lane | undefined {
-    const storedDevices = trackStore.value?.tracks.find((track) => track.id === trackId)?.devices ?? [];
     const candidates = devices.flatMap((device, index) => {
         const storedDevice = storedDevices[index];
         const id = device.id ?? (storedDevice?.type === device.type ? storedDevice.id : null);

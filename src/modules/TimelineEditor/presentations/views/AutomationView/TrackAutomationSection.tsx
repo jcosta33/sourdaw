@@ -105,11 +105,11 @@ export const TrackAutomationSection = ({
 }: TrackAutomationSectionProps): ReactElement => {
     const [isExpanded, setIsExpanded] = useState(true);
 
-    useTracks();
+    const { tracks } = useTracks();
     const autoState = useStore<TrackAutomationState>(automationStore, { lanes: [] });
 
     const trackLanes = autoState.lanes.filter((length) => length.trackId === trackId && !length.clipId);
-    const availableParams = getAutomationParameterOptions(trackId, devices);
+    const availableParams = getAutomationParameterOptions(trackId, devices, autoState.lanes, tracks);
     const unusedParams = availableParams.filter((param) => !trackLanes.some((lane) => lane.parameterId === param.id));
 
     const handleAddLane = (paramId: string, paramName: string) => {
