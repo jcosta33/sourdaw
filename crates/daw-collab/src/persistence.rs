@@ -1535,25 +1535,53 @@ mod conformance_tests {
     }
 
     #[test]
-    fn every_canonical_bundle_is_written_by_both_codecs() {
+    fn the_corrupt_fixture_is_the_hand_built_bundle() {
+        assert_eq!(
+            read_fixture("corrupt-invalid-utf8-docid.sdaw").as_slice(),
+            CORRUPT_INVALID_UTF8_DOCID
+        );
+    }
+
+    #[test]
+    fn the_fixture_manifest_pins_every_canonical_bundle_and_its_fixtures() {
         let manifest = fixture_manifest();
-        for bundle in &manifest.bundles {
-            for written_by in ["rust", "typescript"] {
-                let written = manifest.fixtures.iter().any(|fixture| {
-                    fixture.bundle == bundle.name && fixture.written_by == written_by
-                });
-                assert!(written, "manifest bundle {} has no {written_by} fixture", bundle.name);
-            }
-        }
-        for fixture in &manifest.fixtures {
-            let defined = manifest.bundles.iter().any(|bundle| fixture.bundle == bundle.name);
-            assert!(
-                defined,
-                "fixture {} names a bundle the manifest does not define",
-                fixture.name
+
+        let mut bundles: Vec<&str> = manifest
+            .bundles
+            .iter()
+            .map(|bundle| bundle.name.as_str())
+            .collect();
+        bundles.sort_unstable();
+        assert_eq!(bundles, vec!["automerge", "empty", "multi", "single"]);
+
+        let expected = [
+            ("rust-written-empty.sdaw", "empty", "rust"),
+            ("rust-written-single.sdaw", "single", "rust"),
+            ("rust-written-multi.sdaw", "multi", "rust"),
+            ("rust-written-automerge.sdaw", "automerge", "rust"),
+            ("ts-written-empty.sdaw", "empty", "typescript"),
+            ("ts-written-single.sdaw", "single", "typescript"),
+            ("ts-written-multi.sdaw", "multi", "typescript"),
+            ("ts-written-automerge.sdaw", "automerge", "typescript"),
+        ];
+
+        for (name, bundle, written_by) in expected {
+            let matches = manifest
+                .fixtures
+                .iter()
+                .filter(|fixture| {
+                    fixture.name == name
+                        && fixture.bundle == bundle
+                        && fixture.written_by == written_by
+                })
+                .count();
+            assert_eq!(
+                matches,
+                1,
+                "expected exactly one fixture {name} for bundle {bundle} written by {written_by}"
             );
-            FixtureCodec::from_written_by(&fixture.written_by);
         }
+        assert_eq!(manifest.fixtures.len(), expected.len());
     }
 
     #[test]
