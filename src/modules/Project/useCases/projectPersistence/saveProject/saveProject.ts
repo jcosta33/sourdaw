@@ -499,6 +499,20 @@ async function settlePendingJoinIdentityCleanupForSave(
     return isCurrent();
 }
 
+type IdentityMigrationOutcome = { status: 'fulfilled' } | { status: 'rejected'; error: unknown };
+
+/** Logs a migration rejection without delaying the save's cleanup refusal. */
+function observeAbandonedIdentityMigration(
+    identityMigrationOutcome: Promise<IdentityMigrationOutcome>,
+    warningMessage: string
+): void {
+    void identityMigrationOutcome.then((migrationOutcome) => {
+        if (migrationOutcome.status === 'rejected') {
+            logger.warn(warningMessage, migrationOutcome.error);
+        }
+    });
+}
+
 function assertSavedProjectCurrent(
     project: ProjectStoreState,
     isCurrent: () => boolean
@@ -575,23 +589,17 @@ async function persistProjectSnapshot(
                 isCurrent
             );
         } catch (cleanupError) {
-            const migrationOutcome = await identityMigrationOutcome;
-            if (migrationOutcome.status === 'rejected') {
-                logger.warn(
-                    '[saveProject] Identity migration failed after join identity cleanup threw:',
-                    migrationOutcome.error
-                );
-            }
+            observeAbandonedIdentityMigration(
+                identityMigrationOutcome,
+                '[saveProject] Identity migration failed after join identity cleanup threw:'
+            );
             throw cleanupError;
         }
         if (!joinCleanupAccepted) {
-            const migrationOutcome = await identityMigrationOutcome;
-            if (migrationOutcome.status === 'rejected') {
-                logger.warn(
-                    '[saveProject] Identity migration failed after join identity cleanup refused the save:',
-                    migrationOutcome.error
-                );
-            }
+            observeAbandonedIdentityMigration(
+                identityMigrationOutcome,
+                '[saveProject] Identity migration failed after join identity cleanup refused the save:'
+            );
             return false;
         }
         assertRecentKeyOwnedByProject(recentKey, project.projectId);
