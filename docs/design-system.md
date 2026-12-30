@@ -75,7 +75,7 @@ Use the existing control components and their real states:
 - `Fader` for vertical level controls.
 - `DawPluginToggle` for a pressed on/off action.
 - `Switch` for an on/off setting.
-- `LED` for discrete status such as idle, signal, or record.
+- `LED` for discrete status such as idle, signal, or record. Its `xs` size is the 4px lamp of a list row: colour alone, with no edge or recess, and a hollow ring when off under forced colours.
 - `DawMeterBar` for a live level projection.
 - `DawDisplaySurface` for readouts and focused status.
 

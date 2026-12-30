@@ -538,6 +538,14 @@ function LedGallery(): ReactElement {
             <LED on={false} variant="mint" />
             <LED on={false} variant="amber" />
             <LED on={false} variant="red" />
+            <div className="flex items-center gap-2">
+                <LED on variant="mint" size="xs" />
+                <span>Row lamp on</span>
+            </div>
+            <div className="flex items-center gap-2">
+                <LED on={false} variant="mint" size="xs" />
+                <span>Row lamp off</span>
+            </div>
         </GallerySection>
     );
 }

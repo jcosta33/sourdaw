@@ -10,6 +10,7 @@ import { DawPluginLed } from '#/components/daw/DawPluginLed';
 import { DawTabStrip } from '#/components/daw/DawTabStrip';
 import { Fader } from '#/components/daw/Fader';
 import { LatchButton } from '#/components/daw/LatchButton';
+import { LED } from '#/components/daw/LED';
 import { MechanicalSwitch } from '#/components/daw/MechanicalSwitch';
 import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Button } from '#/components/ui/button';
@@ -26,6 +27,7 @@ import {
     lampGround,
     litKeyRule,
     litKeySurface,
+    ownValue,
     recordGlyphColors,
     shortfalls,
     textColor,
@@ -631,5 +633,35 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
         const { line, surfaces } = faderCapLine(theme, face);
 
         expect(shortfalls(theme, line, surfaces, 3)).toEqual([]);
+    });
+});
+
+/** Where a list row lies: a panel, a popover or dialog sheet, or a raised header. */
+const rowGrounds = (theme: Theme): Painted[] => [
+    ...gradientSurfaces(theme, 'daw-panel-surface'),
+    ...gradientSurfaces(theme, 'daw-floating-surface'),
+    tokenColor(theme, '--surface-raised'),
+];
+
+describe.each(THEMES)('list row lamp contrast in %s', (theme) => {
+    // Dark reads the lamp itself against the row; light reads its dark socket, and the lamp inside that.
+    it.each(['mint', 'amber', 'red'] as const)('keeps the lit %s row lamp at 3:1 or better', (variant) => {
+        const { container } = render(createElement(LED, { on: true, variant, size: 'xs' }));
+        const element = container.firstElementChild;
+        if (element === null) {
+            throw new Error('LED draws nothing');
+        }
+        const token = /^var\((--[\w-]+)\)$/u.exec(ownValue(element, '--lamp') ?? '')?.[1];
+        if (token === undefined) {
+            throw new Error(`The ${variant} row lamp names no lamp token`);
+        }
+        const lamp = tokenColor(theme, token);
+        const socket = tokenColor(theme, theme === 'dark' ? token : '--color-lamp-seat');
+        const failures = shortfalls(theme, socket, rowGrounds(theme), 3);
+        if (theme === 'light') {
+            failures.push(...shortfalls(theme, lamp, [socket], 3));
+        }
+
+        expect(failures).toEqual([]);
     });
 });
