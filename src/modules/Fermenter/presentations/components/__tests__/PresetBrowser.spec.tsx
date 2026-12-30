@@ -458,11 +458,11 @@ describe('PresetBrowser', () => {
             expect(chosen).toHaveAttribute('aria-pressed', 'false');
         });
 
-        const offered = (): Array<string | null> =>
+        const offered = (): string[] =>
             screen
                 .getAllByRole('button', { pressed: false })
                 .map((key) => key.textContent)
-                .filter((label) => label !== null && label === label.toLowerCase());
+                .filter((label) => label === label.toLowerCase());
 
         it('offers ten tags with the one last pressed at its own place in their order', () => {
             render(<PresetBrowser {...defaultProps({ presets: FERMENTER_PRESETS })} />);

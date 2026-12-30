@@ -771,9 +771,13 @@ describe('XYPad', () => {
             expect(changes()).toHaveLength(1);
 
             laterPointerEnds();
-            act(() => vi.advanceTimersByTime(999));
+            act(() => {
+                vi.advanceTimersByTime(999);
+            });
             expect(changes()).toHaveLength(1);
-            act(() => vi.advanceTimersByTime(1));
+            act(() => {
+                vi.advanceTimersByTime(1);
+            });
             laterPointerEnds();
 
             expect(onRelease).toHaveBeenCalledTimes(1);
@@ -850,11 +854,15 @@ describe('XYPad', () => {
             const { readout, changes } = drag();
             release();
 
-            act(() => vi.advanceTimersByTime(999));
+            act(() => {
+                vi.advanceTimersByTime(999);
+            });
             expect(readout.textContent).toBe('Cutoff 80%, Reso 90%');
             expect(changes()).toHaveLength(1);
 
-            act(() => vi.advanceTimersByTime(1));
+            act(() => {
+                vi.advanceTimersByTime(1);
+            });
             expect(readout.textContent).toBe('');
             expect(partOf(READABLE_VALUES).textContent).toBe('Cutoff 80%, Reso 90%');
         });

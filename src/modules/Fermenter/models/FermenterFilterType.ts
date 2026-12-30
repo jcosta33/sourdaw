@@ -43,9 +43,9 @@ export function filterModeOf(stored: number): number {
 
 export function filterTypeTitle(filterModel: number, filterMode: number): string {
     const names = filterModelOf(filterModel) === FILTER_MODEL.sem ? SEM_MODE_NAMES : SENTENCE_MODE_NAMES;
-    return names[filterModeOf(filterMode)];
+    return names[filterModeOf(filterMode)] ?? names[0];
 }
 
 export function filterModelName(filterModel: number): string {
-    return SHORT_MODEL_NAMES[filterModelOf(filterModel)];
+    return SHORT_MODEL_NAMES[filterModelOf(filterModel)] ?? SHORT_MODEL_NAMES[0];
 }

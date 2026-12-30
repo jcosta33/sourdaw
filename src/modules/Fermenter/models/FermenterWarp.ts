@@ -119,8 +119,9 @@ export function warpShape(
     return Float32Array.from(samples, (sample, index) => {
         // The voice runs one warp over left then right and filters their mean, so a warp with state
         // advances twice per sample.
-        const left = warp(sample, phases[index]);
-        const right = warp(sample, phases[index]);
+        const phase = phases[index] ?? 0;
+        const left = warp(sample, phase);
+        const right = warp(sample, phase);
         return Math.fround(left + right) * 0.5;
     });
 }

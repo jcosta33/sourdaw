@@ -87,7 +87,7 @@ async function cutText(page: Page): Promise<string[]> {
             const inside = inner.left >= outer.left - 0.5 && inner.right <= outer.right + 0.5;
             // A span that is not a box of its own reports no width to overflow.
             const whole = element.clientWidth === 0 || element.scrollWidth <= element.clientWidth;
-            return inside && whole ? [] : [element.textContent ?? ''];
+            return inside && whole ? [] : [element.textContent];
         })
     );
 }
@@ -98,7 +98,7 @@ async function drawnColours(canvas: Locator): Promise<number> {
         const { data } = element.getContext('2d')!.getImageData(0, 0, element.width, element.height);
         const colours = new Set<string>();
         for (let pixel = 0; pixel < data.length; pixel += 4) {
-            if (data[pixel + 3]! > 127) {
+            if (data[pixel + 3] > 127) {
                 colours.add(`${data[pixel]},${data[pixel + 1]},${data[pixel + 2]}`);
             }
         }
@@ -135,7 +135,7 @@ test.describe('Fermenter Signal Flow tab', () => {
         expect(Math.abs(chorus.height - oscillator.height)).toBeLessThanOrEqual(1);
         expect(Math.abs(distortion.top - oscillator.bottom - 18)).toBeLessThanOrEqual(1);
         for (const [index, name] of STAGES.entries()) {
-            const first = await box(stage(page, STAGES[index - (index % 4)]!));
+            const first = await box(stage(page, STAGES[index - (index % 4)]));
             expect((await box(stage(page, name))).top, name).toBe(first.top);
             await expect(stage(page, name)).toBeInViewport({ ratio: 1 });
         }

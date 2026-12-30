@@ -89,7 +89,7 @@ async function cutText(page: Page): Promise<string[]> {
             const inside = inner.left >= outer.left - 0.5 && inner.right <= outer.right + 0.5;
             // A span that is not a box of its own reports no width to overflow.
             const whole = element.clientWidth === 0 || element.scrollWidth <= element.clientWidth;
-            return inside && whole ? [] : [element.textContent ?? ''];
+            return inside && whole ? [] : [element.textContent];
         })
     );
 }
@@ -166,8 +166,8 @@ test.describe('Fermenter Filter tab', () => {
         await openAt(page, 320);
         const [filter, movement, type] = await Promise.all(GROUPS.map((name) => box(group(page, name))));
 
-        expect(movement!.top).toBeGreaterThanOrEqual(filter!.top + filter!.height);
-        expect(type!.top).toBeGreaterThanOrEqual(movement!.top + movement!.height);
+        expect(movement.top).toBeGreaterThanOrEqual(filter.top + filter.height);
+        expect(type.top).toBeGreaterThanOrEqual(movement.top + movement.height);
         const widths = await canvasAndScreenWidths(page);
         within(widths.canvas, widths.screen);
         expect(await cutText(page)).toEqual([]);

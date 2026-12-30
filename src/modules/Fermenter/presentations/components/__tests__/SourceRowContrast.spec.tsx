@@ -88,7 +88,7 @@ describe.each(THEMES)('Source, Unison and Noise contrast in the %s theme', (them
             within(screen.getByRole('group', { name: 'Noise' })).getByText('0%'),
         ];
         for (const text of texts) {
-            expect(lowestContrast(text, theme, plates(theme)), text.textContent ?? '').toBeGreaterThanOrEqual(4.5);
+            expect(lowestContrast(text, theme, plates(theme)), text.textContent).toBeGreaterThanOrEqual(4.5);
         }
     });
 
@@ -121,7 +121,7 @@ describe.each(THEMES)('Source, Unison and Noise contrast in the %s theme', (them
             texts.push(algorithm);
         }
         for (const text of texts) {
-            expect(lowestContrast(text, theme, plates(theme)), text.textContent ?? '').toBeGreaterThanOrEqual(4.5);
+            expect(lowestContrast(text, theme, plates(theme)), text.textContent).toBeGreaterThanOrEqual(4.5);
         }
     });
 

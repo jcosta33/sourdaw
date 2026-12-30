@@ -234,9 +234,10 @@ describe('Fermenter scene morph drag', () => {
         const { pad } = await dragToCorner();
         const reached = cloneFermenterPatch(getFermenterState(DEVICE).patch);
         const names = Array.from(pad.querySelectorAll('[data-scene-corner]')).map((corner) =>
-            corner.getAttribute('data-scene-corner')
+            corner.getAttribute('data-scene-corner') ?? ''
         );
-        const shares = `${names[0]} 0%, ${names[1]} 100%, ${names[2]} 0%, ${names[3]} 0%`;
+        const [topLeft = '', topRight = '', bottomLeft = '', bottomRight = ''] = names;
+        const shares = `${topLeft} 0%, ${topRight} 100%, ${bottomLeft} 0%, ${bottomRight} 0%`;
         const readable = document.getElementById(pad.getAttribute('aria-describedby') ?? '');
         const { live, changes } = watchSpeech(pad);
         vi.useFakeTimers();
@@ -247,9 +248,13 @@ describe('Fermenter scene morph drag', () => {
         expect(changes()).toHaveLength(1);
 
         laterPointerEnds(pad);
-        act(() => vi.advanceTimersByTime(999));
+        act(() => {
+            vi.advanceTimersByTime(999);
+        });
         expect(changes()).toHaveLength(1);
-        act(() => vi.advanceTimersByTime(1));
+        act(() => {
+            vi.advanceTimersByTime(1);
+        });
         laterPointerEnds(pad);
 
         expect(changes()).toHaveLength(2);

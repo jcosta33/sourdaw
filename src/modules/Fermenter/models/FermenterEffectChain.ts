@@ -31,7 +31,7 @@ export const FERMENTER_EFFECT_NAMES: Readonly<Record<FermenterEffect, string>> =
 };
 
 /** Indexed by `reverbType`. */
-export const FERMENTER_REVERB_TYPE_NAMES = ['Plate', 'FDN'];
+export const FERMENTER_REVERB_TYPE_NAMES = ['Plate', 'FDN'] as const;
 
 export type FermenterEffectValues = Pick<
     FermenterPatch,

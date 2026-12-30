@@ -8,8 +8,8 @@ an effects bus on one panel.
 The Instruments card reads **Wavetable + VA oscillators · TPT filter · Mod matrix**.
 
 On a wide window the panel has two columns: the tabs on the left and the **Macro rig** on the right.
-The **Presets** button opens the preset list in place of the tab; the **Editor** key in the tab row
-returns to the selected tab.
+The **Presets** button opens the preset list in place of the tab; while the list is open, the **Editor**
+key in the tab row returns to the selected tab.
 
 Each Fermenter on a track keeps its own patch and knobs. A second Fermenter is not a second view of
 the first.
@@ -36,7 +36,8 @@ the first.
 ## Presets
 
 The **Presets** button shows the list. **Close presets**, Escape, choosing a tab, or **Editor** in the
-tab row closes it; **Editor** also returns focus to the selected tab.
+tab row closes it; **Editor** appears only while the list is open and also returns focus to the selected
+tab.
 
 **Search presets** filters by name or tag. Category keys are **All**, **My Patches**, **Synth**,
 **Bass**, **Lead**, **Pad**, **Keys**, **Strings**, **Drums**, and **FX**. Tag keys narrow a category
@@ -313,8 +314,9 @@ do not show in these pictures, the voice count, or the output meter; notes from 
 
 Eight macros: **Brightness**, **Motion**, **Width**, **Dirt**, **Space**, **Punch**, **Texture**,
 **Character**. Each 0 to 100%, Init 50%. On the **Motion and Bright** pad, left to right is
-**Brightness** and bottom to top is **Motion**. You hear a drag while you make it. It is written when
-you release, and it can end if tracks are moved meanwhile.
+**Brightness** and bottom to top is **Motion**. You hear a drag while you make it, and each pointer
+sample writes the pair to the project, without an undo step. Releasing adds no further write. What has
+been written stays if tracks are moved meanwhile, and the drag can end.
 
 Until you move a macro, the knobs keep their Init values. Moving a macro writes its targets. On
 **Init**:

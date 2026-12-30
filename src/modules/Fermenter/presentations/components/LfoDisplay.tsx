@@ -19,7 +19,8 @@ export const LfoDisplay = ({ shape, rate }: { shape: number; rate: number }): Re
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const visible = useElementVisible(wellRef);
     const scene = { shape: lfoShapeOf(shape), rate: lfoRateOf(rate) };
-    const name = `${LFO_SHAPE_NAMES[scene.shape]}, ${formatTenth(scene.rate)} Hz`;
+    const shapeName = LFO_SHAPE_NAMES[scene.shape] ?? LFO_SHAPE_NAMES[0];
+    const name = `${shapeName}, ${formatTenth(scene.rate)} Hz`;
 
     useCanvasPicture({ canvasRef, visible, scene, draw: drawLfoWave });
 

@@ -26,6 +26,13 @@ const FRAME: EnvelopeFrame = {
 
 type Line = { color: string; width: number; points: [number, number][] };
 
+function solid(paint: EnvelopeContext['fillStyle']): string {
+    if (typeof paint !== 'string') {
+        throw new TypeError('Expected a solid colour');
+    }
+    return paint;
+}
+
 /** Records the paths stroked, the fills and the dots. */
 function recorder() {
     const lines: Line[] = [];
@@ -48,8 +55,8 @@ function recorder() {
         lineTo: (x: number, y: number) => path.push([x, y]),
         closePath: () => {},
         arc: (x: number, y: number) => dots.push([x, y]),
-        fill: () => fills.push(`${String(context.fillStyle)} ${context.globalAlpha}`),
-        stroke: () => lines.push({ color: String(context.strokeStyle), width: context.lineWidth, points: path }),
+        fill: () => fills.push(`${solid(context.fillStyle)} ${context.globalAlpha}`),
+        stroke: () => lines.push({ color: solid(context.strokeStyle), width: context.lineWidth, points: path }),
     };
 
     return { context, lines, dots, fills };

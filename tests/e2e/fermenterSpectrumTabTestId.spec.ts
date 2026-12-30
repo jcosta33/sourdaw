@@ -91,7 +91,7 @@ async function cutText(page: Page): Promise<string[]> {
             const outer = panel.getBoundingClientRect();
             const inner = element.getBoundingClientRect();
             const inside = inner.left >= outer.left - 0.5 && inner.right <= outer.right + 0.5;
-            return inside ? [] : [element.textContent ?? ''];
+            return inside ? [] : [element.textContent];
         })
     );
 }

@@ -35,6 +35,13 @@ type Operation = {
     lineWidth: number;
 };
 
+function solid(paint: OscillatorPictureContext['fillStyle']): string {
+    if (typeof paint !== 'string') {
+        throw new TypeError('Expected a solid colour');
+    }
+    return paint;
+}
+
 /** Records each painted path with the paint it had at that moment. */
 function recordingContext() {
     const operations: Operation[] = [];
@@ -42,7 +49,7 @@ function recordingContext() {
     let path: Point[] = [];
 
     function paint(kind: Operation['kind']): void {
-        const style = String(kind === 'fill' ? context.fillStyle : context.strokeStyle);
+        const style = solid(kind === 'fill' ? context.fillStyle : context.strokeStyle);
         operations.push({ kind, path: [...path], style, alpha: context.globalAlpha, lineWidth: context.lineWidth });
     }
 

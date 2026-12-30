@@ -40,9 +40,6 @@ export function useFermenterMacroGesture({ deviceId, patchOwner, patch }: UseFer
             return false;
         }
         gestureRef.current = beginFermenterMacroGesture(deviceId);
-        if (!gestureRef.current) {
-            return false;
-        }
         setDragging(true);
         return true;
     }

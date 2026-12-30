@@ -103,7 +103,7 @@ async function cutText(page: Page): Promise<string[]> {
             const inside = inner.left >= outer.left - 0.5 && inner.right <= outer.right + 0.5;
             // A span that is not a box of its own reports no width to overflow.
             const whole = element.clientWidth === 0 || element.scrollWidth <= element.clientWidth;
-            return inside && whole ? [] : [element.textContent ?? ''];
+            return inside && whole ? [] : [element.textContent];
         })
     );
 }
@@ -135,21 +135,21 @@ test.describe('Fermenter Modulation tab', () => {
             const [first, ...others] = await Promise.all(GROUPS.map((name) => box(group(page, name))));
 
             within(contour.left - origin.left, 16);
-            within(first!.left - origin.left, 16);
+            within(first.left - origin.left, 16);
             within(steps.left - (contour.left + contour.width), 18);
             within(steps.left + steps.width - origin.left, 784);
             within(contour.width, steps.width);
             within(steps.top, contour.top);
-            within(first!.top - (contour.top + contour.height), 14);
+            within(first.top - (contour.top + contour.height), 14);
             for (const other of others) {
-                within(other.top, first!.top);
+                within(other.top, first.top);
             }
             const last = others.at(-1)!;
             within(last.left + last.width - origin.left, 784);
             expect(contour.height).toBeGreaterThanOrEqual(120);
             // The tab is filled to the foot of the editor, 16px of padding below it.
             const editor = await box(fermenter(page).getByRole('region', { name: 'Fermenter editor controls' }));
-            const lowest = Math.max(first!.top + first!.height, last.top + last.height);
+            const lowest = Math.max(first.top + first.height, last.top + last.height);
             within(editor.top + editor.height - lowest, 16);
             expect(await cutText(page)).toEqual([]);
         });

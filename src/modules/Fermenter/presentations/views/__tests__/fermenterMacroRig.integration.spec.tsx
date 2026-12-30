@@ -246,9 +246,11 @@ describe('Fermenter macro rig writes', () => {
         const writes: string[] = [];
         const read = () => {
             const saved = savedPatch();
-            return saved
-                ? `${saved.macroMappings?.[0]?.targets[0]?.depth} at ${saved.macros.slice(0, 2)}`
-                : 'as opened';
+            if (!saved) {
+                return 'as opened';
+            }
+            const depth = saved.macroMappings?.[0]?.targets[0]?.depth ?? 'missing';
+            return `${depth} at ${saved.macros.slice(0, 2).join(', ')}`;
         };
         let last = read();
         onTestFinished(

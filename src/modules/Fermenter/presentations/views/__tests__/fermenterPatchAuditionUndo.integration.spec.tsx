@@ -564,7 +564,7 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         );
     });
 
-    it('shows a knob edit made during a pad drag at once and keeps it over the release', async () => {
+    it('shows a knob edit made during a pad drag at once and keeps it over later samples and the release', async () => {
         renderPanel();
         await waitFor(() => expect(getFermenterState(DEVICE_ID).patch).toEqual(initialPatch));
         const pad = macroPad();
@@ -581,6 +581,9 @@ describe('Fermenter whole-patch auditioning through Command', () => {
 
         expect(knob(/^Brightness$/)).toHaveAttribute('aria-valuenow', '0');
         expect(knob(/^Motion$/)).toHaveAttribute('aria-valuenow', '0.9');
+        fireEvent.pointerMove(pad, { clientX: 60, clientY: 40, pointerId: 1 });
+        expect(knob(/^Brightness$/)).toHaveAttribute('aria-valuenow', '0');
+        expect(knob(/^Motion$/)).toHaveAttribute('aria-valuenow', '0.6');
         act(() => {
             for (const callback of callbacks) {
                 callback(0);
@@ -588,9 +591,9 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         });
         raf.mockRestore();
         await act(async () => {
-            fireEvent.pointerUp(pad, { clientX: 80, clientY: 10, pointerId: 1 });
+            fireEvent.pointerUp(pad, { clientX: 60, clientY: 40, pointerId: 1 });
         });
-        await waitFor(() => expect(committedPatch().macros.slice(0, 2)).toEqual([0, 0.9]));
+        await waitFor(() => expect(committedPatch().macros.slice(0, 2)).toEqual([0, 0.6]));
         expect(depth()).toBe(0);
     });
 

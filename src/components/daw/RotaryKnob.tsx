@@ -166,6 +166,7 @@ export const RotaryKnob = ({
     tone = 'cyan',
     arcColor,
     modulations,
+    reach,
     scale = 'linear',
     gestureOwner,
     gestureAuthority,

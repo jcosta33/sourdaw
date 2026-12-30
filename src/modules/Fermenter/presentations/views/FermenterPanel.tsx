@@ -298,7 +298,7 @@ function FermenterPanelInspector({ panel }: { panel: FermenterPanelModel }): Rea
                     />
                 </MacroReachContext>
                 <TransformPad
-                    key={`${panel.deviceId}:${panel.patchOwner}`}
+                    key={`${panel.deviceId}:${panel.patchOwner ?? 'unowned'}`}
                     deviceId={panel.deviceId}
                     hidden={panel.section !== 'scene'}
                 />
@@ -356,7 +356,7 @@ function FermenterPanelMacroRig({ panel }: { panel: FermenterPanelModel }): Reac
                 <XYPad
                     name="Motion and Bright pad"
                     description="Pointer control. The Brightness and Motion knobs set the same values."
-                    key={`${panel.deviceId}:${panel.patchOwner}`}
+                    key={`${panel.deviceId}:${panel.patchOwner ?? 'unowned'}`}
                     xValue={panel.macroGesture.macros[0]}
                     yValue={panel.macroGesture.macros[1]}
                     xLabel="Bright"

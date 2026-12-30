@@ -433,9 +433,13 @@ describe('TransformPad', () => {
             const pad = renderPad();
             release(pad);
 
-            act(() => vi.advanceTimersByTime(999));
+            act(() => {
+                vi.advanceTimersByTime(999);
+            });
             expect(spoken(pad)).toBe(SHARES);
-            act(() => vi.advanceTimersByTime(1));
+            act(() => {
+                vi.advanceTimersByTime(1);
+            });
 
             expect(spoken(pad)).toBe('');
             expect(readable(pad)).toHaveTextContent(`From the top left, the corners are ${SHARES}.`);

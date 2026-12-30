@@ -51,7 +51,7 @@ export function additiveShape(patch: FermenterAdditivePatch): Float32Array {
         let phase = 0;
         for (let index = 0; index < sums.length; index += 1) {
             const sine = Math.fround(Math.sin(Math.fround(phase * TAU)));
-            sums[index] += Math.fround(sine * amplitude);
+            sums[index] = (sums[index] ?? 0) + Math.fround(sine * amplitude);
             phase = Math.fround(phase + step);
             if (phase >= 1) {
                 phase = Math.fround(phase - 1);

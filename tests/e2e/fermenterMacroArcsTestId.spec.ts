@@ -246,7 +246,7 @@ test.describe('Fermenter macro arcs', () => {
         const arc = await box(arcOf(level));
         // A point on the ring, straight above the dial, belongs to what is behind the knob.
         const onRing = await page.evaluate(
-            ([x, y]) => document.elementFromPoint(x ?? 0, y ?? 0)?.closest('[data-knob-reach]') !== null,
+            ([x, y]) => document.elementFromPoint(x, y)?.closest('[data-knob-reach]') !== null,
             [arc.left + arc.width / 2, arc.top + 1]
         );
 

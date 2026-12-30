@@ -3,7 +3,7 @@ import { type FermenterFilterGain, radiansPerSample } from './FermenterFilterGai
 /** The three bands of each vowel A, E, I, O, U as `filter.rs` holds them: centre in Hz, width in Hz, gain. */
 type Band = { frequency: number; width: number; gain: number };
 
-const VOWELS: readonly (readonly Band[])[] = [
+const VOWELS = [
     [
         { frequency: 800, width: 80, gain: 1 },
         { frequency: 1150, width: 90, gain: 0.5 },
@@ -29,7 +29,7 @@ const VOWELS: readonly (readonly Band[])[] = [
         { frequency: 700, width: 60, gain: 0.3 },
         { frequency: 2700, width: 170, gain: 0.15 },
     ],
-];
+] as const satisfies readonly (readonly Band[])[];
 
 function between(from: number, to: number, share: number): number {
     return from * (1 - share) + to * share;
@@ -45,8 +45,10 @@ export function formantGain(cutoff: number, resonance: number): FermenterFilterG
     const share = morph - vowel;
     const sharpness = 0.5 + resonance * 0.3;
 
-    const bands = VOWELS[vowel].map((from, index) => {
-        const to = VOWELS[vowel + 1][index];
+    const sourceBands = VOWELS[vowel] ?? VOWELS[0];
+    const targetBands = VOWELS[vowel + 1] ?? VOWELS[4];
+    const bands = sourceBands.map((from, index) => {
+        const to = targetBands[index] ?? from;
         const centre = radiansPerSample(between(from.frequency, to.frequency, share));
         const q = between(from.frequency, to.frequency, share) / (between(from.width, to.width, share) / sharpness);
 

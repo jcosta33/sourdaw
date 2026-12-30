@@ -69,7 +69,7 @@ async function cutRowTexts(list: Locator): Promise<string[]> {
         const cut: string[] = [];
         for (const select of element.querySelectorAll('select')) {
             const style = getComputedStyle(select);
-            const text = select.selectedOptions[0]?.text ?? '';
+            const text = select.selectedOptions[0].text;
             context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
             const room = select.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
             if (context.measureText(text).width > room) {
@@ -78,7 +78,7 @@ async function cutRowTexts(list: Locator): Promise<string[]> {
         }
         for (const span of element.querySelectorAll('li > div > span, li > div > span > span.truncate')) {
             if (!span.querySelector('select') && span.scrollWidth > span.clientWidth) {
-                cut.push(span.textContent ?? '');
+                cut.push(span.textContent);
             }
         }
         return cut;
@@ -344,8 +344,8 @@ test.describe('Fermenter macros and their moves', () => {
             await page.mouse.down();
             await page.mouse.move(pad.x + pad.width * 0.75, pad.y + pad.height * 0.25, { steps: 4 });
             for (const index of [0, 1]) {
-                await expect(values[index]!).toHaveCSS('opacity', '1');
-                await expect(names[index]!).toHaveCSS('opacity', '0');
+                await expect(values[index]).toHaveCSS('opacity', '1');
+                await expect(names[index]).toHaveCSS('opacity', '0');
             }
 
             if (ending === 'Escape') {
@@ -354,8 +354,8 @@ test.describe('Fermenter macros and their moves', () => {
             await page.mouse.up();
 
             for (const index of [0, 1]) {
-                await expect(names[index]!).toHaveCSS('opacity', '1');
-                await expect(values[index]!).toHaveCSS('opacity', '0');
+                await expect(names[index]).toHaveCSS('opacity', '1');
+                await expect(values[index]).toHaveCSS('opacity', '0');
             }
             await expect(fermenter(page)).toBeVisible();
         });
@@ -466,7 +466,7 @@ test.describe('Fermenter macros and their moves', () => {
             const box = await settledBox(rows.nth(index));
             expect(Math.round(box.height)).toBe(29);
             await page.mouse.click(box.x + 40, edge === 'top' ? box.y + 1.5 : box.y + box.height - 1.5);
-            await expect(rowButtons[index]!, `row ${index + 1}, ${edge}`).toHaveAttribute('aria-pressed', 'true');
+            await expect(rowButtons[index], `row ${index + 1}, ${edge}`).toHaveAttribute('aria-pressed', 'true');
         }
 
         // The last click above left the second row chosen.

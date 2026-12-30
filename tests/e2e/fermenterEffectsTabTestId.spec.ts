@@ -131,7 +131,7 @@ async function cutText(page: Page): Promise<string[]> {
             const inside = inner.left >= outer.left - 0.5 && inner.right <= outer.right + 0.5;
             // A span that is not a box of its own reports no width to overflow.
             const whole = element.clientWidth === 0 || element.scrollWidth <= element.clientWidth;
-            return inside && whole ? [] : [element.textContent ?? ''];
+            return inside && whole ? [] : [element.textContent];
         })
     );
 }
@@ -229,12 +229,12 @@ test.describe('Fermenter Effects tab', () => {
             ['Low', 'Mid', 'High'].map((name) => box(bands.getByRole('group', { name, exact: true })))
         );
 
-        within(low!.left - origin.left, 16);
-        within(mid!.top, low!.top);
-        within(high!.top, low!.top);
+        within(low.left - origin.left, 16);
+        within(mid.top, low.top);
+        within(high.top, low.top);
         // 18px, the 2px groove, and 18px again.
-        within(mid!.left - (low!.left + low!.width), 38);
-        within(high!.left - (mid!.left + mid!.width), 38);
+        within(mid.left - (low.left + low.width), 38);
+        within(high.left - (mid.left + mid.width), 38);
         expect((await box(picture(page))).height).toBeGreaterThanOrEqual(120);
     });
 

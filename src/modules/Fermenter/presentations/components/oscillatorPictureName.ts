@@ -9,21 +9,23 @@ type NamedPatch = Pick<FermenterPatch, 'oscEngine' | 'oscWaveform' | 'warpMode' 
 
 /** What the oscillator picture draws, in one sentence for a screen reader. */
 export function oscillatorPictureName(patch: NamedPatch): string {
-    const engine = ENGINE_NAMES[oscillatorEngine(patch.oscEngine)];
+    const engine = ENGINE_NAMES[oscillatorEngine(patch.oscEngine)] ?? ENGINE_NAMES[0];
     if (playsRealOutput(patch.oscEngine)) {
         return `Recent output, ${engine}`;
     }
 
     const parts = ['Oscillator shape'];
     if (usesWaveShape(patch.oscEngine)) {
-        parts.push(`${engine} ${WAVEFORM_NAMES[engineSelector(patch.oscWaveform, 3)]?.toLowerCase()}`);
+        const waveform = WAVEFORM_NAMES[engineSelector(patch.oscWaveform, 3)] ?? WAVEFORM_NAMES[0];
+        parts.push(`${engine} ${waveform.toLowerCase()}`);
     } else {
         parts.push(`${engine}`);
     }
 
     const warp = appliedWarp(patch.warpMode, patch.warpAmount);
     if (warp) {
-        parts.push(`${WARP_MODE_NAMES[warp.mode]} warp ${formatPercent(warp.amount)}`);
+        const warpName = WARP_MODE_NAMES[warp.mode] ?? WARP_MODE_NAMES[0];
+        parts.push(`${warpName} warp ${formatPercent(warp.amount)}`);
     }
 
     return parts.join(', ');

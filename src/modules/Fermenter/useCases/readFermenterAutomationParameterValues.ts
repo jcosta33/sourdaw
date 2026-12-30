@@ -1,4 +1,4 @@
-import { FERMENTER_PARAMS } from '../models/FermenterPatch';
+import { FERMENTER_PARAMS } from '../models/FermenterParams';
 import { fromFermenterDeviceState } from '../models/FermenterPatchState';
 
 import { readFermenterEngineParameterValues } from './readFermenterEngineParameterValues';

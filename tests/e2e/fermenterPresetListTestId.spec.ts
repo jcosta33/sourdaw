@@ -160,8 +160,8 @@ test.describe('Fermenter preset list', () => {
             expect(await columnCount(page)).toBe(3);
 
             const [first, second] = await Promise.all([0, 1].map((n) => box(results(page).getByRole('button').nth(n))));
-            within(second!.top, first!.top);
-            expect(second!.left).toBeGreaterThan(first!.right);
+            within(second.top, first.top);
+            expect(second.left).toBeGreaterThan(first.right);
         });
     }
 

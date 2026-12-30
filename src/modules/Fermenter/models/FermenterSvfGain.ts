@@ -16,8 +16,8 @@ export function svfGain(mode: number, cutoff: number, resonance: number): Fermen
 
     return (frequency) => {
         const x = prewarped(frequency) / warpedCutoff;
-        const numerators = [1, x * x, x, Math.abs(1 - x * x)];
-        return numerators[mode] / sectionDenominator(x, resonance);
+        const numerators = [1, x * x, x, Math.abs(1 - x * x)] as const;
+        return (numerators[mode] ?? 0) / sectionDenominator(x, resonance);
     };
 }
 

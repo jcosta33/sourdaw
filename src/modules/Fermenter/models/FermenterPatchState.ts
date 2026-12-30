@@ -172,8 +172,8 @@ export function fermenterPatchesEqual(left: FermenterPatch, right: FermenterPatc
 }
 
 /**
- * The patch a called-off gesture leaves. A field that `current` still holds as the gesture wrote it goes back to
- * its `held` value; a field changed since then stays as it is.
+ * The patch a called-off gesture leaves. A field or macro that `current` still holds as the gesture wrote it goes
+ * back to its `held` value; a field or macro changed since then stays as it is.
  */
 export function revertFermenterPatch({
     held,
@@ -187,6 +187,14 @@ export function revertFermenterPatch({
     const reverted = cloneFermenterPatch(current);
     const keys = Object.keys({ ...held, ...current }) as (keyof FermenterPatch)[];
     for (const key of keys) {
+        if (key === 'macros') {
+            for (const index of [0, 1, 2, 3, 4, 5, 6, 7] as const) {
+                if (current.macros[index] === written.macros[index]) {
+                    reverted.macros[index] = held.macros[index];
+                }
+            }
+            continue;
+        }
         if (fermenterPatchesEqual({ ...written, [key]: current[key] }, written)) {
             Object.assign(reverted, { [key]: held[key] });
         }

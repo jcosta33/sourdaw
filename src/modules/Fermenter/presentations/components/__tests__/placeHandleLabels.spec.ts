@@ -173,17 +173,17 @@ function labelFaults(dots: readonly Point[], names: readonly Rect[], box: typeof
             name.left + name.width > box.width ||
             name.top + name.height > box.height
         ) {
-            found.push(`${BANDS[at]} leaves the plot`);
+            found.push(`${BANDS[at] ?? BANDS[0]} leaves the plot`);
         }
         if (names.some((other, otherAt) => otherAt !== at && meet(space(name), space(other)))) {
-            found.push(`${BANDS[at]} covers a name`);
+            found.push(`${BANDS[at] ?? BANDS[0]} covers a name`);
         }
         if (marks.some((mark) => meet(space(name), mark))) {
-            found.push(`${BANDS[at]} covers a dot`);
+            found.push(`${BANDS[at] ?? BANDS[0]} covers a dot`);
         }
         // A dot's own position is a fraction, so 16px off it comes out a hair over.
         if (distance(dots[at]!, name) > 16 + 1e-9) {
-            found.push(`${BANDS[at]} stands ${distance(dots[at]!, name).toFixed(1)}px away`);
+            found.push(`${BANDS[at] ?? BANDS[0]} stands ${distance(dots[at]!, name).toFixed(1)}px away`);
         }
         return found;
     });
@@ -192,7 +192,9 @@ function labelFaults(dots: readonly Point[], names: readonly Rect[], box: typeof
 function eqFaults(settings: EqSettings, box: typeof BOX): string[] {
     const { dots, curve, names } = eqPlot(settings, box);
     const crossed = names.flatMap((name, at) =>
-        !name.onLine && curveEnters(curve, name) ? [`${BANDS[at]} is crossed by the curve with no patch`] : []
+        !name.onLine && curveEnters(curve, name)
+            ? [`${BANDS[at] ?? BANDS[0]} is crossed by the curve with no patch`]
+            : []
     );
 
     return [...labelFaults(dots, names, box), ...crossed];

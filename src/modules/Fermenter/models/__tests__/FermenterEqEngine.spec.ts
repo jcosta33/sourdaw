@@ -27,7 +27,7 @@ describe('the EQ picture against the sound engine', () => {
 
         expect(calculated).toHaveLength(levelsDb.length);
         for (const [at, measured] of levelsDb.entries()) {
-            expect(Math.abs(calculated[at]! - measured), `${frequencies[at]} Hz`).toBeLessThan(0.1);
+            expect(Math.abs(calculated[at]! - measured), `${frequencies[at] ?? ''} Hz`).toBeLessThan(0.1);
         }
     });
 });

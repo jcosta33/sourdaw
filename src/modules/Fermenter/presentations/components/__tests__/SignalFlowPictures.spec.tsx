@@ -262,7 +262,10 @@ describe('Signal Flow pictures', () => {
                 },
                 stroke: () => {
                     if (traced) {
-                        seen.push(String(recording.strokeStyle));
+                        if (typeof recording.strokeStyle !== 'string') {
+                            throw new TypeError('Expected a stroke colour');
+                        }
+                        seen.push(recording.strokeStyle);
                     }
                 },
             };

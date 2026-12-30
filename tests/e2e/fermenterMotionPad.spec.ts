@@ -234,7 +234,7 @@ test.describe('Fermenter motion pad', () => {
         await expectRestoredAndWritable(page, before);
     });
 
-    test('an edit from the keyboard during a drag survives the release', async ({ page }) => {
+    test('an edit from the keyboard during a drag survives later samples and the release', async ({ page }) => {
         const { pad, brightness, knobs } = fermenter(page);
         const before = await readProject(page);
 
@@ -245,6 +245,11 @@ test.describe('Fermenter motion pad', () => {
         await page.keyboard.press('Home');
         await expect.poll(async () => (await knobs())[0]).toBe(0);
         await expect.poll(async () => (await readProject(page)).macros?.[0]).toBe(0);
+        const moved = await pointOn(pad, 0.6, 0.4);
+        await page.mouse.move(moved.x, moved.y, { steps: 4 });
+        await expect.poll(async () => (await knobs())[0]).toBe(0);
+        await expect.poll(async () => (await readProject(page)).macros?.[0]).toBe(0);
+        await expect.poll(async () => (await knobs())[1]).not.toBeCloseTo(0.8, 1);
         const edited = await readProject(page);
         await page.mouse.up();
 

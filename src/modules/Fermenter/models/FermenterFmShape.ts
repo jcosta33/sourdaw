@@ -26,7 +26,7 @@ type Algorithm = {
 };
 
 /** `FmEngine::set_algorithm`, in order. */
-const ALGORITHMS: readonly Algorithm[] = [
+const ALGORITHMS = [
     {
         routes: [
             [3, 2],
@@ -82,7 +82,7 @@ const ALGORITHMS: readonly Algorithm[] = [
         fourthFeedback: 0.7,
     },
     { routes: [[1, 0]], carriers: [0, 2, 3], fourthFeedback: 0 },
-];
+] as const satisfies readonly Algorithm[];
 
 const TAU = Math.fround(2 * Math.PI);
 
@@ -95,7 +95,7 @@ function received(stored: number, lowest: number, highest: number): number {
 
 /** Two periods of the reference note from note start through the four operators. */
 export function fmShape(patch: FermenterFmPatch): Float32Array {
-    const algorithm = ALGORITHMS[engineSelector(patch.fmAlgorithm, ALGORITHMS.length - 1)];
+    const algorithm = ALGORITHMS[engineSelector(patch.fmAlgorithm, ALGORITHMS.length - 1)] ?? ALGORITHMS[0];
     const amount = received(patch.fmModAmount, 0, 10);
 
     const ratios = [patch.fmRatio1, patch.fmRatio2, patch.fmRatio3, patch.fmRatio4];
@@ -119,22 +119,27 @@ export function fmShape(patch: FermenterFmPatch): Float32Array {
             let modulation = 0;
             for (const [from, to] of algorithm.routes) {
                 if (to === operator && Math.abs(amount) > SILENT_ROUTE) {
-                    modulation = Math.fround(modulation + Math.fround(Math.fround(outputs[from] * amount) * TAU));
+                    modulation = Math.fround(
+                        modulation + Math.fround(Math.fround((outputs[from] ?? 0) * amount) * TAU)
+                    );
                 }
             }
 
-            const self = Math.fround(previous[operator] * feedback[operator]);
-            const angle = Math.fround(Math.fround(Math.fround(phases[operator] * TAU) + modulation) + self);
-            outputs[operator] = Math.fround(Math.sin(angle)) * gains[operator];
-            previous[operator] = outputs[operator];
+            const self = Math.fround((previous[operator] ?? 0) * (feedback[operator] ?? 0));
+            const angle = Math.fround(
+                Math.fround(Math.fround((phases[operator] ?? 0) * TAU) + modulation) + self
+            );
+            outputs[operator] = Math.fround(Math.sin(angle)) * (gains[operator] ?? 0);
+            previous[operator] = outputs[operator] ?? 0;
 
-            phases[operator] += steps[operator];
-            if (phases[operator] >= 1) {
-                phases[operator] -= 1;
+            let phase = (phases[operator] ?? 0) + (steps[operator] ?? 0);
+            if (phase >= 1) {
+                phase -= 1;
             }
+            phases[operator] = phase;
         }
 
-        samples[index] = algorithm.carriers.reduce((mix, carrier) => Math.fround(mix + outputs[carrier]), 0);
+        samples[index] = algorithm.carriers.reduce((mix, carrier) => Math.fround(mix + (outputs[carrier] ?? 0)), 0);
     }
 
     return samples;
