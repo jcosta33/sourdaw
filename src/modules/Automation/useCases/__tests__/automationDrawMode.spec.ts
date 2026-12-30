@@ -4,9 +4,9 @@ import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
 import { createAutomationLane, type AutomationLane, type AutomationPoint } from '../../models/Automation';
 import { automationStore } from '../../stores/automationStore';
+import { automationDrawModeState } from '../automationDrawMode';
 import { beginDrawSession } from '../beginDrawSession';
 import { endDrawSession } from '../endDrawSession';
-import { isDrawSessionActive } from '../isDrawSessionActive';
 import { paintDrawPoint } from '../paintDrawPoint';
 
 const { mocks } = vi.hoisted(() => ({
@@ -73,7 +73,7 @@ describe('automationDrawMode', () => {
     });
 
     afterEach(() => {
-        if (isDrawSessionActive()) {
+        if (automationDrawModeState.activeSession !== null) {
             endDrawSession();
         }
         vi.unstubAllGlobals();
@@ -90,7 +90,7 @@ describe('automationDrawMode', () => {
         paintDrawPoint(1.1, 0.2);
         paintDrawPoint(1.6, 0.8);
 
-        expect(isDrawSessionActive()).toBe(true);
+        expect(automationDrawModeState.activeSession).not.toBeNull();
         expect(animationFrame.requestAnimationFrameMock).toHaveBeenCalledTimes(1);
         expect(getDrawLanePoints()).toEqual(previousPoints);
 
@@ -120,7 +120,7 @@ describe('automationDrawMode', () => {
             { beat: 2, value: FADER_MAX_GAIN, curve: 'step', tension: 0 },
         ];
         expect(animationFrame.cancelAnimationFrameMock).toHaveBeenCalledWith(101);
-        expect(isDrawSessionActive()).toBe(false);
+        expect(automationDrawModeState.activeSession).toBeNull();
         expect(getDrawLanePoints()).toEqual(currentPoints);
         expect(mocks.pushUndoEntry).toHaveBeenCalledTimes(1);
 
