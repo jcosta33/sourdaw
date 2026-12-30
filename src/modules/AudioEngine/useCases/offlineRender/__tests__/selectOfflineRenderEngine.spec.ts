@@ -1687,5 +1687,38 @@ describe('selectOfflineRenderEngine — the choice and its reason (#2225)', () =
                 degraded: true,
             });
         });
+
+        it('keeps audio-clip gates off MIDI-only sources while gating their MIDI programme', async () => {
+            mocks.availability = { available: true, transport: stubTransport };
+            seedEnvelope('clip-audio', [{ id: 'gep-1', beatOffset: 0, gainDb: -12 }], true);
+            const source = createTrack({
+                id: 'src',
+                name: 'Source',
+                kind: 'midi',
+                midiOutputTrackId: 'dest',
+                clips: [
+                    createClip({ id: 'clip-midi', trackId: 'src', type: 'midi' }),
+                    createClip({ id: 'clip-audio', trackId: 'src', audioBufferId: 'mat-a' }),
+                ],
+            });
+            const destination = createTrack({
+                id: 'dest',
+                name: 'Dest',
+                kind: 'midi',
+                devices: [hostedSynth],
+                clips: [],
+            });
+
+            const selection = await selectOfflineRenderEngine({
+                renderableTracks: [destination],
+                scheduledTracks: [destination],
+                midiProgrammeTracks: [source, destination],
+                frameCount: FITTING_FRAME_COUNT,
+                sidechainRoutes: [],
+                hostedPluginRuntime: hostedRuntime,
+            });
+
+            expect(selection).toEqual({ engine: 'native/offline', transport: stubTransport });
+        });
     });
 });

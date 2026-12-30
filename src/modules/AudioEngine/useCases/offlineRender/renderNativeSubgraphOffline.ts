@@ -430,6 +430,7 @@ export async function renderNativeSubgraphOffline(
         frameCount,
         renderableTracks: nativeTracks,
         scheduledTracks: nativeTracks,
+        midiProgrammeTracks: buildNativeMidiProgrammeTracks(input),
         gainEnvelopes: scheduling.gainEnvelopes,
         sidechainRoutes: input.latency.routes,
         modulators: selectSubgraphGateModulators(input, scheduling.modulators),

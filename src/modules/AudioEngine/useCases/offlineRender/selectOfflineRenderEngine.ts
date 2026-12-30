@@ -141,6 +141,12 @@ export type SelectOfflineRenderEngineInput = Readonly<{
     renderableTracks: readonly Track[];
     /** The tracks whose programme reaches the mix. */
     scheduledTracks: readonly Track[];
+    /**
+     * Tracks whose MIDI programme can reach the render even though their audio
+     * strips are omitted, such as MIDI-only routed sources. They receive the
+     * per-track MIDI gates; their audio clips are not gate inputs.
+     */
+    midiProgrammeTracks?: readonly Track[];
     modulators?: readonly OfflineRenderGateModulator[];
     adjustmentLayers?: readonly OfflineRenderGateAdjustmentLayer[];
     /**
@@ -445,7 +451,7 @@ function busTrackOutputGateReason(renderableTracks: readonly Track[], projectTra
 
 /** The first gate that holds, or `null` when the native engine can take it. */
 function contentGateReason(input: SelectOfflineRenderEngineInput): string | null {
-    const { renderableTracks, scheduledTracks } = input;
+    const { renderableTracks, scheduledTracks, midiProgrammeTracks } = input;
     const keyedDeviceIds = new Set(input.sidechainRoutes.map((route) => route.targetDeviceId));
     const hostedRuntime = input.hostedPluginRuntime ?? readNativeOfflineHostedRuntime();
     for (const track of renderableTracks) {
@@ -471,6 +477,33 @@ function contentGateReason(input: SelectOfflineRenderEngineInput): string | null
         });
         if (reason !== null) {
             return reason;
+        }
+    }
+    if (midiProgrammeTracks) {
+        const scheduledTrackIds = new Set(scheduledTracks.map((track) => track.id));
+        for (const track of midiProgrammeTracks) {
+            if (
+                scheduledTrackIds.has(track.id) ||
+                track.kind !== 'midi' ||
+                !track.midiOutputTrackId
+            ) {
+                continue;
+            }
+            const kneadGate = kneadPitchEditGateReason(track);
+            if (kneadGate !== null) {
+                return kneadGate;
+            }
+            const reason = trackClipGateReason({
+                track,
+                midiOnly: true,
+                renderableTracks: midiProgrammeTracks,
+                hostedRuntime,
+                gainEnvelopes: input.gainEnvelopes,
+                regionStartBeat: input.regionStartBeat,
+            });
+            if (reason !== null) {
+                return reason;
+            }
         }
     }
     return (
