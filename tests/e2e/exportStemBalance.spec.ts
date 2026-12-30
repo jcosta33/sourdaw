@@ -56,7 +56,7 @@ function decode(bytes: Uint8Array, bits: 24 | 32): Wav {
     expect(wav.toString('ascii', 8, 12)).toBe('WAVE');
     let data: Buffer | undefined;
     let formatSeen = false;
-    for (let offset = 12; offset + 8 <= wav.length;) {
+    for (let offset = 12; offset + 8 <= wav.length; ) {
         const name = wav.toString('ascii', offset, offset + 4);
         const size = wav.readUInt32LE(offset + 4);
         const start = offset + 8;
@@ -74,13 +74,13 @@ function decode(bytes: Uint8Array, bits: 24 | 32): Wav {
             expect(data).toBeUndefined();
             data = wav.subarray(start, start + size);
         }
-        offset = start + size + size % 2;
+        offset = start + size + (size % 2);
     }
     expect(formatSeen).toBe(true);
     if (!data) {
         throw new Error('Exported WAV has no PCM data');
     }
-    expect(data.length).toBe(FRAMES * 2 * bits / 8);
+    expect(data.length).toBe((FRAMES * 2 * bits) / 8);
     const samples = new Float64Array(FRAMES * 2);
     for (let index = 0; index < samples.length; index += 1) {
         samples[index] = bits === 24 ? data.readIntLE(index * 3, 3) / 8_388_608 : data.readFloatLE(index * 4);
@@ -130,7 +130,10 @@ async function exportAudio(page: Page, path: string, stems: boolean): Promise<Ui
         await expect(dialog).toBeVisible();
         await dialog.getByTestId(stems ? 'export-mode-stems' : 'export-mode-mixdown').click();
         await expect(dialog.getByTestId('export-format-wav')).toHaveAttribute('aria-checked', 'true');
-        await expect(dialog.getByRole('checkbox', { name: 'MP3 Lossy crust', exact: true })).toHaveAttribute('aria-checked', 'false');
+        await expect(dialog.getByRole('checkbox', { name: 'MP3 Lossy crust', exact: true })).toHaveAttribute(
+            'aria-checked',
+            'false'
+        );
         await expect(dialog.getByRole('checkbox', { name: /FLAC/i })).toHaveAttribute('aria-checked', 'false');
         await dialog.getByRole('radio', { name: 'Whole project', exact: true }).check();
         await dialog.getByRole('button', { name: '48.0k', exact: true }).click();
@@ -160,7 +163,7 @@ function assertBalance(archive: Uint8Array, reference: Wav, strongGain: number):
     const names = ['Audio 1.wav', 'Audio 2.wav', 'Bus 1.wav'];
     expect(Object.keys(entries).sort()).toEqual([...names].sort());
     const stems = names.map((name) => decode(entries[name]!, 24));
-    const peak = 24_000 / 32_768 * strongGain;
+    const peak = (24_000 / 32_768) * strongGain;
     const commonGain = 1 / Math.max(1, peak);
     const maxErrors = [0, 0, 0];
     let sumError = 0;
@@ -169,7 +172,7 @@ function assertBalance(archive: Uint8Array, reference: Wav, strongGain: number):
     for (let frame = 0; frame < FRAMES; frame += 1) {
         for (let channel = 0; channel < 2; channel += 1) {
             const index = frame * 2 + channel;
-            const strong = sourceCode('strong', frame, channel) / 32_768 * strongGain;
+            const strong = (sourceCode('strong', frame, channel) / 32_768) * strongGain;
             const quiet = sourceCode('quiet', frame, channel) / 32_768;
             const expected = [strong, quiet, quiet];
             let sum = 0;
@@ -191,7 +194,9 @@ function assertBalance(archive: Uint8Array, reference: Wav, strongGain: number):
     expect(actualStrongPeak).toBeCloseTo(Math.min(1, peak), 5);
 }
 
-test('integer stems preserve stereo balance above unity and leave a below-unity set unchanged', async ({ page }, testInfo) => {
+test('integer stems preserve stereo balance above unity and leave a below-unity set unchanged', async ({
+    page,
+}, testInfo) => {
     test.setTimeout(1_200_000);
     await setupWorkspace(page);
     await launch_new_project(page);
@@ -199,7 +204,10 @@ test('integer stems preserve stereo balance above unity and leave a below-unity 
     await addAudio(page, 'quiet', 2);
     const tracks = page.getByRole('grid', { name: /Track list/i }).first();
     await tracks.getByRole('row').filter({ hasText: 'Audio 2' }).click();
-    await page.getByRole('complementary', { name: 'Inspector panel' }).getByRole('button', { name: 'Create Bus', exact: true }).click();
+    await page
+        .getByRole('complementary', { name: 'Inspector panel' })
+        .getByRole('button', { name: 'Create Bus', exact: true })
+        .click();
     await expect(tracks.getByText('Bus 1', { exact: true })).toBeVisible();
     const dock = page.getByRole('button', { name: 'Toggle bottom dock' });
     if ((await dock.getAttribute('aria-pressed')) !== 'true') {
@@ -214,7 +222,12 @@ test('integer stems preserve stereo balance above unity and leave a below-unity 
     await setGain(page, strong.getByRole('slider', { name: 'Audio 1 gain', exact: true }), 'Track', 6);
     await setGain(page, quiet.getByRole('slider', { name: 'Audio 2 gain', exact: true }), 'Track', 0);
     await setGain(page, bus.getByRole('slider', { name: 'Bus 1 gain', exact: true }), 'Track', 0);
-    await setGain(page, page.getByTestId('master-gain').getByRole('slider', { name: 'Master gain', exact: true }), 'Master', 0);
+    await setGain(
+        page,
+        page.getByTestId('master-gain').getByRole('slider', { name: 'Master gain', exact: true }),
+        'Master',
+        0
+    );
     await page.getByRole('button', { name: 'Track options', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Select master track', exact: true }).click();
     const masterTrack = page.getByTestId('inspector-track-gain').getByRole('slider');
@@ -231,12 +244,12 @@ test('integer stems preserve stereo balance above unity and leave a below-unity 
     await expect(send).toHaveAttribute('aria-valuenow', '100');
     await expect(quiet.getByRole('button', { name: 'Toggle send to Bus 1 pre-fader', exact: true })).toHaveText('POST');
     const hotGain = 10 ** (6 / 20);
-    expect(24_000 / 32_768 * hotGain).toBeGreaterThan(1.4);
+    expect((24_000 / 32_768) * hotGain).toBeGreaterThan(1.4);
     const hotReference = decode(await exportAudio(page, testInfo.outputPath('hot-reference.wav'), false), 32);
     assertBalance(await exportAudio(page, testInfo.outputPath('hot-stems.zip'), true), hotReference, hotGain);
     await setGain(page, strong.getByRole('slider', { name: 'Audio 1 gain', exact: true }), 'Track', -6);
     const lowGain = 10 ** (-6 / 20);
-    expect(24_000 / 32_768 * lowGain).toBeLessThan(0.4);
+    expect((24_000 / 32_768) * lowGain).toBeLessThan(0.4);
     const lowReference = decode(await exportAudio(page, testInfo.outputPath('low-reference.wav'), false), 32);
     assertBalance(await exportAudio(page, testInfo.outputPath('low-stems.zip'), true), lowReference, lowGain);
 });
