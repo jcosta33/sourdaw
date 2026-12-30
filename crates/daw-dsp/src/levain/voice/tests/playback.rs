@@ -37,6 +37,11 @@ fn a_single_mic_keeps_its_humanized_source_frame_offset_at_each_output_rate() {
 // Source-rate vs output-rate playback (issue #3715)
 // -----------------------------------------------------------------------
 
+/// The audit's own probe: a half-second 440 Hz recording decoded at
+/// 44.1 kHz must spend 22,050 output frames at a 44.1 kHz engine, 24,000
+/// at 48 kHz and 48,000 at 96 kHz — and measure 440 Hz at all three. The
+/// pre-fix voice advanced one source frame per output frame, so the 48 kHz
+/// render ended after 22,050 frames at ~479 Hz.
 #[test]
 fn half_second_source_spends_half_a_second_of_output_at_every_engine_rate() {
     for (output_rate, expected_frames) in [
