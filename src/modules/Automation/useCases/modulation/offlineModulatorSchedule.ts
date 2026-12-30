@@ -3,6 +3,7 @@ import { modulationStore } from '../../stores/modulationStore';
 
 import { computeModulatorValue } from './computeModulatorValue';
 import { modulationDependenciesPort } from './modulationDependencies';
+import { readAutomationValues } from './readAutomationValues';
 
 /**
  * The offline evaluation of the modulator rack — the render-side half of live
@@ -115,13 +116,17 @@ function projectOfflineModulatorPlans(
             if (!range || !range.automatable) {
                 continue;
             }
+            const values = readAutomationValues(device);
+            if (values === null) {
+                continue;
+            }
             const paramSpan = range.max - range.min;
             plans.push({
                 targetTrackId: track.id,
                 deviceId: device.id,
                 parameterId: mapping.targetParamId,
                 deviceType: device.type,
-                baseValue: device.parameterValues[mapping.targetParamId] ?? range.defaultValue,
+                baseValue: values[mapping.targetParamId] ?? range.defaultValue,
                 paramMin: range.min,
                 paramMax: range.max,
                 ...modulationActivity(modulator.config, mapping.amount),
