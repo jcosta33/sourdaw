@@ -208,7 +208,8 @@ describe('automatic lane cleanup', { timeout: 30_000 }, () => {
             expect(outcome).toMatchObject({ status: 'reconciled', lane: f.lane });
             expect(outcome.reason).toContain('terminal reconciliation confirmed');
             expect(readCleanupRecords(f.root)[0]).toMatchObject({ status: 'reconciled' });
-            expect(readFileSync(seeded.path, 'utf8')).toContain('preserved guard, branch, index, archive, and lock custody');
+            const savedRecord = readFileSync(seeded.path, 'utf8');
+            expect(savedRecord).toContain('preserved guard, branch, index, archive, and lock custody');
             expect(readFileSync(receiptPath)).toEqual(receiptBytes);
             expect(f.git(['branch', '--list', 'fix/fixture'])).toContain('fix/fixture');
             expect(cleanupLanes(f.port)).toEqual([]);

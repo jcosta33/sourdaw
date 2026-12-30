@@ -226,8 +226,7 @@ function writeRecord(directory: string, record: CleanupRecord): void {
 }
 
 function protectedReplacedIdentity(record: CleanupRecord): boolean {
-    const supportedAdministrationDetail =
-        `${REPLACED_IDENTITY_REASON}: cannot locate the administration directory of the absent worktree ${record.identity.path}`;
+    const supportedAdministrationDetail = `${REPLACED_IDENTITY_REASON}: cannot locate the administration directory of the absent worktree ${record.identity.path}`;
     return (
         record.status === 'protected' &&
         (record.reason === REPLACED_IDENTITY_REASON || record.reason === supportedAdministrationDetail)
