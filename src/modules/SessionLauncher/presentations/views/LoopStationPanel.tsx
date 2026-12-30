@@ -1,4 +1,4 @@
-import { type CSSProperties, type ReactElement } from 'react';
+import { type CSSProperties, type ReactElement, type RefObject, useLayoutEffect, useRef } from 'react';
 
 import { DawEmptyState } from '#/components/daw/DawEmptyState';
 import { DawPanelSurface } from '#/components/daw/DawPanelSurface';
@@ -40,10 +40,34 @@ type LoopStationColumnProps = {
     numerator: number;
     beatsPerBar: number;
     discretePlayheadPosition: number;
+    /** Set to the row that held focus when this column leaves the grid. */
+    removedRowRef: RefObject<number | null>;
 };
 
 function trackColorStyle(color: string): CSSProperties & { '--track-color'?: string } {
     return parseCssColor(color) === null ? {} : { '--track-color': color };
+}
+
+/**
+ * Places focus again when the column holding it leaves the grid: on the last column's cell in the same row,
+ * else on the empty state. Never on a key, which the next Space would press.
+ */
+function useRemovedColumnFocus() {
+    const panelRef = useRef<HTMLDivElement>(null);
+    const emptyRef = useRef<HTMLDivElement>(null);
+    const removedRowRef = useRef<number | null>(null);
+
+    useLayoutEffect(() => {
+        const row = removedRowRef.current;
+        if (row === null) {
+            return;
+        }
+        removedRowRef.current = null;
+        const cells = panelRef.current?.querySelectorAll<HTMLElement>(`[data-row="${row}"]`) ?? [];
+        (Array.from(cells).at(-1) ?? emptyRef.current)?.focus();
+    });
+
+    return { panelRef, emptyRef, removedRowRef };
 }
 
 function LoopStationColumn({
@@ -53,9 +77,27 @@ function LoopStationColumn({
     numerator,
     beatsPerBar,
     discretePlayheadPosition,
+    removedRowRef,
 }: LoopStationColumnProps): ReactElement {
+    const columnRef = useRef<HTMLDivElement>(null);
+
+    useLayoutEffect(() => {
+        const column = columnRef.current;
+        return () => {
+            const focused = document.activeElement;
+            if (column === null || focused === null || !column.contains(focused)) {
+                return;
+            }
+            removedRowRef.current = Number(focused.closest('[data-row]')?.getAttribute('data-row'));
+        };
+    }, [removedRowRef]);
+
     return (
-        <Stack className="loop-station-column min-w-0 flex-[1_0_226px]" style={trackColorStyle(track.color)}>
+        <Stack
+            ref={columnRef}
+            className="loop-station-column min-w-0 flex-[1_0_226px]"
+            style={trackColorStyle(track.color)}
+        >
             <Row
                 className="sticky top-0 z-10 h-[23px] shrink-0 gap-[7px] border-b border-border-hairline bg-surface-base pr-2 pb-[3px] pl-4"
                 title={track.name}
@@ -110,9 +152,10 @@ export const LoopStationPanel = (): ReactElement => {
     }));
     const rowCount = Math.max(8, loopState.sceneCount);
     const beatsPerBar = transport.timeSignatureNumerator * (4 / transport.timeSignatureDenominator);
+    const { panelRef, emptyRef, removedRowRef } = useRemovedColumnFocus();
 
     return (
-        <DawPanelSurface role="region" aria-label="Loop station">
+        <DawPanelSurface ref={panelRef} role="region" aria-label="Loop station">
             <LoopStationToolbar
                 syncToTransport={loopState.syncToTransport}
                 armed={loopState.armed}
@@ -137,13 +180,20 @@ export const LoopStationPanel = (): ReactElement => {
                                 numerator={transport.timeSignatureNumerator}
                                 beatsPerBar={beatsPerBar}
                                 discretePlayheadPosition={transport.playheadPosition}
+                                removedRowRef={removedRowRef}
                             />
                         ))}
                     </Row>
                 </div>
             ) : (
                 <Row justify="center" grow className="p-6">
-                    <div className="max-w-sm">
+                    <div
+                        ref={emptyRef}
+                        role="group"
+                        aria-label="No tracks to loop"
+                        tabIndex={-1}
+                        className="max-w-sm focus-visible:outline-1 focus-visible:outline-ring"
+                    >
                         <DawEmptyState
                             plain
                             title="No tracks to loop"

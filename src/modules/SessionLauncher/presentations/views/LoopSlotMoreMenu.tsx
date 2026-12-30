@@ -1,4 +1,4 @@
-import { type ReactElement, type Ref, useRef, useState } from 'react';
+import { type MouseEvent, type ReactElement, type Ref, useRef, useState } from 'react';
 
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
@@ -63,9 +63,42 @@ type MoreKeyProps = {
     feedback: number;
     /** The next overdub keeps less than all of the loop, which the key marks and words in a tooltip. */
     isFeedbackLowered: boolean;
+    onPress: (event: MouseEvent<HTMLButtonElement>) => void;
 };
 
-function MoreKey({ ref, label, feedback, isFeedbackLowered }: MoreKeyProps): ReactElement {
+/** Where focus goes as the menu opens and closes. No row may take it by script after a pointer press. */
+function useMoreMenuFocus() {
+    const contentRef = useRef<HTMLDivElement>(null);
+    const isPointerPressRef = useRef(false);
+    const isClearingRef = useRef(false);
+
+    return {
+        contentRef,
+        notePress: (event: MouseEvent<HTMLButtonElement>): void => {
+            isPointerPressRef.current = event.detail > 0;
+        },
+        noteClearing: (): void => {
+            isClearingRef.current = true;
+        },
+        // A row focused by script would take the next Space, so after a pointer press the menu itself has focus.
+        onOpenAutoFocus: (event: Event): void => {
+            if (isPointerPressRef.current) {
+                event.preventDefault();
+                // The menu is not yet placed, so focusing it must not scroll the page to it.
+                contentRef.current?.focus({ preventScroll: true });
+            }
+        },
+        // Clearing takes the menu's key away, so focus has already been moved off it.
+        onCloseAutoFocus: (event: Event): void => {
+            if (isClearingRef.current) {
+                event.preventDefault();
+                isClearingRef.current = false;
+            }
+        },
+    };
+}
+
+function MoreKey({ ref, label, feedback, isFeedbackLowered, onPress }: MoreKeyProps): ReactElement {
     return (
         <Tooltip>
             <TooltipTrigger asChild>
@@ -76,6 +109,7 @@ function MoreKey({ ref, label, feedback, isFeedbackLowered }: MoreKeyProps): Rea
                         size="bar"
                         className="absolute top-9 left-[183px] w-[37px] gap-0.5 px-0 text-text-tertiary aria-expanded:daw-key-on aria-expanded:text-text-primary"
                         aria-label={label}
+                        onClick={onPress}
                     >
                         {isFeedbackLowered ? (
                             <span
@@ -104,24 +138,26 @@ export const LoopSlotMoreMenu = ({
     onClear,
 }: LoopSlotMoreMenuProps): ReactElement => {
     const [isOpen, setIsOpen] = useState(false);
-    const isClearingRef = useRef(false);
+    const { contentRef, notePress, noteClearing, onOpenAutoFocus, onCloseAutoFocus } = useMoreMenuFocus();
     const hasLayers = slot.layers.length > 0;
     const menuLabel = `More actions for slot ${slotNumber} on ${trackName}`;
 
     return (
         <Popover open={isOpen} onOpenChange={setIsOpen}>
-            <MoreKey ref={ref} label={menuLabel} feedback={feedback} isFeedbackLowered={hasLayers && feedback < 100} />
+            <MoreKey
+                ref={ref}
+                label={menuLabel}
+                feedback={feedback}
+                isFeedbackLowered={hasLayers && feedback < 100}
+                onPress={notePress}
+            />
             <PopoverContent
+                ref={contentRef}
                 aria-label={menuLabel}
                 align="start"
                 className="w-[212px] p-[5px]"
-                onCloseAutoFocus={(event) => {
-                    // Clearing takes this menu's key away, so focus has already been moved off it.
-                    if (isClearingRef.current) {
-                        event.preventDefault();
-                        isClearingRef.current = false;
-                    }
-                }}
+                onOpenAutoFocus={onOpenAutoFocus}
+                onCloseAutoFocus={onCloseAutoFocus}
             >
                 <Button
                     variant="row"
@@ -140,7 +176,7 @@ export const LoopSlotMoreMenu = ({
                     size="bar"
                     aria-label={`Clear loop, slot ${slotNumber} on ${trackName}`}
                     onClick={() => {
-                        isClearingRef.current = true;
+                        noteClearing();
                         setIsOpen(false);
                         onClear();
                     }}

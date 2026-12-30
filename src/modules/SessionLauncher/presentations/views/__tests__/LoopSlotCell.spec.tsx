@@ -143,9 +143,10 @@ describe('LoopSlotCell', () => {
         expect(screen.queryByText('Arm the track to record')).not.toBeInTheDocument();
     });
 
-    it('moves focus to More when a focused Undo goes', () => {
+    it('moves focus to More when an Undo pressed from the keyboard goes', () => {
         const view = render(cell(slotWith()));
         focus(undoKey());
+        fireEvent.click(undoKey(), { detail: 0 });
 
         view.rerender(cell(slotWith({ overdubHistory: 'redo' })));
 
@@ -153,13 +154,49 @@ describe('LoopSlotCell', () => {
         expect(moreKey()).toHaveFocus();
     });
 
+    it('moves focus to the cell, not to a key, when an Undo pressed with the pointer goes', () => {
+        const view = render(cell(slotWith()));
+        focus(undoKey());
+        fireEvent.click(undoKey(), { detail: 1 });
+
+        view.rerender(cell(slotWith({ overdubHistory: 'redo' })));
+
+        expect(group()).toHaveFocus();
+    });
+
+    it('moves focus to the cell when a focused Undo goes before anything pressed it', () => {
+        const view = render(cell(slotWith()));
+        focus(undoKey());
+
+        view.rerender(cell(slotWith({ overdubHistory: 'redo' })));
+
+        expect(group()).toHaveFocus();
+    });
+
     it('moves focus to the cell when a focused Undo goes together with More', () => {
         const view = render(cell(slotWith()));
         focus(undoKey());
+        fireEvent.click(undoKey(), { detail: 0 });
 
         view.rerender(cell(slotWith({ state: 'empty', layers: [], lengthBeats: 0 })));
 
         expect(group()).toHaveFocus();
+    });
+
+    it('gives the menu itself focus when More is pressed with the pointer, so no row has it', () => {
+        render(cell(slotWith()));
+
+        fireEvent.click(moreKey(), { detail: 1 });
+
+        expect(screen.getByRole('dialog', { name: 'More actions for slot 1 on Drums' })).toHaveFocus();
+    });
+
+    it('gives the first usable row focus when More is pressed from the keyboard', () => {
+        render(cell(slotWith()));
+
+        fireEvent.click(moreKey(), { detail: 0 });
+
+        expect(screen.getByRole('button', { name: 'Clear loop, slot 1 on Drums' })).toHaveFocus();
     });
 
     it('leaves focus alone on a re-render, and when Undo goes while something else has it', () => {

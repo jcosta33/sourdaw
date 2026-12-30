@@ -297,6 +297,75 @@ describe('LoopStationPanel', () => {
         expect(columnNames()).toEqual(['Drums', 'Vocals']);
     });
 
+    // Clears the only loop of a non-audio track through its menu, then lets the store drop it.
+    function clearKeysColumn(detail: number) {
+        vi.useFakeTimers();
+        mocks.loopState.slots = [loopSlot('keys-slot', 'keys', 'stopped', 1)];
+        const view = renderPanel();
+        fireEvent.click(screen.getByRole('button', { name: 'More actions for slot 1 on Keys' }), { detail });
+        fireEvent.click(screen.getByRole('button', { name: 'Clear loop, slot 1 on Keys' }), { detail });
+        act(() => {
+            vi.runAllTimers();
+        });
+        expect(screen.getByRole('group', { name: 'Slot 1 on Keys' })).toHaveFocus();
+
+        mocks.loopState = { ...mocks.loopState, slots: [] };
+        view.rerender(
+            <TooltipProvider>
+                <LoopStationPanel />
+            </TooltipProvider>
+        );
+        vi.useRealTimers();
+    }
+
+    it.each([
+        ['pointer', 1],
+        ['keyboard', 0],
+    ])('hands focus from a column a %s Clear takes away to the neighbouring cell', (_press, detail) => {
+        mocks.trackState.tracks = [
+            { id: 't1', name: 'Drums', color: '#808080', kind: 'audio' },
+            { id: 't2', name: 'Vocals', color: '#808080', kind: 'audio' },
+            { id: 'keys', name: 'Keys', color: '#808080', kind: 'midi' },
+        ];
+
+        clearKeysColumn(detail);
+
+        expect(columnNames()).toEqual(['Drums', 'Vocals']);
+        expect(screen.getByRole('group', { name: 'Slot 1 on Vocals' })).toHaveFocus();
+    });
+
+    it.each([
+        ['pointer', 1],
+        ['keyboard', 0],
+    ])('hands focus to the empty state when a %s Clear takes the last column', (_press, detail) => {
+        mocks.trackState.tracks = [{ id: 'keys', name: 'Keys', color: '#808080', kind: 'midi' }];
+
+        clearKeysColumn(detail);
+
+        expect(screen.getByRole('group', { name: 'No tracks to loop' })).toHaveFocus();
+    });
+
+    it('leaves focus alone when a column goes while something outside it has focus', () => {
+        mocks.trackState.tracks = [
+            { id: 't1', name: 'Drums', color: '#808080', kind: 'audio' },
+            { id: 'keys', name: 'Keys', color: '#808080', kind: 'midi' },
+        ];
+        mocks.loopState.slots = [loopSlot('keys-slot', 'keys', 'stopped', 1)];
+        const view = renderPanel();
+        const sync = screen.getByRole('button', { name: 'Sync to transport' });
+        act(() => sync.focus());
+
+        mocks.loopState = { ...mocks.loopState, slots: [] };
+        view.rerender(
+            <TooltipProvider>
+                <LoopStationPanel />
+            </TooltipProvider>
+        );
+
+        expect(columnNames()).toEqual(['Drums']);
+        expect(sync).toHaveFocus();
+    });
+
     it('words a stopped loop’s length in bars of the time signature', () => {
         mocks.trackState.tracks = [{ id: 't1', name: 'Drums', color: '#808080', kind: 'audio' }];
         mocks.loopState.slots = [{ ...loopSlot('slot-1', 't1', 'stopped', 1), lengthBeats: 6 }];

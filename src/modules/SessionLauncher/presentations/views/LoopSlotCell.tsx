@@ -19,7 +19,7 @@ import { LoopSlotDisc } from './LoopSlotDisc';
 import { LoopSlotMoreMenu } from './LoopSlotMoreMenu';
 import { LoopSlotProgressReadout } from './LoopSlotProgressReadout';
 import { LoopSlotRecordKey } from './LoopSlotRecordKey';
-import { LoopSlotUndoKey } from './LoopSlotUndoKey';
+import { LoopSlotUndoKey, type UndoFocusLoss } from './LoopSlotUndoKey';
 
 type LoopSlotTiming = {
     numerator: number;
@@ -90,7 +90,7 @@ type LoopSlotContentProps = LoopSlotTextProps & {
     feedback: number;
     discRef: RefObject<HTMLButtonElement | null>;
     moreRef: RefObject<HTMLButtonElement | null>;
-    undoLostFocusRef: RefObject<boolean>;
+    undoFocusLossRef: RefObject<UndoFocusLoss | null>;
     onFeedbackChange: (feedback: number) => void;
     onClear: () => void;
 };
@@ -101,7 +101,7 @@ function LoopSlotContent({
     feedback,
     discRef,
     moreRef,
-    undoLostFocusRef,
+    undoFocusLossRef,
     onFeedbackChange,
     onClear,
     ...textProps
@@ -144,7 +144,7 @@ function LoopSlotContent({
                 <LoopSlotUndoKey
                     slotId={slot.id}
                     label={`Undo last layer on slot ${slotNumber} for ${trackName}`}
-                    focusLostRef={undoLostFocusRef}
+                    focusLossRef={undoFocusLossRef}
                 />
             ) : null}
             {description.hasMore ? (
@@ -192,16 +192,19 @@ export const LoopSlotCell = ({
     const cellRef = useRef<HTMLDivElement>(null);
     const discRef = useRef<HTMLButtonElement>(null);
     const moreRef = useRef<HTMLButtonElement>(null);
-    const undoLostFocusRef = useRef(false);
+    const undoFocusLossRef = useRef<UndoFocusLoss | null>(null);
     const slotNumber = row + 1;
     const description = slot ? describeLoopSlotCell(slot, canStartCapture) : null;
     const isDiscDisabled = description?.disc.disabled === true;
     const feedback = slot && draft?.slotId === slot.id ? draft.feedback : 100;
 
     useLayoutEffect(() => {
-        if (undoLostFocusRef.current) {
-            undoLostFocusRef.current = false;
-            (moreRef.current ?? cellRef.current)?.focus();
+        const undoFocusLoss = undoFocusLossRef.current;
+        if (undoFocusLoss !== null) {
+            undoFocusLossRef.current = null;
+            // A key focused by script takes the next Space, so only a keyboard press is handed on to More.
+            const more = undoFocusLoss === 'keyboard' ? moreRef.current : null;
+            (more ?? cellRef.current)?.focus();
         }
         // Stopping a slot with nothing recorded disables the key that was pressed.
         if (isDiscDisabled && document.activeElement === discRef.current) {
@@ -230,6 +233,7 @@ export const LoopSlotCell = ({
             role="group"
             aria-label={`Slot ${slotNumber} on ${trackName}`}
             tabIndex={-1}
+            data-row={row}
             data-tint={description?.tint ?? 'none'}
             className="loop-cell relative h-[67px] shrink-0 border-b border-l border-border-hairline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring"
         >
@@ -245,7 +249,7 @@ export const LoopSlotCell = ({
                     feedback={feedback}
                     discRef={discRef}
                     moreRef={moreRef}
-                    undoLostFocusRef={undoLostFocusRef}
+                    undoFocusLossRef={undoFocusLossRef}
                     onFeedbackChange={(value) => setDraft({ slotId: slot.id, feedback: value })}
                     onClear={() => clearHere(slot.id)}
                 />
