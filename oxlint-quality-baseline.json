@@ -306,17 +306,6 @@
             "count": 1
         }
     },
-    "scripts/__tests__/publishLane.spec.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 11
-        },
-        "sourdaw-craft/no-external-data-assertion": {
-            "count": 4
-        },
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
-        }
-    },
     "scripts/__tests__/publishReview.spec.ts": {
         "sourdaw-craft/no-conditional-empty-spread": {
             "count": 9
