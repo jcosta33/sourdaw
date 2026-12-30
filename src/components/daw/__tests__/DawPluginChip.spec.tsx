@@ -21,16 +21,37 @@ describe('DawPluginChip', () => {
         expect(onClick).toHaveBeenCalled();
     });
 
-    it('lets a caller foreground replace the active tone foreground', () => {
+    it('lets caller colours dress a working chip and not an unusable one', () => {
+        const callerColours = 'text-surface-raised bg-lit border-lit hover:bg-lit hover:text-lit';
         render(
-            <DawPluginChip active tone="amber" className="text-surface-raised">
-                Overridden
-            </DawPluginChip>
+            <>
+                <DawPluginChip active tone="amber" className={callerColours}>
+                    Overridden
+                </DawPluginChip>
+                <DawPluginChip aria-disabled className={callerColours}>
+                    Gated
+                </DawPluginChip>
+            </>
         );
 
-        const chip = screen.getByRole('button', { name: 'Overridden' });
-        expect(chip).toHaveClass('text-surface-raised');
-        expect(chip).not.toHaveClass('text-text-primary');
+        const working = screen.getByRole('button', { name: 'Overridden' });
+        expect(working).toHaveClass('text-surface-raised', 'bg-lit', 'hover:bg-lit');
+        expect(working).not.toHaveClass('text-text-primary');
+
+        const gated = screen.getByRole('button', { name: 'Gated' });
+        expect(gated).toHaveClass('text-label-unavailable', 'bg-transparent', 'hover:bg-transparent');
+        for (const callerColour of callerColours.split(' ')) {
+            expect(gated).not.toHaveClass(callerColour);
+        }
+    });
+
+    it('keeps a thick GrayText foot on an unusable chip that is on, under forced colours', () => {
+        render(<DawPluginChip active disabled>Held</DawPluginChip>);
+
+        expect(screen.getByRole('button', { name: 'Held' })).toHaveClass(
+            'daw-forced-on',
+            'forced-colors:after:bg-[GrayText]!'
+        );
     });
 
     it('uses theme-aware surface and foreground roles for an active neutral chip', () => {

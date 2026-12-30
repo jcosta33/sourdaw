@@ -102,7 +102,7 @@ function keyClassNames({ active, oneOfSeveral, tone }: ChipState & Pick<Required
 
 /**
  * The look of a chip that can't be used: flat, and quiet by colour alone. A chip that is on or chosen still says what
- * is set, so its label stays readable.
+ * is set, so its label stays readable, and forced colours keep the thick foot that says so by shape.
  */
 function unusableClassNames({ active, oneOfSeveral, tone }: ChipState & Pick<Required<DawPluginChipProps>, 'tone'>) {
     if (oneOfSeveral) {
@@ -111,8 +111,15 @@ function unusableClassNames({ active, oneOfSeveral, tone }: ChipState & Pick<Req
             : 'daw-ghost-edge text-label-unavailable forced-colors:border-[GrayText] forced-colors:text-[GrayText]';
     }
     return cn(
-        'daw-flush forced-colors:border forced-colors:border-[GrayText] forced-colors:text-[GrayText]',
-        active ? cn('text-text-secondary', ACTIVE_TONE_CLASS_NAMES[tone]) : 'text-label-unavailable'
+        'daw-flush border-transparent bg-transparent bg-none hover:border-transparent hover:bg-transparent',
+        'forced-colors:border forced-colors:border-[GrayText] forced-colors:text-[GrayText]',
+        'forced-colors:hover:border-[GrayText] forced-colors:hover:text-[GrayText]',
+        active
+            ? cn(
+                  'daw-forced-on text-text-secondary hover:text-text-secondary forced-colors:after:bg-[GrayText]!',
+                  ACTIVE_TONE_CLASS_NAMES[tone]
+              )
+            : 'text-label-unavailable hover:text-label-unavailable'
     );
 }
 
@@ -125,6 +132,20 @@ function hoverClassNames({ active, oneOfSeveral }: ChipState): string {
     return oneOfSeveral
         ? 'hover:bg-choice-fill-hover hover:text-text-primary'
         : 'hover:daw-key-hover hover:text-text-primary active:daw-key-on active:text-text-primary';
+}
+
+/**
+ * A chip's look on either side of the caller's classes. A working chip's look goes before them, so a caller can
+ * dress it; the unavailable look goes after, so it wins.
+ */
+function lookClassNames({
+    unusable,
+    ...state
+}: ChipState & Pick<Required<DawPluginChipProps>, 'tone'> & { unusable: boolean }) {
+    if (unusable) {
+        return { beforeCaller: '', afterCaller: unusableClassNames(state) };
+    }
+    return { beforeCaller: cn(keyClassNames(state), hoverClassNames(state)), afterCaller: '' };
 }
 
 export const DawPluginChip = ({
@@ -142,14 +163,14 @@ export const DawPluginChip = ({
     const inert = isAriaDisabled(props['aria-disabled']);
     // One of several has no lamp and no tone: the pressed shape and the label say which is chosen.
     const oneOfSeveral = choice === true || props.role === 'radio';
-    const unusable = inert || props.disabled === true;
-    const state = { active: active === true, oneOfSeveral };
-
     // Chosen here rather than with `disabled:` variants, so that a chip marked only `aria-disabled` draws the same
     // and keeps no hover look. An omitted `active` is a one-shot chip, which draws as one that is off.
-    const lookClassName = unusable
-        ? unusableClassNames({ ...state, tone })
-        : cn(keyClassNames({ ...state, tone }), hoverClassNames(state));
+    const look = lookClassNames({
+        active: active === true,
+        oneOfSeveral,
+        tone,
+        unusable: inert || props.disabled === true,
+    });
 
     return (
         <button
@@ -164,14 +185,13 @@ export const DawPluginChip = ({
                 'focus:outline-none focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring',
                 SIZE_CLASS_NAMES[size],
                 SHAPE_CLASS_NAMES[shape],
-                // A caller's colours dress a chip that works; the unavailable look goes over them.
-                unusable ? '' : lookClassName,
+                look.beforeCaller,
                 // Not `pointer-events-none`: the reason lives in `title`, and
                 // suppressing pointer events would take the explanation away
                 // with the interactivity.
                 inert ? 'cursor-not-allowed' : '',
                 className,
-                unusable ? lookClassName : ''
+                look.afterCaller
             )}
             {...props}
         >
