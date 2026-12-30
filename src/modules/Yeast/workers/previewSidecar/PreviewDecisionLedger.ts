@@ -98,7 +98,10 @@ export class PreviewDecisionLedger {
     private processorCheckpointRouteIndex = -1;
     private processorCheckpointLineageCompromised = false;
 
-    constructor(private readonly routes: PreviewRouteLedger, private readonly host: PreviewDecisionHost) {}
+    constructor(
+        private readonly routes: PreviewRouteLedger,
+        private readonly host: PreviewDecisionHost
+    ) {}
 
     beginBlockReset(): void {
         this.decisionCount = 0;
@@ -203,7 +206,7 @@ export class PreviewDecisionLedger {
         }
         this.recordDecision({
             timeSamples: target.timeSamples,
-            durationSamples: durationSamples ?? (this.retainedDurationSamples[slot] ?? 0),
+            durationSamples: durationSamples ?? this.retainedDurationSamples[slot] ?? 0,
             pitch: target.kind.note,
             velocity: target.kind.velocity,
             probability: this.retainedProbabilityOrNull(slot),
