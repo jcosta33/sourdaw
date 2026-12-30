@@ -67,7 +67,7 @@ function retainUnavailablePass(input: Input, pin: Pin | undefined, passId: strin
         segment: retained?.segment ?? writePassCompBaselines.get(laneId),
     });
     notifyUser(
-        'The Gain automation pass is retained in this session because its original lane is unavailable.',
+        'The Gain automation pass is held only in this session because its original Gain lane is unavailable. It cannot be written to a different or recreated lane. Retry before closing or switching projects if the original lane becomes writable.',
         'error'
     );
     return 'retained';
@@ -158,7 +158,10 @@ function publishPreparedPass(
             segment: previous,
         });
         logger.error(new Error('Gain automation recording publication failed', { cause: published.error }));
-        notifyUser('The Gain automation pass is retained in this session. Press Stop again to save it.', 'error');
+        notifyUser(
+            'The Gain automation pass is held in this session. Press Stop again to write it to the open project before closing or switching projects.',
+            'error'
+        );
         return 'retained';
     }
     retainedGainWritePasses.delete(gainWriteIdentityKey(published.pin));

@@ -288,6 +288,7 @@ describe('Gain Write recording ownership through production composition', () => 
         const beforeTouch = structuredClone(
             automationStore.value!.lanes.find((lane) => lane.id === 'touch-ride')!.points
         );
+        const beforeGain = structuredClone(gainLane());
         let denyGain = false;
         const refuseGainCandidate = (document: { readonly [key: string]: unknown }): void => {
             const state = document.automation;
@@ -313,6 +314,7 @@ describe('Gain Write recording ownership through production composition', () => 
         let rawBeforeGain: ReturnType<typeof gainLane>['points'] | undefined;
         let rawAfterRefusal: ReturnType<typeof gainLane>['points'] | undefined;
         let beforeStopNotices: Array<Parameters<typeof notifyUser>> = [];
+        let gainBeforeStop: ReturnType<typeof gainLane> | undefined;
         try {
             configureAutomergeStoragePort({
                 ...port,
@@ -345,7 +347,7 @@ describe('Gain Write recording ownership through production composition', () => 
                     const raw = getCrdtDoc<{ automation: AutomationStoreState }>('root');
                     rawAfterRefusal = raw?.automation.lanes.find((lane) => lane.id === 'touch-ride')?.points;
                     beforeStopNotices = vi.mocked(notifyUser).mock.calls.slice();
-                    denyGain = false;
+                    gainBeforeStop = structuredClone(gainLane());
                 },
                 (index) => {
                     if (index !== 2) {
@@ -380,12 +382,46 @@ describe('Gain Write recording ownership through production composition', () => 
             expect(rawBeforeGain).toEqual(beforeTouch);
             expect(beforeStopNotices).toContainEqual([expect.stringContaining('Press Stop again'), 'error']);
             expect(rawAfterRefusal).toEqual(releasedPoints);
+            expect(gainBeforeStop).toEqual(beforeGain);
             expect(releasedPoints).toEqual(
                 expect.arrayContaining([
                     expect.objectContaining({ beat: 5, value: expect.closeTo(0.3, 8) }),
                     expect.objectContaining({ beat: 6, value: expect.closeTo(0.6, 8) }),
                 ])
             );
+            expect(transportStore.value?.isPlaying).toBe(false);
+            expect(automationStore.value!.lanes.find((lane) => lane.id === 'touch-ride')?.points).toEqual(
+                releasedPoints
+            );
+            const rawAfterStop = getCrdtDoc<{ automation: AutomationStoreState }>('root');
+            expect(rawAfterStop?.automation.lanes.find((lane) => lane.id === 'touch-ride')?.points).toEqual(
+                releasedPoints
+            );
+            expect(gainLane()).toEqual(beforeGain);
+            expect(rawGainLane()).toEqual(beforeGain);
+            const entry = undoHistoryStore.value?.past.at(-1);
+            if (entry?.kind !== 'action' || entry.action.type !== 'restoreAutomationLanePoints') {
+                throw new Error('Expected the ordinary Touch recording entry while Gain remains pending.');
+            }
+            expect(entry.action.payload.laneId).toBe('touch-ride');
+            expect(entry.action.payload).not.toHaveProperty('comp');
+            await act(async () => {
+                expect((await undo()).headConsumed).toBe(true);
+            });
+            expect(automationStore.value!.lanes.find((lane) => lane.id === 'touch-ride')?.points).toEqual(beforeTouch);
+            const rawAfterUndo = getCrdtDoc<{ automation: AutomationStoreState }>('root');
+            expect(rawAfterUndo?.automation.lanes.find((lane) => lane.id === 'touch-ride')?.points).toEqual(beforeTouch);
+            await act(async () => {
+                await redo();
+            });
+            expect(automationStore.value!.lanes.find((lane) => lane.id === 'touch-ride')?.points).toEqual(
+                releasedPoints
+            );
+            const rawAfterRedo = getCrdtDoc<{ automation: AutomationStoreState }>('root');
+            expect(rawAfterRedo?.automation.lanes.find((lane) => lane.id === 'touch-ride')?.points).toEqual(
+                releasedPoints
+            );
+            expect(rawGainLane()).toEqual(beforeGain);
         } finally {
             configureAutomergeStoragePort(port);
         }
