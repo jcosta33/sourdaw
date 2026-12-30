@@ -39,7 +39,6 @@ function classesAfter(marker: RegExp, source = pad): string[] {
 
 const displayClasses = classesAfter(/PAD_SCREEN_CLASS_NAME =\s*'/u);
 const dotClasses = classesAfter(/ PAD_PUCK_CLASS_NAME =\s*'/u);
-const haloClasses = classesAfter(/data-pad-halo\s+className="/u);
 const crosshairClasses = (['x', 'y'] as const).map((axis) =>
     classesAfter(new RegExp(`data-pad-crosshair="${axis}"\\s+className="`, 'u'))
 );
@@ -85,16 +84,10 @@ function forcedFill(classes: readonly string[]): string | undefined {
     );
 }
 
-/** Whether the halo's classes, compiled, leave it a shadow in one theme. */
-function dotCastsHalo(theme: Theme): boolean {
-    const shadow = declared(haloClasses, '--tw-shadow', theme);
-    return shadow !== undefined && shadow !== '0 0 #0000';
-}
-
 describe("Fermenter's motion pad on a device screen", () => {
-    it('gives the dot its halo in the dark theme and takes it off in the light theme', () => {
-        expect(dotCastsHalo('dark')).toBe(true);
-        expect(dotCastsHalo('light')).toBe(false);
+    it.each(THEMES)('draws the dot with no glow round it in the %s theme', (theme) => {
+        expect(declared(dotClasses, '--tw-shadow', theme)).toBeUndefined();
+        expect(pad).not.toContain('data-pad-halo');
     });
 
     it.each(THEMES)('keeps its two labels readable in the %s theme', (theme) => {

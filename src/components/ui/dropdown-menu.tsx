@@ -159,7 +159,7 @@ function DropdownMenuCheckboxItem({ className, children, checked, ref, ...props 
             checked={checked}
             {...props}
         >
-            <Row as="span" justify="center" className={cn(MENU_MARGIN_SLOT_CLASS_NAME, 'text-lit')}>
+            <Row as="span" justify="center" className={MENU_MARGIN_SLOT_CLASS_NAME}>
                 <DropdownMenuPrimitive.ItemIndicator>
                     <Check className="size-3" />
                 </DropdownMenuPrimitive.ItemIndicator>

@@ -22,7 +22,7 @@ async function expectSendPreserved(inspector: Locator): Promise<void> {
         SEND_POSITION
     );
     await expect(inspector.getByRole('button', { name: 'Toggle send to Bus 1 post-fader', exact: true })).toHaveText(
-        'PRE'
+        'Pre'
     );
 }
 
@@ -43,7 +43,10 @@ test('manual send lane picker, point editing, and history preserve the assigned 
     await expect(tracks.getByText('Bus 1', { exact: true })).toBeVisible();
     await tracks.getByText('Audio 1', { exact: true }).click();
 
+    await inspector.getByRole('button', { name: 'Add send', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Bus 1', exact: true }).click();
     const send = inspector.getByRole('slider', { name: 'Send to Bus 1', exact: true });
+    await expect(send).toBeFocused();
     await expect(send).toHaveAttribute('aria-valuenow', '0');
     await send.dblclick();
     await send.getByRole('textbox').fill(SEND_POSITION);
@@ -51,7 +54,7 @@ test('manual send lane picker, point editing, and history preserve the assigned 
     await expect(send.getByRole('textbox')).toHaveCount(0);
     await expect(send).toHaveAttribute('aria-valuenow', SEND_POSITION);
     const post = inspector.getByRole('button', { name: 'Toggle send to Bus 1 pre-fader', exact: true });
-    await expect(post).toHaveText('POST');
+    await expect(post).toHaveText('Post');
     await post.click();
     await expectSendPreserved(inspector);
     await tracks.getByText('Bus 1', { exact: true }).click();
