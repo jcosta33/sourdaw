@@ -252,7 +252,8 @@ async function observeFirstPlay(page: Page, observer: Capture, observations: Cru
         assert(before !== null && after !== null && after > before, 'Playhead did not advance');
         assert(positive.tone431 >= 0.00001, 'First Play did not render the Crumbs sample');
         assert(positive.tone619 < positive.tone431 * 0.1, 'Control tone contaminated first Play');
-        assert(observations.control619 && observations.control619.tone619 >= 0.00001, 'Missing distinguishable control');
+        const control = observations.control619;
+        assert(control && control.tone619 >= 0.00001, 'Missing distinguishable control');
     } finally {
         await anchor.evaluate((state) => state.close());
         await anchor.dispose();
@@ -461,6 +462,33 @@ async function saveFixture(page: Page, editor: Locator, observations: CrumbsSamp
     observations.savedHeads = saved.heads;
 }
 
+async function selectReopenedSampler(
+    page: Page,
+    track: Locator,
+    inspector: Locator,
+    deviceId: string,
+    observations: CrumbsSamplerObservations
+): Promise<void> {
+    await step('select original Crumbs track', async () => {
+        await track.click({ position: { x: 8, y: 12 } });
+        await track.and(page.locator('[aria-selected="true"]')).waitFor();
+        observations.reopenedTrackId = await track.getAttribute('data-track-id');
+    });
+    await step('find original Sampler in the track inspector', async () => {
+        if (!(await inspector.isVisible())) {
+            await page.getByRole('button', { name: 'Toggle inspector', exact: true }).click();
+        }
+        await inspector.waitFor({ state: 'visible' });
+        const back = inspector.getByRole('button', { name: 'Back to track', exact: true });
+        if (await back.isVisible()) {
+            await back.click();
+        }
+        const card = inspector.getByTestId(`device-card-${deviceId}`);
+        await card.waitFor({ state: 'visible' });
+        observations.reopenedDeviceId = cardDeviceId(await card.getAttribute('data-testid'));
+    });
+}
+
 async function drivePhase(
     binary: string,
     observations: CrumbsSamplerObservations,
@@ -519,24 +547,7 @@ async function drivePhase(
             const { trackId, deviceId } = observations;
             assert(trackId && deviceId);
             track = trackList.locator(`[data-track-id="${trackId}"]`);
-            await step('select original Crumbs track', async () => {
-                await track.click({ position: { x: 8, y: 12 } });
-                await track.and(page.locator('[aria-selected="true"]')).waitFor();
-                observations.reopenedTrackId = await track.getAttribute('data-track-id');
-            });
-            await step('find original Sampler in the track inspector', async () => {
-                if (!(await inspector.isVisible())) {
-                    await page.getByRole('button', { name: 'Toggle inspector', exact: true }).click();
-                }
-                await inspector.waitFor({ state: 'visible' });
-                const back = inspector.getByRole('button', { name: 'Back to track', exact: true });
-                if (await back.isVisible()) {
-                    await back.click();
-                }
-                const card = inspector.getByTestId(`device-card-${deviceId}`);
-                await card.waitFor({ state: 'visible' });
-                observations.reopenedDeviceId = cardDeviceId(await card.getAttribute('data-testid'));
-            });
+            await selectReopenedSampler(page, track, inspector, deviceId, observations);
             await observeFirstPlay(page, observer, observations);
         }
         observations.seekBeats[phase] = await seekSamplerTrials(page);
