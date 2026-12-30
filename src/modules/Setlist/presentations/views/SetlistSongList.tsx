@@ -12,6 +12,8 @@ type SetlistSongListProps = {
     ref: Ref<HTMLDivElement>;
     onRowFocus: (itemId: string) => void;
     onRowBlur: NonNullable<ComponentProps<'div'>['onBlur']>;
+    /** Names the song whose removal moves the focus to no neighbour; null names none. */
+    setUnrecovered: (itemId: string | null) => void;
 };
 
 export const SetlistSongList = ({
@@ -20,6 +22,7 @@ export const SetlistSongList = ({
     ref,
     onRowFocus,
     onRowBlur,
+    setUnrecovered,
 }: SetlistSongListProps): ReactElement => {
     const [editingNameItemId, setEditingNameItemId] = useState<string | null>(null);
     const durationEdit = useSetlistDurationEdit();
@@ -30,7 +33,7 @@ export const SetlistSongList = ({
             ref={ref}
             role="grid"
             aria-label="Setlist items"
-            className="flex min-w-0 shrink grow basis-[504px] flex-col gap-[3px] overflow-y-auto pr-3.5"
+            className="flex min-w-0 flex-[1_0_330px] flex-col gap-[3px] overflow-y-auto pr-3.5 @max-[560px]/setlist:flex-[1_1_0px] @max-[560px]/setlist:pl-1.5"
         >
             {items.map((item, index) => (
                 <SetlistSongRow
@@ -46,6 +49,7 @@ export const SetlistSongList = ({
                     drag={drag}
                     onFocus={() => onRowFocus(item.id)}
                     onBlur={onRowBlur}
+                    setUnrecovered={setUnrecovered}
                 />
             ))}
         </div>

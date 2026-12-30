@@ -76,7 +76,7 @@ test.describe('Bottom Dock — Setlist & Loop Station', () => {
             await add.click();
 
             const prev = page.getByRole('button', { name: 'Previous song', exact: true });
-            const next = page.getByRole('button', { name: 'Next song, Song 2', exact: true });
+            const next = page.getByRole('button', { name: 'Next, Song 2', exact: true });
             await expect(prev).toBeVisible();
             await expect(prev).toBeDisabled();
             await expect(next).toBeVisible();

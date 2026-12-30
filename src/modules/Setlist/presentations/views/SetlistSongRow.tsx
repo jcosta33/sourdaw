@@ -137,7 +137,7 @@ const SongName = ({ itemId, name, isEditing, onEdit, onClose, className }: SongN
             variant="bare"
             size="bare"
             type="button"
-            className={cn('min-w-0 shrink justify-start leading-5 font-normal', className)}
+            className={cn('min-w-0 shrink justify-start leading-5', className)}
             title={name}
             onClick={(event) => {
                 event.stopPropagation();
@@ -172,6 +172,22 @@ const StopAfterKey = ({ itemId, name, autoStop }: StopAfterKeyProps): ReactEleme
     </Tooltip>
 );
 
+const DropLine = ({ edge }: { edge: SetlistDropEdge | null }): ReactElement | null => {
+    if (edge === null) {
+        return null;
+    }
+    return (
+        <span
+            className={cn(
+                'pointer-events-none absolute inset-x-0 z-10 h-px bg-border-focus forced-colors:bg-[CanvasText]',
+                DROP_EDGE_CLASS_NAMES[edge]
+            )}
+            data-drop-edge={edge}
+            aria-hidden="true"
+        />
+    );
+};
+
 type SetlistSongRowProps = {
     item: SetlistItem;
     index: number;
@@ -184,6 +200,7 @@ type SetlistSongRowProps = {
     drag: ReturnType<typeof useSetlistDragReorder>;
     onFocus: () => void;
     onBlur: NonNullable<ComponentProps<'div'>['onBlur']>;
+    setUnrecovered: (itemId: string | null) => void;
 };
 
 export const SetlistSongRow = ({
@@ -198,22 +215,11 @@ export const SetlistSongRow = ({
     drag,
     onFocus,
     onBlur,
+    setUnrecovered,
 }: SetlistSongRowProps): ReactElement => {
     const place = getSongPlace(index, currentIndex);
     const isTabStop = index === Math.max(currentIndex, 0);
-    const dropEdge = drag.dropEdgeAt(index);
     const select = (): void => navigateSetlist(() => goToItem(index));
-    const dropLine =
-        dropEdge === null ? null : (
-            <span
-                className={cn(
-                    'pointer-events-none absolute inset-x-0 z-10 h-px bg-border-focus forced-colors:bg-[CanvasText]',
-                    DROP_EDGE_CLASS_NAMES[dropEdge]
-                )}
-                data-drop-edge={dropEdge}
-                aria-hidden="true"
-            />
-        );
 
     return (
         <div
@@ -238,11 +244,13 @@ export const SetlistSongRow = ({
             onBlur={onBlur}
             className={cn(
                 'group relative flex h-[34px] shrink-0 cursor-pointer items-center rounded-sm pr-1.5 pl-2 text-sm focus-visible:outline-solid',
+                // Reaches over the gap under the row, so a song let go between two rows still lands.
+                'before:absolute before:inset-x-0 before:top-full before:h-[3px]',
                 FOCUS_ROW_CLASS_NAME,
                 ROW_CLASS_NAMES[place]
             )}
         >
-            {dropLine}
+            <DropLine edge={drag.dropEdgeAt(index)} />
             <SongLead color={item.color} position={index + 1} place={place} />
             <span className="flex min-w-0 flex-1 items-center">
                 <SongName
@@ -254,7 +262,13 @@ export const SetlistSongRow = ({
                     className={NAME_CLASS_NAMES[place]}
                 />
             </span>
-            <SetlistSongActions itemId={item.id} name={item.name} index={index} isLast={isLast} />
+            <SetlistSongActions
+                itemId={item.id}
+                name={item.name}
+                index={index}
+                isLast={isLast}
+                setUnrecovered={setUnrecovered}
+            />
             <SetlistSongDuration
                 itemId={item.id}
                 name={item.name}

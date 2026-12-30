@@ -1,10 +1,11 @@
-import { type ReactElement, useRef } from 'react';
+import { type MouseEvent, type ReactElement } from 'react';
 
 import { SkipBack, SkipForward } from 'lucide-react';
 import { flushSync } from 'react-dom';
 
 import { Button } from '#/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
+import { cn } from '#/utils/Styles/cn';
 
 import { type SetlistItem } from '../../stores/setlistStore';
 import { formatSetlistDuration } from '../../useCases/setlist/formatSetlistDuration';
@@ -15,6 +16,42 @@ import { navigateSetlist } from '../helpers/navigateSetlist';
 
 export const SETLIST_SESSION_ONLY_NOTICE =
     'Setlist setup is session-only. It is not saved with the project and is lost when the browser reloads.';
+
+// This column gives way while the list keeps 330px beside it; in a narrower panel it is one strip over the list.
+const COLUMN_CLASS_NAME = cn(
+    'flex min-h-0 min-w-0 flex-[0_1_430px] flex-col gap-2 overflow-y-auto pb-1 pl-1.5',
+    '@max-[560px]/setlist:flex-none @max-[560px]/setlist:flex-row @max-[560px]/setlist:gap-1.5',
+    '@max-[560px]/setlist:pr-1.5 @max-[560px]/setlist:pb-0'
+);
+
+// In a narrow panel the readout is a strip: the name on one line, then the end wording and the notice. In a short
+// panel it gives up height before the keys under it do.
+const CARD_CLASS_NAME = cn(
+    '@container daw-recess flex min-h-[98px] min-w-0 flex-[1_1_149px] flex-col overflow-y-auto rounded-sm',
+    'px-5 py-[15px]',
+    '@max-[560px]/setlist:min-h-0 @max-[560px]/setlist:flex-1 @max-[560px]/setlist:flex-row',
+    '@max-[560px]/setlist:flex-wrap @max-[560px]/setlist:items-baseline @max-[560px]/setlist:gap-x-2',
+    '@max-[560px]/setlist:px-2 @max-[560px]/setlist:py-1'
+);
+
+const NOTICE_CLASS_NAME = cn(
+    'min-w-0 truncate text-xs leading-4 text-text-tertiary',
+    '@max-[560px]/setlist:order-4 @max-[560px]/setlist:grow @max-[560px]/setlist:basis-0',
+    '@max-[560px]/setlist:text-right'
+);
+
+// The size follows the column's width up to the drawn 46px; the line stays 58px, so nothing under it moves.
+const SONG_NAME_CLASS_NAME = cn(
+    'mt-[7px] -ml-px shrink-0 truncate text-[length:clamp(24px,12cqi,46px)] leading-[58px] text-lit',
+    '[font-weight:var(--weight-large)]',
+    '@max-[560px]/setlist:order-1 @max-[560px]/setlist:m-0 @max-[560px]/setlist:basis-full',
+    '@max-[560px]/setlist:text-[length:18px] @max-[560px]/setlist:leading-6'
+);
+
+const TIMING_CLASS_NAME = cn(
+    'mt-auto flex justify-between gap-3 text-sm leading-5 text-text-secondary',
+    '@max-[560px]/setlist:contents @max-[560px]/setlist:text-xs @max-[560px]/setlist:leading-4'
+);
 
 type SongNow = { name: string; durationLabel: string; ending: string };
 
@@ -33,54 +70,72 @@ const readSongNow = (items: SetlistItem[], currentIndex: number, autoAdvance: bo
     return { name: current.name, durationLabel: formatSetlistDuration(current.estimatedDuration), ending };
 };
 
+// The two wrapping rows step out of the strip's way, so one set of elements serves both shapes.
 const NowReadout = ({ name, durationLabel, ending }: SongNow): ReactElement => (
-    <div className="daw-recess flex min-h-[149px] flex-1 flex-col rounded-sm px-5 py-[15px]" data-testid="setlist-now">
-        <div className="flex items-start justify-between gap-3">
-            <p className="text-[13px] leading-[18px] text-text-tertiary">Now</p>
-            <p className="min-w-0 truncate text-xs leading-4 text-text-tertiary" title={SETLIST_SESSION_ONLY_NOTICE}>
+    <div className={CARD_CLASS_NAME} data-testid="setlist-now">
+        <div className="flex items-start justify-between gap-3 @max-[560px]/setlist:contents">
+            <p className="text-[13px] leading-[18px] text-text-tertiary @max-[560px]/setlist:hidden">Now</p>
+            <p className={NOTICE_CLASS_NAME} title={SETLIST_SESSION_ONLY_NOTICE}>
                 <span aria-hidden="true">Not saved: lost on reload</span>
                 <span className="sr-only">{SETLIST_SESSION_ONLY_NOTICE}</span>
             </p>
         </div>
-        <p className="mt-[7px] -ml-px shrink-0 truncate text-[46px] leading-[58px] font-light text-lit" title={name}>
+        <p className={SONG_NAME_CLASS_NAME} title={name}>
             {name}
         </p>
-        <div className="mt-auto flex justify-between gap-3 text-sm leading-5 text-text-secondary">
-            <span className="tabular-nums">{durationLabel}</span>
-            <span className="min-w-0 truncate">{ending}</span>
+        <div className={TIMING_CLASS_NAME}>
+            <span className="tabular-nums @max-[560px]/setlist:order-3">{durationLabel}</span>
+            <span className="min-w-0 truncate @max-[560px]/setlist:order-2">{ending}</span>
         </div>
     </div>
 );
 
-// A step that reaches an end of the set disables the key that made it, which then cannot hold the focus.
-const stepSetlist = (button: HTMLButtonElement, step: () => Promise<void>, other: HTMLButtonElement | null): void => {
+type StepPress = {
+    event: MouseEvent<HTMLButtonElement>;
+    step: () => Promise<void>;
+    onFocusCurrentSong: () => void;
+};
+
+// A step onto an end of the set disables the key that made it. A pointer press then lets the focus go, so that
+// Space still reaches the transport; a key press takes it to the song now current.
+const stepSetlist = ({ event, step, onFocusCurrentSong }: StepPress): void => {
+    const button = event.currentTarget;
+    const byPointer = event.detail > 0;
     const hadFocus = document.activeElement === button;
     flushSync(() => navigateSetlist(step));
-    if (hadFocus && button.disabled) {
-        other?.focus();
+    if (!button.disabled) {
+        return;
+    }
+    if (byPointer) {
+        button.blur();
+        return;
+    }
+    if (hadFocus) {
+        onFocusCurrentSong();
     }
 };
 
-type StepKeysProps = { previousName: string | undefined; nextName: string | undefined };
+type StepKeysProps = {
+    previousName: string | undefined;
+    nextName: string | undefined;
+    onFocusCurrentSong: () => void;
+};
 
-const StepKeys = ({ previousName, nextName }: StepKeysProps): ReactElement => {
-    const previousRef = useRef<HTMLButtonElement>(null);
-    const nextRef = useRef<HTMLButtonElement>(null);
+const StepKeys = ({ previousName, nextName, onFocusCurrentSong }: StepKeysProps): ReactElement => {
     const previousLabel = previousName === undefined ? 'Previous song' : `Previous song, ${previousName}`;
-    const nextLabel = nextName === undefined ? 'Next song, end of the set' : `Next song, ${nextName}`;
+    const nextLabel = nextName === undefined ? 'Next, end of the set' : `Next, ${nextName}`;
     const upcoming = nextName ?? 'End of the set';
 
     return (
-        <div className="flex h-16 shrink-0 gap-1.5">
+        <div className="flex min-h-11 flex-[0_1_64px] gap-1.5 @max-[560px]/setlist:min-h-0 @max-[560px]/setlist:flex-none">
             <Tooltip>
                 <TooltipTrigger asChild>
                     <Button
-                        ref={previousRef}
                         size="bare"
-                        className="h-full w-[72px] rounded-sm text-text-primary"
+                        className="h-full w-[72px] rounded-sm text-text-primary @max-[560px]/setlist:w-10"
                         aria-label={previousLabel}
                         disabled={previousName === undefined}
-                        onClick={(event) => stepSetlist(event.currentTarget, previousItem, nextRef.current)}
+                        onClick={(event) => stepSetlist({ event, step: previousItem, onFocusCurrentSong })}
                     >
                         <SkipBack className="size-4 fill-current" aria-hidden="true" />
                     </Button>
@@ -88,16 +143,18 @@ const StepKeys = ({ previousName, nextName }: StepKeysProps): ReactElement => {
                 <TooltipContent>Previous song</TooltipContent>
             </Tooltip>
             <Button
-                ref={nextRef}
                 size="bare"
-                className="h-full min-w-0 flex-1 gap-3 rounded-sm px-4 text-left text-text-primary"
+                className="h-full min-w-0 flex-1 gap-3 rounded-sm px-4 text-left text-text-primary @max-[560px]/setlist:w-10 @max-[560px]/setlist:flex-none @max-[560px]/setlist:px-0"
                 aria-label={nextLabel}
                 disabled={nextName === undefined}
-                onClick={(event) => stepSetlist(event.currentTarget, nextItem, previousRef.current)}
+                onClick={(event) => stepSetlist({ event, step: nextItem, onFocusCurrentSong })}
             >
-                <span className="min-w-0 flex-1">
+                <span className="min-w-0 flex-1 @max-[560px]/setlist:hidden">
                     <span className="block text-xs leading-4 text-text-tertiary">Next</span>
-                    <span className="block truncate text-[22px] leading-7 font-light" title={upcoming}>
+                    <span
+                        className="block truncate text-[22px] leading-7 [font-weight:var(--weight-large)]"
+                        title={upcoming}
+                    >
                         {upcoming}
                     </span>
                 </span>
@@ -111,16 +168,26 @@ type SetlistNowDisplayProps = {
     items: SetlistItem[];
     currentIndex: number;
     autoAdvance: boolean;
+    onFocusCurrentSong: () => void;
 };
 
 /** The song now and the two keys under it. It gives its width up before the song list does. */
-export const SetlistNowDisplay = ({ items, currentIndex, autoAdvance }: SetlistNowDisplayProps): ReactElement => {
+export const SetlistNowDisplay = ({
+    items,
+    currentIndex,
+    autoAdvance,
+    onFocusCurrentSong,
+}: SetlistNowDisplayProps): ReactElement => {
     const song = readSongNow(items, currentIndex, autoAdvance);
 
     return (
-        <div className="flex min-h-0 min-w-[306px] shrink-[1000] grow-0 basis-[430px] flex-col gap-2 overflow-y-auto pb-1 pl-1.5">
+        <div className={COLUMN_CLASS_NAME}>
             <NowReadout {...song} />
-            <StepKeys previousName={items[currentIndex - 1]?.name} nextName={items[currentIndex + 1]?.name} />
+            <StepKeys
+                previousName={items[currentIndex - 1]?.name}
+                nextName={items[currentIndex + 1]?.name}
+                onFocusCurrentSong={onFocusCurrentSong}
+            />
         </div>
     );
 };

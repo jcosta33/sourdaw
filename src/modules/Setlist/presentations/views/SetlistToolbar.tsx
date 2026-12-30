@@ -73,7 +73,7 @@ const SetlistName = ({ name }: { name: string }): ReactElement => {
             variant="bare"
             size="bare"
             type="button"
-            className="h-[26px] min-w-0 shrink px-1.5 text-[15px] leading-5 font-normal text-text-primary"
+            className="h-[26px] min-w-0 shrink px-1.5 text-[15px] leading-5 [font-weight:var(--weight-medium)] text-text-primary"
             title={name}
             onClick={() => setIsEditing(true)}
         >
@@ -92,16 +92,21 @@ export const SetlistToolbar = ({ state, onAdd }: SetlistToolbarProps): ReactElem
     const autoAdvanceLabel = `Auto-advance: ${state.autoAdvance ? 'on' : 'off'}`;
 
     return (
-        <div role="toolbar" aria-label="Setlist" className="flex h-[38px] shrink-0 items-center px-1.5">
+        // Where the panel is too narrow for one line, the controls move to a second rather than be cut.
+        <div
+            role="toolbar"
+            aria-label="Setlist"
+            className="flex min-h-[38px] shrink-0 flex-wrap items-center gap-y-1 px-1.5 py-1.5"
+        >
             <SetlistName name={state.name} />
             <span className="ml-2.5 shrink-0 text-xs leading-4 whitespace-nowrap text-text-secondary">
                 {progress.currentLabel}
             </span>
-            <span className="ml-3.5 min-w-0 truncate text-xs leading-4 text-text-tertiary">
+            <span className="ml-3.5 shrink-0 text-xs leading-4 whitespace-nowrap text-text-tertiary">
                 {progress.remainingLabel}
             </span>
 
-            <div className="ml-auto flex shrink-0 items-center gap-3.5 pl-3.5">
+            <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-3.5 gap-y-1 pl-3.5">
                 <Tooltip>
                     <TooltipTrigger asChild>
                         <Button

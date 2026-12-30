@@ -1,4 +1,4 @@
-import { type ReactElement } from 'react';
+import { type MouseEvent, type ReactElement } from 'react';
 
 import { ChevronDown, ChevronUp, Trash2 } from 'lucide-react';
 import { flushSync } from 'react-dom';
@@ -20,10 +20,17 @@ const REVEAL_CLASS_NAME = cn(
     '[@media(hover:none)]:mr-1.5 [@media(hover:none)]:w-auto [@media(hover:none)]:overflow-visible [@media(hover:none)]:opacity-100'
 );
 
-// A moved row can drop the focus, and a key that reached its end of the list cannot hold it.
-const moveSong = (button: HTMLButtonElement, fromIndex: number, toIndex: number): void => {
+// Space reaches the transport only past a button the pointer focused, so a pointer press never ends with the
+// focus put somewhere by script. After a key press the focus stays on a move key of the moved row.
+const moveSong = (event: MouseEvent<HTMLButtonElement>, fromIndex: number, toIndex: number): void => {
+    const button = event.currentTarget;
+    const byPointer = event.detail > 0;
     const hadFocus = document.activeElement === button;
     flushSync(() => reorderSetlistItems(fromIndex, toIndex));
+    if (byPointer) {
+        button.blur();
+        return;
+    }
     if (!hadFocus) {
         return;
     }
@@ -39,9 +46,29 @@ type SetlistSongActionsProps = {
     name: string;
     index: number;
     isLast: boolean;
+    setUnrecovered: (itemId: string | null) => void;
 };
 
-export const SetlistSongActions = ({ itemId, name, index, isLast }: SetlistSongActionsProps): ReactElement => (
+// A pointer delete hands the focus to no neighbour; the commit is flushed while the song is still named.
+const removeSong = (
+    itemId: string,
+    byPointer: boolean,
+    setUnrecovered: SetlistSongActionsProps['setUnrecovered']
+): void => {
+    if (byPointer) {
+        setUnrecovered(itemId);
+    }
+    flushSync(() => removeSetlistItem(itemId));
+    setUnrecovered(null);
+};
+
+export const SetlistSongActions = ({
+    itemId,
+    name,
+    index,
+    isLast,
+    setUnrecovered,
+}: SetlistSongActionsProps): ReactElement => (
     <div className={REVEAL_CLASS_NAME}>
         <Tooltip>
             <TooltipTrigger asChild>
@@ -53,7 +80,7 @@ export const SetlistSongActions = ({ itemId, name, index, isLast }: SetlistSongA
                     disabled={index === 0}
                     onClick={(event) => {
                         event.stopPropagation();
-                        moveSong(event.currentTarget, index, index - 1);
+                        moveSong(event, index, index - 1);
                     }}
                 >
                     <ChevronUp className="size-3.5" aria-hidden="true" />
@@ -71,7 +98,7 @@ export const SetlistSongActions = ({ itemId, name, index, isLast }: SetlistSongA
                     disabled={isLast}
                     onClick={(event) => {
                         event.stopPropagation();
-                        moveSong(event.currentTarget, index, index + 1);
+                        moveSong(event, index, index + 1);
                     }}
                 >
                     <ChevronDown className="size-3.5" aria-hidden="true" />
@@ -87,7 +114,7 @@ export const SetlistSongActions = ({ itemId, name, index, isLast }: SetlistSongA
                     aria-label={`Remove ${name}`}
                     onClick={(event) => {
                         event.stopPropagation();
-                        removeSetlistItem(itemId);
+                        removeSong(itemId, event.detail > 0, setUnrecovered);
                     }}
                 >
                     <Trash2 className="size-3.5" aria-hidden="true" />

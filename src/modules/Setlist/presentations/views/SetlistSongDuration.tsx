@@ -56,7 +56,7 @@ export const SetlistSongDuration = ({
                     size="bare"
                     type="button"
                     className={cn(
-                        'mr-3.5 w-11 shrink-0 justify-end font-normal tabular-nums hover:text-text-primary',
+                        'mr-3.5 w-11 shrink-0 justify-end tabular-nums hover:text-text-primary',
                         className
                     )}
                     aria-label={`Duration for ${name}: ${label}`}

@@ -90,6 +90,10 @@ function makeItem(overrides: Partial<SetlistItem> = {}): SetlistItem {
     };
 }
 
+// Whether a Space pressed now would act on this element, had a script focused it, and not reach the transport.
+const wouldTakeSpace = (element: Element | null): boolean =>
+    element?.matches('button:enabled, [role="row"]') === true;
+
 function seed(overrides: Partial<SetlistState> = {}): void {
     setlistStore.set({
         name: 'Untitled Setlist',
@@ -146,13 +150,24 @@ describe('SetlistPanel', () => {
             expect(addSetlistItem).toHaveBeenCalledTimes(1);
         });
 
-        it('moves focus to the new row, since the pressed action leaves with the empty state', () => {
+        it('moves focus to the new row after a key press, since the action leaves with the empty state', () => {
             vi.mocked(addSetlistItem).mockImplementationOnce((name) => seed({ items: [makeItem({ id: 'a', name })] }));
             render(<SetlistPanel />);
             const addFirst = screen.getByRole('button', { name: 'Add first item' });
             act(() => addFirst.focus());
             fireEvent.click(addFirst);
             expect(document.activeElement).toBe(screen.getByRole('row'));
+        });
+
+        it('moves no focus after a pointer press, so Space stays with the transport', () => {
+            vi.mocked(addSetlistItem).mockImplementationOnce((name) => seed({ items: [makeItem({ id: 'a', name })] }));
+            render(<SetlistPanel />);
+            const addFirst = screen.getByRole('button', { name: 'Add first item' });
+            act(() => addFirst.focus());
+            fireEvent.click(addFirst, { detail: 1 });
+            expect(screen.getByRole('row')).toBeTruthy();
+            expect(document.activeElement).toBe(document.body);
+            expect(wouldTakeSpace(document.activeElement)).toBe(false);
         });
     });
 
@@ -166,14 +181,15 @@ describe('SetlistPanel', () => {
         it('draws no keys when there are no items', () => {
             render(<SetlistPanel />);
             expect(screen.queryByRole('button', { name: /^Previous song/ })).toBeNull();
-            expect(screen.queryByRole('button', { name: /^Next song/ })).toBeNull();
+            expect(screen.queryByRole('button', { name: /^Next/ })).toBeNull();
         });
 
         it('names each key after the song it goes to', () => {
             seed({ items: threeSongs, currentIndex: 1 });
             render(<SetlistPanel />);
             expect(screen.getByRole('button', { name: 'Previous song, Opener' })).toBeEnabled();
-            const next = screen.getByRole('button', { name: 'Next song, Closer' });
+            // The name opens with the words on the key, so saying them reaches it.
+            const next = screen.getByRole('button', { name: 'Next, Closer' });
             expect(next).toBeEnabled();
             expect(next).toHaveTextContent('NextCloser');
         });
@@ -182,42 +198,65 @@ describe('SetlistPanel', () => {
             seed({ items: threeSongs, currentIndex: 0 });
             render(<SetlistPanel />);
             expect(screen.getByRole('button', { name: 'Previous song' })).toBeDisabled();
-            expect(screen.getByRole('button', { name: 'Next song, Middle' })).toBeEnabled();
+            expect(screen.getByRole('button', { name: 'Next, Middle' })).toBeEnabled();
         });
 
         it('disables Next on the last song and says the set ends there', () => {
             seed({ items: threeSongs, currentIndex: 2 });
             render(<SetlistPanel />);
-            const next = screen.getByRole('button', { name: 'Next song, end of the set' });
+            const next = screen.getByRole('button', { name: 'Next, end of the set' });
             expect(next).toBeDisabled();
             expect(next).toHaveTextContent('End of the set');
             expect(screen.getByRole('button', { name: 'Previous song, Middle' })).toBeEnabled();
         });
 
-        it('moves focus to Previous when Next reaches the last song', () => {
-            seed({ items: threeSongs, currentIndex: 1 });
-            vi.mocked(nextItem).mockImplementationOnce(() => {
-                seed({ items: threeSongs, currentIndex: 2 });
+        // Only the named step is stubbed: a queued stub that went unused would reach a later test.
+        const stepTo = (stepUseCase: typeof nextItem, index: number): void => {
+            vi.mocked(stepUseCase).mockImplementationOnce(() => {
+                seed({ items: threeSongs, currentIndex: index });
                 return Promise.resolve();
             });
+        };
+
+        const endPresses = [
+            { key: 'Next, Closer', step: nextItem, to: 2 },
+            { key: 'Previous song, Opener', step: previousItem, to: 0 },
+        ];
+
+        it.each(endPresses)('moves focus to the current song when a key press on "$key" ends it', (press) => {
+            const { key, step, to } = press;
+            seed({ items: threeSongs, currentIndex: 1 });
+            stepTo(step, to);
             render(<SetlistPanel />);
-            const next = screen.getByRole('button', { name: 'Next song, Closer' });
-            act(() => next.focus());
-            fireEvent.click(next);
-            expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Previous song, Middle' }));
+            const button = screen.getByRole('button', { name: key });
+            act(() => button.focus());
+            fireEvent.click(button);
+            expect(button).toBeDisabled();
+            expect(document.activeElement).toBe(screen.getAllByRole('row')[to]);
         });
 
-        it('moves focus to Next when Previous reaches the first song', () => {
+        it.each(endPresses)('lets the focus go when a pointer press on "$key" ends it', ({ key, step, to }) => {
             seed({ items: threeSongs, currentIndex: 1 });
-            vi.mocked(previousItem).mockImplementationOnce(() => {
-                seed({ items: threeSongs, currentIndex: 0 });
-                return Promise.resolve();
-            });
+            stepTo(step, to);
             render(<SetlistPanel />);
-            const previous = screen.getByRole('button', { name: 'Previous song, Opener' });
-            act(() => previous.focus());
-            fireEvent.click(previous);
-            expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Next song, Middle' }));
+            const button = screen.getByRole('button', { name: key });
+            const blur = vi.spyOn(button, 'blur');
+            act(() => button.focus());
+            fireEvent.click(button, { detail: 1 });
+            expect(button).toBeDisabled();
+            expect(blur).toHaveBeenCalled();
+            expect(wouldTakeSpace(document.activeElement)).toBe(false);
+        });
+
+        it('leaves a key the pointer pressed focused while it can still step', () => {
+            seed({ items: threeSongs, currentIndex: 0 });
+            stepTo(nextItem, 1);
+            render(<SetlistPanel />);
+            const next = screen.getByRole('button', { name: 'Next, Middle' });
+            act(() => next.focus());
+            fireEvent.click(next, { detail: 1 });
+            // A button the pointer focused hands Space to the transport, so nothing needs to move.
+            expect(document.activeElement).toBe(next);
         });
     });
 
@@ -429,12 +468,33 @@ describe('SetlistPanel', () => {
             makeItem({ id: 'c', name: 'Closer' }),
         ];
 
-        const removeByPressing = (name: string, left: SetlistItem[]): void => {
+        // A click event counts no pointer press when a key made it, and one or more when the pointer did.
+        const removeByPressing = (name: string, left: SetlistItem[], detail = 0): void => {
             vi.mocked(removeSetlistItem).mockImplementationOnce(() => seed({ items: left }));
             const remove = screen.getByRole('button', { name: `Remove ${name}` });
             act(() => remove.focus());
-            fireEvent.click(remove);
+            fireEvent.click(remove, { detail });
         };
+
+        it.each([
+            { name: 'Middle', left: [threeSongs[0]!, threeSongs[2]!] },
+            { name: 'Closer', left: [threeSongs[0]!, threeSongs[1]!] },
+        ])('moves to no neighbour when the pointer removes "$name"', ({ name, left }) => {
+            seed({ items: threeSongs });
+            render(<SetlistPanel />);
+            removeByPressing(name, left, 1);
+            expect(screen.getAllByRole('row')).toHaveLength(2);
+            expect(document.activeElement).toBe(document.body);
+            expect(wouldTakeSpace(document.activeElement)).toBe(false);
+        });
+
+        it('does not move to "Add first item" when the pointer removes the last song', () => {
+            seed({ items: [threeSongs[0]!] });
+            render(<SetlistPanel />);
+            removeByPressing('Opener', [], 1);
+            expect(screen.getByRole('button', { name: 'Add first item' })).toBeTruthy();
+            expect(document.activeElement).toBe(document.body);
+        });
 
         it('moves to the next row', () => {
             seed({ items: threeSongs });
@@ -506,6 +566,30 @@ describe('SetlistPanel', () => {
             fireEvent.click(button);
             const movedRow = within(screen.getAllByRole('row')[to]!);
             expect(document.activeElement).toBe(movedRow.getByRole('button', { name: focused }));
+        });
+
+        it.each([
+            { move: 'Move down', from: 0, to: 1 },
+            { move: 'Move down', from: 1, to: 2 },
+            { move: 'Move up', from: 1, to: 0 },
+        ])('lets the focus go after a pointer press on "$move" from $from', ({ move, from, to }) => {
+            const songs = [
+                makeItem({ id: 'a', name: 'Opener' }),
+                makeItem({ id: 'b', name: 'Middle' }),
+                makeItem({ id: 'c', name: 'Closer' }),
+            ];
+            const reordered = songs.filter((song) => song !== songs[from]);
+            reordered.splice(to, 0, songs[from]!);
+            seed({ items: songs });
+            vi.mocked(reorderSetlistItems).mockImplementationOnce(() => seed({ items: reordered }));
+            render(<SetlistPanel />);
+            const button = within(screen.getAllByRole('row')[from]!).getByRole('button', { name: move });
+            const blur = vi.spyOn(button, 'blur');
+            act(() => button.focus());
+            fireEvent.click(button, { detail: 1 });
+            expect(reorderSetlistItems).toHaveBeenCalledWith(from, to);
+            expect(blur).toHaveBeenCalled();
+            expect(wouldTakeSpace(document.activeElement)).toBe(false);
         });
     });
 
@@ -966,7 +1050,7 @@ describe('SetlistPanel', () => {
                 currentIndex: 1,
             });
             render(<SetlistPanel />);
-            fireEvent.click(screen.getByRole('button', { name: 'Next song, Closer' }));
+            fireEvent.click(screen.getByRole('button', { name: 'Next, Closer' }));
             expect(nextItem).toHaveBeenCalledTimes(1);
             fireEvent.click(screen.getByRole('button', { name: 'Previous song, Opener' }));
             expect(previousItem).toHaveBeenCalledTimes(1);
@@ -1015,6 +1099,15 @@ describe('SetlistPanel', () => {
             const line = items[over]!.querySelector('[data-drop-edge]');
             expect(line).toHaveAttribute('data-drop-edge', edge);
             expect(line).toHaveClass('h-px', 'bg-border-focus', 'forced-colors:bg-[CanvasText]');
+        });
+
+        it('lets each row reach over the gap under it, so no drop falls between two rows', () => {
+            seed({ items: [makeItem({ id: 'a', name: 'Opener' }), makeItem({ id: 'b', name: 'Closer' })] });
+            render(<SetlistPanel />);
+            // The reach is as tall as the gap the list leaves.
+            expect(screen.getByRole('grid', { name: 'Setlist items' })).toHaveClass('gap-[3px]');
+            const [first] = screen.getAllByRole('row');
+            expect(first).toHaveClass('before:absolute', 'before:inset-x-0', 'before:top-full', 'before:h-[3px]');
         });
 
         it('draws no line over the dragged row itself', () => {
