@@ -43,12 +43,7 @@ receive connection metadata including source IP, and their own policies apply.
 Peers may also learn each other's public IP during connection setup; the data
 channel is direct when connectivity allows.
 
-Collaboration can also use an optional WebSocket relay. A relay can read the
-session, peer, action, cursor, and state payloads it forwards. The included relay
-requires `COLLAB_AUTH_TOKEN` and binds to loopback by default, but can be
-configured otherwise. Transport security, logging, and retention depend on the
-operator's deployment; relay transport is not end-to-end confidentiality. Native
-LAN discovery uses mDNS.
+Native LAN collaboration discovery uses mDNS.
 
 Sourdaw sends no application telemetry or analytics. AI providers, model hosts,
-STUN operators, and relay operators may log traffic under their own policies.
+STUN operators may log traffic under their own policies.

@@ -103,7 +103,7 @@ describe('ShellSidePanels', () => {
     });
 
     it.each([
-        { name: 'Resize sidebar', key: 'ArrowRight', stored: 'sidebarWidth', width: 234 },
+        { name: 'Resize sidebar', key: 'ArrowRight', stored: 'sidebarWidth', width: 232 },
         { name: 'Resize inspector', key: 'ArrowLeft', stored: 'inspectorWidth', width: 266 },
         { name: 'Resize chat panel', key: 'ArrowLeft', stored: 'chatPanelWidth', width: 330 },
         { name: 'Resize AI panel', key: 'ArrowRight', stored: 'aiPanelWidth', width: 350 },

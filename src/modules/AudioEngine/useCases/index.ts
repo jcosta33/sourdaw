@@ -312,3 +312,5 @@ export { captureOfflineRenderRuntimeInput } from './offlineRender/captureOffline
 
 export { requestNativeLiveClipMove } from './livePlayback/requestNativeLiveClipMove';
 export { isNativeProgrammeOutputOwned } from './livePlayback/isNativeProgrammeOutputOwned';
+
+export { applyNativeHostedParameterTouch } from './livePlayback/applyNativeHostedParameterTouch';
