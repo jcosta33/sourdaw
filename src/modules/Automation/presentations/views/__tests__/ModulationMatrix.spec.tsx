@@ -6,6 +6,7 @@ import { executeUserAppAction } from '#/modules/Command/useCases';
 import { modulationDragPreviewStore } from '../../../stores/modulationDragPreviewStore';
 import { mappingAmountDragState } from '../../../useCases/modulation/mappingAmountDragState';
 import { ModulationMatrix } from '../ModulationMatrix';
+import { OFFERED_MODULATOR_KINDS } from '../offeredModulatorKinds';
 
 type StoreValue = {
     modulators: Array<{
@@ -234,6 +235,18 @@ describe('ModulationMatrix', () => {
         expect(newButton).toHaveAttribute('aria-expanded', 'true');
         expect(screen.getByLabelText('Modulator name')).toBeInTheDocument();
         expect(screen.getByLabelText('Modulator kind')).toBeInTheDocument();
+    });
+
+    it('offers exactly the declared modulator kinds and not the hidden Envelope kind', () => {
+        render(<ModulationMatrix />);
+        fireEvent.click(screen.getByRole('button', { name: /new modulator/i }));
+
+        const options = within(screen.getByLabelText('Modulator kind')).getAllByRole('option');
+        expect(options.map((option) => option.getAttribute('value'))).toEqual(
+            OFFERED_MODULATOR_KINDS.map(({ kind }) => kind)
+        );
+        expect(options.map((option) => option.textContent)).toEqual(OFFERED_MODULATOR_KINDS.map(({ label }) => label));
+        expect(options.map((option) => option.textContent)).not.toContain('Envelope');
     });
 
     it('should expose a region role with an accessible name', () => {

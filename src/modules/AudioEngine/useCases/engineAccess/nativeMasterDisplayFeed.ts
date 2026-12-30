@@ -8,50 +8,14 @@ import {
     type MasterDisplayAnalysers,
 } from '../../repositories/webAudioEngine/createMasterDisplayAnalysers';
 import { nativeEnginePlayheadFeed } from '../livePlayback/nativeEnginePlayheadFeedState';
-import { nativeLiveGraphSession } from '../livePlayback/nativeLiveGraphSessionState';
 
+import { isNativeMasterFeedActive, nativeMasterDisplayFeed as state } from './nativeMasterDisplayFeedState';
 import { readAudioEngine } from './readAudioEngine';
 
 const NATIVE_MASTER_PCM_FEED_ID = 'audio-engine/native-master-pcm-display';
 const MAX_POLL_FRAMES = 8_192;
 const PUMP_IDLE_TIMEOUT_MS = 250;
 const RESET_WARN_INTERVAL_MS = 10_000;
-
-type MasterFeedState = {
-    composite: MasterDisplayAnalysers | null;
-    failedCompositeContext: BaseAudioContext | null;
-    running: boolean;
-    epoch: number;
-    readInFlight: boolean;
-    resetInFlight: boolean;
-    pendingRustReset: boolean;
-    observedFeedEpoch: number;
-    observedRearmEpoch: number;
-    lastConsumerAt: number;
-    lastResetWarnAt: number | null;
-    leftBuffer: Float32Array | null;
-    rightBuffer: Float32Array | null;
-};
-
-const state: MasterFeedState = {
-    composite: null,
-    failedCompositeContext: null,
-    running: false,
-    epoch: 0,
-    readInFlight: false,
-    resetInFlight: false,
-    pendingRustReset: false,
-    observedFeedEpoch: -1,
-    observedRearmEpoch: -1,
-    lastConsumerAt: 0,
-    lastResetWarnAt: null,
-    leftBuffer: null,
-    rightBuffer: null,
-};
-
-function isNativeMasterFeedActive(): boolean {
-    return nativeLiveGraphSession.audibleCarrier && nativeEnginePlayheadFeed.running;
-}
 
 function isPumpIdle(): boolean {
     return performance.now() - state.lastConsumerAt > PUMP_IDLE_TIMEOUT_MS;

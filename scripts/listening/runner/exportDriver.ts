@@ -48,14 +48,28 @@ export async function cancelExportDialog(page: Page): Promise<void> {
     await dialog.waitFor({ state: 'hidden', timeout: UI_TIMEOUT_MS });
 }
 
+/** The part of a dialog locator the loop region is read through. */
+export type LoopRegionSource = {
+    getByRole: (role: 'radiogroup' | 'radio', options: { name: string | RegExp }) => LoopRegionSource;
+    getAttribute: (name: string, options: { timeout: number }) => Promise<string | null>;
+};
+
+/** Reads the loop beats from the accessible name of the dialog's loop range, or null while no loop is set. */
+export async function readLoopRegionOffer(
+    dialog: LoopRegionSource
+): Promise<{ startBeat: number; endBeat: number } | null> {
+    const label = await dialog
+        .getByRole('radiogroup', { name: 'Render range' })
+        .getByRole('radio', { name: /^Loop region/u })
+        .getAttribute('aria-label', { timeout: UI_TIMEOUT_MS });
+    return parseLoopRegionLabel(label ?? '');
+}
+
 /** The loop beats the dialog offers, which is how a loop set on the ruler is verified. */
 export async function readExportedLoopRegion(page: Page): Promise<{ startBeat: number; endBeat: number } | null> {
     const dialog = await openExportDialog(page);
     try {
-        const text = await dialog
-            .getByRole('radiogroup', { name: 'Render range' })
-            .textContent({ timeout: UI_TIMEOUT_MS });
-        return parseLoopRegionLabel(text ?? '');
+        return await readLoopRegionOffer(dialog);
     } finally {
         await cancelExportDialog(page);
     }
