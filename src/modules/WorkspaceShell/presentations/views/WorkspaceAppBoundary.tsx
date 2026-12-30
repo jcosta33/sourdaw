@@ -1,6 +1,7 @@
 import { type ReactElement, type ReactNode } from 'react';
 
 import { ErrorBoundary } from '../components/ErrorBoundary';
+
 import { UnlitTitleStrip } from './Transport/UnlitTitleStrip';
 
 type WorkspaceAppBoundaryProps = {

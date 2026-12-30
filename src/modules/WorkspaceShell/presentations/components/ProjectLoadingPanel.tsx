@@ -57,7 +57,9 @@ export const ProjectLoadingPanel = ({ projectName, preparing = false }: ProjectL
             {showsPreparing ? <p className="mt-5 text-[13px] text-text-tertiary">Preparing</p> : null}
             <h1 className={cn(NAME, showsPreparing ? 'mt-0.5' : 'mt-[18px]')}>{title}</h1>
             <DawSegmentBar className="mt-[22px]" />
-            <p aria-hidden className="mt-3.5 text-xs leading-[15px] text-text-tertiary">{LOADING_QUIPS[quipIndex]}</p>
+            <p aria-hidden className="mt-3.5 text-xs leading-[15px] text-text-tertiary">
+                {LOADING_QUIPS[quipIndex]}
+            </p>
         </>
     );
 };
