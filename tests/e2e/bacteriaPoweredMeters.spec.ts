@@ -1,8 +1,14 @@
+import { env } from 'node:process';
+
 import { type Locator, type Page } from '@playwright/test';
+
+import { isBuiltE2eShardRun } from '../../scripts/e2eServerIdentity';
 
 import { buildSineWav } from './audioClipFixture';
 import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
+
+const ENTRY = isBuiltE2eShardRun(env) ? '/e2e/persisted-hydration.js' : '/tests/e2e/persistedHydrationEntry.ts';
 
 function metric(controls: Locator, label: 'Input' | 'Output'): Locator {
     return controls.getByText(label, { exact: true }).last().locator('..').locator('span').last();
@@ -12,6 +18,27 @@ async function readMeters(controls: Locator): Promise<{ input: number; output: n
     const input = Number.parseFloat(await metric(controls, 'Input').innerText());
     const output = Number.parseFloat(await metric(controls, 'Output').innerText());
     return { input, output };
+}
+
+type PlayingMeters = { playing: boolean; seconds: number; input: number; output: number };
+
+async function readPlayingMeters(page: Page): Promise<PlayingMeters> {
+    return page.evaluate(async (entry) => {
+        const { transport }: typeof import('./persistedHydrationEntry') = await import(entry);
+        const controls = document.querySelector('[aria-label="Bacteria controls"]');
+        const readMetric = (label: string): number => {
+            const span = Array.from(controls?.querySelectorAll('span') ?? [])
+                .filter((element) => element.textContent?.trim() === label)
+                .at(-1);
+            return Number.parseFloat(span?.parentElement?.lastElementChild?.textContent ?? '');
+        };
+        return {
+            playing: transport.transportStore.value?.isPlaying === true,
+            seconds: transport.readSecondsAtBeat({ beat: transport.playheadPositionRef.current }),
+            input: readMetric('Input'),
+            output: readMetric('Output'),
+        };
+    }, ENTRY);
 }
 
 function buildToneWithSilence(): Buffer {
@@ -26,7 +53,9 @@ function buildToneWithSilence(): Buffer {
 async function importToneOnAudioTrack(page: Page): Promise<void> {
     const tracks = page.getByRole('grid', { name: /Track list/i }).first();
     const rows = tracks.locator('[data-track-id]');
-    const existing = await rows.evaluateAll((elements) => elements.map((element) => element.getAttribute('data-track-id')));
+    const existing = await rows.evaluateAll((elements) =>
+        elements.map((element) => element.getAttribute('data-track-id'))
+    );
     const modifier = process.platform === 'darwin' ? 'Meta' : 'Control';
     await page.keyboard.press(`${modifier}+k`);
     await page.getByPlaceholder('Type a command...', { exact: true }).fill('Add Audio Track');
@@ -45,7 +74,8 @@ async function importToneOnAudioTrack(page: Page): Promise<void> {
     await row.click({ button: 'right' });
     const chooser = page.waitForEvent('filechooser');
     await page.getByRole('menuitem', { name: /Import Audio/i }).click();
-    await (await chooser).setFiles({ name: 'bacteria-tone.wav', mimeType: 'audio/wav', buffer: buildToneWithSilence() });
+    const fileChooser = await chooser;
+    await fileChooser.setFiles({ name: 'bacteria-tone.wav', mimeType: 'audio/wav', buffer: buildToneWithSilence() });
     await row.click();
 }
 
@@ -66,10 +96,13 @@ test('Bacteria input and output meters follow a playing track and output trim', 
 
     await page.getByTestId('transport-play').click();
     await expect
-        .poll(async () => {
-            const levels = await readMeters(controls);
-            return levels.input > -30 && levels.output > -30;
-        }, { timeout: 6000 })
+        .poll(
+            async () => {
+                const levels = await readMeters(controls);
+                return levels.input > -30 && levels.output > -30;
+            },
+            { timeout: 6000 }
+        )
         .toBe(true);
 
     const beforeTrim = await readMeters(controls);
@@ -80,23 +113,35 @@ test('Bacteria input and output meters follow a playing track and output trim', 
     await page.keyboard.press('Home');
     await expect(output).toHaveAttribute('aria-valuenow', '-24');
     await expect
-        .poll(async () => {
-            const levels = await readMeters(controls);
-            return (
-                levels.input > -30 &&
-                Math.abs(levels.input - beforeTrim.input) < 3 &&
-                levels.output < beforeTrim.output - 12 &&
-                levels.output < levels.input - 12 &&
-                levels.output > -60
-            );
-        }, { timeout: 5000 })
+        .poll(
+            async () => {
+                const levels = await readMeters(controls);
+                return (
+                    levels.input > -30 &&
+                    Math.abs(levels.input - beforeTrim.input) < 3 &&
+                    levels.output < beforeTrim.output - 12 &&
+                    levels.output < levels.input - 12 &&
+                    levels.output > -60
+                );
+            },
+            { timeout: 5000 }
+        )
         .toBe(true);
 
     await expect
-        .poll(async () => {
-            const levels = await readMeters(controls);
-            return levels.input < -60 && levels.output < -60;
-        }, { timeout: 25000 })
+        .poll(
+            async () => {
+                const levels = await readPlayingMeters(page);
+                return (
+                    levels.playing &&
+                    levels.seconds > 17 &&
+                    levels.seconds < 29 &&
+                    levels.input < -60 &&
+                    levels.output < -60
+                );
+            },
+            { timeout: 25000 }
+        )
         .toBe(true);
     await page.getByTestId('transport-stop').click();
 });
