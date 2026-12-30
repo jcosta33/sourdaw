@@ -7,7 +7,6 @@ import { chromium, type Browser, type Page } from 'playwright';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 
 import type { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
-
 import type { BuiltinDeviceNode, TrackChannelStrip } from '../../../models/AudioEngineState';
 import type { createOfflineSidechainCompressor } from '../../devices/dynamics/createOfflineSidechainCompressor';
 import type { prepareOfflineSidechainCompressor } from '../../devices/dynamics/prepareOfflineSidechainCompressor';
@@ -202,7 +201,10 @@ it('renders stock key ducking, recovery and isolation through live readiness and
                     routes: [route],
                     trackStripsById: new Map([['key', { outputNode: key.analyserNode }]]),
                     deviceEntriesByTrack: new Map([
-                        ['program', [{ deviceId: 'stock', deviceType: 'builtin-sidechain-compressor', node: detector }]],
+                        [
+                            'program',
+                            [{ deviceId: 'stock', deviceType: 'builtin-sidechain-compressor', node: detector }],
+                        ],
                     ]),
                     keyDelaySecFor: () => keyDelaySeconds,
                 });

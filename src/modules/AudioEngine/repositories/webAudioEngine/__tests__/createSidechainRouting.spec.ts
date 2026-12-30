@@ -303,13 +303,16 @@ describe('createSidechainRouting', () => {
                 targetTrackId: 'dst',
                 targetDeviceId: 'sc',
             });
-            if (failure === 'resolver') {
-                expect(gains).toHaveLength(1);
-                expect(delays).toHaveLength(1);
-            } else {
-                expect(sourceTap.disconnect).toHaveBeenCalledWith(delays[1]);
-                expect(delays[1]?.disconnect).toHaveBeenCalledTimes(1);
-                expect(gains[1]?.disconnect).toHaveBeenCalledTimes(1);
+
+            const attemptedEdges = failure === 'resolver' ? 0 : 1;
+            expect(gains).toHaveLength(1 + attemptedEdges);
+            expect(delays).toHaveLength(1 + attemptedEdges);
+            expect(sourceTap.disconnect.mock.calls).toEqual(delays.map((delay) => [delay]));
+            for (const delay of delays) {
+                expect(delay.disconnect).toHaveBeenCalledTimes(1);
+            }
+            for (const gain of gains) {
+                expect(gain.disconnect).toHaveBeenCalledTimes(1);
             }
 
             routing.reconnectTrack('dst', target.strip);

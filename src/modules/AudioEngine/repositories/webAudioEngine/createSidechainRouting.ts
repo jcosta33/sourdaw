@@ -123,9 +123,7 @@ type SidechainState = {
 };
 
 type RouteEndpoint =
-    | { state: 'pending' }
-    | { state: 'unsupported' }
-    | { state: 'ready'; sourceNode: AudioNode; targetNode: AudioNode };
+    { state: 'pending' } | { state: 'unsupported' } | { state: 'ready'; sourceNode: AudioNode; targetNode: AudioNode };
 
 function resolveRouteEndpoint(state: SidechainState, route: SidechainRoute): RouteEndpoint {
     const sourceStrip = state.readTrackStrip(route.sourceTrackId);
