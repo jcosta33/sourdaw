@@ -200,8 +200,8 @@ fn encodes_the_canonical_multi_document_bundle_to_the_same_records_typescript_wr
     // the multiset of raw record bytes. Comparing only the total length would be
     // blind: it cannot tell a duplicated record from a dropped one of the same
     // size. Comparing the records themselves can.
-    let (our_header, mut ours) = split_records(&encode_sdaw(&canonical_multi()))
-        .expect("our own output walks as records");
+    let (our_header, mut ours) =
+        split_records(&encode_sdaw(&canonical_multi())).expect("our own output walks as records");
     let (their_header, mut theirs) = split_records(&read_fixture("ts-written-multi.sdaw"))
         .expect("the fixture walks as records");
 
