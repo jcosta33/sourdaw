@@ -5,12 +5,10 @@ export const REVIEWER_BOT_NODE_ID = 'BOT_kgDOEv74EA';
 export const ORCHESTRATOR_USER_NODE_ID = 'MDQ6VXNlcjg5NzgyNzA=';
 
 /**
- * The author bot's git commit identity, as `lane:open` stamps it into lane worktrees. GitHub
- * attributes `users.noreply.github.com` commits by the numeric database id before the `+`, so a
- * login rename keeps every commit attributed to this App while only the display name drifts until
- * this constant is updated — verified against squash commits on `origin/main` authored by both the
- * current slug and the pre-rename slug `jcosta33-author[bot]`, which share database id 318698904.
- * `lane:open` runs offline by design, so the login here is a constant, not an API read.
+ * GitHub attributes `users.noreply.github.com` commits by the numeric database id before the `+`, so
+ * a login rename keeps every commit attributed to this App while only the display name drifts until
+ * the login is updated. The commit identity is fixed rather than read from the API so it is
+ * available without network access.
  */
 export const AUTHOR_BOT_DATABASE_ID = 318698904;
 export const AUTHOR_BOT_COMMIT_LOGIN = 'hplovecraft208';
@@ -37,11 +35,7 @@ export function isAuthorBotNodeId(nodeId: string | undefined | null): boolean {
     return nodeId === AUTHOR_BOT_NODE_ID;
 }
 export const REQUIRED_REPOSITORY = 'jcosta33/sourdaw';
-/**
- * The one branch a pull request may target. `lane:publish` opens every pull request against it and
- * `deliver` merges into nothing else, so a base that is not this branch is a retarget the delivery
- * scripts did not make.
- */
+/** The branch delivery merges into and the base for a standalone pull request. */
 export const REQUIRED_BASE_BRANCH = 'main';
 export const GITHUB_HTTPS_REMOTE = `https://github.com/${REQUIRED_REPOSITORY}.git`;
 export function githubAuthenticatedRemote(token: string): string {
@@ -94,9 +88,9 @@ export const PUBLISH_AUTHOR_WORKFLOW_MINT_PERMISSIONS = {
 
 /**
  * Delivery merges through the author App, and GitHub refuses an API merge whose committed diff
- * touches `.github/workflows/` unless the merging token carries workflows write (first proven on
- * #5136). Delivery keeps its own set so only a merge whose diff classifies as workflow-scoped
- * mints it, and no publish-scoped issues write rides along.
+ * touches a workflow definition unless the merging token carries workflows write. Delivery keeps
+ * its own set so only a merge whose diff classifies as workflow-scoped mints it, and no
+ * publish-scoped issues write rides along.
  */
 export const DELIVER_AUTHOR_WORKFLOW_MINT_PERMISSIONS = {
     ...AUTHOR_MINT_PERMISSIONS,
