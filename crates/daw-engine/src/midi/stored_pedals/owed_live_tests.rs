@@ -1,5 +1,5 @@
-use super::*;
 use super::test_support::*;
+use super::*;
 
 /// The wheel is wherever the last bend the instrument received left it,
 /// so the position owed is the latest one refused.

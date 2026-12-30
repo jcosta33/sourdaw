@@ -1,5 +1,5 @@
-use super::*;
 use super::test_support::*;
+use super::*;
 
 /// All Notes Off ends the claim an edge reads, but the instrument keeps
 /// the pedal down, so a lift refused after it is still owed.

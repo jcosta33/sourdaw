@@ -1,5 +1,5 @@
-use super::*;
 use super::test_support::*;
+use super::*;
 
 /// The player's lift was queued and a bypass discarded it: the lift never
 /// arrived, but the player let go, so the claim ends and a stored press

@@ -42,14 +42,14 @@ use crate::midi::channel_message_shedding::is_held_event;
 use crate::midi_fx::MidiEventBuffer;
 use crate::plugin_slot::{MidiChannelMessage, MidiNoteEvent};
 
+mod delivery;
 mod live_controls;
 mod live_input;
-mod delivery;
 mod payments;
 mod release;
 
-pub use release::{LiveHolds, WheelRelease};
 pub(crate) use release::centred_bend;
+pub use release::{LiveHolds, WheelRelease};
 
 /// The damper (sustain) pedal.
 const CC_SUSTAIN: u8 = 64;

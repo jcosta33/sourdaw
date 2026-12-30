@@ -1,5 +1,5 @@
-use super::*;
 use super::test_support::*;
+use super::*;
 
 #[test]
 fn a_stop_lifts_exactly_the_pedals_stored_playback_holds_down() {

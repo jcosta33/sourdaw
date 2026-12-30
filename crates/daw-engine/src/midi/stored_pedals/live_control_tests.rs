@@ -1,5 +1,5 @@
-use super::*;
 use super::test_support::*;
+use super::*;
 
 #[test]
 fn clearing_superseded_queued_lift_keeps_live_claim_on_empty_confirm() {

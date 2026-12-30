@@ -1,5 +1,5 @@
-use super::*;
 use super::test_support::*;
+use super::*;
 
 /// A stored press is down, the player lifts, presses again and sends All
 /// Notes Off. Their lift reached the instrument, whether delivered at once

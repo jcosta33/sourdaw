@@ -1,5 +1,5 @@
-use super::*;
 use super::test_support::*;
+use super::*;
 
 /// Reset All Controllers ends the player's claim on its own channel and
 /// no other.
@@ -241,11 +241,7 @@ fn a_press_of_the_same_pedal_on_another_channel_is_not_the_players_press() {
 fn a_press_of_another_pedal_on_the_same_channel_is_not_the_players_press() {
     for other_pedal in [66, 67] {
         assert_eq!(
-            lifts_paid_with_the_players_press_shed_from_a_queue_of(&[control(
-                0,
-                other_pedal,
-                127
-            )]),
+            lifts_paid_with_the_players_press_shed_from_a_queue_of(&[control(0, other_pedal, 127)]),
             sustain_lift_on_channel_0(),
             "pedal {other_pedal}"
         );
@@ -267,8 +263,7 @@ fn a_held_half_press_of_the_pedal_is_not_the_players_press() {
 #[test]
 fn a_queued_press_of_the_pedal_on_its_channel_is_the_players_press() {
     assert!(
-        lifts_paid_with_the_players_press_shed_from_a_queue_of(&[control(0, 64, 127)])
-            .is_empty()
+        lifts_paid_with_the_players_press_shed_from_a_queue_of(&[control(0, 64, 127)]).is_empty()
     );
 }
 
