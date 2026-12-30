@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { trackStore } from '#/modules/Arrangement/stores';
 import { undoHistoryStore } from '#/modules/Command/stores';
-import { clearActionHistory, clearUndoHistory, redo, revertAction } from '#/modules/Command/useCases';
+import { clearActionHistory, clearUndoHistory, redo, revertAction, undo } from '#/modules/Command/useCases';
 import { actionHistoryStore } from '#/modules/CrdtDocument/stores';
 import { createCrdtDoc } from '#/modules/CrdtDocument/useCases';
 
@@ -46,6 +46,12 @@ async function revertHistoryRow(index: number): Promise<void> {
         ({ status } = await revertAction(row.id));
     });
     expect(status).toBe('executed');
+}
+
+/** The reply keeps its report, and the line follows it. */
+function expectLineAfterReport(line: HTMLElement): void {
+    const report = screen.getByText(/Executed:/);
+    expect(report.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 }
 
 describe('chat change line after the change is applied', () => {
@@ -136,6 +142,7 @@ describe('chat change line after the change is applied', () => {
     it('takes the line off when the runs are cleared', async () => {
         await applyInChat([turnDownKeys]);
         render(<ThreadHarness />);
+        expect(screen.getByRole('group', { name: 'Change applied' })).toBeInTheDocument();
 
         act(() => agentRunLifecycle.clear());
 
@@ -145,6 +152,7 @@ describe('chat change line after the change is applied', () => {
     it('takes the line off when the open project changes identity', async () => {
         await applyInChat([turnDownKeys]);
         render(<ThreadHarness />);
+        expect(screen.getByRole('group', { name: 'Change applied' })).toBeInTheDocument();
 
         await act(async () => {
             createCrdtDoc('another-document');
@@ -154,61 +162,122 @@ describe('chat change line after the change is applied', () => {
         await waitFor(() => expect(screen.queryByRole('group', { name: /^Change/ })).not.toBeInTheDocument());
     });
 
-    it('says a change reverted from its history row is reverted, and offers no Undo', async () => {
+    it('says a row revert changed the request from the history, with the report and no Undo', async () => {
         await applyInChat([turnDownKeys]);
         render(<ThreadHarness />);
 
         await revertHistoryRow(-1);
 
-        const line = await screen.findByRole('group', { name: 'Change reverted' });
-        expect(within(line).getByText('Reverted in the action history.')).toBeInTheDocument();
-        expect(within(line).queryByText('Applied')).not.toBeInTheDocument();
+        const line = await screen.findByRole('group', { name: 'Change altered from history' });
+        expect(within(line).getByText('Changed from the action history.')).toBeInTheDocument();
+        expect(screen.queryByText('Applied')).not.toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /^Undo/ })).not.toBeInTheDocument();
-        expect(screen.queryByText(/Executed:/)).not.toBeInTheDocument();
+        expectLineAfterReport(line);
         expect(readTrack('track-keys')?.gain).toBe(1);
+    });
 
-        act(() => clearUndoHistory());
+    it('claims neither applied nor undone once an ordinary undo brings a reverted change back', async () => {
+        await applyInChat([turnDownKeys]);
+        render(<ThreadHarness />);
+        await revertHistoryRow(-1);
 
-        expect(await screen.findByRole('group', { name: 'Change no longer listed' })).toBeInTheDocument();
+        await act(async () => {
+            await undo();
+        });
+
+        expect(readTrack('track-keys')?.gain).toBeCloseTo(10 ** (-4.2 / 20));
+        const line = screen.getByRole('group', { name: 'Change altered from history' });
+        expect(screen.queryByText('Applied')).not.toBeInTheDocument();
+        expect(screen.queryByText(/Undone/)).not.toBeInTheDocument();
+        expectLineAfterReport(line);
+
+        await act(async () => {
+            await undo();
+        });
+
+        expect(await screen.findByRole('group', { name: 'Change undone' })).toBeInTheDocument();
+    });
+
+    it('says the same once any row of a request was reverted', async () => {
+        await applyInChat([turnDownKeys, muteBass]);
+        render(<ThreadHarness />);
+
+        await revertHistoryRow(-1);
+
+        const line = await screen.findByRole('group', { name: 'Change altered from history' });
+        expect(within(line).getByText('Changed from the action history.')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /^Undo/ })).not.toBeInTheDocument();
+        expect(readTrack('track-bass')?.muted).toBe(false);
     });
 
     it('does not call a reverted change applied once the action history is cleared', async () => {
         await applyInChat([turnDownKeys]);
         render(<ThreadHarness />);
         await revertHistoryRow(-1);
-        await screen.findByRole('group', { name: 'Change reverted' });
+        await screen.findByRole('group', { name: 'Change altered from history' });
 
         act(() => clearActionHistory());
 
         const line = await screen.findByRole('group', { name: 'Change no longer listed' });
-        expect(within(line).getByText('No longer in the history.')).toBeInTheDocument();
+        expect(within(line).getByText('Can no longer be undone here.')).toBeInTheDocument();
         expect(screen.queryByText('Applied')).not.toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /^Undo/ })).not.toBeInTheDocument();
-        expect(screen.getByText(/Executed:/)).toBeInTheDocument();
+        expectLineAfterReport(line);
     });
 
-    it('says a request is partly reverted while some of its changes still stand', async () => {
+    it('cannot call a request applied once some of its history rows are gone', async () => {
         await applyInChat([turnDownKeys, muteBass]);
         render(<ThreadHarness />);
 
-        await revertHistoryRow(-1);
+        act(() => {
+            const rows = actionHistoryStore.value?.entries ?? [];
+            actionHistoryStore.set({ entries: rows.slice(1) });
+        });
 
-        const line = await screen.findByRole('group', { name: 'Change partly reverted' });
-        expect(within(line).getByText('Partly reverted in the action history.')).toBeInTheDocument();
+        const line = await screen.findByRole('group', { name: 'Change no longer listed' });
+        expect(screen.queryByText('Applied')).not.toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /^Undo/ })).not.toBeInTheDocument();
-        expect(readTrack('track-bass')?.muted).toBe(false);
+        expectLineAfterReport(line);
     });
 
-    it('keeps the report, then says the history no longer lists the change', async () => {
+    it('keeps the report once the undo history lists fewer changes than the request made', async () => {
+        await applyInChat([turnDownKeys, muteBass]);
+        render(<ThreadHarness />);
+        expect(screen.queryByText(/Executed:/)).not.toBeInTheDocument();
+
+        act(() => {
+            const past = undoHistoryStore.value?.past ?? [];
+            undoHistoryStore.set({ past: past.slice(1), future: [] });
+        });
+
+        expect(await screen.findByText(/Executed:/)).toBeInTheDocument();
+        const line = screen.getByRole('group', { name: 'Change applied' });
+        expect(within(line).getByTitle('Bass, Muted')).toBeInTheDocument();
+    });
+
+    it('keeps the report, then says the change can no longer be undone here', async () => {
         await applyInChat([turnDownKeys]);
         render(<ThreadHarness />);
 
         act(() => clearUndoHistory());
 
         const line = await screen.findByRole('group', { name: 'Change no longer listed' });
-        expect(within(line).getByText('No longer in the history.')).toBeInTheDocument();
-        const report = screen.getByText(/Executed:/);
-        expect(report.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(within(line).getByText('Can no longer be undone here.')).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /^Undo/ })).not.toBeInTheDocument();
+        expectLineAfterReport(line);
+    });
+
+    it.each<[string, string, () => Promise<void>]>([
+        ['the undo history drops it', 'Change no longer listed', async () => act(() => clearUndoHistory())],
+        ['its history row is reverted', 'Change altered from history', () => revertHistoryRow(-1)],
+    ])('keeps the focus the Undo key held on the line when %s', async (_cause, name, makeChange) => {
+        await applyInChat([turnDownKeys]);
+        render(<ThreadHarness />);
+        screen.getByRole('button', { name: 'Undo Keys, Volume −4.2 dB' }).focus();
+
+        await makeChange();
+
+        const line = await screen.findByRole('group', { name });
+        expect(document.activeElement).toBe(line);
     });
 });

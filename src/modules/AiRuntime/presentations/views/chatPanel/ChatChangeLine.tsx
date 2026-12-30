@@ -13,16 +13,14 @@ type ChangeText = AppliedLine['summary'];
 const LINE_NAMES = {
     applied: 'Change applied',
     undone: 'Change undone',
-    reverted: 'Change reverted',
-    'partly-reverted': 'Change partly reverted',
+    altered: 'Change altered from history',
     unlisted: 'Change no longer listed',
 } satisfies Record<ChangeLine['state'], string>;
 
-/** What a change that no longer stands whole says in place of its Undo. */
-const SETTLED_WORDS = {
-    undone: 'Undone, your song is as it was',
-    reverted: 'Reverted in the action history.',
-    'partly-reverted': 'Partly reverted in the action history.',
+/** What a line says when it can claim neither that the change is in the song nor that it is not. */
+const FOOTNOTES = {
+    altered: 'Changed from the action history.',
+    unlisted: 'Can no longer be undone here.',
 } satisfies Partial<Record<ChangeLine['state'], string>>;
 
 const LINE_FOCUS_CLASS_NAME =
@@ -135,18 +133,18 @@ function ChangeState({ line }: { line: ChangeLine }): ReactElement {
     if (line.state === 'applied') {
         return <AppliedChange line={line} />;
     }
-    if (line.state === 'unlisted') {
-        return <p className="mt-[3px] text-text-tertiary">No longer in the history.</p>;
+    if (line.state === 'undone') {
+        return (
+            <p className="mt-[3px] flex items-center gap-[7px] text-text-tertiary">
+                <span
+                    aria-hidden="true"
+                    className="size-[7px] shrink-0 rounded-full border border-(--color-choice-idle)"
+                />
+                Undone, your song is as it was
+            </p>
+        );
     }
-    return (
-        <p className="mt-[3px] flex items-center gap-[7px] text-text-tertiary">
-            <span
-                aria-hidden="true"
-                className="size-[7px] shrink-0 rounded-full border border-(--color-choice-idle)"
-            />
-            {SETTLED_WORDS[line.state]}
-        </p>
-    );
+    return <p className="mt-[3px] text-text-tertiary">{FOOTNOTES[line.state]}</p>;
 }
 
 export function ChatChangeLine({ line }: { line: ChangeLine }): ReactElement {

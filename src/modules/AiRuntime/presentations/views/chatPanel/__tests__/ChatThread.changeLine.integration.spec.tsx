@@ -164,14 +164,26 @@ describe('chat change line', () => {
         expect(screen.getByText(/Executed:/)).toBeInTheDocument();
     });
 
+    it('keeps the report when only some of the changes state a value', async () => {
+        await applyInChat([
+            turnDownKeys,
+            { type: 'setTrackColor', payload: { trackId: 'track-bass', color: '#ff5500' } },
+        ]);
+        render(<ThreadHarness />);
+
+        expect(screen.getByText('2 changes')).toBeInTheDocument();
+        expect(screen.getByText(/Executed:/)).toBeInTheDocument();
+    });
+
     it('keeps a warning under the line and does not mark the reply Failed', async () => {
         failGainFollowUp();
         const message = await applyInChat([turnDownKeys]);
         render(<ThreadHarness />);
 
         expect(message?.error).toContain('Meter follow-up unavailable');
-        expect(screen.getByRole('group', { name: 'Change applied' })).toBeInTheDocument();
-        expect(screen.getByText(/Meter follow-up unavailable/)).toBeInTheDocument();
+        const line = screen.getByRole('group', { name: 'Change applied' });
+        const warning = screen.getByText(/Meter follow-up unavailable/);
+        expect(line.compareDocumentPosition(warning) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
         expect(screen.queryByText('Failed')).not.toBeInTheDocument();
     });
 
@@ -179,8 +191,9 @@ describe('chat change line', () => {
         await applyInChat([turnDownKeys], 'The chord track was left as it was.');
         render(<ThreadHarness />);
 
-        expect(screen.getByRole('group', { name: 'Change applied' })).toBeInTheDocument();
-        expect(screen.getByText('The chord track was left as it was.')).toBeInTheDocument();
+        const line = screen.getByRole('group', { name: 'Change applied' });
+        const notice = screen.getByText('The chord track was left as it was.');
+        expect(line.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
 
     it('draws no line for a reply that only drove the transport', async () => {

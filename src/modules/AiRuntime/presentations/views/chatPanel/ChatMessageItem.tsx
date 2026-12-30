@@ -56,9 +56,14 @@ function ChatMessageContent({ msg }: { msg: ChatMessage }): ReactElement {
     return <span className="whitespace-pre-wrap break-words">{msg.content}</span>;
 }
 
+/** A line that can claim neither applied nor undone is a footnote: the reply keeps its report and leads. */
+function isFootnote(change: ChangeLine | undefined): boolean {
+    return change?.state === 'altered' || change?.state === 'unlisted';
+}
+
 /** The line stands in for a plain apply report only while nothing the report says would be lost. */
 function isSaidByChangeLine(msg: ChatMessage, change: ChangeLine | undefined): boolean {
-    if (change === undefined || change.state === 'unlisted') {
+    if (change === undefined || isFootnote(change)) {
         return false;
     }
     if (change.state === 'applied' && !change.saysReport) {
@@ -97,9 +102,9 @@ export function ChatMessageItem({
     const { msg } = props;
     const textClassName = msg.role === 'user' ? REQUEST_CLASS_NAME : ANSWER_CLASS_NAME;
     const separationClassName = followsAnswer ? 'mt-2' : '';
-    const line = change === undefined ? null : <ChatChangeLine key="line" line={change} />;
+    const followsReply = isFootnote(change);
     const body = (
-        <div key="body" className={textClassName}>
+        <div className={textClassName}>
             <ChatMessageBody msg={msg} change={change} />
         </div>
     );
@@ -110,8 +115,10 @@ export function ChatMessageItem({
             {msg.reasoning ? (
                 <ReasoningBlock reasoning={msg.reasoning} isStreaming={msg.isStreaming && !msg.content} />
             ) : null}
-            {/* A change the history no longer lists is a footnote to what the reply said. */}
-            {change?.state === 'unlisted' ? [body, line] : [line, body]}
+            {/* The line keeps one slot and the reply moves around it, so a focus the line holds stays. */}
+            {followsReply ? body : null}
+            {change === undefined ? null : <ChatChangeLine line={change} />}
+            {followsReply ? null : body}
             <div className="text-xs leading-relaxed text-foreground">
                 <ChatMessageActions {...props} />
             </div>

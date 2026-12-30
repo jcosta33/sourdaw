@@ -48,11 +48,37 @@ describe('describeCommittedChange', () => {
         });
     });
 
-    it.each([
-        ['an array of ids', 'Render Chorus (section-4c1d)'],
-        ['an object nested in an array', 'Render Chorus (job-9e2b)'],
-    ])('drops an id the payload holds in %s', (_place, label) => {
-        expect(describeCommittedChange(historyEntry(label, renderChorus), []).detail).toBe('Render Chorus');
+    it('drops an id the payload holds in an array of ids', () => {
+        const entry = historyEntry('Render Chorus (section-7a90)', {
+            type: 'renderProjectSections',
+            payload: { sectionIds: ['section-7a90'] },
+        });
+
+        expect(describeCommittedChange(entry, []).detail).toBe('Render Chorus');
+    });
+
+    it('drops an id the payload holds in an object nested in an array', () => {
+        const entry = historyEntry('Render Chorus (job-9e2b)', renderChorus);
+
+        expect(describeCommittedChange(entry, []).detail).toBe('Render Chorus');
+    });
+
+    it.each<[string, string, AppAction]>([
+        [
+            'paramId',
+            'Set threshold to -18 dB',
+            { type: 'setDeviceParameter', payload: { deviceId: 'device-5d20', paramId: 'threshold', value: -18 } },
+        ],
+        [
+            'parameterId',
+            'Add cutoff automation',
+            {
+                type: 'addAutomationLane',
+                payload: { trackId: 'track-5d20', parameterId: 'cutoff', parameterName: 'Cutoff' },
+            },
+        ],
+    ])('keeps the words of a parameter the payload names as %s', (_key, label, action) => {
+        expect(describeCommittedChange(historyEntry(label, action), []).detail).toBe(label);
     });
 
     it('describes the action when the id is part of the label itself', () => {

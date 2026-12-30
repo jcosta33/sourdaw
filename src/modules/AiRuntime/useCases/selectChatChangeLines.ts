@@ -33,8 +33,8 @@ type ChatChangeLine =
           saysReport: boolean;
       }
     | { state: 'undone' }
-    | { state: 'reverted' }
-    | { state: 'partly-reverted' }
+    /** A row of the change was reverted from the action history. */
+    | { state: 'altered' }
     | { state: 'unlisted' };
 
 function readLine(commit: Commit, sources: ThreadContextSources, input: SelectChatChangeLinesInput): ChatChangeLine {
@@ -49,15 +49,14 @@ function readLine(commit: Commit, sources: ThreadContextSources, input: SelectCh
     const groupId = receipt?.revertGroupId ?? null;
     const entries = input.history.past.filter((entry) => entry.groupId === groupId);
 
-    // A change reverted from its history row stays in the undo history and only the row says so.
-    // With a row cleared or capped away, the line cannot tell whether the change still stands.
+    // Only a change's history rows say one was reverted from there, and they keep saying it after that
+    // revert is itself undone. With a row reverted or gone, the line cannot tell whether the change stands.
     const rows = input.actionHistory.filter((row) => row.groupId === groupId);
     if (rows.length < entries.length) {
         return { state: 'unlisted' };
     }
-    const revertedCount = rows.filter((row) => row.reverted).length;
-    if (revertedCount > 0) {
-        return { state: revertedCount < entries.length ? 'partly-reverted' : 'reverted' };
+    if (rows.some((row) => row.reverted)) {
+        return { state: 'altered' };
     }
 
     const changes = entries.map((entry) => ({ id: entry.id, text: describeCommittedChange(entry, input.tracks) }));
