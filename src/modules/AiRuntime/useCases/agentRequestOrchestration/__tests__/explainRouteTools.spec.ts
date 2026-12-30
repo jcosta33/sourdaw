@@ -353,17 +353,19 @@ describe('Explain reaches the shared answer kernel', () => {
                 'In the desktop app, open Command Palette and choose Export Audio. For a stereo project mix, select Mixdown (Whole loaf), set Output channels to Stereo, and choose WAV.';
             expect(systemPrompt?.includes(guidance)).toBe(mode === 'explain');
 
-            if (mode === 'explain') {
-                const tools: readonly ToolSchema[] = boundary.cloud.mock.calls[0]?.[2];
-                expect(tools.map((tool) => tool.function.name).sort()).toEqual([
-                    'agent.command-index.search',
-                    'analysis.measure',
-                    'answer.respond',
-                    'command.batch.decline',
-                    'project.query',
-                    'recipe.discover',
-                ]);
-            }
+            const tools: readonly ToolSchema[] = boundary.cloud.mock.calls[0]?.[2];
+            const expectedTools =
+                mode === 'explain'
+                    ? [
+                          'agent.command-index.search',
+                          'analysis.measure',
+                          'answer.respond',
+                          'command.batch.decline',
+                          'project.query',
+                          'recipe.discover',
+                      ]
+                    : expect.arrayContaining(['command.batch.propose']);
+            expect(tools.map((tool) => tool.function.name).sort()).toEqual(expectedTools);
         }
     );
 
