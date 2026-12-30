@@ -74,6 +74,9 @@ function routeHasLaterRemoval(route: SidechainRouteSnapshot, context: HandlerVal
             if (action.type === 'removeTrack') {
                 return action.payload.trackId === route.sourceTrackId || action.payload.trackId === route.targetTrackId;
             }
+            if (action.type === 'removeDevice') {
+                return action.payload.deviceId === route.targetDeviceId;
+            }
             if (action.type !== 'removeSidechainRoute') {
                 return false;
             }
