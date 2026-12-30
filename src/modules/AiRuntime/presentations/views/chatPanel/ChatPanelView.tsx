@@ -1,6 +1,6 @@
 import { type CSSProperties, type ReactElement, type ReactNode } from 'react';
 
-import { Stack } from '#/components/layout';
+import { DawPanelSurface } from '#/components/daw/DawPanelSurface';
 
 import { AGENT_EXECUTION_MODES } from '../../../models/AgentExecutionMode';
 import { type ChatState } from '../../../models/Chat';
@@ -46,17 +46,14 @@ export function ChatPanelView({
     isCheckingLlmAvailability,
 }: ChatPanelViewProps): ReactElement {
     return (
-        <Stack
-            className="contain-strict bg-surface-raised border-l border-border/50 overflow-hidden shadow-2xl relative select-none"
+        <DawPanelSurface
+            as="aside"
+            tone="dock"
+            aria-label="Agent"
+            className="contain-strict overflow-hidden relative select-none"
             style={style}
         >
-            {/* Header */}
-            <ChatPanelHeader
-                isGenerating={chatState.isGenerating}
-                llmAvailable={llmAvailable}
-                isCheckingLlmAvailability={isCheckingLlmAvailability}
-                routeBadge={routeBadge}
-            />
+            <ChatPanelHeader isGenerating={chatState.isGenerating} />
             <AgentRunDecisionControls
                 decisions={decisionRuns}
                 statusMessage={controller.decisionStatusMessage}
@@ -67,7 +64,7 @@ export function ChatPanelView({
                 output for screen-reader users during the long (30–90s) planning
                 pass; aria-busy signals that generation is in progress. */}
             <div
-                className="flex-1 overflow-y-auto overflow-x-hidden p-4 select-text"
+                className="flex-1 overflow-y-auto overflow-x-hidden px-3 pt-3 select-text"
                 role="log"
                 aria-live="polite"
                 aria-relevant="additions text"
@@ -102,7 +99,10 @@ export function ChatPanelView({
                 onToggleReasoning={toggleReasoning}
                 onSend={controller.handleSend}
                 onStop={stopGenerating}
+                llmAvailable={llmAvailable}
+                isCheckingLlmAvailability={isCheckingLlmAvailability}
+                routeBadge={routeBadge}
             />
-        </Stack>
+        </DawPanelSurface>
     );
 }
