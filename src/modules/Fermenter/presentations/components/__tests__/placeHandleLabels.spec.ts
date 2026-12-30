@@ -191,11 +191,12 @@ function labelFaults(dots: readonly Point[], names: readonly Rect[], box: typeof
 
 function eqFaults(settings: EqSettings, box: typeof BOX): string[] {
     const { dots, curve, names } = eqPlot(settings, box);
-    const crossed = names.flatMap((name, at) =>
-        !name.onLine && curveEnters(curve, name)
-            ? [`${BANDS[at] ?? BANDS[0]} is crossed by the curve with no patch`]
-            : []
-    );
+    const crossed = names.flatMap((name, at) => {
+        if (!name.onLine && curveEnters(curve, name)) {
+            return [`${BANDS[at] ?? BANDS[0]} is crossed by the curve with no patch`];
+        }
+        return [];
+    });
 
     return [...labelFaults(dots, names, box), ...crossed];
 }

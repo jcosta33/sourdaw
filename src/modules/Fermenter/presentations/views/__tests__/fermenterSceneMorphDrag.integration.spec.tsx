@@ -233,8 +233,8 @@ describe('Fermenter scene morph drag', () => {
         const schedule = vi.spyOn(fermenterPatchBatcher, 'schedule');
         const { pad } = await dragToCorner();
         const reached = cloneFermenterPatch(getFermenterState(DEVICE).patch);
-        const names = Array.from(pad.querySelectorAll('[data-scene-corner]')).map((corner) =>
-            corner.getAttribute('data-scene-corner') ?? ''
+        const names = Array.from(pad.querySelectorAll('[data-scene-corner]')).map(
+            (corner) => corner.getAttribute('data-scene-corner') ?? ''
         );
         const [topLeft = '', topRight = '', bottomLeft = '', bottomRight = ''] = names;
         const shares = `${topLeft} 0%, ${topRight} 100%, ${bottomLeft} 0%, ${bottomRight} 0%`;
