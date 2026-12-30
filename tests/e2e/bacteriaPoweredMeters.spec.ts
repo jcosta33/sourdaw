@@ -36,7 +36,7 @@ async function importToneOnAudioTrack(page: Page): Promise<void> {
     await row.click({ button: 'right' });
     const chooser = page.waitForEvent('filechooser');
     await page.getByRole('menuitem', { name: /Import Audio/i }).click();
-    await (await chooser).setFiles({ name: 'bacteria-tone.wav', mimeType: 'audio/wav', buffer: buildSineWav(8) });
+    await (await chooser).setFiles({ name: 'bacteria-tone.wav', mimeType: 'audio/wav', buffer: buildSineWav(20) });
     await row.click();
 }
 
