@@ -365,9 +365,8 @@ fn a_release_whose_hop_never_lands_hands_the_value_back_undropped() {
     }
     let dropped_on = Arc::new(Mutex::new(Vec::new()));
 
-    let (value, reason) =
-        release_on_ui_thread(&Refusing, DropRecorder(Arc::clone(&dropped_on)))
-            .expect_err("a refused hop cannot have released anything");
+    let (value, reason) = release_on_ui_thread(&Refusing, DropRecorder(Arc::clone(&dropped_on)))
+        .expect_err("a refused hop cannot have released anything");
 
     assert_eq!(
         reason,
