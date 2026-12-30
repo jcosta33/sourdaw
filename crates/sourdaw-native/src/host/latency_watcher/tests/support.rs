@@ -36,8 +36,7 @@ pub(super) fn sweep_fixture(
     use daw_plugin_host::ClapWrapper;
     use std::collections::HashMap;
 
-    let mut wrapper =
-        ClapWrapper::new_engine_owned_command_fixture("Sweep Fixture", vec![], false);
+    let mut wrapper = ClapWrapper::new_engine_owned_command_fixture("Sweep Fixture", vec![], false);
     wrapper.set_engine_owned_command_fixture_latency_samples(staged_latency);
     if flagged {
         // The flag the [thread-safe] callback leaves, without the
