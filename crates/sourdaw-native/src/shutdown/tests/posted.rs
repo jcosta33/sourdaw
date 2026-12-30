@@ -50,8 +50,7 @@ impl PluginWindowHost for PostedShellHost {
         _label: &str,
         _title: &str,
         _instance_id: &str,
-    ) -> Result<Box<dyn PluginEditorWindow>, crate::host::plugin_window::PluginWindowError>
-    {
+    ) -> Result<Box<dyn PluginEditorWindow>, crate::host::plugin_window::PluginWindowError> {
         Err("test host creates no windows".to_string().into())
     }
 
@@ -89,9 +88,7 @@ fn posted_shell() -> PostedShell {
 
 /// A retired runtime, held by nothing but the retirement vec, that records
 /// the thread its teardown ran on.
-fn retire_runtime_recording_teardown_thread(
-    state: &AppState,
-) -> Arc<Mutex<Vec<thread::ThreadId>>> {
+fn retire_runtime_recording_teardown_thread(state: &AppState) -> Arc<Mutex<Vec<thread::ThreadId>>> {
     let torn_down_on = Arc::new(Mutex::new(Vec::new()));
     let log = Arc::clone(&torn_down_on);
     let mut wrapper = daw_plugin_host::ClapWrapper::new_engine_owned_command_fixture(

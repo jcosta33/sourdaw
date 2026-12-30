@@ -121,8 +121,7 @@ impl PluginWindowHost for ReattachingHost {
         _label: &str,
         _title: &str,
         _instance_id: &str,
-    ) -> Result<Box<dyn PluginEditorWindow>, crate::host::plugin_window::PluginWindowError>
-    {
+    ) -> Result<Box<dyn PluginEditorWindow>, crate::host::plugin_window::PluginWindowError> {
         Err("test host creates no windows".to_string().into())
     }
 

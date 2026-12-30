@@ -84,10 +84,7 @@ fn placement(frames: u64) -> ClipPlacement {
         length_frames: frames,
     }
 }
-fn admit(
-    files: &Files,
-    frames: u64,
-) -> Result<(Box<TimelineClip>, SavedPcmSource), SavedPcmError> {
+fn admit(files: &Files, frames: u64) -> Result<(Box<TimelineClip>, SavedPcmSource), SavedPcmError> {
     SavedPcmSource::admit(
         SavedPcmGeneration {
             channels: handles(files),

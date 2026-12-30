@@ -42,8 +42,7 @@ fn the_cascade_releases_the_open_midi_input() {
         .create_virtual("sourdaw-cascade-open-input")
         .expect("virtual source port");
 
-    let midi_in =
-        midir::MidiInput::new("sourdaw-shutdown-fixture-input").expect("test MidiInput");
+    let midi_in = midir::MidiInput::new("sourdaw-shutdown-fixture-input").expect("test MidiInput");
     let port = midi_in
         .ports()
         .into_iter()
