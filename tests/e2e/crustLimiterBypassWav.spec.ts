@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { env } from 'node:process';
 
-import { type Page } from '@playwright/test';
+import { type Locator, type Page } from '@playwright/test';
 
 import { isBuiltE2eShardRun } from '../../scripts/e2eServerIdentity';
 import { readWav, writeWav } from '../../scripts/listening/readWav';
@@ -118,6 +118,24 @@ async function importSource(page: Page, channels: Float32Array[]): Promise<void>
         .toEqual({ clips: 1, start: 0, frames: SAMPLE_RATE, channels: 2 });
 }
 
+/** Oversampling takes a choice only while the saturator is on and mixed in, so this leaves it off again after. */
+async function chooseOversamplingOff(controls: Locator): Promise<void> {
+    const saturation = controls.getByRole('button', { name: 'Saturation', exact: true });
+    await expect(saturation).toHaveAttribute('aria-pressed', 'false');
+    await saturation.click();
+    await expect(saturation).toHaveAttribute('aria-pressed', 'true');
+    const mix = controls.getByRole('slider', { name: 'Mix', exact: true });
+    await mix.press('ArrowUp');
+    await expect(mix).toHaveAttribute('aria-valuenow', '1');
+
+    const oversampling = controls.getByRole('group', { name: 'Oversampling', exact: true });
+    const off = oversampling.getByRole('button', { name: 'Off', exact: true });
+    await off.click();
+    await expect(off).toHaveAttribute('aria-pressed', 'true');
+    await saturation.click();
+    await expect(saturation).toHaveAttribute('aria-pressed', 'false');
+}
+
 async function prepareCrust(page: Page): Promise<string> {
     const toggle = page.getByTestId('toggle-inspector');
     if ((await toggle.getAttribute('aria-pressed')) !== 'true') {
@@ -181,15 +199,9 @@ async function prepareCrust(page: Page): Promise<string> {
     await expect(truePeak).toHaveAttribute('aria-pressed', 'true');
     await truePeak.click();
     await expect(truePeak).toHaveAttribute('aria-pressed', 'false');
-    await controls.getByRole('button', { name: 'OS off', exact: true }).click();
-    await expect(controls.getByRole('button', { name: 'OS off', exact: true })).toHaveAttribute('aria-pressed', 'true');
-    const section = controls.getByRole('combobox', { name: 'Crust section', exact: true });
-    await section.selectOption('Saturation');
-    await expect(controls.getByRole('switch', { name: 'Saturation', exact: true })).toHaveAttribute(
-        'aria-checked',
-        'false'
-    );
-    await section.selectOption('Dither');
+    await chooseOversamplingOff(controls);
+    const views = page.getByRole('tablist', { name: 'Crust sections', exact: true });
+    await views.getByRole('tab', { name: 'Routing', exact: true }).click();
     await controls.getByRole('combobox', { name: 'Dither mode', exact: true }).selectOption('off');
     await expect(controls.getByRole('combobox', { name: 'Dither mode', exact: true })).toHaveValue('off');
     await expect
