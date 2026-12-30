@@ -411,7 +411,7 @@ export class PreviewDecisionLedger {
             let insertion = index;
             while (insertion > 0) {
                 const previous = this.unrealizedOrder[insertion - 1];
-                if (previous === undefined || this.compareDecisions(decision, previous) >= 0) {
+                if (previous === undefined || !(this.compareDecisions(decision, previous) < 0)) {
                     break;
                 }
                 this.unrealizedOrder[insertion] = previous;
