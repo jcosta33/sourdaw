@@ -78,12 +78,13 @@ function forkActiveBranch(name: string, note: string): Promise<string> {
     return runBranchLineageTransition({
         affectedDocIds: [DOC_PREFIX_ROOT, sourceBackingDocId, branchDocId],
         from: state.activeBranchId,
+        preservesLivePlayback: true,
         previousState: state,
         to: branchId,
         apply: () => {
             const stateWithSourceSnapshot = saveActiveBranchSnapshot({ state, liveRoot: sourceDoc });
             automergeRepository.insertDoc(branchDocId, forkedDoc);
-            automergeRepository.replaceDoc(DOC_PREFIX_ROOT, cloneDoc(forkedDoc));
+            automergeRepository.replaceRootPreservingLivePlayback(cloneDoc(forkedDoc));
 
             const record: BranchRecord = {
                 branchId,

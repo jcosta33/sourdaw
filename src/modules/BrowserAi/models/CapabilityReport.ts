@@ -1,31 +1,20 @@
 /**
- * Browser capability report for AI features.
+ * Browser capability report for AI features, produced on first use and stored
+ * in localStorage so a real inference measurement is not repeated every boot.
  *
- * Produced by capability detection on feature first use.
- * Stored in localStorage so a real inference measurement is not repeated on
- * every boot.
- *
- * What the tier is derived from, and why
- * --------------------------------------
- * Every inference path in this module is an **offline render in a Worker** —
- * `renderKokoroTts` and `renderDiffSingerPhrase` both post a whole phrase to
- * `onnxInferenceWorker`, wait for the finished waveform, and write it to the
- * OPFS render cache. Nothing here runs per audio block and nothing here runs on
- * the audio thread, so the render-quantum budget (2.667 ms for 128 frames at
- * 48 kHz) is the wrong yardstick. The figure that decides whether these models
- * are usable is **throughput against real time**: how many seconds of audio a
- * render produces per second of wall clock.
- *
- * That is what `InferenceThroughput` carries, and it is the only thing
- * `WebGpuTier` is allowed to be derived from.
+ * Every inference path here is an offline render in a Worker, so the
+ * render-quantum budget is the wrong yardstick. The figure that decides whether
+ * these models are usable is throughput against real time: how many seconds of
+ * audio a render produces per second of wall clock. That is what
+ * `InferenceThroughput` carries, and it is the only thing `WebGpuTier` may be
+ * derived from.
  */
 
 import { type WebGpuProbeResult } from './WebGpuProbe';
 
 /**
  * `not-measured` is a first-class outcome, not a failure. A report that admits
- * it could not measure is worth more than a confident wrong one — the same
- * three-state contract `scripts/measureRenderDeadline.ts` uses.
+ * it could not measure is worth more than a confident wrong one.
  */
 export type WebGpuTier = 'webgpu-fast' | 'webgpu-slow' | 'unavailable' | 'not-measured';
 

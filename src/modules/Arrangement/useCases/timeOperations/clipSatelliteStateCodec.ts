@@ -154,10 +154,10 @@ function validateWarpState(value: unknown): WarpState | null | false {
         return false;
     }
     // `decodeStretchMode` is the same boundary the warp store sanitizes
-    // through: canonical ids pass unchanged, a pre-ADR 0024 id an older undo
-    // plan still carries maps onto its canonical mode, anything else refuses
-    // the state. Comparing against the live store only works because both
-    // sides land on the canonical vocabulary.
+    // through: canonical ids pass unchanged, a legacy id an older undo plan
+    // still carries maps onto its canonical mode, anything else refuses the
+    // state. Comparing against the live store only works because both sides
+    // land on the canonical vocabulary.
     const stretchMode = decodeStretchMode(properties.stretchMode);
     if (stretchMode === undefined) {
         return false;

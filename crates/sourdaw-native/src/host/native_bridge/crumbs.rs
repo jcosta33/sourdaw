@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 /// Crumbs plugin slot — adapts CrumbsEngine for the native audio thread.
 ///
-/// A committed take handed off by the engine in O(1) (ledger #568).
+/// A committed take handed off by the engine in O(1).
 pub struct PendingRecordingCommit {
     pub left: Vec<f32>,
     pub right: Vec<f32>,
@@ -477,19 +477,18 @@ impl CrumbsPluginSlot {
     /// On the strip chain that borrows this instance the slot is a
     /// `DeviceKind::Generator`: the chain hands it generator scratch it has
     /// already zeroed, renders it, then sums the result into the strip's own
-    /// buffer and carries that on through the rest of the chain
-    /// (`crates/daw-engine/src/timeline.rs:2954-2982`). Zeroing here would cost
-    /// that chain nothing, but the law is not about the caller: wherever the
-    /// slot is handed a buffer it did not get exclusively — a chain member
-    /// ordered ahead of it on a shared buffer — zeroing erases that member
-    /// outright, and `CrumbsEngine::process_block` sums rather than writes
-    /// precisely so this slot never has to know which case it is in.
+    /// buffer and carries that on through the rest of the chain. Zeroing here
+    /// would cost that chain nothing, but the law is not about the caller:
+    /// wherever the slot is handed a buffer it did not get exclusively — a
+    /// chain member ordered ahead of it on a shared buffer — zeroing erases
+    /// that member outright, and `CrumbsEngine::process_block` sums rather than
+    /// writes precisely so this slot never has to know which case it is in.
     ///
     /// The buffers carry no input audio either way. Record input reaches the
     /// engine only through [`NativePlugin::process_capture_input`], from the
     /// device's own capture tap; feeding render buffers to the recorder would
-    /// splice a device buffer of the mix into every take (PR #564 review), so
-    /// no path here touches the record input.
+    /// splice a device buffer of the mix into every take, so no path here
+    /// touches the record input.
     fn process_block_internal(
         &mut self,
         left: &mut [f32],

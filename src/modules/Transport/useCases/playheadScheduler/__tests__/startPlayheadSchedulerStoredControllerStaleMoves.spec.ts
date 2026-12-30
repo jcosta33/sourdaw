@@ -113,6 +113,7 @@ const audioContextStub = {
 };
 
 const grandBouleControls = {
+    ready: true,
     noteOn: vi.fn(),
     noteOff: vi.fn(),
     noteExpression: vi.fn(),
@@ -136,6 +137,7 @@ const grandBouleControls = {
 };
 
 const levainControls = {
+    ready: true,
     noteOn: vi.fn(),
     noteOff: vi.fn(),
     noteExpression: vi.fn(),
@@ -309,6 +311,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isBypassedNoteReceiver: actual.isBypassedNoteReceiver,
         resolveDrumKitBy: actual.resolveDrumKitBy,
         resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
+        resolveDrumKitVoice: actual.resolveDrumKitVoice,
         resolveLiveNoteControls: actual.resolveLiveNoteControls,
         resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
         builtinSynthVoice: { read: () => synthVoices },

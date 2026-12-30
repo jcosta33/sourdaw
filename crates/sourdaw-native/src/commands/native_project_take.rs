@@ -228,6 +228,8 @@ mod tests {
             driver
                 .deliver_project_input(route, source, &data, epoch, streams[route])
                 .unwrap();
+            driver.service_owner_commands();
+            driver.render(64).unwrap();
         }
         driver.service_owner_commands();
         let take = ticket.wait().unwrap();
@@ -1022,6 +1024,21 @@ mod tests {
             assert_eq!(driver.fixture_start_count(), starts);
             assert!(driver.project_stream_epoch(0).is_none());
         }
+    }
+
+    #[test]
+    fn missing_owner_clock_refuses_before_start() {
+        let (engine, mut driver) = daw_engine::capture_lifecycle_fixture(64, false).unwrap();
+        let state = AppState::default();
+        *state.engine.lock().unwrap() = Some(engine);
+        driver.invalidate_fixture_engine_clock();
+        let opens = driver.fixture_open_count();
+        let starts = driver.fixture_start_count();
+        let ticket = capture_project_take(request(), &state).unwrap();
+        driver.service_owner_commands();
+        assert_eq!(ticket.wait(), Err(ProjectTakeError::UnqualifiedClock));
+        assert_eq!(driver.fixture_open_count(), opens);
+        assert_eq!(driver.fixture_start_count(), starts);
     }
 
     #[test]

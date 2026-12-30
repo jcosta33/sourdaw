@@ -57,7 +57,7 @@ test.describe('Bottom Dock — Modulation, Automation & Elastic', () => {
 
     test('Can close bottom dock from modulation tab', async ({ page }) => {
         await page.locator('#bottom-dock-tab-modulation').click();
-        await page.getByRole('button', { name: 'Close bottom dock' }).click();
+        await page.getByRole('button', { name: 'Toggle bottom dock' }).click();
         await expect(page.locator('#bottom-dock-tabpanel')).toBeHidden();
     });
 });

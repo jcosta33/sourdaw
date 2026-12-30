@@ -49,7 +49,7 @@ function useGlutenPanelSource(deviceId: string) {
             previous?.deviceId === deviceId ? previous.values : undefined
         );
         previousProjectValuesRef.current = projectParameterValues ? { deviceId, values: projectParameterValues } : null;
-    }, [deviceId, projectParameterValues]);
+    }, [deviceId, projectParameterValues, projectDeviceState]);
 
     // A project restore can clear the session instance without changing absent metadata.
     useEffect(() => {

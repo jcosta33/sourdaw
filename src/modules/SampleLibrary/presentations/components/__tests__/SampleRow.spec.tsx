@@ -270,7 +270,7 @@ describe('SampleRow — overlay and decode-warning contracts', () => {
 });
 
 describe('SampleRow — key column fits the default sidebar', () => {
-    // Default sidebar (224px) minus aside border and paddings leaves a 199px
+    // Default sidebar (222px) minus aside border and paddings leaves a 199px
     // listbox with overlay scrollbars; the key must show there. Raising the
     // threshold above that width fails this case.
     const DEFAULT_LISTBOX_WIDTH_PX = 199;

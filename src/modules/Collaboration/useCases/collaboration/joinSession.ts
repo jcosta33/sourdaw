@@ -1,11 +1,11 @@
 import { logger } from '#/infra/logger/appLogger';
 
 import { createCollaborationError } from '../../errors/CollaborationError';
-import { type SignalingMessage, PEER_COLORS, sanitizePeerName } from '../../models/CollaborationTypes';
-import { collaborationAssetOwnership } from '../../ports/collaborationAssetOwner';
+import { type SignalingMessage, JOIN_VERSION, PEER_COLORS, sanitizePeerName } from '../../models/CollaborationTypes';
 import { collaborationStore } from '../../stores/collaborationStore';
 
 import { joinAttemptAuthority } from './joinAttemptAuthority';
+import { receiveHostProject } from './receiveHostProject';
 import { sessionRuntimePrimitives as runtime } from './sessionManagement';
 
 async function parseInvite(inviteString: string): Promise<Extract<SignalingMessage, { type: 'offer' }>> {
@@ -56,8 +56,12 @@ export async function joinSession(inviteString: string, name: string): Promise<s
         await runtime.runLifecycle(async () => {
             const outgoingOwner = runtime.captureOwner();
             const outgoingRequestWitness = joinAttemptAuthority.capture();
+            const openedSharedProject = runtime.state.openedSharedProject;
             runtime.cleanup(outgoingOwner, outgoingRequestWitness);
             await runtime.settleRetainedTeardown();
+            // Restore before the step ends, so a join superseding this cleanup
+            // inherits the fact rather than starting from null.
+            runtime.state.openedSharedProject = openedSharedProject;
         });
         const prepared = await invitePreparation;
         if (prepared.status === 'failed') {
@@ -71,9 +75,7 @@ export async function joinSession(inviteString: string, name: string): Promise<s
             if (!joinAttemptAuthority.isCurrent(joinAttempt)) {
                 throw createCollaborationError('Join attempt was superseded');
             }
-            const settledAssetOwnerId = collaborationAssetOwnership.getOwnerId();
             const peerId = invite.pendingPeerId ?? runtime.generatePeerId();
-            runtime.state.sessionSecret = invite.sessionSecret ?? null;
             const color = runtime.pickPeerColor([PEER_COLORS[0]]);
 
             collaborationStore.set({
@@ -100,16 +102,17 @@ export async function joinSession(inviteString: string, name: string): Promise<s
                 quarantinedPeerIds: [],
             });
 
-            const peerManager = await runtime.initialize(
-                `collaboration-join:${invite.sessionId}:${peerId}:${joinAttempt}`,
-                {
-                    handoffSourceOwnerIds: [settledAssetOwnerId],
-                    rebindToSynchronizedOwner: true,
-                }
-            );
+            // Only the transport until the host's project is here: nothing that
+            // reads the open project may run before then.
+            const peerManager = await runtime.initializeReceiving();
             installedOwner = runtime.captureOwner();
-            runtime.startPlayheadBroadcast();
-            await runtime.startBranchSync(false);
+            if (installedOwner) {
+                installedOwner.receiver = receiveHostProject({
+                    owner: installedOwner,
+                    hostPeerId: invite.peerId,
+                    joinAttempt,
+                });
+            }
             return { peerId, peer: peerManager.createPeer(invite.peerId) };
         });
 
@@ -123,6 +126,7 @@ export async function joinSession(inviteString: string, name: string): Promise<s
             name,
             sdp: answerSdp,
             pendingPeerId: invite.pendingPeerId,
+            joinVersion: JOIN_VERSION,
         };
         const compressedAnswer = await runtime.compressInvite(JSON.stringify(answer));
         if (!joinAttemptAuthority.isCurrent(joinAttempt) || !runtime.canWrite(installedOwner)) {
@@ -144,6 +148,7 @@ export async function joinSession(inviteString: string, name: string): Promise<s
             }
         }
         if (joinAttemptAuthority.isCurrent(joinAttempt) && ownsInstalledRuntime) {
+            runtime.state.openedSharedProject = null;
             collaborationStore.set({
                 isEnabled: false,
                 sessionId: null,

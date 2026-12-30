@@ -1,7 +1,8 @@
-// PluginHost/useCases — public contract surface for cross-module use-case access.
-// Re-exports only from files within this folder. See docs/architecture/03-typescript-module.md §3.3.
+// Public contract surface for PluginHost use-case access across modules.
+// Re-exports only from within this module.
 
 export { registerBuiltinFaustDSP } from './faustEngine/builtinDSP';
+export { HAMMOND_B3_DRAWBAR_FOOTAGES } from './faustEngine/hammondB3DrawbarFootages';
 
 export { registerFaustDSP } from './faustEngine/registerFaustDSP';
 export { compileFaustDSP } from './faustEngine/compileFaustDSP';
@@ -64,3 +65,6 @@ export { addPluginFolder } from './pluginScan/scanning/addPluginFolder';
 export { removePluginFolder } from './pluginScan/scanning/removePluginFolder';
 export { refreshPluginFolderGrants } from './pluginScan/scanning/refreshPluginFolderGrants';
 export { removeScanPath } from './pluginScan/scanning/removeScanPath';
+
+export { observeExternalPluginEditorTouches } from './pluginLifecycle/observeExternalPluginEditorTouches';
+export { isExternalPluginEditorActivationCurrent } from './pluginLifecycle/isExternalPluginEditorActivationCurrent';

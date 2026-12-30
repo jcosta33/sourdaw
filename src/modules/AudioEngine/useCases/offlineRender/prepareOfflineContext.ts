@@ -17,8 +17,8 @@ import { acceptsSidechainInput } from '../deviceCapabilities/acceptsSidechainInp
  * `AudioWorklet.addModule()` resolving and `registerProcessor()` running in that
  * context's global scope), so every offline context needs its own.
  *
- * Exported because `__tests__/offlineContextPreparation.spec.ts` enumerates the
- * census population from here rather than from a list written beside it.
+ * Exported so tests enumerate their population from here rather than from a
+ * list written beside it.
  */
 export const OUT_OF_BAND_OFFLINE_MODULE_DEVICE_TYPES = ['builtin-sidechain-compressor', 'builtin-bitcrusher'] as const;
 
@@ -37,16 +37,11 @@ export type PrepareOfflineContextInput = {
  * Register every out-of-band worklet module an offline render's strips will
  * need, on the context those strips will be built on.
  *
- * **Why this is one function rather than three copies.** Before this existed,
- * `renderOffline` and `exportStems` each carried their own copy of the two
- * prepares — same order, same try/catch, same warning strings — and
- * `renderTrackSubgraphOffline`, the freeze and bounce path, carried neither. So
- * freezing a track that carried a sidechain compressor baked ordinary
- * self-keyed compression (the ducking vanished) and freezing a bitcrusher baked
- * bit-depth reduction with no rate decimation. Both degradations were silent:
- * `createOfflineSidechainCompressor` reports through the `onWarning` stored on
- * the `prepared` record, and on an unprepared context that record was never
- * created, so there was nothing to report through.
+ * One function for every render path: a path that skipped a prepare baked silent
+ * degradation. A sidechain compressor without its worklet fell back to plain
+ * self-keyed compression and a bitcrusher without its worklet lost rate
+ * decimation, and neither reported anything because the prepared record that
+ * carries `onWarning` was never created.
  *
  * **No degradation here is silent.** A module that fails to resolve — a real
  * browser can fail `addModule` — reaches `onWarning` and the render continues

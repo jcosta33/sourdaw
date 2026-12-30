@@ -714,3 +714,104 @@ fn real_mixed_render_and_control_writes_neither_allocate_nor_free() {
         }
     });
 }
+
+fn parallel_mix_render(corrected: bool, linear: bool, mix: f32, frequency: f32) -> Vec<(f32, f32)> {
+    let mut instance = if corrected {
+        BacteriaInstance::with_corrected_linear_crossover(SAMPLE_RATE)
+    } else {
+        BacteriaInstance::new(SAMPLE_RATE)
+    };
+    instance.set_param("globalRouting", 1.0);
+    instance.set_param("bandCount", 2.0);
+    instance.set_param("crossoverFreq1", 200.0);
+    instance.set_param("crossoverSlope", 1.0);
+    instance.set_param("crossoverMode", f32::from(linear));
+    for band in 0..2 {
+        instance.set_param(&format!("band{band}_distortionEnabled"), 0.0);
+    }
+    instance.set_param("mix", mix);
+    assert_eq!(instance.get_latency_samples(), if linear { 63 } else { 0 });
+    render(&mut instance, &vec![(0.0, 0.0); 8192], BLOCK);
+    let input: Vec<_> = (0..9600)
+        .map(|n| {
+            let phase = 2.0 * std::f32::consts::PI * frequency * n as f32 / SAMPLE_RATE;
+            let tone = 0.5 * phase.sin();
+            (tone, -0.6 * tone)
+        })
+        .collect();
+    render(&mut instance, &input, BLOCK)
+}
+
+fn channel_rms(pcm: &[(f32, f32)], right: bool) -> f64 {
+    let energy: f64 = pcm
+        .iter()
+        .map(|&(l, r)| f64::from(if right { r } else { l }).powi(2))
+        .sum();
+    (energy / pcm.len() as f64).sqrt()
+}
+
+#[test]
+fn parallel_mix_at_crossover_observes_lr4_phase_and_linear_reconstruction() {
+    for corrected in [false, true] {
+        for linear in [false, true] {
+            for frequency in [200.0, 100.0] {
+                let dry = parallel_mix_render(corrected, linear, 0.0, frequency);
+                let wet = parallel_mix_render(corrected, linear, 1.0, frequency);
+                let mixed = parallel_mix_render(corrected, linear, 0.5, frequency);
+                // Discard the first 100 ms of tone for the LR filters to settle.
+                let dry = &dry[4800..];
+                let wet = &wet[4800..];
+                let mixed = &mixed[4800..];
+                for (frame, (&(dl, dr), &(wl, wr))) in dry.iter().zip(wet).enumerate() {
+                    let delay = if linear { 63 } else { 0 };
+                    let input_frame = frame + 4800 - delay;
+                    let phase =
+                        2.0 * std::f32::consts::PI * frequency * input_frame as f32 / SAMPLE_RATE;
+                    let expected_left = 0.5 * phase.sin();
+                    let expected_right = -0.6 * expected_left;
+                    // Allow the f32 residual of the settled mix and complementary FIR sum.
+                    assert!(
+                        (dl - expected_left).abs() < 1e-5 && (dr - expected_right).abs() < 1e-5,
+                        "dry corrected {corrected}, linear {linear}, {frequency} Hz, frame {frame}: {dl}/{dr} vs {expected_left}/{expected_right}"
+                    );
+                    if linear {
+                        assert!(
+                            (wl - expected_left).abs() < 1e-5 && (wr - expected_right).abs() < 1e-5,
+                            "wet corrected {corrected}, {frequency} Hz, frame {frame}: {wl}/{wr} vs {expected_left}/{expected_right}"
+                        );
+                    }
+                }
+                for ((&(dl, dr), &(wl, wr)), &(ml, mr)) in dry.iter().zip(wet).zip(mixed) {
+                    // The smoothed mix retains an f32 settling residual after 8192 frames.
+                    assert!(
+                        (ml - 0.5 * (dl + wl)).abs() < 1e-5 && (mr - 0.5 * (dr + wr)).abs() < 1e-5,
+                        "corrected {corrected}, linear {linear}, {frequency} Hz: dry {dl}/{dr}, wet {wl}/{wr}, mixed {ml}/{mr}"
+                    );
+                }
+                for right in [false, true] {
+                    let dry_rms = channel_rms(dry, right);
+                    let wet_ratio = channel_rms(wet, right) / dry_rms;
+                    let mix_ratio = channel_rms(mixed, right) / dry_rms;
+                    let context = format!("corrected {corrected}, linear {linear}, {frequency} Hz, right {right}: dry {dry_rms}, wet/dry {wet_ratio}, mix/dry {mix_ratio}");
+                    assert!(dry_rms > 0.1, "{context}");
+                    // LR4's summed response is flat within the existing ±0.5 dB contract.
+                    if !linear {
+                        let lower = 10.0_f64.powf(-0.5 / 20.0);
+                        let upper = 10.0_f64.powf(0.5 / 20.0);
+                        assert!((lower..=upper).contains(&wet_ratio), "{context}");
+                        if frequency == 200.0 {
+                            // Equal-amplitude dry and 180-degree wet cancel at the corner.
+                            assert!(mix_ratio < 0.1, "{context}");
+                        } else {
+                            assert!(mix_ratio > 0.1, "{context}");
+                        }
+                    } else {
+                        // Both Linear revisions sum to the 63-frame delay shared by dry.
+                        assert!((wet_ratio - 1.0).abs() < 0.001, "{context}");
+                        assert!((mix_ratio - 1.0).abs() < 0.001, "{context}");
+                    }
+                }
+            }
+        }
+    }
+}

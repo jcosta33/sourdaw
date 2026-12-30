@@ -151,6 +151,22 @@ export function FermenterPatchHeader({ panel }: { panel: FermenterPanelModel }):
             >
                 Presets
             </Button>
+            <Button
+                type="button"
+                variant="default"
+                size="xs"
+                aria-controls={panel.sectionPanelId}
+                onClick={() => {
+                    const tab = document.getElementById(getDawTabId(panel.sectionTabIdPrefix, panel.section));
+                    if (!tab) {
+                        return;
+                    }
+                    tab.focus({ preventScroll: true });
+                    tab.scrollIntoView({ block: 'start', inline: 'nearest' });
+                }}
+            >
+                Editor
+            </Button>
         </Row>
     );
 }

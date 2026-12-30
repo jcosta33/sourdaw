@@ -25,8 +25,6 @@ import { NATIVE_DSP_DESCRIPTORS } from '../NativeDspDescriptors';
  * descriptor range and the conversion law are ever changed apart from each
  * other, in either direction.
  *
- * The Rust half of the same contract is pinned in
- * `crates/proof-chamber/src/{decay_curve,fdn}.rs`.
  */
 describe('dutch-oven decay contract', () => {
     const dutchOven = NATIVE_DSP_DESCRIPTORS.find((descriptor) => descriptor.id === 'dutch-oven');
@@ -46,7 +44,6 @@ describe('dutch-oven decay contract', () => {
     });
 
     it('reaches a long tail at the top of the declared range', () => {
-        // Regression: the raw-seconds reading capped this at 0.999 s.
         const longest = decayToRt60Seconds(decay?.maxValue ?? Number.NaN);
         expect(longest).toBeGreaterThan(25);
         expect(longest).toBeLessThanOrEqual(MAX_RT60_SECONDS);

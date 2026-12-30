@@ -44,7 +44,10 @@ const REVIEW_HELPER_STEMS = [
     'reviewDossierReassessed',
     'reviewDossierViews',
     'reviewPublicationBinding',
+    'reviewApprovalAuthorization',
     'reviewAfterApproval',
+    'healthGateProvenance',
+    'deliverGithubRest',
     'reviewPublicationShellPort',
     'reviewPublicationRecoveryDocument',
     'reviewPublicationEscalation',
@@ -91,6 +94,14 @@ const NEW_REVIEW_TOOLING_PATHS = [
     'scripts/reviewRiskPolicy.ts',
     'scripts/savedProjectStatePaths.ts',
     'scripts/trustedGithubWriteBootstrap.ts',
+    'scripts/trusted-github/command-closures.json',
+    'scripts/trusted-github/command-closures.ts',
+    'scripts/trusted-github/gate-workflow.ts',
+    'scripts/trusted-github/import-scan.ts',
+    'scripts/trusted-github/runtime.ts',
+    'scripts/trusted-github/snapshot-runner.ts',
+    'scripts/trusted-github/source-graph.ts',
+    'scripts/trusted-github/source-lexer.ts',
 ];
 const PR_5158_SCOPE_PATHS = [
     '.agents/skills/review-stances/security-and-platform.md',
@@ -537,7 +548,7 @@ describe('required validation plan classification', () => {
                 profile: 'tooling',
                 reasons: [...RELEASE_METADATA].sort().map((path) => ({ path, reason: TOOLING_REASON })),
             });
-            const nodePaths = ['scripts/prepareReview.ts', ...REVIEW_REPAIR_TOOLING];
+            const nodePaths = ['scripts/prepareReview.ts', 'scripts/reviewBundleRecovery.ts', ...REVIEW_REPAIR_TOOLING];
             for (const path of nodePaths) {
                 mkdirSync(join(root, dirname(path)), { recursive: true });
                 writeFileSync(join(root, path), 'export const fixture = true;\n');
@@ -655,6 +666,7 @@ describe('required validation plan classification', () => {
         '.dependency-cruiser-known-violations-reachability.json',
         '.dependency-cruiser-known-violations-types.json',
         '.dependency-cruiser-known-violations-tests.json',
+        '.dependency-cruiser-warning-census.json',
     ])('keeps deletion of %s on broad validation', (path) => {
         expect(selectValidationPlan(parseChangedPaths(`D\0${path}\0`)).profile).toBe('broad');
     });
@@ -673,6 +685,7 @@ describe('required validation plan classification', () => {
         '.dependency-cruiser-known-violations-contract-reexports.json',
         '.dependency-cruiser.module-tiers.cjs',
         '.dependency-cruiser-known-violations.json',
+        '.dependency-cruiser-warning-census.json',
         '.prettierignore',
         '.prettierrc',
         '.editorconfig',

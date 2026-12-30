@@ -23,8 +23,9 @@ import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type Track } from '../../models/Track';
 import { takeLaneCrdtEntityIdentity } from '../../stores/takeLaneStore';
+import { encodeTracksForCrdt, trackCrdtEntityIdentity } from '../../stores/trackCrdtEncoding';
 import { getTrackEligibility } from '../../stores/trackEligibility';
-import { encodeTracksForCrdt, trackCrdtEntityIdentity, trackStore } from '../../stores/trackStore';
+import { trackStore } from '../../stores/trackStore';
 import { selectOfflineRenderSubgraph } from '../selectOfflineRenderSubgraph';
 
 import { BOUNCE_OUTPUT_MISMATCH_PREFIX, BOUNCE_SOURCE_CHANGED_REASON } from './bounceAuthorityConstants';

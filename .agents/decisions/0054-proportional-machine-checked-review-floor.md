@@ -2,7 +2,7 @@
 type: adr
 id: 0054
 title: Review publication enforces a proportional, machine-checked floor instead of self-attested paperwork
-status: partially superseded by 0056 (the freeze threshold), 0057 (the strongest-draw requirement), 0070 (the hard freeze), and 0071 (the draw floor for general review)
+status: partially superseded by 0056 (the freeze threshold), 0057 (the strongest-draw requirement), 0070 (the hard freeze), 0071 (the draw floor for general review), and 0080 (the reviewer-model diversity, exhaustion, and public-attribution clauses)
 date: 2026-10-22
 owner: The Sourdaw team
 supersedes:

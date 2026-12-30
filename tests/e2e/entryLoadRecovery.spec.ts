@@ -11,7 +11,7 @@ import {
     setupWorkspace,
 } from './e2eUtils';
 
-// The private per-tab budget in public/entryLoadRecovery.js.
+// Mirrors the private per-tab retry budget used by the entry loader.
 const RETRY_KEY = 'sourdaw:entry-load-retry-v1';
 
 async function readEntryUrl(page: Page): Promise<string> {
@@ -249,6 +249,7 @@ test('a late entry error leaves the running project and document intact', async 
     await setupWorkspace(page);
     await launch_new_project(page);
     await page.getByTestId('project-name').click();
+    await page.getByRole('menuitem', { name: 'Rename…', exact: true }).click();
     const name = page.locator('input:focus');
     await name.fill('Keep this running project');
     await name.press('Enter');

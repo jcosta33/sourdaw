@@ -5,7 +5,6 @@ import { useStore } from '#/infra/store/useStore';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { aiStore } from '#/modules/AiGeneration/stores';
 import { clipSelectionStore, defaultClipSelectionState } from '#/modules/Arrangement/stores';
-import { UndoHistoryPanel } from '#/modules/Command/presentations/views';
 import { useGlobalKeyboardShortcuts } from '#/modules/CommandInterface/presentations/views';
 import { defaultOnboardingState, onboardingStore } from '#/modules/Onboarding/stores';
 import { preferencesStore } from '#/modules/Preferences/stores';
@@ -229,7 +228,6 @@ const ShellPlates = ({
                 </ShellCenterColumn>
                 <ShellSidePanels side="right" {...sidePanels} />
                 <ActiveDeviceEditor panel={shell.activePanel} onClose={shell.closeActivePanel} />
-                <UndoHistoryPanel />
                 <ShellCollaborationPanel open={shell.workspaceState.collaborationPanelOpen} />
             </Row>
 

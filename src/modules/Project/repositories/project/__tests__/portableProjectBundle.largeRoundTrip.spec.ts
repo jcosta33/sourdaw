@@ -110,7 +110,6 @@ function createMinimalSnapshot(projectId: string, bufferIds: readonly string[]):
 }
 
 function deterministicSample(stemIndex: number, channel: number, frame: number): number {
-    // Fast deterministic float32 pattern that differs per stem, channel, and frame
     const mixed = ((stemIndex + 1) * 73856093 + (channel + 1) * 19349663 + frame * 83492791) & 0x7fff;
     return (mixed - 16384) / 16384;
 }
@@ -352,7 +351,6 @@ describe('portableProjectBundle large round-trip and safety', () => {
         expect(Object.keys(loaded.decodedDurabilitySources)).toEqual(['buf-b']);
         expect(loaded.originalMedia.get(originalHash)).toEqual(originalBytes);
 
-        // Coverage mismatch rejection
         await expect(
             readPortableProjectBundle(source, {
                 createAudioBuffer: createMemoryAudioBuffer,
@@ -364,7 +362,6 @@ describe('portableProjectBundle large round-trip and safety', () => {
             })
         ).rejects.toThrow(/coverage/i);
 
-        // Reference mode leaves unresolved buffers reported
         const refManifest = {
             ...manifest,
             assets: manifest.assets.map((asset) => ({ ...asset, mode: 'reference' as const })),
@@ -418,7 +415,6 @@ describe('portableProjectBundle large round-trip and safety', () => {
         expect(refLoaded.unresolvedReferenceBufferIds).toEqual(['buf-a', 'buf-b']);
         expect(Object.keys(refLoaded.decodedAudioBuffers)).toEqual([]);
 
-        // Mid-stream abort
         let calls = 0;
         await expect(
             writePortableProjectBundle({
@@ -506,7 +502,7 @@ describe('portableProjectBundle large round-trip and safety', () => {
         const manifestEntry = baseEntries.find((entry) => entry.path === 'manifest.json')!;
         const nonManifestEntries = baseEntries.filter((entry) => entry.path !== 'manifest.json');
 
-        // 1. manifest.json not last
+        // The manifest is not last
         const nonLastSource = await rebuildZip([manifestEntry, ...nonManifestEntries]);
         await expect(
             readPortableProjectBundle(nonLastSource, {
@@ -519,7 +515,6 @@ describe('portableProjectBundle large round-trip and safety', () => {
             })
         ).rejects.toThrow(/manifest\.json as its final ZIP entry/i);
 
-        // 2. extra unreferenced ZIP entry
         const extraSource = await rebuildZip([
             ...nonManifestEntries,
             { path: 'stray.txt', bytes: new TextEncoder().encode('unexpected') },
@@ -536,7 +531,6 @@ describe('portableProjectBundle large round-trip and safety', () => {
             })
         ).rejects.toThrow(/inventory disagrees/i);
 
-        // 3. __proto__ bufferId rejected by manifest parser
         const protoManifest = {
             ...manifest,
             assets: manifest.assets.map((asset) => ({ ...asset, bufferIds: ['__proto__'] })),
@@ -556,7 +550,6 @@ describe('portableProjectBundle large round-trip and safety', () => {
             })
         ).rejects.toThrow(/Invalid or duplicate portable manifest bufferId/i);
 
-        // 4. Writer rejects entry > 512 MiB and cumulative archive limit (including finish CD preflight)
         const limitWriter = createStreamingStoreZipWriter({ sink: () => undefined });
         await expect(
             limitWriter.beginEntry({ path: 'huge.bin', byteLength: MAX_ENTRY_UNCOMPRESSED_BYTES + 1, crc32: 0 })
@@ -615,7 +608,8 @@ describe('portableProjectBundle large round-trip and safety', () => {
         await expect(cdFinishWriter.finish()).rejects.toThrow(/archive byte limit/i);
         expect(cdBytesBeforeFinish.length).toBe(countBeforeFinish);
 
-        // 4b. manifest.json physically at offset 0 while listed last in central directory is rejected
+        // The manifest physically at offset 0 while listed last in the central
+        // directory is rejected
         const physicalFirstEntries = [manifestEntry, ...nonManifestEntries];
         const localParts: Uint8Array<ArrayBuffer>[] = [];
         const centralParts: Uint8Array<ArrayBuffer>[] = [];
@@ -650,7 +644,8 @@ describe('portableProjectBundle large round-trip and safety', () => {
             });
             physicalOffset += local.byteLength;
         }
-        // Central directory lists manifest.json LAST even though it sits physically at offset 0
+        // The central directory lists the manifest last even though it sits
+        // physically at offset 0
         for (const entry of [...nonManifestEntries, manifestEntry]) {
             const rec = recordByPath.get(entry.path)!;
             const central = new Uint8Array(new ArrayBuffer(46 + rec.pathBytes.byteLength));
@@ -697,7 +692,7 @@ describe('portableProjectBundle large round-trip and safety', () => {
             )
         ).rejects.toThrow(/physically last/i);
 
-        // 4c. bufferId 'toString' with freezeProjectIds: {} does not inherit Object.prototype.toString
+        // A bufferId of 'toString' must not inherit Object.prototype.toString
         const toStringManifest = {
             ...manifest,
             assets: manifest.assets.map((asset) => ({ ...asset, bufferIds: ['toString'], freezeProjectIds: {} })),
@@ -717,7 +712,6 @@ describe('portableProjectBundle large round-trip and safety', () => {
         expect(Object.hasOwn(toStringLoaded.decodedFreezeProjectIds, 'toString')).toBe(false);
         expect(toStringLoaded.decodedDurabilitySources.toString).toBeDefined();
 
-        // 5. Writer rejects > MAX_ENTRIES (10,000)
         const manyWriter = createStreamingStoreZipWriter({ sink: () => undefined });
         const oneByte = new Uint8Array([1]);
         const oneCrc = createCrc32();
@@ -732,7 +726,6 @@ describe('portableProjectBundle large round-trip and safety', () => {
             /entry count exceeds 10000/i
         );
 
-        // 6. Writer rejects snapshot > MAX_SNAPSHOT_BYTES
         const bloatedSnapshot = createMinimalSnapshot(projectId, []);
         bloatedSnapshot.meta.name = 'x'.repeat(MAX_SNAPSHOT_BYTES + 1);
         await expect(

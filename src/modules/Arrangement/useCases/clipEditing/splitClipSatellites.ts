@@ -12,7 +12,7 @@ import { sampleGainEnvelopePoints } from '../clipGainEnvelope/sampleGainEnvelope
 
 import { readClipSplitIdentityIds } from './readClipSplitIdentityIds';
 
-/** Derived rather than imported: Automation owns the point model. */
+/** Derived rather than imported: the owning lane model defines the point. */
 type AutomationLanePoint = AutomationLaneValue['points'][number];
 
 /**
@@ -120,8 +120,7 @@ function insertPointInOrder(points: GainEnvelopePoint[], point: GainEnvelopePoin
  * re-based by the split delta so a point still lines up with the moment of audio
  * it was drawn over. A point beyond a half's own edge is inert there, so keeping
  * it costs nothing and dropping it would destroy curve data the musician can
- * reach again by extending that edge back out (`rebaseGainEnvelope` in
- * `prepareStripSilence` states the same contract for the same class of edit).
+ * reach again by extending that edge back out.
  *
  * Each half also gets a synthetic seam point holding the curve's interpolated
  * value at the cut, so the split cannot change what the envelope sounded like. A
@@ -196,8 +195,8 @@ function splitWarpState(warpState: WarpState, contentSplitBeats: number): SplitW
 /**
  * What a straddling `bezier` seam carries: the raw subdivision value at the
  * cut and the right half's control points. All three are one polynomial — the
- * seam's `value` MUST be `yAtCut` when the cps are present (see
- * {@link bezierSeamControlPoints}). Empty when no continuation applies.
+ * seam's `value` MUST be `yAtCut` when the cps are present, per
+ * {@link bezierSeamControlPoints}. Empty when no continuation applies.
  */
 type BezierSeamContinuation = {
     yAtCut?: number;
@@ -209,7 +208,7 @@ type BezierSeamContinuation = {
  * The exact continuation of a straddling `bezier` segment, as the seam's value
  * and cps.
  *
- * #4036 made the seam inherit the straddling segment's curve FAMILY, but a
+ * A `bezier` seam inherits the straddling segment's curve FAMILY, but a
  * `bezier` seam without cps plays the family-default quad — an audible change
  * whenever the musician authored control points. Subdividing the source quad
  * at the cut (`subdivideBezierRightHalf` — de Casteljau, parameter solved by
@@ -228,10 +227,10 @@ type BezierSeamContinuation = {
  * clamp reproduces the clamped sample at the seam beat exactly.
  *
  * Anything non-bezier returns nothing — those point models carry no cp fields,
- * and their seams stay the clamped live sample, byte-identical to the
- * pre-#4044 shape. A bezier whose held value ends the lane (no next point) has
- * no continuation to carry, and a degenerate (zero-width or reversed) span has
- * nothing the evaluator would play — both keep the clamped live sample too.
+ * and their seams stay the clamped live sample. A bezier whose held value ends
+ * the lane (no next point) has no continuation to carry, and a degenerate
+ * (zero-width or reversed) span has nothing the evaluator would play — both
+ * keep the clamped live sample too.
  */
 function bezierSeamControlPoints(
     lastLeft: AutomationLanePoint,
@@ -290,7 +289,7 @@ function bezierSeamControlPoints(
  *
  * The other shaped families cannot continue exactly: their shape laws are
  * functions of the segment fraction, and the split re-bases the surviving
- * span onto [0,1], which they do not commute with (#4078). `exponential`
+ * span onto [0,1], which they do not commute with. `exponential`
  * warps by `fraction ** 2 ** (3 * tension)` — the continuation
  * (f + (1-f)·u)^p is not a power of u, and no `tension` reproduces it.
  * `stairs` continues exactly only when the cut lands ON an interior step
@@ -313,8 +312,6 @@ function bezierSeamControlPoints(
  * the straddling segment's |value| span (0.42·span for exponential at
  * |tension| ≤ 1; span/2 for stairs at 2 steps, span/3 at 3, span/4 at ≥ 4)
  * and by the neighborhood value spread for smooth (0.15×).
- * `splitClipNonBezierSeam.spec.ts` pins each envelope; exact continuation
- * remains bezier-only.
  *
  * The id derives from the right clip id, so a redo
  * re-split reproduces exactly the point the original split's undo retired.
@@ -350,7 +347,7 @@ function seamPointFor(
         // with raw cps would play the continuation offset by the clamp
         // excursion. The fragment evaluator's own lane-range clamp then
         // reproduces the clamped sample at the seam beat exactly. Without cps
-        // the clamped live sample stays (held value, pre-#4044 shape).
+        // the clamped live sample stays.
         value: yAtCut ?? seamValue,
         curve: lastLeft.curve,
         tension: lastLeft.tension,
@@ -382,8 +379,7 @@ function seamPointFor(
  * The LEFT half needs no seam at all: it keeps its clip id, lane id, and whole
  * point set untouched, so a straddling segment A→B still evaluates its beats
  * left of the cut at fractions below the cut fraction — the identical
- * pre-split evaluation, not a look-alike (`splitClipBezierExactness.spec.ts`
- * pins both halves' exactness).
+ * pre-split evaluation, not a look-alike.
  *
  * Linked (follower) lanes travel by their RESOLVED source, not their own
  * points: a follower's played curve is its link target's (`resolveLinkedLane`

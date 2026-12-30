@@ -2,9 +2,9 @@
  * PCM shape conversion at the native-graph wire, inbound half.
  *
  * `register_timeline_sample` takes interleaved f32 **little-endian** bytes —
- * the byte order is part of the wire contract (`graph.rs` decodes with
- * `f32::from_le_bytes`), so the write goes through a `DataView` with explicit
- * endianness rather than assuming the host's.
+ * the byte order is part of the wire contract (`f32::from_le_bytes`), so the
+ * write goes through a `DataView` with explicit endianness rather than assuming
+ * the host's.
  */
 
 const BYTES_PER_SAMPLE = 4;

@@ -25,8 +25,8 @@ export function setActionHistoryMetadataPort(port: ActionHistoryMetadataPort): v
 }
 
 /**
- * Reading before `registerCorePorts()` in `src/app/bootstrap.ts` fills it
- * throws: a history entry that was not recorded could never be reverted.
+ * Reading before the port is filled throws: a history entry that was not
+ * recorded could never be reverted.
  */
 function readFilledPort(caller: string): ActionHistoryMetadataPort {
     if (action_history_metadata_port === null) {

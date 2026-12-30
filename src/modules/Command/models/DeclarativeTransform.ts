@@ -36,16 +36,16 @@ export type DeclarativeTransformUnit = (typeof DECLARATIVE_TRANSFORM_UNITS)[numb
 export const DECLARATIVE_TRANSFORM_SCALING_UNITS: readonly DeclarativeTransformUnit[] = ['count', 'ratio'];
 
 /**
- * The catalog commands whose emitted command may mint a batch-local `$binding`
- * ([ADR 0041](../../../.agents/decisions/0041-llm-batch-local-track-and-clip-bindings.md)).
- * `addDevice` mints an identity for its own replay but stays off the binding grammar, because a
- * device is addressable only inside an owner that already exists.
+ * The catalog commands whose emitted command may mint a batch-local `$binding`.
+ * `addDevice` mints an identity for its own replay but stays off the binding
+ * grammar, because a device is addressable only inside an owner that already
+ * exists.
  */
 export const DECLARATIVE_TRANSFORM_BINDING_PRODUCERS = ['createBus', 'addTrack', 'addClip'] as const;
 
 /**
- * The prefix `commandArgumentMetadata` reads to mark an id-shaped argument batch-local, and batch
- * binding resolution then rewrites. A rendered binding reference wears it; a literal may not.
+ * The prefix `collectCommandIdReferences` reads to mark an id-shaped argument batch-local, and
+ * batch binding resolution then rewrites. A rendered binding reference wears it; a literal may not.
  */
 export const DECLARATIVE_TRANSFORM_BINDING_PREFIX = '$';
 

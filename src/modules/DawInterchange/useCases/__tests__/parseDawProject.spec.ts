@@ -5,10 +5,8 @@ import { describe, it, expect, vi } from 'vitest';
  * No real Worker exists in the jsdom test environment, so this spec fakes
  * only the Worker transport and delegates to the real, synchronous
  * extraction core (`runDawProjectZipWorkerRequest`) — the same logic that
- * runs inside `dawProjectZipWorker.ts` in production. This keeps the round
- * trip through real ZIP bytes and real XML while avoiding the environment
- * gap; the Worker lifecycle itself is covered by
- * `extractDawProjectZipEntries.spec.ts`.
+ * runs in production. This keeps the round trip through real ZIP bytes and
+ * real XML while avoiding the environment gap.
  */
 vi.mock('../../repositories/extractDawProjectZipEntries', async () => {
     const { extractDawProjectZipEntriesInProcess } = await import('../../testing/extractDawProjectZipEntriesInProcess');

@@ -131,6 +131,55 @@ describe('ToasterPanel', () => {
         expect(mocks.applyEuclideanToTrack).toHaveBeenCalledWith('toaster-test', 0, 4, 16, 0);
     });
 
+    it('replaces Euclidean values before applying Toast', () => {
+        render(<ToasterPanel deviceId="toaster-test" />);
+        fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));
+
+        const [hits, steps] = screen.getAllByRole('spinbutton');
+        if (!hits || !steps) {
+            throw new Error('Expected Euclidean hits and steps controls');
+        }
+        fireEvent.focus(steps);
+        fireEvent.change(steps, { target: { value: '' } });
+        expect(steps).toHaveValue(null);
+        fireEvent.change(steps, { target: { value: '3' } });
+        fireEvent.change(steps, { target: { value: '32' } });
+        fireEvent.blur(steps);
+        fireEvent.focus(hits);
+        fireEvent.change(hits, { target: { value: '' } });
+        fireEvent.change(hits, { target: { value: '1' } });
+        fireEvent.change(hits, { target: { value: '12' } });
+        fireEvent.blur(hits);
+        fireEvent.click(screen.getByRole('button', { name: 'Toast' }));
+
+        expect(mocks.applyEuclideanToTrack).toHaveBeenCalledWith('toaster-test', 0, 12, 32, 0);
+    });
+
+    it('commits bounded integers and restores the previous value on cancel or blank', () => {
+        render(<ToasterPanel deviceId="toaster-test" />);
+        fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));
+
+        const [hits, steps] = screen.getAllByRole('spinbutton');
+        if (!hits || !steps) {
+            throw new Error('Expected Euclidean hits and steps controls');
+        }
+        fireEvent.change(steps, { target: { value: '100' } });
+        fireEvent.keyDown(steps, { key: 'Enter' });
+        expect(steps).toHaveValue(64);
+
+        fireEvent.change(steps, { target: { value: '20' } });
+        fireEvent.keyDown(steps, { key: 'Escape' });
+        expect(steps).toHaveValue(64);
+
+        fireEvent.change(hits, { target: { value: '' } });
+        fireEvent.blur(hits);
+        expect(hits).toHaveValue(4);
+
+        fireEvent.change(hits, { target: { value: '7.8' } });
+        fireEvent.blur(hits);
+        expect(hits).toHaveValue(7);
+    });
+
     it('tells the musician Play is session-only and To timeline is what export/native playback sees', () => {
         render(<ToasterPanel deviceId="toaster-test" />);
         fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));

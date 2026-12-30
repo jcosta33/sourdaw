@@ -8,8 +8,7 @@ const mocks = vi.hoisted(() => ({
         selectionToken: 'selection-token',
     })),
     // Revisions here are labels with no document behind them, so the save-insensitive question is
-    // answered as equality with the live label; planPromptActionsAfterSave.spec.ts asks it over a
-    // real document and a real save.
+    // answered as equality with the live label.
     projectRevisionMatchesLiveIgnoringSaveWrites: vi.fn<(expected: string) => boolean>(),
     getProjectContext: vi.fn(() => ({ tracks: [] })),
     parsePromptToActions: vi.fn(),

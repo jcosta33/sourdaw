@@ -224,6 +224,7 @@ const exactDescriberByActionType: { readonly [Type in AppActionType]: ExactActio
     removeShortMidiOverlaps: describeAsPlanned,
     createDrumPreviewBranches: describeAsPlanned,
     deleteDrumPreviewBranches: describeAsPlanned,
+    pruneUnreachableYeastRacks: describeAsPlanned,
     copyMidiArticulations: describeAsPlanned,
     restoreMidiClipNotes: describeAsPlanned,
     quantizeNoteLengths: describeAsPlanned,
@@ -302,6 +303,7 @@ const exactDescriberByActionType: { readonly [Type in AppActionType]: ExactActio
     thinAutomation: describeAsPlanned,
     quantizeAutomation: describeAsPlanned,
     restoreAutomationLanePoints: describeAsPlanned,
+    recordHostedParameterTouch: describeAsPlanned,
     restoreAutomationPointPresence: describeAsPlanned,
     loadPreset: describeAsPlanned,
     restorePresetDeviceChain: describeAsPlanned,
@@ -480,6 +482,10 @@ const exactDescriberByActionType: { readonly [Type in AppActionType]: ExactActio
     discardRecording: describeAsPlanned,
     restoreRecording: describeAsPlanned,
     appendOverdubControllers: describeAsPlanned,
+    addMidiFx: describeAsPlanned,
+    removeMidiFx: describeAsPlanned,
+    bypassMidiFx: describeAsPlanned,
+    updateMidiFxParam: describeAsPlanned,
     removeOverdubControllers: describeAsPlanned,
 };
 

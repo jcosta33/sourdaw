@@ -4,7 +4,7 @@ import { parameterGuidance } from './DescriptorGuidance';
 import { NO_SOURCE_SPECIFIC_MODULATION } from './GuidanceProfiles';
 
 /**
- * Per-parameter guidance for Grinder, taken from `crates/daw-dsp/src/grinder`.
+ * Per-parameter guidance for Grinder.
  *
  * Signal order the interactions below rely on: input trim and pickup loading,
  * gate, pre-amp pedals, triode preamp, tone stack, power amp, output

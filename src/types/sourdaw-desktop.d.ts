@@ -1,10 +1,9 @@
 /**
  * Ambient shape of the Electron preload bridge at `window.sourdaw`.
  *
- * Hand-mirrors `SourdawBridge` in `electron/channels.ts` — the renderer build
- * must not import `electron/**`, so the type crosses as a declaration and
- * `src/utils/__tests__/sourdawDesktopBridge.spec.ts` pins the two assignable
- * in both directions.
+ * Hand-mirrors `SourdawBridge` because the renderer build must not import the
+ * Electron layer, so the type crosses as a declaration and must stay mutually
+ * assignable with the preload contract in both directions.
  */
 
 type SourdawDialogFilter = {

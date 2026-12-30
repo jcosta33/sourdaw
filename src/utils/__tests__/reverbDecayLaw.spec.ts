@@ -14,9 +14,8 @@ import {
 
 /**
  * The TypeScript half of the Dutch Oven `decay` law. The expected numbers here
- * are the same ones asserted in `crates/proof-chamber/src/decay_curve.rs`; the
- * panel readout and the Rust engines must agree on them or the knob lies about
- * the tail it produces.
+ * must match the Rust implementation's; the panel readout and the Rust engines
+ * must agree on them or the knob lies about the tail it produces.
  */
 describe('reverbDecayLaw', () => {
     describe('decayToRt60Seconds', () => {
