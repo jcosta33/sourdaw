@@ -13,12 +13,12 @@ import {
     addAutomationPoint,
     adjustYZoom,
     deleteSelectedPoints,
-    findFollowerLaneRefusal,
     hasPendingGainRecordingHistory,
     insertAutomationLanePoints,
     removeAutomationPoint,
+    removeAutomationPointAtBeat,
 } from '#/modules/Automation/useCases';
-import { executeUserAppAction, pushUndoEntry } from '#/modules/Command/useCases';
+import { pushUndoEntry } from '#/modules/Command/useCases';
 import { captureGestureBeat } from '#/modules/Transport/stores';
 import { isDragGestureActive, isPlainEscapePress } from '#/utils/UI/activeDragGesture';
 
@@ -243,19 +243,7 @@ const buildAutomationLanePointHandlers = (options: AutomationLaneInteractionOpti
             state.setSelectedPoints((prev) => prev.filter((b) => b !== pointBeat));
         };
         if (hasPendingGainRecordingHistory(lane.id)) {
-            void executeUserAppAction(
-                {
-                    type: 'removeAutomationPoint',
-                    payload: { laneId: lane.id, pointIndex: lane.points.indexOf(point), expectedPoint: point },
-                },
-                {
-                    skipUndo: true,
-                    skipMacroRecording: true,
-                    authorizeFirstHandler: () => findFollowerLaneRefusal(lane.id, 'edit'),
-                    shouldCommit: () => !refuseLinkedAutomationLaneEdit(lane.id),
-                    onCommitted: commitRemovalHistory,
-                }
-            );
+            void removeAutomationPointAtBeat(lane.id, point, commitRemovalHistory);
             return;
         }
         removeAutomationPoint(lane.id, pointBeat);

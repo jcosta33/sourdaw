@@ -22,6 +22,7 @@ export { computeModulatorValue } from './modulation/computeModulatorValue';
 export { removeAutomationLane } from './automation/removeAutomationLane';
 export { removeAutomationLanesForTrack } from './automation/removeAutomationLanesForTrack';
 export { removeAutomationPoint } from './automation/removeAutomationPoint';
+export { removeAutomationPointAtBeat } from './automation/removeAutomationPointAtBeat';
 export { removeAutomationPointById } from './automation/removeAutomationPointById';
 export { prepareAutomationTimeOperation } from './automation/prepareAutomationTimeOperation';
 export { isValidAutomationTimeStateRestorePlan } from './automation/isValidAutomationTimeStateRestorePlan';
