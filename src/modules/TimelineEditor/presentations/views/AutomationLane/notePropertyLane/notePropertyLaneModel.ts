@@ -95,7 +95,6 @@ export const laneScaleAtY = (y: number, height: number): number => {
     return (1 - Math.max(0, Math.min(1, (y - pad) / (height - pad)))) * 127;
 };
 
-/** Lane-local y → a whole 0–127 property value. */
 /** A handle's centre, kept at least half the handle inside a lane; an extent of 0 is unmeasured. */
 export const holdHandleInside = (centre: number, half: number, extent: number): number => {
     const fromStart = Math.max(centre, half);
@@ -114,7 +113,8 @@ export const isRampHandleHeld = (value: number, laneHeight: number): boolean => 
     return scaleHeight > 0 && (value / 127) * scaleHeight < RAMP_HANDLE_HALF;
 };
 
-export const valueFromLaneY = (y: number, height: number): number => Math.round(laneScaleAtY(y, height));
+/** Lane-local y → a whole 0–127 property value. */
+export const valueFromLaneY =(y: number, height: number): number => Math.round(laneScaleAtY(y, height));
 
 /**
  * Opened clips the selection reaches into. Only those join the lane's scope
