@@ -21,7 +21,7 @@ export const CrustPresetMenu = ({ deviceId, presetName }: { deviceId: string; pr
     return (
         <DropdownMenu>
             <DropdownMenuTrigger asChild>
-                <Button type="button" size="panel">
+                <Button type="button" size="panel" className="mr-3.5">
                     Presets
                 </Button>
             </DropdownMenuTrigger>

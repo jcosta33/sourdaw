@@ -44,7 +44,7 @@ export const CrustTargetMenu = ({
     }
 
     return (
-        <div className="ml-1 flex items-center gap-2.5">
+        <div className="flex items-center gap-2.5">
             <span className="text-[11px] text-text-tertiary">Target</span>
             <DropdownMenu>
                 <DropdownMenuTrigger asChild>
@@ -72,9 +72,12 @@ export const CrustTargetMenu = ({
                                 {presets.map((preset) => (
                                     <DropdownMenuRadioItem key={preset.id} value={preset.id}>
                                         <span className="mr-4">{preset.label}</span>
-                                        <span className="ml-auto text-[11px] tabular-nums text-text-tertiary">
-                                            {preset.lufsTarget} LUFS · TP {preset.tpCeiling.toFixed(1)}
-                                        </span>
+                                        {/* Choosing Custom sets neither figure, so it shows neither. */}
+                                        {preset.id === 'custom' ? null : (
+                                            <span className="ml-auto text-[11px] tabular-nums text-text-tertiary">
+                                                {preset.lufsTarget} LUFS · TP {preset.tpCeiling.toFixed(1)}
+                                            </span>
+                                        )}
                                     </DropdownMenuRadioItem>
                                 ))}
                             </Fragment>

@@ -40,8 +40,8 @@ export const STREAMING_PRESET_GROUPS = [...new Set(STREAMING_PRESETS.map((preset
 export function getLufsTarget(presetId: string): number | null {
     // 'custom' has no fixed loudness goal: the panel skips its ceiling write and
     // labels it "Custom", so the target tile, penalty math, and waveform target
-    // line must also treat it as "no target" (null) rather than the −14 LUFS the
-    // menu lists only as a starting suggestion.
+    // line must also treat it as "no target" (null) rather than the −14 LUFS its
+    // row carries.
     if (presetId === 'custom') {
         return null;
     }

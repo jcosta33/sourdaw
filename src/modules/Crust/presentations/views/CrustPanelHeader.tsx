@@ -101,7 +101,7 @@ export const CrustPanelHeader = ({
                     activeId={view}
                     onChange={onSelectView}
                     panelId={panelId}
-                    className="shrink-0"
+                    className="ml-2.5 shrink-0"
                     // The row's keys are 28px tall, so the tabs match them and the row does not grow.
                     tabClassName="my-0 h-7 px-3 text-[12.5px]"
                 />

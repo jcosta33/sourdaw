@@ -51,7 +51,7 @@ const isCrustDither = (value: string): value is CrustDither => DITHER_OPTIONS.so
 /** A printed name in its own column, above its control where the panel is narrow. */
 const RoutingRow = ({ label, children }: { label: string; children: ReactNode }): ReactElement => (
     <div className="grid gap-1 @sm:grid-cols-[96px_minmax(0,1fr)] @sm:items-start @sm:gap-0">
-        <span className="text-[11px] leading-[14px] text-muted-foreground @sm:leading-7">{label}</span>
+        <span className="text-[11px] leading-[14px] text-text-tertiary @sm:leading-7">{label}</span>
         <div className="min-w-0">{children}</div>
     </div>
 );
@@ -94,7 +94,7 @@ const BitDepthKeys = ({ patch, setParam }: ViewProps): ReactElement => {
     const reason = isFixed ? `Fixed at ${impliedBitDepth}-bit by ${ditherLabel}.` : null;
 
     return (
-        <div ref={keepFocusInDeviceWindow} className="w-36">
+        <div ref={keepFocusInDeviceWindow} className="flex w-36 *:flex-1">
             <DeviceControlReason reason={reason}>
                 {(reasonId) => (
                     <DawKeySlot size="panel" role="group" aria-label="Output bit depth">

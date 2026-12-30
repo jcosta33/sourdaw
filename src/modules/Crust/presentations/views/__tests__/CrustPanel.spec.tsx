@@ -158,6 +158,15 @@ describe('CrustPanel', () => {
         expect(useCaseMocks.setCrustStreamingPreset).toHaveBeenCalledExactlyOnceWith('crust-1', 'amazon');
     });
 
+    it('lists loudness figures for every target but Custom, which sets neither', () => {
+        render(<CrustPanel deviceId="crust-1" />);
+
+        fireEvent.keyDown(screen.getByRole('button', { name: /^Loudness target:/ }), { key: 'Enter' });
+
+        expect(screen.getByRole('menuitemradio', { name: /Amazon Music/ })).toHaveTextContent('-14 LUFS · TP -2.0');
+        expect(screen.getByRole('menuitemradio', { name: /Custom/ })).toHaveTextContent(/^Custom…$/u);
+    });
+
     it('leaves the ceiling alone for the Custom target', async () => {
         const change = vi.fn(() => Promise.resolve());
         vi.spyOn(gestureUseCase, 'createCrustParameterGesture').mockReturnValueOnce({
@@ -225,8 +234,8 @@ describe('CrustPanel', () => {
 
     it('treats the custom preset as no fixed LUFS target (null), matching its skipped ceiling write', () => {
         // 'custom' labels itself "Custom" and skips the ceiling write, so the
-        // derived target must be null — not the −14 the menu lists only as a
-        // suggested starting point. The waveform's lufsTarget prop is the
+        // derived target must be null — not the −14 its row carries. The
+        // waveform's lufsTarget prop is the
         // observable seam: a non-null number here would draw a target line and
         // drive penalty math the label denies.
         crustInstancesForTest = { 'crust-1': instanceWith({ streamingPreset: 'custom' }) };
