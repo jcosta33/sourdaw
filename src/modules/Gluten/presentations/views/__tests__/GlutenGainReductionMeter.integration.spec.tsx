@@ -31,7 +31,7 @@ it('shows measured compression and bypass on only the addressed panel', () => {
             const left = new Float32Array(memory.buffer, engine.get_input_left_ptr(), BLOCK);
             const right = new Float32Array(memory.buffer, engine.get_input_right_ptr(), BLOCK);
             for (let frame = 0; frame < BLOCK; frame++) {
-                const sample = 0.5 * Math.sin(2 * Math.PI * 1000 * (block * BLOCK + frame) / RATE);
+                const sample = 0.5 * Math.sin((2 * Math.PI * 1000 * (block * BLOCK + frame)) / RATE);
                 left[frame] = sample;
                 right[frame] = sample;
             }
@@ -48,7 +48,11 @@ it('shows measured compression and bypass on only the addressed panel', () => {
 
         act(() => {
             updateGlutenMeters('other', { grDb: -2, inputDb: -12, outputDb: -14 });
-            updateGlutenMeters('target', { grDb: reduction, inputDb: engine.get_input_db(), outputDb: engine.get_output_db() });
+            updateGlutenMeters('target', {
+                grDb: reduction,
+                inputDb: engine.get_input_db(),
+                outputDb: engine.get_output_db(),
+            });
         });
         expect(targetMeter).toHaveAttribute('aria-valuenow', String(Math.round(reduction * 10) / 10));
         expect(otherMeter).toHaveAttribute('aria-valuenow', '-2');
@@ -58,7 +62,11 @@ it('shows measured compression and bypass on only the addressed panel', () => {
         const bypassReduction = engine.get_gr_db();
         expect(bypassReduction).toBe(0);
         act(() => {
-            updateGlutenMeters('target', { grDb: bypassReduction, inputDb: engine.get_input_db(), outputDb: engine.get_output_db() });
+            updateGlutenMeters('target', {
+                grDb: bypassReduction,
+                inputDb: engine.get_input_db(),
+                outputDb: engine.get_output_db(),
+            });
         });
         expect(targetMeter).toHaveAttribute('aria-valuenow', '0');
         expect(otherMeter).toHaveAttribute('aria-valuenow', '-2');
