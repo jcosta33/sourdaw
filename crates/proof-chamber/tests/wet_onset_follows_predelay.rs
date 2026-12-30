@@ -1,35 +1,25 @@
 //! No Dutch Oven algorithm may go silent for longer than the Pre-Delay it was
 //! given, and none may go silent again in the middle of its own tail.
 //!
-//! #1547 was reported as a quarter-second of digital zeroes on the plate's left
-//! channel between the burst and the tail. The zeroes were real and the shape
-//! was wrong in every particular: the run was on *both* channels, it started at
-//! sample 1 rather than at 0.25 s, and it was 24 153 samples rather than 12 000.
-//! What the engine actually did with Pre-Delay at its declared minimum of 0 ms
-//! was emit nothing at all for 503 ms and then start — a reverb that arrives
-//! after the note it is reverberating.
-//!
-//! The cause was `DelayLine::read` in `proof_chamber.rs`, which counted its
-//! delay back from the write pointer *after* `write` had advanced it. That made
-//! the argument mean `delay + 1` samples and, worse, left `delay == 0` with no
-//! representation: `(write_pos + len - 0) % len` is `write_pos`, the oldest
-//! slot. A caller asking for the shortest delay got the longest one. On a
-//! pre-delay line sized `sample_rate * 0.5` that is half a second.
+//! Pre-Delay at its declared minimum of 0 ms must mean no delay. A delay line
+//! read at index 0 that returns its oldest sample instead of its newest turns
+//! that into half a second of silence — a reverb that arrives after the note it
+//! is reverberating. A read that counts back from the write pointer after it
+//! has advanced makes the argument mean `delay + 1` samples and leaves
+//! `delay == 0` with no representation: `(write_pos + len - 0) % len` is
+//! `write_pos`, the oldest slot.
 //!
 //! This file therefore asserts a **rendered outcome** rather than a delay
-//! length. Pinning `predelay_len` to a number would have been green throughout
-//! the defect — the field held 0, exactly as it should; it was the read that
-//! turned 0 into 24 000. The only thing that could have caught it is listening
-//! to the output and noticing it was not there yet, which is what these tests
-//! do.
+//! length. Pinning the requested Pre-Delay to a number would be green throughout
+//! that defect — the request was 0, exactly as it should; it was the read that
+//! turned 0 into 24 000. The only thing that catches it is listening to the
+//! output and noticing it was not there yet, which is what these tests do.
 //!
-//! #1560 established that this crate's guards only ever select the plate, so
-//! both assertions here sweep every algorithm the `algorithm` wire value
-//! actually selects. That is not decoration: the FDN pair and Spring each reach
-//! the same Pre-Delay control through their own inline implementation
-//! (`fdn.rs`'s `pd_read`, `spring.rs`), reading *before* advancing the write
-//! position and correct — the sweep is what records that the implementations
-//! agree, and what would catch the next one that does not.
+//! The prompt sweep covers every selectable engine except Reverse; the continuity
+//! sweep covers only Plate, FDN-8 and FDN-16. That is not decoration: the FDN
+//! pair and Spring each reach the same Pre-Delay control through their own inline
+//! implementation, reading *before* advancing the write position and correct —
+//! the sweeps record that they agree and catch the next one that does not.
 
 #![allow(
     clippy::unwrap_used,
@@ -42,15 +32,14 @@ use proof_chamber::ProofChamberInstance;
 
 /// Rates every sweep in this file runs at.
 ///
-/// One rate is not enough to guard #1547, and that is not a hypothetical. The
-/// line the defect lived on is sized `sample_rate * 0.5`, and its length is the
-/// only thing that decided how long the silence was — so a regression that
-/// replaces that rate term with a literal `48_000.0` is invisible at 48 kHz by
-/// construction. It is also invisible at 44.1 kHz to a *single-rate* version of
-/// this file: the resulting 8.8 ms error hides inside `MAX_BUILD_UP_MS`'s 20 ms
-/// budget, and adding a 500 ms row does not help either, because `.min(len - 1)`
-/// clamps an over-long request back onto the buffer and the top of the control's
-/// range is self-correcting.
+/// One rate is not enough, and that is not a hypothetical. A delay line sized
+/// `sample_rate * 0.5`, whose length is the only thing that decides how long a
+/// silence lasts, hides a regression that replaces that rate term with a
+/// literal `48_000.0` at 48 kHz by construction. It is also invisible at
+/// 44.1 kHz to a *single-rate* version of this file: the resulting 8.8 ms error
+/// hides inside `MAX_BUILD_UP_MS`'s 20 ms budget, and adding a 500 ms row does
+/// not help either, because `.min(len - 1)` clamps an over-long request back
+/// onto the buffer and the top of the control's range is self-correcting.
 ///
 /// What does catch it is running the same rows at two rates and comparing the
 /// onset *in seconds*: a hard-coded buffer length makes the two disagree.
@@ -96,14 +85,15 @@ const AUDIBILITY_FRACTION: f32 = 1e-3;
 /// | 1.0  | 288 (6.0 ms)                    |
 ///
 /// and Spring starts immediately at every Size. Quoting the instrument matters:
-/// a first-non-zero measurement on an impulse puts the same onsets 156 samples
-/// out at the default Size, and an earlier revision of this comment cited that
-/// number to justify a threshold this test cannot measure.
+/// a first-non-zero measurement on an impulse puts the same onsets 222 samples
+/// out at the default Size 0.75 (156 at room size 0.5), so an impulse-derived
+/// threshold would not describe this burst.
 ///
 /// 20 ms is a little over three times the largest of those and still
-/// twenty-five times smaller than the 503 ms #1547 rendered, so the bound has
-/// room for an engine that legitimately takes longer to build up without
-/// having room for a pre-delay wired to the wrong end of its buffer.
+/// twenty-five times smaller than the 503 ms silence a misread delay line
+/// produced, so the bound has room for an engine that legitimately takes
+/// longer to build up without having room for a pre-delay wired to the wrong
+/// end of its buffer.
 const MAX_BUILD_UP_MS: f32 = 20.0;
 
 /// Window length of the RMS envelope the interior-hole test measures.
@@ -112,16 +102,15 @@ const ENVELOPE_WINDOW_MS: f32 = 5.0;
 /// How far below its own peak a tail's envelope may fall *while still
 /// sounding* before the dip counts as a hole rather than a quiet moment.
 ///
-/// Counting consecutive exact zeroes — the literal shape #1547 was reported as
-/// — is the wrong instrument, and that is worth writing down because it was the
-/// first thing tried here. Exact zeroes only appear when the whole signal path
-/// has never been excited: the output stage's `LowCut` is an IIR, so once
-/// anything has run through it, a hole in the middle of a tail rings down
-/// through denormals instead of reaching 0.0. A mutation that feeds the tank
-/// 500 ms late while leaving the early reflections prompt — #1547's reported
-/// shape, exactly — produces an 18 000-sample window whose peak is 1.4e-18,
-/// which is 307 dB down and contains not one exact zero. A zero-run test is
-/// green on it. This one is not.
+/// Counting consecutive exact zeroes — the literal shape reported — is the
+/// wrong instrument, and that is worth writing down because it was the first
+/// thing tried here. Exact zeroes only appear when the whole signal path has
+/// never been excited: the output stage's `LowCut` is an IIR, so once anything
+/// has run through it, a hole in the middle of a tail rings down through
+/// denormals instead of reaching 0.0. A mutation that feeds the tank 500 ms
+/// late while leaving the early reflections prompt produces an 18 000-sample
+/// window whose peak is 1.4e-18, which is 307 dB down and contains not one
+/// exact zero. A zero-run test is green on it. This one is not.
 ///
 /// So the criterion is level. Measured on a 5 ms RMS envelope, the quietest
 /// interior window of a real render sits at -66.4 dB (Plate), -70.0 dB (FDN-8)
@@ -134,8 +123,7 @@ const ENVELOPE_WINDOW_MS: f32 = 5.0;
 const HOLE_FLOOR_DB: f32 = -120.0;
 
 /// How far apart the same onset may land on the clock at two sample rates.
-/// Sized from the measured spread — see
-/// `onset_lands_at_the_same_time_on_the_clock_at_every_rate`.
+/// Sized from the spread the cross-rate onset guard below measures.
 const CROSS_RATE_TOLERANCE_MS: f32 = 0.1;
 
 /// Algorithms whose output is expected to begin as soon as their Pre-Delay
@@ -143,20 +131,19 @@ const CROSS_RATE_TOLERANCE_MS: f32 = 0.1;
 ///
 /// This is four of the five values `set_param("algorithm", n)` actually
 /// selects — 4 and 5 are reserved for the convolution-backed engines and fall
-/// through to Plate, which `algorithm_wire_contract.rs` owns.
+/// through to Plate.
 ///
 /// Reverse (6) is absent by construction, not by convenience. It fills a buffer
 /// for `reverse_time` and then plays it backwards, so its first output is late
 /// by design — measured at 41 088 samples (856 ms) with the burst below — and a
 /// Pre-Delay bound applied to it would be asserting something else entirely.
-/// `reverse_engine_character.rs` owns that engine's onset.
+/// Reverse's own character guard owns that engine's onset.
 ///
 /// **Spring's twelve rows are live, and bound the same thing the other nine
 /// do.** The bound is one-sided — it asks whether an engine is *late*, which is
-/// the #1547 shape — so it reds on a Spring whose Pre-Delay is wired to the
-/// wrong end of its buffer, and stays green on one that ignores the control
-/// altogether. `spring_onset_tracks_the_predelay_it_was_given` below is the
-/// two-sided claim that closes that half.
+/// the delay-read shape — so it reds on a Spring whose Pre-Delay is wired to
+/// the wrong end of its buffer, and stays green on one that ignores the control
+/// altogether. The two-sided Spring onset guard below closes that half.
 const PROMPT: [(f32, &str); 4] = [
     (0.0, "Plate"),
     (1.0, "FDN-8"),
@@ -182,13 +169,13 @@ const PROMPT: [(f32, &str); 4] = [
 ///
 /// A spring tank does repeat, but with dispersive noise between the repeats
 /// rather than nothing, so this looks like the same class of defect on a
-/// different engine. It is not #1547's and it is not fixed here: it is filed
-/// separately, and this exclusion is where it should be deleted from when it is
-/// answered.
+/// different engine. It is not the delay-read defect and it is not fixed here:
+/// it is tracked separately, and this exclusion is where it should be deleted
+/// from when it is answered.
 ///
 /// **Reverse** sounds for 25 ms in total — it plays a reversed copy of the
 /// 512-sample burst — which is shorter than the dip this test looks for. There
-/// is no interior to inspect. `reverse_engine_character.rs` owns that engine.
+/// is no interior to inspect. Reverse's own character guard owns that engine.
 const CONTINUOUS: [(f32, &str); 3] = [(0.0, "Plate"), (1.0, "FDN-8"), (2.0, "FDN-16")];
 
 struct Render {
@@ -230,7 +217,6 @@ impl Render {
     }
 }
 
-/// Render a burst through one algorithm at `mix = 1`, wet only.
 fn render(sample_rate: f32, algorithm: f32, settings: &[(&str, f32)], frames: usize) -> Render {
     let mut instance = ProofChamberInstance::new(sample_rate);
     instance.set_param("algorithm", algorithm);
@@ -308,9 +294,7 @@ fn db_below(value: f32, reference: f32) -> f32 {
     20.0 * (value / reference).log10()
 }
 
-// ---------------------------------------------------------------------------
-
-/// The #1547 assertion. Pre-Delay is declared from 0 ms; asking for the
+/// The delay-read assertion. Pre-Delay is declared from 0 ms; asking for the
 /// minimum must not deliver the maximum.
 #[test]
 fn no_engine_stays_silent_longer_than_the_predelay_it_was_given() {
@@ -383,9 +367,9 @@ fn no_engine_stays_silent_longer_than_the_predelay_it_was_given() {
 /// early-reflection tap table, both integer sample counts derived from a rate
 /// ratio. `CROSS_RATE_TOLERANCE_MS` is 0.1, five times that and no more.
 ///
-/// The first draft used 1 ms, which is fifty times the real spread, and it was
-/// too loose to be worth having: a hard-coded 48 kHz in the early-reflection
-/// tap table produces a 0.29 ms discrepancy and passed. It reds at 0.1.
+/// A 1 ms tolerance is fifty times the real spread and too loose to be worth
+/// having: a hard-coded 48 kHz in the early-reflection tap table produces a
+/// 0.29 ms discrepancy and passed at 1 ms. It reds at 0.1.
 #[test]
 fn onset_lands_at_the_same_time_on_the_clock_at_every_rate() {
     for (algorithm, name) in PROMPT {
@@ -459,7 +443,6 @@ fn spring_onset_tracks_the_predelay_it_was_given() {
     }
 }
 
-/// And no hole once it has started — the shape #1547 was reported as.
 #[test]
 fn no_engine_goes_silent_in_the_middle_of_its_own_tail() {
     for sample_rate in SAMPLE_RATES {
@@ -575,7 +558,7 @@ fn the_measurements_report_a_hole_and_a_late_start_that_are_actually_there() {
     );
 
     // And the onset search has to report a late start rather than finding the
-    // first sample of anything. 24 153 is the run #1547 actually rendered.
+    // first sample of anything. 24 153 is the reported silence length.
     let mut late = vec![0.0_f32; 30_000];
     late[24_153] = 0.5;
     assert_eq!(

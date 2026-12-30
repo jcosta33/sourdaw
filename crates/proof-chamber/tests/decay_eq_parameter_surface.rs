@@ -1,19 +1,15 @@
 //! Does moving one Decay EQ band change how fast *that part of the spectrum*
 //! decays, on every algorithm that claims to hear it?
 //!
-//! The overlay has shipped six draggable bands writing `decay_eq_0` …
-//! `decay_eq_5` since the panel was written, and until this change no engine had
-//! a `set_param` arm for any of them (#1539). A render-delta guard is therefore
-//! the minimum; it is not the claim. The claim the control makes on screen is
-//! *frequency-dependent decay rate*, and three weaker things would satisfy a
-//! bare delta while breaking it:
+//! The overlay ships six draggable bands writing `decay_eq_0` … `decay_eq_5`.
+//! A render-delta guard is therefore the minimum; it is not the claim. The
+//! claim the control makes on screen is *frequency-dependent decay rate*, and
+//! three weaker things would satisfy a bare delta while breaking it:
 //!
 //! * a **gain** change rather than a decay change — the tail gets louder but
 //!   ends at the same time;
 //! * the **wrong band** moving, or every band moving together;
-//! * a change that is real at 48 kHz and wrong at another rate, which is the
-//!   error #1569's review found in this crate and which every file here was
-//!   blind to because every file here declared `SAMPLE_RATE = 48_000.0`.
+//! * a change that is real at 48 kHz and wrong at another rate.
 //!
 //! So the measured quantity is a **band-limited T60**, fitted over the
 //! -5 dB … -35 dB region of the decay and extrapolated (ISO 3382's T30), at two
@@ -23,17 +19,16 @@
 //! * a *decay time*, so a static gain change does not move it at all and only a
 //!   change in decay rate does;
 //! * *fitted*, so it carries no assumption about how long the tail should be —
-//!   which a pair of fixed measurement windows does, and which is why the first
-//!   version of this file had to be run at a `damping` the product does not
-//!   ship in order to keep its windows meaningful;
-//! * *per algorithm*, because the crate's existing guards select the plate and
-//!   four of five algorithms have nothing pinning what they render (#1578).
+//!   which a pair of fixed measurement windows does, and a shorter tail then
+//!   reads the filter's neighbours;
+//! * *per algorithm*, because existing guards select the plate and leave four of
+//!   the five algorithms unpinned.
 //!
 //! Reverse is deliberately absent and that absence is asserted: it has no
 //! recirculating path, so there is no per-pass gain for a multiplier to be
-//! relative to. `reverse_ignores_every_band` pins that it renders bit-identically
-//! under all six writes, which is what makes the `structural` gap row in
-//! `src/utils/nativeDspEngineGaps.ts` a measurement rather than an opinion.
+//! relative to. The assertion pins that it renders bit-identically under all six
+//! writes, which is what makes its structural exclusion a measurement rather
+//! than an opinion.
 
 #![allow(
     clippy::unwrap_used,
@@ -67,8 +62,8 @@ const SHAPING_ENGINES: [(f32, &str); 4] = [
     (SPRING, "spring"),
 ];
 
-/// The band centres, matching `default_bands()` in `decay_eq.rs` and
-/// `BAND_FREQS` in `DecayEqOverlay.tsx`.
+/// The band centres, matching the engine's default bands and the overlay's
+/// declared frequencies.
 const BAND_FREQS: [f32; 6] = [100.0, 400.0, 1200.0, 3500.0, 8000.0, 12000.0];
 
 /// The travel the overlay offers and the descriptor declares.
@@ -87,15 +82,14 @@ const BAND_PARAM_IDS: [&str; 6] = [
 
 /// Writes applied to every render.
 ///
-/// **`damping` is the shipped default of 0.3, and that is not a detail.** An
-/// earlier version of this file measured at 0.05, on the reasoning that the
-/// tail needed to stay bright enough for the top two bands to be measurable —
-/// which was true, and which meant the whole per-band table described a device
-/// nobody runs. It also hid the defect that mattered most: the stage was told a
-/// single low-frequency loop gain while the FDN's absorption already takes
-/// roughly twice as much per pass above its 2 kHz crossover, so at `damping =
-/// 0.3` a requested 4.0x delivered **0.98x** on fdn8 — less than neutral. The
-/// direction assertions still passed there; only the magnitude collapsed.
+/// **`damping` is the shipped default of 0.3, and that is not a detail.** The
+/// tail must stay bright enough for the top two bands to be measurable, but
+/// measuring at a lower damping describes a device nobody runs and hides the
+/// defect that matters most: the stage was told a single low-frequency loop
+/// gain while the FDN's absorption already takes roughly twice as much per pass
+/// above its 2 kHz crossover, so at `damping = 0.3` a requested 4.0x delivered
+/// **0.98x** on fdn8 — less than neutral. The direction assertions still passed
+/// there; only the magnitude collapsed.
 ///
 /// `high_cut` and `low_cut` are opened up because they are a *wet-path output*
 /// stage, outside the loop the decay EQ sits in: they scale both measurement
@@ -118,7 +112,6 @@ fn burst_seconds() -> f32 {
     0.2
 }
 
-/// A parameter write applied before rendering.
 type Write = (&'static str, f32);
 
 struct Render {
@@ -217,13 +210,13 @@ fn rms(values: &[f32]) -> f64 {
 
 /// Measurement `Q` for the band filter.
 ///
-/// Twelve, not the four this started at, and the difference decides several
-/// claims. A `Q = 4` bandpass at 12 kHz is about 3 kHz wide, which overlaps the
-/// 8 kHz band heavily — and where the loop is already very lossy, as it is above
-/// the damper's corner at the shipped `damping = 0.3`, the band's own energy is
-/// gone long before its neighbour's, so what the fit measures at 12 kHz is the
-/// 8 kHz band leaking in. That reads as a locality failure and as a floor on
-/// every cut, and it is neither: it is the instrument.
+/// Twelve, not any lower figure, and the difference decides several claims. A
+/// `Q = 4` bandpass at 12 kHz is about 3 kHz wide, which overlaps the 8 kHz band
+/// heavily — and where the loop is already very lossy, as it is above the
+/// damper's corner at the shipped `damping = 0.3`, the band's own energy is gone
+/// long before its neighbour's, so what the fit measures at 12 kHz is the 8 kHz
+/// band leaking in. That reads as a locality failure and as a floor on every
+/// cut, and it is neither: it is the instrument.
 ///
 /// The cost of narrowing is the measuring filter's own ringing, and it is
 /// negligible here: a resonator's decay time is about `Q / (pi * f)`, so 38 ms
@@ -237,14 +230,11 @@ const ENVELOPE_HOP_SECONDS: f32 = 0.02;
 /// The band's own T60, in seconds, by least-squares fit of the log envelope
 /// over the −5 dB … −35 dB region of its decay.
 ///
-/// **This replaced a pair of fixed measurement windows, and the replacement is
-/// the whole reason the per-band table can now be quoted at the shipped
-/// `damping = 0.3`.** A fixed late window has to be chosen against some
-/// expected decay time, and the moment the tail is much shorter than that guess
-/// — which is exactly what damping does to the bands above 2 kHz — what the
-/// window reads is the measuring filter's own skirt picking up the neighbours,
-/// not the band. That floor is why the earlier version of this file measured at
-/// `damping = 0.05` and therefore described a device nobody runs.
+/// **A fixed late window has to be chosen against some expected decay time, and
+/// the moment the tail is much shorter than that guess — which is exactly what
+/// damping does to the bands above 2 kHz — what the window reads is the
+/// measuring filter's own skirt picking up the neighbours, not the band.** That
+/// floor is why the measurement uses a T30 fit rather than a fixed late window.
 ///
 /// A T30 fit has no such guess in it: it finds the decay wherever the decay is.
 /// It is also the standard instrument for the quantity (ISO 3382's T30, fitted
@@ -379,14 +369,11 @@ fn band_write(band: usize, multiplier: f32) -> Vec<Write> {
     vec![(BAND_PARAM_IDS[band], multiplier)]
 }
 
-// ── The per-band claim ─────────────────────────────────────────────────────
-
 /// Every band, on its own, on every algorithm that claims it, at two rates.
 ///
 /// Assertions are named scalars with their own messages rather than one opaque
-/// comparison, per the instrument style #1569 established for this crate: a
-/// failure has to say which band, which algorithm, which rate and which
-/// direction, or the next reader learns only that something moved.
+/// comparison: a failure has to say which band, which algorithm, which rate and
+/// which direction, or the next reader learns only that something moved.
 #[test]
 fn each_band_lengthens_its_own_part_of_the_spectrum() {
     for sample_rate in SAMPLE_RATES {
@@ -462,10 +449,10 @@ fn octaves_between(a: usize, b: usize) -> f64 {
         .abs()
 }
 
-/// Measured from neutral, so the clamp is **not** engaged: one band at 4.0x is
-/// a total requested share of 0.75, under `ANALYTIC_SAFE_TOTAL_SHARE`, so the
-/// boosts are passed through at full scale and what is measured is the filter's
-/// own band-limitation and nothing else. The clamp's own non-locality is a
+/// Measured from neutral, so the clamp is **not** engaged: one band at 4.0x
+/// requests three quarters of its own post-margin headroom budget, so the boost
+/// passes at full scale and what is measured is the filter's own
+/// band-limitation and nothing else. The clamp's own non-locality is a
 /// separate, deliberate property and has its own guard below.
 #[test]
 fn a_band_does_not_drag_the_far_side_of_the_spectrum_with_it() {
@@ -537,14 +524,12 @@ fn the_curve_is_monotonic_across_its_declared_travel() {
     }
 }
 
-// ── Transparency, stability and gating ─────────────────────────────────────
-
 /// The default curve is not merely close to transparent, it is the identity.
 ///
-/// This is the claim `plate_parameter_surface.rs`'s untouched-Plate shape guard
-/// and `algorithm_switch_parameter_retention.rs`'s constructor-versus-first-
-/// selection parity rest on. Asserted here rather than left to those two files,
-/// because they would also stay green if the stage were simply never reached.
+/// This is the claim the untouched-Plate shape guard and the constructor-
+/// versus-first-selection parity guard rest on. Asserted here rather than left
+/// to those, because they would also stay green if the stage were simply never
+/// reached.
 #[test]
 fn writing_every_band_to_its_default_renders_bit_identically() {
     for sample_rate in SAMPLE_RATES {
@@ -574,9 +559,14 @@ fn writing_every_band_to_its_default_renders_bit_identically() {
 /// All six bands at full boost at once must still be a reverb.
 ///
 /// The cascade's magnitudes multiply, so six overlapping boosts can exceed the
-/// loop's per-pass headroom and turn the tail into an oscillator. `decay_eq.rs`'s
-/// `MAX_TOTAL_BOOST` is the bound that prevents it; this is that bound measured
-/// through a whole engine rather than through the filter cascade alone.
+/// loop's per-pass headroom and turn the tail into an oscillator. The stage
+/// budgets each band from its headroom less the larger of `LIMIT_MARGIN_DB`
+/// and `MARGIN_FRACTION` times that headroom, clamps the design to
+/// `MAX_DESIGN_GAIN_DB`, then rechecks the realized cascade against the loop
+/// budget and scales the boosts back until it fits, zeroing them — and finally
+/// making every section an exact pass-through — if it still does not. This
+/// measures that limit through a whole engine rather than through the filter
+/// cascade alone.
 #[test]
 fn six_bands_at_full_boost_still_decay_on_every_algorithm() {
     let extreme: Vec<Write> = BAND_PARAM_IDS.iter().map(|id| (*id, MAX_MULT)).collect();
@@ -594,7 +584,7 @@ fn six_bands_at_full_boost_still_decay_on_every_algorithm() {
 }
 
 /// Reverse hears none of the six, and that is the measurement behind its
-/// `structural` gap row.
+/// structural exclusion.
 ///
 /// It has no recirculating path: `decay` scales a reversed grain once, on its
 /// way out. There is no per-pass gain for a decay multiplier to be relative to,
@@ -621,16 +611,14 @@ fn reverse_ignores_every_band() {
     }
 }
 
-// ── The parameter cache ────────────────────────────────────────────────────
-
 /// The six ids survive an algorithm change, measured by render.
 ///
-/// `set_param("algorithm", n)` throws the engine away and builds a new one, and
-/// `ParameterCache` (#1545) is what re-tells the replacement everything it was
-/// told. A new parameter that does not pass through the cache is silently reset
-/// on every algorithm switch — the defect #1544 was, one name at a time — and
-/// reading `lib.rs` cannot show that it does, because the cache records at the
-/// dispatcher and the value has to arrive in a *filter design* two layers down.
+/// Selecting another algorithm resets the engine to constructor state, and the
+/// parameter cache is what re-tells the selected engine everything it was told.
+/// A new parameter that does not pass through the cache is silently reset on
+/// every algorithm switch — one name at a time — and reading the dispatcher
+/// cannot show that it does, because the cache records at the dispatcher and
+/// the value has to arrive in a *filter design* two layers down.
 #[test]
 fn the_band_curve_survives_a_round_trip_through_another_algorithm() {
     for (algorithm, engine) in SHAPING_ENGINES {
@@ -643,7 +631,7 @@ fn the_band_curve_survives_a_round_trip_through_another_algorithm() {
                 instance.set_param(name, value);
             }
             instance.set_param(BAND_PARAM_IDS[band], MAX_MULT);
-            // Away and back. Everything the engine knew is discarded twice.
+            // Away and back: each selection resets the engine.
             instance.set_param("algorithm", REVERSE);
             instance.set_param("algorithm", algorithm);
 
@@ -686,7 +674,6 @@ fn the_band_curve_survives_a_round_trip_through_another_algorithm() {
     }
 }
 
-/// The engines advertise the ids to a host that asks.
 #[test]
 fn every_shaping_engine_advertises_all_six_bands() {
     for (algorithm, engine) in SHAPING_ENGINES {
@@ -702,7 +689,6 @@ fn every_shaping_engine_advertises_all_six_bands() {
     }
 }
 
-/// ...and reverse does not advertise what it cannot hear.
 #[test]
 fn reverse_advertises_none_of_them() {
     let mut instance = ProofChamberInstance::new(48_000.0);
@@ -715,8 +701,6 @@ fn reverse_advertises_none_of_them() {
         );
     }
 }
-
-// ── The shaping is relative, and stays relative ────────────────────────────
 
 /// A curve set at one Decay setting means the same thing at the next one.
 ///
@@ -745,8 +729,8 @@ fn the_shaping_a_band_delivers_does_not_depend_on_the_decay_setting() {
     // The sweep stops at 0.85 on purpose. Past there the loop has less loss
     // than the stage's own margin and the shaping is refused outright, so an
     // invariance claim would be asserting that a correct refusal is a
-    // regression. The top of the range has its own test above; leaving it out
-    // of the grid without saying so is what let the refusal go unnoticed.
+    // regression. The top of the range has its own test; leaving it out of the
+    // grid without saying so is what let the refusal go unnoticed.
     for (algorithm, engine) in SHAPING_ENGINES {
         for band in [1_usize, 2, 3] {
             let mut delivered = Vec::new();
@@ -807,11 +791,9 @@ fn the_shaping_a_band_delivers_does_not_depend_on_the_decay_setting() {
 
 /// The top of the Decay knob, which the sweep above deliberately does not reach.
 ///
-/// **This is the axis #1580's stance 2 found missing, and it is missing for a
-/// reason worth stating rather than fixing quietly.** The invariance sweep
-/// stops at `decay = 0.85` because past there the stage runs out of headroom
-/// and stops shaping — so including 0.99 and 0.999 in *that* test would have
-/// made it fail on a behaviour that is correct. Putting them in a test of their
+/// The invariance sweep stops at `decay = 0.85` because past there the stage
+/// runs out of headroom and stops shaping — including 0.99 and 0.999 there
+/// would fail on a behaviour that is correct. Putting them in a test of their
 /// own is what turns "the sweep does not go there" from an omission into a
 /// statement.
 ///
@@ -870,14 +852,13 @@ fn the_top_of_the_decay_range_stops_shaping_rather_than_shaping_weakly() {
     );
 }
 
-/// The defect F5 named, pinned at the setting the product ships.
+/// A boost above the damping crossover still lengthens at the shipped damping.
 ///
-/// The stage used to be handed one scalar loop gain, taken from the FDN's
-/// low-frequency RT60. Its absorption already removes roughly twice as much per
-/// pass above the 2 kHz crossover, so above there the correction supplied about
-/// half the dB it needed — and a requested 4.0x came out at **0.98x**, below
-/// neutral, at the shipped `damping = 0.3`. Nothing in this file could see it:
-/// the direction assertions ran at `damping = 0.05`, where the gap is small.
+/// The stage must account for the FDN's absorption already removing roughly
+/// twice as much per pass above the 2 kHz crossover. A single scalar loop gain
+/// taken from the low-frequency RT60 supplied about half the dB needed there —
+/// and a requested 4.0x came out at **0.98x**, below neutral, at the shipped
+/// `damping = 0.3`. Direction-only assertions at a lower damping do not see it.
 ///
 /// Asserted as a floor on the delivered multiplier rather than as a target,
 /// because the target is what the estimator cannot carry. A floor of 2.0x on a
