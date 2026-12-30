@@ -245,9 +245,7 @@ describe('ModulationMatrix', () => {
         expect(options.map((option) => option.getAttribute('value'))).toEqual(
             OFFERED_MODULATOR_KINDS.map(({ kind }) => kind)
         );
-        expect(options.map((option) => option.textContent)).toEqual(
-            OFFERED_MODULATOR_KINDS.map(({ label }) => label)
-        );
+        expect(options.map((option) => option.textContent)).toEqual(OFFERED_MODULATOR_KINDS.map(({ label }) => label));
         expect(options.map((option) => option.textContent)).not.toContain('Envelope');
     });
 

@@ -5,7 +5,6 @@ import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { defaultOnboardingState, onboardingStore } from '#/modules/Onboarding/stores';
 
 import { TrackDummy } from '../../../../__tests__/TrackDummy';
-
 import { useOnboardingStart } from '../AppShellDialogs';
 
 const masterOnlyTrack = (): ReturnType<typeof TrackDummy.create> =>

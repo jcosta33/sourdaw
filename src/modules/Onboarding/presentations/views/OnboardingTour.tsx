@@ -79,8 +79,7 @@ const TOUR_STEPS: OnboardingStep[] = [
     {
         anchor: 'modulation-tab',
         title: 'Modulation Matrix',
-        description:
-            `Add ${modulatorKindNames} modulators, then route them to any device parameter. Assign once, automate forever — modulation travels with the source.`,
+        description: `Add ${modulatorKindNames} modulators, then route them to any device parameter. Assign once, automate forever — modulation travels with the source.`,
     },
     {
         anchor: 'track-ai-section',
