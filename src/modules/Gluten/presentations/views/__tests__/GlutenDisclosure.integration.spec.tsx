@@ -262,7 +262,10 @@ describe('Gluten complete editor through the real project action', () => {
         await act(async () => {
             await executeUserAppAction({
                 type: 'setDeviceState',
-                payload: { deviceId: 'a', state: { version: 1, data: { ...deviceState.data, disclosureTier: 'shape' } } },
+                payload: {
+                    deviceId: 'a',
+                    state: { version: 1, data: { ...deviceState.data, disclosureTier: 'shape' } },
+                },
             });
         });
         const deviceStateWithDisclosure = { version: 1, data: { ...deviceState.data, disclosureTier: 'shape' } };

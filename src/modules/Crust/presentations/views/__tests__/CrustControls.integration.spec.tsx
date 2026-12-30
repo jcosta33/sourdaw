@@ -215,7 +215,10 @@ describe('Crust rendered project controls', () => {
         await act(async () => {
             await executeUserAppAction({
                 type: 'setDeviceState',
-                payload: { deviceId: 'crust-b', state: { version: 1, data: { unrelated: 'preserve-b', disclosureTier: 'shape' } } },
+                payload: {
+                    deviceId: 'crust-b',
+                    state: { version: 1, data: { unrelated: 'preserve-b', disclosureTier: 'shape' } },
+                },
             });
         });
         expect(rawDevice('crust-b')?.deviceState).toEqual({
