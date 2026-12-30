@@ -36,7 +36,7 @@ function trackRow(app: FrameLocator, name: string): Locator {
 
 async function renameTrack(app: FrameLocator, oldName: string, newName: string): Promise<void> {
     await trackRow(app, oldName).click({ button: 'right', position: { x: 8, y: 8 } });
-    await app.getByRole('menuitem', { name: 'Rename', exact: true }).click();
+    await app.getByRole('menuitem', { name: 'Rename…', exact: true }).click();
     const editor = app.getByRole('textbox', { name: 'Rename Track', exact: true });
     await editor.fill(newName);
     await editor.press('Enter');
@@ -446,7 +446,7 @@ async function expectKeyboardFocus(
 
 async function chooseInput(app: FrameLocator, row: Locator, current: string, choice: string): Promise<void> {
     await row.click({ button: 'right', position: { x: 8, y: 8 } });
-    await app.getByRole('menuitem', { name: 'Audio Input…', exact: true }).click();
+    await app.getByRole('menuitem', { name: 'Audio Input', exact: true }).click();
     await expect(app.getByRole('menuitemradio', { name: current, exact: true })).toHaveAttribute(
         'aria-checked',
         'true'
@@ -900,7 +900,7 @@ for (const scale of [100, 125]) {
         await openTrackOptions(app);
         await cycle.click();
         await openTrackOptions(app);
-        await expect(cycle).toHaveAccessibleName('Track height: Compact');
+        await expect(cycle).toHaveAccessibleName('Track Height: Compact');
         await page.keyboard.press('Escape');
         await expect(app.getByRole('menu')).toHaveCount(0);
         const audio = trackRow(app, AUDIO_NAME);
@@ -962,7 +962,7 @@ for (const scale of [100, 125]) {
         await audio.click({ button: 'right', position: { x: 8, y: 8 } });
         await app.getByRole('menuitem', { name: 'Hide Track', exact: true }).click();
         await openTrackOptions(app);
-        await app.getByRole('menuitemcheckbox', { name: /^Show hidden tracks/ }).click();
+        await app.getByRole('menuitemcheckbox', { name: /^Show Hidden Tracks/ }).click();
         await expect(audio.getByTestId('track-hidden-badge')).toBeAttached();
         for (const paddingRight of ['', '11px'] as const) {
             await padTrackList(app, paddingRight);
@@ -1219,7 +1219,7 @@ for (const theme of ['dark', 'light'] as const) {
         await middle.click({ button: 'right', position: { x: 8, y: 8 } });
         await app.getByRole('menuitem', { name: 'Hide Track', exact: true }).click();
         await openTrackOptions(app);
-        await app.getByRole('menuitemcheckbox', { name: /^Show hidden tracks/ }).click();
+        await app.getByRole('menuitemcheckbox', { name: /^Show Hidden Tracks/ }).click();
         await middle.click({ position: { x: 8, y: 8 } });
         await leaveTrackList(app);
         await pointAway(app);
@@ -1253,7 +1253,7 @@ for (const scale of [100, 125]) {
         await deep.click({ button: 'right', position: { x: 60, y: 8 } });
         await app.getByRole('menuitem', { name: 'Hide Track', exact: true }).click();
         await openTrackOptions(app);
-        await app.getByRole('menuitemcheckbox', { name: /^Show hidden tracks/ }).click();
+        await app.getByRole('menuitemcheckbox', { name: /^Show Hidden Tracks/ }).click();
         await app.getByRole('separator', { name: 'Resize track list' }).press('Home');
 
         for (const paddingRight of ['', '11px']) {
@@ -1519,7 +1519,7 @@ for (const scale of [100, 125]) {
             await expectMuteAndSolo(row);
         }
         await audio.click({ button: 'right', position: { x: 8, y: 8 } });
-        for (const item of ['Arm for Recording', 'Input Monitor: Auto', 'Audio Input…']) {
+        for (const item of ['Arm for Recording', 'Input Monitor: Auto', 'Audio Input']) {
             await expect(app.getByRole('menuitem', { name: item, exact: true })).toBeVisible();
         }
         for (const item of ['Mute', 'Solo', 'Variation Lanes']) {

@@ -24,6 +24,7 @@ import { soloTrackExclusive } from '../../useCases/toggleTrackState/soloTrackExc
 import { useTrackMuteToggle } from '../hooks/useTrackMuteToggle';
 
 import { TrackContextMenu } from './TrackContextMenu';
+import { DisabledTrackBadge } from './TrackHeader/DisabledTrackBadge';
 import { getHiddenTrackRowClass, HiddenTrackBadge } from './TrackHeader/HiddenTrackBadge';
 import { InlineTrackName } from './TrackHeader/InlineTrackName';
 import { LevainLoadingSpinner } from './TrackHeader/LevainLoadingSpinner';
@@ -112,9 +113,15 @@ function FolderTrackHeader({ track, isSelected, trackHeight, freezeErrorContent 
                         <ChevronDown className="size-[13px]" aria-hidden="true" />
                     )}
                 </Button>
-                <span className="track-row-title min-w-0 flex-1 truncate text-xs tracking-[0.01em] text-text-secondary">
+                <span
+                    className={cn(
+                        'track-row-title min-w-0 flex-1 truncate text-xs tracking-[0.01em] text-text-secondary',
+                        track.disabled && 'text-label-unavailable'
+                    )}
+                >
                     {track.name}
                 </span>
+                <DisabledTrackBadge disabled={track.disabled} />
                 <HiddenTrackBadge hidden={track.hidden} />
                 {freezeErrorContent}
                 {track.muted && shouldCreateLiveTrackStrip(track, hostsPadOutputs) ? (
@@ -229,6 +236,7 @@ function ChannelTrackHeader({
                     <div className="track-row-name flex min-w-0 flex-1 items-center gap-1 overflow-clip [overflow-clip-margin:2px]">
                         <LevainLoadingSpinner track={track} />
                         <InlineTrackName track={track} />
+                        <DisabledTrackBadge disabled={track.disabled} />
                         <HiddenTrackBadge hidden={track.hidden} />
                         <FreezeStatus track={track} freezeErrorContent={freezeErrorContent} />
                     </div>

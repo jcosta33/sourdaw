@@ -219,6 +219,29 @@ describe('TrackHeader', () => {
         expect(screen.getByTestId('track-hidden-badge')).toHaveTextContent('Hidden');
     });
 
+    it.each([
+        ['channel', mockTrack],
+        ['folder', mockFolderTrack],
+    ] as const)('says Disabled on a disabled %s row, and nothing on an enabled one', (_row, track) => {
+        const { unmount } = renderWithTooltip(<TrackHeader track={track} isSelected={false} />);
+        expect(screen.queryByText('Disabled')).not.toBeInTheDocument();
+        expect(screen.queryByTitle('Disabled')).not.toBeInTheDocument();
+        unmount();
+
+        renderWithTooltip(<TrackHeader track={{ ...track, disabled: true }} isSelected={false} />);
+        expect(screen.getByText('Disabled')).toHaveClass('sr-only');
+        expect(screen.getByTitle('Disabled').querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    });
+
+    it('dims a disabled folder name, and no enabled one', () => {
+        const { unmount } = renderWithTooltip(<TrackHeader track={mockFolderTrack} isSelected={false} />);
+        expect(screen.getByText('Folder Track')).not.toHaveClass('text-label-unavailable');
+        unmount();
+
+        renderWithTooltip(<TrackHeader track={{ ...mockFolderTrack, disabled: true }} isSelected={false} />);
+        expect(screen.getByText('Folder Track')).toHaveClass('text-label-unavailable');
+    });
+
     it('draws a glyph inside the Frozen, out-of-date, freeze error and Hidden marks', () => {
         const stale = { ...mockTrack, frozen: true, hidden: true, freezeState: { status: 'stale' as const } };
         const { unmount } = renderWithTooltip(<TrackHeader track={stale} isSelected={false} />);
@@ -518,7 +541,7 @@ describe('TrackHeader', () => {
             freezeState: { status: 'freezing' as const, renderProgress: 0.5 },
         };
         renderWithTooltip(<TrackHeader track={freezingTrack} isSelected={false} />);
-        expect(screen.getByText('FREEZING')).toBeInTheDocument();
+        expect(screen.getByText('Freezing')).toBeInTheDocument();
     });
 
     it('renders the stale badge on a frozen track whose content changed', () => {

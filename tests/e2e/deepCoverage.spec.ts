@@ -348,7 +348,7 @@ test.describe('Master track selection', () => {
 
         // Re-select master via Track options → section returns.
         await page.getByRole('button', { name: 'Track options', exact: true }).click();
-        await page.getByRole('menuitem', { name: 'Select master track' }).click();
+        await page.getByRole('menuitem', { name: 'Select Master Track' }).click();
         await expect(am).toBeVisible();
     });
 });

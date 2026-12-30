@@ -98,19 +98,19 @@ test.describe('Adjustment layers', () => {
         // With no layer there is no strip; the first one comes from the track list's add menu.
         await expect(strip).toHaveCount(0);
         await page.getByRole('button', { name: 'Add track' }).click();
-        await page.getByRole('menuitem', { name: 'Add adjustment layer' }).click();
+        await page.getByRole('menuitem', { name: 'Add Adjustment Layer' }).click();
         await page.getByRole('menuitem', { name: 'Volume', exact: true }).click();
         await expect(strip.getByText(/Volume Layer/i)).toBeVisible();
 
         // Later layers come from the same menu.
         await page.getByRole('button', { name: 'Add track' }).click();
-        await page.getByRole('menuitem', { name: 'Add adjustment layer' }).click();
-        const eq_item = page.getByRole('menuitem', { name: 'Eq', exact: true });
+        await page.getByRole('menuitem', { name: 'Add Adjustment Layer' }).click();
+        const eq_item = page.getByRole('menuitem', { name: 'EQ', exact: true });
         await expect(eq_item).toBeVisible();
         await eq_item.click();
 
-        // A layer row appears (named "Eq Layer").
-        await expect(strip.getByText(/Eq Layer/i)).toBeVisible();
+        // A layer row appears (named "EQ Layer").
+        await expect(strip.getByText(/EQ Layer/i)).toBeVisible();
     });
 });
 

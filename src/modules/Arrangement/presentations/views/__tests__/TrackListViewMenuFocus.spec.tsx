@@ -550,7 +550,7 @@ describe('TrackListView focus after a header menu removes its row', () => {
         expect(addClip).toHaveFocus();
 
         fireEvent.keyDown(addClip, { key: 'ArrowDown' });
-        const importAudio = screen.getByRole('menuitem', { name: 'Import Audio...' });
+        const importAudio = screen.getByRole('menuitem', { name: 'Import Audio…' });
         expect(importAudio).toHaveFocus();
 
         fireEvent.keyDown(importAudio, { key: 'ArrowUp' });
@@ -568,7 +568,7 @@ describe('TrackListView focus after a header menu removes its row', () => {
     it('leaves the menu rename field its arrow keys', () => {
         renderList(threeTracks());
         press(moreOf('b'));
-        press(screen.getByRole('menuitem', { name: 'Rename' }));
+        press(screen.getByRole('menuitem', { name: 'Rename…' }));
         const input = screen.getByRole('textbox', { name: 'Rename Track' });
         expect(input).toHaveFocus();
 
@@ -793,7 +793,7 @@ describe.each([
         [
             'a colour',
             () => {
-                press(screen.getByRole('menuitem', { name: 'Track Color...' }));
+                press(screen.getByRole('menuitem', { name: 'Track Color' }));
                 expect(screen.getByRole('menu')).toContainElement(document.activeElement as HTMLElement);
                 press(screen.getAllByRole('button', { name: 'Set color' })[0]!);
             },
@@ -801,7 +801,7 @@ describe.each([
         [
             'an audio input',
             () => {
-                press(screen.getByRole('menuitem', { name: 'Audio Input…' }));
+                press(screen.getByRole('menuitem', { name: 'Audio Input' }));
                 press(screen.getByRole('menuitemradio', { name: 'Desk mic' }));
             },
         ],
@@ -809,7 +809,7 @@ describe.each([
             'a monitoring mode',
             () => {
                 press(screen.getByRole('menuitem', { name: 'Input Monitor: Auto' }));
-                press(screen.getByRole('menuitem', { name: 'On' }));
+                press(screen.getByRole('menuitemradio', { name: 'On' }));
             },
         ],
         ['Escape', () => fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })],
