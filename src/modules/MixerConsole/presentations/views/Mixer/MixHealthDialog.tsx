@@ -17,10 +17,7 @@ function describeFailure(error: unknown, fallback: string): string {
     return error instanceof Error && error.message.length > 0 ? error.message : fallback;
 }
 
-type MixHealthOutcome =
-    | { kind: 'analyzing' }
-    | { kind: 'error'; message: string }
-    | { kind: 'report'; text: string };
+type MixHealthOutcome = { kind: 'analyzing' } | { kind: 'error'; message: string } | { kind: 'report'; text: string };
 
 function describeAnalysisDetail(outcome: MixHealthOutcome): string {
     switch (outcome.kind) {
