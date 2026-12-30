@@ -24,13 +24,15 @@ function readColumnPeak(channels: readonly Float32Array[], column: number, count
 
 /**
  * The loudest magnitude in each of `count` equal parts, across every channel, read in slices that leave the
- * event loop free between them. Null once `signal` aborts.
+ * event loop free between them. Null once `signal` aborts. The channels are asked for again in every column,
+ * because a buffer that starts playing takes back the views it handed out before.
  */
 export async function readSamplePeaks(
-    channels: readonly Float32Array[],
+    readChannels: () => readonly Float32Array[],
     count: number,
     signal: AbortSignal
 ): Promise<number[] | null> {
+    const channels = readChannels();
     const samplesPerColumn = Math.ceil((channels[0]?.length ?? 0) / count) * channels.length;
     const peaks: number[] = [];
     let readSinceYield = SAMPLES_PER_SLICE;
@@ -42,7 +44,7 @@ export async function readSamplePeaks(
         if (signal.aborted) {
             return null;
         }
-        peaks.push(readColumnPeak(channels, column, count));
+        peaks.push(readColumnPeak(readChannels(), column, count));
         readSinceYield += samplesPerColumn;
     }
     return peaks;
@@ -53,9 +55,10 @@ export async function readSampleOutline(
     buffer: AudioBuffer,
     signal: AbortSignal
 ): Promise<SampleOutline | null> {
-    const channels = Array.from({ length: buffer.numberOfChannels }, (_, index) => buffer.getChannelData(index));
+    const readChannels = (): Float32Array[] =>
+        Array.from({ length: buffer.numberOfChannels }, (_, index) => buffer.getChannelData(index));
     const durationSec = buffer.duration;
-    const peaks = await readSamplePeaks(channels, COLUMNS, signal);
+    const peaks = await readSamplePeaks(readChannels, COLUMNS, signal);
     if (peaks === null) {
         return null;
     }
