@@ -139,7 +139,7 @@ async function main(): Promise<number> {
         if (retryQueued) {
             await retryQueuedCleanup(primaryRoot);
         } else if (reconcileKey !== undefined) {
-            const outcome = await runReconcileCleanupRecord(primaryRoot, reconcileKey);
+            const outcome = runReconcileCleanupRecord(primaryRoot, reconcileKey);
             console.log(`${outcome.status} ${quoteStatus(outcome.lane)}: ${quoteStatus(outcome.reason)}`);
         } else {
             await runCleanup(primaryRoot);

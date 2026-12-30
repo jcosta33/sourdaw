@@ -159,6 +159,9 @@ describe('terminal protected cleanup reconciliation', { timeout: 30_000 }, () =>
             expect(outcome).toMatchObject({ status: 'reconciled', lane: f.lane });
             expect(outcome.reason).toContain('terminal reconciliation confirmed');
             const savedRecord = readCleanupRecords(f.root)[0];
+            if (savedRecord === undefined) {
+                throw new Error('saved cleanup record missing');
+            }
             expect(savedRecord).toMatchObject({ status: 'reconciled' });
             expect(savedRecord.reason).toContain('preserved guard, branch, index, archive, and lock custody');
             expect(readFileSync(receiptPath)).toEqual(receiptBytes);

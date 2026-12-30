@@ -511,7 +511,7 @@ export async function retryQueuedCleanup(primaryRoot: string): Promise<CleanupOu
     return runCleanupSelection(primaryRoot, { kind: 'queued' });
 }
 
-export async function runReconcileCleanupRecord(primaryRoot: string, key: string): Promise<CleanupOutcome> {
+export function runReconcileCleanupRecord(primaryRoot: string, key: string): CleanupOutcome {
     const root = realpathSync(primaryRoot);
     const gitEnv = githubAuthorizationGitEnv();
     const localShell: ShellRunner = {
