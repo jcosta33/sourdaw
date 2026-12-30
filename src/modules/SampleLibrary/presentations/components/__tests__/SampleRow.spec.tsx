@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { afterEach, describe, it, expect, vi } from 'vitest';
 
 import { installVisibility } from '../../../__tests__/waveformPlatform';
@@ -113,10 +113,13 @@ describe('SampleRow — waveform under the name', () => {
         return <SampleRow sample={createSample()} isPlaying={false} {...baseProps} peaksRequest={peaksRequest} />;
     }
 
-    it('asks for the peaks while the row is in view, and withdraws once it leaves', () => {
+    it('asks for the peaks while the row is in view, and withdraws once it leaves', async () => {
         const visibility = installVisibility();
         render(requestingRow(false));
+        // Lets the observer's first report, out of view, arrive.
+        await act(async () => {});
         expect(ask).not.toHaveBeenCalled();
+        withdraw.mockClear();
 
         visibility.show(true);
         expect(ask).toHaveBeenCalledTimes(1);
@@ -131,6 +134,7 @@ describe('SampleRow — waveform under the name', () => {
         const { rerender } = render(requestingRow(false));
         visibility.show(true);
         rerender(requestingRow(true));
+        await act(async () => {});
         ask.mockClear();
 
         rerender(requestingRow(false));
