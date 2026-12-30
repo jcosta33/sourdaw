@@ -43,7 +43,7 @@ const VcaTrackList = ({ vca, assignedTracks, count }: VcaTrackListProps): ReactE
                     className={cn(
                         LINE_CLASS_NAME,
                         'cursor-pointer rounded-sm outline-none hover:text-text-primary',
-                        'focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring'
+                        'focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring focus-visible:outline-solid'
                     )}
                     // Opening the list neither selects the strip nor opens its menu.
                     onClick={(event) => event.stopPropagation()}
@@ -54,7 +54,7 @@ const VcaTrackList = ({ vca, assignedTracks, count }: VcaTrackListProps): ReactE
             {/* The list is portalled, but its events still climb to the strip. */}
             <PopoverContent
                 aria-label={`Tracks moved by ${vca.name}`}
-                className="w-48 focus-visible:ring-1 focus-visible:ring-border-focus"
+                className="w-48 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring focus-visible:outline-solid"
                 onClick={(event) => event.stopPropagation()}
                 onDoubleClick={(event) => event.stopPropagation()}
                 onContextMenu={(event) => {
