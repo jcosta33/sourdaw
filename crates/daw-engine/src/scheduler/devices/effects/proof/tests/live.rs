@@ -91,9 +91,9 @@ fn a_proof_body_drops_the_name_the_graph_owns_and_takes_the_ab_compare() {
 /// that has never processed a block returns its input delayed but at
 /// unity gain), and the first assertion below would fail. That delayed
 /// line, not the raw input, is what the assertion compares against —
-/// `2016c9002` moved the compare onto it, so a forwarded compare no
-/// longer equals the raw input either and only [`delayed_dry`] still
-/// discriminates a refused load from a forwarded one.
+/// the compare returns it, so a forwarded compare does not equal the raw
+/// input either and only [`delayed_dry`] still discriminates a refused load
+/// from a forwarded one.
 ///
 /// The live write is proven on a second body built the same way — through
 /// `proof_body`, which is `load_patch` again — keeping the record-refusal
@@ -224,7 +224,7 @@ fn a_proof_body_ab_compare_bypasses_chain_and_output_gain_after_wet_processing()
 /// A callback whose input carries non-finite samples comes back finite.
 ///
 /// `ProofChain` has no scrub of its own — `ProofInstance::process`
-/// (`crates/daw-dsp/src/proof/mod.rs`) is where the web path scrubs, and
+/// is where the web path scrubs, and
 /// this body is not on that path — so the sanitize pass in
 /// [`ProofBody::process`] is the whole of what stands between a poisoned
 /// input block and every route downstream of this strip. A NaN reaching the

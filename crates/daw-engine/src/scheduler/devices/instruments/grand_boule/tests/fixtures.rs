@@ -38,7 +38,7 @@ pub(in crate::scheduler) fn grand_boule_velocity() -> f32 {
     f32::from(GRAND_BOULE_VELOCITY) / 127.0
 }
 
-/// Place a Grand Boule generator on a track, the way `commands/graph.rs`
+/// Place a Grand Boule generator on a track, the way the graph
 /// places a built-in instrument: registered detached with its own note
 /// store, then spliced at the head of the chain.
 ///
