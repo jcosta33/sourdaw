@@ -402,6 +402,17 @@ const over = (ink: Rgba, alpha: number, ground: Rgba): Rgba => [
     1,
 ];
 
+/** The 8-bit fill the renderers emit; the palette's stored rgba remains raw. */
+function emittedFill(fill: Rgba): Rgba {
+    const [red, green, blue, alpha] = clampRgba(fill);
+    return [
+        Math.round(red * 255) / 255,
+        Math.round(green * 255) / 255,
+        Math.round(blue * 255) / 255,
+        alpha,
+    ];
+}
+
 const CLIP_LOOKS = [false, true].flatMap((muted) =>
     [false, true].flatMap((selected) => [false, true].map((ghost) => ({ muted, selected, ghost })))
 );
@@ -481,9 +492,10 @@ function shownTrackColour(theme: 'dark' | 'light', color: string): Rgba {
 }
 
 /**
- * The fill the existing name-only rule gives a take over `grounds`: the shown colour while its name
- * reads, otherwise the colour moved only as far as the name needs. The fill gate is pinned against
- * this independent calculation, not against the palette's own fill search.
+ * The fill the existing name-only rule gives a take over `grounds`: the shown colour while its
+ * emitted 8-bit fill's name reads, otherwise the colour moved only as far as the name needs. The
+ * fill gate is pinned against this independent calculation, not against the palette's own fill
+ * search.
  */
 function nameOnlyFillFromGrounds(
     palette: TimelinePalette,
@@ -495,7 +507,7 @@ function nameOnlyFillFromGrounds(
     const name = palette[TAKE_NAME_INK].rgba;
     const reads = (fill: Rgba): boolean =>
         grounds.every((ground) => {
-            const behind = over(fill, 0.65, ground);
+            const behind = over(emittedFill(fill), 0.65, ground);
             const tinted = over(palette.comp.rgba, COMP_REGION_ALPHA, behind);
             return contrast(name, behind) >= 4.5 && contrast(name, tinted) >= 4.5;
         });
@@ -742,7 +754,7 @@ function expectDeepTakeReadable(
         outlineChecks += 2;
 
         for (const ground of names) {
-            const behind = over(take.fill.rgba, take.fillAlpha, ground);
+            const behind = over(emittedFill(take.fill.rgba), take.fillAlpha, ground);
             const plainContrast = contrast(name, behind);
             const compContrast = contrast(name, comp(behind));
             expect(plainContrast, `${label} name`).toBeGreaterThanOrEqual(4.5);
@@ -809,7 +821,7 @@ function expectDeepTakeNamesAndOutlines(
 
         const nameGrounds = isChosen ? names : [boxes.all.lo, boxes.all.hi, ...lanes];
         for (const ground of nameGrounds) {
-            const behind = over(take.fill.rgba, take.fillAlpha, ground);
+            const behind = over(emittedFill(take.fill.rgba), take.fillAlpha, ground);
             expect(contrast(name, behind), `${label} name`).toBeGreaterThanOrEqual(4.5);
             expect(contrast(name, comp(behind)), `${label} name under comp`).toBeGreaterThanOrEqual(4.5);
         }
@@ -833,7 +845,7 @@ describe('take names in the light theme', () => {
         ]);
         const behind = [true, false].flatMap((chosen) => {
             const take = palette.takeInk(color, [[color]], chosen);
-            return grounds.map((ground) => over(take.fill.rgba, take.fillAlpha, ground));
+            return grounds.map((ground) => over(emittedFill(take.fill.rgba), take.fillAlpha, ground));
         });
 
         const plain = Math.min(...behind.map((ground) => contrast(name, ground)));
@@ -910,8 +922,13 @@ describe('takes in the dark theme', () => {
 
         expect(channels(chosen.fill.rgba)).toEqual(channels(clampRgba(parseCssColor(color)!)));
         expect(channels(other.fill.rgba)).toEqual(channels(palette.lane.rgba));
-        // Neither outline is near white, and the other takes' is grey where the chosen one's is coloured.
-        expect(luminance(chosen.line.rgba)).toBeLessThan(luminance(palette.textSecondary.rgba));
+        // The other take's outline is grey. The chosen one can be lighter than textSecondary and
+        // must still read on every ground it lies on.
+        const comp = (colour: Rgba) => over(palette.comp.rgba, COMP_REGION_ALPHA, colour);
+        for (const ground of outlineGrounds(palette, chosen, clipGrounds(palette, color), true)) {
+            expect(contrast(chosen.line.rgba, ground)).toBeGreaterThanOrEqual(3);
+            expect(contrast(comp(chosen.line.rgba), comp(ground))).toBeGreaterThanOrEqual(3);
+        }
         expect(luminance(other.line.rgba)).toBeLessThan(luminance(palette.textSecondary.rgba));
         expect(channels(other.line.rgba)).not.toEqual(channels(chosen.line.rgba));
     });
@@ -962,7 +979,7 @@ describe.each(['dark', 'light'] as const)('take marks in the %s theme', (theme) 
                     }
                     for (const { body, underTakeName, underTakeNotes } of grounds) {
                         for (const ground of [body, underTakeName, underTakeNotes]) {
-                            const behind = over(take.fill.rgba, take.fillAlpha, ground);
+                            const behind = over(emittedFill(take.fill.rgba), take.fillAlpha, ground);
                             for (const drawn of [behind, comp(behind)]) {
                                 keepWorst(worstName, contrast(palette[TAKE_NAME_INK].rgba, drawn), pair);
                             }
@@ -992,7 +1009,7 @@ describe.each(['dark', 'light'] as const)('take marks in the %s theme', (theme) 
             expect(Math.min(...lines)).toBeLessThan(3.6);
             for (const { underTakeName, underTakeNotes } of grounds) {
                 for (const ground of [underTakeName, underTakeNotes]) {
-                    const behind = comp(over(take.fill.rgba, take.fillAlpha, ground));
+                    const behind = comp(over(emittedFill(take.fill.rgba), take.fillAlpha, ground));
                     expect(contrast(palette[TAKE_NAME_INK].rgba, behind)).toBeGreaterThanOrEqual(4.5);
                 }
             }
@@ -1160,7 +1177,7 @@ describe.each(['dark', 'light'] as const)('takes of any held colour in the %s th
 
         for (const { body, underTakeName, underTakeNotes } of clipGrounds(palette, color)) {
             for (const ground of [body, underTakeName, underTakeNotes]) {
-                const behind = over(take.fill.rgba, take.fillAlpha, ground);
+                const behind = over(emittedFill(take.fill.rgba), take.fillAlpha, ground);
                 for (const drawn of [behind, comp(palette, behind)]) {
                     expect(contrast(palette[TAKE_NAME_INK].rgba, drawn)).toBeGreaterThanOrEqual(4.5);
                 }
@@ -1216,7 +1233,7 @@ describe.each(['dark', 'light'] as const)('takes of any held colour in the %s th
                     }
                     for (const { body, underTakeName, underTakeNotes } of grounds) {
                         for (const ground of [body, underTakeName, underTakeNotes]) {
-                            const behind = over(take.fill.rgba, take.fillAlpha, ground);
+                            const behind = over(emittedFill(take.fill.rgba), take.fillAlpha, ground);
                             for (const drawn of [behind, comp(palette, behind)]) {
                                 keepWorst(worstName, contrast(palette[TAKE_NAME_INK].rgba, drawn), pair);
                             }
@@ -1247,7 +1264,7 @@ describe.each(['dark', 'light'] as const)('takes of any held colour in the %s th
         ];
 
         const nameRatios = grounds.map(({ underTakeNotes }) => {
-            const behind = over(take.fill.rgba, take.fillAlpha, underTakeNotes);
+            const behind = over(emittedFill(take.fill.rgba), take.fillAlpha, underTakeNotes);
             return contrast(palette[TAKE_NAME_INK].rgba, comp(palette, behind));
         });
         const lineRatios = lineGrounds.flatMap((ground) => [
@@ -1360,7 +1377,7 @@ describe.each(['dark', 'light'] as const)('the cause-based take fill gate in the
             contrast(comp(palette, take.line.rgba), comp(palette, ground)),
         ]);
         const nameRatios = [...names, ...lanes].flatMap((ground) => {
-            const behind = over(take.fill.rgba, take.fillAlpha, ground);
+            const behind = over(emittedFill(take.fill.rgba), take.fillAlpha, ground);
             return [
                 contrast(palette[TAKE_NAME_INK].rgba, behind),
                 contrast(palette[TAKE_NAME_INK].rgba, comp(palette, behind)),
@@ -1368,7 +1385,7 @@ describe.each(['dark', 'light'] as const)('the cause-based take fill gate in the
         });
 
         expect(channels(take.fill.rgba)).toEqual(theme === 'dark' ? [208, 31, 41] : channels(nameOnly));
-        expect(channels(nameOnly)).toEqual(theme === 'dark' ? [222, 49, 53] : channels(take.fill.rgba));
+        expect(channels(nameOnly)).toEqual(theme === 'dark' ? [221, 49, 53] : channels(take.fill.rgba));
         expect(Math.min(...nameRatios)).toBeGreaterThanOrEqual(4.5);
         expect(Math.min(...lineRatios)).toBeGreaterThanOrEqual(3);
     });
@@ -1495,7 +1512,7 @@ describe('the light theme', () => {
         const take = palette.takeInk(color, [[color]], true);
 
         const ratios = clipGrounds(palette, color).map(({ underTakeNotes }) => {
-            const behind = over(take.fill.rgba, take.fillAlpha, underTakeNotes);
+            const behind = over(emittedFill(take.fill.rgba), take.fillAlpha, underTakeNotes);
             return contrast(palette[TAKE_NAME_INK].rgba, over(palette.comp.rgba, COMP_REGION_ALPHA, behind));
         });
         expect(luminance(take.fill.rgba)).toBeGreaterThan(luminance(shown));
@@ -1562,7 +1579,7 @@ describe('deep custom stacks beyond the name-ground cap in the dark theme', () =
         const take = palette.takeInk(trackColor, [stack], true);
         const exactNameOnly = nameOnlyFillFromGrounds(palette, 'dark', trackColor, [...frontier, ...lanes]);
         const name = palette[TAKE_NAME_INK].rgba;
-        const behind = over(take.fill.rgba, take.fillAlpha, nameBox.hi);
+        const behind = over(emittedFill(take.fill.rgba), take.fillAlpha, nameBox.hi);
         const tinted = over(palette.comp.rgba, COMP_REGION_ALPHA, behind);
 
         // The exact frontier reaches 1669 on the twelfth clip, so the palette uses the covering box.
@@ -1570,8 +1587,8 @@ describe('deep custom stacks beyond the name-ground cap in the dark theme', () =
         expect(frontier.length).toBeGreaterThan(1024);
         expect(channels(nameBox.hi)).toEqual([146, 152, 157]);
         expect(channels(take.fill.rgba)).toEqual([73, 73, 73]);
-        expect(channels(exactNameOnly)).toEqual([74, 74, 74]);
-        expect(channels(take.fill.rgba)).not.toEqual(channels(exactNameOnly));
+        expect(channels(exactNameOnly)).toEqual([73, 73, 73]);
+        expect(channels(take.fill.rgba)).toEqual(channels(exactNameOnly));
         expect(contrast(name, behind)).toBeGreaterThanOrEqual(4.5);
         expect(contrast(name, tinted)).toBeGreaterThanOrEqual(4.5);
     });
