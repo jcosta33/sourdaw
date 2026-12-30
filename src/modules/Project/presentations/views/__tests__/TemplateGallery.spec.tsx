@@ -165,7 +165,16 @@ describe('TemplateGallery', () => {
     ])('writes the category of the %s card as %s', (name, word) => {
         render(<TemplateGallery templates={TEMPLATES} onSelect={vi.fn()} />);
 
-        expect(card(name)).toHaveTextContent(word);
+        expect(within(card(name)).getByText(word)).toBeInTheDocument();
+    });
+
+    it.each([
+        ['Nebula Drift', '0 0 254 176'],
+        ['Pop Song', '0 0 200 152'],
+    ])('draws the picture of the %s card on a %s sheet', (name, viewBox) => {
+        render(<TemplateGallery templates={TEMPLATES} onSelect={vi.fn()} />);
+
+        expect(card(name).querySelector('svg')).toHaveAttribute('viewBox', viewBox);
     });
 
     it('writes no category on a demo card', () => {
