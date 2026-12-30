@@ -663,6 +663,14 @@ describe('Library sample player', () => {
         expect(player.parentElement).toHaveClass('overflow-y-auto');
     });
 
+    it('clips the list sideways, so the sound map canvas cannot scroll a narrow column', () => {
+        renderLibrary(createPreview().preview);
+
+        const scroller = screen.getByRole('listbox', { name: 'Samples' }).parentElement?.parentElement;
+
+        expect(scroller).toHaveClass('overflow-x-hidden');
+    });
+
     it('draws no waveform until the sample has audio', () => {
         renderLibrary(createPreview().preview);
 
