@@ -116,7 +116,10 @@ function captureRemovalRecordingValidation(
     pointId: string,
     context: HandlerValidationContext | undefined
 ): HandlerCommitValidation | undefined {
-    if (context?.recordedRedo !== undefined || context?.replaysRecordedHistory === true) {
+    if (context === undefined || context.actions.length !== 1 || context.executionMode === 'isolated-preview') {
+        return undefined;
+    }
+    if (context.recordedRedo !== undefined || context.replaysRecordedHistory === true) {
         return undefined;
     }
     const lane = getAutomationStoreState()?.lanes.find((candidate) => candidate.id === laneId);
