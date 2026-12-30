@@ -26,11 +26,14 @@ export function useFermenterMacroGesture({ deviceId, patchOwner, patch }: UseFer
 
     // A replaced device or project ends the drag before it can write over them. Its samples
     // change the patch continuously, so a patch value must not end it.
-    useEffect(() => () => {
-        gestureRef.current?.cancel();
-        gestureRef.current = null;
-        setDragging(false);
-    }, [deviceId, patchOwner]);
+    useEffect(
+        () => () => {
+            gestureRef.current?.cancel();
+            gestureRef.current = null;
+            setDragging(false);
+        },
+        [deviceId, patchOwner]
+    );
 
     function start(): boolean {
         if (gestureRef.current) {

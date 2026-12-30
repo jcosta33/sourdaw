@@ -20,7 +20,13 @@ type SectionRowProps = {
     panelId: string;
 };
 
-export const SectionRow = ({ rowRef, deviceId, showReadouts, action, ...navigation }: SectionRowProps): ReactElement => (
+export const SectionRow = ({
+    rowRef,
+    deviceId,
+    showReadouts,
+    action,
+    ...navigation
+}: SectionRowProps): ReactElement => (
     // With the readouts at the end, the strip stops short of the window's edge and its resize handle.
     <div ref={rowRef} className={cn('flex min-w-0', showReadouts && '[--daw-tab-strip-end-inset:0px]')}>
         <div className="min-w-0 flex-1">

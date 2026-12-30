@@ -35,7 +35,7 @@ function usePresetBenchReveal(
     }, [presetsOpen, presetsRef, editorRef]);
 }
 
-function usePresetBenchHandlers(
+function presetBenchHandlers(
     presetsOpen: boolean,
     setLeftView: (view: 'section' | 'presets') => void,
     presetsKeyRef: RefObject<HTMLButtonElement | null>
@@ -105,7 +105,7 @@ function useFermenterPanelView({
     const macroGesture = useFermenterMacroGesture({ deviceId, patchOwner, patch });
 
     usePresetBenchReveal(presetsOpen, presetsRef, editorRef);
-    const { closePresets, togglePresets, handlePresetsKeyDown } = usePresetBenchHandlers(
+    const { closePresets, togglePresets, handlePresetsKeyDown } = presetBenchHandlers(
         presetsOpen,
         setLeftView,
         presetsKeyRef

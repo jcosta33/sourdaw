@@ -20,7 +20,7 @@ class FireableResizeObserver implements ResizeObserver {
     static readonly all = new Set<FireableResizeObserver>();
     readonly targets = new Set<Element>();
 
-    constructor(private readonly callback: ResizeObserverCallback) {
+    constructor(readonly callback: ResizeObserverCallback) {
         FireableResizeObserver.all.add(this);
     }
 
