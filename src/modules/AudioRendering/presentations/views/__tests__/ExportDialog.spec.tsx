@@ -1754,7 +1754,7 @@ describe('ExportDialog', () => {
         try {
             render(<ExportDialog open={true} onClose={vi.fn()} />);
             // No engine yet: the figure has no rate to be read in.
-            expect(screen.getByText('2.00s minimum (0.00s detected)')).toBeInTheDocument();
+            expect(screen.getByText('2.00 s minimum (0.00 s detected)')).toBeInTheDocument();
             expect(screen.getByRole('spinbutton', { name: /tail seconds/i })).toHaveValue(2);
 
             act(() => {
@@ -1762,7 +1762,7 @@ describe('ExportDialog', () => {
             });
 
             await waitFor(() => expect(screen.getByRole('spinbutton', { name: /tail seconds/i })).toHaveValue(5));
-            expect(screen.queryByText('2.00s minimum (0.00s detected)')).not.toBeInTheDocument();
+            expect(screen.queryByText('2.00 s minimum (0.00 s detected)')).not.toBeInTheDocument();
         } finally {
             stopFollowingHostedSnapshots();
         }
@@ -1818,7 +1818,7 @@ describe('ExportDialog', () => {
 
         await startMixdownExport();
 
-        expect(screen.getByText('2.00s minimum (0.00s detected)')).toBeInTheDocument();
+        expect(screen.getByText('2.00 s minimum (0.00 s detected)')).toBeInTheDocument();
         expect(screen.getByRole('spinbutton', { name: /tail seconds/i })).toHaveValue(2);
         expect(mocks.renderOffline).toHaveBeenCalledWith(expect.objectContaining({ tailSeconds: 2 }));
     });
@@ -3069,15 +3069,15 @@ describe('ExportDialog', () => {
         });
         view.rerender(<ExportDialog open={false} onClose={vi.fn()} />);
         view.rerender(<ExportDialog open={true} onClose={vi.fn()} />);
-        const rendering = createDeferred<AudioBuffer>();
-        mocks.renderOffline.mockReturnValue(rendering.promise);
+        const restoring = createDeferred<number>();
+        mocks.restoreCachedAudioBuffersFromIdb.mockReturnValue(restoring.promise);
 
         fireEvent.click(screen.getByRole('radio', { name: /render to clip/i }));
         fireEvent.click(screen.getByRole('button', { name: 'Render to clip' }));
-        await screen.findByRole('progressbar');
+        await screen.findByText('Preparing export…');
 
         expect(screen.queryByText('sourdaw-export.wav')).not.toBeInTheDocument();
-        await act(async () => rendering.resolve(MockAudioBuffer.create(2, 128, 44100)));
+        await act(async () => restoring.resolve(0));
     });
 
     it('names the file being written beside the step, whole in its tooltip', async () => {
@@ -4491,6 +4491,33 @@ describe('ExportDialog', () => {
             fireEvent.change(ceiling, { target: { value: 'loud' } });
             expect(ceiling).toHaveValue('−1.0');
             expect([ceiling.selectionStart, ceiling.selectionEnd]).toEqual([0, 4]);
+        });
+
+        it('restores the selection made without a key or a paste when input is refused', () => {
+            render(<ExportDialog open={true} onClose={vi.fn()} />);
+            const ceiling: HTMLInputElement = screen.getByRole('spinbutton', { name: 'True peak ceiling' });
+            act(() => ceiling.focus());
+            ceiling.setSelectionRange(1, 3);
+            fireEvent.mouseUp(ceiling);
+
+            fireEvent.change(ceiling, { target: { value: 'loud' } });
+
+            expect([ceiling.selectionStart, ceiling.selectionEnd]).toEqual([1, 3]);
+        });
+
+        it('refuses a drop of its own dragged text and takes a drop from elsewhere', () => {
+            render(<ExportDialog open={true} onClose={vi.fn()} />);
+            const ceiling = screen.getByRole('spinbutton', { name: 'True peak ceiling' });
+            const dataTransfer = { dropEffect: 'move' };
+
+            fireEvent.dragStart(ceiling);
+
+            expect(fireEvent.drop(ceiling, { dataTransfer })).toBe(false);
+            expect(dataTransfer.dropEffect).toBe('none');
+
+            fireEvent.dragEnd(ceiling);
+
+            expect(fireEvent.drop(ceiling, { dataTransfer })).toBe(true);
         });
 
         it('does not step when a modifier is held with an arrow key', () => {

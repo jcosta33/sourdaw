@@ -125,14 +125,14 @@ export const resolveTailNotice = (
     if (detected.clamped) {
         return {
             clamped: true,
-            text: `capped at ${detected.seconds.toFixed(2)}s — this project needs a longer tail than one export can reserve, so it will be cut short`,
+            text: `capped at ${detected.seconds.toFixed(2)} s — this project needs a longer tail than one export can reserve, so it will be cut short`,
         };
     }
 
     if (detected.seconds < minimumSeconds) {
         return {
             clamped: false,
-            text: `${minimumSeconds.toFixed(2)}s minimum (${detected.seconds.toFixed(2)}s detected)`,
+            text: `${minimumSeconds.toFixed(2)} s minimum (${detected.seconds.toFixed(2)} s detected)`,
         };
     }
 

@@ -1,4 +1,12 @@
-import { type ChangeEvent, type KeyboardEvent, type ReactElement, type SyntheticEvent, useRef, useState } from 'react';
+import {
+    type ChangeEvent,
+    type DragEvent,
+    type KeyboardEvent,
+    type ReactElement,
+    type SyntheticEvent,
+    useRef,
+    useState,
+} from 'react';
 
 import { DawCompactInput } from '#/components/daw/DawCompactInput';
 
@@ -42,6 +50,43 @@ const takeTypedText = (
     return { text, value };
 };
 
+/** Keeps the selection as it was before the latest edit, so that a refused edit can be undone whole. */
+const useSelectionMemory = () => {
+    const selectionRef = useRef<{ start: number | null; end: number | null }>({ start: null, end: null });
+    const draggingOwnTextRef = useRef(false);
+
+    const rememberSelection = (event: SyntheticEvent<HTMLInputElement>): void => {
+        const { selectionStart, selectionEnd } = event.currentTarget;
+        selectionRef.current = { start: selectionStart, end: selectionEnd };
+    };
+    const restoreSelection = (input: HTMLInputElement): void => {
+        input.setSelectionRange(selectionRef.current.start, selectionRef.current.end);
+    };
+
+    const inputProps = {
+        onPaste: rememberSelection,
+        onCut: rememberSelection,
+        onSelect: rememberSelection,
+        onDragStart: () => {
+            draggingOwnTextRef.current = true;
+        },
+        onDragEnd: () => {
+            draggingOwnTextRef.current = false;
+        },
+        // Moving text by drag deletes and then inserts, and the value in between would be saved.
+        onDrop: (event: DragEvent<HTMLInputElement>) => {
+            if (draggingOwnTextRef.current) {
+                event.preventDefault();
+                event.dataTransfer.dropEffect = 'none';
+                return;
+            }
+            rememberSelection(event);
+        },
+    };
+
+    return { rememberSelection, restoreSelection, inputProps };
+};
+
 /**
  * A number field that can show a true minus sign, which a native number input cannot hold. It is a spin button
  * over a text input: arrows step it, and it takes a hyphen or a minus sign, typed or pasted.
@@ -57,14 +102,9 @@ export const ExportDecimalField = ({
 }: ExportDecimalFieldProps): ReactElement => {
     // Focus alone changes nothing shown: rewriting the text then would undo a select-all.
     const [typed, setTyped] = useState<string | null>(null);
-    const selectionRef = useRef<{ start: number | null; end: number | null }>({ start: null, end: null });
+    const { rememberSelection, restoreSelection, inputProps } = useSelectionMemory();
     const rest = showDecimalText(padDecimal(value));
     const shown = typed ?? rest;
-
-    const rememberSelection = (event: SyntheticEvent<HTMLInputElement>): void => {
-        const { selectionStart, selectionEnd } = event.currentTarget;
-        selectionRef.current = { start: selectionStart, end: selectionEnd };
-    };
 
     const handleChange = (event: ChangeEvent<HTMLInputElement>): void => {
         const input = event.currentTarget;
@@ -72,7 +112,7 @@ export const ExportDecimalField = ({
         if (!taken) {
             // A refused keystroke or paste leaves the text and the selection as they were.
             input.value = shown;
-            input.setSelectionRange(selectionRef.current.start, selectionRef.current.end);
+            restoreSelection(input);
             return;
         }
         setTyped(taken.text);
@@ -111,9 +151,7 @@ export const ExportDecimalField = ({
             onBlur={() => setTyped(null)}
             onChange={handleChange}
             onKeyDown={handleKeyDown}
-            onPaste={rememberSelection}
-            onCut={rememberSelection}
-            onDrop={rememberSelection}
+            {...inputProps}
         />
     );
 };

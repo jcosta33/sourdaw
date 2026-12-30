@@ -138,7 +138,6 @@ const openExportStorage = async (run: ExportRunContext, native: boolean): Promis
     const primaryExt = primaryDeliveryTarget(run.targetPlan).formats[0] ?? 'wav';
     const extension = archive ? '.zip' : `.${primaryExt}`;
     setters.setExporting(true);
-    setters.setFileName('');
     setters.setStatusText('Opening export storage...');
     let destination: Parameters<typeof streamExport>[0]['destination'];
     if (native) {
@@ -328,7 +327,6 @@ const serializeExportAudio = async (
 
 const runRenderToClipExport = async (run: ExportRunContext): Promise<void> => {
     const { setters } = run.input;
-    setters.setFileName('');
     setters.setStatusText('Rendering clip…');
     const renderSampleRate = run.audioContextSnapshot?.sampleRate ?? 48_000;
     const rtcWarnings = new Set<string>();

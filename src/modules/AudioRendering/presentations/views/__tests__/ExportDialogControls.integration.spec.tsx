@@ -195,10 +195,10 @@ describe('ExportDialog controls', () => {
         expect(tail).toBeDisabled();
         expect(tail).toHaveValue(2);
         expect(tail).toHaveAccessibleDescription(
-            'Extra seconds so reverb/delay can ring out. 2.00s minimum (0.00s detected)'
+            'Extra seconds so reverb/delay can ring out. 2.00 s minimum (0.00 s detected)'
         );
         // The notice stands above the foot, apart from the range row, and the field still points at it.
-        const notice = screen.getByText('2.00s minimum (0.00s detected)');
+        const notice = screen.getByText('2.00 s minimum (0.00 s detected)');
         const rangeRow = screen.getByRole('radiogroup', { name: 'Render range' }).parentElement;
         expect(rangeRow?.parentElement).not.toContainElement(notice);
         const foot = screen.getByTestId('export-foot');
