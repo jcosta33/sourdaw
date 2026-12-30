@@ -5,6 +5,8 @@ import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 
 import { useNotePropertyLaneRenderer } from '../notePropertyLane/useNotePropertyLaneRenderer';
 
+type GetContext2d = (contextId: '2d', options?: CanvasRenderingContext2DSettings) => CanvasRenderingContext2D | null;
+
 afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
@@ -32,7 +34,8 @@ it('repaints the mounted canvas background when the theme token changes', async 
     vi.spyOn(context, 'fillRect').mockImplementation(() => {
         paintedColors.push(context.fillStyle);
     });
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context);
+    const proto: { getContext: GetContext2d } = HTMLCanvasElement.prototype;
+    vi.spyOn(proto, 'getContext').mockReturnValue(context);
 
     function Lane() {
         const { canvasRef, containerRef } = useNotePropertyLaneRenderer(options);
