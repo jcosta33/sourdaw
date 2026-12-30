@@ -10,6 +10,7 @@ import {
     neuralModelContent,
     registerAudioEngine,
 } from '#/modules/AudioEngine/useCases';
+import { automationDeviceBaseValuePort } from '#/modules/Automation/ports';
 import { readAppliedModulationValue } from '#/modules/Automation/useCases';
 import { bacteriaParameterPersistencePort, resolveNativeBacteriaModAssignments } from '#/modules/Bacteria/useCases';
 import { readAttachedCrumbsInstanceIds } from '#/modules/Crumbs/stores';
@@ -209,6 +210,9 @@ export function registerDeviceEnginePorts(): void {
     engineParameterAdmissionRegistry.configure(productionPorts.engineParameterAdmissions, {
         fermenter: readFermenterAutomationParameterValues,
     });
+    automationDeviceBaseValuePort.configure(
+        (device, paramId) => engineParameterAdmissionRegistry.resolveAutomation(device)?.[paramId]
+    );
     deviceRuntimeParameterWriters.configure(productionPorts.runtimeParameterWriters);
     deviceFactoryPresetSources.configure(productionPorts.factoryPresetSources);
     liveMidiProcessor.configure(productionPorts.liveMidiProcessor);
