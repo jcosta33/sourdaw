@@ -118,7 +118,10 @@ fn clap_latency_restart_realigns_settled_native_callback_pcm() {
         },
     )
     .unwrap_or_else(|refusal| {
-        panic!("register the variable-delay CLAP effect: {}", refusal.reason)
+        panic!(
+            "register the variable-delay CLAP effect: {}",
+            refusal.reason
+        )
     });
     let runtime = registration.runtime;
     let teardown_threads = Arc::new(Mutex::new(Vec::new()));
@@ -126,8 +129,12 @@ fn clap_latency_restart_realigns_settled_native_callback_pcm() {
     *state.engine.lock().expect("engine") = Some(engine);
 
     let commands = schedule_restart_markers(&state);
-    let result = block_on_test(apply_graph_commands(commands, &state, &CrumbsState::default()))
-        .expect("submit the hosted effect and dry sibling");
+    let result = block_on_test(apply_graph_commands(
+        commands,
+        &state,
+        &CrumbsState::default(),
+    ))
+    .expect("submit the hosted effect and dry sibling");
     assert_eq!(result["application"], "applied", "{result}");
 
     let events = LatencyEvents::default();
