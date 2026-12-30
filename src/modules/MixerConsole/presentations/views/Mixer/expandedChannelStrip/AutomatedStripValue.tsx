@@ -51,7 +51,7 @@ function DrivenStripValue({
                     <AutomationMark
                         data-testid="automation-sign"
                         className="pointer-events-none absolute top-1/2 left-full size-2 -translate-y-1/2 text-text-tertiary forced-colors:text-[CanvasText]"
-                        strokeWidth={2.4}
+                        strokeWidth={3.6}
                     />
                 )}
             </span>
