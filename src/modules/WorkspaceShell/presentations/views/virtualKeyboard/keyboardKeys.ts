@@ -165,7 +165,7 @@ export function resizedScrollLeft(octave: number, scrollLeft: number, width: { f
     const next = octaveScrollLeft(octave, width.to);
 
     // A widening keybed has already been clamped by the time it is measured, a narrowing one has not.
-    const held = Math.min(placed, TOTAL_WIDTH_PX - Math.max(width.from, width.to));
+    const held = Math.max(0, Math.min(placed, TOTAL_WIDTH_PX - Math.max(width.from, width.to)));
     if (Math.abs(scrollLeft - held) < 1) {
         return next;
     }

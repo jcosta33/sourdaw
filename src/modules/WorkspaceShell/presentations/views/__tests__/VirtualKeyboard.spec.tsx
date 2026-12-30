@@ -478,6 +478,30 @@ describe('VirtualKeyboard', () => {
             expect(scrollLeft()).toBe(896);
         });
 
+        it('brings the playable keys back as a keybed wider than the whole strip narrows', () => {
+            keybedWidth.mockReturnValue(1900);
+            render(<VirtualKeyboard />);
+            // Nothing of the 1792px strip scrolls on a keybed this wide; jsdom does not clamp, so the case does.
+            scroller()!.scrollLeft = 0;
+
+            resizeKeybed(784);
+
+            expect(scrollLeft()).toBe(784);
+        });
+
+        it('brings the playable keys back after the keybed widens past the strip and narrows again', () => {
+            render(<VirtualKeyboard />);
+
+            // The browser has clamped the strip by the time the wider keybed is measured, and clamps again
+            // whatever is written to it there.
+            scroller()!.scrollLeft = 0;
+            resizeKeybed(1900);
+            scroller()!.scrollLeft = 0;
+            resizeKeybed(900);
+
+            expect(scrollLeft()).toBe(784);
+        });
+
         it('follows the width for the octave now playable', () => {
             const { rerender } = render(<VirtualKeyboard />);
             workspaceState.virtualKeyboardOctave = 5;
