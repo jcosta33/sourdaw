@@ -134,6 +134,14 @@ describe('arp pattern param codec', () => {
         expect(decodeArpPatternParams({})).toEqual(createDefaultPattern(DEFAULT_ARP_PATTERN_LENGTH));
     });
 
+    it('applies carried step fields when the length header is absent', () => {
+        // Per-key merges can remove `pattern_len` while a peer's step edit survives.
+        const steps = decodeArpPatternParams({ pattern_0_velocity: 40 });
+        expect(steps).toHaveLength(DEFAULT_ARP_PATTERN_LENGTH);
+        expect(steps[0]).toEqual({ ...defaultStep(), velocity: 40 });
+        expect(steps.slice(1)).toEqual(createDefaultPattern(DEFAULT_ARP_PATTERN_LENGTH - 1));
+    });
+
     it('restores per-field defaults for step fields a stored pattern omits', () => {
         // A document written by a peer that did not know a field decodes it to
         // the step default rather than to zero.

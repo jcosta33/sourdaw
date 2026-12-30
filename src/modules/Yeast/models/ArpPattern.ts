@@ -205,19 +205,20 @@ export function encodeArpPatternParams(steps: readonly ArpStep[]): Record<string
  *
  * Params reaching here come out of a CRDT any peer can write, so the decoded
  * step goes through the same `sanitizeArpStep` table the encoder uses rather
- * than being trusted. Params without `pattern_len` decode to the default
- * pattern.
+ * than being trusted. An explicit finite `pattern_len` sets the step count
+ * (clamped); a missing or non-finite one falls back to
+ * `DEFAULT_ARP_PATTERN_LENGTH` without discarding carried `pattern_N_*` step
+ * fields, because per-key merges can remove the header while a peer's step
+ * edit survives. A record carrying neither the header nor any step field
+ * decodes to the default pattern.
  */
 export function decodeArpPatternParams(params: Readonly<Record<string, number>> | undefined): ArpStep[] {
-    const storedLength = params?.[ARP_PATTERN_LENGTH_PARAM];
-    if (params === undefined || storedLength === undefined || !Number.isFinite(storedLength)) {
-        return createDefaultPattern(DEFAULT_ARP_PATTERN_LENGTH);
-    }
-    const length = clampArpPatternLength(storedLength);
+    const source = params ?? {};
+    const length = clampArpPatternLength(source[ARP_PATTERN_LENGTH_PARAM] ?? DEFAULT_ARP_PATTERN_LENGTH);
     const base = defaultStep();
     const steps: ArpStep[] = [];
     for (let index = 0; index < length; index++) {
-        const read = (suffix: string): number | undefined => params[`${ARP_PATTERN_PARAM_PREFIX}${index}_${suffix}`];
+        const read = (suffix: string): number | undefined => source[`${ARP_PATTERN_PARAM_PREFIX}${index}_${suffix}`];
         const readFlag = (suffix: string, fallback: boolean): boolean => {
             const value = read(suffix);
             return value === undefined || !Number.isFinite(value) ? fallback : value > 0.5;
