@@ -25,6 +25,57 @@ function openWithKeyboard(): HTMLElement {
     return slot;
 }
 
+/** Stands in for layout: a menu is "laid out" each time `layOut` is called while something still observes it. */
+function stubMenuLayout(): { observerCount: () => number; layOut: () => void } {
+    const menuObservers = new Map<ResizeObserver, () => void>();
+    vi.stubGlobal(
+        'ResizeObserver',
+        class {
+            readonly callback: ResizeObserverCallback;
+
+            constructor(callback: ResizeObserverCallback) {
+                this.callback = callback;
+            }
+
+            observe(target: Element): void {
+                if (target.getAttribute('role') === 'menu') {
+                    menuObservers.set(this, () => this.callback([], this));
+                }
+            }
+
+            unobserve(): void {}
+
+            disconnect(): void {
+                menuObservers.delete(this);
+            }
+        }
+    );
+    return {
+        observerCount: () => menuObservers.size,
+        layOut: () => {
+            act(() => {
+                for (const notify of Array.from(menuObservers.values())) {
+                    notify();
+                }
+            });
+        },
+    };
+}
+
+function openThreeTakes(): { unmount: () => void } {
+    const clips = Array.from({ length: 3 }, (_, index) => ({
+        id: `clip-${index}`,
+        name: `Take ${index}`,
+        startPosition: `${index + 1}.1.1`,
+        noteCount: null,
+    }));
+    const view = render(<ClipSlot trackName="Keys" clips={clips} selectedClipId="clip-1" onSelectClip={vi.fn()} />);
+    const slot = screen.getByRole('button', { name: /^Take 1 / });
+    slot.focus();
+    fireEvent.keyDown(slot, { key: 'Enter' });
+    return view;
+}
+
 describe('ClipSlot', () => {
     afterEach(() => {
         vi.unstubAllGlobals();
@@ -42,7 +93,7 @@ describe('ClipSlot', () => {
         expect(screen.getByTestId('selected-track-clip-count')).toHaveClass('sr-only');
     });
 
-    it('cuts a long name with its full text as the tooltip, between the slot’s floor and ceiling', () => {
+    it('gives a long name a tooltip with its full text, and the slot its cut, floor and ceiling classes', () => {
         renderSlot(vi.fn(), 'b');
 
         const name = screen.getByTitle(LONG_NAME);
@@ -108,7 +159,7 @@ describe('ClipSlot', () => {
         expect(screen.getByRole('menuitemradio').textContent).toBe('Take bar 1 ');
     });
 
-    it('lists two hundred clips in a menu that scrolls inside the window', () => {
+    it('lists two hundred clips in a menu carrying the classes that cap its height and scroll it', () => {
         const clips = Array.from({ length: 200 }, (_, index) => ({
             id: `clip-${index}`,
             name: `Take ${index}`,
@@ -138,50 +189,28 @@ describe('ClipSlot', () => {
     });
 
     it('moves the focus to the open clip’s row once the menu is laid out, and only that once', async () => {
-        const menuLayouts: (() => void)[] = [];
-        vi.stubGlobal(
-            'ResizeObserver',
-            class {
-                readonly callback: ResizeObserverCallback;
-
-                constructor(callback: ResizeObserverCallback) {
-                    this.callback = callback;
-                }
-
-                observe(target: Element): void {
-                    if (target.getAttribute('role') === 'menu') {
-                        menuLayouts.push(() => this.callback([], this));
-                    }
-                }
-
-                unobserve(): void {}
-
-                disconnect(): void {}
-            }
-        );
-        const clips = Array.from({ length: 3 }, (_, index) => ({
-            id: `clip-${index}`,
-            name: `Take ${index}`,
-            startPosition: `${index + 1}.1.1`,
-            noteCount: null,
-        }));
-        render(<ClipSlot trackName="Keys" clips={clips} selectedClipId="clip-1" onSelectClip={vi.fn()} />);
-        const slot = screen.getByRole('button', { name: /^Take 1 / });
-        slot.focus();
-        fireEvent.keyDown(slot, { key: 'Enter' });
+        const menuLayout = stubMenuLayout();
+        openThreeTakes();
         const chosen = screen.getByRole('menuitemradio', { name: /^Take 1 / });
         const next = screen.getByRole('menuitemradio', { name: /^Take 2 / });
 
-        expect(menuLayouts).toHaveLength(1);
-        act(() => {
-            for (const layOut of menuLayouts) {
-                layOut();
-            }
-        });
+        expect(menuLayout.observerCount()).toBe(1);
+        menuLayout.layOut();
         expect(chosen).toHaveFocus();
 
         fireEvent.keyDown(chosen, { key: 'ArrowDown' });
         await waitFor(() => expect(next).toHaveFocus());
-        expect(menuLayouts).toHaveLength(1);
+        menuLayout.layOut();
+        expect(next).toHaveFocus();
+    });
+
+    it('stops watching a menu that closes before it is laid out', () => {
+        const menuLayout = stubMenuLayout();
+        const view = openThreeTakes();
+        expect(menuLayout.observerCount()).toBe(1);
+
+        view.unmount();
+
+        expect(menuLayout.observerCount()).toBe(0);
     });
 });

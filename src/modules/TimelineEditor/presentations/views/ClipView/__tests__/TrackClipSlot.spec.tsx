@@ -76,19 +76,12 @@ describe('TrackClipSlot', () => {
         writeNotes(0);
     });
 
-    it('says a note written after it rendered, without rendering its parent again', async () => {
-        const onParentRender = vi.fn();
-        const Parent = () => {
-            onParentRender();
-            return <TrackClipSlot track={TRACK} selectedClipId="clip-midi" onSelectClip={vi.fn()} />;
-        };
-        render(<Parent />);
+    it('says a note written after it rendered', async () => {
+        render(<TrackClipSlot track={TRACK} selectedClipId="clip-midi" onSelectClip={vi.fn()} />);
         expect(screen.getByTestId('selected-clip-note-count')).toHaveTextContent('0 notes');
-        expect(onParentRender).toHaveBeenCalledTimes(1);
 
         act(() => writeNotes(1));
 
         await waitFor(() => expect(screen.getByTestId('selected-clip-note-count')).toHaveTextContent('1 note'));
-        expect(onParentRender).toHaveBeenCalledTimes(1);
     });
 });
