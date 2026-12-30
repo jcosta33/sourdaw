@@ -216,12 +216,8 @@ fn wav_capture_writes_qualified_routes_and_refuses_loss_or_races() {
             let mut invalid = request();
             invalid.endpoints[0].right = invalid.endpoints[0].left;
             assert_eq!(
-                capture_project_take_to_wav(
-                    invalid,
-                    invalid_path.to_str().unwrap().into(),
-                    &state
-                )
-                .unwrap_err(),
+                capture_project_take_to_wav(invalid, invalid_path.to_str().unwrap().into(), &state)
+                    .unwrap_err(),
                 "InvalidRequest"
             );
             assert!(!invalid_path.exists());
