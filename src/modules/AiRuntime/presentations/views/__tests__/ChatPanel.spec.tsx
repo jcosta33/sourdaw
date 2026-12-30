@@ -448,8 +448,9 @@ describe('ChatPanel', () => {
 
     it('should render empty state when no messages', () => {
         render(<ChatPanel />);
-        expect(screen.getByText('The kitchen is quiet')).toBeInTheDocument();
-        expect(screen.getByText(/Say something to get the dough rising/)).toBeInTheDocument();
+        expect(
+            screen.getByText('Ask about music production, finding your way around, or your project.')
+        ).toBeInTheDocument();
     });
 
     it('clears saved creative context after a reload leaves the chat transcript empty', async () => {
@@ -457,7 +458,9 @@ describe('ChatPanel', () => {
         sessionStorage.setItem(storageKey, 'saved creative context');
         try {
             render(<ChatPanel />);
-            expect(screen.getByText('The kitchen is quiet')).toBeInTheDocument();
+            expect(
+                screen.getByText('Ask about music production, finding your way around, or your project.')
+            ).toBeInTheDocument();
             await chooseFromMoreMenu('Clear chat history');
             expect(clearChatMessages).toHaveBeenCalled();
             expect(sessionStorage.getItem(storageKey)).toBeNull();
@@ -1744,7 +1747,9 @@ describe('ChatPanel', () => {
 
         render(<ChatPanel />);
 
-        expect(screen.queryByText('The kitchen is quiet')).not.toBeInTheDocument();
+        expect(
+            screen.queryByText('Ask about music production, finding your way around, or your project.')
+        ).not.toBeInTheDocument();
         expect(screen.getByRole('list', { name: 'Pending effects for batch batch-evicted' })).toHaveTextContent(
             'loadExternalPlugin: The native plugin host needs a graph rebuild.'
         );
@@ -1788,7 +1793,9 @@ describe('ChatPanel', () => {
 
         render(<ChatPanel />);
 
-        expect(screen.queryByText('The kitchen is quiet')).not.toBeInTheDocument();
+        expect(
+            screen.queryByText('Ask about music production, finding your way around, or your project.')
+        ).not.toBeInTheDocument();
         expect(screen.getByText('Prepared stem import requires manual repair')).toBeInTheDocument();
         expect(screen.getByText('Retained media: buffer-evicted-stems')).toBeInTheDocument();
         expect(screen.getByText(/retained command proof is invalid/i)).toBeInTheDocument();

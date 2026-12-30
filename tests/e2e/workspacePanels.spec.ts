@@ -18,7 +18,10 @@ test.describe('Workspace Panels', () => {
         }
 
         // The AI chat panel empty state should appear
-        const chatPanelEmptyState = page.getByText('The kitchen is quiet');
+        const chatPanelEmptyState = page.getByText(
+            'Ask about music production, finding your way around, or your project.',
+            { exact: true }
+        );
         await expect(chatPanelEmptyState).toBeVisible();
 
         const input = page.getByRole('textbox', { name: 'Chat message input' });

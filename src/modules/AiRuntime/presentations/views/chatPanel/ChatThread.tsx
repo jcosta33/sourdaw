@@ -35,13 +35,9 @@ export type ChatThreadProps = Pick<
 
 function ChatEmptyState(): ReactElement {
     return (
-        <Stack className="gap-[3px]">
-            <h3 className="text-sm leading-5 text-text-primary">The kitchen is quiet</h3>
-            <p className="text-xs leading-normal text-text-secondary">
-                Say something to get the dough rising. Ask about music production, finding your way around, or your
-                project.
-            </p>
-        </Stack>
+        <p className="text-xs leading-normal text-text-secondary">
+            Ask about music production, finding your way around, or your project.
+        </p>
     );
 }
 
