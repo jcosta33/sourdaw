@@ -60,6 +60,7 @@ const tokensWithoutMerging = [
     '--card-tint-hover',
     '--card-kind-share',
     '--master-bar-quiet-alpha',
+    '--routing-selected-weight',
     '--pad-line-share',
     '--pad-line-ink',
     '--pad-edge-share',
@@ -84,11 +85,6 @@ const tokensWithoutMerging = [
     '--pad-step-chroma-rise',
     '--pad-step-ink-flip',
     '--pad-step-shadow-now',
-    '--routing-selected-weight',
-    '--piano-roll-note-edge-share',
-    '--piano-roll-ghost-share',
-    '--piano-roll-fine-line-width',
-    '--piano-roll-silent-share',
 ];
 
 const tokenClasses = namespaces.flatMap(({ namespace, utility, stockPeer, beside }) => {
