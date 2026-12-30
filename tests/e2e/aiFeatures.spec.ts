@@ -8,7 +8,6 @@ test.describe('AI Features', () => {
     });
 
     test('Generative AI panel shows generation options when toggled', async ({ page }) => {
-        // Detailed grid option semantics live in GenerativeAiPanel.spec.tsx.
         await choose_view_entry(page, 'toggle-generate');
         await expect(page.getByRole('button', { name: 'Patterns', exact: true })).toBeVisible();
 
