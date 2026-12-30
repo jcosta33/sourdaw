@@ -14,3 +14,4 @@ export { isWithinModalSurface } from './isWithinModalSurface';
 export { CANVAS_EDITOR_COMMAND_EVENT, dispatchCanvasEditorCommand } from './dispatchCanvasEditorCommand';
 export { isCanvasEditorCommandRequest } from './isCanvasEditorCommandRequest';
 export { onboardingTourLauncher } from './onboardingTourLauncher';
+export { COMMAND_PALETTE_LABELS } from './commandPaletteLabels';

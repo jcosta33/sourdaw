@@ -5,11 +5,13 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
+import { readStylesheet } from '#/styles/testing/readStylesheet';
+
 import { ControlGallery } from '../ControlGallery';
 
 import { EXPECTED_GALLERY_TOKENS } from './controlGalleryExpectedTokens';
 
-const tokenSource = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8');
+const tokenSource = readStylesheet('src/styles/tokens.css');
 
 /** The keys of the object a component names `name`, read from its source: the sizes it can be asked for. */
 function objectKeys(path: string, name: string): string[] {
@@ -42,7 +44,7 @@ describe('ControlGallery', () => {
         expect(names).toEqual(
             expect.arrayContaining(['--text-metadata', '--text-label', '--text-value', '--text-body'])
         );
-        expect(rows).toHaveLength(458);
+        expect(rows).toHaveLength(464);
     });
 
     it('shows every state of the checkbox and the radio', () => {

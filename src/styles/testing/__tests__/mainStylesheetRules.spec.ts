@@ -1,13 +1,11 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-
 import { describe, it, expect } from 'vitest';
 
 import { parseStylesheet, selectorDeclaring, selectorDeclaringIn, stylesheetRules } from '../mainStylesheetRules';
+import { readStylesheet } from '../readStylesheet';
 
 const DRAG_RULE = '.desktop-titlebar-region { app-region: drag; }';
-const mainStylesheet = readFileSync(resolve(process.cwd(), 'src/styles/main.css'), 'utf8');
-const tokensStylesheet = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8');
+const mainStylesheet = readStylesheet('src/styles/main.css');
+const tokensStylesheet = readStylesheet('src/styles/tokens.css');
 
 function utilityBody(name: string): string {
     const utility = new RegExp(`@utility ${name} \\{([^{}]*)\\}`, 'u').exec(mainStylesheet)?.[1];

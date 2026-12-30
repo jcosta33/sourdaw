@@ -1,5 +1,6 @@
 import { trackStore } from '#/modules/Arrangement/stores';
 import { getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
+import { committedLoopStationStore } from '#/modules/SessionLauncher/stores';
 
 import { type MissingMediaItem, missingMediaStore } from '../../../stores/missingMediaStore';
 import { readOpenProjectAudioArrivesFromSession } from '../../../stores/projectAudioArrival';
@@ -21,7 +22,8 @@ export function publishMissingMediaScan(): MissingMediaItem[] {
     } else {
         items = collectMissingMedia(
             trackStore.value?.tracks ?? [],
-            (bufferId) => getCachedAudioBuffer({ bufferId }) !== null
+            (bufferId) => getCachedAudioBuffer({ bufferId }) !== null,
+            committedLoopStationStore.value?.slots ?? []
         );
     }
     missingMediaStore.set({ items });

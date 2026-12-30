@@ -19,7 +19,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
 vi.mock('../../../useCases/locateMissingMedia', () => ({ locateMissingMedia: vi.fn() }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 
-function clipItem(overrides: Partial<MissingMediaItem> = {}): MissingMediaItem {
+function clipItem(overrides: Partial<Exclude<MissingMediaItem, { kind: 'loopStationSlot' }>> = {}): MissingMediaItem {
     return {
         bufferId: 'buf-gone',
         clipId: 'clip-1',
@@ -40,6 +40,28 @@ describe('MissingMediaPanel', () => {
     afterEach(() => {
         cleanup();
         missingMediaStore.set(defaultMissingMediaStoreState);
+    });
+
+    it('lists missing Loop Station slots without offering clip repair controls', () => {
+        missingMediaStore.set({
+            items: [
+                {
+                    kind: 'loopStationSlot',
+                    slotId: 'slot-3',
+                    bufferId: 'loop-gone',
+                    label: 'Loop Station slot 3',
+                    trackId: 'track-1',
+                    trackName: 'Guitars',
+                },
+            ],
+        });
+        render(<MissingMediaPanel />);
+        fireEvent.click(screen.getByRole('button'));
+        expect(screen.getByRole('listitem').textContent).toContain('Loop Station slot 3');
+        expect(screen.getByRole('listitem').textContent).toContain('Guitars');
+        expect(screen.getByRole('listitem').textContent).toContain('cannot be relinked here');
+        expect(screen.queryByRole('button', { name: 'Locate…' })).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Reveal clip' })).toBeNull();
     });
 
     it('renders nothing when the load resolved every referenced buffer', () => {

@@ -1,10 +1,8 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-
 import { describe, expect, it } from 'vitest';
 
 import { PAD_COLORS } from '#/utils/UI/padColors';
 
+import { readStylesheet } from '../testing/readStylesheet';
 import {
     colorDistance,
     contrastRatio,
@@ -96,7 +94,7 @@ describe.each(THEMES)('%s chosen pad edge', (theme) => {
 
 /** A pad's line colour, mixed as the shipped `pad-tint` rule names it. */
 function padLine(theme: Theme, pad: string): string {
-    const stylesheet = readFileSync(resolve(process.cwd(), 'src/styles/main.css'), 'utf8');
+    const stylesheet = readStylesheet('src/styles/main.css');
     const block = /@utility pad-tint \{([^}]*)\}/u.exec(stylesheet)?.[1] ?? '';
     const mixRule = /--pad-line:\s*color-mix\(in oklab, var\(--pad\) var\((--[\w-]+)\), var\((--[\w-]+)\)\);/u.exec(
         block

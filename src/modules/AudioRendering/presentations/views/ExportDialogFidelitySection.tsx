@@ -7,6 +7,7 @@ import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { Button } from '#/components/ui/button';
 
 import { EXPORT_SAMPLE_RATES } from '../../models/ExportSettings';
+import { AUDIO_EXPORT_LABELS } from '../../useCases/audioExportLabels';
 
 import { DITHER_OPTIONS, MP3_BIT_RATES, getExportBitDepthLabel } from './exportDialogText';
 import { ExportFidelityLoudness } from './ExportFidelityLoudness';
@@ -23,19 +24,19 @@ const OutputChannelsField = ({
     <div>
         <label className="mb-2 flex" htmlFor="export-output-channels">
             <DawEyebrowLabel size="sm" className="text-foreground">
-                Output channels
+                {AUDIO_EXPORT_LABELS.outputChannels}
             </DawEyebrowLabel>
         </label>
         <DawCompactSelect
             id="export-output-channels"
-            aria-label="Output channels"
+            aria-label={AUDIO_EXPORT_LABELS.outputChannels}
             size="md"
             value={draft.channels}
             disabled={exporting}
             onChange={(event) => draft.updateChannels(event.target.value)}
         >
             <option value="1">Mono</option>
-            <option value="2">Stereo</option>
+            <option value="2">{AUDIO_EXPORT_LABELS.stereo}</option>
         </DawCompactSelect>
     </div>
 );

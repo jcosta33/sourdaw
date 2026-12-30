@@ -1,16 +1,14 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
 
 import { parseStylesheet, type StylesheetRule } from '../../../styles/testing/mainStylesheetRules';
+import { readStylesheet } from '../../../styles/testing/readStylesheet';
 import { DawCompactSelect } from '../DawCompactSelect';
 
 const WEIGHT_CLASS = /(?:^|\s)(?:font-(?:normal|medium|semibold|bold|\[\d)|\[font-weight:)/u;
 
 const chevronUtilityBody = (): string => {
-    const mainStylesheet = readFileSync(resolve(process.cwd(), 'src/styles/main.css'), 'utf8');
+    const mainStylesheet = readStylesheet('src/styles/main.css');
     return /@utility daw-select-chevron \{([\s\S]*?)\n\}/u.exec(mainStylesheet)?.[1] ?? '';
 };
 
