@@ -1,4 +1,5 @@
 import { resolveEligibleDeviceWriteTarget, trackStore } from '#/modules/Arrangement/stores';
+import { getValueWhenDeviceParameterIsAbsent } from '#/modules/Arrangement/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -6,8 +7,6 @@ import {
     type BacteriaConvolutionIr,
     type BacteriaDistortionMode,
     type BacteriaFilterMode,
-    DEFAULT_BAND,
-    DEFAULT_PATCH,
 } from '../../models/BacteriaPatch';
 import { getBacteriaState, setBacteriaBandParam, setBacteriaParam } from '../../stores/bacteriaStore';
 import { hydrateBacteriaPatchFromProject } from '../hydrateBacteriaPatchFromProject';
@@ -58,7 +57,7 @@ export async function chooseBacteriaValueWithAudio(deviceId: string, choice: Bac
 
     showChoice(deviceId, choice);
     paramBatcher.cancel(`${target.deviceId}:${paramId}`);
-    if (savedValue(target.deviceId, paramId, choice) === value) {
+    if (playedValue(target.deviceId, paramId) === value) {
         return;
     }
 
@@ -96,15 +95,18 @@ function showChoice(deviceId: string, choice: BacteriaChoice): void {
     setBacteriaBandParam(deviceId, choice.bandIndex, choice.key, choice.value);
 }
 
-/** What the device holds now. A band value never saved plays the device-wide one, or else its default. */
-function savedValue(deviceId: string, paramId: string, choice: BacteriaChoice): number | null {
+/** What the device plays now, saved or not. */
+function playedValue(deviceId: string, paramId: string): number | undefined {
     const device = trackStore.value?.tracks
         .flatMap((track) => track.devices)
         .find((candidate) => candidate.id === deviceId);
-    const stored = device?.parameterValues[paramId] ?? device?.parameterValues[choice.key];
-    if (stored !== undefined) {
-        return stored;
+    if (!device) {
+        return undefined;
     }
-    const defaultValue = choice.key === 'bypass' ? DEFAULT_PATCH.bypass : DEFAULT_BAND[choice.key];
-    return encodePatchValue(choice.key, defaultValue);
+    const absent = getValueWhenDeviceParameterIsAbsent({
+        deviceType: device.type,
+        paramId,
+        savedValues: device.parameterValues,
+    });
+    return device.parameterValues[paramId] ?? absent;
 }

@@ -399,6 +399,77 @@ describe('Bacteria chosen module', () => {
         expect(undoDepth()).toBe(0);
     });
 
+    it('follows the device-wide Drive while the band saves none, through a drag, undo and redo', async () => {
+        seed({ drive: 60 });
+        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        const drive = moduleKnob('Band 1 Drive', 'Drive');
+        expect(drive).toHaveAttribute('aria-valuenow', '60');
+
+        fireEvent.pointerDown(drive, { button: 0, pointerId: 1, clientY: 100 });
+        fireEvent.pointerMove(drive, { pointerId: 1, clientY: 125 });
+        const dragged = Number(drive.getAttribute('aria-valuenow'));
+        expect(dragged).toBeLessThan(60);
+        fireEvent.pointerUp(drive, { pointerId: 1 });
+        await waitFor(() => expect(undoDepth()).toBe(1));
+        expect(savedValues()).toEqual({ drive: 60, band0_drive: dragged });
+
+        await act(undo);
+
+        expect(savedValues()).toEqual({ drive: 60 });
+        expect(drive).toHaveAttribute('aria-valuenow', '60');
+        expect(engineWrites).toHaveBeenLastCalledWith('band0_drive', 60);
+
+        await act(redo);
+
+        expect(savedValues()).toEqual({ drive: 60, band0_drive: dragged });
+        expect(drive).toHaveAttribute('aria-valuenow', String(dragged));
+        expect(engineWrites).toHaveBeenLastCalledWith('band0_drive', dragged);
+    });
+
+    it('saves a reset to the default over a different device-wide value', async () => {
+        seed({ drive: 60 });
+        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        const drive = moduleKnob('Band 1 Drive', 'Drive');
+
+        fireEvent.doubleClick(drive);
+
+        await waitFor(() => expect(undoDepth()).toBe(1));
+        expect(savedValues()).toEqual({ drive: 60, band0_drive: 25 });
+        expect(engineWrites).toHaveBeenLastCalledWith('band0_drive', 25);
+    });
+
+    it('gives the engine the device-wide value back when a drag is cancelled', () => {
+        seed({ drive: 60 });
+        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        const drive = moduleKnob('Band 1 Drive', 'Drive');
+
+        startDrag(drive);
+        fireEvent.pointerCancel(drive, { pointerId: 1 });
+
+        expect(drive).toHaveAttribute('aria-valuenow', '60');
+        expect(engineWrites).toHaveBeenLastCalledWith('band0_drive', 60);
+        expect(savedValues()).toEqual({ drive: 60 });
+        expect(undoDepth()).toBe(0);
+    });
+
+    it('gives the engine the device-wide type back when a type choice is undone', async () => {
+        seed({ filterMode: 2 });
+        setBacteriaActiveModule(DEVICE_ID, 'filter');
+        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        const bandpass = moduleKey('Band 1 Filter', 'Bandpass');
+        expect(bandpass).toHaveAttribute('aria-pressed', 'true');
+
+        fireEvent.click(moduleKey('Band 1 Filter', 'Notch'));
+        await waitFor(() => expect(undoDepth()).toBe(1));
+        expect(engineWrites).toHaveBeenLastCalledWith('band0_filterMode', 3);
+
+        await act(undo);
+
+        expect(savedValues()).toEqual({ filterMode: 2 });
+        expect(engineWrites).toHaveBeenLastCalledWith('band0_filterMode', 2);
+        expect(bandpass).toHaveAttribute('aria-pressed', 'true');
+    });
+
     it.each([
         { id: 'distortion', module: 'Band 1 Drive', key: 'Drive', paramId: 'band0_distortionEnabled', value: 1 },
         { id: 'distortion', module: 'Band 1 Drive', key: 'Tube', paramId: 'band0_distortionMode', value: 5 },

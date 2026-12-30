@@ -1,4 +1,5 @@
 import { type Device, trackStore } from '#/modules/Arrangement/stores';
+import { getValueWhenDeviceParameterIsAbsent } from '#/modules/Arrangement/useCases';
 
 import { decodeBacteriaBody, NO_BODY_INDEX } from '../models/BacteriaBodyIndex';
 import { fromBacteriaModAssignmentsState, rowsEqual } from '../models/BacteriaModAssignmentsState';
@@ -430,13 +431,17 @@ function hydrateBandFromProject(
 ): BacteriaBand {
     let next = band;
     const storedBandValue = (key: string): number | undefined => parameterValues[`band${bandIndex}_${key}`];
-    // A band without its own value plays the device-wide one, or else the default.
     const playedBandValue = (key: keyof BacteriaBand, defaultValue: number): number | undefined => {
         const stored = storedBandValue(key);
         if (stored !== undefined || KEPT_WHEN_ABSENT.has(key)) {
             return stored;
         }
-        return parameterValues[key] ?? defaultValue;
+        const absent = getValueWhenDeviceParameterIsAbsent({
+            deviceType: 'bacteria',
+            paramId: `band${bandIndex}_${key}`,
+            savedValues: parameterValues,
+        });
+        return absent ?? defaultValue;
     };
 
     for (const field of NUMERIC_BAND_FIELDS) {
