@@ -692,7 +692,7 @@ describe('ExpandedChannelStrip', () => {
         );
     });
 
-    it('opens the four track pan scalar actions from the pan knob', () => {
+    it('opens the four track pan scalar actions from the pointer with the first action focused', () => {
         trackStore.set({ tracks: [createProjectTrack({ pan: 12.25 })], selectedTrackId: null, ghostClips: [] });
         renderWithTooltip(
             <ExpandedChannelStrip track={{ ...mockTrack, pan: 12.25 }} isSelected={false} width="normal" />
@@ -705,6 +705,12 @@ describe('ExpandedChannelStrip', () => {
         expect(['Reset to Default', 'Enter Value', 'Copy Value', 'Paste Value']).toEqual(
             Array.from(menu.querySelectorAll('[role="menuitem"]'), (item) => item.textContent)
         );
+
+        const reset = screen.getByRole('menuitem', { name: 'Reset to Default' });
+        expect(reset).toHaveFocus();
+        fireEvent.keyDown(reset, { key: 'Escape' });
+        expect(screen.queryByRole('menu', { name: 'Track 1 pan actions' })).not.toBeInTheDocument();
+        expect(knob).toHaveFocus();
     });
 
     it('opens the pan menu from Shift+F10, focuses its first action, and restores knob focus on Escape', () => {
@@ -1151,23 +1157,36 @@ describe('ExpandedChannelStrip', () => {
         expect(slider).toHaveFocus();
     });
 
-    it('moves between gain menu actions with wrap, Home, and End', () => {
+    it('focuses pointer-opened gain actions and navigates once per key with typeahead and Escape', () => {
         trackStore.set({ tracks: [createProjectTrack()], selectedTrackId: null, ghostClips: [] });
         renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />);
-        fireEvent.contextMenu(screen.getByRole('slider', { name: 'Track 1 gain' }));
+        const slider = screen.getByRole('slider', { name: 'Track 1 gain' });
+        fireEvent.contextMenu(slider);
         const menu = screen.getByRole('menu', { name: 'Track 1 gain actions' });
-        const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
-        expect(items).toHaveLength(4);
-        fireEvent.keyDown(menu, { key: 'ArrowDown' });
-        expect(items[0]).toHaveFocus();
-        fireEvent.keyDown(menu, { key: 'ArrowUp' });
-        expect(items[3]).toHaveFocus();
-        fireEvent.keyDown(menu, { key: 'Home' });
-        expect(items[0]).toHaveFocus();
-        fireEvent.keyDown(menu, { key: 'End' });
-        expect(items[3]).toHaveFocus();
-        fireEvent.keyDown(menu, { key: 'ArrowDown' });
-        expect(items[0]).toHaveFocus();
+        expect(menu.querySelectorAll('[role="menuitem"]')).toHaveLength(4);
+        const reset = screen.getByRole('menuitem', { name: 'Reset to Default' });
+        const enter = screen.getByRole('menuitem', { name: 'Enter Value' });
+        const copy = screen.getByRole('menuitem', { name: 'Copy Value' });
+        const paste = screen.getByRole('menuitem', { name: 'Paste Value' });
+
+        expect(reset).toHaveFocus();
+        fireEvent.keyDown(reset, { key: 'ArrowDown' });
+        expect(enter).toHaveFocus();
+        fireEvent.keyDown(enter, { key: 'ArrowUp' });
+        expect(reset).toHaveFocus();
+        fireEvent.keyDown(reset, { key: 'ArrowUp' });
+        expect(paste).toHaveFocus();
+        fireEvent.keyDown(paste, { key: 'Home' });
+        expect(reset).toHaveFocus();
+        fireEvent.keyDown(reset, { key: 'End' });
+        expect(paste).toHaveFocus();
+        fireEvent.keyDown(paste, { key: 'ArrowDown' });
+        expect(reset).toHaveFocus();
+        fireEvent.keyDown(reset, { key: 'c' });
+        expect(copy).toHaveFocus();
+        fireEvent.keyDown(copy, { key: 'Escape' });
+        expect(screen.queryByRole('menu', { name: 'Track 1 gain actions' })).not.toBeInTheDocument();
+        expect(slider).toHaveFocus();
     });
 
     it('focuses the first gain action when the keyboard opens the menu', () => {
