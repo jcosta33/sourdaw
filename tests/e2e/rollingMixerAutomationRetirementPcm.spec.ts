@@ -88,7 +88,8 @@ async function importTrack(page: Page, index: number, rate: number): Promise<voi
     await tracks.getByText(`Audio ${index}`, { exact: true }).click({ button: 'right' });
     const chooser = page.waitForEvent('filechooser');
     await page.getByRole('menuitem', { name: /Import Audio/i }).click();
-    await (await chooser).setFiles({
+    const fileChooser = await chooser;
+    await fileChooser.setFiles({
         name: `retirement-${index}.wav`,
         mimeType: 'audio/wav',
         buffer: fixtureWav(rate, index - 1),
@@ -96,14 +97,17 @@ async function importTrack(page: Page, index: number, rate: number): Promise<voi
     await open_timeline_clips(page);
     const clips = page.getByRole('listbox', { name: 'Timeline clips' });
     await expect(clips.getByRole('option')).toHaveCount(index);
-    await expect(clips.getByRole('option', { name: new RegExp(`^retirement-${index}, Audio ${index},`) })).toBeVisible();
+    const importedClip = clips.getByRole('option', { name: new RegExp(`^retirement-${index}, Audio ${index},`) });
+    await expect(importedClip).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(clips).toBeHidden();
     await page.keyboard.press('Escape');
 }
 
 async function prepareLanes(page: Page, rate: number): Promise<string[]> {
-    return page.evaluate(async ({ base, survivorId, winnerId, duration, rate }) => {
+    const fixture = { base: BASE, survivorId: SURVIVOR_ID, winnerId: WINNER_ID, duration: DURATION, rate };
+    return page.evaluate(async (input) => {
+        const { base, survivorId, winnerId, duration, rate } = input;
         const { trackStore }: typeof import('../../src/modules/Arrangement/stores') =
             await import('/src/modules/Arrangement/stores/index.ts');
         const { executeAppAction }: typeof import('../../src/modules/Command/useCases') =
@@ -137,9 +141,9 @@ async function prepareLanes(page: Page, rate: number): Promise<string[]> {
             if (
                 track.pan !== 0 ||
                 track.muted ||
-                track.devices.length !== 0 ||
+                track.devices.length > 0 ||
                 track.clips.length !== 1 ||
-                track.sends.length !== 0 ||
+                track.sends.length > 0 ||
                 !masterId ||
                 track.outputId !== masterId
             ) {
@@ -173,7 +177,7 @@ async function prepareLanes(page: Page, rate: number): Promise<string[]> {
             }))
         );
         return tracks.map((track) => track.id);
-    }, { base: BASE, survivorId: SURVIVOR_ID, winnerId: WINNER_ID, duration: DURATION, rate });
+    }, fixture);
 }
 
 async function attachProbe(page: Page): Promise<void> {
@@ -237,6 +241,7 @@ async function attachProbe(page: Page): Promise<void> {
 }
 
 async function readWindow(page: Page, from: number, until?: number) {
+    const interval = { from, until };
     return page.evaluate(async ({ from, until }) => {
         const probe = globalThis.mixerRetirementProbe;
         if (!probe) {
@@ -301,7 +306,7 @@ async function readWindow(page: Page, from: number, until?: number) {
             beat: playheadPositionRef.current,
             interrupted: probe.interrupted,
         };
-    }, { from, until });
+    }, interval);
 }
 
 test('rolling Gain retirement keeps survivor PCM below the stored base', async ({ page }, testInfo) => {
