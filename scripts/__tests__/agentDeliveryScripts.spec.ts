@@ -172,6 +172,7 @@ const deliverPullRequestModuleFiles = [
     'scripts/delivery/gate-required-checks.ts',
     'scripts/delivery/gate-validation.ts',
     'scripts/delivery/main-proof.ts',
+    'scripts/delivery/merged-delivery.ts',
     'scripts/delivery/pull-request-inspection.ts',
     'scripts/delivery/shell-port.ts',
 ];
@@ -637,13 +638,7 @@ async function coordinateMovedDeliveryHead(
         },
         authenticateTracker: async () => authentication({ issues: 'write' }),
         repositoryName: () => 'jcosta33/sourdaw',
-        deliveryPort: (
-            _repository,
-            auth,
-            _root,
-            markRemoteMutationAttempt,
-            markRemoteMutationSettled
-        ): DeliveryPort => ({
+        deliveryPort: (_repository, auth, _root, writes): DeliveryPort => ({
             liveDeliveryTarget: () => ({ head: selectedHead, main: liveMain }),
             fetch: () => undefined,
             waitForMergeability: () => undefined,
@@ -688,7 +683,7 @@ async function coordinateMovedDeliveryHead(
             repositoryDeletesMergedBranches: () => false,
             mergeCommitMessage: () => expect.fail('there is no closing issue to recover'),
             merge: (_number, pair) => {
-                markRemoteMutationAttempt();
+                writes.markRemoteMutationAttempt();
                 merges.push({ head: pair.head, permissions: auth.minted.permissions });
                 merged = true;
             },
@@ -696,7 +691,7 @@ async function coordinateMovedDeliveryHead(
             deliveryReceipts: () => (receipt === undefined ? [] : [receipt]),
             deliveryReceiptProof: () => deliveryReceiptProof(receipt === undefined ? [] : [receipt]),
             addDeliveryReceipt: (_number, body) => {
-                markRemoteMutationAttempt();
+                writes.markRemoteMutationAttempt();
                 receiptPermissions.push(auth.minted.permissions);
                 receipt = deliveryReceiptComment(body);
                 mintCountAtReceipt = mintedPermissions.length;
@@ -704,7 +699,7 @@ async function coordinateMovedDeliveryHead(
                     liveMain = advancedMain;
                 }
                 if (receiptResponse === 'acknowledged') {
-                    markRemoteMutationSettled();
+                    writes.markRemoteMutationSettled();
                 }
                 return receipt;
             },
@@ -4955,6 +4950,43 @@ describe('package scripts and gitignore', () => {
                 boundary.markRemoteMutationSettled?.();
             },
         ],
+        [
+            'an earlier write was never answered and a later one was',
+            'keeps',
+            (boundary) => {
+                boundary.markRemoteMutationAttempt();
+                boundary.markRemoteMutationAttempt();
+                boundary.markRemoteMutationSettled?.();
+            },
+        ],
+        [
+            'an earlier write was never answered and a later one is known absent',
+            'keeps',
+            (boundary) => {
+                boundary.markRemoteMutationAttempt();
+                boundary.markRemoteMutationAttempt();
+                boundary.markRemoteMutationKnownAbsent?.();
+            },
+        ],
+        [
+            'every write was answered or known absent',
+            'releases',
+            (boundary) => {
+                boundary.markRemoteMutationAttempt();
+                boundary.markRemoteMutationAttempt();
+                boundary.markRemoteMutationSettled?.();
+                boundary.markRemoteMutationKnownAbsent?.();
+            },
+        ],
+        [
+            'a known-absent write has a registered cleanup',
+            'releases',
+            (boundary) => {
+                boundary.registerSuccessfulCompletion(() => undefined);
+                boundary.markRemoteMutationAttempt();
+                boundary.markRemoteMutationKnownAbsent?.();
+            },
+        ],
     ])('after a failure where %s, the delivery lock %s its owner', { timeout: 30_000 }, async (_case, lock, write) => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-delivery-lock-'));
         initializeDeliveryLockRepository(root);
@@ -4967,6 +4999,27 @@ describe('package scripts and gitignore', () => {
                 })
             ).rejects.toThrow('later failure');
             expect(deliveryLockExists(root, 2495)).toBe(lock === 'keeps');
+        } finally {
+            restorePs();
+            removeTemporaryDirectory(root);
+        }
+    });
+
+    it.each<[string, (boundary: PullRequestRemoteMutationBoundary) => void]>([
+        ['settling', (boundary) => boundary.markRemoteMutationSettled?.()],
+        ['recording an absent write', (boundary) => boundary.markRemoteMutationKnownAbsent?.()],
+    ])('refuses %s more often than a write was attempted', { timeout: 30_000 }, async (_case, resolve) => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-delivery-lock-'));
+        initializeDeliveryLockRepository(root);
+        const restorePs = writeTrustedPsFixture(root);
+        try {
+            await expect(
+                withPullRequestDeliveryLock(root, 2495, async (boundary) => {
+                    boundary.markRemoteMutationAttempt();
+                    resolve(boundary);
+                    resolve(boundary);
+                })
+            ).rejects.toThrow(/before an attempt/);
         } finally {
             restorePs();
             removeTemporaryDirectory(root);
@@ -5029,8 +5082,8 @@ describe('package scripts and gitignore', () => {
             authenticateAuthor: async () => authentication,
             authenticateTracker: async () => authentication,
             repositoryName: () => 'jcosta33/sourdaw',
-            deliveryPort: (_repository, _authentication, _primaryRoot, attempt) => {
-                markRemoteMutationAttempt = attempt;
+            deliveryPort: (_repository, _authentication, _primaryRoot, writes) => {
+                markRemoteMutationAttempt = writes.markRemoteMutationAttempt;
                 return unusedPort;
             },
             trackerPort: () => ({

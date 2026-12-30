@@ -88,7 +88,8 @@ owners without waiting or automatic takeover, regardless of liveness. Crashes
 leave the ref; only `deliver --recover-lock` clears it.
 
 A failing `deliver` releases its own lock only when no remote write is in doubt: none was attempted,
-the last one was definitively refused, or GitHub answered it. Only a posted receipt and a merge
+or every attempted one was definitively refused or answered. Each attempt is counted on its own, so
+a later answer never clears an earlier write that went unanswered. Only a posted receipt and a merge
 refused because `main` moved count as answered. A lost or ambiguous answer keeps the lock, and so
 does any failure after a successful merge, a retarget or a tracker write.
 

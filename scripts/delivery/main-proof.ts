@@ -7,9 +7,16 @@ import { type DeliveryPort } from './contracts.ts';
 /** How many times main may move under one delivery before it stops. */
 export const MAIN_MOVE_LIMIT = 6;
 
+export type MainProofPass = { kind: 'proven'; pair: DeliveryPair } | { kind: 'main-moved' };
+
 export type MainProof = {
-    /** Returns a pair whose main was proven and was still live afterwards. */
+    /** Returns a pair whose main was proven and was still live afterwards, proving again while it moves. */
     proveLiveMain: () => DeliveryPair;
+    /**
+     * One pass, for a caller whose other reads go stale while main is proven again. Counts a move, and
+     * throws once no further round is allowed.
+     */
+    proveLiveMainOnce: () => MainProofPass;
     /** Counts a merge refused because main moved; false when no further round is allowed. */
     recordRefusedMerge: () => boolean;
     limitRefusal: () => string;
@@ -48,29 +55,38 @@ export function createMainProof(number: number, head: string, port: DeliveryPort
         return true;
     };
 
+    const proveLiveMainOnce = (): MainProofPass => {
+        const pair = observeDeliveryPair(number, head, port);
+        if (pair.main !== fetchedMain) {
+            port.fetch(number);
+            fetchedMain = pair.main;
+        }
+
+        // Proven even for an unchanged main: the measurement runs that admit a crossing can change.
+        proveDeliveryPair(number, pair, port);
+
+        const live = observeDeliveryPair(number, head, port);
+        if (live.main === pair.main) {
+            return { kind: 'proven', pair };
+        }
+        if (!countMove(`main moved to ${live.main.slice(0, 10)}`)) {
+            fail(limitRefusal());
+        }
+        return { kind: 'main-moved' };
+    };
+
     const proveLiveMain = (): DeliveryPair => {
         for (;;) {
-            const pair = observeDeliveryPair(number, head, port);
-            if (pair.main !== fetchedMain) {
-                port.fetch(number);
-                fetchedMain = pair.main;
-            }
-
-            // Proven even for an unchanged main: the measurement runs that admit a crossing can change.
-            proveDeliveryPair(number, pair, port);
-
-            const live = observeDeliveryPair(number, head, port);
-            if (live.main === pair.main) {
-                return pair;
-            }
-            if (!countMove(`main moved to ${live.main.slice(0, 10)}`)) {
-                fail(limitRefusal());
+            const pass = proveLiveMainOnce();
+            if (pass.kind === 'proven') {
+                return pass.pair;
             }
         }
     };
 
     return {
         proveLiveMain,
+        proveLiveMainOnce,
         recordRefusedMerge: () => countMove('main moved during the merge'),
         limitRefusal,
     };

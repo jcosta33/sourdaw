@@ -13,7 +13,7 @@ import {
 } from '../recoverDeliveryLock.ts';
 import { type ReconcileTrackerIssuePort } from '../trackerIssueReconciliation.ts';
 
-import type { DeliveryPair } from '../deliveryRemoteInspection.ts';
+import type { DeliveryPair, DeliveryWriteMarkers } from '../deliveryRemoteInspection.ts';
 import type { GateProvenanceFacts } from '../healthGateProvenance.ts';
 import type { RecordedDeliveryAuthorization } from '../reviewDossierViews.ts';
 
@@ -280,8 +280,7 @@ export type DeliveryCoordinatorDependencies = {
         repository: string,
         authentication: DeliveryAuthentication,
         primaryRoot: string,
-        markRemoteMutationAttempt: PullRequestRemoteMutationBoundary['markRemoteMutationAttempt'],
-        markRemoteMutationSettled: NonNullable<PullRequestRemoteMutationBoundary['markRemoteMutationSettled']>
+        writes: DeliveryWriteMarkers
     ) => DeliveryPort;
     /**
      * The measurement-branch port over one authentication. Absent, a crossing that needs a fresh

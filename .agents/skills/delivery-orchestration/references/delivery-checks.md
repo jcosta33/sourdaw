@@ -149,14 +149,17 @@ parent through `lane:sync-parent`, republish the child against main, and obtain 
 delivery. Do not merge any other way.
 
 `main` moving during delivery does not stop it. Delivery fetches only `main` and the pull request's
-head ref, proves the lint-ledger crossing against the `main` it observes, and observes `main` again;
-a different answer is proved afresh. The merge is refused without landing when the check just before
-the request finds the same head and only `main` different, or when GitHub answers HTTP 405
-`Base branch was modified`. Either starts a new round that reads and validates the whole pull request
-again, reproves the crossing and reuses the posted receipt. A changed head, body, title, base,
-approval, thread, authorization or dependent refuses as it would in the first round. Six moves are
-absorbed in one invocation, counting those seen while proving and at the merge; the next one stops
-with a message that nothing conflicts and to run `pnpm deliver` again when `main` is quieter.
+head ref, proves the lint-ledger crossing against the `main` it observes, and observes `main` again.
+Before the receipt is posted, a different answer is proved afresh in place. After it, a new round
+starts instead: when `main` moved during the proof, when the check just before the merge request
+finds the same head and only `main` different, or when GitHub answers HTTP 405
+`Base branch was modified`. A new round reads and validates the whole pull request again, reproves
+the crossing and reuses the posted receipt. A changed head, body, title, base, approval, thread,
+authorization or dependent refuses as it would in the first round. Six moves are absorbed in one
+delivery attempt, counting those seen while proving and at the merge; the next one stops with a
+message that nothing conflicts and to run `pnpm deliver` again when `main` is quieter. A
+classification restart, after the workflow permission the delivery needs changes, begins a new
+count.
 
 After a merge, once the delivery lock is released, `deliver` refreshes the commit-graph of the
 primary's shared object store with `git commit-graph write --reachable --split`, bounded to 120 s.
@@ -271,8 +274,9 @@ Delivery judges the crossing after the review checks, because a dispatch runs th
 code. The initial check refuses before any remote write except the dispatch. The final in-lock check
 repeats the admission against the final `origin/main`; a refusal there comes after the delivery
 receipt is posted. It releases the delivery lock when GitHub acknowledged every write, and the next
-invocation reuses the receipt. A write whose answer never arrived leaves the lock held even if the
-receipt is then found, so recover it with `pnpm deliver --recover-lock <pr> --owner <oid>`.
+invocation reuses that receipt only while the observed CI state is unchanged. A write whose answer
+never arrived leaves the lock held even if the receipt is then found, so recover it with
+`pnpm deliver --recover-lock <pr> --owner <oid>`.
 
 For a crashed delivery, repair, confirmation, closure, or review publication, follow the
 operation-specific [lock recovery](repair-and-lock-recovery.md); recovery itself does not

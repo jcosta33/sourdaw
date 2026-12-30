@@ -12,6 +12,7 @@ import {
     classifyDeliveryTarget,
     retryDeliveryClassification,
     type DeliveryPair,
+    type DeliveryWriteMarkers,
 } from '../deliveryRemoteInspection.ts';
 import {
     AUTHOR_BOT_NODE_ID,
@@ -74,13 +75,7 @@ function defaultDeliveryCoordinatorDependencies(cwd: string): DeliveryCoordinato
                 env: session.env,
                 cwd: primaryRoot,
             }),
-        deliveryPort: (
-            repository,
-            authentication,
-            primaryRoot,
-            markRemoteMutationAttempt,
-            markRemoteMutationSettled
-        ) => {
+        deliveryPort: (repository, authentication, primaryRoot, writes) => {
             const shell: ShellRunner = {
                 capture: (command, args, options) =>
                     spawnCapture(
@@ -100,8 +95,7 @@ function defaultDeliveryCoordinatorDependencies(cwd: string): DeliveryCoordinato
                 gitToken: authentication.minted.token,
                 helperDir: authentication.session.configDir,
                 primaryRoot,
-                markRemoteMutationAttempt,
-                markRemoteMutationSettled,
+                ...writes,
             });
         },
         ledgerMeasurementRefPort: (repository, authentication, primaryRoot) => {
@@ -142,23 +136,13 @@ export async function coordinateDelivery(
 ): Promise<void> {
     const primaryRoot = dependencies.primaryRoot();
     const deliveredHead = await dependencies.serializeDelivery(primaryRoot, number, (boundary) => {
-        async function deliverAttempt(
-            markAttempt: () => void,
-            observedPair: DeliveryPair | undefined,
-            markSettled: () => void
-        ): Promise<string> {
+        async function deliverAttempt(writes: DeliveryWriteMarkers, observedPair?: DeliveryPair): Promise<string> {
             let authorAuth = await dependencies.authenticateAuthor(primaryRoot, AUTHOR_MINT_PERMISSIONS);
             let trackerAuth: DeliveryAuthentication | undefined;
             try {
                 const repository = dependencies.repositoryName(authorAuth.session, primaryRoot);
                 assertRequiredRepository(repository);
-                const classificationPort = dependencies.deliveryPort(
-                    repository,
-                    authorAuth,
-                    primaryRoot,
-                    markAttempt,
-                    markSettled
-                );
+                const classificationPort = dependencies.deliveryPort(repository, authorAuth, primaryRoot, writes);
                 classificationPort.fetch(number);
                 const mergeSnapshot = classificationPort.pullRequest(number);
                 const classification = classifyDeliveryTarget(primaryRoot, mergeSnapshot, observedPair);
@@ -177,7 +161,7 @@ export async function coordinateDelivery(
                 trackerAuth = authenticatedTracker;
                 const trackerPort = markTrackerMutationAttempts(
                     dependencies.trackerPort(authenticatedTracker.session),
-                    markAttempt
+                    writes.markRemoteMutationAttempt
                 );
                 let verifiedHead: string;
                 try {
@@ -187,7 +171,7 @@ export async function coordinateDelivery(
                             number,
                             primaryRoot,
                             classification,
-                            dependencies.deliveryPort(repository, authorAuth, primaryRoot, markAttempt, markSettled)
+                            dependencies.deliveryPort(repository, authorAuth, primaryRoot, writes)
                         ),
                         {
                             complete: (issueNumber) =>
@@ -197,7 +181,7 @@ export async function coordinateDelivery(
                                     trackerPort
                                 ),
                         },
-                        boundary.markRemoteMutationKnownAbsent,
+                        writes.markRemoteMutationKnownAbsent,
                         manualTestReport
                     );
                 } catch (error) {

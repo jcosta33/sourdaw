@@ -32,34 +32,50 @@ class DeliveryClassificationDrift extends Error {
     }
 }
 
+/** How a delivery reports each remote write it starts, and how each one was resolved. */
+export type DeliveryWriteMarkers = Required<
+    Pick<
+        PullRequestRemoteMutationBoundary,
+        'markRemoteMutationAttempt' | 'markRemoteMutationKnownAbsent' | 'markRemoteMutationSettled'
+    >
+>;
+
 export async function retryDeliveryClassification<Value>(
-    operation: (
-        markAttempt: () => void,
-        observedPair: DeliveryPair | undefined,
-        markSettled: () => void
-    ) => Promise<Value>,
+    operation: (writes: DeliveryWriteMarkers, observedPair?: DeliveryPair) => Promise<Value>,
     boundary: PullRequestRemoteMutationBoundary,
     number: number
 ): Promise<Value> {
-    const state = { inDoubt: false };
-    const markAttempt = () => {
-        state.inDoubt = true;
-        boundary.markRemoteMutationAttempt();
+    const state = { unanswered: 0 };
+    const resolveOne = () => {
+        if (state.unanswered === 0) {
+            fail(`PR #${number} delivery cannot resolve a write that was not attempted`);
+        }
+        state.unanswered -= 1;
     };
-    const markSettled = () => {
-        state.inDoubt = false;
-        boundary.markRemoteMutationSettled?.();
+    const writes: DeliveryWriteMarkers = {
+        markRemoteMutationAttempt: () => {
+            state.unanswered += 1;
+            boundary.markRemoteMutationAttempt();
+        },
+        markRemoteMutationKnownAbsent: () => {
+            resolveOne();
+            boundary.markRemoteMutationKnownAbsent?.();
+        },
+        markRemoteMutationSettled: () => {
+            resolveOne();
+            boundary.markRemoteMutationSettled?.();
+        },
     };
     let observedPair: DeliveryPair | undefined;
     let lastDrift: DeliveryClassificationDrift | undefined;
     for (let attempt = 0; attempt < 2; attempt += 1) {
         try {
-            return await operation(markAttempt, observedPair, markSettled);
+            return await operation(writes, observedPair);
         } catch (error) {
             if (!(error instanceof DeliveryClassificationDrift)) {
                 throw error;
             }
-            if (state.inDoubt) {
+            if (state.unanswered > 0) {
                 throw new Error(
                     `${error.message}; inspect pnpm deliver --recover-lock ${number} --owner ${boundary.ownerOid}`,
                     { cause: error }
