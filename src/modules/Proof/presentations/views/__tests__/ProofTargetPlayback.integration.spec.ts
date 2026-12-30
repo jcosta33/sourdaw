@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, waitFor } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
@@ -7,7 +7,7 @@ import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandl
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { configureAutomergeStoragePort, flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTrackState, trackStore, type TrackStoreState } from '#/modules/Arrangement/stores';
-import { projectTrackToLiveStrip, runtimeGraphTopology } from '#/modules/Arrangement/useCases';
+import { createTrack, projectTrackToLiveStrip, runtimeGraphTopology } from '#/modules/Arrangement/useCases';
 import {
     configureAudioDeviceRuntimeSink,
     configureRuntimeGraphProjectRevisionValidator,
@@ -56,18 +56,17 @@ describe('master Proof target playback', () => {
             captureWitness: captureDurableDocumentWitness,
         });
         transportStore.set(defaultTransportState);
-        trackStore.set({
-            ...defaultTrackState,
-            tracks: [{
-                id: 'master-track',
-                name: 'Master',
-                kind: 'master',
-                devices: [
-                    { id: 'a', name: 'Proof', type: 'proof', bypassed: false, parameterValues: {} },
-                    { id: 'c', name: 'Crust', type: 'crust', bypassed: false, parameterValues: {} },
-                ],
-            }],
+        const master = createTrack({
+            id: 'master-track',
+            name: 'Master',
+            kind: 'master',
+            withoutDefaultDevice: true,
         });
+        master.devices = [
+            { id: 'a', name: 'Proof', type: 'proof', bypassed: false, parameterValues: {} },
+            { id: 'c', name: 'Crust', type: 'crust', bypassed: false, parameterValues: {} },
+        ];
+        trackStore.set({ ...defaultTrackState, tracks: [master] });
         flushAutomergeStorageWrites();
     });
 
@@ -112,7 +111,7 @@ describe('master Proof target playback', () => {
 
         const generation = playheadClockRef.generation;
         setPlayback(true);
-        await waitFor(() => {
+        await vi.waitFor(() => {
             expect(transportStore.value?.isPlaying).toBe(true);
             expect(playheadClockRef.generation).toBeGreaterThan(generation);
         });
@@ -158,5 +157,4 @@ describe('master Proof target playback', () => {
             await releaseMasterPlayback();
         }
     });
-
 });
