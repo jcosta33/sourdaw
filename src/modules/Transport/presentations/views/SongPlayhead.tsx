@@ -71,9 +71,10 @@ export function SongPlayhead({ resolveX }: SongPlayheadProps): ReactElement {
             hidden
             aria-hidden="true"
             data-song-playhead=""
-            className="pointer-events-none absolute inset-y-0 left-0 w-px bg-[var(--color-playhead)] forced-colors:bg-[CanvasText]"
+            // The line lies on canvases that keep the theme's colours when colours are forced, so it keeps its own.
+            className="pointer-events-none absolute inset-y-0 left-0 w-px bg-[var(--color-playhead)] forced-color-adjust-none"
         >
-            <span className="sticky top-0 -ml-1 block h-1.5 w-[9px] bg-[var(--color-playhead)] [clip-path:polygon(0_0,100%_0,50%_100%)] forced-colors:bg-[CanvasText]" />
+            <span className="sticky top-0 -ml-1 block h-1.5 w-[9px] bg-[var(--color-playhead)] [clip-path:polygon(0_0,100%_0,50%_100%)]" />
         </div>
     );
 }

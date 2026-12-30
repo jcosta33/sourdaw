@@ -72,6 +72,13 @@ describe('SongPlayhead', () => {
         expect(line).toHaveAttribute('aria-hidden', 'true');
     });
 
+    it('opts the line, and the head inside it, out of forced colours', () => {
+        const { line } = renderPlayhead();
+
+        expect(line).toHaveClass('forced-color-adjust-none');
+        expect(line.firstElementChild).not.toBeNull();
+    });
+
     it('moves after a seek while stopped, before the live position is published', () => {
         stopAt(4);
         const { line } = renderPlayhead();
