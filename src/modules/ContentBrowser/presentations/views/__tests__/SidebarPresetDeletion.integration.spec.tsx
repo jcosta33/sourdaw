@@ -1,0 +1,273 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { TooltipProvider } from '#/components/ui/tooltip';
+import { ConfirmDialog } from '#/infra/dialogService/ConfirmDialog';
+import { createEventBus } from '#/infra/events/createEventBus';
+import { clipSelectionStore, defaultClipSelectionState } from '#/modules/Arrangement/stores';
+import { deleteUserPreset, getUserPresets, saveCurrentAsPreset } from '#/modules/Arrangement/useCases';
+import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
+import { useGlobalKeyboardShortcuts } from '#/modules/CommandInterface/presentations/views';
+import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
+import {
+    type ConfirmPayload,
+    type NotifyPayload,
+    type PromptPayload,
+    setNotificationEventBus,
+} from '#/utils/Notification/notificationEventBus';
+
+import { Sidebar } from '../Sidebar';
+
+const arrangementMocks = vi.hoisted(() => ({
+    compileLoadPresetActions: vi.fn(() => null),
+    deleteTimeRange: vi.fn(() => Promise.resolve(false)),
+}));
+
+const previewMocks = vi.hoisted(() => ({
+    playingId: null,
+    play: vi.fn(),
+    playTone: vi.fn(),
+    playFile: vi.fn(() => Promise.resolve()),
+    stop: vi.fn(),
+}));
+
+vi.mock('../../hooks/useTracks', () => ({
+    useTracks: () => ({ tracks: [], selectedTrackId: null }),
+}));
+
+vi.mock('../../hooks/usePreviewAudio', () => ({
+    usePreviewAudio: () => previewMocks,
+}));
+
+vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Arrangement/useCases')>()),
+    compileLoadPresetActions: arrangementMocks.compileLoadPresetActions,
+    deleteTimeRange: arrangementMocks.deleteTimeRange,
+    getPlatformPlugins: () => [],
+    getFactoryPresets: () => [
+        {
+            id: 'factory-piano',
+            name: 'Factory Piano',
+            category: 'keys',
+            description: '',
+            trackKind: 'midi',
+            devices: [],
+            tags: [],
+            author: 'Sourdaw',
+            isFactory: true,
+        },
+    ],
+}));
+
+const notificationBus = createEventBus<{
+    'ui.notify': NotifyPayload;
+    'ui.confirm': ConfirmPayload;
+    'ui.prompt': PromptPayload;
+}>();
+
+const GlobalShortcuts = (): null => {
+    useGlobalKeyboardShortcuts();
+    return null;
+};
+
+const renderBrowser = () =>
+    render(
+        <TooltipProvider>
+            <Sidebar />
+            <main data-focus-landmark="" tabIndex={-1} />
+            <ConfirmDialog />
+            <GlobalShortcuts />
+        </TooltipProvider>
+    );
+
+const savePreset = (name: string): string => {
+    const saved = saveCurrentAsPreset({ name, category: 'keys', trackKind: 'midi', devices: [] });
+    if (saved === null) {
+        throw new Error(`The preset "${name}" was not saved`);
+    }
+    return saved.id;
+};
+
+const savedNames = (): string[] => getUserPresets().map((preset) => preset.name);
+
+const presetRow = (name: string): HTMLElement => screen.getByRole('button', { name });
+
+const openMyPresets = (): void => {
+    fireEvent.click(screen.getByRole('button', { name: /^My Presets/ }));
+};
+
+const findDeleteQuestion = (name: string): Promise<HTMLElement> =>
+    screen.findByRole('dialog', { name: `Delete "${name}"?` });
+
+const answerDeleteQuestion = async (name: string, answer: 'Delete' | 'Cancel'): Promise<void> => {
+    const dialog = await findDeleteQuestion(name);
+    fireEvent.click(within(dialog).getByRole('button', { name: answer }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+};
+
+const chooseFromMenu = (presetName: string, entry: string): void => {
+    fireEvent.contextMenu(presetRow(presetName));
+    const menu = screen.getByRole('menu', { name: `${presetName} actions` });
+    fireEvent.click(within(menu).getByRole('menuitem', { name: entry }));
+};
+
+describe('saved presets in the Instruments tab', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        for (const preset of getUserPresets()) {
+            deleteUserPreset(preset.id);
+        }
+        localStorage.clear();
+        setNotificationEventBus(notificationBus);
+        projectStore.set({ ...structuredClone(defaultProjectStoreState), loading: false, initialized: true });
+        clearHandlerRegistry();
+        registerHandlerMap({
+            togglePlayback: { undoable: false, execute: () => {}, describe: () => ({ label: 'togglePlayback' }) },
+        });
+        clipSelectionStore.set({
+            ...defaultClipSelectionState,
+            marqueeSelection: { startBeat: 0, endBeat: 4, trackIds: ['track-1'] },
+        });
+    });
+
+    it('opens a menu on a right click and deletes nothing', () => {
+        savePreset('Warm Keys');
+        renderBrowser();
+        openMyPresets();
+
+        fireEvent.contextMenu(presetRow('Warm Keys'));
+
+        const menu = screen.getByRole('menu', { name: 'Warm Keys actions' });
+        const entries = within(menu).getAllByRole('menuitem');
+        expect(entries.map((entry) => entry.textContent)).toEqual(['Load', 'Preview', 'Add to favorites', 'Delete']);
+        expect(within(menu).getByRole('menuitem', { name: 'Delete' })).toHaveClass('text-destructive');
+        expect(savedNames()).toEqual(['Warm Keys']);
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+        fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        expect(presetRow('Warm Keys')).toHaveFocus();
+    });
+
+    it('does what the row controls do from the menu and hands focus back to the row', () => {
+        const presetId = savePreset('Warm Keys');
+        renderBrowser();
+        openMyPresets();
+
+        chooseFromMenu('Warm Keys', 'Load');
+        expect(arrangementMocks.compileLoadPresetActions).toHaveBeenCalledWith({ presetId });
+        expect(presetRow('Warm Keys')).toHaveFocus();
+
+        chooseFromMenu('Warm Keys', 'Preview');
+        expect(previewMocks.play).toHaveBeenCalledWith(presetId, { kind: 'preset', presetId });
+
+        chooseFromMenu('Warm Keys', 'Add to favorites');
+        expect(screen.getByRole('button', { name: 'Remove Warm Keys from favorites' })).toBeInTheDocument();
+        expect(presetRow('Warm Keys')).toHaveFocus();
+    });
+
+    it('asks once from the menu, and Cancel keeps the preset with focus on its row', async () => {
+        savePreset('Warm Keys');
+        renderBrowser();
+        openMyPresets();
+
+        chooseFromMenu('Warm Keys', 'Delete');
+        await answerDeleteQuestion('Warm Keys', 'Cancel');
+
+        expect(savedNames()).toEqual(['Warm Keys']);
+        await waitFor(() => expect(presetRow('Warm Keys')).toHaveFocus());
+    });
+
+    it.each([
+        { deleted: 'Cold Keys', remaining: ['Warm Keys', 'Soft Keys'], focused: 'Soft Keys' },
+        { deleted: 'Soft Keys', remaining: ['Warm Keys', 'Cold Keys'], focused: 'Cold Keys' },
+    ])('removes $deleted once confirmed and focuses $focused', async ({ deleted, remaining, focused }) => {
+        savePreset('Warm Keys');
+        savePreset('Cold Keys');
+        savePreset('Soft Keys');
+        renderBrowser();
+        openMyPresets();
+
+        chooseFromMenu(deleted, 'Delete');
+        await answerDeleteQuestion(deleted, 'Delete');
+
+        await waitFor(() => expect(screen.queryByRole('button', { name: deleted })).not.toBeInTheDocument());
+        expect(savedNames()).toEqual(remaining);
+        await waitFor(() => expect(presetRow(focused)).toHaveFocus());
+    });
+
+    it('focuses the Back control once the last saved preset is gone', async () => {
+        savePreset('Warm Keys');
+        renderBrowser();
+        openMyPresets();
+
+        chooseFromMenu('Warm Keys', 'Delete');
+        await answerDeleteQuestion('Warm Keys', 'Delete');
+
+        expect(await screen.findByText('No presets in this category.')).toBeInTheDocument();
+        await waitFor(() => expect(screen.getByRole('button', { name: 'My Presets, back' })).toHaveFocus());
+    });
+
+    it('offers the same menu in search results, and focuses the search field once nothing is left', async () => {
+        savePreset('Warm Keys');
+        renderBrowser();
+        const search = screen.getByRole('searchbox', { name: 'Search browser' });
+        fireEvent.change(search, { target: { value: 'warm' } });
+
+        chooseFromMenu('Warm Keys', 'Delete');
+        await answerDeleteQuestion('Warm Keys', 'Delete');
+
+        await waitFor(() => expect(search).toHaveFocus());
+        expect(savedNames()).toEqual([]);
+    });
+
+    it.each([{ key: 'ContextMenu' }, { key: 'F10', shiftKey: true }])(
+        'opens the menu from a focused row with $key',
+        (press) => {
+            savePreset('Warm Keys');
+            renderBrowser();
+            openMyPresets();
+            presetRow('Warm Keys').focus();
+
+            const passedOn = fireEvent.keyDown(presetRow('Warm Keys'), press);
+
+            expect(passedOn).toBe(false);
+            const menu = screen.getByRole('menu', { name: 'Warm Keys actions' });
+            expect(within(menu).getByRole('menuitem', { name: 'Load' })).toHaveFocus();
+        }
+    );
+
+    it.each(['Delete', 'Backspace'])(
+        '%s on a saved preset row asks first and leaves the timeline selection alone',
+        async (key) => {
+            savePreset('Warm Keys');
+            renderBrowser();
+            openMyPresets();
+
+            fireEvent.keyDown(presetRow('Warm Keys'), { key });
+            await answerDeleteQuestion('Warm Keys', 'Cancel');
+            fireEvent.keyDown(screen.getByRole('button', { name: 'Preview Warm Keys' }), { key });
+            await answerDeleteQuestion('Warm Keys', 'Cancel');
+            fireEvent.keyDown(presetRow('Warm Keys'), { key, repeat: true });
+
+            expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+            expect(savedNames()).toEqual(['Warm Keys']);
+            expect(arrangementMocks.deleteTimeRange).not.toHaveBeenCalled();
+        }
+    );
+
+    it('offers no menu or deletion on a factory row, whose Delete press stays with the timeline', () => {
+        renderBrowser();
+        fireEvent.click(screen.getByRole('button', { name: /^Keys/ }));
+        const factoryRow = presetRow('Factory Piano');
+
+        fireEvent.contextMenu(factoryRow);
+        fireEvent.keyDown(factoryRow, { key: 'F10', shiftKey: true });
+        fireEvent.keyDown(factoryRow, { key: 'Delete' });
+
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(arrangementMocks.deleteTimeRange).toHaveBeenCalledExactlyOnceWith(0, 4, ['track-1']);
+    });
+});

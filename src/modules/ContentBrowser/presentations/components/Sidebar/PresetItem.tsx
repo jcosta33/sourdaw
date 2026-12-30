@@ -1,4 +1,4 @@
-import { type ReactElement, type MouseEvent, useId } from 'react';
+import { type KeyboardEvent, type MouseEvent, type ReactElement, useId } from 'react';
 
 import { Star, Piano, Waves } from 'lucide-react';
 
@@ -19,6 +19,7 @@ type PresetItemProps = {
     onToggleFavorite: (id: string) => void;
     onClick: () => void;
     onContextMenu?: (e: MouseEvent) => void;
+    onKeyDown?: (e: KeyboardEvent<HTMLElement>) => void;
     preview: PreviewHandle;
     /** Hide the category badge (when already inside that category's view) */
     hideCategory?: boolean;
@@ -38,6 +39,7 @@ export const PresetItem = ({
     onToggleFavorite,
     onClick,
     onContextMenu,
+    onKeyDown,
     preview,
     hideCategory,
 }: PresetItemProps): ReactElement => {
@@ -56,6 +58,7 @@ export const PresetItem = ({
             align="start"
             className="group relative rounded-md px-3 py-2.5 bg-gradient-to-br from-surface-raised to-surface-base border border-border/20 transition-colors hover:from-surface-overlay hover:border-border/40 shadow-sm"
             onContextMenu={onContextMenu}
+            onKeyDown={onKeyDown}
         >
             <div className="relative z-10 opacity-70 group-hover:opacity-100 transition-opacity">
                 <PreviewButton
@@ -71,6 +74,7 @@ export const PresetItem = ({
                 type="button"
                 className="flex min-w-0 flex-1 cursor-pointer justify-start text-left focus-visible:outline-none after:absolute after:inset-0 after:rounded-md after:content-[''] focus-visible:after:outline-1 focus-visible:after:-outline-offset-1 focus-visible:after:outline-ring"
                 onClick={onClick}
+                data-preset-row={preset.id}
                 aria-label={preset.name}
                 aria-describedby={hideCategory ? `${kindId} ${chainId}` : `${categoryId} ${kindId} ${chainId}`}
                 title={selectedTrackId ? 'Click to load onto selected track' : 'Click to create a new track'}

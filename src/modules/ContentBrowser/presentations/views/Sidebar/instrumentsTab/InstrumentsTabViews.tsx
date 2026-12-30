@@ -5,7 +5,6 @@ import { Plus, Star } from 'lucide-react';
 import { type SoundPresetCategory } from '../../../../models/SoundPresetViewTypes';
 import { BrowserRouteBody } from '../../../components/Sidebar/BrowserRouteBody';
 import { EmptyState } from '../../../components/Sidebar/EmptyState';
-import { PresetItem } from '../../../components/Sidebar/PresetItem';
 import { RouteGroup } from '../../../components/Sidebar/RouteGroup';
 import { SearchSummary } from '../../../components/Sidebar/SearchSummary';
 import { type PreviewHandle } from '../../../hooks/usePreviewAudio';
@@ -22,6 +21,7 @@ import {
     selectCategoryPresets,
     type InstrumentCatalog,
 } from './catalog';
+import { InstrumentPresetRows } from './InstrumentPresetRows';
 import { PremiumInstrumentCards } from './premiumInstrumentCards';
 import { QuietActionRow } from './QuietActionRow';
 import { SavePresetForm } from './SavePresetForm';
@@ -39,7 +39,7 @@ export type InstrumentsViewProps = {
 };
 
 export function InstrumentsSearchView({ view }: { view: InstrumentsViewProps }): ReactElement {
-    const { catalog, selectedTrackId, favorites, onToggleFavorite, preview, actions } = view;
+    const { catalog, actions } = view;
     const premiumMatches = getPremiumMatches(catalog.query, catalog.crumbsSupported);
     const allResults = [...catalog.soundPresets, ...catalog.filteredUser];
     const totalCount = allResults.length + premiumMatches.length;
@@ -50,17 +50,7 @@ export function InstrumentsSearchView({ view }: { view: InstrumentsViewProps }):
             {totalCount > 0 ? (
                 <>
                     <SearchPremiumInstrumentCards ids={premiumMatches} actions={actions.addPremiumInstrument} />
-                    {allResults.map((preset) => (
-                        <PresetItem
-                            key={preset.id}
-                            preset={preset}
-                            selectedTrackId={selectedTrackId}
-                            favorites={favorites}
-                            onToggleFavorite={onToggleFavorite}
-                            onClick={() => actions.handlePresetClick(preset)}
-                            preview={preview}
-                        />
-                    ))}
+                    <InstrumentPresetRows presets={allResults} view={view} />
                 </>
             ) : (
                 <EmptyState message="No instruments found." />
@@ -70,31 +60,13 @@ export function InstrumentsSearchView({ view }: { view: InstrumentsViewProps }):
 }
 
 export function InstrumentsCategoryView({ view, slug }: { view: InstrumentsViewProps; slug: string }): ReactElement {
-    const { catalog, selectedTrackId, favorites, onToggleFavorite, preview, actions } = view;
+    const { catalog } = view;
     const renderPresets = selectCategoryPresets(catalog.soundPresets, catalog.filteredUser, slug);
-    const isUserCategory = slug === 'user';
 
     return (
         <BrowserRouteBody variant={catalog.query ? 'search' : 'default'}>
             {renderPresets.length > 0 ? (
-                renderPresets.map((preset) => (
-                    <PresetItem
-                        key={preset.id}
-                        preset={preset}
-                        selectedTrackId={selectedTrackId}
-                        favorites={favorites}
-                        onToggleFavorite={onToggleFavorite}
-                        onClick={() => actions.handlePresetClick(preset)}
-                        onContextMenu={(event) => {
-                            if (isUserCategory) {
-                                event.preventDefault();
-                                actions.deleteUserPreset(preset.id);
-                            }
-                        }}
-                        preview={preview}
-                        hideCategory
-                    />
-                ))
+                <InstrumentPresetRows presets={renderPresets} view={view} hideCategory />
             ) : (
                 <EmptyState message="No presets in this category." />
             )}

@@ -515,6 +515,7 @@ const SidebarContent = ({
                     placeholder="Search"
                     aria-label="Search browser"
                     data-testid="browser-search"
+                    data-browser-search=""
                     containerClassName="h-[30px] min-w-0 flex-1 gap-2 px-2.5 py-0 [&_svg]:[stroke-width:1.8px]"
                     inputClassName="px-0.5 text-[13px]"
                 />

@@ -21,6 +21,7 @@ export const RailBackBar = ({ title, onBack, icon: Icon, iconColor }: RailBackBa
             grow
             className="daw-ghost-edge -ml-px flex h-full justify-start gap-1 text-[12px] text-foreground hover:bg-choice-fill-hover"
             onClick={onBack}
+            data-browser-back=""
             aria-label={`${title}, back`}
         >
             <ChevronLeft className="size-3.5 text-muted-foreground" aria-hidden="true" />
