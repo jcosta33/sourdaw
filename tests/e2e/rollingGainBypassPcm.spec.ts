@@ -11,8 +11,8 @@ import { launch_new_project, open_timeline_clips, setupWorkspace } from './e2eUt
 const ENTRY = isBuiltE2eShardRun(env) ? '/e2e/persisted-hydration.js' : '/tests/e2e/persistedHydrationEntry.ts';
 const SAMPLE_RATE = 48_000;
 const DURATION = 48;
-const SUBJECT = { frequency: 937.5, levels: [0.14, 0.09] };
-const REFERENCE = { frequency: 3_187.5, levels: [0.1, 0.16] };
+const SUBJECT = { frequency: 913, levels: [0.14, 0.09] };
+const REFERENCE = { frequency: 3_179, levels: [0.1, 0.16] };
 const GAIN_DB = -18;
 const GAIN = 10 ** (GAIN_DB / 20);
 
@@ -23,7 +23,7 @@ type Capture = {
     windowFrames: number;
     playing: boolean;
     interrupted: boolean;
-    channels: { subject: number; reference: number; peak: number }[];
+    channels: { subject: number; reference: number; peak: number; fingerprint: number[] }[];
 };
 
 declare global {
@@ -53,7 +53,7 @@ async function importTrack(page: Page, index: number, name: string, tone: typeof
     await expect(tracks.getByRole('row')).toHaveCount(index);
     const track = tracks.getByRole('row').filter({ has: page.getByText(`Audio ${index}`, { exact: true }) });
     await expect(track).toHaveCount(1);
-    await track.click({ button: 'right' });
+    await track.getByText(`Audio ${index}`, { exact: true }).click({ button: 'right' });
     const chooser = page.waitForEvent('filechooser');
     await page.getByRole('menuitem', { name: /Import Audio/i }).click();
     await (await chooser).setFiles({ name: `${name}.wav`, mimeType: 'audio/wav', buffer: toneWav(tone) });
@@ -139,7 +139,7 @@ async function prepareGain(page: Page): Promise<string> {
         .first()
         .getByRole('row')
         .filter({ has: page.getByText('Audio 1', { exact: true }) });
-    await subject.click();
+    await subject.getByText('Audio 1', { exact: true }).click();
     await expect
         .poll(async () => {
             const fixture = await readFixture(page);
@@ -220,6 +220,7 @@ async function captureMaster(page: Page): Promise<Capture> {
                         subject: amplitude(samples, subjectFrequency),
                         reference: amplitude(samples, referenceFrequency),
                         peak,
+                        fingerprint: Array.from(samples.subarray(0, 8)),
                     };
                 }),
             };
@@ -272,6 +273,11 @@ test('Gain bypass and re-enable change stereo Master PCM while playback continue
                         latest.frame > anchor.frame + 2 * latest.windowFrames &&
                         latest.frame > previous.frame + latest.windowFrames &&
                         latest.beat > previous.beat;
+                    const changedPcm = latest.channels.every((channel, index) =>
+                        channel.fingerprint.some(
+                            (sample, sampleIndex) => sample !== previous.channels[index].fingerprint[sampleIndex]
+                        )
+                    );
                     const audible = latest.channels.every((channel, index) => {
                         const normalizedRatio =
                             (channel.subject / channel.reference) * (REFERENCE.levels[index] / SUBJECT.levels[index]);
@@ -284,7 +290,7 @@ test('Gain bypass and re-enable change stereo Master PCM while playback continue
                             Math.abs(normalizedRatio / expectedGain - 1) < 0.15
                         );
                     });
-                    const valid = fresh && latest.playing && !latest.interrupted && audible;
+                    const valid = fresh && changedPcm && latest.playing && !latest.interrupted && audible;
                     previous = latest;
                     consecutive = valid ? consecutive + 1 : 0;
                     return consecutive;
