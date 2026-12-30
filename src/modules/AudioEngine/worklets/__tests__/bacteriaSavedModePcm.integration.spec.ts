@@ -11,6 +11,7 @@ import { registerCommandPorts } from '#/app/registerCommandPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerKernelPorts } from '#/app/registerKernelPorts';
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
+import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
 import { createOfflineWorkletRenderHarness } from '#/helpers/__tests__/offlineWorkletRenderHarness';
@@ -143,6 +144,7 @@ describe('Bacteria saved crossover audio', () => {
         vi.stubGlobal('AudioWorkletNode', LiveWorkletNode);
         vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
         registerCrdtStorageRuntime();
+        registerProjectSlotProjections();
         registerKernelPorts();
         registerDeviceEnginePorts();
         registerProjectLifecycle();
