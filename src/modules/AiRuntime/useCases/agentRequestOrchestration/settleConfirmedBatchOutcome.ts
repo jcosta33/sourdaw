@@ -293,7 +293,8 @@ export async function settleConfirmedBatchOutcome(
             pendingActionFollowUpStatus = 'retryable';
         }
         // Only the report names the protected targets, so a report that has any is never a plain one.
-        const isPlainReport = content === appliedReport && confirmation.approvalSnapshot.protectedUnchanged.length === 0;
+        const isPlainReport =
+            content === appliedReport && confirmation.approvalSnapshot.protectedUnchanged.length === 0;
         updateChatMessage(confirmation.assistantMessageId, {
             pendingActionConfirmationStatus:
                 (effectsPending && !manualReviewReason) || manualReviewPersistenceWarning ? 'failed' : 'executed',

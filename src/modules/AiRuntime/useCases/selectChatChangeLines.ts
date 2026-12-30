@@ -63,7 +63,10 @@ function readLine(commit: Commit, sources: ThreadContextSources, input: SelectCh
     const listsEveryCommand = changes.length === commit.commands.length && changes.length <= MAX_LISTED_CHANGES;
     return {
         state: 'applied',
-        summary: summarizeCommittedChanges(changes.map((change) => change.text), commit.commands.length),
+        summary: summarizeCommittedChanges(
+            changes.map((change) => change.text),
+            commit.commands.length
+        ),
         changes,
         group: input.actionGroups.find((candidate) => candidate.groupId === groupId) ?? null,
         saysReport: listsEveryCommand && changes.every((change) => change.text.statesValue),

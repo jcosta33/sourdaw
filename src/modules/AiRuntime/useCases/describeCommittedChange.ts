@@ -79,7 +79,7 @@ function readMixerValue({ action, inverseAction }: ActionEntry): string | null {
 }
 
 function readTrackName(action: AppAction, tracks: NamedTracks): string | null {
-    const payload: Record<string, unknown> = { ...action.payload };
+    const payload: Record<string, unknown> = action.payload ?? {};
     const trackId = payload.trackId ?? payload.expectedTrackId;
     return tracks.find((track) => track.id === trackId)?.name ?? null;
 }

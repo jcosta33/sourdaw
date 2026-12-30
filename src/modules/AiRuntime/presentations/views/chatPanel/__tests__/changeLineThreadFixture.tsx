@@ -176,9 +176,10 @@ function compileBatch(input: {
     actions: readonly AppAction[];
     groupId?: string;
 }) {
-    const options = input.groupId
-        ? { groupId: input.groupId, groupLabel: input.prompt, source: 'prompt' as const }
-        : undefined;
+    let options: { groupId: string; groupLabel: string; source: 'prompt' } | undefined;
+    if (input.groupId) {
+        options = { groupId: input.groupId, groupLabel: input.prompt, source: 'prompt' };
+    }
     return compileVersionedCommandBatchEnvelope({
         runId: input.runId,
         batchId: input.batchId,
@@ -200,9 +201,11 @@ function compileBatch(input: {
 
 /** Puts one request and its still empty reply at the end of the thread. */
 function askInChat(requestId: string, replyId: string, prompt: string): void {
+    const earlier = chatStore.value?.messages ?? [];
+
     chatStore.set({
         messages: [
-            ...(chatStore.value?.messages ?? []),
+            ...earlier,
             { id: requestId, role: 'user', content: prompt, timestamp: 0 },
             {
                 id: replyId,
