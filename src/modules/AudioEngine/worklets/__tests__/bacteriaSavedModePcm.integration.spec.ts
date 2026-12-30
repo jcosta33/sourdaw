@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
@@ -8,6 +9,7 @@ import { configureAudioEngineRuntime } from '#/app/configureAudioEngineRuntime';
 import { configureDeviceRuntimeSink } from '#/app/configureDeviceRuntimeSink';
 import { configureOfflineRenderProjections } from '#/app/configureOfflineRenderProjections';
 import { registerCommandPorts } from '#/app/registerCommandPorts';
+import { eventBus } from '#/app/registerDependencies';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerKernelPorts } from '#/app/registerKernelPorts';
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
@@ -17,7 +19,12 @@ import { createMockAudioContext, MockAudioBuffer } from '#/helpers/__tests__/aud
 import { createOfflineWorkletRenderHarness } from '#/helpers/__tests__/offlineWorkletRenderHarness';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
-import { getAddedDeviceParameterValues, normalizeTrack, setTrackStoreState } from '#/modules/Arrangement/useCases';
+import {
+    getAddedDeviceParameterValues,
+    normalizeTrack,
+    setArrangementEventBus,
+    setTrackStoreState,
+} from '#/modules/Arrangement/useCases';
 import { audioBufferCache } from '#/modules/AudioEngine/stores';
 import { registerCrdtStorageRuntime } from '#/modules/CrdtDocument/useCases';
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
@@ -145,6 +152,8 @@ describe('Bacteria saved crossover audio', () => {
         vi.stubGlobal('AudioContext', createMockAudioContext);
         vi.stubGlobal('AudioBuffer', MockAudioBuffer);
         vi.stubGlobal('OfflineAudioContext', harness.OfflineAudioContext);
+        vi.stubGlobal('indexedDB', new IDBFactory());
+        vi.stubGlobal('IDBKeyRange', IDBKeyRange);
         class LiveWorkletNode {
             port = {
                 postMessage: vi.fn(),
@@ -161,6 +170,7 @@ describe('Bacteria saved crossover audio', () => {
         vi.stubGlobal('AudioWorkletNode', LiveWorkletNode);
         vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
         registerCrdtStorageRuntime();
+        setArrangementEventBus(eventBus);
         registerProjectSlotProjections();
         registerKernelPorts();
         registerDeviceEnginePorts();
@@ -180,7 +190,15 @@ describe('Bacteria saved crossover audio', () => {
         }
         const projectBytes = new TextEncoder().encode(JSON.stringify(built.data));
         const disk: unknown = JSON.parse(new TextDecoder().decode(projectBytes));
-        expect(await applyImportedProjectData({ data: disk, outgoingProject: 'discard' })).toBe(true);
+        expect(
+            await applyImportedProjectData({
+                data: disk,
+                decodedAudioBuffers: { [BUFFER_ID]: makeTone() },
+                outgoingProject: 'discard',
+            })
+        ).toBe(true);
+        expect(projectStore.value?.projectId).toBe(built.data.meta.projectId);
+        expect(projectStore.value?.identityPersistencePending).not.toBe(true);
         const tracks = trackStore.value?.tracks;
         if (!tracks) {
             throw new Error('Project did not reopen');
@@ -198,7 +216,6 @@ describe('Bacteria saved crossover audio', () => {
         }
 
         const engine = readAudioEngine();
-        audioBufferCache.holdForSession(BUFFER_ID, makeTone());
         try {
             await engine.initialize();
             const constructionChoices: unknown[] = [];
