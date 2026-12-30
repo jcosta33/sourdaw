@@ -197,8 +197,7 @@ pub(crate) enum PortEvent {
     },
 }
 
-pub(crate) static PORT_EVENTS: std::sync::Mutex<Vec<PortEvent>> =
-    std::sync::Mutex::new(Vec::new());
+pub(crate) static PORT_EVENTS: std::sync::Mutex<Vec<PortEvent>> = std::sync::Mutex::new(Vec::new());
 
 pub(crate) unsafe extern "C" fn declared_note_port_count(
     _plugin: *const clap_plugin,
@@ -407,7 +406,9 @@ pub(crate) fn events_received_with_note_ports(dialects: &[u32]) -> Vec<(u16, u32
         .unwrap()
         .iter()
         .map(|event| match *event {
-            PortEvent::Note { type_, time, port, .. } => (type_, time, i32::from(port)),
+            PortEvent::Note {
+                type_, time, port, ..
+            } => (type_, time, i32::from(port)),
             PortEvent::Midi { time, port, .. } => (CLAP_EVENT_MIDI, time, i32::from(port)),
         })
         .collect()
