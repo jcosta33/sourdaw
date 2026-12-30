@@ -204,6 +204,13 @@ resources, or a change that cannot be exercised through an available entry point
 required where it is impossible, but the report is always required, including an all-untested
 report with each behavior and reason. A revised head requires its own report.
 
+Manual testing and checking available memory, disk, and CPU are optional context when the machine
+can support them. Record any actual observations and limits in the mandatory report, including when
+resource pressure prevented a manual test from running. Do not wait for an eligible delivery because
+optional human verification or resource awareness is unavailable or incomplete. This guidance is
+advisory and not a delivery gate; the required CI, review, mergeability, thread, receipt, and
+custody safeguards remain in force.
+
 #### Deliver the approved head
 
 Confirm the whole `Health gates` workflow succeeded on the exact approved head. From the primary,
