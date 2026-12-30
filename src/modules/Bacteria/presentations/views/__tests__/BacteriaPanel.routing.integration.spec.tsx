@@ -45,7 +45,7 @@ function renderPanels() {
     };
 }
 
-function bandControls(panel: ReturnType<typeof within>, bandNumber: number) {
+function bandControls(panel: ReturnType<typeof renderPanels>['bass'], bandNumber: number) {
     // The band strips carry the same label; the routing row is the one that offers a routing mode.
     const rows = panel
         .getAllByText(`Band ${bandNumber}`, { selector: 'span' })

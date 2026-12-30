@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
@@ -283,6 +283,10 @@ describe('Bacteria factory preset history', () => {
         await waitFor(() => expect(undoDepth()).toBe(1));
         expect(getBacteriaState(DEVICE).patch.name).toBe('Warm Tape');
         expect(rawDevice()).not.toEqual(original);
+        expect(screen.getByRole('group', { name: 'Preset' })).toHaveTextContent('Warm Tape');
+        fireEvent.click(screen.getByRole('button', { name: 'Presets' }));
+        const list = screen.getByRole('dialog', { name: 'Bacteria presets' });
+        expect(within(list).getByRole('button', { name: 'Warm Tape' })).toHaveAttribute('aria-pressed', 'true');
 
         await act(undo);
 
