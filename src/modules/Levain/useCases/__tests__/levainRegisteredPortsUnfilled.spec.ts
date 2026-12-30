@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import type { executeUserAppAction } from '#/modules/Command/useCases';
+
 import { configuredLevainZoneTableBuilder } from '../../ports/configureLevainZoneTableBuilder';
 import { getLevainDeviceStateProjectAccess } from '../../stores/levainDeviceStateProjectAccess';
-
-import type { executeUserAppAction } from '#/modules/Command/useCases';
 
 const mocks = vi.hoisted(() => ({
     execute: vi.fn<typeof executeUserAppAction>(),
