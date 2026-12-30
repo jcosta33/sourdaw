@@ -43,6 +43,15 @@ export function collectMissingMedia(
         });
     }
 
+    return [...items, ...collectMissingLoopSlots(tracks, hasBuffer, loopSlots)];
+}
+
+function collectMissingLoopSlots(
+    tracks: readonly Track[],
+    hasBuffer: (bufferId: string) => boolean,
+    loopSlots: CommittedLoopStation['slots']
+): MissingMediaItem[] {
+    const items: MissingMediaItem[] = [];
     for (const slot of loopSlots) {
         if (hasBuffer(slot.audioBufferId)) {
             continue;

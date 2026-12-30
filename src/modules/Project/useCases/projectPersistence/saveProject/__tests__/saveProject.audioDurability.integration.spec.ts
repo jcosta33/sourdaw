@@ -597,7 +597,10 @@ describe('saveProject audio durability integration', () => {
                     { fillCrdtDocumentRegisteredPorts },
                     { fillTransportRegisteredPorts },
                 ] = await loadProjectModules();
-                const { loopStationStore } = await import('#/modules/SessionLauncher/stores');
+                const { committedLoopStationStore, loopStationStore } = await import('#/modules/SessionLauncher/stores');
+                const { getSessionLauncherHandlers } = await import('#/modules/SessionLauncher/useCases');
+                const { executeAppAction } = await import('#/modules/Command/useCases');
+                const { initMissingMediaTracking } = await import('../../helpers/initMissingMediaTracking');
                 const { missingMediaStore } = await import('../../../../stores/missingMediaStore');
                 const emitNotification = vi.fn(() => Promise.resolve());
                 injectDependencies(notifyUser, { eventBus: { emit: emitNotification } });
@@ -769,6 +772,54 @@ describe('saveProject audio durability integration', () => {
                     action: undefined,
                 });
                 expect(getCachedAudioBuffer({ bufferId: healthyBufferId })?.getChannelData(0)).toEqual(PCM);
+
+                const mixed = structuredClone(incoming);
+                mixed.meta = {
+                    ...mixed.meta,
+                    name: 'Loop Station with unrelated missing clip',
+                    createdAt: CREATED_AT + 204,
+                    updatedAt: CREATED_AT + 204,
+                };
+                mixed.arrangements = undefined;
+                mixed.activeArrangementId = undefined;
+                const unrelatedClip = mixed.arrangement.tracks[0]?.clips[0];
+                if (!unrelatedClip) {
+                    throw new Error('expected the imported snapshot to retain its audio clip');
+                }
+                unrelatedClip.bufferId = 'unrelated-missing-clip';
+                const mixedKey = project.getProjectSnapshotKey(mixed.meta.createdAt);
+                indexedDb.seed('sourdaw-projects', 'projects', mixedKey, JSON.stringify(mixed));
+                await expect(project.loadRecentProject(mixedKey)).resolves.toBe('committed');
+                scope.throwIfAborted();
+                const unrelatedRow = {
+                    kind: 'clip',
+                    clipId: unrelatedClip.id,
+                    bufferId: 'unrelated-missing-clip',
+                    label: unrelatedClip.name,
+                    trackId: sourceTrack.id,
+                    trackName: sourceTrack.name,
+                };
+                expect(missingMediaStore.value?.items).toHaveLength(2);
+                expect(missingMediaStore.value?.items).toContainEqual(unrelatedRow);
+                expect(missingMediaStore.value?.items).toContainEqual(
+                    expect.objectContaining({ kind: 'loopStationSlot', slotId: 'missing-loop-slot' })
+                );
+
+                registerHandlerMap(getSessionLauncherHandlers());
+                const stopTracking = initMissingMediaTracking();
+                scope.onCancel(stopTracking);
+                await executeAppAction({
+                    type: 'editLoopStationSlot',
+                    payload: {
+                        kind: 'clear',
+                        slotId: 'missing-loop-slot',
+                        expectedBufferId: 'absent-committed-loop',
+                    },
+                });
+                scope.throwIfAborted();
+                expect(committedLoopStationStore.value?.slots.map((slot) => slot.id)).toEqual(['healthy-loop-slot']);
+                expect(missingMediaStore.value?.items).toEqual([unrelatedRow]);
+                stopTracking();
 
                 const healthy = structuredClone(incoming);
                 healthy.meta = {

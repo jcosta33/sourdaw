@@ -11,10 +11,7 @@ export type MissingMediaItem = {
     label: string;
     /** Set only for `kind: 'clip'` — the id a relink would target. */
     clipId?: string;
-} & (
-    | { kind: 'clip' | 'frozenTrack'; slotId?: never }
-    | { kind: 'loopStationSlot'; slotId: string }
-);
+} & ({ kind: 'clip' | 'frozenTrack'; slotId?: never } | { kind: 'loopStationSlot'; slotId: string });
 
 export type MissingMediaKind = MissingMediaItem['kind'];
 

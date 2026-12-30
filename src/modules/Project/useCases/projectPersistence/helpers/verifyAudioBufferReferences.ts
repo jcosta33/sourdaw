@@ -31,8 +31,5 @@ export function verifyAudioBufferReferences(): void {
         repair = 'open Missing Media for details; Loop Station audio cannot be relinked here';
     }
 
-    notifyUser(
-        `Missing audio buffers for: ${summarizeMissingMediaLabels(items)} — ${repair}`,
-        'warning'
-    );
+    notifyUser(`Missing audio buffers for: ${summarizeMissingMediaLabels(items)} — ${repair}`, 'warning');
 }

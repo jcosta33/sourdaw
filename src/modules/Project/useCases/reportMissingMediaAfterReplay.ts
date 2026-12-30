@@ -25,8 +25,5 @@ export function reportMissingMediaAfterReplay(newlyMissingBufferIds: readonly st
         repair = 'open Missing Media for details; Loop Station audio cannot be relinked here';
     }
 
-    notifyUser(
-        `Audio missing from storage for: ${summarizeMissingMediaLabels(restored)} — ${repair}`,
-        'warning'
-    );
+    notifyUser(`Audio missing from storage for: ${summarizeMissingMediaLabels(restored)} — ${repair}`, 'warning');
 }
