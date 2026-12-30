@@ -1,15 +1,10 @@
 import { type ReactElement } from 'react';
 
-import { ChevronLeft, ChevronRight, Minus, Plus, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 
-import { DawControlStrip } from '#/components/daw/DawControlStrip';
-import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
-import { DawInlineHint } from '#/components/daw/DawInlineHint';
-import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Slider } from '#/components/ui/slider';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
-import { cn } from '#/utils/Styles/cn';
 
 import { setVirtualKeyboardOctave } from '../../../useCases/togglePanel/panelToggles/setVirtualKeyboardOctave';
 import { setVirtualKeyboardVelocity } from '../../../useCases/togglePanel/panelToggles/setVirtualKeyboardVelocity';
@@ -21,117 +16,101 @@ type VirtualKeyboardToolbarProps = {
     velocity: number;
 };
 
-const VirtualKeyboardHint = ({ liveNoteStatus }: { liveNoteStatus: string | null }): ReactElement => (
-    <DawInlineHint
-        role="status"
-        aria-live="polite"
-        aria-atomic="true"
-        className={cn(
-            'font-mono',
-            liveNoteStatus === null
-                ? 'hidden bg-black/[0.2] text-white/30 md:inline-flex'
-                : 'inline-flex bg-[var(--color-state-danger)]/10 text-[var(--color-state-danger)]'
-        )}
-    >
-        {liveNoteStatus ?? 'Keys captured while open · A…; white · W E T Y U O P black · Z/X octave · Esc closes'}
-    </DawInlineHint>
+// The status stays mounted while empty, or a screen reader would miss the failure that fills it.
+const KeyboardTitle = ({ liveNoteStatus }: { liveNoteStatus: string | null }): ReactElement => (
+    <div className="virtual-keyboard-title flex min-w-0 items-center">
+        {liveNoteStatus === null ? <span className="text-[13px] leading-4 text-text-primary">Keyboard</span> : null}
+        <span
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+            className="line-clamp-2 text-[11px] leading-[14px] text-state-danger"
+        >
+            {liveNoteStatus}
+        </span>
+    </div>
 );
 
-const VirtualKeyboardHeader = ({
-    onClose,
-    liveNoteStatus,
-}: {
-    onClose: (() => void) | undefined;
-    liveNoteStatus: string | null;
-}): ReactElement => (
-    <DawHeaderBand
-        compact
-        title="Virtual keyboard"
-        titleClassName="text-white/56"
-        className="border-b border-white/[0.06] bg-black/[0.16]"
-        actions={
-            onClose ? (
-                <Tooltip>
-                    <TooltipTrigger asChild>
-                        <Button
-                            variant="ghost"
-                            size="icon-xs"
-                            onClick={onClose}
-                            aria-label="Close virtual keyboard"
-                            className="text-white/40 hover:text-white"
-                        >
-                            <X className="size-3" />
-                        </Button>
-                    </TooltipTrigger>
-                    <TooltipContent>Close keyboard</TooltipContent>
-                </Tooltip>
-            ) : null
-        }
-    >
-        <VirtualKeyboardHint liveNoteStatus={liveNoteStatus} />
-    </DawHeaderBand>
+// The negative margin puts the cross, not the key's padding, on the column's edge.
+const CloseControl = ({ onClose }: { onClose: () => void }): ReactElement => (
+    <Tooltip>
+        <TooltipTrigger asChild>
+            <Button
+                variant="ghost"
+                size="bar"
+                onClick={onClose}
+                aria-label="Close virtual keyboard"
+                aria-keyshortcuts="Escape"
+                className="virtual-keyboard-close -mr-[9px] gap-[5px]"
+            >
+                Esc
+                <X className="size-3" />
+            </Button>
+        </TooltipTrigger>
+        <TooltipContent>Close keyboard</TooltipContent>
+    </Tooltip>
 );
 
 const OctaveControls = ({ octave }: { octave: number }): ReactElement => (
-    <>
-        <span className="text-[9px] uppercase tracking-wider text-white/40 mr-0.5">Oct</span>
+    <div className="virtual-keyboard-octave grid grid-cols-[32px_1fr_32px] items-center text-center">
         <Tooltip>
             <TooltipTrigger asChild>
                 <Button
-                    variant="ghost"
-                    size="icon-xs"
+                    size="bar"
                     onClick={() => setVirtualKeyboardOctave(octave - 1)}
                     aria-label="Octave down"
+                    aria-keyshortcuts="Z"
                     disabled={octave <= 0}
-                    className="text-white/60 hover:text-white"
+                    className="gap-0.5 px-0"
                 >
-                    <ChevronLeft className="size-3" />
+                    <ChevronLeft className="size-2.5" />Z
                 </Button>
             </TooltipTrigger>
             <TooltipContent>Octave down (Z)</TooltipContent>
         </Tooltip>
-        <span className="text-[11px] font-semibold tabular-nums w-5 text-center text-white/90">{octave}</span>
+        <span className="text-dense leading-4 text-text-tertiary">
+            Octave<span className="ml-[5px] tabular-nums text-text-primary">{octave}</span>
+        </span>
         <Tooltip>
             <TooltipTrigger asChild>
                 <Button
-                    variant="ghost"
-                    size="icon-xs"
+                    size="bar"
                     onClick={() => setVirtualKeyboardOctave(octave + 1)}
                     aria-label="Octave up"
+                    aria-keyshortcuts="X"
                     disabled={octave >= 8}
-                    className="text-white/60 hover:text-white"
+                    className="gap-0.5 px-0"
                 >
-                    <ChevronRight className="size-3" />
+                    X<ChevronRight className="size-2.5" />
                 </Button>
             </TooltipTrigger>
             <TooltipContent>Octave up (X)</TooltipContent>
         </Tooltip>
-    </>
+    </div>
 );
 
 const VelocityControl = ({ velocity }: { velocity: number }): ReactElement => (
-    <>
-        <Minus className="size-2.5 text-white/30 shrink-0" />
-        <Slider
-            value={[velocity]}
-            min={1}
-            max={127}
-            step={1}
-            className="w-16"
-            trackClassName="data-[orientation=horizontal]:mx-0"
-            rangeClassName="bg-control-fill-lavender"
-            thumbClassName="size-3"
-            aria-label="Note velocity"
-            onValueChange={(values) => {
-                const nextValue = values[0];
-                if (nextValue !== undefined) {
-                    setVirtualKeyboardVelocity(nextValue);
-                }
-            }}
-        />
-        <Plus className="size-2.5 text-white/30 shrink-0" />
-        <span className="text-[9px] tabular-nums text-white/40 w-5 text-right">{velocity}</span>
-    </>
+    <div className="virtual-keyboard-velocity text-dense leading-4">
+        <span className="virtual-keyboard-velocity-label text-text-tertiary">Velocity</span>
+        {/* Three digits wide, so the short slider beside it keeps its place while it is dragged. */}
+        <span className="min-w-[3ch] text-right tabular-nums text-text-primary">{velocity}</span>
+        <div className="virtual-keyboard-velocity-slider flex min-w-0 items-center">
+            <Slider
+                value={[velocity]}
+                min={1}
+                max={127}
+                step={1}
+                rangeClassName="bg-virtual-key-velocity-fill"
+                aria-label="Note velocity"
+                onValueChange={(values) => {
+                    const nextValue = values[0];
+                    if (nextValue !== undefined) {
+                        setVirtualKeyboardVelocity(nextValue);
+                    }
+                }}
+            />
+        </div>
+    </div>
 );
 
 export const VirtualKeyboardToolbar = ({
@@ -140,14 +119,10 @@ export const VirtualKeyboardToolbar = ({
     octave,
     velocity,
 }: VirtualKeyboardToolbarProps): ReactElement => (
-    <>
-        <VirtualKeyboardHeader onClose={onClose} liveNoteStatus={liveNoteStatus} />
-        <DawControlStrip className="justify-end border-b border-white/[0.04] bg-black/[0.12] px-2.5 py-1.5">
-            <Row gap={0.5} shrink={false} className="ml-auto">
-                <OctaveControls octave={octave} />
-                <div className="w-px h-3.5 bg-white/10 mx-1" />
-                <VelocityControl velocity={velocity} />
-            </Row>
-        </DawControlStrip>
-    </>
+    <div className="virtual-keyboard-controls w-32 shrink-0">
+        <KeyboardTitle liveNoteStatus={liveNoteStatus} />
+        {onClose ? <CloseControl onClose={onClose} /> : null}
+        <OctaveControls octave={octave} />
+        <VelocityControl velocity={velocity} />
+    </div>
 );

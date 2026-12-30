@@ -399,12 +399,16 @@ function useTitleMovement(
 const FLAT_SHEET_HANDLE =
     'z-20 border-transparent bg-transparent after:opacity-0 hover:border-border-hairline hover:after:opacity-100 active:border-border-hairline active:after:opacity-100 focus-visible:border-border-hairline focus-visible:bg-surface-raised focus-visible:ring-inset focus-visible:after:opacity-100 forced-colors:border-none forced-colors:transition-none forced-colors:hover:border-solid forced-colors:active:border-solid forced-colors:hover:border-[CanvasText] forced-colors:active:border-[CanvasText]';
 
-// Below 1200 by 656 a device body scrolls, and its scrollbars need to clear the 5px handles that lie over its
-// edges. At the bottom they clear it whole. At the right a scrollbar's outer 2px lie under it, so that content can
+// Below 1200 by 656 a device body scrolls, and leaves room for the 5px handles that lie over its edges. At the
+// bottom its scrollbar clears them whole. At the right a scrollbar's outer 2px lie under them, so that content can
 // end on the window's inner edge: 1px of border, 3px of room, 11px of scrollbar and 1px of padding make 16px.
 // The queries read inside the window's 1px border, hence 2px less.
 const DEVICE_BODY_SCROLLBAR_ROOM =
     '@max-[1198px]/device-window:mr-[3px] @max-[1198px]/device-window:mb-[5px] [@container_device-window_(height<654px)]:mr-[3px] [@container_device-window_(height<654px)]:mb-[5px]';
+// At that size and up the body runs to the edge, as a panel that fits should. A panel that scrolls there leaves
+// the 3px itself, through `device-window-scroller`, which reads what is still to be left.
+const DEVICE_BODY_SCROLL_ROOM_LEFT =
+    '[--device-window-scroll-room:3px] @max-[1198px]/device-window:[--device-window-scroll-room:0px] [@container_device-window_(height<654px)]:[--device-window-scroll-room:0px]';
 
 function DevicePanelResizeHandles({
     label,
@@ -565,7 +569,9 @@ function DevicePanelBelowTitle({
                 data-testid="floating-device-panel-body"
                 className={cn(
                     'relative isolate min-h-0 flex-1 overflow-auto overscroll-contain',
-                    hosts === null ? 'mr-[5px]' : ['[--device-window-width:100cqw]', DEVICE_BODY_SCROLLBAR_ROOM]
+                    hosts === null
+                        ? 'mr-[5px]'
+                        : ['[--device-window-width:100cqw]', DEVICE_BODY_SCROLLBAR_ROOM, DEVICE_BODY_SCROLL_ROOM_LEFT]
                 )}
             >
                 <DevicePanelHeaderProvider hosts={hosts}>{children}</DevicePanelHeaderProvider>
