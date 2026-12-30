@@ -499,7 +499,7 @@ describe('RoutingMatrix', () => {
         );
     });
 
-    it('reads its size from the box around the scroller, which does not scroll', () => {
+    it('reads its width from the box around the scroller and watches both', () => {
         const observed = stubPanelHeight(250);
         vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) {
             return this.classList.contains('overflow-auto') ? 500 : 1200;
@@ -509,9 +509,27 @@ describe('RoutingMatrix', () => {
 
         const scroller = getScroller();
         expect(observed).toContain(scroller?.parentElement);
-        expect(observed).not.toContain(scroller);
+        expect(observed).toContain(scroller);
         expect(scroller?.parentElement).toHaveClass('overflow-hidden');
         expect(scroller?.querySelector('svg')).toHaveAttribute('width', '1200');
+    });
+
+    it('takes its height from the scroller, which a sideways scrollbar leaves 11px lower than the box', () => {
+        stubPanelHeight(250);
+        vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(function (this: Element) {
+            return this.classList.contains('overflow-auto') ? 239 : 250;
+        });
+
+        render(<RoutingMatrix />);
+
+        expect(getScroller()?.firstElementChild).toHaveStyle({ height: '239px' });
+    });
+
+    it('draws the recess edge over the panel without taking pointer events', () => {
+        render(<RoutingMatrix />);
+
+        const edge = screen.getByRole('region', { name: 'Routing matrix' }).querySelector('[data-recess-edge]');
+        expect(edge).toHaveClass('pointer-events-none', 'absolute', 'inset-0', 'shadow-(--shadow-recess)');
     });
 
     it('lets a drawing that fits take the width of its scroller, cut at that edge', () => {
@@ -551,6 +569,7 @@ describe('RoutingMatrix', () => {
             expect(left).toBeGreaterThanOrEqual(112);
             // The first line stands at 126, and the place stays centred on it.
             expect(left + Number.parseFloat(place.style.width) / 2).toBeCloseTo(126);
+            expect(place.style.width).toBe('28px');
             expect(place).toHaveClass('focus-visible:ring-inset');
         }
     });
@@ -740,7 +759,7 @@ describe('RoutingMatrix', () => {
 
         render(<RoutingMatrix />);
 
-        expect(screen.getByText('No buses yet')).toBeInTheDocument();
+        expect(screen.getByText('No buses yet')).toHaveClass('text-text-secondary');
     });
 
     it('says there is no routing to display without tracks', () => {

@@ -23,7 +23,7 @@ export const RoutingBusBars = ({
     tracks: Track[];
     selectedTrackId: string | null;
 }): ReactElement => {
-    const { ref, width, height } = useElementSize(INITIAL_SIZE);
+    const { widthRef, heightRef, width, height } = useElementSize(INITIAL_SIZE);
     const fontRevision = useFontRevision();
     const [pointedLineId, setPointedLineId] = useState<string | null>(null);
 
@@ -41,10 +41,12 @@ export const RoutingBusBars = ({
     const contentWidth = layout.width > width ? layout.width : '100%';
 
     return (
-        // The measured box takes its size from the panel alone: what it holds fills it and is cut at its
-        // edges, so no scrollbar or new layout inside can change the size the layout came from.
-        <div ref={ref} className="h-full min-h-0 overflow-hidden rounded-sm bg-routing-floor">
+        // The width is the outer box's, which only the panel sizes. The height is the scroller's, so that the
+        // drawing fits above a sideways scrollbar. The two cannot chase each other: that scrollbar follows
+        // from the outer width and the drawing's width, and neither depends on the height.
+        <div ref={widthRef} className="h-full min-h-0 overflow-hidden rounded-sm bg-routing-floor">
             <div
+                ref={heightRef}
                 className="h-full overflow-auto"
                 style={{ scrollPaddingLeft: LABEL_WIDTH, scrollPaddingTop: pinnedHeight }}
             >

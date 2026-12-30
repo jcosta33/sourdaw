@@ -60,7 +60,10 @@ function countGroupBreaks(columns: RoutingLine[]): number {
 function placeColumns({ columns, buses }: RoutingModel, width: number) {
     const gaps = GROUP_GAP * countGroupBreaks(columns);
     const room = width - LABEL_WIDTH - 14 - 12 - buses.length * BUS_PITCH - 6 - gaps;
-    const spread = columns.length > 0 ? room / (columns.length - 0.5) : 0;
+    let spread = 0;
+    if (columns.length > 0) {
+        spread = room / (columns.length - 0.5);
+    }
     const step = Math.max(MIN_COLUMN_STEP, spread);
     const lineX = new Map<string, number>();
     let x = LABEL_WIDTH + 14;
@@ -113,6 +116,12 @@ export function layoutRouting({
     );
     const busReach = end + buses.length * BUS_PITCH + 12;
 
+    // Short of the first bus line, or inside the margin when there is none.
+    let riserLimit = end + 8;
+    if (buses.length > 0) {
+        riserLimit = end + BUS_PITCH - 3;
+    }
+
     return {
         width: Math.max(width, Math.floor(busReach), Math.floor(Math.max(0, ...nameReach))),
         height: contentHeight,
@@ -130,14 +139,7 @@ export function layoutRouting({
                 contentHeight - MASTER_HEIGHT - (folderRows.length - position) * FOLDER_ROW_HEIGHT + FOLDER_ROW_LINE,
             ])
         ),
-        folderX: placeFolderRisers({
-            model,
-            lineX,
-            step,
-            end,
-            // Short of the first bus line, or inside the margin when there is none.
-            limit: end + (buses.length > 0 ? BUS_PITCH - 3 : 8),
-        }),
+        folderX: placeFolderRisers({ model, lineX, step, end, limit: riserLimit }),
         names,
     };
 }

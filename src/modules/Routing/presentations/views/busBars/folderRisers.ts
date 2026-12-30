@@ -49,7 +49,14 @@ function fitLanes(risers: Map<string, number>, from: number, limit: number): Rea
         return risers;
     }
     const squeeze = (limit - from) / (furthest - from);
-    return new Map(Array.from(risers, ([id, x]) => [id, x > from ? from + (x - from) * squeeze : x]));
+    return new Map(Array.from(risers, ([id, x]) => [id, squeezeLane(x, from, squeeze)]));
+}
+
+function squeezeLane(x: number, from: number, squeeze: number): number {
+    if (x <= from) {
+        return x;
+    }
+    return from + (x - from) * squeeze;
 }
 
 /**
@@ -83,9 +90,11 @@ export function placeFolderRisers({
             .flatMap((inner) => risers.get(inner.track.id) ?? []);
         const besideRisers = innerRisers.map((riser) => riser + LANE);
         const wanted = [...besideColumns, ...besideRisers];
-        const nearest = wanted.length > 0 ? Math.max(...wanted) : lastLane;
+        if (wanted.length === 0) {
+            wanted.push(lastLane);
+        }
 
-        risers.set(folderId, takeFreeLane(nearest, Array.from(risers.values())));
+        risers.set(folderId, takeFreeLane(Math.max(...wanted), Array.from(risers.values())));
     }
 
     return fitLanes(risers, lastLane, limit);

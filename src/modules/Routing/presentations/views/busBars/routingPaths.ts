@@ -20,7 +20,10 @@ export function getBusPath(bus: RoutingLine, model: RoutingModel, layout: Routin
     const base = (layout.railY.get(bus.track.id) ?? layout.top) + 0.5;
     const reaching = [...model.columns, ...model.buses].filter((line) => takesFrom(line, bus.track.id));
     const taps = reaching.map((line) => layout.lineX.get(line.track.id) ?? x).filter((tapX) => tapX < x);
-    const start = taps.length > 0 ? Math.max(...taps) : Math.min(layout.end, x - CORNER);
+    let start = Math.min(layout.end, x - CORNER);
+    if (taps.length > 0) {
+        start = Math.max(...taps);
+    }
 
     const endY = getEndY(bus.end, layout);
     const corner = endY > base ? CORNER : -CORNER;

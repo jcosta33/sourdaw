@@ -18,7 +18,7 @@ export const RoutingMatrix = (): ReactElement => {
         <section aria-label="Routing matrix" className="h-full p-1.5">
             <div className="relative h-full">
                 {tracks.length === 0 ? (
-                    <Row justify="center" className="h-full rounded-sm bg-routing-floor p-4">
+                    <Row justify="center" className="h-full overflow-hidden rounded-sm bg-routing-floor p-4">
                         <div className="max-w-xs">
                             <DawEmptyState
                                 title="No routing to display"

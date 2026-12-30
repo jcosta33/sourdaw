@@ -135,8 +135,10 @@ function leaveBundle(member: Track, folderId: string, index: ProjectIndex): stri
 }
 
 function getEndName(end: RoutingEnd, { tracksById }: ProjectIndex): string {
-    const target = end.kind === 'master' ? undefined : tracksById.get(end.id);
-    return target?.name ?? 'Master';
+    if (end.kind === 'master') {
+        return 'Master';
+    }
+    return tracksById.get(end.id)?.name ?? 'Master';
 }
 
 function bundleLine(folder: Track, members: Track[], index: ProjectIndex): RoutingLine {
@@ -221,7 +223,10 @@ function buildFolderRows(
         while (end.kind === 'folder' && !folderIds.has(end.id)) {
             folderIds.add(end.id);
             const folder = index.tracksById.get(end.id);
-            end = folder ? resolveFolderEnd(folder, index) : { kind: 'master' };
+            if (!folder) {
+                break;
+            }
+            end = resolveFolderEnd(folder, index);
         }
     }
 

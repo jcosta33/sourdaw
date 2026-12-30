@@ -64,8 +64,11 @@ function findFolderPlace(
     { x, width, layout, offsetY }: LinePlace
 ): { folder: Track; box: Box } | null {
     const row = model.folderRows.find((candidate) => outputsToFolder(line.end, candidate.track.id));
-    const lineY = row ? layout.folderY.get(row.track.id) : undefined;
-    if (!row || lineY === undefined) {
+    if (!row) {
+        return null;
+    }
+    const lineY = layout.folderY.get(row.track.id);
+    if (lineY === undefined) {
         return null;
     }
     const box = { x, y: getFolderRowTop(lineY) - offsetY, width, height: FOLDER_ROW_HEIGHT };
