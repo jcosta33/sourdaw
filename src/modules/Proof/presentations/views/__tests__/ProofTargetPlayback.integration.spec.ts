@@ -7,6 +7,7 @@ import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
+import { registerLiveMidiInputPorts } from '#/app/registerLiveMidiInputPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import {
@@ -111,6 +112,7 @@ describe('master Proof target playback', () => {
         fillAudioEngineToken();
         configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         registerDeviceEnginePorts();
+        registerLiveMidiInputPorts();
         setWebMidiRuntimeEventBus({ eventBus: { emit: () => Promise.resolve(), on: () => () => {} } });
         vi.stubGlobal(
             'Worker',
