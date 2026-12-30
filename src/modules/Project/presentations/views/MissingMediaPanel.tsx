@@ -32,7 +32,7 @@ function describeRepair(
     if (eligibility !== 'eligible') {
         return 'This source cannot be relinked until its clip owners are editable';
     }
-    return 'Drop a replacement file on the clip to relink it';
+    return 'Drop a replacement file on its waveform in the Editor to relink it';
 }
 
 /** `bufferId` is not unique per row: splitting or duplicating a clip leaves two
@@ -170,7 +170,7 @@ const MissingMediaPanelContent = ({ items }: { items: MissingMediaItem[] }): Rea
                 <PopoverContent align="start" sideOffset={6} aria-label="Missing media" className="w-80 p-4">
                     <h2 className="text-base leading-5">Missing media</h2>
                     <p className="mt-2 text-dense leading-4 text-text-secondary">
-                        The project opened without this audio. Playback is silent where it is referenced.
+                        The project is missing this audio. Playback is silent where it is referenced.
                     </p>
                     {referenceNote ? (
                         <p className="mt-2 text-caption leading-[15px] text-text-tertiary">{referenceNote}</p>
