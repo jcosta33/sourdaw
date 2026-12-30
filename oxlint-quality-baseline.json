@@ -985,17 +985,6 @@
             "count": 1
         }
     },
-    "src/components/daw/ValueField.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-silent-catch": {
-            "count": 1
-        }
-    },
     "src/components/daw/__tests__/Fader.spec.tsx": {
         "vitest/expect-expect": {
             "count": 1
@@ -13215,7 +13204,7 @@
     },
     "src/modules/TimelineEditor/presentations/helpers/pianoRollConstants.ts": {
         "typescript/no-non-null-assertion": {
-            "count": 5
+            "count": 1
         }
     },
     "src/modules/TimelineEditor/presentations/helpers/pianoRollOpeningScroll.ts": {
@@ -15307,7 +15296,7 @@
     },
     "tests/e2e/macrosPanelRecordingTestId.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 4
+            "count": 2
         }
     },
     "tests/e2e/masterGainKeyboardTestId.spec.ts": {
@@ -15345,7 +15334,7 @@
     },
     "tests/e2e/midiScaleRootTestId.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 5
+            "count": 4
         }
     },
     "tests/e2e/midiVelocityKeyboardTestId.spec.ts": {

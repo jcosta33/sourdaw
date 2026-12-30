@@ -41,8 +41,8 @@ Warmth comes from brass, lamps, readouts, cap metal and text. No warmth is added
 These rules bind shared tokens and new work. Older shared styles do not all follow them yet, and being absent from the list below is no proof that a style follows them. The main groups that differ are:
 
 - Menus (`daw-floating-surface` with the shared menu shape in `src/utils/Styles/menuShape.ts`): the same plate gradient as a sheet, with a hairline border in `--color-edge-menu` (the sheet edge in dark, transparent in light) and a flat ring and offset shadow (`--shadow-sheet-menu`).
-- Popovers (`daw-floating-surface`) take the menu edge and shadow. Tooltips keep the sheet edge (`--sheet-edge: var(--color-edge-sheet)`) with `--shadow-sheet-tooltip`.
-- Dialogs: `daw-floating-surface` with `--shadow-sheet-dialog`, the sheet's own edge (`--sheet-edge: var(--color-edge-sheet)`) and shadow. The workspace size does not use `--surface-raised`.
+- Popovers (`daw-floating-surface`) take the menu edge and shadow. Tooltips keep the sheet edge (`--sheet-edge: var(--color-edge-sheet)`) with `--shadow-sheet-tooltip`. Both have the menus' 5px corners, and neither has an arrow: a tooltip stands 6px off its trigger unless a caller sets another gap.
+- Dialogs: `daw-floating-surface` with `--shadow-sheet-dialog`, the sheet's own edge (`--sheet-edge: var(--color-edge-sheet)`) and shadow. The workspace size does not use `--surface-raised`. The scrim behind a dialog is a flat colour with no blur.
 - Inlays: `daw-inset-surface` lays the inset tint (`--inset-tint-top`, `--inset-tint-bottom`) over the well tone. That tint is set in light only; `daw-control-strip` keeps its own faint tint. `daw-empty-state-surface` is filled a step lighter.
 - Device faceplates and windows in `main.css`: faceplates are filled a step lighter than a sheet with an outline all round, windows are lit along the top, and many carry coloured tints and glows.
 - Header bands: `DawHeaderBand` draws its own border and spacing with an optional sticky fill, and `TimelineChromeSurface` uses its own `border-b` and background tone classes. Neither uses `daw-header-band` or draws its gradient and light top edge.
@@ -78,6 +78,7 @@ Use the existing control components and their real states:
 - `LED` for discrete status such as idle, signal, or record.
 - `DawMeterBar` for a live level projection.
 - `DawDisplaySurface` for readouts and focused status.
+- `DawValueReadout` for a value set by dragging or typing that reads large under its caption, with no knob, fader or card; `ValueField` is the compact field. Both take their drag and step keys from the same gesture.
 - `DawCompactInput` and `DawCompactSelect` with `size="sidebar"` for a 26px field or dropdown in a side panel.
 - `DawSegmentGroup` for one of a few choices side by side. It is a radio group: one tab stop, and the arrow keys choose.
 - `DawSwatchRow` for picking a colour from square chips; `spread` sets them across the full width.
