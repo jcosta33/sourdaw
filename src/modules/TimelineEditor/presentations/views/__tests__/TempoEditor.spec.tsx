@@ -264,7 +264,7 @@ describe('TempoEditor', () => {
             'The transport state has not loaded yet.'
         );
         expect(screen.getAllByText('The transport state has not loaded yet.')).toHaveLength(3);
-        expect(screen.getByTestId('tempo-lock-reason')).toHaveTextContent('loading');
+        expect(screen.getByTestId('tempo-lock-reason')).toHaveTextContent('Loading');
     });
 
     it('should name the field on the control itself, not on a wrapper ARIA ignores', () => {
@@ -284,7 +284,8 @@ describe('TempoEditor', () => {
         mockState.tempoField = { ...mapGovernedField, tempo: 110, editable: false, lockReason: 'tempo-ramp' };
         render(<TempoEditor />);
 
-        expect(screen.getByTestId('tempo-lock-reason')).toHaveTextContent('ramp');
+        expect(screen.getByTestId('tempo-lock-reason')).toHaveTextContent('Ramp');
+        expect(screen.getByTestId('tempo-lock-reason')).not.toHaveClass('uppercase');
     });
 
     it('should keep TAP focused but refuse its write when a tempo lock arrives', () => {
@@ -539,6 +540,9 @@ describe('TempoEditor', () => {
 
         const note = screen.getByTestId('transport-time-signature-scope');
         expect(note).toHaveClass('pointer-events-none');
+        expect(note.className).not.toMatch(/border|rounded|\bp[xy]-/);
+        expect(note).toHaveAccessibleName('Time signature edit scope');
+        expect(screen.getByRole('note')).toBe(note);
         expect(note).toHaveTextContent('Meter event · beat 148');
         expect(note).toHaveTextContent('Updates this event only. Project base is 4/4.');
         expect(note.id).not.toBe('');
@@ -569,7 +573,9 @@ describe('TempoEditor', () => {
     it('should render "No tempo changes" when the map is open and empty', () => {
         mockState.mapOpen = true;
         render(<TempoEditor />);
-        expect(screen.getByText('No tempo changes')).toBeInTheDocument();
+        const emptyLine = screen.getByText('No tempo changes');
+        expect(emptyLine).toHaveClass('px-1.5', 'py-1', 'leading-5');
+        expect(emptyLine).not.toHaveClass('text-center');
     });
 
     it('should render tempo change rows and start editing when the tempo is clicked', () => {
@@ -583,7 +589,7 @@ describe('TempoEditor', () => {
         expect(mockState.startEditChange).toHaveBeenCalledWith(mockState.tempoMap.changes[0]);
     });
 
-    it('should style the curve badge differently for linear vs instant curve types', () => {
+    it('should draw both curve types as the same plain text', () => {
         mockState.mapOpen = true;
         mockState.tempoMap = {
             changes: [
@@ -593,10 +599,22 @@ describe('TempoEditor', () => {
         };
         render(<TempoEditor />);
 
-        const linearBadge = screen.getAllByText('linear').find((element) => element.tagName === 'SPAN');
-        const instantBadge = screen.getAllByText('instant').find((element) => element.tagName === 'SPAN');
-        expect(linearBadge).toHaveClass('text-[var(--color-accent-cyan)]');
-        expect(instantBadge).toHaveClass('bg-muted');
+        const linearText = screen.getByText('linear', { selector: 'span' });
+        const instantText = screen.getByText('instant', { selector: 'span' });
+        expect(linearText).toHaveClass('pl-[9px]', 'text-muted-foreground');
+        expect(instantText.className).toBe(linearText.className);
+        expect(linearText.className).not.toMatch(/\bbg-/);
+    });
+
+    it('should lay the map rows and the add row out on the same columns', () => {
+        mockState.tempoMap = { changes: [{ id: 'c1', beat: 4, tempo: 140, curve: 'linear' }] };
+        render(<TempoEditor />);
+
+        const mapRow = screen.getByRole('button', { name: 'Remove tempo change at beat 4' }).parentElement;
+        const addRow = screen.getByRole('button', { name: 'Add tempo change' }).parentElement;
+        const columns = ['grid', 'grid-cols-[5rem_5rem_minmax(0,1fr)_1.5rem]', 'gap-1', 'px-1.5'];
+        expect(mapRow).toHaveClass(...columns);
+        expect(addRow).toHaveClass(...columns);
     });
 
     it('should remove a tempo change when the trash button is clicked', () => {

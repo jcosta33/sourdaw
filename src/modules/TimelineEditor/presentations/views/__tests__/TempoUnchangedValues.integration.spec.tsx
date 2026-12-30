@@ -88,6 +88,19 @@ function openTempo(): void {
     fireEvent.click(screen.getByTestId('transport-tempo'));
 }
 
+function addRowBeat(): HTMLElement {
+    return screen.getByRole('spinbutton', { name: 'New tempo change beat' });
+}
+
+function addRowBpm(): HTMLElement {
+    return screen.getByRole('spinbutton', { name: 'New tempo change BPM' });
+}
+
+async function pressAdd(): Promise<void> {
+    fireEvent.click(screen.getByRole('button', { name: 'Add tempo change' }));
+    await settleWrites();
+}
+
 describe('leaving a tempo control with its value unchanged', () => {
     beforeEach(() => {
         dispatched.length = 0;
@@ -220,5 +233,120 @@ describe('leaving a tempo control with its value unchanged', () => {
 
         expect(dispatched).toHaveLength(0);
         await expectNothingWritten(headsBefore);
+    });
+
+    it('leaves the song tempo as it is when the untouched add row is added at beat 0', async () => {
+        transportStore.set({ ...defaultTransportState, tempo: 93, playheadPosition: 0 });
+        flushAutomergeStorageWrites();
+        renderEditor();
+        openTempo();
+
+        expect(addRowBpm()).toHaveValue(93);
+        await pressAdd();
+
+        expect(askedFor).toEqual([
+            { type: 'editTempoMap', payload: { edit: { type: 'add', beat: 0, tempo: 93, curve: 'instant' } } },
+        ]);
+        expect(tempoMapStore.value?.changes).toMatchObject([{ beat: 0, tempo: 93 }]);
+        expect(screen.getByTestId('transport-tempo')).toHaveAccessibleName('Tempo: 93 BPM. Click to edit.');
+        expect(undoStore.value?.past).toHaveLength(1);
+    });
+
+    it('offers the tempo in force at the beat in the add row, or at the playhead without one', () => {
+        tempoMapStore.set({
+            changes: [
+                { id: 'c1', beat: 4, tempo: 140, curve: 'instant' },
+                { id: 'c2', beat: 8, tempo: 160, curve: 'instant' },
+            ],
+        });
+        transportStore.set({ ...defaultTransportState, tempo: 120, playheadPosition: 8 });
+        renderEditor();
+        openTempo();
+
+        expect(addRowBpm()).toHaveValue(160);
+
+        fireEvent.change(addRowBeat(), { target: { value: '5' } });
+        expect(addRowBpm()).toHaveValue(140);
+
+        fireEvent.change(addRowBeat(), { target: { value: '' } });
+        expect(addRowBpm()).toHaveValue(160);
+    });
+
+    it('adds the BPM the user typed, wherever the beat moves afterwards', async () => {
+        renderEditor();
+        openTempo();
+
+        fireEvent.change(addRowBpm(), { target: { value: '150' } });
+        fireEvent.change(addRowBeat(), { target: { value: '8' } });
+
+        expect(addRowBpm()).toHaveValue(150);
+        await pressAdd();
+
+        expect(askedFor).toEqual([
+            { type: 'editTempoMap', payload: { edit: { type: 'add', beat: 8, tempo: 150, curve: 'instant' } } },
+        ]);
+    });
+
+    it('keeps an emptied BPM field empty and adds nothing from it', async () => {
+        const headsBefore = documentHeads();
+        renderEditor();
+        openTempo();
+
+        fireEvent.change(addRowBpm(), { target: { value: '' } });
+        expect(addRowBpm()).toHaveValue(null);
+        await pressAdd();
+
+        expect(dispatched).toHaveLength(0);
+        await expectNothingWritten(headsBefore);
+    });
+
+    it('adds an untouched offer unrounded, while the fields show two decimals', async () => {
+        const tempoAtBeat1 = 120 + (130 - 120) * (1 / 3);
+        tempoMapStore.set({
+            changes: [
+                { id: 'c1', beat: 0, tempo: 120, curve: 'linear' },
+                { id: 'c2', beat: 3, tempo: 130, curve: 'instant' },
+            ],
+        });
+        flushAutomergeStorageWrites();
+        renderEditor();
+        openTempo();
+
+        fireEvent.change(addRowBeat(), { target: { value: '1' } });
+        expect(addRowBpm()).toHaveValue(123.33);
+        await pressAdd();
+
+        expect(askedFor).toEqual([
+            {
+                type: 'editTempoMap',
+                payload: { edit: { type: 'add', beat: 1, tempo: tempoAtBeat1, curve: 'instant' } },
+            },
+        ]);
+        expect(screen.getByRole('button', { name: `${tempoAtBeat1} BPM at beat 1. Click to edit.` })).toHaveTextContent(
+            /^123\.33$/
+        );
+    });
+
+    it('moves an untouched offer with the song tempo while the popover is open', () => {
+        renderEditor();
+        openTempo();
+        expect(addRowBpm()).toHaveValue(120);
+
+        act(() => {
+            transportStore.set({ ...defaultTransportState, tempo: 104, playheadPosition: 0 });
+        });
+
+        expect(addRowBpm()).toHaveValue(104);
+    });
+
+    it('offers the tempo in force again when the popover is reopened', async () => {
+        renderEditor();
+        openTempo();
+        fireEvent.change(addRowBpm(), { target: { value: '150' } });
+
+        await pressOutsideUntilClosed('Tempo');
+        openTempo();
+
+        expect(addRowBpm()).toHaveValue(120);
     });
 });

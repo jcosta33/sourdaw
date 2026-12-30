@@ -8,6 +8,8 @@ import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
 
 import { NUMBER_FIELD_CLASS_NAME } from '../helpers/numberFieldClassName';
+import { roundToHundredths } from '../helpers/roundToHundredths';
+import { TEMPO_MAP_COLUMNS_CLASS_NAME } from '../helpers/tempoMapColumnsClassName';
 import { type TempoEditorState } from '../hooks/useTempoEditorState';
 
 type TempoChangeRowProps = {
@@ -62,7 +64,7 @@ const TempoChangeField = ({ time, change }: TempoChangeRowProps): ReactElement =
         }}
         size="micro"
         align="center"
-        className={cn('h-5 w-14', NUMBER_FIELD_CLASS_NAME)}
+        className={cn('h-5 min-w-0 flex-1', NUMBER_FIELD_CLASS_NAME)}
         min={20}
         max={999}
         step={0.1}
@@ -77,43 +79,35 @@ export const TempoChangeRow = ({ time, change }: TempoChangeRowProps): ReactElem
     useFocusAfterEdit(editing, valueRef);
 
     return (
-        <Row gap={1.5} className="rounded px-1.5 py-1 text-xs hover:bg-accent/30">
-            <span className="min-w-16 shrink-0 whitespace-nowrap tabular-nums text-muted-foreground">
-                Beat {change.beat}
+        <div className={cn(TEMPO_MAP_COLUMNS_CLASS_NAME, 'items-center rounded py-1 text-xs hover:bg-accent/30')}>
+            <span className="min-w-16 whitespace-nowrap tabular-nums text-muted-foreground">
+                Beat {roundToHundredths(change.beat)}
             </span>
 
-            {editing ? (
-                <TempoChangeField time={time} change={change} />
-            ) : (
-                <Button
-                    ref={valueRef}
-                    variant="ghost"
-                    size="xs"
-                    className="w-14 text-center tabular-nums"
-                    onClick={() => time.startEditChange(change)}
-                    aria-label={`${change.tempo} BPM at beat ${change.beat}. Click to edit.`}
-                >
-                    {change.tempo}
-                </Button>
-            )}
-
-            <span className="shrink-0 text-muted-foreground">BPM</span>
-
-            <span
-                className={cn(
-                    'shrink-0 rounded px-1 py-0.5 text-[11px]',
-                    change.curve === 'linear'
-                        ? 'bg-[var(--color-accent-cyan)]/20 text-[var(--color-accent-cyan)]'
-                        : 'bg-muted text-muted-foreground'
+            <Row gap={1}>
+                {editing ? (
+                    <TempoChangeField time={time} change={change} />
+                ) : (
+                    <Button
+                        ref={valueRef}
+                        variant="ghost"
+                        size="xs"
+                        className="min-w-0 flex-1 text-center tabular-nums"
+                        onClick={() => time.startEditChange(change)}
+                        aria-label={`${change.tempo} BPM at beat ${change.beat}. Click to edit.`}
+                    >
+                        {roundToHundredths(change.tempo)}
+                    </Button>
                 )}
-            >
-                {change.curve}
-            </span>
+                <span className="shrink-0 text-muted-foreground">BPM</span>
+            </Row>
+
+            <span className="pl-[9px] text-muted-foreground">{change.curve}</span>
 
             <Button
                 variant="ghost-danger"
                 size="icon-xs"
-                className="ml-auto shrink-0"
+                className="justify-self-center"
                 onClick={(event) => {
                     focusBesideRow(event.currentTarget.parentElement);
                     time.removeChange(change.id);
@@ -123,6 +117,6 @@ export const TempoChangeRow = ({ time, change }: TempoChangeRowProps): ReactElem
             >
                 <Trash2 className="size-3" />
             </Button>
-        </Row>
+        </div>
     );
 };

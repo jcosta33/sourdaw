@@ -82,7 +82,7 @@ export const TempoFieldRow = ({ time }: { time: TempoEditorState }): ReactElemen
                 <Row
                     as="span"
                     gap={0.5}
-                    className="text-[11px] uppercase tracking-[0.12em] text-muted-foreground"
+                    className="text-[11px] text-muted-foreground"
                     data-testid="tempo-lock-reason"
                 >
                     <Lock className="size-2.5" aria-hidden="true" />

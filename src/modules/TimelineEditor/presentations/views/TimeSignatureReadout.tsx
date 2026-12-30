@@ -75,7 +75,7 @@ function TimeSigScopeNote({
             role="note"
             aria-label="Time signature edit scope"
             data-testid="transport-time-signature-scope"
-            className="pointer-events-none mt-2 rounded-md border border-border px-2.5 py-1.5 text-[11px] leading-snug"
+            className="pointer-events-none mt-2 text-[11px] leading-snug"
         >
             {target?.kind === 'event' ? (
                 <>
