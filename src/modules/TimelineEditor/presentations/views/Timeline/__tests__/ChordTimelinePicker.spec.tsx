@@ -169,12 +169,12 @@ describe('ChordTimelinePicker', () => {
         open();
 
         const picker = screen.getByRole('menu', { name: 'Choose a chord' });
-        expect(within(picker).getByRole('button', { name: 'Dbmaj7' })).toBeInTheDocument();
-        expect(within(picker).getByRole('button', { name: 'Eb' })).toBeInTheDocument();
-        expect(within(picker).getByRole('button', { name: 'Gb' })).toBeInTheDocument();
-        expect(within(picker).getByRole('button', { name: 'Bb' })).toBeInTheDocument();
+        expect(within(picker).getByRole('button', { name: 'D♭maj7' })).toBeInTheDocument();
+        expect(within(picker).getByRole('button', { name: 'E♭' })).toBeInTheDocument();
+        expect(within(picker).getByRole('button', { name: 'G♭' })).toBeInTheDocument();
+        expect(within(picker).getByRole('button', { name: 'B♭' })).toBeInTheDocument();
 
-        fireEvent.click(within(picker).getByRole('button', { name: 'Ab' }));
+        fireEvent.click(within(picker).getByRole('button', { name: 'A♭' }));
         expect(executeAppAction).toHaveBeenCalledWith(
             {
                 type: 'addChordEvent',
@@ -198,7 +198,7 @@ describe('ChordTimelinePicker', () => {
             projectStore.set({ ...defaultProjectStoreState, keyRoot: 5, scaleName: 'minor' });
         });
 
-        expect(within(picker).getByRole('button', { name: 'Ab' })).toBe(rootButton);
+        expect(within(picker).getByRole('button', { name: 'A♭' })).toBe(rootButton);
         expect(rootButton).toHaveFocus();
     });
 });

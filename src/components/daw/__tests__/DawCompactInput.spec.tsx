@@ -11,4 +11,17 @@ describe('DawCompactInput', () => {
         expect(input).toHaveClass('text-center');
         expect(input).toHaveClass('font-mono');
     });
+
+    it('draws the sidebar size 26px high with its own corners and paddings', () => {
+        render(<DawCompactInput size="sidebar" aria-label="v" />);
+
+        expect(screen.getByRole('textbox', { name: 'v' })).toHaveClass(
+            'h-[26px]',
+            'rounded-sm',
+            'py-0',
+            'pl-[9px]',
+            'pr-[7px]',
+            'text-xs'
+        );
+    });
 });
