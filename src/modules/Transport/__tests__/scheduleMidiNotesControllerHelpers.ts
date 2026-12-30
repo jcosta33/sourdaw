@@ -30,4 +30,3 @@ export function loadTrack(deviceType: string, deviceId: string, midi: Record<str
     (trackStore as { value: unknown }).value = { tracks: [track] };
     (midiStore as { value: unknown }).value = midi;
 }
-
