@@ -1,5 +1,5 @@
 /**
- * Zero-input display worklet for the native engine's master PCM stream (#9690).
+ * Zero-input display worklet for the native engine's master PCM stream.
  *
  * The main-thread pump publishes planar left/right frames into a SharedArrayBuffer
  * ring alongside an atomic write cursor, a generation counter, and the native

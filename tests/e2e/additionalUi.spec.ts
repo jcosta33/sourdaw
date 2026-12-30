@@ -1,8 +1,8 @@
 import { expect, test } from './e2eTest';
 import {
     launch_from_template,
-    open_audio_status,
     open_tempo_popover,
+    open_undo_history,
     setupWorkspace,
     wait_for_workspace_ready,
 } from './e2eUtils';
@@ -89,9 +89,7 @@ test.describe('Undo history panel', () => {
         await setupWorkspace(page);
         await launch_from_template({ page, template_name: /EDM/i });
 
-        const card = await open_audio_status(page);
-        const undo_toggle = card.getByRole('button', { name: /Toggle undo history panel/i });
-        await undo_toggle.click();
+        await open_undo_history(page);
 
         // The panel renders with a visible header.
         await expect(page.getByText(/Undo History/i)).toBeVisible();

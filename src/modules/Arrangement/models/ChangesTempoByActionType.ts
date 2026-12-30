@@ -225,6 +225,7 @@ export const changesTempoByActionType: { readonly [Type in AppActionType]: boole
     thinAutomation: false,
     quantizeAutomation: false,
     restoreAutomationLanePoints: false,
+    recordHostedParameterTouch: false,
     restoreAutomationPointPresence: false,
     loadPreset: false,
     restorePresetDeviceChain: false,

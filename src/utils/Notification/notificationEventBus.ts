@@ -1,10 +1,7 @@
 import { Container } from '#/infra/di/Container';
 
-// Canonical home for the dialog-service payload contracts (ADR 0011 W6.1).
-// src/utils must not import from src/modules, so these live here; both the
-// producers (confirmUser / notifyUser / promptUser) and the consumers
-// (#/infra/dialogService use cases) import them from this module, and
-// Workspace's WorkspaceEvents re-exports them for its own event map.
+// These dialog-service payload contracts live in utils because utils must not
+// import from modules; producers and consumers both import them from here.
 export type NotificationAction = {
     label: string;
     /** Revalidate the captured target immediately before execution. */
@@ -25,11 +22,9 @@ export type NotifyPayload = {
 };
 
 /**
- * Payload for the async confirmation dialog event (§183.1 / §196.1). Carries a
- * correlation id and a resolver callback: the ConfirmDialog subscribes, renders
- * an Ok/Cancel modal, and invokes `resolve(ok)`. The caller awaits a Promise
- * wrapping this round-trip, so the audio thread is never blocked by a
- * synchronous `window.confirm`.
+ * Payload for the async confirmation dialog event. Carries a correlation id and
+ * a resolver callback. The caller awaits a Promise wrapping this round-trip, so
+ * the audio thread is never blocked by a synchronous `window.confirm`.
  */
 export type ConfirmPayload = {
     id: string;

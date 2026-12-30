@@ -9,6 +9,7 @@ import { handleAutomateTrackGainRange } from '../handlers/automation/handleAutom
 import { handleInsertAutomationLanePoints } from '../handlers/automation/handleInsertAutomationLanePoints';
 import { handleInvertAutomation } from '../handlers/automation/handleInvertAutomation';
 import { handleQuantizeAutomation } from '../handlers/automation/handleQuantizeAutomation';
+import { handleRecordHostedParameterTouch } from '../handlers/automation/handleRecordHostedParameterTouch';
 import { handleRemoveAutomationLane } from '../handlers/automation/handleRemoveAutomationLane';
 import { handleRemoveAutomationPoint } from '../handlers/automation/handleRemoveAutomationPoint';
 import { handleRemoveSendAutomationRange } from '../handlers/automation/handleRemoveSendAutomationRange';
@@ -28,6 +29,7 @@ import { handleRemoveModulator } from '../handlers/modulation/handleRemoveModula
 import { handleUpdateModulator } from '../handlers/modulation/handleUpdateModulator';
 
 type AutomationAction =
+    | Extract<AppAction, { type: 'recordHostedParameterTouch' }>
     | Extract<AppAction, { type: 'addAutomationLane' }>
     | Extract<AppAction, { type: 'removeAutomationLane' }>
     | Extract<AppAction, { type: 'setAutomationLaneEnabled' }>
@@ -64,6 +66,7 @@ export type AutomationHandlersMap = {
  */
 export function getAutomationHandlers(): AutomationHandlersMap {
     return {
+        recordHostedParameterTouch: handleRecordHostedParameterTouch,
         addAutomationLane: handleAddAutomationLane,
         removeAutomationLane: handleRemoveAutomationLane,
         setAutomationLaneEnabled: handleSetAutomationLaneEnabled,

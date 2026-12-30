@@ -1,10 +1,9 @@
 version: 2
 updates:
-  # Routine version PRs are off: package.json and pnpm-lock.yaml are byte-pinned
-  # in release/dependency-license-proofs.json and release/open-source-inventory.json,
-  # and Dependabot cannot run `pnpm release:restamp`, so its PRs can never pass
-  # CI. Limit 0 leaves security updates (a separate GitHub setting) unaffected;
-  # re-land those via `pnpm lane:reland-dependabot <pr> --model <model>` (see docs/release.md).
+  # Routine version PRs are off: the npm dependency tree is byte-pinned, and
+  # Dependabot cannot run `pnpm release:restamp`, so its PRs can never pass CI.
+  # Limit 0 leaves security updates (a separate GitHub setting) unaffected;
+  # re-land those via `pnpm lane:reland-dependabot <pr> --model <model>`.
   - package-ecosystem: "npm"
     directory: "/"
     schedule:
@@ -13,9 +12,7 @@ updates:
     labels:
       - "security"
 
-  # Same pins for the Cargo tree: Cargo.lock and every Cargo.toml hash are
-  # recorded in release/dependency-license-proofs.json, and wasm artifacts
-  # follow them.
+  # The same pins apply to the Cargo tree, and the wasm artifacts follow them.
   - package-ecosystem: "cargo"
     directory: "/"
     schedule:

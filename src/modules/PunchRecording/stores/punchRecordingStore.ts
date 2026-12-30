@@ -1,39 +1,24 @@
-/**
- * Punch recording store — manages continuous background capture state.
- *
- * Extracted from punchRecordingUseCases.ts — stores should live in stores/,
- * not inside use case files.
- */
-
 import { createStore } from '#/infra/store/createStore';
 
 export type PunchRegion = {
     id: string;
     trackId: string;
-    /** Beat position where punch-in occurs */
     punchInBeat: number;
-    /** Beat position where punch-out occurs */
     punchOutBeat: number;
     /** The source recording clip ID (full background capture) */
     sourceClipId: string;
-    /** Pre-roll captured before punch-in (in beats) */
     preRollBeats: number;
-    /** Post-roll captured after punch-out (in beats) */
     postRollBeats: number;
-    /** Has this punch been committed? */
     committed: boolean;
-    /** Crossfade duration at boundaries (beats) */
     crossfadeBeats: number;
 };
 
 export type BackgroundCapture = {
     id: string;
     trackId: string;
-    /** Start beat of the background recording */
     startBeat: number;
     /** Current end beat (grows as recording continues) */
     endBeat: number;
-    /** Is this capture currently recording? */
     recording: boolean;
     /** Associated punch regions carved from this capture */
     punchRegions: PunchRegion[];
@@ -48,7 +33,6 @@ export type PunchRecordingState = {
     defaultPostRoll: number;
     /** Default crossfade duration in beats */
     defaultCrossfade: number;
-    /** Is continuous background capture enabled? */
     enabled: boolean;
 };
 

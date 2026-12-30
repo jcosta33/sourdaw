@@ -42,10 +42,8 @@ type FixtureDeviceEntry = Omit<ScheduleTrackAutomationInput['deviceEntries'][num
  * assert: none of them rides a parameter the registry declares stepped, so a
  * real quantiser would round nothing and only obscure which law is under test.
  *
- * The production law is driven from its real caller in
- * `useCases/offlineRender/__tests__/scheduleTrackClips.spec.ts` ("offline
- * automation reads the same laws live does"); do not read a green run here as
- * evidence about it.
+ * The production law is driven from its real caller; do not read a green run
+ * here as evidence about it.
  */
 function legacyFixtureDeviceLaw(deviceEntries: ReadonlyArray<FixtureDeviceEntry>): OfflineDeviceAutomationLaw {
     return {
@@ -91,16 +89,15 @@ const DECLARED_FIXTURE_DEVICE_PARAMETERS: Readonly<
  *
  * Live admits a lane on the descriptor's `automatable` flag and asks whether
  * this render can carry it as a separate, second question; the fixture law
- * above instead admits only what already resolves an offline binding — which,
- * since #4437, includes the limiter ceiling's `curveWrite` pair. This law is for
+ * above instead admits only what already resolves an offline binding — which
+ * includes the limiter ceiling's `curveWrite` pair. This law is for
  * the cases that need the descriptor's own range clamp and admission, not the
- * binding-only predicate: for the ceiling, the two now agree on admission and
+ * binding-only predicate: for the ceiling, the two agree on admission and
  * differ on the clamp (`-3..0` here versus the lane's own range).
  *
- * Not the default for the older fixtures on purpose — see the fixture law's
- * comment: a real descriptor law admits every parameter a device declares, and
- * several of those cases were written against the narrower binding-only
- * admission.
+ * Not the default for the older fixtures on purpose: a real descriptor law
+ * admits every parameter a device declares, and several of those cases were
+ * written against the narrower binding-only admission.
  */
 export function descriptorFixtureDeviceLaw(): OfflineDeviceAutomationLaw {
     return {
@@ -125,12 +122,12 @@ export function descriptorFixtureDeviceLaw(): OfflineDeviceAutomationLaw {
  * `getAutomationLaneCeiling`, which reads a legacy track gain lane's stored
  * `maxValue: 1` as the fader's real `+6 dB` ceiling. None of the fixtures using
  * this helper is about that widening — they ride pan, sends, device parameters
- * and slew grain — so they keep the plain declared range, which is what the live
- * `clampToLaneRange` also reduces to for every lane the widening does not touch.
+ * and slew grain — so they keep the plain declared range, which is what
+ * `boundAutomationLaneValue` also reduces to for every lane the widening does
+ * not touch.
  *
- * The production law is driven from its real caller in
- * `useCases/offlineRender/__tests__/legacyGainLaneRenderParity.spec.ts`; do not
- * read a green run here as evidence about it.
+ * The production law is driven from its real caller; do not read a green run
+ * here as evidence about it.
  */
 function declaredCeiling(lane: Pick<AutomationLane, 'maxValue'>): number {
     return lane.maxValue;

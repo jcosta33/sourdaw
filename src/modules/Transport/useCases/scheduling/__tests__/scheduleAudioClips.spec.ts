@@ -63,9 +63,8 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     })),
     getCompensationDelay: vi.fn(() => 0),
 }));
-// `projectClipLoopExpansion` is deliberately not stubbed: it is a pure leaf in
-// `#/utils/clipLoopProjection` with its own spec, and these assertions are meant to run against the
-// real loop projection.
+// `projectClipLoopExpansion` is deliberately not stubbed: it is a pure leaf,
+// and these assertions are meant to run against the real loop projection.
 vi.mock('#/modules/Arrangement/useCases', () => ({
     resolveClipsWithComping: vi.fn(() => []),
     collaborationAssetTransfer: {
@@ -85,9 +84,9 @@ const collaborationAssetState: {
     sessionActive: boolean;
     transfer: { requestAsset: (hash: string) => void } | null;
 } = { sessionActive: false, transfer: null };
-// `TempoMap` is deliberately NOT stubbed: it is a pure leaf with its own spec,
-// and the timing these tests pin is exactly the question of which conversion the
-// scheduler asks it for. With an empty map every query falls back to
+// `TempoMap` is deliberately NOT stubbed: it is a pure leaf, and the timing
+// these tests pin is exactly the question of which conversion the scheduler
+// asks it for. With an empty map every query falls back to
 // `defaultTransportState.tempo` (120), so the timeline runs at 2 beats/s.
 
 const mockResolveClips = vi.mocked(resolveClipsWithComping);
@@ -165,7 +164,7 @@ type StartFn = (when: number, offset: number, duration: number) => void;
  * `duration` has no negative span of audio to play. A fake that only checked
  * `offset` would stay green on a scheduler that computes a negative
  * `playDuration` and hands it straight to `start()` — exactly the defect the
- * `playDuration <= 0` guard in `scheduleAudioClips.ts` exists to prevent.
+ * `playDuration <= 0` guard in the scheduler exists to prevent.
  */
 function makeFakeSource(): {
     start: ReturnType<typeof vi.fn<StartFn>>;
@@ -685,11 +684,10 @@ describe('scheduleAudioClips', () => {
         expect(when + duration).toBeCloseTo(10, 9);
     });
 
-    // Regression (PR #514 review): identical defect to the MIDI path — the
-    // frozen-track dedup was keyed by track.id only, so an unfreeze → refreeze
-    // within one session (new frozenBufferId, same id) stayed silent. Keying by
-    // track.id + frozenBufferId must dedup within a buffer but reschedule on
-    // refreeze.
+    // The frozen-track dedup must be keyed by track.id + frozenBufferId, not
+    // track.id alone: an unfreeze → refreeze within one session (new
+    // frozenBufferId, same id) must reschedule, while a repeat tick on the same
+    // buffer stays deduped.
     it('dedups a frozen audio track per buffer and reschedules after a refreeze with a new buffer', () => {
         vi.mocked(scheduleFrozenTrack).mockReturnValue(true);
         const scheduledFrozenTracks = new Set<string>();
@@ -723,12 +721,11 @@ describe('scheduleAudioClips', () => {
         expect(scheduledFrozenTracks.has('track-1:frozen-buffer-2')).toBe(true);
     });
 
-    // #4784 review — nothing observed the frozen path's fifth argument, so the
-    // wiring `floorsToWindowStart ? fromBeat : null` could silently collapse to
-    // either side: a wrap emission must pass the window's first beat (the floor
-    // holds the whole-arrangement buffer until it is due), and a steady-state
-    // emission must pass null (a late join starts immediately with due
-    // content).
+    // The frozen path's fifth argument must stay wired
+    // (`floorsToWindowStart ? fromBeat : null`): a wrap emission must pass the
+    // window's first beat (the floor holds the whole-arrangement buffer until it
+    // is due), and a steady-state emission must pass null (a late join starts
+    // immediately with due content).
     it('passes the window start to the frozen path on a wrap emission and null on a steady-state one', () => {
         const frozenTrack = {
             ...(makeAudioTrack([]) as Record<string, unknown>),
@@ -751,8 +748,6 @@ describe('scheduleAudioClips', () => {
         scheduleAudioClips(7.9, 8, 6, new Set(), new Set(), [], defaultTransportState);
         expect(vi.mocked(scheduleFrozenTrack).mock.calls[1]?.[4]).toBeNull();
     });
-
-    // ── Clip filtering & dedup ──────────────────────────────────────────────
 
     it('skips non-audio clips and clips with no buffer id without scheduling a source', () => {
         const fakeSource = makeFakeSource();
@@ -881,19 +876,15 @@ describe('scheduleAudioClips', () => {
         expect(vi.mocked(scheduleFrozenTrack)).not.toHaveBeenCalled();
     });
 
-    // ── Muted tracks with pre-fader sends (#3651) ───────────────────────────
-    //
-    // The cold-start scheduler used to skip every muted track, so its
-    // pre-fader (cue) sends had no source: the bus was silent live while the
-    // export — which schedules these tracks (FX-8, renderOffline.spec.ts) —
-    // played them. The live strip's mute node (`postFaderGain`) sits
-    // downstream of the pre-fader tap (`TrackNode.setMute`), so scheduling the
-    // source is what restores live/offline agreement: the direct path stays
-    // muted by the strip, not by the scheduler. Each case here observes the
-    // scheduled source itself, because a source that never starts puts no
-    // signal on the send whatever the node properties say. The mute/solo send
-    // topology those sources feed is pinned at signal level in
-    // liveOfflineNullTest.spec.ts (MUTED_SOURCE / SOLO_GATED_SOURCE fixtures).
+    // A muted track's pre-fader (cue) sends need a source: without one the bus
+    // is silent live while the export — which schedules these tracks — plays
+    // them. The live strip's mute node (`postFaderGain`) sits downstream of the
+    // pre-fader tap (`TrackNode.setMute`), so scheduling the source is what
+    // restores live/offline agreement: the direct path stays muted by the
+    // strip, not by the scheduler. Each case here observes the scheduled source
+    // itself, because a source that never starts puts no signal on the send
+    // whatever the node properties say. The mute/solo send topology those
+    // sources feed is pinned at signal level.
     describe('muted tracks with pre-fader sends (#3651)', () => {
         const busTrack = {
             id: 'reverb-bus',
@@ -1003,11 +994,9 @@ describe('scheduleAudioClips', () => {
 
         // Solo keeps its stronger exclusion law in the engine: `setSoloGate`
         // closes `preFaderTap` itself, upstream of every send tap, so a
-        // soloed-elsewhere track feeds nothing even though its sources run
-        // (signal-level pin: liveOfflineNullTest.spec.ts's SOLO_GATED_SOURCE).
+        // soloed-elsewhere track feeds nothing even though its sources run.
         // The scheduler never expresses solo on top of that — a second,
-        // scheduler-level exclusion would double up the gates the way FX-8's
-        // double mute did to the export.
+        // scheduler-level exclusion would double up the gates.
         it('stays solo-blind: a muted cue feeder is still scheduled while another track is soloed', () => {
             const { fakeSource } = scheduleCueFixture();
             trackStoreState.value = {
@@ -1084,8 +1073,6 @@ describe('scheduleAudioClips', () => {
         expect(fakeSource.start).toHaveBeenCalledTimes(1);
     });
 
-    // ── Missing-buffer handling ─────────────────────────────────────────────
-
     it('warns and dedups a clip whose buffer is missing and is not a recording clip', () => {
         mockGetCachedAudioBuffer.mockReturnValue(null);
         mockResolveClips.mockReturnValue([makeAudioClip({ name: 'Lost' })] as never);
@@ -1133,8 +1120,6 @@ describe('scheduleAudioClips', () => {
         expect(notifyUser).not.toHaveBeenCalled();
     });
 
-    // ── Stretch ratio & env gain ────────────────────────────────────────────
-
     it('sets playbackRate when stretchMode is active and stretchRatio differs from 1', () => {
         const fakeSource = makeFakeSource();
         mockCreateBufferSource.mockReturnValue(fakeSource as unknown as AudioBufferSourceNode);
@@ -1152,12 +1137,11 @@ describe('scheduleAudioClips', () => {
         expect(offset).toBeCloseTo(0, 6);
     });
 
-    /// The live half of #2098's law, pinned so it cannot drift back into
-    /// agreement with the defect the export carried: `start`'s duration
+    /// The live half of the source-seconds law, pinned so it cannot drift back
+    /// into agreement with the defect the export carried: `start`'s duration
     /// argument is measured in the source buffer's own time, so a clip that
     /// occupies two seconds of timeline at half speed asks for one second of
-    /// material. The export asserts the same thing in
-    /// `AudioEngine/useCases/offlineRender/__tests__/scheduleTrackClipsAudio.spec.ts`.
+    /// material.
     it('asks for the source seconds a half-speed clip consumes, not its destination span', () => {
         const fakeSource = makeFakeSource();
         mockCreateBufferSource.mockReturnValue(fakeSource as unknown as AudioBufferSourceNode);
@@ -1173,17 +1157,17 @@ describe('scheduleAudioClips', () => {
         expect(duration).toBeCloseTo(1, 6);
     });
 
-    /// #2532 regression, live half. The stored ratio is finiteness-checked at
-    /// its write paths but never range-checked: hydration validates it is a
-    /// finite number, a stem import stores `projectTempo / sourceTempo`, and
-    /// the UI edit clamp ([0.25, 4], Arrangement `clampRatio`) never sees
-    /// those. Before the shared bound, a raw 0 divided the pre-roll and span
-    /// arithmetic into NaN/Infinity and every comparison below fell false, so
-    /// the clip entered the do-not-start branch and was silently dropped —
-    /// while the offline bounce clamped the same ratio and played it. A
-    /// negative ratio made `playDuration` negative and dropped it the same
-    /// way; a huge one reached `playbackRate` raw. Each row must schedule at
-    /// the bounded rate the projector bounces at, not vanish.
+    /// The stored ratio is finiteness-checked at its write paths but never
+    /// range-checked: hydration validates it is a finite number, a stem import
+    /// stores `projectTempo / sourceTempo`, and the UI edit clamp ([0.25, 4],
+    /// Arrangement `clampRatio`) never sees those. Without the shared bound, a
+    /// raw 0 would divide the pre-roll and span arithmetic into NaN/Infinity and
+    /// every comparison below would fall false, so the clip would enter the
+    /// do-not-start branch and be silently dropped — while the offline bounce
+    /// clamps the same ratio and plays it. A negative ratio would make
+    /// `playDuration` negative and drop it the same way; a huge one would reach
+    /// `playbackRate` raw. Each row must schedule at the bounded rate the
+    /// projector bounces at, not vanish.
     it.each([
         { name: 'zero', raw: 0, expectedRate: 0.01, expectedMaterialSeconds: 0.02 },
         { name: 'negative', raw: -2, expectedRate: 0.01, expectedMaterialSeconds: 0.02 },
@@ -1213,16 +1197,13 @@ describe('scheduleAudioClips', () => {
         }
     );
 
-    /// #2532 conformance gate — LIVE side. Do not delete without replacing.
+    /// Conformance gate — LIVE side. Do not delete without replacing.
     ///
     /// The scheduler must realise every clip at the rate the shared kernel
-    /// (`#/utils/stretchRatioBound`) produces, because that kernel is also
-    /// what the offline projector routes through — the mix you monitor is the
-    /// mix you bounce. The sibling spec in AudioEngine `offlineRender`
-    /// (`stretchRatioBoundConformance.spec.ts`) pins the offline routing
-    /// against the same kernel, and `src/utils/__tests__/stretchRatioBound.spec.ts`
-    /// pins the law itself. If either runtime re-forks its bound, one of
-    /// these trips.
+    /// produces, because that kernel is also what the offline projector routes
+    /// through — the mix you monitor is the mix you bounce. The offline routing
+    /// and the law itself are pinned against the same kernel. If either runtime
+    /// re-forks its bound, one of these trips.
     it.each([0, -2, 0.005, 1, 2, 99, 100, 1000])(
         'realises a stored stretch ratio of %d at exactly the shared-law rate',
         (raw) => {
@@ -1260,11 +1241,10 @@ describe('scheduleAudioClips', () => {
         expect(duration).toBeCloseTo(2, 6);
     });
 
-    /// #2865 — the envelope used to reach this scheduler as one sampled value
-    /// pinned on `gain.value`, so a clip whose curve rose from -12 dB to unity
-    /// played flat at -12 dB for its whole length. It must arrive as the
-    /// curve's breakpoints and leave as a ramp series on the param, on the
-    /// same beat→time map the fades above use.
+    /// The envelope must arrive as the curve's breakpoints and leave as a ramp
+    /// series on the param, on the same beat→time map the fades use: one
+    /// sampled value pinned on `gain.value` would play a rising curve flat for
+    /// the clip's whole length.
     it('schedules the envelope curve as a ramp series on its own gain node', () => {
         const fakeSource = makeFakeSource();
         mockCreateBufferSource.mockReturnValue(fakeSource as unknown as AudioBufferSourceNode);
@@ -1316,10 +1296,10 @@ describe('scheduleAudioClips', () => {
         expect(envGain.gain.exponentialRampToValueAtTime).toHaveBeenCalledWith(1, 6);
     });
 
-    /// #2865's reproduce step, resumed: transport starts mid-clip, so the
-    /// sound begins mid-curve. The fold holds the curve at the moment sound
-    /// starts — the value the curve carries there, on its own interpolation —
-    /// rather than stepping from the span's first value.
+    /// Transport starts mid-clip, so the sound begins mid-curve. The fold holds
+    /// the curve at the moment sound starts — the value the curve carries
+    /// there, on its own interpolation — rather than stepping from the span's
+    /// first value.
     it('holds the curve at the moment sound begins on a mid-clip start', () => {
         const fakeSource = makeFakeSource();
         mockCreateBufferSource.mockReturnValue(fakeSource as unknown as AudioBufferSourceNode);
@@ -1347,12 +1327,9 @@ describe('scheduleAudioClips', () => {
         expect(envGain.gain.setValueAtTime).not.toHaveBeenCalledWith(10 ** (-12 / 20), 5);
     });
 
-    /// B-1: the live scheduler never read `clip.gain`, so a Clip Gain drag or a
-    /// Normalize was inaudible in monitoring while the offline render folded the
-    /// same value into its fade gain (`scheduleOfflineClipSource` —
-    /// `setValueAtTime(clipGainValue, …)`, ramps `0 → clipGainValue → 0`). The
-    /// live path must hold the identical plateau: fades ramp toward and from the
-    /// clip's own level, not unity.
+    /// The live path must fold `clip.gain` into its fade gain the way the
+    /// offline render does: fades ramp toward and from the clip's own level,
+    /// not unity, so a Clip Gain drag or a Normalize is audible in monitoring.
     it('folds clip.gain into the fade gain plateau, as the offline render does', () => {
         const fakeSource = makeFakeSource();
         mockCreateBufferSource.mockReturnValue(fakeSource as unknown as AudioBufferSourceNode);
@@ -1376,9 +1353,9 @@ describe('scheduleAudioClips', () => {
         expect(fadeGain.gain.setValueAtTime).not.toHaveBeenCalledWith(1, 5);
     });
 
-    /// Companion to the plateau test: with no drawn fades the micro-fade ramps
-    /// must also peak at the clip's level, or a gained-down clip would play its
-    /// body at unity between the anti-click ramps.
+    /// With no drawn fades the micro-fade ramps must also peak at the clip's
+    /// level, or a gained-down clip would play its body at unity between the
+    /// anti-click ramps.
     it('peaks the anti-click micro-fades at clip.gain when no fades are drawn', () => {
         const fakeSource = makeFakeSource();
         mockCreateBufferSource.mockReturnValue(fakeSource as unknown as AudioBufferSourceNode);
@@ -1399,12 +1376,10 @@ describe('scheduleAudioClips', () => {
         expect(fadeGain.gain.setValueAtTime).not.toHaveBeenCalledWith(1, expect.anything());
     });
 
-    // ── Late start (already-past iterStartTime) ─────────────────────────────
-    //
-    // beatToAudioTime (which computes iterStartTime) and the `now = getCurrentTime()`
-    // read at L195 are independent calls. The late-start branch is only reachable
-    // when real wall-clock time advances between them — so the mock must return an
-    // incrementing value per call, not a constant.
+    // beatToAudioTime (which computes iterStartTime) and the `now =
+    // getCurrentTime()` read are independent calls. The late-start branch is
+    // only reachable when real wall-clock time advances between them — so the
+    // mock must return an incrementing value per call, not a constant.
 
     it('starts mid-buffer when iterStartTime is in the past and the clip has not finished', () => {
         const fakeSource = makeFakeSource();
@@ -1494,14 +1469,13 @@ describe('scheduleAudioClips', () => {
         expect(duration).toBeCloseTo(1.5, 6);
     });
 
-    /// Companion to the pre-roll test above: here the offset doesn't just eat
-    /// into the buffer, it clears the whole thing. `sourceOffsetSeconds` (5 s)
-    /// alone exceeds the 0.25 s buffer, so `(buffer.duration -
-    /// sourceOffsetSeconds) / stretchRatio` goes negative and wins the
-    /// `Math.min` over the untouched 2 s iteration span, driving `playDuration`
-    /// below zero. Nothing audible remains, so the source must never start and
-    /// both pooled GainNodes must come back rather than leak into a disposed
-    /// graph.
+    /// When the offset doesn't just eat into the buffer but clears the whole
+    /// thing: `sourceOffsetSeconds` (5 s) alone exceeds the 0.25 s buffer, so
+    /// `(buffer.duration - sourceOffsetSeconds) / stretchRatio` goes negative
+    /// and wins the `Math.min` over the untouched 2 s iteration span, driving
+    /// `playDuration` below zero. Nothing audible remains, so the source must
+    /// never start and both pooled GainNodes must come back rather than leak
+    /// into a disposed graph.
     it('releases both gain nodes and never starts a source when the offset clears a short buffer', () => {
         const fakeSource = makeFakeSource();
         mockCreateBufferSource.mockReturnValue(fakeSource as unknown as AudioBufferSourceNode);
@@ -1550,8 +1524,6 @@ describe('scheduleAudioClips', () => {
         // map over beats 8..10 would give 1 s + 2 s and seek a second too deep.
         expect(offset).toBeCloseTo(2, 9);
     });
-
-    // ── Loop iterations ─────────────────────────────────────────────────────
 
     it('schedules three original source parts in one cut loop window once and retires every node', () => {
         const sources: (ReturnType<typeof makeFakeSource> & { stop: ReturnType<typeof vi.fn> })[] = [];
@@ -1720,8 +1692,6 @@ describe('scheduleAudioClips', () => {
         expect(mockCreateBufferSource).toHaveBeenCalledTimes(1);
     });
 
-    // ── Fade in / micro-fade / fade out ─────────────────────────────────────
-
     it('applies a linear fade-in ramp when fadeInBeats > 0 and the start lands before fade end', () => {
         const fakeSource = makeFakeSource();
         mockCreateBufferSource.mockReturnValue(fakeSource as unknown as AudioBufferSourceNode);
@@ -1740,13 +1710,12 @@ describe('scheduleAudioClips', () => {
         expect(fadeGain.gain.setValueAtTime).toHaveBeenCalledWith(0, 4);
     });
 
-    /// #2867: live used the raw fade length (`iterStartTime + fadeInSeconds`)
-    /// while offline (`scheduleOfflineClipSource`) already capped each fade at
-    /// half the audible play duration. A 2-beat clip with a 1.6-beat fade-in
-    /// therefore exported at full level by midpoint while monitoring was still
-    /// ramping (~80%). Both schedule paths must reach plateau at the same
-    /// instant — the offline half-duration clamp — without changing the stored
-    /// fade.
+    /// Live must cap each fade at half the audible play duration, the offline
+    /// half-duration clamp: using the raw fade length (`iterStartTime +
+    /// fadeInSeconds`) would put a 2-beat clip with a 1.6-beat fade-in at full
+    /// level by midpoint while monitoring was still ramping (~80%). Both
+    /// schedule paths must reach plateau at the same instant without changing
+    /// the stored fade.
     it('reaches the fade-in plateau at the same instant live and offline do when the fade exceeds half the clip', () => {
         const fakeSource = makeFakeSource();
         mockCreateBufferSource.mockReturnValue(fakeSource as unknown as AudioBufferSourceNode);
@@ -1776,12 +1745,12 @@ describe('scheduleAudioClips', () => {
         );
     });
 
-    /// Live clamped the full clip-head fade span then added it to
-    /// `iterStartTime`. Offline clamps fade remaining after playback start
-    /// (`userEndSec - startSec`) and lands the plateau on sound start. With
-    /// pre-roll those origins disagree, so a fade longer than half the
-    /// remaining playDuration reached plateau earlier while monitoring than
-    /// in the bounce.
+    /// With pre-roll the clip-head and sound-start origins disagree: clamping
+    /// the full clip-head fade span and adding it to `iterStartTime` would place
+    /// the plateau earlier than clamping the fade remaining after playback start
+    /// (`userEndSec - startSec`) at sound start. A fade longer than half the
+    /// remaining playDuration must reach plateau from sound start, as the bounce
+    /// does.
     it('reaches the fade-in plateau from sound start when pre-roll leaves a fade longer than half remaining playDuration', () => {
         const fakeSource = makeFakeSource();
         mockCreateBufferSource.mockReturnValue(fakeSource as unknown as AudioBufferSourceNode);
@@ -1826,10 +1795,10 @@ describe('scheduleAudioClips', () => {
         expect(fadeGain.gain.linearRampToValueAtTime).not.toHaveBeenCalledWith(1, userFadeEndSeconds);
     });
 
-    /// #2867 fade-out pin: 2-beat clip, 1.6-beat fade-out. Both schedule
-    /// paths must hold the plateau until the midpoint, not the unclamped
-    /// earlier start. Unhooking `clampClipFadeOutStartSeconds` lands the
-    /// hold at 4.2 s instead of 4.5 s.
+    /// Fade-out pin: 2-beat clip, 1.6-beat fade-out. Both schedule paths must
+    /// hold the plateau until the midpoint, not the unclamped earlier start.
+    /// Unhooking `clampClipFadeOutStartSeconds` lands the hold at 4.2 s instead
+    /// of 4.5 s.
     it('holds the fade-out plateau until the midpoint when the fade-out exceeds half the clip', () => {
         const fakeSource = makeFakeSource();
         mockCreateBufferSource.mockReturnValue(fakeSource as unknown as AudioBufferSourceNode);
@@ -1904,14 +1873,12 @@ describe('scheduleAudioClips', () => {
         expect(fadeGain.gain.setValueAtTime).toHaveBeenCalledWith(1, 5);
     });
 
-    /// No existing test combined a drawn fade-in with a negative offset, so
-    /// `effectiveStart = Math.max(soundStartTime, now)` — the line that decides
-    /// where a fade actually lands — went unobserved for this case. A pre-roll
-    /// (from the negative offset) longer than the drawn fade window pushes
-    /// `effectiveStart` past `fadeInEnd`, and the bare `setValueAtTime(1, …)`
-    /// jump would start the source at unity on a discontinuity. Drawing a fade
-    /// is the gesture that says "no click here", so the fix substitutes the
-    /// same micro anti-click ramp an undrawn fade gets.
+    /// A drawn fade-in with a negative offset: a pre-roll (from the negative
+    /// offset) longer than the drawn fade window pushes `effectiveStart` past
+    /// `fadeInEnd`, and a bare `setValueAtTime(1, …)` jump would start the
+    /// source at unity on a discontinuity. Drawing a fade is the gesture that
+    /// says "no click here", so the same micro anti-click ramp an undrawn fade
+    /// gets is substituted.
     it('applies a micro fade instead of a bare jump when pre-roll outruns a drawn fade-in', () => {
         const fakeSource = makeFakeSource();
         mockCreateBufferSource.mockReturnValue(fakeSource as unknown as AudioBufferSourceNode);
@@ -1926,7 +1893,6 @@ describe('scheduleAudioClips', () => {
 
         const ctx = vi.mocked(getAudioContext).mock.results[0]!.value;
         const fadeGain = ctx.createGain.mock.results[0]!.value;
-        // Before the fix this was setValueAtTime(1, 5) — a bare jump to unity.
         expect(fadeGain.gain.setValueAtTime).toHaveBeenCalledWith(0, 5);
         expect(fadeGain.gain.linearRampToValueAtTime).toHaveBeenCalledWith(1, 5.003);
         expect(fadeGain.gain.setValueAtTime).not.toHaveBeenCalledWith(1, 5);
@@ -1980,8 +1946,6 @@ describe('scheduleAudioClips', () => {
         expect(fadeGain.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, 6);
     });
 
-    // ── Gain-node pool reuse & cleanup ──────────────────────────────────────
-
     it('reuses a pooled GainNode instead of creating a new one on the next schedule', () => {
         const fakeSource = makeFakeSource();
         mockCreateBufferSource.mockReturnValue(fakeSource as unknown as AudioBufferSourceNode);
@@ -2032,22 +1996,21 @@ describe('scheduleAudioClips', () => {
         expect(fakeSource.start.mock.calls[0]![0]).toBeCloseTo(4.05, 6);
     });
 
-    // ── #4784 — the mid-buffer continuation must never reach past the window ─
+    // The mid-buffer continuation must never reach past the window.
     //
     // A loop wrap re-anchors the window at loopStart while the beat→time anchor
     // carries the wrapped playhead (loopStart + overshoot on the late wrap, a
     // negative-phase beat before loopStart on the scheduled seam). A clip
     // spanning loopStart therefore maps its head deep into the past, and the
-    // `soundStartTime < now` branch answered that with a mid-buffer start at
+    // `soundStartTime < now` branch would answer that with a mid-buffer start at
     // content `accumulatedPosition − D` — material from before the loop when
-    // the compensation outruns the overshoot. The fix: the continuation may
-    // only start from content at or after the window's own first beat; content
-    // before it is skipped by starting at the instant the window's first beat
-    // is due instead.
+    // the compensation outruns the overshoot. The continuation may only start
+    // from content at or after the window's own first beat; content before it
+    // is skipped by starting at the instant the window's first beat is due
+    // instead.
 
-    // The issue's unit repro, verbatim: clip spanning beats 0–16,
-    // accumulatedPosition 4.25 (loopStart 4, overshoot 0.25), compensation
-    // 0.25 s at 120 BPM, getCurrentTime() = 10.
+    // Clip spanning beats 0–16, accumulatedPosition 4.25 (loopStart 4, overshoot
+    // 0.25), compensation 0.25 s at 120 BPM, getCurrentTime() = 10.
     it('starts the window at the loop start instead of pre-loop content when the compensation outruns the overshoot', () => {
         const fakeSource = makeFakeSource();
         mockCreateBufferSource.mockReturnValue(fakeSource as unknown as AudioBufferSourceNode);
@@ -2108,12 +2071,12 @@ describe('scheduleAudioClips', () => {
         expect(duration).toBeCloseTo(6, 9);
     });
 
-    // #4784 review — the floor names a boundary the playhead stands at or
-    // behind (a wrap handover or a landing). A steady-state window opens one
-    // look-ahead AHEAD of the playhead, and flooring to it held a fresh
-    // mid-pass join silent for look-ahead + compensation while skipping the
-    // material in between. A late join (unmute, clip unmute, collab arrival)
-    // must start now with due content.
+    // The floor names a boundary the playhead stands at or behind (a wrap
+    // handover or a landing). A steady-state window opens one look-ahead AHEAD
+    // of the playhead, and flooring to it would hold a fresh mid-pass join
+    // silent for look-ahead + compensation while skipping the material in
+    // between. A late join (unmute, clip unmute, collab arrival) must start now
+    // with due content.
     it('starts a late join at now with due content instead of flooring it to the steady-state window ahead of the playhead', () => {
         const fakeSource = makeFakeSource();
         mockCreateBufferSource.mockReturnValue(fakeSource as unknown as AudioBufferSourceNode);
@@ -2141,13 +2104,13 @@ describe('scheduleAudioClips', () => {
         expect(duration).toBeCloseTo(5.25, 9);
     });
 
-    // #4784 review — the handover ticks between the scheduled seam and its
-    // instant emit with fromBeat = wrappedUpTo: AHEAD of the negative-phase
-    // playhead and not equal to loopStart, so neither of the two wrap clauses
-    // above floored them. A clip that first becomes schedulable there (a
-    // decode finishing, an unmute mid-handover) joined at `now` with pre-loop
-    // content. While the playhead itself sits in the wrap handover — below
-    // loopStart while a seam is pending — the join floors to the window start.
+    // The handover ticks between the scheduled seam and its instant emit with
+    // fromBeat = wrappedUpTo: AHEAD of the negative-phase playhead and not
+    // equal to loopStart, so neither of the two wrap clauses above floored
+    // them. A clip that first becomes schedulable there (a decode finishing, an
+    // unmute mid-handover) would join at `now` with pre-loop content. While the
+    // playhead itself sits in the wrap handover — below loopStart while a seam
+    // is pending — the join floors to the window start.
     it('floors a join first scheduled on a handover tick instead of starting pre-loop content at now', () => {
         const fakeSource = makeFakeSource();
         mockCreateBufferSource.mockReturnValue(fakeSource as unknown as AudioBufferSourceNode);

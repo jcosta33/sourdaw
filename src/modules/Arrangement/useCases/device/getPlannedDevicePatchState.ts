@@ -333,6 +333,7 @@ export const plannedDeviceWriteStepByActionType: {
     thinAutomation: commandStep,
     quantizeAutomation: commandStep,
     restoreAutomationLanePoints: commandStep,
+    recordHostedParameterTouch: commandStep,
     restoreAutomationPointPresence: commandStep,
     loadPreset: commandStep,
     restorePresetDeviceChain: commandStep,

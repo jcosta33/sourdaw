@@ -19,9 +19,9 @@ use std::sync::PoisonError;
 /// Why a plugin scan, load, unload or control command refused.
 ///
 /// `Display` is the text the renderer receives through the napi edge, which
-/// converts with `to_string()`; each message is byte-identical to the one it
-/// replaced (ADR 0059). [`Self::Recorded`] passes through text this module
-/// does not build: the registry store records a refusal's text.
+/// converts with `to_string()`; each message is a wire contract. [`Self::Recorded`]
+/// passes through text this module does not build: the registry store records a
+/// refusal's text.
 #[derive(Debug)]
 pub(crate) enum PluginCommandError {
     /// A state store's mutex was poisoned.
@@ -305,7 +305,7 @@ pub(crate) enum AttachDebt {
     /// A counted transient hold, paid by its release.
     Hold(AttachHold),
     /// Command-ring room, due at once
-    /// ([`dormant_attach_wake::owe_reattach_now`]).
+    /// ([`owe_reattach_now`](dormant_attach_wake::owe_reattach_now)).
     RingRoom,
 }
 

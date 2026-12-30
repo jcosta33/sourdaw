@@ -196,7 +196,7 @@ fn an_octave_above_the_root_reads_the_sample_at_double_rate() {
 ///
 /// The kernel grows with the ratio, so the first output frames read through
 /// the lower mirror rather than the source directly; those are skipped, the
-/// way `tune_of_minus_twelve` compares a documented subset.
+/// way the -12 st test compares a documented subset.
 #[test]
 fn wider_ratio_kernels_keep_whole_frame_reads_accurate() {
     for (note, stride, radius, bound) in [(84u8, 4usize, 32usize, 1.0e-4_f32), (96, 8, 48, 1.0e-3)]
@@ -330,11 +330,16 @@ fn tune_is_bounded_at_the_twenty_four_semitones_the_knob_travels() {
 ///
 /// Dropping `+ detune_cents` from it — which collapses every voice of a stack
 /// onto the identical master pitch and throws the whole point of the Detune
-/// knob away — passed all 620 tests in this crate. The stack guard in
-/// `device_process_rt.rs` runs at a detune spread of zero by its own comment,
-/// and every guard above this one runs at the shipped stack count of 1, so the
-/// stacking half of the summand had no coverage at all. Symmetrically, dropping
-/// `self.tune_cents` would leave a stack detuned but untransposed.
+/// knob away — would pass the other guards. The
+/// `crumbs_voice_stealing_does_not_allocate` guard stacks eight voices at a
+/// 25-cent spread but only asserts allocation, pool occupancy, and finite,
+/// nonzero output; the
+/// `crumbs_resampling_budget_bounds_max_pitch_process_without_allocating` guard
+/// also stacks eight, at the default zero spread. Neither checks that detune
+/// reaches the rendered voices, and every test above this one runs at the
+/// shipped stack count of 1, so the stacking half of the summand had no
+/// coverage at all. Symmetrically, dropping `self.tune_cents` would leave a
+/// stack detuned but untransposed.
 ///
 /// One render, two controls, and nothing sitting at a default: the stack is 2
 /// voices (ships at 1), the spread is 40 cents (ships at 0) and the master tune
@@ -550,8 +555,6 @@ fn an_unknown_parameter_name_is_ignored_rather_than_silencing_the_engine() {
     assert_proportional_to(&left, &pcm[..BLOCK], "left channel after an unknown param");
 }
 
-// ── Filter resonance ───────────────────────────────────────────────────
-
 /// The frequency the resonance guards park both the tone and the cutoff on. A
 /// lowpass SVF's magnitude response *at* its own cutoff is its Q, so the peak of
 /// a steady tone sitting there reads back the Q the engine actually resolved —
@@ -651,10 +654,9 @@ fn the_knobs_ends_land_on_the_q_range_the_filter_documents() {
     // the Q each end resolved: Q 0.5 halves the tone (measured 0.50×) and Q 20
     // lifts it twentyfold (measured 19.9×).
     //
-    // The top used to read 9.99×, half of its Q, because the SVF's 2×
-    // oversampling path — engaged above Q 10 — halved its input (audit F14).
-    // These are re-measurements against the corrected filter, not a widened
-    // band: the numbers moved because the level did.
+    // The top must read its Q, not half of it: the SVF's 2× oversampling
+    // path — engaged above Q 10 — must not halve its input. These are
+    // re-measurements against the corrected filter, not a widened band.
     let floor_lift = peak_at_resonance_knob(RESO_KNOB_MIN) / out_of_circuit;
     assert!(
         (0.4..0.65).contains(&floor_lift),

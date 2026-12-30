@@ -131,10 +131,9 @@ fn encode_denoise_pcm(samples: &[f32]) -> Vec<u8> {
 /// `frames = (samples.len() / BYTES_PER_SAMPLE) / request.channels`. The DSP
 /// pass runs off the async worker via `spawn_blocking`.
 ///
-/// This curve is mirrored by the browser fallback in
-/// `src/modules/AiGeneration/useCases/actions/handleAiDenoiseClip.ts`: the
-/// same Denoise action must render the same audio in every runtime. Change
-/// them in lockstep.
+/// The browser fallback mirrors this curve: the same Denoise action must render
+/// the same audio in every runtime, so a change here needs the matching change
+/// there.
 ///
 /// A model-backed replacement requires separate artifact admission.
 pub async fn denoise_audio(
@@ -291,7 +290,7 @@ fn estimate_noise_power(samples: &[f32], sample_rate: u32, channels: usize) -> f
 ///   dB below the threshold. The threshold sits `sqrt(1 + 3 * strength)`
 ///   above the estimated floor RMS, so material at the noise floor gets
 ///   `ratio = 1 / sqrt(1 + 3 * strength)`: about −17.2 dB at the shipped
-///   strength 0.7, −30.1 dB at strength 1 (pinned in tests below).
+///   strength 0.7, −30.1 dB at strength 1.
 ///
 /// Callers must key `ratio` off the smoothed envelope, never the
 /// instantaneous sample — see the follower in `denoise_audio_blocking`.
@@ -328,9 +327,9 @@ mod tests {
             .collect()
     }
 
-    /// Regression: at strength 0 the old curve still multiplied every
-    /// sub-threshold sample by `ratio + (1 - ratio) * 0.05 < 1`, so "denoise
-    /// amount 0" attenuated quiet material instead of passing the dry signal.
+    /// Strength 0 must pass every sample through bit-exact: a curve that
+    /// multiplied sub-threshold samples below unity would attenuate quiet
+    /// material instead of passing the dry signal.
     #[test]
     fn strength_zero_is_a_bit_exact_pass_through() {
         let input = arbitrary_buffer();
@@ -341,9 +340,9 @@ mod tests {
         }
     }
 
-    /// Regression: a clip shorter than the 0.5 s analysis window summed only
-    /// the samples that exist but divided by the nominal window length,
-    /// underestimating the floor. 1 000 samples at constant ±0.5 have a true
+    /// A clip shorter than the 0.5 s analysis window must average over the
+    /// samples that exist; dividing by the nominal window length would
+    /// underestimate the floor. 1 000 samples at constant ±0.5 have a true
     /// mean power of 0.25, i.e. a floor of exactly 10·log10(0.25) dB.
     #[test]
     fn short_clip_noise_floor_matches_the_true_power_of_what_was_summed() {
@@ -384,8 +383,7 @@ mod tests {
     /// Pin the shipped-strength depth: every call site passes strength 0.7,
     /// and material at the estimated noise floor sits at
     /// `ratio = 1 / sqrt(1 + 3 * 0.7)`. The curve must attenuate it by
-    /// about −17.2 dB — a gate depth that is audible as a denoise, unlike
-    /// the −5.6 dB the folded blend curve had collapsed to.
+    /// about −17.2 dB — a gate depth that is audible as a denoise.
     #[test]
     fn shipped_strength_depth_at_the_noise_floor_is_pinned() {
         let noise_floor_ratio = 1.0 / (1.0_f32 + 3.0 * 0.7).sqrt();
@@ -396,9 +394,8 @@ mod tests {
         );
     }
 
-    /// Regression: the original curve jumped from `1 - strength` to 1 at
-    /// the threshold. The curve must meet unity at ratio 1 for every
-    /// strength and be monotone in both arguments.
+    /// The curve must meet unity at ratio 1 for every strength and be monotone
+    /// in both arguments.
     #[test]
     fn expander_gain_is_continuous_at_the_threshold_and_monotone() {
         for i in 0..=10 {
@@ -444,12 +441,8 @@ mod tests {
         2.0 * real.hypot(imaginary) / samples.len() as f64
     }
 
-    /// Regression: deriving the gain from the instantaneous `|x|` made the
-    /// sub-threshold branch a memoryless waveshaper — a sub-threshold sine
-    /// came back with double-digit-percent odd-harmonic distortion instead
-    /// of attenuation. With the envelope follower the gain rides the level,
-    /// so the tone is attenuated (fundamental clearly reduced) while total
-    /// harmonic distortion stays low.
+    /// A sub-threshold sine is attenuated with low harmonic distortion: the
+    /// gain must ride the smoothed envelope, not the instantaneous `|x|`.
     #[test]
     fn sub_threshold_sine_is_attenuated_not_distorted() {
         let sample_rate = 48_000_u32;
@@ -494,9 +487,8 @@ mod tests {
     }
 
     /// Full-path depth pin, mirrored sample-for-sample by the browser
-    /// fallback spec in `handleAiDenoiseClip.spec.ts`: a constant-level
-    /// ±0.01 clip is its own noise floor, the envelope settles at 0.01, and
-    /// the steady-state gain at strength 0.7 is
+    /// fallback: a constant-level ±0.01 clip is its own noise floor, the
+    /// envelope settles at 0.01, and the steady-state gain at strength 0.7 is
     /// `(1 / sqrt(3.1))^3.5 ≈ 0.1382` (−17.2 dB).
     #[test]
     fn steady_state_depth_at_the_noise_floor_matches_the_pin_through_the_full_path() {

@@ -33,7 +33,7 @@ import { type PianoRollEditorProjection, usePianoRollEditorProjection } from './
 export type PianoRollProps = {
     clipId: string;
     trackId: string;
-    /** A9: additional clip IDs to show simultaneously (multi-clip editing) */
+    /** Additional clip IDs to show simultaneously (multi-clip editing) */
     openedClipIds?: string[];
     selectedNoteIds: Set<string>;
     onSelectedNoteIdsChange: (
@@ -66,10 +66,8 @@ function usePianoRollSurfaceRefs(): PianoRollSurfaceRefs {
     // from this element's `clientWidth` and draws from its `scrollLeft`. It is
     // a real scroll container, synced to the main canvas's `scrollLeft` in the
     // handler below, because `contentWidth` is unbounded — it tracks the clip's
-    // real length, not a fixed zoom-independent cap. Same pattern as
-    // AutomationLane.tsx (`scrollRef` + `overflow-x-auto`, synced from outside
-    // via ClipView.tsx's `handlePianoRollScroll`) — this one syncs internally
-    // since both scroll containers live in this component.
+    // real length, not a fixed zoom-independent cap. Both scroll containers live
+    // in this component, so this one syncs them internally.
     const expressionScrollRef = useRef<HTMLDivElement>(null);
     return { canvasRef, scrollRef, expressionScrollRef };
 }
@@ -122,7 +120,7 @@ function usePianoRollViewModes(clipId: string, openedClipIds: string[] | undefin
     const [notePreviewEnabled, setNotePreviewEnabled] = useState(true);
     const [showExpressionView, setShowExpressionView] = useState(false);
     const [activeExpressionLane, setActiveExpressionLane] = useState<PianoRollExpressionLaneName>('velocity');
-    /** A9: focused clip receives newly drawn notes; defaults to primary clipId */
+    /** The focused clip receives newly drawn notes; defaults to primary clipId */
     const [focusedClipId, setFocusedClipId] = useState<string>(clipId);
     const [previousClipId, setPreviousClipId] = useState<string>(clipId);
     if (previousClipId !== clipId) {

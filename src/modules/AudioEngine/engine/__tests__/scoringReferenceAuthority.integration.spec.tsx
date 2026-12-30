@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
@@ -224,6 +224,32 @@ function detect(reference: number): TunerTelemetry {
     );
 }
 
+function feedPolyTone(frequency: number, seconds: number): TunerTelemetry {
+    const host = workletHosts.at(-1);
+    if (!host) {
+        throw new Error('The production ScoringNode did not construct its processor');
+    }
+    const input = [new Float32Array(FRAMES), new Float32Array(FRAMES)];
+    const output = [new Float32Array(FRAMES), new Float32Array(FRAMES)];
+    act(() => {
+        for (let quantum = 0; quantum < Math.ceil((seconds * SAMPLE_RATE) / FRAMES); quantum++) {
+            for (let index = 0; index < FRAMES; index++) {
+                const sample = 0.4 * Math.sin((2 * Math.PI * frequency * (frame + index)) / SAMPLE_RATE);
+                input[0]![index] = sample;
+                input[1]![index] = sample;
+            }
+            vi.stubGlobal('currentFrame', frame);
+            expect(host.processor.process([input], [output])).toBe(true);
+            frame += FRAMES;
+        }
+        pollTelemetry();
+    });
+    if (!latestTelemetry) {
+        throw new Error('Scoring did not publish telemetry');
+    }
+    return latestTelemetry;
+}
+
 beforeAll(async () => {
     // This context supplies construction APIs only; no sample is rendered by it.
     vi.stubGlobal('AudioContext', function ConstructionContext() {
@@ -365,7 +391,7 @@ afterAll(async () => {
 describe('Scoring reference gesture authority and shipped DSP', () => {
     // This proves parameter/authority/DSP composition, not browser graph
     // rendering, actual worklet concurrency, or physical audio hardware.
-    it.each([446, 415])(
+    it.each([446, 415, 490])(
         'restores reference %i across preview, commit, undo and redo in project truth, the panel and real pitch detection',
         async (reference) => {
             const { TunerPanel } = runtime.tuner;
@@ -468,4 +494,59 @@ describe('Scoring Scala import through the production panel and shipped WASM', (
         expect(screen.getByText('Microtonal')).toBeVisible();
         expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
+});
+
+describe('Scoring Poly through the production panel and shipped WASM', () => {
+    it('reports the played guitar strings and clears readings when Poly is disabled and reenabled', () => {
+        const { TunerPanel } = runtime.tuner;
+        render(<TunerPanel deviceId={DEVICE_ID} />);
+        const poly = screen.getByRole('button', { name: 'Poly display mode' });
+        const needle = screen.getByRole('button', { name: 'Needle display mode' });
+
+        expect(feedPolyTone(82.41, 0.2).polyStrings).toEqual([]);
+        fireEvent.click(poly);
+        const display = screen.getByTestId('tuner-poly-display');
+        expect(poly).toHaveAttribute('aria-pressed', 'true');
+
+        const lowCents = 12;
+        const low = feedPolyTone(82.41 * 2 ** (lowCents / 1200), 3).polyStrings;
+        expect(low).toHaveLength(6);
+        expect(low[0]?.active).toBe(true);
+        expect(Math.abs(low[0]!.cents - lowCents)).toBeLessThan(5);
+        expect(low[0]!.confidence).toBeGreaterThan(0.4);
+        expect(low[5]?.active).toBe(false);
+        const lowRow = within(display).getByText('E2').parentElement;
+        if (!lowRow) {
+            throw new Error('E2 row is missing');
+        }
+        const lowReadout = `${low[0]!.cents >= 0 ? '+' : ''}${low[0]!.cents.toFixed(1)}c`;
+        expect(within(lowRow).getByText(lowReadout)).toBeVisible();
+
+        const highCents = -12;
+        const high = feedPolyTone(329.63 * 2 ** (highCents / 1200), 3).polyStrings;
+        expect(high).toHaveLength(6);
+        expect(high[5]?.active).toBe(true);
+        expect(Math.abs(high[5]!.cents - highCents)).toBeLessThan(5);
+        expect(high[5]!.confidence).toBeGreaterThan(0.4);
+        expect(high[4]?.active).toBe(false);
+        const highRow = within(display).getByText('E4').parentElement;
+        if (!highRow) {
+            throw new Error('E4 row is missing');
+        }
+        const highReadout = `${high[5]!.cents >= 0 ? '+' : ''}${high[5]!.cents.toFixed(1)}c`;
+        expect(within(highRow).getByText(highReadout)).toBeVisible();
+
+        fireEvent.click(needle);
+        expect(feedPolyTone(0, 0.2).polyStrings).toEqual([]);
+        expect(screen.queryByTestId('tuner-poly-display')).not.toBeInTheDocument();
+        fireEvent.click(poly);
+        const freshDisplay = screen.getByTestId('tuner-poly-display');
+        const fresh = feedPolyTone(0, 0.5).polyStrings;
+        expect(fresh).toHaveLength(6);
+        expect(fresh.every((reading) => !reading.active)).toBe(true);
+        expect(within(freshDisplay).getAllByText('—')).toHaveLength(6);
+        const restored = feedPolyTone(82.41, 3).polyStrings;
+        expect(restored[0]?.active).toBe(true);
+        expect(restored[0]!.confidence).toBeGreaterThan(0.4);
+    }, 60_000);
 });

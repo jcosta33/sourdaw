@@ -1,6 +1,6 @@
 /**
  * Whether a native graph backend can answer from here — the availability half
- * of the repository root in `nativeGraphTransport.ts`.
+ * of the native graph repository root.
  */
 
 import { isNativeGraphRuntime } from './isNativeGraphRuntime';

@@ -6,14 +6,7 @@ import { resolve } from 'node:path';
 
 import { runCleanup } from './cleanupLanes.ts';
 import { DELIVER_USAGE, parseCliArgs } from './deliverCliArgs.ts';
-import {
-    GITHUB_ACTIONS_APP_NODE_ID,
-    isNullableString,
-    isPositiveInteger,
-    isRecord,
-    readCountedRestItems,
-    readPaginatedRestPages,
-} from './deliverGithubRest.ts';
+import { isRecord } from './deliverGithubRest.ts';
 import {
     dispatchRequiredLedgerMeasurement,
     LedgerMeasurementDispatchRequired,
@@ -32,13 +25,19 @@ import {
     sameExactDeliveryReceipt,
     type DeliveryReceiptPayload,
 } from './deliveryReceipt.ts';
-import { readLiveDeliveryTarget } from './deliveryRemoteInspection.ts';
+import {
+    classifiedDeliveryPort,
+    classifyDeliveryTarget,
+    observeDeliveryPair,
+    readLiveDeliveryTarget,
+    retryDeliveryClassification,
+    type DeliveryPair,
+} from './deliveryRemoteInspection.ts';
 import { readDeliveryReviewAuthorization } from './deliveryReviewAuthorization.ts';
 import {
     AUTHOR_BOT_NODE_ID,
     AUTHOR_MINT_PERMISSIONS,
     DELIVER_AUTHOR_WORKFLOW_MINT_PERMISSIONS,
-    authorWorkflowWriteRequired,
     isOrchestratorUserNodeId,
     isHistoricalMergerActor,
     assertRequiredRepository,
@@ -54,6 +53,7 @@ import {
     spawnRun,
     type MintPermissions,
 } from './githubAppIdentity.ts';
+import { readGateProvenance, validateGateProvenance, type GateProvenanceFacts } from './healthGateProvenance.ts';
 import { type GitRunner, withIsolatedGitTransport } from './isolatedGitTransport.ts';
 import { readLintLedgerCrossing, type LintLedgerCrossing } from './lintLedgerCrossing.ts';
 import {
@@ -140,36 +140,7 @@ export type CheckEvidencePort = {
     requiredStatusCheckContexts: () => string[];
 };
 
-/**
- * The REST facts that say which `Gate` satisfies the ruleset. The ruleset requires the context by
- * name with no integration pin, so any app's check run or a commit status named `Gate` would count.
- * Statuses and conclusions are GitHub's lower-case REST values.
- */
-export type GateProvenanceFacts = {
-    commitStatusContexts: string[];
-    gateCheckRuns: Array<{
-        id: number;
-        status: string;
-        conclusion: string | null;
-        appNodeId: string | null;
-        checkSuiteId: number | null;
-    }>;
-    /** The health-gates.yml `pull_request` runs for the head, each with every attempt it made. */
-    workflowRuns: Array<{
-        id: number;
-        path: string;
-        headSha: string;
-        checkSuiteId: number;
-        runAttempt: number;
-        attempts: Array<{
-            attempt: number;
-            conclusion: string | null;
-            jobs: Array<{ id: number; name: string; conclusion: string | null }>;
-        }>;
-    }>;
-};
-
-type DeliveryPair = ReturnType<typeof readLiveDeliveryTarget>;
+export type { GateProvenanceFacts } from './healthGateProvenance.ts';
 
 export type DeliveryPort = CheckEvidencePort &
     LedgerMeasurementReadPort & {
@@ -451,109 +422,6 @@ function validateCiAdmission(pullRequest: PullRequestSnapshot, checks: CheckEvid
         validateRequiredCiAdmission(pullRequest, checks);
     }
     validateGateProvenance(pullRequest, checks.gateProvenance(pullRequest.number, pullRequest.headRefOid));
-}
-
-/**
- * The health-gates.yml `scope` job, which a draft run skips by design. A draft run's `Gate` fails
- * without having judged anything, so only a failed attempt whose scope job did not skip is a verdict.
- */
-const DRAFT_SKIPPED_SCOPE_JOB_NAME = 'Plan required checks';
-/**
- * A job verdict that stands even when its attempt was later cancelled (a convert-to-draft cancels the
- * run in progress). `Gate` is judged by the attempt conclusion instead: under `always()` a cancelled
- * run's `Gate` fails derivatively, without any job having failed.
- */
-const REAL_JOB_FAILURE_CONCLUSIONS = new Set(['failure', 'timed_out']);
-
-/**
- * Positively identifies the `Gate` deliver relies on: no commit status may claim the name, every
- * `Gate` check run must be a GitHub Actions job in a health-gates.yml `pull_request` run for this
- * exact head, and the newest of them must be the succeeded `Gate` job of the newest run's latest
- * attempt. Check-run ids are allocated in increasing order, so the highest id is the newest run.
- *
- * A real `Gate` failure on the head is never retired by a later success: a rerun to green is the
- * flake the repository rules forbid laundering, and the remedy is a new push. A draft run's failure
- * and a superseded run's cancellation are not verdicts and stay tolerated.
- */
-function validateGateProvenance(pullRequest: PullRequestSnapshot, facts: GateProvenanceFacts): void {
-    const head = pullRequest.headRefOid;
-    const label = `PR #${pullRequest.number} Gate on ${head}`;
-    if (facts.commitStatusContexts.includes(REQUIRED_CHECK_NAME)) {
-        fail(
-            `${label} has a commit status named ${REQUIRED_CHECK_NAME}; only the health-gates Gate job may satisfy it`
-        );
-    }
-    const runs = facts.workflowRuns.filter((run) => run.path === HEALTH_GATES_WORKFLOW_PATH && run.headSha === head);
-    if (runs.length === 0) {
-        fail(`${label} has no health-gates pull_request run`);
-    }
-    const suites = new Set(runs.map((run) => run.checkSuiteId));
-    const foreign = facts.gateCheckRuns.find(
-        (run) =>
-            run.appNodeId !== GITHUB_ACTIONS_APP_NODE_ID || run.checkSuiteId === null || !suites.has(run.checkSuiteId)
-    );
-    if (foreign !== undefined) {
-        fail(`${label}: check run ${foreign.id} named ${REQUIRED_CHECK_NAME} is not the health-gates Gate job`);
-    }
-    for (const run of runs) {
-        assertNoRealGateFailure(label, run);
-    }
-    assertNewestGateIsNewestRunGateJob(label, runs, facts.gateCheckRuns);
-}
-
-function assertNoRealGateFailure(label: string, run: GateProvenanceFacts['workflowRuns'][number]): void {
-    const numbers = run.attempts.map((attempt) => attempt.attempt).sort((left, right) => left - right);
-    if (numbers.length !== run.runAttempt || numbers.some((attempt, index) => attempt !== index + 1)) {
-        fail(`${label}: the attempts of health-gates run ${run.id} are incomplete`);
-    }
-    for (const attempt of run.attempts) {
-        const scope = attempt.jobs.find((job) => job.name === DRAFT_SKIPPED_SCOPE_JOB_NAME);
-        if (scope?.conclusion === 'skipped') {
-            continue;
-        }
-        const failedJob = attempt.jobs.find(
-            (job) => job.name !== REQUIRED_CHECK_NAME && REAL_JOB_FAILURE_CONCLUSIONS.has(job.conclusion ?? '')
-        );
-        if (attempt.conclusion === 'failure' || failedJob !== undefined) {
-            fail(
-                `${label}: attempt ${attempt.attempt} of health-gates run ${run.id} failed, and a later success ` +
-                    `never retires a real Gate failure; push a new commit`
-            );
-        }
-    }
-}
-
-function assertNewestGateIsNewestRunGateJob(
-    label: string,
-    runs: GateProvenanceFacts['workflowRuns'],
-    gateCheckRuns: GateProvenanceFacts['gateCheckRuns']
-): void {
-    const newestGate = gateCheckRuns.reduce<GateProvenanceFacts['gateCheckRuns'][number] | undefined>(
-        (newest, run) => (newest === undefined || run.id > newest.id ? run : newest),
-        undefined
-    );
-    if (newestGate === undefined) {
-        fail(`${label}: no ${REQUIRED_CHECK_NAME} check run reported`);
-    }
-    if (newestGate.status !== 'completed' || newestGate.conclusion !== 'success') {
-        fail(
-            `${label}: the newest ${REQUIRED_CHECK_NAME} check run ${newestGate.id} is ` +
-                `${newestGate.status === 'completed' ? (newestGate.conclusion ?? 'unconcluded') : newestGate.status}`
-        );
-    }
-    const newestRun = runs.reduce((newest, run) => (run.id > newest.id ? run : newest));
-    const latestAttempt = newestRun.attempts.find((attempt) => attempt.attempt === newestRun.runAttempt);
-    const gateJobs = latestAttempt?.jobs.filter((job) => job.name === REQUIRED_CHECK_NAME) ?? [];
-    const gateJob = gateJobs.length === 1 ? gateJobs[0] : undefined;
-    if (gateJob === undefined) {
-        fail(`${label}: the latest attempt of health-gates run ${newestRun.id} has no single Gate job`);
-    }
-    if (gateJob.id !== newestGate.id) {
-        fail(
-            `${label}: the newest ${REQUIRED_CHECK_NAME} check run ${newestGate.id} is not the Gate job ` +
-                `${gateJob.id} of the latest attempt of health-gates run ${newestRun.id}`
-        );
-    }
 }
 
 /**
@@ -2980,14 +2848,6 @@ function validateHistoricalMerger(pullRequest: PullRequestSnapshot): void {
     }
 }
 
-function observeDeliveryPair(number: number, head: string, port: DeliveryPort): DeliveryPair {
-    const target = port.liveDeliveryTarget(number);
-    if (target.head !== head) {
-        fail(`PR #${number} live delivery target does not match the approved head and base`);
-    }
-    return target;
-}
-
 function proveDeliveryPair(number: number, pair: DeliveryPair, port: DeliveryPort): void {
     validateLintLedgerCrossing(
         { number, headRefOid: pair.head },
@@ -3010,7 +2870,7 @@ function deliverPullRequestWithCiAdmission(
     tracker: TrackerCompletionPort,
     ciAdmissionMode: CiAdmissionMode,
     markRemoteMutationKnownAbsent?: () => void
-): void {
+): string {
     port.fetch();
     const rawInitial = port.pullRequest(number);
     if (rawInitial.state === PR_STATE.CLOSED) {
@@ -3055,7 +2915,7 @@ function deliverPullRequestWithCiAdmission(
                 const target = trackerCompletionTarget(initial);
                 if (remaining.length === 0 && target === undefined) {
                     port.log(`PR #${number} was already merged; repaired 0 remaining dependent(s)`);
-                    return;
+                    return initial.headRefOid;
                 }
                 if (target !== undefined) {
                     assertClosingTargetBoundToMergeCommit(initial, target, port);
@@ -3079,7 +2939,7 @@ function deliverPullRequestWithCiAdmission(
         completeIssueAfterMerge(number, receiptPayload.closingIssue, tracker);
         persistTerminalDeliveryReceiptAuthority(number, receipt, recoveryPostMergeValidation, port);
         port.log(`PR #${number} was already merged; repaired ${remaining.length} remaining dependent(s)`);
-        return;
+        return initial.headRefOid;
     }
     validateBaseBranch(initial);
     const initialTrackerTarget = trackerCompletionTarget(initial);
@@ -3152,7 +3012,7 @@ function deliverPullRequestWithCiAdmission(
         completeIssueAfterMerge(number, recoveredPayload.closingIssue, tracker);
         persistTerminalDeliveryReceiptAuthority(number, recoveredReceipt, preparedPostMergeValidation, port);
         port.log(`PR #${number} became merged during delivery; repaired ${finalDependents.length} dependent(s)`);
-        return;
+        return finalSnapshot.headRefOid;
     }
     const { finalDependents, finalTrackerTarget, finalReceipt, finalReceiptPayload, preMergeArmedAuthority } =
         withRestorablePreArmedDeliveryReceiptAuthority(
@@ -3262,6 +3122,7 @@ function deliverPullRequestWithCiAdmission(
         persistedPreparedPostMergeValidation(finalSnapshot, finalTrackerTarget),
         port
     );
+    return mergedSnapshot.headRefOid;
 }
 
 export function deliverPullRequest(
@@ -3269,8 +3130,14 @@ export function deliverPullRequest(
     port: DeliveryPort,
     tracker: TrackerCompletionPort,
     markRemoteMutationKnownAbsent?: () => void
-): void {
-    deliverPullRequestWithCiAdmission(number, port, tracker, ACTIVE_CI_ADMISSION_MODE, markRemoteMutationKnownAbsent);
+): string {
+    return deliverPullRequestWithCiAdmission(
+        number,
+        port,
+        tracker,
+        ACTIVE_CI_ADMISSION_MODE,
+        markRemoteMutationKnownAbsent
+    );
 }
 
 /** Retained as the snapshot-backed cutover path if CI becomes merge-authoritative again. */
@@ -3787,114 +3654,6 @@ function readRequiredStatusCheckContexts(repository: string, shell: ShellRunner)
         fail(`branch ruleset for ${repository} carries a required_status_checks rule with no parameters array`);
     }
     return [...new Set(requiredStatusCheckArrays.flat().map((check) => check.context))];
-}
-
-function readGateProvenance(
-    repository: string,
-    number: number,
-    head: string,
-    shell: Pick<ShellRunner, 'capture'>
-): GateProvenanceFacts {
-    const label = `PR #${number} Gate provenance on ${head}`;
-    const commit = `repos/${repository}/commits/${encodeURIComponent(head)}`;
-    const commitStatusContexts = readPaginatedRestPages(
-        shell,
-        `${commit}/statuses?per_page=100`,
-        `${label} commit statuses`
-    ).flatMap((page) => {
-        if (!Array.isArray(page) || !page.every((status) => isRecord(status) && typeof status.context === 'string')) {
-            fail(`${label} commit statuses are unreadable`);
-        }
-        return page.map((status: { context: string }) => status.context);
-    });
-    const gateCheckRuns = readCountedRestItems(
-        shell,
-        `${commit}/check-runs?check_name=${REQUIRED_CHECK_NAME}&filter=all&per_page=100`,
-        'check_runs',
-        `${label} check runs`
-    ).map((run) => {
-        const app = run.app;
-        const suite = run.check_suite;
-        if (
-            !isPositiveInteger(run.id) ||
-            run.name !== REQUIRED_CHECK_NAME ||
-            typeof run.status !== 'string' ||
-            !isNullableString(run.conclusion) ||
-            (app !== null && !isRecord(app)) ||
-            (suite !== null && !isRecord(suite))
-        ) {
-            fail(`${label} check runs are unreadable`);
-        }
-        const appNodeId = app?.node_id;
-        const checkSuiteId = suite?.id;
-        return {
-            id: run.id,
-            status: run.status,
-            conclusion: run.conclusion,
-            appNodeId: typeof appNodeId === 'string' ? appNodeId : null,
-            checkSuiteId: isPositiveInteger(checkSuiteId) ? checkSuiteId : null,
-        };
-    });
-    const listedRuns = readCountedRestItems(
-        shell,
-        `repos/${repository}/actions/runs?head_sha=${encodeURIComponent(head)}&event=pull_request&per_page=100`,
-        'workflow_runs',
-        `${label} workflow runs`
-    ).map((run) => {
-        if (
-            !isPositiveInteger(run.id) ||
-            typeof run.path !== 'string' ||
-            typeof run.head_sha !== 'string' ||
-            !isPositiveInteger(run.check_suite_id) ||
-            !isPositiveInteger(run.run_attempt)
-        ) {
-            fail(`${label} workflow runs are unreadable`);
-        }
-        return {
-            id: run.id,
-            path: run.path,
-            headSha: run.head_sha,
-            checkSuiteId: run.check_suite_id,
-            runAttempt: run.run_attempt,
-        };
-    });
-    const healthGatesRuns = listedRuns.filter((run) => run.path === HEALTH_GATES_WORKFLOW_PATH && run.headSha === head);
-    const workflowRuns = healthGatesRuns.map((run) => ({
-        ...run,
-        attempts: readWorkflowRunAttempts(repository, run, label, shell),
-    }));
-    return { commitStatusContexts, gateCheckRuns, workflowRuns };
-}
-
-function readWorkflowRunAttempts(
-    repository: string,
-    run: { id: number; runAttempt: number },
-    label: string,
-    shell: Pick<ShellRunner, 'capture'>
-): GateProvenanceFacts['workflowRuns'][number]['attempts'] {
-    return Array.from({ length: run.runAttempt }, (_unused, index) => {
-        const attempt = index + 1;
-        const path = `repos/${repository}/actions/runs/${run.id}/attempts/${attempt}`;
-        const attemptLabel = `${label} run ${run.id} attempt ${attempt}`;
-        const summary = parseJson<unknown>(shell.capture('gh', ['api', path]), attemptLabel);
-        if (
-            !isRecord(summary) ||
-            summary.id !== run.id ||
-            summary.run_attempt !== attempt ||
-            !isNullableString(summary.conclusion)
-        ) {
-            fail(`${attemptLabel} is unreadable`);
-        }
-        const jobs = readCountedRestItems(shell, `${path}/jobs?per_page=100`, 'jobs', `${attemptLabel} jobs`).map(
-            (job) => {
-                if (!isPositiveInteger(job.id) || typeof job.name !== 'string' || !isNullableString(job.conclusion)) {
-                    fail(`${attemptLabel} jobs are unreadable`);
-                }
-                return { id: job.id, name: job.name, conclusion: job.conclusion };
-            }
-        );
-        return { attempt, conclusion: summary.conclusion, jobs };
-    });
 }
 
 export function shellPort(
@@ -4527,7 +4286,7 @@ export type DeliveryCoordinatorDependencies = {
         port: DeliveryPort,
         tracker: TrackerCompletionPort,
         markRemoteMutationKnownAbsent?: () => void
-    ) => void;
+    ) => string;
 };
 
 function defaultDeliveryCoordinatorDependencies(cwd: string): DeliveryCoordinatorDependencies {
@@ -4612,29 +4371,18 @@ export async function coordinateDelivery(
     dependencies: DeliveryCoordinatorDependencies = defaultDeliveryCoordinatorDependencies(process.cwd())
 ): Promise<void> {
     const primaryRoot = dependencies.primaryRoot();
-    const deliveredHead = await dependencies.serializeDelivery(
-        primaryRoot,
-        number,
-        async ({ markRemoteMutationAttempt, markRemoteMutationKnownAbsent }) => {
+    const deliveredHead = await dependencies.serializeDelivery(primaryRoot, number, (boundary) => {
+        async function deliverAttempt(markAttempt: () => void, observedPair?: DeliveryPair): Promise<string> {
             let authorAuth = await dependencies.authenticateAuthor(primaryRoot, AUTHOR_MINT_PERMISSIONS);
             let trackerAuth: DeliveryAuthentication | undefined;
             try {
                 const repository = dependencies.repositoryName(authorAuth.session, primaryRoot);
                 assertRequiredRepository(repository);
-                // The snapshot read itself needs a session token, so delivery authenticates
-                // ordinarily first and classifies the pull request's committed merge diff
-                // afterwards: GitHub refuses a merge whose diff changes workflows unless the
-                // merging token carries workflows write. The derivation is fixed here, never
-                // caller input, and runs before any remote mutation.
-                const classificationPort = dependencies.deliveryPort(
-                    repository,
-                    authorAuth,
-                    primaryRoot,
-                    markRemoteMutationAttempt
-                );
+                const classificationPort = dependencies.deliveryPort(repository, authorAuth, primaryRoot, markAttempt);
                 classificationPort.fetch();
                 const mergeSnapshot = classificationPort.pullRequest(number);
-                if (authorWorkflowWriteRequired(primaryRoot, mergeSnapshot.baseRefOid, mergeSnapshot.headRefOid)) {
+                const classification = classifyDeliveryTarget(primaryRoot, mergeSnapshot, observedPair);
+                if (classification.workflow) {
                     const ordinary = authorAuth;
                     authorAuth = await dependencies.authenticateAuthor(
                         primaryRoot,
@@ -4649,12 +4397,18 @@ export async function coordinateDelivery(
                 trackerAuth = authenticatedTracker;
                 const trackerPort = markTrackerMutationAttempts(
                     dependencies.trackerPort(authenticatedTracker.session),
-                    markRemoteMutationAttempt
+                    markAttempt
                 );
+                let verifiedHead: string;
                 try {
-                    dependencies.deliver(
+                    verifiedHead = dependencies.deliver(
                         number,
-                        dependencies.deliveryPort(repository, authorAuth, primaryRoot, markRemoteMutationAttempt),
+                        classifiedDeliveryPort(
+                            number,
+                            primaryRoot,
+                            classification,
+                            dependencies.deliveryPort(repository, authorAuth, primaryRoot, markAttempt)
+                        ),
                         {
                             complete: (issueNumber) =>
                                 dependencies.completeIssue(
@@ -4663,7 +4417,7 @@ export async function coordinateDelivery(
                                     trackerPort
                                 ),
                         },
-                        markRemoteMutationKnownAbsent
+                        boundary.markRemoteMutationKnownAbsent
                     );
                 } catch (error) {
                     if (!(error instanceof LedgerMeasurementDispatchRequired)) {
@@ -4672,19 +4426,21 @@ export async function coordinateDelivery(
                     return await dispatchRequiredLedgerMeasurement(error, repository, primaryRoot, dependencies);
                 }
                 sweepLedgerMeasurementRefsAfterDelivery(
-                    mergeSnapshot.headRefOid,
+                    verifiedHead,
                     repository,
                     authorAuth,
                     primaryRoot,
                     dependencies
                 );
-                return mergeSnapshot.headRefOid;
+                return verifiedHead;
             } finally {
                 trackerAuth?.session.dispose();
                 authorAuth.session.dispose();
             }
         }
-    );
+
+        return retryDeliveryClassification(deliverAttempt, boundary, number);
+    });
     // Cleanup is local follow-up work. A retained lane must never turn a completed merge into failure.
     if (dependencies.cleanupAfterDelivery !== undefined) {
         try {
