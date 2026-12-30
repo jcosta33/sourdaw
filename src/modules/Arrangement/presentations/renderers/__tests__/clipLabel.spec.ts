@@ -76,6 +76,19 @@ describe('fitClipLabel', () => {
         expect(fitClipLabel(measurer('tiny'), 'Lead Vocal', 8)).toBe('');
     });
 
+    it('draws no name when not even one letter fits before the ellipsis', () => {
+        expect(fitClipLabel(measurer('lone'), 'Lead Vocal', 19)).toBe('');
+        expect(fitClipLabel(measurer('lone'), 'Lead Vocal', 20)).toBe('L…');
+        expect(fitClipLabel(measurer('lone rtl'), 'שלום עולם', 20)).toBe('');
+        expect(fitClipLabel(measurer('lone rtl'), 'שלום עולם', 30)).toBe('ש…\u200F');
+        expect(fitClipLabel(measurer('lone cluster'), '\u{1F468}\u200D\u{1F469} pair', 30)).toBe('');
+    });
+
+    it('draws no name when only the mark before it fits', () => {
+        expect(fitClipLabel(measurer('mark'), '⧉ Lead Vocal', 30)).toBe('');
+        expect(fitClipLabel(measurer('mark'), '⧉ Lead Vocal', 40)).toBe('⧉ L…');
+    });
+
     it('cuts between grapheme clusters, never inside one', () => {
         // A family of three is one cluster of eight code units, and an accented e is one of two.
         const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';

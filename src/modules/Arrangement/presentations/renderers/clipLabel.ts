@@ -27,6 +27,7 @@ const RIGHT_TO_LEFT_MARK = '\u200F';
 const RIGHT_TO_LEFT_LETTER =
     /[\p{Script=Adlam}\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Nko}\p{Script=Syriac}\p{Script=Thaana}]/u;
 const FIRST_LETTER = /\p{L}/u;
+const LETTER_OR_NUMBER = /[\p{L}\p{N}]/u;
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 /** How far under a whole pixel a width may fall, from arithmetic on beats, and still count as it. */
 const WIDTH_NOISE_CSS_PX = 1e-6;
@@ -63,8 +64,12 @@ function truncate(context: TextMeasurer, text: string, maxWidthCssPx: number): s
             overflows = middle;
         }
     }
-    const fitted = characters.slice(0, fits).join('').trimEnd() + ellipsis;
-    return context.measureText(fitted).width <= maxWidthCssPx ? fitted : '';
+    const head = characters.slice(0, fits).join('').trimEnd();
+    // A lone ellipsis, or one after a mark such as the linked-clip sign, names nothing.
+    if (head === '' || (LETTER_OR_NUMBER.test(text) && !LETTER_OR_NUMBER.test(head))) {
+        return '';
+    }
+    return head + ellipsis;
 }
 
 /**
