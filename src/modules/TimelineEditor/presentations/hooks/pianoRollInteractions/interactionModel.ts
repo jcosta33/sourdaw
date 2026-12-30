@@ -17,7 +17,12 @@ import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type MidiNote } from '../../../models/MidiNoteViewTypes';
 import { editPianoRollTakeNote, insertPianoRollTakeNote } from '../../helpers/editPianoRollTakeNote';
-import { type DragState, type PianoRollLassoPath, type PianoRollMenu } from '../../helpers/pianoRollConstants';
+import {
+    type DragState,
+    type PianoRollLassoPath,
+    type PianoRollMenu,
+    getPianoRollRowTop,
+} from '../../helpers/pianoRollConstants';
 import { type PianoRollPointedSignal } from '../../helpers/pianoRollPointedSignal';
 
 export type PianoRollTakeNotes = ReturnType<typeof projectPianoRollTakeNotes>;
@@ -304,6 +309,30 @@ export function appendNotesToClip(clipId: string, notes: ReturnType<typeof snaps
 
 export function toContentX(scrollRef: RefObject<HTMLElement | null>, clientX: number, rect: DOMRect): number {
     return clientX - rect.left + (scrollRef.current?.scrollLeft ?? 0);
+}
+
+/** A press released within this many pixels of where it began, on each axis, is a click. */
+export const CLICK_TOLERANCE_PX = 2;
+
+/**
+ * Drops the note a still click would stamp once the pointer has really moved. The selection box
+ * can't say: it stops at the ruler, so a drag up from just under it stays the size of a click.
+ */
+export function dropStampIfPointerMoved(
+    ctx: PianoRollInteractionContext,
+    drag: DragState,
+    event: MouseEvent<HTMLCanvasElement>
+): void {
+    const canvas = ctx.args.canvasRef.current;
+    if (!canvas) {
+        return;
+    }
+    const rect = canvas.getBoundingClientRect();
+    const x = toContentX(ctx.args.scrollRef, event.clientX, rect);
+    const y = event.clientY - rect.top - getPianoRollRowTop(0);
+    if (Math.abs(x - drag.startX) > CLICK_TOLERANCE_PX || Math.abs(y - drag.startY) > CLICK_TOLERANCE_PX) {
+        ctx.refs.pendingStampRef.current = null;
+    }
 }
 
 export function snapToGrid(gridSnap: number, value: number): number {

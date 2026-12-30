@@ -266,7 +266,9 @@ function lassoEnclosesNote(input: LassoNoteInput): boolean {
     const nw = note.duration * beatWidth;
     const nxMax = nx + nw;
     const nyMax = ny + rowHeight;
-    if (nxMax < bounds.minX || nx > bounds.maxX || nyMax < bounds.minY || ny > bounds.maxY) {
+    // A row that only touches the lasso's top is out: a lasso stopped at the ruler runs along the
+    // bottom of the row hidden above it.
+    if (nxMax < bounds.minX || nx > bounds.maxX || nyMax <= bounds.minY || ny > bounds.maxY) {
         return false;
     }
     const samples: Array<[number, number]> = [

@@ -952,6 +952,98 @@ describe('usePianoRollInteractions', () => {
             expect(pointed.get()).toEqual({ pitch: 109, noteId: 'n1' });
         });
 
+        it.each([
+            ['released on the roll', (canvas: HTMLElement) => fireEvent.mouseUp(canvas, { clientX: 45, clientY: 270 })],
+            ['left', (canvas: HTMLElement) => fireEvent.mouseLeave(canvas, { clientX: 45, clientY: 270 })],
+        ])('adds no note when a press just under the ruler is dragged up and %s', (_end, release) => {
+            const viewport = document.createElement('div');
+            Object.defineProperty(viewport, 'scrollTop', { value: 300, configurable: true });
+            const { args, canvas } = renderRoll({ scrollRef: { current: viewport } });
+
+            // 1px under the ruler, so the box stopped there stays the size of a click.
+            fireEvent.mouseDown(canvas, { clientX: 45, clientY: 319 });
+            fireEvent.mouseMove(canvas, { clientX: 45, clientY: 270 });
+            const boxHeight = args.rubberBandRef.current?.h;
+            release(canvas);
+
+            expect(boxHeight).toBe(1);
+            expect(mocks.addMidiNote).not.toHaveBeenCalled();
+            expect(mocks.pushUndoEntry).not.toHaveBeenCalled();
+        });
+
+        it('adds no note when the pointer comes back to the press after a drag under the ruler', () => {
+            const viewport = document.createElement('div');
+            Object.defineProperty(viewport, 'scrollTop', { value: 300, configurable: true });
+            const { canvas } = renderRoll({ scrollRef: { current: viewport } });
+
+            fireEvent.mouseDown(canvas, { clientX: 45, clientY: 319 });
+            fireEvent.mouseMove(canvas, { clientX: 45, clientY: 270 });
+            fireEvent.mouseUp(canvas, { clientX: 45, clientY: 319 });
+
+            expect(mocks.addMidiNote).not.toHaveBeenCalled();
+        });
+
+        it('adds no note when the release is far from the press with no move between', () => {
+            const viewport = document.createElement('div');
+            Object.defineProperty(viewport, 'scrollTop', { value: 300, configurable: true });
+            const { canvas } = renderRoll({ scrollRef: { current: viewport } });
+
+            fireEvent.mouseDown(canvas, { clientX: 45, clientY: 319 });
+            fireEvent.mouseUp(canvas, { clientX: 45, clientY: 270 });
+
+            expect(mocks.addMidiNote).not.toHaveBeenCalled();
+        });
+
+        it('still adds a note for a still click just under the ruler', () => {
+            const viewport = document.createElement('div');
+            Object.defineProperty(viewport, 'scrollTop', { value: 300, configurable: true });
+            const { canvas } = renderRoll({ scrollRef: { current: viewport } });
+
+            fireEvent.mouseDown(canvas, { clientX: 45, clientY: 319 });
+            fireEvent.mouseUp(canvas, { clientX: 45, clientY: 319 });
+
+            expect(mocks.addMidiNote).toHaveBeenCalledTimes(1);
+        });
+
+        it('leaves out a hidden note that a lasso stopped at the ruler only touches', () => {
+            const viewport = document.createElement('div');
+            // Row 20 (pitch 107) starts exactly at the ruler's lower edge.
+            Object.defineProperty(viewport, 'scrollTop', { value: 320, configurable: true });
+            const { canvas } = renderRoll({
+                scrollRef: { current: viewport },
+                lassoMode: true,
+                notes: [makeNote('shown', 107, 1, 1), makeNote('hidden', 108, 1, 1)],
+            });
+
+            fireEvent.mouseDown(canvas, { clientX: 200, clientY: yForPitch(105) });
+            fireEvent.mouseMove(canvas, { clientX: 10, clientY: yForPitch(105) });
+            fireEvent.mouseMove(canvas, { clientX: 10, clientY: 200 });
+            fireEvent.mouseMove(canvas, { clientX: 200, clientY: 200 });
+            fireEvent.mouseUp(canvas, { clientX: 200, clientY: 200 });
+
+            expect(setSelectedNoteIds).toHaveBeenLastCalledWith(new Set(['shown']));
+        });
+
+        it('keeps the pitch of a note grabbed by its bottom edge under the ruler and moved sideways', () => {
+            const viewport = document.createElement('div');
+            // Row 18 (pitch 109) ends on the ruler's lower edge, its last pixel still in reach.
+            Object.defineProperty(viewport, 'scrollTop', { value: 304, configurable: true });
+            const { args, canvas } = renderRoll({
+                scrollRef: { current: viewport },
+                notes: [makeNote('n1', 109, 2, 2)],
+            });
+
+            fireEvent.mouseDown(canvas, { clientX: 100, clientY: 322 });
+            fireEvent.mouseMove(canvas, { clientX: 140, clientY: 322 });
+
+            expect(args.dragPreviewRef.current).toEqual({
+                noteIds: new Set(['n1']),
+                beatDelta: 1,
+                pitchDelta: 0,
+                isDuplicate: false,
+            });
+        });
+
         it('stops a selection box dragged into the scrolled ruler at the first shown row', () => {
             const viewport = document.createElement('div');
             Object.defineProperty(viewport, 'scrollTop', { value: 300, configurable: true });

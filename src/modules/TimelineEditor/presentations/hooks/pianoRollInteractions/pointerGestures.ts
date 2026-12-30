@@ -19,6 +19,7 @@ import {
     type PianoRollInteractionContext,
     appendNotesToClip,
     cellStartAtPointer,
+    dropStampIfPointerMoved,
     editFrozenNote,
     insertFrozenNote,
     isStampedCell,
@@ -421,9 +422,11 @@ function handleMovePointerMove(
     const anchorOrigRow = visiblePitches.indexOf(drag.origPitch);
     let targetPitch = drag.origPitch;
     if (anchorOrigRow !== -1) {
-        // Half-row rounding alone could still carry the note one row up, under the ruler.
+        // Half-row rounding alone could still carry the note one row up, under the ruler. A note already
+        // there, grabbed by its bottom edge, keeps its own row.
         const firstShownRow = Math.floor((args.scrollRef.current?.scrollTop ?? 0) / args.rowHeight);
-        const anchorNewRow = Math.max(firstShownRow, Math.min(visiblePitches.length - 1, anchorOrigRow + deltaRow));
+        const topRow = Math.min(firstShownRow, anchorOrigRow);
+        const anchorNewRow = Math.max(topRow, Math.min(visiblePitches.length - 1, anchorOrigRow + deltaRow));
         const nextPitch = visiblePitches[anchorNewRow];
         if (nextPitch !== undefined) {
             targetPitch = nextPitch;
@@ -524,6 +527,7 @@ function handleActiveDragPointerMove(
     pointDraggedRow(ctx, noteY + getPianoRollRowTop(0), drag.noteId);
 
     if (drag.mode === 'rubber-band') {
+        dropStampIfPointerMoved(ctx, drag, event);
         ctx.args.rubberBandRef.current = {
             x: Math.min(drag.startX, x),
             y: Math.min(drag.startY, noteY),
