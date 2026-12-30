@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { act, render, within } from '@testing-library/react';
+import { act, cleanup, render, within } from '@testing-library/react';
 import { afterEach, beforeAll, expect, it } from 'vitest';
 
 import { GlutenInstance, initSync } from '../../../../../../public/wasm/daw-dsp/daw_dsp.js';
@@ -18,6 +18,7 @@ beforeAll(() => {
 });
 
 afterEach(() => {
+    cleanup();
     glutenMeterStore.set({});
     glutenStore.set({});
 });
