@@ -27,7 +27,8 @@ const FAUST_RENAME_VERSION_BUMPS: Readonly<Record<string, string>> = {
     'faust-lufs-meter': 'descriptor-v1:6b8d7980',
     // The widener's rename and its Steep Mono Bass switch (ADR 0068, issue 7693) both feed this one version.
     'faust-stereo-widener': 'descriptor-v1:a10cc8ca',
-    'faust-de-esser': 'descriptor-v1:d2abdc9c',
+    // The de-esser's rename and its Listen switch (#10213) both feed this one version.
+    'faust-de-esser': 'descriptor-v1:f41b85ce',
 };
 
 // Grinder command replay depends on Channel and Engine Mode automation admission,
@@ -66,6 +67,8 @@ const INTENTIONAL_DESCRIPTOR_VERSION_BUMPS: Readonly<Record<string, string>> = {
     'faust-fm-synth': 'descriptor-v1:57b679d9',
     // #8748 documents the electric piano's 0.45 per-voice headroom scale in ELECTRIC_PIANO_GUIDANCE.
     'faust-rhodes': 'descriptor-v1:0a8866b4',
+    // The gain utility declares its Invert Phase switch (#10213).
+    'faust-gain-utility': 'descriptor-v1:b5810593',
 };
 
 const BASELINE_DESCRIPTOR_VERSION_PINS: Readonly<Record<string, string>> = {

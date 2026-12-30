@@ -40,6 +40,7 @@ export const devServerOnlySpecs: readonly string[] = [
     'tests/e2e/flowCoverage.spec.ts',
     'tests/e2e/grinderOfflineNumericParity.spec.ts',
     'tests/e2e/grinderStackedLstmAdmission.spec.ts',
+    'tests/e2e/grinderTimeLeadWavExport.spec.ts',
     'tests/e2e/kokoroNeuralPipeline.spec.ts',
     'tests/e2e/inactive-folder-pcm.spec.ts',
     'tests/e2e/loopStationFirstPassAcceptance.spec.ts',
