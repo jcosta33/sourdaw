@@ -352,4 +352,60 @@ test.describe('Gluten panel — preset search filtering', () => {
         await expect(autoGain).toBeInViewport({ ratio: 0.9 });
         await expect.poll(() => panelBody.evaluate((element) => element.scrollTop)).toBe(0);
     });
+
+    test('keeps the second-stage amount visible and keyboard-operable at the host floor', async ({ page }) => {
+        const dialog = page.getByRole('dialog', { name: 'Gluten', exact: true });
+        const workspace = dialog.getByRole('region', { name: 'Gluten workspace', exact: true });
+        const sections = dialog.getByRole('tablist', { name: 'Gluten editor sections' });
+        const thenInto = workspace.getByRole('combobox', { name: 'Then into', exact: true });
+        await dialog.getByLabel('Resize Gluten width', { exact: true }).press('Home');
+        await dialog.getByLabel('Resize Gluten height', { exact: true }).press('Home');
+        await expect
+            .poll(() => dialog.evaluate((element) => Math.round(element.getBoundingClientRect().height)))
+            .toBe(160);
+
+        await thenInto.focus();
+        const fet = thenInto.locator('option[value="fet"]');
+        await thenInto.selectOption((await fet.isDisabled()) ? 'vca' : 'fet');
+        const amount = workspace.getByRole('spinbutton', { name: 'Second stage amount', exact: true });
+        const amountInWorkspace = async (): Promise<boolean> => {
+            const view = await workspace.boundingBox();
+            const box = await amount.boundingBox();
+            return (
+                view !== null &&
+                box !== null &&
+                box.x >= view.x &&
+                box.y >= view.y &&
+                box.x + box.width <= view.x + view.width &&
+                box.y + box.height <= view.y + view.height
+            );
+        };
+
+        await expect(amount).toBeVisible();
+        await expect.poll(amountInWorkspace).toBe(true);
+        await thenInto.focus();
+        await page.keyboard.press('Tab');
+        await expect(amount).toBeFocused();
+        const beforeChoice = await amount.getAttribute('aria-valuenow');
+        await page.keyboard.press('ArrowDown');
+        await expect.poll(() => amount.getAttribute('aria-valuenow')).not.toBe(beforeChoice);
+
+        const dynamics = sections.getByRole('tab', { name: 'Dynamics', exact: true });
+        await dynamics.press('Enter');
+        await expect(dynamics).toHaveAttribute('aria-selected', 'true');
+        await expect.poll(amountInWorkspace).toBe(true);
+
+        const sidechain = sections.getByRole('tab', { name: 'Sidechain', exact: true });
+        await sidechain.press('Enter');
+        await expect(sidechain).toHaveAttribute('aria-selected', 'true');
+        await sidechain.press('Enter');
+        await expect.poll(amountInWorkspace).toBe(true);
+
+        await thenInto.focus();
+        await page.keyboard.press('Tab');
+        await expect(amount).toBeFocused();
+        const beforeReveal = await amount.getAttribute('aria-valuenow');
+        await page.keyboard.press('ArrowUp');
+        await expect.poll(() => amount.getAttribute('aria-valuenow')).not.toBe(beforeReveal);
+    });
 });

@@ -7,8 +7,10 @@ import { Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { useStore } from '#/infra/store/useStore';
 import { trackStore } from '#/modules/Arrangement/stores';
+import { cn } from '#/utils/Styles/cn';
 
 import { GLUTEN_PARAM_IDS } from '../../models/GlutenParamIds';
+import { glutenBlendStage } from '../../models/GlutenTopologyGating';
 import { glutenStore, getGlutenState, type GlutenState } from '../../stores/glutenStore';
 import { hydrateGlutenPatchFromProject } from '../../useCases/glutenParamBridge/hydrateGlutenPatchFromProject';
 import { setGlutenParamWithAudio } from '../../useCases/glutenParamBridge/setGlutenParamWithAudio';
@@ -30,12 +32,20 @@ import { GlutenTypeRow } from './GlutenTypeRow';
 const SECTIONS = ['Dynamics', 'Detector', 'Sidechain', 'Routing', 'Advanced'] as const;
 type GlutenSection = (typeof SECTIONS)[number];
 
-/** Brings the chosen section back into the workspace's view. Dynamics keeps the overview above it in view too. */
-function revealSection(workspace: HTMLElement | null, task: HTMLElement | null, section: GlutenSection): void {
+/**
+ * Brings the chosen section back into the workspace's view. Dynamics keeps the overview above it in view too,
+ * unless a second stage needs keeping in view.
+ */
+function revealSection(
+    workspace: HTMLElement | null,
+    task: HTMLElement | null,
+    section: GlutenSection,
+    keepStageInView = false
+): void {
     if (!workspace) {
         return;
     }
-    if (section === 'Dynamics') {
+    if (section === 'Dynamics' && !keepStageInView) {
         workspace.scrollTop = 0;
         return;
     }
@@ -45,10 +55,12 @@ function revealSection(workspace: HTMLElement | null, task: HTMLElement | null, 
     const viewport = workspace.getBoundingClientRect();
     const sectionTop = task.getBoundingClientRect().top;
     // The workspace sets this scroll padding only while the readings stick over its foot, as far as they reach.
-    const padding = Number.parseFloat(getComputedStyle(workspace).getPropertyValue('scroll-padding-bottom'));
-    const covered = Number.isNaN(padding) ? 0 : padding;
-    if (sectionTop < viewport.top || sectionTop > viewport.bottom - covered - 48) {
-        workspace.scrollTop += sectionTop - viewport.top;
+    const covered = Number.parseFloat(getComputedStyle(workspace).getPropertyValue('scroll-padding-bottom'));
+    // It also sets top padding while the second-stage row is pinned at the top of a narrow workspace.
+    const topInset = Number.parseFloat(getComputedStyle(workspace).getPropertyValue('scroll-padding-top'));
+    const targetTop = viewport.top + (Number.isNaN(topInset) ? 0 : topInset);
+    if (sectionTop < targetTop || sectionTop > viewport.bottom - (Number.isNaN(covered) ? 0 : covered) - 48) {
+        workspace.scrollTop += sectionTop - targetTop;
     }
 }
 
@@ -80,6 +92,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
     }, [deviceId, projectDeviceState, hasSessionState]);
 
     const { patch } = state;
+    const secondStageRunning = glutenBlendStage(patch) !== null;
 
     // Revealed after the chosen section has rendered, so its place in the workspace is the new one.
     useEffect(() => {
@@ -88,7 +101,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
 
     function selectSection(next: GlutenSection): void {
         if (next === section) {
-            revealSection(workspaceRef.current, tabPanelRef.current, section);
+            revealSection(workspaceRef.current, tabPanelRef.current, section, secondStageRunning);
         }
         setSection(next);
     }
@@ -185,7 +198,10 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                 aria-label="Gluten workspace"
                 tabIndex={0}
                 // While the readings stick to the bottom edge, the scroll padding keeps a focused control above them.
-                className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain outline-none [--readout-strip-height:94px] @[24rem]:[--readout-strip-height:66px] @[43rem]:[--readout-strip-height:42px] [@container_device-window_(height>=400px)]:scroll-pb-(--readout-strip-height)"
+                className={cn(
+                    'min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain outline-none [--readout-strip-height:94px] @[24rem]:[--readout-strip-height:66px] @[43rem]:[--readout-strip-height:42px] [@container_device-window_(height>=400px)]:scroll-pb-(--readout-strip-height)',
+                    secondStageRunning && 'scroll-pt-8'
+                )}
             >
                 {/* Directly inside the scroller, where the shared class can measure the room left of its edge. */}
                 <Stack gap={3} shrink={false} className="device-window-content pt-3.5 pb-[11px]">
@@ -196,8 +212,8 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                         <GlutenCurveColumn deviceId={deviceId} patch={patch} />
                         <div className="@container flex min-w-0 flex-col gap-3.5 @[46rem]:flex-1">
                             {/* The meter stands beside the types from a 510px column, and across it below that. */}
-                            <div className="flex flex-col gap-3.5 @[510px]:flex-row @[510px]:items-start">
-                                <div className="min-w-0 @[510px]:flex-1">
+                            <div className="contents @[510px]:flex @[510px]:flex-row @[510px]:items-start @[510px]:gap-3.5">
+                                <div className="contents @[510px]:block @[510px]:min-w-0 @[510px]:flex-1">
                                     <GlutenTypeRow
                                         deviceId={deviceId}
                                         patch={patch}

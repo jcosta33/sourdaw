@@ -26,10 +26,11 @@ export const GlutenTypeRow = ({
     savedParameterValues: Readonly<Record<string, number>> | undefined;
 }): ReactElement => {
     const savedStage = `${String(savedParameterValues?.blendTopology)}:${String(savedParameterValues?.blendAmount)}`;
+    const runningStage = glutenBlendStage(patch);
 
     // Said in words, since the menu reads Nothing for a stage the engine skips.
     let skippedStageNotice: string | null = null;
-    if (isGlutenStageTwoRaised(patch) && glutenBlendStage(patch) === null) {
+    if (isGlutenStageTwoRaised(patch) && runningStage === null) {
         const gate = glutenControlGate({ patch, paramKey: 'blendAmount', controlLabel: 'The second stage' });
         skippedStageNotice = gate.explanation;
     }
@@ -43,7 +44,7 @@ export const GlutenTypeRow = ({
             setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.blendAmount, 0);
             return;
         }
-        if (isGlutenStageTwoRaised(patch)) {
+        if (runningStage !== null) {
             setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.blendTopology, topology);
             return;
         }
@@ -51,12 +52,14 @@ export const GlutenTypeRow = ({
     }
 
     return (
-        <div className="@container flex min-w-0 flex-col gap-3.5">
-            <GlutenTypeCards
-                chosen={patch.topology}
-                onChoose={(topology) => setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.topology, topology)}
-            />
-            <div className="flex flex-wrap items-center gap-2.5">
+        <div className="contents @[510px]:flex @[510px]:min-w-0 @[510px]:flex-col @[510px]:gap-3.5">
+            <div className="@container">
+                <GlutenTypeCards
+                    chosen={patch.topology}
+                    onChoose={(topology) => setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.topology, topology)}
+                />
+            </div>
+            <div className="contents @[510px]:flex @[510px]:flex-wrap @[510px]:items-center @[510px]:gap-2.5">
                 <div className="min-w-0 flex-[1_1_16rem]">
                     <DawKeySlot size="panel" fullWidth role="group" aria-label="Compressor style">
                         {STYLES.map((style) => (

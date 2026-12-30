@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { glutenMeterStore, glutenStore } from '../../../stores/glutenStore';
+import { glutenMeterStore, glutenStore, setGlutenParam } from '../../../stores/glutenStore';
 import { GlutenPanel } from '../GlutenPanel';
 
 const DEVICE_ID = 'gluten-tab-area';
@@ -108,6 +108,23 @@ describe('the area a tab chooses', () => {
         chooseTab('Dynamics');
 
         expect(workspace.scrollTop).toBe(0);
+    });
+
+    it('keeps a running second stage in view when its active tab is chosen again', () => {
+        setGlutenParam(DEVICE_ID, 'blendTopology', 'fet');
+        setGlutenParam(DEVICE_ID, 'blendAmount', 1);
+        render(<GlutenPanel deviceId={DEVICE_ID} />);
+        const workspace = screen.getByRole('region', { name: 'Gluten workspace' });
+        const panel = screen.getByRole('tabpanel', { name: 'Dynamics' });
+        vi.spyOn(workspace, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 300, 200));
+        vi.spyOn(panel, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 300, 300, 400));
+        workspace.scrollTop = 30;
+        workspace.style.setProperty('scroll-padding-top', '32px');
+
+        chooseTab('Dynamics');
+
+        expect(workspace.scrollTop).toBe(198);
+        expect(workspace).toHaveClass('scroll-pt-8');
     });
 
     // The readings stick over the foot of the workspace only while it sets a scroll padding for them.

@@ -768,7 +768,7 @@ describe('Gluten complete editor through the real project action', () => {
         expect(savedStage()).toEqual({ blendTopology: 3, blendAmount: 0 });
     });
 
-    it('changes only the type while the second stage is already up', async () => {
+    it('changes only the type while the active second stage is up, retaining its amount', async () => {
         await renderWithSavedStage({ blendTopology: 2, blendAmount: 0.4 });
 
         await act(async () => {
@@ -776,7 +776,32 @@ describe('Gluten complete editor through the real project action', () => {
         });
 
         await waitFor(() => expect(savedStage()).toEqual({ blendTopology: 3, blendAmount: 0.4 }));
+        expect(screen.getByRole('spinbutton', { name: 'Second stage amount' })).toHaveAttribute('aria-valuenow', '40');
         expect(undoHistoryStore.value?.past).toHaveLength(1);
+    });
+
+    it('brings a skipped second stage back at 100% as one edit that one undo takes back', async () => {
+        await renderWithSavedStage({ blendTopology: 0, blendAmount: 0.4 });
+        expect(thenInto()).toHaveDisplayValue('Nothing');
+        expect(screen.queryByRole('spinbutton', { name: 'Second stage amount' })).toBeNull();
+
+        await act(async () => {
+            fireEvent.change(thenInto(), { target: { value: 'fet' } });
+        });
+
+        await waitFor(() => expect(savedStage()).toEqual({ blendTopology: 2, blendAmount: 1 }));
+        expect(screen.getByRole('spinbutton', { name: 'Second stage amount' })).toHaveAttribute('aria-valuenow', '100');
+        expect(undoHistoryStore.value?.past.map((entry) => entry.groupLabel)).toEqual([
+            'Set Gluten second stage',
+            'Set Gluten second stage',
+        ]);
+        expect(new Set(undoHistoryStore.value?.past.map((entry) => entry.groupId)).size).toBe(1);
+
+        await act(() => undo());
+
+        expect(savedStage()).toEqual({ blendTopology: 0, blendAmount: 0.4 });
+        expect(thenInto()).toHaveDisplayValue('Nothing');
+        expect(screen.queryByRole('spinbutton', { name: 'Second stage amount' })).toBeNull();
     });
 
     it('takes the second stage out at Nothing and keeps its type', async () => {

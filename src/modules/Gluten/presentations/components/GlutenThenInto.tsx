@@ -3,6 +3,7 @@ import { type ReactElement, useId } from 'react';
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { DeviceControlReason } from '#/components/daw/DeviceControlReason';
 import { ValueField } from '#/components/daw/ValueField';
+import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { type GlutenPatch, type GlutenTopology } from '../../models/GlutenPatch';
@@ -39,7 +40,12 @@ export const GlutenThenInto = ({
     const firstStageReason = glutenStageTwoOptionGate({ patch, option: patch.topology }).explanation;
 
     return (
-        <div className="flex shrink-0 items-center gap-2">
+        <div
+            className={cn(
+                'flex w-full shrink-0 items-center gap-2 @[510px]:w-auto',
+                running !== null && 'sticky top-0 z-10 bg-surface-base'
+            )}
+        >
             <label htmlFor={selectId} className="text-[11px] whitespace-nowrap text-text-tertiary">
                 Then into
             </label>

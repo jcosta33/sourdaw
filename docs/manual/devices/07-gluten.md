@@ -27,7 +27,10 @@ Picking the topology is most of the work. The rest of this page is what each one
 
 The presets, **Delta**, and **Match** sit in the title row, beside five tabs: **Dynamics**,
 **Detector**, **Sidechain**, **Routing**, and **Advanced**. The curve, the gain-reduction meter, the
-topology cards, the style keys, and **Then into** stay on screen whichever tab is chosen.
+topology cards, the style keys, and **Then into** sit above the tab content and are the same
+whichever tab is chosen. The timing and level/mix knob row is present in every tab. At the minimum
+window size, scrolling to a tab can move the shared content above it out of view; while a second
+stage runs, **Then into** and its amount stay pinned at the top of the workspace.
 
 ## Topology
 
@@ -79,7 +82,8 @@ as a departure point, then adjust.
 
 ## Curve and timing
 
-These are on the **Dynamics** tab. Threshold, Ratio, and Knee sit with the curve.
+The curve, **Threshold**, **Ratio**, and **Knee** sit above the tab content whichever tab is
+chosen. **Attack**, **Release**, **Amount**, and **Range** are in the knob row present in every tab.
 
 | Control       | Range          | Default | What it does                                                                                       |
 | ------------- | -------------- | ------- | -------------------------------------------------------------------------------------------------- |
@@ -95,23 +99,23 @@ and touching either one afterwards overrides what Amount set. Use one or the oth
 
 ## Level and mix
 
-**Makeup**, **Mix**, **Range**, **Auto release**, and **Auto gain** are on the **Dynamics** tab,
-**Link** is on **Routing**, **Look** is on **Advanced**, and **Delta** and **Match** are in the title
-row.
+**Makeup**, **Mix**, **Range**, **Auto release**, and **Auto gain** are in the knob row present in
+every tab, **Link** is on **Routing**, **Look** is on **Advanced**, and **Delta** and **Match** are
+in the title row.
 
-| Control             | Range                 | Default          | What it does                                                             |
-| ------------------- | --------------------- | ---------------- | ------------------------------------------------------------------------ |
-| **Makeup**          | −12 to +24 dB         | 0 dB             | Gain applied to the compressed signal before the mix.                    |
-| **Mix**             | 0 to 100%             | 100%             | Blend of compressed and dry signal.                                      |
-| **Range**           | 0 to 60 dB            | 15 dB            | Ceiling on total gain reduction. VCA only.                               |
-| **Link**            | 0 to 100%             | 100%             | How much the two channels share one detector reading.                    |
-| **Look**            | 0 to 20 ms            | 0 ms             | Delays the audio so reduction starts before the transient.               |
-| **Then into**       | Nothing or a topology | Nothing          | The second compressor. See Then into, below.                             |
-| Second stage amount | 1 to 100%             | 100% once chosen | Blends in the second topology. Shown beside **Then into** while it runs. |
-| **Auto release**    | On / Off              | On               | Adapts release to the material. VCA only.                                |
-| **Auto gain**       | On / Off              | Off              | Estimates makeup gain from Threshold and Ratio.                          |
-| **Delta**           | On / Off              | Off              | Monitors only what compression removed.                                  |
-| **Match**           | On / Off              | Off              | Level-matches the bypassed signal to the processed one.                  |
+| Control             | Range                 | Default              | What it does                                                             |
+| ------------------- | --------------------- | -------------------- | ------------------------------------------------------------------------ |
+| **Makeup**          | −12 to +24 dB         | 0 dB                 | Gain applied to the compressed signal before the mix.                    |
+| **Mix**             | 0 to 100%             | 100%                 | Blend of compressed and dry signal.                                      |
+| **Range**           | 0 to 60 dB            | 15 dB                | Ceiling on total gain reduction. VCA only.                               |
+| **Link**            | 0 to 100%             | 100%                 | How much the two channels share one detector reading.                    |
+| **Look**            | 0 to 20 ms            | 0 ms                 | Delays the audio so reduction starts before the transient.               |
+| **Then into**       | Nothing or a topology | Nothing              | The second compressor. See Then into, below.                             |
+| Second stage amount | 1 to 100%             | 100% when brought in | Blends in the second topology. Shown beside **Then into** while it runs. |
+| **Auto release**    | On / Off              | On                   | Adapts release to the material. VCA only.                                |
+| **Auto gain**       | On / Off              | Off                  | Estimates makeup gain from Threshold and Ratio.                          |
+| **Delta**           | On / Off              | Off                  | Monitors only what compression removed.                                  |
+| **Match**           | On / Off              | Off                  | Level-matches the bypassed signal to the processed one.                  |
 
 **Mix** blends against the lookahead-delayed dry signal, so parallel settings stay phase-aligned at
 any **Look** value. **Match** acts only while the device is bypassed — it is for honest A/B, not for
@@ -195,7 +199,9 @@ between hits; high positions hold the reduction through the tail and pump more.
 ## Then into
 
 **Then into** runs a second topology **in series** behind the first — the second compressor processes
-the first one's output. Choosing one brings it in at 100%, as one step that one undo takes back. The
+the first one's output. Choosing a topology while no second stage is running — including when the
+menu reads Nothing because the primary matches the stored second type — brings it in at 100%, as
+one step that one undo takes back. Changing the type of a running second stage keeps its amount. The
 amount field beside the menu crossfades between the single-stage and dual-stage result.
 **Nothing** sets the amount to 0% and switches the second stage off.
 
