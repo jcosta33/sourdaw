@@ -44,6 +44,12 @@ export const useSendRowFocus = (rowKeys: readonly string[]) => {
         awaitRow: (rowKey: string | null): void => {
             awaitedRowRef.current = rowKey;
         },
+        /** Gives up on one row only, so a later choice keeps its own claim. */
+        stopAwaitingRow: (rowKey: string): void => {
+            if (awaitedRowRef.current === rowKey) {
+                awaitedRowRef.current = null;
+            }
+        },
         /** A row's menu is drawn outside it, so each row reports for itself rather than being read off the page. */
         noteFocusedRow: (rowKey: string | null): void => {
             focusedRowRef.current = rowKey;

@@ -22,6 +22,8 @@ type AddSendMenuProps = {
     buses: readonly Track[];
     onOpen: () => void;
     onAddSend: (busId: string) => void;
+    /** Focus left the key while its menu was closed. */
+    onLeave: () => void;
     onCreateBus: () => void;
     onCloseAutoFocus: (event: Event) => void;
 };
@@ -31,6 +33,7 @@ export const AddSendMenu = ({
     buses,
     onOpen,
     onAddSend,
+    onLeave,
     onCreateBus,
     onCloseAutoFocus,
 }: AddSendMenuProps): ReactElement => (
@@ -42,7 +45,17 @@ export const AddSendMenu = ({
         }}
     >
         <DropdownMenuTrigger asChild>
-            <Button ref={ref} size="icon-sm" aria-label="Add send">
+            <Button
+                ref={ref}
+                size="icon-sm"
+                aria-label="Add send"
+                onBlur={(event) => {
+                    // Opening the menu takes focus into it, which is not leaving the key.
+                    if (event.currentTarget.getAttribute('aria-expanded') !== 'true') {
+                        onLeave();
+                    }
+                }}
+            >
                 <Plus className="size-4" />
             </Button>
         </DropdownMenuTrigger>

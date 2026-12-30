@@ -156,6 +156,39 @@ describe('SendsEditor focus and presses', () => {
         expect(screen.queryByRole('slider')).not.toBeInTheDocument();
     });
 
+    it('does not move focus when a refused send turns up later', async () => {
+        writeProject([]);
+        mockExecuteAppAction.mockRejectedValueOnce(new Error('conflict'));
+        render(<InspectedSends />);
+        await chooseReverb();
+        await waitFor(() => expect(addKey()).toHaveFocus());
+
+        act(() => writeProject([silentSend]));
+
+        expect(sendSlider()).toBeInTheDocument();
+        expect(addKey()).toHaveFocus();
+    });
+
+    it('does not move focus to a late send once focus has left the add key', async () => {
+        writeProject([]);
+        mockExecuteAppAction.mockImplementationOnce(() => new Promise<void>(() => undefined));
+        render(
+            <>
+                <button type="button">Elsewhere</button>
+                <InspectedSends />
+            </>
+        );
+        await chooseReverb();
+        await waitFor(() => expect(addKey()).toHaveFocus());
+        act(() => screen.getByRole('button', { name: 'Elsewhere' }).focus());
+        act(() => addKey().focus());
+
+        act(() => writeProject([silentSend]));
+
+        expect(sendSlider()).toBeInTheDocument();
+        expect(addKey()).toHaveFocus();
+    });
+
     it('moves focus to the add key when the row holding it goes', () => {
         writeProject([silentSend]);
         render(<InspectedSends />);

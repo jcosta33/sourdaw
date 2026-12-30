@@ -7,6 +7,7 @@ import { Button } from '#/components/ui/button';
 import {
     commitSendEdit,
     compileSendLevelAction,
+    getTrackById,
     listSendDestinations,
     nextDefaultTrackName,
 } from '#/modules/Arrangement/useCases';
@@ -91,7 +92,7 @@ export const SendsEditor = ({ track }: SendsEditorProps): ReactElement => {
     const { tracks: allTracks } = useTracks();
     const destinations = listSendDestinations(track.id, allTracks);
     const { fed, unfed } = splitDestinations(track, destinations);
-    const { addKeyRef, rowsRef, awaitRow, noteFocusedRow, handleMenuCloseAutoFocus } = useSendRowFocus(
+    const { addKeyRef, rowsRef, awaitRow, stopAwaitingRow, noteFocusedRow, handleMenuCloseAutoFocus } = useSendRowFocus(
         fed.map((row) => row.key)
     );
     const outputsToBus = allTracks.some((candidate) => candidate.id === track.outputId && candidate.kind === 'bus');
@@ -109,8 +110,14 @@ export const SendsEditor = ({ track }: SendsEditorProps): ReactElement => {
 
     // A chosen send starts silent, so choosing a bus changes nothing that is heard.
     const addSend = (busId: string): void => {
-        awaitRow(sendRowKey(track.id, busId));
-        void commitSendEdit(compileSendLevelAction(track.id, busId, 0, undefined));
+        const rowKey = sendRowKey(track.id, busId);
+        awaitRow(rowKey);
+        void commitSendEdit(compileSendLevelAction(track.id, busId, 0, undefined)).finally(() => {
+            // A refused add leaves no send, so no row is coming.
+            if (!getTrackById(track.id)?.sends.some((send) => send.busId === busId)) {
+                stopAwaitingRow(rowKey);
+            }
+        });
     };
 
     return (
@@ -123,6 +130,7 @@ export const SendsEditor = ({ track }: SendsEditorProps): ReactElement => {
                         buses={unfed}
                         onOpen={() => awaitRow(null)}
                         onAddSend={addSend}
+                        onLeave={() => awaitRow(null)}
                         onCreateBus={createBus}
                         onCloseAutoFocus={handleMenuCloseAutoFocus}
                     />
