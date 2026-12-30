@@ -411,7 +411,6 @@ function recordedSidechainRoutesMatch(
     return valuesEqual(routes, expectedRoutes);
 }
 
-
 function prepareSidechainRemoval(
     target: RemovalTarget,
     pending: PendingSidechainCapture | undefined,
@@ -431,7 +430,6 @@ function prepareSidechainRemoval(
 
     return prepareStockSidechainRemoval({ action, target, pending, context, routes });
 }
-
 
 function completeRemovalResult(
     result: ReturnType<typeof prepareRemoveDevice>,
