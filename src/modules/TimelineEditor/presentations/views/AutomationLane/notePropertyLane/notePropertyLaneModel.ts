@@ -109,13 +109,8 @@ export const holdHandleInside = (centre: number, half: number, extent: number): 
 };
 
 /** A point's beat after the pointer has travelled `dx` pixels from its press. */
-export const beatDraggedBy = (beat: number, dx: number, beatWidth: number): number => {
-    // Without travel the beat is returned as it was, so an unmoved drag records nothing.
-    if (dx === 0) {
-        return beat;
-    }
-    return Math.max(0, beat + dx / beatWidth);
-};
+export const beatDraggedBy = (beat: number, dx: number, beatWidth: number): number =>
+    Math.max(0, beat + dx / beatWidth);
 
 /** Half the 12px press area of a ramp handle. */
 export const RAMP_HANDLE_HALF = 6;

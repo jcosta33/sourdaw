@@ -701,6 +701,20 @@ describe('CCLane', () => {
             expect(pushUndoEntry).not.toHaveBeenCalled();
         });
 
+        it('keeps a value finer than a step when a point is dragged sideways', () => {
+            laneMocks.midiState.ccByClipId['clip-1'] = [
+                { id: 'cc-a', controller: 1, value: 64.5, beat: 2, channel: 0 },
+            ];
+            const { container } = render(<CCLane {...defaultProps} />);
+            const point = getPoint(container);
+            const pressY = valueToY(64.5, 80);
+
+            fireEvent.pointerDown(point, { pointerId: 2, button: 0, clientX: 80, clientY: pressY });
+            fireEvent.pointerMove(point, { pointerId: 2, clientX: 120, clientY: pressY });
+
+            expect(readPoint()).toMatchObject({ beat: 3, value: 64.5 });
+        });
+
         it('does not jump an interior point pressed off its centre', () => {
             laneMocks.midiState.ccByClipId['clip-1'] = [{ id: 'cc-a', controller: 1, value: 64, beat: 2, channel: 0 }];
             const { container } = render(<CCLane {...defaultProps} />);

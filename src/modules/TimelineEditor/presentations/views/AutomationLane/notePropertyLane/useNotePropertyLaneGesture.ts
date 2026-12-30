@@ -90,7 +90,7 @@ const createFrozenValueWriter = ({
      */
     const revertGesture = (initialValues: GestureStartValues): void => {
         pendingFrozenValuesRef.current.clear();
-        replayChanges(collectUndoChanges(initialValues, property), 'oldVal', property);
+        replayChanges(collectUndoChanges(initialValues, property), 'oldVal', property, property.setValues);
     };
     return { writeValue, commitFrozenValues, revertGesture };
 };
@@ -268,12 +268,17 @@ const onRampPointerDown = (
     const captureTarget = event.currentTarget;
     const pressedValue = side === 'left' ? startLeftVal : startRightVal;
     const pressY = event.clientY;
+    // Only a written ramp is taken back, so a sideways move leaves an edit from elsewhere alone.
+    let hasWrittenRamp = false;
 
     const onMove = (position: LanePointerPosition): void => {
         // A ramp at its press height is the notes as they were: writing the line again would move
         // the notes off it and round values finer than the lane shows.
         if (position.clientY === pressY) {
-            context.frozen.revertGesture(initialValues);
+            if (hasWrittenRamp) {
+                context.frozen.revertGesture(initialValues);
+                hasWrittenRamp = false;
+            }
             return;
         }
         const newVal = valueFromLaneY(laneYForValue(pressedValue, h) + position.clientY - pressY, h);
@@ -292,6 +297,7 @@ const onRampPointerDown = (
             endValue: currentRight,
             writeValue: context.frozen.writeValue,
         });
+        hasWrittenRamp = true;
     };
 
     const onCommit = (): void => {

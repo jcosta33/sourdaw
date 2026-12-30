@@ -104,6 +104,17 @@ const liveSetValue = vi.fn((clipId: string, noteId: string, value: number): void
     }
 });
 
+// The velocity setters as the app's behave: one note at a time rounds, a batch keeps the number.
+const roundingSetValue = vi.fn((clipId: string, noteId: string, value: number): void => {
+    liveSetValue(clipId, noteId, Math.round(Math.max(1, Math.min(127, value))));
+});
+
+const liveSetValues = vi.fn((clipId: string, updates: { noteId: string; velocity: number }[]): void => {
+    for (const { noteId, velocity } of updates) {
+        liveSetValue(clipId, noteId, velocity);
+    }
+});
+
 const getCanvas = (): HTMLCanvasElement => {
     const canvas = screen.getByRole('group').querySelector('canvas');
     expect(canvas).not.toBeNull();
@@ -490,7 +501,8 @@ describe('NotePropertyLane', () => {
             const { container } = render(
                 <NotePropertyLane
                     {...defaultProps}
-                    setValue={liveSetValue}
+                    setValue={roundingSetValue}
+                    setValues={liveSetValues}
                     selectedNoteIds={new Set(['n1', 'n2', 'n3'])}
                 />
             );
@@ -506,6 +518,32 @@ describe('NotePropertyLane', () => {
 
             expect(velocities()).toEqual([100, 30.5, 100]);
             expect(pushUndoEntry).not.toHaveBeenCalled();
+        });
+
+        it('keeps an edit from elsewhere when a handle that has written no ramp is moved sideways', () => {
+            seedNotes([makeNote('n1', 0, 100), makeNote('n2', 2, 30), makeNote('n3', 4, 100)]);
+            const { container } = render(
+                <NotePropertyLane
+                    {...defaultProps}
+                    setValue={roundingSetValue}
+                    setValues={liveSetValues}
+                    selectedNoteIds={new Set(['n1', 'n2', 'n3'])}
+                />
+            );
+            const handle = container.querySelectorAll<HTMLElement>('div.cursor-ns-resize')[0]!;
+            const velocities = () => laneMocks.midiState.notesByClipId['clip-1']?.map((note) => note.velocity);
+
+            fireEvent.pointerDown(handle, { pointerId: 3, clientX: 23, clientY: 47 });
+            liveSetValue('clip-1', 'n2', 45);
+            fireEvent.pointerMove(handle, { pointerId: 3, clientX: 43, clientY: 47 });
+            expect(velocities()).toEqual([100, 45, 100]);
+
+            fireEvent.pointerMove(handle, { pointerId: 3, clientX: 43, clientY: 87 });
+            fireEvent.pointerMove(handle, { pointerId: 3, clientX: 43, clientY: 47 });
+            liveSetValue('clip-1', 'n2', 55);
+            fireEvent.pointerMove(handle, { pointerId: 3, clientX: 63, clientY: 47 });
+
+            expect(velocities()).toEqual([100, 55, 100]);
         });
 
         it('keeps the ramp on the value scale when the lane is resized', () => {
@@ -695,7 +733,7 @@ describe('NotePropertyLane', () => {
                     <NotePropertyLane
                         {...defaultProps}
                         setValue={liveSetValue}
-                        setValues={vi.fn()}
+                        setValues={liveSetValues}
                         selectedNoteIds={new Set(['n1', 'n3'])}
                     />
                 );
