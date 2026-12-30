@@ -20,7 +20,7 @@ async function addAudioTrack(page: Page, count: number): Promise<void> {
 }
 
 async function showMixerSends(page: Page): Promise<void> {
-    const dock = page.getByRole('button', { name: 'Toggle bottom dock', exact: true });
+    const dock = page.getByTestId('toggle-bottom-dock');
     if ((await dock.getAttribute('aria-pressed')) !== 'true') {
         await dock.click();
     }
@@ -36,14 +36,31 @@ async function showMixerSends(page: Page): Promise<void> {
     await page.keyboard.press('Escape');
 }
 
-async function selectSource(page: Page, id: string): Promise<void> {
-    const tracks = page.getByRole('grid', { name: /Track list/i }).first();
-    await tracks.locator(`[data-track-id="${id}"]`).click();
-    const toggle = page.getByRole('button', { name: 'Toggle inspector', exact: true });
+async function showInspector(page: Page): Promise<void> {
+    const toggle = page.getByTestId('toggle-inspector');
     if ((await toggle.getAttribute('aria-pressed')) !== 'true') {
         await toggle.click();
     }
     await expect(page.getByRole('complementary', { name: 'Inspector panel' })).toBeVisible();
+}
+
+async function selectSource(page: Page, id: string): Promise<void> {
+    const tracks = page.getByRole('grid', { name: /Track list/i }).first();
+    await tracks.locator(`[data-track-id="${id}"]`).click();
+    await showInspector(page);
+}
+
+async function channelId(page: Page, name: string): Promise<string> {
+    const channel = page.getByRole('region', { name: 'Mixer panel' }).getByRole('row', {
+        name: `${name} channel`,
+        exact: true,
+    });
+    const testId = await channel.getAttribute('data-testid');
+    expect(testId).toMatch(/^channel-.+/);
+    if (testId === null) {
+        throw new Error(`Missing channel identity for ${name}`);
+    }
+    return testId.slice('channel-'.length);
 }
 
 async function expectSend(page: Page, id: string, position: number, tap: 'PRE' | 'POST'): Promise<void> {
@@ -72,6 +89,7 @@ test('startup reload restores distinct saved send levels and pre/post settings o
         await addAudioTrack(page, count);
     }
 
+    await showInspector(page);
     const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
     await inspector.getByRole('button', { name: 'Create Bus', exact: true }).click();
     const tracks = page.getByRole('grid', { name: /Track list/i }).first();
@@ -79,26 +97,16 @@ test('startup reload restores distinct saved send levels and pre/post settings o
     await expect(tracks.getByText('Bus 1', { exact: true })).toBeVisible();
     await showMixerSends(page);
 
-    const mixer = page.getByRole('region', { name: 'Mixer panel' });
-    const identities = [];
-    for (const name of [...SOURCES.map((source) => source.name), 'Bus 1']) {
-        const channel = mixer.getByRole('row', { name: `${name} channel`, exact: true });
-        const testId = await channel.getAttribute('data-testid');
-        expect(testId).toMatch(/^channel-.+/);
-        if (testId === null) {
-            throw new Error(`Missing channel identity for ${name}`);
-        }
-        identities.push({ name, id: testId.slice('channel-'.length) });
+    const sources = [];
+    for (const source of SOURCES) {
+        sources.push({ ...source, id: await channelId(page, source.name) });
     }
+    const identities = [...sources, { name: 'Bus 1', id: await channelId(page, 'Bus 1') }];
     expect(new Set(identities.map(({ id }) => id)).size).toBe(4);
 
-    for (const source of SOURCES) {
-        const identity = identities.find(({ name }) => name === source.name);
-        if (identity === undefined) {
-            throw new Error(`Missing source identity for ${source.name}`);
-        }
-        await selectSource(page, identity.id);
-        const channel = page.getByTestId(`channel-${identity.id}`);
+    for (const source of sources) {
+        await selectSource(page, source.id);
+        const channel = page.getByTestId(`channel-${source.id}`);
         const send = channel.getByRole('slider', { name: 'Send to Bus 1', exact: true });
         await expect(send).toHaveAttribute('aria-valuenow', '0');
         for (let position = 10; position <= source.position; position += 10) {
@@ -111,7 +119,7 @@ test('startup reload restores distinct saved send levels and pre/post settings o
         if (source.tap === 'PRE') {
             await channel.getByRole('button', { name: 'Toggle send to Bus 1 pre-fader', exact: true }).click();
         }
-        await expectSend(page, identity.id, source.position, source.tap);
+        await expectSend(page, source.id, source.position, source.tap);
     }
 
     await expect(page.locator('[title="Unsaved changes"]')).toBeVisible();
@@ -129,27 +137,33 @@ test('startup reload restores distinct saved send levels and pre/post settings o
             if (handle.kind !== 'directory') {
                 throw new Error(`Unexpected project entry: ${id}`);
             }
-            const manifest = await (await handle.getFileHandle('manifest.json')).getFile();
-            const headers = [];
-            for await (const [name, child] of handle as AsyncIterable<
-                [string, FileSystemDirectoryHandle | FileSystemFileHandle]
-            >) {
-                if (name.endsWith('.sdaw') && 'getFile' in child) {
-                    headers.push(await (await child.getFile()).slice(0, 4).text());
-                }
+            const manifestFile = await (await handle.getFileHandle('manifest.json')).getFile();
+            const manifest: unknown = JSON.parse(await manifestFile.text());
+            if (
+                typeof manifest !== 'object' ||
+                manifest === null ||
+                !('format' in manifest) ||
+                manifest.format !== 'sourdaw-project-directory-v1' ||
+                !('projectId' in manifest) ||
+                manifest.projectId !== id ||
+                !('document' in manifest) ||
+                typeof manifest.document !== 'object' ||
+                manifest.document === null ||
+                !('path' in manifest.document) ||
+                typeof manifest.document.path !== 'string' ||
+                !/^document\.[a-f0-9]{64}\.sdaw$/.test(manifest.document.path)
+            ) {
+                throw new Error(`Invalid saved project manifest: ${id}`);
             }
-            generations.push({ id, manifest: await manifest.text(), headers });
+            const document = await (await handle.getFileHandle(manifest.document.path)).getFile();
+            generations.push({ id, documentPath: manifest.document.path, header: await document.slice(0, 4).text() });
         }
         return generations;
     });
     expect(saved).toHaveLength(1);
     for (const generation of saved) {
-        expect(JSON.parse(generation.manifest)).toMatchObject({
-            format: 'sourdaw-project-directory-v1',
-            projectId: generation.id,
-            document: { path: expect.stringMatching(/^document\..+\.sdaw$/) },
-        });
-        expect(generation.headers).toContain('SDAW');
+        expect(generation.documentPath).toMatch(/^document\.[a-f0-9]{64}\.sdaw$/);
+        expect(generation.header).toBe('SDAW');
     }
 
     const previousDocument = await page.evaluate(() => performance.timeOrigin);
@@ -165,12 +179,8 @@ test('startup reload restores distinct saved send levels and pre/post settings o
         );
         await expect(tracks.locator(`[data-track-id="${identity.id}"]`)).toBeVisible();
     }
-    for (const source of SOURCES) {
-        const identity = identities.find(({ name }) => name === source.name);
-        if (identity === undefined) {
-            throw new Error(`Missing restored source identity for ${source.name}`);
-        }
-        await expectSend(page, identity.id, source.position, source.tap);
+    for (const source of sources) {
+        await expectSend(page, source.id, source.position, source.tap);
     }
     await expect(page.locator('[title="Unsaved changes"]')).toHaveCount(0);
 });
