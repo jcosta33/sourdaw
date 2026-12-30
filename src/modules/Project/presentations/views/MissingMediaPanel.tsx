@@ -1,6 +1,7 @@
-import { type ReactElement, useState } from 'react';
+import { type ReactElement, useEffect, useRef, useState } from 'react';
 
 import { Button } from '#/components/ui/button';
+import { focusLandmarkIfUnfocused } from '#/components/ui/dialog';
 import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover';
 import { useStore } from '#/infra/store/useStore';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
@@ -120,7 +121,17 @@ const MissingMediaRow = (props: MissingMediaRowProps): ReactElement => {
 
 export const MissingMediaPanel = (): ReactElement | null => {
     const missingMedia = useStore(missingMediaStore, defaultMissingMediaStoreState);
-    if (missingMedia.items.length === 0) {
+    const hasItems = missingMedia.items.length > 0;
+    const hadItemsRef = useRef(hasItems);
+
+    useEffect(() => {
+        if (hadItemsRef.current && !hasItems) {
+            focusLandmarkIfUnfocused();
+        }
+        hadItemsRef.current = hasItems;
+    }, [hasItems]);
+
+    if (!hasItems) {
         return null;
     }
     return <MissingMediaPanelContent items={missingMedia.items} />;
@@ -130,6 +141,14 @@ const MissingMediaPanelContent = ({ items }: { items: MissingMediaItem[] }): Rea
     const tracks = useStore(trackStore, defaultTrackState);
     const [open, setOpen] = useState(false);
     const [locatingBufferId, setLocatingBufferId] = useState<string | null>(null);
+    const panelRef = useRef<HTMLDivElement>(null);
+
+    // A relinked file takes its row, and the focused key in it, out of the panel.
+    useEffect(() => {
+        if (document.activeElement === document.body) {
+            panelRef.current?.focus();
+        }
+    }, [items]);
 
     const primaryRowByBuffer = new Map<string, string>();
     const eligibilityByBuffer = new Map<string, ReturnType<typeof readRelinkAudioSourceEligibility>>();
@@ -172,7 +191,13 @@ const MissingMediaPanelContent = ({ items }: { items: MissingMediaItem[] }): Rea
                         {summary}
                     </Button>
                 </PopoverTrigger>
-                <PopoverContent align="start" sideOffset={6} aria-label="Missing media" className="w-80 p-4">
+                <PopoverContent
+                    ref={panelRef}
+                    align="start"
+                    sideOffset={6}
+                    aria-label="Missing media"
+                    className="w-80 p-4"
+                >
                     <h2 className="text-base leading-5">Missing media</h2>
                     <p className="mt-2 text-dense leading-4 text-text-secondary">
                         The project is missing this audio. Playback is silent where it is referenced.

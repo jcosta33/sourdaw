@@ -211,6 +211,41 @@ describe('MissingMediaPanel', () => {
         expect(key).toHaveFocus();
     });
 
+    it('moves focus to the workspace landmark when the last file is relinked and the panel goes', async () => {
+        vi.mocked(locateMissingMedia).mockImplementationOnce(async () => {
+            missingMediaStore.set({ items: [] });
+        });
+        missingMediaStore.set({ items: [clipItem()] });
+        render(
+            <>
+                <div data-focus-landmark="" data-testid="workspace" tabIndex={-1} />
+                <MissingMediaPanel />
+            </>
+        );
+        fireEvent.click(screen.getByRole('button', { name: /1 file missing/ }));
+        const key = screen.getByRole('button', { name: 'Locate…' });
+        key.focus();
+        fireEvent.click(key);
+
+        await waitFor(() => expect(screen.getByTestId('workspace')).toHaveFocus());
+        expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('keeps focus in the panel when a relinked row leaves and others remain', async () => {
+        const remaining = clipItem({ bufferId: 'other-gone', clipId: 'clip-2', label: 'Other' });
+        vi.mocked(locateMissingMedia).mockImplementationOnce(async () => {
+            missingMediaStore.set({ items: [remaining] });
+        });
+        missingMediaStore.set({ items: [clipItem(), remaining] });
+        render(<MissingMediaPanel />);
+        fireEvent.click(screen.getByRole('button', { name: /2 files missing/ }));
+        const [key] = screen.getAllByRole('button', { name: 'Locate…' });
+        key!.focus();
+        fireEvent.click(key!);
+
+        await waitFor(() => expect(screen.getByRole('dialog', { name: 'Missing media' })).toHaveFocus());
+    });
+
     it('does not add failure feedback when Locate resolves with its own committed warning', async () => {
         vi.mocked(locateMissingMedia).mockImplementationOnce(async () => {
             notifyUser('Relink committed with a history warning', 'warning');
