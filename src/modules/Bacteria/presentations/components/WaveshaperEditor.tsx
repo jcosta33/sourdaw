@@ -101,8 +101,8 @@ function useControlPointDrag({ segments: initialSegments, onSegmentsChange }: Wa
             return;
         }
         const dragged = {
-            x: Math.max(-1.5, Math.min(1.5, (pointer.x / pointer.width) * 2 - 1)),
-            y: Math.max(-1.5, Math.min(1.5, 1 - (pointer.y / pointer.height) * 2)),
+            x: Math.max(-1, Math.min(1, (pointer.x / pointer.width) * 2 - 1)),
+            y: Math.max(-1, Math.min(1, 1 - (pointer.y / pointer.height) * 2)),
         };
 
         setSegments(
