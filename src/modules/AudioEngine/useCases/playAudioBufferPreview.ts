@@ -202,14 +202,16 @@ function validatePreviewInput(input: BufferPreviewInput): void {
     }
 }
 
-/** Play an exact held buffer under its admitting gesture, without entering the project cache. */
-export function playAudioBufferPreview(input: BufferPreviewInput): {
+type BufferPreview = {
     stop: () => void;
     setGain: (gain: number) => void;
     ready: Promise<void>;
     /** The seconds into the buffer now sounding, or null when nothing is. */
     playheadSeconds: () => number | null;
-} | null {
+};
+
+/** Play an exact held buffer under its admitting gesture, without entering the project cache. */
+export function playAudioBufferPreview(input: BufferPreviewInput): BufferPreview | null {
     validatePreviewInput(input);
     const intent = input.intent ?? readAudioEngine().beginAudioPreviewIntent();
     if (!intent.isCurrent()) {

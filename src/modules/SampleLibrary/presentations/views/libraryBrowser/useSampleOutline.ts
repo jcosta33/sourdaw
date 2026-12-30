@@ -20,13 +20,15 @@ export function useSampleOutline(sampleId: string, auditioned: LibraryPreview['a
             return undefined;
         }
         const job = new AbortController();
-        void readSampleOutline(sampleId, buffer, job.signal)
-            .then((read) => {
-                if (read) {
-                    setResident(read);
-                }
-            })
-            .catch((error: unknown) => logger.warn(new Error('Could not read the sample outline', { cause: error })));
+        const readResident = async (): Promise<void> => {
+            const read = await readSampleOutline(sampleId, buffer, job.signal);
+            if (read) {
+                setResident(read);
+            }
+        };
+        void readResident().catch((error: unknown) =>
+            logger.warn(new Error('Could not read the sample outline', { cause: error }))
+        );
         return () => job.abort();
     }, [sampleId, isAuditioned]);
 
