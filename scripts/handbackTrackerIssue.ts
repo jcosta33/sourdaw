@@ -195,11 +195,7 @@ function validateJournalStatus(value: unknown): void {
     if (status.kind === 'workflow') {
         const id = status.id;
         const name = status.name;
-        if (
-            !nonempty(id) ||
-            typeof name !== 'string' ||
-            !WORKFLOW_STATUS_NAMES.some((candidate) => candidate === name)
-        ) {
+        if (!nonempty(id) || typeof name !== 'string' || !(WORKFLOW_STATUS_NAMES as readonly string[]).includes(name)) {
             fail('handback journal native status malformed');
         }
         return;
