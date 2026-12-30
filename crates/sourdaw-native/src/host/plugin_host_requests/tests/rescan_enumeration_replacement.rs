@@ -34,8 +34,8 @@ fn a_clap_rescan_leaves_a_replacement_contract_untouched_during_enumeration() {
     fresh_parameter.value = 0.75;
     fresh_parameter.unit = Some("dB".to_string());
     fresh_parameter.display_text = Some("fresh vendor text".to_string());
-    let fresh_contract = serde_json::to_value(vec![fresh_parameter.clone()])
-        .expect("the fresh contract serializes");
+    let fresh_contract =
+        serde_json::to_value(vec![fresh_parameter.clone()]).expect("the fresh contract serializes");
     let (replacement_plugins, replacement_runtime) = rescan_fixture(vec![fresh_parameter], true);
     let mut replacement = replacement_plugins
         .lock()
@@ -51,8 +51,8 @@ fn a_clap_rescan_leaves_a_replacement_contract_untouched_during_enumeration() {
     replacement.parameters = vec![cached_parameter];
     replacement.engine_plugin_id = 22;
     replacement.name = "Replacement instance".to_string();
-    let cached_contract = serde_json::to_value(&replacement.parameters)
-        .expect("the seeded contract serializes");
+    let cached_contract =
+        serde_json::to_value(&replacement.parameters).expect("the seeded contract serializes");
     let events = Arc::new(RecordingEventSink::default());
 
     let rescanning_plugins = Arc::clone(&engine_plugins);
