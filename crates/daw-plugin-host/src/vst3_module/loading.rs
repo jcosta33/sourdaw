@@ -1,9 +1,12 @@
 use crate::vst3_host::Vst3HostContext;
-use crate::vst3_module::cache::{module_file_fingerprint, shared_module, LOADED_MODULES};
+use crate::vst3_module::cache::{
+    module_file_fingerprint, shared_module, ModuleCache, ModuleFileFingerprint, ModuleResidency,
+};
 use crate::vst3_module::platform;
 use crate::vst3_module::ModuleError;
+use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock, Mutex};
 use vst3::Steinberg::{IPluginFactory, PFactoryInfo, PFactoryInfo_::FactoryFlags_};
 use vst3::{ComPtr, Steinberg::IPluginFactoryTrait};
 
@@ -25,7 +28,7 @@ pub struct Vst3Module {
     /// is what runs the module's exit function and unloads the image, and
     /// taking it is what makes a non-discardable module outlive this host
     /// object.
-    pub(super) platform: Option<platform::LoadedModule>,
+    platform: Option<platform::LoadedModule>,
     /// The host context this module's *factory* was given.
     ///
     /// The module's own, not a caller's: one module is shared by every instance
@@ -121,6 +124,29 @@ impl Vst3Module {
         &self.factory
     }
 }
+
+impl ModuleResidency for Vst3Module {
+    /// A `kComponentNonDiscardable` module's platform handle was forgotten at
+    /// load, which is what keeps it resident.
+    fn stays_resident(&self) -> bool {
+        self.platform.is_none()
+    }
+}
+
+/// Every VST3 module this process has open, by canonical bundle path.
+///
+/// A VST3 bundle's module is one shared library. Loading a bundle twice runs its entry point
+/// twice and unloading either copy takes the image away from the other, while
+/// two instances of one plugin — the second reverb on the second track — are
+/// completely ordinary. So its module is loaded once and shared, and the image is
+/// unloaded only when the last holder lets go.
+///
+/// An entry holds a discardable module only weakly, so it is never the thing
+/// keeping a module loaded. A module that stays resident whatever happens is
+/// held strongly: its image cannot go away, and dropping the factory would only
+/// make the next open enter that image again.
+static LOADED_MODULES: LazyLock<ModuleCache<Vst3Module, ModuleFileFingerprint>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// Hand the host context to a factory that can take one.
 ///

@@ -1,8 +1,8 @@
-use crate::vst3_module::{ModuleError, Vst3Module};
+use crate::vst3_module::ModuleError;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock, Mutex, Weak};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::SystemTime;
 
 /// What a module file was when it was loaded: enough to tell that the file at
@@ -63,31 +63,8 @@ pub(super) trait ModuleResidency {
     fn stays_resident(&self) -> bool;
 }
 
-impl ModuleResidency for Vst3Module {
-    /// A `kComponentNonDiscardable` module's platform handle was forgotten at
-    /// load, which is what keeps it resident.
-    fn stays_resident(&self) -> bool {
-        self.platform.is_none()
-    }
-}
-
 pub(super) type ModuleCache<Module, Fingerprint> =
     Mutex<HashMap<PathBuf, CachedModule<Module, Fingerprint>>>;
-
-/// Every VST3 module this process has open, by canonical bundle path.
-///
-/// A VST3 bundle's module is one shared library. Loading a bundle twice runs its entry point
-/// twice and unloading either copy takes the image away from the other, while
-/// two instances of one plugin — the second reverb on the second track — are
-/// completely ordinary. So its module is loaded once and shared, and the image is
-/// unloaded only when the last holder lets go.
-///
-/// An entry holds a discardable module only weakly, so it is never the thing
-/// keeping a module loaded. A module that stays resident whatever happens is
-/// held strongly: its image cannot go away, and dropping the factory would only
-/// make the next open enter that image again.
-pub(super) static LOADED_MODULES: LazyLock<ModuleCache<Vst3Module, ModuleFileFingerprint>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// The module already open for `key`, or one `load` produces and the cache
 /// records.
