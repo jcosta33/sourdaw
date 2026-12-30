@@ -1,5 +1,10 @@
 import { expect, test } from './e2eTest';
-import { launch_new_project, PREFERENCES_STORAGE_KEY, setupWorkspace } from './e2eUtils';
+import {
+    LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS,
+    launch_new_project,
+    PREFERENCES_STORAGE_KEY,
+    setupWorkspace,
+} from './e2eUtils';
 
 import type { Locator } from '@playwright/test';
 
@@ -244,7 +249,7 @@ for (const theme of ['light', 'dark']) {
             await page.goto('/');
             const app = page.frameLocator('iframe[title="Sourdaw"]');
             const launch = app.getByLabel('Sourdaw — start a project');
-            await expect(launch).toBeVisible({ timeout: 45_000 });
+            await expect(launch).toBeVisible({ timeout: LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS });
             await app.locator('#launch-new-project').click();
             await expect(launch).toHaveCount(0, { timeout: 30_000 });
             await expect(app.locator('html')).toHaveClass(new RegExp(`(?:^|\\s)${theme}(?:\\s|$)`));
@@ -298,8 +303,20 @@ for (const theme of ['light', 'dark']) {
                 const after = await readScreenshot(strip, focused);
                 const focusColumns = forcedColors === 'active' ? [2, 3] : [0];
                 let contrastingRows = 0;
+                let unchangedSelectionPixels = 0;
                 let minimumContrast = Infinity;
                 for (let y = 0; y < clip.height; y += 1) {
+                    if (forcedColors === 'active') {
+                        for (const x of [0, 1]) {
+                            const offset = (y * after.width + x) * 4;
+                            const unchanged = [0, 1, 2, 3].every(
+                                (channel) => before.pixels[offset + channel] === after.pixels[offset + channel]
+                            );
+                            if (unchanged) {
+                                unchangedSelectionPixels += 1;
+                            }
+                        }
+                    }
                     let rowContrast = 1;
                     for (const x of focusColumns) {
                         const offset = (y * after.width + x) * 4;
@@ -322,13 +339,24 @@ for (const theme of ['light', 'dark']) {
                 await testInfo.attach(`${name}-selected`, { body: selectedStrip, contentType: 'image/png' });
                 await testInfo.attach(`${name}-selected-keyboard`, { body: focusedStrip, contentType: 'image/png' });
                 await testInfo.attach(`${name}-focus-measurement`, {
-                    body: JSON.stringify({ clip, focusColumns, contrastingRows, coverage, minimumContrast }),
+                    body: JSON.stringify({
+                        clip,
+                        focusColumns,
+                        contrastingRows,
+                        coverage,
+                        minimumContrast,
+                        unchangedSelectionPixels,
+                    }),
                     contentType: 'application/json',
                 });
                 expect(coverage, `${name} painted focus edge coverage`).toBeGreaterThanOrEqual(
                     forcedColors === 'active' ? 0.3 : 0.8
                 );
                 expect(minimumContrast, `${name} painted focus edge contrast`).toBeGreaterThanOrEqual(3);
+                if (forcedColors === 'active') {
+                    expect(unchangedSelectionPixels, `${name} outer selection paint retained`).toBe(clip.height * 2);
+                    expect(coverage, `${name} dashed focus gaps remain visible`).toBeLessThan(0.9);
+                }
             }
         });
     }
