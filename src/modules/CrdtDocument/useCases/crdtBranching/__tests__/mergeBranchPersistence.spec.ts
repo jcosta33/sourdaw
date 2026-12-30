@@ -54,7 +54,7 @@ vi.stubGlobal(
 async function readBundle(
     persistence: TransactionalPersistence,
     occurrence: number
-): Promise<Awaited<ReturnType<typeof loadPersistenceSnapshotFromIdb>>['bundle']> {
+): Promise<NonNullable<Awaited<ReturnType<typeof loadPersistenceSnapshotFromIdb>>>['bundle']> {
     const load = loadPersistenceSnapshotFromIdb().then((snapshot) => snapshot?.bundle ?? null);
     const transaction = await persistence.waitForTransaction('readonly', occurrence);
     transaction.complete();

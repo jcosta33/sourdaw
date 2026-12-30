@@ -10033,7 +10033,6 @@
             "count": 1
         }
     },
-
     "src/modules/CrdtDocument/repositories/crdtPersistence/checkpointOwnerCatalogState.ts": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
