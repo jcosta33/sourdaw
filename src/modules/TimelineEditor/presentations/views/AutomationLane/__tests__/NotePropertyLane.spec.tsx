@@ -1508,22 +1508,46 @@ describe('NotePropertyLane', () => {
             setDevicePixelRatio(2);
             const noteX = 120 * BEAT_WIDTH_AT_400_PERCENT;
             geometry.contentWidth = LONG_CLIP_BEATS * BEAT_WIDTH_AT_400_PERCENT;
-            geometry.scrollLeft = 0;
-            seedNotes([makeNote('n-tail', 120, 100)]);
-            const scrollRef = scrollContainer(0, VIEWPORT_WIDTH);
             const fillRect = vi.spyOn(ctx2d, 'fillRect');
+            const fillText = vi.spyOn(ctx2d, 'fillText');
             const barArgs = [noteX + 0.5, expect.any(Number), BEAT_WIDTH_AT_400_PERCENT - 1, expect.any(Number)];
 
-            render(<NotePropertyLane {...defaultProps} beatWidth={BEAT_WIDTH_AT_400_PERCENT} scrollRef={scrollRef} />);
+            const takePaint = () => {
+                const paint = { rects: [...fillRect.mock.calls], texts: [...fillText.mock.calls] };
+                fillRect.mockClear();
+                fillText.mockClear();
+                return paint;
+            };
+            const paintAcrossScroll = (notes: Parameters<typeof seedNotes>[0]) => {
+                geometry.scrollLeft = 0;
+                seedNotes(notes);
+                const scrollRef = scrollContainer(0, VIEWPORT_WIDTH);
+                takePaint();
+                const view = render(
+                    <NotePropertyLane {...defaultProps} beatWidth={BEAT_WIDTH_AT_400_PERCENT} scrollRef={scrollRef} />
+                );
+                const atStart = takePaint();
 
-            // Beat 120 is far outside the first 1200 px, so its bar is not painted.
-            expect(fillRect).not.toHaveBeenCalledWith(...barArgs);
+                geometry.scrollLeft = noteX - 400;
+                scrollRef.current.scrollLeft = geometry.scrollLeft;
+                fireEvent.scroll(scrollRef.current);
+                const scrolled = takePaint();
 
-            geometry.scrollLeft = noteX - 400;
-            scrollRef.current.scrollLeft = geometry.scrollLeft;
-            fireEvent.scroll(scrollRef.current);
+                view.unmount();
+                return { atStart, scrolled };
+            };
+            // A note in the first slice keeps both lanes past the empty-lane hint.
+            const head = makeNote('n-head', 1, 100);
 
-            expect(fillRect).toHaveBeenCalledWith(...barArgs);
+            const without = paintAcrossScroll([head]);
+            const withTail = paintAcrossScroll([head, makeNote('n-tail', 120, 100)]);
+
+            // Beat 120 is far outside the first 1200 px, so it adds nothing there.
+            expect(withTail.atStart).toEqual(without.atStart);
+            // Scrolled into view, it adds its bar and its number.
+            expect(without.scrolled.rects).not.toContainEqual(barArgs);
+            expect(withTail.scrolled.rects).toContainEqual(barArgs);
+            expect(withTail.scrolled.texts.length).toBeGreaterThan(without.scrolled.texts.length);
         });
 
         it('a press lands on the note it is over, not on the beat that pixel held before the scroll', () => {
