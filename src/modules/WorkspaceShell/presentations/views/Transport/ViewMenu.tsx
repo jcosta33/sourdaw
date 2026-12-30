@@ -79,8 +79,8 @@ export const ViewMenu = ({
     dualViewOpen,
 }: ViewMenuProps): ReactElement => {
     const { isPanelOpen } = useStore<{ isPanelOpen: boolean }>(aiStore, { isPanelOpen: false });
-    // The tour points at the Mixer key, or at this one while the menu holds it.
-    const onboardingAnchor = panelKeys.find((entry) => entry.onboardingAnchor !== undefined)?.onboardingAnchor;
+    // The tour points here for what this menu holds: any key it has taken in, and the track list's switch.
+    const onboardingAnchors = ['view-menu', ...panelKeys.flatMap((entry) => entry.onboardingAnchor ?? [])].join(' ');
 
     return (
         <DropdownMenu>
@@ -90,7 +90,7 @@ export const ViewMenu = ({
                     size="icon-wide"
                     aria-label="View"
                     title="View"
-                    data-onboarding={onboardingAnchor}
+                    data-onboarding={onboardingAnchors}
                     data-testid="view-menu"
                 >
                     <SlidersHorizontal className="size-3.5" aria-hidden="true" />

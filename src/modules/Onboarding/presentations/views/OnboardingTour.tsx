@@ -19,78 +19,107 @@ const modulatorKindNames = new Intl.ListFormat('en', { style: 'long', type: 'con
 type OnboardingAnchor =
     | 'transport-play'
     | 'track-list'
+    | 'empty-arrange'
+    | 'timeline'
+    | 'view-menu'
     | 'inspector'
+    | 'inspector-button'
     | 'mixer-button'
+    | 'add-track'
     | 'loop-station-tab'
     | 'setlist-tab'
     | 'modulation-tab'
-    | 'add-track'
-    | 'track-ai-section'
-    | null;
+    | 'command-field';
+
+type OnboardingTarget = {
+    anchor: OnboardingAnchor;
+    /** Replaces the step's text where that would be untrue of this target. */
+    description?: string;
+};
 
 type OnboardingStep = {
-    anchor: OnboardingAnchor;
+    /** In order of preference: the step points at the first one on screen. */
+    targets: readonly OnboardingTarget[];
     title: string;
     description: string;
 };
 
 const TOUR_STEPS: OnboardingStep[] = [
     {
-        anchor: 'transport-play',
+        targets: [{ anchor: 'transport-play' }],
         title: 'Transport',
         description:
             'This is the transport. Press space to play/pause. Tracks with recorded or imported material play back from here.',
     },
     {
-        anchor: 'track-list',
+        targets: [
+            { anchor: 'track-list' },
+            {
+                anchor: 'empty-arrange',
+                description:
+                    'Tracks live here. Add your first one with Audio or MIDI, or drop audio/MIDI files here. After that, the + button in the track list adds more.',
+            },
+            {
+                anchor: 'view-menu',
+                description:
+                    'Tracks live in the track list, which is hidden. Show it from the View menu, add more via its + button, or drag audio/MIDI files directly onto the timeline.',
+            },
+        ],
         title: 'Track list',
         description:
             'Tracks live here. Add more via the + button, or drag audio/MIDI files directly onto the timeline.',
     },
     {
-        anchor: 'inspector',
+        targets: [
+            { anchor: 'inspector' },
+            {
+                anchor: 'inspector-button',
+                description:
+                    'Open the inspector, then click any track. Tweak gain, pan, sends, devices, and automation modes from there.',
+            },
+        ],
         title: 'Inspector',
         description:
             'Click any track to open the inspector. Tweak gain, pan, sends, devices, and automation modes from here.',
     },
     {
-        anchor: 'mixer-button',
+        targets: [{ anchor: 'mixer-button' }],
         title: 'Mixer',
         description:
             'The mixer shows every track strip with faders and meters; the ⋯ menu beside the dock tabs shows their inserts, sends, inputs and outputs. Use VCA groups to control related tracks together.',
     },
     {
         // A project with no layers has no strip to point at; the "Add track" menu makes the first one.
-        anchor: 'add-track',
+        targets: [{ anchor: 'add-track' }, { anchor: 'empty-arrange' }, { anchor: 'view-menu' }],
         title: 'Adjustment Layers',
         description:
             'Non-destructive effect regions that span multiple tracks. Drop an EQ, compressor, or reverb that affects everything below it — perfect for bus-style processing without rewiring routing.',
     },
     {
-        anchor: 'loop-station-tab',
+        targets: [{ anchor: 'loop-station-tab' }, { anchor: 'mixer-button' }],
         title: 'Loop Station',
         description:
             'Ableton-style clip slots — record loops into slots and fire them live with the QWERTY grid. Great for building up ideas without committing to a timeline position.',
     },
     {
-        anchor: 'setlist-tab',
+        targets: [{ anchor: 'setlist-tab' }, { anchor: 'mixer-button' }],
         title: 'Setlist',
         description:
             'Performance cue list — drag to reorder, auto-advance for live sets. Build a sequence of sections, intros, and songs you can trigger seamlessly on stage.',
     },
     {
-        anchor: 'modulation-tab',
+        targets: [{ anchor: 'modulation-tab' }, { anchor: 'mixer-button' }],
         title: 'Modulation Matrix',
         description: `Add ${modulatorKindNames} modulators, then route them to any device parameter. Assign once, automate forever — modulation travels with the source.`,
     },
     {
-        anchor: 'track-ai-section',
+        targets: [{ anchor: 'timeline' }, { anchor: 'empty-arrange' }],
         title: 'AI Generation',
         description:
-            'Select a MIDI track to expose AI drum, melody, chord, and bassline generation right in the inspector. Great for breaking writer’s block or laying down a starting point.',
+            'Once you have a track, right-click empty space on the timeline to generate a drum pattern, chord progression, or melody, or right-click a MIDI clip for a bassline that follows it. Great for breaking writer’s block or laying down a starting point.',
     },
     {
-        anchor: null,
+        targets: [{ anchor: 'command-field' }],
         title: 'Command palette',
         description:
             'Press ⌘K (or Ctrl+K on Windows) anywhere to search commands and jump to any action. Press ? for all keyboard shortcuts.',
@@ -112,29 +141,43 @@ type Rect = Size & {
     left: number;
 };
 
+type FoundTarget = {
+    target: OnboardingTarget;
+    rect: Rect;
+};
+
+const isOnScreen = (rect: DOMRect): boolean =>
+    rect.width > 0 &&
+    rect.height > 0 &&
+    rect.right > 0 &&
+    rect.bottom > 0 &&
+    rect.left < window.innerWidth &&
+    rect.top < window.innerHeight;
+
+// An element can stand for several anchors, so its attribute is a space-separated list.
 const getAnchorRect = (anchor: OnboardingAnchor): Rect | null => {
-    if (anchor === null) {
+    const rect = Array.from(document.querySelectorAll<HTMLElement>(`[data-onboarding~="${anchor}"]`))
+        .map((element) => element.getBoundingClientRect())
+        .find(isOnScreen);
+    if (rect === undefined) {
         return null;
     }
-    if (typeof document === 'undefined') {
-        return null;
-    }
-    const element = Array.from(document.querySelectorAll<HTMLElement>(`[data-onboarding="${anchor}"]`)).find(
-        (candidate) => {
-            const rect = candidate.getBoundingClientRect();
-            return rect.width > 0 && rect.height > 0;
-        }
-    );
-    if (element === undefined) {
-        return null;
-    }
-    const rect = element.getBoundingClientRect();
     return {
         top: rect.top,
         left: rect.left,
         width: rect.width,
         height: rect.height,
     };
+};
+
+const findTarget = (targets: readonly OnboardingTarget[]): FoundTarget | null => {
+    for (const target of targets) {
+        const rect = getAnchorRect(target.anchor);
+        if (rect !== null) {
+            return { target, rect };
+        }
+    }
+    return null;
 };
 
 const getSpotlight = (anchorRect: Rect | null): Rect | null => {
@@ -265,7 +308,7 @@ export const OnboardingTour = (): ReactElement | null => {
         width: typeof window === 'undefined' ? 0 : window.innerWidth,
         height: typeof window === 'undefined' ? 0 : window.innerHeight,
     }));
-    const [anchorRect, setAnchorRect] = useState<Rect | null>(null);
+    const [found, setFound] = useState<FoundTarget | null>(null);
 
     const stepIndex = Math.max(0, Math.min(state.stepIndex, TOUR_STEPS.length - 1));
     const step = TOUR_STEPS[stepIndex]!;
@@ -295,7 +338,7 @@ export const OnboardingTour = (): ReactElement | null => {
 
         const measure = (): void => {
             setViewport({ width: window.innerWidth, height: window.innerHeight });
-            setAnchorRect(getAnchorRect(step.anchor));
+            setFound(findTarget(step.targets));
         };
 
         measure();
@@ -307,7 +350,7 @@ export const OnboardingTour = (): ReactElement | null => {
             window.removeEventListener('resize', measure);
             window.removeEventListener('scroll', measure, true);
         };
-    }, [state.active, step.anchor]);
+    }, [state.active, step.targets]);
 
     useEffect(() => {
         if (!state.active) {
@@ -374,7 +417,9 @@ export const OnboardingTour = (): ReactElement | null => {
         return null;
     }
 
-    const spotlight = getSpotlight(anchorRect);
+    // What was found for the step before this one must not lend this step its text.
+    const target = step.targets.find((candidate) => candidate === found?.target);
+    const spotlight = getSpotlight(found?.rect ?? null);
     const nextLabel = isLastStep ? 'Finish' : 'Next';
 
     return (
@@ -405,7 +450,7 @@ export const OnboardingTour = (): ReactElement | null => {
                 </Row>
                 <h2 className="mt-2 text-base leading-[22px] text-text-primary">{step.title}</h2>
                 <p aria-live="polite" className="mt-1.5 text-[13px] leading-[19px] text-pretty text-text-secondary">
-                    {step.description}
+                    {target?.description ?? step.description}
                 </p>
                 <Row gap={2} justify="between" className="mt-4">
                     <Button

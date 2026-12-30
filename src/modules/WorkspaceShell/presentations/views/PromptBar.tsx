@@ -134,6 +134,7 @@ const PromptFrame = ({
             ref={frameRef}
             className={reviewing ? 'contents' : 'transport-bar__prompt-field relative flex-1'}
             onBlur={onBlur}
+            data-onboarding="command-field"
         >
             <Row
                 as="form"

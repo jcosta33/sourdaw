@@ -59,7 +59,7 @@ export const EmptyArrangeOverlay = (): ReactElement => {
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
         >
-            <ArrangeEmptyStateShell active={isDragOver}>
+            <ArrangeEmptyStateShell active={isDragOver} data-onboarding="empty-arrange">
                 <p className="text-xs font-medium text-text-secondary">Add your first track</p>
                 <Grid cols={2} gap={2} className="w-full">
                     <DawChooserCard

@@ -78,6 +78,14 @@ describe('PromptBar', () => {
     });
 
     describe('idle input state', () => {
+        it('marks the field and its palette shortcut for the tour', () => {
+            const { container } = render(<PromptBar onReviewRun={module_mocks.review_run} />);
+
+            const marked = container.querySelector('[data-onboarding="command-field"]');
+            expect(marked).toContainElement(screen.getByText('⌘ K'));
+            expect(marked).toContainElement(screen.getByPlaceholderText('Type a command'));
+        });
+
         it('shows the idle placeholder and the palette shortcut when the AI will not be used', () => {
             render(<PromptBar onReviewRun={module_mocks.review_run} />);
 

@@ -66,6 +66,14 @@ describe('EmptyArrangeOverlay', () => {
         trackStore.set({ ...defaultTrackState, tracks: [] });
     });
 
+    it('marks the first-track card for the tour', () => {
+        const { container } = render(<EmptyArrangeOverlay />);
+
+        const marked = container.querySelector('[data-onboarding="empty-arrange"]');
+        expect(marked).toContainElement(screen.getByText('Add your first track'));
+        expect(marked).toContainElement(screen.getByRole('button', { name: /^MIDI/ }));
+    });
+
     it.each([/^Audio/, /^MIDI/])('keeps an edge on the %s card under forced colours', (name) => {
         render(<EmptyArrangeOverlay />);
 

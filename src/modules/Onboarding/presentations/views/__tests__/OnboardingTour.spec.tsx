@@ -126,6 +126,113 @@ describe('OnboardingTour', () => {
         }
     });
 
+    describe('what each step points at', () => {
+        let anchors: HTMLElement[] = [];
+
+        const place = (name: string, rect: DOMRect): void => {
+            anchors.push(addAnchor(name, rect));
+        };
+        const preferredPlace = new DOMRect(100, 200, 40, 30);
+        const otherPlace = new DOMRect(500, 300, 40, 30);
+        const getRing = (): HTMLElement => screen.getByTestId('onboarding-spotlight-ring');
+
+        beforeEach(() => {
+            anchors = [];
+        });
+
+        afterEach(() => {
+            for (const anchor of anchors) {
+                anchor.remove();
+            }
+        });
+
+        const TARGET_ORDER = [
+            { step: 2, first: 'track-list', next: 'empty-arrange' },
+            { step: 2, first: 'empty-arrange', next: 'view-menu' },
+            { step: 3, first: 'inspector', next: 'inspector-button' },
+            { step: 5, first: 'add-track', next: 'empty-arrange' },
+            { step: 5, first: 'empty-arrange', next: 'view-menu' },
+            { step: 6, first: 'loop-station-tab', next: 'mixer-button' },
+            { step: 7, first: 'setlist-tab', next: 'mixer-button' },
+            { step: 8, first: 'modulation-tab', next: 'mixer-button' },
+            { step: 9, first: 'timeline', next: 'empty-arrange' },
+        ];
+
+        it.each(TARGET_ORDER)('points step $step at $first ahead of $next', ({ step, first, next }) => {
+            storeState.stepIndex = step - 1;
+            place(next, otherPlace);
+            place(first, preferredPlace);
+
+            render(<OnboardingTour />);
+
+            expect(getRing()).toHaveAttribute('x', '94.5');
+        });
+
+        it.each(TARGET_ORDER)('points step $step at $next without $first', ({ step, next }) => {
+            storeState.stepIndex = step - 1;
+            place(next, otherPlace);
+
+            render(<OnboardingTour />);
+
+            expect(getRing()).toHaveAttribute('x', '494.5');
+        });
+
+        it('points the last step at the command field', () => {
+            storeState.stepIndex = 9;
+            place('command-field', preferredPlace);
+
+            render(<OnboardingTour />);
+
+            expect(getRing()).toHaveAttribute('x', '94.5');
+        });
+
+        it('passes over a target that is hidden or outside the window', () => {
+            storeState.stepIndex = 1;
+            place('track-list', new DOMRect(0, 0, 0, 0));
+            place('track-list', new DOMRect(-300, 100, 200, 300));
+            place('empty-arrange', otherPlace);
+
+            render(<OnboardingTour />);
+
+            expect(getRing()).toHaveAttribute('x', '494.5');
+        });
+
+        it('finds an element that stands for several targets', () => {
+            storeState.stepIndex = 2;
+            place('view-menu mixer-button inspector-button', preferredPlace);
+
+            render(<OnboardingTour />);
+
+            expect(getRing()).toHaveAttribute('x', '94.5');
+        });
+
+        it.each([
+            { step: 2, target: 'track-list', text: /Add more via the \+ button, or drag/ },
+            { step: 2, target: 'empty-arrange', text: /drop audio\/MIDI files here/ },
+            { step: 2, target: 'view-menu', text: /the track list, which is hidden/ },
+            { step: 3, target: 'inspector', text: /^Click any track to open the inspector/ },
+            { step: 3, target: 'inspector-button', text: /^Open the inspector, then click any track/ },
+        ])('words step $step for $target', ({ step, target, text }) => {
+            storeState.stepIndex = step - 1;
+            place(target, preferredPlace);
+
+            render(<OnboardingTour />);
+
+            expect(screen.getByText(text)).toHaveAttribute('aria-live', 'polite');
+        });
+
+        it('says where generation is found, on the timeline and its MIDI clips', () => {
+            storeState.stepIndex = 8;
+
+            render(<OnboardingTour />);
+
+            const description = screen.getByText(/drum pattern/);
+            expect(description).toHaveTextContent('right-click empty space on the timeline');
+            expect(description).toHaveTextContent('right-click a MIDI clip for a bassline');
+            expect(description).not.toHaveTextContent(/inspector/i);
+        });
+    });
+
     describe('card placement in a 1024 by 768 window', () => {
         let cardHeight = 180;
         let anchors: HTMLElement[] = [];
@@ -169,7 +276,7 @@ describe('OnboardingTour', () => {
             expect(getTourCard()).toHaveStyle({ top: '56px', left: '688px' });
         });
 
-        it('centres the card without a spotlight when the step has no anchor', () => {
+        it('centres the card without a spotlight when nothing the step points at is there', () => {
             storeState.stepIndex = 9;
 
             render(<OnboardingTour />);
