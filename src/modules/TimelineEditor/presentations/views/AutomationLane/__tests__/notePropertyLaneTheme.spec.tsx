@@ -1,0 +1,49 @@
+import { act, render, waitFor, cleanup } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+
+import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
+
+import { useNotePropertyLaneRenderer } from '../notePropertyLane/useNotePropertyLaneRenderer';
+
+afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    document.documentElement.removeAttribute('style');
+    resetResolvedTokenCache();
+});
+
+it('repaints the mounted canvas background when the theme token changes', async () => {
+    const scroll = document.createElement('div');
+    Object.defineProperty(scroll, 'clientWidth', { value: 200 });
+    const options = {
+        scrollRef: { current: scroll },
+        laneNotes: [],
+        selectedNoteIds: new Set<string>(),
+        beatWidth: 40,
+        colorForClip: () => '#ffffff',
+        getValue: () => 100,
+        label: 'Velocity',
+    };
+    const context = document.createElement('canvas').getContext('2d')!;
+    const paintedColors: Array<string | CanvasGradient | CanvasPattern> = [];
+    vi.spyOn(context, 'fillRect').mockImplementation(() => {
+        paintedColors.push(context.fillStyle);
+    });
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context);
+
+    function Lane() {
+        const { canvasRef, containerRef } = useNotePropertyLaneRenderer(options);
+        return <div ref={containerRef}><canvas ref={canvasRef} /></div>;
+    }
+
+    document.documentElement.style.setProperty('--color-bg-overlay', '#fcfaf6');
+    const { container } = render(<Lane />);
+    const canvas = container.querySelector('canvas');
+    expect(paintedColors).toContain('#fcfaf6');
+
+    await act(async () => {
+        document.documentElement.style.setProperty('--color-bg-overlay', '#171615');
+    });
+    await waitFor(() => expect(paintedColors.at(-1)).toBe('#171615'));
+    expect(container.querySelector('canvas')).toBe(canvas);
+});

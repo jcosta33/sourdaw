@@ -1,6 +1,7 @@
 import { type RefObject, useEffect, useRef } from 'react';
 
 import { useFontRevision } from '#/components/useFontRevision';
+import { useThemeRevision } from '#/components/useThemeRevision';
 
 import { drawNotePropertyLane } from '../../../renderers/notePropertyLane/notePropertyLaneRenderer';
 
@@ -35,6 +36,7 @@ export const useNotePropertyLaneRenderer = (options: NotePropertyLaneRendererOpt
     const optionsRef = useRef(options);
     const { scrollRef, laneNotes, selectedNoteIds, beatWidth, colorForClip, getValue, getCurve, label } = options;
     const fontRevision = useFontRevision();
+    const themeRevision = useThemeRevision();
 
     useEffect(() => {
         optionsRef.current = {
@@ -64,7 +66,7 @@ export const useNotePropertyLaneRenderer = (options: NotePropertyLaneRendererOpt
             getCurve,
             colorForClip,
         });
-    }, [laneNotes, selectedNoteIds, beatWidth, colorForClip, getValue, getCurve, label, scrollRef, fontRevision]);
+    }, [laneNotes, selectedNoteIds, beatWidth, colorForClip, getValue, getCurve, label, scrollRef, fontRevision, themeRevision]);
 
     // Invariant: the ancestor that owns `scrollRef` mounts its element in the
     // same commit as this lane and never swaps the DOM node behind the same ref.
