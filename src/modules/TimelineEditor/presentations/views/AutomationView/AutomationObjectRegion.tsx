@@ -1,5 +1,7 @@
 import { type ReactElement } from 'react';
 
+import { Link2 } from 'lucide-react';
+
 import { type AutomationObject } from '../../../models/AutomationViewTypes';
 import { LANE_HEIGHT } from '../../helpers/automationViewHelpers';
 
@@ -7,10 +9,10 @@ type AutomationObjectRegionProps = {
     object: AutomationObject;
     x: number;
     width: number;
-    curveColor: string;
+    lineColor: string;
 };
 
-export const AutomationObjectRegion = ({ object, x, width, curveColor }: AutomationObjectRegionProps): ReactElement => (
+export const AutomationObjectRegion = ({ object, x, width, lineColor }: AutomationObjectRegionProps): ReactElement => (
     <g>
         <rect
             x={x}
@@ -18,15 +20,26 @@ export const AutomationObjectRegion = ({ object, x, width, curveColor }: Automat
             width={width}
             height={LANE_HEIGHT - 4}
             rx={4}
-            fill={curveColor}
+            fill={lineColor}
             fillOpacity={8 / 255}
-            stroke={curveColor}
+            stroke={lineColor}
             strokeWidth={1}
-            strokeOpacity={0.4}
             strokeDasharray={object.loopLength ? '6 3' : undefined}
         />
-        <text x={x + 4} y={14} className="text-[7px] fill-muted-foreground/50 pointer-events-none font-mono">
-            {object.poolId ? '🔗 ' : ''}
+        {object.poolId ? (
+            <Link2
+                x={x + 4}
+                y={5}
+                width={12}
+                height={12}
+                className="pointer-events-none text-[var(--color-text-secondary)]"
+            />
+        ) : null}
+        <text
+            x={object.poolId ? x + 19 : x + 4}
+            y={15}
+            className="pointer-events-none fill-[var(--color-text-secondary)] text-caption"
+        >
             {object.name}
         </text>
     </g>

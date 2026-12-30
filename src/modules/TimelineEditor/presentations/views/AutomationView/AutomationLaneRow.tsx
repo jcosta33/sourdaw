@@ -13,7 +13,7 @@ import {
     useAutomationLaneState,
 } from './automationLaneRow/useAutomationLaneInteractions';
 import {
-    automationLaneRowClassName,
+    AUTOMATION_LANE_ROW_CLASS,
     buildAutomationLaneControlsProps,
     buildAutomationLaneGraphProps,
     buildAutomationLaneHeaderProps,
@@ -45,7 +45,6 @@ export const AutomationLaneRow = ({
         pixelsPerBeat,
         scrollX,
         containerWidth,
-        state,
     });
     const refs = useAutomationLaneRefs(lane.id);
     const { svgRef, rowRef } = refs;
@@ -60,7 +59,7 @@ export const AutomationLaneRow = ({
 
     return (
         <div
-            className={automationLaneRowClassName(view.isDisabled)}
+            className={AUTOMATION_LANE_ROW_CLASS}
             style={{ height: LANE_HEIGHT }}
             role="group"
             aria-label={`${lane.parameterName} automation lane`}
@@ -81,6 +80,7 @@ export const AutomationLaneRow = ({
             <AutomationLaneGraph
                 {...buildAutomationLaneGraphProps({ lane, view, state, interactions })}
                 svgRef={svgRef}
+                isCollapsible={onCollapse !== undefined}
             />
             {state.contextMenu !== null ? (
                 <AutomationContextMenu

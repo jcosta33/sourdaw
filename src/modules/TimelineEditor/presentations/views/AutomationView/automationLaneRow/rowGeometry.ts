@@ -1,5 +1,6 @@
 import { interpolateAutomationValue } from '#/modules/Arrangement/useCases';
-import { getAutomationLaneCeiling, getSelectionBounds } from '#/modules/Automation/useCases';
+import { getAutomationLaneCeiling } from '#/modules/Automation/useCases';
+import { evaluateAutomationCurve } from '#/utils/automationCurve';
 
 import { type AutomationLane, type AutomationPoint } from '../../../../models/AutomationViewTypes';
 import { LANE_HEIGHT, buildCurvePath } from '../../../helpers/automationViewHelpers';
@@ -24,21 +25,18 @@ export type AutomationCoordFns = {
     yToValue: (y: number) => number;
 };
 
-export type CurvePathSegment = { pathD: string; fillD: string };
-export type TensionHandle = { cx: number; cy: number; beat: number; tension: number };
-export type SelectionBounds = {
-    minBeat: number;
-    maxBeat: number;
-    minValue: number;
-    maxValue: number;
-};
-export type SelectionOverlay = {
-    box: { x: number; y: number; width: number; height: number };
-    handles: Array<{ x: number; y: number }>;
-};
+export type KeyedPoint = { key: string; point: AutomationPoint };
+export type CurvePathSegment = { key: string; pathD: string };
+export type RowCurve = { segments: CurvePathSegment[]; fillD: string };
+export type TensionHandle = { key: string; cx: number; cy: number; beat: number; tension: number };
 export type RubberBand = { x1: number; y1: number; x2: number; y2: number };
 export type RubberBandRect = { x: number; y: number; width: number; height: number };
 export type TensionDrag = { beat: number; initialTension: number };
+
+/** Room above the highest value and below the lowest, so a point on either edge stays whole. */
+const LANE_PADDING = 9;
+/** Beats beyond each edge of the view that still count as in it. */
+const VIEW_MARGIN_BEATS = 2;
 
 export type LaneGeometryInput = {
     lane: AutomationLane;
@@ -67,11 +65,11 @@ export const buildLaneGeometry = ({
     const beatToX = (beat: number): number => (beat - viewportStartBeat) * pixelsPerBeat;
     const valueToY = (value: number): number => {
         const normalized = vRange !== 0 ? (value - vMin) / vRange : 0;
-        return LANE_HEIGHT - normalized * (LANE_HEIGHT - 8) - 4;
+        return LANE_HEIGHT - normalized * (LANE_HEIGHT - 2 * LANE_PADDING) - LANE_PADDING;
     };
     const xToBeat = (x: number): number => x / pixelsPerBeat + viewportStartBeat;
     const yToValue = (y: number): number => {
-        const normalized = 1 - (y - 4) / (LANE_HEIGHT - 8);
+        const normalized = 1 - (y - LANE_PADDING) / (LANE_HEIGHT - 2 * LANE_PADDING);
         return vMin + Math.max(0, Math.min(1, normalized)) * vRange;
     };
 
@@ -124,108 +122,90 @@ export const valueAtBeat = (points: AutomationLane['points'], beat: number): num
     return interpolateAutomationValue(lastBefore, firstAfter, beat);
 };
 
-export const visibleLanePoints = (lane: AutomationLane, geometry: LaneGeometry): AutomationPoint[] =>
-    lane.points.filter(
-        (param) => param.beat >= geometry.viewportStartBeat - 2 && param.beat <= geometry.viewportEndBeat + 2
-    );
+/** Each point with a key that survives edits elsewhere: its beat and its place among points on that beat. */
+export const keyPoints = (points: readonly AutomationPoint[]): KeyedPoint[] => {
+    const countByBeat = new Map<number, number>();
+    return points.map((point) => {
+        const place = countByBeat.get(point.beat) ?? 0;
+        countByBeat.set(point.beat, place + 1);
+        return { key: `${point.beat}:${place}`, point };
+    });
+};
 
-export type CurvePathInput = {
+const isBeatInView = (beat: number, geometry: LaneGeometry): boolean =>
+    beat >= geometry.viewportStartBeat - VIEW_MARGIN_BEATS && beat <= geometry.viewportEndBeat + VIEW_MARGIN_BEATS;
+
+export const visibleLanePoints = (lane: AutomationLane, geometry: LaneGeometry): KeyedPoint[] =>
+    keyPoints(lane.points).filter(({ point }) => isBeatInView(point.beat, geometry));
+
+export type RowCurveInput = {
     lane: AutomationLane;
-    visiblePoints: readonly AutomationPoint[];
-    beatToX: (beat: number) => number;
-    valueToY: (value: number) => number;
+    geometry: LaneGeometry;
 };
 
-export const buildRowPathSegments = ({
-    lane,
-    visiblePoints,
-    beatToX,
-    valueToY,
-}: CurvePathInput): CurvePathSegment[] => {
-    const firstVisible = visiblePoints[0];
-    if (firstVisible === undefined) {
-        return [];
-    }
+/** One path per segment whose span touches the view, and one fill under the whole run of them. */
+export const buildRowCurve = ({ lane, geometry }: RowCurveInput): RowCurve => {
+    const { viewportStartBeat, viewportEndBeat, beatToX, valueToY } = geometry;
+    const keyed = keyPoints(lane.points);
 
-    const pointIndexByRef = new Map(lane.points.map((param, idx) => [param, idx]));
-    let pathD = `M ${beatToX(firstVisible.beat)} ${valueToY(firstVisible.value)}`;
-    for (let index = 0; index < visiblePoints.length - 1; index++) {
-        const current = visiblePoints[index];
-        const next = visiblePoints[index + 1];
-        if (current === undefined || next === undefined) {
+    const segments: CurvePathSegment[] = [];
+    const curves: string[] = [];
+    let start: AutomationPoint | undefined;
+    let end: AutomationPoint | undefined;
+    for (const [index, { key, point }] of keyed.entries()) {
+        const next = lane.points[index + 1];
+        if (next === undefined) {
             continue;
         }
-        const allIdx = pointIndexByRef.get(current) ?? -1;
-        const prevPt = allIdx > 0 ? lane.points[allIdx - 1] : undefined;
-        const nextPt = allIdx < lane.points.length - 1 ? lane.points[allIdx + 1] : undefined;
-        pathD += ` ${buildCurvePath(current, next, beatToX, valueToY, prevPt, nextPt)}`;
+        const endsBeforeView = next.beat < viewportStartBeat - VIEW_MARGIN_BEATS;
+        const startsAfterView = point.beat > viewportEndBeat + VIEW_MARGIN_BEATS;
+        if (endsBeforeView || startsAfterView) {
+            continue;
+        }
+        const curve = buildCurvePath(point, next, beatToX, valueToY, lane.points[index - 1], lane.points[index + 2]);
+        segments.push({ key, pathD: `M ${beatToX(point.beat)} ${valueToY(point.value)} ${curve}` });
+        curves.push(curve);
+        start ??= point;
+        end = next;
     }
 
-    const lastVisible = visiblePoints[visiblePoints.length - 1];
-    if (visiblePoints.length > 1 && lastVisible !== undefined) {
-        const fillD = `${pathD} L ${beatToX(lastVisible.beat)} ${LANE_HEIGHT} L ${beatToX(firstVisible.beat)} ${LANE_HEIGHT} Z`;
-        return [{ pathD, fillD }];
+    if (start === undefined || end === undefined) {
+        return { segments, fillD: '' };
     }
-    return [{ pathD, fillD: '' }];
+    const baseY = valueToY(geometry.showZeroLine ? 0 : geometry.vMin);
+    const startX = beatToX(start.beat);
+    const outline = `M ${startX} ${valueToY(start.value)} ${curves.join(' ')}`;
+    return { segments, fillD: `${outline} L ${beatToX(end.beat)} ${baseY} L ${startX} ${baseY} Z` };
 };
 
-export type TensionHandleInput = {
-    visiblePoints: readonly AutomationPoint[];
-    beatToX: (beat: number) => number;
-    valueToY: (value: number) => number;
-};
-
-const resolvePointTension = (tension: number | undefined): number => tension ?? 0;
-
-export const buildTensionHandles = ({ visiblePoints, beatToX, valueToY }: TensionHandleInput): TensionHandle[] => {
+/** A ring on each bendable segment with both ends in view, on the curve at its middle beat. */
+export const buildTensionHandles = ({ lane, geometry }: RowCurveInput): TensionHandle[] => {
     const tensionHandles: TensionHandle[] = [];
-    for (let index = 0; index < visiblePoints.length - 1; index++) {
-        const p1 = visiblePoints[index];
-        const p2 = visiblePoints[index + 1];
-        if (p1 === undefined || p2 === undefined) {
+    for (const [index, { key, point }] of keyPoints(lane.points).entries()) {
+        const next = lane.points[index + 1];
+        if (next === undefined || point.curve === 'step' || point.curve === 'linear') {
             continue;
         }
-        if (p1.curve === 'step' || p1.curve === 'linear') {
+        if (!isBeatInView(point.beat, geometry) || !isBeatInView(next.beat, geometry)) {
             continue;
         }
+        const middleBeat = (point.beat + next.beat) / 2;
+        const value = evaluateAutomationCurve({
+            firstPoint: point,
+            secondPoint: next,
+            beat: middleBeat,
+            previousPoint: lane.points[index - 1],
+            nextPoint: lane.points[index + 2],
+        });
         tensionHandles.push({
-            cx: beatToX((p1.beat + p2.beat) / 2),
-            cy: valueToY((p1.value + p2.value) / 2),
-            beat: p1.beat,
-            tension: resolvePointTension(p1.tension),
+            key,
+            cx: geometry.beatToX(middleBeat),
+            cy: geometry.valueToY(value),
+            beat: point.beat,
+            tension: point.tension ?? 0,
         });
     }
     return tensionHandles;
-};
-
-export const getRowSelectionBounds = (laneId: string, selectedPoints: number[]): SelectionBounds | null => {
-    if (selectedPoints.length <= 1) {
-        return null;
-    }
-    return getSelectionBounds(laneId, selectedPoints);
-};
-
-export const buildSelectionOverlay = (
-    bounds: SelectionBounds | null,
-    beatToX: (beat: number) => number,
-    valueToY: (value: number) => number
-): SelectionOverlay | null => {
-    if (bounds === null) {
-        return null;
-    }
-    const minX = beatToX(bounds.minBeat);
-    const maxX = beatToX(bounds.maxBeat);
-    const maxY = valueToY(bounds.maxValue);
-    const minY = valueToY(bounds.minValue);
-    return {
-        box: { x: minX - 2, y: maxY - 2, width: maxX - minX + 4, height: minY - maxY + 4 },
-        handles: [
-            { x: minX, y: maxY },
-            { x: maxX, y: maxY },
-            { x: minX, y: minY },
-            { x: maxX, y: minY },
-        ],
-    };
 };
 
 export const buildRubberBandRect = (rubberBand: RubberBand | null): RubberBandRect | null => {

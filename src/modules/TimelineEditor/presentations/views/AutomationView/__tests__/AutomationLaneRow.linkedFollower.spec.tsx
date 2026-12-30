@@ -25,6 +25,10 @@ vi.mock('#/utils/Notification/notifyUser', () => ({
     notifyUser: vi.fn(),
 }));
 
+vi.mock('#/modules/Arrangement/presentations/views', () => ({
+    TimelineLaneGrid: () => null,
+}));
+
 vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     executeUserAppAction: vi.fn(),
