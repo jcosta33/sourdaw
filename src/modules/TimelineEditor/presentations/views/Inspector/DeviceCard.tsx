@@ -362,7 +362,7 @@ export const DeviceCard = ({
                 // Focusable only from script: it is where a pointer leaves focus, so it draws no ring.
                 tabIndex={-1}
                 className={cn(
-                    'group/device min-w-0 focus:outline-none',
+                    'group/device min-w-0 outline-none',
                     RECESSED_SURFACE_CLASS_NAME,
                     FORCED_EDGE_CLASS_NAME
                 )}
