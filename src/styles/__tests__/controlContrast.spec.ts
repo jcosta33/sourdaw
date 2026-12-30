@@ -688,6 +688,25 @@ const rowGrounds = (theme: Theme): Painted[] => [
     tokenColor(theme, '--surface-raised'),
 ];
 
+describe.each(THEMES)('unavailable label contrast in %s', (theme) => {
+    it('is quieter than the idle choice and still 3:1 on the grounds of segments, menus and raised keys', () => {
+        const unavailable = tokenColor(theme, '--color-label-unavailable');
+        const idle = tokenColor(theme, '--color-choice-idle');
+        const grounds = [
+            ...rowGrounds(theme),
+            tokenColor(theme, '--color-popover'),
+            ...gradientSurfaces(theme, 'daw-key'),
+            ...gradientSurfaces(theme, 'daw-key-hover'),
+        ];
+        const asLoud = grounds.filter(
+            ({ color }) => contrastRatio(unavailable.color, color) >= contrastRatio(idle.color, color)
+        );
+
+        expect(asLoud).toEqual([]);
+        expect(shortfalls(theme, unavailable, grounds, 3)).toEqual([]);
+    });
+});
+
 describe.each(THEMES)('list row lamp contrast in %s', (theme) => {
     // Dark reads the lamp itself against the row; light reads its dark socket, and the lamp inside that.
     it.each(['mint', 'amber', 'red', 'cyan'] as const)('keeps the lit %s row lamp at 3:1 or better', (variant) => {
