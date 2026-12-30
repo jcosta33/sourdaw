@@ -10,7 +10,7 @@ import { Button } from '#/components/ui/button';
 
 import { MAX_MANUAL_TAIL_SECONDS } from '../../models/ExportSettings';
 
-import { type ExportRange } from './exportDialogDraft';
+import { type ExportRange, resolveAutoTailSeconds } from './exportDialogDraft';
 import {
     formatRangeLength,
     getLoopRangeDetail,
@@ -126,7 +126,7 @@ const TailControls = ({
                     min={0}
                     max={MAX_MANUAL_TAIL_SECONDS}
                     step={0.1}
-                    value={detectedTail ? detectedTail.seconds.toFixed(2) : draft.tailSeconds}
+                    value={detectedTail ? resolveAutoTailSeconds(detectedTail).toFixed(2) : draft.tailSeconds}
                     disabled={exporting || draft.autoTail}
                     onChange={(e) => {
                         const next = Number(e.target.value);

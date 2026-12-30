@@ -1692,6 +1692,7 @@ describe('ExportDialog', () => {
             render(<ExportDialog open={true} onClose={vi.fn()} />);
             // No engine yet: the figure has no rate to be read in.
             expect(screen.getByText('2.00s minimum (0.00s detected)')).toBeInTheDocument();
+            expect(screen.getByRole('spinbutton', { name: /tail seconds/i })).toHaveValue(2);
 
             act(() => {
                 engineRtDiagnosticsStore.set({ ...defaultEngineRtDiagnosticsState, nativeEngineObserved: true });
@@ -1755,6 +1756,7 @@ describe('ExportDialog', () => {
         await startMixdownExport();
 
         expect(screen.getByText('2.00s minimum (0.00s detected)')).toBeInTheDocument();
+        expect(screen.getByRole('spinbutton', { name: /tail seconds/i })).toHaveValue(2);
         expect(mocks.renderOffline).toHaveBeenCalledWith(expect.objectContaining({ tailSeconds: 2 }));
     });
 

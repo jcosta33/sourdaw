@@ -63,6 +63,7 @@ export const ExportDialogSections = ({
                 detectedTail={detectedTail}
                 noticeId={tailNotice ? tailNoticeId : undefined}
             />
+            {tailNotice ? <ExportTailNotice id={tailNoticeId} notice={tailNotice} /> : null}
             {draft.mode === 'render-to-clip' ? (
                 <TargetTrackSection draft={draft} view={view} exporting={session.exporting} />
             ) : (
@@ -73,7 +74,6 @@ export const ExportDialogSections = ({
             {view.unbakedToasterPatterns.length > 0 ? (
                 <ToasterPatternsNotice entries={view.unbakedToasterPatterns} />
             ) : null}
-            {tailNotice ? <ExportTailNotice id={tailNoticeId} notice={tailNotice} /> : null}
         </>
     );
 };

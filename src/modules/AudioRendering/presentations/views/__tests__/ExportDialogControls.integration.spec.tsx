@@ -175,8 +175,10 @@ describe('ExportDialog controls', () => {
 
         expect(tail).toBeVisible();
         expect(tail).toBeDisabled();
-        expect(tail).toHaveValue(0);
+        expect(tail).toHaveValue(2);
         expect(tail).toHaveAccessibleDescription('2.00s minimum (0.00s detected)');
+        const rangeRow = screen.getByRole('radiogroup', { name: 'Render range' }).parentElement;
+        expect(rangeRow?.nextElementSibling).toContainElement(screen.getByText('2.00s minimum (0.00s detected)'));
         expect(autoDetect).toBeVisible();
         expect(autoDetect).toBeChecked();
 
