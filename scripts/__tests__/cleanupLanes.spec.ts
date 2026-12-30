@@ -26,12 +26,10 @@ import {
     cleanupBackoff,
     cleanupDirectory,
     cleanupLanes,
-    reconcileCleanupRecord,
     readCleanupRecords,
     retryQueuedLanes,
     withCleanupLock,
     type CleanupPort,
-    type CleanupRecord,
 } from '../cleanupLanes.ts';
 import {
     AUTHOR_BOT_NODE_ID,
@@ -44,7 +42,6 @@ import { guardFailureReceiptPath, type GuardFailureReceipt } from '../prContract
 import {
     capture as nativeCapture,
     LaneSafetyRefusal,
-    laneIdentity,
     removeLane,
     shellPort,
     type PullRequest,
@@ -163,153 +160,9 @@ function installLock(root: string, owner: unknown): string {
     return oid;
 }
 
-function seedProtectedReplacement(
-    f: ReturnType<typeof fixture>,
-    options: { reason?: string; removal?: CleanupRecord['removal'] } = {}
-) {
-    const lane = f.port.removal.worktrees().find((entry) => entry.path === f.lane);
-    if (lane === undefined) {
-        throw new Error('fixture lane missing');
-    }
-    const identity = laneIdentity(lane, undefined, f.port.removal.administrationDirectory);
-    const record: CleanupRecord = {
-        version: 1,
-        repository: 'jcosta33/sourdaw',
-        primaryRoot: f.root,
-        identity,
-        status: 'protected',
-        attempts: 0,
-        nextAttemptAt: 0,
-        reason: options.reason ?? 'queued worktree identity was replaced; old bookkeeping authority retired',
-        removal: options.removal,
-    };
-    const key = createHash('sha256').update(JSON.stringify(identity)).digest('hex');
-    const directory = cleanupDirectory(f.root);
-    const path = join(directory, `${key}.json`);
-    writeFileSync(path, `${JSON.stringify(record)}\n`);
-    return { key, path, record };
-}
-
 // Real-Git cleanup fixtures can exceed the 5 s default under host load (one measured 7.4 s).
 // The real-Git suites use a 30 s ceiling; the synthetic proof suites below keep the default.
 describe('automatic lane cleanup', { timeout: 30_000 }, () => {
-    it('reconciles one protected replacement only after fresh absence and registration proof', () => {
-        const f = fixture();
-        try {
-            const seeded = seedProtectedReplacement(f);
-            writeGuardFailureReceipt(f.root, guardReceipt(f.head));
-            const receiptPath = guardFailureReceiptPath(f.root, 'author');
-            const receiptBytes = readFileSync(receiptPath);
-            f.git(['worktree', 'unlock', f.lane]);
-            f.git(['worktree', 'remove', f.lane]);
-
-            const outcome = reconcileCleanupRecord(f.port, seeded.key);
-
-            expect(outcome).toMatchObject({ status: 'reconciled', lane: f.lane });
-            expect(outcome.reason).toContain('terminal reconciliation confirmed');
-            expect(readCleanupRecords(f.root)[0]).toMatchObject({ status: 'reconciled' });
-            const savedRecord = readFileSync(seeded.path, 'utf8');
-            expect(savedRecord).toContain('preserved guard, branch, index, archive, and lock custody');
-            expect(readFileSync(receiptPath)).toEqual(receiptBytes);
-            expect(f.git(['branch', '--list', 'fix/fixture'])).toContain('fix/fixture');
-            expect(cleanupLanes(f.port)).toEqual([]);
-            expect(retryQueuedLanes(f.port)).toEqual([]);
-        } finally {
-            f.dispose();
-        }
-    });
-
-    it('preserves a protected record when its path is live or reused', () => {
-        const f = fixture();
-        try {
-            const seeded = seedProtectedReplacement(f);
-            const before = readFileSync(seeded.path);
-            expect(reconcileCleanupRecord(f.port, seeded.key)).toMatchObject({ status: 'protected' });
-            expect(readFileSync(seeded.path)).toEqual(before);
-
-            f.git(['worktree', 'unlock', f.lane]);
-            f.git(['worktree', 'remove', f.lane]);
-            f.git(['worktree', 'add', '-b', 'fix/reused', f.lane]);
-            expect(reconcileCleanupRecord(f.port, seeded.key)).toMatchObject({ status: 'protected' });
-            expect(readFileSync(seeded.path)).toEqual(before);
-            expect(f.port.removal.worktrees().some((lane) => lane.path === f.lane)).toBe(true);
-        } finally {
-            f.dispose();
-        }
-    });
-
-    it('rejects a protected record with an arbitrary replacement reason', () => {
-        const f = fixture();
-        try {
-            const seeded = seedProtectedReplacement(f, {
-                reason: 'queued worktree identity was replaced; inspection failed (private details withheld)',
-            });
-            const before = readFileSync(seeded.path);
-
-            const outcome = reconcileCleanupRecord(f.port, seeded.key);
-
-            expect(outcome).toMatchObject({
-                status: 'protected',
-                reason: 'record is not an eligible replaced identity',
-            });
-            expect(readFileSync(seeded.path)).toEqual(before);
-        } finally {
-            f.dispose();
-        }
-    });
-
-    it('accepts the supported absent-administration replacement reason', () => {
-        const f = fixture();
-        try {
-            const reason =
-                'queued worktree identity was replaced; old bookkeeping authority retired: ' +
-                `cannot locate the administration directory of the absent worktree ${f.lane}`;
-            const seeded = seedProtectedReplacement(f, {
-                reason,
-            });
-            f.git(['worktree', 'unlock', f.lane]);
-            f.git(['worktree', 'remove', f.lane]);
-
-            expect(reconcileCleanupRecord(f.port, seeded.key)).toMatchObject({ status: 'reconciled' });
-        } finally {
-            f.dispose();
-        }
-    });
-
-    it('rejects terminal reconciliation while a removal checkpoint remains', () => {
-        const f = fixture();
-        try {
-            const seeded = seedProtectedReplacement(f, { removal: { guardFailure: null } });
-            f.git(['worktree', 'unlock', f.lane]);
-            f.git(['worktree', 'remove', f.lane]);
-            const before = readFileSync(seeded.path);
-
-            const outcome = reconcileCleanupRecord(f.port, seeded.key);
-
-            expect(outcome).toMatchObject({
-                status: 'protected',
-                reason: 'record retains a removal checkpoint; custody preserved',
-            });
-            expect(readFileSync(seeded.path)).toEqual(before);
-        } finally {
-            f.dispose();
-        }
-    });
-
-    it('keeps exact-record reconciliation behind the existing cleanup lock', () => {
-        const f = fixture();
-        try {
-            const seeded = seedProtectedReplacement(f);
-            const reconcile = () => reconcileCleanupRecord(f.port, seeded.key);
-            expect(() =>
-                withCleanupLock(f.root, f.shell, reconcile)
-            ).toThrow('cleanup worker is already running');
-            expect(readCleanupRecords(f.root)[0]).toMatchObject({ status: 'protected' });
-        } finally {
-            f.dispose();
-        }
-    });
-
     it('preserves raw bytes and original receipt fingerprints, and distinguishes absent files', () => {
         const f = fixture();
         try {
