@@ -11,10 +11,11 @@ The window's title row shows the instrument between **Previous instrument** and
 **Next instrument**, the **Instruments** key, and the **Stage** and **Playing** tabs. The two step
 keys walk the instruments with samples in list order and wrap at both ends.
 
-Both tabs start with sample and engine status. **Stage** shows the eight performance knobs,
-**Articulations**, **Legato**, **Mics**, and **Output**. **Playing** shows **Expression**,
-**Humanize**, **Release tails**, and **Dynamic tails**. The pressed articulation is the patch
-selection. It does not indicate which articulation is currently sounding.
+Both tabs report sample and engine status: in the hall's top right corner on **Stage**, and in a row
+at the top of **Playing**. **Stage** shows the hall with **Articulations** and **Legato** beside it
+(under it in a narrow window), then the eight performance knobs, **Mics**, and **Output**.
+**Playing** shows **Expression**, **Humanize**, **Release tails**, and **Dynamic tails**. The pressed
+articulation is the patch selection. It does not indicate which articulation is currently sounding.
 
 Each Levain on a track keeps its own instrument, knobs, and sound. A second Levain is not a second
 view of the first.
@@ -34,7 +35,7 @@ view of the first.
 ## First moves
 
 1. Add Levain from the Instruments sidebar. It opens on **Solo Violin**.
-2. Wait until **Engine** reads **Ready** and **Samples** reads **Ready**.
+2. Wait until the status reads **Samples ready**, with no **Engine loading** beside it.
 3. Play MIDI on that track.
 4. Open **Instruments** and choose **Cellos** (or another instrument), then play again.
 
@@ -53,7 +54,25 @@ The **Instruments** key opens the list, which stays open after a choice. Search 
 | **Woodwinds**  | **Flutes**, **Piccolo**, **Oboes**, **Clarinets**, **Bassoons**     |
 | **Percussion** | **Timpani**, **Glockenspiel**, **Marimba**                          |
 
-The default instrument is **Solo Violin**, and the editor opens on **Stage**. A fresh Levain has not loaded samples yet. **Samples** shows **No bank** before loading, a percentage while loading, **Ready** when loaded, or **Error** and the failure text. **Engine** reads **Ready** or **Loading**.
+The default instrument is **Solo Violin**, and the editor opens on **Stage**. A fresh Levain has not loaded samples yet. The status reads **No bank** before loading, **Samples** with a percentage while loading, **Samples ready** when loaded, or **Samples failed** with the failure text. **Engine loading** shows until the engine is ready.
+
+## The hall
+
+The hall on **Stage** pictures the loaded bank as a concert hall, where **Each seat is one
+recording**. Keys run from low on the left to high on the right. Each block of arcs is an
+articulation, and inside a block the softer layers sit in front of the louder ones.
+
+The lit block is what plays, and the light on its seats follows **Dynamics**. The middle names the
+chosen articulation and counts its recordings. When the bank has none for it, the **Long** block is
+lit and the middle reads **Plays the Long recordings**. Point at a seat to read its keys, loudness,
+and take.
+
+Click a block to choose its articulation, the same choice as in **Articulations**. With the
+keyboard, choose from **Articulations**.
+
+Seats fill from the lowest key as a bank loads. A failed load shows its text in the middle of the
+hall, and with no bank the hall reads **No recordings loaded**. A narrow hall names only the lit
+block.
 
 ## Articulations
 

@@ -23,54 +23,58 @@ import { ArticulationList } from '../components/ArticulationList';
 import { ExpressionPanel } from '../components/ExpressionPanel';
 import { HumanizePanel } from '../components/HumanizePanel';
 import { LegatoTuning } from '../components/LegatoTuning';
+import { LevainHall } from '../components/LevainHall';
 import { LevainMacroStrip } from '../components/LevainMacroStrip';
 import { MicBlendSlider } from '../components/MicBlendSlider';
 import { useLevainMasterGesture } from '../hooks/useLevainMasterGesture';
 
-import { LevainPanelHeader, type LevainTab } from './LevainPanelHeader';
+import { levainInstrumentName, LevainPanelHeader, type LevainTab } from './LevainPanelHeader';
 
-const LevainSampleStatus = ({ state }: { state: LevainState }): ReactElement => {
-    const { sampleLoadProgress, loadedMicPositions } = state;
+/** What the samples and the engine are doing, in the text colour of whatever holds them. */
+const LevainReadings = ({ state }: { state: LevainState }): ReactElement => {
+    const { engineReady, sampleLoadProgress, loadedMicPositions } = state;
     const sampleLoadError = state.sampleLoadError ?? null;
-    let loadValue = 'Ready';
+    let samples = 'Samples ready';
     if (sampleLoadError !== null) {
-        loadValue = 'Error';
+        samples = 'Samples failed';
     } else if (sampleLoadProgress !== null) {
-        loadValue = `${Math.round(sampleLoadProgress * 100)}%`;
+        samples = `Samples ${Math.round(sampleLoadProgress * 100)}%`;
     } else if (loadedMicPositions === null) {
-        loadValue = 'No bank';
+        samples = 'No bank';
     }
 
     return (
-        <span
-            role="status"
-            aria-live="polite"
-            aria-label="Samples"
-            title={sampleLoadError ?? undefined}
-            className={
-                sampleLoadError === null ? 'text-caption text-muted-foreground' : 'text-caption text-state-danger'
-            }
-        >
-            Samples: {loadValue}
-        </span>
+        <Row gap={3} wrap>
+            <span
+                role="status"
+                aria-live="polite"
+                aria-label="Samples"
+                title={sampleLoadError ?? undefined}
+                className={sampleLoadError === null ? undefined : 'text-state-danger'}
+            >
+                {samples}
+            </span>
+            {/* Hidden as a whole once ready: an empty box in the row would still take its share of the gap. */}
+            <span
+                role="status"
+                aria-live="polite"
+                aria-label={engineReady ? 'Engine ready' : 'Engine loading'}
+                className={engineReady ? 'sr-only' : undefined}
+            >
+                {engineReady ? 'Ready' : 'Engine loading'}
+            </span>
+        </Row>
     );
 };
 
-/** What the samples and the engine are doing, and why the samples failed when they did. */
+/** The readings, and why the samples failed when they did. */
 const LevainStatus = ({ state }: { state: LevainState }): ReactElement => {
-    const { engineReady } = state;
     const loadError = state.sampleLoadError ?? null;
     return (
         <Stack gap={1}>
-            <Row gap={3} wrap>
-                <LevainSampleStatus state={state} />
-                <span className="text-caption text-muted-foreground">
-                    Engine:{' '}
-                    <span role="status" aria-live="polite" aria-label={engineReady ? 'Engine ready' : 'Engine loading'}>
-                        {engineReady ? 'Ready' : 'Loading'}
-                    </span>
-                </span>
-            </Row>
+            <div className="text-caption text-muted-foreground">
+                <LevainReadings state={state} />
+            </div>
             {loadError === null ? null : <p className="text-compact wrap-anywhere text-state-danger">{loadError}</p>}
         </Stack>
     );
@@ -267,6 +271,25 @@ const LevainTails = ({
     );
 };
 
+const LevainStageHall = ({ deviceId, state }: { deviceId: string; state: LevainState }): ReactElement => {
+    const { patch } = state;
+    return (
+        <LevainHall
+            bank={state.loadedBank}
+            instrumentName={levainInstrumentName(patch.instrumentId)}
+            articulations={patch.articulations}
+            currentArticulation={patch.currentArticulation}
+            dynamics={patch.macros[0]}
+            loadProgress={state.sampleLoadProgress}
+            loadError={state.sampleLoadError ?? null}
+            status={<LevainReadings state={state} />}
+            onChooseArticulation={(type) => {
+                void selectLevainArticulation(deviceId, type);
+            }}
+        />
+    );
+};
+
 const LevainStage = ({
     deviceId,
     state,
@@ -281,6 +304,22 @@ const LevainStage = ({
     const { patch, loadedMicPositions } = state;
     return (
         <>
+            <div className="grid grid-cols-[minmax(0,792px)] items-start gap-x-6 gap-y-4 @min-[56rem]/levain:grid-cols-[minmax(0,792px)_352px]">
+                <LevainStageHall deviceId={deviceId} state={state} />
+                <Stack gap={4}>
+                    <LevainSection title="Articulations">
+                        <LevainArticulations deviceId={deviceId} state={state} />
+                    </LevainSection>
+                    <LevainSection title="Legato">
+                        <LegatoTuning
+                            config={patch.legato}
+                            onChange={(partial) =>
+                                setLevainParamWithAudio(deviceId, 'legato', { ...patch.legato, ...partial })
+                            }
+                        />
+                    </LevainSection>
+                </Stack>
+            </div>
             <LevainMacroStrip
                 macros={patch.macros}
                 labels={patch.macroLabels}
@@ -288,15 +327,6 @@ const LevainStage = ({
                 spaceAvailable={loadedMicPositions?.includes('room') ?? false}
                 compact
             />
-            <LevainSection title="Articulations">
-                <LevainArticulations deviceId={deviceId} state={state} />
-            </LevainSection>
-            <LevainSection title="Legato">
-                <LegatoTuning
-                    config={patch.legato}
-                    onChange={(partial) => setLevainParamWithAudio(deviceId, 'legato', { ...patch.legato, ...partial })}
-                />
-            </LevainSection>
             <LevainSection title="Mics">
                 <LevainMics deviceId={deviceId} mics={mics} loading={state.sampleLoadProgress !== null} />
             </LevainSection>
@@ -307,9 +337,11 @@ const LevainStage = ({
     );
 };
 
-const LevainPlaying = ({ deviceId, patch }: { deviceId: string; patch: LevainPatch }): ReactElement => {
+const LevainPlaying = ({ deviceId, state }: { deviceId: string; state: LevainState }): ReactElement => {
+    const { patch } = state;
     return (
         <>
+            <LevainStatus state={state} />
             <LevainSection title="Expression">
                 <ExpressionPanel
                     expression={patch.expression}
@@ -360,11 +392,10 @@ export const LevainPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                 className="@container/levain min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain scroll-py-2 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring focus-visible:outline-solid"
             >
                 <Stack gap={4} className="device-window-content py-3.5">
-                    <LevainStatus state={state} />
                     {tab === 'Stage' ? (
                         <LevainStage deviceId={deviceId} state={state} mics={mics} master={master} />
                     ) : (
-                        <LevainPlaying deviceId={deviceId} patch={patch} />
+                        <LevainPlaying deviceId={deviceId} state={state} />
                     )}
                 </Stack>
             </div>

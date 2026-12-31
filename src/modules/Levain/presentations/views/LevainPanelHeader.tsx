@@ -75,6 +75,11 @@ const TABS: readonly { id: LevainTab; label: string }[] = [
     { id: 'Playing', label: 'Playing' },
 ];
 
+export function levainInstrumentName(instrumentId: InstrumentId): string {
+    const listedName = INSTRUMENTS.find((instrument) => instrument.id === instrumentId)?.name;
+    return listedName ?? NAMES_WITHOUT_RECORDINGS[instrumentId] ?? instrumentId;
+}
+
 /** The neighbour in the list, wrapping at both ends. An unlisted instrument steps to the first or the last. */
 function steppedIndex(instrumentId: InstrumentId, offset: -1 | 1): number {
     const index = INSTRUMENTS.findIndex((instrument) => instrument.id === instrumentId);
@@ -104,8 +109,7 @@ export const LevainPanelHeader = ({
     panelId,
     onSelectTab,
 }: LevainPanelHeaderProps): ReactElement => {
-    const listedName = INSTRUMENTS.find((instrument) => instrument.id === instrumentId)?.name;
-    const name = listedName ?? NAMES_WITHOUT_RECORDINGS[instrumentId] ?? instrumentId;
+    const name = levainInstrumentName(instrumentId);
     const choose = (instrument: LevainInstrument | undefined): void => {
         if (instrument) {
             void loadInstrument(deviceId, instrument.id, instrument.name);

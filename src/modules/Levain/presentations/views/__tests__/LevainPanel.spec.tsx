@@ -2,12 +2,15 @@ import { render, screen, within, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { createDefaultPatch, type ArticulationType } from '../../../models/LevainPatch';
+import { setCurrentArticulation, updateMicPosition } from '../../../stores/levainStore';
 import { sendMicParamToEngine } from '../../../useCases/levainParamBridge/sendMicParamToEngine';
 import { setLevainParamWithAudio } from '../../../useCases/levainParamBridge/setLevainParamWithAudio';
 import { setMacroWithAudio } from '../../../useCases/levainParamBridge/setMacroWithAudio';
 import { loadInstrument } from '../../../useCases/loadPreset';
 import { selectLevainArticulation } from '../../../useCases/selectLevainArticulation';
 import { LevainPanel } from '../LevainPanel';
+
+import type { LevainBankSummary } from '../../../models/LevainBankSummary';
 
 // Mutable state the mocked store returns, keyed by deviceId. Tests tweak it
 // before rendering. LevainPanel reads an instances map keyed by deviceId.
@@ -80,8 +83,21 @@ function baseState(): PanelState {
         peakR: 0,
         currentArticulationDisplay: 'Long',
         loadedMicPositions: null,
+        loadedBank: null,
     };
 }
+
+/** Three recordings of violin-1: two loudness layers of Long and one Pizzicato. */
+const VIOLIN_BANK: LevainBankSummary = {
+    instrumentId: 'violin-1',
+    recordings: [
+        { articulationId: 0, rootNote: 60, loKey: 60, hiKey: 61, loVel: 0, hiVel: 63, take: 0 },
+        { articulationId: 0, rootNote: 60, loKey: 60, hiKey: 61, loVel: 64, hiVel: 127, take: 0 },
+        { articulationId: 10, rootNote: 60, loKey: 60, hiKey: 61, loVel: 0, hiVel: 127, take: 0 },
+    ],
+};
+
+const VIOLIN_HALL_NAME = '3 recordings of Solo Violin by key, articulation and dynamic layer';
 
 vi.mock('#/infra/store/useStore', () => ({
     useStore: vi.fn(() => ({ 'test-device': panelState, 'other-device': panelState })),
@@ -399,7 +415,7 @@ describe('LevainPanel', () => {
         rerender(<LevainPanel deviceId="test-device" />);
 
         const playing = screen.getByRole('tabpanel', { name: 'Playing' });
-        expect(within(playing).getByRole('status', { name: 'Samples' })).toHaveTextContent('Samples: Error');
+        expect(within(playing).getByRole('status', { name: 'Samples' })).toHaveTextContent('Samples failed');
         expect(within(playing).getByRole('status', { name: 'Engine ready' })).toHaveTextContent('Ready');
         expect(within(playing).getByText('Failed to fetch manifest')).toBeVisible();
     });
@@ -422,11 +438,11 @@ describe('LevainPanel', () => {
 
         panelState = { ...panelState, sampleLoadProgress: 0.27, loadedMicPositions: null };
         rerender(<LevainPanel deviceId="test-device" />);
-        expect(screen.getByRole('status', { name: 'Samples' })).toHaveTextContent('Samples: 27%');
+        expect(screen.getByRole('status', { name: 'Samples' })).toHaveTextContent('Samples 27%');
 
         panelState = { ...panelState, sampleLoadError: 'Failed to fetch manifest', sampleLoadProgress: null };
         rerender(<LevainPanel deviceId="test-device" />);
-        expect(screen.getByRole('status', { name: 'Samples' })).toHaveTextContent('Samples: Error');
+        expect(screen.getByRole('status', { name: 'Samples' })).toHaveTextContent('Samples failed');
         expect(within(stage).getByText('Failed to fetch manifest')).toBeVisible();
 
         panelState = {
@@ -439,13 +455,75 @@ describe('LevainPanel', () => {
         rerender(<LevainPanel deviceId="test-device" />);
         expect(slot).toHaveTextContent('Cellos');
         expect(screen.getByTestId('articulation-list')).toHaveAttribute('data-current', 'staccato');
-        expect(screen.getByRole('status', { name: 'Samples' })).toHaveTextContent('Samples: Ready');
+        expect(screen.getByRole('status', { name: 'Samples' })).toHaveTextContent('Samples ready');
         expect(screen.queryByText('Failed to fetch manifest')).not.toBeInTheDocument();
         expect(screen.getByRole('group', { name: 'Instrument' })).toBe(slot);
         expect(screen.getByRole('tabpanel', { name: 'Stage' })).toBe(stage);
         expect(screen.getByRole('searchbox', { name: 'Search Levain instruments' })).toBe(search);
         expect(screen.getByRole('button', { name: 'Instruments' })).toBe(instruments);
         expect(screen.getByRole('slider', { name: 'Dynamics' })).toBe(dynamics);
+    });
+
+    it('pictures the loaded bank as a hall on Stage and not on Playing', () => {
+        panelState = { ...baseState(), loadedBank: VIOLIN_BANK };
+        render(<LevainPanel deviceId="test-device" />);
+        const stage = screen.getByRole('tabpanel', { name: 'Stage' });
+        expect(within(stage).getByRole('img', { name: VIOLIN_HALL_NAME })).toBeInTheDocument();
+
+        openTab('Playing');
+
+        expect(screen.queryByRole('img', { name: VIOLIN_HALL_NAME })).not.toBeInTheDocument();
+    });
+
+    it('chooses the articulation of a clicked hall block and writes nothing else', () => {
+        panelState = { ...baseState(), loadedBank: VIOLIN_BANK };
+        render(<LevainPanel deviceId="test-device" />);
+        const hall = screen.getByRole('img', { name: VIOLIN_HALL_NAME });
+
+        fireEvent.click(within(hall).getByText('Pizzicato'));
+
+        expect(vi.mocked(selectLevainArticulation).mock.calls).toEqual([['test-device', 'pizzicato']]);
+        for (const write of [
+            setCurrentArticulation,
+            setLevainParamWithAudio,
+            setMacroWithAudio,
+            sendMicParamToEngine,
+            updateMicPosition,
+            loadInstrument,
+        ]) {
+            expect(write).not.toHaveBeenCalled();
+        }
+    });
+
+    it.each(['Stage', 'Playing'] as const)('prints a load error once on %s', (tab) => {
+        panelState = { ...baseState(), loadedBank: VIOLIN_BANK, sampleLoadError: 'Failed to fetch manifest' };
+        render(<LevainPanel deviceId="test-device" />);
+        openTab(tab);
+
+        expect(screen.getAllByText('Failed to fetch manifest')).toHaveLength(1);
+    });
+
+    it.each(['Stage', 'Playing'] as const)('announces the samples and the engine on %s', (tab) => {
+        panelState = { ...baseState(), engineReady: false };
+        const { rerender } = render(<LevainPanel deviceId="test-device" />);
+        openTab(tab);
+        const panel = screen.getByRole('tabpanel', { name: tab });
+
+        const samples = within(panel).getByRole('status', { name: 'Samples' });
+        expect(samples).toHaveAttribute('aria-live', 'polite');
+        expect(samples).toHaveTextContent('No bank');
+        const loading = within(panel).getByRole('status', { name: 'Engine loading' });
+        expect(loading).toHaveAttribute('aria-live', 'polite');
+        expect(loading).toHaveTextContent('Engine loading');
+        expect(loading).not.toHaveClass('sr-only');
+
+        panelState = { ...panelState, engineReady: true };
+        rerender(<LevainPanel deviceId="test-device" />);
+
+        const ready = within(panel).getByRole('status', { name: 'Engine ready' });
+        expect(ready).toHaveAttribute('aria-live', 'polite');
+        expect(ready).toHaveTextContent('Ready');
+        expect(ready).toHaveClass('sr-only');
     });
 
     describe('Mics shows only the microphone positions the loaded bank carries', () => {

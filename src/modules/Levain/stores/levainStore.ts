@@ -49,7 +49,7 @@ export type LevainState = {
      * The recordings the panel pictures: those of the bank loading now, once its manifest is read, otherwise
      * those of the bank the engine last committed. Null when neither is known.
      */
-    loadedBank?: LevainBankSummary | null;
+    loadedBank: LevainBankSummary | null;
 };
 
 export const defaultLevainState: LevainState = {
@@ -209,7 +209,7 @@ export function setLoadedMicPositions(deviceId: string, positions: readonly (Mic
 export function setLoadedBank(deviceId: string, loadedBank: LevainBankSummary | null): void {
     const instances = levainStore.value ?? {};
     const state = instances[deviceId];
-    if (!state || (state.loadedBank ?? null) === loadedBank) {
+    if (!state || state.loadedBank === loadedBank) {
         return;
     }
     levainStore.set({ ...instances, [deviceId]: { ...state, loadedBank } });
