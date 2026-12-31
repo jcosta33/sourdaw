@@ -113,6 +113,15 @@ describe('SignalPath', () => {
         }
     });
 
+    it('keeps focus on a lane whose name Mid/side changes', () => {
+        const { rerender } = render(<SignalPath {...props()} />);
+        station('Band 1').focus();
+
+        rerender(<SignalPath {...props({ routing: 'mid-side' })} />);
+
+        expect(station('Band 1, mid')).toHaveFocus();
+    });
+
     it('takes the colour from a muted band and says it is muted', () => {
         const bands = sixBands();
         bands[2] = band({ mute: true });
