@@ -101,8 +101,47 @@ function bandSeconds(band: DecayScreenBand, levelDb: number): number {
     return band.secondsToDrop ? secondsAtLevel(band.secondsToDrop, levelDb) : Number.POSITIVE_INFINITY;
 }
 
-/** The measured time to a level, straight between neighbouring bands on the log frequency axis. */
+type CurvePoint = { position: number; seconds: number };
+
+/** The run from one band to the next on the log frequency axis. */
+type Segment = { width: number; secant: number };
+
+/** Null where either end has no time. */
+function segmentBetween(lower: CurvePoint | undefined, upper: CurvePoint): Segment | null {
+    if (!lower) {
+        return null;
+    }
+    const width = upper.position - lower.position;
+    const secant = (upper.seconds - lower.seconds) / width;
+    return Number.isFinite(secant) ? { width, secant } : null;
+}
+
+/** Level where the values turn or hold, and never steep enough to carry the curve past a neighbour. */
+function sharedSlope(first: Segment, second: Segment): number {
+    const mean = (first.secant * second.width + second.secant * first.width) / (first.width + second.width);
+    const steepest = Math.min(Math.abs(first.secant), Math.abs(second.secant), Math.abs(mean) / 2);
+    return (Math.sign(first.secant) + Math.sign(second.secant)) * steepest;
+}
+
+/** The slope at one end of a segment: `beyond` adjoins that end, `opposite` the other. */
+function endSlope(segment: Segment, beyond: Segment | null | undefined, opposite: Segment | null | undefined): number {
+    if (beyond) {
+        return sharedSlope(beyond, segment);
+    }
+    if (opposite) {
+        return (3 * segment.secant - sharedSlope(segment, opposite)) / 2;
+    }
+    return segment.secant;
+}
+
+/** The measured time to a level, a monotone cubic through the bands on the log frequency axis. */
 export function measuredCurve(bands: readonly DecayScreenBand[], levelDb: number): DecayCurve {
+    const points = bands.map((band) => ({
+        position: Math.log(band.frequencyHz),
+        seconds: bandSeconds(band, levelDb),
+    }));
+    const segments = points.slice(1).map((upper, index) => segmentBetween(points[index], upper));
+
     return (hz) => {
         const above = bands.findIndex((band) => band.frequencyHz >= hz);
         const upper = bands[above];
@@ -115,11 +154,21 @@ export function measuredCurve(bands: readonly DecayScreenBand[], levelDb: number
             return to;
         }
         const share = Math.log(hz / lower.frequencyHz) / Math.log(upper.frequencyHz / lower.frequencyHz);
-        const from = bandSeconds(lower, levelDb);
         if (share === 1) {
             return to;
         }
-        return Number.isFinite(from + to) ? from + (to - from) * share : Number.POSITIVE_INFINITY;
+        const segment = segments[above - 1];
+        if (!segment) {
+            return Number.POSITIVE_INFINITY;
+        }
+        const before = segments[above - 2];
+        const after = segments[above];
+        const fromSlope = endSlope(segment, before, after);
+        const toSlope = endSlope(segment, after, before);
+        const from = bandSeconds(lower, levelDb);
+        const rise = (to - from) * share * share * (3 - 2 * share);
+        const bend = segment.width * share * (1 - share) * (fromSlope * (1 - share) - toSlope * share);
+        return from + rise + bend;
     };
 }
 
