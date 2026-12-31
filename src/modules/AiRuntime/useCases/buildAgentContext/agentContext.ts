@@ -15,8 +15,8 @@ import {
     type LlmActionCapabilityData,
     type LlmActionMessageProfile,
 } from '../../transformers/llmActionMessages';
-
 import { type readExplainVcaAssignments } from '../readExplainVcaAssignments';
+
 import { buildAgentContextBriefFunctions } from './briefIntent';
 import { buildAgentContextCapabilityFunctions } from './capabilities';
 import {
