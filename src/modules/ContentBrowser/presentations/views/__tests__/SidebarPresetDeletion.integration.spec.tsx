@@ -407,6 +407,77 @@ describe('saved presets in the Instruments tab', () => {
         expect(arrangementMocks.compileLoadPresetActions).not.toHaveBeenCalled();
     });
 
+    it.each([
+        {
+            route: 'a right click on the star, Delete and Cancel',
+            focused: 'Add Warm Keys to favorites',
+            openAndClose: async () => {
+                rightClick(screen.getByRole('button', { name: 'Add Warm Keys to favorites' }));
+                clickMenuEntry('Delete');
+                await clickInDeleteQuestion('Warm Keys', 'Cancel');
+            },
+        },
+        {
+            route: 'a right click on Preview, Delete and confirm',
+            focused: 'Cold Keys',
+            openAndClose: async () => {
+                rightClick(screen.getByRole('button', { name: 'Preview Warm Keys' }));
+                clickMenuEntry('Delete');
+                await clickInDeleteQuestion('Warm Keys', 'Delete');
+            },
+        },
+        {
+            route: 'a left click on Preview, the Delete key and Cancel',
+            focused: 'Preview Warm Keys',
+            openAndClose: async () => {
+                const preview = screen.getByRole('button', { name: 'Preview Warm Keys' });
+                leftClick(preview);
+                fireEvent.keyDown(preview, { key: 'Delete' });
+                await clickInDeleteQuestion('Warm Keys', 'Cancel');
+            },
+        },
+        {
+            route: 'a left click on Preview, Shift+F10 and Escape',
+            focused: 'Preview Warm Keys',
+            openAndClose: async () => {
+                const preview = screen.getByRole('button', { name: 'Preview Warm Keys' });
+                leftClick(preview);
+                fireEvent.keyDown(preview, { key: 'F10', shiftKey: true });
+                screen.getByRole('menu', { name: 'Warm Keys actions' });
+                pressEscape();
+            },
+        },
+    ])('keeps Space on the transport after $route', async ({ focused, openAndClose }) => {
+        savePreset('Warm Keys');
+        savePreset('Cold Keys');
+        renderBrowser();
+        openMyPresets();
+
+        await openAndClose();
+        const landed = screen.getByRole('button', { name: focused });
+        await waitFor(() => expect(landed).toHaveFocus());
+        pressSpace(landed);
+
+        expect(commandMocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith({ type: 'togglePlayback' });
+        expect(arrangementMocks.compileLoadPresetActions).not.toHaveBeenCalled();
+    });
+
+    it('lets Space press a Preview button reached by keyboard after Delete and Cancel', async () => {
+        const presetId = savePreset('Warm Keys');
+        renderBrowser();
+        openMyPresets();
+        const preview = screen.getByRole('button', { name: 'Preview Warm Keys' });
+        act(() => preview.focus());
+
+        fireEvent.keyDown(preview, { key: 'Delete' });
+        await answerDeleteQuestion('Warm Keys', 'Cancel');
+        await waitFor(() => expect(preview).toHaveFocus());
+        pressSpace(preview);
+
+        expect(previewMocks.play).toHaveBeenCalledExactlyOnceWith(presetId, { kind: 'preset', presetId });
+        expect(commandMocks.executeUserAppAction).not.toHaveBeenCalled();
+    });
+
     it('does what the row controls do from the menu and hands focus back to the row', () => {
         const presetId = savePreset('Warm Keys');
         renderBrowser();

@@ -19,18 +19,30 @@ type PresetRowsView = {
     actions: InstrumentPresetActions;
 };
 
-/** What a menu was opened from. `button` is a pressed preview or favorite button; when null the row takes focus. */
-type MenuOpener = { button: HTMLButtonElement | null; control: PresetControl };
+/**
+ * What a menu or a delete question was reached from. `button` is a pressed preview or favorite button; when null the
+ * row takes focus.
+ */
+type PresetOpener = { button: HTMLButtonElement | null; control: PresetControl };
 
-const ROW_OPENER: MenuOpener = { button: null, control: 'row' };
+const ROW_OPENER: PresetOpener = { button: null, control: 'row' };
 
-function findPressedOpener(target: EventTarget): MenuOpener {
+function findPressedOpener(target: EventTarget): PresetOpener {
     const button = target instanceof Element ? target.closest('button') : null;
     const control = button?.closest('[data-preset-control]')?.getAttribute('data-preset-control');
     return control === 'preview' || control === 'favorite' ? { button, control } : ROW_OPENER;
 }
 
-type SavedPresetMenuState = { preset: SoundPreset; x: number; y: number; control: PresetControl };
+// The opener takes focus first, so whatever opens over it hands focus back to it on closing.
+function focusOpener(presetId: string, { button }: PresetOpener): void {
+    if (button) {
+        button.focus();
+        return;
+    }
+    focusPresetRow(presetId);
+}
+
+type SavedPresetMenuState = PresetOpener & { preset: SoundPreset; x: number; y: number };
 
 type SavedPresetMenuProps = {
     id: string;
@@ -103,19 +115,14 @@ export function InstrumentPresetRows({ presets, view, hideCategory }: Instrument
     const [menu, setMenu] = useState<SavedPresetMenuState | null>(null);
     const menuId = useId();
 
-    // The opener takes focus first, so whatever opens over it hands focus back to it on closing.
-    const openMenu = (preset: SoundPreset, x: number, y: number, { button, control }: MenuOpener): void => {
-        if (button) {
-            button.focus();
-        } else {
-            focusPresetRow(preset.id);
-        }
-        setMenu({ preset, x, y, control });
+    const openMenu = (preset: SoundPreset, x: number, y: number, opener: PresetOpener): void => {
+        focusOpener(preset.id, opener);
+        setMenu({ preset, x, y, ...opener });
     };
-    const askToDelete = (preset: SoundPreset): void => {
+    const askToDelete = (preset: SoundPreset, opener: PresetOpener): void => {
         const index = presets.indexOf(preset);
         const neighbour = presets[index + 1] ?? presets[index - 1];
-        focusPresetRow(preset.id);
+        focusOpener(preset.id, opener);
         actions.requestPresetDeletion(preset, neighbour?.id ?? null);
     };
     const handleRowKey = (event: KeyboardEvent<HTMLElement>, preset: SoundPreset): void => {
@@ -124,7 +131,7 @@ export function InstrumentPresetRows({ presets, view, hideCategory }: Instrument
             event.preventDefault();
             event.stopPropagation();
             if (!preset.isFactory && isPlainFirstPress(event)) {
-                askToDelete(preset);
+                askToDelete(preset, findPressedOpener(event.target));
             }
             return;
         }
@@ -133,7 +140,7 @@ export function InstrumentPresetRows({ presets, view, hideCategory }: Instrument
             // Stops the browser raising its own `contextmenu` event for the same press.
             event.preventDefault();
             const row = event.currentTarget.getBoundingClientRect();
-            openMenu(preset, row.left, row.bottom, ROW_OPENER);
+            openMenu(preset, row.left, row.bottom, findPressedOpener(event.target));
         }
     };
 
@@ -164,7 +171,7 @@ export function InstrumentPresetRows({ presets, view, hideCategory }: Instrument
                     id={menuId}
                     menu={menu}
                     view={view}
-                    onDelete={askToDelete}
+                    onDelete={(preset) => askToDelete(preset, menu)}
                     onClose={() => setMenu(null)}
                 />
             ) : null}
