@@ -26,7 +26,7 @@ export const TIMELINE_TEST_TOKENS = {
     '--color-state-selection': '#6090c0',
     '--color-accent-lavender': '#a898c4',
     '--color-accent-cyan': '#80b8c4',
-    '--color-state-play': '#50b878',
+    '--color-timeline-comp': '#50b878',
     '--color-playhead': '#f8e0b0',
     '--color-playhead-glow': 'rgba(224, 160, 88, 0.45)',
     '--color-clip-name': '#f4e8d8',

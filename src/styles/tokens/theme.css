@@ -78,6 +78,7 @@
     --color-timeline-grid-beat: rgba(255, 240, 218, 0.035);
     --color-timeline-row-line: rgba(255, 240, 218, 0.045);
     --color-timeline-lane: var(--color-bg-well);
+    --color-timeline-comp: var(--color-state-play);
     --color-timeline-folder-row: var(--color-bg-tray);
     --color-timeline-folder-lane: #080807;
     /* Timeline header: the slot its rows sit in, the track list band, and the well round the arrangement. */

@@ -186,6 +186,7 @@
     --color-timeline-row-line: rgba(61, 50, 42, 0.12);
     /* The lanes stay paper toned: clip bodies are mixed to stand off them. */
     --color-timeline-lane: #ded8cf;
+    --color-timeline-comp: #1b6339;
     --color-timeline-folder-row: #e3ddd4;
     --color-timeline-folder-lane: #e3ddd4;
     --color-clip-body-top-ground: #f5f1eb;
@@ -283,7 +284,7 @@
     /* The global scrollbar thumb: the light theme's grey, just over 3:1 against the hardest surface (deep). */
     --color-scrollbar-thumb: #6a6259;
     --slider-line-edge: 0px;
-    --color-slider-slot: #a59d94;
+    --color-slider-slot: #a69e95;
     --color-slider-line: var(--color-choice-edge);
     --color-control-fill-patina: #085457;
     --color-control-fill-peach: #642d08;

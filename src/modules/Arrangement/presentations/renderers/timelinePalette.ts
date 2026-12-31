@@ -79,7 +79,7 @@ const TOKEN_PROPERTIES = {
     selection: '--color-state-selection',
     ghost: '--color-accent-lavender',
     linked: '--color-accent-cyan',
-    comp: '--color-state-play',
+    comp: '--color-timeline-comp',
 } as const;
 
 type TokenName = keyof typeof TOKEN_PROPERTIES;
