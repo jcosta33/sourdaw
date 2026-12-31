@@ -25,10 +25,7 @@ type DropdownMenuSegmentRowProps<Value extends string> = ClosedProps<{
     value: Value;
     onChange: (value: Value) => void;
     /** For a menu that has to stop the pointer from moving the focus. */
-    itemPointerProps?: Pick<
-        ComponentPropsWithoutRef<typeof DropdownMenuRadioItem>,
-        'onPointerMove' | 'onPointerLeave'
-    >;
+    itemPointerProps?: Pick<ComponentPropsWithoutRef<typeof DropdownMenuRadioItem>, 'onPointerMove' | 'onPointerLeave'>;
 }>;
 
 const FIT_CLASS_NAMES = SEGMENT_FIT_CLASS_NAMES.content;
@@ -72,9 +69,7 @@ export const DropdownMenuSegmentRow = <Value extends string>({
 
     return (
         <Row justify="between" gap={2} className="min-h-[26px] pl-[26px] pr-2">
-            <span id={labelId} className="truncate text-xs text-text-primary">
-                {label}
-            </span>
+            <span id={labelId} className="truncate text-xs text-text-primary">{label}</span>
             <DropdownMenuRadioGroup
                 aria-labelledby={labelId}
                 value={value}

@@ -110,6 +110,22 @@ describe('DropdownMenuSegmentRow', () => {
         expect(onChange).not.toHaveBeenCalled();
     });
 
+    const chords = ['ArrowUp', 'ArrowDown', 'Home', 'End', 'w'].flatMap((key) =>
+        ['metaKey', 'ctrlKey', 'altKey'].map((modifier) => ({ key, modifier }))
+    );
+
+    it.each(chords)('leaves $key with $modifier to the app', async ({ key, modifier }) => {
+        render(<Harness />);
+        part('Narrow').focus();
+
+        const unclaimed = fireEvent.keyDown(part('Narrow'), { key, [modifier]: true });
+        // The menu moves focus on a timer, so one queued after the key shows that no move was.
+        await new Promise((resolve) => setTimeout(resolve));
+
+        expect(unclaimed).toBe(true);
+        expect(part('Narrow')).toHaveFocus();
+    });
+
     it('leaves the focus where it is when its pointer props hold it', () => {
         const hold = (event: { preventDefault: () => void }): void => event.preventDefault();
         render(<Harness itemPointerProps={{ onPointerMove: hold, onPointerLeave: hold }} />);
