@@ -196,6 +196,18 @@ describe('Crust Routing view', () => {
         expect(choice('Dither mode', name)).toHaveAttribute('title', 'The same noise as TPDF at the chosen bit depth');
     });
 
+    it('says the pictures leave Saturation out only while Saturation is on', () => {
+        const fact = 'These pictures leave Saturation out.';
+        const { rerenderPatch } = renderRouting({ satEnabled: false });
+        expect(screen.queryByRole('button', { name: 'About these pictures' })).not.toBeInTheDocument();
+        expect(screen.queryByText(fact)).not.toBeInTheDocument();
+
+        rerenderPatch({ satEnabled: true });
+
+        expect(screen.getByRole('button', { name: 'About these pictures' })).toBeInTheDocument();
+        expect(screen.getByText(fact)).toBeInTheDocument();
+    });
+
     it('moves the hit without writing to the device', () => {
         const { setParam } = renderRouting();
         const frequency = screen.getByRole('slider', { name: 'Frequency of the hit' });

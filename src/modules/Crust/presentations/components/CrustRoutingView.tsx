@@ -1,5 +1,6 @@
 import { type ReactElement, useDeferredValue } from 'react';
 
+import { DawInfoTip } from '#/components/daw/DawInfoTip';
 import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { DeviceControlReason } from '#/components/daw/DeviceControlReason';
 import { Button } from '#/components/ui/button';
@@ -201,7 +202,12 @@ const BandsSection = ({
                     />
                 </div>
             </div>
-            <p className="text-[11px] leading-7 text-text-tertiary">After one 100 ms hit, 6 dB over the ceiling</p>
+            <div className="flex items-center gap-1.5">
+                <p className="text-[11px] leading-7 text-text-tertiary">After one 100 ms hit, 6 dB over the ceiling</p>
+                {patch.satEnabled ? (
+                    <DawInfoTip about="these pictures">These pictures leave Saturation out.</DawInfoTip>
+                ) : null}
+            </div>
         </div>
         <CrustLandScreen
             run={runs.chosen.run}
