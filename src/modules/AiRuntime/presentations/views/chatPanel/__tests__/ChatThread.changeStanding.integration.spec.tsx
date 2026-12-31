@@ -221,6 +221,22 @@ describe('chat change line after the change is applied', () => {
         expect(screen.queryByText(/Executed:/)).not.toBeInTheDocument();
     });
 
+    it('keeps the report off an undone request one of whose commands changed nothing', async () => {
+        await applyInChat([
+            { type: 'muteTrack', payload: { trackId: 'track-drums', muted: true, expectedMuted: true } },
+            turnDownKeys,
+        ]);
+        render(<ThreadHarness />);
+        expect(screen.queryByText(/Executed:/)).not.toBeInTheDocument();
+
+        await act(async () => {
+            await undo();
+        });
+
+        expect(screen.getByRole('group', { name: 'Change undone' })).toBeInTheDocument();
+        expect(screen.queryByText(/Executed:/)).not.toBeInTheDocument();
+    });
+
     it('says Undone for a change undone and dropped while no thread was on screen', async () => {
         await applyInChat([turnDownKeys]);
         await act(async () => {

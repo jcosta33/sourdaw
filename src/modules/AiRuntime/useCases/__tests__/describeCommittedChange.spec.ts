@@ -143,8 +143,60 @@ describe('describeCommittedChange', () => {
         });
     });
 
+    const send = { trackId: 'track-keys', busId: 'bus-verb' };
+    const sendTracks = [
+        { id: 'track-keys', name: 'Keys' },
+        { id: 'bus-verb', name: 'Reverb' },
+    ];
+
+    it.each<[string, AppAction, string]>([
+        [
+            'a tap point moved before the fader',
+            {
+                type: 'setSend',
+                payload: { ...send, level: 0.5, preFader: false, expectedLevel: 0.5, expectedPreFader: true },
+            },
+            '−6.0 dB, pre-fader',
+        ],
+        [
+            'a tap point moved after the fader',
+            {
+                type: 'setSend',
+                payload: { ...send, level: 0.5, preFader: true, expectedLevel: 0.5, expectedPreFader: false },
+            },
+            '−6.0 dB, post-fader',
+        ],
+        [
+            'an added pre-fader send',
+            { type: 'removeSend', payload: { ...send, expectedLevel: 0.5, expectedPreFader: true } },
+            '−6.0 dB, pre-fader',
+        ],
+    ])('states the level and tap point of %s', (_change, inverseAction, detail) => {
+        const entry = historyEntry('Send change', { type: 'setSend', payload: send }, inverseAction);
+
+        expect(describeCommittedChange(entry, sendTracks)).toEqual({
+            name: 'Keys',
+            lead: 'Send to Reverb',
+            detail,
+            statesValue: true,
+        });
+    });
+
+    it('names the bus of a removed send', () => {
+        const entry = historyEntry(
+            'Remove send',
+            { type: 'removeSend', payload: send },
+            { type: 'addSend', payload: { ...send, level: 0.5, preFader: false } }
+        );
+
+        expect(describeCommittedChange(entry, sendTracks)).toEqual({
+            name: 'Keys',
+            detail: 'Remove send to Reverb',
+            statesValue: false,
+        });
+    });
+
     it('states the level a send change left, naming its bus', () => {
-        const send = { trackId: 'track-keys', busId: 'bus-verb' };
         const entry = historyEntry(
             'Set send level',
             { type: 'setSend', payload: { ...send, level: 0.5 } },
@@ -153,12 +205,8 @@ describe('describeCommittedChange', () => {
                 payload: { ...send, level: 0.8, preFader: false, expectedLevel: 0.5, expectedPreFader: false },
             }
         );
-        const tracks = [
-            { id: 'track-keys', name: 'Keys' },
-            { id: 'bus-verb', name: 'Reverb' },
-        ];
 
-        expect(describeCommittedChange(entry, tracks)).toEqual({
+        expect(describeCommittedChange(entry, sendTracks)).toEqual({
             name: 'Keys',
             lead: 'Send to Reverb',
             detail: '−6.0 dB',

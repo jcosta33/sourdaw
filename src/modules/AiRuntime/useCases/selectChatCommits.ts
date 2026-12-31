@@ -118,8 +118,8 @@ function readCommit(commit: Commit, input: SelectChatCommitsInput): ChatCommit |
 
     const undoneEntries = readUndoneEntries(commit.standing, groupId, input);
     if (undoneEntries !== undefined) {
-        // The run's record outlasts the AI history, which a direct commit takes its commands from.
-        const commandCount = commandIds?.length ?? commit.commands.length;
+        // A direct commit takes its commands from the AI history, which can be cleared.
+        const commandCount = commit.commands.length || undoneEntries.length;
         return { state: 'undone', entries: undoneEntries, commandCount };
     }
     if (commit.standing === 'unknown') {

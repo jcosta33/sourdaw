@@ -69,32 +69,44 @@ function formatVolume(gain: number): string {
     return `Volume ${formatLevel(gain)}`;
 }
 
-/**
- * The level a send change left, read from what its undo expects to find. A change that also set the tap
- * point states none, as a level cannot say that.
- */
-function readSendLevel({ inverseAction }: ActionEntry): { busId: string; level: number } | null {
-    if (inverseAction?.type === 'removeSend') {
-        const { busId, expectedLevel, expectedPreFader } = inverseAction.payload;
-        return expectedPreFader === false && expectedLevel !== undefined ? { busId, level: expectedLevel } : null;
+/** A tap point goes unsaid only where the send sits after the fader, as it did before the change. */
+function readTapWords(isPreFader: boolean, wasPreFader: boolean): string {
+    if (isPreFader) {
+        return ', pre-fader';
     }
-    if (inverseAction?.type !== 'setSend') {
+    return wasPreFader ? ', post-fader' : '';
+}
+
+/** The value of a send the change left in place, read from what its undo expects to find. */
+function readLeftSend({ inverseAction }: ActionEntry): { busId: string; value: string } | null {
+    if (inverseAction?.type !== 'setSend' && inverseAction?.type !== 'removeSend') {
         return null;
     }
-    const { busId, level, preFader, expectedLevel, expectedPreFader } = inverseAction.payload;
-    if (expectedLevel === undefined || expectedLevel === level || expectedPreFader !== preFader) {
+    const { busId, expectedLevel, expectedPreFader } = inverseAction.payload;
+    if (expectedLevel === undefined || expectedPreFader === undefined) {
         return null;
     }
-    return { busId, level: expectedLevel };
+    const wasPreFader = inverseAction.type === 'setSend' && inverseAction.payload.preFader === true;
+    return { busId, value: `${formatLevel(expectedLevel)}${readTapWords(expectedPreFader, wasPreFader)}` };
 }
 
 function readSendValue(entry: ActionEntry, tracks: NamedTracks): Pick<ChangeText, 'lead' | 'detail'> | null {
-    const send = readSendLevel(entry);
+    const send = readLeftSend(entry);
     const bus = tracks.find((track) => track.id === send?.busId);
     if (send === null || bus === undefined) {
         return null;
     }
-    return { lead: `Send to ${bus.name}`, detail: formatLevel(send.level) };
+    return { lead: `Send to ${bus.name}`, detail: send.value };
+}
+
+/** A removed send leaves no value to state, so its words name the bus it went to. */
+function readRemovedSend({ inverseAction }: ActionEntry, tracks: NamedTracks): string | null {
+    if (inverseAction?.type !== 'addSend') {
+        return null;
+    }
+    const { busId } = inverseAction.payload;
+    const bus = tracks.find((track) => track.id === busId);
+    return bus === undefined ? null : `Remove send to ${bus.name}`;
 }
 
 /** The value a mixer change left on the track itself. A level or pan is read from what its undo expects to find. */
@@ -121,7 +133,7 @@ function readMixerValue(entry: ActionEntry, tracks: NamedTracks): Pick<ChangeTex
 
 /** Whether the change left a value, whatever the song still holds to name it by. */
 function leavesValue(entry: ActionEntry): boolean {
-    return readTrackValue(entry) !== null || readSendLevel(entry) !== null;
+    return readTrackValue(entry) !== null || readLeftSend(entry) !== null;
 }
 
 function readTrackName(action: AppAction, tracks: NamedTracks): string | null {
@@ -152,6 +164,7 @@ export function describeCommittedChange(entry: HistoryEntry, tracks: NamedTracks
     if (value !== null) {
         return { name, ...value, statesValue: true };
     }
-    const words = name === null || namesTrack(label, name) ? described : { name, detail: label, statesValue: false };
+    const change = readRemovedSend(entry, tracks) ?? label;
+    const words = name === null || namesTrack(label, name) ? described : { name, detail: change, statesValue: false };
     return leavesValue(entry) ? { ...words, unnamed: true } : words;
 }
