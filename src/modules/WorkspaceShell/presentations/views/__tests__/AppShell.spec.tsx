@@ -834,14 +834,14 @@ describe('AppShell', () => {
         expect(plates).not.toContainElement(screen.getByTestId('preferences-dialog'));
     });
 
-    it('paints the status footer as the shell’s closing plate from the shared sheet', () => {
+    it('keeps the status footer flat, so the shell’s plates close above it without a footer plate', () => {
         render(<AppShell>Content</AppShell>);
 
         const plates = screen.getByTestId('app-shell-plates');
         const footer = screen.getByRole('contentinfo', { name: 'Application status' });
 
         expect(plates.lastElementChild).toBe(footer);
-        expect(footer).toHaveClass('daw-panel-surface', 'rounded-lg');
+        expect(footer).not.toHaveClass('daw-panel-surface', 'rounded-lg');
     });
 
     it('lays the collaboration panel over the middle row, below the header, taking no place in it', async () => {

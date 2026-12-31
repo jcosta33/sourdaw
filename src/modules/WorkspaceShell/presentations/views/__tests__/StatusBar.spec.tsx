@@ -282,10 +282,10 @@ describe('StatusBar', () => {
             renderWithTooltip(<StatusBar />);
 
             const footer = statusFooter();
-            expect(footer).toHaveClass('min-h-5', 'leading-5');
+            expect(footer).toHaveClass('min-h-5', 'leading-4');
             expect(footer).not.toHaveClass('daw-panel-surface', 'rounded-lg');
             expect(footer).not.toHaveClass('h-5');
-            expect(footer.firstElementChild).toHaveClass('min-h-5');
+            expect(footer.firstElementChild).toHaveClass('min-h-5', '*:my-0.5');
         });
 
         it('draws no compact mode and lets only latency and rate leave', () => {
@@ -319,9 +319,9 @@ describe('StatusBar', () => {
             renderWithTooltip(<StatusBar />);
 
             const footer = screen.getByRole('contentinfo', { name: 'Application status' });
-            expect(footer).toHaveClass('min-h-5', 'leading-5');
+            expect(footer).toHaveClass('min-h-5', 'leading-4');
             expect(footer).not.toHaveClass('h-5');
-            expect(footer.firstElementChild).toHaveClass('flex-wrap', 'min-h-5', 'gap-x-[18px]');
+            expect(footer.firstElementChild).toHaveClass('flex-wrap', 'min-h-5', '*:my-0.5', 'gap-x-[18px]');
             expect(footer.firstElementChild).not.toHaveClass('h-full');
 
             for (const key of [screen.getByRole('button', { name: 'Audio starting' }), collaborationKey()]) {
