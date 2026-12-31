@@ -30,6 +30,27 @@ export type TempoMapRowClockWitness = {
     readonly direction: 'apply' | 'restore';
 };
 
+export function getTempoMapInitialAddAnchor(plan: TempoMapRowPlan): TempoMapRow | null {
+    const [anchor, target] = plan.after;
+    const collision = plan.collision;
+    if (
+        plan.operation !== 'add' ||
+        !collision ||
+        collision.targetId !== null ||
+        plan.before.length > 0 ||
+        plan.after.length !== 2 ||
+        !anchor ||
+        !target ||
+        anchor.beat !== 0 ||
+        anchor.curve !== 'instant' ||
+        target.beat <= 0 ||
+        target.beat !== collision.beat
+    ) {
+        return null;
+    }
+    return anchor;
+}
+
 /** Identify an owned clock observation, without changing rows or hiding peers.
  * The row writer independently authenticates FROM and EPS collisions. */
 export function observeTempoMapRowPlan(
@@ -48,6 +69,7 @@ export function observeTempoMapRowPlan(
     const matches = (side: 'before' | 'after'): boolean => {
         const expected = plan[side];
         return (
+            (getTempoMapInitialAddAnchor(plan) === null || changes.length === expected.length) &&
             changes.filter((row) => ownedIds.has(row.id)).length === expected.length &&
             expected.every((row) =>
                 valuesEqual(
@@ -215,7 +237,7 @@ function coherentOperation(plan: TempoMapRowPlan): boolean {
         return plan.before.length === 1 && plan.after.length === 0;
     }
     if (plan.operation === 'add' && plan.collision?.targetId === null) {
-        return plan.before.length === 0 && plan.after.length === 1;
+        return plan.before.length === 0 && (plan.after.length === 1 || getTempoMapInitialAddAnchor(plan) !== null);
     }
     if (!before || !after || plan.before.length !== 1 || plan.after.length !== 1) {
         return false;
