@@ -5,13 +5,16 @@ import { findWithheldDeviceType } from '#/infra/release/deviceReleaseAdmission';
 import { compileLoadPresetActions, deleteUserPreset, saveCurrentAsPreset } from '#/modules/Arrangement/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { compileToasterTrackStackActions } from '#/modules/Toaster/useCases';
+import { confirmUser } from '#/utils/Notification/confirmUser';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { type SoundPresetView as SoundPreset, type SoundPresetCategory } from '../../../../models/SoundPresetViewTypes';
 import { executePresetLoad } from '../../../../useCases/executePresetLoad';
+import { type PreviewHandle } from '../../../hooks/usePreviewAudio';
 import { type SidebarPanelActions } from '../SidebarTypes';
 
 import { type PremiumInstrumentId } from './catalog';
+import { useFocusAfterPresetDeletion } from './presetRowFocus';
 
 export type SelectedInstrumentTrack = {
     id: string;
@@ -24,7 +27,8 @@ export type InstrumentPresetActions = {
     handlePresetClick: (preset: SoundPreset) => void;
     savePreset: (name: string, category: SoundPresetCategory) => boolean;
     saveForm: SavePresetFormControls;
-    deleteUserPreset: (presetId: string) => void;
+    /** Asks first; `neighbourId` is the row that takes focus once the preset is gone. */
+    requestPresetDeletion: (preset: SoundPreset, neighbourId: string | null) => void;
     addBlankMidiTrack: () => void;
     addPremiumInstrument: Record<PremiumInstrumentId, () => void>;
     userPresetsVersion: number;
@@ -186,20 +190,37 @@ type UseInstrumentPresetActionsInput = {
     selectedTrackId: string | null;
     selectedTrack: SelectedInstrumentTrack | null;
     panelActions?: SidebarPanelActions;
+    preview: PreviewHandle;
 };
 
 export function useInstrumentPresetActions({
     selectedTrackId,
     selectedTrack,
     panelActions,
+    preview,
 }: UseInstrumentPresetActionsInput): InstrumentPresetActions {
     const [userPresetsVersion, setUserPresetsVersion] = useState(0);
     const bumpUserPresetsVersion = (): void => {
         setUserPresetsVersion((value) => value + 1);
     };
-    const deletePreset = (presetId: string): void => {
-        deleteUserPreset(presetId);
+    const focusAfterDeletion = useFocusAfterPresetDeletion();
+    const requestPresetDeletion = async (preset: SoundPreset, neighbourId: string | null): Promise<void> => {
+        const confirmed = await confirmUser({
+            title: `Delete "${preset.name}"?`,
+            message: 'The saved preset is removed from My Presets. This cannot be undone.',
+            confirmLabel: 'Delete',
+            variant: 'danger',
+        });
+        if (!confirmed) {
+            return;
+        }
+        // The row's Stop control goes with the row, so its sound has to end here.
+        if (preview.playingId === preset.id) {
+            preview.stop();
+        }
+        deleteUserPreset(preset.id);
         bumpUserPresetsVersion();
+        focusAfterDeletion(neighbourId);
     };
     const savePreset = (name: string, category: SoundPresetCategory): boolean => {
         const saved = saveCurrentTrackAsPreset({ selectedTrack, name, category });
@@ -217,7 +238,9 @@ export function useInstrumentPresetActions({
         },
         savePreset,
         saveForm,
-        deleteUserPreset: deletePreset,
+        requestPresetDeletion: (preset, neighbourId) => {
+            void requestPresetDeletion(preset, neighbourId);
+        },
         addBlankMidiTrack,
         addPremiumInstrument,
         userPresetsVersion,

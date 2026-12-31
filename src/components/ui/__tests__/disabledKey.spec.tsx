@@ -1,5 +1,7 @@
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { type FormEvent } from 'react';
+
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 
 import { DevicePresetSlot } from '#/components/daw/DevicePresetSlot';
 import { utilityBody } from '#/styles/testing/controlSurfaces';
@@ -287,6 +289,101 @@ describe('a disabled key', () => {
         expect(forcedColour(screen.getByRole('button', { name: 'Before' }))).toBe('CanvasText');
         expect(forcedColour(screen.getByRole('button', { name: 'Mono' }))).toBe('GrayText');
         expect(forcedColour(screen.getByTestId('idle-icon'))).toBe('GrayText');
+    });
+});
+
+describe('an unavailable key', () => {
+    it('stays in the Tab order and takes no click', () => {
+        const onClick = vi.fn();
+        render(
+            <Button type="button" unavailable onClick={onClick}>
+                Export
+            </Button>
+        );
+
+        const button = screen.getByRole('button', { name: 'Export' });
+        button.focus();
+        fireEvent.click(button);
+
+        expect(button).toHaveFocus();
+        expect(button).toHaveAttribute('aria-disabled', 'true');
+        expect(button).not.toHaveAttribute('disabled');
+        expect(onClick).not.toHaveBeenCalled();
+    });
+
+    it('does not submit its form, which it does once it can be used', () => {
+        const onSubmit = vi.fn((event: FormEvent) => event.preventDefault());
+        const form = (unavailable: boolean) => (
+            <form onSubmit={onSubmit}>
+                <Button type="submit" unavailable={unavailable}>
+                    Export
+                </Button>
+            </form>
+        );
+        const { rerender } = render(form(true));
+
+        fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+        expect(onSubmit).not.toHaveBeenCalled();
+
+        rerender(form(false));
+        fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+        expect(onSubmit).toHaveBeenCalledOnce();
+    });
+
+    it('takes its click and claims nothing while it can be used', () => {
+        const onClick = vi.fn();
+        render(
+            <Button type="button" unavailable={false} onClick={onClick}>
+                Export
+            </Button>
+        );
+
+        const button = screen.getByRole('button', { name: 'Export' });
+        fireEvent.click(button);
+
+        expect(button).not.toHaveAttribute('aria-disabled');
+        expect(quietDeclarations(button).has('color')).toBe(false);
+        expect(onClick).toHaveBeenCalledOnce();
+    });
+
+    it('keeps a thin foot under forced colours, so that pressing it does not look like an answer', () => {
+        render(
+            <Button type="button" unavailable>
+                Export
+            </Button>
+        );
+
+        const button = screen.getByRole('button', { name: 'Export' });
+        const forced = quietRules.filter(
+            (rule) =>
+                rule.conditional.includes('@media (forced-colors: active)') &&
+                !rule.selector.includes('::') &&
+                button.matches(rule.selector)
+        );
+        const feet = forced
+            .flatMap((rule) => rule.declarations)
+            .filter(({ property }) => property === 'border-bottom-width');
+        expect(feet.map(({ value }) => value)).toEqual(['1px']);
+    });
+
+    it('is drawn as a disabled key is: quiet, and flat on its sheet', () => {
+        render(
+            <>
+                <Button type="button" unavailable>
+                    Export
+                </Button>
+                <Button type="button" disabled>
+                    Delete
+                </Button>
+            </>
+        );
+
+        const unavailable = quietDeclarations(screen.getByRole('button', { name: 'Export' }));
+        const disabled = quietDeclarations(screen.getByRole('button', { name: 'Delete' }));
+        for (const property of ['color', '--tw-shadow', 'background-color']) {
+            expect(unavailable.get(property)).toBeDefined();
+            expect(unavailable.get(property)).toBe(disabled.get(property));
+        }
     });
 });
 

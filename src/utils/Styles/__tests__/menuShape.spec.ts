@@ -3,6 +3,7 @@ import { describe, it, expect } from 'vitest';
 import {
     MENU_CONTROL_ROW_CLASS_NAME,
     MENU_ENTRY_CLASS_NAME,
+    MENU_ENTRY_TONE_CLASS_NAME,
     MENU_MARGIN_SLOT_CLASS_NAME,
     MENU_PANEL_CLASS_NAME,
     MENU_SEPARATOR_CLASS_NAME,
@@ -39,6 +40,15 @@ describe('menuShape', () => {
                 'focus-visible:outline-solid',
             ])
         );
+    });
+
+    it('rests an entry in the secondary colour and raises it to the primary one on hover, focus and open', () => {
+        expect(MENU_ENTRY_TONE_CLASS_NAME.split(' ')).toEqual([
+            'text-text-secondary',
+            'hover:text-text-primary',
+            'focus-visible:text-text-primary',
+            'data-[state=open]:text-text-primary',
+        ]);
     });
 
     it('places the tick or icon slot in the left margin, centred on both axes, 12px square', () => {

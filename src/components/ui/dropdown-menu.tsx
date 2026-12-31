@@ -14,6 +14,7 @@ import { Row } from '#/components/layout';
 import { cn } from '#/utils/Styles/cn';
 import {
     MENU_ENTRY_CLASS_NAME,
+    MENU_ENTRY_TONE_CLASS_NAME,
     MENU_MARGIN_SLOT_CLASS_NAME,
     MENU_PANEL_CLASS_NAME,
     MENU_SEPARATOR_CLASS_NAME,
@@ -53,7 +54,10 @@ function DropdownMenuSubTrigger({ className, children, ref, ...props }: Dropdown
         <DropdownMenuPrimitive.SubTrigger
             ref={ref}
             className={cn(
-                'flex cursor-default select-none items-center gap-2 text-text-primary outline-none transition-[background,color,box-shadow] focus:bg-accent data-[state=open]:bg-accent [&_svg]:pointer-events-none',
+                'flex cursor-default select-none items-center gap-2 outline-none transition-[background,color,box-shadow] [&_svg]:pointer-events-none',
+                MENU_ENTRY_TONE_CLASS_NAME,
+                'focus:bg-accent focus:text-text-primary data-[state=open]:bg-accent',
+                'data-[disabled]:pointer-events-none',
                 // Icons take the margin slot. The chevron is the last child and stays at the right edge.
                 '[&>svg:not(:last-child)]:absolute [&>svg:not(:last-child)]:left-[7px] [&>svg:not(:last-child)]:top-1/2 [&>svg:not(:last-child)]:size-3 [&>svg:not(:last-child)]:-translate-y-1/2 [&>svg:not(:last-child)]:shrink-0',
                 'data-[disabled]:text-label-unavailable',
@@ -119,7 +123,8 @@ function DropdownMenuItem({ className, ref, ...props }: DropdownMenuItemProps) {
         <DropdownMenuPrimitive.Item
             ref={ref}
             className={cn(
-                'flex cursor-default select-none items-center text-text-primary outline-none transition-[background,color,box-shadow]',
+                'flex cursor-default select-none items-center outline-none transition-[background,color,box-shadow]',
+                MENU_ENTRY_TONE_CLASS_NAME,
                 'focus:bg-accent focus:text-text-primary data-[disabled]:pointer-events-none data-[disabled]:text-label-unavailable',
                 // Icons take the margin slot, so they never push the label.
                 '[&>svg]:absolute [&>svg]:left-[7px] [&>svg]:top-1/2 [&>svg]:size-3 [&>svg]:-translate-y-1/2 [&>svg]:shrink-0',
@@ -136,16 +141,18 @@ type DropdownMenuCheckboxItemProps = ComponentPropsWithoutRef<typeof DropdownMen
     ref?: Ref<ElementRef<typeof DropdownMenuPrimitive.CheckboxItem>>;
 };
 
-function DropdownMenuCheckboxItem({ className, children, ref, ...props }: DropdownMenuCheckboxItemProps) {
+function DropdownMenuCheckboxItem({ className, children, checked, ref, ...props }: DropdownMenuCheckboxItemProps) {
     return (
         <DropdownMenuPrimitive.CheckboxItem
             ref={ref}
             className={cn(
-                'flex cursor-default select-none items-center text-text-primary outline-none transition-[background,color]',
+                'flex cursor-default select-none items-center outline-none transition-[background,color]',
+                checked === true ? 'text-text-primary' : MENU_ENTRY_TONE_CLASS_NAME,
                 'focus:bg-accent focus:text-text-primary data-[disabled]:pointer-events-none data-[disabled]:text-label-unavailable',
                 MENU_ENTRY_CLASS_NAME,
                 className
             )}
+            checked={checked}
             {...props}
         >
             <Row as="span" justify="center" className={MENU_MARGIN_SLOT_CLASS_NAME}>
@@ -171,11 +178,11 @@ function DropdownMenuRadioItem({ className, children, ref, ...props }: DropdownM
         <DropdownMenuPrimitive.RadioItem
             ref={ref}
             className={cn(
-                'flex cursor-default select-none items-center text-text-primary outline-none transition-[background,color]',
+                'flex cursor-default select-none items-center outline-none transition-[background,color]',
                 'focus:bg-accent focus:text-text-primary data-[disabled]:pointer-events-none',
                 chosen
-                    ? 'daw-quiet-chosen data-[disabled]:text-(--quiet-label)'
-                    : 'data-[disabled]:text-label-unavailable',
+                    ? 'daw-quiet-chosen text-text-primary data-[disabled]:text-(--quiet-label)'
+                    : cn(MENU_ENTRY_TONE_CLASS_NAME, 'data-[disabled]:text-label-unavailable'),
                 MENU_ENTRY_CLASS_NAME,
                 className
             )}

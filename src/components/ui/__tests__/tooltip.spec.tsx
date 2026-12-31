@@ -4,9 +4,13 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { createPortal } from 'react-dom';
 import { describe, it, expect, vi } from 'vitest';
 
+import { NOTICE_LAYER } from '#/infra/dialogService/dialogServiceLayer';
+
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from '../tooltip';
 
 vi.unmock('#/components/ui/tooltip');
+
+const layerOf = (classes: string): number => Number(/(?:^| )z-\[?(\d+)\]?(?: |$)/.exec(classes)?.[1]);
 
 // The primitive's placement does not reach the DOM, so the drawn content carries what it was asked for.
 vi.mock('radix-ui', async (importOriginal) => {
@@ -87,6 +91,21 @@ describe('Tooltip', () => {
         const content = document.querySelector('[data-slot="tooltip-content"]');
         expect(content).not.toHaveClass('text-balance');
         expect(content).toHaveClass('w-fit', 'max-w-60');
+    });
+
+    // The notices stand on the highest layer the app draws.
+    it('paints above the highest layer the app draws', () => {
+        render(
+            <TooltipProvider delayDuration={0}>
+                <Tooltip open>
+                    <TooltipTrigger>Target</TooltipTrigger>
+                    <TooltipContent>Tooltip copy</TooltipContent>
+                </Tooltip>
+            </TooltipProvider>
+        );
+        const content = document.querySelector('[data-slot="tooltip-content"]');
+
+        expect(layerOf(content?.className ?? '')).toBeGreaterThan(layerOf(NOTICE_LAYER));
     });
 
     it.each([
