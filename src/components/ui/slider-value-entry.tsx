@@ -12,12 +12,10 @@ type SliderEntryPlace = {
     max: number;
 };
 
-/** How a press on the slider outside the box ends typing. */
+/** Lets a press outside the box end typing. */
 type SliderEntryHandle = {
-    /** Takes the typed value, as leaving the box does. */
-    take: () => void;
-    /** Drops the typed text and hands focus back, as Escape does. */
-    drop: () => void;
+    /** Ends typing as Enter does, or as Escape does where the text isn't accepted. */
+    end: (ending: { accept: boolean }) => void;
 };
 
 /** How far along the slider the value lies, from 0 to 1, whatever the value or the bounds. */
@@ -41,6 +39,37 @@ function editBoxPlacement({ rowThumbWidth, value, min, max }: SliderEntryPlace):
     }
     const share = shareOfRange({ value, min, max });
     return { className: 'top-1/2 -translate-y-1/2', style: { left: `${share * (rowThumbWidth - BOX_WIDTH)}px` } };
+}
+
+/** Ends the typing of one opening a single time, writing its text only where it is accepted and was changed. */
+function useSingleEnding({
+    opening,
+    text,
+    read,
+    onAccept,
+}: {
+    opening: { text: string };
+    text: string;
+    read: (text: string, openedText: string) => number | null;
+    onAccept: (value: number) => void;
+}) {
+    // Handing focus back blurs the box before it goes, and that blur must not end the same typing again.
+    const endedRef = useRef<{ text: string } | null>(null);
+
+    return ({ accept }: { accept: boolean }): void => {
+        if (endedRef.current === opening) {
+            return;
+        }
+        endedRef.current = opening;
+        // The opened text may be rounded, so left as it is it must not be written back.
+        if (!accept || text === opening.text) {
+            return;
+        }
+        const value = read(text, opening.text);
+        if (value !== null) {
+            onAccept(value);
+        }
+    };
 }
 
 function SliderValueEntry({
@@ -72,36 +101,16 @@ function SliderValueEntry({
     const text = typed.opening === opening ? typed.text : opening.text;
     const editBox = editBoxPlacement(place);
     const inputRef = useRef<HTMLInputElement>(null);
-    // Handing focus back blurs the box before it goes, and that blur must not end the same typing again.
-    const endedRef = useRef<{ text: string } | null>(null);
+    const end = useSingleEnding({ opening, text, read, onAccept });
+    const endAndHandBack = (ending: { accept: boolean }): void => {
+        end(ending);
+        onHandBack();
+    };
+    useImperativeHandle(handleRef, () => ({ end: endAndHandBack }));
 
     useLayoutEffect(() => {
         inputRef.current?.select();
     }, [opening]);
-
-    const end = ({ accept }: { accept: boolean }): void => {
-        if (endedRef.current === opening) {
-            return;
-        }
-        endedRef.current = opening;
-        // The opened text may be rounded, so left as it is it must not be written back.
-        if (!accept || text === opening.text) {
-            return;
-        }
-        const value = read(text, opening.text);
-        if (value !== null) {
-            onAccept(value);
-        }
-    };
-    const take = (): void => {
-        end({ accept: true });
-        onClose();
-    };
-    const drop = (): void => {
-        end({ accept: false });
-        onHandBack();
-    };
-    useImperativeHandle(handleRef, () => ({ take, drop }));
 
     return (
         <input
@@ -125,7 +134,8 @@ function SliderValueEntry({
             onBlur={(focusEvent) => {
                 // A window or tab that loses focus leaves the box as the focused element: typing goes on.
                 if (document.activeElement !== focusEvent.currentTarget) {
-                    take();
+                    end({ accept: true });
+                    onClose();
                 }
             }}
             data-pending-edit=""
@@ -134,11 +144,10 @@ function SliderValueEntry({
                     return;
                 }
                 if (keyEvent.key === 'Enter') {
-                    end({ accept: true });
-                    onHandBack();
+                    endAndHandBack({ accept: true });
                 }
                 if (keyEvent.key === 'Escape') {
-                    drop();
+                    endAndHandBack({ accept: false });
                 }
                 keyEvent.stopPropagation();
             }}

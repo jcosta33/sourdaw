@@ -22,6 +22,14 @@ type BipolarSliderProps = ClosedProps<{
 // Going to a position and back leaves float noise: -6 returns as -5.999999999999993. Adding 0 turns -0 into 0.
 const withoutFloatNoise = (value: number): number => Number(value.toFixed(9)) + 0;
 
+/** The decimal places a step moves in. */
+function decimalsOf(step: number): number {
+    if (step > 0) {
+        return Math.max(0, Math.ceil(-Math.log10(step)));
+    }
+    return 1;
+}
+
 /** The typed-value box of a slider that runs on positions reads and prints the values those positions stand for. */
 function domainTypedText({
     step,
@@ -32,7 +40,7 @@ function domainTypedText({
     toDomain: (position: number) => number;
     toPosition: (value: number) => number;
 }) {
-    const decimals = step > 0 ? Math.max(0, Math.ceil(-Math.log10(step))) : 1;
+    const decimals = decimalsOf(step);
     return {
         print: (position: number): string => String(Number(toDomain(position).toFixed(decimals))),
         read: (text: string): number | null => {
@@ -89,7 +97,7 @@ export const BipolarSlider = ({
         event.preventDefault();
         event.stopPropagation();
         // Text still typed would undo the reset when the box is left.
-        entryRef.current?.drop();
+        entryRef.current?.end({ accept: false });
         onValueChange(defaultValue);
         onValueCommit?.(defaultValue);
     };

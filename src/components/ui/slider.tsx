@@ -3,7 +3,6 @@
 import { type ComponentProps, type PointerEvent, type RefObject, useRef, useState } from 'react';
 
 import { Slider as SliderPrimitive } from 'radix-ui';
-import { flushSync } from 'react-dom';
 
 import { cn } from '#/utils/Styles/cn';
 
@@ -146,24 +145,81 @@ function resetOnThumbPress(event: PointerEvent<HTMLElement>, reset: () => void):
 }
 
 /**
- * A press outside the typed-value box ends typing before it does anything else, and renders the result at once, so
- * that the slider takes the press from the value just typed. A reset drops the text instead.
+ * Ends typing for a press outside the typed-value box, and says whether that is all the press does. A reset drops
+ * the text and goes on to reset; any other primary press takes the typed value and stops there.
  */
-function endTypingForPress(
+function spendsPressOnTyping(
     entry: SliderEntryHandle | null,
     event: PointerEvent<HTMLElement>,
     { resets }: { resets: boolean }
-): void {
+): boolean {
     if (entry === null || event.target instanceof HTMLInputElement) {
-        return;
+        return false;
     }
-    flushSync(() => {
-        if (resets) {
-            entry.drop();
-        } else {
-            entry.take();
-        }
-    });
+    if (resets) {
+        entry.end({ accept: false });
+        return false;
+    }
+    if (event.button !== 0) {
+        return false;
+    }
+    entry.end({ accept: true });
+    event.preventDefault();
+    event.stopPropagation();
+    return true;
+}
+
+type PressCaptureProps = Pick<
+    ComponentProps<typeof SliderPrimitive.Root>,
+    'onPointerDownCapture' | 'onPointerMoveCapture' | 'onPointerUpCapture'
+>;
+
+/** Takes each press before the slider does: a reset of a whole row, or a press that only ends typing. */
+function useSliderPress({
+    look,
+    entryRef,
+    canReset,
+    reset,
+    handlers,
+}: {
+    look: SliderLook;
+    entryRef?: RefObject<SliderEntryHandle | null>;
+    canReset: boolean;
+    reset: () => void;
+    handlers: PressCaptureProps;
+}) {
+    // The one box open on this slider, on whichever thumb.
+    const ownEntryRef = useRef<SliderEntryHandle>(null);
+    const openEntryRef = entryRef ?? ownEntryRef;
+    // A touch stays with the element it began on, so a spent press is kept from the slider until it lifts.
+    const spentPointerRef = useRef<number | null>(null);
+
+    const captureProps: PressCaptureProps = {
+        onPointerDownCapture: (event) => {
+            handlers.onPointerDownCapture?.(event);
+            const takesRowReset = takesRowResetPress(look, event);
+            const resets = canReset && (takesRowReset || pressesThumbToReset(event));
+            const spent = spendsPressOnTyping(openEntryRef.current, event, { resets });
+            spentPointerRef.current = spent ? event.pointerId : null;
+            if (takesRowReset) {
+                reset();
+            }
+        },
+        onPointerMoveCapture: (event) => {
+            handlers.onPointerMoveCapture?.(event);
+            if (spentPointerRef.current === event.pointerId) {
+                event.stopPropagation();
+            }
+        },
+        onPointerUpCapture: (event) => {
+            handlers.onPointerUpCapture?.(event);
+            if (spentPointerRef.current === event.pointerId) {
+                spentPointerRef.current = null;
+                event.stopPropagation();
+            }
+        },
+    };
+    return { entryRef: openEntryRef, captureProps };
 }
 
 type SliderValues = { value?: number[]; defaultValue?: number[]; min: number; max: number };
@@ -242,14 +298,18 @@ function Slider({
         onBlur,
         onKeyDownCapture,
     });
-    // The one box open on this slider, on whichever thumb.
-    const ownEntryRef = useRef<SliderEntryHandle>(null);
-    const openEntryRef = entryRef ?? ownEntryRef;
     const resetToDefault = (): void => {
         if (defaultValue && canEdit) {
             gesture.commitValue(Array.isArray(defaultValue) ? defaultValue : [defaultValue]);
         }
     };
+    const press = useSliderPress({
+        look,
+        entryRef,
+        canReset: canEdit && defaultValue !== undefined,
+        reset: resetToDefault,
+        handlers: props,
+    });
 
     return (
         <SliderPrimitive.Root
@@ -268,17 +328,7 @@ function Slider({
             )}
             {...props}
             {...gesture.rootProps}
-            onPointerDownCapture={(event) => {
-                props.onPointerDownCapture?.(event);
-                const takesRowReset = takesRowResetPress(look, event);
-                const onResetTarget = takesRowReset || pressesThumbToReset(event);
-                endTypingForPress(openEntryRef.current, event, {
-                    resets: onResetTarget && canEdit && defaultValue !== undefined,
-                });
-                if (takesRowReset) {
-                    resetToDefault();
-                }
-            }}
+            {...press.captureProps}
         >
             <SliderRail look={look} off={off} trackClassName={trackClassName} rangeClassName={rangeClassName} />
             {Array.from({ length: _values.length }, (_, thumbIndex) => (
@@ -299,7 +349,7 @@ function Slider({
                     ariaLabelledBy={ariaLabelledBy}
                     typedText={typedText}
                     ariaValueText={ariaValueText}
-                    entryRef={openEntryRef}
+                    entryRef={press.entryRef}
                 />
             ))}
         </SliderPrimitive.Root>

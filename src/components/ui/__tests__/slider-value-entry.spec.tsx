@@ -18,11 +18,16 @@ const HeldSlider = ({
     start = 30,
     writes,
     typedText,
+    defaultValue = [25],
+    onPointerDown,
 }: {
     look: Look;
     start?: number;
     writes: Write[];
     typedText?: ComponentProps<typeof Slider>['typedText'];
+    /** `null` for a slider that nothing resets. */
+    defaultValue?: number[] | null;
+    onPointerDown?: () => void;
 }) => {
     const [value, setValue] = useState([start]);
     return (
@@ -30,7 +35,8 @@ const HeldSlider = ({
             <Slider
                 look={look}
                 value={value}
-                defaultValue={[25]}
+                defaultValue={defaultValue ?? undefined}
+                onPointerDown={onPointerDown}
                 onValueChange={(next) => {
                     writes.push(['change', next]);
                     setValue(next);
@@ -76,6 +82,20 @@ const layOutRow = (): HTMLElement => {
     });
     vi.spyOn(root, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 26));
     return root;
+};
+
+/** The rail, holding its pointer as the element a touch began on does, so that a heard move would drag. */
+const capturedRail = (root: HTMLElement): HTMLElement => {
+    const rail = root.querySelector('[data-slot="slider-track"]');
+    if (!(rail instanceof HTMLElement)) {
+        throw new TypeError('Missing Slider track');
+    }
+    Object.defineProperties(rail, {
+        setPointerCapture: { configurable: true, value: vi.fn() },
+        releasePointerCapture: { configurable: true, value: vi.fn() },
+        hasPointerCapture: { configurable: true, value: () => true },
+    });
+    return rail;
 };
 
 const ONE_EDIT_OF_80: Write[] = [
@@ -206,19 +226,58 @@ describe.each(EVERY_LOOK)('the typed-value box of a %s slider', (look) => {
 });
 
 describe('a press on the slider while its box is open', () => {
-    it.each(EVERY_LOOK)('takes the typed value first on a %s slider, so the pressed value is last', (look) => {
+    it.each(EVERY_LOOK)('only ends typing on the rail of a %s slider, and the next press moves it', (look) => {
         const writes: Write[] = [];
-        render(<HeldSlider look={look} writes={writes} />);
+        const pressed = vi.fn();
+        render(<HeldSlider look={look} writes={writes} onPointerDown={pressed} />);
         const root = layOutRow();
-        // jsdom gives the cap no width, so a fader's travel runs the whole row here.
+        const rail = capturedRail(root);
         typeOver(openBox(), '80');
 
-        // Pressed where the value was before typing: only a slider that already shows 80 moves back.
+        fireEvent.pointerDown(rail, { pointerId: 1, button: 0, clientX: 60, clientY: 2 });
+        fireEvent.pointerMove(rail, { pointerId: 1, clientX: 90, clientY: 2 });
+        fireEvent.pointerUp(rail, { pointerId: 1 });
+
+        expect(writes).toEqual(ONE_EDIT_OF_80);
+        expect(pressed).not.toHaveBeenCalled();
+        expect(screen.queryByRole('textbox')).toBeNull();
+        expect(thumbOf()).toHaveFocus();
+
+        // jsdom gives the cap no width, so a fader's travel runs the whole row here.
         fireEvent.pointerDown(root, { pointerId: 1, button: 0, clientX: 30, clientY: 2 });
         fireEvent.pointerUp(root, { pointerId: 1 });
 
         expect(writes).toEqual([...ONE_EDIT_OF_80, ['change', [30]], ['commit', [30]]]);
+        expect(pressed).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(EVERY_LOOK)('only ends typing on the cap of a %s slider', (look) => {
+        const writes: Write[] = [];
+        const pressed = vi.fn();
+        render(<HeldSlider look={look} writes={writes} onPointerDown={pressed} />);
+        layOutRow();
+        typeOver(openBox(), '80');
+
+        fireEvent.pointerDown(thumbOf(), { pointerId: 1, button: 0, clientX: 60, clientY: 2 });
+        fireEvent.pointerUp(thumbOf(), { pointerId: 1 });
+
+        expect(writes).toEqual(ONE_EDIT_OF_80);
+        expect(pressed).not.toHaveBeenCalled();
+        expect(thumbOf()).toHaveFocus();
+    });
+
+    it.each(EVERY_LOOK)('only ends typing on a modified press of a %s slider with no default', (look) => {
+        const writes: Write[] = [];
+        render(<HeldSlider look={look} writes={writes} defaultValue={null} />);
+        const root = layOutRow();
+        typeOver(openBox(), '80');
+
+        fireEvent.pointerDown(root, { pointerId: 1, button: 0, clientX: 60, clientY: 2, metaKey: true });
+        fireEvent.pointerUp(root, { pointerId: 1 });
+
+        expect(writes).toEqual(ONE_EDIT_OF_80);
         expect(screen.queryByRole('textbox')).toBeNull();
+        expect(thumbOf()).toHaveFocus();
     });
 
     it('drops its text when a bipolar slider resets', () => {
