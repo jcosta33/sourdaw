@@ -386,21 +386,15 @@ describe('Explain reaches the shared answer kernel', () => {
     async function requestVcaGuidance(mode: 'explain' | 'plan', state: 'active' | 'disabled' | 'missing' | 'muted') {
         const vca = createTrack({ id: 'vca-rhythm', name: 'Rhythm VCA', kind: 'vca' });
         const vocal = createTrack({ id: vocalId, name: 'Vocal', kind: 'audio' });
-        trackStore.set({
-            tracks: [
-                { ...vocal, gain: 0.5, vcaGroupId: vca.id },
-                ...(state === 'missing'
-                    ? []
-                    : [{ ...vca, gain: 0.25, disabled: state === 'disabled', muted: state === 'muted' }]),
-            ],
-            selectedTrackId: vocalId,
-            ghostClips: [],
-        });
+        const tracks: ReturnType<typeof createTrack>[] = [{ ...vocal, gain: 0.5, vcaGroupId: vca.id }];
+        if (state !== 'missing') {
+            tracks.push({ ...vca, gain: 0.25, disabled: state === 'disabled', muted: state === 'muted' });
+        }
+        trackStore.set({ tracks, selectedTrackId: vocalId, ghostClips: [] });
         flushAutomergeStorageWrites();
         await selectHostedFixture();
-        script([
-            [{ ...answer, arguments: { answer: 'VCA controls are available in the Mixer and Inspector.', receiptIds: [] } }],
-        ]);
+        const reply = 'VCA controls are available in the Mixer and Inspector.';
+        script([[{ ...answer, arguments: { answer: reply, receiptIds: [] } }]]);
         const verifyProject = observeProject();
         try {
             await sendChatMessage('How do I assign or remove Vocal from its VCA, and how does it affect its fader?', {
@@ -411,7 +405,7 @@ describe('Explain reaches the shared answer kernel', () => {
         }
 
         expect(agentRunStore.value?.runs[0]).toMatchObject({ mode, phase: 'completed' });
-        expect(chatStore.value?.messages.at(-1)?.content).toBe('VCA controls are available in the Mixer and Inspector.');
+        expect(chatStore.value?.messages.at(-1)?.content).toBe(reply);
         expect(boundary.cloud).toHaveBeenCalledTimes(1);
         const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
         const userContext = boundary.cloud.mock.calls[0]?.[1];
