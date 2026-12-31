@@ -43,9 +43,7 @@ async function rootIndex(page: Page): Promise<number> {
     await withPianoRollScaleWindow(page, async (scale) => {
         const roots = scale.getByTestId('toolbar-scale-root').getByRole('radio');
         await expect(roots).toHaveCount(12);
-        index = await roots.evaluateAll((keys) =>
-            keys.findIndex((key) => key.getAttribute('aria-checked') === 'true')
-        );
+        index = await roots.evaluateAll((keys) => keys.findIndex((key) => key.getAttribute('aria-checked') === 'true'));
     });
     return index;
 }

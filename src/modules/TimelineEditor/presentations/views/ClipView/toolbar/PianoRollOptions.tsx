@@ -121,8 +121,7 @@ function SecondLaneChoice({
 
 function NarrowRows(props: PianoRollOptionsProps): ReactElement | null {
     const { slidersInOptions, constrainInOptions, foldInOptions, scaleInOptions, snapInOptions } = props;
-    const takesRowControls =
-        slidersInOptions || constrainInOptions || foldInOptions || scaleInOptions || snapInOptions;
+    const takesRowControls = slidersInOptions || constrainInOptions || foldInOptions || scaleInOptions || snapInOptions;
     if (!takesRowControls) {
         return null;
     }
@@ -177,8 +176,7 @@ function NarrowRows(props: PianoRollOptionsProps): ReactElement | null {
 
 function LaneRows(props: PianoRollOptionsProps): ReactElement {
     const offersSecondLaneChoice =
-        props.showExpressionView &&
-        (props.mpeExpressionLanes.length > 0 || props.activeExpressionLane !== 'velocity');
+        props.showExpressionView && (props.mpeExpressionLanes.length > 0 || props.activeExpressionLane !== 'velocity');
     const secondLaneRef = useRef<HTMLButtonElement | null>(null);
     const chooseSecondLane = (lane: PianoRollSecondLane): void => {
         // With Velocity the only lane left, choosing it removes the choice that holds the focus.

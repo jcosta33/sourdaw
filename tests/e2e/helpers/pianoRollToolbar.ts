@@ -52,12 +52,12 @@ export async function choosePianoRollTool(surface: Surface, name: PianoRollToolN
     await expect(key).toHaveAttribute('aria-checked', 'true');
 }
 
-/** Opens Options, runs `use` on the list, and closes it again. */
-export async function withPianoRollOptions(surface: Surface, use: (options: Locator) => Promise<void>): Promise<void> {
+/** Opens Options, runs `act` on the list, and closes it again. */
+export async function withPianoRollOptions(surface: Surface, act: (options: Locator) => Promise<void>): Promise<void> {
     const options = surface.getByRole('dialog', { name: 'Options', exact: true });
     await surface.getByTestId('toolbar-options').click();
     await expect(options).toBeVisible();
-    await use(options);
+    await act(options);
     await options.press('Escape');
     await expect(options).toHaveCount(0);
 }
@@ -112,35 +112,32 @@ export async function expectPianoRollScaleKey(surface: Surface, key: ScaleKey, o
     await expectPianoRollOption(surface, new RegExp(`^${key}$`), false);
 }
 
-/** Runs `use` with the control in reach: in the row, or in Options opened around it. */
-async function withControl(surface: Surface, control: Locator, use: () => Promise<void>): Promise<void> {
+/** Runs `act` with the control in reach: in the row, or in Options opened around it. */
+async function withControl(surface: Surface, control: Locator, act: () => Promise<void>): Promise<void> {
     if (await isInRow(surface, control)) {
-        await use();
+        await act();
         return;
     }
-    await withPianoRollOptions(surface, use);
+    await withPianoRollOptions(surface, act);
 }
 
 export async function withPianoRollZoomSlider(
     surface: Surface,
     name: ZoomName,
-    use: (slider: Locator) => Promise<void>
+    act: (slider: Locator) => Promise<void>
 ): Promise<void> {
     const slider = surface.getByRole('slider', { name, exact: true });
-    await withControl(surface, slider, () => use(slider));
+    await withControl(surface, slider, () => act(slider));
 }
 
-/** Opens the Scale window, runs `use` on it, and closes it again. */
-export async function withPianoRollScaleWindow(
-    surface: Surface,
-    use: (scale: Locator) => Promise<void>
-): Promise<void> {
+/** Opens the Scale window, runs `act` on it, and closes it again. */
+export async function withPianoRollScaleWindow(surface: Surface, act: (scale: Locator) => Promise<void>): Promise<void> {
     const scale = surface.getByRole('dialog', { name: 'Scale', exact: true });
     const trigger = surface.getByTestId('toolbar-scale');
     await withControl(surface, trigger, async () => {
         await trigger.click();
         await expect(scale).toBeVisible();
-        await use(scale);
+        await act(scale);
         await scale.press('Escape');
         await expect(scale).toHaveCount(0);
     });
