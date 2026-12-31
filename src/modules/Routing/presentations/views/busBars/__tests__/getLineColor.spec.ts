@@ -14,7 +14,7 @@ import {
 import { TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
 import { clampRgba, parseCssColor } from '#/utils/UI/signalInk';
 
-import { getLineColor } from '../getLineColor';
+import { getLineColor, getTintColor } from '../getLineColor';
 
 const LINE_COLOR = /^oklch\(from (.+) clamp\(var\((--[\w-]+)\), l, var\((--[\w-]+)\)\) c h\)$/u;
 const COLOR_MIX = /^color-mix\(in oklab, (.+) (\d+)%, var\((--[\w-]+)\)\)$/u;
@@ -65,7 +65,7 @@ function lineContrast(theme: Theme, color: string): number {
     const floor = readThemeToken(theme, '--color-routing-floor');
     const weight = Number.parseFloat(readThemeToken(theme, '--routing-selected-weight')) / 100;
     const { line } = painted(theme, color);
-    return Math.min(contrastRatio(line, floor), contrastRatio(line, mix(color, floor, weight)));
+    return Math.min(contrastRatio(line, floor), contrastRatio(line, mix(getTintColor(color), floor, weight)));
 }
 
 describe.each(THEMES)('%s routing line colour', (theme) => {
@@ -84,6 +84,33 @@ describe.each(THEMES)('%s routing line colour', (theme) => {
 
             expect(line, color).toBe(mixed);
         }
+    });
+
+    it.each([
+        ['#3366cc40', '#3366cc'],
+        ['#ff000000', '#ff0000'],
+        ['#36c4', '#3366cc'],
+        ['rgba(51, 102, 204, 0.25)', '#3366cc'],
+        ['rgb(51 102 204 / 25%)', '#3366cc'],
+        ['oklch(0 0 0 / 0.5)', '#000000'],
+    ])('draws the see-through %s fully opaque and at 3:1 or better', (color, opaque) => {
+        expect(getTintColor(color)).toBe(opaque);
+        expect(lineContrast(theme, color)).toBeGreaterThanOrEqual(3);
+    });
+
+    it.each([
+        '#12345',
+        '#1234567',
+        '#zzzzzz',
+        'ff0000',
+        'oklch(. 0.1 20)',
+        'oklch(0.5.5 0.1 20)',
+        'oklch(0.5 0.1 20) and more',
+        'rgb(1, 2 3)',
+        'rgb(., 2, 3)',
+    ])('draws the unreadable %s in the neutral colour', (color) => {
+        expect(getLineColor(color)).toBe('var(--color-text-tertiary)');
+        expect(getTintColor(color)).toBe('var(--color-text-tertiary)');
     });
 });
 

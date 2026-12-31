@@ -631,6 +631,7 @@ describe('RoutingMatrix', () => {
     it.each([
         ['an empty colour', ''],
         ['a colour of only spaces', '   '],
+        ['a colour CSS cannot read', '#12345'],
     ])('draws a track, a bus and an open folder with %s in the neutral colour', (_, color) => {
         mockTracks([
             track({ id: 'group', name: 'Group', kind: 'folder', color }),
