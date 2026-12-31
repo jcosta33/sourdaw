@@ -1,4 +1,4 @@
-import { type KeyboardEvent } from 'react';
+import { type KeyboardEvent, type SyntheticEvent } from 'react';
 
 export type StripMenuAnchor = { x: number; y: number; keyboardOpen: boolean };
 
@@ -7,6 +7,34 @@ export const MENU_ITEM_SELECTOR = '[role^="menuitem"]';
 
 export function isContextMenuKey(event: KeyboardEvent): boolean {
     return event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey);
+}
+
+/** Keeps a request for a context menu from the strip around a control, which would open its own. */
+export function containContextMenuRequest(event: SyntheticEvent): void {
+    event.preventDefault();
+    event.stopPropagation();
+}
+
+export function containContextMenuKey(event: KeyboardEvent): void {
+    if (isContextMenuKey(event)) {
+        containContextMenuRequest(event);
+    }
+}
+
+/** Delete or Backspace with no modifier, the keys that remove what holds the focus. */
+export function isRemoveKey(event: KeyboardEvent): boolean {
+    const isDeletion = event.key === 'Delete' || event.key === 'Backspace';
+    return isDeletion && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+}
+
+/**
+ * Keeps the remove keys from the app, whose own Delete takes the selected clips. The default action
+ * stays, so a text field still edits with them.
+ */
+export function containRemoveKey(event: KeyboardEvent): void {
+    if (isRemoveKey(event)) {
+        event.stopPropagation();
+    }
 }
 
 /** Where the strip menu opens for a key pressed on the strip itself; `null` for any other key or target. */

@@ -135,8 +135,15 @@ const redoStep = async (): Promise<void> => {
     });
 };
 
-// Lane geometry: 131px tall, so a pointer at clientY writes the value 129 - clientY.
-const yForValue = (value: number): number => 129 - value;
+// Lane geometry: 144px tall with 17px free on top, so a pointer at clientY writes the value 144 - clientY.
+const yForValue = (value: number): number => 144 - value;
+/** Where the ramp handle of a note without the property sits: no bend for pitch bend, else 0. */
+const unsetY = (property: Property): number => {
+    if (property === 'pitchBend') {
+        return yForValue((PITCH_BEND_CENTER / HIGH_RESOLUTION_MAX) * MAX_MIDI_DATA_7BIT);
+    }
+    return yForValue(0);
+};
 /** Middle of the bar of a note starting on `beat`, at 40px per beat. */
 const xForBeat = (beat: number): number => beat * 40 + 10;
 
@@ -233,7 +240,7 @@ describe('note expression lane undo', () => {
         clearUndoHistory();
         takeLaneStore.set({ lanes: [] });
         toolbarPropsRef.current = null;
-        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 131));
+        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 144));
         vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(300);
     });
 
@@ -302,7 +309,7 @@ describe('note expression lane undo', () => {
             if (!leftHandle) {
                 throw new Error('Expected the left ramp handle');
             }
-            fireEvent.pointerDown(leftHandle, { pointerId: 1, clientX: xForBeat(0), clientY: yForValue(100) });
+            fireEvent.pointerDown(leftHandle, { pointerId: 1, clientX: xForBeat(0), clientY: unsetY(property) });
             fireEvent.pointerMove(leftHandle, { pointerId: 1, clientX: xForBeat(0), clientY: yForValue(100) });
             release(leftHandle);
             const ramped = storedNotes();
@@ -468,7 +475,7 @@ describe('note expression lane undo with a note partly covered by a take', () =>
         clearUndoHistory();
         takeLaneStore.set({ lanes: [] });
         toolbarPropsRef.current = null;
-        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 131));
+        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 144));
         vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(300);
     });
 
@@ -631,7 +638,7 @@ describe('note expression lane undo with a note partly covered by a take', () =>
 
                 const lane = mountPianoRollLane(property, new Set([tailView.id, otherView.id]));
                 const rightHandle = rampHandle(lane, 'right');
-                fireEvent.pointerDown(rightHandle, { pointerId: 1, clientX: xForBeat(6), clientY: yForValue(100) });
+                fireEvent.pointerDown(rightHandle, { pointerId: 1, clientX: xForBeat(6), clientY: unsetY(property) });
                 fireEvent.pointerMove(rightHandle, { pointerId: 1, clientX: xForBeat(6), clientY: yForValue(100) });
                 release(rightHandle);
                 expect(storedNote('covered')[property]).toBe(
@@ -642,7 +649,7 @@ describe('note expression lane undo with a note partly covered by a take', () =>
 
                 expect(storedNotes()).toStrictEqual(before);
 
-                fireEvent.pointerDown(rightHandle, { pointerId: 2, clientX: xForBeat(6), clientY: yForValue(100) });
+                fireEvent.pointerDown(rightHandle, { pointerId: 2, clientX: xForBeat(6), clientY: unsetY(property) });
                 fireEvent.pointerMove(rightHandle, { pointerId: 2, clientX: xForBeat(6), clientY: yForValue(100) });
                 expect(storedNote('covered')[property]).toBe(
                     expectedStoredFromLane(property, expectedLaneValueFor(property))
@@ -670,7 +677,7 @@ describe('note expression lane undo with a note partly covered by a take', () =>
 
                 const lane = mountPianoRollLane(property, new Set([tailSegment.id, otherView.id]));
                 const rightHandle = rampHandle(lane, 'right');
-                fireEvent.pointerDown(rightHandle, { pointerId: 1, clientX: xForBeat(6), clientY: yForValue(100) });
+                fireEvent.pointerDown(rightHandle, { pointerId: 1, clientX: xForBeat(6), clientY: unsetY(property) });
                 fireEvent.pointerMove(rightHandle, { pointerId: 1, clientX: xForBeat(6), clientY: yForValue(100) });
                 release(rightHandle);
                 expect(storedNote('covered')[property]).toBe(
@@ -681,7 +688,7 @@ describe('note expression lane undo with a note partly covered by a take', () =>
 
                 expect(storedNotes()).toStrictEqual(before);
 
-                fireEvent.pointerDown(rightHandle, { pointerId: 2, clientX: xForBeat(6), clientY: yForValue(100) });
+                fireEvent.pointerDown(rightHandle, { pointerId: 2, clientX: xForBeat(6), clientY: unsetY(property) });
                 fireEvent.pointerMove(rightHandle, { pointerId: 2, clientX: xForBeat(6), clientY: yForValue(100) });
                 fireEvent.keyDown(window, { key: 'Escape' });
 

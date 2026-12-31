@@ -52,7 +52,7 @@ function oklabToRgba({ lightness, a, b }: Oklab, alpha: number): Rgba {
     ];
 }
 
-function rgbaToOklab([red, green, blue]: Rgba): Oklab {
+export function rgbaToOklab([red, green, blue]: Rgba): Oklab {
     const r = decodeChannel(red);
     const g = decodeChannel(green);
     const b = decodeChannel(blue);

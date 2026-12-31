@@ -22,7 +22,7 @@ describe('DawEyebrowLabel', () => {
 
     it('should merge custom className with eyebrow styles', () => {
         const { container } = render(<DawEyebrowLabel className="extra">A</DawEyebrowLabel>);
-        expect(container.firstChild).toHaveClass('extra', 'font-medium', 'text-text-tertiary');
+        expect(container.firstChild).toHaveClass('extra', 'text-text-tertiary');
     });
 
     it('should forward native span attributes', () => {

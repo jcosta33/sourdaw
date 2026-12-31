@@ -72,7 +72,7 @@ async function exportWav(page: Page, path: string, sampleRate: 48_000 | 44_100):
         const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
         await expect(dialog).toBeVisible();
         await expect(dialog.getByTestId('export-format-wav')).toBeChecked();
-        await expect(dialog.getByRole('checkbox', { name: 'MP3 Lossy crust', exact: true })).not.toBeChecked();
+        await expect(dialog.getByRole('checkbox', { name: 'MP3', exact: true })).not.toBeChecked();
         await expect(dialog.getByRole('checkbox', { name: /FLAC/i })).not.toBeChecked();
         await expect(dialog.getByRole('checkbox', { name: /Ogg Vorbis/i })).not.toBeChecked();
         await expect(dialog.getByRole('checkbox', { name: /Opus/i })).not.toBeChecked();
