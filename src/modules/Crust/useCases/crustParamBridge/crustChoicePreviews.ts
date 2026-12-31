@@ -8,11 +8,22 @@ import { type CrustPatch } from '../../models/CrustPatch';
 import { ALGORITHM_INDEX, paramBatcher } from './helpers';
 
 export const CRUST_SWITCH_FIELDS = [
-    'attackAuto', 'releaseAuto', 'truePeak', 'satEnabled', 'deltaListen', 'unityGain', 'scHpfEnabled',
+    'attackAuto',
+    'releaseAuto',
+    'truePeak',
+    'satEnabled',
+    'deltaListen',
+    'unityGain',
+    'scHpfEnabled',
 ] as const satisfies readonly (keyof CrustPatch)[];
 
 export const CRUST_CHOICE_FIELDS = [
-    'style', 'algorithm', 'satAlgorithm', 'multiBand', 'stereoMode', 'dither',
+    'style',
+    'algorithm',
+    'satAlgorithm',
+    'multiBand',
+    'stereoMode',
+    'dither',
 ] as const satisfies readonly (keyof CrustPatch)[];
 
 export function isCrustProjectedChoice(key: keyof CrustPatch): boolean {
