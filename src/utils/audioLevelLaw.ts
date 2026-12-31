@@ -655,6 +655,17 @@ export function fromStereoPan(nodePan: number): number {
  */
 export const METER_FLOOR_DB = -60;
 
+/**
+ * A measured level as a meter's figure, without its unit: `-∞` at or below {@link METER_FLOOR_DB}, and
+ * `+∞` for the infinite sample of a blown-up signal.
+ */
+export function formatMeterDb(db: number): string {
+    if (db === Number.POSITIVE_INFINITY) {
+        return '+∞';
+    }
+    return formatDecibels(db <= METER_FLOOR_DB ? Number.NEGATIVE_INFINITY : db);
+}
+
 /** A level meter's colour turns from safe to hot above this level. */
 export const METER_HOT_DB = -12;
 

@@ -19,7 +19,7 @@ import { promptUser } from '#/utils/Notification/promptUser';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 import { withMinusSign } from '#/utils/withMinusSign';
 
-import { GAIN_ENTRY_RANGE, isUnchangedEntry, parseMasterGainEntry } from './parseMasterGainEntry';
+import { GAIN_ENTRY_PROMPT, GAIN_ENTRY_RANGE, isUnchangedEntry, parseMasterGainEntry } from './parseMasterGainEntry';
 
 type MasterGainControlProps = {
     value: number;
@@ -206,6 +206,8 @@ function useMasterGainActions(
         onChange(gain, isTransient);
     };
     const enterValue = async (): Promise<void> => {
+        // The prompt hands focus back to whatever holds it as it opens, and the menu's entry goes with the menu.
+        controlRef.current?.querySelector<HTMLElement>('[role="slider"]')?.focus();
         invalidatePrompt();
         onInvalidatePendingValue();
         const request = latestPrompt.current;
@@ -213,10 +215,10 @@ function useMasterGainActions(
         const initialValue = withMinusSign(`${formatGainDb(value)} dB`);
         closeMenu();
         const input = await promptUser({
-            title: 'Enter Master Gain',
-            message: `Enter master gain ${GAIN_ENTRY_RANGE}; −∞ for silence.`,
+            title: 'Enter master gain',
+            message: GAIN_ENTRY_PROMPT,
             initialValue,
-            confirmLabel: 'Set Gain',
+            confirmLabel: 'Set gain',
         });
         if (!mounted.current || request !== latestPrompt.current || !authority.isCurrent()) {
             return;

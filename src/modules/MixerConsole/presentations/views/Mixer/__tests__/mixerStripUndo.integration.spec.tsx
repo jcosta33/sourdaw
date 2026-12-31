@@ -932,9 +932,12 @@ describe('mixer strip writes reach the project through the recorded path', () =>
             expect(vi.mocked(confirmUser)).toHaveBeenCalled();
         });
         expect(vi.mocked(confirmUser).mock.calls[0]![0]).toEqual({
-            title: 'Delete "Lead Vocal"?',
-            message: 'The track, its clips and its devices are removed. Undo restores them.',
-            confirmLabel: 'Delete',
+            title: 'Delete “Lead Vocal”?',
+            fate: {
+                removes: { what: 'The track', detail: 'and what is on it: 1 clip and 1 device' },
+                undo: 'Brings it all back, until you leave this arrangement, branch or project',
+            },
+            confirmLabel: 'Delete track',
             variant: 'danger',
         });
     });

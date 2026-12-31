@@ -18,7 +18,7 @@ import { withMinusSign } from '#/utils/withMinusSign';
 
 import { type Track } from '../../../../models/TrackViewTypes';
 import { type ChannelStripActions } from '../../../hooks/useChannelStripActions';
-import { GAIN_ENTRY_RANGE, isUnchangedEntry, parseMasterGainEntry } from '../parseMasterGainEntry';
+import { GAIN_ENTRY_PROMPT, isUnchangedEntry, parseMasterGainEntry } from '../parseMasterGainEntry';
 
 import { focusFirstMenuItem, isContextMenuKey } from './menuKeyboard';
 
@@ -78,9 +78,9 @@ const VALUE_MENU_SPECS: Record<ValueMenuKind, ValueMenuSpec> = {
         parseEntry: parseMasterGainEntry,
         isInRange: (value) => value >= 0 && value <= FADER_MAX_GAIN,
         prompt: {
-            title: 'Enter Track Gain',
-            message: `Enter track gain ${GAIN_ENTRY_RANGE}; −∞ for silence.`,
-            confirmLabel: 'Set Gain',
+            title: 'Enter track gain',
+            message: GAIN_ENTRY_PROMPT,
+            confirmLabel: 'Set gain',
         },
         entryErrorMessage: 'Enter a valid track gain in dB, or −∞ for silence.',
         copyErrorMessage: 'Could not copy track gain to the clipboard.',
@@ -95,9 +95,9 @@ const VALUE_MENU_SPECS: Record<ValueMenuKind, ValueMenuSpec> = {
         parseEntry: parsePanEntry,
         isInRange: (value) => value >= -50 && value <= 50,
         prompt: {
-            title: 'Enter Track Pan',
-            message: 'Enter track pan from -50 (hard left) to 50 (hard right), with 0 at center.',
-            confirmLabel: 'Set Pan',
+            title: 'Enter track pan',
+            message: 'From -50 (hard left) to 50 (hard right), with 0 at center.',
+            confirmLabel: 'Set pan',
         },
         entryErrorMessage: 'Enter a finite track pan value from -50 to 50.',
         copyErrorMessage: 'Could not copy track pan to the clipboard.',
@@ -241,6 +241,8 @@ function resetValueMenu(context: ValueMenuContext): void {
 }
 
 async function enterValueMenu(context: ValueMenuContext): Promise<void> {
+    // The prompt hands focus back to whatever holds it as it opens, and the menu's entry goes with the menu.
+    getSlider(context.controlRef)?.focus();
     const receipt = captureValueMenuReceipt(context);
     if (!receipt) {
         return;
