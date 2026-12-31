@@ -61,7 +61,10 @@ export const MixAnalysisPanel = (): ReactElement | null => {
     };
 
     return (
-        <DawUtilityPanel className="fixed right-4 bottom-16 z-50 flex max-h-[70vh] w-80 flex-col animate-in slide-in-from-right-5">
+        <DawUtilityPanel
+            className="fixed right-4 bottom-16 z-50 flex max-h-[70vh] w-80 flex-col animate-in slide-in-from-right-5"
+            data-bottom-right-window=""
+        >
             <DawHeaderBand
                 className="rounded-t-lg px-3 py-2"
                 startSlot={<Activity className="size-3.5 text-[var(--color-state-success)]" />}
