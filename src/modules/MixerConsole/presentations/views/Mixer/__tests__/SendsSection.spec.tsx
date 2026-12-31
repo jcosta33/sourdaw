@@ -1,9 +1,8 @@
 import { act, render, screen, fireEvent, type RenderResult } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-import { expectedLatchKey, latchKeyPaint } from '#/helpers/__tests__/latchKeyPaint';
 import { trackStore } from '#/modules/Arrangement/stores';
-import { levelToSendPosition, sendPositionToLevel } from '#/utils/audioLevelLaw';
+import { dbToGain, levelToSendPosition, sendPositionToLevel } from '#/utils/audioLevelLaw';
 
 import { SendsSection } from '../SendsSection';
 
@@ -83,6 +82,33 @@ const renderInProject = (track: Track): RenderResult => {
     return render(<SendsSection track={track} />);
 };
 
+const sendSlider = (busName: string): HTMLElement => screen.getByRole('slider', { name: `Send to ${busName}` });
+
+const typeLevel = async (busName: string, text: string): Promise<void> => {
+    fireEvent.doubleClick(sendSlider(busName));
+    const box = screen.getByRole('textbox');
+    fireEvent.change(box, { target: { value: text } });
+    await act(async () => {
+        fireEvent.keyDown(box, { key: 'Enter' });
+    });
+};
+
+/** jsdom lays nothing out, so the send's bar gets a 100px box and a pointer capture it can hold. */
+const layOutSendBar = (busName: string): HTMLElement => {
+    const root = sendSlider(busName).closest('[data-slot="slider"]');
+    if (!(root instanceof HTMLElement)) {
+        throw new TypeError('Missing Slider root');
+    }
+    let captured = false;
+    Object.defineProperties(root, {
+        setPointerCapture: { configurable: true, value: () => (captured = true) },
+        releasePointerCapture: { configurable: true, value: () => (captured = false) },
+        hasPointerCapture: { configurable: true, value: () => captured },
+    });
+    vi.spyOn(root, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 26));
+    return root;
+};
+
 describe('SendsSection', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -91,9 +117,16 @@ describe('SendsSection', () => {
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
     });
 
-    it('renders nothing when the project has no buses', () => {
-        const { container } = render(<SendsSection track={baseTrack} />);
-        expect(container).toBeEmptyDOMElement();
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it('says None under its heading when the project has no buses', () => {
+        render(<SendsSection track={baseTrack} />);
+
+        expect(screen.getByRole('heading', { name: 'Sends' })).toBeInTheDocument();
+        expect(screen.getByText('None')).toBeInTheDocument();
+        expect(screen.queryByRole('slider')).not.toBeInTheDocument();
     });
 
     it('renders one send row per bus, labeled with the bus name and current send level', () => {
@@ -112,78 +145,228 @@ describe('SendsSection', () => {
         expect(screen.getByRole('slider', { name: 'Send to Delay' })).toHaveAttribute('aria-valuenow', '0');
     });
 
-    it.each([true, false])('draws PRE and POST as a lit latch (pre-fader: %s)', (preFader) => {
+    it.each([
+        { level: 0.5, figure: '−6.0', spoken: '−6.0 dB' },
+        { level: 0, figure: 'Off', spoken: 'Off' },
+        { level: 1, figure: '0.0', spoken: '0.0 dB' },
+        // A hair under unity must not read as a minus zero.
+        { level: 0.999, figure: '0.0', spoken: '0.0 dB' },
+    ])('reads a stored level of $level as $figure', ({ level, figure, spoken }) => {
+        mocks.tracks = [makeBus({ id: 'bus-1', name: 'Reverb' })];
+
+        render(<SendsSection track={{ ...baseTrack, sends: [{ busId: 'bus-1', level, preFader: false }] }} />);
+
+        expect(screen.getByText(figure)).toBeInTheDocument();
+        expect(sendSlider('Reverb')).toHaveAttribute('aria-valuetext', spoken);
+    });
+
+    it.each([true, false])('writes Pre after the name only for a pre-fader send (pre-fader: %s)', (preFader) => {
         mocks.tracks = [makeBus({ id: 'bus-1', name: 'Reverb' })];
         const track: Track = { ...baseTrack, sends: [{ busId: 'bus-1', level: 0.5, preFader }] };
 
         render(<SendsSection track={track} />);
-        const key = screen.getByRole('button', { name: /^Toggle send to Reverb/ });
 
-        expect(key).toHaveTextContent(preFader ? 'PRE' : 'POST');
-        expect(latchKeyPaint(key)).toEqual(expectedLatchKey({ light: 'lit', on: preFader }));
+        const row = screen.getByRole('group', { name: preFader ? 'Reverb, pre-fader' : 'Reverb' });
+        expect(row).toHaveTextContent(preFader ? 'ReverbPre−6.0' : 'Reverb−6.0');
     });
 
-    it('previews a typed slider edit on the engine and commits exactly one setSend guarded by the starting send', async () => {
+    it.each([
+        { typed: '-17.3', level: dbToGain(-17.3) },
+        { typed: '−17.3', level: dbToGain(-17.3) },
+        // The floor of the send law is a level of its own; the bottom of the bar's travel is Off.
+        { typed: '-60', level: dbToGain(-60) },
+        { typed: '-80', level: dbToGain(-60) },
+        { typed: '0', level: 1 },
+        { typed: '+3', level: 1 },
+        { typed: 'off', level: 0 },
+        { typed: '-inf', level: 0 },
+        { typed: '−∞', level: 0 },
+    ])('writes a typed “$typed” as exactly that level in one setSend', async ({ typed, level }) => {
         mocks.tracks = [makeBus({ id: 'bus-1', name: 'Reverb' })];
-        const track: Track = { ...baseTrack, id: 'track-9', sends: [{ busId: 'bus-1', level: 0.2, preFader: false }] };
+        renderInProject({ ...baseTrack, id: 'track-9', sends: [{ busId: 'bus-1', level: 0.2, preFader: false }] });
 
-        renderInProject(track);
+        await typeLevel('Reverb', typed);
 
-        const slider = screen.getByRole('slider', { name: 'Send to Reverb' });
-        fireEvent.doubleClick(slider);
-        // Stored 0.2 is -13.98 dB, which reads as position 77 on the dB travel.
-        const input = screen.getByDisplayValue('77');
-        fireEvent.change(input, { target: { value: '65' } });
-        await act(async () => {
-            fireEvent.keyDown(input, { key: 'Enter' });
-        });
-
-        // Position 65 of a -60 dB travel is -21 dB, i.e. a gain of 0.0891 — the
-        // old linear law would have stored 0.65 for the same control position.
-        expect(mocks.previewSend).toHaveBeenCalledOnce();
-        expect(mocks.previewSend.mock.calls[0]![2]).toBeCloseTo(0.0891, 4);
-        expect(mocks.executeAppAction).toHaveBeenCalledOnce();
-        const action = mocks.executeAppAction.mock.calls[0]![0];
-        expect(action).toMatchObject({
+        expect(mocks.previewSend).toHaveBeenCalledExactlyOnceWith('track-9', 'bus-1', level, false);
+        expect(mocks.executeAppAction).toHaveBeenCalledExactlyOnceWith({
             type: 'setSend',
-            payload: { trackId: 'track-9', busId: 'bus-1', expectedLevel: 0.2, expectedPreFader: false },
+            payload: {
+                trackId: 'track-9',
+                busId: 'bus-1',
+                level,
+                expectedLevel: 0.2,
+                expectedPreFader: false,
+            },
         });
-        expect(action.payload.level).toBeCloseTo(0.0891, 4);
+    });
+
+    it.each(['loud', '', '12abc', '-6 volts'])('writes nothing for typed “%s”', async (typed) => {
+        mocks.tracks = [makeBus({ id: 'bus-1', name: 'Reverb' })];
+        renderInProject({ ...baseTrack, id: 'track-9', sends: [{ busId: 'bus-1', level: 0.2, preFader: false }] });
+
+        await typeLevel('Reverb', typed);
+
+        expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+        expect(mocks.previewSend).not.toHaveBeenCalled();
+        expect(mocks.executeAppAction).not.toHaveBeenCalled();
+    });
+
+    it('writes nothing when the typed box is entered as it opened, on a rounded reading', async () => {
+        mocks.tracks = [makeBus({ id: 'bus-1', name: 'Reverb' })];
+        renderInProject({ ...baseTrack, id: 'track-9', sends: [{ busId: 'bus-1', level: 0.2, preFader: false }] });
+
+        fireEvent.doubleClick(sendSlider('Reverb'));
+        // Stored 0.2 is -13.98 dB.
+        const box = screen.getByDisplayValue('−14.0');
+        await act(async () => {
+            fireEvent.keyDown(box, { key: 'Enter' });
+        });
+
+        expect(mocks.previewSend).not.toHaveBeenCalled();
+        expect(mocks.executeAppAction).not.toHaveBeenCalled();
     });
 
     it('commits addSend when the track has no send to that bus yet', async () => {
         mocks.tracks = [makeBus({ id: 'bus-1', name: 'Reverb' })];
-
         renderInProject({ ...baseTrack, id: 'track-9' });
 
-        const slider = screen.getByRole('slider', { name: 'Send to Reverb' });
-        fireEvent.doubleClick(slider);
-        const input = screen.getByDisplayValue('0');
-        fireEvent.change(input, { target: { value: '65' } });
-        await act(async () => {
-            fireEvent.keyDown(input, { key: 'Enter' });
-        });
+        await typeLevel('Reverb', '-21');
 
-        expect(mocks.executeAppAction).toHaveBeenCalledOnce();
-        expect(mocks.executeAppAction.mock.calls[0]![0]).toMatchObject({
+        expect(mocks.executeAppAction).toHaveBeenCalledExactlyOnceWith({
             type: 'addSend',
-            payload: { trackId: 'track-9', busId: 'bus-1' },
+            payload: { trackId: 'track-9', busId: 'bus-1', level: dbToGain(-21) },
         });
     });
 
     it('removes the previewed send from the engine when the first send to a bus is refused', async () => {
         mocks.tracks = [makeBus({ id: 'bus-1', name: 'Reverb' })];
         mocks.executeAppAction.mockRejectedValueOnce(new Error('conflict'));
-
         renderInProject({ ...baseTrack, id: 'track-9' });
 
-        fireEvent.doubleClick(screen.getByRole('slider', { name: 'Send to Reverb' }));
-        fireEvent.change(screen.getByDisplayValue('0'), { target: { value: '65' } });
-        await act(async () => {
-            fireEvent.keyDown(screen.getByDisplayValue('65'), { key: 'Enter' });
-        });
+        await typeLevel('Reverb', '-21');
 
         expect(mocks.engineRemoveSend).toHaveBeenCalledWith('track-9', 'bus-1');
+    });
+
+    it.each(['metaKey', 'ctrlKey'])('resets the send to Off on a %s click, in one setSend', async (modifier) => {
+        mocks.tracks = [makeBus({ id: 'bus-1', name: 'Reverb' })];
+        renderInProject({ ...baseTrack, id: 'track-9', sends: [{ busId: 'bus-1', level: 0.2, preFader: false }] });
+        const root = layOutSendBar('Reverb');
+
+        await act(async () => {
+            fireEvent.pointerDown(root, { pointerId: 1, button: 0, clientX: 80, clientY: 13, [modifier]: true });
+            fireEvent.pointerUp(root, { pointerId: 1 });
+        });
+
+        expect(mocks.executeAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'setSend',
+            payload: { trackId: 'track-9', busId: 'bus-1', level: 0, expectedLevel: 0.2, expectedPreFader: false },
+        });
+    });
+
+    it.each([
+        { press: 'a secondary click', platform: 'Win32', init: { button: 2 } },
+        { press: 'a Ctrl click on a Mac', platform: 'MacIntel', init: { button: 0, ctrlKey: true } },
+    ])('opens the menu on $press and changes no level', async ({ platform, init }) => {
+        vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue(platform);
+        mocks.tracks = [makeBus({ id: 'bus-1', name: 'Reverb' })];
+        renderInProject({ ...baseTrack, id: 'track-9', sends: [{ busId: 'bus-1', level: 0.2, preFader: false }] });
+        const root = layOutSendBar('Reverb');
+
+        await act(async () => {
+            fireEvent.pointerDown(root, { pointerId: 1, clientX: 80, clientY: 13, ...init });
+            fireEvent.contextMenu(root, { clientX: 80, clientY: 13 });
+            fireEvent.pointerMove(root, { pointerId: 1, clientX: 90, clientY: 13 });
+            fireEvent.pointerUp(root, { pointerId: 1 });
+        });
+
+        expect(screen.getByRole('menuitemcheckbox', { name: 'Pre-fader' })).toBeInTheDocument();
+        expect(mocks.previewSend).not.toHaveBeenCalled();
+        expect(mocks.executeAppAction).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        { opener: 'Shift+F10', preFader: false, key: { key: 'F10', shiftKey: true } },
+        { opener: 'the context menu key', preFader: true, key: { key: 'ContextMenu' } },
+    ])('toggles Pre-fader from the menu $opener opens, in one setSend', async ({ preFader, key }) => {
+        const stripClick = vi.fn();
+        mocks.tracks = [makeBus({ id: 'bus-1', name: 'Reverb' })];
+        const track: Track = { ...baseTrack, id: 'track-9', sends: [{ busId: 'bus-1', level: 0.5, preFader }] };
+        render(
+            <div onClick={stripClick}>
+                <SendsSection track={track} />
+            </div>
+        );
+        const slider = sendSlider('Reverb');
+        slider.focus();
+
+        fireEvent.keyDown(slider, key);
+        const entry = screen.getByRole('menuitemcheckbox', { name: 'Pre-fader' });
+        expect(entry).toHaveAttribute('aria-checked', String(preFader));
+        expect(entry).toHaveFocus();
+        await act(async () => {
+            fireEvent.click(entry);
+        });
+
+        expect(mocks.executeAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'setSend',
+            payload: {
+                trackId: 'track-9',
+                busId: 'bus-1',
+                level: 0.5,
+                preFader: !preFader,
+                expectedLevel: 0.5,
+                expectedPreFader: preFader,
+            },
+        });
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        expect(slider).toHaveFocus();
+        expect(stripClick).not.toHaveBeenCalled();
+    });
+
+    it('gives the send the focus on a right click, and the menu hands it back', () => {
+        mocks.tracks = [makeBus({ id: 'bus-1', name: 'Reverb' })];
+        render(<SendsSection track={{ ...baseTrack, sends: [{ busId: 'bus-1', level: 0.5, preFader: false }] }} />);
+
+        fireEvent.contextMenu(sendSlider('Reverb'));
+        fireEvent.keyDown(screen.getByRole('menuitemcheckbox', { name: 'Pre-fader' }), { key: 'Escape' });
+
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        expect(sendSlider('Reverb')).toHaveFocus();
+    });
+
+    it('opens no menu for a bus the track does not send to, and keeps the strip’s menu shut', () => {
+        const strip = vi.fn();
+        mocks.tracks = [makeBus({ id: 'bus-1', name: 'Reverb' })];
+        render(
+            <div onContextMenu={strip} onKeyDown={strip}>
+                <SendsSection track={baseTrack} />
+            </div>
+        );
+
+        const pointerAllowed = fireEvent.contextMenu(sendSlider('Reverb'));
+        const keyAllowed = fireEvent.keyDown(sendSlider('Reverb'), { key: 'F10', shiftKey: true });
+
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        expect([pointerAllowed, keyAllowed]).toEqual([false, false]);
+        expect(strip).not.toHaveBeenCalled();
+    });
+
+    it('leaves a right click in the typed box to the browser', () => {
+        const strip = vi.fn();
+        mocks.tracks = [makeBus({ id: 'bus-1', name: 'Reverb' })];
+        render(
+            <div onContextMenu={strip}>
+                <SendsSection track={{ ...baseTrack, sends: [{ busId: 'bus-1', level: 0.5, preFader: false }] }} />
+            </div>
+        );
+        fireEvent.doubleClick(sendSlider('Reverb'));
+
+        const allowed = fireEvent.contextMenu(screen.getByRole('textbox'));
+
+        expect(allowed).toBe(true);
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        expect(strip).not.toHaveBeenCalled();
     });
 
     it('settles a pointer drag the browser cancels as one commit at the level it was left', async () => {
@@ -396,54 +579,6 @@ describe('SendsSection', () => {
         expect(thumb).toHaveAttribute('aria-valuenow', String(Math.round(levelToSendPosition(second.payload.level))));
         await act(async () => {
             landSecond();
-        });
-    });
-
-    it('shows POST for a post-fader send and toggles it to pre-fader on click', () => {
-        mocks.tracks = [makeBus({ id: 'bus-1', name: 'Reverb' })];
-        const track: Track = { ...baseTrack, id: 'track-9', sends: [{ busId: 'bus-1', level: 0.5, preFader: false }] };
-
-        render(<SendsSection track={track} />);
-
-        const toggle = screen.getByRole('button', { name: 'Toggle send to Reverb pre-fader' });
-        expect(toggle).toHaveTextContent('POST');
-
-        fireEvent.click(toggle);
-
-        expect(mocks.executeAppAction).toHaveBeenCalledExactlyOnceWith({
-            type: 'setSend',
-            payload: {
-                trackId: 'track-9',
-                busId: 'bus-1',
-                level: 0.5,
-                preFader: true,
-                expectedLevel: 0.5,
-                expectedPreFader: false,
-            },
-        });
-    });
-
-    it('shows PRE for a pre-fader send and toggles it to post-fader on click', () => {
-        mocks.tracks = [makeBus({ id: 'bus-1', name: 'Reverb' })];
-        const track: Track = { ...baseTrack, id: 'track-9', sends: [{ busId: 'bus-1', level: 0.5, preFader: true }] };
-
-        render(<SendsSection track={track} />);
-
-        const toggle = screen.getByRole('button', { name: 'Toggle send to Reverb post-fader' });
-        expect(toggle).toHaveTextContent('PRE');
-
-        fireEvent.click(toggle);
-
-        expect(mocks.executeAppAction).toHaveBeenCalledExactlyOnceWith({
-            type: 'setSend',
-            payload: {
-                trackId: 'track-9',
-                busId: 'bus-1',
-                level: 0.5,
-                preFader: false,
-                expectedLevel: 0.5,
-                expectedPreFader: true,
-            },
         });
     });
 
