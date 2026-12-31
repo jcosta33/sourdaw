@@ -381,10 +381,10 @@ describe('StepSequencer keyboard shortcuts', () => {
             transportStore.set({ ...defaultTransportState, loopStart: 0, loopEnd: 4, isLooping: false });
             const input = screen.getByRole('textbox');
             input.focus();
-            fireEvent.keyDown(input, { key: 'l', metaKey: true });
+            fireEvent.keyDown(input, { key: 'F7' });
             const nested = screen.getByRole('button', { name: 'Nested action' });
             nested.focus();
-            fireEvent.keyDown(nested, { key: 'l', metaKey: true });
+            fireEvent.keyDown(nested, { key: 'F7' });
             expect(transportStore.value).toMatchObject({ loopStart: 0, loopEnd: 4, isLooping: false });
 
             cell.focus();
