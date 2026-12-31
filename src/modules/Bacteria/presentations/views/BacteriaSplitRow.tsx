@@ -55,7 +55,7 @@ export const BacteriaSplitRow = ({ panel }: { panel: BacteriaPanelModel }): Reac
     const reason = crossoverReason(patch.globalRouting, patch.bandCount);
 
     const chooseBandCount = (count: number): void => {
-        panel.setGlobalParam('bandCount', count);
+        panel.choose({ key: 'bandCount', value: count });
         if (activeBand >= count) {
             panel.setActiveBand(count - 1);
         }
@@ -69,7 +69,7 @@ export const BacteriaSplitRow = ({ panel }: { panel: BacteriaPanelModel }): Reac
                     name="Routing"
                     options={ROUTINGS}
                     chosen={patch.globalRouting}
-                    onChoose={(value) => panel.setParam('globalRouting', value)}
+                    onChoose={(value) => panel.choose({ key: 'globalRouting', value })}
                 />
             </div>
             <div className="flex shrink-0 items-center gap-2.5">
@@ -88,7 +88,7 @@ export const BacteriaSplitRow = ({ panel }: { panel: BacteriaPanelModel }): Reac
                         name="Slope"
                         options={SLOPES}
                         chosen={patch.crossoverSlope}
-                        onChoose={(value) => panel.setGlobalParam('crossoverSlope', value)}
+                        onChoose={(value) => panel.choose({ key: 'crossoverSlope', value })}
                         reason={reason}
                     />
                 </div>
@@ -97,7 +97,7 @@ export const BacteriaSplitRow = ({ panel }: { panel: BacteriaPanelModel }): Reac
                         name="Crossover type"
                         options={CROSSOVER_TYPES}
                         chosen={patch.crossoverMode}
-                        onChoose={(value) => panel.setParam('crossoverMode', value)}
+                        onChoose={(value) => panel.choose({ key: 'crossoverMode', value })}
                         reason={reason}
                     />
                 </div>

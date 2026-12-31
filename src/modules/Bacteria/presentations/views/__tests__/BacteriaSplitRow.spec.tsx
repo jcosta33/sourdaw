@@ -5,10 +5,10 @@ import { DEFAULT_PATCH, type BacteriaPatch } from '../../../models/BacteriaPatch
 import { bacteriaStore, DEFAULT_BACTERIA_STATE, type BacteriaState } from '../../../stores/bacteriaStore';
 import { BacteriaPanel } from '../BacteriaPanel';
 
-const setBacteriaParamWithAudio = vi.fn();
+const chooseBacteriaValueWithAudio = vi.fn();
 
-vi.mock('../../../useCases/bacteriaParamBridge/setBacteriaParamWithAudio', () => ({
-    setBacteriaParamWithAudio: (...args: unknown[]) => setBacteriaParamWithAudio(...args),
+vi.mock('../../../useCases/bacteriaParamBridge/chooseBacteriaValueWithAudio', () => ({
+    chooseBacteriaValueWithAudio: (...args: unknown[]) => chooseBacteriaValueWithAudio(...args),
 }));
 
 const renderPanel = (patch: Partial<BacteriaPatch> = {}, state: Partial<BacteriaState> = {}) => {
@@ -23,7 +23,7 @@ const key = (group: string, name: string): HTMLElement =>
 
 describe('Bacteria split row', () => {
     beforeEach(() => {
-        setBacteriaParamWithAudio.mockClear();
+        chooseBacteriaValueWithAudio.mockClear();
     });
 
     it.each([
@@ -36,7 +36,7 @@ describe('Bacteria split row', () => {
 
         fireEvent.click(key(group, name));
 
-        expect(setBacteriaParamWithAudio.mock.calls).toEqual([['dev-1', parameter, value]]);
+        expect(chooseBacteriaValueWithAudio.mock.calls).toEqual([['dev-1', { key: parameter, value }]]);
     });
 
     it('chooses the last band when the count drops below the chosen one', () => {
@@ -60,7 +60,7 @@ describe('Bacteria split row', () => {
             fireEvent.click(control);
         }
 
-        expect(setBacteriaParamWithAudio).toHaveBeenCalledTimes(2);
+        expect(chooseBacteriaValueWithAudio).toHaveBeenCalledTimes(2);
     });
 
     it('gives slope and type no reason while the crossover works', () => {
