@@ -67,6 +67,15 @@ describe('effectsTabHelpers components', () => {
             expect(screen.getByText('2 params')).toBeInTheDocument();
         });
 
+        it('draws its name in the name tone at rest and in the primary tone under the pointer', () => {
+            render(<EffectItem plugin={createPlugin({ name: 'Test Effect' })} selectedTrackId="t1" />);
+            const name = screen.getByText('Test Effect');
+
+            expect(screen.getByRole('button')).toHaveClass('group');
+            expect(name).toHaveClass('text-text-name', 'group-hover:text-text-primary');
+            expect(name).not.toHaveClass('text-foreground/90');
+        });
+
         // The application compiler carries the catalog id, the key a device is
         // stored under; catalog names are unique but the id stays the rule.
         it('adds the clicked effect by id', () => {

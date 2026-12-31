@@ -30,7 +30,7 @@ const STICKY_CLASS_NAME = 'sticky top-0 z-10 bg-surface-panel';
 
 const TITLE_CLASS_NAMES: Record<DawHeaderBandTone, string> = {
     muted: 'text-caption text-muted-foreground',
-    strong: 'text-xs text-foreground',
+    strong: 'text-xs text-text-name',
 };
 
 const PADDING_CLASS_NAMES = {
