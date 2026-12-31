@@ -36,7 +36,13 @@ export type ClipPreviewSource = {
     buffer: AudioBuffer | null;
 };
 
-const paths = new WeakMap<Clip, ClipPreviewSource & { path: string }>();
+/** The buffer is held weakly, so the path cache never keeps decoded audio alive after the buffer cache drops it. */
+type CachedClipPreviewPath = Omit<ClipPreviewSource, 'buffer'> & {
+    buffer: WeakRef<AudioBuffer> | undefined;
+    path: string;
+};
+
+const paths = new WeakMap<Clip, CachedClipPreviewPath>();
 
 const round = (value: number): number => Math.round(value * 100) / 100;
 
@@ -163,14 +169,15 @@ function waveformPath(source: ClipPreviewSource): string {
         .join('');
 }
 
-function isUnchanged(cached: ClipPreviewSource, source: ClipPreviewSource): boolean {
+function isUnchanged(cached: CachedClipPreviewPath, source: ClipPreviewSource): boolean {
+    const cachedBuffer = cached.buffer?.deref() ?? null;
     return (
         cached.notes === source.notes &&
         cached.drumNotes === source.drumNotes &&
         cached.tempo === source.tempo &&
         cached.tempoChanges === source.tempoChanges &&
         cached.warp === source.warp &&
-        cached.buffer === source.buffer
+        cachedBuffer === source.buffer
     );
 }
 
@@ -190,6 +197,11 @@ export function readClipPreviewPath(source: ClipPreviewSource): string {
     } else {
         path = waveformPath(source);
     }
-    paths.set(source.clip, { ...source, path });
+    const { buffer, ...rest } = source;
+    paths.set(source.clip, {
+        ...rest,
+        buffer: buffer ? new WeakRef(buffer) : undefined,
+        path,
+    });
     return path;
 }
