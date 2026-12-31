@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { LocalModelRefusalError } from '../../../../errors/LocalModelRefusalError';
 import { answeringStatus } from '../../../../stores/answeringStatus';
 import { llmStatusStore, type LlmEngineStatus } from '../../../../stores/llmStatusStore';
 import { initEngine } from '../initEngine';
@@ -74,6 +75,21 @@ describe('initEngine status publication', () => {
         await expect(initEngine()).rejects.toThrow('AI engine failed to load: gpu lost');
 
         expect(llmStatusStore.value).toEqual({ state: 'error', message: 'AI engine failed to load: gpu lost' });
+    });
+
+    it('keeps a load refusal and its sentence on the status it ends on', async () => {
+        getBackendChainMock.mockReturnValue(['webllm']);
+        const refusal = new LocalModelRefusalError({
+            reason: 'insufficient-storage',
+            modelId: MODEL_ID,
+            requiredBytes: 4_630_000_000,
+            availableBytes: 1_200_000_000,
+        });
+        initWebLlmEngineMock.mockRejectedValue(refusal);
+
+        await expect(initEngine(MODEL_ID)).rejects.toThrow(`AI engine failed to load: ${refusal.message}`);
+
+        expect(llmStatusStore.value).toEqual({ state: 'error', message: refusal.message, refusal: refusal.refusal });
     });
 
     it('keeps an open answering attempt on screen until it settles to the loaded engine', async () => {

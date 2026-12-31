@@ -33,7 +33,12 @@ const clip: Track['clips'][number] = {
 };
 
 const tracks: Track[] = [
-    { ...createTrack({ id: 'vox', name: 'Vox', kind: 'audio', withoutDefaultDevice: true }), clips: [clip] },
+    {
+        ...createTrack({ id: 'vox', name: 'Vox', kind: 'audio', withoutDefaultDevice: true }),
+        clips: [clip],
+        // A send has a menu only once it exists.
+        sends: [{ busId: 'verb', level: 0.5, preFader: false }],
+    },
     createTrack({ id: 'verb', name: 'Verb', kind: 'bus', withoutDefaultDevice: true }),
     createTrack({ id: 'group', name: 'Group', kind: 'vca', withoutDefaultDevice: true }),
     createTrack({ id: 'master', name: 'Master', kind: 'master', withoutDefaultDevice: true }),
@@ -99,7 +104,13 @@ describe('the mixer under the app Delete shortcut', () => {
         { what: 'the Master fader', find: () => screen.getByRole('slider', { name: 'Master gain' }) },
         { what: 'a mute button', find: () => vox().getByRole('button', { name: 'Mute' }) },
         { what: 'a send level', find: () => vox().getByRole('slider', { name: 'Send to Verb' }) },
-        { what: 'a send tap switch', find: () => vox().getByRole('button', { name: 'Toggle send to Verb pre-fader' }) },
+        {
+            what: 'a send’s Pre-fader entry',
+            find: () => {
+                fireEvent.keyDown(vox().getByRole('slider', { name: 'Send to Verb' }), { key: 'F10', shiftKey: true });
+                return screen.getByRole('menuitemcheckbox', { name: 'Pre-fader' });
+            },
+        },
         { what: 'the inserts', find: () => vox().getByRole('region', { name: 'Inserts' }) },
         { what: 'the add effect button', find: () => vox().getByRole('button', { name: 'Add effect to Vox' }) },
     ])('does nothing on Delete or Backspace on $what', ({ find }) => {

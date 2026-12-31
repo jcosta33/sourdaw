@@ -109,7 +109,12 @@ const DEVICE_EDITORS = {
         deviceColor: 'var(--color-device-crust)',
         render: (id: string) => <CrustPanel deviceId={id} />,
     },
-    sampler: { label: 'Sampler', accent: DEVICE_ACCENTS.peach, render: (id: string) => <CrumbsPanel deviceId={id} /> },
+    sampler: {
+        label: 'Crumbs',
+        accent: DEVICE_ACCENTS.peach,
+        deviceColor: 'var(--color-device-crumbs)',
+        render: (id: string) => <CrumbsPanel deviceId={id} />,
+    },
     grandBoule: {
         label: 'Grand Boule',
         accent: DEVICE_ACCENTS.amber,
