@@ -70,7 +70,10 @@ const BodyGradient = ({ id, ceilingDb }: { id: string; ceilingDb: number }): Rea
             y2={0}
         >
             <stop className="[stop-color:var(--color-part-indigo)] [stop-opacity:0.12] [:root.light_&]:[stop-opacity:0.1]" />
-            <stop offset={1} className="[stop-color:var(--color-device-crust)] [stop-opacity:0.5]" />
+            <stop
+                offset={1}
+                className="[stop-color:var(--color-device-crust)] [stop-opacity:0.5] [:root.light_&]:[stop-opacity:0.42]"
+            />
         </linearGradient>
     </defs>
 );
