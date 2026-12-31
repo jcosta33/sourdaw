@@ -162,7 +162,9 @@ describe('CrustWallScreen', () => {
         act(() => feed.record(LOUD, { outputDb: -6, reductionDb: 0 }, 1010));
         expect(part('wall-cap')).toHaveAttribute('d', '');
 
-        act(() => vi.advanceTimersByTime(250));
+        act(() => {
+            vi.advanceTimersByTime(250);
+        });
         expect(part('wall-cap')).toHaveAttribute('d', 'M511 14v3');
     });
 });

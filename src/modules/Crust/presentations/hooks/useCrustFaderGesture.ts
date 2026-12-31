@@ -25,7 +25,8 @@ type FaderOptions = CrustFaderRange & {
 function useCancelWhenTheFaderOrWindowGoes(drag: ReturnType<typeof createCrustFaderDrag>): void {
     useEffect(() => {
         function handleWindowBlur(event: Event): void {
-            if (event.target === window) {
+            // The window's own blur alone: an element's blur passes through here too, on its way down.
+            if (event.target === event.currentTarget) {
                 drag.cancel();
             }
         }
