@@ -193,12 +193,7 @@ const TailControls = ({
                     {TAIL_HELP}
                 </span>
                 <span className="text-dense text-text-secondary">Tail</span>
-                <TailField
-                    draft={draft}
-                    exporting={exporting}
-                    detectedTail={detectedTail}
-                    describedBy={describedBy}
-                />
+                <TailField draft={draft} exporting={exporting} detectedTail={detectedTail} describedBy={describedBy} />
                 <Row as="label" gap={1.5} className="text-compact text-muted-foreground">
                     <DawCompactCheckbox
                         type="checkbox"
