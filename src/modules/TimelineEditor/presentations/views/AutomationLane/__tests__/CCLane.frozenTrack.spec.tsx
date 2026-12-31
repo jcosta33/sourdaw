@@ -46,6 +46,7 @@ vi.mock('#/infra/store/useStore', () => ({
 
 vi.mock('#/modules/Command/useCases', () => ({ pushUndoEntry: mocks.writes.pushUndoEntry }));
 vi.mock('#/modules/MIDI/useCases', () => ({
+    resolveMidiControlPointFloor: () => 0,
     addMidiCC: mocks.writes.addMidiCC,
     removeMidiCC: mocks.writes.removeMidiCC,
     moveMidiCC: mocks.writes.moveMidiCC,

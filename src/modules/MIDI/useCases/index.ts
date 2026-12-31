@@ -112,6 +112,7 @@ export { snapshotGrooveTemplateDeletion } from './grooveTemplates/snapshotGroove
 // ── MIDI Events ───────────────────────────────────────────────────────────────
 export { addMidiCC } from './midiEvent/addMidiCC';
 export { addPitchBend } from './midiEvent/addPitchBend';
+export { resolveMidiControlPointFloor } from './midiEvent/resolveMidiControlPointFloor';
 export { moveMidiCC } from './midiEvent/moveMidiCC';
 export { movePitchBend } from './midiEvent/movePitchBend';
 export { removeMidiCC } from './midiEvent/removeMidiCC';

@@ -13,18 +13,8 @@ vi.mock('#/components/daw/DawBlockedState', () => ({
     DawBlockedState: () => null,
 }));
 
-vi.mock('#/modules/Command/useCases', () => ({
-    isAppActionConflictError: vi.fn(() => false),
-    commitUndoEntry: vi.fn(),
-    createUndoEntry: vi.fn(),
-    resetActionReplayAuthority: () => {
-        throw new Error('Unexpected replay-authority reset');
-    },
-    getExecutableAppActionEffect: vi.fn(() => null),
-    describeAppActionRefusal: vi.fn(),
-    isAppActionAdmissionRefusal: vi.fn(),
-    executeUserAppAction: vi.fn(),
-    executeAppAction: vi.fn(),
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     pushUndoEntry: vi.fn(),
 }));
 

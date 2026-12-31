@@ -3,6 +3,7 @@ import { type ReactElement, type MouseEvent, type PointerEvent, useState, useRef
 import { DawBlockedState } from '#/components/daw/DawBlockedState';
 import { Row } from '#/components/layout';
 import { useStore } from '#/infra/store/useStore';
+import { trackStore } from '#/modules/Arrangement/stores';
 import { pushUndoEntry } from '#/modules/Command/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
 import {
@@ -11,10 +12,12 @@ import {
     moveMidiCC,
     restoreMidiCCPoints,
     revisitHandEditedCCReturns,
+    resolveMidiControlPointFloor,
 } from '#/modules/MIDI/useCases';
 import { cn } from '#/utils/Styles/cn';
 
 import { type MidiCC } from '../../../models/MidiNoteViewTypes';
+import { clipControlPointCoordinates } from '../../helpers/clipControlPointCoordinates';
 import { handleClipLaneInsertKeyDown, readLaneValueAtBeat } from '../../helpers/clipLaneKeyboardInsert';
 import { readClipPlayheadBeat } from '../../helpers/clipPlayheadBeat';
 import { refuseNoteEditOnFrozenTrack } from '../../helpers/refuseNoteEditOnFrozenTrack';
@@ -117,7 +120,9 @@ export const CCLane = ({ clipId, controller, beatWidth }: CCLaneProps): ReactEle
         (alpha: MidiCC, b: MidiCC) => alpha.beat - b.beat
     );
 
-    const beatToX = (beat: number): number => beat * beatWidth + 8;
+    const tracks = useStore(trackStore)?.tracks ?? [];
+    const floor = resolveMidiControlPointFloor(clipId, tracks);
+    const { beatToX, xToBeat } = clipControlPointCoordinates(beatWidth, floor);
     const valueToY = (value: number, height: number): number => height - (value / 127) * (height - 8) - 4;
 
     const handleContainerClick = (event: MouseEvent<HTMLDivElement>) => {
@@ -136,7 +141,7 @@ export const CCLane = ({ clipId, controller, beatWidth }: CCLaneProps): ReactEle
         const y = event.clientY - rect.top;
         const height = rect.height;
 
-        const beat = Math.max(0, (x - 8) / beatWidth);
+        const beat = xToBeat(x);
         const value = Math.round(Math.max(0, Math.min(127, ((height - y - 4) / (height - 8)) * 127)));
         addCCPointWithUndo(clipId, controller, beat, value);
     };
@@ -174,7 +179,7 @@ export const CCLane = ({ clipId, controller, beatWidth }: CCLaneProps): ReactEle
             const mx = clientX - rect.left;
             const my = clientY - rect.top;
 
-            const beat = Math.max(0, (mx - 8) / beatWidth);
+            const beat = xToBeat(mx);
             const value = Math.round(Math.max(0, Math.min(127, ((height - my - 4) / (height - 8)) * 127)));
 
             moveMidiCC(clipId, ccId, beat, value);

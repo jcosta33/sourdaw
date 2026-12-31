@@ -1,6 +1,9 @@
+import { trackStore } from '#/modules/Arrangement/stores';
 import { clampPitchBend } from '#/utils/midiData';
 
 import { midiStore } from '../../stores/midiStore';
+
+import { resolveMidiControlPointFloor } from './resolveMidiControlPointFloor';
 
 /**
  * Move a pitch bend event to a new position and/or value.
@@ -17,12 +20,14 @@ export function movePitchBend(clipId: string, pbId: string, newBeat: number, new
         return;
     }
 
+    const floor = resolveMidiControlPointFloor(clipId, trackStore.value?.tracks ?? []);
+
     midiStore.set({
         ...state,
         pitchBendByClipId: {
             ...state.pitchBendByClipId,
             [clipId]: existing.map((pb) =>
-                pb.id === pbId ? { ...pb, beat: Math.max(0, newBeat), value: clampPitchBend(newValue) } : pb
+                pb.id === pbId ? { ...pb, beat: Math.max(floor, newBeat), value: clampPitchBend(newValue) } : pb
             ),
         },
     });

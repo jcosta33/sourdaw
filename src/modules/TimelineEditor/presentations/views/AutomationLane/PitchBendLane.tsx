@@ -3,13 +3,21 @@ import { type ReactElement, type MouseEvent, type PointerEvent, useState, useRef
 import { DawBlockedState } from '#/components/daw/DawBlockedState';
 import { Row } from '#/components/layout';
 import { useStore } from '#/infra/store/useStore';
+import { trackStore } from '#/modules/Arrangement/stores';
 import { pushUndoEntry } from '#/modules/Command/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
-import { addPitchBend, removePitchBend, movePitchBend, restorePitchBend } from '#/modules/MIDI/useCases';
+import {
+    addPitchBend,
+    removePitchBend,
+    movePitchBend,
+    restorePitchBend,
+    resolveMidiControlPointFloor,
+} from '#/modules/MIDI/useCases';
 import { clampPitchBend, PITCH_BEND_CENTER } from '#/utils/midiData';
 import { cn } from '#/utils/Styles/cn';
 
 import { type MidiPitchBend } from '../../../models/MidiNoteViewTypes';
+import { clipControlPointCoordinates } from '../../helpers/clipControlPointCoordinates';
 import { handleClipLaneInsertKeyDown, readLaneValueAtBeat } from '../../helpers/clipLaneKeyboardInsert';
 import { readClipPlayheadBeat } from '../../helpers/clipPlayheadBeat';
 import { refuseNoteEditOnFrozenTrack } from '../../helpers/refuseNoteEditOnFrozenTrack';
@@ -52,7 +60,9 @@ export const PitchBendLane = ({ clipId, beatWidth }: PitchBendLaneProps): ReactE
     const allPb = clipId ? (midiState.pitchBendByClipId[clipId] ?? []) : [];
     const points = [...allPb].sort((alpha: MidiPitchBend, b: MidiPitchBend) => alpha.beat - b.beat);
 
-    const beatToX = (beat: number): number => beat * beatWidth + 8;
+    const tracks = useStore(trackStore)?.tracks ?? [];
+    const floor = resolveMidiControlPointFloor(clipId, tracks);
+    const { beatToX, xToBeat } = clipControlPointCoordinates(beatWidth, floor);
     // Centre (0) sits at the lane's vertical middle; the 4px margins keep the
     // extremes inside the lane.
     const valueToY = (value: number, height: number): number =>
@@ -79,7 +89,7 @@ export const PitchBendLane = ({ clipId, beatWidth }: PitchBendLaneProps): ReactE
         const y = event.clientY - rect.top;
         const height = rect.height;
 
-        const beat = Math.max(0, (x - 8) / beatWidth);
+        const beat = xToBeat(x);
         const value = yToValue(y, height);
         addPitchBendPointWithUndo(clipId, beat, value);
     };
@@ -119,7 +129,7 @@ export const PitchBendLane = ({ clipId, beatWidth }: PitchBendLaneProps): ReactE
             const mx = clientX - rect.left;
             const my = clientY - rect.top;
 
-            const beat = Math.max(0, (mx - 8) / beatWidth);
+            const beat = xToBeat(mx);
             const value = yToValue(my, height);
 
             movePitchBend(clipId, pbId, beat, value);
