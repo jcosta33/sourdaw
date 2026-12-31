@@ -1,0 +1,110 @@
+import { type ReactElement, useId, useState } from 'react';
+
+import { type LucideIcon } from 'lucide-react';
+
+import { type ClosedProps } from '#/components/closedProps';
+import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
+import { useFocusScrollHold } from '#/components/daw/useFocusScrollHold';
+import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
+import { cn } from '#/utils/Styles/cn';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
+
+type DawBrowserRowProps = ClosedProps<{
+    icon: LucideIcon;
+    label: string;
+    /** The accessible description, and the tooltip unless `hasTooltip` is false. */
+    description: string;
+    count?: number;
+    /** The route this row opens; focus returns here when Back pops to the list. */
+    routeId?: string;
+    /** False where the row already shows what its description says. */
+    hasTooltip?: boolean;
+    onClick: () => void;
+}>;
+
+const RowTooltip = ({ text, children }: { text: string; children: ReactElement }): ReactElement => {
+    const [isOpen, setIsOpen] = useState(false);
+    const focusScrollHold = useFocusScrollHold();
+
+    return (
+        <Tooltip
+            open={isOpen}
+            onOpenChange={(open) => {
+                if (open || !focusScrollHold.isHeld()) {
+                    setIsOpen(open);
+                }
+            }}
+        >
+            <TooltipTrigger
+                asChild
+                onFocus={(event) => {
+                    // Focus that a script puts back after a mouse click is not keyboard focus.
+                    if (!event.currentTarget.matches(':focus-visible')) {
+                        event.preventDefault();
+                        return;
+                    }
+                    focusScrollHold.start();
+                }}
+                // Each way of closing it on purpose ends the hold first: here, on Escape and on a press.
+                onBlur={focusScrollHold.release}
+                onPointerDown={focusScrollHold.release}
+                onClick={focusScrollHold.release}
+            >
+                {children}
+            </TooltipTrigger>
+            <TooltipContent side="right" onEscapeKeyDown={focusScrollHold.release}>{text}</TooltipContent>
+        </Tooltip>
+    );
+};
+
+/** A flat one-line browser row: the glyph, the name, and the count at the right edge. */
+export const DawBrowserRow = ({
+    icon: Icon,
+    label,
+    description,
+    count,
+    routeId,
+    hasTooltip = true,
+    onClick,
+}: DawBrowserRowProps): ReactElement => {
+    const labelId = useId();
+    const countId = useId();
+    const descriptionId = useId();
+    const labelledBy = count === undefined ? labelId : `${labelId} ${countId}`;
+
+    const row = (
+        <button
+            type="button"
+            data-route-id={routeId}
+            aria-labelledby={labelledBy}
+            aria-describedby={descriptionId}
+            className={cn(
+                'flex h-8 w-full min-w-0 items-center gap-3 rounded-[4px] py-0 pr-2.5 pl-3 text-left hover:bg-[var(--color-browser-row-hover)] transition-colors',
+                FOCUS_ROW_CLASS_NAME,
+                FORCED_EDGE_CLASS_NAME
+            )}
+            onClick={onClick}
+        >
+            <Icon
+                className="size-4 shrink-0 text-[var(--color-browser-row-glyph)]"
+                strokeWidth={1.2}
+                aria-hidden="true"
+            />
+            <span id={labelId} className="min-w-0 flex-1 truncate text-[13px] leading-[1.3] text-foreground">
+                {label}
+            </span>
+            {count === undefined ? null : (
+                <span id={countId} className="shrink-0 text-[11px] text-[var(--color-browser-row-meta)] tabular-nums">
+                    {count}
+                </span>
+            )}
+            <span id={descriptionId} hidden>{description}</span>
+        </button>
+    );
+
+    if (!hasTooltip) {
+        return row;
+    }
+
+    return <RowTooltip text={description}>{row}</RowTooltip>;
+};
