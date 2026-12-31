@@ -65,7 +65,7 @@ const KNOB_SIZES = ['sm', 'md', 'lg', 'xl', 'panel-xs', 'panel-sm', 'panel', 'pa
 const DEVICE_KNOB_TONES = ['gluten', 'fermenter', 'toaster'] as const;
 const PRESET_NAMES = ['Drum Bus', 'Vocal Glue', 'A preset with a name far too long for the slot'] as const;
 const BUTTON_VARIANTS = ['default', 'primary', 'ghost', 'destructive', 'ghost-danger', 'link'] as const;
-const BUTTON_SIZES = ['xs', 'sm', 'bar', 'default', 'lg', 'xl', 'panel-sm', 'panel'] as const;
+const BUTTON_SIZES = ['xs', 'sm', 'bar', 'default', 'lg', 'xl', 'panel-sm', 'panel', 'dialog'] as const;
 const SLOT_CHOICES = ['Left', 'Centre', 'Right'] as const;
 const ICON_SIZES = [
     'icon-xs',
