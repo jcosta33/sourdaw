@@ -2452,8 +2452,9 @@ mod tests {
         let registered = registered_ui_thread_guard(Some(Arc::clone(&ui)));
 
         assert!(take_pending_main_thread_callback_signal());
-        let retry = visit_main_thread_callback(&runtime, "inst-1".to_string(), &engine_plugins, &ui)
-            .expect("the posted visit landed after withdrawal");
+        let retry =
+            visit_main_thread_callback(&runtime, "inst-1".to_string(), &engine_plugins, &ui)
+                .expect("the posted visit landed after withdrawal");
         assert!(!retry);
         assert!(calls.lock().expect("callback calls").is_empty());
 
