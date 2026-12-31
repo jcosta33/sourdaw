@@ -690,10 +690,7 @@ describe('semantic light theme', () => {
             'utf8'
         );
         const dialogSource = readFileSync(resolve(process.cwd(), 'src/components/ui/dialog.tsx'), 'utf8');
-        const preferencesSharedSource = readFileSync(
-            resolve(process.cwd(), 'src/modules/Preferences/presentations/views/preferencesShared.tsx'),
-            'utf8'
-        );
+        const settingRowSource = readFileSync(resolve(process.cwd(), 'src/components/daw/DawSettingRow.tsx'), 'utf8');
         expect(preferencesSource).toMatch(/<DialogContent\b[^>]*\bsize="workspace"/u);
         const workspaceClass = /workspace:\s*'([^']*)'/u.exec(dialogSource)?.[1] ?? '';
         expect(workspaceClass).not.toContain('bg-surface-raised');
@@ -701,8 +698,8 @@ describe('semantic light theme', () => {
         expect(sheetClass).toContain('daw-floating-surface');
         const bodyClass = /<DawDialogBody\b[^>]*className="([^"]*)"/u.exec(preferencesSource)?.[1] ?? '';
         expect(bodyClass, 'the Preferences body paints no fill of its own').not.toMatch(/\bbg-surface-/u);
-        const nameClass = /<span className="([^"]*)">\{label\}<\/span>/u.exec(preferencesSharedSource)?.[1];
-        const captionClass = /\{caption \? \(\s*<div className="([^"]*)">/u.exec(preferencesSharedSource)?.[1];
+        const nameClass = /<span className="([^"]*)">\{label\}<\/span>/u.exec(settingRowSource)?.[1];
+        const captionClass = /\{caption \? \(\s*<div className="([^"]*)">/u.exec(settingRowSource)?.[1];
         expect(nameClass?.split(' '), 'a setting name is opaque and calm').toContain('text-text-secondary');
         expect(captionClass?.split(' '), 'a caption is opaque').toContain('text-text-tertiary');
 

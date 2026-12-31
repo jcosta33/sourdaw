@@ -12,4 +12,18 @@ describe('DawBrowserGroupTitle', () => {
 
         expect(screen.getByText('Samples')).toHaveClass(colour, 'px-1', 'text-[11px]', 'leading-[1.3]');
     });
+
+    it('puts a count at the right edge, as far in as the row counts, in the same title style', () => {
+        render(
+            <DawBrowserGroupTitle tone="plain" count={14}>
+                Samples
+            </DawBrowserGroupTitle>
+        );
+
+        const title = screen.getByText('Samples').parentElement;
+
+        expect(title).toHaveClass('flex', 'justify-between', 'pr-2.5', 'px-1', 'text-[11px]');
+        expect(title?.lastElementChild).toHaveTextContent('14');
+        expect(title?.lastElementChild).toHaveClass('tabular-nums');
+    });
 });

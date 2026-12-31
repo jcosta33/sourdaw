@@ -707,7 +707,7 @@ describe('Explain reaches the shared answer kernel', () => {
     it('grounds browser audio processing profile navigation through Explain', async () => {
         await selectHostedFixture();
         const profileAnswer =
-            'In the browser, use Preferences → Performance → Audio Processing Profile. Takes effect after reloading Sourdaw.';
+            'In the browser, use Preferences → Audio → Processing Profile. Takes effect after reloading Sourdaw.';
         script([[{ ...answer, arguments: { answer: profileAnswer, receiptIds: [] } }]]);
         const verifyProject = observeProject();
         try {
@@ -722,7 +722,7 @@ describe('Explain reaches the shared answer kernel', () => {
         const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
         expect(systemPrompt).toEqual(expect.any(String));
         expect(systemPrompt).toContain('In the browser');
-        expect(systemPrompt).toContain('Preferences → Performance → Audio Processing Profile');
+        expect(systemPrompt).toContain('Preferences → Audio → Processing Profile');
         expect(systemPrompt).toContain('Takes effect after reloading Sourdaw');
     });
 

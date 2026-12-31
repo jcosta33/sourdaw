@@ -11,9 +11,8 @@ async function openPreferences(page: import('@playwright/test').Page): Promise<v
 const SECTION_MARKER: Record<string, RegExp> = {
     General: /Track Height/i,
     Appearance: /Panel Placement/i,
-    Audio: /Audio Devices/i,
+    Audio: /Processing Profile/i,
     MIDI: /MIDI Input/i,
-    Performance: /Audio Processing Profile/i,
     AI: /AI execution backend/i,
 };
 

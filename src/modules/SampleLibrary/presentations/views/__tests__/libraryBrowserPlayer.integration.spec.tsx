@@ -539,7 +539,7 @@ describe('Library sample player', () => {
         const { preview, play } = createPreview();
         renderLibrary(preview);
         expect(row('Loop')).toHaveClass('bg-choice-fill', 'daw-forced-on');
-        expect(row('Shot')).toHaveClass('hover:bg-choice-fill-hover');
+        expect(row('Shot')).toHaveClass('hover:bg-[var(--color-browser-row-hover)]');
 
         fireEvent.click(screen.getByRole('button', { name: 'Play Shot' }));
 
@@ -684,7 +684,7 @@ describe('Library sample player', () => {
         renderLibrary(createPreview().preview);
         const player = screen.getByRole('group', { name: 'Player, Loop' });
 
-        const scroller = screen.getByRole('listbox', { name: 'Samples' }).parentElement?.parentElement;
+        const scroller = screen.getByRole('listbox', { name: 'Samples' }).parentElement;
 
         expect(scroller).toHaveClass('min-h-22', 'overflow-y-auto');
         expect(scroller).not.toContainElement(player);
@@ -694,7 +694,7 @@ describe('Library sample player', () => {
     it('clips the list sideways, so the sound map canvas cannot scroll a narrow column', () => {
         renderLibrary(createPreview().preview);
 
-        const scroller = screen.getByRole('listbox', { name: 'Samples' }).parentElement?.parentElement;
+        const scroller = screen.getByRole('listbox', { name: 'Samples' }).parentElement;
 
         expect(scroller).toHaveClass('overflow-x-hidden');
     });
