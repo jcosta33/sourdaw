@@ -2,7 +2,7 @@
 type: spec
 id: SPEC-collaboration-asset-transfer
 title: Collaboration asset transfer — library policies and resume
-status: draft
+status: in-progress
 owner: The Sourdaw team
 sources:
   - intake/implementation-gaps.md

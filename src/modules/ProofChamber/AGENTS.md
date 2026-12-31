@@ -11,7 +11,7 @@ Public surface: `presentations/views/index.ts`. The store lives in `stores/chamb
 - **Reverb Models** (`models/ProofChamberState.ts`): Reverb algorithm types (`PROOF_CHAMBER_ALGORITHMS`: `['plate', 'fdn-8', 'fdn-16', 'spring', 'reverse']`), space models, plate saturation curves, and 6-band Decay Rate EQ (`decayEq0`..`decayEq5`).
 - **Algorithm Gating** (`models/ProofChamberAlgorithmGating.ts`): Parameter availability rules per active reverb algorithm.
 - **DSP Engine Bridge** (`useCases/proofChamber/`): IR file decoding, project state hydration, and WebAudio/WASM node parameter synchronization.
-- **Rust DSP Crate** (`crates/proof-chamber/`): Independent Rust DSP crate compiling to WASM (`public/wasm/proof_chamber.wasm`).
+- **Rust DSP Crate** (`crates/proof-chamber/`): Independent Rust DSP crate compiling to WASM (`public/wasm/proof-chamber/proof_chamber_bg.wasm`).
 
 ## Invariants & Traps
 
