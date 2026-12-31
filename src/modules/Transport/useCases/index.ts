@@ -110,3 +110,5 @@ export { measureMusicalLength } from './transportQueries/measureMusicalLength';
 
 export { prepareMonitoredSynthVoice } from './scheduling/startMonitoredSynthVoice';
 export { readOwnedAppliedAutomationValue } from './scheduling/applyAutomation/readOwnedAppliedAutomationValue';
+
+export { resolveTempoMapAddOffer } from './transportQueries/resolveTempoMapAddOffer';

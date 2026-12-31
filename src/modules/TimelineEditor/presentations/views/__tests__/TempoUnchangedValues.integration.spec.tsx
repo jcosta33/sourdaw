@@ -235,6 +235,41 @@ describe('leaving a tempo control with its value unchanged', () => {
         await expectNothingWritten(headsBefore);
     });
 
+    it('keeps an occupied ramp and raw document heads when the reopened add offer is untouched', async () => {
+        const changes = [
+            { id: 'ramp', beat: 0, tempo: 100, curve: 'linear' as const },
+            { id: 'end', beat: 16, tempo: 140, curve: 'instant' as const },
+        ];
+        tempoMapStore.set({ changes });
+        const headsBefore = documentHeads();
+        renderEditor();
+        openTempo();
+        expect(screen.getByRole('combobox', { name: 'New tempo change curve type' })).toHaveValue('linear');
+        await pressAdd();
+        await expectNothingWritten(headsBefore);
+        expect(tempoMapStore.value?.changes).toEqual(changes);
+    });
+
+    it('preserves the occupied curve when BPM is typed and resets explicit curve choice on reopen', async () => {
+        tempoMapStore.set({
+            changes: [
+                { id: 'ramp', beat: 0, tempo: 100, curve: 'linear' },
+                { id: 'end', beat: 16, tempo: 140, curve: 'instant' },
+            ],
+        });
+        renderEditor();
+        openTempo();
+        fireEvent.change(addRowBpm(), { target: { value: '110' } });
+        await pressAdd();
+        expect(tempoMapStore.value?.changes[0]).toMatchObject({ tempo: 110, curve: 'linear' });
+        fireEvent.change(screen.getByRole('combobox', { name: 'New tempo change curve type' }), {
+            target: { value: 'instant' },
+        });
+        await pressOutsideUntilClosed('Tempo');
+        openTempo();
+        expect(screen.getByRole('combobox', { name: 'New tempo change curve type' })).toHaveValue('linear');
+    });
+
     it('leaves the song tempo as it is when the untouched add row is added at beat 0', async () => {
         transportStore.set({ ...defaultTransportState, tempo: 93, playheadPosition: 0 });
         flushAutomergeStorageWrites();
