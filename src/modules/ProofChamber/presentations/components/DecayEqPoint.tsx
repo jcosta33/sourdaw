@@ -33,17 +33,8 @@ const draggedValue = (drag: Drag, clientY: number): number => {
     return Math.round(Math.min(MAX_MULT, Math.max(MIN_MULT, value)) * 100) / 100;
 };
 
-/** One Decay EQ band on the curve: a slider that a pointer drags up and down. */
-export const DecayEqPoint = ({
-    label,
-    value,
-    x,
-    y,
-    reason,
-    onChange,
-    onDragStart,
-}: DecayEqPointProps): ReactElement => {
-    const inputRef = useRef<HTMLInputElement>(null);
+/** The pointer handlers of a vertical drag, which doubles the multiplier for every fixed distance upward. */
+function useDecayEqDrag({ value, reason, onDragStart }: Pick<DecayEqPointProps, 'value' | 'reason' | 'onDragStart'>) {
     const dragRef = useRef<Drag | null>(null);
 
     const startDrag = (event: PointerEvent<HTMLDivElement>): void => {
@@ -51,7 +42,7 @@ export const DecayEqPoint = ({
             return;
         }
         event.preventDefault();
-        inputRef.current?.focus();
+        event.currentTarget.querySelector('input')?.focus();
         event.currentTarget.setPointerCapture(event.pointerId);
         dragRef.current = {
             pointerId: event.pointerId,
@@ -76,6 +67,27 @@ export const DecayEqPoint = ({
         dragRef.current = null;
     };
 
+    return {
+        onPointerDown: startDrag,
+        onPointerMove: drag,
+        onPointerUp: endDrag,
+        onPointerCancel: endDrag,
+        onLostPointerCapture: endDrag,
+    };
+}
+
+/** One Decay EQ band on the curve: a slider that a pointer drags up and down. */
+export const DecayEqPoint = ({
+    label,
+    value,
+    x,
+    y,
+    reason,
+    onChange,
+    onDragStart,
+}: DecayEqPointProps): ReactElement => {
+    const dragHandlers = useDecayEqDrag({ value, reason, onDragStart });
+
     return (
         <div className="absolute -translate-x-1/2 -translate-y-1/2" style={{ left: x, top: y }}>
             <DeviceControlReason reason={reason}>
@@ -86,14 +98,9 @@ export const DecayEqPoint = ({
                             'has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring',
                             reason === null && 'cursor-ns-resize'
                         )}
-                        onPointerDown={startDrag}
-                        onPointerMove={drag}
-                        onPointerUp={endDrag}
-                        onPointerCancel={endDrag}
-                        onLostPointerCapture={endDrag}
+                        {...dragHandlers}
                     >
                         <input
-                            ref={inputRef}
                             type="range"
                             aria-label={`Decay EQ ${label}`}
                             aria-valuetext={`${value.toFixed(2)}×`}
