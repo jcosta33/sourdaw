@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { createDefaultPatch } from '../../../models/LevainPatch';
+import { ARTICULATION_ID_BY_TYPE, createDefaultPatch } from '../../../models/LevainPatch';
 import { LevainHall, type LevainHallProps } from '../LevainHall';
 
 import type { LevainBankSummary } from '../../../models/LevainBankSummary';
@@ -52,6 +52,22 @@ describe('LevainHall', () => {
         expect(screen.getByText('2 of 3 recordings')).toBeInTheDocument();
         expect(screen.getByText('Each seat is one recording')).toBeInTheDocument();
         expect(screen.getByText('Samples ready')).toBeInTheDocument();
+    });
+
+    it('colours each block by how its articulation is played', () => {
+        const spiccato = { articulationId: ARTICULATION_ID_BY_TYPE.spiccato, ...KEYS, loVel: 0, hiVel: 127 };
+        const { container } = renderHall({ bank: { ...BANK, recordings: [...BANK.recordings, spiccato] } });
+
+        const classes = new Map(
+            [...container.querySelectorAll('g.cursor-pointer')].map((block) => [
+                block.querySelector('textPath')?.textContent,
+                block.getAttribute('class'),
+            ])
+        );
+
+        expect(classes.get('Long')).toContain('[--part-color:var(--color-levain-held)]');
+        expect(classes.get('Spiccato')).toContain('[--part-color:var(--color-device-levain)]');
+        expect(classes.get('Pizzicato')).toContain('[--part-color:var(--color-levain-pluck)]');
     });
 
     it('shows a load error in place of the chosen articulation', () => {
