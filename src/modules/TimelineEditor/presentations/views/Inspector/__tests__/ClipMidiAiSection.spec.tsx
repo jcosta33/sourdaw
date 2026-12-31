@@ -497,6 +497,7 @@ describe('ClipMidiAiSection — in-flight render staleness (audit M-250)', () =>
         // in the finally — clip A's launch then returns clip B's button to "Render 3
         // Alternatives" while clip B is still rendering.
         expect(renderButton().textContent).toContain('Rendering…');
+        expect(screen.getByText('Rendering…')).toHaveClass('text-text-secondary!');
     });
 
     // Same-clip supersession. The clip-change reset clears isRenderingTts, so an
@@ -622,6 +623,7 @@ describe('ClipMidiAiSection — in-flight render staleness (audit M-250)', () =>
         // setIsGeneratingVariations(false) in the finally — clip A's launch then returns clip
         // B's button to "Generate" while clip B is still generating.
         expect(variationsButton().textContent).toContain('Generating…');
+        expect(screen.getByText('Generating…')).toHaveClass('text-text-secondary!');
     });
 
     it('discards a variation launch superseded by a newer launch on the same clip (audit M-250)', async () => {
@@ -1082,6 +1084,7 @@ describe('ClipMidiAiSection — DDSP instrument preview', () => {
         expect(firstSignal?.aborted).toBe(true);
         expect(vi.mocked(notifyUser)).not.toHaveBeenCalled();
         expect(instrumentButton()).toHaveTextContent('Rendering…');
+        expect(screen.getByText('Rendering…')).toHaveClass('text-text-secondary!');
         await settle(current.open);
         expect(screen.getByTestId('ai-render-preview')).toHaveTextContent('DDSP: Violin');
 

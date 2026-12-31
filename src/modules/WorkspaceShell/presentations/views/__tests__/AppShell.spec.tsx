@@ -1221,9 +1221,17 @@ describe('AppShell', () => {
         it('keeps the onboarding hooks on the tabs the tour targets', () => {
             const { container } = render(<AppShell>Content</AppShell>);
 
-            for (const hook of ['setlist-tab', 'loop-station-tab', 'modulation-tab']) {
+            for (const hook of ['mixer-tab', 'setlist-tab', 'loop-station-tab', 'modulation-tab']) {
                 expect(container.querySelector(`[role="tab"][data-onboarding="${hook}"]`)).not.toBeNull();
             }
+        });
+
+        it('keeps the onboarding hook on the row that holds the dock tabs', () => {
+            const { container } = render(<AppShell>Content</AppShell>);
+
+            const tabRow = container.querySelector('[data-onboarding="dock-tabs"]');
+
+            expect(tabRow).toContainElement(screen.getByRole('tablist', { name: 'Bottom dock' }));
         });
     });
 
@@ -1666,7 +1674,7 @@ describe('AppShell', () => {
             expect(screen.queryByTestId('launch-screen')).not.toBeInTheDocument();
         });
 
-        it('should start the launch exit animation on initialization and unmount after 700 ms', () => {
+        it('should start the launch exit animation on initialization and unmount after 250 ms', () => {
             vi.useFakeTimers();
             projectState = createProjectState({ initialized: false, loading: false });
 
@@ -1680,7 +1688,7 @@ describe('AppShell', () => {
             expect(screen.getByTestId('launch-screen')).toHaveAttribute('data-exiting', 'true');
 
             act(() => {
-                vi.advanceTimersByTime(699);
+                vi.advanceTimersByTime(249);
             });
             expect(screen.getByTestId('launch-screen')).toBeInTheDocument();
 
@@ -2088,7 +2096,7 @@ describe('AppShell', () => {
         ['scoring', 'Scoring', 'TunerPanel'],
         ['yeast', 'Yeast', 'YeastPanel'],
         ['crust', 'Crust', 'CrustPanel'],
-        ['sampler', 'Sampler', 'CrumbsPanel'],
+        ['sampler', 'Crumbs', 'CrumbsPanel'],
         ['grandBoule', 'Grand Boule', 'GrandBoulePanel'],
     ] as const)('routes %s to the correct view and device instance', (kind, label, view) => {
         const deviceId = `bound-${kind}`;
@@ -2128,14 +2136,6 @@ describe('AppShell', () => {
             deprecatedLabelColor: string;
             deprecatedBorderColor: string;
         }> = [
-            {
-                label: 'Levain',
-                kind: 'levain',
-                expectedLabelColor: 'text-[var(--color-accent-amber)]',
-                removedBorderColor: 'border-[var(--color-accent-amber)]/20',
-                deprecatedLabelColor: 'text-amber-400',
-                deprecatedBorderColor: 'border-amber-500/20',
-            },
             {
                 label: 'Grinder',
                 kind: 'grinder',
@@ -2178,15 +2178,18 @@ describe('AppShell', () => {
             }
         );
 
-        it('gives the Bacteria window its device colour on the title mark and no accent border', () => {
-            activeDevicePanelStateMock.activePanel = { kind: 'bacteria', deviceId: 'device-bacteria', trackId: null };
+        it.each([
+            ['Bacteria', 'bacteria'],
+            ['Levain', 'levain'],
+        ] as const)('gives the %s window its device colour on the title mark and no accent border', (label, kind) => {
+            activeDevicePanelStateMock.activePanel = { kind, deviceId: `device-${kind}`, trackId: null };
 
             render(<AppShell>Content</AppShell>);
 
-            const panelContainer = screen.getByRole('dialog', { name: 'Bacteria' });
+            const panelContainer = screen.getByRole('dialog', { name: label });
             expect(panelContainer).toHaveAttribute('aria-modal', 'false');
             expect(screen.getByTestId('floating-device-panel-mark').style.backgroundColor).toBe(
-                'var(--color-device-bacteria)'
+                `var(--color-device-${kind})`
             );
             expect(panelContainer.className).not.toMatch(/border(?:-[trblxy])?-\[var\(--color-accent/u);
         });

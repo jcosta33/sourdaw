@@ -6,6 +6,7 @@ import { commitSendEdit, commitSendLevel, compileSendPreFaderAction } from '#/mo
 import { setSend as previewSend } from '#/modules/Routing/useCases';
 import { dbToGain, formatGainDb, levelToSendPosition, sendPositionToLevel } from '#/utils/audioLevelLaw';
 import { cn } from '#/utils/Styles/cn';
+import { readTypedDecibels } from '#/utils/typedDecibels';
 
 import { type Track } from '../../../models/TrackViewTypes';
 
@@ -32,23 +33,6 @@ function formatSendLevel(level: number): string {
     return `${formatGainDb(level)} dB`;
 }
 
-/** Typed decibels as the row reads them, `-inf` or `-∞` being silence; `null` for anything else. */
-function parseSendDb(text: string): number | null {
-    // A decimal comma and a typographic minus say the same figure.
-    const figure = text
-        .trim()
-        .replace(/\s*db$/i, '')
-        .replace(',', '.')
-        .replace(/^\u2212/, '-');
-    if (/^-\s*(?:∞|inf)$/i.test(figure)) {
-        return Number.NEGATIVE_INFINITY;
-    }
-    if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(figure)) {
-        return null;
-    }
-    return Number(figure);
-}
-
 /** The slider counts in control travel, so its typed-value box is read and written in decibels here. */
 function sendTypedText(level: number) {
     return {
@@ -58,7 +42,7 @@ function sendTypedText(level: number) {
             if (text === openedText) {
                 return null;
             }
-            const db = parseSendDb(text);
+            const db = readTypedDecibels(text);
             if (db === null) {
                 return null;
             }

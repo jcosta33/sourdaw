@@ -20,41 +20,10 @@ import {
     type FaderValueScale,
 } from '#/utils/audioLevelLaw';
 import { cn } from '#/utils/Styles/cn';
+import { withMinusSign } from '#/utils/withMinusSign';
 
 import { type DrivenValueHandle } from './drivenValueHandle';
-
-type Tone =
-    | 'neutral'
-    | 'amber'
-    | 'cyan'
-    | 'peach'
-    | 'lavender'
-    | 'mint'
-    | 'steel'
-    | 'danger'
-    | 'rose'
-    | 'indigo'
-    | 'sage'
-    | 'copper';
-
-/**
- * The colour of the cap's line. The default tone keeps the line the cap is made with; another tone is a tint
- * of white, because the accents themselves fall under 3:1 on the copper.
- */
-const TONE_CLASS_NAMES: Record<Tone, string> = {
-    neutral: '[--fader-line:color-mix(in_srgb,var(--color-cap-pointer)_25%,white)]',
-    amber: '[--fader-line:color-mix(in_srgb,var(--color-accent-amber)_25%,white)]',
-    cyan: '',
-    peach: '[--fader-line:color-mix(in_srgb,var(--color-accent-peach)_25%,white)]',
-    lavender: '[--fader-line:color-mix(in_srgb,var(--color-accent-lavender)_25%,white)]',
-    mint: '[--fader-line:color-mix(in_srgb,var(--color-accent-mint)_25%,white)]',
-    steel: '[--fader-line:color-mix(in_srgb,var(--color-accent-steel)_25%,white)]',
-    danger: '[--fader-line:color-mix(in_srgb,var(--color-state-danger)_25%,white)]',
-    rose: '[--fader-line:color-mix(in_srgb,var(--color-accent-rose)_25%,white)]',
-    indigo: '[--fader-line:color-mix(in_srgb,var(--color-accent-indigo)_25%,white)]',
-    sage: '[--fader-line:color-mix(in_srgb,var(--color-accent-sage)_25%,white)]',
-    copper: '[--fader-line:color-mix(in_srgb,var(--color-accent-copper)_25%,white)]',
-};
+import { type Tone, TONE_CLASS_NAMES } from './faderTones';
 
 type FaderProps = ClosedProps<{
     value: number;
@@ -469,11 +438,11 @@ export const Fader = ({
     const reportedValue = Number.isNaN(value) ? min : Math.max(min, Math.min(max, value));
     let valueText: string | undefined;
     if (valueScale === 'gain') {
-        valueText = `${formatGainDb(reportedValue)} dB`;
+        valueText = `${withMinusSign(formatGainDb(reportedValue))} dB`;
     } else if (valueScale === 'decibels') {
-        valueText = `${formatDecibels(reportedValue)} dB`;
+        valueText = `${withMinusSign(formatDecibels(reportedValue))} dB`;
     } else if (unit) {
-        valueText = `${Math.round(reportedValue * 100) / 100} ${unit}`;
+        valueText = `${withMinusSign(Math.round(reportedValue * 100) / 100)} ${unit}`;
     }
 
     const scalePosition = (db: number): number =>

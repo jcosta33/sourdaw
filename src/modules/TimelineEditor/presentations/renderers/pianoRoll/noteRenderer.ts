@@ -50,6 +50,13 @@ function resolveNoteDisplay(note: MidiNote, dragPreview: PianoRollDragPreview): 
     return display;
 }
 
+function isHeldByGesture(note: MidiNote, dragPreview: PianoRollDragPreview): boolean {
+    if (!dragPreview) {
+        return false;
+    }
+    return dragPreview.noteIds.has(note.id) || dragPreview.isHeld?.(note) === true;
+}
+
 type NoteRect = { left: number; top: number; width: number; height: number };
 
 function resolveNoteRect(display: NoteDisplay, row: number, beatWidth: number, rowHeight: number): NoteRect {
@@ -208,7 +215,7 @@ function drawClipNote(input: ClipNotesInput, note: MidiNote, style: ClipNoteStyl
     const { ctx, rowHeight } = input;
     const rect = resolveNoteRect(display, row, input.beatWidth, rowHeight);
     const selected = input.selectedNoteIds.has(note.id);
-    const dragged = input.dragPreview?.noteIds.has(note.id) === true;
+    const dragged = isHeldByGesture(note, input.dragPreview);
     const colors = resolveNoteColors(note, style, { selected, dragged });
 
     if (!isOnVeiledGround(display.startBeat, input.audibleWindow)) {

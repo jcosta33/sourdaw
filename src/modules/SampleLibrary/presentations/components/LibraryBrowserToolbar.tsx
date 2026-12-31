@@ -39,9 +39,10 @@ export const LibraryBrowserToolbar = ({
     const reasonId = useId();
     return (
         <>
-            <Row gap={1} shrink={false} className="px-1 pb-1">
-                <div className="flex min-w-0 flex-1 items-center pr-1">{title}</div>
-                <div className="flex shrink-0 items-center gap-0.5">
+            {/* The keys drop to a second line before the title has to truncate. */}
+            <Row gap={1} shrink={false} wrap className="gap-x-2 pb-1 pl-1">
+                <div className="flex min-w-0 flex-auto items-center">{title}</div>
+                <div className="ml-auto flex shrink-0 items-center gap-0.5">
                     <LatchButton
                         size="sm"
                         active={showMap}
@@ -78,7 +79,7 @@ export const LibraryBrowserToolbar = ({
                 </div>
             </Row>
             {!folderAvailable ? (
-                <span id={reasonId} className="block px-2 pb-1 text-[10px] text-muted-foreground">
+                <span id={reasonId} className="block px-1 pb-1 text-[10px] text-muted-foreground">
                     This browser lacks folder access. Try the desktop app.
                 </span>
             ) : null}

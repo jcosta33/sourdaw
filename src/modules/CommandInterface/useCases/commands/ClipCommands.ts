@@ -28,7 +28,7 @@ export const clipCommands: CallableCommandEntry[] = [
             const clip = track?.clips.find((candidate) => candidate.id === clipId);
             void (async () => {
                 const name = await promptUser({
-                    title: 'Rename Clip',
+                    title: 'Rename clip',
                     message: 'New clip name',
                     initialValue: clip?.name ?? '',
                     confirmLabel: 'Rename',

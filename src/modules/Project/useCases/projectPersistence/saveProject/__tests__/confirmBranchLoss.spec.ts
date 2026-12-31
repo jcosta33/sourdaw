@@ -39,11 +39,15 @@ describe('confirmBranchLoss', () => {
         await expect(confirmBranchLoss()).resolves.toBe('leave');
 
         expect(confirmUser).toHaveBeenCalledExactlyOnceWith({
-            title: 'Leave "Night Session" and delete 1 branch?',
-            message:
-                '"Idea" will be deleted. ' +
-                "This can't be undone. To keep it, cancel, switch to it and use Export Project File.",
-            confirmLabel: 'Delete Branch',
+            title: 'Leave “Night Session” and delete 1 branch?',
+            fate: {
+                removes: {
+                    names: [{ id: 'idea', name: '“Idea”' }],
+                    detail: 'To keep it, switch to it and export its project file first',
+                },
+                undo: 'Not possible',
+            },
+            confirmLabel: 'Delete branch',
             cancelLabel: 'Cancel',
             variant: 'danger',
         });
@@ -56,11 +60,18 @@ describe('confirmBranchLoss', () => {
 
         expect(confirmUser).toHaveBeenCalledExactlyOnceWith(
             expect.objectContaining({
-                title: 'Leave "Night Session" and delete 2 branches?',
-                message:
-                    '"Idea" and "Mix B" will be deleted. ' +
-                    "This can't be undone. To keep one, cancel, switch to it and use Export Project File.",
-                confirmLabel: 'Delete Branches',
+                title: 'Leave “Night Session” and delete 2 branches?',
+                fate: {
+                    removes: {
+                        names: [
+                            { id: 'idea', name: '“Idea”' },
+                            { id: 'mix-b', name: '“Mix B”' },
+                        ],
+                        detail: 'To keep them, switch to each and export its project file first',
+                    },
+                    undo: 'Not possible',
+                },
+                confirmLabel: 'Delete branches',
             })
         );
     });
@@ -70,16 +81,36 @@ describe('confirmBranchLoss', () => {
 
         await confirmBranchLoss();
 
-        expect(confirmUser).toHaveBeenCalledWith(
-            expect.objectContaining({
-                message: expect.stringContaining('"A", "B", "C", "D", "E", "F" and "G" will be deleted.'),
-            })
-        );
+        expect(vi.mocked(confirmUser).mock.calls[0]?.[0].fate?.removes.names?.map(({ name }) => name)).toEqual([
+            '“A”',
+            '“B”',
+            '“C”',
+            '“D”',
+            '“E”',
+            '“F”',
+            '“G”',
+        ]);
     });
 
-    const unsavedWorkSentence =
-        'Anything in "Main" that isn\'t in the project\'s last save will be lost too, ' +
-        'and that save may be from another branch. To keep it, cancel and save.';
+    it('tells two branches of one name apart by their ids', async () => {
+        const list = branchListFixture('Idea', 'Take');
+        const branches = list.branches.map((branch) =>
+            branch.branchId === 'take' ? { ...branch, name: 'Idea' } : branch
+        );
+        branchStore.set({ ...list, branches });
+
+        await confirmBranchLoss();
+
+        expect(vi.mocked(confirmUser).mock.calls[0]?.[0].fate?.removes.names).toEqual([
+            { id: 'idea', name: '“Idea”' },
+            { id: 'take', name: '“Idea”' },
+        ]);
+    });
+
+    const unsavedWorkLoss = {
+        what: 'Unsaved work in “Main”',
+        detail: 'Anything not in the project’s last save, which may be from another branch. To keep it, cancel and save',
+    };
 
     it('warns that unsaved work on the open branch goes too when the route discards it', async () => {
         branchStore.set(branchListFixture('Idea'));
@@ -88,7 +119,14 @@ describe('confirmBranchLoss', () => {
 
         expect(confirmUser).toHaveBeenCalledExactlyOnceWith(
             expect.objectContaining({
-                message: `"Idea" will be deleted. This can't be undone. To keep it, cancel, switch to it and use Export Project File. ${unsavedWorkSentence}`,
+                fate: {
+                    removes: {
+                        names: [{ id: 'idea', name: '“Idea”' }],
+                        detail: 'To keep it, switch to it and export its project file first',
+                    },
+                    alsoRemoves: unsavedWorkLoss,
+                    undo: 'Not possible',
+                },
             })
         );
     });
@@ -98,7 +136,7 @@ describe('confirmBranchLoss', () => {
 
         await confirmBranchLoss({ discardsUnsavedWork: false });
 
-        expect(vi.mocked(confirmUser).mock.calls[0]?.[0].message).not.toContain('last save');
+        expect(vi.mocked(confirmUser).mock.calls[0]?.[0].fate?.alsoRemoves).toBeUndefined();
     });
 
     it('says nothing about unsaved work when the open branch is unknown', async () => {
@@ -107,8 +145,11 @@ describe('confirmBranchLoss', () => {
 
         await confirmBranchLoss({ discardsUnsavedWork: true });
 
-        expect(vi.mocked(confirmUser).mock.calls[0]?.[0].message).toContain('"Main" and "Idea" will be deleted.');
-        expect(vi.mocked(confirmUser).mock.calls[0]?.[0].message).not.toContain('last save');
+        expect(vi.mocked(confirmUser).mock.calls[0]?.[0].fate?.removes.names).toEqual([
+            { id: 'main', name: '“Main”' },
+            { id: 'idea', name: '“Idea”' },
+        ]);
+        expect(vi.mocked(confirmUser).mock.calls[0]?.[0].fate?.alsoRemoves).toBeUndefined();
     });
 
     it('keeps the unsaved work warning when it asks again about a late branch', async () => {
@@ -123,7 +164,7 @@ describe('confirmBranchLoss', () => {
         await confirmBranchLoss({ discardsUnsavedWork: true });
 
         expect(confirmUser).toHaveBeenCalledTimes(2);
-        expect(vi.mocked(confirmUser).mock.calls[1]?.[0].message).toContain(unsavedWorkSentence);
+        expect(vi.mocked(confirmUser).mock.calls[1]?.[0].fate?.alsoRemoves).toEqual(unsavedWorkLoss);
     });
 
     it('stays when the user cancels', async () => {
@@ -157,7 +198,7 @@ describe('confirmBranchLoss', () => {
 
         expect(confirmUser).toHaveBeenCalledTimes(2);
         expect(confirmUser).toHaveBeenLastCalledWith(
-            expect.objectContaining({ title: 'Leave "Night Session" and delete 2 branches?' })
+            expect.objectContaining({ title: 'Leave “Night Session” and delete 2 branches?' })
         );
     });
 

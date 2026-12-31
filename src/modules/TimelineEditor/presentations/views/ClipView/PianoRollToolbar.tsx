@@ -1,491 +1,239 @@
-/**
- * PianoRoll toolbar — snap, scale, fold, step input, ghost notes,
- * chord mode, paint mode, lasso mode, and zoom controls.
- */
-import { type ReactElement, useId, useRef } from 'react';
+/** The piano roll's one tool row: clip slot, tools, Snap, Scale, Fold, Constrain, zoom and Options. */
+import {
+    type CSSProperties,
+    type FocusEvent,
+    type KeyboardEvent,
+    type ReactElement,
+    type ReactNode,
+    type RefObject,
+    useLayoutEffect,
+    useRef,
+} from 'react';
 
-import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
-import { DawControlStrip } from '#/components/daw/DawControlStrip';
-import { Button } from '#/components/ui/button';
-import { Slider } from '#/components/ui/slider';
-import { CHORD_TYPE_KEYS } from '#/modules/MIDI/useCases';
-import { getScaleLabel } from '#/utils/Music/MusicalScale';
-import { cn } from '#/utils/Styles/cn';
+import { LatchButton } from '#/components/daw/LatchButton';
+import { Row } from '#/components/layout';
 
-import { MPE_EXPRESSION_LANES, type MpeExpressionLane } from '../../helpers/mpeAvailability';
-import { SCALES, SCALE_ROOT_LABELS } from '../../helpers/pianoRollConstants';
+import { fitPianoRollToolbar, type PianoRollToolbarFit, TOOL_ROW_PART_WIDTH } from '../../helpers/fitPianoRollToolbar';
+import { type PianoRollChordType } from '../../hooks/pianoRollInteractions/interactionModel';
+import { useElementWidth } from '../../hooks/useElementWidth';
 
-/** Labels for the MPE expression lanes offered in the Expression view. */
-const MPE_LANE_LABELS: Record<MpeExpressionLane, string> = {
-    pressure: 'Pressure (MPE)',
-    slide: 'Slide (MPE)',
-    pitchBend: 'Pitch Bend (MPE)',
-};
+import { ClipToolRow } from './ClipToolRow';
+import { PianoRollOptions, type PianoRollOptionsProps } from './toolbar/PianoRollOptions';
+import { PianoRollScaleSlot, type PianoRollScaleSlotProps } from './toolbar/PianoRollScaleSlot';
+import { PianoRollSnapSlot } from './toolbar/PianoRollSnapSlot';
+import { HorizontalZoomIcon, VerticalZoomIcon } from './toolbar/PianoRollToolIcons';
+import { type PianoRollTool, PianoRollToolKeys } from './toolbar/PianoRollToolKeys';
+import { type PianoRollZoomProps, PianoRollZoomSlider } from './toolbar/PianoRollZoomSlider';
 
-const ToolbarDivider = (): ReactElement => (
-    <div
-        className="w-px h-4 mx-1"
-        style={{
-            background:
-                'linear-gradient(180deg, rgba(255,255,255,0.06) 0%, rgba(255,255,255,0.02) 50%, rgba(0,0,0,0.2) 100%)',
-        }}
-    />
-);
+/** Until the row is measured it is taken to be wide enough for everything. */
+const UNMEASURED_WIDTH = 1280;
 
-/**
- * Note-value label for one snap-value button: gridSize is beats in 4/4, so
- * the 1-beat grid is the 1/4 note, matching the context menus (#4801).
- */
-const snapValueLabel = (value: number): string => {
-    if (value === 1) {
-        return '1/4';
-    }
-    if (value === 0.5) {
-        return '1/8';
-    }
-    if (value === 0.25) {
-        return '1/16';
-    }
-    return '1/32';
-};
-
-type PianoRollChordType =
-    | 'major'
-    | 'minor'
-    | 'dim'
-    | 'aug'
-    | 'sus2'
-    | 'sus4'
-    | '7'
-    | 'maj7'
-    | 'min7'
-    | 'dim7'
-    | 'aug7'
-    | '6'
-    | 'min6'
-    | '9'
-    | 'add9'
-    | 'min9'
-    | '7sus4';
-
-type ClipOption = { id: string; name: string };
-
-type PianoRollToolbarProps = {
-    gridSnap: number;
-    onGridSnapChange: (v: number) => void;
-    scaleRoot: number;
-    onScaleRootChange: (v: number) => void;
-    scaleType: string;
-    onScaleTypeChange: (v: string) => void;
-    isFolded: boolean;
-    onToggleFolded: () => void;
-    constrainToScale: boolean;
-    onToggleConstrainToScale: () => void;
-    stepInput: boolean;
-    onToggleStepInput: () => void;
-    showGhostNotes: boolean;
-    onToggleGhostNotes: () => void;
-    chordMode: boolean;
-    onToggleChordMode: () => void;
+type PianoRollToolbarProps = Omit<
+    PianoRollOptionsProps,
+    | 'triggerRef'
+    | 'slidersInOptions'
+    | 'constrainInOptions'
+    | 'foldInOptions'
+    | 'scaleInOptions'
+    | 'snapInOptions'
+    | 'optionsAsIcon'
+> & {
+    clipSlot: ReactNode;
+    optionsRef: PianoRollOptionsProps['triggerRef'];
+    tool: PianoRollTool;
+    onChooseTool: (tool: PianoRollTool) => void;
     chordType: PianoRollChordType;
-    onChordTypeChange: (v: PianoRollChordType) => void;
-    paintMode: boolean;
-    onTogglePaintMode: () => void;
-    lassoMode: boolean;
-    onToggleLassoMode: () => void;
-    notePreviewEnabled: boolean;
-    onToggleNotePreview: () => void;
-    zoom: number;
-    onZoomChange: (v: number) => void;
-    rowHeight: number;
-    onRowHeightChange: (v: number) => void;
-    /** A9: when multiple clips are open, show a selector for which clip receives new notes */
-    openedClips?: ClipOption[];
-    focusedClipId?: string;
-    onFocusedClipIdChange?: (id: string) => void;
-    /** I4: Expression View toggle */
-    showExpressionView?: boolean;
-    onToggleExpressionView?: () => void;
-    activeExpressionLane?: 'velocity' | 'pressure' | 'slide' | 'pitchBend';
-    onActiveExpressionLaneChange?: (lane: 'velocity' | 'pressure' | 'slide' | 'pitchBend') => void;
-    /**
-     * MPE expression lanes the edited track's instrument actually sounds
-     * (audit MD-2). Callers pass per-track truth from
-     * `getMpeExpressionLanesForDeviceTypes`; omitted, no MPE lane is offered,
-     * because a caller that does not know the instrument cannot promise one.
-     */
-    mpeExpressionLanes?: readonly MpeExpressionLane[];
+    onChordTypeChange: (chordType: PianoRollChordType) => void;
 };
 
-type ExpressionLane = NonNullable<PianoRollToolbarProps['activeExpressionLane']>;
-
-type ExpressionLaneAccessoryProps = {
-    activeExpressionLane: ExpressionLane;
-    onActiveExpressionLaneChange: (lane: ExpressionLane) => void;
-    mpeExpressionLanes: readonly MpeExpressionLane[];
-    onReturnToVelocity: () => void;
+type ScaleLatchProps = {
+    label: string;
+    name: string;
+    testId: string;
+    on: boolean;
+    onToggle: () => void;
+    width: number;
 };
 
-const ExpressionLaneAccessory = ({
-    activeExpressionLane,
-    onActiveExpressionLaneChange,
-    mpeExpressionLanes,
-    onReturnToVelocity,
-}: ExpressionLaneAccessoryProps): ReactElement => {
-    if (mpeExpressionLanes.length > 0) {
-        return (
-            <DawCompactSelect
-                value={activeExpressionLane}
-                onChange={(event) => onActiveExpressionLaneChange(event.target.value as ExpressionLane)}
-                size="micro"
-                aria-label="Active expression lane"
-            >
-                <option value="velocity">Velocity</option>
-                {MPE_EXPRESSION_LANES.filter((lane) => mpeExpressionLanes.includes(lane)).map((lane) => (
-                    <option key={lane} value={lane}>
-                        {MPE_LANE_LABELS[lane]}
-                    </option>
-                ))}
-            </DawCompactSelect>
-        );
-    }
-    if (activeExpressionLane === 'velocity') {
-        return (
-            <span className="shrink-0 whitespace-nowrap text-[10px] text-muted-foreground">
-                Velocity only for this instrument
-            </span>
-        );
-    }
+function ScaleLatch({ label, name, testId, on, onToggle, width }: ScaleLatchProps): ReactElement {
     return (
-        <Button variant="ghost" size="xs" onClick={onReturnToVelocity}>
-            Return to Velocity
-        </Button>
+        <LatchButton
+            size="sm"
+            className="shrink-0"
+            style={{ width }}
+            active={on}
+            aria-pressed={on}
+            aria-label={name}
+            onClick={onToggle}
+            data-testid={testId}
+        >
+            {label}
+        </LatchButton>
     );
-};
+}
 
-const ExpressionControl = ({
-    showExpressionView,
-    onToggleExpressionView,
-    activeExpressionLane,
-    onActiveExpressionLaneChange,
-    mpeExpressionLanes = [],
-}: Pick<
-    PianoRollToolbarProps,
-    | 'showExpressionView'
-    | 'onToggleExpressionView'
-    | 'activeExpressionLane'
-    | 'onActiveExpressionLaneChange'
-    | 'mpeExpressionLanes'
->): ReactElement => {
-    const expressionToggleRef = useRef<HTMLButtonElement>(null);
+function RowZoomSliders(props: PianoRollZoomProps): ReactElement {
     return (
-        <>
-            <Button
-                ref={expressionToggleRef}
-                variant={showExpressionView ? 'default' : 'ghost'}
-                size="xs"
-                onClick={onToggleExpressionView}
-                className={cn('px-2', showExpressionView && 'text-[var(--color-accent-cyan)]')}
-                aria-pressed={showExpressionView}
-                aria-label="Toggle Expression View (I4)"
-                data-testid="toolbar-expression"
-            >
-                Expression
-            </Button>
+        <Row gap={2.5} shrink={false} className="text-text-tertiary">
+            <Row gap={1} title="Horizontal zoom" data-testid="toolbar-zoom">
+                <HorizontalZoomIcon />
+                <PianoRollZoomSlider {...props} axis="horizontal" className="w-12" />
+            </Row>
+            <Row gap={1} title="Vertical zoom" data-testid="toolbar-vertical-zoom">
+                <VerticalZoomIcon />
+                <PianoRollZoomSlider {...props} axis="vertical" className="w-12" />
+            </Row>
+        </Row>
+    );
+}
 
-            {showExpressionView && activeExpressionLane !== undefined && onActiveExpressionLaneChange !== undefined ? (
-                <ExpressionLaneAccessory
-                    activeExpressionLane={activeExpressionLane}
-                    onActiveExpressionLaneChange={onActiveExpressionLaneChange}
-                    mpeExpressionLanes={mpeExpressionLanes}
-                    onReturnToVelocity={() => {
-                        onActiveExpressionLaneChange('velocity');
-                        expressionToggleRef.current?.focus();
-                    }}
+type ScaleGroupProps = PianoRollScaleSlotProps &
+    PianoRollToolbarFit &
+    Pick<PianoRollToolbarProps, 'isFolded' | 'onToggleFolded' | 'constrainToScale' | 'onToggleConstrainToScale'>;
+
+/** Scale, Fold and Constrain, as many as the row holds. Never narrower than them, so the clip slot gives way. */
+function ScaleGroup(props: ScaleGroupProps): ReactElement {
+    return (
+        <Row gap={1} style={{ flex: `1 0 ${props.scaleGroupWidth}px` }}>
+            {props.scaleInOptions ? null : (
+                <PianoRollScaleSlot
+                    scaleRoot={props.scaleRoot}
+                    onScaleRootChange={props.onScaleRootChange}
+                    scaleType={props.scaleType}
+                    onScaleTypeChange={props.onScaleTypeChange}
+                    maxWidth={props.scaleMaxWidth}
+                />
+            )}
+            {props.foldInRow ? (
+                <ScaleLatch
+                    label="Fold"
+                    name="Toggle fold to scale"
+                    testId="toolbar-fold-to-scale"
+                    on={props.isFolded}
+                    onToggle={props.onToggleFolded}
+                    width={TOOL_ROW_PART_WIDTH.fold}
                 />
             ) : null}
-        </>
+            {props.constrainInRow ? (
+                <ScaleLatch
+                    label="Constrain"
+                    name="Constrain notes to scale"
+                    testId="toolbar-constrain"
+                    on={props.constrainToScale}
+                    onToggle={props.onToggleConstrainToScale}
+                    width={TOOL_ROW_PART_WIDTH.constrain}
+                />
+            ) : null}
+        </Row>
     );
+}
+
+type FocusHandOff = {
+    /** Changes whenever a control joins or leaves the row. */
+    layout: string;
+    optionsRef: RefObject<HTMLButtonElement | null>;
+    rowRef: RefObject<HTMLDivElement | null>;
 };
 
-type ZoomControlsProps = Pick<PianoRollToolbarProps, 'zoom' | 'onZoomChange' | 'rowHeight' | 'onRowHeightChange'>;
+type RowFocusHandlers = {
+    onFocus: (event: FocusEvent<HTMLDivElement>) => void;
+    onBlur: (event: FocusEvent<HTMLDivElement>) => void;
+    onPointerDown: () => void;
+    onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
+    onKeyUp: (event: KeyboardEvent<HTMLDivElement>) => void;
+};
 
-const ZoomControls = ({ zoom, onZoomChange, rowHeight, onRowHeightChange }: ZoomControlsProps): ReactElement => {
-    const horizontalZoomId = useId();
-    const verticalZoomId = useId();
+const FOCUS_KEYS = new Set(['Tab', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
+
+/**
+ * A focused control that a change of width takes away hands the focus on: a tool to the key that now stands
+ * for the chosen tool, anything else to Options, where it has gone. A change the pointer made hands nothing
+ * on, so that the next Space plays and does not press whatever took the focus.
+ */
+function useFocusHandOff({ layout, optionsRef, rowRef }: FocusHandOff): RowFocusHandlers {
+    const lastFocusedRef = useRef<HTMLElement | null>(null);
+    const byPointerRef = useRef(false);
+
+    useLayoutEffect(() => {
+        const lastFocused = lastFocusedRef.current;
+        const lost = lastFocused && !lastFocused.isConnected && document.activeElement === document.body;
+        if (!lost || byPointerRef.current) {
+            return;
+        }
+        if (lastFocused.dataset.toolControl === undefined) {
+            optionsRef.current?.focus();
+            return;
+        }
+        // The folded key, or the chosen one of the five: the others are not Tab stops.
+        rowRef.current?.querySelector<HTMLElement>('[data-tool-control]:not([tabindex="-1"])')?.focus();
+    }, [layout, optionsRef, rowRef]);
+
+    // Only the keys that move the focus: Space or a shortcut after a click leaves it the pointer's.
+    const movedByKey = (event: KeyboardEvent<HTMLDivElement>): void => {
+        if (FOCUS_KEYS.has(event.key)) {
+            byPointerRef.current = false;
+        }
+    };
+    return {
+        onFocus: (event) => {
+            lastFocusedRef.current = event.target;
+        },
+        // Focus that leaves a control which stays is forgotten; a control taken away is not.
+        onBlur: (event) => {
+            if (event.target.isConnected) {
+                lastFocusedRef.current = null;
+            }
+        },
+        onPointerDown: () => {
+            byPointerRef.current = true;
+        },
+        onKeyDown: movedByKey,
+        // Tab's key up is what reaches the row when the keys bring the focus in from outside it.
+        onKeyUp: movedByKey,
+    };
+}
+
+export function PianoRollToolbar({ clipSlot, optionsRef, ...props }: PianoRollToolbarProps): ReactElement {
+    const rowRef = useRef<HTMLDivElement>(null);
+    const rowWidth = useElementWidth(rowRef, UNMEASURED_WIDTH);
+    const fit = fitPianoRollToolbar({
+        rowWidth,
+        showsChordType: props.tool === 'chord',
+        constrainOn: props.constrainToScale,
+        foldOn: props.isFolded,
+    });
+    const focusHandlers = useFocusHandOff({
+        layout: [
+            fit.toolsFolded,
+            fit.slidersInOptions,
+            fit.snapInOptions,
+            fit.scaleInOptions,
+            fit.foldInRow,
+            fit.constrainInRow,
+        ].join(),
+        optionsRef,
+        rowRef,
+    });
+
+    const rowStyle: CSSProperties & { '--clip-slot-max': string } = { '--clip-slot-max': `${fit.slotMaxWidth}px` };
+
     return (
-        <>
-            <span id={horizontalZoomId} className="shrink-0 whitespace-nowrap text-[10px] text-muted-foreground">
-                Horizontal zoom
-            </span>
-            <Slider
-                value={[zoom * 100]}
-                onValueChange={([value]) => {
-                    if (value !== undefined) {
-                        onZoomChange(value / 100);
-                    }
-                }}
-                min={25}
-                max={400}
-                step={25}
-                className="w-20 shrink-0"
-                aria-labelledby={horizontalZoomId}
-                data-testid="toolbar-zoom"
-            />
-            <span id={verticalZoomId} className="shrink-0 whitespace-nowrap text-[10px] text-muted-foreground">
-                Vertical zoom
-            </span>
-            <Slider
-                value={[rowHeight]}
-                onValueChange={([value]) => {
-                    if (value !== undefined) {
-                        onRowHeightChange(value);
-                    }
-                }}
-                min={8}
-                max={32}
-                step={1}
-                className="w-20 shrink-0"
-                aria-labelledby={verticalZoomId}
-                data-testid="toolbar-vertical-zoom"
-            />
-        </>
+        <div ref={rowRef} className="w-full min-w-0 shrink-0" style={rowStyle} {...focusHandlers}>
+            <ClipToolRow slot={clipSlot}>
+                <PianoRollToolKeys
+                    folded={fit.toolsFolded}
+                    tool={props.tool}
+                    onChooseTool={props.onChooseTool}
+                    chordType={props.chordType}
+                    onChordTypeChange={props.onChordTypeChange}
+                />
+                {fit.snapInOptions ? null : (
+                    <PianoRollSnapSlot gridSnap={props.gridSnap} onGridSnapChange={props.onGridSnapChange} />
+                )}
+                {fit.scaleGroupWidth > 0 ? <ScaleGroup {...props} {...fit} /> : null}
+                {fit.slidersInOptions ? null : <RowZoomSliders {...props} />}
+                <PianoRollOptions {...props} {...fit} triggerRef={optionsRef} />
+            </ClipToolRow>
+        </div>
     );
-};
-
-export const PianoRollToolbar = ({
-    gridSnap,
-    onGridSnapChange,
-    scaleRoot,
-    onScaleRootChange,
-    scaleType,
-    onScaleTypeChange,
-    isFolded,
-    onToggleFolded,
-    constrainToScale,
-    onToggleConstrainToScale,
-    stepInput,
-    onToggleStepInput,
-    showGhostNotes,
-    onToggleGhostNotes,
-    chordMode,
-    onToggleChordMode,
-    chordType,
-    onChordTypeChange,
-    paintMode,
-    onTogglePaintMode,
-    lassoMode,
-    onToggleLassoMode,
-    notePreviewEnabled,
-    onToggleNotePreview,
-    zoom,
-    onZoomChange,
-    rowHeight,
-    onRowHeightChange,
-    openedClips,
-    focusedClipId,
-    onFocusedClipIdChange,
-    showExpressionView,
-    onToggleExpressionView,
-    activeExpressionLane,
-    onActiveExpressionLaneChange,
-    mpeExpressionLanes = [],
-}: PianoRollToolbarProps): ReactElement => (
-    <DawControlStrip>
-        <span className="text-[10px] text-muted-foreground">Snap:</span>
-        {[1, 0.5, 0.25, 0.125].map((value) => (
-            <Button
-                key={value}
-                variant={gridSnap === value ? 'default' : 'ghost'}
-                size="icon-xs"
-                onClick={() => onGridSnapChange(value)}
-                className="text-[11px] w-7 h-5"
-                aria-pressed={gridSnap === value}
-            >
-                {snapValueLabel(value)}
-            </Button>
-        ))}
-
-        <ToolbarDivider />
-
-        <span className="text-[10px] text-muted-foreground">Scale:</span>
-        <DawCompactSelect
-            value={scaleRoot}
-            onChange={(event) => onScaleRootChange(Number(event.target.value))}
-            size="micro"
-            aria-label="Scale root note"
-            data-testid="toolbar-scale-root"
-        >
-            {SCALE_ROOT_LABELS.map((label, index) => (
-                <option key={label} value={index}>
-                    {label}
-                </option>
-            ))}
-        </DawCompactSelect>
-        <DawCompactSelect
-            value={scaleType}
-            onChange={(event) => onScaleTypeChange(event.target.value)}
-            size="micro"
-            className="min-w-0 max-w-full shrink-0 truncate"
-            aria-label="Scale type"
-            data-testid="toolbar-scale-type"
-        >
-            {Object.keys(SCALES).map((key) => (
-                <option key={key} value={key}>
-                    {getScaleLabel(key)}
-                </option>
-            ))}
-        </DawCompactSelect>
-
-        <Button
-            variant={isFolded ? 'default' : 'ghost'}
-            size="xs"
-            onClick={onToggleFolded}
-            className={cn('px-2', isFolded && 'text-[var(--color-accent-cyan)]')}
-            aria-pressed={isFolded}
-            aria-label="Toggle fold to scale"
-            data-testid="toolbar-fold-to-scale"
-        >
-            Fold
-        </Button>
-
-        <Button
-            variant={constrainToScale ? 'default' : 'ghost'}
-            size="xs"
-            onClick={onToggleConstrainToScale}
-            className={cn('px-2', constrainToScale && 'text-[var(--color-accent-cyan)]')}
-            aria-pressed={constrainToScale}
-            aria-label="Constrain notes to scale"
-            data-testid="toolbar-constrain"
-        >
-            Constrain
-        </Button>
-
-        <ToolbarDivider />
-
-        <Button
-            variant={stepInput ? 'default' : 'ghost'}
-            size="xs"
-            onClick={onToggleStepInput}
-            className={cn('px-2', stepInput && 'text-[var(--color-accent-lavender)]')}
-            aria-pressed={stepInput}
-            aria-label="Toggle step input mode"
-            data-testid="toolbar-step-input"
-        >
-            Step
-        </Button>
-
-        <ToolbarDivider />
-
-        <Button
-            variant={showGhostNotes ? 'default' : 'ghost'}
-            size="xs"
-            onClick={onToggleGhostNotes}
-            className={cn('px-2', showGhostNotes && 'text-[var(--color-accent-lavender)]')}
-            aria-pressed={showGhostNotes}
-            aria-label="Toggle ghost notes"
-            data-testid="toolbar-ghost"
-        >
-            Ghost
-        </Button>
-
-        <Button
-            variant={notePreviewEnabled ? 'default' : 'ghost'}
-            size="xs"
-            onClick={onToggleNotePreview}
-            className={cn('px-2', notePreviewEnabled && 'text-[var(--color-accent-lavender)]')}
-            aria-pressed={notePreviewEnabled}
-            aria-label="Toggle note hover preview"
-        >
-            Preview
-        </Button>
-
-        <Button
-            variant={chordMode ? 'default' : 'ghost'}
-            size="xs"
-            onClick={onToggleChordMode}
-            className={cn('px-2', chordMode && 'text-[var(--color-accent-mint)]')}
-            aria-pressed={chordMode}
-            aria-label="Toggle chord stamp mode"
-            data-testid="toolbar-chord"
-        >
-            Chord
-        </Button>
-
-        {chordMode ? (
-            <DawCompactSelect
-                value={chordType}
-                onChange={(event) => onChordTypeChange(event.target.value as PianoRollChordType)}
-                size="micro"
-                aria-label="Chord type"
-                data-testid="toolbar-chord-type"
-            >
-                {CHORD_TYPE_KEYS.map((key) => (
-                    <option key={key} value={key}>
-                        {key}
-                    </option>
-                ))}
-            </DawCompactSelect>
-        ) : null}
-
-        <Button
-            variant={paintMode ? 'default' : 'ghost'}
-            size="xs"
-            onClick={onTogglePaintMode}
-            className={cn('px-2', paintMode && 'text-[var(--color-accent-peach)]')}
-            aria-pressed={paintMode}
-            aria-label="Toggle paint mode"
-            data-testid="toolbar-paint"
-        >
-            Paint
-        </Button>
-
-        <Button
-            variant={lassoMode ? 'default' : 'ghost'}
-            size="xs"
-            onClick={onToggleLassoMode}
-            className={cn('px-2', lassoMode && 'text-[var(--color-accent-lavender)]')}
-            aria-pressed={lassoMode}
-            aria-label="Toggle magic lasso selection"
-        >
-            Lasso
-        </Button>
-
-        <ToolbarDivider />
-
-        <ExpressionControl
-            showExpressionView={showExpressionView}
-            onToggleExpressionView={onToggleExpressionView}
-            activeExpressionLane={activeExpressionLane}
-            onActiveExpressionLaneChange={onActiveExpressionLaneChange}
-            mpeExpressionLanes={mpeExpressionLanes}
-        />
-
-        {openedClips && openedClips.length > 1 && focusedClipId !== undefined && onFocusedClipIdChange !== undefined ? (
-            <>
-                <ToolbarDivider />
-                <span className="text-[10px] text-muted-foreground">Edit:</span>
-                <DawCompactSelect
-                    value={focusedClipId}
-                    onChange={(event) => onFocusedClipIdChange(event.target.value)}
-                    size="micro"
-                    aria-label="Focused clip for note input"
-                >
-                    {openedClips.map((clip) => (
-                        <option key={clip.id} value={clip.id}>
-                            {clip.name}
-                        </option>
-                    ))}
-                </DawCompactSelect>
-            </>
-        ) : null}
-
-        <div className="flex-1" />
-        <ZoomControls
-            zoom={zoom}
-            onZoomChange={onZoomChange}
-            rowHeight={rowHeight}
-            onRowHeightChange={onRowHeightChange}
-        />
-    </DawControlStrip>
-);
+}

@@ -41,6 +41,13 @@ export const INITIAL_METERS: CrustMeterState = {
     truepeakExceeded: false,
 };
 
+const UNMETERED = new Map(Object.entries(INITIAL_METERS));
+
+/** False for a device with no meters, and for one whose meters still all stand where they start. */
+export function isCrustMeterReading(meters: CrustMeterState | undefined): meters is CrustMeterState {
+    return meters !== undefined && Object.entries(meters).some(([field, value]) => UNMETERED.get(field) !== value);
+}
+
 export type CrustInstanceState = {
     patch: CrustPatch;
 };

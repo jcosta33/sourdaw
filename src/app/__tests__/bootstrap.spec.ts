@@ -537,6 +537,7 @@ vi.mock('#/modules/AiRuntime/useCases', () => ({
     getProjectContext: noop,
     getAiOrganizationHandlers: sentinelHandlers('AiOrganization'),
     initializeVoiceInputAvailability: noop,
+    initDiscardedUndoTracking: noop,
     setVoiceToggleEventBus: noop,
 }));
 

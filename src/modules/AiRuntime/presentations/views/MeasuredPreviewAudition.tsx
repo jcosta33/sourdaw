@@ -122,7 +122,7 @@ export function MeasuredPreviewAudition(input: AuditionProps) {
             data-confirmation-id={input.confirmationId}
             className="flex flex-col gap-1"
         >
-            <p>Hear the measured proposal before confirming</p>
+            <p className="text-text-name">Hear the measured proposal before confirming</p>
             <label>
                 <span>Audition target</span>
                 <DawCompactSelect

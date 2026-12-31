@@ -159,7 +159,7 @@ describe('VcaChannelStrip', () => {
 
         expect(stripNameColor('dark', name)).toBe(readThemeToken('dark', dark));
         expect(stripNameColor('light', name)).toBe(readThemeToken('light', '--color-text-primary'));
-        expect(stripNameSize(name)).toEqual(['text-[10px]', 'leading-3']);
+        expect(stripNameSize(name)).toEqual(['text-[10px]', 'leading-[13px]']);
     });
 
     it.each([true, false])('draws mute and solo as latch keys lit by their meaning (on: %s)', (on) => {

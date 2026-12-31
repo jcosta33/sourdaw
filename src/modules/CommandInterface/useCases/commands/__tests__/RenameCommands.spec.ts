@@ -58,7 +58,7 @@ describe('rename commands use the themed promptUser dialog (not window.prompt)',
         await flush();
 
         expect(promptUser).toHaveBeenCalledWith(
-            expect.objectContaining({ title: 'Rename Track', initialValue: 'Old Track' })
+            expect.objectContaining({ title: 'Rename track', initialValue: 'Old Track' })
         );
         expect(executeUserAppAction).toHaveBeenCalledWith({
             type: 'renameTrack',
@@ -82,7 +82,7 @@ describe('rename commands use the themed promptUser dialog (not window.prompt)',
         await flush();
 
         expect(promptUser).toHaveBeenCalledWith(
-            expect.objectContaining({ title: 'Rename Clip', initialValue: 'Old Clip' })
+            expect.objectContaining({ title: 'Rename clip', initialValue: 'Old Clip' })
         );
         expect(executeUserAppAction).toHaveBeenCalledWith({
             type: 'renameClip',

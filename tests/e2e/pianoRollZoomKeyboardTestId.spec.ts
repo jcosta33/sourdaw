@@ -1,5 +1,6 @@
 import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { withPianoRollZoomSlider } from './helpers/pianoRollToolbar';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -17,13 +18,13 @@ async function open_midi_editor(page: import('@playwright/test').Page): Promise<
     await page.waitForTimeout(500);
     for (let attempt = 0; attempt < 5; attempt++) {
         await timeline.click({ position: { x: 300, y: 30 } });
-        const zoom = page.getByTestId('toolbar-zoom');
-        if (await zoom.isVisible().catch(() => false)) {
+        const options = page.getByTestId('toolbar-options');
+        if (await options.isVisible().catch(() => false)) {
             return;
         }
         await page.waitForTimeout(300);
     }
-    await expect(page.getByTestId('toolbar-zoom')).toBeVisible({ timeout: 5000 });
+    await expect(page.getByTestId('toolbar-options')).toBeVisible({ timeout: 5000 });
 }
 
 // Horizontal zoom slider keyboard response. Existing specs assert the slider
@@ -38,27 +39,28 @@ test.describe('Horizontal zoom — keyboard response', () => {
     });
 
     test('vertical slider reaches both boundaries with the keyboard', async ({ page }) => {
-        const vertical = page.getByRole('slider', { name: 'Vertical zoom' });
-        const horizontal = page.getByRole('slider', { name: 'Horizontal zoom' });
-        await expect(vertical).toHaveAttribute('aria-valuenow', '16');
-        await vertical.focus();
-        await page.keyboard.press('Home');
-        await expect(vertical).toHaveAttribute('aria-valuenow', '8');
-        await page.keyboard.press('End');
-        await expect(vertical).toHaveAttribute('aria-valuenow', '32');
-        await page.keyboard.press('ArrowDown');
-        await expect(vertical).toHaveAttribute('aria-valuenow', '31');
-        await expect(horizontal).toHaveAttribute('aria-valuenow', '100');
+        await withPianoRollZoomSlider(page, 'Vertical zoom', async (vertical) => {
+            await expect(vertical).toHaveAttribute('aria-valuenow', '16');
+            await vertical.focus();
+            await page.keyboard.press('Home');
+            await expect(vertical).toHaveAttribute('aria-valuenow', '8');
+            await page.keyboard.press('End');
+            await expect(vertical).toHaveAttribute('aria-valuenow', '32');
+            await page.keyboard.press('ArrowDown');
+            await expect(vertical).toHaveAttribute('aria-valuenow', '31');
+        });
+        await withPianoRollZoomSlider(page, 'Horizontal zoom', (horizontal) =>
+            expect(horizontal).toHaveAttribute('aria-valuenow', '100')
+        );
     });
 
     test('zoom slider responds to ArrowUp', async ({ page }) => {
-        const zoom = page.getByTestId('toolbar-zoom').getByRole('slider');
-        await expect(zoom).toBeVisible({ timeout: 5000 });
-        await zoom.focus();
-        const before = Number(await zoom.getAttribute('aria-valuenow'));
-        await page.keyboard.press('ArrowUp');
-        await page.waitForTimeout(200);
-        const after = Number(await zoom.getAttribute('aria-valuenow'));
-        expect(after).toBeGreaterThan(before);
+        await withPianoRollZoomSlider(page, 'Horizontal zoom', async (zoom) => {
+            await expect(zoom).toBeVisible({ timeout: 5000 });
+            await zoom.focus();
+            const before = Number(await zoom.getAttribute('aria-valuenow'));
+            await page.keyboard.press('ArrowUp');
+            await expect.poll(async () => Number(await zoom.getAttribute('aria-valuenow'))).toBeGreaterThan(before);
+        });
     });
 });

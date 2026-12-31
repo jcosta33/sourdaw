@@ -8,7 +8,6 @@ describe('buildReadonlyAnswerSystemPrompt', () => {
             commandPalette: { title: 'Palette', exportAudio: 'Export' },
             audioExport: {
                 mixdown: 'Mix',
-                mixdownDetail: '(all)',
                 outputChannels: 'Channels',
                 stereo: 'Two',
                 wav: 'Wave',
@@ -16,7 +15,7 @@ describe('buildReadonlyAnswerSystemPrompt', () => {
         });
 
         expect(prompt).toContain(
-            '\nIn the desktop app, open Palette and choose Export. For a stereo project mix, select Mix (all), set Channels to Two, and choose Wave.\n'
+            '\nIn the desktop app, open Palette and choose Export. For a stereo project mix, select Mix, set Channels to Two, and choose Wave.\n'
         );
     });
 });

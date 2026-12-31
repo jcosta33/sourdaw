@@ -54,11 +54,15 @@ function validDeviceIds(value: unknown, deviceId: string): value is readonly str
     );
 }
 
+/** A write owns the whole owner list, or no part of the chunk at all. */
 function validOwnedDeviceStateFields(value: unknown): value is readonly string[] {
+    if (!Array.isArray(value)) {
+        return false;
+    }
     return (
-        Array.isArray(value) &&
-        value.length === BACTERIA_FACTORY_OWNED_DEVICE_STATE_FIELDS.length &&
-        value.every((key, index) => key === BACTERIA_FACTORY_OWNED_DEVICE_STATE_FIELDS[index])
+        value.length === 0 ||
+        (value.length === BACTERIA_FACTORY_OWNED_DEVICE_STATE_FIELDS.length &&
+            value.every((key, index) => key === BACTERIA_FACTORY_OWNED_DEVICE_STATE_FIELDS[index]))
     );
 }
 

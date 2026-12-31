@@ -1,4 +1,4 @@
-import { type ComponentProps } from 'react';
+import { type ComponentProps, type MouseEvent } from 'react';
 
 import { cva, type VariantProps } from 'class-variance-authority';
 import { Slot } from 'radix-ui';
@@ -64,6 +64,8 @@ const buttonVariants = cva(
                 sm: 'h-[26px] gap-1.5 rounded-sm px-2 text-[11px]',
                 /** A key in a dialog's foot, where the decision is taken. */
                 dialog: 'h-9 rounded-sm px-5 text-xs',
+                /** A key of a question that waits for an answer: a confirmation or a prompt. */
+                question: 'h-8 rounded-sm px-4 text-xs',
                 /** A named key of the transport and title bars: its lamp, then its word. */
                 bar: 'h-[26px] rounded-sm px-[9px] text-dense',
                 /** A device panel's key. */
@@ -99,6 +101,7 @@ const buttonVariants = cva(
             { variant: [...FLAT_VARIANTS], size: 'xs', class: 'px-[7px]' },
             { variant: [...FLAT_VARIANTS], size: 'sm', class: 'px-[9px]' },
             { variant: 'primary', size: 'lg', class: 'px-[18px] text-sm' },
+            { variant: 'primary', size: 'question', class: 'text-[13px]' },
             {
                 variant: [...LAMP_VARIANTS],
                 size: ['default', 'lg', 'xl', 'xs', 'sm', 'bar', 'panel', 'panel-sm'],
@@ -179,6 +182,10 @@ function selectionClassName(
     return undefined;
 }
 
+const cancelClick = (event: MouseEvent<HTMLButtonElement>): void => {
+    event.preventDefault();
+};
+
 type ButtonStyle = VariantProps<typeof buttonVariants>;
 
 /** The `inline` size has no padding, so a boxed look would put its label against the edges: only `link` takes it. */
@@ -194,11 +201,15 @@ function Button({
     fullWidth,
     grow,
     lamp,
+    unavailable = false,
+    onClick,
     ...props
 }: ComponentProps<'button'> &
     ButtonLook &
     Pick<ButtonStyle, 'fullWidth' | 'grow' | 'lamp'> & {
         asChild?: boolean;
+        /** Can't be used yet, but stays in the Tab order: drawn like a disabled key, and takes no click. */
+        unavailable?: boolean;
     }) {
     const Comp = asChild ? Slot.Root : 'button';
 
@@ -207,6 +218,8 @@ function Button({
             data-slot="button"
             data-variant={variant}
             data-size={size}
+            data-unavailable={unavailable || undefined}
+            aria-disabled={unavailable || undefined}
             className={cn(
                 buttonVariants({ variant, size, fullWidth, grow, lamp }),
                 selectionClassName(variant, size, props),
@@ -215,6 +228,8 @@ function Button({
                 className
             )}
             {...props}
+            // A click also submits a form or follows a link, so an unavailable key cancels it.
+            onClick={unavailable ? cancelClick : onClick}
         />
     );
 }

@@ -1,5 +1,6 @@
 import { expect, test } from './e2eTest';
 import { hover_track_row, launch_new_project, open_playback_options, setupWorkspace } from './e2eUtils';
+import { pianoRollTool } from './helpers/pianoRollToolbar';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -90,10 +91,10 @@ test.describe('MIDI editor note operations', () => {
     });
 
     test('Chord-stamp-mode toggle flips aria-pressed', async ({ page }) => {
-        const chord = page.getByRole('button', { name: 'Toggle chord stamp mode' });
-        const before = await chord.getAttribute('aria-pressed');
+        const chord = pianoRollTool(page, 'Chord');
+        const before = await chord.getAttribute('aria-checked');
         await chord.click();
-        await expect(chord).not.toHaveAttribute('aria-pressed', before ?? '');
+        await expect(chord).not.toHaveAttribute('aria-checked', before ?? '');
     });
 });
 

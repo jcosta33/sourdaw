@@ -294,7 +294,7 @@ export const AutomationBottomPanel = (): ReactElement => {
                     {/* Track info header */}
                     <DawHeaderBand className="flex min-h-7 items-center gap-2 px-2" compact>
                         <div className="size-2.5 shrink-0 rounded-sm" style={{ backgroundColor: trackColor }} />
-                        <span className="min-w-0 flex-1 break-words text-xs font-medium text-foreground">
+                        <span className="min-w-0 flex-1 break-words text-xs font-medium text-text-name">
                             {selectedTrack.name}
                         </span>
                     </DawHeaderBand>

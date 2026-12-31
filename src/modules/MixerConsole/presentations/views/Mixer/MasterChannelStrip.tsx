@@ -12,11 +12,12 @@ import { FADER_MAX_GAIN, formatGainDb } from '#/utils/audioLevelLaw';
 import { type AppAction } from '#/utils/handlerContract';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 import { handleRovingRowKeyDown } from '#/utils/UI/rovingRowKeyboard';
+import { withMinusSign } from '#/utils/withMinusSign';
 
 import { type Track } from '../../../models/TrackViewTypes';
 import { useChannelStripActions } from '../../hooks/useChannelStripActions';
 
-import { MuteToggle } from './expandedChannelStrip/ChannelStripToggles';
+import { ArmRow, MuteToggle } from './expandedChannelStrip/ChannelStripToggles';
 import { useStripMenu } from './expandedChannelStrip/useStripMenu';
 import { MasterGainControl } from './MasterGainControl';
 import { MasterStripMenu } from './MasterStripMenu';
@@ -29,6 +30,8 @@ type MasterChannelStripProps = {
     isSelected?: boolean;
     /** Whether this strip is the mixer grid's single Tab stop. */
     isTabStop?: boolean;
+    /** The other strips are narrow, and keep an Arm row that this fader has to match. */
+    narrow?: boolean;
 };
 
 type MasterChannelSurfaceProps = MasterChannelStripProps & {
@@ -430,10 +433,14 @@ const MasterMuteButton = ({ track }: { track: Track }): ReactElement => {
     );
 };
 
+/** Master takes no recording. Beside narrow strips it keeps their empty row, so its fader matches theirs. */
+const MasterArmRow = ({ narrow = false }: { narrow?: boolean }): ReactElement | null => (narrow ? <ArmRow /> : null);
+
 const MasterChannelSurface = ({
     track,
     isSelected = false,
     isTabStop = false,
+    narrow,
     displayGain,
     onChange,
     onEnterValue,
@@ -456,6 +463,7 @@ const MasterChannelSurface = ({
         event.currentTarget.focus();
         stripMenu.openAtPointer(event);
     };
+    const level = withMinusSign(formatGainDb(displayGain));
 
     return (
         <div
@@ -485,7 +493,9 @@ const MasterChannelSurface = ({
                         onInvalidatePendingValue={onInvalidatePendingValue}
                     />
                 }
-                value={formatGainDb(displayGain)}
+                value={level}
+                narrow={narrow}
+                keyRow={<MasterArmRow narrow={narrow} />}
             />
             {/* As high as M, S and the name of another strip, so the fader does not move when the key shows. */}
             <div className="flex h-[55px] w-full shrink-0 flex-col items-center gap-2">
@@ -506,7 +516,8 @@ const MasterChannelSurface = ({
     );
 };
 
-export const MasterChannelStrip = ({ track, isSelected, isTabStop }: MasterChannelStripProps): ReactElement => {
+export const MasterChannelStrip = (props: MasterChannelStripProps): ReactElement => {
+    const { track, isSelected, isTabStop, narrow } = props;
     const masterGain = useStore(transportStore, defaultTransportState).masterGain;
     const state = useMasterGainInteractionState();
     const commits = createMasterGainCommitHandlers(state);
@@ -519,6 +530,7 @@ export const MasterChannelStrip = ({ track, isSelected, isTabStop }: MasterChann
             track={track}
             isSelected={isSelected}
             isTabStop={isTabStop}
+            narrow={narrow}
             displayGain={displayGain}
             onChange={handlers.handleFaderChange}
             onEnterValue={handlers.enterGain}

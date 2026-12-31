@@ -75,6 +75,7 @@ vi.mock('../TimelineChromeSurface', () => ({
         style,
         ref,
         className,
+        'data-onboarding': onboardingAnchor,
     }: {
         children: React.ReactNode;
         role?: string;
@@ -82,6 +83,7 @@ vi.mock('../TimelineChromeSurface', () => ({
         style?: React.CSSProperties;
         ref?: React.Ref<HTMLDivElement>;
         className?: string;
+        'data-onboarding'?: string;
     }) => (
         <div
             ref={ref}
@@ -90,6 +92,7 @@ vi.mock('../TimelineChromeSurface', () => ({
             aria-label={ariaLabel}
             style={style}
             data-testid="timeline-chrome"
+            data-onboarding={onboardingAnchor}
         >
             {children}
         </div>
@@ -134,6 +137,15 @@ describe('AdjustmentLayerStrip', () => {
         renderStrip();
         const region = screen.getByRole('region', { name: /adjustment layers/i });
         expect(region).toBeInTheDocument();
+    });
+
+    it('marks the strip for the tour', () => {
+        mocks.layers = oneLayer();
+        renderStrip();
+        expect(screen.getByRole('region', { name: /adjustment layers/i })).toHaveAttribute(
+            'data-onboarding',
+            'layer-strip'
+        );
     });
 
     it('should render a bar per layer', () => {
@@ -494,7 +506,7 @@ describe('AdjustmentLayerStrip', () => {
             mocks.layers = [layerSpanning(regionFrom(2, 8))];
             renderStrip();
 
-            expect(name()).toHaveClass(SIGNAL_SECTION_INK_CLASS, 'font-[450]', 'px-2', 'truncate');
+            expect(name()).toHaveClass(SIGNAL_SECTION_INK_CLASS, 'font-medium', 'px-2', 'truncate');
         });
 
         it('stands quietly at the row’s left end with no band in view', () => {
@@ -1059,6 +1071,7 @@ describe('AdjustmentLayerStrip', () => {
         renderStrip();
         fireEvent.click(screen.getByRole('button', { name: 'Affected tracks' }));
         expect(screen.getByRole('dialog', { name: 'Affected Tracks for EQ Layer' })).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: 'Affected Tracks for EQ Layer' })).toHaveClass('text-text-name');
     });
 
     it('describes the affected-tracks picker by its summary and closes it from its own close key', () => {
@@ -1128,6 +1141,7 @@ describe('AdjustmentLayerStrip', () => {
         renderStrip();
         fireEvent.doubleClick(findRegionElement());
         expect(screen.getByRole('dialog', { name: 'EQ Layer' })).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: 'EQ Layer' })).toHaveClass('text-text-name');
     });
 
     describe('layer parameter inspector', () => {

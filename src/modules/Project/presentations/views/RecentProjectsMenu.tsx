@@ -27,6 +27,8 @@ import { ArrangementSelector } from './ArrangementSelector';
 import { RecentProjectsSubmenu } from './RecentProjectsSubmenu';
 import { TemplateChooser } from './TemplateChooser';
 
+const CLEARS_PROJECT_BAR_OFFSET = 8;
+
 const startNewProject = (): void => {
     const isStillChosen = pendingProjectReplacements.capture();
     void (async () => {
@@ -174,6 +176,7 @@ export const RecentProjectsMenu = ({
                 </DropdownMenuTrigger>
                 <DropdownMenuContent
                     align="start"
+                    sideOffset={CLEARS_PROJECT_BAR_OFFSET}
                     loop
                     aria-label="Project menu"
                     // Radix names the menu after its trigger, whose name carries the project's.
