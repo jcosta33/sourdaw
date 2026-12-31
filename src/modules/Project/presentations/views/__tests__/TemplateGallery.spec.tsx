@@ -209,16 +209,15 @@ describe('TemplateGallery', () => {
     });
 
     it.each([
-        ['Empty Project', 'Blank'],
-        ['Pop Song', 'Music'],
-        ['Podcast Booth', 'Podcast'],
-    ])('says the category of the %s card as %s, and does not show it', (name, word) => {
+        ['Empty Project', 'Blank', 'Blank. A blank canvas.'],
+        ['Pop Song', 'Music', 'Music. A band'],
+        ['Podcast Booth', 'Podcast', 'Podcast. A talk show'],
+    ])('says the category of the %s card as %s, and does not show it', (name, word, spoken) => {
         render(<TemplateGallery templates={TEMPLATES} onSelect={vi.fn()} />);
 
-        const description = TEMPLATES.find((template) => template.name === name)?.description;
-        expect(card(name)).toHaveAccessibleDescription(`${word}. ${description}`);
+        expect(card(name)).toHaveAccessibleDescription(spoken);
         expect(within(card(name)).queryByText(word)).not.toBeInTheDocument();
-        expect(within(card(name)).getByText(`${word}. ${description}`)).toHaveClass('sr-only');
+        expect(within(card(name)).getByText(spoken)).toHaveClass('sr-only');
     });
 
     it.each([
