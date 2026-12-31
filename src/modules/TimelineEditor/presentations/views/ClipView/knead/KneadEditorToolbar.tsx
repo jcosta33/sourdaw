@@ -229,10 +229,7 @@ export const KneadEditorToolbar = ({
     onZoomChange,
     commitButtonRef,
 }: KneadEditorToolbarProps): ReactElement => (
-    <Row
-        gap={6}
-        className="h-[38px] shrink-0 border-b bg-surface-base px-4"
-    >
+    <Row gap={6} className="h-[38px] shrink-0 border-b bg-surface-base px-4">
         {hasKnead && kneadState && kneadState.blobs.length > 0 ? (
             <KneadEditorBlobControls clipId={clipId} kneadState={kneadState} keyRoot={keyRoot} scaleName={scaleName} />
         ) : null}

@@ -16,7 +16,7 @@ describe('returnFocusToDisplay', () => {
 
         const release = returnFocusToDisplay({ current: display })(button);
         if (typeof release !== 'function') {
-            throw new Error('expected the ref to hand back its cleanup');
+            throw new TypeError('expected the ref to hand back its cleanup');
         }
         release();
         await Promise.resolve();

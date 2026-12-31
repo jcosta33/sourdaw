@@ -196,12 +196,7 @@ describe('resolveKneadBeatCells', () => {
     it('has no lines without a clip', () => {
         expect(
             resolveKneadBeatCells(
-                buildKneadBeatAxis({
-                    clip: undefined,
-                    warpState: UNWARPED,
-                    sourceDurationSeconds: 60,
-                    clock: AT_120,
-                }),
+                buildKneadBeatAxis({ clip: undefined, warpState: UNWARPED, sourceDurationSeconds: 60, clock: AT_120 }),
                 VIEW
             )
         ).toEqual([]);

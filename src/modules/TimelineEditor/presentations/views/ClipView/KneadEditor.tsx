@@ -28,13 +28,7 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
     if (hasKnead && kneadState) {
         editableBlobs = kneadState.blobs;
     }
-    const viewport = useKneadViewport({
-        clipId,
-        scrollerRef,
-        blobs: editableBlobs,
-        zoom,
-        window: sources.window,
-    });
+    const viewport = useKneadViewport({ clipId, scrollerRef, blobs: editableBlobs, zoom, window: sources.window });
     const controller = useKneadEditorController({
         canvasRef,
         dragStartRef,

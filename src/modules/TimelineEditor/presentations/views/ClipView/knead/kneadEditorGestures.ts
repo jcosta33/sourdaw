@@ -32,7 +32,10 @@ const applyKneadBlobDrag = ({ clipId, drag, x, y, view, standingCents }: ApplyKn
     const dy = y - drag.y;
     if (drag.hotspot === 'CENTER_UPPER' || drag.hotspot === 'CENTER_LOWER') {
         const centsOffset = Math.round((-dy / view.rowHeight) * 100);
-        const finalOffset = drag.hotspot === 'CENTER_UPPER' ? Math.round(centsOffset / 100) * 100 : centsOffset;
+        let finalOffset = centsOffset;
+        if (drag.hotspot === 'CENTER_UPPER') {
+            finalOffset = Math.round(centsOffset / 100) * 100;
+        }
         const wantedCents = drag.startCents + finalOffset;
         if (wantedCents !== standingCents) {
             updateClipKneadState(clipId, (state) => ({
