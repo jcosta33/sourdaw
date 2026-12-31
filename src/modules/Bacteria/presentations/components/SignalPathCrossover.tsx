@@ -1,16 +1,14 @@
-import { type KeyboardEvent, type PointerEvent, type ReactElement, useEffect, useRef } from 'react';
+import { type KeyboardEvent, type ReactElement } from 'react';
 
 import { MAX_AUDIBLE_FREQ_HZ, MIN_AUDIBLE_FREQ_HZ } from '#/utils/audioSpectrum';
 import { cn } from '#/utils/Styles/cn';
 
-import { moveCrossover } from '../../models/BacteriaCrossovers';
 import { type BacteriaCrossoverMode } from '../../models/BacteriaPatch';
 import {
-    cornerTakenBy,
+    cornerAt,
     CURVE_BASE_X,
     CURVE_PEAK_X,
     crossoverCurve,
-    frequencyAtY,
     frequencyLabelRows,
     frequencyY,
     shortFrequency,
@@ -18,6 +16,7 @@ import {
     stepFrequency,
 } from '../helpers/signalPathCrossover';
 import { BAND_COLOUR_CLASS_NAMES, LANES_BOTTOM, LANES_TOP } from '../helpers/signalPathLayout';
+import { type CrossoverMoveActions, useCrossoverDrag } from '../hooks/useCrossoverDrag';
 
 import { strandClassName } from './SignalPathStrand';
 
@@ -103,39 +102,7 @@ function keyTarget(event: KeyboardEvent, hz: number): number | undefined {
     return targets.get(event.key);
 }
 
-/** Where a corner on screen ends up when it is taken to a frequency. */
-function cornerAt(corners: readonly number[], index: number, frequency: number): number {
-    return moveCrossover(corners, corners.length + 1, index, frequency)[index] ?? frequency;
-}
-
-type Drag = {
-    pointerId: number;
-    pressY: number;
-    /** The corners as they stood at the press, which the travel is measured from. */
-    start: readonly number[];
-    /** The corner that moves, known once the pointer has a direction. */
-    taken: number | null;
-    cancel: () => void;
-};
-
-/** Gives a drag up. One that has not moved a corner has nothing to take back. */
-function cancelDrag(drag: { current: Drag | null }): void {
-    const held = drag.current;
-    drag.current = null;
-    if (held && held.taken !== null) {
-        held.cancel();
-    }
-}
-
-type CornerActions = {
-    onChange: (index: number, frequency: number) => void;
-    /** A move is finished: a released drag or a key step. */
-    onCommit: () => void;
-    /** A drag was given up: Escape, a lost pointer, or the handle going away. */
-    onCancel: () => void;
-};
-
-type HandleProps = CornerActions & {
+type HandleProps = CrossoverMoveActions & {
     index: number;
     /** The corners on screen. */
     corners: readonly number[];
@@ -143,71 +110,10 @@ type HandleProps = CornerActions & {
 };
 
 const SignalPathHandle = ({ index, corners, peakX, onChange, onCommit, onCancel }: HandleProps): ReactElement => {
-    const drag = useRef<Drag | null>(null);
+    const pointerHandlers = useCrossoverDrag({ index, corners, onChange, onCommit, onCancel });
     const hz = corners[index] ?? MIN_AUDIBLE_FREQ_HZ;
     const lowest = cornerAt(corners, index, MIN_AUDIBLE_FREQ_HZ);
     const highest = cornerAt(corners, index, MAX_AUDIBLE_FREQ_HZ);
-
-    useEffect(() => {
-        const cancelOnEscape = (event: globalThis.KeyboardEvent): void => {
-            if (event.key === 'Escape' && drag.current) {
-                event.preventDefault();
-                event.stopPropagation();
-                cancelDrag(drag);
-            }
-        };
-        window.addEventListener('keydown', cancelOnEscape, true);
-        return () => {
-            window.removeEventListener('keydown', cancelOnEscape, true);
-            cancelDrag(drag);
-        };
-    }, []);
-
-    const grab = (event: PointerEvent<HTMLDivElement>): void => {
-        if (event.button !== 0 || drag.current) {
-            return;
-        }
-        drag.current = {
-            pointerId: event.pointerId,
-            pressY: event.clientY,
-            start: corners,
-            taken: null,
-            cancel: onCancel,
-        };
-        event.currentTarget.setPointerCapture(event.pointerId);
-    };
-
-    const move = (event: PointerEvent<HTMLDivElement>): void => {
-        const held = drag.current;
-        if (held?.pointerId !== event.pointerId || (held.taken === null && event.clientY === held.pressY)) {
-            return;
-        }
-        const travel = event.clientY - held.pressY;
-        // Frequency rises down the screen.
-        held.taken ??= cornerTakenBy(held.start, index, travel);
-        const pressed = held.start[held.taken] ?? MIN_AUDIBLE_FREQ_HZ;
-        // Back at the press the corner is exactly what it was, which the pixel round trip would not give.
-        const next =
-            travel === 0 ? pressed : cornerAt(held.start, held.taken, frequencyAtY(frequencyY(pressed) + travel));
-        onChange(held.taken, next);
-    };
-
-    const release = (event: PointerEvent<HTMLDivElement>): void => {
-        const held = drag.current;
-        if (held?.pointerId !== event.pointerId) {
-            return;
-        }
-        drag.current = null;
-        if (held.taken !== null) {
-            onCommit();
-        }
-    };
-
-    const abandon = (event: PointerEvent<HTMLDivElement>): void => {
-        if (drag.current?.pointerId === event.pointerId) {
-            cancelDrag(drag);
-        }
-    };
 
     const step = (event: KeyboardEvent): void => {
         const target = keyTarget(event, hz);
@@ -237,12 +143,7 @@ const SignalPathHandle = ({ index, corners, peakX, onChange, onCommit, onCancel 
             className="group pointer-events-auto absolute h-[14px] cursor-ns-resize touch-none outline-none"
             // From just left of the base line to past the curves' peak, so the ring's centre stands 6px beyond it.
             style={{ left: CURVE_BASE_X - 10, width: peakX + 26 - CURVE_BASE_X, top: frequencyY(hz) - 7 }}
-            onPointerDown={grab}
-            onPointerMove={move}
-            onPointerUp={release}
-            onPointerCancel={abandon}
-            // A release has already ended the drag, so only a capture taken away mid-drag cancels here.
-            onLostPointerCapture={abandon}
+            {...pointerHandlers}
             onKeyDown={step}
         >
             <span className="absolute inset-x-[10px] top-[6.5px] h-px bg-text-tertiary forced-colors:bg-[CanvasText]" />
@@ -251,7 +152,7 @@ const SignalPathHandle = ({ index, corners, peakX, onChange, onCommit, onCancel 
     );
 };
 
-type HandlesProps = CornerActions & {
+type HandlesProps = CrossoverMoveActions & {
     frequencies: readonly number[];
     bandCount: number;
     labelLeft?: number;

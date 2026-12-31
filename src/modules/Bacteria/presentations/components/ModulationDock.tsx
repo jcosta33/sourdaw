@@ -138,6 +138,25 @@ function SourcePills({ patch, modValues }: { patch: BacteriaPatch; modValues: nu
 }
 
 /** One row of the add flow: source → target with a depth of the target's usable range. */
+const DepthField = ({ amount, onChange }: { amount: number; onChange: (amount: number) => void }): ReactElement => (
+    <>
+        <input
+            aria-label="Modulation depth"
+            type="range"
+            min={-1}
+            max={1}
+            step={0.05}
+            value={amount}
+            className="w-20 accent-accent-cyan"
+            onChange={(event) => onChange(Number(event.target.value))}
+        />
+        <span className="text-nano text-muted-foreground font-mono">
+            {amount > 0 ? '+' : ''}
+            {(amount * 100).toFixed(0)}%
+        </span>
+    </>
+);
+
 function AddAssignmentRow({
     targets,
     disabled,
@@ -190,20 +209,7 @@ function AddAssignmentRow({
                     </option>
                 ))}
             </select>
-            <input
-                aria-label="Modulation depth"
-                type="range"
-                min={-1}
-                max={1}
-                step={0.05}
-                value={amount}
-                className="w-20 accent-accent-cyan"
-                onChange={(event) => setAmount(Number(event.target.value))}
-            />
-            <span className="text-nano text-muted-foreground font-mono">
-                {amount > 0 ? '+' : ''}
-                {(amount * 100).toFixed(0)}%
-            </span>
+            <DepthField amount={amount} onChange={setAmount} />
             <Button
                 variant="default"
                 size="xs"

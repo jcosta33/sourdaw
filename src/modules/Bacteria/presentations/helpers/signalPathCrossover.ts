@@ -1,5 +1,6 @@
 import { MAX_AUDIBLE_FREQ_HZ, MIN_AUDIBLE_FREQ_HZ } from '#/utils/audioSpectrum';
 
+import { moveCrossover } from '../../models/BacteriaCrossovers';
 import { type BacteriaCrossoverMode } from '../../models/BacteriaPatch';
 
 import { LANES_BOTTOM, LANES_TOP } from './signalPathLayout';
@@ -15,6 +16,11 @@ const TOP_LABEL_Y = LANES_TOP + 8;
 const LOWEST_LABEL_Y = LANES_BOTTOM + 6;
 
 const clampFrequency = (hz: number): number => Math.max(MIN_AUDIBLE_FREQ_HZ, Math.min(MAX_AUDIBLE_FREQ_HZ, hz));
+
+/** Where a corner on screen ends up when it is taken to a frequency. */
+export function cornerAt(corners: readonly number[], index: number, frequency: number): number {
+    return moveCrossover(corners, corners.length + 1, index, frequency)[index] ?? frequency;
+}
 
 /** Of the corners standing on one value, the one that is free to move that way. */
 export const cornerTakenBy = (corners: readonly number[], index: number, direction: number): number => {

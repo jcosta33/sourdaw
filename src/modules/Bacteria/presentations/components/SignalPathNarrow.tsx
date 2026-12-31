@@ -8,11 +8,12 @@ import {
     BAND_COLOUR_CLASS_NAMES,
     BOX_HEIGHT,
     laneName,
+    type LaneState,
     laneWords,
     SIGNAL_MODULES,
     strandWidth,
 } from '../helpers/signalPathLayout';
-import { useSignalPathGrid } from '../hooks/useSignalPathGrid';
+import { type CellHandlers, useSignalPathGrid } from '../hooks/useSignalPathGrid';
 
 import { SignalPathCurves, SignalPathHandles } from './SignalPathCrossover';
 import { type SignalPathGridProps } from './SignalPathGrid';
@@ -31,6 +32,36 @@ const NAME_LEFT = 10;
 const CURVE_MARGIN = 16;
 
 type NarrowLaneProps = Omit<SignalPathGridProps, 'positions'>;
+
+type NarrowHeaderProps = {
+    width: number;
+    name: string;
+    words: string;
+    state: LaneState;
+    thickness: number;
+    handlers: CellHandlers;
+};
+
+/** The chosen band's name and level words over its strand. */
+const NarrowHeader = ({ width, name, words, state, thickness, handlers }: NarrowHeaderProps): ReactElement => (
+    <div className="relative col-span-full" style={{ height: HEADER_HEIGHT, width }}>
+        <svg aria-hidden="true" focusable="false" width={width} height={HEADER_HEIGHT}>
+            {state === 'unused' ? null : (
+                <SignalPathStrand d={`M0 ${HEADER_HEIGHT / 2}H${width}`} width={thickness} state={state} chosen />
+            )}
+        </svg>
+        <SignalPathName
+            name={name}
+            words={words}
+            chosen
+            left={0}
+            width={width}
+            height={HEADER_HEIGHT}
+            thickness={thickness}
+            handlers={handlers}
+        />
+    </div>
+);
 
 /** The chosen band's lane, whose stations wrap to the width. */
 const NarrowLane = ({
@@ -65,28 +96,14 @@ const NarrowLane = ({
                 )}
                 style={{ gridTemplateColumns: `repeat(${perRow}, ${CELL_WIDTH}px)` }}
             >
-                <div className="relative col-span-full" style={{ height: HEADER_HEIGHT, width }}>
-                    <svg aria-hidden="true" focusable="false" width={width} height={HEADER_HEIGHT}>
-                        {state === 'unused' ? null : (
-                            <SignalPathStrand
-                                d={`M0 ${HEADER_HEIGHT / 2}H${width}`}
-                                width={thickness}
-                                state={state}
-                                chosen
-                            />
-                        )}
-                    </svg>
-                    <SignalPathName
-                        name={laneName(routing, chosenBand)}
-                        words={laneWords(state, levels[chosenBand])}
-                        chosen
-                        left={0}
-                        width={width}
-                        height={HEADER_HEIGHT}
-                        thickness={thickness}
-                        handlers={cellHandlers({ band: 0, column: NAME_COLUMN }, () => onChooseBand(chosenBand))}
-                    />
-                </div>
+                <NarrowHeader
+                    width={width}
+                    name={laneName(routing, chosenBand)}
+                    words={laneWords(state, levels[chosenBand])}
+                    state={state}
+                    thickness={thickness}
+                    handlers={cellHandlers({ band: 0, column: NAME_COLUMN }, () => onChooseBand(chosenBand))}
+                />
                 {SIGNAL_MODULES.map((station, column) =>
                     band && columns.includes(column) ? (
                         <div key={station.id} className="relative h-[52px]" style={{ left: CELL_SHIFT }}>
