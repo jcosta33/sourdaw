@@ -164,14 +164,15 @@ describe('DawContextMenuSurface', () => {
 
     it.each(chords)('leaves $key with $modifier to the app and the browser', ({ key, modifier }) => {
         const middle = renderThreeEntries();
-        const handle_ancestor_key_down = vi.fn();
-        window.addEventListener('keydown', handle_ancestor_key_down);
+        const onWindowKeyDown = vi.fn();
+        window.addEventListener('keydown', onWindowKeyDown);
 
         const notPrevented = fireEvent.keyDown(middle, { key, [modifier]: true });
-        window.removeEventListener('keydown', handle_ancestor_key_down);
+        window.removeEventListener('keydown', onWindowKeyDown);
 
         expect(notPrevented).toBe(true);
-        expect(handle_ancestor_key_down).toHaveBeenCalledOnce();
+        expect(onWindowKeyDown).toHaveBeenCalledOnce();
+        expect(screen.getByRole('menu')).toBeInTheDocument();
         expect(middle).toHaveFocus();
     });
 

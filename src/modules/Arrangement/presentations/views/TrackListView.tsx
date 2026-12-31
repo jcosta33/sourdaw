@@ -228,6 +228,10 @@ export const TrackListView = ({
         if (isKeyboardEditableTarget(target)) {
             return;
         }
+        // A portaled menu's keys bubble here too, and belong to the menu, not to the list.
+        if (!event.currentTarget.contains(target)) {
+            return;
+        }
 
         // -1 when nothing is selected or the selection is not drawn: Down then
         // selects the first drawn row (the tab stop) and Up the last.
