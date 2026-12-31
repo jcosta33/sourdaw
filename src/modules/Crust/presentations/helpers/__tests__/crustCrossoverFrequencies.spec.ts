@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { type CrustMultiBand } from '../../../models/CrustPatch';
-import { crustCrossoverFrequencies } from '../crustCrossoverFrequencies';
+import { crustCrossoverFrequencies, crustSplitFrequencies } from '../crustCrossoverFrequencies';
 
 const splits = (multiBand: CrustMultiBand, crossover1: number, crossover2: number): number[] =>
     crustCrossoverFrequencies({ multiBand, crossover1, crossover2 });
@@ -23,6 +23,23 @@ describe('Crust crossover frequencies', () => {
 
     it('leaves out a split at or above the top of the scale', () => {
         expect(splits('5band', 120, 5_000)).toEqual(hertz([48, 120, 5_000]));
+    });
+
+    it('holds the top split at 0.45 of the sample rate, as the engine does', () => {
+        const patch = { multiBand: '5band', crossover1: 120, crossover2: 5_000 } as const;
+
+        // Four times 5 kHz is 20 kHz, and 0.45 of 44.1 kHz is 19 845 Hz.
+        expect(crustCrossoverFrequencies(patch, 44_100)).toEqual(hertz([48, 120, 5_000, 19_845]));
+        expect(crustCrossoverFrequencies(patch, 48_000)).toEqual(hertz([48, 120, 5_000]));
+    });
+
+    it('keeps every split the engine makes, on the scale or not', () => {
+        const patch = { multiBand: '5band', crossover1: 120, crossover2: 5_000 } as const;
+
+        expect(crustSplitFrequencies(patch, 48_000)).toEqual(hertz([48, 120, 5_000, 20_000]));
+        expect(crustSplitFrequencies({ ...patch, crossover2: 18_000 }, 96_000)).toEqual(
+            hertz([48, 120, 18_000, 43_200])
+        );
     });
 
     it('holds the upper crossover an octave above the lower one', () => {
