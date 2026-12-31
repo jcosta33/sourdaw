@@ -27,3 +27,24 @@ describe('SendsSection when a send goes while its menu is open', () => {
         expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     });
 });
+
+describe('SendsSection double click on a send’s level', () => {
+    const doubleClickLevel = (modifiers: MouseEventInit): void => {
+        mocks.tracks = [createTrack({ id: 'bus-1', name: 'Reverb', kind: 'bus' })];
+        const track = createTrack({ id: 'track-1', name: 'Vox', kind: 'audio' });
+        render(<SendsSection track={{ ...track, sends: [{ busId: 'bus-1', level: 0.5, preFader: false }] }} />);
+        fireEvent.doubleClick(screen.getByText('−6.0'), modifiers);
+    };
+
+    it.each([{ metaKey: true }, { ctrlKey: true }])('opens no typed box with %o held', (modifiers) => {
+        doubleClickLevel(modifiers);
+
+        expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    });
+
+    it('opens the typed box on the level when no modifier is held', () => {
+        doubleClickLevel({});
+
+        expect(screen.getByRole('textbox')).toHaveValue('−6.0');
+    });
+});

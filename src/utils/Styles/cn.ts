@@ -30,6 +30,7 @@ const mergeClasses = extendTailwindMerge<'token-font-size'>({
                 'slider-cap',
                 'knob-cap',
                 'picture',
+                'automation-label',
             ],
             spacing: ['track-height', 'transport-height', 'dock-tab-row', 'sidebar-width', 'inspector-width'],
         },

@@ -12935,11 +12935,6 @@
             "count": 1
         }
     },
-    "src/modules/SessionLauncher/presentations/views/LoopStationPanel.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 2
-        }
-    },
     "src/modules/SessionLauncher/useCases/sessionLaunch/toggleSessionSlot.ts": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1

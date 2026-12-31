@@ -103,6 +103,20 @@
     --timeline-flag-pole-share: 0%;
     --color-timeline-flag-pole-ground: var(--color-timeline-ruler-bar);
     --shadow-timeline-header: 0 3px 6px rgba(0, 0, 0, 0.6);
+    /* Automation lanes: the ground, its grid, the chosen point, the label lifted over the graph, and
+       how strongly a curve's fill takes its line colour. */
+    --color-automation-lane: #0d0c0b;
+    --color-automation-grid: rgba(255, 240, 218, 0.05);
+    --color-automation-grid-strong: rgba(255, 240, 218, 0.1);
+    --color-automation-zero: rgba(255, 240, 218, 0.13);
+    --color-automation-point-chosen: #ffeed6;
+    --color-automation-label: #1a1817;
+    --color-automation-label-edge: #000000;
+    --color-automation-value: #c4bfb9;
+    --automation-fill-alpha: 0.15;
+    --automation-line-min-lightness: 0.53;
+    --automation-line-max-lightness: 1;
+    --shadow-automation-label: 0 2px 4px -1px rgb(0 0 0 / 0.4);
     /* The master display in the corner over the track list: the fill while the master is selected, its
        bars then from top to low, and the single colour and share they rest in otherwise. */
     --color-master-corner-wash: color-mix(in oklab, #cf9a5a 13%, #121110);
@@ -201,6 +215,10 @@
     --color-part-orange: #dc9558;
     --color-part-red: #eb7e63;
     --color-part-ivory: #f3dfca;
+
+    /* A part's quiet tone in Levain's picture, such as an unlit seat, is its colour at this share over the
+       screen. */
+    --levain-rest-mix: 68%;
 
     /* Browser device cards: floor and how far the device colour tints it. */
     --color-card-floor: #070606;

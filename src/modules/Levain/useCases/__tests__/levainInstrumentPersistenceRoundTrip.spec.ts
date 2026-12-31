@@ -105,7 +105,14 @@ describe('Levain instrument persistence round trip', () => {
         await prepareOfflineLevain({ deviceId: DEVICE_ID, port });
 
         expect(posted).toContainEqual({ type: 'param', name: 'current_articulation', value: 13 });
-        expect(mocks.autoLoadLevainSamples).toHaveBeenCalledWith(DEVICE_ID, port, 'cello', undefined);
+        expect(mocks.autoLoadLevainSamples).toHaveBeenCalledWith(
+            DEVICE_ID,
+            port,
+            'cello',
+            undefined,
+            undefined,
+            'none'
+        );
     });
 
     it('plays the instrument project truth holds after a reload wiped the session store', async () => {
@@ -122,7 +129,14 @@ describe('Levain instrument persistence round trip', () => {
         await prepareOfflineLevain({ deviceId: DEVICE_ID, port });
 
         expect(posted).toContainEqual({ type: 'param', name: 'current_articulation', value: 0 });
-        expect(mocks.autoLoadLevainSamples).toHaveBeenCalledWith(DEVICE_ID, port, 'cello', undefined);
+        expect(mocks.autoLoadLevainSamples).toHaveBeenCalledWith(
+            DEVICE_ID,
+            port,
+            'cello',
+            undefined,
+            undefined,
+            'none'
+        );
     });
 
     it('prefers canonical project ids over conflicting legacy engine ids after reload', () => {
