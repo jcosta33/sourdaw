@@ -70,8 +70,8 @@ Picking an algorithm writes only the algorithm. It does not reset Mix, Decay, or
 ## Presets
 
 **Presets** in the title row opens the list: **Hall**, **Room**, **Plate**, **Chamber**,
-**Cathedral**, **Shimmer**, **Infinite**, and **Spring**. **Search presets** filters it by name, and
-the list stays open after you choose one.
+**Cathedral**, **Shimmer**, **Infinite**, and **Spring**. **Search presets** filters it by preset
+name or by the group name **spaces**, which all eight share. The list stays open after you choose one.
 
 Loading a preset replaces the whole patch, including algorithm and mix, with Dutch Oven's default
 settings, then that preset's own **Size**, **Decay**, **Damping**, **Diffusion**, **Mod depth**, and
