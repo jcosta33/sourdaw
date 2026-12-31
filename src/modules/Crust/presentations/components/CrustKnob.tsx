@@ -3,6 +3,7 @@ import { type ReactElement } from 'react';
 import { DeviceControlReason } from '#/components/daw/DeviceControlReason';
 import { DeviceKnob } from '#/components/daw/DeviceKnob';
 import { type GestureAuthority } from '#/components/daw/RotaryKnob';
+import { cn } from '#/utils/Styles/cn';
 
 import { type CrustPatch } from '../../models/CrustPatch';
 
@@ -62,36 +63,39 @@ export const CrustKnob = ({
     return (
         <DeviceControlReason reason={deadReason}>
             {(reasonId) => (
-                <DeviceKnob
-                    size="panel"
-                    tone="crust"
-                    name={name}
-                    value={value}
-                    valueText={valueText}
-                    min={min}
-                    max={max}
-                    step={step}
-                    fineStep={fineStep}
-                    defaultValue={defaultValue}
-                    valueControl={
-                        typedEntry ? (
-                            <CrustTypedValue
-                                name={name}
-                                value={value}
-                                valueText={valueText}
-                                min={min}
-                                max={max}
-                                onType={(next) => setParam(param, next)}
-                            />
-                        ) : undefined
-                    }
-                    disabled={isDead}
-                    dimmed={isDead}
-                    aria-describedby={reasonId}
-                    gestureAuthority={gestures.authority(param)}
-                    onGestureCancel={() => gestures.cancel(param)}
-                    onChange={(next, transient) => setParam(param, next, transient)}
-                />
+                // A dead knob shows no arc, so its ring takes the colour of the track it lies on.
+                <div className={cn('contents', isDead && '[--part-color:var(--color-knob-track)]')}>
+                    <DeviceKnob
+                        size="panel"
+                        tone="crust"
+                        name={name}
+                        value={value}
+                        valueText={valueText}
+                        min={min}
+                        max={max}
+                        step={step}
+                        fineStep={fineStep}
+                        defaultValue={defaultValue}
+                        valueControl={
+                            typedEntry ? (
+                                <CrustTypedValue
+                                    name={name}
+                                    value={value}
+                                    valueText={valueText}
+                                    min={min}
+                                    max={max}
+                                    onType={(next) => setParam(param, next)}
+                                />
+                            ) : undefined
+                        }
+                        disabled={isDead}
+                        dimmed={isDead}
+                        aria-describedby={reasonId}
+                        gestureAuthority={gestures.authority(param)}
+                        onGestureCancel={() => gestures.cancel(param)}
+                        onChange={(next, transient) => setParam(param, next, transient)}
+                    />
+                </div>
             )}
         </DeviceControlReason>
     );

@@ -106,7 +106,7 @@ const TimingKnobs = ({ patch, setParam, gestures }: TimingProps): ReactElement =
 
 /** How far ahead the limiter looks, and how fast it catches and lets go. */
 export const CrustTimingSection = ({ patch, setParam, gestures }: TimingProps): ReactElement => (
-    <div className="flex flex-col gap-2 @[720px]:contents">
+    <div className="flex flex-col gap-2 [--part-color:var(--color-part-lavender)] @[720px]:contents">
         <TimingHead patch={patch} setParam={setParam} />
         <TimingKnobs patch={patch} setParam={setParam} gestures={gestures} />
     </div>

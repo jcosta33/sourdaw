@@ -59,7 +59,7 @@ export const CrustSaturationCurve = (settings: CrustSaturationSettings): ReactEl
                     fill="none"
                     strokeWidth={1.6}
                     className={cn(
-                        isActing ? 'stroke-(--color-device-crust)' : 'stroke-choice-idle',
+                        isActing ? 'stroke-(--color-part-coral)' : 'stroke-choice-idle',
                         'forced-colors:stroke-[currentColor]'
                     )}
                 />
