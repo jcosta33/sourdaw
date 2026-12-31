@@ -11,8 +11,6 @@ const STATE_ATTRIBUTES = ['aria-pressed', 'aria-checked', 'aria-selected', 'aria
 const EXCUSED_KEYS = [
     // Whether the key can be used, which `disabled` announces.
     "modules/AiRuntime/presentations/components/AgentRunDecisionControls.tsx: isAvailable ? 'default' : 'ghost'",
-    // The tone of the confirm button.
-    "infra/dialogService/ConfirmDialog.tsx: isDanger ? 'destructive' : 'default'",
 ];
 
 const sourceRoot = resolve(process.cwd(), 'src');
@@ -96,11 +94,11 @@ describe('a key that turns default', () => {
     it('finds the keys it is there to read', () => {
         const announced = keys.map((key) => `${key.file}: ${key.state ?? 'unannounced'}`);
 
-        expect(announced).toContain('modules/SessionLauncher/presentations/views/LoopStationPanel.tsx: aria-pressed');
-        expect(announced).toContain('modules/TimelineEditor/presentations/views/ClipView.tsx: aria-pressed');
+        expect(announced).toContain('modules/Arrangement/presentations/views/TimelineClipNavigator.tsx: aria-pressed');
         expect(announced).toContain(
-            'modules/TimelineEditor/presentations/views/ClipView/PianoRollNoteNavigator.tsx: aria-expanded'
+            'modules/TimelineEditor/presentations/views/ClipView/waveform/WaveformEditorToolbar.tsx: aria-pressed'
         );
+        expect(announced).toContain('modules/WorkspaceShell/presentations/views/ToolSelector.tsx: aria-checked');
     });
 
     it('excuses only keys that are still there', () => {

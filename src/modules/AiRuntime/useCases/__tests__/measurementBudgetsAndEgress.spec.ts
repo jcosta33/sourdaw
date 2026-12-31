@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandPaletteLabelsPort } from '#/app/__tests__/fillCommandPaletteLabelsPort';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import {
     configureAutomergeStoragePort,
@@ -100,6 +101,7 @@ import {
 } from './aiWorkflowCommandPreflightFixture';
 
 registerDeviceEnginePorts();
+fillCommandPaletteLabelsPort();
 
 // Only the engine's render boundary is replaced: compilation, grounding, the isolated preview,
 // target resolution, retention and the measurement figures are the real ones.
@@ -2062,6 +2064,7 @@ const HOSTED_BODY_COVERAGE: Readonly<Record<string, CoverageRow>> = {
     },
     [`${USE_CASES}/parsePromptToActions.ts`]: { kind: 'composes', cases: [EXPLAIN_CASE] },
     [`${USE_CASES}/planPromptActions.ts`]: { kind: 'forwards', via: [`${USE_CASES}/parsePromptToActions.ts`] },
+    [`${USE_CASES}/planSelectedPresetRequest.ts`]: { kind: 'forwards', via: [`${USE_CASES}/parsePromptToActions.ts`] },
     [`${USE_CASES}/submitAdmittedPromptRequest.ts`]: {
         kind: 'forwards',
         via: [`${USE_CASES}/parsePromptToActions.ts`],

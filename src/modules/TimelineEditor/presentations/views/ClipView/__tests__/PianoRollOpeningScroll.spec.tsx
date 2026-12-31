@@ -8,6 +8,7 @@
 import { render, fireEvent, act } from '@testing-library/react';
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 
+import { bareClipEditor } from '../../../../__tests__/pianoRollEditor';
 import { PianoRoll } from '../PianoRoll';
 
 const { holder, trackState, projectState } = vi.hoisted(() => ({
@@ -84,6 +85,7 @@ const setNotes = (clipId: string, notes: unknown[]): void => {
 };
 
 const props = {
+    editor: bareClipEditor,
     trackId: 'track-1',
     selectedNoteIds: new Set<string>(),
     onSelectedNoteIdsChange: vi.fn(),

@@ -1,13 +1,13 @@
-import { type FocusEvent, type ReactElement, type RefObject } from 'react';
+import { type ReactElement, type RefObject, useRef, useState } from 'react';
 
 import { Row, Stack } from '#/components/layout';
 import { logger } from '#/infra/logger/appLogger';
 import {
     setNoteVelocity,
+    setNoteVelocities,
     setNotePressure,
     setNoteSlide,
     setNotePitchBend,
-    toggleStepRecordingForClip,
     type projectPianoRollTakeNotes,
 } from '#/modules/MIDI/useCases';
 import { setProjectKeyRoot, setProjectScaleName } from '#/modules/Project/useCases';
@@ -19,13 +19,21 @@ import { editPianoRollTakeNote } from '../../../helpers/editPianoRollTakeNote';
 import { PITCH_RAIL_WIDTH } from '../../../helpers/pianoRollConstants';
 import { NotePropertyLane } from '../../AutomationLane/NotePropertyLane';
 import { type NotePropertyWriter } from '../../AutomationLane/notePropertyLane/notePropertyLaneModel';
+import { ClipReceivingContext } from '../ClipReceivingContext';
+import { type ClipReceiving } from '../ClipSlot';
 import { PianoRollCanvas } from '../PianoRollCanvas';
 import { PianoRollContextMenu } from '../PianoRollContextMenu';
 import { PianoRollNoteNavigator } from '../PianoRollNoteNavigator';
 import { PianoRollToolbar } from '../PianoRollToolbar';
 
 import { PianoRollKeyRail } from './PianoRollKeyRail';
-import { type PianoRollExpressionLaneName, type PianoRollViewSurface } from './usePianoRollViewSurface';
+import { PianoRollPlayhead } from './PianoRollPlayhead';
+import {
+    activePianoRollTool,
+    choosePianoRollTool,
+    type PianoRollExpressionLaneName,
+    type PianoRollViewSurface,
+} from './usePianoRollViewSurface';
 
 type PianoRollTakeNotes = ReturnType<typeof projectPianoRollTakeNotes>;
 
@@ -103,7 +111,7 @@ function writePitchBend(cid: string, nid: string, val: number | undefined): void
 
 function expressionWriter(lane: PianoRollExpressionLaneName): NotePropertyWriter {
     if (lane === 'velocity') {
-        return { setValue: setNoteVelocity };
+        return { setValue: setNoteVelocity, setValues: setNoteVelocities };
     }
     const hasValue = (node: MidiNote): boolean => node[lane] !== undefined;
     if (lane === 'pressure') {
@@ -176,66 +184,77 @@ function PianoRollExpressionLane({
     );
 }
 
-function revealFocusedToolbarControl(event: FocusEvent<HTMLDivElement>): void {
-    const focusedControl = event.target;
-    if (!(focusedControl instanceof HTMLElement)) {
-        return;
+function readClipReceiving(surface: PianoRollViewSurface): ClipReceiving | undefined {
+    const { props, modes, projection } = surface;
+    if (props.openedClipIds === undefined) {
+        return undefined;
     }
-    const viewport = event.currentTarget;
-    const viewportRect = viewport.getBoundingClientRect();
-    const controlRect = focusedControl.getBoundingClientRect();
-    if (controlRect.left < viewportRect.left) {
-        viewport.scrollLeft += controlRect.left - viewportRect.left;
-        return;
+    // The roll's own clip takes new notes by default, so it is listed even when it is not in the selection.
+    let ids = props.openedClipIds;
+    if (!ids.includes(props.clipId)) {
+        ids = [props.clipId, ...ids];
     }
-    if (controlRect.right > viewportRect.right) {
-        viewport.scrollLeft += controlRect.right - viewportRect.right;
+    if (ids.length < 2) {
+        return undefined;
     }
+    return {
+        clips: ids.map((id, index) => ({ id, name: projection.editedClips.get(id)?.name || `Clip ${index + 1}` })),
+        receivingClipId: modes.focusedClipId,
+        onReceivingClipChange: modes.setFocusedClipId,
+    };
 }
 
-function PianoRollToolbarRegion({ surface }: { surface: PianoRollViewSurface }): ReactElement {
+type PianoRollToolbarRegionProps = {
+    surface: PianoRollViewSurface;
+    optionsRef: RefObject<HTMLButtonElement | null>;
+    onOpenNavigator: () => void;
+};
+
+function PianoRollToolbarRegion({ surface, optionsRef, onOpenNavigator }: PianoRollToolbarRegionProps): ReactElement {
     const { props, viewport, project, modes, opening } = surface;
+    const stepActive = project.stepRecord.active;
     return (
-        <div className="min-w-0 overflow-x-auto overflow-y-hidden" onFocusCapture={revealFocusedToolbarControl}>
-            <PianoRollToolbar
-                gridSnap={viewport.gridSnap}
-                onGridSnapChange={viewport.setGridSnap}
-                scaleRoot={project.keyRoot}
-                onScaleRootChange={setProjectKeyRoot}
-                scaleType={project.scaleName}
-                onScaleTypeChange={setProjectScaleName}
-                isFolded={modes.isFolded}
-                onToggleFolded={() => modes.setIsFolded((param) => !param)}
-                constrainToScale={modes.constrainToScale}
-                onToggleConstrainToScale={() => modes.setConstrainToScale((param: boolean) => !param)}
-                stepInput={project.stepRecord.active}
-                onToggleStepInput={() => toggleStepRecordingForClip({ clipId: props.clipId })}
-                showGhostNotes={modes.showGhostNotes}
-                onToggleGhostNotes={() => modes.setShowGhostNotes((param) => !param)}
-                chordMode={modes.chordMode}
-                onToggleChordMode={() => modes.setChordMode((param) => !param)}
-                chordType={modes.chordType}
-                onChordTypeChange={modes.setChordType}
-                paintMode={modes.paintMode}
-                onTogglePaintMode={() => modes.setPaintMode((param) => !param)}
-                lassoMode={modes.lassoMode}
-                onToggleLassoMode={() => modes.setLassoMode((param) => !param)}
-                notePreviewEnabled={modes.notePreviewEnabled}
-                onToggleNotePreview={() => modes.setNotePreviewEnabled((param: boolean) => !param)}
-                zoom={viewport.zoom}
-                onZoomChange={viewport.setZoom}
-                rowHeight={viewport.rowHeight}
-                onRowHeightChange={opening.changeRowHeight}
-                openedClips={props.openedClipIds?.map((id) => ({ id, name: id }))}
-                focusedClipId={modes.focusedClipId}
-                onFocusedClipIdChange={modes.setFocusedClipId}
-                showExpressionView={modes.showExpressionView}
-                onToggleExpressionView={() => modes.setShowExpressionView((param) => !param)}
-                activeExpressionLane={modes.activeExpressionLane}
-                onActiveExpressionLaneChange={modes.setActiveExpressionLane}
-                mpeExpressionLanes={surface.projection.mpeExpressionLanes}
-            />
-        </div>
+        <PianoRollToolbar
+            clipSlot={
+                <ClipReceivingContext value={readClipReceiving(surface)}>{props.editor.clipSlot}</ClipReceivingContext>
+            }
+            optionsRef={optionsRef}
+            onOpenNavigator={onOpenNavigator}
+            tool={activePianoRollTool(stepActive, modes.pointerTool)}
+            onChooseTool={(tool) =>
+                choosePianoRollTool(tool, {
+                    clipId: props.clipId,
+                    stepActive,
+                    setPointerTool: modes.setPointerTool,
+                })
+            }
+            chordType={modes.chordType}
+            onChordTypeChange={modes.setChordType}
+            gridSnap={viewport.gridSnap}
+            onGridSnapChange={viewport.setGridSnap}
+            scaleRoot={project.keyRoot}
+            onScaleRootChange={setProjectKeyRoot}
+            scaleType={project.scaleName}
+            onScaleTypeChange={setProjectScaleName}
+            isFolded={modes.isFolded}
+            onToggleFolded={() => modes.setIsFolded((param) => !param)}
+            constrainToScale={modes.constrainToScale}
+            onToggleConstrainToScale={() => modes.setConstrainToScale((param: boolean) => !param)}
+            showGhostNotes={modes.showGhostNotes}
+            onToggleGhostNotes={() => modes.setShowGhostNotes((param) => !param)}
+            notePreviewEnabled={modes.notePreviewEnabled}
+            onToggleNotePreview={() => modes.setNotePreviewEnabled((param: boolean) => !param)}
+            zoom={viewport.zoom}
+            onZoomChange={viewport.setZoom}
+            rowHeight={viewport.rowHeight}
+            onRowHeightChange={opening.changeRowHeight}
+            firstLane={props.editor.firstLane}
+            showExpressionView={modes.showExpressionView}
+            onToggleExpressionView={() => modes.setShowExpressionView((param) => !param)}
+            activeExpressionLane={modes.activeExpressionLane}
+            onActiveExpressionLaneChange={modes.setActiveExpressionLane}
+            mpeExpressionLanes={surface.projection.mpeExpressionLanes}
+        />
     );
 }
 
@@ -304,7 +323,9 @@ function PianoRollCanvasRegion({ surface }: { surface: PianoRollViewSurface }): 
                         models.handleKeyDown(event);
                     }}
                     onContextMenu={models.handleContextMenu}
-                />
+                >
+                    <PianoRollPlayhead clipId={props.clipId} beatWidth={surface.beatWidth} />
+                </PianoRollCanvas>
             </Row>
         </Row>
     );
@@ -349,6 +370,8 @@ function PianoRollContextMenuRegion({ surface }: { surface: PianoRollViewSurface
 export function PianoRollView({ surface }: { surface: PianoRollViewSurface }): ReactElement {
     const { props, refs, projection, modes, setSelectedNoteIds } = surface;
     const { canvasRef, expressionScrollRef } = refs;
+    const [navigatorOpen, setNavigatorOpen] = useState(false);
+    const optionsRef = useRef<HTMLButtonElement>(null);
     return (
         <PianoRollNoteNavigator
             clipId={props.clipId}
@@ -358,7 +381,16 @@ export function PianoRollView({ surface }: { surface: PianoRollViewSurface }): R
             selectedNoteIds={props.selectedNoteIds}
             setSelectedNoteIds={setSelectedNoteIds}
             canvasRef={canvasRef}
-            toolbar={<PianoRollToolbarRegion surface={surface} />}
+            open={navigatorOpen}
+            onClose={() => setNavigatorOpen(false)}
+            returnFocusRef={optionsRef}
+            toolbar={
+                <PianoRollToolbarRegion
+                    surface={surface}
+                    optionsRef={optionsRef}
+                    onOpenNavigator={() => setNavigatorOpen(true)}
+                />
+            }
             contextMenu={<PianoRollContextMenuRegion surface={surface} />}
         >
             <>

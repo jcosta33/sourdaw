@@ -1,8 +1,7 @@
-import { type ReactElement, type RefObject } from 'react';
+import { type CSSProperties, type ReactElement, type RefObject } from 'react';
 
-import { DawDisplaySurface } from '#/components/daw/DawDisplaySurface';
 import { Row } from '#/components/layout';
-import { cn } from '#/utils/Styles/cn';
+import { parseCssColor } from '#/utils/UI/signalInk';
 
 import {
     ALL_BLACK_KEYS,
@@ -10,11 +9,10 @@ import {
     BLACK_KEY_W,
     KEY_W,
     WHITE_KEY_SEMITONES,
-    WHITES_PER_OCT,
     TOTAL_WHITE_KEYS,
     TOTAL_WIDTH_PX,
+    computerKeyLetters,
     keyAriaLabel,
-    octaveToFirstWhiteIdx,
     whiteIdxToMidi,
 } from './keyboardKeys';
 import { type VirtualKeyboardPointerHandlers } from './useVirtualKeyboardPointer';
@@ -22,6 +20,8 @@ import { type VirtualKeyboardPointerHandlers } from './useVirtualKeyboardPointer
 type VirtualKeyboardKeybedProps = {
     pressedNotes: Set<number>;
     octave: number;
+    /** The selected track's stored colour, which held keys take; null with no track selected. */
+    trackColor: string | null;
     handlers: VirtualKeyboardPointerHandlers;
     scrollRef: RefObject<HTMLDivElement | null>;
 };
@@ -29,36 +29,21 @@ type VirtualKeyboardKeybedProps = {
 type KeyProps = {
     midiNote: number;
     isPressed: boolean;
+    /** The computer key that plays this note, if one does. */
+    letter: string | undefined;
     handlers: VirtualKeyboardPointerHandlers;
 };
 
-type WhiteKeyProps = KeyProps & {
-    isCurrentOctaveStart: boolean;
-};
-
-const WhiteKey = ({ midiNote, isPressed, isCurrentOctaveStart, handlers }: WhiteKeyProps): ReactElement => {
+const WhiteKey = ({ midiNote, isPressed, letter, handlers }: KeyProps): ReactElement => {
     const semitone = ((midiNote % 12) + 12) % 12;
     const isC = semitone === 0;
     const isValid = midiNote >= 0 && midiNote <= 127 && WHITE_KEY_SEMITONES.has(semitone);
     const displayOctave = Math.floor(midiNote / 12) - 1;
 
-    let keyClasses = 'bg-[oklch(0.94_0_0)] hover:bg-[oklch(0.88_0_0)] border-r-neutral-300';
-    if (isPressed) {
-        keyClasses = 'bg-[var(--color-accent-lavender)]/50 border-r-[var(--color-accent-lavender)]/40';
-    } else if (isCurrentOctaveStart) {
-        keyClasses = 'bg-[oklch(0.97_0.005_260)] hover:bg-[oklch(0.91_0.01_260)] border-r-neutral-300';
-    }
-
     return (
         <div
-            className={cn(
-                'relative shrink-0 border-r flex flex-col justify-end items-center pb-1 cursor-pointer',
-                keyClasses
-            )}
-            style={{
-                width: KEY_W,
-                boxShadow: 'inset -1px 0 0 rgba(0,0,0,0.08), inset 0 -2px 4px rgba(0,0,0,0.06)',
-            }}
+            className="virtual-keyboard-white"
+            style={{ width: KEY_W }}
             onPointerDown={isValid ? (event) => handlers.onWhitePointerDown(midiNote, event) : undefined}
             onPointerUp={isValid ? (event) => handlers.onWhitePointerUp(midiNote, event) : undefined}
             onPointerEnter={isValid ? (event) => handlers.onWhitePointerEnter(midiNote, event) : undefined}
@@ -66,38 +51,22 @@ const WhiteKey = ({ midiNote, isPressed, isCurrentOctaveStart, handlers }: White
             // neighbour's pointerenter — is what drives a glissando that began on a white key.
             onPointerMove={isValid ? handlers.glideToPoint : undefined}
             data-midi-note={midiNote}
+            data-playable={letter === undefined ? undefined : true}
             aria-label={keyAriaLabel(midiNote)}
             aria-pressed={isPressed}
+            aria-keyshortcuts={letter}
             role="button"
         >
-            {isC ? (
-                <span
-                    className="text-[8px] font-medium select-none pointer-events-none leading-none"
-                    style={{
-                        color: isPressed ? 'rgba(255,255,255,0.8)' : 'rgba(0,0,0,0.35)',
-                    }}
-                >
-                    C{displayOctave}
-                </span>
-            ) : null}
+            {letter === undefined ? null : <span className="virtual-keyboard-letter">{letter}</span>}
+            {isC ? <span className="virtual-keyboard-name">C{displayOctave}</span> : null}
         </div>
     );
 };
 
-const BlackKey = ({ midiNote, leftPx, isPressed, handlers }: KeyProps & { leftPx: number }): ReactElement => (
+const BlackKey = ({ midiNote, leftPx, isPressed, letter, handlers }: KeyProps & { leftPx: number }): ReactElement => (
     <div
-        className={cn(
-            'absolute top-0 z-10 rounded-b-[3px] cursor-pointer',
-            isPressed ? 'bg-[var(--color-accent-lavender)]' : 'bg-[oklch(0.12_0_0)] hover:bg-[oklch(0.2_0_0)]'
-        )}
-        style={{
-            left: leftPx,
-            width: BLACK_KEY_W,
-            height: `${BLACK_KEY_H_RATIO * 100}%`,
-            boxShadow: isPressed
-                ? '0 3px 10px rgba(139,92,246,0.7), inset 0 -1px 0 rgba(255,255,255,0.1)'
-                : '1px 3px 6px rgba(0,0,0,0.6), inset 0 -1px 0 rgba(255,255,255,0.06)',
-        }}
+        className="virtual-keyboard-black"
+        style={{ left: leftPx, width: BLACK_KEY_W, height: `${BLACK_KEY_H_RATIO * 100}%` }}
         onPointerDown={(event) => handlers.onBlackPointerDown(midiNote, event)}
         onPointerUp={(event) => handlers.onBlackPointerUp(midiNote, event)}
         onPointerEnter={(event) => handlers.onBlackPointerEnter(midiNote, event)}
@@ -105,38 +74,46 @@ const BlackKey = ({ midiNote, leftPx, isPressed, handlers }: KeyProps & { leftPx
         data-midi-note={midiNote}
         aria-label={keyAriaLabel(midiNote)}
         aria-pressed={isPressed}
+        aria-keyshortcuts={letter}
         role="button"
-    />
+    >
+        {letter === undefined ? null : <span className="virtual-keyboard-letter">{letter}</span>}
+    </div>
 );
+
+/** How the colour forms CSS accepts begin. The parser also reads hex without its `#`, which CSS does not. */
+const CSS_COLOR_START = /^(?:#|rgba?\(|oklch\()/;
+
+/** A colour that cannot be read or painted is left out, so the held fill takes the app's accent. */
+function heldKeyColorStyle(color: string | null): CSSProperties & { '--track-color'?: string } {
+    if (color === null || !CSS_COLOR_START.test(color) || parseCssColor(color) === null) {
+        return {};
+    }
+    return { '--track-color': color };
+}
 
 export const VirtualKeyboardKeybed = ({
     pressedNotes,
     octave,
+    trackColor,
     handlers,
     scrollRef,
 }: VirtualKeyboardKeybedProps): ReactElement => {
-    const currentOctaveFirstWhite = octaveToFirstWhiteIdx(octave);
+    const letters = computerKeyLetters(octave);
 
     return (
-        <DawDisplaySurface className="min-h-0 flex-1 items-stretch justify-start rounded-none border-t border-white/[0.03] bg-[linear-gradient(180deg,rgba(255,255,255,0.02),rgba(0,0,0,0.08))] p-0">
-            <div
-                ref={scrollRef}
-                className="flex-1 overflow-x-auto overflow-y-hidden"
-                style={{ scrollbarWidth: 'none' }}
-            >
-                <div className="relative h-full" style={{ width: TOTAL_WIDTH_PX, minHeight: '100%' }}>
+        <div className="virtual-keyboard-bed min-w-0 flex-1" style={heldKeyColorStyle(trackColor)}>
+            <div ref={scrollRef} className="scrollbar-none! h-full overflow-x-auto overflow-y-hidden">
+                <div className="relative h-full" style={{ width: TOTAL_WIDTH_PX }}>
                     <Row align="stretch" className="absolute inset-0">
                         {Array.from({ length: TOTAL_WHITE_KEYS }, (_, whiteIdx) => {
                             const midiNote = whiteIdxToMidi(whiteIdx);
-                            const isCurrentOctaveStart =
-                                whiteIdx >= currentOctaveFirstWhite &&
-                                whiteIdx < currentOctaveFirstWhite + WHITES_PER_OCT;
                             return (
                                 <WhiteKey
                                     key={midiNote}
                                     midiNote={midiNote}
                                     isPressed={pressedNotes.has(midiNote)}
-                                    isCurrentOctaveStart={isCurrentOctaveStart}
+                                    letter={letters.get(midiNote)}
                                     handlers={handlers}
                                 />
                             );
@@ -149,11 +126,12 @@ export const VirtualKeyboardKeybed = ({
                             midiNote={midiNote}
                             leftPx={leftPx}
                             isPressed={pressedNotes.has(midiNote)}
+                            letter={letters.get(midiNote)}
                             handlers={handlers}
                         />
                     ))}
                 </div>
             </div>
-        </DawDisplaySurface>
+        </div>
     );
 };

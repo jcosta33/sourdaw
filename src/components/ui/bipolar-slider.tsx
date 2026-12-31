@@ -1,8 +1,8 @@
-import { type ReactElement, type PointerEvent } from 'react';
+import { type ReactElement, type PointerEvent, useRef } from 'react';
 
 import { type ClosedProps } from '#/components/closedProps';
 import { Row } from '#/components/layout';
-import { Slider } from '#/components/ui/slider';
+import { Slider, type SliderEntryHandle } from '#/components/ui/slider';
 
 type BipolarSliderProps = ClosedProps<{
     value: number;
@@ -19,6 +19,49 @@ type BipolarSliderProps = ClosedProps<{
     formatValue?: (val: number) => string;
 }>;
 
+// Going to a position and back leaves float noise: -6 returns as -5.999999999999993. Adding 0 turns -0 into 0.
+const withoutFloatNoise = (value: number): number => Number(value.toFixed(9)) + 0;
+
+/** The decimal places a step moves in. */
+function decimalsOf(step: number): number {
+    if (step > 0) {
+        return Math.max(0, Math.ceil(-Math.log10(step)));
+    }
+    return 1;
+}
+
+/** Maps values onto a slider's 0 to 100 positions: a range symmetric about zero has zero at the centre. */
+function positionScale(min: number, max: number) {
+    const range = max - min;
+    const toPosition = (value: number): number => (range === 0 ? 50 : ((value - min) / range) * 100);
+    const toDomain = (position: number): number => withoutFloatNoise(min + (position / 100) * range);
+    /** A slider handler that reports the value at the position it is given. */
+    const reportingValue =
+        (report: (value: number) => void) =>
+        ([position]: number[]): void => {
+            if (position !== undefined) {
+                report(toDomain(position));
+            }
+        };
+    return { range, toPosition, toDomain, reportingValue };
+}
+
+/** The typed-value box of a slider that runs on positions reads and prints the values those positions stand for. */
+function domainTypedText({ step, scale }: { step: number; scale: ReturnType<typeof positionScale> }) {
+    const decimals = decimalsOf(step);
+    return {
+        print: (position: number): string => String(Number(scale.toDomain(position).toFixed(decimals))),
+        read: (text: string): number | null => {
+            // A typographic minus says the same figure. `Number` reads blank text as 0.
+            const typed = text.trim().replace('\u2212', '-');
+            if (typed === '' || Number.isNaN(Number(typed))) {
+                return null;
+            }
+            return scale.toPosition(Number(typed));
+        },
+    };
+}
+
 export const BipolarSlider = ({
     value,
     onValueChange,
@@ -32,32 +75,23 @@ export const BipolarSlider = ({
     'aria-label': ariaLabel,
     formatValue = (v) => v.toFixed(1),
 }: BipolarSliderProps): ReactElement => {
-    // We visually represent this as a slider from 0-100 where 50 is center (0)
-    // assuming min is negative and max is positive and symmetric, or close to it.
-    const range = max - min;
-    const normalized = range === 0 ? 50 : ((value - min) / range) * 100;
+    const scale = positionScale(min, max);
+    const normalized = scale.toPosition(value);
 
     // Default position
-    const normalizedDefault = range === 0 ? 50 : ((defaultValue - min) / range) * 100;
-    const toDomain = (position: number): number => min + (position / 100) * range;
+    const normalizedDefault = scale.toPosition(defaultValue);
 
-    const handleChange = ([position]: number[]): void => {
-        if (position !== undefined) {
-            onValueChange(toDomain(position));
-        }
-    };
-    const handleCommit = ([position]: number[]): void => {
-        if (position !== undefined) {
-            onValueCommit?.(toDomain(position));
-        }
-    };
+    const entryRef = useRef<SliderEntryHandle>(null);
     // A modifier click resets to the default as one complete edit.
     const handleResetPointerDown = (event: PointerEvent<HTMLDivElement>): void => {
-        if (!event.metaKey && !event.ctrlKey) {
+        // A press inside the typed-value box belongs to the text there.
+        if ((!event.metaKey && !event.ctrlKey) || event.target instanceof HTMLInputElement) {
             return;
         }
         event.preventDefault();
         event.stopPropagation();
+        // Text still typed would undo the reset when the box is left.
+        entryRef.current?.end({ accept: false });
         onValueChange(defaultValue);
         onValueCommit?.(defaultValue);
     };
@@ -74,7 +108,11 @@ export const BipolarSlider = ({
                     ) : null}
                 </Row>
             ) : null}
-            <Row className="relative h-6 px-1 pt-2 pb-1" onPointerDownCapture={handleResetPointerDown}>
+            <Row
+                className="relative h-6 px-1 pt-2 pb-1"
+                data-reset-area=""
+                onPointerDownCapture={handleResetPointerDown}
+            >
                 {/* Center tick */}
                 <div
                     className="absolute top-1 bottom-1 w-[2px] bg-border-active z-0 transform -translate-x-1/2 pointer-events-none"
@@ -82,12 +120,14 @@ export const BipolarSlider = ({
                 />
 
                 <Slider
+                    entryRef={entryRef}
+                    typedText={domainTypedText({ step, scale })}
                     aria-label={ariaLabel ?? label ?? 'Bipolar value'}
                     value={[normalized]}
-                    onValueChange={handleChange}
-                    onValueCommit={onValueCommit ? handleCommit : undefined}
+                    onValueChange={scale.reportingValue(onValueChange)}
+                    onValueCommit={onValueCommit ? scale.reportingValue(onValueCommit) : undefined}
                     max={100}
-                    step={step > 0 ? (step / range) * 100 : 0.1}
+                    step={step > 0 ? (step / scale.range) * 100 : 0.1}
                     className="z-10"
                 />
             </Row>

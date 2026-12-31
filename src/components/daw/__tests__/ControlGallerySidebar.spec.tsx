@@ -13,6 +13,26 @@ describe('ControlGallery sidebar controls', () => {
         expect(section.getByRole('combobox', { name: 'Sidebar dropdown' })).toHaveValue('repitch');
         expect(section.getByRole('combobox', { name: 'Disabled sidebar dropdown' })).toBeDisabled();
 
+        expect(section.getByRole('combobox', { name: 'Slot dropdown' })).toHaveValue('repitch');
+        expect(section.getByRole('combobox', { name: 'Disabled slot dropdown' })).toBeDisabled();
+        expect(section.getByRole('combobox', { name: 'Mode' })).toHaveValue('repitch');
+        expect(section.getByRole('combobox', { name: 'Model' })).toBeDisabled();
+
+        const icons = within(section.getByRole('radiogroup', { name: 'Icon segments' }));
+        expect(icons.getByRole('radio', { name: 'Audio' }).querySelector('svg')).not.toBeNull();
+        expect(icons.getByRole('radio', { name: 'Stems' })).toHaveAccessibleDescription(
+            'Select an audio clip to split it into stems.'
+        );
+        expect(section.getByRole('radiogroup', { name: 'Content segments' })).toHaveClass('w-fit');
+
+        const held = within(section.getByRole('radiogroup', { name: 'Locked segments' })).getByRole('radio', {
+            name: 'Held',
+        });
+        expect(held).toBeChecked();
+        expect(held).toBeDisabled();
+        expect(held).toHaveAccessibleDescription('Locked while recording.');
+        expect(held).toHaveClass('text-choice', 'bg-choice-fill');
+
         const group = within(section.getByRole('radiogroup', { name: 'Sidebar segments' }));
         expect(group.getByRole('radio', { name: 'Difference' })).toBeDisabled();
         fireEvent.click(group.getByRole('radio', { name: 'Denoised' }));

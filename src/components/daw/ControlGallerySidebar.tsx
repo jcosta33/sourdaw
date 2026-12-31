@@ -1,5 +1,7 @@
 import { useState, type ReactElement } from 'react';
 
+import { AudioLines, Layers, Piano } from 'lucide-react';
+
 import { GallerySection } from './ControlGallerySection';
 import { DawCompactInput } from './DawCompactInput';
 import { DawCompactSelect } from './DawCompactSelect';
@@ -12,6 +14,23 @@ const SEGMENTS = [
     { value: 'original', label: 'Original' },
     { value: 'denoised', label: 'Denoised' },
     { value: 'difference', label: 'Difference', disabled: true },
+] as const;
+
+const ICON_SEGMENTS = [
+    { value: 'audio', label: 'Audio', icon: AudioLines },
+    { value: 'midi', label: 'MIDI', icon: Piano },
+    {
+        value: 'stems',
+        label: 'Stems',
+        icon: Layers,
+        disabled: true,
+        disabledReason: 'Select an audio clip to split it into stems.',
+    },
+] as const;
+
+const LOCKED_SEGMENTS = [
+    { value: 'held', label: 'Held', disabled: true, disabledReason: 'Locked while recording.' },
+    { value: 'free', label: 'Free', disabled: true },
 ] as const;
 
 const FOLD_ROWS = [
@@ -56,6 +75,45 @@ function SidebarFields(): ReactElement {
     );
 }
 
+function SlotFields(): ReactElement {
+    return (
+        <>
+            <DawCompactSelect size="slot" aria-label="Slot dropdown" defaultValue="repitch">
+                <option value="repitch">Repitch</option>
+                <option value="stretch">Stretch</option>
+            </DawCompactSelect>
+            <DawCompactSelect size="slot" aria-label="Disabled slot dropdown" disabled>
+                <option>Unavailable</option>
+            </DawCompactSelect>
+            <DawCompactSelect size="slot" inlineLabel="Mode" defaultValue="repitch">
+                <option value="repitch">Repitch</option>
+                <option value="stretch">Stretch</option>
+            </DawCompactSelect>
+            <DawCompactSelect size="slot" inlineLabel="Model" disabled>
+                <option>Unavailable</option>
+            </DawCompactSelect>
+        </>
+    );
+}
+
+function SegmentVariants(): ReactElement {
+    const [source, setSource] = useState<(typeof ICON_SEGMENTS)[number]['value']>('audio');
+    const [take, setTake] = useState<(typeof SEGMENTS)[number]['value']>('original');
+    return (
+        <>
+            <DawSegmentGroup label="Icon segments" options={ICON_SEGMENTS} value={source} onChange={setSource} />
+            <DawSegmentGroup
+                label="Content segments"
+                options={SEGMENTS}
+                value={take}
+                onChange={setTake}
+                fit="content"
+            />
+            <DawSegmentGroup label="Locked segments" options={LOCKED_SEGMENTS} value="held" onChange={() => {}} />
+        </>
+    );
+}
+
 function SidebarFold({ id, label, value, startsExpanded }: (typeof FOLD_ROWS)[number]): ReactElement {
     const [expanded, setExpanded] = useState<boolean>(startsExpanded);
     return (
@@ -76,6 +134,8 @@ export function SidebarControlGallery(): ReactElement {
         <GallerySection title="Sidebar controls">
             <div className="flex w-[228px] flex-col gap-3">
                 <SidebarFields />
+                <SlotFields />
+                <SegmentVariants />
                 {FOLD_ROWS.map((row) => (
                     <SidebarFold key={row.id} {...row} />
                 ))}

@@ -219,7 +219,7 @@ export const AgentPlanSection = ({ plan, tracks }: AgentPlanSectionProps): React
     if (plan === null) {
         return (
             <Stack as="section" gap={1} aria-label="Plan">
-                <h4 className="text-xs font-semibold text-foreground">Plan</h4>
+                <h4 className="text-xs font-semibold text-text-name">Plan</h4>
                 <p className="text-xs text-muted-foreground">No plan yet</p>
             </Stack>
         );
@@ -227,7 +227,7 @@ export const AgentPlanSection = ({ plan, tracks }: AgentPlanSectionProps): React
 
     return (
         <Stack as="section" gap={2} aria-label="Plan">
-            <h4 className="text-xs font-semibold text-foreground">Plan</h4>
+            <h4 className="text-xs font-semibold text-text-name">Plan</h4>
             <p className="text-xs text-foreground">{plan.objective}</p>
             {renderTextList('Interpreted constraints', plan.interpretedConstraints)}
             <ol aria-label="Plan steps" className="list-inside list-decimal text-xs text-foreground">

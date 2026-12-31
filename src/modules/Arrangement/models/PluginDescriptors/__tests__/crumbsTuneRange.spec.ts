@@ -77,16 +77,16 @@ function readEngineTuneArm(): EngineTuneArm {
  * The `min`/`max` props of the Tune knob, as TSX source.
  *
  * The knob is the surface a user actually turns, so it is the third party to
- * the contract. Located by its `label`, because prop order is not a contract.
+ * the contract. Located by its `name`, because prop order is not a contract.
  */
 function readTuneKnobTravel(): { readonly min: number; readonly max: number } {
     const source = readSource(CRUMBS_CONTROLS_SOURCE);
     const knobBlock = source
         .split('<Knob')
         .slice(1)
-        .find((block) => block.includes('label="Tune"'));
+        .find((block) => block.includes('name="Tune"'));
     if (!knobBlock) {
-        throw new Error(`No <Knob label="Tune" … /> found in ${CRUMBS_CONTROLS_SOURCE}.`);
+        throw new Error(`No <Knob name="Tune" … /> found in ${CRUMBS_CONTROLS_SOURCE}.`);
     }
     const min = /min=\{(-?[\d.]+)\}/.exec(knobBlock);
     const max = /max=\{(-?[\d.]+)\}/.exec(knobBlock);

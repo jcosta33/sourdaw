@@ -36,7 +36,7 @@ test.describe('Preferences — AI execution backend', () => {
         await backend.selectOption('webllm');
         await expect(backend).toHaveValue('webllm');
 
-        await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+        await dialog.getByRole('button', { name: 'Close', exact: true }).click();
         await expect(dialog).toHaveCount(0);
 
         await openPreferencesAi(page);

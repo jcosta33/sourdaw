@@ -77,7 +77,7 @@ describe('the Export audio song picture', () => {
         const picture = openPicture();
 
         expect(picture).toHaveAccessibleName(
-            'Song picture. The export covers 0:00.0 to 0:08.0 with a 2.00s tail. ' +
+            'Song picture. The export covers 0:00.0 to 0:08.0 with a 2.00 s tail. ' +
                 'Tracks with clips that sound in it: 2 of 2. Parts: Intro, Chorus.'
         );
         expect(within(screen.getByRole('dialog')).getByText('Chorus')).toBeInTheDocument();
@@ -95,7 +95,7 @@ describe('the Export audio song picture', () => {
         fireEvent.click(screen.getByRole('radio', { name: /^Loop region/ }));
 
         expect(picture).toHaveAccessibleName(
-            'Song picture. The export covers 0:04.0 to 0:08.0 with a 2.00s tail. ' +
+            'Song picture. The export covers 0:04.0 to 0:08.0 with a 2.00 s tail. ' +
                 'Tracks with clips that sound in it: 1 of 2.'
         );
         expect(drawnLinesIn(picture, 'lit')).toBe(1);
@@ -111,7 +111,7 @@ describe('the Export audio song picture', () => {
         const picture = openPicture();
 
         expect(picture).toHaveAccessibleName(
-            'Song picture. The export covers 0:00.0 to 0:04.0 with a 2.00s tail. ' +
+            'Song picture. The export covers 0:00.0 to 0:04.0 with a 2.00 s tail. ' +
                 'Tracks with clips that sound in it: 1 of 2.'
         );
         expect(drawnLinesIn(picture, 'lit')).toBe(1);
@@ -119,7 +119,7 @@ describe('the Export audio song picture', () => {
         fireEvent.click(screen.getByTestId('export-mode-stems'));
 
         expect(picture).toHaveAccessibleName(
-            'Song picture. The export covers 0:00.0 to 0:16.0 with a 2.00s tail. ' +
+            'Song picture. The export covers 0:00.0 to 0:16.0 with a 2.00 s tail. ' +
                 'Tracks with clips that sound in it: 2 of 2.'
         );
         expect(drawnLinesIn(picture, 'lit')).toBe(2);
@@ -133,7 +133,7 @@ describe('the Export audio song picture', () => {
         fireEvent.click(screen.getByLabelText('Auto-detect'));
         fireEvent.change(screen.getByLabelText('Tail seconds'), { target: { value: '6' } });
 
-        expect(picture).toHaveAccessibleName(/with a 6\.00s tail\./);
+        expect(picture).toHaveAccessibleName(/with a 6\.00 s tail\./);
         expect(picture.querySelector('[data-part="tail"]')?.getAttribute('d')).not.toBe(detected);
     });
 
@@ -141,7 +141,7 @@ describe('the Export audio song picture', () => {
         const picture = openPicture();
 
         expect(picture).toHaveAccessibleName(
-            'Song picture: no clips in the project. The export covers 0:00.0 to 0:08.0 with a 2.00s tail.'
+            'Song picture: no clips in the project. The export covers 0:00.0 to 0:08.0 with a 2.00 s tail.'
         );
         expect(screen.getByText('No clips yet')).toBeInTheDocument();
         expect(linesIn(picture, 'lit')).toEqual([]);

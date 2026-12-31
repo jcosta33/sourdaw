@@ -7,9 +7,9 @@ export type ChannelStripWidth = WorkspaceState['channelStripWidth'];
 
 /** The strip's own width without and with the side column, the column its parts keep, and the side column. */
 const WIDTHS: Record<ChannelStripWidth, { alone: string; withSide: string; main: string; side: string }> = {
-    narrow: { alone: 'w-16', withSide: 'w-[172px]', main: 'w-[63px] px-0.5', side: 'left-[66px] w-[97px]' },
-    normal: { alone: 'w-19', withSide: 'w-[184px]', main: 'w-[75px] px-1.5', side: 'left-[78px] w-[97px]' },
-    wide: { alone: 'w-27', withSide: 'w-[249px]', main: 'w-[107px] px-1.5', side: 'left-[110px] w-[130px]' },
+    narrow: { alone: 'w-16', withSide: 'w-[172px]', main: 'w-[63px] px-0.5', side: 'left-[65px] w-[98px]' },
+    normal: { alone: 'w-19', withSide: 'w-[184px]', main: 'w-[75px] px-1.5', side: 'left-[77px] w-[98px]' },
+    wide: { alone: 'w-27', withSide: 'w-[249px]', main: 'w-[107px] px-1.5', side: 'left-[109px] w-[131px]' },
 };
 
 type MixerStripFrameProps = Omit<HTMLAttributes<HTMLDivElement>, 'style'> & {
@@ -31,9 +31,11 @@ export const MixerStripFrame = ({
     side,
     className,
     children,
+    'aria-describedby': describedBy,
     ...props
 }: MixerStripFrameProps): ReactElement => {
     const descriptionId = useId();
+    const describers = [description ? descriptionId : undefined, describedBy].filter(Boolean).join(' ');
     const widths = WIDTHS[width];
     // React writes a custom property through `style` as it stands.
     const style: CSSProperties & { '--track-color'?: string } = { '--track-color': trackColor };
@@ -42,7 +44,7 @@ export const MixerStripFrame = ({
             {...props}
             role="row"
             aria-selected={selected}
-            aria-describedby={description ? descriptionId : undefined}
+            aria-describedby={describers || undefined}
             data-selected={selected || undefined}
             className={cn(
                 'mixer-strip mixer-strip-ground relative flex shrink-0 cursor-pointer',
@@ -55,9 +57,10 @@ export const MixerStripFrame = ({
                 {children}
             </div>
             {side ? (
+                // The column starts a pixel left of its sections, room for the ring of a lamp on their left edge.
                 <div
                     className={cn(
-                        'absolute top-2.5 bottom-[7px] flex cursor-default flex-col gap-1 overflow-x-hidden overflow-y-auto',
+                        'absolute top-1 bottom-[7px] flex cursor-default flex-col gap-3 overflow-x-hidden overflow-y-auto pt-1.5 pl-px',
                         widths.side
                     )}
                 >

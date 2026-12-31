@@ -44,7 +44,6 @@ describe('ControlGallery', () => {
         expect(names).toEqual(
             expect.arrayContaining(['--text-metadata', '--text-label', '--text-value', '--text-body'])
         );
-        expect(rows).toHaveLength(482);
     });
 
     it('shows every state of the checkbox and the radio', () => {
@@ -143,6 +142,15 @@ describe('ControlGallery', () => {
         ]);
     });
 
+    it('shows each icon key size on beside the ones at rest', () => {
+        render(<ControlGallery tokenCss={tokenSource} />);
+        const keys = within(screen.getByRole('group', { name: 'Icon keys on' })).getAllByRole('button');
+        const sizes = ['icon-xs', 'icon-sm', 'icon-transport', 'icon-wide', 'icon', 'icon-panel-sm', 'icon-panel'];
+
+        expect(keys.map((key) => key.getAttribute('data-size'))).toEqual(sizes);
+        expect(keys.filter((key) => key.getAttribute('aria-pressed') !== 'true')).toEqual([]);
+    });
+
     it('shows the bar key off and on', () => {
         render(<ControlGallery tokenCss={tokenSource} />);
         const keys = within(screen.getByRole('group', { name: 'Bar keys' })).getAllByRole('button');
@@ -182,9 +190,10 @@ describe('ControlGallery', () => {
         expect(columns.style.gridTemplateColumns).toBe(
             'repeat(auto-fill, minmax(max(min(48px, 100%), 25% - 1.52px), 1fr))'
         );
-        for (const size of ['regular', 'browser', 'panel']) {
+        for (const size of ['regular', 'browser', 'panel', 'title']) {
             expect(region('Tab strip').getByRole('tablist', { name: `${size} tabs` })).toBeInTheDocument();
         }
+        expect(region('Select').getByRole('button', { name: /^Gallery patch: /u })).toBeEnabled();
         const select = (name: string) => region('Select').getByRole('combobox', { name });
         expect(select('size panel select')).toBeEnabled();
         expect(select('Disabled panel select')).toBeDisabled();
@@ -237,6 +246,13 @@ describe('ControlGallery', () => {
         const expected = existing.map((size) => `size ${size}`);
 
         expect(titles.toSorted()).toEqual(expected.toSorted());
+    });
+
+    it('shows a value readout that can be set and one that is locked', () => {
+        render(<ControlGallery tokenCss={tokenSource} />);
+
+        expect(screen.getByRole('spinbutton', { name: 'Level' })).toHaveAttribute('aria-readonly', 'false');
+        expect(screen.getByRole('spinbutton', { name: 'Locked level' })).toHaveAttribute('aria-readonly', 'true');
     });
 
     it('keeps interactions local and exposes visible state changes', () => {

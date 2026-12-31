@@ -30,7 +30,10 @@ const THEME_SHARES =
     '[--picture-ink:72%] [--picture-unlit:0.3] [:root.light_&]:[--picture-ink:78%] [:root.light_&]:[--picture-unlit:0.34]';
 const TRACK_INK = 'fill-[color-mix(in_oklab,currentColor_var(--picture-ink),var(--color-text-primary))]';
 const MARK = 'fill-lit forced-colors:fill-[CanvasText]';
-const TEXT = 'fill-text-tertiary text-caption font-medium forced-colors:fill-[CanvasText]';
+const TEXT = 'fill-text-secondary text-caption font-medium forced-colors:fill-[CanvasText]';
+// The ground the app's other pictures are drawn on, with their recess.
+const GROUND =
+    'bg-picture-ground shadow-[var(--shadow-picture)] forced-colors:border forced-colors:border-[CanvasText]';
 
 type SongPictureLayout = ReturnType<typeof layoutSongPicture>;
 
@@ -43,7 +46,7 @@ const describeSongPicture = (input: {
     const { layout } = input;
     const covers =
         `The export covers ${formatRangeLength(input.fromSeconds)} to ${formatRangeLength(input.toSeconds)} ` +
-        `with a ${input.tailSeconds.toFixed(2)}s tail.`;
+        `with a ${input.tailSeconds.toFixed(2)} s tail.`;
     if (layout.trackCount === 0) {
         return `Song picture: no clips in the project. ${covers}`;
     }
@@ -67,8 +70,8 @@ const SongPictureBands = ({ bands }: { bands: SongPictureLayout['bands'] }): Rea
                     y={24}
                     width={band.width}
                     height={1.5}
-                    fill={band.color}
-                    className="forced-colors:fill-[CanvasText]"
+                    color={band.color}
+                    className={`${TRACK_INK} forced-colors:fill-[CanvasText]`}
                 />
                 {band.fits ? (
                     <text x={band.x + 1} y={17} className={TEXT}>
@@ -98,7 +101,7 @@ const SongPictureLines = ({ layout }: { layout: SongPictureLayout }): ReactEleme
             y={29}
             width={layout.tailWidth}
             height={layout.edgeHeight - 2}
-            className="fill-bg-panelInset forced-colors:fill-[Canvas]"
+            className="fill-picture-ground forced-colors:fill-[Canvas]"
         />
         <g data-layer="lit">
             {layout.lanes.map((lane) => (
@@ -199,7 +202,7 @@ export const ExportDialogSongPicture = ({
     });
 
     return (
-        <div className={`daw-readout-well -mb-1.5 shrink-0 rounded-sm px-2.5 ${THEME_SHARES}`}>
+        <div className={`-mb-1.5 shrink-0 rounded-sm px-2.5 ${GROUND} ${THEME_SHARES}`}>
             <svg
                 role="img"
                 aria-label={label}

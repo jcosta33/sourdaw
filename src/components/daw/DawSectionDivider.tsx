@@ -20,7 +20,7 @@ export const DawSectionDivider = ({
 }: DawSectionDividerProps): ReactElement => (
     <Row gap={1.5} className={className} {...props}>
         {startSlot}
-        <span className={cn('text-caption font-medium text-text-tertiary', labelClassName)}>{label}</span>
+        <span className={cn('text-caption text-text-tertiary', labelClassName)}>{label}</span>
         <div className={cn('h-px flex-1 bg-border-soft', lineClassName)} />
     </Row>
 );

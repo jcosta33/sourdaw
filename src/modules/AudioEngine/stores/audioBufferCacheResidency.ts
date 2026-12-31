@@ -86,6 +86,15 @@ function evictUnprotectedWhile(isOverCapacity: () => boolean): void {
     }
 }
 
+const writeListeners = new Set<() => void>();
+
+export function subscribeToAudioCacheWrites(listener: () => void): () => void {
+    writeListeners.add(listener);
+    return () => {
+        writeListeners.delete(listener);
+    };
+}
+
 export function writeAudioCacheEntry(
     id: string,
     buffer: AudioBuffer,
@@ -103,6 +112,10 @@ export function writeAudioCacheEntry(
         residentFreezeProjectIdById.set(id, freezeProjectId);
     } else {
         residentFreezeProjectIdById.delete(id);
+    }
+
+    for (const listener of writeListeners) {
+        listener();
     }
 }
 

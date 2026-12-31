@@ -31,17 +31,16 @@ test.describe('LlmStatusBadge — model download affordances', () => {
             await expect(unavailable).toBeVisible();
             await expect(unavailable).toHaveAttribute('title', 'No configured AI backend is available');
             await expect(page.getByRole('button', { name: 'Load AI', exact: true })).toHaveCount(0);
-            await expect(page.getByRole('button', { name: /Download & Load /i })).toHaveCount(0);
+            await expect(page.getByRole('button', { name: /Download and load /i })).toHaveCount(0);
         } else {
             await page.getByRole('button', { name: 'Load AI', exact: true }).click();
 
-            // Model options are DawChooserCard buttons named "<display>
-            // <description> <params> <sizes>"; each card carries its download
-            // size in GB.
-            const cards = page.getByRole('button').filter({ hasText: /GB/ });
-            await expect(cards.nth(0)).toBeVisible({ timeout: 10_000 });
-            expect(await cards.count()).toBeGreaterThan(1);
-            await expect(page.getByRole('button', { name: /Download & Load /i })).toHaveText(/Download & Load Pro/);
+            // Model rows are buttons named "<display> <size> <use>"; each row
+            // carries its download size in GB.
+            const rows = page.getByRole('group', { name: 'Local models' }).getByRole('button');
+            await expect(rows.nth(0)).toBeVisible({ timeout: 10_000 });
+            expect(await rows.filter({ hasText: /GB/ }).count()).toBeGreaterThan(1);
+            await expect(page.getByRole('button', { name: /Download and load /i })).toHaveText(/Download and load Pro/);
             await expect(page.getByText(/Downloads and verifies this model/i)).toBeVisible();
         }
 

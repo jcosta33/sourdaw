@@ -11,7 +11,8 @@
  */
 import { type PointerEvent, type RefObject, useLayoutEffect, useRef } from 'react';
 
-import { watchDragEscape } from './watchDragEscape';
+import { watchDragEscape } from '#/utils/UI/watchDragEscape';
+
 import { watchPageLeave } from './watchPageLeave';
 
 /** The values one drag can move, each under its own name. */

@@ -13,12 +13,13 @@ import { DawMenuButton } from '#/components/daw/DawMenuParts';
 import { Fader } from '#/components/daw/Fader';
 import { captureProjectTransitionAuthority } from '#/modules/Project/useCases';
 import { defaultTransportState } from '#/modules/Transport/useCases';
-import { FADER_MAX_GAIN, formatGainDb, TRACK_FADER_LAW } from '#/utils/audioLevelLaw';
+import { FADER_MAX_GAIN, formatGainDb } from '#/utils/audioLevelLaw';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 import { promptUser } from '#/utils/Notification/promptUser';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
+import { withMinusSign } from '#/utils/withMinusSign';
 
-import { parseMasterGainEntry } from './parseMasterGainEntry';
+import { GAIN_ENTRY_PROMPT, GAIN_ENTRY_RANGE, isUnchangedEntry, parseMasterGainEntry } from './parseMasterGainEntry';
 
 type MasterGainControlProps = {
     value: number;
@@ -205,31 +206,30 @@ function useMasterGainActions(
         onChange(gain, isTransient);
     };
     const enterValue = async (): Promise<void> => {
+        // The prompt hands focus back to whatever holds it as it opens, and the menu's entry goes with the menu.
+        controlRef.current?.querySelector<HTMLElement>('[role="slider"]')?.focus();
         invalidatePrompt();
         onInvalidatePendingValue();
         const request = latestPrompt.current;
         const authority = captureProjectTransitionAuthority();
-        const initialValue = `${formatGainDb(value)} dB`;
+        const initialValue = withMinusSign(`${formatGainDb(value)} dB`);
         closeMenu();
         const input = await promptUser({
-            title: 'Enter Master Gain',
-            message: `Enter master gain from ${TRACK_FADER_LAW.floorDb} to +${TRACK_FADER_LAW.ceilingDb} dB; -∞ for silence.`,
+            title: 'Enter master gain',
+            message: GAIN_ENTRY_PROMPT,
             initialValue,
-            confirmLabel: 'Set Gain',
+            confirmLabel: 'Set gain',
         });
         if (!mounted.current || request !== latestPrompt.current || !authority.isCurrent()) {
             return;
         }
         restoreFocus(request, authority);
-        if (input === null || input === initialValue) {
+        if (input === null || isUnchangedEntry(input, initialValue)) {
             return;
         }
         const gain = parseMasterGainEntry(input);
         if (gain === null) {
-            notifyUser(
-                `Enter a valid master gain from ${TRACK_FADER_LAW.floorDb} to +${TRACK_FADER_LAW.ceilingDb} dB, or -∞ for silence.`,
-                'error'
-            );
+            notifyUser(`Enter a valid master gain ${GAIN_ENTRY_RANGE}, or −∞ for silence.`, 'error');
             return;
         }
         onEnterValue(gain);
