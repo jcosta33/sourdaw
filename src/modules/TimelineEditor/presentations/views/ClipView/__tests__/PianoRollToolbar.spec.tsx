@@ -656,7 +656,7 @@ describe('PianoRollToolbar in a narrow row', () => {
         expect(document.body).toHaveFocus();
     });
 
-    it('does not take a row of the Options list for a control of the row', () => {
+    it('hands the focus to Options when a focused row of its list goes back to the toolbar', () => {
         measured.width = 540;
         const toolbar = renderToolbar();
         const row = within(openOptions()).getByRole('checkbox', { name: 'Fold' });
@@ -666,7 +666,7 @@ describe('PianoRollToolbar in a narrow row', () => {
         toolbar.rerender(<Toolbar />);
 
         expect(row).not.toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Options' })).not.toHaveFocus();
+        expect(screen.getByTestId('toolbar-options')).toHaveFocus();
     });
 
     it('hands no focus on after the pointer, so that the next Space is left to playback', () => {
@@ -709,7 +709,7 @@ describe('PianoRollToolbar in a narrow row', () => {
             open: () => fireEvent.keyDown(screen.getByTestId('toolbar-snap'), { key: 'Enter' }),
             choice: () => screen.getByRole('menuitemradio', { name: '1/8' }),
         },
-    ])('does not take the $window opened from Options for a control of the row', ({ open, choice }) => {
+    ])('hands the focus to Options when the $window opened from a row of it goes too', ({ open, choice }) => {
         measured.width = 390;
         const toolbar = renderToolbar();
         openOptions();
@@ -721,7 +721,7 @@ describe('PianoRollToolbar in a narrow row', () => {
         toolbar.rerender(<Toolbar />);
 
         expect(focused).not.toBeInTheDocument();
-        expect(screen.getByTestId('toolbar-options')).not.toHaveFocus();
+        expect(screen.getByTestId('toolbar-options')).toHaveFocus();
     });
 
     it('hands the focus on again once the keys have been used', () => {

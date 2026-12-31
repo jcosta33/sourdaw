@@ -175,9 +175,8 @@ function useFocusHandOff({ layout, optionsRef, rowRef }: FocusHandOff): RowFocus
         }
     };
     return {
-        // What is focused in the Options list is no control of the row.
         onFocus: (event) => {
-            lastFocusedRef.current = event.target.closest('[data-toolbar-options]') ? null : event.target;
+            lastFocusedRef.current = event.target;
         },
         // Focus that leaves a control which stays is forgotten; a control taken away is not.
         onBlur: (event) => {
