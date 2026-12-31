@@ -57,14 +57,19 @@ function countGroupBreaks(columns: RoutingLine[]): number {
     return columns.filter((line, position) => position > 0 && line.group !== columns[position - 1]?.group).length;
 }
 
-function placeColumns({ columns, buses }: RoutingModel, width: number) {
+/** How far apart the columns stand when they share the width. */
+function getSpreadStep({ columns, buses }: RoutingModel, width: number): number {
     const gaps = GROUP_GAP * countGroupBreaks(columns);
     const room = width - LABEL_WIDTH - 14 - 12 - buses.length * BUS_PITCH - 6 - gaps;
     let spread = 0;
     if (columns.length > 0) {
         spread = room / (columns.length - 0.5);
     }
-    const step = Math.max(MIN_COLUMN_STEP, spread);
+    return Math.max(MIN_COLUMN_STEP, spread);
+}
+
+/** The lines at one column distance, with the angle of the names and each name cut to fit it. */
+function placeColumns({ columns, buses }: RoutingModel, step: number, measure: MeasureText) {
     const lineX = new Map<string, number>();
     let x = LABEL_WIDTH + 14;
 
@@ -81,7 +86,43 @@ function placeColumns({ columns, buses }: RoutingModel, width: number) {
         lineX.set(line.track.id, end + (buses.length - position) * BUS_PITCH);
     }
 
-    return { step, end, lineX };
+    const turn = Math.asin(NAME_SPACING / step);
+    const longest = Math.min(MAX_NAME_LENGTH, 78 / Math.sin(turn) - 8);
+    const names = new Map(columns.map((line) => [line.track.id, fitName(line.label, longest, measure)]));
+
+    return { step, turn, end, lineX, names };
+}
+
+/** How far right a column's slanted name reaches. */
+function getNameReach(
+    line: RoutingLine,
+    { lineX, names, turn }: ReturnType<typeof placeColumns>,
+    measure: MeasureText
+): number {
+    return (lineX.get(line.track.id) ?? 0) + measure(names.get(line.track.id) ?? '') * Math.cos(turn) + 8;
+}
+
+/**
+ * Shares the width between the columns, then closes them up if a name sticks out. A column moves left by the
+ * change in distance once for each column before it, and its name only gets steeper and no longer, so one
+ * more placement is enough unless the columns reach their least distance.
+ */
+function fitColumns(model: RoutingModel, width: number, measure: MeasureText) {
+    const spread = placeColumns(model, getSpreadStep(model, width), measure);
+
+    const drops = model.columns.map((line, position) => {
+        if (position === 0) {
+            return 0;
+        }
+        const overflow = Math.floor(getNameReach(line, spread, measure)) - width;
+        return overflow / position;
+    });
+    const drop = Math.max(0, ...drops);
+    if (drop === 0) {
+        return spread;
+    }
+
+    return placeColumns(model, Math.max(MIN_COLUMN_STEP, spread.step - drop), measure);
 }
 
 export function layoutRouting({
@@ -96,11 +137,8 @@ export function layoutRouting({
     measure: MeasureText;
 }): RoutingLayout {
     const { columns, buses, folderRows } = model;
-    const { step, end, lineX } = placeColumns(model, width);
-
-    const turn = Math.asin(NAME_SPACING / step);
-    const longest = Math.min(MAX_NAME_LENGTH, 78 / Math.sin(turn) - 8);
-    const names = new Map(columns.map((line) => [line.track.id, fitName(line.label, longest, measure)]));
+    const placed = fitColumns(model, width, measure);
+    const { step, turn, end, lineX, names } = placed;
 
     const nameWidths = Array.from(names.values(), measure);
     const namesHeight = Math.ceil(Math.max(0, ...nameWidths) * Math.sin(turn) + 20);
@@ -111,9 +149,7 @@ export function layoutRouting({
     const rail = Math.min(MAX_RAIL, sharedRail);
     const top = contentHeight - rowsHeight - rail * buses.length;
 
-    const nameReach = columns.map(
-        (line) => (lineX.get(line.track.id) ?? 0) + measure(names.get(line.track.id) ?? '') * Math.cos(turn) + 8
-    );
+    const nameReach = columns.map((line) => getNameReach(line, placed, measure));
     const busReach = end + buses.length * BUS_PITCH + 12;
 
     // Short of the first bus line, or inside the margin when there is none.

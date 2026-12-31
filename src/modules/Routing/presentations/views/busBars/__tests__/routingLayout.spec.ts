@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { type Track } from '../../../../models/TrackViewTypes';
-import { canPinNames, getBlockHeight, getFolderRowTop, layoutRouting } from '../routingLayout';
+import { canPinNames, getBlockHeight, getFolderRowTop, layoutInPanel, layoutRouting } from '../routingLayout';
 import { buildRoutingModel } from '../routingModel';
 
 const track = (over: Partial<Track> & Pick<Track, 'id' | 'kind'>): Track => ({
@@ -29,7 +29,70 @@ const layout = (tracks: Track[]) =>
         measure: (text) => text.length * 6,
     });
 
+const SIXTEEN_CHARACTERS = 'abcdefghijklmnop';
+const LONG_NAME = 'abcdefghijklmnopqrstuvwx';
+
+/** The tracks with the one at `position` renamed. */
+const renamed = (tracks: Track[], position: number, name: string): Track[] => {
+    const result = [...tracks];
+    result.splice(position, 1, track({ id: `source-${String(position)}`, kind: 'audio', name }));
+    return result;
+};
+
+/** The furthest right any column name reaches, at six pixels a character and its own slant. */
+const getFurthestName = (result: ReturnType<typeof layout>): number => {
+    const slant = Math.cos((result.turnDegrees * Math.PI) / 180);
+    const reaches = Array.from(
+        result.names,
+        ([id, name]) => (result.lineX.get(id) ?? Number.NaN) + name.length * 6 * slant + 8
+    );
+    return Math.floor(Math.max(...reaches));
+};
+
 describe('layoutRouting', () => {
+    it.each([
+        ['the last of 12 columns beside a bus', [...renamed(sources(12), 11, SIXTEEN_CHARACTERS), ...buses(1)]],
+        ['the last of 30 columns and no bus', renamed(sources(30), 29, LONG_NAME)],
+        ['the column before the last', renamed(sources(30), 28, LONG_NAME)],
+        ['a column a few before the last', renamed(sources(30), 27, LONG_NAME)],
+    ])('closes up the columns until the name over %s fits the panel', (_, tracks) => {
+        const result = layout(tracks);
+
+        expect(result.width).toBe(930);
+        expect(getFurthestName(result)).toBeLessThanOrEqual(930);
+        expect(result.step).toBeGreaterThan(20.5);
+    });
+
+    it('keeps the gap between folders while it closes the columns up', () => {
+        const grouped = sources(30).map((source, position) => {
+            if (position >= 15) {
+                return source;
+            }
+            return { ...source, parentId: 'group' };
+        });
+
+        const result = layout([track({ id: 'group', kind: 'folder' }), ...renamed(grouped, 29, LONG_NAME)]);
+
+        const x = (id: string): number => result.lineX.get(id) ?? Number.NaN;
+        expect(x('source-15') - x('source-14')).toBeCloseTo(result.step + 8);
+        expect(result.width).toBe(930);
+        expect(getFurthestName(result)).toBeLessThanOrEqual(930);
+    });
+
+    it('leaves the columns sharing the width when every name already fits', () => {
+        const result = layout([...sources(12), ...buses(1)]);
+
+        expect(result.step).toBeCloseTo((930 - 112 - 14 - 12 - 17 - 6) / 11.5);
+    });
+
+    it('scrolls at the least distance when a name still sticks out there', () => {
+        const result = layout(renamed(sources(37), 36, LONG_NAME));
+
+        expect(result.step).toBe(20.5);
+        expect(result.width).toBeGreaterThan(930);
+    });
+
+
     it('shares the width between the columns and stands the bus lines 17 apart at the right', () => {
         const result = layout([...sources(3), ...buses(2)]);
 
@@ -130,6 +193,21 @@ describe('layoutRouting', () => {
         expect(result.top + 2 * result.rail).toBe(rowTop('first-folder'));
         expect(rowTop('first-folder') + 17).toBe(rowTop('second-folder'));
         expect(rowTop('second-folder') + 17).toBe(result.height - 21);
+    });
+});
+
+describe('layoutInPanel', () => {
+    it('lays a tall drawing whose names can fit out beside the scrollbar', () => {
+        const result = layoutInPanel({
+            model: buildRoutingModel([...renamed(sources(12), 11, SIXTEEN_CHARACTERS), ...buses(1)]),
+            width: 930,
+            innerWidth: 919,
+            height: 50,
+            measure: (text) => text.length * 6,
+        });
+
+        expect(result.panelWidth).toBe(919);
+        expect(result.layout.width).toBe(919);
     });
 });
 
