@@ -84,7 +84,7 @@ const BandTakes = ({
     const curves = bands.map((band) => band.points.map(([, y]) => y));
     const columnXs = columns.map((column) => column.x);
     const takesDb = bands.map((band) => band.takeDb);
-    const figures = crustBandFigures(layout, curves, columnXs, splitsHz, takesDb);
+    const figures = crustBandFigures({ layout, curves, columnXs, splitsHz, takesDb });
 
     return (
         <>

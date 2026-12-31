@@ -168,24 +168,33 @@ function bandFigureSpot(
 
 type CrustBandFigure = { band: number; takeDb: number; x: number; y: number };
 
+type CrustBandFigureSources = {
+    layout: CrustLandLayout;
+    /** Each band's curve, as its height at every column. */
+    curves: readonly (readonly number[])[];
+    columnXs: readonly number[];
+    splitsHz: readonly number[];
+    takesDb: readonly number[];
+};
+
 /**
  * Each band's figure, lowest band first. A band with no stretch on the scale has none, nor does one whose figure would
  * run into that of a band taking as much or more.
  */
-export function crustBandFigures(
-    layout: CrustLandLayout,
-    curves: readonly (readonly number[])[],
-    columns: readonly number[],
-    splitsHz: readonly number[],
-    takesDb: readonly number[]
-): CrustBandFigure[] {
+export function crustBandFigures({
+    layout,
+    curves,
+    columnXs,
+    splitsHz,
+    takesDb,
+}: CrustBandFigureSources): CrustBandFigure[] {
     const spans = crustBandSpans(layout, splitsHz);
     const figures = takesDb.flatMap((takeDb, band): CrustBandFigure[] => {
         const span = spans[band];
         if (span === undefined || span[1] - span[0] < 1) {
             return [];
         }
-        const { x, y } = bandFigureSpot(layout, curves, columns, span);
+        const { x, y } = bandFigureSpot(layout, curves, columnXs, span);
 
         return [{ band, takeDb, x, y }];
     });
