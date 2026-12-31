@@ -41,7 +41,7 @@ describe('confirmBranchLoss', () => {
         expect(confirmUser).toHaveBeenCalledExactlyOnceWith({
             title: 'Leave “Night Session” and delete 1 branch?',
             fate: {
-                removes: { names: ['“Idea”'], detail: 'To keep it, switch to it and export it first' },
+                removes: { names: ['“Idea”'], detail: 'To keep it, switch to it and export its project file first' },
                 undo: 'Not possible',
             },
             confirmLabel: 'Delete branch',
@@ -61,7 +61,7 @@ describe('confirmBranchLoss', () => {
                 fate: {
                     removes: {
                         names: ['“Idea”', '“Mix B”'],
-                        detail: 'To keep them, switch to each and export it first',
+                        detail: 'To keep them, switch to each and export its project file first',
                     },
                     undo: 'Not possible',
                 },
@@ -100,7 +100,10 @@ describe('confirmBranchLoss', () => {
         expect(confirmUser).toHaveBeenCalledExactlyOnceWith(
             expect.objectContaining({
                 fate: {
-                    removes: { names: ['“Idea”'], detail: 'To keep it, switch to it and export it first' },
+                    removes: {
+                        names: ['“Idea”'],
+                        detail: 'To keep it, switch to it and export its project file first',
+                    },
                     alsoRemoves: unsavedWorkLoss,
                     undo: 'Not possible',
                 },

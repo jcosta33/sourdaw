@@ -89,7 +89,10 @@ describe('discardProjectChanges', () => {
         expect(confirmation.confirmUser).toHaveBeenCalledExactlyOnceWith(
             expect.objectContaining({
                 fate: {
-                    removes: { names: ['“Main”'], detail: 'To keep it, switch to it and export it first' },
+                    removes: {
+                        names: ['“Main”'],
+                        detail: 'To keep it, switch to it and export its project file first',
+                    },
                     alsoRemoves: {
                         what: 'Unsaved work in “Idea”',
                         detail:

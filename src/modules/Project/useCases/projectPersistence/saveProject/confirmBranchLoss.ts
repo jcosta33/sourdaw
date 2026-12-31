@@ -26,8 +26,8 @@ function describeBranchLoss(
     const single = lost.length === 1;
     const count = single ? '1 branch' : `${String(lost.length)} branches`;
     const howToKeep = single
-        ? 'To keep it, switch to it and export it first'
-        : 'To keep them, switch to each and export it first';
+        ? 'To keep it, switch to it and export its project file first'
+        : 'To keep them, switch to each and export its project file first';
     return {
         title: `Leave “${projectName}” and delete ${count}?`,
         fate: {
