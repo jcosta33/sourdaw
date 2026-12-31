@@ -60,7 +60,10 @@ describe('Master gain real prompt focus', () => {
             const onEnterValue = vi.fn();
             render(
                 <>
-                    <Control onEnterValue={onEnterValue} />
+                    {/* A closing dialog sends focus here when it has no live opener to return it to. */}
+                    <main data-focus-landmark="" tabIndex={-1}>
+                        <Control onEnterValue={onEnterValue} />
+                    </main>
                     <PromptDialog />
                 </>
             );

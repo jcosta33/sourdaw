@@ -240,6 +240,8 @@ function resetValueMenu(context: ValueMenuContext): void {
 }
 
 async function enterValueMenu(context: ValueMenuContext): Promise<void> {
+    // The prompt hands focus back to whatever holds it as it opens, and the menu's entry goes with the menu.
+    getSlider(context.controlRef)?.focus();
     const receipt = captureValueMenuReceipt(context);
     if (!receipt) {
         return;

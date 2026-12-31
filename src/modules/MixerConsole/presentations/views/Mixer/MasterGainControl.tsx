@@ -205,6 +205,8 @@ function useMasterGainActions(
         onChange(gain, isTransient);
     };
     const enterValue = async (): Promise<void> => {
+        // The prompt hands focus back to whatever holds it as it opens, and the menu's entry goes with the menu.
+        controlRef.current?.querySelector<HTMLElement>('[role="slider"]')?.focus();
         invalidatePrompt();
         onInvalidatePendingValue();
         const request = latestPrompt.current;
