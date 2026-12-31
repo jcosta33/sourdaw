@@ -320,173 +320,149 @@ describe('OnboardingTour', () => {
                 step: 2,
                 lit: 'empty-arrange',
                 beside: ['view-menu'],
-                words:
-                    'Tracks live here. Add your first one with Audio or MIDI, or drop audio/MIDI files here. After that, the + button in the track list adds more.',
+                words: 'Tracks live here. Add your first one with Audio or MIDI, or drop audio/MIDI files here. After that, the + button in the track list adds more.',
             },
             {
                 step: 2,
                 lit: 'view-menu',
                 beside: [],
-                words:
-                    'Tracks live in the track list, which is hidden. Show it from the View menu, add more via its + button, or drag audio/MIDI files directly onto the timeline.',
+                words: 'Tracks live in the track list, which is hidden. Show it from the View menu, add more via its + button, or drag audio/MIDI files directly onto the timeline.',
             },
             {
                 step: 3,
                 lit: 'inspector',
                 beside: ['inspector-button'],
-                words:
-                    'Click any track to open the inspector. Tweak gain, pan, sends, devices, and automation modes from here.',
+                words: 'Click any track to open the inspector. Tweak gain, pan, sends, devices, and automation modes from here.',
             },
             {
                 step: 3,
                 lit: VIEW_KEY_HOLDING_PANEL_KEYS,
                 beside: [],
-                words:
-                    'Choose Inspector in the View menu to open it; it shows the track you click. Tweak gain, pan, sends, devices, and automation modes there.',
+                words: 'Choose Inspector in the View menu to open it; it shows the track you click. Tweak gain, pan, sends, devices, and automation modes there.',
             },
             {
                 step: 3,
                 lit: VIEW_KEY_HOLDING_PANEL_KEYS,
                 beside: ['empty-arrange'],
-                words:
-                    'Choose Inspector in the View menu to open it; it shows the track you click. Tweak gain, pan, sends, devices, and automation modes there.',
+                words: 'Choose Inspector in the View menu to open it; it shows the track you click. Tweak gain, pan, sends, devices, and automation modes there.',
             },
             {
                 step: 3,
                 lit: 'inspector-button',
                 beside: ['view-menu'],
-                words:
-                    'Press Inspector in the top bar to open it, then click any track. Tweak gain, pan, sends, devices, and automation modes there.',
+                words: 'Press Inspector in the top bar to open it, then click any track. Tweak gain, pan, sends, devices, and automation modes there.',
             },
             { step: 4, lit: 'mixer-tab', beside: ['dock-tabs', 'mixer-button'], words: MIXER_TAB_WORDS },
             {
                 step: 4,
                 lit: 'dock-tabs',
                 beside: ['mixer-button'],
-                words:
-                    'Scroll these dock tabs with their arrows to reach Mixer, then press it. It shows every track strip with faders and meters.',
+                words: 'Scroll these dock tabs with their arrows to reach Mixer, then press it. It shows every track strip with faders and meters.',
             },
             {
                 step: 4,
                 lit: VIEW_KEY_HOLDING_PANEL_KEYS,
                 beside: [],
-                words:
-                    'Choose Mixer in the View menu to open the dock, then pick its Mixer tab. It shows every track strip with faders and meters.',
+                words: 'Choose Mixer in the View menu to open the dock, then pick its Mixer tab. It shows every track strip with faders and meters.',
             },
             {
                 step: 4,
                 lit: 'mixer-button',
                 beside: ['view-menu'],
-                words:
-                    'Press Mixer in the top bar to open the dock, then pick its Mixer tab. It shows every track strip with faders and meters.',
+                words: 'Press Mixer in the top bar to open the dock, then pick its Mixer tab. It shows every track strip with faders and meters.',
             },
             {
                 step: 5,
                 lit: 'add-track',
                 beside: ['view-menu'],
-                words:
-                    'Non-destructive effect regions that span multiple tracks. Add one with “Add track” (+): an EQ, compressor, or reverb that affects everything below it.',
+                words: 'Non-destructive effect regions that span multiple tracks. Add one with “Add track” (+): an EQ, compressor, or reverb that affects everything below it.',
             },
             {
                 step: 5,
                 lit: 'empty-arrange',
                 beside: ['view-menu'],
-                words:
-                    'Non-destructive effect regions that span tracks. Add a first track here; one EQ or reverb can then shape everything below it.',
+                words: 'Non-destructive effect regions that span tracks. Add a first track here; one EQ or reverb can then shape everything below it.',
             },
             {
                 step: 5,
                 lit: 'layer-strip',
                 beside: ['view-menu'],
-                words:
-                    'Your adjustment layers show in this strip. Each is a non-destructive effect region that shapes everything below it.',
+                words: 'Your adjustment layers show in this strip. Each is a non-destructive effect region that shapes everything below it.',
             },
             {
                 step: 5,
                 lit: 'view-menu',
                 beside: [],
-                words:
-                    'Non-destructive effect regions that span tracks. Show the track list from the View menu, then use “Add track” there to make a layer.',
+                words: 'Non-destructive effect regions that span tracks. Show the track list from the View menu, then use “Add track” there to make a layer.',
             },
             { step: 6, lit: 'loop-station-tab', beside: ['dock-tabs', 'mixer-button'], words: LOOP_STATION_TAB_WORDS },
             {
                 step: 6,
                 lit: 'dock-tabs',
                 beside: ['mixer-button'],
-                words:
-                    'Scroll these dock tabs with their arrows to reach Loop Station, then press it. Record loops into clip slots and fire them live with the QWERTY grid.',
+                words: 'Scroll these dock tabs with their arrows to reach Loop Station, then press it. Record loops into clip slots and fire them live with the QWERTY grid.',
             },
             {
                 step: 6,
                 lit: VIEW_KEY_HOLDING_PANEL_KEYS,
                 beside: [],
-                words:
-                    'Choose Mixer in the View menu to open the dock, then pick its Loop Station tab. Record loops into clip slots and fire them live with the QWERTY grid.',
+                words: 'Choose Mixer in the View menu to open the dock, then pick its Loop Station tab. Record loops into clip slots and fire them live with the QWERTY grid.',
             },
             {
                 step: 6,
                 lit: 'mixer-button',
                 beside: ['view-menu'],
-                words:
-                    'Press Mixer in the top bar to open the dock, then pick its Loop Station tab. Record loops into clip slots and fire them live with the QWERTY grid.',
+                words: 'Press Mixer in the top bar to open the dock, then pick its Loop Station tab. Record loops into clip slots and fire them live with the QWERTY grid.',
             },
             { step: 7, lit: 'setlist-tab', beside: ['dock-tabs', 'mixer-button'], words: SETLIST_TAB_WORDS },
             {
                 step: 7,
                 lit: 'dock-tabs',
                 beside: ['mixer-button'],
-                words:
-                    'Scroll these dock tabs with their arrows to reach Setlist, then press it. A cue list of sections and songs to reorder and trigger on stage.',
+                words: 'Scroll these dock tabs with their arrows to reach Setlist, then press it. A cue list of sections and songs to reorder and trigger on stage.',
             },
             {
                 step: 7,
                 lit: VIEW_KEY_HOLDING_PANEL_KEYS,
                 beside: [],
-                words:
-                    'Choose Mixer in the View menu to open the dock, then pick its Setlist tab. A cue list of sections and songs to reorder and trigger on stage.',
+                words: 'Choose Mixer in the View menu to open the dock, then pick its Setlist tab. A cue list of sections and songs to reorder and trigger on stage.',
             },
             {
                 step: 7,
                 lit: 'mixer-button',
                 beside: ['view-menu'],
-                words:
-                    'Press Mixer in the top bar to open the dock, then pick its Setlist tab. A cue list of sections and songs to reorder and trigger on stage.',
+                words: 'Press Mixer in the top bar to open the dock, then pick its Setlist tab. A cue list of sections and songs to reorder and trigger on stage.',
             },
             { step: 8, lit: 'modulation-tab', beside: ['dock-tabs', 'mixer-button'], words: MODULATION_TAB_WORDS },
             {
                 step: 8,
                 lit: 'dock-tabs',
                 beside: ['mixer-button'],
-                words:
-                    'Scroll these dock tabs with their arrows to reach Modulation, then press it. Route LFO and Step modulators to any device parameter.',
+                words: 'Scroll these dock tabs with their arrows to reach Modulation, then press it. Route LFO and Step modulators to any device parameter.',
             },
             {
                 step: 8,
                 lit: VIEW_KEY_HOLDING_PANEL_KEYS,
                 beside: [],
-                words:
-                    'Choose Mixer in the View menu to open the dock, then pick its Modulation tab. Route LFO and Step modulators to any device parameter.',
+                words: 'Choose Mixer in the View menu to open the dock, then pick its Modulation tab. Route LFO and Step modulators to any device parameter.',
             },
             {
                 step: 8,
                 lit: 'mixer-button',
                 beside: ['view-menu'],
-                words:
-                    'Press Mixer in the top bar to open the dock, then pick its Modulation tab. Route LFO and Step modulators to any device parameter.',
+                words: 'Press Mixer in the top bar to open the dock, then pick its Modulation tab. Route LFO and Step modulators to any device parameter.',
             },
             {
                 step: 9,
                 lit: 'timeline',
                 beside: [],
-                words:
-                    'Once you have a track, right-click empty space on the timeline to generate a drum pattern, chord progression, or melody, or right-click a MIDI clip for a bassline that follows it. Great for breaking writer’s block or laying down a starting point.',
+                words: 'Once you have a track, right-click empty space on the timeline to generate a drum pattern, chord progression, or melody, or right-click a MIDI clip for a bassline that follows it. Great for breaking writer’s block or laying down a starting point.',
             },
             {
                 step: 9,
                 lit: 'empty-arrange',
                 beside: [],
-                words:
-                    'Add a first track here. Then right-click empty timeline space to generate drums, chords or a melody, or a MIDI clip for a bassline.',
+                words: 'Add a first track here. Then right-click empty timeline space to generate drums, chords or a melody, or a MIDI clip for a bassline.',
             },
         ])('words step $step for $lit beside $beside', ({ step, lit, beside, words }) => {
             storeState.stepIndex = step - 1;
