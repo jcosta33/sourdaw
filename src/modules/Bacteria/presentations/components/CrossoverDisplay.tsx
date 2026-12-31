@@ -27,6 +27,7 @@ type CrossoverDrag = {
     highest: number;
     index: number | null;
     startX: number;
+    startFreq: number;
     commit: () => void;
     cancel: () => void;
 };
@@ -66,6 +67,16 @@ function xToFreq(x: number, width: number): number {
     const maxLog = Math.log10(MAX_AUDIBLE_FREQ_HZ);
     const log = minLog + (x / width) * (maxLog - minLog);
     return Math.round(10 ** log);
+}
+
+/** The corner moves as far as the pointer has, so where on the handle it was pressed does not move it. */
+function draggedFrequency(drag: CrossoverDrag, clientX: number, width: number): number {
+    // Back at the press the corner is exactly what it was, which the pixel round trip would not give.
+    if (clientX === drag.startX) {
+        return drag.startFreq;
+    }
+    const x = freqToX(drag.startFreq, width) + clientX - drag.startX;
+    return Math.max(MIN_AUDIBLE_FREQ_HZ, Math.min(MAX_AUDIBLE_FREQ_HZ, xToFreq(x, width)));
 }
 
 const DISPLAY_HEIGHT = 80;
@@ -135,6 +146,7 @@ export const CrossoverDisplay = ({
             // Corners on one value are told apart by which way the drag sets off.
             index: lowest === highest ? index : null,
             startX: e.clientX,
+            startFreq: grabbed,
             commit: onCrossoverCommit,
             cancel: onCrossoverCancel,
         };
@@ -153,9 +165,7 @@ export const CrossoverDisplay = ({
             }
             held.index = e.clientX < held.startX ? held.lowest : held.highest;
         }
-        const x = e.clientX - rect.left;
-        const freq = Math.max(MIN_AUDIBLE_FREQ_HZ, Math.min(MAX_AUDIBLE_FREQ_HZ, xToFreq(x, rect.width)));
-        onCrossoverChange(held.index, freq);
+        onCrossoverChange(held.index, draggedFrequency(held, e.clientX, rect.width));
     };
 
     const handlePointerUp = (): void => {

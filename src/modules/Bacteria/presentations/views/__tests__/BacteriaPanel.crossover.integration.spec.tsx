@@ -439,6 +439,38 @@ describe('Bacteria crossover controls', () => {
         expect(getBacteriaState(DEVICE_ID).patch.modAssignments).toEqual(routes);
     });
 
+    it('keeps a corner under a pointer that pressed beside it, and saves nothing back at the press', async () => {
+        const before = device(3, 200, 800, 2500, 6000, 12000);
+        const container = open(before);
+        const held = grab(container, 0, 200, 3);
+
+        held.to(500);
+        expect(engine.corners).toEqual([500, 800, 2500, 6000, 12000]);
+
+        held.to(200);
+        expect(engine.corners).toEqual([200, 800, 2500, 6000, 12000]);
+
+        held.release();
+        await settle();
+        expect(savedValues()).toEqual(before);
+        expect(undoDepth()).toBe(0);
+    });
+
+    it('moves nothing for a press beside a corner that only shifts up and down', async () => {
+        const before = device(3, 200, 800, 2500, 6000, 12000);
+        const container = open(before);
+        const held = grab(container, 0, 200, 3);
+
+        held.jitter(30);
+        expect(engine.corners).toEqual([200, 800, 2500, 6000, 12000]);
+        expect(shownCorners()).toEqual([200, 800, 2500, 6000, 12000]);
+
+        held.release();
+        await settle();
+        expect(savedValues()).toEqual(before);
+        expect(undoDepth()).toBe(0);
+    });
+
     it.each([
         { ending: 'the pointer is cancelled', end: (display: HTMLElement) => fireEvent.pointerCancel(display) },
         { ending: 'the capture is lost', end: (display: HTMLElement) => fireEvent.lostPointerCapture(display) },
