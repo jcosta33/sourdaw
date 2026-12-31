@@ -84,7 +84,7 @@ test.describe('MIDI scale ROOT selector — depth', () => {
         const targetIndex = (beforeIndex + 2) % 12;
         await expect(slot).toHaveText(`${KEY_NAMES[beforeIndex]} Major`);
 
-        await choosePianoRollScaleRoot(page, KEY_NAMES[targetIndex]!);
+        await choosePianoRollScaleRoot(page, KEY_NAMES[targetIndex]);
 
         await expect(slot).toHaveText(`${KEY_NAMES[targetIndex]} Major`);
         expect(await rootIndex(page)).toBe(targetIndex);
@@ -106,7 +106,7 @@ test.describe('MIDI scale ROOT selector — depth', () => {
 
         // Move the root by a fourth (+5 semitones): always a distinct scale-degree set.
         const targetIndex = (beforeIndex + 5) % 12;
-        await choosePianoRollScaleRoot(page, KEY_NAMES[targetIndex]!);
+        await choosePianoRollScaleRoot(page, KEY_NAMES[targetIndex]);
 
         await expect.poll(() => keyRowNoteNames(page)).toEqual(majorScaleNames(targetIndex));
         expect(majorScaleNames(targetIndex)).not.toEqual(majorScaleNames(beforeIndex));

@@ -56,8 +56,9 @@ export function PianoRollScaleSlot({
     maxWidth,
 }: PianoRollScaleSlotProps & { inOptions?: boolean; maxWidth?: number }): ReactElement {
     let label = getScaleLabel(scaleType);
-    if (scaleType !== 'chromatic') {
-        label = `${SCALE_ROOT_LABELS[scaleRoot]} ${label}`;
+    const rootLabel = SCALE_ROOT_LABELS[scaleRoot];
+    if (scaleType !== 'chromatic' && rootLabel !== undefined) {
+        label = `${rootLabel} ${label}`;
     }
 
     return (

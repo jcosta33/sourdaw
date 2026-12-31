@@ -211,7 +211,7 @@ function ToolMenuKey({ tool, onChooseTool, chordType, onChordTypeChange }: Piano
                             size="bare"
                             className={cn(TOOL_SLOT_CLASS_NAME, 'shrink-0')}
                             style={{ width: TOOL_ROW_PART_WIDTH.toolMenuKey }}
-                            aria-label={`Tool: ${chosen?.name}`}
+                            aria-label={chosen ? `Tool: ${chosen.name}` : 'Tool'}
                             data-testid="toolbar-tool"
                             data-tool-control=""
                         >
