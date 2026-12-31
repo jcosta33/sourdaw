@@ -15218,7 +15218,7 @@
     },
     "tests/e2e/mixerSendsRoutingTestId.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 3
+            "count": 1
         }
     },
     "tests/e2e/mixerSnapshotTestId.spec.ts": {
