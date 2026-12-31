@@ -3,6 +3,7 @@ import { type ReactElement, useId, useState } from 'react';
 import { getDawTabId } from '#/components/daw/DawTabStrip';
 import { Stack } from '#/components/layout';
 import { useStore } from '#/infra/store/useStore';
+import { getAudioSampleRate } from '#/modules/AudioEngine/useCases';
 
 import { CRUST_PARAM_IDS } from '../../models/CrustParamIds';
 import { type CrustPatch } from '../../models/CrustPatch';
@@ -128,7 +129,12 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                     {view === 'routing' ? (
                         <CrustRoutingView patch={patch} setParam={handleSetParam} />
                     ) : (
-                        <CrustLimiterView patch={patch} setParam={handleSetParam} gestures={numeric}>
+                        <CrustLimiterView
+                            patch={patch}
+                            setParam={handleSetParam}
+                            gestures={numeric}
+                            sampleRate={getAudioSampleRate()}
+                        >
                             {levelReadings}
                         </CrustLimiterView>
                     )}

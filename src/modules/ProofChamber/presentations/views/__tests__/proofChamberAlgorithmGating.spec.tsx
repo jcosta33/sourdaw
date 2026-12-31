@@ -138,47 +138,48 @@ let MOCKED_CHAMBER_STORE_STATE = { activeInstanceId: DEVICE_ID, instances: {} };
 type PanelControl = {
     readonly role: 'slider' | 'button';
     readonly name: string;
-    readonly section?: string;
+    /** The named region that holds the control. */
+    readonly region: string;
 };
 
 const PANEL_CONTROLS: Readonly<Record<string, PanelControl>> = {
-    mix: { role: 'slider', name: 'Mix' },
-    decay: { role: 'slider', name: 'Decay' },
-    damping: { role: 'slider', name: 'Damp', section: 'Tone' },
-    predelay: { role: 'slider', name: 'Pre' },
-    size: { role: 'slider', name: 'Size' },
-    mod_rate: { role: 'slider', name: 'Rate', section: 'Motion' },
-    mod_depth: { role: 'slider', name: 'Depth', section: 'Motion' },
-    diffusion: { role: 'slider', name: 'Diffuse', section: 'Tone' },
-    high_cut: { role: 'slider', name: 'Hi Cut', section: 'Tone' },
-    low_cut: { role: 'slider', name: 'Lo Cut', section: 'Tone' },
-    width: { role: 'slider', name: 'Width' },
-    freeze: { role: 'button', name: 'Freeze', section: 'Decay EQ' },
-    shimmer: { role: 'button', name: 'Shimmer', section: 'Shimmer' },
-    shimmer_amount: { role: 'slider', name: 'Amount', section: 'Shimmer' },
-    shimmer_pitch: { role: 'slider', name: 'Pitch', section: 'Shimmer' },
-    gravity: { role: 'slider', name: 'Gravity', section: 'Advanced' },
-    saturation: { role: 'button', name: 'Saturation', section: 'Advanced' },
-    saturation_type: { role: 'button', name: 'Cheby', section: 'Advanced' },
-    early_late: { role: 'slider', name: 'E/L' },
-    density: { role: 'slider', name: 'Density', section: 'Advanced' },
+    mix: { role: 'slider', name: 'Mix', region: 'Output' },
+    decay: { role: 'slider', name: 'Decay', region: 'Tail' },
+    damping: { role: 'slider', name: 'Damping', region: 'Tail' },
+    predelay: { role: 'slider', name: 'Pre-delay', region: 'First reflections' },
+    size: { role: 'slider', name: 'Size', region: 'First reflections' },
+    mod_rate: { role: 'slider', name: 'Mod rate', region: 'Character' },
+    mod_depth: { role: 'slider', name: 'Mod depth', region: 'Character' },
+    diffusion: { role: 'slider', name: 'Diffusion', region: 'Tail' },
+    high_cut: { role: 'slider', name: 'High cut', region: 'Output' },
+    low_cut: { role: 'slider', name: 'Low cut', region: 'Output' },
+    width: { role: 'slider', name: 'Width', region: 'Output' },
+    freeze: { role: 'button', name: 'Freeze', region: 'Tail' },
+    shimmer: { role: 'button', name: 'Shimmer', region: 'Character' },
+    shimmer_amount: { role: 'slider', name: 'Amount', region: 'Character' },
+    shimmer_pitch: { role: 'button', name: 'Fifth', region: 'Character' },
+    gravity: { role: 'slider', name: 'Gravity', region: 'Tail' },
+    saturation: { role: 'button', name: 'Saturation', region: 'Character' },
+    saturation_type: { role: 'button', name: 'Cheby', region: 'Character' },
+    early_late: { role: 'slider', name: 'Early/Late', region: 'First reflections' },
+    density: { role: 'slider', name: 'Density', region: 'Tail' },
     // The six Decay EQ bands, drawn by the overlay rather than by a knob.
-    decay_eq_0: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[0]!, section: 'Decay EQ' },
-    decay_eq_1: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[1]!, section: 'Decay EQ' },
-    decay_eq_2: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[2]!, section: 'Decay EQ' },
-    decay_eq_3: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[3]!, section: 'Decay EQ' },
-    decay_eq_4: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[4]!, section: 'Decay EQ' },
-    decay_eq_5: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[5]!, section: 'Decay EQ' },
-    vintage: { role: 'slider', name: 'Vintage', section: 'Advanced' },
+    decay_eq_0: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[0]!, region: 'Tail view' },
+    decay_eq_1: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[1]!, region: 'Tail view' },
+    decay_eq_2: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[2]!, region: 'Tail view' },
+    decay_eq_3: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[3]!, region: 'Tail view' },
+    decay_eq_4: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[4]!, region: 'Tail view' },
+    decay_eq_5: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[5]!, region: 'Tail view' },
+    vintage: { role: 'button', name: '80s', region: 'Character' },
 };
 
 const ALGORITHMS: readonly ProofChamberAlgorithm[] = ['plate', 'fdn-8', 'fdn-16', 'spring', 'reverse'];
 
 /**
- * `shimmer` and `saturation` on, because the Amount/Pitch knobs and the curve
- * chips only render under their switch — and a project saved on the plate with
- * shimmer engaged, then switched to Reverse, is exactly the state that has to
- * behave.
+ * `shimmer` and `saturation` on, because the Amount knob and the pitch and curve
+ * keys are dimmed while their switch is off — and a project saved on the plate
+ * with shimmer engaged, then switched to Reverse, is exactly the state that has
+ * to behave.
  */
 function renderPanel(algorithm: ProofChamberAlgorithm, overrides: Partial<ProofChamberEngineState> = {}): void {
     const engineState: ProofChamberEngineState = {
@@ -195,14 +196,8 @@ function renderPanel(algorithm: ProofChamberAlgorithm, overrides: Partial<ProofC
     render(<ProofChamberPanel deviceId={DEVICE_ID} />);
 }
 
-function controlsNamed({ role, name, section }: PanelControl): HTMLElement[] {
-    if (section) {
-        const nav = within(screen.getByRole('navigation', { name: 'Dutch Oven settings' }));
-        fireEvent.click(nav.getByRole('button', { name: section }));
-        const regionName = role === 'button' && name.startsWith('Decay EQ ') ? 'Tail view' : `${section} controls`;
-        return within(screen.getByRole('region', { name: regionName })).getAllByRole(role, { name });
-    }
-    return within(screen.getByRole('region', { name: 'Core' })).getAllByRole(role, { name });
+function controlsNamed({ role, name, region }: PanelControl): HTMLElement[] {
+    return within(screen.getByRole('region', { name: region })).getAllByRole(role, { name });
 }
 
 /** Drive the control the way a user would, and report whether a parameter write left the panel. */
@@ -289,13 +284,15 @@ describe('the Dutch Oven panel offers only controls the live algorithm can hear'
         renderPanel('spring', { decay: 0.999, damping: 0.999 });
 
         const decay = screen.getByRole('slider', { name: 'Decay' });
-        const damping = screen.getByRole('slider', { name: 'Damp' });
+        const damping = screen.getByRole('slider', { name: 'Damping' });
         expect(decay).toHaveAttribute('aria-valuemax', '0.95');
         expect(decay).toHaveAttribute('aria-valuenow', '0.95');
         expect(damping).toHaveAttribute('aria-valuemax', '0.99');
         expect(damping).toHaveAttribute('aria-valuenow', '0.99');
         expect(screen.getByText('0.950')).toBeVisible();
-        expect(screen.getAllByText('99%')).toHaveLength(2);
+        expect(screen.getByText('99%')).toBeVisible();
+        expect(decay).toHaveAttribute('aria-valuetext', '0.950');
+        expect(damping).toHaveAttribute('aria-valuetext', '99%');
     });
 
     it('limits Reverse decay without narrowing Plate', () => {
@@ -364,22 +361,22 @@ describe('the Dutch Oven panel offers only controls the live algorithm can hear'
         renderPanel('reverse');
 
         const [width] = screen.getAllByRole('slider', { name: 'Width' });
-        const [damp] = screen.getAllByRole('slider', { name: 'Damp' });
+        const [damping] = screen.getAllByRole('slider', { name: 'Damping' });
 
-        expect(width?.getAttribute('title')).toBe(
+        expect(width).toHaveAccessibleDescription(
             'Width does not apply to the Reverse algorithm. This engine writes one mono buffer and copies each ' +
                 'sample to both channels, so a mid/side matrix has no side component to scale.'
         );
-        expect(damp?.getAttribute('title')).toBe(
-            'Damp is not implemented on the Reverse algorithm yet, so this engine ignores it.'
+        expect(damping).toHaveAccessibleDescription(
+            'Damping is not implemented on the Reverse algorithm yet, so this engine ignores it.'
         );
 
         // Deliberately absent: any claim about what happens after an algorithm
         // change. A sentence promising the value comes back would be false in
         // at least one case — the plate latches `shimmer` off — and is not
         // repeated in softer wording.
-        for (const title of [width?.getAttribute('title'), damp?.getAttribute('title')]) {
-            expect(title).not.toMatch(/again|kept|automation/i);
+        for (const control of [width, damping]) {
+            expect(control).not.toHaveAccessibleDescription(/again|kept|automation/i);
         }
     });
 
@@ -388,7 +385,7 @@ describe('the Dutch Oven panel offers only controls the live algorithm can hear'
 
         const [mix] = screen.getAllByRole('slider', { name: 'Mix' });
 
-        expect(mix?.getAttribute('title')).toBeNull();
+        expect(mix).not.toHaveAccessibleDescription();
         expect(mix?.getAttribute('aria-disabled')).toBeNull();
     });
 
@@ -442,48 +439,49 @@ describe('the Dutch Oven panel offers only controls the live algorithm can hear'
     });
 });
 
-describe('Dutch Oven Quick read Shimmer LED', () => {
+describe('Dutch Oven Shimmer key', () => {
     const shimmerInertAlgorithms = ALGORITHMS.filter((algorithm) => isGapped(algorithm, 'shimmer'));
 
     beforeEach(() => {
         vi.clearAllMocks();
     });
 
-    it('reads Shimmer on without neutral tone or inert title on live algorithms', () => {
+    it('reads Shimmer on, live and unexplained on live algorithms', () => {
         renderPanel('plate', { shimmer: true });
 
-        const quickRead = within(screen.getByRole('region', { name: 'Quick read' }));
-        const led = quickRead.getByText('Shimmer on');
+        const key = screen.getByRole('button', { name: 'Shimmer' });
 
-        expect(led).not.toHaveClass('text-text-secondary');
-        expect(led.getAttribute('title')).toBeNull();
+        expect(key).toHaveAttribute('aria-pressed', 'true');
+        expect(key).not.toHaveAttribute('aria-disabled');
+        expect(key).not.toHaveAccessibleDescription();
     });
 
     for (const algorithm of shimmerInertAlgorithms) {
-        it(`reads Shimmer inactive with neutral tone and gate explanation on ${algorithm} when shimmer is enabled`, () => {
+        it(`reads Shimmer off, dimmed and explained on ${algorithm} when shimmer is stored on`, () => {
             renderPanel(algorithm, { shimmer: true });
+            vi.mocked(executeUserAppAction).mockClear();
 
-            const quickRead = within(screen.getByRole('region', { name: 'Quick read' }));
-            expect(quickRead.queryByText('Shimmer on')).toBeNull();
+            const key = screen.getByRole('button', { name: 'Shimmer' });
+            fireEvent.click(key);
 
-            const led = quickRead.getByText('Shimmer inactive');
-            expect(led).toHaveClass('text-text-secondary');
-
-            const title = led.getAttribute('title');
-            expect(title).toBeTruthy();
-            expect(title).toMatch(/shimmer/i);
+            expect(key).toHaveAttribute('aria-pressed', 'false');
+            expect(key).toHaveAttribute('aria-disabled', 'true');
+            expect(key).toHaveAccessibleDescription(/shimmer/i);
+            expect(executeUserAppAction).not.toHaveBeenCalled();
         });
     }
 
     it('reads Shimmer off on both live and inert algorithms when shimmer is disabled', () => {
         renderPanel('plate', { shimmer: false });
-        expect(within(screen.getByRole('region', { name: 'Quick read' })).getByText('Shimmer off')).toBeVisible();
+        const live = screen.getByRole('button', { name: 'Shimmer' });
+        expect(live).toHaveAttribute('aria-pressed', 'false');
+        expect(live).not.toHaveAttribute('aria-disabled');
 
         cleanup();
 
         renderPanel('reverse', { shimmer: false });
-        const quickRead = within(screen.getByRole('region', { name: 'Quick read' }));
-        expect(quickRead.getByText('Shimmer off')).toBeVisible();
-        expect(quickRead.queryByText('Shimmer inactive')).toBeNull();
+        const inert = screen.getByRole('button', { name: 'Shimmer' });
+        expect(inert).toHaveAttribute('aria-pressed', 'false');
+        expect(inert).toHaveAttribute('aria-disabled', 'true');
     });
 });

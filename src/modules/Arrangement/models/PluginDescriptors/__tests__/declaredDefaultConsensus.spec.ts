@@ -1278,7 +1278,7 @@ const PANEL_FILES: readonly { readonly file: string; readonly declared?: number;
     { file: 'src/modules/Proof/presentations/views/ProofPanel.tsx', readable: 0 },
     { file: 'src/modules/Proof/presentations/views/ProofSignalChainSection.tsx', readable: 0 },
     { file: 'src/modules/ProofChamber/presentations/views/ProofChamberPanelParts.tsx', readable: 0 },
-    { file: 'src/modules/ProofChamber/presentations/views/ProofChamberPanelSections.tsx', declared: 17, readable: 17 },
+    { file: 'src/modules/ProofChamber/presentations/views/ProofChamberPanelSections.tsx', declared: 15, readable: 15 },
     { file: 'src/modules/Toaster/presentations/views/MasterKnob.tsx', declared: 1, readable: 1 },
     { file: 'src/modules/Toaster/presentations/views/toaster/kitKnobs.tsx', readable: 0 },
     { file: 'src/modules/Toaster/presentations/views/toaster/padKnobs.tsx', readable: 0 },
