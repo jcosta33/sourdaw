@@ -397,6 +397,55 @@ describe('ScratchPadView', () => {
         });
     });
 
+    it.each([
+        { deleted: 's1', from: [sectionA, sectionB], left: [sectionB], target: 'the next block' },
+        { deleted: 's2', from: [sectionA, sectionB], left: [sectionA], target: 'the previous block' },
+        { deleted: 's1', from: [sectionA], left: [], target: 'Capture' },
+    ])('moves focus to $target after a delete from the menu', async ({ deleted, from, left }) => {
+        mockScratchPadState = { sections: from };
+        scratchPadStore.set({ sections: from });
+        executeUserAppAction.mockImplementationOnce(() => {
+            scratchPadStore.set({ sections: left });
+            return Promise.resolve();
+        });
+        const { rerender } = render(
+            <ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />
+        );
+        // A right press focuses the block before its menu opens, so the closing menu hands focus back to it.
+        const menuTarget = sectionBlock(deleted);
+        menuTarget.focus();
+        fireEvent.contextMenu(menuTarget);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+        expect(menuTarget).toHaveFocus();
+        await executeUserAppAction.mock.results.at(-1)?.value;
+        mockScratchPadState = { sections: left };
+        rerender(<ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />);
+
+        const [neighbour] = left;
+        const expected = neighbour ? sectionBlock(neighbour.id) : screen.getByRole('button', { name: 'Capture' });
+        expect(expected).toHaveFocus();
+    });
+
+    it('does not move focus when a refused delete is followed by the block leaving another way', async () => {
+        mockScratchPadState = { sections: [sectionA, sectionB] };
+        scratchPadStore.set({ sections: [sectionA, sectionB] });
+        executeUserAppAction.mockResolvedValueOnce(undefined);
+        const { rerender } = render(
+            <ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />
+        );
+        const menuTarget = sectionBlock('s1');
+        menuTarget.focus();
+        fireEvent.contextMenu(menuTarget);
+        fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+        await executeUserAppAction.mock.results.at(-1)?.value;
+
+        mockScratchPadState = { sections: [sectionB] };
+        rerender(<ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />);
+
+        expect(document.activeElement).toBe(document.body);
+    });
+
     it('closes an open context menu on an outside click', () => {
         mockScratchPadState = { sections: [sectionA] };
         render(<ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />);

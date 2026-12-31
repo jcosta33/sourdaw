@@ -76,6 +76,11 @@ const claimDeleteKey = (event: KeyboardEvent<HTMLDivElement>): void => {
     }
 };
 
+const hasLostFocus = (): boolean => {
+    const active = document.activeElement;
+    return active === null || active === document.body || !active.isConnected;
+};
+
 type ContextMenuState = { kind: 'none' } | { kind: 'section'; x: number; y: number; section: ScratchPadSectionView };
 
 type EditingState = { sectionId: string; name: string } | null;
@@ -107,6 +112,8 @@ export const ScratchPadView = ({
     const clearButtonRef = useRef<HTMLButtonElement>(null);
     const clearRequestedRef = useRef(false);
     const closeRequestedRef = useRef(false);
+    const sectionsAreaRef = useRef<HTMLDivElement>(null);
+    const removalRef = useRef<{ sectionId: string; neighbourId: string | undefined } | null>(null);
 
     const editingSectionId = editing?.sectionId;
     useEffect(() => {
@@ -124,12 +131,26 @@ export const ScratchPadView = ({
             return;
         }
         clearRequestedRef.current = false;
-        const active = document.activeElement;
-        if (active !== null && active !== document.body && active.isConnected) {
+        if (!hasLostFocus()) {
             return;
         }
         captureButtonRef.current?.focus({ preventScroll: true });
     }, [sections.length]);
+
+    // The menu closes before the block goes, and hands focus back to that very block.
+    useEffect(() => {
+        const removal = removalRef.current;
+        if (removal === null || state.sections.some((section) => section.id === removal.sectionId)) {
+            return;
+        }
+        removalRef.current = null;
+        if (!hasLostFocus()) {
+            return;
+        }
+        const blocks = sectionsAreaRef.current?.querySelectorAll<HTMLElement>('[data-scratch-pad-section]') ?? [];
+        const neighbour = Array.from(blocks).find((block) => block.dataset.scratchPadSection === removal.neighbourId);
+        (neighbour ?? captureButtonRef.current)?.focus({ preventScroll: true });
+    }, [state.sections]);
 
     useEffect(() => {
         return () => {
@@ -177,6 +198,22 @@ export const ScratchPadView = ({
             const sectionsCleared = sectionCountBefore > 0 && (scratchPadStore.value?.sections.length ?? 0) === 0;
             if (!sectionsCleared) {
                 clearRequestedRef.current = false;
+            }
+        }
+    };
+
+    const requestRemoveSection = async (sectionId: string): Promise<void> => {
+        const index = sections.findIndex((section) => section.id === sectionId);
+        const neighbour = sections[index + 1] ?? sections[index - 1];
+        removalRef.current = { sectionId, neighbourId: neighbour?.id };
+
+        try {
+            await executeUserAppAction({ type: 'removeScratchPadSection', payload: { sectionId } });
+        } catch (error) {
+            logger.error(new Error('Failed to delete a scratch pad section', { cause: error }));
+        } finally {
+            if (scratchPadStore.value?.sections.some((section) => section.id === sectionId)) {
+                removalRef.current = null;
             }
         }
     };
@@ -291,7 +328,7 @@ export const ScratchPadView = ({
             />
             {/* ── Sections area ── */}
             {!collapsed ? (
-                <div className="flex-1 overflow-x-auto overflow-y-hidden px-2 py-1.5">
+                <div ref={sectionsAreaRef} className="flex-1 overflow-x-auto overflow-y-hidden px-2 py-1.5">
                     {sections.length === 0 ? (
                         <Row justify="center" className="h-full">
                             <DawInlineHint className="text-[11px] text-text-tertiary">
@@ -444,10 +481,7 @@ export const ScratchPadView = ({
                     <DawMenuButton
                         tone="danger"
                         onClick={() => {
-                            void executeUserAppAction({
-                                type: 'removeScratchPadSection',
-                                payload: { sectionId: contextMenu.section.id },
-                            });
+                            void requestRemoveSection(contextMenu.section.id);
                             setContextMenu({ kind: 'none' });
                         }}
                     >
