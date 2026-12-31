@@ -25,11 +25,11 @@
     --color-strip-top: var(--surface-plate-top);
     --color-strip-bottom: var(--surface-base);
 
-    --color-browser-row-glyph: #5b4a33;
-    --color-browser-row-glyph-hover: #26221f;
-    --color-browser-row-hover: #d1cdc7;
+    --color-browser-row-glyph: #6a625a;
+    --color-browser-row-hover: rgb(70 55 40 / 0.08);
     --color-browser-row-meta: #4d4640;
     --color-browser-heading-play-dough: #733d18;
+    --color-device-glyph: #5b4a33;
 
     --color-text-primary: #26221f;
     --color-text-secondary: #423c37;
@@ -123,6 +123,22 @@
     --color-device-proof: #1e546c;
     --color-device-yeast: #72303f;
     --color-device-scoring: #36437b;
+
+    --color-part-yellow-green: #4d5203;
+    --color-part-mint: #025a33;
+    --color-part-cyan: #085457;
+    --color-part-steel: #32506d;
+    --color-part-lavender: #57466f;
+    --color-part-peach: #6e4514;
+    --color-part-pink: #743c54;
+    --color-part-coral: #8c2d27;
+    --color-part-indigo: #474882;
+    --color-part-sage: #365537;
+    --color-part-amber: #654904;
+    --color-part-rose: #84313f;
+    --color-part-orange: #733d18;
+    --color-part-red: #942301;
+    --color-part-ivory: #3b2d22;
 
     --color-card-floor: #c9c4bd;
     --color-card-floor-hover: #cdc8c2;
