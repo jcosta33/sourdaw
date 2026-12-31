@@ -11,8 +11,6 @@ const STATE_ATTRIBUTES = ['aria-pressed', 'aria-checked', 'aria-selected', 'aria
 const EXCUSED_KEYS = [
     // Whether the key can be used, which `disabled` announces.
     "modules/AiRuntime/presentations/components/AgentRunDecisionControls.tsx: isAvailable ? 'default' : 'ghost'",
-    // The tone of the confirm button.
-    "infra/dialogService/ConfirmDialog.tsx: isDanger ? 'destructive' : 'default'",
 ];
 
 const sourceRoot = resolve(process.cwd(), 'src');
