@@ -198,7 +198,7 @@ export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): 
                     <Button
                         variant="default"
                         size="xs"
-                        className="w-full h-6 bg-[var(--color-accent-lavender)]/20 hover:bg-[var(--color-accent-lavender)]/25 text-[var(--color-accent-lavender)]"
+                        className="w-full h-6 bg-[var(--color-accent-lavender)]/(--label-tint-share) hover:bg-[var(--color-accent-lavender)]/(--label-tint-hover-share) text-[var(--color-accent-lavender)]"
                         onClick={handleDenoise}
                         disabled={isDenoising}
                     >
@@ -246,7 +246,7 @@ export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): 
                     <Button
                         variant="default"
                         size="xs"
-                        className="w-full h-6 bg-[var(--color-accent-lavender)]/20 hover:bg-[var(--color-accent-lavender)]/25 text-[var(--color-accent-lavender)]"
+                        className="w-full h-6 bg-[var(--color-accent-lavender)]/(--label-tint-share) hover:bg-[var(--color-accent-lavender)]/(--label-tint-hover-share) text-[var(--color-accent-lavender)]"
                         onClick={handlePolyMidi}
                         disabled={isConvertingPoly}
                     >
@@ -271,7 +271,7 @@ export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): 
                     <Button
                         variant="default"
                         size="xs"
-                        className="w-full h-6 bg-[var(--color-accent-lavender)]/20 hover:bg-[var(--color-accent-lavender)]/25 text-[var(--color-accent-lavender)]"
+                        className="w-full h-6 bg-[var(--color-accent-lavender)]/(--label-tint-share) hover:bg-[var(--color-accent-lavender)]/(--label-tint-hover-share) text-[var(--color-accent-lavender)]"
                         onClick={handleAnalyze}
                         disabled={isAnalyzing}
                     >

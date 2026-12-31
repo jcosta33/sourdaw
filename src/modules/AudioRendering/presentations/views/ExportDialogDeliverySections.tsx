@@ -16,7 +16,7 @@ type DeliveryProps = {
     exporting: boolean;
 };
 
-export const EXPORT_HEADING_CLASS_NAME = 'text-[13px] leading-[18px] text-foreground';
+const EXPORT_HEADING_CLASS_NAME = 'text-[13px] leading-[18px] text-foreground';
 
 /** One delivery target: the box says whether it is exported, the name picks the one being edited. */
 const DeliveryTargetRow = ({

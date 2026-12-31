@@ -94,12 +94,12 @@ describe('NodeGraphEditor', () => {
         expect(container.querySelector('svg')).toHaveAttribute('height', '400');
         expect(container.querySelector('svg')).toHaveClass('bg-surface-inset');
         expect(container.querySelector('svg > rect[fill="url(#grid)"]')).not.toBeNull();
-        expect(container).toHaveTextContent('mid-side');
+        expect(container).toHaveTextContent('Mid/side');
     });
 
     it('sets the routing-mode label in the app mono font class', () => {
         const { container } = render(<NodeGraphEditor {...props(1, 'mid-side')} />);
-        const label = [...container.querySelectorAll('text')].find((t) => t.textContent === 'mid-side');
+        const label = [...container.querySelectorAll('text')].find((t) => t.textContent === 'Mid/side');
         expect(label).toHaveClass('font-mono');
     });
 

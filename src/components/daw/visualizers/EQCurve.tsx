@@ -326,15 +326,12 @@ const drawEQLabels = (
 
     if (activeDrag) {
         ctx.textAlign = 'left';
-        ctx.fillText(
-            `${activeDrag.band.toUpperCase()} · ${formatFreqHz(activeDrag.freq)} · ${formatDb(activeDrag.gain)}`,
-            6,
-            12
-        );
+        const bandName = activeDrag.band.charAt(0).toUpperCase() + activeDrag.band.slice(1);
+        ctx.fillText(`${bandName} · ${formatFreqHz(activeDrag.freq)} · ${formatDb(activeDrag.gain)}`, 6, 12);
     } else if (isInteractive) {
         ctx.font = visualizerFont('sans');
         ctx.textAlign = 'left';
-        ctx.fillText('drag bands', 6, 12);
+        ctx.fillText('Drag bands', 6, 12);
     }
 };
 

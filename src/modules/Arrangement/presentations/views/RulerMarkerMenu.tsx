@@ -93,7 +93,7 @@ export const RulerMarkerMenu = ({
             ref={menuRef}
             x={menu.x}
             y={menu.y}
-            xClampOffset={menu.kind === 'add' ? 140 : 220}
+            xClampOffset={menu.kind === 'add' ? 200 : 220}
             yClampOffset={menu.kind === 'add' ? 70 : 120}
             onClose={onClose}
             onPointerDown={keepFromRuler}
