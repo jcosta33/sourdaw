@@ -16,8 +16,8 @@ import { clampRgba, parseCssColor } from '#/utils/UI/signalInk';
 
 import { getLineColor } from '../getLineColor';
 
-const LINE_COLOR =
-    /^oklch\(from color-mix\(in oklab, (.+) (\d+)%, var\((--[\w-]+)\)\) clamp\(var\((--[\w-]+)\), l, var\((--[\w-]+)\)\) c h\)$/u;
+const LINE_COLOR = /^oklch\(from (.+) clamp\(var\((--[\w-]+)\), l, var\((--[\w-]+)\)\) c h\)$/u;
+const COLOR_MIX = /^color-mix\(in oklab, (.+) (\d+)%, var\((--[\w-]+)\)\)$/u;
 
 const BRIGHT_AND_DARK = ['#eab308', '#22c55e', '#06b6d4', '#ffff00', '#00ff00', '#ffffff', '#000000'];
 
@@ -48,11 +48,12 @@ function newTrackColors(): string[] {
 
 /** What `getLineColor` paints in a theme, and the same mix before its lightness is bounded. */
 function painted(theme: Theme, color: string): { mixed: string; line: string } {
-    const parts = LINE_COLOR.exec(getLineColor(color));
+    const [, colorMix = '', minimum = '', maximum = ''] = LINE_COLOR.exec(getLineColor(color)) ?? [];
+    const parts = COLOR_MIX.exec(colorMix);
     if (!parts) {
         throw new Error(`getLineColor no longer bounds the lightness of ${color}`);
     }
-    const [, source = '', share = '', ink = '', minimum = '', maximum = ''] = parts;
+    const [, source = '', share = '', ink = ''] = parts;
     const mixed = mixInOklab(source, readThemeToken(theme, ink), Number(share) / 100);
     const floored = Math.max(lightnessOf(mixed), Number(readThemeToken(theme, minimum)));
     const bounded = Math.min(floored, Number(readThemeToken(theme, maximum)));
