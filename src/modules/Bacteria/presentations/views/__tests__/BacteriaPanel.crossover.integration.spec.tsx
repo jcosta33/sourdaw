@@ -210,6 +210,27 @@ function grab(handle: number, from: number, offset = 0) {
     };
 }
 
+/** Open the Motion tab and press the first crossover on its map, on an 800 px wide box. */
+function grabOnMotionMap() {
+    fireEvent.click(screen.getByRole('tab', { name: 'Motion' }));
+    const handle = document.querySelector<HTMLElement>('.cursor-ew-resize');
+    const map = handle?.parentElement;
+    if (!handle || !map) {
+        throw new Error('Expected the crossover map');
+    }
+    handle.setPointerCapture = vi.fn();
+    map.getBoundingClientRect = () => new DOMRect(0, 0, 800, 80);
+    fireEvent.pointerDown(handle, { button: 0, clientX: 100, pointerId: 1 });
+    return {
+        to(clientX: number): void {
+            fireEvent.pointerMove(handle, { clientX, pointerId: 1 });
+        },
+        release(): void {
+            fireEvent.pointerUp(handle, { pointerId: 1 });
+        },
+    };
+}
+
 function drag(handle: number, from: number, to: number): void {
     const held = grab(handle, from);
     held.to(to);
@@ -561,6 +582,35 @@ describe('Bacteria crossover controls', () => {
 
         fireEvent.keyDown(window, { key: 'Escape' });
         held.to(9000);
+        held.release();
+
+        expect(engine.corners).toEqual([200, 800, 2500, 6000, 12000]);
+        expect(shownCorners()).toEqual([200, 800, 2500, 6000, 12000]);
+        expect(savedValues()).toEqual(before);
+        expect(undoDepth()).toBe(0);
+    });
+
+    it('saves one step for a drag on the Motion tab’s crossover map', async () => {
+        open(device(3, 200, 800, 2500, 6000, 12000));
+        const held = grabOnMotionMap();
+
+        held.to(120);
+        held.to(900);
+        held.release();
+        await savedAs(device(3, 800, 800, 2500, 6000, 12000));
+
+        expect(engine.corners).toEqual([800, 800, 2500, 6000, 12000]);
+    });
+
+    it('goes back to the saved corners when Escape gives up a drag on the Motion tab’s map', () => {
+        const before = device(3, 200, 800, 2500, 6000, 12000);
+        open(before);
+        const held = grabOnMotionMap();
+        held.to(900);
+        expect(shownCorners()).toEqual([800, 800, 2500, 6000, 12000]);
+
+        fireEvent.keyDown(window, { key: 'Escape' });
+        held.to(950);
         held.release();
 
         expect(engine.corners).toEqual([200, 800, 2500, 6000, 12000]);

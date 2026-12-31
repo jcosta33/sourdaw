@@ -68,9 +68,13 @@ const GAIN = route('macro1', 'band0_gain', -0.3);
 const ADDED = route('lorenz', 'band0_drive', 0.75);
 const SECOND = route('lfo2', 'band0_drive', -0.5);
 
-const DRIVE_KEY = 'Remove LFO 1 from Band 1 Drive';
-const CUTOFF_KEY = 'Remove Envelope from Band 1 Cutoff';
-const GAIN_KEY = 'Remove Macro 1 from Band 1 Gain';
+const DRIVE_KEY = 'Remove LFO 1 from Band 1 Drive, +50%';
+const CUTOFF_KEY = 'Remove Envelope from Band 1 Cutoff, +25%';
+const GAIN_KEY = 'Remove Macro 1 from Band 1 Gain, −30%';
+
+/** Routes into the mix and into band 2, which band 1's list leaves out. */
+const MIX = route('lorenz', 'mix', 1);
+const OTHER_BAND = route('lfo2', 'band1_drive', 0.1);
 
 /** The tables the engine was handed, in order. */
 const engineTables: unknown[] = [];
@@ -208,6 +212,36 @@ describe('Bacteria modulation routes', () => {
 
         await act(() => redo());
         await expectRoutes([DRIVE, GAIN], 1);
+    });
+
+    it('removes the pressed route where its row stands apart from its place in the table', async () => {
+        open([MIX, DRIVE, OTHER_BAND, CUTOFF, GAIN]);
+
+        fireEvent.click(removeKey(CUTOFF_KEY));
+
+        await expectRoutes([MIX, DRIVE, OTHER_BAND, GAIN], 1);
+    });
+
+    it('removes the second of two equal routes when its key is pressed', async () => {
+        open([DRIVE, CUTOFF, DRIVE]);
+
+        fireEvent.click(screen.getAllByRole('button', { name: DRIVE_KEY })[1]!);
+
+        await expectRoutes([DRIVE, CUTOFF], 1);
+    });
+
+    it('keeps focus in the list when an undo takes the focused row away', async () => {
+        open([DRIVE]);
+        openDock();
+        addFromDock(ADDED);
+        await expectRoutes([DRIVE, ADDED], 1);
+        fireEvent.click(screen.getByRole('tab', { name: 'Signal' }));
+
+        const added = removeKey('Remove Lorenz from Band 1 Drive, +75%');
+        act(() => added.focus());
+        await act(() => undo());
+
+        await waitFor(() => expect(removeKey(DRIVE_KEY)).toHaveFocus());
     });
 
     it('removes the two pressed routes in two steps when the presses come quickly', async () => {

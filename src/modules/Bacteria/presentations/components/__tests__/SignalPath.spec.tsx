@@ -104,6 +104,15 @@ describe('SignalPath', () => {
         ]);
     });
 
+    it('tells a screen reader each playing band’s measured level', () => {
+        render(<SignalPath {...props()} />);
+
+        const levels = ['−26.0 dB', '−39.3 dB', '−19.8 dB', '−17.6 dB'];
+        for (const [index, level] of levels.entries()) {
+            expect(screen.getByRole('button', { name: `Band ${index + 1}` })).toHaveAccessibleDescription(level);
+        }
+    });
+
     it('takes the colour from a muted band and says it is muted', () => {
         const bands = sixBands();
         bands[2] = band({ mute: true });

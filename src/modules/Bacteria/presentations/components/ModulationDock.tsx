@@ -9,6 +9,7 @@
  */
 import { type ReactElement, useEffect, useRef, useState } from 'react';
 
+import { DeviceControlReason } from '#/components/daw/DeviceControlReason';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 
@@ -18,9 +19,7 @@ import {
     type BacteriaModulationTargetChoice,
 } from '../../models/BacteriaModulationIds';
 import { type BacteriaModAssignment, type BacteriaPatch } from '../../models/BacteriaPatch';
-
-/** Maximum rows the engine's assignment table accepts; past this a push is rejected whole. */
-const MAX_ASSIGNMENTS = 64;
+import { routesFullReason } from '../helpers/routesFullReason';
 
 /** Depth slider default: half of the target's usable range. */
 const DEFAULT_AMOUNT = 0.5;
@@ -159,12 +158,12 @@ const DepthField = ({ amount, onChange }: { amount: number; onChange: (amount: n
 /** One row of the add flow: source → target with a depth of the target's usable range. */
 function AddAssignmentRow({
     targets,
-    disabled,
+    fullReason,
     requestedTarget,
     onAdd,
 }: {
     targets: BacteriaModulationTargetChoice[];
-    disabled: boolean;
+    fullReason: string | null;
     requestedTarget?: string;
     onAdd: (assignment: BacteriaModAssignment) => void;
 }): ReactElement {
@@ -180,6 +179,14 @@ function AddAssignmentRow({
             sourceRef.current?.focus();
         }
     }, [requestedTarget]);
+
+    const add = (): void => {
+        if (!addTarget || fullReason !== null) {
+            return;
+        }
+        onAdd({ sourceId, targetParam: addTarget.id, amount, bipolar: BIPOLAR_SOURCES.has(sourceId) });
+        setAmount(DEFAULT_AMOUNT);
+    };
 
     return (
         <Row wrap gap={1} className="mt-1 items-center">
@@ -210,26 +217,23 @@ function AddAssignmentRow({
                 ))}
             </select>
             <DepthField amount={amount} onChange={setAmount} />
-            <Button
-                variant="default"
-                size="xs"
-                type="button"
-                disabled={disabled}
-                onClick={() => {
-                    if (!addTarget) {
-                        return;
-                    }
-                    onAdd({
-                        sourceId,
-                        targetParam: addTarget.id,
-                        amount,
-                        bipolar: BIPOLAR_SOURCES.has(sourceId),
-                    });
-                    setAmount(DEFAULT_AMOUNT);
-                }}
-            >
-                Add
-            </Button>
+            {/* A key that is off stays focusable, so that its reason can be read. */}
+            <DeviceControlReason reason={fullReason}>
+                {(reasonId) => (
+                    <div className="flex">
+                        <Button
+                            variant="default"
+                            size="xs"
+                            type="button"
+                            aria-disabled={fullReason !== null || undefined}
+                            aria-describedby={reasonId}
+                            onClick={add}
+                        >
+                            <span className={fullReason === null ? undefined : 'opacity-50'}>Add</span>
+                        </Button>
+                    </div>
+                )}
+            </DeviceControlReason>
         </Row>
     );
 }
@@ -287,7 +291,7 @@ export const ModulationDock = ({
 
             <AddAssignmentRow
                 targets={targets}
-                disabled={patch.modAssignments.length >= MAX_ASSIGNMENTS}
+                fullReason={routesFullReason(patch.modAssignments.length)}
                 requestedTarget={requestedTarget}
                 onAdd={onAssignmentAdd}
             />

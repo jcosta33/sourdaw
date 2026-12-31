@@ -62,6 +62,17 @@ describe('Bacteria moves of the chosen band', () => {
         expect(screen.getByRole('combobox', { name: 'Modulation source' })).toHaveFocus();
     });
 
+    it('says why no route can be added to a full table, and stays on Signal when Add is pressed', () => {
+        renderPanel(Array.from({ length: 64 }, () => route('lfo1', 'band0_drive', 0.5)));
+        const add = screen.getByRole('button', { name: 'Add' });
+
+        fireEvent.click(add);
+
+        expect(add).toHaveAttribute('aria-disabled', 'true');
+        expect(add).toHaveAccessibleDescription('All 64 routes are in use');
+        expect(screen.getByRole('tab', { name: 'Signal' })).toHaveAttribute('aria-selected', 'true');
+    });
+
     it('notes that the band’s routing has no sound yet and stores a choice', () => {
         renderPanel([]);
         const routing = within(screen.getByRole('group', { name: 'Band 1 routing' }));

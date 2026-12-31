@@ -1,14 +1,17 @@
-import { type ReactElement, useEffect, useRef } from 'react';
+import { type ReactElement } from 'react';
 
 import { X } from 'lucide-react';
 
 import { DawInfoTip } from '#/components/daw/DawInfoTip';
+import { DeviceControlReason } from '#/components/daw/DeviceControlReason';
 import { Button } from '#/components/ui/button';
 
 import { bacteriaModBandTarget, bacteriaModSourceLabel } from '../../models/BacteriaModulationIds';
 import { type BacteriaModAssignment } from '../../models/BacteriaPatch';
 import { BacteriaPickOne } from '../components/BacteriaPickOne';
+import { routesFullReason } from '../helpers/routesFullReason';
 import { type BacteriaPanelModel } from '../hooks/useBacteriaPanel';
+import { useRowFocusKeep } from '../hooks/useRowFocusKeep';
 
 const ROUTING_CHOICES = [
     { value: 'serial', label: 'Serial' },
@@ -61,23 +64,13 @@ type BandMovesProps = { panel: BacteriaPanelModel; onAdd: (targetParam: string) 
 export const BacteriaBandMoves = ({ panel, onAdd }: BandMovesProps): ReactElement => {
     const band = panel.state.activeBand;
     const moves = movesOfBand(panel.state.patch.modAssignments, band);
-    const listRef = useRef<HTMLUListElement>(null);
-    const addRef = useRef<HTMLButtonElement>(null);
-    /** The row whose remove key takes focus once a removed row is gone. */
-    const focusRowRef = useRef<number | null>(null);
-
-    useEffect(() => {
-        const row = focusRowRef.current;
-        // The write lands later, and focus is only lost once the pressed key itself is gone.
-        if (row === null || document.activeElement !== document.body) {
-            return;
-        }
-        focusRowRef.current = null;
-        const keys = listRef.current?.querySelectorAll('button');
-        (keys?.[row] ?? addRef.current)?.focus();
-    }, [moves.length]);
+    const { listRef, afterRef, rowKeyHandlers, press } = useRowFocusKeep(moves.length);
+    const fullReason = routesFullReason(panel.state.patch.modAssignments.length);
 
     const add = (): void => {
+        if (fullReason !== null) {
+            return;
+        }
         const family = panel.moduleMeta.id === 'filter' ? 'filterCutoff' : 'drive';
         onAdd(`band${band}_${family}`);
     };
@@ -86,9 +79,23 @@ export const BacteriaBandMoves = ({ panel, onAdd }: BandMovesProps): ReactElemen
         <div className="flex min-h-0 flex-col gap-3">
             <div className="flex items-center justify-between gap-2">
                 <h2 className="text-xs font-medium text-text-primary">Moving band {band + 1}</h2>
-                <Button ref={addRef} type="button" size="panel" onClick={add}>
-                    Add
-                </Button>
+                {/* A key that is off stays focusable, so that its reason can be read. */}
+                <DeviceControlReason reason={fullReason}>
+                    {(reasonId) => (
+                        <div className="flex">
+                            <Button
+                                ref={afterRef}
+                                type="button"
+                                size="panel"
+                                aria-disabled={fullReason !== null || undefined}
+                                aria-describedby={reasonId}
+                                onClick={add}
+                            >
+                                <span className={fullReason === null ? undefined : 'opacity-50'}>Add</span>
+                            </Button>
+                        </div>
+                    )}
+                </DeviceControlReason>
             </div>
             {moves.length === 0 ? (
                 <p className="text-[11px] text-text-tertiary">Nothing yet</p>
@@ -111,14 +118,11 @@ export const BacteriaBandMoves = ({ panel, onAdd }: BandMovesProps): ReactElemen
                                 type="button"
                                 variant="bare"
                                 size="bare"
-                                aria-label={`Remove ${move.source} from Band ${band + 1} ${move.target}`}
+                                aria-label={`Remove ${move.source} from Band ${band + 1} ${move.target}, ${move.depth}`}
                                 className="size-7 shrink-0 text-text-tertiary hover:text-text-primary focus-visible:daw-forced-focus"
-                                // Focus that moves on by itself cancels the move owed once the row is gone.
-                                onBlur={() => {
-                                    focusRowRef.current = null;
-                                }}
+                                {...rowKeyHandlers(row)}
                                 onClick={() => {
-                                    focusRowRef.current = row;
+                                    press(row);
                                     panel.removeModAssignment(move.index);
                                 }}
                             >

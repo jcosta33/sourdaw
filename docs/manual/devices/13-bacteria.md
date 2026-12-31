@@ -131,7 +131,8 @@ Heading **Source dock**. Pills: **LFO 1**, **LFO 2**, **Env Follow**, **Lorenz**
 Choose **Modulation source** and **Modulation target**, set the depth from −100% to +100%,
 and click **Add**. Targets include **Master Mix** and each active band's **Drive** and
 **Cutoff**. Click **×** on an active assignment row to remove it. Adding a route is one undo step,
-and so is removing one. Bacteria holds at most 64 routes.
+and so is removing one. Bacteria holds at most 64 routes; with all of them in use, **Add** is dimmed
+and says so.
 Source activity alone does not establish an audible change. Check the target and listen to the
 result.
 
@@ -313,14 +314,17 @@ The strand through a lane is thicker the louder the band, and the lane says its 
 - One Tab stop covers the lanes. The arrow keys move between names and modules, and **Home** and
   **End** go to the ends of a lane.
 
-In **Serial** the end of each lane leads to the start of the next. In **Mid/side**, **Band 1** is the
+In **Serial** the end of each lane leads to the start of the next. A band that is muted, or off
+because another is soloed, still passes the signal on unchanged: its lane says **Muted** or **Off**,
+and its strand is as thick as the signal going through it. In **Mid/side**, **Band 1** is the
 mid and **Band 2** the side; with one band it says **Side passes direct**, and where a band is soloed
 it says **Solo ignored in M/S**. In **Parallel** the crossover stands at the left, 20 Hz at the top
 and 20 kHz at the bottom, with a handle for each corner. A press on a band's area chooses that band.
 Moving a corner is described under **Signal: crossover**.
 
-In a narrow window the path shows only the chosen band's lane, with its modules in even rows and,
-in **Parallel**, the crossover above. The **Band** keys over the path choose which band.
+In a narrow window the path shows only the chosen band's lane, with its modules in a row of five
+over a row of four, or three rows of three when narrower, and, in **Parallel**, the crossover above.
+The **Band** keys over the path choose which band.
 
 ### Band strips
 
@@ -369,7 +373,7 @@ allow. Each press is one undo step.
 The split on **Motion**'s map moves the same corners: drag it left or right. A saved project whose
 corners are out of order shows the corners that play.
 
-Choosing a band count, a slope, **LR4** or **Linear**, or a **Routing mode** is one undo step each.
+Choosing a band count, a slope, **LR4** or **Linear**, or a routing under **Routing** is one undo step each.
 Pressing the one already chosen changes nothing.
 
 ## Signal: routing
