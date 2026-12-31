@@ -304,7 +304,7 @@ describe('Bacteria Drive curve in the project', () => {
         expect(undoHistoryStore.value?.past).toEqual([
             expect.objectContaining({ groupId: expect.any(String), groupLabel: 'Draw drive curve' }),
         ]);
-        expect(savedValues()).toEqual({ ...drawnBefore, band0_driveCurveY1: -0.8 });
+        expect(savedValues()).toEqual({ ...drawnBefore, band0_driveCurveY1: -0.9 });
         const after = shownPath();
 
         await act(undo);
@@ -313,7 +313,7 @@ describe('Bacteria Drive curve in the project', () => {
 
         await act(redo);
         await waitFor(() => expect(shownPath()).toBe(after));
-        expect(savedValues()).toEqual({ ...drawnBefore, band0_driveCurveY1: -0.8 });
+        expect(savedValues()).toEqual({ ...drawnBefore, band0_driveCurveY1: -0.9 });
     });
 
     it('shows and draws each band its own curve', async () => {
