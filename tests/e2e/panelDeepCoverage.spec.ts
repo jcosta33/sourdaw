@@ -77,8 +77,10 @@ test.describe('Session view', () => {
 
     test('Adding a track adds a session column for that track', async ({ page }) => {
         await add_track(page, 'MIDI');
-        // The new track's disabled empty-slot buttons prove its session column rendered.
-        await expect(page.getByRole('button', { name: 'MIDI 1 scene 1 - empty' })).toBeVisible();
+        const heads = page.getByRole('list', { name: 'Session tracks' });
+        await expect(heads.getByRole('listitem').filter({ hasText: 'MIDI 1' })).toBeVisible();
+        // A track with no clips has no slot to press.
+        await expect(page.getByRole('button', { name: /^MIDI 1 scene \d/ })).toHaveCount(0);
     });
 });
 
@@ -98,14 +100,14 @@ test.describe('Adjustment layers', () => {
         // With no layer there is no strip; the first one comes from the track list's add menu.
         await expect(strip).toHaveCount(0);
         await page.getByRole('button', { name: 'Add track' }).click();
-        await page.getByRole('menuitem', { name: 'Add adjustment layer' }).click();
+        await page.getByRole('menuitem', { name: 'Add Adjustment Layer' }).click();
         await page.getByRole('menuitem', { name: 'Volume', exact: true }).click();
         await expect(strip.getByText(/Volume Layer/i)).toBeVisible();
 
         // Later layers come from the same menu.
         await page.getByRole('button', { name: 'Add track' }).click();
-        await page.getByRole('menuitem', { name: 'Add adjustment layer' }).click();
-        const eq_item = page.getByRole('menuitem', { name: 'Eq', exact: true });
+        await page.getByRole('menuitem', { name: 'Add Adjustment Layer' }).click();
+        const eq_item = page.getByRole('menuitem', { name: 'EQ', exact: true });
         await expect(eq_item).toBeVisible();
         await eq_item.click();
 

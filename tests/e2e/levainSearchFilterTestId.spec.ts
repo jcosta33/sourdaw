@@ -18,12 +18,14 @@ test.describe('Levain instrument search', () => {
         await setupWorkspace(page);
         await launch_new_project(page);
         await openLevain(page);
-        await page.getByRole('button', { name: 'Browse instruments' }).click();
+        const deviceWindow = page.getByRole('dialog', { name: 'Levain', exact: true });
+        await deviceWindow.getByRole('button', { name: 'Instruments', exact: true }).click();
     });
 
     test('violin keeps Solo Violin, hides Trumpets, and clear restores Trumpets', async ({ page }) => {
-        const search = page.getByRole('searchbox', { name: 'Search Levain instruments' });
-        const lineup = page.getByRole('region', { name: 'Instrument results' });
+        const list = page.getByRole('dialog', { name: 'Levain instruments', exact: true });
+        const search = list.getByRole('searchbox', { name: 'Search Levain instruments' });
+        const lineup = list.getByRole('group', { name: 'Instruments', exact: true });
         const soloViolin = lineup.getByRole('button', { name: /Solo Violin/ });
         const trumpets = lineup.getByRole('button', { name: /Trumpets/ });
 
@@ -35,7 +37,7 @@ test.describe('Levain instrument search', () => {
         await expect(soloViolin).toBeVisible();
         await expect(trumpets).toHaveCount(0);
 
-        await page.getByRole('button', { name: 'Clear search' }).click();
+        await list.getByRole('button', { name: 'Clear search' }).click();
 
         await expect(soloViolin).toBeVisible();
         await expect(trumpets).toBeVisible();

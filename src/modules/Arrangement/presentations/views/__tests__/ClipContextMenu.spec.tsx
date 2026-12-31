@@ -394,6 +394,7 @@ describe('ClipContextMenu', () => {
         const heading = screen.getByText('AI');
         expect(heading).toHaveAttribute('data-tone', 'strong');
         expect(heading).not.toHaveAttribute('class');
+        expect(heading.firstElementChild).toBeEmptyDOMElement();
     });
 
     it('describes the MIDI export item with its song-position and pitch-bend disclosure', async () => {
@@ -608,7 +609,7 @@ describe('ClipContextMenu', () => {
     it('routes Continue MIDI through the toast wrapper, not the user dispatch wrapper', () => {
         render(<ClipContextMenu x={0} y={0} clipId="midi1" splitBeat={4} onClose={mockOnClose} />);
 
-        fireEvent.click(screen.getByRole('button', { name: 'Continue MIDI…' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Continue MIDI' }));
 
         const action = { type: 'completeMidi', payload: { clipId: 'midi1', bars: 4 } };
         expect(executeAppAction).toHaveBeenCalledWith(action);
@@ -751,7 +752,7 @@ describe('ClipContextMenu', () => {
 
     it('renames the clip on submit when the new name is non-empty', () => {
         render(<ClipContextMenu x={0} y={0} clipId="clip1" splitBeat={4} onClose={mockOnClose} />);
-        fireEvent.click(screen.getByRole('button', { name: 'Rename Clip' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Rename Clip…' }));
         const changeInput = screen.getByTestId('inline-editor').querySelector('input') as HTMLInputElement;
         fireEvent.change(changeInput, { target: { value: '  Renamed  ' } });
         fireEvent.click(screen.getByText('Submit'));
@@ -763,7 +764,7 @@ describe('ClipContextMenu', () => {
 
     it('does not rename when the submitted name is blank', () => {
         render(<ClipContextMenu x={0} y={0} clipId="clip1" splitBeat={4} onClose={mockOnClose} />);
-        fireEvent.click(screen.getByRole('button', { name: 'Rename Clip' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Rename Clip…' }));
         const changeInput = screen.getByTestId('inline-editor').querySelector('input') as HTMLInputElement;
         fireEvent.change(changeInput, { target: { value: '   ' } });
         fireEvent.click(screen.getByText('Submit'));
@@ -773,7 +774,7 @@ describe('ClipContextMenu', () => {
 
     it('cancels rename without renaming', () => {
         render(<ClipContextMenu x={0} y={0} clipId="clip1" splitBeat={4} onClose={mockOnClose} />);
-        fireEvent.click(screen.getByRole('button', { name: 'Rename Clip' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Rename Clip…' }));
         fireEvent.click(screen.getByText('Cancel'));
         expect(executeUserAppAction).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'renameClip' }));
     });
@@ -932,7 +933,7 @@ describe('ClipContextMenu', () => {
         // A clipId that matches no clip leaves `clip` undefined, so the
         // `clip?.name ?? ''` fallback seeds an empty rename input.
         render(<ClipContextMenu x={0} y={0} clipId="missing" splitBeat={4} onClose={mockOnClose} />);
-        fireEvent.click(screen.getByRole('button', { name: 'Rename Clip' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Rename Clip…' }));
         const input = screen.getByTestId('inline-editor').querySelector('input') as HTMLInputElement;
         expect(input.value).toBe('');
     });
@@ -1059,6 +1060,14 @@ describe('ClipContextMenu', () => {
         expect(swatchRow?.parentElement).toHaveClass('pl-[26px]', 'pr-2', 'pt-1', 'pb-1.5');
     });
 
+    it('fills the Default color chip from the secondary text colour', () => {
+        render(<ClipContextMenu x={0} y={0} clipId="clip1" splitBeat={4} onClose={mockOnClose} />);
+
+        const chip = screen.getByRole('button', { name: 'Default color' });
+
+        expect(chip.style.getPropertyValue('--signal')).toBe('var(--color-text-secondary)');
+    });
+
     it('dispatches setClipColor through executeUserAppAction and closes menu', () => {
         render(<ClipContextMenu x={0} y={0} clipId="clip1" splitBeat={4} onClose={mockOnClose} />);
 
@@ -1071,9 +1080,42 @@ describe('ClipContextMenu', () => {
         expect(mockOnClose).toHaveBeenCalled();
     });
 
+    it('names each clip color chip apart, Default first', () => {
+        render(<ClipContextMenu x={0} y={0} clipId="clip1" splitBeat={4} onClose={mockOnClose} />);
+
+        const chips = screen.getAllByRole('button', { name: /^(Default color|Set color )/ });
+
+        expect(chips.map((chip) => chip.getAttribute('aria-label'))).toEqual([
+            'Default color',
+            'Set color steel blue',
+            'Set color muted coral',
+            'Set color sage green',
+            'Set color dusty amber',
+            'Set color muted plum',
+            'Set color dusty rose',
+            'Set color slate teal',
+            'Set color warm terracotta',
+        ]);
+    });
+
+    it.each([
+        { name: 'steel blue', color: 'oklch(0.40 0.08 250)' },
+        { name: 'sage green', color: 'oklch(0.40 0.08 150)' },
+        { name: 'warm terracotta', color: 'oklch(0.39 0.08 45)' },
+    ])('writes $color when the $name chip is picked', ({ name, color }) => {
+        render(<ClipContextMenu x={0} y={0} clipId="clip1" splitBeat={4} onClose={mockOnClose} />);
+
+        fireEvent.click(screen.getByRole('button', { name: `Set color ${name}` }));
+
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'setClipColor',
+            payload: { clipId: 'clip1', color },
+        });
+    });
+
     it.each([
         ['', 'Default color'],
-        ['oklch(0.40 0.08 150)', 'oklch(0.40 0.08 150)'],
+        ['oklch(0.40 0.08 150)', 'Set color sage green'],
     ])('presses only the chip of a clip coloured %j', async (color, label) => {
         const { trackStore } = await import('../../../stores/trackStore');
         const previous = trackStore.value!;

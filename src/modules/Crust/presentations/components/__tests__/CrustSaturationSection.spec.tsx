@@ -91,7 +91,7 @@ describe('Crust saturation', () => {
     it('says Drive and Mix with their units', () => {
         renderSaturation({ ...ON, satDrive: 4, satMix: 30 });
 
-        expect(knob('Drive')).toHaveAttribute('aria-valuetext', '4.0 dB');
+        expect(knob('Drive')).toHaveAttribute('aria-valuetext', '4 dB');
         expect(knob('Mix')).toHaveAttribute('aria-valuetext', '30%');
     });
 
@@ -147,8 +147,10 @@ describe('Crust saturation', () => {
             for (const key of keys('Oversampling')) {
                 expect(key).not.toHaveAttribute('aria-disabled');
                 expect(key).toHaveAccessibleDescription(reason);
-                expect(key).toHaveClass('opacity-45');
+                expect(key.className).not.toMatch(/(?:^|\s)opacity-/u);
             }
+            expect(choice('Oversampling', 'Off')).toHaveClass('daw-quiet-chosen', 'text-(--quiet-label)');
+            expect(choice('Oversampling', '4×')).toHaveClass('text-choice-idle');
             fireEvent.click(choice('Oversampling', '4×'));
 
             expect(setParam).toHaveBeenCalledExactlyOnceWith('oversampling', 4);
@@ -159,7 +161,7 @@ describe('Crust saturation', () => {
         renderSaturation(ON);
 
         for (const key of keys('Oversampling')) {
-            expect(key).not.toHaveClass('opacity-45');
+            expect(key.className).not.toMatch(/(?:^|\s)opacity-|daw-quiet-chosen|text-label-unavailable/u);
             expect(key).not.toHaveAttribute('aria-describedby');
         }
     });

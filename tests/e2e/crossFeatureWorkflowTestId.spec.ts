@@ -10,6 +10,7 @@ import {
     open_view_menu,
     setupWorkspace,
 } from './e2eUtils';
+import { pianoRollTool } from './helpers/pianoRollToolbar';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -92,12 +93,10 @@ test.describe('Cross-feature workflow — EDM template', () => {
         const noteCount = page.getByTestId('selected-clip-note-count');
         await expect(noteCount).toHaveText('0 notes');
 
-        const paint = page.getByRole('button', { name: 'Toggle paint mode' });
+        const paint = pianoRollTool(page, 'Paint');
         await expect(paint).toBeVisible();
-        if ((await paint.getAttribute('aria-pressed')) !== 'true') {
-            await paint.click();
-        }
-        await expect(paint).toHaveAttribute('aria-pressed', 'true');
+        await paint.click();
+        await expect(paint).toHaveAttribute('aria-checked', 'true');
         await page.getByLabel('Piano roll editor').click({ position: { x: 200, y: 130 } });
         await expect(noteCount).toHaveText('1 note');
 

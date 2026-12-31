@@ -2,7 +2,7 @@ import { BEATS_PER_BAR, resolveTimeLineWidth } from '../pianoRoll/gridRenderer';
 import { drawBeatRuler } from '../pianoRoll/rulerRenderer';
 
 import { drawGainStrip } from './waveformGainStrip';
-import { resolveWaveformLayout, type WaveformLayout } from './waveformLayout';
+import { fadeLineGains, fadeLineY, resolveWaveformLayout, type WaveformLayout } from './waveformLayout';
 import { drawWarpMarkers } from './waveformMarkers';
 import { getWaveformPalette, type WaveformPalette } from './waveformPalette';
 import { beatAtX, leftOffset, lineXAtBeat, type WaveformFrame, type WaveformScene, xAtBeat } from './waveformScene';
@@ -41,7 +41,8 @@ function drawGround({ ctx, frame, palette, scene }: PaintInput): void {
 function drawGrid({ ctx, frame, palette }: PaintInput, top: number, height: number): void {
     const lineWidth = resolveTimeLineWidth(frame.devicePixelRatio);
     const lastBeat = Math.ceil(beatAtX(frame, frame.width));
-    for (let beat = Math.floor(frame.leftBeat); beat <= lastBeat; beat++) {
+    // The song starts at beat 0, so nothing is ruled before it.
+    for (let beat = Math.max(0, Math.floor(frame.leftBeat)); beat <= lastBeat; beat++) {
         ctx.fillStyle = beat % BEATS_PER_BAR === 0 ? palette.lineBar : palette.lineBeat;
         ctx.fillRect(lineXAtBeat(frame, beat), top, lineWidth, height);
     }
@@ -58,14 +59,12 @@ function drawFadeLines({ ctx, frame, layout, palette, scene }: PaintInput): void
         {
             beats: clip.fadeInBeats,
             fromBeat: clipWindow.startBeat,
-            fromGain: clip.fadeInStartGain ?? 0,
-            toGain: clip.fadeInEndGain ?? 1,
+            gains: fadeLineGains('fadeIn', clip),
         },
         {
             beats: clip.fadeOutBeats,
             fromBeat: clipWindow.endBeat - clip.fadeOutBeats,
-            fromGain: clip.fadeOutStartGain ?? 1,
-            toGain: clip.fadeOutEndGain ?? 0,
+            gains: fadeLineGains('fadeOut', clip),
         },
     ];
 
@@ -77,10 +76,10 @@ function drawFadeLines({ ctx, frame, layout, palette, scene }: PaintInput): void
         }
         const fromX = xAtBeat(frame, fade.fromBeat);
         const toX = xAtBeat(frame, fade.fromBeat + fade.beats);
-        for (const side of [-1, 1]) {
+        for (const side of [-1, 1] as const) {
             ctx.beginPath();
-            ctx.moveTo(fromX, layout.middle + side * fade.fromGain * layout.halfLevel);
-            ctx.lineTo(toX, layout.middle + side * fade.toGain * layout.halfLevel);
+            ctx.moveTo(fromX, fadeLineY(layout, fade.gains.from, side));
+            ctx.lineTo(toX, fadeLineY(layout, fade.gains.to, side));
             ctx.stroke();
         }
     }
@@ -115,10 +114,10 @@ function drawRuler({ ctx, frame }: PaintInput): void {
 }
 
 // Assigning either dimension reallocates the backing store, so a scroll repaint leaves them alone.
-function prepareCanvas(
+export function prepareCanvas(
     canvas: HTMLCanvasElement,
     ctx: CanvasRenderingContext2D,
-    { frame }: WaveformRendererInput
+    { frame }: { frame: Pick<WaveformFrame, 'width' | 'height' | 'devicePixelRatio'> }
 ): void {
     const { devicePixelRatio } = frame;
     const width = Math.round(frame.width * devicePixelRatio);

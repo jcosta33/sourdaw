@@ -211,7 +211,7 @@ describe('WorkspaceMobileGate', () => {
             </WorkspaceMobileGate>
         );
 
-        expect(screen.getByText('Desktop DAW')).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: 'Sourdaw' })).toBeInTheDocument();
         expect(screen.queryByTestId('shell-probe')).not.toBeInTheDocument();
         expect(childMounted).not.toHaveBeenCalled();
         expect(applyDisplayScale).toHaveBeenCalledWith(0.5);
@@ -237,7 +237,7 @@ describe('WorkspaceMobileGate', () => {
         changeDeviceTo(PHONE_LANDSCAPE);
         changeDeviceTo(PHONE_PORTRAIT);
 
-        expect(screen.getByText('Desktop DAW')).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: 'Sourdaw' })).toBeInTheDocument();
         expect(screen.queryByTestId('shell-probe')).not.toBeInTheDocument();
         expect(childMounted).not.toHaveBeenCalled();
         expect(applyDisplayScale).toHaveBeenCalledWith(1);

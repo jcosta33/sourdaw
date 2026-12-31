@@ -57,6 +57,7 @@ function track(overrides: Partial<Track> & { id: string }): Track {
         outputId: 'master',
         parentId: null,
         hidden: false,
+        collapsed: false,
         ...overrides,
     };
 }

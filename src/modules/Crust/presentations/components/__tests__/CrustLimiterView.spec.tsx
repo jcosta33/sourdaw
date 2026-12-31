@@ -17,6 +17,42 @@ const byDocumentOrder = (first: Node, second: Node): number =>
     first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
 
 describe('Crust Limiter view', () => {
+    it('says each knob finely enough to hear a fine step, with its unit', () => {
+        const fineSteps = {
+            lookahead: 2.01,
+            attack: 2.55,
+            attackAuto: false,
+            release: 100.5,
+            releaseAuto: false,
+            scHpfEnabled: true,
+            scHpfFreq: 60.1,
+            satEnabled: true,
+            satDrive: 4.01,
+            satMix: 30.1,
+        };
+        render(
+            <CrustLimiterView
+                patch={{ ...DEFAULT_CRUST_PATCH, ...fineSteps }}
+                setParam={vi.fn()}
+                gestures={openKnobGestures()}
+            >
+                <p>Level readings</p>
+            </CrustLimiterView>
+        );
+        const spoken = {
+            Lookahead: '2.01 ms',
+            Attack: '2.55 ms',
+            Release: '100.5 ms',
+            Frequency: '60.1 Hz',
+            Drive: '4.01 dB',
+            Mix: '30.1%',
+        };
+
+        for (const [name, text] of Object.entries(spoken)) {
+            expect(screen.getByRole('slider', { name })).toHaveAttribute('aria-valuetext', text);
+        }
+    });
+
     it('reads the left column, then the level readings, then the detector and the saturator', () => {
         renderView();
         const parts = [

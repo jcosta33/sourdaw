@@ -19,7 +19,10 @@ import { isSupportedPluginFormat } from '#/modules/PluginHost/useCases';
 import { getPlatformCapabilities, DISABLED_REASONS } from '#/utils/platformCapabilities';
 import { cn } from '#/utils/Styles/cn';
 import { MENU_PANEL_CLASS_NAME } from '#/utils/Styles/menuShape';
+import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 import { menuBtnClass } from '#/utils/UI/contextMenuStyles';
+
+import { claimRemoveKey } from './claimRemoveKey';
 
 type BuiltinDeviceItemsProps = {
     trackId: string;
@@ -58,7 +61,9 @@ const ExternalDeviceItems = ({ trackId }: { trackId: string }): ReactElement => 
                     <DawMenuDisabledRow
                         icon={<Monitor className="size-3 shrink-0 text-label-unavailable" aria-hidden="true" />}
                     >
-                        {hasNativePlugins ? 'No plugins found — scan first' : 'Desktop app required'}
+                        <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>
+                            {hasNativePlugins ? 'No plugins found — scan first' : 'Desktop app required'}
+                        </span>
                     </DawMenuDisabledRow>
                 </TooltipTrigger>
                 <TooltipContent side="left">
@@ -108,6 +113,7 @@ export const AddDeviceMenu = ({ trackId }: { trackId: string }): ReactElement =>
                     aria-haspopup="menu"
                     data-testid="add-device-button"
                     data-device-add=""
+                    onKeyDown={claimRemoveKey}
                 >
                     <Plus className="size-4" />
                 </Button>

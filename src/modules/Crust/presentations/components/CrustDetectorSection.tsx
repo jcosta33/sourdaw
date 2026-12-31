@@ -56,6 +56,7 @@ const DetectorKnobs = ({ patch, setParam, gestures }: DetectorProps): ReactEleme
                 name="Frequency"
                 value={patch.scHpfFreq}
                 valueText={`${Math.round(patch.scHpfFreq)} Hz`}
+                spokenText={`${Number(patch.scHpfFreq.toFixed(1))} Hz`}
                 min={20}
                 max={200}
                 step={1}

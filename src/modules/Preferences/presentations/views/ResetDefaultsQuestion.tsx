@@ -31,7 +31,7 @@ export const ResetDefaultsQuestion = ({ open, onClose }: ResetDefaultsQuestionPr
                 transient detection sensitivity go back to their defaults, and Sourdaw may ask about a hosted AI
                 provider again. Devices, plugin folders, AI settings and shortcuts stay as they are.
             </DialogDescription>
-            <Row justify="end" gap={3}>
+            <Row data-slot="dialog-footer" justify="end" gap={3}>
                 <Button lamp={false} onClick={onClose}>
                     Cancel
                 </Button>

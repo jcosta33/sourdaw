@@ -69,6 +69,11 @@ vi.mock('../../../useCases/proofChamber/updateChamberEngine', () => ({
 vi.mock('../../../useCases/proofChamber/hydrateChamberStateFromProject', () => ({
     hydrateChamberStateFromProject: vi.fn(),
 }));
+vi.mock('../../../useCases/proofChamber/decodeImpulseResponse', () => ({
+    decodeImpulseResponse: vi.fn(() =>
+        Promise.resolve({ data: new Float32Array(2), channels: 1, sampleRate: 48000, waveform: [0.5] })
+    ),
+}));
 
 // Replace the canvas-driven decay-EQ overlay with a button that surfaces its
 // `onChange` callback so the panel's dispatch contract can be exercised through
@@ -88,8 +93,21 @@ function algorithmChip(label: string): HTMLElement {
 
 function openSection(name: string): void {
     fireEvent.click(
-        within(screen.getByRole('navigation', { name: 'Dutch Oven sections' })).getByRole('button', { name })
+        within(screen.getByRole('navigation', { name: 'Dutch Oven settings' })).getByRole('button', { name })
     );
+}
+
+function openPresets(): HTMLElement {
+    fireEvent.click(screen.getByRole('button', { name: 'Presets' }));
+    return screen.getByRole('dialog', { name: 'Dutch Oven presets' });
+}
+
+function choosePreset(name: string): void {
+    fireEvent.click(within(openPresets()).getByRole('button', { name }));
+}
+
+function viewTab(name: 'Reverb' | 'Signal flow'): HTMLElement {
+    return within(screen.getByRole('tablist', { name: 'Dutch Oven sections' })).getByRole('tab', { name });
 }
 
 describe('ProofChamberPanel', () => {
@@ -105,15 +123,59 @@ describe('ProofChamberPanel', () => {
         vi.mocked(updateChamberEngine).mockReset();
     });
 
-    it('keeps the algorithm and all five core controls available without a detail tier', () => {
+    it('keeps the algorithm and all six core controls available without a detail tier', () => {
         render(<ProofChamberPanel deviceId="test-device" />);
 
         const algorithm = screen.getByRole('group', { name: 'Reverb algorithm' });
         expect(within(algorithm).getByRole('button', { name: 'Plate', pressed: true })).toBeVisible();
-        for (const name of ['Size', 'Decay', 'Mix', 'Pre', 'Width']) {
+        for (const name of ['Size', 'Decay', 'Mix', 'Pre', 'Width', 'E/L']) {
             expect(screen.getByRole('slider', { name })).toBeVisible();
         }
         expect(screen.queryByRole('group', { name: 'Effect control detail' })).not.toBeInTheDocument();
+    });
+
+    it('opens on the Reverb view and shows only the view its tab chooses', () => {
+        render(<ProofChamberPanel deviceId="test-device" />);
+        const algorithm = screen.getByRole('group', { name: 'Reverb algorithm' });
+        const diagram = screen.getByRole('img', { name: 'Signal flow diagram', hidden: true });
+
+        expect(viewTab('Reverb')).toHaveAttribute('aria-selected', 'true');
+        expect(screen.getByRole('tabpanel', { name: 'Reverb' })).toBeVisible();
+        expect(algorithm).toBeVisible();
+        expect(diagram).not.toBeVisible();
+
+        fireEvent.click(viewTab('Signal flow'));
+
+        const signalFlow = screen.getByRole('tabpanel', { name: 'Signal flow' });
+        expect(viewTab('Signal flow')).toHaveAttribute('aria-selected', 'true');
+        expect(viewTab('Signal flow')).toHaveAttribute('aria-controls', signalFlow.id);
+        expect(viewTab('Reverb')).toHaveAttribute('aria-selected', 'false');
+        expect(diagram).toBeVisible();
+        expect(within(signalFlow).getByRole('button', { name: 'Choose impulse response' })).toBeVisible();
+        expect(within(signalFlow).getByText('Preview only — does not affect the sound.')).toBeVisible();
+        expect(algorithm).not.toBeVisible();
+
+        fireEvent.click(viewTab('Reverb'));
+
+        expect(algorithm).toBeVisible();
+        expect(diagram).not.toBeVisible();
+    });
+
+    it('keeps a loaded impulse file while the Reverb view shows', async () => {
+        const { container } = render(<ProofChamberPanel deviceId="test-device" />);
+        fireEvent.click(viewTab('Signal flow'));
+        const input = container.querySelector('input[type="file"]');
+        if (!(input instanceof HTMLInputElement)) {
+            throw new TypeError('The impulse response file input is missing');
+        }
+
+        fireEvent.change(input, { target: { files: [new File(['ir'], 'vault.wav', { type: 'audio/wav' })] } });
+        const fileName = await screen.findByText('vault.wav');
+        fireEvent.click(viewTab('Reverb'));
+        expect(fileName).not.toBeVisible();
+        fireEvent.click(viewTab('Signal flow'));
+
+        expect(fileName).toBeVisible();
     });
 
     it('dispatches a decay-EQ band change with the contract `value` field', () => {
@@ -194,7 +256,7 @@ describe('ProofChamberPanel', () => {
     }
 
     /**
-     * The space tiles are the panel's one `executeAppActionBatch` gesture, and
+     * Loading a space is the panel's one `executeAppActionBatch` gesture, and
      * the batch resolves rather than rejecting when the project refuses the
      * write, so a call site that drops the result makes the click silently do
      * nothing on a repair-required or brief-locked project. The refusal must
@@ -213,9 +275,7 @@ describe('ProofChamberPanel', () => {
         });
         render(<ProofChamberPanel deviceId="test-device" />);
 
-        // A space row's accessible name carries its mood subtitle, which is
-        // what keeps this click off the identically labelled algorithm chip.
-        fireEvent.click(screen.getByRole('button', { name: 'Plate Bright sheet' }));
+        choosePreset('Plate');
 
         await waitFor(() => {
             expect(notifyUser).toHaveBeenCalledTimes(1);
@@ -249,7 +309,7 @@ describe('ProofChamberPanel', () => {
         });
         render(<ProofChamberPanel deviceId="test-device" />);
 
-        fireEvent.click(screen.getByRole('button', { name: 'Plate Bright sheet' }));
+        choosePreset('Plate');
 
         await waitFor(() => {
             expect(notifyUser).toHaveBeenCalledTimes(1);
@@ -268,7 +328,7 @@ describe('ProofChamberPanel', () => {
         const engine = seedChamberEngine({ ...DEFAULT_PARAMS, mix: 0.37 });
         render(<ProofChamberPanel deviceId="test-device" />);
 
-        fireEvent.click(screen.getByRole('button', { name: 'Plate Bright sheet' }));
+        choosePreset('Plate');
 
         // Wait for the awaited dispatch to settle before asserting the silence,
         // so a late notification cannot slip past the assertion.
@@ -298,7 +358,7 @@ describe('ProofChamberPanel', () => {
         });
         render(<ProofChamberPanel deviceId="test-device" />);
 
-        fireEvent.click(screen.getByRole('button', { name: 'Plate Bright sheet' }));
+        choosePreset('Plate');
 
         await waitFor(() => {
             expect(notifyUser).toHaveBeenCalledTimes(1);
@@ -334,7 +394,7 @@ describe('ProofChamberPanel', () => {
         // by the one the panel makes on mount.
         vi.mocked(hydrateChamberStateFromProject).mockClear();
 
-        fireEvent.click(screen.getByRole('button', { name: 'Plate Bright sheet' }));
+        choosePreset('Plate');
 
         await waitFor(() => {
             expect(notifyUser).toHaveBeenCalledTimes(1);
@@ -369,7 +429,7 @@ describe('ProofChamberPanel', () => {
         });
         render(<ProofChamberPanel deviceId="test-device" />);
 
-        fireEvent.click(screen.getByRole('button', { name: 'Plate Bright sheet' }));
+        choosePreset('Plate');
 
         await waitFor(() => {
             expect(notifyUser).toHaveBeenCalledTimes(1);
@@ -410,8 +470,10 @@ describe('ProofChamberPanel', () => {
         });
         render(<ProofChamberPanel deviceId="test-device" />);
 
-        fireEvent.click(screen.getByRole('button', { name: 'Plate Bright sheet' }));
-        fireEvent.click(screen.getByRole('button', { name: 'Cathedral Huge tail' }));
+        // The list stays open over a choice, so both loads come from the one opening.
+        const list = openPresets();
+        fireEvent.click(within(list).getByRole('button', { name: 'Plate' }));
+        fireEvent.click(within(list).getByRole('button', { name: 'Cathedral' }));
 
         // Two optimistic writes, then two rollbacks once both refusals settle.
         await waitFor(() => {
@@ -476,8 +538,9 @@ describe('ProofChamberPanel', () => {
         expect(choices.getByRole('button', { pressed: true })).toHaveAccessibleName('Plate');
     });
 
-    it.each(['Reverb algorithm', 'Space presets'])('draws the %s choices with no lamp, still announced', (group) => {
+    it.each(['Reverb algorithm', 'Factory presets'])('draws the %s choices with no lamp, still announced', (group) => {
         render(<ProofChamberPanel deviceId="test-device" />);
+        openPresets();
 
         const chips = within(screen.getByRole('group', { name: group })).getAllByRole('button');
         for (const chip of chips) {
@@ -489,7 +552,7 @@ describe('ProofChamberPanel', () => {
     it('keeps the lamp on the Dutch Oven section keys', () => {
         render(<ProofChamberPanel deviceId="test-device" />);
 
-        const sections = screen.getByRole('navigation', { name: 'Dutch Oven sections' });
+        const sections = screen.getByRole('navigation', { name: 'Dutch Oven settings' });
         expect(within(sections).getByRole('button', { name: 'Motion' })).toHaveClass('daw-lamp');
     });
 
@@ -565,7 +628,7 @@ describe('ProofChamberPanel', () => {
         const tail = screen.getByRole('region', { name: 'Tail view' });
         const quickRead = screen.getByRole('region', { name: 'Quick read' });
 
-        for (const name of ['Motion', 'Decay EQ', 'Routing']) {
+        for (const name of ['Motion', 'Decay EQ', 'Shimmer']) {
             openSection(name);
             expect(screen.getByRole('region', { name: `${name} controls` })).toBeVisible();
             expect(screen.getByRole('region', { name: 'Tail view' })).toBe(tail);

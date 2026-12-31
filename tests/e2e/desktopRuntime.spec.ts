@@ -151,6 +151,8 @@ test('launches a project through the window.sourdaw desktop-runtime contract', a
                 close: () => Promise.resolve(),
                 isMaximized: () => Promise.resolve(false),
                 listenMaximized: () => () => undefined,
+                isFullScreen: () => Promise.resolve(false),
+                listenFullScreen: () => () => undefined,
                 isHidden: () => Promise.resolve(false),
                 listenHidden: () => () => undefined,
             },

@@ -20,9 +20,10 @@ function config(overrides: Partial<HumanizeConfig> = {}): HumanizeConfig {
 }
 
 describe('HumanizePanel', () => {
-    it('should render', () => {
+    it('labels the amount knob and leaves the section title to its host', () => {
         render(<HumanizePanel config={config()} onChange={vi.fn()} />);
-        expect(screen.getByText(/humanization/i)).toBeTruthy();
+        expect(screen.getByText('Humanize')).toBeInTheDocument();
+        expect(screen.queryByText(/humanization/i)).not.toBeInTheDocument();
     });
 
     it('forwards the master amount through onChange', () => {

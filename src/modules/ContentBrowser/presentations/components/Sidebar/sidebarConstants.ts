@@ -50,14 +50,14 @@ export const CATEGORY_ICONS: Record<SoundPresetCategory, LucideIcon> = {
 };
 
 export const CATEGORY_COLORS: Record<SoundPresetCategory, string> = {
-    synth: 'bg-[var(--color-accent-lavender)]/20 text-[var(--color-accent-lavender)]',
-    bass: 'bg-[var(--color-state-danger)]/20 text-[var(--color-state-danger)]',
-    pad: 'bg-[var(--color-accent-cyan)]/20 text-[var(--color-accent-cyan)]',
-    lead: 'bg-[var(--color-accent-peach)]/20 text-[var(--color-accent-peach)]',
-    keys: 'bg-[var(--color-accent-cyan)]/20 text-[var(--color-accent-cyan)]',
-    drums: 'bg-[var(--color-accent-peach)]/20 text-[var(--color-accent-peach)]',
-    fx: 'bg-[var(--color-accent-lavender)]/20 text-[var(--color-accent-lavender)]',
-    vocal: 'bg-[var(--color-accent-mint)]/20 text-[var(--color-accent-mint)]',
-    guitar: 'bg-[var(--color-accent-peach)]/20 text-[var(--color-accent-peach)]',
-    strings: 'bg-[var(--color-accent-lavender)]/20 text-[var(--color-accent-lavender)]',
+    synth: 'bg-[var(--color-accent-lavender)]/(--label-tint-share) text-[var(--color-accent-lavender)]',
+    bass: 'bg-[var(--color-state-danger)]/(--label-tint-share) text-[var(--color-state-danger)]',
+    pad: 'bg-[var(--color-accent-cyan)]/(--label-tint-share) text-[var(--color-accent-cyan)]',
+    lead: 'bg-[var(--color-accent-peach)]/(--label-tint-share) text-[var(--color-accent-peach)]',
+    keys: 'bg-[var(--color-accent-cyan)]/(--label-tint-share) text-[var(--color-accent-cyan)]',
+    drums: 'bg-[var(--color-accent-peach)]/(--label-tint-share) text-[var(--color-accent-peach)]',
+    fx: 'bg-[var(--color-accent-lavender)]/(--label-tint-share) text-[var(--color-accent-lavender)]',
+    vocal: 'bg-[var(--color-accent-mint)]/(--label-tint-share) text-[var(--color-accent-mint)]',
+    guitar: 'bg-[var(--color-accent-peach)]/(--label-tint-share) text-[var(--color-accent-peach)]',
+    strings: 'bg-[var(--color-accent-lavender)]/(--label-tint-share) text-[var(--color-accent-lavender)]',
 };

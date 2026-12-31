@@ -36,6 +36,7 @@ export const CrustKnob = ({
     name,
     value,
     valueText,
+    spokenText,
     min,
     max,
     step,
@@ -50,6 +51,8 @@ export const CrustKnob = ({
     name: string;
     value: number;
     valueText: string;
+    /** Said in place of `valueText` when the printed value rounds a fine step away. */
+    spokenText?: string;
     min: number;
     max: number;
     step: number;
@@ -67,10 +70,10 @@ export const CrustKnob = ({
                 <div className={cn('contents', isDead && '[--part-color:var(--color-knob-track)]')}>
                     <DeviceKnob
                         size="panel"
-                        tone="crust"
                         name={name}
                         value={value}
                         valueText={valueText}
+                        spokenText={spokenText}
                         min={min}
                         max={max}
                         step={step}

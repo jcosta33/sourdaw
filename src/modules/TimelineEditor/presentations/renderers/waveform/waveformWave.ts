@@ -1,4 +1,4 @@
-import { envelopeGainAt } from './waveformGain';
+import { createEnvelopeGain } from './waveformGain';
 import { type WaveformLayout } from './waveformLayout';
 import { type WaveformPalette } from './waveformPalette';
 import { createPeakReader, type PeakReader, resolveSamplesPerBin } from './waveformPeaks';
@@ -120,12 +120,13 @@ export function drawWave({ ctx, frame, layout, palette, scene }: DrawWaveInput):
     fillOutline(ctx, inside, layout, palette.dimInside);
 
     const heard = buildColumns({ frame, audio, peakAt, sourceSecondsAt: timeline.heardSourceSecondsAt });
+    const envelopeGainAt = createEnvelopeGain(envelope);
     const shaped = heard.map((column): Column => {
         if (!column) {
             return null;
         }
         const beat = beatAtX(frame, column.x);
-        const gain = timeline.heardFadeGainAt(beat) * envelopeGainAt(envelope, beat - clip.startBeat);
+        const gain = timeline.heardFadeGainAt(beat) * envelopeGainAt(beat - clip.startBeat);
         return { x: column.x, level: column.level * gain };
     });
     fillOutline(ctx, shaped, layout, palette.wave);

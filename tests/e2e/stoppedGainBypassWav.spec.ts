@@ -168,7 +168,7 @@ async function prepareGain(page: Page): Promise<string> {
     await inspector.getByTestId(`device-card-${deviceId}`).click();
     const gain = inspector.getByRole('slider', { name: 'Gain', exact: true });
     await gain.dblclick();
-    await gain.getByRole('textbox').fill('50');
+    await gain.getByRole('textbox').fill(String(GAIN_DB));
     await gain.getByRole('textbox').press('Enter');
     await expect(gain).toHaveAttribute('aria-valuenow', '50');
     await expect.poll(async () => (await readFixture(page)).tracks[0]?.devices[0]?.gain).toBe(GAIN_DB);
@@ -199,7 +199,7 @@ async function exportWav(page: Page, path: string): Promise<ReturnType<typeof re
         const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
         await expect(dialog).toBeVisible();
         await expect(dialog.getByTestId('export-format-wav')).toBeChecked();
-        await expect(dialog.getByRole('checkbox', { name: 'MP3 Lossy crust', exact: true })).not.toBeChecked();
+        await expect(dialog.getByRole('checkbox', { name: 'MP3', exact: true })).not.toBeChecked();
         await expect(dialog.getByRole('checkbox', { name: /FLAC/i })).not.toBeChecked();
         await expect(dialog.getByRole('checkbox', { name: /Ogg Vorbis/i })).not.toBeChecked();
         await expect(dialog.getByRole('checkbox', { name: /Opus/i })).not.toBeChecked();

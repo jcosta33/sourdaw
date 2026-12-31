@@ -7,7 +7,7 @@ import { TempoBpmReadout } from './TempoBpmReadout';
 import { TimeSignatureReadout } from './TimeSignatureReadout';
 
 /** The BPM and time-signature columns of the transport readouts, each opening its own popover. */
-export const TempoEditor = (): ReactElement => {
+export const TempoEditor = ({ popoverSideOffset }: { popoverSideOffset?: number }): ReactElement => {
     const time = useTempoEditorState();
 
     return (
@@ -28,8 +28,8 @@ export const TempoEditor = (): ReactElement => {
             <span className="sr-only" aria-live="polite" role="status">
                 {describeTempoField(time.tempoField).status}
             </span>
-            <TempoBpmReadout time={time} />
-            <TimeSignatureReadout time={time} />
+            <TempoBpmReadout time={time} popoverSideOffset={popoverSideOffset} />
+            <TimeSignatureReadout time={time} popoverSideOffset={popoverSideOffset} />
         </div>
     );
 };

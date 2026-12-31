@@ -103,6 +103,20 @@
     --timeline-flag-pole-share: 0%;
     --color-timeline-flag-pole-ground: var(--color-timeline-ruler-bar);
     --shadow-timeline-header: 0 3px 6px rgba(0, 0, 0, 0.6);
+    /* Automation lanes: the ground, its grid, the chosen point, the label lifted over the graph, and
+       how strongly a curve's fill takes its line colour. */
+    --color-automation-lane: #0d0c0b;
+    --color-automation-grid: rgba(255, 240, 218, 0.05);
+    --color-automation-grid-strong: rgba(255, 240, 218, 0.1);
+    --color-automation-zero: rgba(255, 240, 218, 0.13);
+    --color-automation-point-chosen: #ffeed6;
+    --color-automation-label: #1a1817;
+    --color-automation-label-edge: #000000;
+    --color-automation-value: #c4bfb9;
+    --automation-fill-alpha: 0.15;
+    --automation-line-min-lightness: 0.53;
+    --automation-line-max-lightness: 1;
+    --shadow-automation-label: 0 2px 4px -1px rgb(0 0 0 / 0.4);
     /* The master display in the corner over the track list: the fill while the master is selected, its
        bars then from top to low, and the single colour and share they rest in otherwise. */
     --color-master-corner-wash: color-mix(in oklab, #cf9a5a 13%, #121110);
@@ -177,13 +191,34 @@
     --color-device-levain: #e58a7f;
     --color-device-crumbs: #cfb568;
     --color-device-grand-boule: #cfc4b6;
-    --color-device-dutch-oven: #cfb568;
+    --color-device-dutch-oven: #bd9478;
     --color-device-grinder: #eda654;
     --color-device-bacteria: #88c4ab;
     --color-device-crust: #cf9c9c;
     --color-device-proof: #8ac2ce;
     --color-device-yeast: #e09aa6;
     --color-device-scoring: #a9b8ec;
+
+    /* The colours the parts of a device panel are told apart by: a stage, a band, a source. */
+    --color-part-yellow-green: #a9b073;
+    --color-part-mint: #7cc497;
+    --color-part-cyan: #6bb3b4;
+    --color-part-steel: #86a3bf;
+    --color-part-lavender: #b3a3cb;
+    --color-part-peach: #d1a87f;
+    --color-part-pink: #cb93a8;
+    --color-part-coral: #e58a7f;
+    --color-part-indigo: #9094cc;
+    --color-part-sage: #9dbb9d;
+    --color-part-amber: #cda75a;
+    --color-part-rose: #cf7f88;
+    --color-part-orange: #dc9558;
+    --color-part-red: #eb7e63;
+    --color-part-ivory: #f3dfca;
+
+    /* A part's quiet tone in Levain's picture, such as an unlit seat, is its colour at this share over the
+       screen. */
+    --levain-rest-mix: 68%;
 
     /* Browser device cards: floor and how far the device colour tints it. */
     --color-card-floor: #070606;
@@ -192,14 +227,22 @@
     --card-tint-hover: 34%;
     /* A kind word's share of its device colour, the rest being black: all of it in dark. */
     --card-kind-share: 100%;
+    /* The fill under a label written in the fill's own colour, at rest and pointed at. */
+    --label-tint-share: 20%;
+    --label-tint-hover-share: 25%;
+    /* Fainter on a card whose ground is already tinted with the label's colour. */
+    --card-label-tint-share: 4%;
 
     /* == Layer 5: Borders, Text and Seams == */
     --color-border-hairline: rgba(255, 238, 214, 0.035);
     --color-border-soft: rgba(255, 238, 214, 0.055);
     --color-border-focus: #4a7f80;
     --color-border-active: rgba(255, 238, 214, 0.25);
+    /* The line round what the welcome tour lights. It stands against the dim as well as the lit control. */
+    --color-tour-ring: var(--color-border-focus);
 
     --color-text-primary: #f0ece7;
+    --color-text-name: var(--color-text-secondary);
     --color-text-secondary: #c4bfb9;
     --color-text-tertiary: #a39e98;
     --color-text-disabled: #5f5a55;
@@ -239,11 +282,24 @@
     /* A device's screen: its near-black bed is told from the sheet by a dark line all round the recess. */
     --shadow-screen: inset 0 0 0 1px var(--color-shadow-edge), var(--shadow-recess);
 
+    /* A window lifted off the sheet (the tour's card, the alpha notice). */
+    --color-lift-top: #1d1b1a;
+    --color-lift-bottom: #171615;
+    --shadow-lifted: 0 0 0 1px #000000, 0 12px 32px rgb(0 0 0 / 0.8), inset 0 0 0 1px rgb(255 238 214 / 0.055);
+
+    /* A template picture: the ground it is drawn on, what its colour is mixed with, its beat lines and the
+     * recess it sits in. */
+    --color-picture-ground: #040303;
+    --color-picture-mix: #fff0d6;
+    --color-picture-beat: rgb(255 240 218 / 0.09);
+    --picture-tint: 13%;
+    --shadow-picture: var(--shadow-recess);
+
     /* For picking one of several (tools, tabs, segments): the label of the chosen one and of the others. */
     --color-choice: #f0ece7;
     --color-choice-idle: #88837d;
-    /* The label and icons of a key, choice or row that can't be used. Never a value. */
-    --color-label-unavailable: #88837d;
+    /* The label and icons of a key, choice or row that can't be used. */
+    --color-label-unavailable: #6f6963;
     /* The flat line round an empty checkbox or radio, so it can be found; only those two use it. */
     --color-choice-edge: #76716c;
     /* The ring of the chosen colour swatch: in each theme the faintest that keeps 3:1 on a menu. */
@@ -261,19 +317,13 @@
     /* The transport's Record circle: dull at rest and lit (`--color-lamp-record`) while recording. */
     --color-record-rest: #9c4335;
     --color-record-outline: #d98270;
-    --color-lamp-mute: #f2a8a3;
-    --color-lamp-solo: #ebdf66;
     --color-lamp-play: #7cc497;
     /* The letter of a mute or solo key that is on. */
     --color-letter-mute: #f2a8a3;
     --color-letter-solo: #ebdf66;
-    /* A lit lamp drawn as the line at a key's foot: each lamp colour, and a tone's lightness. */
-    --color-lamp-line: #f0b36a;
-    --color-lamp-line-record: #ff5b45;
-    --color-lamp-line-mute: #f2a8a3;
-    --color-lamp-line-solo: #ebdf66;
-    --color-lamp-line-play: #7cc497;
-    --lamp-line-lightness: l;
+    /* The icon of a small key that is on: the lamp's colour, and a tone's lightness. */
+    --color-lamp-icon: #f0b36a;
+    --lamp-icon-lightness: l;
     /* What a lit lamp sits in, in light: a dark socket and its lip. */
     --color-lamp-seat: transparent;
     --color-lamp-seat-lip: transparent;
@@ -308,8 +358,6 @@
     --color-piano-roll-note-pointed: rgba(255, 255, 255, 0.3);
     --piano-roll-note-edge-share: 80%;
     --piano-roll-ghost-share: 42%;
-    /* Row and snap lines. */
-    --piano-roll-fine-line-width: 1px;
     /* Frames, lasso, the edge of a dragged note and of the silent span. */
     --color-piano-roll-ink: #f0ece7;
     --color-piano-roll-silent: #000000;
@@ -320,6 +368,11 @@
     --color-piano-roll-gap: #000000;
     /* How much of its colour the recorded wave keeps over its row. */
     --waveform-rest-share: 30%;
+    /* How much of its colour a pitch note's quiet line keeps over what it lies on. */
+    --knead-soft-share: 58%;
+    --knead-note-edge-share: 82%;
+    /* The voice's line where it crosses a filled pitch note. */
+    --color-knead-curve-on-fill: #0b0908;
 
     /* Control rail: the edge that identifies Crust's meters and the nodes of Fermenter's signal view (WCAG 1.4.11).
        controlRailContrast.spec.ts holds it at 3:1 on the base, default, raised, overlay and dialog surfaces and on the floating-surface composite. */
@@ -388,6 +441,12 @@
     --color-fader-slot: #040303;
     --color-fader-mark: #8f8373;
     --color-fader-tick: rgba(255, 238, 214, 0.2);
+    /* The line at the level automation holds: the tertiary text tone, darker in light to read on the slot. */
+    --color-fader-driven: var(--color-text-tertiary);
+    /* The automation sign beside a mixer strip's number: the faintest that keeps 3:1 on the strip at rest, and
+       the faintest that keeps it on the wash of a selected strip in any track colour. */
+    --color-automation-sign: var(--color-swatch-ring);
+    --color-automation-sign-selected: #807a74;
     --color-fader-cap-line: #6bb3b4;
     --color-fader-cap-side: rgba(0, 0, 0, 0.65);
     --color-fader-cap-crown: #5c3721;
@@ -398,6 +457,15 @@
     --color-fader-cap-chamfer: #6b4128;
     --color-fader-cap-heel: #442717;
     --color-fader-cap-foot: #341d10;
+    /* The same cap lying down, shaded from side to side, with a lit upper edge and a dark lower one. */
+    --color-fader-cap-lying-edge-light: rgba(255, 214, 180, 0.22);
+    --color-fader-cap-lying-edge-shade: rgba(0, 0, 0, 0.5);
+    --color-fader-cap-lying-start: #3f2415;
+    --color-fader-cap-lying-bevel: #7a4a2e;
+    --color-fader-cap-lying-shoulder: #5e3822;
+    --color-fader-cap-lying-mid: #754730;
+    --color-fader-cap-lying-chamfer: #6b4128;
+    --color-fader-cap-lying-foot: #341d10;
     --shadow-fader-slot: var(--shadow-recess);
     --shadow-fader-cap: 0 2px 2px -1px #000000;
     /* The floor of the recess a switch's cap slides in. */
@@ -501,8 +569,23 @@
 
     /* == Layer 8: Base Layout Spacing == */
     --spacing-track-height: 4rem;
-    --spacing-transport-height: 72px;
+    --spacing-transport-height: 102px;
     --spacing-dock-tab-row: 34px;
     --spacing-sidebar-width: 280px;
     --spacing-inspector-width: 240px;
+
+    /* == Layer 8b: Routing bus bars == */
+    --color-routing-floor: #0b0a09;
+    --color-routing-rail: #0f0e0d;
+    --color-routing-bar-line: rgba(255, 240, 218, 0.17);
+    --color-routing-gap: #000000;
+    --color-routing-master-top: #b07a55;
+    --color-routing-master-mid: #8f5c3c;
+    --color-routing-master-bottom: #74482e;
+    --color-routing-pointed: #ffeed6;
+    /* How much of the track colour fills the selected track's column. */
+    --routing-selected-weight: 24%;
+    /* The lightness a track's line is held within, so that any colour reads on the floor. */
+    --routing-line-min-lightness: 0.52;
+    --routing-line-max-lightness: 1;
 }

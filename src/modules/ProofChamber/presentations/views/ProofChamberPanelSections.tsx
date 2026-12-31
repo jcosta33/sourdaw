@@ -1,6 +1,8 @@
 import { type ReactElement } from 'react';
 
-import { Row } from '#/components/layout';
+import { DawKeySlot } from '#/components/daw/DawKeySlot';
+import { Row, Stack } from '#/components/layout';
+import { Button } from '#/components/ui/button';
 import { logger } from '#/infra/logger/appLogger';
 import { MAX_AUDIBLE_FREQ_HZ } from '#/utils/audioSpectrum';
 
@@ -14,7 +16,6 @@ import {
     ALGORITHMS,
     CHAMBER_SECTIONS,
     SATURATION_CURVES,
-    SPACES,
     VINTAGE_MODES,
     formatDecayReadout,
     formatValue,
@@ -24,42 +25,69 @@ import { type ProofChamberPanelModel } from './useProofChamberPanel';
 
 type SectionProps = { panel: ProofChamberPanelModel };
 
-export const ProofChamberAlgorithmSection = ({ panel }: SectionProps): ReactElement => (
-    <div className="grid min-w-0 gap-2 @[48rem]:grid-cols-2">
-        <SectionCard title="Algorithm">
-            <Row role="group" aria-label="Reverb algorithm" wrap gap={1}>
-                {ALGORITHMS.map((algorithm) => (
-                    <ChamberChip
-                        key={algorithm.id}
-                        size="xs"
-                        choice
-                        active={panel.params.algorithm === algorithm.id}
-                        onClick={() => panel.selectAlgorithm(algorithm.id)}
-                    >
-                        {algorithm.label}
-                    </ChamberChip>
-                ))}
-            </Row>
-        </SectionCard>
-
-        <SectionCard title="Load space preset">
-            <Row role="group" aria-label="Space presets" wrap gap={1}>
-                {SPACES.map((space) => (
-                    <ChamberChip
-                        key={space.id}
-                        size="xs"
-                        title={space.mood}
-                        aria-label={`${space.label} ${space.mood}`}
-                        choice
-                        active={panel.params.space === space.id}
-                        onClick={() => panel.selectSpace(space.id)}
-                    >
-                        {space.label}
-                    </ChamberChip>
-                ))}
-            </Row>
-        </SectionCard>
+export const ProofChamberAlgorithmKeys = ({ panel }: SectionProps): ReactElement => (
+    <div className="w-96 max-w-full">
+        <DawKeySlot size="panel" columns={{ most: 5, minWidth: 64 }} role="group" aria-label="Reverb algorithm">
+            {ALGORITHMS.map((algorithm) => (
+                <Button
+                    key={algorithm.id}
+                    type="button"
+                    variant="segment"
+                    size="panel-segment"
+                    aria-pressed={panel.params.algorithm === algorithm.id}
+                    onClick={() => panel.selectAlgorithm(algorithm.id)}
+                >
+                    {algorithm.label}
+                </Button>
+            ))}
+        </DawKeySlot>
     </div>
+);
+
+const ProofChamberSpatialKnobs = ({ panel }: SectionProps): ReactElement => (
+    <>
+        <KnobCell
+            compact
+            label="Pre"
+            gate={panel.gateFor('predelay', 'Pre')}
+            value={panel.params.predelay}
+            onChange={(value) => panel.setParam('predelay', value)}
+            min={0}
+            max={500}
+            step={1}
+            defaultValue={15}
+            size="md"
+            readout={formatValue(panel.params.predelay, 'ms')}
+            readoutClassName="text-[var(--color-accent-peach)]"
+        />
+        <KnobCell
+            compact
+            label="Width"
+            gate={panel.gateFor('width', 'Width')}
+            value={panel.params.width}
+            onChange={(value) => panel.setParam('width', value)}
+            min={0}
+            max={2}
+            step={0.01}
+            defaultValue={1}
+            size="md"
+            readout={formatValue(panel.params.width / 2, '%')}
+            readoutClassName="text-[var(--color-accent-lavender)]"
+        />
+        <KnobCell
+            compact
+            label="E/L"
+            gate={panel.gateFor('earlyLateBalance', 'E/L')}
+            value={panel.params.earlyLateBalance}
+            onChange={(value) => panel.setParam('earlyLateBalance', value)}
+            min={0}
+            max={1}
+            step={0.01}
+            defaultValue={0.4}
+            size="md"
+            readout={formatValue(panel.params.earlyLateBalance, '%')}
+        />
+    </>
 );
 
 export const ProofChamberCoreSection = ({ panel }: SectionProps): ReactElement => (
@@ -107,40 +135,13 @@ export const ProofChamberCoreSection = ({ panel }: SectionProps): ReactElement =
                 readout={formatValue(panel.params.mix, '%')}
                 readoutClassName="text-[var(--color-accent-amber)]"
             />
-            <KnobCell
-                compact
-                label="Pre"
-                gate={panel.gateFor('predelay', 'Pre')}
-                value={panel.params.predelay}
-                onChange={(value) => panel.setParam('predelay', value)}
-                min={0}
-                max={500}
-                step={1}
-                defaultValue={15}
-                size="md"
-                readout={formatValue(panel.params.predelay, 'ms')}
-                readoutClassName="text-[var(--color-accent-peach)]"
-            />
-            <KnobCell
-                compact
-                label="Width"
-                gate={panel.gateFor('width', 'Width')}
-                value={panel.params.width}
-                onChange={(value) => panel.setParam('width', value)}
-                min={0}
-                max={2}
-                step={0.01}
-                defaultValue={1}
-                size="md"
-                readout={formatValue(panel.params.width / 2, '%')}
-                readoutClassName="text-[var(--color-accent-lavender)]"
-            />
+            <ProofChamberSpatialKnobs panel={panel} />
         </div>
     </SectionCard>
 );
 
 export const ProofChamberSectionsNav = ({ panel }: SectionProps): ReactElement => (
-    <Row as="nav" aria-label="Dutch Oven sections" wrap gap={1}>
+    <Row as="nav" aria-label="Dutch Oven settings" wrap gap={1}>
         {CHAMBER_SECTIONS.map((name) => (
             <ChamberChip
                 key={name}
@@ -322,36 +323,20 @@ export const ProofChamberShimmerSection = ({ panel }: SectionProps): ReactElemen
     );
 };
 
-export const ProofChamberRoutingSection = ({ panel }: SectionProps): ReactElement => (
-    <div hidden={!panel.routingVisible}>
-        <SectionCard title="Routing">
-            <div className="grid grid-cols-[repeat(auto-fit,minmax(68px,1fr))] gap-1.5">
-                <KnobCell
-                    label="E/L"
-                    gate={panel.gateFor('earlyLateBalance', 'E/L')}
-                    value={panel.params.earlyLateBalance}
-                    onChange={(value) => panel.setParam('earlyLateBalance', value)}
-                    min={0}
-                    max={1}
-                    step={0.01}
-                    defaultValue={0.4}
-                    size="md"
-                    readout={formatValue(panel.params.earlyLateBalance, '%')}
-                />
-            </div>
-            <SignalFlowDiagram
-                algorithm={panel.params.algorithm}
-                shimmerEnabled={panel.params.shimmer}
-                freezeEnabled={panel.params.freeze}
-            />
-            <IrBrowser
-                onFileDrop={decodeImpulseResponse}
-                onIrLoaded={(data, channels) => {
-                    logger.info(`[ProofChamber] IR loaded: ${data.length} samples, ${channels}ch`);
-                }}
-            />
-        </SectionCard>
-    </div>
+export const ProofChamberSignalFlow = ({ panel }: SectionProps): ReactElement => (
+    <Stack gap={3} className="min-w-0">
+        <SignalFlowDiagram
+            algorithm={panel.params.algorithm}
+            shimmerEnabled={panel.params.shimmer}
+            freezeEnabled={panel.params.freeze}
+        />
+        <IrBrowser
+            onFileDrop={decodeImpulseResponse}
+            onIrLoaded={(data, channels) => {
+                logger.info(`[ProofChamber] IR loaded: ${data.length} samples, ${channels}ch`);
+            }}
+        />
+    </Stack>
 );
 
 export const ProofChamberMotionSection = ({ panel }: SectionProps): ReactElement | null => {
