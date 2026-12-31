@@ -54,7 +54,7 @@ export const ChannelStripName = ({
                     defaultValue={name}
                     size="micro"
                     align="center"
-                    className="w-full px-1 text-[11px]"
+                    className="w-full px-1 text-[10px]"
                     onBlur={(event) => commitRename(event.currentTarget.value)}
                     onKeyDown={(event) => {
                         if (event.nativeEvent.isComposing) {
@@ -70,7 +70,7 @@ export const ChannelStripName = ({
                 />
             ) : (
                 <span
-                    className="-mb-0.5 line-clamp-2 w-full cursor-text break-words pb-0.5 text-center text-[11px] leading-3 text-text-primary"
+                    className="-mb-0.5 line-clamp-2 w-full cursor-text break-words pb-0.5 text-center text-[10px] leading-3"
                     onDoubleClick={() => setIsRenaming(true)}
                     title={title}
                 >
