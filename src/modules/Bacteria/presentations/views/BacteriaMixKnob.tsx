@@ -4,7 +4,7 @@ import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Stack } from '#/components/layout';
 
 import { DEFAULT_PATCH } from '../../models/BacteriaPatch';
-import { createBacteriaMixControl } from '../../useCases/bacteriaParamBridge/createBacteriaMixControl';
+import { createBacteriaParameterControl } from '../../useCases/bacteriaParamBridge/createBacteriaParameterControl';
 
 function formatMixPercent(value: number): string {
     return `${Math.round(value * 100)}%`;
@@ -18,7 +18,13 @@ export function BacteriaMixKnob({
     committedValue: number;
 }): ReactElement {
     const [preview, setPreview] = useState<number>();
-    const [control] = useState(() => createBacteriaMixControl(deviceId, setPreview));
+    const [control] = useState(() =>
+        createBacteriaParameterControl(
+            deviceId,
+            { id: 'mix', defaultValue: DEFAULT_PATCH.mix, name: 'Mix' },
+            setPreview
+        )
+    );
     useLayoutEffect(() => control.connect(), [control]);
     const value = preview ?? committedValue;
     const percentText = formatMixPercent(value);
