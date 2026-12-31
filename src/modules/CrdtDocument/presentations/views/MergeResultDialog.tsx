@@ -50,7 +50,7 @@ export const MergeResultDialog = ({ result, onClose }: MergeResultDialogProps): 
                             <p className="text-sm leading-relaxed text-muted-foreground">
                                 {result.error ?? 'An unknown error occurred during merge.'}
                             </p>
-                            <Row align="stretch" justify="end">
+                            <Row data-slot="dialog-footer" align="stretch" justify="end">
                                 <Button variant="default" size="sm" onClick={onClose}>
                                     Close
                                 </Button>
@@ -108,7 +108,7 @@ export const MergeResultDialog = ({ result, onClose }: MergeResultDialogProps): 
                                 </p>
                             ) : null}
                         </Stack>
-                        <Row align="stretch" justify="end">
+                        <Row data-slot="dialog-footer" align="stretch" justify="end">
                             <Button size="sm" onClick={onClose}>
                                 Done
                             </Button>
