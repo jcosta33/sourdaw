@@ -164,7 +164,7 @@ const meantDrag = (context: GripDragContext, drag: GripDrag, clip: Clip, travel:
 const drawsTheSame = (shown: GripDrag, next: GripDrag): boolean =>
     shown.moved && shown.kind === next.kind && shown.value === next.value && shown.tipSide === next.tipSide;
 
-const handlePointerMove =(context: GripDragContext, event: PointerEvent<HTMLElement>): void => {
+const handlePointerMove = (context: GripDragContext, event: PointerEvent<HTMLElement>): void => {
     const pressed = context.dragRef.current;
     const { clip } = context;
     if (!pressed || pressed.pointerId !== event.pointerId || !isLive(pressed, clip)) {
