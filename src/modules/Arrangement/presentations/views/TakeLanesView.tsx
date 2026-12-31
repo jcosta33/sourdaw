@@ -51,7 +51,7 @@ const CompRegionOverlay = ({
         <Row
             justify="between"
             gap={1}
-            className="absolute top-0 bottom-0 rounded-sm border border-[var(--color-accent-cyan)]/70 bg-[var(--color-accent-cyan)]/15 px-1.5 text-[9px] font-semibold text-[var(--color-cyan-on-shade)]"
+            className="absolute top-0 bottom-0 rounded-sm border border-[var(--color-cyan-on-shade)]/70 bg-[var(--color-accent-cyan)]/15 px-1.5 text-[9px] font-semibold text-[var(--color-cyan-on-shade)]"
             style={{ left, width: Math.max(8, width) }}
             title={`Comp: ${take.name} (${region.startBeat.toFixed(2)}–${region.endBeat.toFixed(2)})`}
         >
