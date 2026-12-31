@@ -70,6 +70,17 @@ function refusesEdits(look: SliderLook, element: Element | null): boolean {
     return look === 'bar' && element?.hasAttribute('data-disabled') === true;
 }
 
+function focusThumb(thumb: HTMLSpanElement | null): void {
+    if (thumb === null) {
+        return;
+    }
+    // A slider disabled under an open box leaves its thumb with no tabindex, which focus() passes over.
+    if (!thumb.hasAttribute('tabindex')) {
+        thumb.tabIndex = -1;
+    }
+    thumb.focus();
+}
+
 /**
  * Whether a press resets a bar: a Cmd or Ctrl press anywhere across it, taken before it can set the level under
  * the pointer. One inside the typed-value box belongs to the text there.
@@ -300,6 +311,7 @@ function SliderThumbNode({
                     place={{ bar: look === 'bar', value: controlledValue ?? opening.value, min, max }}
                     onAccept={acceptTyped}
                     onClose={() => setOpening(null)}
+                    focusControl={() => focusThumb(thumbRef.current)}
                 />
             )}
         </SliderPrimitive.Thumb>

@@ -1,6 +1,6 @@
 import { type ComponentProps, useState } from 'react';
 
-import { fireEvent, render, screen, type RenderResult } from '@testing-library/react';
+import { act, fireEvent, render, screen, type RenderResult } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { utilityBody } from '#/styles/testing/controlSurfaces';
@@ -512,6 +512,69 @@ describe('Slider', () => {
 
         expect(moved).not.toHaveBeenCalled();
         expect(released).not.toHaveBeenCalled();
+    });
+
+    describe('focus around the typed-value box', () => {
+        const openBox = (): HTMLElement => {
+            fireEvent.doubleClick(screen.getByRole('slider', { name: 'Send' }));
+            return screen.getByRole('textbox');
+        };
+
+        it.each([
+            { closing: 'Enter on a number', key: 'Enter', text: '75' },
+            { closing: 'Enter on text that is not a number', key: 'Enter', text: 'loud' },
+            { closing: 'Escape', key: 'Escape', text: '75' },
+        ])('leaves focus on the thumb after $closing', ({ key, text }) => {
+            render(<Slider defaultValue={[20]} onValueChange={vi.fn()} aria-label="Send" />);
+            const box = openBox();
+            expect(box).toHaveFocus();
+            fireEvent.change(box, { target: { value: text } });
+
+            fireEvent.keyDown(box, { key });
+
+            expect(screen.queryByRole('textbox')).toBeNull();
+            expect(screen.getByRole('slider', { name: 'Send' })).toHaveFocus();
+        });
+
+        it('leaves focus on the thumb when a bar disabled under its open box refuses the value', () => {
+            const onValueChange = vi.fn();
+            const view = render(<Slider look="bar" value={[20]} onValueChange={onValueChange} aria-label="Send" />);
+            const box = openBox();
+            view.rerender(<Slider look="bar" disabled value={[20]} onValueChange={onValueChange} aria-label="Send" />);
+            fireEvent.change(box, { target: { value: '75' } });
+
+            fireEvent.keyDown(box, { key: 'Enter' });
+
+            expect(onValueChange).not.toHaveBeenCalled();
+            expect(screen.getByRole('slider', { name: 'Send' })).toHaveFocus();
+        });
+
+        it('leaves focus on the control that took it from the box', () => {
+            render(
+                <>
+                    <Slider defaultValue={[20]} aria-label="Send" />
+                    <button type="button">Elsewhere</button>
+                </>
+            );
+            openBox();
+            const elsewhere = screen.getByRole('button', { name: 'Elsewhere' });
+
+            act(() => elsewhere.focus());
+
+            expect(screen.queryByRole('textbox')).toBeNull();
+            expect(elsewhere).toHaveFocus();
+        });
+
+        it('keeps the box open and focused when only the window loses focus', () => {
+            render(<Slider defaultValue={[20]} aria-label="Send" />);
+            const box = openBox();
+
+            // A window blur blurs the box while it stays the document's active element.
+            fireEvent.blur(box);
+
+            expect(screen.queryByRole('textbox')).toBe(box);
+            expect(box).toHaveFocus();
+        });
     });
 
     describe('gesture completion', () => {

@@ -29,16 +29,24 @@ function SliderValueEntry({
     place,
     onAccept,
     onClose,
+    focusControl,
 }: {
     /** What the box opens on. A new object starts the text over in a box that is still open. */
     opening: { text: string };
     place: SliderEntryPlace;
     onAccept: (value: number) => void;
     onClose: () => void;
+    focusControl: () => void;
 }) {
     const [typed, setTyped] = useState({ opening, text: opening.text });
     const text = typed.opening === opening ? typed.text : opening.text;
     const editBox = editBoxPlacement(place);
+
+    // A key closes the box while it holds focus, and unmounting it then would drop focus to the page.
+    const closeByKey = (): void => {
+        focusControl();
+        onClose();
+    };
 
     return (
         <input
@@ -56,7 +64,12 @@ function SliderValueEntry({
             // A touch stays with the input it began on, so its drag and release would reach the slider.
             onPointerMove={(pointerEvent) => pointerEvent.stopPropagation()}
             onPointerUp={(pointerEvent) => pointerEvent.stopPropagation()}
-            onBlur={onClose}
+            onBlur={(focusEvent) => {
+                // Still the active element: the window lost focus, not the box, so it stays open.
+                if (document.activeElement !== focusEvent.currentTarget) {
+                    onClose();
+                }
+            }}
             onKeyDown={(keyEvent) => {
                 if (keyEvent.nativeEvent.isComposing) {
                     return;
@@ -66,10 +79,10 @@ function SliderValueEntry({
                     if (!isNaN(num)) {
                         onAccept(num);
                     }
-                    onClose();
+                    closeByKey();
                 }
                 if (keyEvent.key === 'Escape') {
-                    onClose();
+                    closeByKey();
                 }
                 keyEvent.stopPropagation();
             }}
