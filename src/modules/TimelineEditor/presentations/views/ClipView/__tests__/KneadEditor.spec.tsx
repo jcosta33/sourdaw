@@ -863,10 +863,17 @@ describe('KneadEditor', () => {
                 const canvas = getCanvas();
 
                 fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 90, clientY: 152 });
-                const wasLeftToScroll = fireEvent.keyDown(canvas, { key: 'ArrowDown' });
+                const pointed = getReadout().textContent;
+                const wasLeftToScroll = [
+                    fireEvent.keyDown(canvas, { key: 'ArrowDown' }),
+                    fireEvent.keyDown(canvas, { key: 'ArrowUp' }),
+                    fireEvent.keyDown(canvas, { key: 'ArrowDown', shiftKey: true }),
+                    fireEvent.keyDown(canvas, { key: 'ArrowUp', metaKey: true }),
+                ];
                 fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 90, clientY: 152 });
 
-                expect(wasLeftToScroll).toBe(false);
+                expect(wasLeftToScroll).toEqual([false, false, false, false]);
+                expect(getReadout().textContent).toBe(pointed);
                 expect(getScroller().scrollLeft).toBe(0);
                 expect(updateClipKneadState).not.toHaveBeenCalled();
             });
@@ -879,8 +886,8 @@ describe('KneadEditor', () => {
 
                     fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 90, clientY: 152 });
                     fireEvent.pointerDown(canvas, { pointerId: 2, clientX: 32, clientY: 152 });
-                    fireEvent.pointerMove(canvas, { pointerId: 2, clientX: 62, clientY: 152 });
-                    fireEvent[release](canvas, { pointerId: 2, clientX: 62, clientY: 152 });
+                    fireEvent.pointerMove(canvas, { pointerId: 2, clientX: 62, clientY: 128 });
+                    fireEvent[release](canvas, { pointerId: 2, clientX: 62, clientY: 128 });
                     expect(updateClipKneadState).not.toHaveBeenCalled();
 
                     fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 90, clientY: 140 });
@@ -917,15 +924,52 @@ describe('KneadEditor', () => {
                 expect(updateClipKneadState).toHaveBeenCalledTimes(1);
             });
 
+            it('ends a drag when the editor turns to another clip, though it turns back before a move', () => {
+                installAnalyzedState(makeClipState([makeBlob()]), ['clip-1', 'clip-2']);
+                const { rerender } = render(<KneadEditor {...defaultProps} />);
+                const canvas = getCanvas();
+
+                fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 90, clientY: 152 });
+                rerender(<KneadEditor trackId="track-1" clipId="clip-2" />);
+                rerender(<KneadEditor {...defaultProps} />);
+                fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 90, clientY: 140 });
+
+                expect(updateClipKneadState).not.toHaveBeenCalled();
+            });
+
+            it('ends a drag whose note goes, though it comes back before a move', () => {
+                const { rerender } = render(<KneadEditor {...defaultProps} />);
+                const canvas = getCanvas();
+
+                fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 90, clientY: 152 });
+                installAnalyzedState(makeClipState([makeBlob({ id: 'blob-2' })]));
+                rerender(<KneadEditor {...defaultProps} />);
+                installAnalyzedState(makeClipState([makeBlob()]));
+                rerender(<KneadEditor {...defaultProps} />);
+                fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 90, clientY: 140 });
+
+                expect(updateClipKneadState).not.toHaveBeenCalled();
+            });
+
             it('ends a drag when the window loses focus', () => {
+                installAnalyzedState(
+                    makeClipState([makeBlob(), makeBlob({ id: 'blob-2', startTime: 4, endTime: 4.4 })])
+                );
                 render(<KneadEditor {...defaultProps} />);
                 const canvas = getCanvas();
 
                 fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 90, clientY: 152 });
                 fireEvent.blur(window);
                 fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 90, clientY: 140 });
-
                 expect(updateClipKneadState).not.toHaveBeenCalled();
+
+                // With no note held, the arrow keys walk the notes again and a new press takes one.
+                fireEvent.keyDown(canvas, { key: 'ArrowDown' });
+                expect(getScroller().scrollLeft).toBe(1192);
+                scrollTo(0);
+                fireEvent.pointerDown(canvas, { pointerId: 2, clientX: 90, clientY: 152 });
+                fireEvent.pointerMove(canvas, { pointerId: 2, clientX: 90, clientY: 140 });
+                expect(updateClipKneadState).toHaveBeenCalledTimes(1);
             });
 
             it('counts a scroll during a drag as part of the drag', () => {
@@ -1093,11 +1137,47 @@ describe('KneadEditor', () => {
                 installAnalyzedState(makeClipState([makeBlob({ startTime: 4, endTime: 4.4 })]));
                 render(<KneadEditor {...defaultProps} />);
                 const canvas = getCanvas();
-                vi.spyOn(canvas, 'matches').mockReturnValue(isFocusVisible);
+                const matchesSpy = vi.spyOn(canvas, 'matches').mockReturnValue(isFocusVisible);
 
                 fireEvent.focus(canvas);
 
+                expect(matchesSpy).toHaveBeenCalledWith(':focus-visible');
                 expect(getScroller().scrollLeft).toBe(scrollLeft);
+            });
+
+            it('keeps the note and the view when the window gives the display its focus back', () => {
+                installAnalyzedState(
+                    makeClipState([
+                        makeBlob(),
+                        makeBlob({
+                            id: 'blob-2',
+                            startTime: 4,
+                            endTime: 4.4,
+                            pitchCenterCents: 6100,
+                            originalPitchCenterCents: 6100,
+                        }),
+                    ])
+                );
+                render(<KneadEditor {...defaultProps} />);
+                const canvas = getCanvas();
+                vi.spyOn(canvas, 'matches').mockReturnValue(true);
+                act(() => canvas.focus());
+                fireEvent.keyDown(canvas, { key: 'ArrowDown' });
+                const pointed = getReadout().textContent;
+                scrollTo(1500);
+
+                // The window alone loses the focus: the display stays the focused element.
+                fireEvent.blur(canvas);
+                expect(document.activeElement).toBe(canvas);
+                fireEvent.focus(canvas);
+
+                expect(getScroller().scrollLeft).toBe(1500);
+                expect(getReadout().textContent).toBe(pointed);
+
+                // Focus that leaves the display and returns reveals the first note again.
+                act(() => canvas.blur());
+                act(() => canvas.focus());
+                expect(getScroller().scrollLeft).toBe(22);
             });
 
             it('gives the display the focus of the enable button that goes', async () => {

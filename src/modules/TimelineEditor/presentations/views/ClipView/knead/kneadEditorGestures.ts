@@ -147,7 +147,7 @@ const endKneadDrag = (context: KneadGestureContext): void => {
 };
 
 const handleKneadPointerMove = (context: KneadGestureContext, event: PointerEvent<HTMLCanvasElement>): void => {
-    const { canvasRef, clipId, kneadState, view, dragStartRef } = context;
+    const { canvasRef, kneadState, view, dragStartRef } = context;
     const canvas = canvasRef.current;
     if (!canvas) {
         return;
@@ -162,12 +162,11 @@ const handleKneadPointerMove = (context: KneadGestureContext, event: PointerEven
         return;
     }
     const note = kneadState?.blobs.find((blob) => blob.id === drag.blobId);
-    if (drag.clipId !== clipId || !note) {
-        endKneadDrag(context);
+    if (!note) {
         return;
     }
     applyKneadBlobDrag({
-        clipId,
+        clipId: drag.clipId,
         drag,
         x: pointer.x + view.scrollLeft,
         y: pointer.y + view.scrollTop,

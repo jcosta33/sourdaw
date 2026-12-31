@@ -1,4 +1,4 @@
-import { type Dispatch, type RefObject, type SetStateAction, useEffect } from 'react';
+import { type Dispatch, type RefObject, type SetStateAction, useEffect, useLayoutEffect, useRef } from 'react';
 
 import { type KneadClipState, type NoteBlob, type PitchContour } from '#/modules/Knead/stores';
 
@@ -53,6 +53,20 @@ export const useKneadEditorController = (options: KneadEditorControllerOptions):
     // With Knead off the notes are not on the display, so there is nothing to point at or drag.
     const editableState = options.hasKnead ? options.kneadState : undefined;
 
+    const { clipId } = options;
+    // A drag belongs to one note of one clip, and ends as soon as either is no longer on the display.
+    useLayoutEffect(() => {
+        const drag = dragStartRef.current;
+        if (!drag) {
+            return;
+        }
+        if (drag.clipId !== clipId || !editableState?.blobs.some((blob) => blob.id === drag.blobId)) {
+            dragStartRef.current = null;
+            setIsDragging(false);
+        }
+    }, [clipId, editableState, dragStartRef, setIsDragging]);
+    const heldFocusRef = useRef(false);
+
     return {
         ...createKneadEditorGestures({
             canvasRef: options.canvasRef,
@@ -70,6 +84,7 @@ export const useKneadEditorController = (options: KneadEditorControllerOptions):
             pixelsPerSecond: options.view.pixelsPerSecond,
             hoveredBlobId: options.hoveredBlobId,
             isDragging: options.isDragging,
+            heldFocusRef,
             setHoveredBlobId: options.setHoveredBlobId,
             revealBlob: options.revealBlob,
         }),

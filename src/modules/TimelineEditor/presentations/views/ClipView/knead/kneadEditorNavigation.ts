@@ -17,6 +17,8 @@ type CreateKneadEditorNavigationOptions = {
     pixelsPerSecond: number;
     hoveredBlobId: string | null;
     isDragging: boolean;
+    /** Set while the display is still the focused element of a window that lost the focus. */
+    heldFocusRef: RefObject<boolean>;
     setHoveredBlobId: Dispatch<SetStateAction<string | null>>;
     /** Scrolls a note into view when the keyboard walks to it. */
     revealBlob: (blob: NoteBlob) => void;
@@ -25,7 +27,7 @@ type CreateKneadEditorNavigationOptions = {
 export type KneadEditorNavigation = {
     activeBlob: NoteBlob | undefined;
     handleCanvasFocus: FocusEventHandler<HTMLCanvasElement>;
-    handleCanvasBlur: () => void;
+    handleCanvasBlur: FocusEventHandler<HTMLCanvasElement>;
     handleCanvasPointerLeave: () => void;
     handleCanvasKeyDown: KeyboardEventHandler<HTMLCanvasElement>;
 };
@@ -71,6 +73,7 @@ export const createKneadEditorNavigation = ({
     pixelsPerSecond,
     hoveredBlobId,
     isDragging,
+    heldFocusRef,
     setHoveredBlobId,
     revealBlob,
 }: CreateKneadEditorNavigationOptions): KneadEditorNavigation => {
@@ -79,6 +82,11 @@ export const createKneadEditorNavigation = ({
     const activeBlob = visibleBlobs.find((blob) => blob.id === hoveredBlobId);
 
     const handleCanvasFocus: FocusEventHandler<HTMLCanvasElement> = (event) => {
+        // Coming back to the window is no new focus: the note and the view stay as they were left.
+        if (heldFocusRef.current) {
+            heldFocusRef.current = false;
+            return;
+        }
         setHoveredBlobId((current) => {
             if (current && visibleBlobs.some((blob) => blob.id === current)) {
                 return current;
@@ -92,8 +100,9 @@ export const createKneadEditorNavigation = ({
         }
     };
 
-    const handleCanvasBlur = (): void => {
-        if (!isDragging) {
+    const handleCanvasBlur: FocusEventHandler<HTMLCanvasElement> = (event) => {
+        heldFocusRef.current = document.activeElement === event.currentTarget;
+        if (!heldFocusRef.current && !isDragging) {
             setHoveredBlobId(null);
         }
     };
@@ -105,15 +114,15 @@ export const createKneadEditorNavigation = ({
     };
 
     const handleCanvasKeyDown: KeyboardEventHandler<HTMLCanvasElement> = (event) => {
-        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
-            return;
-        }
         if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') {
             return;
         }
-        // Scrolling to another note would count as part of a held note's drag.
+        // Any scroll, a browser shortcut's too, would count as part of a held note's drag.
         if (isDragging) {
             event.preventDefault();
+            return;
+        }
+        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
             return;
         }
         if (visibleBlobs.length === 0) {
