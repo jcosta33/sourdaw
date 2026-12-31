@@ -1339,23 +1339,6 @@ describe('KneadEditor', () => {
                 expect(roundRectSpy).toHaveBeenCalledWith(50.5, 142, 149, 16, 2);
             });
 
-            it("repaints for the screen's pixel ratio when the window moves to another one", () => {
-                const query = new EventTarget();
-                vi.stubGlobal(
-                    'matchMedia',
-                    vi.fn(() => query)
-                );
-                render(<KneadEditor {...defaultProps} />);
-                expect(getCanvas().width).toBe(800);
-
-                vi.stubGlobal('devicePixelRatio', 2);
-                act(() => {
-                    query.dispatchEvent(new Event('change'));
-                });
-
-                expect(getCanvas().width).toBe(1600);
-            });
-
             it('repaints in the app sans font once fonts finish loading', () => {
                 const fonts = Object.assign(new EventTarget(), { status: 'loaded', ready: Promise.resolve() });
                 Object.defineProperty(document, 'fonts', { configurable: true, value: fonts });

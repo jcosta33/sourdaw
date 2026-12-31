@@ -8,7 +8,7 @@ import { PITCH_RAIL_WIDTH } from '../../../helpers/pianoRollConstants';
 
 import { buildKneadBeatAxis, type KneadBeatAxis, type KneadBeatAxisSource } from './kneadBeatAxis';
 import { KneadDisplayCanvas } from './KneadDisplayCanvas';
-import { KneadKeyColumn, KneadStripLabel } from './KneadDisplayMargins';
+import { KneadKeyColumn, KneadStripLabel } from './KneadEditorAxes';
 import { KNEAD_STRIP_HEIGHT, type KneadView, kneadSecondsToX } from './kneadEditorModel';
 import { KneadNoteOverlay } from './KneadNoteOverlay';
 import { KneadPitchReadout } from './KneadPitchReadout';
