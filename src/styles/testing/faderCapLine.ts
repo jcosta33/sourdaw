@@ -120,6 +120,13 @@ export function lyingFaderCapLine(theme: Theme, face: Element): { line: Painted;
     if (faceLayer === undefined || rest.length > 0) {
         throw new Error('Cannot tell the layers of the lying fader cap apart');
     }
+    // The disabled state's own line is measured apart; any other class on the cap would repaint this one unread.
+    const override = Array.from(face.classList).find(
+        (name) => name.includes('--fader-line:') && !name.startsWith('group-data-[disabled]/thumb:')
+    );
+    if (override !== undefined) {
+        throw new Error(`The lying cap's line is overridden by ${override}`);
+    }
     const stops = faceStops(theme, faceLayer, '90deg');
 
     return {
