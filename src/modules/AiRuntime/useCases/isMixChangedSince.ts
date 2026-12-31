@@ -46,9 +46,11 @@ function readSwitchWrites({ action, inverseAction }: ActionEntry): MixerWrite[] 
         return [{ trackId, control: 'soloed', left: soloed }];
     }
     if (inverseAction?.type === 'restoreTrackSoloStates') {
-        return inverseAction.payload.expected.map(
-            ({ trackId, soloed }): MixerWrite => ({ trackId, control: 'soloed', left: soloed })
-        );
+        return inverseAction.payload.expected.map(({ trackId, soloed }): MixerWrite => ({
+            trackId,
+            control: 'soloed',
+            left: soloed,
+        }));
     }
     return [];
 }

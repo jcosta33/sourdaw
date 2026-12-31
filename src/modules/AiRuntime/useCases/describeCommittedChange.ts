@@ -60,13 +60,46 @@ function formatPan(pan: number): string {
     return `L${-position}`;
 }
 
+/** A linear level as the mixer's faders and sends read it out. */
+function formatLevel(gain: number): string {
+    return `${formatGainDb(gain).replaceAll('-', '−')} dB`;
+}
+
 function formatVolume(gain: number): string {
-    const level = formatGainDb(gain).replaceAll('-', '−');
-    return `Volume ${level} dB`;
+    return `Volume ${formatLevel(gain)}`;
+}
+
+/**
+ * The level a send change left, read from what its undo expects to find. A change that also set the tap
+ * point states none, as a level cannot say that.
+ */
+function readSendLevel({ inverseAction }: ActionEntry): { busId: string; level: number } | null {
+    if (inverseAction?.type === 'removeSend') {
+        const { busId, expectedLevel, expectedPreFader } = inverseAction.payload;
+        return expectedPreFader === false && expectedLevel !== undefined ? { busId, level: expectedLevel } : null;
+    }
+    if (inverseAction?.type !== 'setSend') {
+        return null;
+    }
+    const { busId, level, preFader, expectedLevel, expectedPreFader } = inverseAction.payload;
+    if (expectedLevel === undefined || expectedLevel === level || expectedPreFader !== preFader) {
+        return null;
+    }
+    return { busId, level: expectedLevel };
+}
+
+function readSendValue(entry: ActionEntry, tracks: NamedTracks): string | null {
+    const send = readSendLevel(entry);
+    const bus = tracks.find((track) => track.id === send?.busId);
+    if (send === null || bus === undefined) {
+        return null;
+    }
+    return `Send to ${bus.name} ${formatLevel(send.level)}`;
 }
 
 /** The value a mixer change left on its track. A level or pan is read from what its undo expects to find. */
-function readMixerValue({ action, inverseAction }: ActionEntry): string | null {
+function readMixerValue(entry: ActionEntry, tracks: NamedTracks): string | null {
+    const { action, inverseAction } = entry;
     if (action.type === 'muteTrack') {
         return action.payload.muted ? 'Muted' : 'Unmuted';
     }
@@ -79,7 +112,7 @@ function readMixerValue({ action, inverseAction }: ActionEntry): string | null {
     if (inverseAction?.type === 'setTrackPan') {
         return `Pan ${formatPan(inverseAction.payload.expectedPan)}`;
     }
-    return null;
+    return readSendValue(entry, tracks);
 }
 
 function readTrackName(action: AppAction, tracks: NamedTracks): string | null {
@@ -109,7 +142,7 @@ export function describeCommittedChange(entry: HistoryEntry, tracks: NamedTracks
     if (name === null) {
         return described;
     }
-    const value = readMixerValue(entry);
+    const value = readMixerValue(entry, tracks);
     if (value !== null) {
         return { name, detail: value, statesValue: true };
     }

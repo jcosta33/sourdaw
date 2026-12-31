@@ -54,6 +54,7 @@ import { compileAgentRiskApproval } from '../../../../useCases/compileAgentRiskA
 import { compilePlannedActionCommandBatch } from '../../../../useCases/compilePlannedActionCommandBatch';
 import { confirmPendingChatActions } from '../../../../useCases/confirmPendingChatActions';
 import { getProjectContext } from '../../../../useCases/getProjectContext';
+import { initDiscardedUndoTracking } from '../../../../useCases/initDiscardedUndoTracking';
 import { ChatThread } from '../ChatThread';
 
 registerDeviceEnginePorts();
@@ -81,6 +82,7 @@ export const muteBass: AppAction = {
 };
 
 let requestCount = 0;
+let stopDiscardedUndoTracking = (): void => undefined;
 
 /** A project of four tracks with the real command, history and document route behind the thread. */
 export function setUpChangeLineThread(): void {
@@ -124,9 +126,11 @@ export function setUpChangeLineThread(): void {
     transportStore.set(structuredClone(defaultTransportState));
     flushAutomergeStorageWrites();
     requestCount = 0;
+    stopDiscardedUndoTracking = initDiscardedUndoTracking();
 }
 
 export function tearDownChangeLineThread(): void {
+    stopDiscardedUndoTracking();
     setNotificationEventBus({ emit: () => Promise.resolve(), on: () => () => undefined });
     clearUndoHistory();
     clearActionHistory();

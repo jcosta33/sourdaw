@@ -13,6 +13,7 @@ import { defaultTransportState, transportStore } from '#/modules/Transport/store
 import { type ChatMessage } from '../../../models/Chat';
 import { agentRunStore } from '../../../stores/agentRunStore';
 import { aiActionHistoryStore } from '../../../stores/aiActionHistoryStore';
+import { discardedUndoStore } from '../../../stores/discardedUndoStore';
 import { pendingActionConfirmationStore } from '../../../stores/pendingActionConfirmationStore';
 import { selectChatChangeLines } from '../../../useCases/selectChatChangeLines';
 import { selectChatCommits } from '../../../useCases/selectChatCommits';
@@ -23,6 +24,7 @@ const NO_RUNS: NonNullable<typeof agentRunStore.value> = { schemaVersion: 1, run
 const NO_AI_HISTORY: NonNullable<typeof aiActionHistoryStore.value> = { groups: [], panelOpen: false };
 const NO_UNDO_HISTORY: NonNullable<typeof undoHistoryStore.value> = { past: [], future: [] };
 const NO_ACTION_HISTORY: NonNullable<typeof actionHistoryStore.value> = { entries: [] };
+const NO_DISCARDED_UNDOS: NonNullable<typeof discardedUndoStore.value> = { entriesByGroupId: new Map() };
 
 /** A number, so that only a change of the master level redraws the thread, never a moving playhead. */
 function readMasterGain(): number {
@@ -39,6 +41,7 @@ function useChatCommits(messages: readonly ChatMessage[]): ReturnType<typeof sel
     const { groups } = useStore(aiActionHistoryStore, NO_AI_HISTORY);
     const history = useStore(undoHistoryStore, NO_UNDO_HISTORY);
     const { entries } = useStore(actionHistoryStore, NO_ACTION_HISTORY);
+    const { entriesByGroupId } = useStore(discardedUndoStore, NO_DISCARDED_UNDOS);
     const projectId = useSyncExternalStore(subscribeToProjectIdentityChanges, captureProjectIdentity);
     return selectChatCommits({
         messages,
@@ -47,6 +50,7 @@ function useChatCommits(messages: readonly ChatMessage[]): ReturnType<typeof sel
         actionGroups: groups,
         history,
         actionHistory: entries,
+        discardedUndos: entriesByGroupId,
         projectId,
     });
 }

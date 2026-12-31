@@ -167,6 +167,71 @@ describe('chat change line after the change is applied', () => {
         expect(readTrack('track-keys')?.gain).toBe(1);
     });
 
+    it('keeps saying Undone, with no report, after a later edit and a cleared AI history', async () => {
+        await applyInChat([turnDownKeys]);
+        render(<ThreadHarness />);
+        fireEvent.click(screen.getByRole('button', { name: 'Undo Keys, Volume −4.2 dB' }));
+        await screen.findByRole('group', { name: 'Change undone' });
+
+        await moveMasterByHand(0.6);
+        expect(undoHistoryStore.value?.future).toEqual([]);
+        act(() => clearAiHistory());
+
+        const line = screen.getByRole('group', { name: 'Change undone' });
+        expect(within(line).getByText('Undone')).toBeInTheDocument();
+        expect(screen.queryByText(/Executed:/)).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /^Undo/ })).not.toBeInTheDocument();
+    });
+
+    it('says Undone for a change undone and dropped while no thread was on screen', async () => {
+        await applyInChat([turnDownKeys]);
+        await act(async () => {
+            await undo();
+        });
+        await moveMasterByHand(0.6);
+        expect(undoHistoryStore.value?.future).toEqual([]);
+
+        render(<ThreadHarness />);
+
+        const line = screen.getByRole('group', { name: 'Change undone' });
+        expect(within(line).getByText('Undone')).toBeInTheDocument();
+        expect(screen.queryByText(/Executed:/)).not.toBeInTheDocument();
+    });
+
+    it('stays applied through an undo, a redo and a later edit', async () => {
+        await applyInChat([turnDownKeys]);
+        render(<ThreadHarness />);
+
+        await act(async () => {
+            await undo();
+        });
+        await act(async () => {
+            await redo();
+        });
+        await moveMasterByHand(0.6);
+
+        expect(screen.getByRole('button', { name: 'Undo Keys, Volume −4.2 dB' })).toBeInTheDocument();
+        expect(screen.queryByText('Undone')).not.toBeInTheDocument();
+    });
+
+    it.each<[string, () => Promise<void>]>([
+        ['a later edit', () => moveMasterByHand(0.6)],
+        ['the undo history is cleared', async () => act(() => clearUndoHistory())],
+    ])('does not say Undone for a partly undone change after %s', async (_cause, drop) => {
+        await applyInChat([turnDownKeys, muteBass]);
+        render(<ThreadHarness />);
+        act(() => {
+            const past = undoHistoryStore.value?.past ?? [];
+            undoHistoryStore.set({ past: past.slice(0, 1), future: past.slice(1) });
+        });
+
+        await drop();
+
+        expect(undoHistoryStore.value?.future).toEqual([]);
+        expect(screen.getByRole('group', { name: 'Change no longer listed' })).toBeInTheDocument();
+        expect(screen.queryByText('Undone')).not.toBeInTheDocument();
+    });
+
     it('follows a track renamed after the line was drawn', async () => {
         await applyInChat([turnDownKeys]);
         render(<ThreadHarness />);

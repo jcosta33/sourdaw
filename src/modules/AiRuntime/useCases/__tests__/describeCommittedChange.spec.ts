@@ -142,6 +142,28 @@ describe('describeCommittedChange', () => {
         });
     });
 
+    it('states the level a send change left, naming its bus', () => {
+        const send = { trackId: 'track-keys', busId: 'bus-verb' };
+        const entry = historyEntry(
+            'Set send level',
+            { type: 'setSend', payload: { ...send, level: 0.5 } },
+            {
+                type: 'setSend',
+                payload: { ...send, level: 0.8, preFader: false, expectedLevel: 0.5, expectedPreFader: false },
+            }
+        );
+        const tracks = [
+            { id: 'track-keys', name: 'Keys' },
+            { id: 'bus-verb', name: 'Reverb' },
+        ];
+
+        expect(describeCommittedChange(entry, tracks)).toEqual({
+            name: 'Keys',
+            detail: 'Send to Reverb −6.0 dB',
+            statesValue: true,
+        });
+    });
+
     it('states the level a master change left, under the name of the master strip', () => {
         const entry = historyEntry(
             'Set master gain',

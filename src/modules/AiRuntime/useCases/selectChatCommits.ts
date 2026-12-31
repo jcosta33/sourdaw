@@ -12,6 +12,8 @@ type SelectChatCommitsInput = Omit<AssembleInput, 'actionGroups' | 'history'> & 
     actionGroups: readonly AiActionGroup[];
     history: UndoHistoryStoreState;
     actionHistory: ActionHistoryState['entries'];
+    /** Undone changes the undo history has dropped this session, by revert group. */
+    discardedUndos: ReadonlyMap<string, readonly HistoryEntry[]>;
 };
 
 type Commit = NonNullable<ReturnType<typeof readCommitAt>>;
@@ -87,23 +89,43 @@ function readStandingCommit(groupId: string | null, commandCount: number, input:
     return { state: 'applied', entries, commandCount, group };
 }
 
+/** What the run records of a commit's batch: its commands' ids and the group that takes it back. */
+function readRunRecord(commit: Commit, runs: SelectChatCommitsInput['runs']) {
+    const run = runs.find((candidate) => candidate.runId === commit.runId);
+    const receipt = run?.receipts.find((candidate) => candidate.workId === commit.batchId);
+    const batch = run?.batches.find((candidate) => candidate.batchId === commit.batchId);
+    return { commandIds: batch?.commandIds, groupId: receipt?.revertGroupId ?? null };
+}
+
+/** The entries of a change that is wholly undone: on the redo side, or dropped from there without a redo. */
+function readUndoneEntries(
+    standing: Commit['standing'],
+    groupId: string | null,
+    input: SelectChatCommitsInput
+): readonly HistoryEntry[] | undefined {
+    if (standing === 'undone') {
+        return input.history.future.filter((entry) => entry.groupId === groupId);
+    }
+    if (standing === 'unknown' && groupId !== null) {
+        return input.discardedUndos.get(groupId);
+    }
+    return undefined;
+}
+
 /** `null` where the reply says nothing of its change. */
 function readCommit(commit: Commit, input: SelectChatCommitsInput): ChatCommit | null {
-    const run = input.runs.find((candidate) => candidate.runId === commit.runId);
-    const receipt = run?.receipts.find((candidate) => candidate.workId === commit.batchId);
-    const groupId = receipt?.revertGroupId ?? null;
+    const { commandIds, groupId } = readRunRecord(commit, input.runs);
 
-    if (commit.standing === 'unknown') {
-        const batch = run?.batches.find((candidate) => candidate.batchId === commit.batchId);
-        return readUnknownStanding(batch?.commandIds, groupId, input);
-    }
-
-    const commandCount = commit.commands.length;
-    if (commit.standing === 'undone') {
-        const undoneEntries = input.history.future.filter((entry) => entry.groupId === groupId);
+    const undoneEntries = readUndoneEntries(commit.standing, groupId, input);
+    if (undoneEntries !== undefined) {
+        // The run's record outlasts the AI history, which a direct commit takes its commands from.
+        const commandCount = commandIds?.length ?? commit.commands.length;
         return { state: 'undone', entries: undoneEntries, commandCount };
     }
-    return readStandingCommit(groupId, commandCount, input);
+    if (commit.standing === 'unknown') {
+        return readUnknownStanding(commandIds, groupId, input);
+    }
+    return readStandingCommit(groupId, commit.commands.length, input);
 }
 
 /**
