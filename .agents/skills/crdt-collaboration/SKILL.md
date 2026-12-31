@@ -53,7 +53,7 @@ Document lifecycle — create/load/save, branches, merge, semantic action histor
 
 **Why:** two writable copies of one truth diverge; a projection you cannot throw away becomes the bug you cannot find.
 
-**Enforced by:** the `projectionIsReadOnly` spec in CrdtDocument's projection tests (a projection pass writes to the document only in slots declaring `derivedFromSiblingSlot`); does not enforce disposable-projection discipline elsewhere.
+**Enforced by:** CrdtDocument's read-only projection test (a projection pass writes to the document only in slots declaring `derivedFromSiblingSlot`); does not enforce disposable-projection discipline elsewhere.
 
 ### 4. Only the owner's write path, inside a transaction, writes a CRDT-backed store
 
@@ -75,7 +75,7 @@ Browser: CRDT-backed stores persist via the Automerge storage adapter (`createAu
 
 **Why:** two formats, one document model — confusing them corrupts saves at the boundary.
 
-**Enforced by:** the `sdawCrossLanguageConformance` spec in CrdtDocument's `.sdaw` format tests for cross-language `.sdaw` format parity; dependency-cruiser `usecases-only-write-boundary-to-repositories` and `presentation-no-direct-repositories` for the repository boundary.
+**Enforced by:** CrdtDocument's cross-language conformance test for `.sdaw` format parity; dependency-cruiser `usecases-only-write-boundary-to-repositories` and `presentation-no-direct-repositories` for the repository boundary.
 
 ### 7. Persisted-asset ownership is not navigation metadata
 
@@ -95,7 +95,7 @@ Automerge guarantees convergence of concurrent edits. It does not guarantee sens
 
 **Why:** convergence without semantics yields a technically-consistent document nobody can explain.
 
-**Enforced by:** the `actionLabels` spec in Command's use-case tests for the registered label map; does not verify inverse exactness or label quality.
+**Enforced by:** Command's use-case test of the registered action label map; does not verify inverse exactness or label quality.
 
 ### 10. A grouped inverse is captured from the owning action prefix
 

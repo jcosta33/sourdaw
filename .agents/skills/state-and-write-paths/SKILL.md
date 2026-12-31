@@ -78,7 +78,7 @@ Never persist a derivative as truth. Selectors stay read-only — no write side 
 
 **Why:** stored derivatives drift from source truth and become a second model.
 
-**Enforced by:** the `projectionIsReadOnly` spec in CrdtDocument's projection tests (document writes only in slots declaring `derivedFromSiblingSlot`); does not check selector purity.
+**Enforced by:** CrdtDocument's read-only projection test (document writes only in slots declaring `derivedFromSiblingSlot`); does not check selector purity.
 
 ### 8. Async fetch/cache is not editable business state
 

@@ -252,7 +252,7 @@ take on anyway. Issues are a backlog drawn from later, not a list of current wor
 posterity. When the owner explicitly asks for issue-led work, follow that request.
 
 Use GitHub issues for planning handed to future agents. Never use a plan file.
-Leave assigned legacy spec files in the legacy specs folder until their work is done and add
+Leave assigned legacy spec files in the specs folder under the agents directory until their work is done and add
 nothing there. The public issue body is authoritative. Delete the local copy after filing.
 
 Use the schema of the repository's issue templates. Preview the fields before adding

@@ -61,7 +61,7 @@ The descriptor parameter id, the engine parameter name, the processor translatio
 
 **Why:** every layer forwards a parameter name verbatim, so the mismatch surfaces nowhere.
 
-**Enforced by:** the `descriptorEngineParamWeld` spec in the Arrangement descriptor tests (reads descriptors, processor translation and Rust arms from the shipped files), and the `nativeDspDeviceTypeWeld` spec in the AudioEngine device strategy tests for device types. Fill the device's row in the weld's `PARAM_NAME_TRANSLATIONS` (keyed by device type; the compiler demands the row): the processor's translation and, where the engine names differ, its `*ParamNames` table.
+**Enforced by:** the Arrangement descriptor tests that weld engine parameters (they read descriptors, processor translation and Rust arms from the shipped files), and the AudioEngine device strategy test that welds device types. Fill the device's row in the weld's `PARAM_NAME_TRANSLATIONS` (keyed by device type; the compiler demands the row): the processor's translation and, where the engine names differ, its `*ParamNames` table.
 
 ### 2. Every exposed control does something
 
@@ -77,7 +77,7 @@ A write is clamped and quantised by the descriptor's declared law (`clampDeviceP
 
 **Why:** the law is the only place a declared range or automatable flag has effect; a side door bypasses both and undo.
 
-**Enforced by:** the `deviceWriteBoundaryClosure` spec in the Arrangement store tests catches a new write sink (a per-file census; a new sink moves a count, restate the row with its provenance); does not verify clamping or quantising on an existing write path.
+**Enforced by:** the Arrangement store test that censuses device write sinks catches a new write sink (a per-file census; a new sink moves a count, restate the row with its provenance); does not verify clamping or quantising on an existing write path.
 
 ### 4. Processors stay real-time safe and isolated
 
@@ -85,7 +85,7 @@ No allocation, locks or blocking on the audio thread. A processor imports nothin
 
 **Why:** a missed deadline is an audible dropout, and worklet scope has no app runtime.
 
-**Enforced by:** dependency-cruiser `worklets-no-module-runtime-imports` and `worklets-no-app-helper-or-desktop-ipc` (match module worklets folders only); the daw-dsp `device_process_rt` test for the Rust render path, which guards only the devices it lists: add the new device there, driven into a configured, audible state (see the guard-writing rules in native-audio-engine); does not detect TypeScript heap allocation.
+**Enforced by:** dependency-cruiser `worklets-no-module-runtime-imports` and `worklets-no-app-helper-or-desktop-ipc` (match module worklets folders only); the daw-dsp real-time safety test of device processing for the Rust render path, which guards only the devices it lists: add the new device there, driven into a configured, audible state (see the guard-writing rules in native-audio-engine); does not detect TypeScript heap allocation.
 
 ### 5. Live and offline agree
 
@@ -93,7 +93,7 @@ Every catalog device needs an offline render path, built from project truth rath
 
 **Why:** an export that sounds different from playback is a defect in the product's central promise.
 
-**Enforced by:** the `offlineDeviceCoverage` spec (every catalog id has a strategy) and the `nativeDspDeviceTypeWeld` spec, both in the AudioEngine device strategy tests; does not verify numeric live-vs-offline parity for a new device until it has a parity spec.
+**Enforced by:** the AudioEngine device strategy tests for offline coverage (every catalog id has a strategy) and for the device type weld; does not verify numeric live-vs-offline parity for a new device until it has a parity spec.
 
 ### 6. The panel proves it reaches the engine
 
@@ -101,14 +101,14 @@ A panel control must write to the object that renders audio, not to a mirror of 
 
 **Why:** a panel can pass its own tests and move nothing.
 
-**Enforced by:** the `panelReachesTheEngine` spec in the AudioEngine engine tests, for the device types in its `COVERED_DEVICE_TYPES` only. A new panelled device joins that list, or records in `NOT_COVERED_DEVICE_TYPES` why the spec cannot drive it; does not cover device types listed in `NOT_COVERED_DEVICE_TYPES`. A device missing from `PANELLED_DEVICE_TYPES` never opens its panel.
+**Enforced by:** the AudioEngine engine test that drives each panel to the engine, for the device types in its `COVERED_DEVICE_TYPES` only. A new panelled device joins that list, or records in `NOT_COVERED_DEVICE_TYPES` why that test cannot drive it; does not cover device types listed in `NOT_COVERED_DEVICE_TYPES`. A device missing from `PANELLED_DEVICE_TYPES` never opens its panel.
 
 ### 7. Generated and pinned artifacts move with the change
 
 Settle these in the lane before publishing, per the delivery-orchestration skill ("Before publishing"):
 
 - **wasm:** any non-test edit in a package's Rust dependency closure, a comment included, puts that package in scope for the required PR rebuild-and-compare freshness gate. The canonical artifacts are the Ubuntu-hosted build, and the required freshness job rebuilds affected packages on Ubuntu (`wasm:dsp`, `wasm:proof-chamber`, `wasm:scoring`, `wasm:decoder` from the wasm artifacts script). A local macOS rebuild alone cannot prove byte freshness or replace canonical Ubuntu outputs when it differs. After adopting the canonical outputs, run `pnpm wasm:manifest`, stage and commit; PR CI verifies the committed surface. Never hand-edit the AudioEngine wasm output.
-- **Descriptor or guidance text:** changes the device's `descriptor-v1:` fingerprint pinned in `BASELINE_DESCRIPTOR_VERSION_PINS` in the `getDeviceContractVersionForCommand` spec (Arrangement use-case tests). Guidance must fit the per-page receipt budget checked by the `deviceManifestPaging` spec in the AiRuntime use-case tests: cut wording, never the budget.
+- **Descriptor or guidance text:** changes the device's `descriptor-v1:` fingerprint pinned in `BASELINE_DESCRIPTOR_VERSION_PINS` in the Arrangement use-case test of device contract versions. Guidance must fit the per-page receipt budget checked by the AiRuntime use-case test of device manifest paging: cut wording, never the budget.
 - **Release tracked set:** a committed edit under the daw-dsp Grand Boule module, or to its readmission decision record, needs `pnpm release:restamp:tracked-set`, which rewrites the open-source inventory file. Files in the other `GRAND_BOULE_RELEASE_REGISTRY` boundaries (the release-inventory checker and its facade) need no inventory edit: they record only `tracked-set:<label>`, which moves when a boundary is added, removed, or renamed.
 - **Handler map:** a new map is registered in the app bootstrap and assembled in the production command handler maps; the bootstrap spec pins the registration order, so update it. A device without AppActions of its own gets no map.
 

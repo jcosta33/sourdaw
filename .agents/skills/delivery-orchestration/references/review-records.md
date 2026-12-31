@@ -23,7 +23,7 @@ governing merge base and exact patch. It persists a canonical `dossier-v2` conta
 findings and approval evidence, then binds the actual reviewer-App review and, for a valid approval,
 delivery authorization. Exact replay checks the live public review and posts nothing. Recovery uses
 the original journal and persisted dossier; it does not create a new review. Historical governing
-revisions keep their original plan and dossier contracts. Their detailed guidance is in the repository history at commit
+revisions keep their original plan and dossier contracts. Their detailed guidance is in this page as of commit
 b5d946a2555371360555fce3217b053b2fe4ba90.
 
 For a blocker found after approval, obtain a fresh independent review and write a `REQUEST_CHANGES` document at
