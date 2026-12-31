@@ -483,6 +483,17 @@ describe('LevainPanel', () => {
         expect(screen.getByRole('img', { name: VIOLIN_HALL_NAME })).toBeInTheDocument();
     });
 
+    it('names the blocks and the reading when the patch names an instrument without them', () => {
+        const patch = { ...createDefaultPatch('oboe'), currentArticulation: 'flutter-tongue' as const };
+        panelState = { ...baseState(), patch, loadedBank: VIOLIN_BANK };
+        render(<LevainPanel deviceId="test-device" />);
+        const hall = screen.getByRole('img', { name: VIOLIN_HALL_NAME });
+
+        expect(within(hall).getByText('Pizzicato')).toBeInTheDocument();
+        expect(within(hall).queryByText('pizzicato')).not.toBeInTheDocument();
+        expect(within(hall).getByText('Flutter')).toBeInTheDocument();
+    });
+
     it('chooses the articulation of a clicked hall block and writes nothing else', () => {
         panelState = { ...baseState(), loadedBank: VIOLIN_BANK };
         render(<LevainPanel deviceId="test-device" />);

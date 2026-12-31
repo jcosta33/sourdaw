@@ -8,7 +8,9 @@ import { Row, Stack } from '#/components/layout';
 import { useStore } from '#/infra/store/useStore';
 
 import {
+    createDefaultPatch,
     MIC_POSITION_DISPLAY_NAMES,
+    type ArticulationEntry,
     type InstrumentId,
     type LevainPatch,
     type MicPositionState,
@@ -271,13 +273,25 @@ const LevainTails = ({
     );
 };
 
+// A bank still sounding after the patch moved on keeps its own instrument's names and order.
+function hallArticulations(patch: LevainPatch, picturedId: InstrumentId): readonly ArticulationEntry[] {
+    if (picturedId === patch.instrumentId) {
+        return patch.articulations;
+    }
+
+    const pictured = createDefaultPatch(picturedId).articulations;
+    const listed = new Set(pictured.map((entry) => entry.type));
+    return [...pictured, ...patch.articulations.filter((entry) => !listed.has(entry.type))];
+}
+
 const LevainStageHall = ({ deviceId, state }: { deviceId: string; state: LevainState }): ReactElement => {
     const { patch, loadedBank } = state;
+    const picturedId = loadedBank?.instrumentId ?? patch.instrumentId;
     return (
         <LevainHall
             bank={loadedBank}
-            instrumentName={levainInstrumentName(loadedBank?.instrumentId ?? patch.instrumentId)}
-            articulations={patch.articulations}
+            instrumentName={levainInstrumentName(picturedId)}
+            articulations={hallArticulations(patch, picturedId)}
             currentArticulation={patch.currentArticulation}
             dynamics={patch.macros[0]}
             loadProgress={state.sampleLoadProgress}
