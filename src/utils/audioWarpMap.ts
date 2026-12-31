@@ -136,20 +136,15 @@ export function canInsertWarpMarker(
         return false;
     }
 
-    const nextKnots = new Set(nextMap.knotBeats);
-    const oldBends = currentMap.knotBeats.subarray(1, -1);
-    if (!oldBends.every((beat) => nextKnots.has(beat))) {
-        return false;
-    }
-
-    // A stored marker omitted by simplification can become a knot when the new pin splits its segment.
-    const oldKnots = new Set(currentMap.knotBeats);
-    return nextMap.knotBeats.every(
-        (beat, index) =>
-            beat === marker.warpedBeat ||
-            oldKnots.has(beat) ||
-            sourceAtWarpedBeat(currentMap, beat) === nextMap.knotSourceSeconds[index]
+    return (
+        sameAxis(currentMap.knotBeats, nextMap.knotBeats) &&
+        sameAxis(currentMap.knotSourceSeconds, nextMap.knotSourceSeconds) &&
+        sameAxis(currentMap.slopes, nextMap.slopes)
     );
+}
+
+function sameAxis(before: Float64Array, after: Float64Array): boolean {
+    return before.length === after.length && before.every((value, index) => value === after[index]);
 }
 
 function buildMap(survivors: readonly WarpMarkerLike[], tempo: number): WarpMap | null {

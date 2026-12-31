@@ -9,13 +9,22 @@ export function addManualMarkerToState(
     clipStartTempo: number | undefined
 ): WarpState {
     const map = resolveWarpMap(state, projectBaseTempo);
+    const firstKnot = map?.knotBeats[0];
+    const lastKnot = map?.knotBeats.at(-1);
+    const insideWarpMap =
+        map !== null &&
+        !map.isIdentity &&
+        firstKnot !== undefined &&
+        lastKnot !== undefined &&
+        warpedBeat > firstKnot &&
+        warpedBeat < lastKnot;
     let originalBeat = warpedBeat;
-    if (map !== null && !map.isIdentity) {
+    if (insideWarpMap) {
         originalBeat = (sourceAtWarpedBeat(map, warpedBeat) * map.referenceTempo) / 60;
     }
 
     const marker = createWarpMarker(originalBeat, warpedBeat, { origin: 'user' });
-    if (map !== null && !canInsertWarpMarker(state.markers, marker, map)) {
+    if (insideWarpMap && !canInsertWarpMarker(state.markers, marker, map)) {
         return state;
     }
 
