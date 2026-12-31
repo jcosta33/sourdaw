@@ -97,7 +97,7 @@ const SessionGrid = ({ tracks, activeSlots }: SessionGridProps): ReactElement =>
             </div>
             <div
                 aria-hidden="true"
-                className="pointer-events-none absolute top-[30px] right-0 bottom-0 left-20 rounded-sm shadow-recess"
+                className="pointer-events-none absolute top-[30px] right-0 bottom-0 left-20 rounded-sm shadow-(--shadow-recess)"
             />
         </>
     );
