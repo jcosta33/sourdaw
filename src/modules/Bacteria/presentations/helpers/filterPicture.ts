@@ -54,11 +54,28 @@ const gainAt = (band: BacteriaBand, point: CurvePoint): number => {
     return NUMERATORS[band.filterMode](w) / Math.hypot(1 - w * w, damping * w);
 };
 
+type Grid = { width: number; segments: number };
+
+/**
+ * Where the response is read. A null or a peak at the cutoff can be narrower than the grid, so the cutoff
+ * is always read. The Comb's teeth are drawn by their place in the grid, which stays even.
+ */
+const positionsFor = (band: BacteriaBand, { width, segments }: Grid): number[] => {
+    const grid = across(segments);
+    if (band.filterMode === 'comb') {
+        return grid;
+    }
+    const cutoff = filterAxisPosition(clampTo(band.filterCutoff, LOW_HZ, HIGH_HZ));
+    // A grid point that would print on top of the cutoff's gives way to it.
+    const others = grid.filter((t) => Math.abs(t - cutoff) * width >= 0.1);
+    return [...others, cutoff].sort((first, second) => first - second);
+};
+
 export const drawFilter = ({ band, width, height, size }: PictureInput): PictureShape[] => {
     const yOfDb = (db: number): number => clampTo((height * (TOP_DB - db)) / RANGE_DB, 0, height);
     const segments = size === 'large' ? 194 : 80;
 
-    const curve = across(segments).map((t, index) => {
+    const curve = positionsFor(band, { width, segments }).map((t, index) => {
         const gain = gainAt(band, { t, index, segments });
         return { x: t * width, y: yOfDb(20 * Math.log10(Math.max(gain, 1e-6))) };
     });

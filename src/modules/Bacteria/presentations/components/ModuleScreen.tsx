@@ -36,7 +36,7 @@ const FrequencyLabels = (): ReactElement => (
 
 type ModuleScreenProps = { moduleId: BacteriaModuleId; band: BacteriaBand; enabled: boolean };
 
-/** The chosen module's picture. The controls beside it speak every value it draws, so it is decorative. */
+/** Decorative: the controls beside it speak every value the picture draws but the grain window. */
 export const ModuleScreen = ({ moduleId, band, enabled }: ModuleScreenProps): ReactElement => (
     <div
         aria-hidden="true"

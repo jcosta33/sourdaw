@@ -412,13 +412,16 @@ describe('Bacteria chosen module', () => {
     it('restores a knob when the write is refused', async () => {
         render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
         const drive = moduleKnob('Band 1 Drive', 'Drive');
+        const before = drawnLines('Band 1 Drive');
         startDrag(drive);
+        expect(drawnLines('Band 1 Drive')).not.toEqual(before);
         refuseProjectWrites();
 
         fireEvent.pointerUp(drive, { pointerId: 1 });
 
         await waitFor(() => expect(notices).toHaveBeenCalledWith(expect.objectContaining({ level: 'warning' })));
         await waitFor(() => expect(drive).toHaveAttribute('aria-valuenow', '25'));
+        expect(drawnLines('Band 1 Drive')).toEqual(before);
         expect(engineWrites).toHaveBeenLastCalledWith('band0_drive', 25);
         expect(savedValues()).toEqual({});
         expect(undoDepth()).toBe(0);
@@ -483,6 +486,20 @@ describe('Bacteria chosen module', () => {
 
         expect(savedValues()).toEqual({ band1_distortionMode: 1 });
         expect(undoDepth()).toBe(1);
+    });
+
+    it("draws the other band's own values when the band changes under a drag", () => {
+        seed({ band1_drive: 80 });
+        render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
+        act(() => setBacteriaActiveBand(DEVICE_ID, 1));
+        expect(moduleKnob('Band 2 Drive', 'Drive')).toHaveAttribute('aria-valuenow', '80');
+        const secondBand = drawnLines('Band 2 Drive');
+        act(() => setBacteriaActiveBand(DEVICE_ID, 0));
+
+        startDrag(moduleKnob('Band 1 Drive', 'Drive'));
+        act(() => setBacteriaActiveBand(DEVICE_ID, 1));
+
+        expect(drawnLines('Band 2 Drive')).toEqual(secondBand);
     });
 
     it('follows the device-wide Drive while the band saves none, through a drag, undo and redo', async () => {

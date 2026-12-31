@@ -141,6 +141,58 @@ describe('drawModulePicture', () => {
         expect(20 * 1000 ** (peak.x / WIDTH)).toBeLessThan(1100);
     });
 
+    it('takes a full-resonance Notch to the floor at a cutoff between its grid points', () => {
+        const settings: Partial<BacteriaBand> = { filterMode: 'notch', filterCutoff: 987, filterResonance: 1 };
+
+        const curve = lineOf({ moduleId: 'filter', settings });
+
+        expect(Math.max(...curve.map((point) => point.y))).toBe(HEIGHT);
+        expect(curve.every((point) => Number.isFinite(point.y))).toBe(true);
+    });
+
+    it('peaks Bandpass at its cutoff with the height the engine gives it', () => {
+        const x = (Math.log(987 / 20) / Math.log(1000)) * WIDTH;
+        const peakOf = (filterResonance: number) => {
+            const settings: Partial<BacteriaBand> = { filterMode: 'bandpass', filterCutoff: 987, filterResonance };
+            const curve = lineOf({ moduleId: 'filter', settings });
+            return curve.reduce((best, point) => (Math.abs(point.x - x) < Math.abs(best.x - x) ? point : best));
+        };
+
+        // At its cutoff the engine's band output has a gain of 1 over 2 − 1.98 × resonance.
+        const unclipped = 20 * Math.log10(1 / (2 - 1.98 * 0.9));
+
+        expect(peakOf(0.9).y).toBeCloseTo((HEIGHT * (18 - unclipped)) / 54, 0);
+        // At full resonance that is 34 dB, past the picture's top.
+        expect(peakOf(1).y).toBe(0);
+    });
+
+    it('draws a highpass at least 12 dB lower two octaves below its cutoff', () => {
+        const settings: Partial<BacteriaBand> = { filterMode: 'highpass', filterCutoff: 1000 };
+
+        expect(filterDbAt(settings, 1000) - filterDbAt(settings, 250)).toBeGreaterThanOrEqual(12);
+    });
+
+    it('turns Foldback back past its threshold', () => {
+        const settings: Partial<BacteriaBand> = { distortionMode: 'foldback', foldbackThreshold: 0.5, drive: 0 };
+
+        const curve = lineOf({ moduleId: 'distortion', settings });
+        const highest = curve.reduce((best, point) => (point.y < best.y ? point : best));
+
+        // The input passes the threshold three quarters of the way across, and folds to 0 by the end.
+        expect(highest.x).toBeCloseTo(WIDTH * 0.75, -0.5);
+        expect(curve.at(-1)?.y).toBeCloseTo(MIDDLE, 0);
+    });
+
+    it('leans Tube to one side with a Bias', () => {
+        const settings: Partial<BacteriaBand> = { distortionMode: 'tube', tubeBias: 1, drive: 0 };
+
+        const curve = lineOf({ moduleId: 'distortion', settings });
+        const below = (curve[0]?.y ?? MIDDLE) - MIDDLE;
+        const above = MIDDLE - (curve.at(-1)?.y ?? MIDDLE);
+
+        expect(above - below).toBeGreaterThan(5);
+    });
+
     it('swings Chorus by its depth, two cycles for each hertz of its rate', () => {
         const curve = lineOf({ moduleId: 'chorus', settings: { chorusRate: 1.5, chorusDepth: 0.5 } });
 
@@ -245,6 +297,16 @@ describe('drawModulePicture', () => {
         expect(distinct(curve.map((point) => point.y))).toBe(9);
     });
 
+    it('shows both halves of the tone when Lo-Fi holds half a turn at a time', () => {
+        const settings: Partial<BacteriaBand> = { lofiAmount: 40, sampleRateReduce: 48 };
+
+        const heights = lineOf({ moduleId: 'lofi', settings }).map((point) => point.y);
+
+        expect(distinct(heights)).toBe(2);
+        expect(Math.min(...heights)).toBeLessThan(MIDDLE);
+        expect(Math.max(...heights)).toBeGreaterThan(MIDDLE);
+    });
+
     it('draws no body as a flat line', () => {
         const curve = lineOf({ moduleId: 'convolution', settings: { convolutionIr: '' } });
 
@@ -259,12 +321,19 @@ describe('drawModulePicture', () => {
     });
 
     it('ends a short body where the engine cuts it off, while the spring rings on', () => {
-        // The short bodies stop after 23.2 of the 40 ms drawn.
-        const tail = (convolutionIr: 'metal' | 'spring') =>
-            lineOf({ moduleId: 'convolution', settings: { convolutionIr } }).filter((point) => point.x > WIDTH * 0.6);
+        // The engine's short responses are 1024 samples at 44.1 kHz, of the 40 ms drawn.
+        const end = (1024 / 44_100 / 0.04) * WIDTH;
+        const swing = (convolutionIr: 'ceramic' | 'metal' | 'spring', from: number, to: number) => {
+            const curve = lineOf({ moduleId: 'convolution', settings: { convolutionIr } });
+            const within = curve.filter((point) => point.x > from && point.x < to);
+            return Math.max(...within.map((point) => Math.abs(point.y - MIDDLE)));
+        };
 
-        expect(Math.max(...tail('metal').map((point) => Math.abs(point.y - MIDDLE)))).toBeLessThanOrEqual(0.5);
-        expect(Math.max(...tail('spring').map((point) => Math.abs(point.y - MIDDLE)))).toBeGreaterThan(2);
+        // Still moving just before the end, and flat from there on.
+        expect(swing('ceramic', end - 10, end - 1)).toBeGreaterThan(2);
+        expect(swing('ceramic', end + 1, WIDTH)).toBeLessThanOrEqual(0.5);
+        expect(swing('metal', end + 1, WIDTH)).toBeLessThanOrEqual(0.5);
+        expect(swing('spring', end + 1, WIDTH)).toBeGreaterThan(2);
     });
 });
 

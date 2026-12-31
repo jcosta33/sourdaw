@@ -16,8 +16,10 @@ export const drawLofi = ({ band, width, height }: PictureInput): PictureShape[] 
     // A run of held samples is one step. Unheld samples are joined, up to the one that closes the turn.
     const isHeld = hold > 1;
     const sampleCount = isHeld ? Math.ceil(TONE_SAMPLES / hold) : TONE_SAMPLES + 1;
+    // The engine's holds start at no fixed point of the tone, so each takes the value at its middle.
+    const readAt = isHeld ? hold / 2 : 0;
     const values = Array.from({ length: sampleCount }, (_, index) => {
-        const sample = Math.sin((2 * Math.PI * index * hold) / TONE_SAMPLES);
+        const sample = Math.sin((2 * Math.PI * (index * hold + readAt)) / TONE_SAMPLES);
         if (!isOn) {
             return sample;
         }
