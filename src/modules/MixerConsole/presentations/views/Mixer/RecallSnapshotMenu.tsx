@@ -40,7 +40,7 @@ const SnapshotNameInput = ({ snapshot, controls, refocusIdRef }: Omit<SnapshotRo
         aria-label={`New name for ${snapshot.name}`}
         defaultValue={snapshot.name}
         size="micro"
-        className="min-w-0 flex-1 text-[11px]"
+        className="min-w-0 flex-1 pl-[26px] text-[11px]"
         onChange={(event) => controls.changeRenameDraft(event.currentTarget.value)}
         onBlur={controls.commitRename}
         onKeyDown={(event) => {
@@ -64,7 +64,7 @@ const SnapshotNameInput = ({ snapshot, controls, refocusIdRef }: Omit<SnapshotRo
 const SnapshotRow = ({ snapshot, controls, refocusIdRef, onCloseMenu }: SnapshotRowProps): ReactElement => {
     if (controls.renamingId === snapshot.id) {
         return (
-            <Row data-snapshot-row className="px-1 py-0.5">
+            <Row data-snapshot-row className="py-0.5">
                 <SnapshotNameInput snapshot={snapshot} controls={controls} refocusIdRef={refocusIdRef} />
             </Row>
         );
