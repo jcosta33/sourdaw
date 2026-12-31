@@ -15,6 +15,7 @@ import { carryTab, publishNoticeCard } from '#/utils/UI/noticeCard';
 
 import { DIALOG_SERVICE_LAYER, NOTICE_LAYER } from './dialogServiceLayer';
 import { NoticeRow } from './NoticeRow';
+import { swallowKeyRepeats } from './swallowKeyRepeats';
 import { DIALOG_CONTENT_SELECTOR, useModalDialogOpen } from './useModalDialogOpen';
 import { useNoticeLift } from './useNoticeLift';
 import { useNotificationQueue } from './useNotificationQueue';
@@ -59,6 +60,12 @@ const returnFocus = (target: HTMLElement | null): void => {
 
 /** While a dialog is open, the card answers Escape and Tab itself. */
 const handleCardKey = (event: KeyboardEvent<HTMLElement>, dismiss: () => void): void => {
+    // Dismissing hands the focus back, where the rest of a held key would act on whatever takes it. Space
+    // presses a button only as it comes up, so it leaves nothing to repeat.
+    if (event.key === 'Enter') {
+        swallowKeyRepeats(event.key);
+    }
+
     const dialog = findTopDialog();
     if (!dialog) {
         return;
@@ -67,6 +74,7 @@ const handleCardKey = (event: KeyboardEvent<HTMLElement>, dismiss: () => void): 
     event.stopPropagation();
     if (event.key === 'Escape') {
         event.preventDefault();
+        swallowKeyRepeats(event.key);
         dismiss();
         return;
     }

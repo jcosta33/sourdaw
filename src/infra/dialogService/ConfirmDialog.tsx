@@ -56,8 +56,8 @@ export const ConfirmDialog = (): ReactElement => {
                             event.stopPropagation();
                         }
                         if (event.key === 'Enter') {
-                            // A Return held since before the focus came here, from a notice just dismissed or the
-                            // control that asked, is not an answer. Cancelling it keeps the button from being pressed.
+                            // A Return already held when the question came, from the control that asked, is not an
+                            // answer. Cancelling it keeps the button from being pressed.
                             if (event.repeat) {
                                 event.preventDefault();
                                 return;

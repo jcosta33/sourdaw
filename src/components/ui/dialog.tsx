@@ -192,9 +192,8 @@ export function DialogContent({
                     carryDialogTabToNotice(event);
                 }}
                 onEscapeKeyDown={(event) => {
-                    // On the notice, Escape is the notice's to answer. Still held once the focus is back, it is not a
-                    // second press meant for the dialog.
-                    if (event.repeat || isNoticeEvent(event)) {
+                    // On the notice, Escape is the notice's to answer.
+                    if (isNoticeEvent(event)) {
                         event.preventDefault();
                         return;
                     }

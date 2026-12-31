@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { Dialog, DialogContent, DialogTitle } from '#/components/ui/dialog';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { type ConfirmPayload, type NotifyPayload, type PromptPayload } from '#/utils/Notification/notificationEventBus';
 
@@ -40,6 +41,18 @@ const App = () => (
     </>
 );
 
+/** A modal window whose one control is its Close key. */
+const Settings = ({ onOpenChange }: { onOpenChange: (open: boolean) => void }) => (
+    <>
+        <Dialog open onOpenChange={onOpenChange}>
+            <DialogContent aria-describedby={undefined} aria-modal="true">
+                <DialogTitle>Settings</DialogTitle>
+            </DialogContent>
+        </Dialog>
+        <NotificationToast />
+    </>
+);
+
 const settle = async (): Promise<void> => {
     await act(async () => {});
 };
@@ -72,6 +85,13 @@ const press = (name: string, init: { shiftKey?: boolean; repeat?: boolean } = {}
     });
 };
 
+/** Lets the key come up where the focus is. */
+const release = (name: string): void => {
+    act(() => {
+        fireEvent.keyUp(document.activeElement!, { key: name });
+    });
+};
+
 /** Return on a button, as the browser answers it: the button is pressed unless the keystroke is cancelled. */
 const pressReturn = ({ repeat }: { repeat: boolean }): void => {
     const button = document.activeElement!;
@@ -89,6 +109,8 @@ describe('NotificationToast reached from a question', () => {
     });
 
     afterEach(() => {
+        // A key a case left down comes up with the window's focus.
+        fireEvent.blur(window);
         vi.restoreAllMocks();
     });
 
@@ -190,8 +212,21 @@ describe('NotificationToast reached from a question', () => {
         expect(screen.queryByTestId('notification-toast')).not.toBeInTheDocument();
         expect(resolve).not.toHaveBeenCalled();
 
+        release('Enter');
         pressReturn({ repeat: false });
         expect(resolve).toHaveBeenCalledWith(true);
+    });
+
+    it('leaves a question unanswered for a Return already held when it was asked', async () => {
+        render(<App />);
+        await settle();
+        const resolve = await ask();
+        expect(key('Cancel')).toHaveFocus();
+
+        pressReturn({ repeat: true });
+
+        expect(resolve).not.toHaveBeenCalled();
+        expect(screen.getByRole('dialog')).toBeInTheDocument();
     });
 
     it('closes only the notice for Escape on the card, and puts the focus back where it was', async () => {
@@ -224,8 +259,67 @@ describe('NotificationToast reached from a question', () => {
         expect(key('OK')).toHaveFocus();
         expect(resolve).not.toHaveBeenCalled();
 
+        release('Escape');
         press('Escape');
         expect(resolve).toHaveBeenCalledWith(false);
+    });
+
+    it('leaves a window open for a Return still held once the focus is back on its Close key', async () => {
+        const onOpenChange = vi.fn();
+        render(<Settings onOpenChange={onOpenChange} />);
+        await settle();
+        await warn();
+        act(() => key('Close').focus());
+        press('Tab');
+        expect(getDismiss()).toHaveFocus();
+
+        pressReturn({ repeat: false });
+        expect(key('Close')).toHaveFocus();
+        pressReturn({ repeat: true });
+
+        expect(screen.queryByTestId('notification-toast')).not.toBeInTheDocument();
+        expect(onOpenChange).not.toHaveBeenCalled();
+
+        release('Enter');
+        pressReturn({ repeat: false });
+        expect(onOpenChange).toHaveBeenCalledWith(false);
+    });
+
+    it('leaves a window open for an Escape still held once the focus is back on its Close key', async () => {
+        const onOpenChange = vi.fn();
+        render(<Settings onOpenChange={onOpenChange} />);
+        await settle();
+        await warn();
+        act(() => key('Close').focus());
+        press('Tab');
+
+        press('Escape');
+        expect(key('Close')).toHaveFocus();
+        press('Escape', { repeat: true });
+
+        expect(screen.queryByTestId('notification-toast')).not.toBeInTheDocument();
+        expect(onOpenChange).not.toHaveBeenCalled();
+
+        release('Escape');
+        press('Escape');
+        expect(onOpenChange).toHaveBeenCalledWith(false);
+    });
+
+    it('dismisses one of two queued cards for one held Return', async () => {
+        render(<App />);
+        await settle();
+        await warn('The first folder could not be read');
+        await warn('The second folder could not be read');
+        act(() => getDismiss().focus());
+
+        pressReturn({ repeat: false });
+        pressReturn({ repeat: true });
+
+        expect(within(getToast()).getByText('The second folder could not be read')).toBeInTheDocument();
+
+        release('Enter');
+        pressReturn({ repeat: false });
+        expect(screen.queryByTestId('notification-toast')).not.toBeInTheDocument();
     });
 
     it.each(['Delete', 'Backspace'])('keeps %s on the card from the app behind', async (name) => {
