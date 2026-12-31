@@ -111,9 +111,12 @@ const NarrowStage = ({ panel, width }: PathProps): ReactElement => {
                 onChoose={panel.setActiveBand}
             />
             <Path panel={panel} width={width} />
-            {band ? <BacteriaBandStrip panel={panel} bandIndex={chosen} band={band} /> : null}
-            <div className="flex flex-wrap gap-x-8 gap-y-3">
-                <BacteriaLevels panel={panel} />
+            {/* The strip at the left and the levels at the right end; a line of its own starts at the left. */}
+            <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3">
+                {band ? <BacteriaBandStrip panel={panel} bandIndex={chosen} band={band} /> : null}
+                <div className="flex flex-wrap gap-x-8 gap-y-3">
+                    <BacteriaLevels panel={panel} />
+                </div>
             </div>
         </div>
     );
