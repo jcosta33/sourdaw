@@ -88,6 +88,7 @@ export const PanelToggles = ({
             shortcutId: 'workspace.toggleInspector',
             pressed: inspectorOpen,
             onToggle: toggleInspector,
+            onboardingAnchor: 'inspector-button',
         },
         {
             label: 'Agent',

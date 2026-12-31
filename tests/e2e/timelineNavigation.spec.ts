@@ -21,7 +21,7 @@ test.describe('Timeline Navigation & Editing Surface', () => {
         // The adjustment layer strip shows once the project holds a layer.
         await expect(adj_layers).toHaveCount(0);
         await page.getByRole('button', { name: 'Add track' }).click();
-        await page.getByRole('menuitem', { name: 'Add adjustment layer' }).click();
+        await page.getByRole('menuitem', { name: 'Add Adjustment Layer' }).click();
         await page.getByRole('menuitem', { name: 'Volume', exact: true }).click();
 
         // The section bar shows once the project holds a section.

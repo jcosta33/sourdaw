@@ -1,4 +1,4 @@
-import { type ReactElement, type MouseEvent, type PointerEvent, useState, useRef } from 'react';
+import { type ReactElement, type MouseEvent, type PointerEvent, type RefObject, useState } from 'react';
 
 import { DawBlockedState } from '#/components/daw/DawBlockedState';
 import { Row } from '#/components/layout';
@@ -12,19 +12,35 @@ import {
     restoreMidiCCPoints,
     revisitHandEditedCCReturns,
 } from '#/modules/MIDI/useCases';
-import { cn } from '#/utils/Styles/cn';
 
 import { type MidiCC } from '../../../models/MidiNoteViewTypes';
 import { handleClipLaneInsertKeyDown, readLaneValueAtBeat } from '../../helpers/clipLaneKeyboardInsert';
 import { readClipPlayheadBeat } from '../../helpers/clipPlayheadBeat';
+import { POINT_LANE_LEAD } from '../../helpers/pianoRollConstants';
 import { refuseNoteEditOnFrozenTrack } from '../../helpers/refuseNoteEditOnFrozenTrack';
 import { useLaneDragSession, type LanePointerPosition } from '../../hooks/useLaneDragSession';
+
+import {
+    POINT_LANE_BOTTOM_PAD,
+    beatDraggedBy,
+    laneYForValue,
+    valueFromLaneY,
+} from './notePropertyLane/notePropertyLaneModel';
+import { PointLaneCurve } from './pointLane/PointLaneCurve';
+import { PointLaneHandle } from './pointLane/PointLaneHandle';
+import { usePointLane } from './pointLane/usePointLane';
+
+const ccToY = (value: number, height: number): number => laneYForValue(value, height, POINT_LANE_BOTTOM_PAD);
+
+const ccFromY = (y: number, height: number): number => valueFromLaneY(y, height, POINT_LANE_BOTTOM_PAD);
 
 type CCLaneProps = {
     clipId: string | null;
     controller: number;
     beatWidth: number;
     contentWidth: number;
+    /** The horizontally scrolling wrapper this lane is laid out inside. */
+    scrollRef: RefObject<HTMLElement | null>;
 };
 
 type MidiLaneStoreState = {
@@ -101,8 +117,13 @@ function addCCPointWithUndo(clipId: string, controller: number, beat: number, va
     pushUndoEntry('Add CC point', () => restoreChangedCCRows(clipId, beforeChange, afterChange), redo);
 }
 
-export const CCLane = ({ clipId, controller, beatWidth }: CCLaneProps): ReactElement => {
-    const containerRef = useRef<HTMLDivElement>(null);
+export const CCLane = ({ clipId, controller, beatWidth, scrollRef }: CCLaneProps): ReactElement => {
+    const { canvasRef, containerRef, height, color } = usePointLane({
+        clipId,
+        scrollRef,
+        beatWidth,
+        midValue: 64,
+    });
     const { hasActiveDrag, beginDrag, dragHandlers } = useLaneDragSession();
     const [dragId, setDragId] = useState<string | null>(null);
 
@@ -117,8 +138,10 @@ export const CCLane = ({ clipId, controller, beatWidth }: CCLaneProps): ReactEle
         (alpha: MidiCC, b: MidiCC) => alpha.beat - b.beat
     );
 
-    const beatToX = (beat: number): number => beat * beatWidth + 8;
-    const valueToY = (value: number, height: number): number => height - (value / 127) * (height - 8) - 4;
+    const curve = points.map((point: MidiCC) => ({
+        x: point.beat * beatWidth,
+        y: ccToY(point.value, height),
+    }));
 
     const handleContainerClick = (event: MouseEvent<HTMLDivElement>) => {
         if (!clipId) {
@@ -134,10 +157,9 @@ export const CCLane = ({ clipId, controller, beatWidth }: CCLaneProps): ReactEle
         const rect = container.getBoundingClientRect();
         const x = event.clientX - rect.left;
         const y = event.clientY - rect.top;
-        const height = rect.height;
 
-        const beat = Math.max(0, (x - 8) / beatWidth);
-        const value = Math.round(Math.max(0, Math.min(127, ((height - y - 4) / (height - 8)) * 127)));
+        const beat = Math.max(0, x / beatWidth);
+        const value = ccFromY(y, rect.height);
         addCCPointWithUndo(clipId, controller, beat, value);
     };
 
@@ -168,14 +190,17 @@ export const CCLane = ({ clipId, controller, beatWidth }: CCLaneProps): ReactEle
         const origValue = origPoint?.value ?? 0;
 
         const rect = container.getBoundingClientRect();
-        const height = rect.height;
+        const pressX = event.clientX;
+        const pressY = event.clientY;
 
+        // The drag is relative to the press, so a press off the handle's centre moves nothing.
         const onMove = ({ clientX, clientY }: LanePointerPosition) => {
-            const mx = clientX - rect.left;
-            const my = clientY - rect.top;
+            const beat = beatDraggedBy(origBeat, clientX - pressX, beatWidth);
 
-            const beat = Math.max(0, (mx - 8) / beatWidth);
-            const value = Math.round(Math.max(0, Math.min(127, ((height - my - 4) / (height - 8)) * 127)));
+            let value = origValue;
+            if (clientY !== pressY) {
+                value = ccFromY(ccToY(origValue, rect.height) + clientY - pressY, rect.height);
+            }
 
             moveMidiCC(clipId, ccId, beat, value);
         };
@@ -287,8 +312,9 @@ export const CCLane = ({ clipId, controller, beatWidth }: CCLaneProps): ReactEle
     return (
         <div
             ref={containerRef}
-            className="relative h-full w-full cursor-crosshair overflow-hidden outline-none focus-visible:ring-1 focus-visible:ring-border-focus"
-            style={{ touchAction: 'none' }}
+            // `clip`, not `hidden`: a hidden box is a scroll container, which the sticky canvas would pin to.
+            className="relative h-full w-full cursor-crosshair overflow-clip outline-none focus-visible:ring-1 focus-visible:ring-border-focus"
+            style={{ touchAction: 'none', overflowClipMargin: POINT_LANE_LEAD }}
             onClick={handleContainerClick}
             onKeyDown={(event) => handleClipLaneInsertKeyDown(event, insertPointAtPlayhead)}
             role="toolbar"
@@ -297,50 +323,23 @@ export const CCLane = ({ clipId, controller, beatWidth }: CCLaneProps): ReactEle
             aria-keyshortcuts="Enter"
             {...dragHandlers}
         >
-            {points.length > 1 ? (
-                <svg className="absolute inset-0 pointer-events-none" width="100%" height="100%">
-                    <polyline
-                        fill="none"
-                        stroke="var(--color-accent-lavender)"
-                        opacity="0.5"
-                        strokeWidth="1.5"
-                        points={points
-                            .map((param: MidiCC) => {
-                                const el = containerRef.current;
-                                const h = el?.clientHeight ?? 80;
-                                return `${beatToX(param.beat)},${valueToY(param.value, h)}`;
-                            })
-                            .join(' ')}
-                    />
-                </svg>
-            ) : null}
-            {points.map((point: MidiCC) => {
-                const el = containerRef.current;
-                const h = el?.clientHeight ?? 80;
-                const x = beatToX(point.beat);
-                const y = valueToY(point.value, h);
-                const isDragging = dragId === point.id;
-
-                return (
-                    <div
-                        key={point.id}
-                        data-cc-point="true"
-                        className={cn(
-                            'absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-[var(--color-accent-lavender)] cursor-grab transition-shadow',
-                            isDragging
-                                ? 'bg-[var(--color-accent-lavender)] shadow-[0_0_6px_var(--color-accent-lavender)] cursor-grabbing'
-                                : 'bg-[var(--color-accent-lavender)]/80 hover:bg-[var(--color-accent-lavender)] hover:shadow-[0_0_4px_var(--color-accent-lavender)]'
-                        )}
-                        style={{ left: x, top: y, touchAction: 'none' }}
-                        title={`Beat ${point.beat.toFixed(2)}: ${point.value}`}
-                        onPointerDown={(event) => handlePointPointerDown(point.id, event)}
-                        onDoubleClick={(event) => handlePointDoubleClick(point.id, event)}
-                    />
-                );
-            })}
+            <PointLaneCurve canvasRef={canvasRef} points={curve} baselineY={height} color={color} />
+            {points.map((point: MidiCC) => (
+                <PointLaneHandle
+                    key={point.id}
+                    kind="cc"
+                    x={point.beat * beatWidth}
+                    y={ccToY(point.value, height)}
+                    color={color}
+                    isDragging={dragId === point.id}
+                    title={`Beat ${point.beat.toFixed(2)}: ${point.value}`}
+                    onPointerDown={(event) => handlePointPointerDown(point.id, event)}
+                    onDoubleClick={(event) => handlePointDoubleClick(point.id, event)}
+                />
+            ))}
             {points.length === 0 ? (
-                <Row justify="center" className="h-full pointer-events-none">
-                    <p className="text-[10px] text-muted-foreground">Click to add CC points</p>
+                <Row justify="center" className="absolute inset-0 pointer-events-none">
+                    <p className="text-[11px] text-[var(--color-piano-roll-beat-number)]">Click to add CC points</p>
                 </Row>
             ) : null}
         </div>
