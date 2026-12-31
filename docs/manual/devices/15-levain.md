@@ -62,10 +62,11 @@ The hall on **Stage** pictures the loaded bank as a concert hall, where **Each s
 recording**. Keys run from low on the left to high on the right. Each block of arcs is an
 articulation, and inside a block the softer layers sit in front of the louder ones.
 
-The lit block is what plays, and the light on its seats follows **Dynamics**. The middle names the
-chosen articulation and counts its recordings. When the bank has none for it, the **Long** block is
-lit and the middle reads **Plays the Long recordings**. Point at a seat to read its keys, loudness,
-and take.
+The lit block is what plays, except while a bank loads: the hall then fills with the new bank, and
+the previous one keeps sounding until the load finishes. The light on the lit seats follows
+**Dynamics**. The middle names the chosen articulation and counts its recordings. When the bank has
+none for it, the **Long** block is lit and the middle reads **Plays the Long recordings**. Point at a
+seat to read its keys, loudness, and take.
 
 Click a block to choose its articulation, the same choice as in **Articulations**. With the
 keyboard, choose from **Articulations**.
