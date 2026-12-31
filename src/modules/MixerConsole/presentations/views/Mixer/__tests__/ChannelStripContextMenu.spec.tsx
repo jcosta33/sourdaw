@@ -252,6 +252,11 @@ describe('ChannelStripContextMenu', () => {
         expect(onClose).toHaveBeenCalledTimes(2);
     });
 
+    it('draws Remove from VCA in the shared row tone', () => {
+        render(
+            <ChannelStripContextMenu
+                track={createViewTrack({ vcaGroupId: 'vca-1' })}
+                actions={createActions()}
                 position={{ x: 120, y: 120, keyboardOpen: false }}
                 menuRef={createRef<HTMLDivElement | null>()}
                 onClose={vi.fn()}
