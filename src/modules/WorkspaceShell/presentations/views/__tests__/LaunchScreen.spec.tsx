@@ -344,6 +344,15 @@ describe('LaunchScreen', () => {
         expect(mark.querySelectorAll('span[aria-hidden]').length).toBeGreaterThan(0);
     });
 
+    // The secondary tone is the one measured at 4.5:1 on the field in both themes.
+    it('writes the drop hint in the secondary text tone', () => {
+        render(<LaunchScreen exiting={false} />);
+
+        const hint = screen.getByText('Drop audio or MIDI to start instantly');
+        expect(screen.getByTestId('launch-drop-field')).toHaveClass('text-text-secondary');
+        expect(hint).toHaveAttribute('class', 'px-2 text-center');
+    });
+
     it('counts as an open modal surface until it starts to exit', () => {
         const { rerender } = render(<LaunchScreen exiting={false} />);
         expect(isModalSurfaceOpen()).toBe(true);
