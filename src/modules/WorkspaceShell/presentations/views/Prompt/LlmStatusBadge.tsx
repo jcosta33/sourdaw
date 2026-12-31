@@ -12,6 +12,7 @@ import {
     aiBackendPreferenceStore,
     hostedLlmProviderStatusStore,
     type LlmEngineStatus,
+    llmStatusStore,
     machineMemoryStore,
 } from '#/modules/AiRuntime/stores';
 import {
@@ -75,7 +76,14 @@ function getAnsweringName(status: Extract<LlmEngineStatus, { state: 'generating'
 
 export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactElement | null => {
     const [showPanel, setShowPanel] = useState(false);
-    const [wantedModelId, setWantedModelId] = useState(getActiveModelId);
+    const [pickedModelId, setPickedModelId] = useState<string | null>(null);
+    // The engine keeps the last model it loaded through an unload, so it is read again on each status change.
+    const lastLoadedModelId = useStoreSelector(llmStatusStore, () => getActiveModelId());
+    let unpickedModelId = lastLoadedModelId;
+    if (status.state === 'ready' && status.backend === 'webllm') {
+        unpickedModelId = status.modelId;
+    }
+    const wantedModelId = pickedModelId ?? unpickedModelId;
     const machineMemory = useStore(machineMemoryStore, { state: 'unread' });
     useEffect(() => {
         void readMachineMemory();
@@ -128,7 +136,7 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
     if (backend === 'cloud') {
         menuSource = { backend, hostedName: describeHostedModel(hostedProviderStatus) };
     } else {
-        menuSource = { backend, offeredModels, machineMemory, selectedModelId, onSelectModel: setWantedModelId };
+        menuSource = { backend, offeredModels, machineMemory, selectedModelId, onSelectModel: setPickedModelId };
     }
     const menuProps = {
         source: menuSource,

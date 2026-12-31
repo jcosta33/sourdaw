@@ -23,6 +23,14 @@ const openPreferencesSection = vi.hoisted(() => vi.fn());
 
 vi.mock('../../../../useCases/dialogs/openPreferencesSection', () => ({ openPreferencesSection }));
 
+// Stands in for the model a real load would have left on the engine; null reads the engine's own.
+const engine = vi.hoisted((): { lastLoadedModelId: string | null } => ({ lastLoadedModelId: null }));
+
+vi.mock('#/modules/AiRuntime/useCases', async (importOriginal) => {
+    const original = await importOriginal<typeof import('#/modules/AiRuntime/useCases')>();
+    return { ...original, getActiveModelId: () => engine.lastLoadedModelId ?? original.getActiveModelId() };
+});
+
 // The backend is never stubbed: the badge resolves it through the real admission
 // chain, so the capability report is the only input that decides what it renders.
 const verifiedWebGpuReport = {
@@ -52,6 +60,7 @@ describe('LlmStatusBadge', () => {
         capabilityStore.set({ phase: 'idle' });
         // Settled, so the badge's mount-time read is a no-op for cases that are not about the reading.
         machineMemoryStore.set({ state: 'unavailable' });
+        engine.lastLoadedModelId = null;
     });
 
     it('reports that availability is still being checked while detection is pending', () => {
@@ -98,18 +107,19 @@ describe('LlmStatusBadge', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Load AI' }));
 
         const downloadButton = screen.getByRole('button', { name: /^Download and load/ });
+        const consentLine = screen.getByText(/^Downloads and verifies this model/);
+        const consent = 'Downloads and verifies this model for private use in this browser.';
         expect(downloadButton).toHaveTextContent('Download and load Pro');
+        expect(consentLine).toHaveTextContent(`${consent} It needs ~10.3 GB of GPU memory.`);
         expect(screen.getByText('Runs on this computer')).toBeInTheDocument();
 
         fireEvent.click(screen.getByRole('button', { name: /^Standard/ }));
         expect(downloadButton).toHaveTextContent('Download and load Standard');
+        expect(consentLine).toHaveTextContent(`${consent} It needs ~4.3 GB of GPU memory.`);
 
         fireEvent.click(screen.getByRole('button', { name: /^Light/ }));
         expect(downloadButton).toHaveTextContent('Download and load Light');
-
-        expect(
-            screen.getByText('Downloads and verifies this model for private use in this browser.')
-        ).toBeInTheDocument();
+        expect(consentLine).toHaveTextContent(`${consent} It needs ~2.7 GB of GPU memory.`);
     });
 
     it('calls onLoad and closes the popover when the download button is clicked in idle state', () => {
@@ -160,13 +170,13 @@ describe('LlmStatusBadge', () => {
             openPreferencesSection.mockClear();
         });
 
-        it('marks a picked row without loading it, on rows that are native buttons', () => {
+        it('marks a clicked row, which is a native button, without loading it', () => {
             const onLoad = vi.fn();
             render(<LlmStatusBadge status={{ state: 'idle' }} onLoad={onLoad} />);
             fireEvent.click(screen.getByRole('button', { name: 'Load AI' }));
             const standard = screen.getByRole('button', { name: /^Standard/ });
 
-            // A native button is what gives the row Tab, Enter and Space.
+            // A native button turns Enter and Space into this click.
             expect(standard.tagName).toBe('BUTTON');
             standard.focus();
             expect(standard).toHaveFocus();
@@ -209,6 +219,45 @@ describe('LlmStatusBadge', () => {
             fireEvent.click(screen.getByRole('button', { name: 'Load AI' }));
 
             expect(screen.getByRole('button', { name: 'Download and load Standard' })).toBeInTheDocument();
+        });
+
+        it('still marks a row picked while a model is loaded after the menu is closed and reopened', () => {
+            render(
+                <LlmStatusBadge
+                    status={{ state: 'ready', backend: 'webllm', modelId: 'Qwen3-8B-q4f16_1-MLC' }}
+                    onLoad={vi.fn()}
+                />
+            );
+            const trigger = screen.getByRole('button', { name: 'AI Ready' });
+            fireEvent.click(trigger);
+            fireEvent.click(screen.getByRole('button', { name: /^Standard/ }));
+
+            fireEvent.click(trigger);
+            expect(screen.queryByRole('dialog', { name: 'AI Model Status' })).not.toBeInTheDocument();
+            fireEvent.click(trigger);
+
+            expect(chosenRow()).toHaveAccessibleName(/^Standard/);
+        });
+
+        it('keeps the just unloaded model marked and reloads it when no row was picked', () => {
+            const light = 'Qwen3-1.7B-q4f16_1-MLC';
+            const ready = { state: 'ready' as const, backend: 'webllm' as const, modelId: light };
+            llmStatusStore.set({ state: 'idle' });
+            const { rerender } = render(<LlmStatusBadge status={{ state: 'idle' }} onLoad={vi.fn()} />);
+            // A load started elsewhere, after this badge mounted.
+            engine.lastLoadedModelId = light;
+            act(() => {
+                llmStatusStore.set(ready);
+            });
+            rerender(<LlmStatusBadge status={ready} onLoad={vi.fn()} />);
+            fireEvent.click(screen.getByRole('button', { name: 'AI Ready' }));
+
+            fireEvent.click(screen.getByRole('button', { name: 'Unload' }));
+            rerender(<LlmStatusBadge status={{ state: 'idle' }} onLoad={vi.fn()} />);
+            fireEvent.click(screen.getByRole('button', { name: 'Load AI' }));
+
+            expect(chosenRow()).toHaveAccessibleName(/^Light/);
+            expect(screen.getByRole('button', { name: 'Download and load Light' })).toBeInTheDocument();
         });
 
         it('names the hosted provider and model, with no local rows and no download key', async () => {
@@ -359,7 +408,7 @@ describe('LlmStatusBadge', () => {
             await openPicker({ state: 'known', totalBytes: 64_000_000_000, gpuBudgetBytes: 48_000_000_000 });
 
             const row = screen.getByRole('button', { name: large });
-            expect(row).toHaveTextContent('Plans project edits. Needs 42 GB of GPU memory');
+            expect(row).toHaveTextContent('Plans project edits. Needs ~42.1 GB of GPU memory');
             expect(row).toHaveTextContent('~31.80 GB');
         });
 
@@ -394,7 +443,7 @@ describe('LlmStatusBadge', () => {
                     expect(screen.getByRole('button', { name })).not.toHaveTextContent(builtWithLlama);
                 }
                 fireEvent.click(screen.getByRole('button', { name: pro }));
-                const consentLine = screen.getByText(consent);
+                const consentLine = screen.getByText(`${consent} It needs ~10.3 GB of GPU memory.`);
                 expect(consentLine).not.toHaveTextContent(builtWithLlama);
                 expect(consentLine).not.toHaveTextContent(licenceName);
             });

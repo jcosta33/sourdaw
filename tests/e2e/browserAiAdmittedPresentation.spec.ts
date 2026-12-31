@@ -71,12 +71,16 @@ test('offers browser model onboarding once a WebGPU device is admitted', async (
     await light.click();
     await expect(downloadButton).toHaveText(/Download and load Light/);
 
-    await standard.focus();
+    // Tab has to reach each row: focusing one from script would not show it is in the tab order.
+    await light.focus();
+    await page.keyboard.press('Tab');
+    await expect(standard).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(standard).toHaveAttribute('aria-pressed', 'true');
     await expect(downloadButton).toHaveText(/Download and load Standard/);
 
-    await light.focus();
+    await page.keyboard.press('Shift+Tab');
+    await expect(light).toBeFocused();
     await page.keyboard.press('Space');
     await expect(light).toHaveAttribute('aria-pressed', 'true');
     await expect(standard).toHaveAttribute('aria-pressed', 'false');

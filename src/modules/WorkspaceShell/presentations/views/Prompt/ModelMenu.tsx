@@ -1,4 +1,4 @@
-import { type ReactElement, type ReactNode, useState } from 'react';
+import { type ReactElement, type ReactNode } from 'react';
 
 import { DawMenuButton, DawMenuSeparator } from '#/components/daw/DawMenuParts';
 import { Row } from '#/components/layout';
@@ -60,7 +60,7 @@ function describeTier(model: OfferedModel): string {
         case 'pro':
             return 'Plans project edits. Recommended';
         case 'large':
-            return `Plans project edits. Needs ${Math.round(model.memoryGb)} GB of GPU memory`;
+            return `Plans project edits. Needs ${model.ramUsage} of GPU memory`;
     }
 }
 
@@ -88,7 +88,7 @@ const ModelMenuContent = ({ source, engine, onLoad, onClose }: ModelMenuContentP
     <>
         {source.backend === 'webllm' && source.offeredModels.length > 0 ? (
             <>
-                <ModelRows source={source} engine={engine} />
+                <ModelRows source={source} />
                 <DawMenuSeparator />
             </>
         ) : null}
@@ -106,32 +106,18 @@ const ModelMenuContent = ({ source, engine, onLoad, onClose }: ModelMenuContentP
     </>
 );
 
-type ModelRowsProps = { source: LocalModelSource; engine: ModelMenuEngine };
-
-const ModelRows = ({ source, engine }: ModelRowsProps): ReactElement => {
-    const [pickedWhileLoaded, setPickedWhileLoaded] = useState<string | null>(null);
-    let markedModelId = source.selectedModelId;
-    if (engine.state === 'loaded') {
-        // The loaded model is the marked row until another is picked for the next load.
-        markedModelId = pickedWhileLoaded ?? engine.modelId;
-    }
-
-    return (
-        <div role="group" aria-label="Local models" className="flex flex-col">
-            {source.offeredModels.map((model) => (
-                <ModelRow
-                    key={model.id}
-                    model={model}
-                    isSelected={model.id === markedModelId}
-                    onSelect={() => {
-                        setPickedWhileLoaded(model.id);
-                        source.onSelectModel(model.id);
-                    }}
-                />
-            ))}
-        </div>
-    );
-};
+const ModelRows = ({ source }: { source: LocalModelSource }): ReactElement => (
+    <div role="group" aria-label="Local models" className="flex flex-col">
+        {source.offeredModels.map((model) => (
+            <ModelRow
+                key={model.id}
+                model={model}
+                isSelected={model.id === source.selectedModelId}
+                onSelect={() => source.onSelectModel(model.id)}
+            />
+        ))}
+    </div>
+);
 
 type ModelRowProps = { model: OfferedModel; isSelected: boolean; onSelect: () => void };
 
@@ -217,7 +203,7 @@ const DownloadOffer = ({ source, failure, onLoad }: DownloadOfferProps): ReactEl
 
     return (
         <>
-            <DownloadConsent licenceNotice={selectedModel?.licenceNotice} />
+            <DownloadConsent model={selectedModel} />
             <FootLine>
                 {reason ?? <p className="min-w-0 flex-1">Runs on this computer</p>}
                 <Button type="button" size="bar" onClick={() => onLoad(selectedModelId)}>
@@ -228,17 +214,22 @@ const DownloadOffer = ({ source, failure, onLoad }: DownloadOfferProps): ReactEl
     );
 };
 
-const DownloadConsent = ({ licenceNotice }: { licenceNotice: string | undefined }): ReactElement => (
-    <div className="px-1 pt-1">
-        <p className="px-1 text-caption leading-[15px] text-text-tertiary">
-            Downloads and verifies this model for private use in this browser.
-            {licenceNotice === undefined
-                ? null
-                : ` ${licenceNotice} Its use follows the licence’s Acceptable Use Policy; both texts are in the legal notices.`}
-        </p>
-        {licenceNotice === undefined ? null : <ModelLegalLinks />}
-    </div>
-);
+const DownloadConsent = ({ model }: { model: OfferedModel | undefined }): ReactElement => {
+    const licenceNotice = model?.licenceNotice;
+
+    return (
+        <div className="px-1 pt-1">
+            <p className="px-1 text-caption leading-[15px] text-text-tertiary">
+                Downloads and verifies this model for private use in this browser.
+                {model === undefined ? null : ` It needs ${model.ramUsage} of GPU memory.`}
+                {licenceNotice === undefined
+                    ? null
+                    : ` ${licenceNotice} Its use follows the licence’s Acceptable Use Policy; both texts are in the legal notices.`}
+            </p>
+            {licenceNotice === undefined ? null : <ModelLegalLinks />}
+        </div>
+    );
+};
 
 const FootLine = ({ children }: { children: ReactNode }): ReactElement => (
     <Row gap={1.5} wrap justify="end" className="py-[3px] pr-[3px] pl-2 text-caption leading-[14px] text-text-tertiary">
