@@ -113,7 +113,12 @@ function ModeSlot({
             inlineLabel="Mode"
             aria-label="Agent execution mode"
             value={executionMode}
-            onChange={(event) => onExecutionModeChange(event.target.value as AgentExecutionMode)}
+            onChange={(event) => {
+                const mode = executionModes.find((candidate) => candidate === event.target.value);
+                if (mode !== undefined) {
+                    onExecutionModeChange(mode);
+                }
+            }}
             disabled={isGenerating}
             className={cn(
                 'relative col-span-2 @min-[274px]:col-span-1',
