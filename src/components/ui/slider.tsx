@@ -133,7 +133,16 @@ function takesRowResetPress(look: SliderLook, event: PointerEvent<HTMLElement>):
     return !refusesEdits(look, event.currentTarget);
 }
 
-type SliderValues = { value?: number[]; defaultValue?: number[]; min: number; max: number };
+/** A Cmd or Ctrl press on the thumb resets the slider, and starts no drag. */
+function resetOnModifiedPress(event: PointerEvent<HTMLElement>, onReset: () => void): void {
+    if (event.metaKey || event.ctrlKey) {
+        event.preventDefault();
+        event.stopPropagation();
+        onReset();
+    }
+}
+
+type SliderValues ={ value?: number[]; defaultValue?: number[]; min: number; max: number };
 
 function computeValues({ value, defaultValue, min, max }: SliderValues): number[] {
     if (value !== null && value !== undefined) {
@@ -388,13 +397,7 @@ function SliderThumbNode({
                 LOOKS[look].thumb,
                 thumbClassName
             )}
-            onPointerDown={(event) => {
-                if (event.metaKey || event.ctrlKey) {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    onReset();
-                }
-            }}
+            onPointerDown={(event) => resetOnModifiedPress(event, onReset)}
             onDoubleClick={(event) => {
                 if (refusesEdits(look, event.currentTarget)) {
                     return;
