@@ -20,6 +20,7 @@ type DawKeySlotLayout =
           outlined?: boolean;
           columns?: never;
           keepKeyWidths?: never;
+          narrowKeys?: never;
       }
     | {
           /** `panel` draws a line round the keys, and fills its parent so that they grow from their own widths. */
@@ -29,6 +30,8 @@ type DawKeySlotLayout =
           outlined?: never;
           columns?: never;
           keepKeyWidths?: never;
+          /** Less padding at each key's sides, for a long row that has to stand on one line. */
+          narrowKeys?: boolean;
       }
     | {
           size: 'panel';
@@ -37,6 +40,7 @@ type DawKeySlotLayout =
           /** Fill the parent with equal columns, lined up from row to row. */
           columns: KeyColumns;
           keepKeyWidths?: never;
+          narrowKeys?: never;
       }
     | {
           size: 'panel';
@@ -48,6 +52,7 @@ type DawKeySlotLayout =
            * list row's does, for a row of categories above a list.
            */
           keepKeyWidths: true;
+          narrowKeys?: never;
       };
 
 type DawKeySlotProps = ClosedProps<ComponentProps<'div'>> & DawKeySlotLayout;
@@ -117,6 +122,7 @@ export const DawKeySlot = ({
     fullWidth = false,
     outlined = true,
     keepKeyWidths,
+    narrowKeys = false,
     size,
     columns,
     ...props
@@ -130,7 +136,8 @@ export const DawKeySlot = ({
             className={cn(
                 'gap-0.5',
                 layoutClassName({ inColumns: template !== undefined, fullWidth, keepKeyWidths, size }),
-                lineClassName({ outlined, keepKeyWidths, size })
+                lineClassName({ outlined, keepKeyWidths, size }),
+                narrowKeys && '*:px-1.5'
             )}
             style={template ? { gridTemplateColumns: template } : undefined}
         />

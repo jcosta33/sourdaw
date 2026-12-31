@@ -100,9 +100,9 @@ function spyOnGesture() {
     return { start, change };
 }
 
-function chooseTarget(name: RegExp): void {
+async function chooseTarget(name: RegExp): Promise<void> {
     fireEvent.keyDown(screen.getByRole('button', { name: /^Loudness target:/ }), { key: 'Enter' });
-    fireEvent.click(screen.getByRole('menuitemradio', { name }));
+    fireEvent.click(await screen.findByRole('menuitemradio', { name }));
 }
 
 describe('CrustPanel', () => {
@@ -172,7 +172,7 @@ describe('CrustPanel', () => {
         useCaseMocks.setCrustStreamingPreset.mockReturnValue(accepted.promise);
         render(<CrustPanel deviceId="crust-1" />);
 
-        chooseTarget(/Amazon Music/);
+        await chooseTarget(/Amazon Music/);
 
         expect(useCaseMocks.setCrustStreamingPreset).toHaveBeenCalledExactlyOnceWith('crust-1', 'amazon');
         expect(start).not.toHaveBeenCalled();
@@ -187,7 +187,7 @@ describe('CrustPanel', () => {
         useCaseMocks.setCrustStreamingPreset.mockResolvedValue(false);
         render(<CrustPanel deviceId="crust-1" />);
 
-        chooseTarget(/Amazon Music/);
+        await chooseTarget(/Amazon Music/);
         await act(async () => Promise.resolve());
 
         expect(useCaseMocks.setCrustStreamingPreset).toHaveBeenCalledExactlyOnceWith('crust-1', 'amazon');
@@ -218,7 +218,7 @@ describe('CrustPanel', () => {
         useCaseMocks.setCrustStreamingPreset.mockResolvedValue(true);
         render(<CrustPanel deviceId="crust-1" />);
 
-        chooseTarget(/Custom/);
+        await chooseTarget(/Custom/);
         await act(async () => Promise.resolve());
 
         expect(useCaseMocks.setCrustStreamingPreset).toHaveBeenCalledExactlyOnceWith('crust-1', 'custom');
