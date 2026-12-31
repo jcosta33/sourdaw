@@ -87,6 +87,10 @@ vi.mock('#/utils/Notification/notifyUser', () => ({
 
 vi.mock('#/utils/Notification/confirmUser', () => ({ confirmUser: mocks.confirmUser }));
 
+vi.mock('../Transport/UnlitTitleStrip', () => ({
+    UnlitTitleStrip: () => <div data-testid="title-strip" />,
+}));
+
 /** Main, open, followed by one unopened branch for each name. */
 const branchListFixture = (...names: string[]) => ({
     activeBranchId: 'main',
@@ -250,6 +254,18 @@ describe('LaunchScreen', () => {
         fireEvent.click(screen.getByRole('button', { name: /New Project/ }));
 
         expect(mocks.newProject).toHaveBeenCalledTimes(1);
+    });
+
+    it('announces the loading view as a status, in the chosen theme, with the strip that moves the window', () => {
+        mocks.newProject.mockReturnValue(new Promise(() => {}));
+        render(<LaunchScreen exiting={false} />);
+
+        fireEvent.click(screen.getByRole('button', { name: /New Project/ }));
+
+        const status = screen.getByRole('status');
+        expect(status).toHaveTextContent('New Project');
+        expect(status.closest('[data-surface-theme]')).toBeNull();
+        expect(status).toContainElement(screen.getByTestId('title-strip'));
     });
 
     it('restores the home view when direct new-project activation fails', async () => {

@@ -202,10 +202,10 @@
 
     --color-piano-roll-row: #cec9c2;
     --color-piano-roll-row-shaded: #c1bbb3;
-    --color-piano-roll-line-row: rgba(48, 42, 36, 0.4);
-    --color-piano-roll-line-snap: rgba(48, 42, 36, 0.35);
-    --color-piano-roll-line-beat: rgba(48, 42, 36, 0.51);
-    --color-piano-roll-line-bar: rgba(48, 42, 36, 0.66);
+    --color-piano-roll-line-row: rgba(48, 42, 36, 0.17);
+    --color-piano-roll-line-snap: rgba(48, 42, 36, 0.14);
+    --color-piano-roll-line-beat: rgba(48, 42, 36, 0.3);
+    --color-piano-roll-line-bar: rgba(48, 42, 36, 0.52);
     --color-piano-roll-ruler: #c5c0b8;
     --color-piano-roll-bar-number: #26221f;
     --color-piano-roll-beat-number: #4d4640;
@@ -214,7 +214,6 @@
     --color-piano-roll-note-selected: #1d1208;
     --piano-roll-note-edge-share: 100%;
     --piano-roll-ghost-share: 50%;
-    --piano-roll-fine-line-width: 0.5px;
     --color-piano-roll-ink: #26221f;
     --color-piano-roll-silent: #a39d94;
     --piano-roll-silent-share: 55%;
@@ -352,6 +351,11 @@
     --color-screen-before-key: #66605a;
     --color-screen-reduction: #7c4a12;
     --screen-dim-alpha: 0.85;
+
+    --color-progress-off: #b8b2aa;
+    --color-progress-lit: #5e3608;
+    --color-logo-bar: #8f5a26;
+    --color-logo-dot: #ab5e15;
 
     --color-virtual-key-near-top: #d8d0c4;
     --color-virtual-key-near-bottom: #e9e2d7;

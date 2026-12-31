@@ -5,6 +5,8 @@ import { executeUserAppAction } from '#/modules/Command/useCases';
 import { playheadPositionRef, tempoMapStore, transportStore, type TransportState } from '#/modules/Transport/stores';
 import { resolveTempoFieldState, resolveTimeSignatureFieldState } from '#/modules/Transport/useCases';
 
+import { roundToHundredths } from '../helpers/roundToHundredths';
+
 import {
     type TimeSignatureControlState,
     useTimeSignatureEditorState,
@@ -48,10 +50,36 @@ const useHasTransportState = (): boolean => {
     return useStore<TransportState | null>(transportStore, null) !== null;
 };
 
-/** Precision the field renders at, so the readout is only re-committed when it visibly changes. */
-function toDisplayedTempo(tempo: number): number {
-    return Math.round(tempo * 100) / 100;
-}
+type AddRowTempoInput = {
+    changes: readonly TempoChangeView[];
+    newBeat: string;
+    playheadBeat: number;
+    defaultTempo: number;
+    hasTransportState: boolean;
+};
+
+/**
+ * The add row's BPM. A fixed starting value would change the song's tempo when added as it stands, so until
+ * the user types, the row offers the tempo already in force at its beat.
+ */
+const useAddRowTempo = ({ changes, newBeat, playheadBeat, defaultTempo, hasTransportState }: AddRowTempoInput) => {
+    const [typedTempo, setTypedTempo] = useState<string | null>(null);
+
+    let offerBeat = parseFloat(newBeat);
+    if (Number.isNaN(offerBeat)) {
+        offerBeat = playheadBeat;
+    }
+    const offered = resolveTempoFieldState({ changes, beat: offerBeat, defaultTempo, hasTransportState }).tempo;
+
+    let shownTempo = String(roundToHundredths(offered));
+    let tempoToAdd = offered;
+    if (typedTempo !== null) {
+        shownTempo = typedTempo;
+        tempoToAdd = parseFloat(typedTempo);
+    }
+
+    return { shownTempo, tempoToAdd, setTypedTempo };
+};
 
 export type TempoEditorState = {
     transport: ReturnType<typeof useTransportState>;
@@ -174,7 +202,7 @@ export const useTempoEditorState = (): TempoEditorState => {
                 const tempoUnchanged =
                     previousField.tempoChangeId === nextField.tempoChangeId &&
                     previousField.editable === nextField.editable &&
-                    toDisplayedTempo(previousField.tempo) === toDisplayedTempo(nextField.tempo);
+                    roundToHundredths(previousField.tempo) === roundToHundredths(nextField.tempo);
                 const meterUnchanged =
                     previousMeter.numerator === nextMeter.numerator &&
                     previousMeter.denominator === nextMeter.denominator &&
@@ -238,13 +266,19 @@ export const useTempoEditorState = (): TempoEditorState => {
     // else wrote in the meantime is not written back over.
     const openChangeRef = useRef<{ id: string; tempo: string } | null>(null);
     const [newBeat, setNewBeat] = useState('0');
-    const [newTempo, setNewTempo] = useState('120');
+    const addRowTempo = useAddRowTempo({
+        changes: tempoMap.changes,
+        newBeat,
+        playheadBeat: beat,
+        defaultTempo: transport.tempo,
+        hasTransportState,
+    });
     const [newCurve, setNewCurve] = useState<TempoCurve>('instant');
     const [editingChangeId, setEditingChangeId] = useState<string | null>(null);
     const [editingChangeTempo, setEditingChangeTempo] = useState('');
 
     const startEditChange = (change: TempoChangeView): void => {
-        const tempo = String(change.tempo);
+        const tempo = String(roundToHundredths(change.tempo));
         openChangeRef.current = { id: change.id, tempo };
         setEditingChangeId(change.id);
         setEditingChangeTempo(tempo);
@@ -298,13 +332,14 @@ export const useTempoEditorState = (): TempoEditorState => {
         if (transport.isPlaying) {
             playheadBeat = playheadPositionRef.current;
         }
-        setNewBeat(String(Math.max(0, Math.round(playheadBeat * 100) / 100)));
+        setNewBeat(String(Math.max(0, roundToHundredths(playheadBeat))));
+        addRowTempo.setTypedTempo(null);
         setMapOpen(true);
     };
 
     const handleAddTempoChange = (): void => {
         const beat = parseFloat(newBeat);
-        const tempo = parseFloat(newTempo);
+        const tempo = addRowTempo.tempoToAdd;
         // 20/999 are Transport's tempo-map bounds, owned by `MIN_TEMPO_MAP_TEMPO` /
         // `MAX_TEMPO_MAP_TEMPO`. They are inlined rather than imported because
         // models constants never cross module boundaries.
@@ -316,7 +351,8 @@ export const useTempoEditorState = (): TempoEditorState => {
             payload: { edit: { type: 'add', beat, tempo, curve: newCurve } },
         });
         tapTimesRef.current = [];
-        setNewBeat(String(beat + 4));
+        // A plain sum can put binary noise in the field, as in 4.5600000000000005; 12 digits drop only that.
+        setNewBeat(String(Number((beat + 4).toPrecision(12))));
     };
 
     const removeChange = (id: string): void => {
@@ -420,8 +456,8 @@ export const useTempoEditorState = (): TempoEditorState => {
         setMapOpen: openTempoMapPanel,
         newBeat,
         setNewBeat,
-        newTempo,
-        setNewTempo,
+        newTempo: addRowTempo.shownTempo,
+        setNewTempo: addRowTempo.setTypedTempo,
         newCurve,
         setNewCurve,
         editingChangeId,

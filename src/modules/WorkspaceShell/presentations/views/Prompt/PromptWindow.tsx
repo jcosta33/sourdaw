@@ -5,8 +5,11 @@ import { AudioLines, Disc3, History, Music, X } from 'lucide-react';
 import { DawMicroBadge } from '#/components/daw/DawMicroBadge';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
+import { cn } from '#/utils/Styles/cn';
 
 import { type SelectionTag } from '../../hooks/usePromptExecution';
+
+const CLEARS_TRANSPORT_BAR_CLASS_NAME = 'mt-[9px]';
 
 const TAG_ICONS = {
     track: AudioLines,
@@ -107,7 +110,10 @@ export const PromptWindow = ({
 
     return (
         <div
-            className="transport-bar__prompt-window daw-floating-surface absolute top-full left-1/2 z-50 mt-1 max-h-80 w-[max(100%,20rem)] -translate-x-1/2 overflow-y-auto rounded-lg py-1"
+            className={cn(
+                'transport-bar__prompt-window daw-floating-surface absolute top-full left-1/2 z-50 max-h-80 w-[max(100%,20rem)] -translate-x-1/2 overflow-y-auto rounded-lg py-1',
+                CLEARS_TRANSPORT_BAR_CLASS_NAME
+            )}
             role="group"
             aria-label="Command context"
             data-owns-escape
