@@ -30,26 +30,34 @@ function decimalsOf(step: number): number {
     return 1;
 }
 
+/** Maps values onto a slider's 0 to 100 positions: a range symmetric about zero has zero at the centre. */
+function positionScale(min: number, max: number) {
+    const range = max - min;
+    const toPosition = (value: number): number => (range === 0 ? 50 : ((value - min) / range) * 100);
+    const toDomain = (position: number): number => withoutFloatNoise(min + (position / 100) * range);
+    /** A slider handler that reports the value at the position it is given. */
+    const reportingValue =
+        (report: (value: number) => void) =>
+        ([position]: number[]): void => {
+            if (position !== undefined) {
+                report(toDomain(position));
+            }
+        };
+    return { range, toPosition, toDomain, reportingValue };
+}
+
 /** The typed-value box of a slider that runs on positions reads and prints the values those positions stand for. */
-function domainTypedText({
-    step,
-    toDomain,
-    toPosition,
-}: {
-    step: number;
-    toDomain: (position: number) => number;
-    toPosition: (value: number) => number;
-}) {
+function domainTypedText({ step, scale }: { step: number; scale: ReturnType<typeof positionScale> }) {
     const decimals = decimalsOf(step);
     return {
-        print: (position: number): string => String(Number(toDomain(position).toFixed(decimals))),
+        print: (position: number): string => String(Number(scale.toDomain(position).toFixed(decimals))),
         read: (text: string): number | null => {
             // A typographic minus says the same figure. `Number` reads blank text as 0.
             const typed = text.trim().replace('\u2212', '-');
             if (typed === '' || Number.isNaN(Number(typed))) {
                 return null;
             }
-            return toPosition(Number(typed));
+            return scale.toPosition(Number(typed));
         },
     };
 }
@@ -67,26 +75,12 @@ export const BipolarSlider = ({
     'aria-label': ariaLabel,
     formatValue = (v) => v.toFixed(1),
 }: BipolarSliderProps): ReactElement => {
-    // We visually represent this as a slider from 0-100 where 50 is center (0)
-    // assuming min is negative and max is positive and symmetric, or close to it.
-    const range = max - min;
-    const toPosition = (domain: number): number => (range === 0 ? 50 : ((domain - min) / range) * 100);
-    const toDomain = (position: number): number => withoutFloatNoise(min + (position / 100) * range);
-    const normalized = toPosition(value);
+    const scale = positionScale(min, max);
+    const normalized = scale.toPosition(value);
 
     // Default position
-    const normalizedDefault = toPosition(defaultValue);
+    const normalizedDefault = scale.toPosition(defaultValue);
 
-    const handleChange = ([position]: number[]): void => {
-        if (position !== undefined) {
-            onValueChange(toDomain(position));
-        }
-    };
-    const handleCommit = ([position]: number[]): void => {
-        if (position !== undefined) {
-            onValueCommit?.(toDomain(position));
-        }
-    };
     const entryRef = useRef<SliderEntryHandle>(null);
     // A modifier click resets to the default as one complete edit.
     const handleResetPointerDown = (event: PointerEvent<HTMLDivElement>): void => {
@@ -127,13 +121,13 @@ export const BipolarSlider = ({
 
                 <Slider
                     entryRef={entryRef}
-                    typedText={domainTypedText({ step, toDomain, toPosition })}
+                    typedText={domainTypedText({ step, scale })}
                     aria-label={ariaLabel ?? label ?? 'Bipolar value'}
                     value={[normalized]}
-                    onValueChange={handleChange}
-                    onValueCommit={onValueCommit ? handleCommit : undefined}
+                    onValueChange={scale.reportingValue(onValueChange)}
+                    onValueCommit={onValueCommit ? scale.reportingValue(onValueCommit) : undefined}
                     max={100}
-                    step={step > 0 ? (step / range) * 100 : 0.1}
+                    step={step > 0 ? (step / scale.range) * 100 : 0.1}
                     className="z-10"
                 />
             </Row>
