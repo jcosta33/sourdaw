@@ -21,7 +21,9 @@ export const LaneCurve = ({ curve, lineColor, isDisabled }: LaneCurveProps): Rea
     ));
     // One path when disabled: on a path per stretch the dashes restart at each, and short ones look solid.
     if (isDisabled && curve.outlineD !== '') {
-        strokes = [<path key="outline" data-curve-outline="true" d={curve.outlineD} strokeDasharray="4 4" {...stroke} />];
+        strokes = [
+            <path key="outline" data-curve-outline="true" d={curve.outlineD} strokeDasharray="4 4" {...stroke} />,
+        ];
     }
 
     return (

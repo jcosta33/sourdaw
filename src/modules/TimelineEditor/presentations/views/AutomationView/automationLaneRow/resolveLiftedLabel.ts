@@ -63,6 +63,10 @@ export const resolveLiftedLabel = (input: LiftedLabelInput): ResolvedLiftedLabel
     }
 
     const { point, key } = lifted;
-    const label = { x: geometry.beatToX(point.beat), y: geometry.valueToY(point.value), text: formatValue(point.value) };
+    const label = {
+        x: geometry.beatToX(point.beat),
+        y: geometry.valueToY(point.value),
+        text: formatValue(point.value),
+    };
     return { label, pointKey: key };
 };
