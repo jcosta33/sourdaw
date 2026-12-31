@@ -108,7 +108,12 @@ const TOUR_STEPS: OnboardingStep[] = [
         // The "Add track" menu makes a layer; the strip shows the layers where that menu is out of sight.
         targets: [
             { anchor: 'add-track' },
-            { anchor: 'empty-arrange' },
+            {
+                anchor: 'empty-arrange',
+                // Short, so the card still fits beside this target in a small window.
+                description:
+                    'Non-destructive effect regions that span tracks. Once you have tracks, one EQ or reverb shapes everything below it.',
+            },
             { anchor: 'layer-strip' },
             { anchor: 'view-menu' },
         ],
@@ -134,7 +139,15 @@ const TOUR_STEPS: OnboardingStep[] = [
         description: `Add ${modulatorKindNames} modulators, then route them to any device parameter. Assign once, automate forever — modulation travels with the source.`,
     },
     {
-        targets: [{ anchor: 'timeline' }, { anchor: 'empty-arrange' }],
+        targets: [
+            { anchor: 'timeline' },
+            {
+                anchor: 'empty-arrange',
+                // Short, so the card still fits beside this target in a small window.
+                description:
+                    'Once you have a track, right-click empty timeline space to generate drums, chords or a melody, or right-click a MIDI clip for a bassline.',
+            },
+        ],
         title: 'AI Generation',
         description:
             'Once you have a track, right-click empty space on the timeline to generate a drum pattern, chord progression, or melody, or right-click a MIDI clip for a bassline that follows it. Great for breaking writer’s block or laying down a starting point.',

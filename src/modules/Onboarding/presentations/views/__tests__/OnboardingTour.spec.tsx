@@ -273,6 +273,8 @@ describe('OnboardingTour', () => {
             { step: 2, target: 'view-menu', text: /the track list, which is hidden/ },
             { step: 3, target: 'inspector', text: /^Click any track to open the inspector/ },
             { step: 3, target: 'inspector-button', text: /^Open the inspector, then click any track/ },
+            { step: 5, target: 'empty-arrange', text: /Once you have tracks, one EQ or reverb/ },
+            { step: 9, target: 'empty-arrange', text: /right-click empty timeline space to generate drums/ },
         ])('words step $step for $target', ({ step, target, text }) => {
             storeState.stepIndex = step - 1;
             place(target, preferredPlace);
@@ -368,8 +370,9 @@ describe('OnboardingTour', () => {
         });
     });
 
-    describe('card placement round a target too tall for below or above', () => {
+    describe('card placement round a large target', () => {
         const initialWindow = { width: window.innerWidth, height: window.innerHeight };
+        let cardHeight = 200;
         let anchors: HTMLElement[] = [];
         let measurement: ReturnType<typeof stubCardHeight>;
 
@@ -380,7 +383,8 @@ describe('OnboardingTour', () => {
 
         beforeEach(() => {
             anchors = [];
-            measurement = stubCardHeight(() => 200);
+            cardHeight = 200;
+            measurement = stubCardHeight(() => cardHeight);
             resizeWindow({ width: 1440, height: 900 });
         });
 
@@ -428,6 +432,19 @@ describe('OnboardingTour', () => {
             render(<OnboardingTour />);
 
             expect(getTourCard()).toHaveStyle(card);
+        });
+
+        it.each([5, 9])('keeps the card off the first-track target at step %i in a 900 by 640 window', (step) => {
+            resizeWindow({ width: 900, height: 640 });
+            // A title, four lines of text and the card's two rows of keys.
+            cardHeight = 210;
+            storeState.stepIndex = step - 1;
+            anchors.push(addAnchor('empty-arrange', new DOMRect(249, 250, 368, 194)));
+
+            render(<OnboardingTour />);
+
+            // Above the target: the card ends at 234px and the target starts at 250px.
+            expect(getTourCard()).toHaveStyle({ top: '24px', left: '273px' });
         });
 
         it('keeps the card inside a short window', () => {
