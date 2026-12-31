@@ -187,10 +187,13 @@ function isPopupOpen(trigger: HTMLButtonElement): boolean {
     return trigger.getAttribute('aria-expanded') === 'true' || trigger.hasAttribute('data-popup-open');
 }
 
-function getPointerOpenedPopup(
-    trigger: HTMLButtonElement | null,
-    target: EventTarget | null
-): { trigger: HTMLButtonElement; id: string } | null {
+type PointerPopup = { trigger: HTMLButtonElement; id: string };
+
+function isPopupOrTrigger(popup: PointerPopup, target: EventTarget | null): boolean {
+    return target === popup.trigger || isWithinControlledPopup(popup.id, target);
+}
+
+function getPointerOpenedPopup(trigger: HTMLButtonElement | null, target: EventTarget | null): PointerPopup | null {
     if (!trigger || !isPopupOpen(trigger) || !(target instanceof Node)) {
         return null;
     }
@@ -205,11 +208,32 @@ type PointerFocusState = {
     pointerPressedButton: HTMLButtonElement | null;
     pointerFocusedButton: Element | null;
     pendingTrigger: HTMLButtonElement | null;
-    popup: { trigger: HTMLButtonElement; id: string } | null;
+    popup: PointerPopup | null;
     restoredPointerOwner: HTMLButtonElement | null;
+    pointerOwnedDialog: boolean;
 };
 
+const MODAL_DIALOG_SELECTOR = '[role="dialog"]:not([aria-modal="false"]), [role="alertdialog"], [aria-modal="true"]';
+
+function isWithinModalDialog(target: EventTarget | null): boolean {
+    return target instanceof Element && target.closest(MODAL_DIALOG_SELECTOR) !== null;
+}
+
+function isPointerOwned(state: PointerFocusState, target: EventTarget | null): boolean {
+    if (target === state.pointerFocusedButton || target === state.restoredPointerOwner) {
+        return true;
+    }
+    return state.popup !== null && isPopupOrTrigger(state.popup, target);
+}
+
+function forgetDialogOnOutsideInput(state: PointerFocusState, target: EventTarget | null): void {
+    if (!isWithinModalDialog(target)) {
+        state.pointerOwnedDialog = false;
+    }
+}
+
 function pointerdownHandler(state: PointerFocusState, event: PointerEvent): void {
+    forgetDialogOnOutsideInput(state, event.target);
     state.pointerPressedButton = closestButton(event.target);
     state.pendingTrigger = state.pointerPressedButton;
     if (state.pointerPressedButton === state.restoredPointerOwner) {
@@ -245,7 +269,8 @@ function focusinHandler(state: PointerFocusState, event: FocusEvent): void {
         state.pointerPressedButton = pressedButton;
         return;
     }
-    if (state.popup && isWithinControlledPopup(state.popup.id, target)) {
+    // A popup entry can hand focus to the trigger before the trigger stops reading as open.
+    if (state.popup && isPopupOrTrigger(state.popup, target)) {
         state.pendingTrigger = null;
         return;
     }
@@ -254,7 +279,18 @@ function focusinHandler(state: PointerFocusState, event: FocusEvent): void {
     state.restoredPointerOwner = null;
 }
 
+// A dialog can return focus to another button than the one that opened it, as when that one was deleted.
+function claimFocusAfterDialog(state: PointerFocusState, target: EventTarget | null): void {
+    if (state.pointerOwnedDialog && target instanceof HTMLButtonElement && !isWithinModalDialog(target)) {
+        state.restoredPointerOwner = target;
+    }
+}
+
 function focusoutHandler(state: PointerFocusState, event: FocusEvent): void {
+    const entersDialog = !isWithinModalDialog(event.target) && isWithinModalDialog(event.relatedTarget);
+    if (entersDialog && isPointerOwned(state, event.target)) {
+        state.pointerOwnedDialog = true;
+    }
     if (event.target === state.pointerFocusedButton) {
         state.pointerFocusedButton = null;
     }
@@ -288,6 +324,27 @@ function captureRestoredActivation(state: PointerFocusState, event: KeyboardEven
     dispatchShortcut(event, state.restoredPointerOwner);
 }
 
+function isMenuKey(event: KeyboardEvent): boolean {
+    return event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey);
+}
+
+// The menu key opens a button's popup just as a press does.
+function claimMenuKeyTrigger(state: PointerFocusState, event: KeyboardEvent): void {
+    const target = event.target;
+    if (!isMenuKey(event) || !isFocusedButton(target)) {
+        return;
+    }
+    if (target === state.pointerFocusedButton || target === state.restoredPointerOwner) {
+        state.pendingTrigger = target;
+    }
+}
+
+function keydownCaptureHandler(state: PointerFocusState, event: KeyboardEvent): void {
+    forgetDialogOnOutsideInput(state, event.target);
+    captureRestoredActivation(state, event);
+    claimMenuKeyTrigger(state, event);
+}
+
 /**
  * View-layer keyboard shortcut contract exposed to other modules.
  */
@@ -299,12 +356,16 @@ export const useGlobalKeyboardShortcuts = (): void => {
             pendingTrigger: null,
             popup: null,
             restoredPointerOwner: null,
+            pointerOwnedDialog: false,
         };
         const onPointerdown = (event: PointerEvent) => pointerdownHandler(state, event);
-        const onFocusin = (event: FocusEvent) => focusinHandler(state, event);
+        const onFocusin = (event: FocusEvent) => {
+            focusinHandler(state, event);
+            claimFocusAfterDialog(state, event.target);
+        };
         const onFocusout = (event: FocusEvent) => focusoutHandler(state, event);
         const onKeydown = (event: KeyboardEvent) => handler(state, event);
-        const onKeydownCapture = (event: KeyboardEvent) => captureRestoredActivation(state, event);
+        const onKeydownCapture = (event: KeyboardEvent) => keydownCaptureHandler(state, event);
 
         const keyupHandler = (event: KeyboardEvent) => {
             handleKeyup(event.key);

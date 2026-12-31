@@ -142,6 +142,12 @@ const pressEscape = (): void => {
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
 };
 
+const clickInDeleteQuestion = async (name: string, answer: 'Delete' | 'Cancel'): Promise<void> => {
+    const dialog = await findDeleteQuestion(name);
+    leftClick(within(dialog).getByRole('button', { name: answer }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+};
+
 // jsdom performs no default action for a key, so this presses Space as a browser would: the focused button
 // activates on keyup unless something claimed the key.
 const pressSpace = (button: HTMLElement): void => {
@@ -302,6 +308,14 @@ describe('saved presets in the Instruments tab', () => {
                 await answerDeleteQuestion('Warm Keys', 'Cancel');
             },
         },
+        {
+            route: "Shift+F10, the menu's Delete and Cancel",
+            openAndClose: async () => {
+                fireEvent.keyDown(presetRow('Warm Keys'), { key: 'F10', shiftKey: true });
+                fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+                await answerDeleteQuestion('Warm Keys', 'Cancel');
+            },
+        },
     ])('lets Space press a row reached by keyboard after $route', async ({ openAndClose }) => {
         const presetId = savePreset('Warm Keys');
         renderBrowser();
@@ -314,6 +328,60 @@ describe('saved presets in the Instruments tab', () => {
 
         expect(arrangementMocks.compileLoadPresetActions).toHaveBeenCalledExactlyOnceWith({ presetId });
         expect(commandMocks.executeUserAppAction).not.toHaveBeenCalledWith({ type: 'togglePlayback' });
+    });
+
+    it.each([
+        {
+            route: 'a right click, Delete and Cancel',
+            focused: 'Warm Keys',
+            openAndClose: async () => {
+                rightClick(presetRow('Warm Keys'));
+                clickMenuEntry('Delete');
+                await clickInDeleteQuestion('Warm Keys', 'Cancel');
+            },
+        },
+        {
+            route: 'a right click, Delete and confirm',
+            focused: 'Cold Keys',
+            openAndClose: async () => {
+                rightClick(presetRow('Warm Keys'));
+                clickMenuEntry('Delete');
+                await clickInDeleteQuestion('Warm Keys', 'Delete');
+            },
+        },
+        {
+            route: 'a left click, the Delete key and Cancel',
+            focused: 'Warm Keys',
+            openAndClose: async () => {
+                leftClick(presetRow('Warm Keys'));
+                arrangementMocks.compileLoadPresetActions.mockClear();
+                fireEvent.keyDown(presetRow('Warm Keys'), { key: 'Delete' });
+                await clickInDeleteQuestion('Warm Keys', 'Cancel');
+            },
+        },
+        {
+            route: 'a left click, Shift+F10 and Escape',
+            focused: 'Warm Keys',
+            openAndClose: async () => {
+                leftClick(presetRow('Warm Keys'));
+                arrangementMocks.compileLoadPresetActions.mockClear();
+                fireEvent.keyDown(presetRow('Warm Keys'), { key: 'F10', shiftKey: true });
+                expect(screen.getByRole('menu')).toHaveAccessibleName('Warm Keys actions');
+                pressEscape();
+            },
+        },
+    ])('keeps Space on the transport after $route', async ({ focused, openAndClose }) => {
+        savePreset('Warm Keys');
+        savePreset('Cold Keys');
+        renderBrowser();
+        openMyPresets();
+
+        await openAndClose();
+        await waitFor(() => expect(presetRow(focused)).toHaveFocus());
+        pressSpace(presetRow(focused));
+
+        expect(commandMocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith({ type: 'togglePlayback' });
+        expect(arrangementMocks.compileLoadPresetActions).not.toHaveBeenCalled();
     });
 
     it('does what the row controls do from the menu and hands focus back to the row', () => {

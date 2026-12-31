@@ -715,6 +715,170 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
             expect(mocks.handleKeydown).not.toHaveBeenCalled();
             expect(accepted).toBe(true);
         });
+
+        // A dialog that takes focus on a button of its own, as a question does.
+        function openDialog(attribute = 'role', value = 'dialog'): HTMLElement {
+            const dialog = mount(document.createElement('div'));
+            dialog.setAttribute(attribute, value);
+            dialog.appendChild(document.createElement('button')).focus();
+            return dialog;
+        }
+
+        it.each([
+            ['role', 'dialog'],
+            ['role', 'alertdialog'],
+            ['aria-modal', 'true'],
+        ])('routes Space from a button focused after a [%s="%s"] the pointer owner opened', (attribute, value) => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(<Host />);
+            const opener = mount(document.createElement('button'));
+            const neighbour = mount(document.createElement('button'));
+
+            focusByPointer(opener);
+            openDialog(attribute, value).remove();
+            neighbour.focus();
+            const event = dispatchKey(neighbour, { key: ' ' });
+
+            expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: ' ' }));
+            expect(event.defaultPrevented).toBe(true);
+        });
+
+        it('keeps the pointer as owner through keys and presses inside its dialog', () => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(<Host />);
+            const opener = mount(document.createElement('button'));
+
+            focusByPointer(opener);
+            const dialog = openDialog();
+            const second = dialog.appendChild(document.createElement('button'));
+            dispatchKey(document.activeElement!, { key: 'Tab' });
+            focusByPointer(second);
+            dispatchKey(second, { key: 'Escape' });
+            dialog.remove();
+            opener.focus();
+            mocks.handleKeydown.mockClear();
+            const event = dispatchKey(opener, { key: ' ' });
+
+            expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: ' ' }));
+            expect(event.defaultPrevented).toBe(true);
+        });
+
+        it.each([
+            ['pointer press', new MouseEvent('pointerdown', { bubbles: true })],
+            ['key', new KeyboardEvent('keydown', { key: 'a', bubbles: true })],
+        ])('forgets the dialog owner on a later %s outside the dialog', (_label, outsideEvent) => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(<Host />);
+            const opener = mount(document.createElement('button'));
+            const neighbour = mount(document.createElement('button'));
+            const elsewhere = mount(document.createElement('div'));
+
+            focusByPointer(opener);
+            openDialog().remove();
+            elsewhere.dispatchEvent(outsideEvent);
+            neighbour.focus();
+            mocks.handleKeydown.mockClear();
+            const event = dispatchKey(neighbour, { key: ' ' });
+
+            expect(mocks.handleKeydown).not.toHaveBeenCalled();
+            expect(event.defaultPrevented).toBe(false);
+        });
+
+        it('leaves Space to a keyboard-reached button whose dialog the pointer then worked in', () => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(<Host />);
+            const opener = mount(document.createElement('button'));
+
+            opener.focus();
+            const dialog = openDialog();
+            const first = dialog.querySelector('button')!;
+            const second = dialog.appendChild(document.createElement('button'));
+            focusByPointer(second);
+            first.focus();
+            dialog.remove();
+            opener.focus();
+            const event = dispatchKey(opener, { key: ' ' });
+
+            expect(mocks.handleKeydown).not.toHaveBeenCalled();
+            expect(event.defaultPrevented).toBe(false);
+        });
+
+        it('keeps the pointer as owner when focus goes from its popup straight into a dialog', () => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(<Host />);
+            const trigger = mount(document.createElement('button'));
+
+            focusByPointer(trigger);
+            const close = openPopup(trigger);
+            const dialog = openDialog();
+            dialog.remove();
+            close();
+            const event = dispatchKey(trigger, { key: ' ' });
+
+            expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: ' ' }));
+            expect(event.defaultPrevented).toBe(true);
+        });
+
+        it('keeps the pointer as owner when its popup hands focus back while still open, then to a dialog', () => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(<Host />);
+            const trigger = mount(document.createElement('button'));
+
+            focusByPointer(trigger);
+            const close = openPopup(trigger);
+            trigger.focus();
+            const dialog = openDialog();
+            dialog.remove();
+            close();
+            const event = dispatchKey(trigger, { key: ' ' });
+
+            expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: ' ' }));
+            expect(event.defaultPrevented).toBe(true);
+        });
+
+        it.each([{ key: 'F10', shiftKey: true }, { key: 'ContextMenu' }])(
+            'routes Space after $key opens and closes a popup of a pointer-focused button',
+            (menuKey) => {
+                openSessionWithCommandHandlers();
+                mocks.handleKeydown.mockReturnValue(true);
+                render(<Host />);
+                const button = mount(document.createElement('button'));
+
+                focusByPointer(button);
+                dispatchKey(button, menuKey);
+                openPopup(button)();
+                mocks.handleKeydown.mockClear();
+                const event = dispatchKey(button, { key: ' ' });
+
+                expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: ' ' }));
+                expect(event.defaultPrevented).toBe(true);
+            }
+        );
+
+        it.each([{ key: 'F10', shiftKey: true }, { key: 'ContextMenu' }])(
+            'leaves Space to a keyboard-reached button after $key opens and closes its popup',
+            (menuKey) => {
+                openSessionWithCommandHandlers();
+                mocks.handleKeydown.mockReturnValue(true);
+                render(<Host />);
+                const button = mount(document.createElement('button'));
+
+                button.focus();
+                dispatchKey(button, menuKey);
+                openPopup(button)();
+                mocks.handleKeydown.mockClear();
+                const event = dispatchKey(button, { key: ' ' });
+
+                expect(mocks.handleKeydown).not.toHaveBeenCalled();
+                expect(event.defaultPrevented).toBe(false);
+            }
+        );
     });
 
     describe('native button activation', () => {
