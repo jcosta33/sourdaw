@@ -41,7 +41,7 @@ export const LanePoints = ({
                             onMouseDown={(event) => handlers.onPointMouseDown(point, event)}
                             onDoubleClick={(event) => handlers.onPointDoubleClick(point.beat, event)}
                             onContextMenu={(event) => handlers.onPointContextMenu(point.beat, event)}
-                            onMouseEnter={() => handlers.onPointMouseEnter(point.beat)}
+                            onMouseEnter={() => handlers.onPointMouseEnter(point)}
                             onMouseLeave={handlers.onPointMouseLeave}
                         />
                         <circle

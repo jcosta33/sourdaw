@@ -639,15 +639,18 @@ describe('AutomationLaneRow', () => {
         expect(row).toHaveClass('opacity-50');
     });
 
-    it('keeps the curve of a disabled lane dashed', () => {
+    it('draws the curve of a disabled lane as one dashed path across its stretches', () => {
         const points: AutomationPoint[] = [
             { beat: 0, value: 0.2, curve: 'linear', tension: 0 },
+            { beat: 4, value: 0.5, curve: 'linear', tension: 0 },
             { beat: 8, value: 0.8, curve: 'linear', tension: 0 },
         ];
         const lane: AutomationLane = { ...defaultProps.lane, points, enabled: false };
         const { container } = render(<AutomationLaneRow {...defaultProps} lane={lane} />);
 
-        expect(container.querySelector('[data-curve-segment]')).toHaveAttribute('stroke-dasharray', '4 4');
+        expect(container.querySelectorAll('[data-curve-outline]')).toHaveLength(1);
+        expect(container.querySelector('[data-curve-outline]')).toHaveAttribute('stroke-dasharray', '4 4');
+        expect(container.querySelectorAll('[data-curve-segment]')).toHaveLength(0);
     });
 
     it.each([

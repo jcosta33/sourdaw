@@ -10,10 +10,11 @@ import { AutomationObjectRegion } from '../AutomationObjectRegion';
 import { buildLaneOverlayAreas } from './buildLaneOverlayAreas';
 import { LaneBackdrop } from './LaneBackdrop';
 import { LaneCurve } from './LaneCurve';
-import { LaneLiftedLabel, type LiftedLabel } from './LaneLiftedLabel';
+import { LaneLiftedLabel } from './LaneLiftedLabel';
 import { LanePointLabels } from './LanePointLabels';
 import { LanePoints } from './LanePoints';
 import { LaneTensionRings } from './LaneTensionRings';
+import { resolveLiftedLabel } from './resolveLiftedLabel';
 import {
     type KeyedPoint,
     type LaneGeometry,
@@ -41,6 +42,8 @@ export type AutomationLaneGraphProps = {
     selectedPoints: number[];
     dragPointBeat: number | null;
     hoveredBeat: number | null;
+    pressedPoint: AutomationPoint | null;
+    enteredPoint: AutomationPoint | null;
     rubberBand: RubberBand | null;
     tensionDrag: TensionDrag | null;
     handlers: AutomationLanePointHandlers;
@@ -67,35 +70,6 @@ const AutomationObjects = ({ objects, geometry, containerWidth, lineColor }: Aut
         })}
     </>
 );
-
-type LiftedLabelInput = {
-    point: AutomationPoint | undefined;
-    geometry: LaneGeometry;
-    tensionHandles: TensionHandle[];
-    tensionBeat: number | null;
-    formatValue: (value: number) => string;
-};
-
-const resolveLiftedLabel = ({
-    point,
-    geometry,
-    tensionHandles,
-    tensionBeat,
-    formatValue,
-}: LiftedLabelInput): LiftedLabel | null => {
-    if (tensionBeat !== null) {
-        const handle = tensionHandles.find((candidate) => candidate.beat === tensionBeat);
-        if (handle === undefined) {
-            return null;
-        }
-        const sign = handle.tension >= 0 ? '+' : '';
-        return { x: handle.cx, y: handle.cy, text: `${sign}${handle.tension.toFixed(2)}` };
-    }
-    if (point === undefined) {
-        return null;
-    }
-    return { x: geometry.beatToX(point.beat), y: geometry.valueToY(point.value), text: formatValue(point.value) };
-};
 
 type RubberBandOutlineProps = { rubberBand: RubberBand | null; lineColor: string };
 
@@ -129,17 +103,15 @@ export const AutomationLaneGraph = (props: AutomationLaneGraphProps): ReactEleme
             maxValue: lane.maxValue,
         });
     const tensionBeat = props.tensionDrag?.beat ?? null;
-    let liftedPointBeat: number | null = null;
-    if (tensionBeat === null) {
-        liftedPointBeat = props.dragPointBeat ?? props.hoveredBeat;
-    }
-    // Points on one beat share their hover and drag state; the last is drawn on top and takes the pointer.
-    const liftedPoint = props.keyedPoints.findLast(({ point }) => point.beat === liftedPointBeat);
     const lifted = resolveLiftedLabel({
-        point: liftedPoint?.point,
+        keyedPoints: props.keyedPoints,
         geometry,
         tensionHandles,
         tensionBeat,
+        dragPointBeat: props.dragPointBeat,
+        hoveredBeat: props.hoveredBeat,
+        pressedPoint: props.pressedPoint,
+        enteredPoint: props.enteredPoint,
         formatValue,
     });
 
@@ -182,7 +154,7 @@ export const AutomationLaneGraph = (props: AutomationLaneGraphProps): ReactEleme
                     geometry={geometry}
                     containerWidth={containerWidth}
                     formatValue={formatValue}
-                    omittedKey={liftedPoint?.key ?? null}
+                    omittedKey={lifted.pointKey}
                     keepClear={buildLaneOverlayAreas({
                         width: containerWidth,
                         lane,
@@ -196,7 +168,7 @@ export const AutomationLaneGraph = (props: AutomationLaneGraphProps): ReactEleme
                 />
                 <RubberBandOutline rubberBand={props.rubberBand} lineColor={lineColor} />
             </svg>
-            {lifted !== null ? <LaneLiftedLabel {...lifted} laneWidth={containerWidth} /> : null}
+            {lifted.label !== null ? <LaneLiftedLabel {...lifted.label} laneWidth={containerWidth} /> : null}
         </>
     );
 };

@@ -157,6 +157,8 @@ export const buildAutomationLaneGraphProps = ({ lane, view, state, interactions 
     currentValue: view.currentValue,
     dragPointBeat: state.dragPointBeat,
     hoveredBeat: state.hoveredBeat,
+    pressedPoint: state.pressedPoint,
+    enteredPoint: state.enteredPoint,
     rubberBand: state.rubberBand,
     tensionDrag: state.tensionDrag,
     handlers: interactions,

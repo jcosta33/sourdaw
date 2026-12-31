@@ -27,7 +27,7 @@ export type AutomationCoordFns = {
 
 export type KeyedPoint = { key: string; point: AutomationPoint };
 export type CurvePathSegment = { key: string; pathD: string };
-export type RowCurve = { segments: CurvePathSegment[]; fillD: string };
+export type RowCurve = { segments: CurvePathSegment[]; outlineD: string; fillD: string };
 export type TensionHandle = { key: string; cx: number; cy: number; beat: number; tension: number };
 export type RubberBand = { x1: number; y1: number; x2: number; y2: number };
 export type RubberBandRect = { x: number; y: number; width: number; height: number };
@@ -170,12 +170,12 @@ export const buildRowCurve = ({ lane, keyedPoints, geometry }: RowCurveInput): R
     }
 
     if (start === undefined || end === undefined) {
-        return { segments, fillD: '' };
+        return { segments, outlineD: '', fillD: '' };
     }
     const baseY = valueToY(geometry.showZeroLine ? 0 : geometry.vMin);
     const startX = beatToX(start.beat);
-    const outline = `M ${startX} ${valueToY(start.value)} ${curves.join(' ')}`;
-    return { segments, fillD: `${outline} L ${beatToX(end.beat)} ${baseY} L ${startX} ${baseY} Z` };
+    const outlineD = `M ${startX} ${valueToY(start.value)} ${curves.join(' ')}`;
+    return { segments, outlineD, fillD: `${outlineD} L ${beatToX(end.beat)} ${baseY} L ${startX} ${baseY} Z` };
 };
 
 /**

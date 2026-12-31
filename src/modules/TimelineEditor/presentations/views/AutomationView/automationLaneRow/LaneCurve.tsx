@@ -9,9 +9,19 @@ type LaneCurveProps = {
 };
 
 export const LaneCurve = ({ curve, lineColor, isDisabled }: LaneCurveProps): ReactElement => {
-    let strokeDasharray: string | undefined;
-    if (isDisabled) {
-        strokeDasharray = '4 4';
+    const stroke = {
+        fill: 'none',
+        stroke: lineColor,
+        strokeWidth: 1.8,
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round',
+    } as const;
+    let strokes = curve.segments.map((segment) => (
+        <path key={segment.key} data-curve-segment={segment.key} d={segment.pathD} {...stroke} />
+    ));
+    // One path when disabled: on a path per stretch the dashes restart at each, and short ones look solid.
+    if (isDisabled && curve.outlineD !== '') {
+        strokes = [<path key="outline" data-curve-outline="true" d={curve.outlineD} strokeDasharray="4 4" {...stroke} />];
     }
 
     return (
@@ -25,19 +35,7 @@ export const LaneCurve = ({ curve, lineColor, isDisabled }: LaneCurveProps): Rea
                     style={{ fillOpacity: 'var(--automation-fill-alpha)' }}
                 />
             )}
-            {curve.segments.map((segment) => (
-                <path
-                    key={segment.key}
-                    data-curve-segment={segment.key}
-                    d={segment.pathD}
-                    fill="none"
-                    stroke={lineColor}
-                    strokeWidth={1.8}
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeDasharray={strokeDasharray}
-                />
-            ))}
+            {strokes}
         </g>
     );
 };
