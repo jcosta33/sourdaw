@@ -131,6 +131,10 @@
     --color-track-wash-end: var(--color-surface-overlay);
     --color-track-strip-mix: #131211;
 
+    /* Loop cells: the record ring and dot, and how much of the track colour a playing cell carries. */
+    --color-loop-record: var(--color-lamp-record);
+    --loop-play-tint: 9%;
+
     /* Mixer strips: the hairline between them, the light edge beside it, the selected strip's wash, and
        what the pan ring and name line mix the track colour with. */
     --color-mixer-strip-line: #000000;

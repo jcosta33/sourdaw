@@ -29,15 +29,83 @@ describe('GeneralSection', () => {
         expect(update).toHaveBeenCalledWith({ trackHeight: 'large' });
     });
 
-    it('calls update when a grid snap option is clicked', () => {
+    it('puts an info icon after the names that have more to say, outside any label', () => {
+        render(<GeneralSection prefs={defaultPreferences} update={vi.fn()} />);
+
+        const icons = screen.getAllByRole('button', { name: /^About / });
+
+        expect(icons.map((icon) => icon.getAttribute('aria-label'))).toEqual(['About Auto Save', 'About Solo Mode']);
+        expect(icons.map((icon) => icon.previousElementSibling?.textContent)).toEqual(['Auto Save', 'Solo Mode']);
+        expect(icons.filter((icon) => icon.closest('label') !== null)).toEqual([]);
+    });
+
+    it('calls update with the stored value of the chosen grid snap', () => {
         const update = vi.fn();
         render(<GeneralSection prefs={{ ...defaultPreferences, gridSubdivision: '1/4' }} update={update} />);
+        const grid = screen.getByRole('combobox', { name: 'Grid Snap' });
 
-        // Note-value labels (#4848): the button `1/32` is the 0.125-beat grid,
-        // persisted as the beat-fraction value `1/8`.
-        fireEvent.click(screen.getByRole('button', { name: '1/32' }));
+        // The label `1/32` is the 0.125-beat grid, persisted as the beat-fraction value `1/8`.
+        const chosen = within(grid).getByRole<HTMLOptionElement>('option', { name: '1/32' });
+        fireEvent.change(grid, { target: { value: chosen.value } });
 
         expect(update).toHaveBeenCalledWith({ gridSubdivision: '1/8' });
+    });
+
+    it('lists the grid values in words, with a separator before the triplets and before the dotted', () => {
+        render(<GeneralSection prefs={defaultPreferences} update={vi.fn()} />);
+        const grid = screen.getByRole('combobox', { name: 'Grid Snap' });
+
+        const entries = Array.from(grid.children, (entry) => (entry.tagName === 'HR' ? '---' : entry.textContent));
+
+        // '1/N' is the 1/N note in 4/4, the same token the piano roll's Snap uses for the same beats (#4853).
+        expect(entries).toEqual([
+            '1/1',
+            '1/4',
+            '1/8',
+            '1/16',
+            '1/32',
+            '1/64',
+            '1/128',
+            '---',
+            '1/16 triplet',
+            '1/32 triplet',
+            '1/64 triplet',
+            '---',
+            '1/16 dotted',
+            '1/32 dotted',
+        ]);
+    });
+
+    it('offers the grid value only while Snap to Grid is on, and keeps the chosen one', () => {
+        resetPreferences();
+        updatePreferences({ patch: { gridSubdivision: '1/8T' } });
+        render(<StoredGeneralSection />);
+        const toggle = screen.getByRole('switch', { name: 'Snap to Grid' });
+
+        fireEvent.click(toggle);
+        expect(screen.queryByRole('combobox', { name: 'Grid Snap' })).not.toBeInTheDocument();
+
+        fireEvent.click(toggle);
+        expect(screen.getByRole('combobox', { name: 'Grid Snap' })).toHaveValue('1/8T');
+    });
+
+    it('shows a stored grid value of off as the switch off, and turns it on with the default value', () => {
+        resetPreferences();
+        updatePreferences({ patch: { snapToGrid: true, gridSubdivision: 'off' } });
+        render(<StoredGeneralSection />);
+        const toggle = screen.getByRole('switch', { name: 'Snap to Grid' });
+
+        expect(toggle).not.toBeChecked();
+        expect(screen.queryByRole('combobox', { name: 'Grid Snap' })).not.toBeInTheDocument();
+        expect(preferencesStore.value).toMatchObject({ snapToGrid: true, gridSubdivision: 'off' });
+
+        fireEvent.click(toggle);
+
+        expect(toggle).toBeChecked();
+        expect(preferencesStore.value).toMatchObject({ snapToGrid: true, gridSubdivision: '1/4' });
+        const grid = screen.getByRole('combobox', { name: 'Grid Snap' });
+        expect(grid).toHaveValue('1/4');
+        expect(within(grid).getByRole<HTMLOptionElement>('option', { name: '1/16' }).selected).toBe(true);
     });
 
     it.each([
@@ -79,7 +147,7 @@ describe('GeneralSection', () => {
             />
         );
 
-        const policy = /crash-recovery data still updates/i;
+        const policy = /crash recovery runs even when this is off/i;
         const autoSaveToggle = screen.getByRole('switch', { name: 'Auto Save' });
         const interval = screen.getByRole('combobox', { name: 'Auto-save interval' });
         expect(autoSaveToggle).toHaveAccessibleDescription(policy);
@@ -99,7 +167,7 @@ describe('GeneralSection', () => {
 
         fireEvent.click(toggle);
         expect(screen.queryByRole('combobox', { name: 'Auto-save interval' })).not.toBeInTheDocument();
-        expect(toggle).toHaveAccessibleDescription(/crash-recovery data still updates/i);
+        expect(toggle).toHaveAccessibleDescription(/crash recovery runs even when this is off/i);
 
         fireEvent.click(toggle);
         expect(screen.getByRole('combobox', { name: 'Auto-save interval' })).toHaveValue('120000');
@@ -131,8 +199,9 @@ describe('GeneralSection', () => {
         const update = vi.fn();
         render(<GeneralSection prefs={{ ...defaultPreferences, recordCountIn: 1 }} update={update} />);
 
-        expect(radiosIn('Count-In (bars)').map((radio) => radio.textContent)).toEqual(['Off', '1', '2', '4']);
-        const group = within(screen.getByRole('radiogroup', { name: 'Count-In (bars)' }));
+        expect(radiosIn('Count-In').map((radio) => radio.textContent)).toEqual(['Off', '1', '2', '4']);
+        expect(screen.getByRole('radiogroup', { name: 'Count-In' })).toHaveAccessibleDescription('Length in bars');
+        const group = within(screen.getByRole('radiogroup', { name: 'Count-In' }));
         expect(group.getByRole('radio', { name: '1' })).toBeChecked();
 
         fireEvent.click(group.getByRole('radio', { name: '4' }));
@@ -172,7 +241,9 @@ describe('GeneralSection', () => {
         expect(screen.getByRole('radio', { name: 'SIP' })).toBeChecked();
         expect(screen.queryByRole('radio', { name: 'AFL' })).toBeNull();
         expect(screen.getByRole('radio', { name: 'PFL' })).not.toBeChecked();
-        expect(screen.getByText('Solo In Place: mute all others. This is the standard.')).toBeInTheDocument();
+        expect(screen.getByRole('radiogroup', { name: 'Solo Mode' })).toHaveAccessibleDescription(
+            'Solo In Place: mute all others. This is the standard.'
+        );
 
         fireEvent.click(screen.getByRole('radio', { name: 'PFL' }));
 
@@ -191,33 +262,9 @@ describe('GeneralSection', () => {
         expect(update).toHaveBeenCalledWith({ voiceCommandKey: 'k' });
     });
 
-    it('presses exactly the chosen grid snap', () => {
-        resetPreferences();
-        updatePreferences({ patch: { gridSubdivision: '1/4' } });
-        render(<StoredGeneralSection />);
-        const section = screen.getByRole('group', { name: 'Grid Snap' });
-        const options = within(section).getAllByRole('button');
-        const pressed = () => {
-            expect(options.filter((option) => option.getAttribute('aria-pressed') === 'false')).toHaveLength(
-                options.length - 1
-            );
-            return options.filter((option) => option.getAttribute('aria-pressed') === 'true');
-        };
-        const startingOption = pressed();
-        expect(startingOption).toHaveLength(1);
-
-        const nextOption = within(section).getByRole('button', { name: '1/32' });
-        expect(startingOption).not.toContain(nextOption);
-        fireEvent.click(nextOption);
-        expect(pressed()).toEqual([nextOption]);
-
-        fireEvent.click(startingOption[0]!);
-        expect(pressed()).toEqual(startingOption);
-    });
-
     it.each([
         { group: 'Track Height', options: ['Compact', 'Normal', 'Large'], start: 'Compact' },
-        { group: 'Count-In (bars)', options: ['Off', '1', '2', '4'], start: 'Off' },
+        { group: 'Count-In', options: ['Off', '1', '2', '4'], start: 'Off' },
         { group: 'Pre-roll bars', options: ['1', '2', '4'], start: '1' },
         { group: 'Solo Mode', options: ['SIP', 'PFL'], start: 'SIP' },
     ])('draws $group as segments with exactly the chosen one checked', ({ group, options, start }) => {

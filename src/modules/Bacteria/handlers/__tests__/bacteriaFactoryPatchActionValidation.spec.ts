@@ -39,6 +39,13 @@ describe('validBacteriaFactoryPatchCapture', () => {
         expect(validBacteriaFactoryPatchCapture(payload)).toBe(true);
     });
 
+    it('admits a capture that owns none of the device state, and keeps it that way', () => {
+        const payload = capture([]);
+
+        expect(validBacteriaFactoryPatchCapture(payload)).toBe(true);
+        expect(resolveBacteriaFactoryPatchDeviceStateDataKeys(payload.deviceStateDataKeys)).toEqual([]);
+    });
+
     it('admits the legacy six-key capture and resolves its omitted scope to the owner default', () => {
         const legacy = capture();
 
