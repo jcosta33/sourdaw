@@ -173,7 +173,11 @@ export const StripArmRow = ({ track, actions, setting, level }: StripArmRowProps
         const leavesOnDisarm = !keepsUnarmedKey(track);
         key = <ArmKey track={track} actions={actions} leavesOnDisarm={leavesOnDisarm} note={note} />;
     }
-    return <ArmRow armed={track.armed} setting={setting}>{key}</ArmRow>;
+    return (
+        <ArmRow armed={track.armed} setting={setting}>
+            {key}
+        </ArmRow>
+    );
 };
 
 const isMonitoringOn = (track: Track): boolean => track.inputMonitoring === 'on';

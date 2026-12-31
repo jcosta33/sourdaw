@@ -259,9 +259,7 @@ describe('MasterChannelStrip', () => {
             },
             expect.objectContaining({ shouldExecute: expect.any(Function), coalesceWithPrevious: false })
         );
-        expect(promptMocks.promptUser).toHaveBeenCalledWith(
-            expect.objectContaining({ initialValue: '−1.9 dB' })
-        );
+        expect(promptMocks.promptUser).toHaveBeenCalledWith(expect.objectContaining({ initialValue: '−1.9 dB' }));
     });
 
     it('keeps typed entries separate from a just-recorded drag and from each other', async () => {

@@ -206,7 +206,9 @@ export const MixerLevelReadout = ({
                 </span>
             </Row>
             {keyRow}
-            <StripValueLine marks={marks} besideKey={besideKey} size={valueSize}>{shown}</StripValueLine>
+            <StripValueLine marks={marks} besideKey={besideKey} size={valueSize}>
+                {shown}
+            </StripValueLine>
         </>
     );
 };
