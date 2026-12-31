@@ -26,11 +26,45 @@ import { describeTrackRemoval } from '../../useCases/describeTrackRemoval';
 import { getTimelineRowTracks } from '../../useCases/getTimelineRowTracks';
 import { selectTrack } from '../../useCases/toggleTrackState/selectTrack';
 import { getTabStopTrackId } from '../helpers/getTabStopTrackId';
-import { useTrackListFocusRestore } from '../hooks/useTrackListFocusRestore';
+import { isFromOutsideElement } from '../helpers/isFromOutsideElement';
+import { getDrawnRow, useTrackListFocusRestore } from '../hooks/useTrackListFocusRestore';
 import { useTracks } from '../hooks/useTracks';
 
+import { focusTrackRow } from './TrackHeader/openTrackMenu';
 import { TrackListHeader } from './TrackListHeader';
 import { TrackListRow } from './TrackListRow';
+
+/** Scrolls only this list: `scrollIntoView` would also scroll every ancestor that clips the row. */
+function revealRow(scroller: Element, row: Element): void {
+    const view = scroller.getBoundingClientRect();
+    const box = row.getBoundingClientRect();
+    const above = view.top - box.top;
+    if (above > 0) {
+        scroller.scrollTop -= above;
+        return;
+    }
+    const below = box.bottom - view.bottom;
+    if (below > 0) {
+        // A row taller than the list keeps its top in view.
+        scroller.scrollTop += Math.min(below, -above);
+    }
+}
+
+/**
+ * A row, or a control inside one, hands the keyboard on to the row taking the selection, so the next key acts
+ * on what is selected. A key from anywhere else leaves focus where it is.
+ */
+function carryRowFocus(scroller: Element, from: Element, trackId: string): void {
+    const grid = from.closest('[data-track-id]')?.parentElement;
+    if (!grid) {
+        return;
+    }
+    const row = getDrawnRow(grid, trackId);
+    if (row) {
+        focusTrackRow(row);
+        revealRow(scroller, row);
+    }
+}
 
 /**
  * Both columns scroll the same range when the header list ends with exactly the
@@ -52,6 +86,9 @@ function getHeaderSpacerHeight(scrollerHeight: number, canvasViewportHeight: num
  * in place before that click.
  */
 function markTouchPress(event: PointerEvent<HTMLDivElement>): void {
+    if (isFromOutsideElement(event)) {
+        return;
+    }
     // A list already `used` stays so: what it draws is on screen, and this press may be for it.
     if (event.pointerType !== 'touch' || event.currentTarget.hasAttribute('data-touch-pointer')) {
         return;
@@ -77,15 +114,19 @@ const LIST_FOCUS_CLASS = 'focus-visible:outline-1 focus-visible:-outline-offset-
 
 /** A click has its target by now, and a cancelled press gets none, so nothing drawn here can take the tap. */
 function markTouchUsed(event: SyntheticEvent<HTMLDivElement>): void {
+    if (isFromOutsideElement(event)) {
+        return;
+    }
     if (event.currentTarget.getAttribute('data-touch-pointer') === 'pressing') {
         event.currentTarget.setAttribute('data-touch-pointer', 'used');
     }
 }
 
 function clearTouchPointer(event: PointerEvent<HTMLDivElement>): void {
-    if (event.pointerType !== 'touch') {
-        event.currentTarget.removeAttribute('data-touch-pointer');
+    if (isFromOutsideElement(event) || event.pointerType === 'touch') {
+        return;
     }
+    event.currentTarget.removeAttribute('data-touch-pointer');
 }
 
 export const TrackListView = ({
@@ -226,25 +267,29 @@ export const TrackListView = ({
         // this container; they must edit text, not navigate or delete —
         // the same gate the global shortcut layer applies to itself.
         const target = event.target as HTMLElement;
-        if (isKeyboardEditableTarget(target)) {
+        if (isFromOutsideElement(event) || isKeyboardEditableTarget(target)) {
             return;
         }
 
         // -1 when nothing is selected or the selection is not drawn: Down then
         // selects the first drawn row (the tab stop) and Up the last.
         const currentIndex = visibleTracks.findIndex((time) => time.id === selectedTrackId);
+        const selectByArrow = (trackId: string): void => {
+            selectTrack(trackId);
+            carryRowFocus(event.currentTarget, target, trackId);
+        };
 
         if (event.key === 'ArrowDown') {
             event.preventDefault();
             if (currentIndex < visibleTracks.length - 1) {
-                selectTrack(visibleTracks[currentIndex + 1]!.id);
+                selectByArrow(visibleTracks[currentIndex + 1]!.id);
             }
         } else if (event.key === 'ArrowUp') {
             event.preventDefault();
             if (currentIndex > 0) {
-                selectTrack(visibleTracks[currentIndex - 1]!.id);
+                selectByArrow(visibleTracks[currentIndex - 1]!.id);
             } else if (currentIndex === -1 && visibleTracks.length > 0) {
-                selectTrack(visibleTracks[visibleTracks.length - 1]!.id);
+                selectByArrow(visibleTracks[visibleTracks.length - 1]!.id);
             }
         } else if (event.key === 'Enter' && selectedTrackId && !target.closest('button')) {
             // A button's Enter is left to the shortcut layer, which knows whether it presses the button.
@@ -259,7 +304,7 @@ export const TrackListView = ({
         // The inline rename input sits inside this subtree too; its
         // keystrokes must edit text, not delete the track.
         const target = event.target as HTMLElement;
-        if (isKeyboardEditableTarget(target)) {
+        if (isFromOutsideElement(event) || isKeyboardEditableTarget(target)) {
             return;
         }
 

@@ -12113,11 +12113,6 @@
             "count": 1
         }
     },
-    "src/modules/Project/presentations/views/TemplatePreviewThumb.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/Project/presentations/views/__tests__/ArrangementSelector.spec.tsx": {
         "vitest/no-conditional-expect": {
             "count": 2
@@ -12972,11 +12967,6 @@
     "src/modules/SessionLauncher/useCases/sessionLaunch/toggleSessionSlot.ts": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
-        }
-    },
-    "src/modules/Setlist/presentations/views/SetlistPanel.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 2
         }
     },
     "src/modules/Setlist/useCases/setlist/addSetlistItem.ts": {

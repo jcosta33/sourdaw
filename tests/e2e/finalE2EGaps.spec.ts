@@ -48,7 +48,7 @@ test.describe('Track operations', () => {
         const rows_before = await track_list.getByRole('row').count();
 
         await page.getByRole('button', { name: 'Track options', exact: true }).click();
-        await page.getByRole('menuitem', { name: 'Add folder' }).click();
+        await page.getByRole('menuitem', { name: 'Add Folder' }).click();
         await expect(track_list.getByRole('button', { name: 'Collapse folder Folder 1' })).toBeVisible();
 
         await expect(track_list.getByRole('row')).toHaveCount(rows_before + 1);

@@ -15,6 +15,8 @@ type MixerLevelReadoutProps = {
     channelName: string;
     control: ReactNode;
     value: ReactNode;
+    /** Draws around the value, or around the over that has taken its place while `clipped`. */
+    wrapValue?: (shown: ReactNode, clipped: boolean) => ReactNode;
     /** What stands before the value, on its line. */
     marks?: ReactNode;
     /** Closes up the line while marks are drawn on it. */
@@ -82,6 +84,7 @@ export const MixerLevelReadout = ({
     channelName,
     control,
     value,
+    wrapValue,
     marks,
     tightMarks = false,
     narrow = false,
@@ -97,6 +100,19 @@ export const MixerLevelReadout = ({
         rowRef.current?.querySelector<HTMLElement>('[role="slider"]')?.focus();
         reset();
     };
+
+    const clipped = clipDb !== null;
+    let shown = value;
+    if (clipDb !== null) {
+        shown = (
+            <span className="whitespace-nowrap text-state-danger">
+                {formatOver(clipDb, !narrow && (!marks || wide))}
+            </span>
+        );
+    }
+    if (wrapValue) {
+        shown = wrapValue(shown, clipped);
+    }
 
     return (
         <>
@@ -135,15 +151,7 @@ export const MixerLevelReadout = ({
             {/* The line is as high as the value: an armed key overhangs it without moving what is under it. */}
             <Row justify="center" shrink={false} className={cn('h-3.5', tightMarks ? 'gap-0.5' : 'gap-[5px]')}>
                 {marks}
-                <MixerStripValue size={valueSize}>
-                    {clipDb === null ? (
-                        value
-                    ) : (
-                        <span className="whitespace-nowrap text-state-danger">
-                            {formatOver(clipDb, !narrow && (!marks || wide))}
-                        </span>
-                    )}
-                </MixerStripValue>
+                <MixerStripValue size={valueSize}>{shown}</MixerStripValue>
             </Row>
         </>
     );

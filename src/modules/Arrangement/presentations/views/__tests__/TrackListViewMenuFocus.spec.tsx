@@ -119,10 +119,18 @@ let currentTracks: Track[] = [];
 
 const renderList = (
     tracks: Track[],
-    options: { confirmDialog?: boolean; swapToLandmarkWhenEmpty?: boolean; outsideControl?: boolean } = {}
+    options: {
+        confirmDialog?: boolean;
+        swapToLandmarkWhenEmpty?: boolean;
+        outsideControl?: boolean;
+        selectedTrackId?: string;
+    } = {}
 ): { rerender: () => void } => {
     currentTracks = tracks;
-    vi.mocked(useTracks).mockImplementation(() => ({ tracks: currentTracks, selectedTrackId: null }));
+    vi.mocked(useTracks).mockImplementation(() => ({
+        tracks: currentTracks,
+        selectedTrackId: options.selectedTrackId ?? null,
+    }));
     const renderUi = () => (
         <TooltipProvider>
             <main data-focus-landmark="" tabIndex={-1}>
@@ -550,7 +558,7 @@ describe('TrackListView focus after a header menu removes its row', () => {
         expect(addClip).toHaveFocus();
 
         fireEvent.keyDown(addClip, { key: 'ArrowDown' });
-        const importAudio = screen.getByRole('menuitem', { name: 'Import Audio...' });
+        const importAudio = screen.getByRole('menuitem', { name: 'Import Audio…' });
         expect(importAudio).toHaveFocus();
 
         fireEvent.keyDown(importAudio, { key: 'ArrowUp' });
@@ -568,7 +576,7 @@ describe('TrackListView focus after a header menu removes its row', () => {
     it('leaves the menu rename field its arrow keys', () => {
         renderList(threeTracks());
         press(moreOf('b'));
-        press(screen.getByRole('menuitem', { name: 'Rename' }));
+        press(screen.getByRole('menuitem', { name: 'Rename…' }));
         const input = screen.getByRole('textbox', { name: 'Rename Track' });
         expect(input).toHaveFocus();
 
@@ -636,7 +644,7 @@ describe('TrackListView focus after a header menu removes its row', () => {
 
     it('returns focus to the row after closing the Bounce dialog, and the next arrow changes tracks', async () => {
         renderList(threeTracks());
-        chooseFromMenu('b', 'Bounce...');
+        chooseFromMenu('b', 'Bounce…');
         const dialog = await screen.findByRole('dialog', { name: 'Bounce Track b' });
 
         fireEvent.keyDown(dialog, { key: 'Escape' });
@@ -752,6 +760,225 @@ describe('TrackListView focus after a header menu removes its row', () => {
     });
 });
 
+describe('TrackListView keys pressed in what a row opens outside the list', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        vi.mocked(confirmUser).mockResolvedValue(false);
+    });
+
+    const renderSelected = (): void => {
+        renderList([makeTrack('a'), makeTrack('b'), makeTrack('c')], { selectedTrackId: 'b' });
+    };
+
+    const openBounceDialog = async (): Promise<HTMLElement> => {
+        renderSelected();
+        chooseFromMenu('b', 'Bounce…');
+        const dialog = await screen.findByRole('dialog', { name: 'Bounce Track b' });
+        const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
+        act(() => cancel.focus());
+        return cancel;
+    };
+
+    it.each(['Delete', 'Backspace'])('asks to delete no track on %s in the Bounce dialog', async (key) => {
+        const cancel = await openBounceDialog();
+
+        fireEvent.keyDown(cancel, { key });
+
+        expect(confirmUser).not.toHaveBeenCalled();
+    });
+
+    it.each(['ArrowDown', 'ArrowUp'])('leaves the selection and %s to the Bounce dialog', async (key) => {
+        const cancel = await openBounceDialog();
+        const event = createEvent.keyDown(cancel, { key });
+
+        fireEvent(cancel, event);
+
+        expect(selectTrack).not.toHaveBeenCalled();
+        expect(event.defaultPrevented).toBe(false);
+        expect(cancel).toHaveFocus();
+    });
+
+    it('asks to delete no track on Delete in a row menu', () => {
+        renderSelected();
+        fireEvent.contextMenu(within(getRow('b')).getByText('Track b'));
+
+        fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Duplicate Track' }), { key: 'Delete' });
+
+        expect(confirmUser).not.toHaveBeenCalled();
+    });
+
+    it('still moves the selection and asks before deleting on keys from a row', () => {
+        renderSelected();
+
+        fireEvent.keyDown(getRow('b'), { key: 'ArrowDown' });
+        fireEvent.keyDown(getRow('b'), { key: 'Delete' });
+
+        expect(selectTrack).toHaveBeenCalledExactlyOnceWith('c');
+        expect(confirmUser).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: 'Delete “Track b”?' }));
+    });
+});
+
+describe('TrackListView pointer use of what a row opens outside the list', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+    });
+
+    const openBounceDialog = async (): Promise<HTMLElement> => {
+        renderList([makeTrack('a'), makeTrack('b'), makeTrack('c')]);
+        chooseFromMenu('b', 'Bounce…');
+        const dialog = await screen.findByRole('dialog', { name: 'Bounce Track b' });
+        return within(dialog).getByText('Render this track to a high-quality audio clip.');
+    };
+
+    const getGrid = (): HTMLElement => screen.getByRole('grid', { name: 'Track list', hidden: true });
+
+    it('opens no track menu on a right-click in the Bounce dialog', async () => {
+        const inDialog = await openBounceDialog();
+        const event = createEvent.contextMenu(inDialog);
+
+        fireEvent(inDialog, event);
+
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        expect(event.defaultPrevented).toBe(false);
+    });
+
+    it('still opens the track menu on a right-click on the row', () => {
+        renderList([makeTrack('a'), makeTrack('b')]);
+        const name = within(getRow('b')).getByText('Track b');
+        const event = createEvent.contextMenu(name);
+
+        fireEvent(name, event);
+
+        expect(screen.getByRole('menu')).toBeInTheDocument();
+        expect(event.defaultPrevented).toBe(true);
+    });
+
+    it.each(['Mute Track b', 'Solo Track b', 'Arm Track b', 'Input monitoring for Track b: Auto'])(
+        'opens the track menu on a right-click on the tooltip of %s, as on the row',
+        async (keyName) => {
+            renderList([makeTrack('a'), makeTrack('b', { inputMonitoring: 'auto' })]);
+            const key = within(getRow('b')).getByRole('button', { name: keyName });
+            // Hovered, not focused: a dialog closed by an earlier case hands focus on a task later, and a
+            // tooltip opened by focus closes with it.
+            fireEvent.pointerMove(key, { pointerType: 'mouse' });
+            const tooltip = await screen.findByRole('tooltip');
+            expect(key).toHaveAttribute('aria-describedby', tooltip.id);
+            const event = createEvent.contextMenu(tooltip);
+
+            fireEvent(tooltip, event);
+
+            expect(screen.getByRole('menu')).toHaveTextContent('Track b');
+            expect(event.defaultPrevented).toBe(true);
+        }
+    );
+
+    it('leaves the row menu in place on a right-click inside it', () => {
+        renderList([makeTrack('a'), makeTrack('b')]);
+        fireEvent.contextMenu(within(getRow('b')).getByText('Track b'), { clientX: 20, clientY: 30 });
+        const menu = screen.getByRole('menu');
+        const { left, top } = menu.style;
+        const item = screen.getByRole('menuitem', { name: 'Duplicate Track' });
+        const event = createEvent.contextMenu(item, { clientX: 120, clientY: 130 });
+
+        fireEvent(item, event);
+
+        expect(event.defaultPrevented).toBe(true);
+        expect(menu.style.left).toBe(left);
+        expect(menu.style.top).toBe(top);
+    });
+
+    it('keeps the browser’s own menu for the rename field in the row menu', () => {
+        renderList([makeTrack('a'), makeTrack('b')]);
+        chooseFromMenu('b', 'Rename…');
+        const field = screen.getByRole('textbox', { name: 'Rename Track' });
+        const event = createEvent.contextMenu(field);
+
+        fireEvent(field, event);
+
+        expect(event.defaultPrevented).toBe(false);
+    });
+
+    it('does not mark the list for a touch press in the Bounce dialog', async () => {
+        const inDialog = await openBounceDialog();
+
+        fireEvent.pointerDown(inDialog, { pointerType: 'touch' });
+
+        expect(getGrid()).not.toHaveAttribute('data-touch-pointer');
+    });
+
+    it.each([
+        ['a click', (target: HTMLElement) => fireEvent.click(target)],
+        ['a cancelled press', (target: HTMLElement) => fireEvent.pointerCancel(target, { pointerType: 'touch' })],
+        ['a mouse move', (target: HTMLElement) => fireEvent.pointerMove(target, { pointerType: 'mouse' })],
+        ['a mouse entering', (target: HTMLElement) => fireEvent.pointerEnter(target, { pointerType: 'mouse' })],
+    ])('keeps the touch mark of a press on a row through %s in the Bounce dialog', async (_case, pointAt) => {
+        const inDialog = await openBounceDialog();
+        fireEvent.pointerDown(getRow('a'), { pointerType: 'touch' });
+
+        pointAt(inDialog);
+
+        expect(getGrid()).toHaveAttribute('data-touch-pointer', 'pressing');
+    });
+
+    it('starts no track drag from the Bounce dialog', async () => {
+        const inDialog = await openBounceDialog();
+        const dataTransfer = { setData: vi.fn(), effectAllowed: '', dropEffect: '' };
+
+        fireEvent.dragStart(inDialog, { dataTransfer });
+
+        expect(dataTransfer.setData).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['dragged over', createEvent.dragOver],
+        ['dropped on', createEvent.drop],
+    ])('prevents the default of what is %s the Bounce dialog, moving no track', async (_case, createDragEvent) => {
+        const inDialog = await openBounceDialog();
+        fireEvent.dragStart(getRow('a'), { dataTransfer: { setData: vi.fn(), effectAllowed: '' } });
+        const event = createDragEvent(inDialog, { dataTransfer: { types: ['text/plain'], dropEffect: '' } });
+
+        fireEvent(inDialog, event);
+
+        expect(event.defaultPrevented).toBe(true);
+        expect(getRow('b')).not.toHaveAttribute('data-drop-target');
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['dragged over', createEvent.dragOver],
+        ['dropped on', createEvent.drop],
+    ])('leaves text %s the rename field in the row menu to the browser', (_case, createDragEvent) => {
+        renderList([makeTrack('a'), makeTrack('b')]);
+        chooseFromMenu('b', 'Rename…');
+        const field = screen.getByRole('textbox', { name: 'Rename Track' });
+        const event = createDragEvent(field, { dataTransfer: { types: ['text/plain'], dropEffect: '' } });
+
+        fireEvent(field, event);
+
+        expect(event.defaultPrevented).toBe(false);
+    });
+
+    it('prevents the default of a file dropped on the rename field in the row menu', () => {
+        renderList([makeTrack('a'), makeTrack('b')]);
+        chooseFromMenu('b', 'Rename…');
+        const field = screen.getByRole('textbox', { name: 'Rename Track' });
+        const event = createEvent.drop(field, { dataTransfer: { types: ['Files'], dropEffect: '' } });
+
+        fireEvent(field, event);
+
+        expect(event.defaultPrevented).toBe(true);
+    });
+
+    it('keeps the drop target when a drag ends in the Bounce dialog', async () => {
+        const inDialog = await openBounceDialog();
+        fireEvent.dragOver(getRow('b'), { dataTransfer: { dropEffect: '' } });
+
+        fireEvent.dragEnd(inDialog);
+
+        expect(getRow('b')).toHaveAttribute('data-drop-target');
+    });
+});
+
 /** A browser names the pointer that asked for a menu; a menu key or Shift+F10 names none. */
 const pressContextMenu = (target: Element, pointerType: string): void => {
     const event = createEvent.contextMenu(target);
@@ -793,15 +1020,15 @@ describe.each([
         [
             'a colour',
             () => {
-                press(screen.getByRole('menuitem', { name: 'Track Color...' }));
+                press(screen.getByRole('menuitem', { name: 'Track Color' }));
                 expect(screen.getByRole('menu')).toContainElement(document.activeElement as HTMLElement);
-                press(screen.getAllByRole('button', { name: 'Set color' })[0]!);
+                press(screen.getByRole('button', { name: 'Set color steel blue' }));
             },
         ],
         [
             'an audio input',
             () => {
-                press(screen.getByRole('menuitem', { name: 'Audio Input…' }));
+                press(screen.getByRole('menuitem', { name: 'Audio Input' }));
                 press(screen.getByRole('menuitemradio', { name: 'Desk mic' }));
             },
         ],
@@ -809,7 +1036,7 @@ describe.each([
             'a monitoring mode',
             () => {
                 press(screen.getByRole('menuitem', { name: 'Input Monitor: Auto' }));
-                press(screen.getByRole('menuitem', { name: 'On' }));
+                press(screen.getByRole('menuitemradio', { name: 'On' }));
             },
         ],
         ['Escape', () => fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })],

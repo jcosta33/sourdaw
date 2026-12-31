@@ -47,6 +47,7 @@ const tokensWithoutMerging = [
     '--virtual-key-held-max-lightness',
     '--inset-tint-top',
     '--inset-tint-bottom',
+    '--picture-tint',
     '--timeline-section-line-mix',
     '--signal-top-line-mix',
     '--timeline-flag-cloth-mix',
