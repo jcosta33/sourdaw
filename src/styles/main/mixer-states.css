@@ -1,0 +1,13 @@
+/* What a mixer strip shows for the state of its track. Imported after the strip's own rules, whose
+ * name colours it overrides. */
+@layer components {
+    /* The name of a track that is not heard steps back. */
+    .mixer-strip[data-silent] .mixer-strip-name {
+        color: var(--color-text-tertiary);
+    }
+
+    /* The selected wash is too light under the tertiary text in the light theme. */
+    .mixer-strip[data-silent][data-selected] .mixer-strip-name {
+        color: var(--color-text-secondary);
+    }
+}

@@ -284,6 +284,7 @@ export { toggleVariationLanes } from './toggleTrackState/toggleVariationLanes';
 
 export { setSoloMode } from './soloMode/setSoloMode';
 export { syncSoloModePreference } from './soloMode/syncSoloModePreference';
+export { readSilentReasons } from './readSilentReasons';
 
 // ── Timeline Editing ──────────────────────────────────────────────────────────
 

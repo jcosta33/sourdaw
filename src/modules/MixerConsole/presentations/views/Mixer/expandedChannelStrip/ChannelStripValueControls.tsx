@@ -11,6 +11,7 @@ import { withMinusSign } from '#/utils/withMinusSign';
 
 import { type Track } from '../../../../models/TrackViewTypes';
 import { type ChannelStripActions } from '../../../hooks/useChannelStripActions';
+import { type SilentWord } from '../../../hooks/useSilentWord';
 import { MixerLevelReadout } from '../MixerLevelReadout';
 import { type ChannelStripWidth } from '../MixerStripFrame';
 
@@ -24,8 +25,15 @@ type ValueControlProps = {
     actions: ChannelStripActions;
 };
 
+type GainControlProps = ValueControlProps & {
+    width: ChannelStripWidth;
+    menu: ChannelValueMenuController;
+    silent?: SilentWord;
+};
+
 type ChannelStripValueControlsProps = ValueControlProps & {
     width: ChannelStripWidth;
+    silent?: SilentWord;
     gainMenu: ChannelValueMenuController;
     panMenu: ChannelValueMenuController;
 };
@@ -41,12 +49,7 @@ function formatPanReadout(pan: number): string {
     return `L${Math.abs(rounded)}`;
 }
 
-function GainControl({
-    track,
-    actions,
-    width,
-    menu,
-}: ValueControlProps & { width: ChannelStripWidth; menu: ChannelValueMenuController }): ReactElement {
+function GainControl({ track, actions, width, menu, silent }: GainControlProps): ReactElement {
     const { controlRef, onControlContextMenu, onControlKeyDown, invalidate } = menu;
     const descriptionId = useId();
     const stepping = useKeyStepping();
@@ -56,6 +59,7 @@ function GainControl({
     return (
         <MixerLevelReadout
             trackId={track.id}
+            silent={silent}
             channelName={track.name}
             narrow={width === 'narrow'}
             wide={width === 'wide'}
@@ -206,11 +210,12 @@ export const ChannelStripValueControls = ({
     track,
     actions,
     width,
+    silent,
     gainMenu,
     panMenu,
 }: ChannelStripValueControlsProps): ReactElement => (
     <>
         <PanControl track={track} actions={actions} width={width} menu={panMenu} />
-        <GainControl track={track} actions={actions} width={width} menu={gainMenu} />
+        <GainControl track={track} actions={actions} width={width} menu={gainMenu} silent={silent} />
     </>
 );

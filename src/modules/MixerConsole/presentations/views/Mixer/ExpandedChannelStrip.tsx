@@ -4,6 +4,7 @@ import { handleRovingRowKeyDown } from '#/utils/UI/rovingRowKeyboard';
 
 import { type Track } from '../../../models/TrackViewTypes';
 import { useChannelStripActions } from '../../hooks/useChannelStripActions';
+import { useSilentWord } from '../../hooks/useSilentWord';
 import { useTracks } from '../../hooks/useTracks';
 import { useWorkspaceState } from '../../hooks/useWorkspaceState';
 
@@ -37,6 +38,7 @@ export const ExpandedChannelStrip = ({
     const stripMenu = useStripMenu();
     const [isRenaming, setIsRenaming] = useState(false);
     const valueMenus = useChannelValueMenus(track, actions, stripMenu.close);
+    const silent = useSilentWord(track.id);
 
     const kind = describeStripKind(track, tracks);
     const hasSections = mixerInsertsShown || mixerSendsShown || mixerRoutingShown;
@@ -77,11 +79,14 @@ export const ExpandedChannelStrip = ({
             onContextMenu={handleContextMenu}
             tabIndex={isTabStop ? 0 : -1}
             aria-label={`${track.name} channel`}
+            aria-describedby={silent?.id}
+            data-silent={silent ? true : undefined}
             data-testid={`channel-${track.id}`}
         >
             <ChannelStripValueControls
                 track={track}
                 actions={actions}
+                silent={silent}
                 width={width}
                 gainMenu={valueMenus.gain}
                 panMenu={valueMenus.pan}
