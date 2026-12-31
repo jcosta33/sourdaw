@@ -58,7 +58,7 @@ function ChatMessageContent({ msg }: { msg: ChatMessage }): ReactElement {
 
 /** A line that can claim neither applied nor undone is a footnote: the reply keeps its report and leads. */
 function isFootnote(change: ChangeLine | undefined): boolean {
-    return change?.state === 'altered' || change?.state === 'unlisted';
+    return change?.state === 'altered' || change?.state === 'unpaired' || change?.state === 'unlisted';
 }
 
 /** The line stands in for a plain apply report only while nothing the report says would be lost. */

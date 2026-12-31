@@ -14,6 +14,7 @@ import {
 } from '#/modules/Command/useCases';
 import { actionHistoryStore } from '#/modules/CrdtDocument/stores';
 import { createCrdtDoc } from '#/modules/CrdtDocument/useCases';
+import { transportStore } from '#/modules/Transport/stores';
 
 import { clearAiHistory } from '../../../../stores/aiActionHistoryStore';
 import { agentRunLifecycle } from '../../../../useCases/agentRunLifecycle';
@@ -63,6 +64,16 @@ function expectLineAfterReport(line: HTMLElement): void {
 }
 
 const CHANGED_SINCE = "Changed since, so it can't be undone here.";
+const CANNOT_UNDO_HERE = "Can't be undone from here.";
+
+/** The master fader let go at a new level, dispatched as the mixer's master strip dispatches it. */
+async function moveMasterByHand(gain: number): Promise<void> {
+    const expectedPercent = transportStore.value?.masterGain;
+    await act(async () => {
+        await executeUserAppAction({ type: 'setMasterGain', payload: { gain, expectedPercent } });
+    });
+    expect(transportStore.value?.masterGain).toBe(gain * 100);
+}
 
 /** The mute key of a mixer strip pressed by hand: it writes the track and leaves the undo history alone. */
 async function pressMuteByHand(trackId: string): Promise<void> {
@@ -223,6 +234,77 @@ describe('chat change line after the change is applied', () => {
         expect(within(line).getByText('Undone, your song is as it was')).toBeInTheDocument();
     });
 
+    it('takes the Undo off a master level moved after the request, and gives it back with the value', async () => {
+        await applyInChat([{ type: 'setMasterGain', payload: { gain: 0.5 } }]);
+        render(<ThreadHarness />);
+        const line = screen.getByRole('group', { name: 'Change applied' });
+
+        await moveMasterByHand(0.6);
+
+        expect(within(line).getByText(CHANGED_SINCE)).toBeInTheDocument();
+        expect(within(line).queryByRole('button', { name: /^Undo/ })).not.toBeInTheDocument();
+
+        await moveMasterByHand(0.5);
+
+        expect(within(line).getByRole('button', { name: /^Undo/ })).toBeInTheDocument();
+        expect(within(line).queryByText(CHANGED_SINCE)).not.toBeInTheDocument();
+    });
+
+    it('no longer says the song is as it was once a solo is pressed after cleared solos come back', async () => {
+        await applyInChat([{ type: 'clearSolos' }]);
+        render(<ThreadHarness />);
+        fireEvent.click(screen.getByRole('button', { name: /^Undo/ }));
+        expect(await screen.findByText('Undone, your song is as it was')).toBeInTheDocument();
+        expect(readTrack('track-drums')?.soloed).toBe(true);
+
+        act(() => soloTrackExclusive('track-lead'));
+
+        expect(screen.getByText('Undone. Changed again since.')).toBeInTheDocument();
+        expect(screen.queryByText('Undone, your song is as it was')).not.toBeInTheDocument();
+    });
+
+    it('draws no line under a reply whose one command the history records without a group', async () => {
+        await applyInChat([{ type: 'addMarker', payload: { beat: 16, name: 'Drop' } }]);
+        render(<ThreadHarness />);
+
+        expect(undoHistoryStore.value?.past.map((entry) => entry.groupId)).toEqual([undefined]);
+        expect(screen.getByText(/Executed:/)).toBeInTheDocument();
+        expect(screen.queryByRole('group', { name: /^Change/ })).not.toBeInTheDocument();
+
+        await act(async () => {
+            await undo();
+        });
+
+        expect(screen.queryByRole('group', { name: /^Change/ })).not.toBeInTheDocument();
+    });
+
+    it('draws no line under a lone command once both histories are cleared', async () => {
+        await applyInChat([turnDownKeys]);
+        render(<ThreadHarness />);
+
+        act(() => {
+            clearActionHistory();
+            clearUndoHistory();
+        });
+
+        await waitFor(() => expect(screen.queryByRole('group', { name: /^Change/ })).not.toBeInTheDocument());
+        expect(screen.getByText(/Executed:/)).toBeInTheDocument();
+    });
+
+    it('says the request cannot be undone from here while its entries sit in both undo stacks', async () => {
+        await applyInChat([turnDownKeys, muteBass]);
+        render(<ThreadHarness />);
+
+        act(() => {
+            const past = undoHistoryStore.value?.past ?? [];
+            undoHistoryStore.set({ past: past.slice(0, 1), future: past.slice(1) });
+        });
+
+        const line = await screen.findByRole('group', { name: 'Change not undoable here' });
+        expect(within(line).getByText(CANNOT_UNDO_HERE)).toBeInTheDocument();
+        expectLineAfterReport(line);
+    });
+
     it('keeps the report of an undone change the line never stated', async () => {
         await applyInChat([{ type: 'setTempo', payload: { bpm: 128 } }]);
         render(<ThreadHarness />);
@@ -322,8 +404,8 @@ describe('chat change line after the change is applied', () => {
 
         act(() => clearActionHistory());
 
-        const line = await screen.findByRole('group', { name: 'Change no longer listed' });
-        expect(within(line).getByText('No longer in the undo history.')).toBeInTheDocument();
+        const line = await screen.findByRole('group', { name: 'Change not undoable here' });
+        expect(within(line).getByText(CANNOT_UNDO_HERE)).toBeInTheDocument();
         expect(screen.queryByText('Applied')).not.toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /^Undo/ })).not.toBeInTheDocument();
         expectLineAfterReport(line);
@@ -338,7 +420,8 @@ describe('chat change line after the change is applied', () => {
             actionHistoryStore.set({ entries: rows.slice(1) });
         });
 
-        const line = await screen.findByRole('group', { name: 'Change no longer listed' });
+        const line = await screen.findByRole('group', { name: 'Change not undoable here' });
+        expect(within(line).getByText(CANNOT_UNDO_HERE)).toBeInTheDocument();
         expect(screen.queryByText('Applied')).not.toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /^Undo/ })).not.toBeInTheDocument();
         expectLineAfterReport(line);

@@ -14,12 +14,14 @@ const LINE_NAMES = {
     applied: 'Change applied',
     undone: 'Change undone',
     altered: 'Change altered from history',
+    unpaired: 'Change not undoable here',
     unlisted: 'Change no longer listed',
 } satisfies Record<ChangeLine['state'], string>;
 
 /** What a line says when it can claim neither that the change is in the song nor that it is not. */
 const FOOTNOTES = {
     altered: 'Changed from the action history.',
+    unpaired: "Can't be undone from here.",
     unlisted: 'No longer in the undo history.',
 } satisfies Partial<Record<ChangeLine['state'], string>>;
 

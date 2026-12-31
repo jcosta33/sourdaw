@@ -8,6 +8,7 @@ import {
     captureProjectIdentity,
     subscribeToProjectIdentityChanges,
 } from '#/modules/CrdtDocument/stores';
+import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 
 import { type ChatMessage } from '../../../models/Chat';
 import { agentRunStore } from '../../../stores/agentRunStore';
@@ -23,8 +24,13 @@ const NO_AI_HISTORY: NonNullable<typeof aiActionHistoryStore.value> = { groups: 
 const NO_UNDO_HISTORY: NonNullable<typeof undoHistoryStore.value> = { past: [], future: [] };
 const NO_ACTION_HISTORY: NonNullable<typeof actionHistoryStore.value> = { entries: [] };
 
+/** A number, so that only a change of the master level redraws the thread, never a moving playhead. */
+function readMasterGain(): number {
+    return (transportStore.getSnapshot() ?? defaultTransportState).masterGain;
+}
+
 /**
- * What the histories say about each reply's change. A hook of its own, so that a change to a track
+ * What the histories say about each reply's change. A hook of its own, so that a change to the mix
  * alone, such as a moving fader, does not read every confirmation and run again.
  */
 function useChatCommits(messages: readonly ChatMessage[]): ReturnType<typeof selectChatCommits> {
@@ -48,5 +54,6 @@ function useChatCommits(messages: readonly ChatMessage[]): ReturnType<typeof sel
 export function useChatChangeLines(messages: readonly ChatMessage[]): ReturnType<typeof selectChatChangeLines> {
     const commits = useChatCommits(messages);
     const { tracks } = useStore(trackStore, defaultTrackState);
-    return selectChatChangeLines(commits, tracks);
+    const masterGain = useSyncExternalStore(transportStore.subscribeReact, readMasterGain);
+    return selectChatChangeLines(commits, { tracks, masterGain });
 }

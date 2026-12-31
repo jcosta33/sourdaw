@@ -1,13 +1,9 @@
-import { type trackStore } from '#/modules/Arrangement/stores';
-
 import { type AiActionGroup } from '../stores/aiActionHistoryStore';
 import { type ChangeText, summarizeCommittedChanges } from '../transformers/summarizeCommittedChanges';
 
 import { describeCommittedChange } from './describeCommittedChange';
-import { isMixChangedSince } from './isMixChangedSince';
+import { isMixChangedSince, type SongMix } from './isMixChangedSince';
 import { type ChatCommit } from './selectChatCommits';
-
-type Tracks = NonNullable<typeof trackStore.value>['tracks'];
 
 export const MAX_LISTED_CHANGES = 6;
 
@@ -32,17 +28,21 @@ type ChatChangeLine =
       }
     /** A row of the change was reverted from the action history. */
     | { state: 'altered' }
+    | { state: 'unpaired' }
     | { state: 'unlisted' };
 
-function readLine(commit: ChatCommit, tracks: Tracks): ChatChangeLine {
-    if (commit.state === 'altered' || commit.state === 'unlisted') {
+function readLine(commit: ChatCommit, song: SongMix): ChatChangeLine {
+    if (commit.state === 'altered' || commit.state === 'unpaired' || commit.state === 'unlisted') {
         return commit;
     }
-    const changes = commit.entries.map((entry) => ({ id: entry.id, text: describeCommittedChange(entry, tracks) }));
+    const changes = commit.entries.map((entry) => ({
+        id: entry.id,
+        text: describeCommittedChange(entry, song.tracks),
+    }));
     const listsEveryCommand = changes.length === commit.commandCount && changes.length <= MAX_LISTED_CHANGES;
     const saysReport = listsEveryCommand && changes.every((change) => change.text.statesValue);
     if (commit.state === 'undone') {
-        const changedSince = isMixChangedSince(commit.entries, 'restored', tracks);
+        const changedSince = isMixChangedSince(commit.entries, 'restored', song);
         return { state: 'undone', changedSince, saysReport };
     }
     return {
@@ -53,19 +53,19 @@ function readLine(commit: ChatCommit, tracks: Tracks): ChatChangeLine {
         ),
         changes,
         group: commit.group,
-        changedSince: isMixChangedSince(commit.entries, 'left', tracks),
+        changedSince: isMixChangedSince(commit.entries, 'left', song),
         saysReport,
     };
 }
 
-/** The change line of every commit, read against the tracks the song holds now. */
+/** The change line of every commit, read against the mix the song holds now. */
 export function selectChatChangeLines(
     commits: ReadonlyMap<string, ChatCommit>,
-    tracks: Tracks
+    song: SongMix
 ): ReadonlyMap<string, ChatChangeLine> {
     const lines = new Map<string, ChatChangeLine>();
     for (const [messageId, commit] of commits) {
-        lines.set(messageId, readLine(commit, tracks));
+        lines.set(messageId, readLine(commit, song));
     }
     return lines;
 }

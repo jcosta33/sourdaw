@@ -2,7 +2,7 @@ import { type UndoHistoryStoreState } from '#/modules/Command/stores';
 import { type ActionHistoryState } from '#/modules/CrdtDocument/stores';
 
 import { type AiActionGroup } from '../stores/aiActionHistoryStore';
-import { readCommitAt, type ThreadContextSources } from '../transformers/buildThreadContext';
+import { readCommitAt } from '../transformers/buildThreadContext';
 
 import { assembleThreadContextSources } from './assembleThreadContextSources';
 
@@ -28,15 +28,42 @@ export type ChatCommit =
       }
     | { state: 'undone'; entries: readonly HistoryEntry[]; commandCount: number }
     | { state: 'altered' }
+    /** The undo history still holds entries of the change, but not in a way one Undo can take back. */
+    | { state: 'unpaired' }
     | { state: 'unlisted' };
 
-function readCommit(commit: Commit, sources: ThreadContextSources, input: SelectChatCommitsInput): ChatCommit {
-    if (commit.standing === 'unknown') {
-        return { state: 'unlisted' };
+/**
+ * Whether a change the undo history holds under no group may be one it recorded without any. A command
+ * that runs alone by rule is recorded so, and only its action history row says it. With that row gone, a
+ * lone command cannot be told from one whose entry has left the history.
+ */
+function mayBeRecordedUngrouped(commandIds: readonly string[], rows: ActionHistoryState['entries']): boolean {
+    const [commandId, ...others] = commandIds;
+    if (commandId === undefined || others.length > 0) {
+        return false;
     }
-    const run = sources.runs.find((candidate) => candidate.runId === commit.runId);
+    const row = rows.find((candidate) => candidate.id === commandId);
+    return row?.groupId === undefined;
+}
+
+/** `null` where the reply says nothing of its change. */
+function readCommit(commit: Commit, input: SelectChatCommitsInput): ChatCommit | null {
+    const run = input.runs.find((candidate) => candidate.runId === commit.runId);
     const receipt = run?.receipts.find((candidate) => candidate.workId === commit.batchId);
     const groupId = receipt?.revertGroupId ?? null;
+
+    if (commit.standing === 'unknown') {
+        const batch = run?.batches.find((candidate) => candidate.batchId === commit.batchId);
+        if (batch !== undefined && mayBeRecordedUngrouped(batch.commandIds, input.actionHistory)) {
+            return null;
+        }
+        const listed = [...input.history.past, ...input.history.future];
+        if (listed.some((entry) => entry.groupId === groupId)) {
+            return { state: 'unpaired' };
+        }
+        return { state: 'unlisted' };
+    }
+
     const commandCount = commit.commands.length;
     if (commit.standing === 'undone') {
         const undoneEntries = input.history.future.filter((entry) => entry.groupId === groupId);
@@ -48,7 +75,10 @@ function readCommit(commit: Commit, sources: ThreadContextSources, input: Select
     // revert is itself undone. With a row reverted, or rows and undo entries that do not pair up, the line
     // cannot tell whether the change stands.
     const rows = input.actionHistory.filter((row) => row.groupId === groupId);
-    if (rows.length !== entries.length) {
+    if (rows.length < entries.length) {
+        return { state: 'unpaired' };
+    }
+    if (rows.length > entries.length) {
         return { state: 'unlisted' };
     }
     if (rows.some((row) => row.reverted)) {
@@ -67,8 +97,12 @@ export function selectChatCommits(input: SelectChatCommitsInput): ReadonlyMap<st
     const commits = new Map<string, ChatCommit>();
     for (const message of input.messages) {
         const commit = readCommitAt(message, sources);
-        if (commit !== null) {
-            commits.set(message.id, readCommit(commit, sources, input));
+        if (commit === null) {
+            continue;
+        }
+        const read = readCommit(commit, input);
+        if (read !== null) {
+            commits.set(message.id, read);
         }
     }
     return commits;
