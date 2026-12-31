@@ -10,7 +10,47 @@ import {
     KEY_NAMES,
     quantizeCentsToScale,
     quantizeMidiNoteToScale,
+    nearestScaleSemitoneCents,
 } from '../MusicalScale';
+
+describe('nearestScaleSemitoneCents', () => {
+    it('takes the nearest semitone on the chromatic scale', () => {
+        expect(nearestScaleSemitoneCents(6033, 0, 'chromatic')).toBe(6000);
+        expect(nearestScaleSemitoneCents(6062, 0, 'chromatic')).toBe(6100);
+    });
+
+    it('takes the lower of two semitones that are as near', () => {
+        expect(nearestScaleSemitoneCents(6050, 0, 'chromatic')).toBe(6000);
+        expect(nearestScaleSemitoneCents(6100, 0, 'major')).toBe(6000);
+    });
+
+    it('reaches across the gaps of a narrow scale, from the root given', () => {
+        expect(nearestScaleSemitoneCents(6560, 0, 'pentatonicMajor')).toBe(6700);
+        expect(nearestScaleSemitoneCents(6540, 0, 'pentatonicMajor')).toBe(6400);
+        expect(nearestScaleSemitoneCents(6000, 2, 'major')).toBe(5900);
+    });
+
+    it('returns a pitch that is not a number as it is', () => {
+        expect(nearestScaleSemitoneCents(Number.NaN, 0, 'major')).toBeNaN();
+    });
+
+    it('returns the pitch as it is for a root between two semitones', () => {
+        expect(nearestScaleSemitoneCents(6033, 0.5, 'major')).toBe(6033);
+    });
+
+    it('returns a pitch too large to count semitones from as it is', () => {
+        expect(nearestScaleSemitoneCents(100 * 2 ** 61, 0, 'major')).toBe(100 * 2 ** 61);
+    });
+
+    // Numbers this far out are more than a semitone apart from their neighbours.
+    it.each([
+        { cents: 900719925474099100, root: 2, scaleName: 'pentatonicMajor', nearest: 900719925474099000 },
+        { cents: -900719925474099100, root: 7, scaleName: 'pentatonicMajor', nearest: -900719925474099000 },
+        { cents: 6000, root: 2 ** 70, scaleName: 'major', nearest: 6000 },
+    ])('ends its search for $cents cents from root $root', ({ cents, root, scaleName, nearest }) => {
+        expect(nearestScaleSemitoneCents(cents, root, scaleName)).toBe(nearest);
+    });
+});
 
 describe('scale labels', () => {
     it('labels every pattern with words, never its identifier', () => {

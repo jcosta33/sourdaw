@@ -70,9 +70,10 @@ async function importSource(page: Page, channels: Float32Array[]): Promise<void>
 async function setFader(page: Page, slider: Locator, title: 'Track' | 'Master'): Promise<void> {
     await slider.locator('[data-role="fader-cap"]').click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Enter Value', exact: true }).click();
-    const prompt = page.getByRole('dialog', { name: `Enter ${title} Gain`, exact: true });
-    await prompt.getByRole('textbox', { name: `Enter ${title} Gain`, exact: true }).fill('0 dB');
-    await prompt.getByRole('button', { name: 'Set Gain', exact: true }).click();
+    const promptName = `Enter ${title.toLowerCase()} gain`;
+    const prompt = page.getByRole('dialog', { name: promptName, exact: true });
+    await prompt.getByRole('textbox', { name: promptName, exact: true }).fill('0 dB');
+    await prompt.getByRole('button', { name: 'Set gain', exact: true }).click();
     await expect(prompt).toBeHidden();
     await expect(slider).toHaveAttribute('aria-valuenow', '1');
 }
@@ -109,7 +110,7 @@ async function prepareMixer(page: Page): Promise<{
     await setFader(page, page.getByTestId('master-gain').getByRole('slider', { name: 'Master gain' }), 'Master');
 
     await page.getByRole('button', { name: 'Track options', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Select master track', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Select Master Track', exact: true }).click();
     const trim = page.getByTestId('inspector-track-gain').getByRole('slider');
     await trim.dblclick();
     await trim.getByRole('textbox').fill('100');
@@ -118,9 +119,11 @@ async function prepareMixer(page: Page): Promise<{
 
     await tracks.getByRole('row').first().click();
     const committedSend = inspector.getByRole('slider', { name: 'Send to Bus 1', exact: true });
-    await expect(committedSend).toBeVisible();
+    // The Inspector lists the send once the mixer strip has made it.
+    await expect(inspector.getByRole('button', { name: 'Add send', exact: true })).toBeVisible();
+    await expect(committedSend).toHaveCount(0);
 
-    await expect(audio.getByRole('button', { name: /Toggle send to Bus 1 .*-fader/ })).toHaveText('POST');
+    await expect(audio.getByRole('group', { name: 'Bus 1', exact: true })).toBeVisible();
     return {
         committedSend,
         send: audio.getByRole('slider', { name: 'Send to Bus 1', exact: true }),
@@ -134,19 +137,16 @@ async function exportWav(page: Page, path: string): Promise<void> {
         await page.getByRole('menuitem', { name: /^Export Audio/ }).click();
         const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
         await expect(dialog).toBeVisible();
-        await expect(dialog.getByTestId('export-format-wav')).toHaveAttribute('aria-checked', 'true');
-        await expect(dialog.getByRole('checkbox', { name: 'MP3 Lossy crust', exact: true })).toHaveAttribute(
-            'aria-checked',
-            'false'
-        );
-        await expect(dialog.getByRole('checkbox', { name: /FLAC/i })).toHaveAttribute('aria-checked', 'false');
+        await expect(dialog.getByTestId('export-format-wav')).toBeChecked();
+        await expect(dialog.getByRole('checkbox', { name: 'MP3', exact: true })).not.toBeChecked();
+        await expect(dialog.getByRole('checkbox', { name: /FLAC/i })).not.toBeChecked();
         await dialog.getByRole('radio', { name: 'Whole project', exact: true }).check();
-        const outputChannels = dialog.getByLabel('Output channels', { exact: true });
-        await outputChannels.selectOption('2');
-        await expect(outputChannels).toHaveValue('2');
-        await dialog.getByRole('button', { name: '48.0k', exact: true }).click();
-        await dialog.getByRole('button', { name: '32-bit', exact: true }).click();
-        await dialog.getByRole('button', { name: 'As mixed', exact: true }).click();
+        const stereo = dialog.getByRole('radio', { name: 'Stereo', exact: true });
+        await stereo.check();
+        await expect(stereo).toBeChecked();
+        await dialog.getByRole('radio', { name: '48.0k', exact: true }).click();
+        await dialog.getByRole('radio', { name: '32-bit', exact: true }).click();
+        await dialog.getByRole('radio', { name: 'As mixed', exact: true }).click();
         await dialog.getByLabel('Auto-detect', { exact: true }).setChecked(false);
         await dialog.getByLabel('Tail seconds', { exact: true }).fill(String(TAIL_SECONDS));
         await expect(dialog.getByLabel('Tail seconds', { exact: true })).toHaveValue(String(TAIL_SECONDS));

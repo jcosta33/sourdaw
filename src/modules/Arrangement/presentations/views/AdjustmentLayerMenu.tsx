@@ -109,6 +109,7 @@ const LayerItems = ({ layer, actions, onClose, addRegion }: LayerItemsProps): Re
             <DawMenuSeparator />
             <DawMenuControlRow label="Mix">
                 <Slider
+                    aria-label="Mix"
                     min={0}
                     max={1}
                     step={0.01}

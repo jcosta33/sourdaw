@@ -28,8 +28,8 @@ vi.mock('#/modules/AudioEngine/useCases', async () => {
 });
 
 vi.mock('#/modules/Metering/presentations/views', () => ({
-    LevelMeter: ({ trackId }: { trackId: string | null }) => (
-        <div data-testid="level-meter" data-track-id={trackId ?? ''} />
+    LevelMeter: ({ trackId, side }: { trackId?: string | null; side?: 'left' | 'right' }) => (
+        <div data-testid="level-meter" data-track-id={trackId ?? ''} data-side={side} />
     ),
 }));
 
@@ -133,6 +133,17 @@ describe('MixerLevelReadout', () => {
         expect(mocks.getTrackPeakLevel).not.toHaveBeenCalled();
         expect(getPeakColumn()).toHaveAttribute('title', 'Peak 0.0 dB. Click to reset');
         expect(getPeakControl()).toHaveAccessibleDescription('Peak 0.0 dB. Click to reset');
+    });
+
+    it('stands one clip mark and one peak reset over the two sides of the master bus', () => {
+        mocks.getMasterPeakLevel.mockReturnValue(1.5);
+        render(<MixerLevelReadout channelName="Master" trackId={null} control={null} value="0.0 dB" />);
+
+        tick();
+
+        expect(screen.getAllByTestId('level-meter').map((meter) => meter.dataset.side)).toEqual(['left', 'right']);
+        expect(screen.getAllByRole('button', { name: 'Clear clipping on Master' })).toHaveLength(1);
+        expect(screen.getAllByRole('button', { name: 'Reset peak on Master' })).toHaveLength(1);
     });
 
     // getMasterPeakLevel() returns null when the engine has no metering tap in the

@@ -59,6 +59,7 @@ function cell(
             <LoopSlotCell
                 trackId="t1"
                 trackName="Drums"
+                takesNewSlot
                 canStartCapture={canStartCapture}
                 row={0}
                 slot={slot}
@@ -95,7 +96,7 @@ describe('LoopSlotCell', () => {
     it('is the same element before and after its slot exists, and keeps the focus New slot gave it', () => {
         const view = render(cell(undefined));
         const before = group();
-        const create = screen.getByRole('button', { name: 'Create loop slot row 1 on Drums' });
+        const create = screen.getByRole('button', { name: 'New slot, row 1 on Drums' });
         expect(create).toHaveTextContent('New slot');
         focus(create);
 
@@ -221,6 +222,15 @@ describe('LoopSlotCell', () => {
         expect(group()).toHaveFocus();
     });
 
+    it('moves focus to the cell when Finish turns disabled under it', () => {
+        const view = render(cell(slotWith({ state: 'recording', layers: [], lengthBeats: 0 })));
+        focus(screen.getByRole('button', { name: 'Finish slot 1 on Drums' }));
+
+        view.rerender(cell(slotWith({ state: 'finishing', layers: [], lengthBeats: 0 })));
+
+        expect(group()).toHaveFocus();
+    });
+
     it('says why a first capture cannot start, and stops saying it once the track is armed', () => {
         const slot = slotWith({ state: 'empty', layers: [], lengthBeats: 0 });
         const view = render(cell(slot, false));
@@ -254,14 +264,42 @@ describe('LoopSlotCell', () => {
         expect(group()).toHaveFocus();
     });
 
-    it('moves focus to the cell when a focused Undo goes before anything pressed it', () => {
+    it('moves focus to More when a key once clicked with the pointer is focused again from the keyboard and goes', () => {
         const view = render(cell(slotWith()));
         focus(undoKey());
+        fireEvent.click(undoKey(), { detail: 1 });
+        focus(screen.getByRole('button', { name: 'Elsewhere' }));
+        const undo = undoKey();
+        const matches = undo.matches.bind(undo);
+        vi.spyOn(undo, 'matches').mockImplementation((selectors: string) =>
+            selectors === ':focus-visible' ? true : matches(selectors)
+        );
+        focus(undo);
 
         view.rerender(cell(slotWith({ overdubHistory: 'redo' })));
 
-        expect(group()).toHaveFocus();
+        expect(moreKey()).toHaveFocus();
     });
+
+    it.each([
+        { holder: 'the keyboard', isFocusVisible: true, landing: 'More', find: moreKey },
+        { holder: 'no keyboard', isFocusVisible: false, landing: 'the cell', find: group },
+    ])(
+        'moves focus to $landing when an Undo that $holder holds goes before anything pressed it',
+        ({ isFocusVisible, find }) => {
+            const view = render(cell(slotWith()));
+            const undo = undoKey();
+            const matches = undo.matches.bind(undo);
+            vi.spyOn(undo, 'matches').mockImplementation((selectors: string) =>
+                selectors === ':focus-visible' ? isFocusVisible : matches(selectors)
+            );
+            focus(undo);
+
+            view.rerender(cell(slotWith({ overdubHistory: 'redo' })));
+
+            expect(find()).toHaveFocus();
+        }
+    );
 
     it('moves focus to the cell when a focused Undo goes together with More', () => {
         const view = render(cell(slotWith()));
@@ -280,7 +318,7 @@ describe('LoopSlotCell', () => {
 
         const menu = screen.getByRole('dialog', { name: 'More actions for slot 1 on Drums' });
         expect(menu).toHaveFocus();
-        expect(menu).not.toHaveClass('focus-visible:outline-solid');
+        expect(menu).not.toHaveClass('daw-sheet-focus');
     });
 
     // jsdom presses no button for a key, so this does what a browser does with Enter on the focused one.
@@ -304,20 +342,16 @@ describe('LoopSlotCell', () => {
             const menu = screen.getByRole('dialog', { name: 'More actions for slot 1 on Drums' });
 
             expect(menu).toHaveFocus();
-            expect(menu).toHaveClass(
-                'focus-visible:outline-1',
-                'focus-visible:outline-solid',
-                'focus-visible:outline-ring'
-            );
+            expect(menu).toHaveClass('daw-sheet-focus');
             pressEnterWhereFocusIs();
 
             expect(mocks.clearSlot).not.toHaveBeenCalled();
             expect(menu).toBeInTheDocument();
             // The first Tab from the menu goes to its first tab stop.
-            const tabStops = Array.from(menu.querySelectorAll<HTMLElement>('button, [tabindex]')).filter(
+            const firstTabStop = Array.from(menu.querySelectorAll<HTMLElement>('button, [tabindex]')).find(
                 (element) => element.tabIndex >= 0 && !element.matches(':disabled')
             );
-            expect(tabStops[0]).toBe(screen.getByRole('button', { name: 'Clear loop, slot 1 on Drums' }));
+            expect(firstTabStop).toBe(screen.getByRole('button', { name: 'Clear loop, slot 1 on Drums' }));
         }
     );
 
@@ -333,7 +367,11 @@ describe('LoopSlotCell', () => {
     });
 
     it.each([
-        { name: 'a first pass', slot: slotWith({ state: 'recording', layers: [], lengthBeats: 0 }), line: 'First pass' },
+        {
+            name: 'a first pass',
+            slot: slotWith({ state: 'recording', layers: [], lengthBeats: 0 }),
+            line: 'First pass',
+        },
         { name: 'a finishing overdub', slot: slotWith({ state: 'finishing' }), line: '1 layer' },
         { name: 'a stopped loop with no length', slot: slotWith({ lengthBeats: 0 }), line: '1 layer' },
     ])('puts "$line" directly under the state word for $name', ({ slot, line }) => {
@@ -473,6 +511,19 @@ describe('LoopSlotCell', () => {
         render(cell(undefined, true, { label: 'P', ariaKeyShortcuts: 'P' }));
 
         expect(screen.queryByText('P')).not.toBeInTheDocument();
+    });
+
+    it('reads a typed fraction of feedback as a whole percentage', () => {
+        render(cell(slotWith({ state: 'playing' })));
+        fireEvent.click(moreKey());
+        fireEvent.doubleClick(feedbackSlider());
+        fireEvent.change(screen.getByRole('textbox'), { target: { value: '60.55' } });
+        fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+
+        expect(feedbackSlider()).toHaveAttribute('aria-valuetext', '61%');
+        expect(
+            screen.getByRole('button', { name: 'More actions for slot 1 on Drums, overdub feedback 61%' })
+        ).toHaveAttribute('title', 'Overdub feedback 61%');
     });
 
     it('presses Finish in without announcing a toggle', () => {

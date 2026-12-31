@@ -204,6 +204,7 @@ const publishLaneModuleFiles = [
     'scripts/publish-lane/github-queries.ts',
     'scripts/publish-lane/adoption.ts',
     'scripts/publish-lane/ports.ts',
+    'scripts/formattingSizeAdvisory.ts',
 ];
 
 function removeTemporaryDirectory(root: string): void {

@@ -70,8 +70,6 @@ export const MacrosPanel = (): ReactElement => {
             {/* Header */}
             <DawHeaderBand
                 className="px-3 py-1.5"
-                title="Macros"
-                titleClassName="text-[11px] font-semibold normal-case tracking-normal text-foreground"
                 actions={
                     <Button
                         variant="bare"

@@ -24,6 +24,17 @@ function quietDeclarations(element: Element): ReadonlyMap<string, string> {
     );
 }
 
+/** The colour the disabled look gives an element under forced colours: its last matching rule wins. */
+function forcedColour(element: Element): string | undefined {
+    const matching = quietRules.filter(
+        (rule) =>
+            rule.conditional.includes('@media (forced-colors: active)') &&
+            !rule.selector.includes('::') &&
+            element.matches(rule.selector)
+    );
+    return matching.flatMap((rule) => rule.declarations).findLast(({ property }) => property === 'color')?.value;
+}
+
 /** Every `box-shadow` a lamp is given, by the lamp utilities and by the plain rules of a key's dot. */
 function lampShadows(): string[] {
     const css = readStylesheet('src/styles/main.css');
@@ -182,6 +193,55 @@ describe('a disabled key', () => {
         expect(declarations.get('text-decoration-color')).toBe('currentcolor');
     });
 
+    it.each([
+        { colours: 'the app’s own', root: 'dark', conditional: false },
+        { colours: 'the app’s own light', root: 'light', conditional: false },
+        { colours: 'forced', root: 'dark', conditional: true },
+    ])('looks the same when it stays focusable, in $colours colours', ({ root, conditional }) => {
+        document.documentElement.classList.add(root);
+        render(
+            <>
+                <Button type="button" disabled>
+                    Gone
+                </Button>
+                <Button type="button" className="daw-quiet-focusable" aria-disabled>
+                    Held
+                </Button>
+                <Button type="button" className="daw-quiet-focusable" aria-disabled={false}>
+                    Usable
+                </Button>
+            </>
+        );
+        const rules = quietRules.filter(
+            (rule) => rule.conditional.includes('@media (forced-colors: active)') === conditional
+        );
+        const lookOf = (name: string): Record<string, string> => {
+            const element = screen.getByRole('button', { name });
+            const matching = rules.filter((rule) => !rule.selector.includes('::') && element.matches(rule.selector));
+            const declarations = matching.flatMap((rule) => rule.declarations);
+            return Object.fromEntries(declarations.map(({ property, value }) => [property, value]));
+        };
+        const disabled = lookOf('Gone');
+        const held = lookOf('Held');
+        const usable = lookOf('Usable');
+        document.documentElement.classList.remove(root);
+
+        expect(Object.keys(disabled)).not.toEqual([]);
+        expect(held).toMatchObject(disabled);
+        expect(usable).toEqual({});
+    });
+
+    it('lets the pointer through a key that stays focusable, as through a disabled one', () => {
+        render(
+            <Button type="button" className="daw-quiet-focusable" aria-disabled>
+                Held
+            </Button>
+        );
+
+        const declarations = quietDeclarations(screen.getByRole('button', { name: 'Held' }));
+        expect(declarations.get('pointer-events')).toBe('none');
+    });
+
     it('takes the system grey under forced colours', () => {
         render(
             <Button type="button" variant="ghost" disabled>
@@ -199,6 +259,34 @@ describe('a disabled key', () => {
         const icon = screen.getByTestId('icon');
         expect(greyed.some((rule) => button.matches(rule.selector))).toBe(true);
         expect(greyed.some((rule) => icon.matches(rule.selector))).toBe(true);
+    });
+
+    it('leaves what is chosen in the text colour under forced colours, its icon included', () => {
+        render(
+            <>
+                <Button type="button" variant="segment" disabled aria-pressed>
+                    <svg data-testid="chosen-icon" />
+                    Stereo
+                </Button>
+                <Button type="button" variant="row" disabled aria-current="page">
+                    Drum Bus
+                </Button>
+                <Button type="button" variant="ghost" disabled className="daw-quiet-chosen">
+                    Before
+                </Button>
+                <Button type="button" variant="segment" disabled aria-pressed={false}>
+                    <svg data-testid="idle-icon" />
+                    Mono
+                </Button>
+            </>
+        );
+
+        expect(forcedColour(screen.getByRole('button', { name: 'Stereo' }))).toBe('CanvasText');
+        expect(forcedColour(screen.getByTestId('chosen-icon'))).toBe('CanvasText');
+        expect(forcedColour(screen.getByRole('button', { name: 'Drum Bus' }))).toBe('CanvasText');
+        expect(forcedColour(screen.getByRole('button', { name: 'Before' }))).toBe('CanvasText');
+        expect(forcedColour(screen.getByRole('button', { name: 'Mono' }))).toBe('GrayText');
+        expect(forcedColour(screen.getByTestId('idle-icon'))).toBe('GrayText');
     });
 });
 

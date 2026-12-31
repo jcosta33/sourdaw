@@ -34,6 +34,7 @@ type ColumnTrack = {
     id: string;
     name: string;
     color: string;
+    takesNewSlot: boolean;
     canStartCapture: boolean;
 };
 
@@ -129,13 +130,14 @@ function LoopStationColumn({
                 title={track.name}
             >
                 <span aria-hidden="true" className="track-row-strip h-3 w-0.5 shrink-0" />
-                <span className="truncate text-dense leading-4 text-text-primary">{track.name}</span>
+                <span className="truncate text-dense leading-4 text-text-name">{track.name}</span>
             </Row>
             {Array.from({ length: rowCount }, (_, row) => (
                 <LoopSlotCell
                     key={row}
                     trackId={track.id}
                     trackName={track.name}
+                    takesNewSlot={track.takesNewSlot}
                     canStartCapture={track.canStartCapture}
                     row={row}
                     slot={slots.find((slot) => slot.trackId === track.id && slot.row === row)}
@@ -177,6 +179,7 @@ export const LoopStationPanel = (): ReactElement => {
         id: track.id,
         name: track.name,
         color: track.color,
+        takesNewSlot: track.kind === 'audio',
         canStartCapture: track.kind === 'audio' && track.armed,
     }));
     const rowCount = Math.max(8, loopState.sceneCount);
@@ -226,11 +229,7 @@ export const LoopStationPanel = (): ReactElement => {
                         tabIndex={-1}
                         className="max-w-sm focus-visible:outline-1 focus-visible:outline-ring"
                     >
-                        <DawEmptyState
-                            plain
-                            title="No tracks to loop"
-                            description="Add an audio track to start recording loops."
-                        />
+                        <DawEmptyState plain title="No tracks to loop" />
                     </div>
                 </Row>
             )}

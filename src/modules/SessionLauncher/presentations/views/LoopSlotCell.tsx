@@ -36,6 +36,7 @@ type LoopSlotTiming = {
 type LoopSlotCellProps = LoopSlotTiming & {
     trackId: string;
     trackName: string;
+    takesNewSlot: boolean;
     canStartCapture: boolean;
     row: number;
     slot: LoopSlot | undefined;
@@ -97,7 +98,6 @@ type LoopSlotContentProps = LoopSlotTextProps & {
     trackName: string;
     padKey: LoopSlotCellProps['padKey'];
     feedback: number;
-    discRef: RefObject<HTMLButtonElement | null>;
     moreRef: RefObject<HTMLButtonElement | null>;
     focusTargetRef: RefObject<CellFocusTarget | null>;
     onFeedbackChange: (feedback: number) => void;
@@ -109,7 +109,6 @@ function LoopSlotContent({
     trackName,
     padKey,
     feedback,
-    discRef,
     moreRef,
     focusTargetRef,
     onFeedbackChange,
@@ -141,7 +140,6 @@ function LoopSlotContent({
         <>
             {padKey ? <PadLetter label={padKey.label} /> : null}
             <LoopSlotDisc
-                ref={discRef}
                 slot={slot}
                 disc={disc}
                 lit={description.tint !== 'none'}
@@ -202,7 +200,17 @@ function PadLetter({ label }: { label: string }): ReactElement | null {
     );
 }
 
-function NewSlotKey({ label, onPress }: { label: string; onPress: () => void }): ReactElement {
+type NewSlotKeyProps = {
+    isOffered: boolean;
+    label: string;
+    onPress: () => void;
+};
+
+function NewSlotKey({ isOffered, label, onPress }: NewSlotKeyProps): ReactElement | null {
+    if (!isOffered) {
+        return null;
+    }
+
     return (
         <Button
             variant="bare"
@@ -221,6 +229,7 @@ function NewSlotKey({ label, onPress }: { label: string; onPress: () => void }):
 export const LoopSlotCell = ({
     trackId,
     trackName,
+    takesNewSlot,
     canStartCapture,
     row,
     slot,
@@ -231,12 +240,10 @@ export const LoopSlotCell = ({
 }: LoopSlotCellProps): ReactElement => {
     const [draft, setDraft] = useState<{ slotId: string; feedback: number }>();
     const cellRef = useRef<HTMLDivElement>(null);
-    const discRef = useRef<HTMLButtonElement>(null);
     const moreRef = useRef<HTMLButtonElement>(null);
     const focusTargetRef = useRef<CellFocusTarget | null>(null);
     const slotNumber = row + 1;
     const description = slot ? describeLoopSlotCell(slot, canStartCapture) : null;
-    const isDiscDisabled = description?.disc.disabled === true;
     const feedback = slot && draft?.slotId === slot.id ? draft.feedback : 100;
 
     useLayoutEffect(() => {
@@ -246,9 +253,10 @@ export const LoopSlotCell = ({
             const more = focusTarget === 'more' ? moreRef.current : null;
             (more ?? cellRef.current)?.focus();
         }
-        // Stopping a slot with nothing recorded disables the key that was pressed.
-        if (isDiscDisabled && document.activeElement === discRef.current) {
-            cellRef.current?.focus();
+        // A key that turns disabled under the focus would drop it to the page.
+        const focused = document.activeElement;
+        if (focused instanceof HTMLButtonElement && focused.disabled && cellRef.current?.contains(focused)) {
+            cellRef.current.focus();
         }
     });
 
@@ -288,14 +296,17 @@ export const LoopSlotCell = ({
                     trackName={trackName}
                     padKey={padKey}
                     feedback={feedback}
-                    discRef={discRef}
                     moreRef={moreRef}
                     focusTargetRef={focusTargetRef}
                     onFeedbackChange={(value) => setDraft({ slotId: slot.id, feedback: value })}
                     onClear={() => clearHere(slot.id)}
                 />
             ) : (
-                <NewSlotKey label={`Create loop slot row ${slotNumber} on ${trackName}`} onPress={createHere} />
+                <NewSlotKey
+                    isOffered={takesNewSlot}
+                    label={`New slot, row ${slotNumber} on ${trackName}`}
+                    onPress={createHere}
+                />
             )}
         </div>
     );

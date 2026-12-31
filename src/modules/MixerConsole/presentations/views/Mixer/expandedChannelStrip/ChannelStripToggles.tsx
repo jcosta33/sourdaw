@@ -5,6 +5,7 @@ import { Ear, ShieldCheck } from 'lucide-react';
 import { LatchButton } from '#/components/daw/LatchButton';
 import { Row } from '#/components/layout';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
+import { cn } from '#/utils/Styles/cn';
 
 import { type Track } from '../../../../models/TrackViewTypes';
 import { type ChannelStripActions } from '../../../hooks/useChannelStripActions';
@@ -21,7 +22,17 @@ type MarksProps = ToggleProps & { width: ChannelStripWidth };
 /** M and S are drawn 20 by 18 and 8 apart: each takes 2 to either side and 3 above and below. */
 const KEY_HIT_AREA = 'after:-inset-x-0.5 after:-inset-y-[3px]';
 
-export function MuteToggle({ track, actions }: ToggleProps): ReactElement {
+/** Takes the focus to the strip before a key removes itself, so it is not left on nothing. */
+const focusStrip = (key: HTMLElement): void => {
+    key.closest<HTMLElement>('[role="row"]')?.focus();
+};
+
+type MuteToggleProps = ToggleProps & {
+    /** For a strip that shows the key only while muted. */
+    leavesOnUnmute?: boolean;
+};
+
+export function MuteToggle({ track, actions, leavesOnUnmute = false }: MuteToggleProps): ReactElement {
     return (
         <Tooltip>
             <TooltipTrigger asChild>
@@ -34,6 +45,9 @@ export function MuteToggle({ track, actions }: ToggleProps): ReactElement {
                     className={KEY_HIT_AREA}
                     onClick={(event) => {
                         event.stopPropagation();
+                        if (leavesOnUnmute) {
+                            focusStrip(event.currentTarget);
+                        }
                         actions.toggleMute();
                     }}
                 >
@@ -82,8 +96,8 @@ function DisarmKey({ actions }: { actions: ChannelStripActions }): ReactElement 
                     className={KEY_HIT_AREA}
                     onClick={(event) => {
                         event.stopPropagation();
-                        // Disarming removes this key, so the strip takes the focus first.
-                        event.currentTarget.closest<HTMLElement>('[role="row"]')?.focus();
+                        // Disarming removes this key.
+                        focusStrip(event.currentTarget);
                         actions.toggleArm();
                     }}
                 >
@@ -148,12 +162,18 @@ export const ChannelStripMarks = ({ track, actions, width }: MarksProps): ReactE
     const visible = visibleStripMarks(track, width);
     const markClassName = (mark: StripMark): string =>
         visible.includes(mark) ? 'size-[11px] shrink-0 text-state-active' : 'sr-only';
+    // The shield is drawn in the number's tone. Alone it is what stands beside the number, and its drawing
+    // sits far enough inside its box to need a pixel closer.
+    let shieldClassName = markClassName('soloSafe');
+    if (visible.includes('soloSafe')) {
+        shieldClassName = cn(shieldClassName, 'text-text-secondary', visible.length === 1 && 'translate-x-px');
+    }
 
     return (
         <>
             {track.armed ? <DisarmKey actions={actions} /> : null}
             {track.soloSafe ? (
-                <ShieldCheck role="img" aria-label={MARK_NAMES.soloSafe} className={markClassName('soloSafe')} />
+                <ShieldCheck role="img" aria-label={MARK_NAMES.soloSafe} className={shieldClassName} />
             ) : null}
             {isMonitoringOn(track) ? (
                 <Ear role="img" aria-label={MARK_NAMES.monitoring} className={markClassName('monitoring')} />

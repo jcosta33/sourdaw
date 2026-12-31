@@ -8,7 +8,10 @@
 import { type ReactElement, useRef, useEffect } from 'react';
 
 import { type ClosedProps } from '#/components/closedProps';
+import { useFontRevision } from '#/components/useFontRevision';
 import { resolveToken } from '#/utils/UI/resolveToken';
+
+import { visualizerFont, visualizerLabelColor } from './visualizerText';
 
 type OscillatorWaveformProps = {
     waveform: 'sine' | 'triangle' | 'sawtooth' | 'square';
@@ -48,6 +51,7 @@ export const OscillatorWaveform = ({
     height = 60,
 }: ClosedProps<OscillatorWaveformProps>): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
+    const fontRevision = useFontRevision();
 
     useEffect(() => {
         const canvas = canvasRef.current;
@@ -162,17 +166,17 @@ export const OscillatorWaveform = ({
         ctx.fill();
 
         // Waveform label
-        ctx.fillStyle = `${accent}90`;
-        ctx.font = '8px monospace';
+        ctx.fillStyle = visualizerLabelColor(canvas);
+        ctx.font = visualizerFont('sans');
         ctx.textAlign = 'right';
-        const label = waveform.charAt(0).toUpperCase() + waveform.slice(1, 3).toUpperCase();
+        const label = waveform.charAt(0).toUpperCase() + waveform.slice(1, 3).toLowerCase();
         ctx.fillText(label, width - pad, pad + 8);
 
         if (osc2Mix > 0 && osc2Waveform) {
-            ctx.fillStyle = `${accent2}90`;
+            ctx.font = visualizerFont('mono');
             ctx.fillText(`+${(osc2Mix * 100).toFixed(0)}%`, width - pad, pad + 18);
         }
-    }, [waveform, osc2Waveform, osc2Mix, detune, width, height]);
+    }, [waveform, osc2Waveform, osc2Mix, detune, width, height, fontRevision]);
 
     return (
         <canvas
@@ -181,6 +185,7 @@ export const OscillatorWaveform = ({
             className="rounded border border-border/30"
             aria-label={`${waveform} oscillator waveform`}
             role="img"
+            data-surface-theme="dark"
         />
     );
 };

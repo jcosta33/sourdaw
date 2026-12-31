@@ -2,6 +2,8 @@ import { pushUndoEntry } from '#/modules/Command/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
 import { type projectPianoRollTakeNotes } from '#/modules/MIDI/useCases';
 
+import { getPaintedNoteLeft, getPaintedNoteWidth } from '../../../helpers/pianoRollConstants';
+
 export type MidiNote = NonNullable<typeof midiStore.value>['notesByClipId'][string][number];
 export type PianoRollTakeNotes = ReturnType<typeof projectPianoRollTakeNotes>;
 
@@ -75,15 +77,65 @@ export const selectLaneSelection = (
     return { selectedEntries, sortedSelected };
 };
 
-/**
- * Lane-local y → a 0–127 property value, clamped to the drawable band (the bars
- * keep 2px of padding at the top and bottom of the lane).
- */
-export const valueFromLaneY = (y: number, height: number): number =>
-    Math.round((1 - Math.max(0, Math.min(1, (y - 2) / (height - 4)))) * 127);
+/** A lane this tall has room for the numbers above its bars. */
+export const LANE_NUMBERS_MIN_HEIGHT = 60;
 
-/** Lane-local y of the top of a bar showing `value` (0–127). */
-export const laneYForValue = (value: number, height: number): number => height - (value / 127) * (height - 4) - 2;
+/** The free strip above the value scale. */
+export const lanePadForHeight = (height: number): number => (height >= LANE_NUMBERS_MIN_HEIGHT ? 17 : 6);
+
+/** The free strip under the scale of a point lane, so that the dot of the lowest value is whole. */
+export const POINT_LANE_BOTTOM_PAD = 4;
+
+/** A lane too low for both strips has no scale left, never a negative one. */
+const laneScaleHeight = (height: number, bottomPad: number): number =>
+    Math.max(0, height - bottomPad - lanePadForHeight(height));
+
+/**
+ * Lane-local y of a value from 0 to 127: the one scale that painting, hit testing and dragging share.
+ * With a `bottomPad` of 0 the scale ends on the lane's edge.
+ */
+export const laneYForValue = (value: number, height: number, bottomPad = 0): number =>
+    lanePadForHeight(height) + (1 - value / 127) * laneScaleHeight(height, bottomPad);
+
+/** The inverse of `laneYForValue`, unrounded and clamped to 0–127. */
+export const laneScaleAtY = (y: number, height: number, bottomPad = 0): number => {
+    const scaleHeight = laneScaleHeight(height, bottomPad);
+    if (scaleHeight === 0) {
+        return 0;
+    }
+    const fromTop = (y - lanePadForHeight(height)) / scaleHeight;
+    return (1 - Math.max(0, Math.min(1, fromTop))) * 127;
+};
+
+/**
+ * A handle's centre, kept at least half the handle inside a lane. A centre outside the lane stays
+ * where it is, so what lies before or past the lane is not brought into reach. An extent of 0 is
+ * unmeasured.
+ */
+export const holdHandleInside = (centre: number, half: number, extent: number): number => {
+    const end = extent > 0 ? extent : Number.POSITIVE_INFINITY;
+    if (centre < 0 || centre > end) {
+        return centre;
+    }
+    return Math.min(Math.max(centre, half), end - half);
+};
+
+/** A point's beat after the pointer has travelled `dx` pixels from its press. */
+export const beatDraggedBy = (beat: number, dx: number, beatWidth: number): number =>
+    Math.max(0, beat + dx / beatWidth);
+
+/** Half the 12px press area of a ramp handle. */
+export const RAMP_HANDLE_HALF = 6;
+
+/** Whether a ramp handle would overhang the lane's bottom edge and is held above its value. */
+export const isRampHandleHeld = (value: number, laneHeight: number): boolean => {
+    const scaleHeight = laneHeight - lanePadForHeight(laneHeight);
+    return scaleHeight > 0 && (value / 127) * scaleHeight < RAMP_HANDLE_HALF;
+};
+
+/** Lane-local y → a whole 0–127 property value. */
+export const valueFromLaneY = (y: number, height: number, bottomPad = 0): number =>
+    Math.round(laneScaleAtY(y, height, bottomPad));
 
 /**
  * Opened clips the selection reaches into. Only those join the lane's scope
@@ -329,13 +381,11 @@ export const buildRampHandleGeometry = (
     if (firstSelected === undefined || lastSelected === undefined) {
         return null;
     }
-    const leftX =
-        firstSelected.note.startBeat * beatWidth + Math.max(3, firstSelected.note.duration * beatWidth - 2) / 2;
-    const rightX =
-        lastSelected.note.startBeat * beatWidth + Math.max(3, lastSelected.note.duration * beatWidth - 2) / 2;
+    const barCentre = (note: MidiNote): number =>
+        getPaintedNoteLeft(note.startBeat, beatWidth) + getPaintedNoteWidth(note.duration * beatWidth) / 2;
     return {
-        leftX,
-        rightX,
+        leftX: barCentre(firstSelected.note),
+        rightX: barCentre(lastSelected.note),
         leftVal: getValue(firstSelected.note),
         rightVal: getValue(lastSelected.note),
     };

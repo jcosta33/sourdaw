@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { logger } from '#/infra/logger/appLogger';
 import { trackStore } from '#/modules/Arrangement/stores';
 import {
+    describeTrackRemoval,
     soloTrackExclusive,
     toggleInputMonitoring,
     selectTrack,
@@ -63,6 +64,9 @@ export type ChannelStripActions = {
      */
     displayGain: number;
     displayPan: number;
+    /** A gain or pan value is being set and has not landed yet. */
+    isSettingGain: boolean;
+    isSettingPan: boolean;
 };
 
 /**
@@ -475,15 +479,7 @@ export function useChannelStripActions(track: Track): ChannelStripActions {
         },
         removeWithConfirm: () => {
             void (async () => {
-                const ok = await confirmUser({
-                    title: `Delete "${track.name}"?`,
-                    // Says what the delete costs rather than that it is
-                    // permanent. Same wording as the other two delete gestures,
-                    // which is the point.
-                    message: 'The track, its clips and its devices are removed. Undo restores them.',
-                    confirmLabel: 'Delete',
-                    variant: 'danger',
-                });
+                const ok = await confirmUser(describeTrackRemoval(track));
                 if (ok) {
                     void executeUserAppAction({ type: 'removeTrack', payload: { trackId: track.id } });
                 }
@@ -548,5 +544,7 @@ export function useChannelStripActions(track: Track): ChannelStripActions {
         releasePanAutomation: () => releaseTouch('pan'),
         displayGain,
         displayPan,
+        isSettingGain: gestureGain !== null,
+        isSettingPan: gesturePan !== null,
     };
 }

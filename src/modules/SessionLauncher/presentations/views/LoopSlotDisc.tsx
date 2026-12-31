@@ -1,4 +1,4 @@
-import { type ReactElement, type Ref } from 'react';
+import { type ReactElement } from 'react';
 
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
@@ -12,7 +12,6 @@ import { LoopSlotHand } from './LoopSlotHand';
 type Disc = LoopSlotCellDescription['disc'];
 
 type LoopSlotDiscProps = {
-    ref: Ref<HTMLButtonElement>;
     slot: LoopSlot;
     disc: Disc;
     /** The slot is sounding or recording, so its glyph is drawn at full strength. */
@@ -86,20 +85,11 @@ function DiscSound({
 }
 
 /** A slot's round transport key: it stops what is running and plays what is not. */
-export const LoopSlotDisc = ({
-    ref,
-    slot,
-    disc,
-    lit,
-    label,
-    keyShortcuts,
-    onPress,
-}: LoopSlotDiscProps): ReactElement => {
+export const LoopSlotDisc = ({ slot, disc, lit, label, keyShortcuts, onPress }: LoopSlotDiscProps): ReactElement => {
     const playClassName = cn('fill-current', disc.disabled && 'opacity-35');
 
     return (
         <Button
-            ref={ref}
             variant="bare"
             size="bare"
             className={cn(

@@ -4,6 +4,7 @@ import { XIcon } from 'lucide-react';
 import { Dialog as DialogPrimitive } from 'radix-ui';
 
 import { Button } from '#/components/ui/button';
+import { leaveEscapeToPendingEdit } from '#/components/ui/pending-edit-escape';
 import { cn } from '#/utils/Styles/cn';
 
 export function Dialog({ ...props }: ComponentProps<typeof DialogPrimitive.Root>) {
@@ -40,10 +41,7 @@ export function DialogOverlay({ className, ...props }: ComponentProps<typeof Dia
     return (
         <DialogPrimitive.Overlay
             data-slot="dialog-overlay"
-            className={cn(
-                'fixed inset-0 z-50 bg-bg-scrim backdrop-blur-[2px] data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0',
-                className
-            )}
+            className={cn('fixed inset-0 z-50 bg-bg-scrim', className)}
             {...props}
         />
     );
@@ -157,6 +155,7 @@ export function DialogContent({
     size = 'default',
     frame = 'sheet',
     onCloseAutoFocus,
+    onEscapeKeyDown,
     ...props
 }: ComponentProps<typeof DialogPrimitive.Content> & {
     /** Classes for the scrim, which has to share a raised layer with its content. */
@@ -175,13 +174,12 @@ export function DialogContent({
                 data-slot="dialog-content"
                 {...focusReturn}
                 className={cn(
-                    // `duration-200` times the open and close animations. Without `transition-none` it also eases the
-                    // card's size, which holds its header above a window that has just shrunk.
-                    'fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg p-6 transition-none duration-200 outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 sm:max-w-lg',
+                    'fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg p-6 outline-none sm:max-w-lg',
                     DIALOG_SIZE_CLASS_NAMES[size],
                     DIALOG_FRAME_CLASS_NAMES[frame],
                     className
                 )}
+                onEscapeKeyDown={leaveEscapeToPendingEdit(onEscapeKeyDown)}
                 {...props}
             >
                 {children}
@@ -235,11 +233,7 @@ export function DialogFooter({
 
 export function DialogTitle({ className, ...props }: ComponentProps<typeof DialogPrimitive.Title>) {
     return (
-        <DialogPrimitive.Title
-            data-slot="dialog-title"
-            className={cn('text-lg leading-none font-semibold', className)}
-            {...props}
-        />
+        <DialogPrimitive.Title data-slot="dialog-title" className={cn('text-lg leading-none', className)} {...props} />
     );
 }
 

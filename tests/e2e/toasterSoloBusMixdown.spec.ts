@@ -172,9 +172,9 @@ async function prepareToasterRoute(page: Page) {
 async function setBusFader(page: Page, slider: Locator, value: '0 dB' | '-∞'): Promise<void> {
     await slider.locator('[data-role="fader-cap"]').click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Enter Value', exact: true }).click();
-    const prompt = page.getByRole('dialog', { name: 'Enter Track Gain', exact: true });
-    await prompt.getByRole('textbox', { name: 'Enter Track Gain', exact: true }).fill(value);
-    await prompt.getByRole('button', { name: 'Set Gain', exact: true }).click();
+    const prompt = page.getByRole('dialog', { name: 'Enter track gain', exact: true });
+    await prompt.getByRole('textbox', { name: 'Enter track gain', exact: true }).fill(value);
+    await prompt.getByRole('button', { name: 'Set gain', exact: true }).click();
     await expect(prompt).toBeHidden();
     await expect(slider).toHaveAttribute('aria-valuenow', value === '-∞' ? '0' : '1');
 }
@@ -186,11 +186,11 @@ async function exportWav(page: Page, path: string) {
         await page.keyboard.press(`${modifier}+Shift+E`);
         const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
         await expect(dialog).toBeVisible();
-        await expect(dialog.getByTestId('export-format-wav')).toHaveAttribute('aria-checked', 'true');
+        await expect(dialog.getByTestId('export-format-wav')).toBeChecked();
         await dialog.getByRole('radio', { name: 'Whole project', exact: true }).check();
-        await dialog.getByRole('button', { name: '48.0k', exact: true }).click();
-        await dialog.getByRole('button', { name: '32-bit', exact: true }).click();
-        await dialog.getByRole('button', { name: 'As mixed', exact: true }).click();
+        await dialog.getByRole('radio', { name: '48.0k', exact: true }).click();
+        await dialog.getByRole('radio', { name: '32-bit', exact: true }).click();
+        await dialog.getByRole('radio', { name: 'As mixed', exact: true }).click();
         await dialog.getByLabel('Auto-detect', { exact: true }).setChecked(false);
         await dialog.getByLabel('Tail seconds', { exact: true }).fill('0');
         await dialog.getByRole('button', { name: 'Export mixdown', exact: true }).click();

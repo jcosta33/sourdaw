@@ -13,7 +13,7 @@ import {
     getCachedAudioBuffer,
     hasResidentAudioBuffer,
     readWaveformPeaks,
-    subscribeCachedBufferWrites,
+    subscribeToAudioCacheWrites,
 } from './audioBufferCacheResidency';
 import { readAudioStorageTransitionRevision } from './audioBufferCacheStorageWrite';
 import {
@@ -31,6 +31,7 @@ export { garbageCollectAudioBufferCacheBySize } from './audioBufferCacheCollecti
 
 export const audioBufferCache = {
     get: getCachedAudioBuffer,
+    subscribe: subscribeToAudioCacheWrites,
     readRuntimeMaterialPublication,
     set: setCachedAudioBuffer,
     holdForSession: holdCachedAudioBufferForSession,
@@ -41,7 +42,6 @@ export const audioBufferCache = {
     reopenPreparedBuffer,
     releasePreparedBuffer,
     getWaveformPeaks: readWaveformPeaks,
-    subscribeWrites: subscribeCachedBufferWrites,
     captureBuffersForExport,
     openExport,
     restoreFromIdb,

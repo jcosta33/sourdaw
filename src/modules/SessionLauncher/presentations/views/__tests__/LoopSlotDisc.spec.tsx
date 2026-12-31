@@ -65,7 +65,6 @@ function slotWith(overrides: Partial<LoopSlot> = {}): LoopSlot {
 function disc(slot: LoopSlot) {
     return (
         <LoopSlotDisc
-            ref={null}
             slot={slot}
             disc={describeLoopSlotCell(slot, true).disc}
             lit={false}

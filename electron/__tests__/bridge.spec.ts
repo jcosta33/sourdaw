@@ -26,12 +26,15 @@ import {
     VOICE_DICTATION_STOP_CHANNEL,
     VOICE_DICTATION_TERMINAL_CHANNEL,
     WINDOW_CLOSE_CHANNEL,
+    WINDOW_FULL_SCREEN_CHANGED_CHANNEL,
     WINDOW_HIDDEN_CHANGED_CHANNEL,
+    WINDOW_IS_FULL_SCREEN_CHANNEL,
     WINDOW_IS_HIDDEN_CHANNEL,
     WINDOW_IS_MAXIMIZED_CHANNEL,
     WINDOW_MAXIMIZED_CHANGED_CHANNEL,
     WINDOW_MINIMIZE_CHANNEL,
     WINDOW_TOGGLE_MAXIMIZE_CHANNEL,
+    WINDOW_ZOOM_FACTOR_CHANNEL,
     NATIVE_MENU_ACTION_CHANNEL,
     NATIVE_MENU_PROJECT_STATE_CHANNEL,
     NATIVE_MENU_SAVE_RESULT_CHANNEL,
@@ -102,8 +105,10 @@ describe('the published surface', () => {
         expect(Object.keys(bridge.display)).toEqual(['setZoomFactor']);
         expect(Object.keys(bridge.windowControls).sort()).toEqual([
             'close',
+            'isFullScreen',
             'isHidden',
             'isMaximized',
+            'listenFullScreen',
             'listenHidden',
             'listenMaximized',
             'minimize',
@@ -133,6 +138,15 @@ describe('the published surface', () => {
         expect(setZoomFactor).toHaveBeenCalledWith(1.25);
     });
 
+    it('tells main the zoom factor, so it can place the native window buttons', () => {
+        const fake = fakeIpc();
+        const bridge = createSourdawBridge(fake.ipc);
+
+        bridge.display.setZoomFactor(1.5);
+
+        expect(fake.invoke).toHaveBeenCalledWith(WINDOW_ZOOM_FACTOR_CHANNEL, 1.5);
+    });
+
     it('registers one process-wide listener per push channel, not one per subscription', () => {
         // One `ipcRenderer.on` per `listen` call would grow with every hook
         // mount and trip the max-listener warning during ordinary use.
@@ -150,6 +164,7 @@ describe('the published surface', () => {
                 [VOICE_DICTATION_TERMINAL_CHANNEL, 1],
                 [WINDOW_HIDDEN_CHANGED_CHANNEL, 1],
                 [WINDOW_MAXIMIZED_CHANGED_CHANNEL, 1],
+                [WINDOW_FULL_SCREEN_CHANGED_CHANNEL, 1],
                 [NATIVE_MENU_ACTION_CHANNEL, 1],
                 [RENDERER_SESSION_QUIESCE_CHANNEL, 1],
                 [RENDERER_SESSION_QUIESCE_CANCEL_CHANNEL, 1],
@@ -688,9 +703,34 @@ describe('window controls', () => {
         expect(fake.invoke).toHaveBeenCalledWith(WINDOW_IS_HIDDEN_CHANNEL);
     });
 
+    it('answers is-full-screen with the boolean main returned', async () => {
+        const fake = fakeIpc((channel) => channel === WINDOW_IS_FULL_SCREEN_CHANNEL);
+        const bridge = createSourdawBridge(fake.ipc);
+
+        await expect(bridge.windowControls.isFullScreen()).resolves.toBe(true);
+        expect(fake.invoke).toHaveBeenCalledWith(WINDOW_IS_FULL_SCREEN_CHANNEL);
+    });
+
+    it('delivers full-screen transitions until unsubscribed, and ignores malformed ones', () => {
+        const fake = fakeIpc();
+        const bridge = createSourdawBridge(fake.ipc);
+        const kept = vi.fn();
+        const dropped = vi.fn();
+
+        bridge.windowControls.listenFullScreen(kept);
+        bridge.windowControls.listenFullScreen(dropped)();
+        fake.push(WINDOW_FULL_SCREEN_CHANGED_CHANNEL, true);
+        fake.push(WINDOW_FULL_SCREEN_CHANGED_CHANNEL, 'full-screen');
+        fake.push(WINDOW_FULL_SCREEN_CHANGED_CHANNEL, false);
+
+        expect(kept.mock.calls).toEqual([[true], [false]]);
+        expect(dropped).not.toHaveBeenCalled();
+    });
+
     it('fails loudly when a window-control channel answers with a non-boolean', async () => {
         const bridge = createSourdawBridge(fakeIpc(() => 'yes').ipc);
 
+        await expect(bridge.windowControls.isFullScreen()).rejects.toThrow(/non-boolean/u);
         await expect(bridge.windowControls.toggleMaximize()).rejects.toThrow(/non-boolean/u);
         await expect(bridge.windowControls.isMaximized()).rejects.toThrow(/non-boolean/u);
         await expect(bridge.windowControls.isHidden()).rejects.toThrow(/non-boolean/u);

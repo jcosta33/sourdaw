@@ -2,9 +2,9 @@ import { type ReactElement, type RefObject, useEffect } from 'react';
 
 import { Check } from 'lucide-react';
 
+import { TRACK_COLOR_SWATCHES } from '#/components/daw/colorPresets';
 import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
 import { DawSwatchRow } from '#/components/daw/DawSwatchRow';
-import { TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
 
 import { type Track } from '../../../../models/TrackViewTypes';
 import { type ChannelStripActions } from '../../../hooks/useChannelStripActions';
@@ -57,7 +57,7 @@ function StripSignalOptions({ track, actions, act }: MenuOptionsProps): ReactEle
     );
 }
 
-function StripCheckOption({
+export function StripCheckOption({
     label,
     checked,
     onClick,
@@ -86,7 +86,7 @@ function StripColorOptions({ track, actions, act }: MenuOptionsProps): ReactElem
             <MixerPopupLabel>Color</MixerPopupLabel>
             <div className="pl-[26px] pr-2 pt-1 pb-1.5">
                 <DawSwatchRow
-                    colors={TRACK_COLOR_PRESETS.map((color) => ({ value: color, label: 'Set color' }))}
+                    colors={TRACK_COLOR_SWATCHES}
                     value={track.color}
                     onChange={(color) => act(() => actions.setColor(color))()}
                 />

@@ -1,6 +1,8 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
+import { stylesheetRules } from '#/styles/testing/mainStylesheetRules';
+
 import {
     DropdownMenu,
     DropdownMenuTrigger,
@@ -11,6 +13,9 @@ import {
     DropdownMenuSeparator,
     DropdownMenuRadioGroup,
     DropdownMenuRadioItem,
+    DropdownMenuShortcut,
+    DropdownMenuSub,
+    DropdownMenuSubTrigger,
 } from '../dropdown-menu';
 
 describe('DropdownMenu', () => {
@@ -93,7 +98,24 @@ describe('DropdownMenu', () => {
         expect(item.querySelector('svg')).toHaveClass('icon-dot');
     });
 
-    it('keeps a checked disabled checkbox at its value colour, and an unchecked one unavailable', async () => {
+    it('draws the tick of a checked item with no lit colour', async () => {
+        render(
+            <DropdownMenu open>
+                <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+                <DropdownMenuContent>
+                    <DropdownMenuCheckboxItem checked>Chosen</DropdownMenuCheckboxItem>
+                </DropdownMenuContent>
+            </DropdownMenu>
+        );
+
+        const item = await screen.findByRole('menuitemcheckbox', { name: 'Chosen' });
+
+        expect(item.querySelector('svg')).toBeInTheDocument();
+        expect(item).not.toHaveClass('text-lit');
+        expect(item.querySelector('.text-lit')).toBeNull();
+    });
+
+    it('quiets the name of a disabled checkbox whether it is ticked or not, and keeps the tick', async () => {
         render(
             <DropdownMenu open>
                 <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
@@ -108,12 +130,69 @@ describe('DropdownMenu', () => {
 
         const chosen = await screen.findByRole('menuitemcheckbox', { name: 'Chosen' });
         const locked = screen.getByRole('menuitemcheckbox', { name: 'Locked' });
-        expect(chosen).toHaveClass('daw-quiet-chosen', 'data-[disabled]:text-(--quiet-label)');
-        expect(chosen).not.toHaveClass('data-[disabled]:text-label-unavailable');
-        expect(chosen.className).not.toMatch(/opacity-(?!100)/u);
-        expect(locked).toHaveClass('data-[disabled]:text-label-unavailable');
-        expect(locked).not.toHaveClass('daw-quiet-chosen', 'data-[disabled]:text-(--quiet-label)');
-        expect(locked.className).not.toMatch(/opacity-(?!100)/u);
+        expect(chosen).toHaveAttribute('aria-checked', 'true');
+        expect(chosen.querySelector('svg')).toBeInTheDocument();
+        expect(locked).toHaveAttribute('aria-checked', 'false');
+        for (const item of [chosen, locked]) {
+            expect(item).toHaveClass(
+                'data-[disabled]:text-label-unavailable',
+                'forced-colors:data-[disabled]:text-[GrayText]',
+                'forced-colors:data-[disabled]:[&_*]:text-[GrayText]'
+            );
+            expect(item).not.toHaveClass('daw-quiet-chosen', 'data-[disabled]:text-(--quiet-label)');
+            expect(item.className).not.toMatch(/opacity-(?!100)/u);
+        }
+    });
+
+    it('quiets the shortcut of a disabled item, checkbox and radio with its name', async () => {
+        render(
+            <DropdownMenu open>
+                <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+                <DropdownMenuContent>
+                    <DropdownMenuItem disabled>
+                        Clear<DropdownMenuShortcut>⌥S</DropdownMenuShortcut>
+                    </DropdownMenuItem>
+                    <DropdownMenuCheckboxItem checked disabled>
+                        Ticked<DropdownMenuShortcut>⌘T</DropdownMenuShortcut>
+                    </DropdownMenuCheckboxItem>
+                    <DropdownMenuRadioGroup value="one">
+                        <DropdownMenuRadioItem value="two" disabled>
+                            Other<DropdownMenuShortcut>⌘O</DropdownMenuShortcut>
+                        </DropdownMenuRadioItem>
+                    </DropdownMenuRadioGroup>
+                </DropdownMenuContent>
+            </DropdownMenu>
+        );
+        await screen.findByRole('menuitem', { name: /Clear/ });
+
+        for (const keys of ['⌥S', '⌘T', '⌘O']) {
+            const shortcut = screen.getByText(keys);
+            expect(shortcut).toHaveClass('in-data-[disabled]:text-label-unavailable');
+            expect(shortcut.closest('[data-disabled]')).toHaveAttribute('role', expect.stringMatching(/^menuitem/u));
+        }
+    });
+
+    it('quiets a disabled sub trigger and its chevron', async () => {
+        render(
+            <DropdownMenu open>
+                <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+                <DropdownMenuContent>
+                    <DropdownMenuSub>
+                        <DropdownMenuSubTrigger disabled>Recall</DropdownMenuSubTrigger>
+                    </DropdownMenuSub>
+                </DropdownMenuContent>
+            </DropdownMenu>
+        );
+
+        const trigger = await screen.findByRole('menuitem', { name: 'Recall' });
+
+        expect(trigger).toHaveAttribute('data-disabled');
+        expect(trigger).toHaveClass(
+            'data-[disabled]:text-label-unavailable',
+            'forced-colors:data-[disabled]:text-[GrayText]',
+            'forced-colors:data-[disabled]:[&_*]:text-[GrayText]'
+        );
+        expect(trigger.querySelector('svg')).toHaveClass('in-data-[disabled]:text-label-unavailable');
     });
 
     it('keeps a chosen disabled radio at its value colour, and an unchosen one unavailable', async () => {
@@ -141,5 +220,39 @@ describe('DropdownMenu', () => {
         expect(locked).toHaveClass('data-[disabled]:text-label-unavailable');
         expect(locked).not.toHaveClass('daw-quiet-chosen', 'data-[disabled]:text-(--quiet-label)');
         expect(locked.className).not.toMatch(/opacity-(?!100)/u);
+    });
+
+    it('keeps a chosen disabled radio in the text colour under forced colours', async () => {
+        render(
+            <DropdownMenu open>
+                <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+                <DropdownMenuContent>
+                    <DropdownMenuRadioGroup value="one">
+                        <DropdownMenuRadioItem value="one" disabled>
+                            <span>Chosen</span>
+                        </DropdownMenuRadioItem>
+                        <DropdownMenuRadioItem value="two" disabled>
+                            <span>Locked</span>
+                        </DropdownMenuRadioItem>
+                    </DropdownMenuRadioGroup>
+                </DropdownMenuContent>
+            </DropdownMenu>
+        );
+        // A stylesheet rule outside every layer outranks the menu entry's GrayText utilities.
+        const repainted = stylesheetRules().filter(
+            (rule) =>
+                rule.conditional.includes('@media (forced-colors: active)') &&
+                !rule.selector.includes('::') &&
+                rule.declarations.some(({ property, value }) => property === 'color' && value === 'CanvasText')
+        );
+        const isRepainted = (element: Element): boolean => repainted.some((rule) => element.matches(rule.selector));
+
+        const chosen = await screen.findByRole('menuitemradio', { name: 'Chosen' });
+        const locked = screen.getByRole('menuitemradio', { name: 'Locked' });
+
+        expect(isRepainted(chosen)).toBe(true);
+        expect(isRepainted(screen.getByText('Chosen'))).toBe(true);
+        expect(isRepainted(locked)).toBe(false);
+        expect(isRepainted(screen.getByText('Locked'))).toBe(false);
     });
 });

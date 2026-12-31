@@ -8,7 +8,7 @@ import type { SampleRecord } from '../../../models/LibraryTypes';
 /**
  * Specs for SampleRow's display formatting and interaction branches.
  * The existing spec only covers the risky-format badge. These cover
- * formatDuration (4 branches), formatSize (3 branches), play/stop toggle,
+ * the length column, formatSize (3 branches), play/stop toggle,
  * favorite toggle, and conditional add-to-track button.
  */
 
@@ -30,7 +30,9 @@ function renderRow(sample: SampleRecord, props: Record<string, unknown> = {}) {
     render(
         <SampleRow
             sample={sample}
+            songFit={{ tempoFits: false, keyFits: false }}
             isPlaying={false}
+            isShownInPlayer={false}
             showBrowserDecodeWarnings={false}
             onPlay={vi.fn()}
             onStop={vi.fn()}
@@ -47,21 +49,26 @@ beforeEach(() => {
     vi.clearAllMocks();
 });
 
-describe('SampleRow — formatDuration display', () => {
+describe('SampleRow — length display', () => {
     it('shows nothing for missing duration', () => {
         renderRow(makeSample({ format: {} }));
         // No duration text rendered.
         expect(screen.queryByText(/\d+\.\d+s/)).toBeNull();
     });
 
-    it('shows m:ss for sub-second durations (< 1s)', () => {
+    it('shows tenths for sub-second durations (< 1s)', () => {
         renderRow(makeSample({ format: { durationSec: 0.4 } }));
-        expect(screen.getByText('0:00')).toBeInTheDocument();
+        expect(screen.getByText('0:00.4')).toBeInTheDocument();
     });
 
-    it('shows m:ss, rounded to whole seconds, for durations between 1 and 60', () => {
+    it('shows tenths under ten seconds and whole seconds from there', () => {
         renderRow(makeSample({ format: { durationSec: 2.4 } }));
-        expect(screen.getByText('0:02')).toBeInTheDocument();
+        expect(screen.getByText('0:02.4')).toBeInTheDocument();
+    });
+
+    it('rounds to whole seconds between ten seconds and a minute', () => {
+        renderRow(makeSample({ format: { durationSec: 12.4 } }));
+        expect(screen.getByText('0:12')).toBeInTheDocument();
     });
 
     it('shows m:ss for durations >= 60 seconds', () => {
@@ -77,27 +84,27 @@ describe('SampleRow — formatDuration display', () => {
     });
 });
 
-describe('SampleRow — formatSize display', () => {
+describe('SampleRow — formatSize in the tooltip', () => {
+    function tooltipFor(sizeBytes?: number): string | null {
+        renderRow(makeSample({ sync: { exists: true, status: 'indexed', sizeBytes } }));
+        return screen.getByRole('option').getAttribute('title');
+    }
+
     it('shows nothing for missing size', () => {
-        renderRow(makeSample({ sync: { exists: true, status: 'indexed' } }));
-        // No size text.
-        expect(screen.queryByText(/\d+B/)).toBeNull();
+        expect(tooltipFor()).toBe('folder/kick.wav\nWAV');
     });
 
     it('shows bytes for size < 1024', () => {
-        renderRow(makeSample({ sync: { exists: true, status: 'indexed', sizeBytes: 512 } }));
-        expect(screen.getByText('512B')).toBeInTheDocument();
+        expect(tooltipFor(512)).toBe('folder/kick.wav\nWAV, 512B');
     });
 
     it('shows KB for size between 1024 and 1MB', () => {
-        renderRow(makeSample({ sync: { exists: true, status: 'indexed', sizeBytes: 5120 } }));
         // 5120 / 1024 = 5 KB
-        expect(screen.getByText('5KB')).toBeInTheDocument();
+        expect(tooltipFor(5120)).toBe('folder/kick.wav\nWAV, 5KB');
     });
 
     it('shows MB for size >= 1MB', () => {
-        renderRow(makeSample({ sync: { exists: true, status: 'indexed', sizeBytes: 2 * 1024 * 1024 } }));
-        expect(screen.getByText('2.0MB')).toBeInTheDocument();
+        expect(tooltipFor(2 * 1024 * 1024)).toBe('folder/kick.wav\nWAV, 2.0MB');
     });
 });
 

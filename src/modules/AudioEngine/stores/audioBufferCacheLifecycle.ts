@@ -138,10 +138,10 @@ function capturePreparedPcmPublicationAuthority(id: string): PreparedPcmPublicat
         if (!isPublicationExpectationCurrent(id, expected)) {
             return false;
         }
+        clearWaveformCachesForId(id);
         writeAudioCacheEntry(id, buffer, undefined, true);
         expected.runtime = buffer;
         expected.source = publishDurableDurabilitySource(id, persistenceRevision);
-        clearWaveformCachesForId(id);
         seedAccessRefreshStamp(id, lastAccessed);
         return true;
     }

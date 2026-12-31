@@ -191,7 +191,7 @@ describe('describeLoopSlotCell', () => {
         });
     });
 
-    it('overdubs a recorded loop on an unarmed track', () => {
+    it('leaves the Overdub key of a recorded loop pressable on an unarmed track', () => {
         expect(describeLoopSlotCell(slotIn('stopped', recorded), false).recordKey).toEqual({
             word: 'Overdub',
             disabled: false,
@@ -216,10 +216,7 @@ describe('describeLoopSlotCell', () => {
         { history: undefined, mixed: true, canUndo: false },
         { history: undefined, mixed: false, canUndo: true },
     ] as const)('offers Undo: $canUndo (history $history, mixed $mixed)', ({ history, mixed, canUndo }) => {
-        const top: LoopLayer = { ...layer };
-        if (mixed) {
-            top.mixedOverdub = true;
-        }
+        const top: LoopLayer = mixed ? { ...layer, mixedOverdub: true } : layer;
         const slot = slotIn('stopped', { lengthBeats: 4, layers: [top], overdubHistory: history });
 
         expect(describeLoopSlotCell(slot, true).canUndo).toBe(canUndo);

@@ -126,7 +126,7 @@ test('Length and Record capture two physical bars and play automatically', async
     await length.press('Enter');
     await expect(length).toHaveValue('2');
     await region
-        .getByRole('button', { name: `Create loop slot row 1 on ${LOOP_TRACK_NAME}`, exact: true })
+        .getByRole('button', { name: `New slot, row 1 on ${LOOP_TRACK_NAME}`, exact: true })
         .first()
         .click();
 
@@ -190,7 +190,7 @@ test('a parked transport records immediately and zero still waits for Finish', a
     await length.fill('1');
     await length.press('Enter');
     await region
-        .getByRole('button', { name: `Create loop slot row 1 on ${LOOP_TRACK_NAME}`, exact: true })
+        .getByRole('button', { name: `New slot, row 1 on ${LOOP_TRACK_NAME}`, exact: true })
         .first()
         .click();
     await region.getByRole('button', { name: `Record or overdub slot 1 on ${LOOP_TRACK_NAME}`, exact: true }).click();
@@ -221,7 +221,7 @@ test('a parked transport records immediately and zero still waits for Finish', a
     await length.fill('0');
     await length.press('Enter');
     await region
-        .getByRole('button', { name: `Create loop slot row 2 on ${LOOP_TRACK_NAME}`, exact: true })
+        .getByRole('button', { name: `New slot, row 2 on ${LOOP_TRACK_NAME}`, exact: true })
         .first()
         .click();
     await region.getByRole('button', { name: `Record or overdub slot 2 on ${LOOP_TRACK_NAME}`, exact: true }).click();

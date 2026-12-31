@@ -94,7 +94,8 @@ describe('PluginScanSettings', () => {
             render(<PluginScanSettings />);
 
             const heading = screen.getByText('Plugin Paths');
-            expect(heading).toHaveClass('text-xs', 'text-foreground', 'font-medium');
+            expect(heading).toHaveClass('text-xs', 'text-foreground');
+            expect(heading.className).not.toMatch(/(?:^|\s)font-(?:medium|semibold|bold)(?:\s|$)/u);
             // The icon sits in the label, so it takes the label's ink and strength.
             expect(heading.querySelector('svg')).toHaveClass('lucide-plug');
         }
@@ -140,7 +141,7 @@ describe('PluginScanSettings', () => {
             grantedFolders: [],
         });
         render(<PluginScanSettings />);
-        expect(screen.getByText('Scanning...')).toBeInTheDocument();
+        expect(screen.getByText('Scanning...')).toHaveClass('text-text-secondary!');
     });
 
     it('should show plugins found count', () => {

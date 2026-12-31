@@ -42,7 +42,7 @@ test.describe('Loop station controls — fixed length & stop all (state depth)',
         const region = page.getByRole('region', { name: 'Loop station' });
 
         // Create one slot in the first track's row 1.
-        await region.getByRole('button', { name: `Create loop slot row 1 on ${LOOP_TRACK_NAME}` }).click();
+        await region.getByRole('button', { name: `New slot, row 1 on ${LOOP_TRACK_NAME}` }).click();
 
         // empty -> recording.
         const record = region.getByRole('button', { name: `Record or overdub slot 1 on ${LOOP_TRACK_NAME}` });

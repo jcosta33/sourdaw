@@ -1,17 +1,15 @@
-//! These guards cover Smudge's rendered divergence and reported latency, and
-//! Breakdown's soft-clip fall-through and its inert legacy `breakdownDepth`
-//! parameter (the panel control is retired). They do not cover the other wired
-//! distortion modes or `custom` (8).
+//! These guards cover Smudge's rendered divergence and reported latency,
+//! Custom's drawn curve, and Breakdown's soft-clip fall-through and its inert
+//! legacy `breakdownDepth` parameter (the panel control is retired). They do
+//! not cover the other wired distortion modes.
 //!
 //! `BacteriaPanel` offers nine modes and `DISTORTION_MODE_INDEX` encodes all
 //! nine down to the engine. A mode that renders bit-identically to another one
 //! is a control that reaches no DSP. `smudge` (7) must not fall through to
-//! `soft_clip` in `DistortionProcessor::process_sample`. `breakdown` (6) and
-//! `custom` (8) currently do: Breakdown's processor is a stub with no pitch
-//! shift, and Custom's waveshaper is not wired into the signal path. The
-//! `breakdown` and `custom` mode controls currently render as `soft-clip`
-//! rather than reaching DSP; the legacy `breakdownDepth` parameter for
-//! `breakdown` reaches no DSP either.
+//! `soft_clip` in `DistortionProcessor::process_sample`, and `custom` (8) does
+//! so only while no curve has been drawn. `breakdown` (6) always does:
+//! Breakdown's processor is a stub with no pitch shift, and its legacy
+//! `breakdownDepth` parameter reaches no DSP either.
 
 #![allow(
     clippy::unwrap_used,
@@ -19,6 +17,7 @@
     reason = "tests assert by unwrapping"
 )]
 
+use daw_dsp::bacteria::distortion::DistortionProcessor;
 use daw_dsp::bacteria::BacteriaInstance;
 
 const SAMPLE_RATE: f32 = 48_000.0;
@@ -30,6 +29,12 @@ const BLOCKS: usize = 96;
 const SOFT_CLIP: u32 = 0;
 const BREAKDOWN: u32 = 6;
 const SMUDGE: u32 = 7;
+const CUSTOM: u32 = 8;
+
+/// Handles whose x values of -1/3 and 1/3 make the curve's x run linearly, so
+/// its transfer can be worked out by hand.
+const RAISED_CURVE: [f32; 4] = [-1.0 / 3.0, 1.0, 1.0 / 3.0, 1.0];
+const LOWERED_CURVE: [f32; 4] = [-1.0 / 3.0, -1.0, 1.0 / 3.0, -1.0];
 
 /// `SmudgeProcessor`'s overlap-add window, in samples at the rate it is fed.
 const SMUDGE_WINDOW: u32 = 2048;
@@ -497,4 +502,259 @@ fn breakdown_and_smudge_are_not_the_same_mode() {
         d > 1e-3,
         "breakdown and smudge render identically — max divergence {d:.3e}."
     );
+}
+
+fn set_curve(instance: &mut BacteriaInstance, band: usize, drawn: bool, handles: [f32; 4]) {
+    let names = [
+        "driveCurveX1",
+        "driveCurveY1",
+        "driveCurveX2",
+        "driveCurveY2",
+    ];
+    for (name, value) in names.iter().zip(handles) {
+        instance.set_param(&format!("band{band}_{name}"), value);
+    }
+    instance.set_param(
+        &format!("band{band}_driveCurveDrawn"),
+        if drawn { 1.0 } else { 0.0 },
+    );
+}
+
+fn render_custom(drawn: bool, handles: [f32; 4]) -> Vec<f32> {
+    let mut instance = configure(CUSTOM, HARD_DRIVE, 2.0);
+    set_curve(&mut instance, 0, drawn, handles);
+    render_stereo(&mut instance, 1.0).0
+}
+
+fn custom_processor(drive: f32, handles: [f32; 4]) -> DistortionProcessor {
+    let mut distortion = DistortionProcessor::new();
+    distortion.set_param("distortionMode", CUSTOM as f32);
+    distortion.set_param("drive", drive);
+    distortion.set_param("driveCurveX1", handles[0]);
+    distortion.set_param("driveCurveY1", handles[1]);
+    distortion.set_param("driveCurveX2", handles[2]);
+    distortion.set_param("driveCurveY2", handles[3]);
+    distortion.set_param("driveCurveDrawn", 1.0);
+    distortion
+}
+
+fn assert_close(actual: f32, expected: f32, input: f32) {
+    assert!(
+        (actual - expected).abs() < 1e-3,
+        "input {input} came out at {actual}, expected {expected}"
+    );
+}
+
+#[test]
+fn custom_without_a_drawn_curve_is_bit_identical_to_soft_clip() {
+    let reference = render(SOFT_CLIP, HARD_DRIVE, 2.0);
+
+    assert!(peak(&reference) > 1e-3, "the reference render fell silent");
+    assert_eq!(render(CUSTOM, HARD_DRIVE, 2.0), reference);
+    assert_eq!(
+        render_custom(false, RAISED_CURVE),
+        reference,
+        "handles shaped the sound before a curve was drawn"
+    );
+
+    let mut handles_only = configure(CUSTOM, HARD_DRIVE, 2.0);
+    handles_only.set_param("band0_driveCurveX1", RAISED_CURVE[0]);
+    handles_only.set_param("band0_driveCurveY1", RAISED_CURVE[1]);
+    handles_only.set_param("band0_driveCurveX2", RAISED_CURVE[2]);
+    handles_only.set_param("band0_driveCurveY2", RAISED_CURVE[3]);
+    assert_eq!(
+        render_stereo(&mut handles_only, 1.0).0,
+        reference,
+        "moving a handle switched the curve on"
+    );
+}
+
+#[test]
+fn a_drawn_curve_changes_the_custom_render_and_clearing_it_returns_to_soft_clip() {
+    let reference = render(SOFT_CLIP, HARD_DRIVE, 2.0);
+    let drawn = render_custom(true, RAISED_CURVE);
+    assert!(
+        divergence(&reference, &drawn) > 1e-3,
+        "a drawn curve did not reach the sound"
+    );
+
+    let mut cleared = configure(CUSTOM, HARD_DRIVE, 2.0);
+    set_curve(&mut cleared, 0, true, RAISED_CURVE);
+    cleared.set_param("band0_driveCurveDrawn", 0.0);
+    assert_eq!(render_stereo(&mut cleared, 1.0).0, reference);
+}
+
+/// The drawing covers inputs -2.5..2.5, so its x is input / 2.5. With x running
+/// linearly the raised curve is at y(t) for t = (x + 1) / 2, and sits at 0.75
+/// for input 0, which is taken off every output.
+#[test]
+fn the_drawn_curve_is_the_transfer_the_band_applies() {
+    let mut unit = custom_processor(0.0, RAISED_CURVE);
+    for (input, expected) in [
+        (-2.5, -1.75),
+        (-1.25, -0.59375),
+        (0.0, 0.0),
+        (1.25, 0.21875),
+        (2.5, 0.25),
+        // Past the drawing's edges the output stays at the end points.
+        (-4.0, -1.75),
+        (4.0, 0.25),
+    ] {
+        assert_close(unit.process_sample(input, 0), expected, input);
+    }
+
+    // Unequal handle heights, so that each one has to reach its own handle.
+    // This curve sits at 0.375 for input 0.
+    let mut uneven = custom_processor(0.0, [-1.0 / 3.0, 1.0, 1.0 / 3.0, 0.0]);
+    for (input, expected) in [
+        (-2.5, -1.375),
+        (-1.25, -0.359375),
+        (0.0, 0.0),
+        (1.25, 0.171875),
+        (2.5, 0.625),
+    ] {
+        assert_close(uneven.process_sample(input, 0), expected, input);
+    }
+
+    // Drive 5 doubles the signal into the curve and divides it back out.
+    let mut driven = custom_processor(5.0, RAISED_CURVE);
+    assert_close(driven.process_sample(0.625, 0), 0.21875 / 2.0, 0.625);
+}
+
+/// Both handles at x = 1 make x reach 1 in `f32` well before the curve's end.
+#[test]
+fn the_curve_ends_at_one_at_the_drawings_edge() {
+    let mut distortion = custom_processor(0.0, [1.0, -1.0, 1.0, -1.0]);
+    let top = distortion.process_sample(2.5, 0);
+    let bottom = distortion.process_sample(-2.5, 0);
+
+    assert!(
+        (top - bottom - 2.0).abs() < 1e-5,
+        "inputs 2.5 and -2.5 came out {} apart, expected 2",
+        top - bottom
+    );
+}
+
+/// The handles the editor shows before anything is drawn.
+const START_CURVE: [f32; 4] = [0.21, -1.0, -0.21, 1.0];
+
+/// Levels 0.2% apart from 0.001 to 10, each as a positive and a negative
+/// sample: from quiet to well past the drawing's edge.
+const LEVEL_SAMPLES: usize = 9_220;
+
+fn level(index: usize) -> f32 {
+    let size = 0.001 * 1.002_f32.powf((index / 2) as f32);
+    if index.is_multiple_of(2) {
+        size
+    } else {
+        -size
+    }
+}
+
+/// One band at Drive 0 and nothing else switched on, so that each output sample
+/// is the band's transfer of the same input sample, before and after the
+/// division by a drive gain of 1.
+fn render_levels(mode: u32, handles: Option<[f32; 4]>) -> Vec<f32> {
+    let mut instance = configure(mode, GENTLE_DRIVE, 2.0);
+    if let Some(handles) = handles {
+        set_curve(&mut instance, 0, true, handles);
+    }
+    render_signal(&mut instance, LEVEL_SAMPLES, level)
+}
+
+/// Holds from -60 dBFS, the quietest level rendered. Far below it, 32-bit
+/// rounding in the table lookup makes the difference larger.
+#[test]
+fn start_handles_are_within_a_fifth_of_a_decibel_of_soft_clip_from_minus_60_dbfs() {
+    let reference = render_levels(SOFT_CLIP, None);
+    let drawn = render_levels(CUSTOM, Some(START_CURVE));
+
+    for (index, (soft, curve)) in reference.iter().zip(&drawn).enumerate() {
+        let decibels = 20.0 * (curve / soft).log10();
+        assert!(
+            decibels.abs() <= 0.2,
+            "input {} came out {decibels} dB from soft clip",
+            level(index)
+        );
+    }
+}
+
+/// One arrow press moves a handle by 0.02. The two heights start at the edge of
+/// their range, so each of those has one way to go.
+#[test]
+fn one_key_step_from_the_start_handles_changes_the_sound_only_a_little() {
+    let reference = render_levels(SOFT_CLIP, None);
+
+    for (coordinate, step) in [
+        (0, 0.02),
+        (0, -0.02),
+        (1, 0.02),
+        (2, 0.02),
+        (2, -0.02),
+        (3, -0.02),
+    ] {
+        let mut handles = START_CURVE;
+        handles[coordinate] += step;
+        let drawn = render_levels(CUSTOM, Some(handles));
+        let gap = divergence(&reference, &drawn);
+        assert!(
+            gap < 0.04,
+            "moving handle number {coordinate} by {step} left soft clip by {gap}"
+        );
+    }
+}
+
+#[test]
+fn a_curve_that_is_not_zero_at_zero_still_leaves_silence_silent() {
+    let mut distortion = custom_processor(25.0, RAISED_CURVE);
+    assert_eq!(distortion.process_sample(0.0, 0), 0.0);
+    assert_eq!(distortion.process_sample(0.0, 1), 0.0);
+}
+
+#[test]
+fn moving_a_handle_reshapes_the_next_sample_and_keeps_handles_in_range() {
+    let mut distortion = custom_processor(0.0, RAISED_CURVE);
+    let raised = distortion.process_sample(1.25, 0);
+
+    distortion.set_param("driveCurveY1", -1.0);
+    distortion.set_param("driveCurveY2", -1.0);
+    let lowered = distortion.process_sample(1.25, 0);
+    assert!(
+        (raised - lowered).abs() > 0.1,
+        "the second curve never reached the table"
+    );
+
+    distortion.set_param("driveCurveY1", -7.0);
+    distortion.set_param("driveCurveY2", f32::NAN);
+    assert_eq!(
+        distortion.process_sample(1.25, 0),
+        lowered,
+        "an out-of-range handle must clamp and a non-finite one must be ignored"
+    );
+}
+
+#[test]
+fn each_band_holds_its_own_curve() {
+    let render_bands = |first: [f32; 4], second: [f32; 4]| {
+        let mut instance = configure(CUSTOM, HARD_DRIVE, 2.0);
+        instance.set_param("bandCount", 2.0);
+        instance.set_param("crossoverFreq1", 200.0);
+        instance.set_param("band1_distortionEnabled", 1.0);
+        instance.set_param("band1_distortionMode", CUSTOM as f32);
+        instance.set_param("band1_drive", HARD_DRIVE);
+        set_curve(&mut instance, 0, true, first);
+        set_curve(&mut instance, 1, true, second);
+        render_stereo(&mut instance, 1.0).0
+    };
+
+    let different = render_bands(RAISED_CURVE, LOWERED_CURVE);
+    for same in [
+        render_bands(RAISED_CURVE, RAISED_CURVE),
+        render_bands(LOWERED_CURVE, LOWERED_CURVE),
+    ] {
+        assert!(
+            divergence(&different, &same) > 1e-3,
+            "one band's curve is standing in for both"
+        );
+    }
 }

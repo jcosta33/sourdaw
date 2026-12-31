@@ -127,7 +127,7 @@ async function admitProviderThroughPreferences(page: Page, provider: LoopbackOpe
     await configured.waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
 
     await dialog.getByLabel('AI execution backend').selectOption('cloud');
-    await dialog.getByRole('button', { name: 'Done', exact: true }).click({ timeout: STEP_TIMEOUT_MS });
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click({ timeout: STEP_TIMEOUT_MS });
     await dialog.waitFor({ state: 'detached', timeout: STEP_TIMEOUT_MS });
 
     return `cloud backend on ${provider.baseUrl} with model ${provider.model}`;

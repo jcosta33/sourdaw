@@ -165,7 +165,7 @@ describe('marker flags against the real shortcut listener and action path', () =
             await act(async () => {
                 fireEvent.contextMenu(target, { clientX: 40, clientY: 10 });
             });
-            expect(screen.getByRole('menu')).toHaveTextContent('Rename Marker');
+            expect(screen.getByRole('menu')).toHaveTextContent('Rename Marker…');
         };
 
         it('takes no focus, and makes the pressed flag the tab stop', () => {
@@ -232,7 +232,7 @@ describe('marker flags against the real shortcut listener and action path', () =
                 } else {
                     await rightClick('Verse');
                     await act(async () => {
-                        fireEvent.click(screen.getByRole('button', { name: 'Rename Marker' }));
+                        fireEvent.click(screen.getByRole('button', { name: 'Rename Marker…' }));
                     });
                 }
 
@@ -432,7 +432,7 @@ describe('marker flags against the real shortcut listener and action path', () =
             render(<Host />);
             await addHit();
             fireEvent.contextMenu(flag('Hit'), { clientX: 300, clientY: 10 });
-            expect(screen.getByRole('menu')).toHaveTextContent('Rename Marker');
+            expect(screen.getByRole('menu')).toHaveTextContent('Rename Marker…');
 
             await undoAdd();
             expect(screen.queryByRole('menu')).not.toBeInTheDocument();

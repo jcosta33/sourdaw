@@ -402,7 +402,10 @@ describe('health-gates Fetch planning history step', () => {
         expect(plan.manifest.lint).toEqual({
             mode: 'files',
             checkout: fixture.checkout,
+            diff: git(clone, ['diff', '--name-status', '-z', '--find-renames', fixture.firstParent, fixture.checkout]),
+            changes: [{ path: 'src/helpers/helper.ts', status: 'M' }],
             files: ['src/helpers/helper.ts'],
+            skipped: [],
         });
     });
 
@@ -453,7 +456,10 @@ describe('health-gates Fetch planning history step', () => {
         expect(plan.manifest.lint).toEqual({
             mode: 'files',
             checkout: fixture.checkout,
+            diff: git(clone, ['diff', '--name-status', '-z', '--find-renames', fixture.firstParent, fixture.checkout]),
+            changes: [{ path: 'src/helpers/helper.ts', status: 'M' }],
             files: ['src/helpers/helper.ts'],
+            skipped: [],
         });
     });
 
@@ -484,7 +490,17 @@ describe('health-gates Fetch planning history step', () => {
             }
         }
         expect(reasonPaths).toEqual(['src/newName.ts', 'src/oldName.ts']);
-        expect(plan.manifest.lint).toEqual({ mode: 'full' });
+        expect(plan.manifest.lint).toEqual({
+            mode: 'files',
+            checkout: fixture.checkout,
+            diff: git(clone, ['diff', '--name-status', '-z', '--find-renames', fixture.firstParent, fixture.checkout]),
+            changes: [
+                { path: 'src/newName.ts', status: 'R100' },
+                { path: 'src/oldName.ts', status: 'R100' },
+            ],
+            files: ['src/newName.ts'],
+            skipped: [{ path: 'src/oldName.ts', reason: 'deleted' }],
+        });
     });
 
     it('resolves operational package.json script routes offline after deepen', () => {
@@ -546,7 +562,10 @@ describe('health-gates Fetch planning history step', () => {
         expect(plan.manifest.lint).toEqual({
             mode: 'files',
             checkout: fixture.checkout,
+            diff: git(clone, ['diff', '--name-status', '-z', '--find-renames', fixture.firstParent, fixture.checkout]),
+            changes: [{ path: 'src/helpers/helper.ts', status: 'M' }],
             files: ['src/helpers/helper.ts'],
+            skipped: [],
         });
     });
 
@@ -586,7 +605,21 @@ describe('health-gates Fetch planning history step', () => {
             }
         }
         expect(reasonPaths).toEqual(['package.json', 'src/newName.ts', 'src/oldName.ts']);
-        expect(plan.manifest.lint).toEqual({ mode: 'full' });
+        expect(plan.manifest.lint).toEqual({
+            mode: 'files',
+            checkout: fixture.checkout,
+            diff: git(clone, ['diff', '--name-status', '-z', '--find-renames', fixture.firstParent, fixture.checkout]),
+            changes: [
+                { path: 'package.json', status: 'M' },
+                { path: 'src/newName.ts', status: 'R100' },
+                { path: 'src/oldName.ts', status: 'R100' },
+            ],
+            files: ['src/newName.ts'],
+            skipped: [
+                { path: 'package.json', reason: 'not-a-lint-target' },
+                { path: 'src/oldName.ts', reason: 'deleted' },
+            ],
+        });
     });
 
     it('recomputes shallow state on retry after Branch A filtered unshallow clears .git/shallow and fails', () => {
@@ -617,7 +650,10 @@ describe('health-gates Fetch planning history step', () => {
         expect(plan.manifest.lint).toEqual({
             mode: 'files',
             checkout: fixture.checkout,
+            diff: git(clone, ['diff', '--name-status', '-z', '--find-renames', fixture.firstParent, fixture.checkout]),
+            changes: [{ path: 'src/helpers/helper.ts', status: 'M' }],
             files: ['src/helpers/helper.ts'],
+            skipped: [],
         });
     });
 
@@ -648,7 +684,20 @@ describe('health-gates Fetch planning history step', () => {
         const plan = runPlanOffline(clone, fixture.firstParent, fixture.head);
         expect(plan.status, plan.stderr).toBe(0);
         expect(plan.manifest.profile).toBe('broad');
-        expect(plan.manifest.lint).toEqual({ mode: 'full' });
+        expect(plan.manifest.lint).toEqual({
+            mode: 'files',
+            checkout: fixture.checkout,
+            diff: git(clone, [
+                'diff',
+                '--name-status',
+                '-z',
+                '--find-renames',
+                `${fixture.firstParent}...${fixture.head}`,
+            ]),
+            changes: [{ path: 'src/helpers/helper.ts', status: 'M' }],
+            files: ['src/helpers/helper.ts'],
+            skipped: [],
+        });
 
         const retryShim = createCommandShim('unshallow-then-fail-first');
         const retryClone = createDepthClone(fixture, 2, `+${fixture.head}:refs/remotes/origin/pr-branch`);
@@ -696,7 +745,20 @@ describe('health-gates Fetch planning history step', () => {
                 reason: 'product, shared, deleted, renamed, or unclassified path; broad validation',
             },
         ]);
-        expect(plan.manifest.lint).toEqual({ mode: 'full' });
+        expect(plan.manifest.lint).toEqual({
+            mode: 'files',
+            checkout: fixture.checkout,
+            diff: git(clone, [
+                'diff',
+                '--name-status',
+                '-z',
+                '--find-renames',
+                `${fixture.firstParent}...${fixture.head}`,
+            ]),
+            changes: [{ path: 'src/helpers/helper.ts', status: 'M' }],
+            files: ['src/helpers/helper.ts'],
+            skipped: [],
+        });
     });
 
     it('retries once on transient fetch failure and fails closed after two failures', () => {

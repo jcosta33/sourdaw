@@ -7,6 +7,7 @@ import { DawKeycap } from '#/components/daw/DawKeycap';
 import { DawUtilityPanel } from '#/components/daw/DawUtilityPanel';
 import { Grid, Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
+import { useModalSurface } from '#/components/ui/useModalSurface';
 
 import { type EditingTool, NUMBER_TOOL_SHORTCUTS, TOOL_SHORTCUTS } from '../../models/EditingTool';
 
@@ -103,10 +104,10 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
     {
         title: 'Loop Station (arm keys first)',
         shortcuts: [
-            { keys: '1 … 8', description: 'Play row 1, audio tracks 1–8' },
-            { keys: 'Q … I', description: 'Play row 2, audio tracks 1–8' },
-            { keys: 'A … K', description: 'Play row 3, audio tracks 1–8' },
-            { keys: 'Z … ,', description: 'Play row 4, audio tracks 1–8' },
+            { keys: '1 … 8', description: 'Play row 1, columns 1–8' },
+            { keys: 'Q … I', description: 'Play row 2, columns 1–8' },
+            { keys: 'A … K', description: 'Play row 3, columns 1–8' },
+            { keys: 'Z … ,', description: 'Play row 4, columns 1–8' },
             { keys: '⇧ pad', description: 'Record / re-record slot' },
             { keys: 'Esc', description: 'Stop all loop slots' },
         ],
@@ -150,6 +151,7 @@ export const ShortcutCheatSheet = ({
     const [open, setOpen] = useState(false);
     const panelRef = useRef<HTMLDivElement>(null);
     const returnFocusRef = useRef<HTMLElement | null>(null);
+    useModalSurface(open);
 
     const setOpenAndReport = (next: boolean): void => {
         setOpen(next);
@@ -222,7 +224,7 @@ export const ShortcutCheatSheet = ({
                 <DawHeaderBand
                     className="px-4 py-3"
                     title="Keyboard Shortcuts"
-                    titleClassName="text-[11px] text-foreground"
+                    titleClassName="text-[11px] text-text-name"
                     actions={
                         <Button
                             variant="ghost"

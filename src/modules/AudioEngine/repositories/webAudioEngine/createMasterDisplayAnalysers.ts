@@ -13,6 +13,8 @@ type MasterDisplayEngine = Readonly<{
 
 export type MasterDisplayAnalysers = Readonly<{
     context: BaseAudioContext;
+    /** The whole mix as the analysers get it: Web Audio's own strips and the native PCM together. */
+    analysisBus: AudioNode;
     mono: AnalyserNode;
     spectrum: AnalyserNode;
     left: AnalyserNode;
@@ -130,6 +132,7 @@ export function createMasterDisplayAnalysers(engine: MasterDisplayEngine): Maste
 
     return {
         context,
+        analysisBus,
         mono,
         spectrum,
         left,

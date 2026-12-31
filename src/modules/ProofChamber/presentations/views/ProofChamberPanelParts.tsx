@@ -37,10 +37,9 @@ export const ChamberChip = ({
     tone = 'cyan',
     size = 'sm',
     shape = 'soft',
-    caps = false,
     ...props
 }: ComponentProps<typeof DawPluginChip>): ReactElement => (
-    <DawPluginChip tone={tone} size={size} shape={shape} caps={caps} {...props} />
+    <DawPluginChip tone={tone} size={size} shape={shape} {...props} />
 );
 
 export const ChamberLed = ({ tone = 'cyan', ...props }: ComponentProps<typeof DawPluginLed>): ReactElement => (

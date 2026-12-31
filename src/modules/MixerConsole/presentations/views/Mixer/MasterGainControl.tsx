@@ -141,6 +141,11 @@ const MasterGainMenu = ({
             y={position.y}
             onClose={onClose}
             onClick={(event) => event.stopPropagation()}
+            // The strip behind has a menu of its own, which must not open over this one.
+            onContextMenu={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+            }}
             onKeyDown={handleNavigationKeyDown}
         >
             <DawMenuButton role="menuitem" onClick={onReset}>
@@ -200,6 +205,8 @@ function useMasterGainActions(
         onChange(gain, isTransient);
     };
     const enterValue = async (): Promise<void> => {
+        // The prompt hands focus back to whatever holds it as it opens, and the menu's entry goes with the menu.
+        controlRef.current?.querySelector<HTMLElement>('[role="slider"]')?.focus();
         invalidatePrompt();
         onInvalidatePendingValue();
         const request = latestPrompt.current;
@@ -207,10 +214,10 @@ function useMasterGainActions(
         const initialValue = `${formatGainDb(value)} dB`;
         closeMenu();
         const input = await promptUser({
-            title: 'Enter Master Gain',
-            message: `Enter master gain from ${TRACK_FADER_LAW.floorDb} to +${TRACK_FADER_LAW.ceilingDb} dB; -∞ for silence.`,
+            title: 'Enter master gain',
+            message: `From ${TRACK_FADER_LAW.floorDb} to +${TRACK_FADER_LAW.ceilingDb} dB; -∞ for silence.`,
             initialValue,
-            confirmLabel: 'Set Gain',
+            confirmLabel: 'Set gain',
         });
         if (!mounted.current || request !== latestPrompt.current || !authority.isCurrent()) {
             return;

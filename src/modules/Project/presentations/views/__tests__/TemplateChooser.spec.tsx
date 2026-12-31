@@ -105,7 +105,7 @@ describe('TemplateChooser', () => {
         fireEvent.click(screen.getByRole('button', { name: /Guard Spec Song/ }));
 
         await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-        expect(confirmUser).toHaveBeenCalledWith(expect.objectContaining({ confirmLabel: 'Delete Branch' }));
+        expect(confirmUser).toHaveBeenCalledWith(expect.objectContaining({ confirmLabel: 'Delete branch' }));
         expect(createFromTemplate).not.toHaveBeenCalled();
     });
 
@@ -210,20 +210,20 @@ describe('TemplateChooser', () => {
         });
 
         const { rerender } = render(<TemplateChooser open onClose={vi.fn()} initialCategory="demo" />);
-        expect(screen.getByRole('radio', { name: 'Demos' })).toHaveAttribute('aria-checked', 'true');
+        expect(screen.getByRole('tab', { name: 'Demos' })).toHaveAttribute('aria-selected', 'true');
         expect(screen.queryByRole('button', { name: /Guard Spec Song/ })).not.toBeInTheDocument();
 
-        fireEvent.click(screen.getByRole('radio', { name: 'Music' }));
-        expect(screen.getByRole('radio', { name: 'Music' })).toHaveAttribute('aria-checked', 'true');
+        fireEvent.click(screen.getByRole('tab', { name: 'Music' }));
+        expect(screen.getByRole('tab', { name: 'Music' })).toHaveAttribute('aria-selected', 'true');
 
         closing = true;
         rerender(<TemplateChooser open={false} onClose={vi.fn()} initialCategory="demo" />);
-        expect(screen.getByRole('radio', { name: 'Music', hidden: true })).toBeInTheDocument();
+        expect(screen.getByRole('tab', { name: 'Music', hidden: true })).toBeInTheDocument();
 
         closing = false;
         rerender(<TemplateChooser open onClose={vi.fn()} initialCategory="all" />);
 
-        expect(screen.getByRole('radio', { name: 'All' })).toHaveAttribute('aria-checked', 'true');
+        expect(screen.getByRole('tab', { name: 'All' })).toHaveAttribute('aria-selected', 'true');
         expect(screen.getByRole('button', { name: /Guard Spec Song/ })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: /Guard Spec Demo/ })).toBeInTheDocument();
         vi.restoreAllMocks();

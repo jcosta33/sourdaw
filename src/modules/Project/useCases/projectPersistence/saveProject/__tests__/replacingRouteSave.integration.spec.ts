@@ -385,9 +385,9 @@ describe('Import Project File after a failed pre-save', () => {
             expect.stringContaining('"outgoing-edit"')
         );
         expect(confirmUser).toHaveBeenCalledExactlyOnceWith({
-            title: 'Leave "Song" without saving?',
-            message: 'Some changes to "Song" could not be saved. If you continue, they are lost.',
-            confirmLabel: "Don't Save",
+            title: 'Leave “Song” without saving?',
+            fate: { removes: { what: 'Your unsaved changes' }, undo: 'Not possible' },
+            confirmLabel: 'Don’t save',
             cancelLabel: 'Cancel',
             variant: 'danger',
         });

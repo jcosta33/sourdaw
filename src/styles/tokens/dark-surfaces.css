@@ -14,11 +14,23 @@
     --color-bg-well: #040303;
     --color-bg-recess: #0b0a09;
     --color-bg-panelInset: #040303;
-    --color-bg-scrim: rgba(0, 0, 0, 0.85);
+    --color-bg-scrim: rgba(0, 0, 0, 0.6);
     --color-accent: #24221f;
+
+    /* Recess and template pictures */
+    --color-recess-floor: #0b0a09;
+    --shadow-recess:
+        inset 0 1.5px 0.5px #020202, inset 0 0 4px rgb(0 0 0 / 0.3), 0 -0.5px 0 rgb(0 0 0 / 0.25),
+        0 0.5px 0 rgb(255 238 214 / 0.016);
+    --color-picture-ground: #040303;
+    --color-picture-mix: #fff0d6;
+    --color-picture-beat: rgb(255 240 218 / 0.09);
+    --picture-tint: 13%;
+    --shadow-picture: var(--shadow-recess);
 
     /* Text */
     --color-text-primary: #f0ece7;
+    --color-text-name: var(--color-text-secondary);
     --color-text-secondary: #c4bfb9;
     --color-text-tertiary: #a39e98;
     --color-text-disabled: #5f5a55;
@@ -32,7 +44,7 @@
     /* Choice and row states */
     --color-choice: #f0ece7;
     --color-choice-idle: #88837d;
-    --color-label-unavailable: #88837d;
+    --color-label-unavailable: #6f6963;
     --color-choice-edge: #76716c;
     --color-swatch-ring: #66615b;
     --color-choice-fill: rgb(255 238 214 / 0.06);

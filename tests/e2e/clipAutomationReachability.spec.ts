@@ -1,8 +1,14 @@
-import { type Frame, type Locator } from '@playwright/test';
+import { type Frame, type Locator, type Page } from '@playwright/test';
 import { stringify as superjsonStringify } from 'superjson';
 
 import { expect, test } from './e2eTest';
 import { LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS, PREFERENCES_STORAGE_KEY } from './e2eUtils';
+import {
+    expectPianoRollOption,
+    foldedPianoRollTool,
+    pianoRollTool,
+    togglePianoRollOption,
+} from './helpers/pianoRollToolbar';
 
 async function controlGeometry(control: Locator) {
     return control.evaluate((element) => {
@@ -57,6 +63,17 @@ function expectUnclipped(geometry: Awaited<ReturnType<typeof controlGeometry>>) 
         expect(rect.bottom).toBeLessThanOrEqual(geometry.clip.bottom);
     }
     expect(geometry.hits).toEqual([true, true, true, true, true]);
+}
+
+/** Presses Tab until the control has the focus, at most `most` times. */
+async function tabTo(page: Page, control: Locator, most: number): Promise<void> {
+    for (let presses = 0; presses < most; presses += 1) {
+        if (await control.evaluate((element) => element === element.ownerDocument.activeElement)) {
+            break;
+        }
+        await page.keyboard.press('Tab');
+    }
+    await expect(control).toBeFocused();
 }
 
 async function ensurePanel(frame: Frame, toggle: string, name: string) {
@@ -120,9 +137,11 @@ for (const width of [720, 800, 900]) {
         await page.setViewportSize({ width, height: 900 });
         await expect.poll(() => frame.evaluate(() => window.innerWidth)).toBe(width);
 
-        const automation = frame.getByTestId('toggle-automation-tray-button');
+        // The lane's switch is a row of Options, so Options is the control that has to stay in reach.
+        const automation = frame.getByTestId('toolbar-options');
+        const firstLane = /^First lane/;
         const tray = frame.getByTestId('clip-editor-tray');
-        await expect(automation).toHaveAttribute('aria-pressed', 'true');
+        await expectPianoRollOption(frame, firstLane, true);
         await expect(tray.getByRole('group', { name: 'Velocity lane' }).locator('canvas')).toBeVisible();
         const geometry = await controlGeometry(automation);
         await testInfo.attach('clip-automation-geometry', {
@@ -133,50 +152,71 @@ for (const width of [720, 800, 900]) {
         expect(geometry.width).toBe(width);
         expectUnclipped(geometry);
 
-        const strip = frame.getByTestId('selected-track-clip-count').locator('..');
-        const keys = strip.locator('[data-slot="key-slot"]').getByRole('button');
-        await expect(keys).toHaveCount(4);
-        const selected = keys.and(frame.locator('[aria-pressed="true"]'));
-        await expect(selected).toHaveCount(1);
+        const slot = frame
+            .getByRole('toolbar', { name: 'Clip editor tools' })
+            .locator('button[aria-haspopup="menu"]')
+            .first();
+        await slot.click();
+        const rows = frame.getByRole('menuitemradio');
+        await expect(rows).toHaveCount(4);
+        await expect(rows.and(frame.locator('[aria-checked="true"]'))).toHaveCount(1);
+        await page.keyboard.press('Escape');
+        await expect(rows).toHaveCount(0);
         const selectedStart = frame.getByTestId('selected-clip-start-beat');
         const selectedPosition = await selectedStart.getAttribute('aria-label');
         if (selectedPosition === null) {
             throw new Error('Selected clip has no start position');
         }
-        const selectedIndex = await keys.evaluateAll((elements) =>
-            elements.findIndex((element) => element.getAttribute('aria-pressed') === 'true')
-        );
-        expect(selectedIndex).toBeGreaterThanOrEqual(0);
-        const selectedKey = keys.nth(selectedIndex);
-        const selectedName = await selectedKey.textContent();
+        const selectedClipName = slot.locator('[title]');
+        const selectedName = await selectedClipName.getAttribute('title');
         if (selectedName === null) {
             throw new Error('Selected clip has no name');
         }
-        await automation.click();
-        await expect(automation).toHaveAttribute('aria-pressed', 'false');
+        await togglePianoRollOption(frame, firstLane);
+        await expectPianoRollOption(frame, firstLane, false);
         await expect(tray).toHaveCount(0);
-        await automation.click();
-        await expect(automation).toHaveAttribute('aria-pressed', 'true');
+        await togglePianoRollOption(frame, firstLane);
+        await expectPianoRollOption(frame, firstLane, true);
         await expect(tray.getByRole('combobox', { name: 'Automation lane type' })).toBeVisible();
-        await expect(selectedKey).toHaveAttribute('aria-pressed', 'true');
-        await expect(selectedKey).toHaveText(selectedName);
+        await expect(selectedClipName).toHaveAttribute('title', selectedName);
         await expect(selectedStart).toHaveAttribute('aria-label', selectedPosition);
         await expect(tray.getByRole('group', { name: 'Velocity lane' }).locator('canvas')).toBeVisible();
-        await automation.click();
+        await togglePianoRollOption(frame, firstLane);
         await expect(tray).toHaveCount(0);
 
-        await keys.last().focus();
+        // The slot leads to the chosen tool, the next Tab stop in the row, and Tab goes on to Options.
+        await slot.focus();
         await page.keyboard.press('Tab');
-        await expect(automation).toBeFocused();
+        // Below 900px the dock is too narrow for five tool keys, so one key stands for the chosen tool.
+        let chosenTool: Locator;
+        if (width < 900) {
+            chosenTool = foldedPianoRollTool(frame, 'Select');
+        } else {
+            chosenTool = pianoRollTool(frame, 'Select');
+        }
+        await expect(chosenTool).toBeFocused();
+        // How many stops lie between depends on what the width keeps in the row: at most seven.
+        await tabTo(page, automation, 7);
         await page.keyboard.press('Enter');
-        await expect(automation).toHaveAttribute('aria-pressed', 'true');
+        const laneSwitch = frame.getByRole('checkbox', { name: firstLane });
+        // Ten presses pass everything Options can list above the lane's switch.
+        await tabTo(page, laneSwitch, 10);
+        const switchGeometry = await controlGeometry(laneSwitch);
+        await testInfo.attach('clip-automation-switch-geometry', {
+            body: JSON.stringify(switchGeometry, null, 2),
+            contentType: 'application/json',
+        });
+        expectUnclipped(switchGeometry);
+        await page.keyboard.press('Enter');
+        await expect(laneSwitch).toHaveAttribute('aria-checked', 'true');
         await expect(tray.getByRole('combobox', { name: 'Automation lane type' })).toBeVisible();
-        await expect(selectedKey).toHaveAttribute('aria-pressed', 'true');
-        await expect(selectedKey).toHaveText(selectedName);
+        await expect(selectedClipName).toHaveAttribute('title', selectedName);
         await expect(selectedStart).toHaveAttribute('aria-label', selectedPosition);
         await expect(tray.getByRole('group', { name: 'Velocity lane' }).locator('canvas')).toBeVisible();
         await page.keyboard.press('Space');
-        await expect(automation).toHaveAttribute('aria-pressed', 'false');
+        await expect(laneSwitch).toHaveAttribute('aria-checked', 'false');
         await expect(tray).toHaveCount(0);
+        await page.keyboard.press('Escape');
+        await expect(automation).toBeFocused();
     });
 }

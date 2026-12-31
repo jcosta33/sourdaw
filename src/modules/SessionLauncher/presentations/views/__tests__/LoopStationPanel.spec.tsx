@@ -183,7 +183,7 @@ describe('LoopStationPanel', () => {
 
     it('waits for composition to finish before committing the loop length with Enter', () => {
         renderPanel();
-        const input = screen.getByRole('spinbutton', { name: 'Fixed loop length in bars (0 = manual)' });
+        const input = screen.getByRole('spinbutton', { name: 'Fixed loop length in bars (0 = Auto)' });
         fireEvent.change(input, { target: { value: '8' } });
         fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
         expect(mocks.setFixedLoopLength).not.toHaveBeenCalled();
@@ -201,7 +201,7 @@ describe('LoopStationPanel', () => {
         mocks.loopState.fixedLoopLengthBars = 12;
         mocks.setFixedLoopLength.mockReturnValue(12);
         renderPanel();
-        const input = screen.getByRole('spinbutton', { name: 'Fixed loop length in bars (0 = manual)' });
+        const input = screen.getByRole('spinbutton', { name: 'Fixed loop length in bars (0 = Auto)' });
         expect(input).toHaveValue(12);
 
         fireEvent.change(input, { target: { value: draft } });
@@ -224,7 +224,6 @@ describe('LoopStationPanel', () => {
     it('should show empty state when there are no tracks', () => {
         renderPanel();
         expect(screen.getByText('No tracks to loop')).toBeInTheDocument();
-        expect(screen.getByText('Add an audio track to start recording loops.')).toBeInTheDocument();
     });
 
     it('should render a grid when tracks exist', () => {
@@ -287,6 +286,18 @@ describe('LoopStationPanel', () => {
         expect(columnNames()).toEqual(['Drums', 'Vocals', 'Keys']);
         fireEvent.click(screen.getByRole('button', { name: 'Play slot 1 on Keys' }));
         expect(mocks.triggerSlot).toHaveBeenCalledExactlyOnceWith('keys-slot');
+    });
+
+    it('offers New slot in the empty rows of an audio column and nothing in those of any other', () => {
+        mocks.trackState.tracks = [
+            { id: 'keys', name: 'Keys', color: '#808080', kind: 'midi' },
+            { id: 't1', name: 'Drums', color: '#808080', kind: 'audio' },
+        ];
+        mocks.loopState.slots = [loopSlot('keys-slot', 'keys', 'stopped', 1)];
+        renderPanel();
+
+        expect(screen.getByRole('button', { name: 'New slot, row 2 on Drums' })).toBeInTheDocument();
+        expect(screen.getByRole('group', { name: 'Slot 2 on Keys' })).toBeEmptyDOMElement();
     });
 
     it('drops a non-audio column when its last loop goes, leaving the audio columns in place', () => {
@@ -385,7 +396,7 @@ describe('LoopStationPanel', () => {
     it('shows no Auto over a stored length while its draft is emptied', () => {
         mocks.loopState.fixedLoopLengthBars = 12;
         renderPanel();
-        const input = screen.getByRole('spinbutton', { name: 'Fixed loop length in bars (0 = manual)' });
+        const input = screen.getByRole('spinbutton', { name: 'Fixed loop length in bars (0 = Auto)' });
 
         fireEvent.change(input, { target: { value: '' } });
 
@@ -429,7 +440,7 @@ describe('LoopStationPanel', () => {
 
     it('follows the stored length when it changes underneath the field', () => {
         const view = renderPanel();
-        const input = screen.getByRole('spinbutton', { name: 'Fixed loop length in bars (0 = manual)' });
+        const input = screen.getByRole('spinbutton', { name: 'Fixed loop length in bars (0 = Auto)' });
         fireEvent.change(input, { target: { value: '3' } });
 
         mocks.loopState = { ...mocks.loopState, fixedLoopLengthBars: 4 };
@@ -444,7 +455,7 @@ describe('LoopStationPanel', () => {
 
     it('shows Auto for no fixed length and still stores a typed 0', () => {
         renderPanel();
-        const input = screen.getByRole('spinbutton', { name: 'Fixed loop length in bars (0 = manual)' });
+        const input = screen.getByRole('spinbutton', { name: 'Fixed loop length in bars (0 = Auto)' });
         expect(input).toHaveValue(null);
         expect(input).toHaveAttribute('placeholder', 'Auto');
 
@@ -453,6 +464,25 @@ describe('LoopStationPanel', () => {
 
         expect(mocks.setFixedLoopLength).toHaveBeenCalledExactlyOnceWith(0);
         expect(input).toHaveValue(null);
+    });
+
+    // A browser keeps text such as a lone minus on screen while the field reads as blank. jsdom cannot hold
+    // that text, so this watches for the write that clears it.
+    it.each([
+        ['Enter', (field: HTMLElement) => fireEvent.keyDown(field, { key: 'Enter' })],
+        ['blur', (field: HTMLElement) => fireEvent.blur(field)],
+    ])('rewrites a blank-reading field with no stored length on %s', (_gesture, commit) => {
+        mocks.setFixedLoopLength.mockReturnValue(0);
+        renderPanel();
+        const input = screen.getByRole<HTMLInputElement>('spinbutton', {
+            name: 'Fixed loop length in bars (0 = Auto)',
+        });
+        const write = vi.spyOn(input, 'value', 'set');
+
+        commit(input);
+
+        expect(mocks.setFixedLoopLength).toHaveBeenCalledExactlyOnceWith(Number.NaN);
+        expect(write).toHaveBeenCalledExactlyOnceWith('');
     });
 
     it('should not offer the master or folder rows as loop columns', () => {
@@ -753,8 +783,8 @@ describe('LoopStationPanel', () => {
         ];
         const emptyRender = renderPanel();
 
-        expect(screen.getByRole('button', { name: 'Create loop slot row 1 on Drums' })).toBeInTheDocument();
-        fireEvent.click(screen.getByRole('button', { name: 'Create loop slot row 1 on Bass' }));
+        expect(screen.getByRole('button', { name: 'New slot, row 1 on Drums' })).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'New slot, row 1 on Bass' }));
         expect(mocks.createSlot).toHaveBeenCalledExactlyOnceWith('t2', 0, 0);
         emptyRender.unmount();
 

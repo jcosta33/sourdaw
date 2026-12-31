@@ -176,18 +176,15 @@ async function configureExport(
     dialog: Locator,
     options: { bitDepth: BitDepth; dither: Dither; sampleRate?: 44_100 | 48_000 }
 ): Promise<void> {
-    await expect(dialog.getByTestId('export-format-wav')).toHaveAttribute('aria-checked', 'true');
-    await expect(dialog.getByRole('checkbox', { name: 'MP3 Lossy crust', exact: true })).toHaveAttribute(
-        'aria-checked',
-        'false'
-    );
-    await expect(dialog.getByRole('checkbox', { name: /FLAC/i })).toHaveAttribute('aria-checked', 'false');
+    await expect(dialog.getByTestId('export-format-wav')).toBeChecked();
+    await expect(dialog.getByRole('checkbox', { name: 'MP3', exact: true })).not.toBeChecked();
+    await expect(dialog.getByRole('checkbox', { name: /FLAC/i })).not.toBeChecked();
     await expect(dialog.getByRole('radio', { name: 'Whole project' })).toBeChecked();
-    await dialog.getByRole('button', { name: options.sampleRate === 48_000 ? '48.0k' : '44.1k', exact: true }).click();
-    await dialog.getByRole('button', { name: `${options.bitDepth}-bit`, exact: true }).click();
-    await dialog.getByRole('button', { name: 'As mixed', exact: true }).click();
+    await dialog.getByRole('radio', { name: options.sampleRate === 48_000 ? '48.0k' : '44.1k', exact: true }).click();
+    await dialog.getByRole('radio', { name: `${options.bitDepth}-bit`, exact: true }).click();
+    await dialog.getByRole('radio', { name: 'As mixed', exact: true }).click();
     if (options.bitDepth !== 32) {
-        await dialog.getByRole('button', { name: options.dither, exact: true }).click();
+        await dialog.getByRole('radio', { name: options.dither, exact: true }).click();
     }
     await dialog.getByLabel('Auto-detect').setChecked(false);
     await dialog.getByLabel('Tail seconds').fill('0');
@@ -337,13 +334,14 @@ test.describe('repeatable offline mixdown PCM', () => {
         ] as const) {
             await slider.locator('[data-role="fader-cap"]').click({ button: 'right', timeout: 15_000 });
             await page.getByRole('menuitem', { name: 'Enter Value' }).click();
-            const prompt = page.getByRole('dialog', { name: `Enter ${title} Gain` });
-            await prompt.getByRole('textbox', { name: `Enter ${title} Gain` }).fill('0 dB');
-            await prompt.getByRole('button', { name: 'Set Gain' }).click();
+            const promptName = `Enter ${title.toLowerCase()} gain`;
+            const prompt = page.getByRole('dialog', { name: promptName });
+            await prompt.getByRole('textbox', { name: promptName }).fill('0 dB');
+            await prompt.getByRole('button', { name: 'Set gain' }).click();
             await expect(slider).toHaveAttribute('aria-valuenow', '1');
         }
         await page.getByRole('button', { name: 'Track options', exact: true }).click();
-        await page.getByRole('menuitem', { name: 'Select master track' }).click();
+        await page.getByRole('menuitem', { name: 'Select Master Track' }).click();
         const inspectorGain = page.getByTestId('inspector-track-gain').getByRole('slider');
         await inspectorGain.dblclick();
         await inspectorGain.getByRole('textbox').fill('100');

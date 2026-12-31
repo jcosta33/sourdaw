@@ -32,6 +32,7 @@ import { SignalFlowView } from '../components/SignalFlowView';
 import { SourceRow } from '../components/SourceRow';
 import { WarpSection } from '../components/WarpSection';
 import { XYPad } from '../components/XYPad';
+import { useKeepTabFocus } from '../hooks/useKeepTabFocus';
 import { type useSignalFlowJump } from '../hooks/useSignalFlowJump';
 
 import { fermenterMacroReach } from './fermenterMacroReach';
@@ -440,9 +441,14 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
     const editorRef = useRef<HTMLElement>(null);
     const presetsKeyRef = useRef<HTMLButtonElement>(null);
     const panel = useFermenterPanel(deviceId, presetsRef, editorRef, presetsKeyRef);
+    const keepTabFocus = useKeepTabFocus(deviceId, panel.section, panel.sectionTabIdPrefix);
 
     return (
-        <Stack className="fermenter-faceplate h-full min-h-0 min-w-0" onKeyDown={panel.handlePresetsKeyDown}>
+        <Stack
+            className="fermenter-faceplate h-full min-h-0 min-w-0"
+            onKeyDown={panel.handlePresetsKeyDown}
+            {...keepTabFocus}
+        >
             <FermenterPanelHeader panel={panel} presetsKeyRef={presetsKeyRef} />
             <FermenterPanelBody panel={panel} presetsRef={presetsRef} editorRef={editorRef} />
         </Stack>

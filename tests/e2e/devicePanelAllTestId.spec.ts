@@ -22,10 +22,7 @@ async function addDeviceAndOpenPanel(page: Page, device: string): Promise<void> 
 
 async function closePanel(page: Page, device: string): Promise<void> {
     const closePanelButton = page.getByRole('button', { name: `Close ${device}` });
-    // Bacteria's faceplate paints over the chrome and intercepts pointer clicks;
-    // the control is still keyboard-operable via its aria-label.
-    await closePanelButton.focus();
-    await page.keyboard.press('Enter');
+    await closePanelButton.click();
     await expect(closePanelButton).toHaveCount(0);
 }
 
@@ -46,9 +43,21 @@ test.describe('All device panels — open, verify, close', () => {
     test('Bacteria FX panel opens and closes', async ({ page }) => {
         await page.setViewportSize({ width: 1280, height: 800 });
         await addDeviceAndOpenPanel(page, 'Bacteria');
-        await expect(page.getByLabel('Search Bacteria presets')).toBeVisible();
-        const dialog = page.getByRole('dialog', { name: 'Bacteria' });
+        await expect(page.getByRole('button', { name: 'Presets', exact: true })).toBeVisible();
+        const dialog = page.getByRole('dialog', { name: 'Bacteria', exact: true });
         const controls = page.getByRole('region', { name: 'Bacteria controls' });
+        const gainBoxes = await Promise.all(
+            ['Input', 'Output', 'Mix'].map((name) => controls.getByRole('slider', { name, exact: true }).boundingBox())
+        );
+        const gainFace = await controls.boundingBox();
+        const [input, , mix] = gainBoxes;
+        if (!input || !mix || !gainFace) {
+            throw new Error('Gain controls or face have no bounding box');
+        }
+        expect(mix.x - input.x).toBeGreaterThan(gainFace.width / 2);
+        const motion = dialog.getByRole('tab', { name: 'Motion', exact: true });
+        await motion.click();
+        await expect(motion).toHaveAttribute('aria-selected', 'true');
         const snapshots = page.getByRole('group', { name: 'Morph snapshots' });
         const captures = ['A', 'B', 'C', 'D'].map((id) =>
             snapshots.getByRole('button', { name: `Capture snapshot ${id}` })
@@ -64,8 +73,7 @@ test.describe('All device panels — open, verify, close', () => {
             });
         const initialScroll = await scrollOffsets();
         expect(initialScroll[0]).toEqual({ left: 0, top: 0 });
-        const morph = controls.getByRole('button', { name: 'Morph', exact: true });
-        await morph.focus();
+        await motion.focus();
         expect(await scrollOffsets()).toEqual(initialScroll);
         const firstCapture = captures[0];
         for (let step = 0; step < 50; step++) {
@@ -158,15 +166,6 @@ test.describe('All device panels — open, verify, close', () => {
             expect(box.y).toBeGreaterThanOrEqual(face.y - 0.5);
         }
         expect(Math.max(...boxes.map((box) => box.y)) - Math.min(...boxes.map((box) => box.y))).toBeLessThan(1);
-        const gainBoxes = await Promise.all(
-            ['Input', 'Output', 'Mix'].map((name) => controls.getByRole('slider', { name, exact: true }).boundingBox())
-        );
-        const face = await controls.boundingBox();
-        const [input, , mix] = gainBoxes;
-        if (!input || !mix || !face) {
-            throw new Error('Gain controls or face have no bounding box');
-        }
-        expect(mix.x - input.x).toBeGreaterThan(face.width / 2);
         const macroBoxes = await Promise.all(
             Array.from({ length: 8 }, (_, i) => controls.getByRole('slider', { name: `Macro ${i + 1}` }).boundingBox())
         );
@@ -204,6 +203,50 @@ test.describe('All device panels — open, verify, close', () => {
             'aria-description',
             'Populated; capturing overwrites the stored snapshot'
         );
+        // The tabs wrap inside the short title row here, and all of them stay in sight.
+        const actions = dialog.getByTestId('floating-device-panel-actions-scroller');
+        const actionsBox = await actions.boundingBox();
+        if (!actionsBox) {
+            throw new Error('Actions scroller has no bounding box');
+        }
+        // The boxes below say something only of a wrapped row.
+        const bypassBox = await actions.getByRole('button', { name: 'Bypass', exact: true }).boundingBox();
+        const firstTabBox = await dialog.getByRole('tab', { name: 'Signal', exact: true }).boundingBox();
+        if (!bypassBox || !firstTabBox) {
+            throw new Error('The Bypass key or the Signal tab has no bounding box');
+        }
+        expect(firstTabBox.y).toBeGreaterThanOrEqual(bypassBox.y + bypassBox.height);
+        for (const name of ['Signal', 'Motion', 'Shapes']) {
+            const tab = dialog.getByRole('tab', { name, exact: true });
+            const tabBox = await tab.boundingBox();
+            if (!tabBox) {
+                throw new Error(`The ${name} tab has no bounding box`);
+            }
+            expect(tabBox.x, name).toBeGreaterThanOrEqual(actionsBox.x - 0.5);
+            expect(tabBox.x + tabBox.width, name).toBeLessThanOrEqual(actionsBox.x + actionsBox.width + 0.5);
+            expect(tabBox.y, name).toBeGreaterThanOrEqual(actionsBox.y - 0.5);
+            expect(tabBox.y + tabBox.height, name).toBeLessThanOrEqual(actionsBox.y + actionsBox.height + 0.5);
+            const hit = await tab.evaluate((element) => {
+                const rect = element.getBoundingClientRect();
+                const target = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+                return element.contains(target);
+            });
+            expect(hit, name).toBe(true);
+        }
+        // A pointer reaches them.
+        const shapes = dialog.getByRole('tab', { name: 'Shapes', exact: true });
+        await shapes.click();
+        await expect(shapes).toHaveAttribute('aria-selected', 'true');
+        await motion.click();
+        await expect(motion).toHaveAttribute('aria-selected', 'true');
+        // And so does the keyboard.
+        await motion.focus();
+        await page.keyboard.press('ArrowLeft');
+        const signal = dialog.getByRole('tab', { name: 'Signal', exact: true });
+        await expect(signal).toBeFocused();
+        await page.keyboard.press('Enter');
+        await expect(signal).toHaveAttribute('aria-selected', 'true');
+        await expect.poll(() => controls.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
         await closePanel(page, 'Bacteria');
     });
 

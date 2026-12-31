@@ -112,7 +112,13 @@
     }
 
     .mixer-strip-name {
+        color: var(--color-text-secondary);
         box-shadow: inset 0 1.5px var(--mixer-track-mark);
+    }
+
+    :root.light .mixer-strip-name,
+    .mixer-strip[data-selected] .mixer-strip-name {
+        color: var(--color-text-primary);
     }
 
     /* A place for one control beside the track name, which gives up the width. At rest it takes none
@@ -365,6 +371,11 @@
         justify-content: flex-end;
     }
 
+    /* With no meter, the last key ends where it does in a metered row, clear of the column's resize handle. */
+    .track-row-channel .track-row-line:not(:has(> canvas)) {
+        margin-right: -2px;
+    }
+
     /* The keys join the line's own items, to be ordered among M, S and the meter. */
     .track-row-channel .track-row-actions {
         display: contents;
@@ -384,7 +395,12 @@
         min-width: var(--track-name-min, min(20px, 100%));
     }
 
-    .track-row-channel .track-row-name > :not([data-track-name], input, button, :focus-visible) {
+    /* Beside the disabled mark the name's floor leaves it room, the mark's width and the gap before it. */
+    .track-row-channel .track-row-name:has(> [data-disabled-mark]) > :is([data-track-name], input) {
+        min-width: var(--track-name-min, min(20px, calc(100% - 1rem)));
+    }
+
+    .track-row-channel .track-row-name > :not([data-track-name], input, button, [data-disabled-mark], :focus-visible) {
         flex-shrink: 1;
         min-width: 0;
         overflow: clip;
@@ -495,8 +511,8 @@
 }
 
 /* A column under the narrowest, which only a window too small for it forces: the name gives way first,
- * then the meter, and the keys stay whole. The column's content is its width less a 1px border. */
-@container track-column (width < 135px) {
+ * then the meter, and the keys stay whole. */
+@container track-column (width < 136px) {
     .track-row-channel {
         --track-name-min: 0px;
     }
@@ -513,8 +529,8 @@
 @container track-list (max-width: 205px) {
     .track-row-folder {
         gap: 2px;
-        /* More's press area ends 3px in, where the column's resize handle starts. */
-        padding-right: 5px;
+        /* More's press area ends 4px in, where the column's resize handle starts. */
+        padding-right: 6px;
     }
 
     /* The chevron's 24px square starts at the row's side, and the title stays where it was. */

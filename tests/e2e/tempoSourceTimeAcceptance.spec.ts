@@ -573,10 +573,10 @@ async function exportPcm(page: Page): Promise<ReturnType<typeof pcm24Wav>> {
         await page.keyboard.press(`${MOD}+Shift+E`);
         const bakery = page.getByRole('dialog').filter({ hasText: /Export audio/i });
         await expect(bakery).toBeVisible();
-        await bakery.getByRole('button', { name: '48.0k', exact: true }).click();
-        await bakery.getByRole('button', { name: '24-bit', exact: true }).click();
-        await bakery.getByRole('button', { name: 'As mixed', exact: true }).click();
-        await bakery.getByRole('button', { name: 'Off', exact: true }).click();
+        await bakery.getByRole('radio', { name: '48.0k', exact: true }).click();
+        await bakery.getByRole('radio', { name: '24-bit', exact: true }).click();
+        await bakery.getByRole('radio', { name: 'As mixed', exact: true }).click();
+        await bakery.getByRole('radio', { name: 'Off', exact: true }).click();
         await expect(bakery.getByRole('radio', { name: 'Whole project' })).toBeChecked();
         const pickerFilename = capture.pickerFilename;
         await bakery.getByRole('button', { name: 'Export mixdown' }).click();
@@ -829,7 +829,7 @@ async function zeroCrossingPreference(page: Page, enabled: boolean): Promise<voi
         await control.click();
     }
     await expect(control).toHaveAttribute('aria-checked', String(enabled));
-    await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(dialog).toBeHidden();
 }
 
