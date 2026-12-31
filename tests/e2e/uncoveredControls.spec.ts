@@ -173,8 +173,8 @@ test.describe('Arrangement track controls', () => {
     test('Track list header exposes add-track, add-folder, and AI-organize controls', async ({ page }) => {
         await expect(page.getByRole('button', { name: 'Add track' })).toBeVisible();
         await page.getByRole('button', { name: 'Track options', exact: true }).click();
-        await expect(page.getByRole('menuitem', { name: 'Add folder' })).toBeVisible();
-        await expect(page.getByRole('menuitem', { name: 'Auto-organize with AI' })).toBeVisible();
+        await expect(page.getByRole('menuitem', { name: 'Add Folder' })).toBeVisible();
+        await expect(page.getByRole('menuitem', { name: 'Auto-Organize with AI…' })).toBeVisible();
     });
 
     test('Creating an alternative from the inspector reveals delete buttons', async ({ page }) => {

@@ -17,9 +17,9 @@ import {
     defaultExternalPluginRestoreFailureState,
 } from '#/modules/PluginHost/stores';
 import { isSupportedPluginFormat } from '#/modules/PluginHost/useCases';
-import { getDevicePanelFocusFallback } from '#/modules/WorkspaceShell/useCases';
 import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
+import { getDevicePanelFocusFallback } from '#/utils/UI/getDevicePanelFocusFallback';
 
 import { type Track } from '../../../models/TrackViewTypes';
 import { readExternalPluginStateChunk } from '../../helpers/externalPluginStateFile';

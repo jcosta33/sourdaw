@@ -100,10 +100,10 @@ const MetronomeVolumeRow = ({ volume }: { volume: number }): ReactElement => {
         <ControlRow label="Metronome">
             <Slider
                 min={0}
-                max={1}
-                step={0.01}
-                value={[volume]}
-                onValueChange={(values) => setMetronomeVolume(values[0] ?? 0)}
+                max={100}
+                step={1}
+                value={[percent]}
+                onValueChange={(values) => setMetronomeVolume((values[0] ?? 0) / 100)}
                 className="flex-1"
                 aria-label={`Metronome volume: ${percent}%`}
             />

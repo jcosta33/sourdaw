@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { contrastRatio, mixInOklab, readThemeToken, THEMES } from '#/styles/testing/themeTokens';
+import { liftSignalColor } from '#/utils/UI/signalInk';
 
 import { DawSwatchRow } from '../DawSwatchRow';
 
@@ -10,10 +10,11 @@ const COLORS = [
     { value: '#eeddcc', label: 'Cream' },
 ] as const;
 
-const WITH_DEFAULT = [
-    { value: '', label: 'Default', paint: 'var(--color-muted)', isDefault: true },
-    ...COLORS,
-] as const;
+const WITH_DEFAULT = [{ value: '', label: 'Default', paint: 'var(--color-muted)' }, ...COLORS] as const;
+
+const FILL_CLASS = 'bg-[color:color-mix(in_oklab,var(--signal)_85%,var(--color-timeline-section-line))]';
+
+const RING_SHADOW = 'shadow-[inset_0_0_0_1.5px_var(--color-text-primary),inset_0_0_0_4px_var(--surface-base)]';
 
 /** The shadows a chip draws in its own pressed state, with the `aria-pressed` variants resolved. */
 const shadowsInForce = (chip: HTMLElement): string[] => {
@@ -80,9 +81,7 @@ describe('DawSwatchRow', () => {
 
         fireEvent.click(chip);
 
-        expect(chip.style.backgroundColor).toBe(
-            'color-mix(in oklab, var(--color-muted) 85%, var(--color-track-strip-mix))'
-        );
+        expect(chip.style.getPropertyValue('--signal')).toBe('var(--color-muted)');
         expect(chip).toHaveAttribute('aria-pressed', 'true');
         expect(onChange).toHaveBeenCalledExactlyOnceWith('');
     });
@@ -106,36 +105,26 @@ describe('DawSwatchRow', () => {
         expect(row).not.toHaveClass('flex-wrap');
     });
 
-    it('draws a thin inner line on the default chip alone, and only while it is not chosen', () => {
+    it('draws no line on an unchosen chip, and the ring on the chosen one', () => {
         const { rerender } = render(<DawSwatchRow colors={WITH_DEFAULT} value="#112233" onChange={vi.fn()} />);
         const chip = (name: string): HTMLElement => screen.getByRole('button', { name });
 
-        expect(shadowsInForce(chip('Default'))).toEqual(['shadow-[inset_0_0_0_1px_var(--color-choice-idle)]']);
+        expect(shadowsInForce(chip('Default'))).toEqual([]);
         expect(shadowsInForce(chip('Cream'))).toEqual([]);
+        expect(shadowsInForce(chip('Navy'))).toEqual([RING_SHADOW]);
 
         rerender(<DawSwatchRow colors={WITH_DEFAULT} value="" onChange={vi.fn()} />);
 
-        expect(shadowsInForce(chip('Default'))).toEqual([
-            'shadow-[inset_0_0_0_1.5px_var(--color-text-primary),inset_0_0_0_4px_var(--surface-base)]',
-        ]);
+        expect(shadowsInForce(chip('Default'))).toEqual([RING_SHADOW]);
         expect(shadowsInForce(chip('Navy'))).toEqual([]);
     });
 
-    it.each(THEMES)('keeps the default chip’s line at 3:1 on its fill and the menu grounds in %s', (theme) => {
-        render(<DawSwatchRow colors={WITH_DEFAULT} value={undefined} onChange={vi.fn()} />);
-        const chip = screen.getByRole('button', { name: 'Default' });
-        const lineToken = /1px_var\((--[\w-]+)\)/u.exec(shadowsInForce(chip).join(' '))?.[1];
-        const fillPattern = /^color-mix\(in oklab, var\((--[\w-]+)\) (\d+)%, var\((--[\w-]+)\)\)$/u;
-        const [, paint, share, edge] = fillPattern.exec(chip.style.backgroundColor) ?? [];
-        if (!lineToken || !paint || !share || !edge) {
-            throw new Error(`cannot read the line and fill of ${chip.outerHTML}`);
-        }
-        const fill = mixInOklab(readThemeToken(theme, paint), readThemeToken(theme, edge), Number(share) / 100);
-        const grounds = ['--surface-plate-top', '--surface-base', '--surface-overlay'];
-        const line = readThemeToken(theme, lineToken);
-        const against = [fill, ...grounds.map((ground) => readThemeToken(theme, ground))];
+    it('fills a chip with its lifted colour, taken toward the section line', () => {
+        render(<DawSwatchRow colors={COLORS} value={undefined} onChange={vi.fn()} />);
+        const chip = screen.getByRole('button', { name: 'Navy' });
 
-        expect(against.filter((color) => contrastRatio(line, color) < 3)).toEqual([]);
+        expect(chip).toHaveClass(FILL_CLASS);
+        expect(chip.style.getPropertyValue('--signal')).toBe(liftSignalColor('#112233'));
     });
 
     it('does not accept styling', () => {

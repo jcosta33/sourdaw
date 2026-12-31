@@ -1,5 +1,6 @@
-import { type ComponentProps, type ReactElement, useEffect, useId, useRef, useState } from 'react';
+import { type ComponentProps, type ReactElement, useId, useRef, useState } from 'react';
 
+import { useFocusScrollHold } from '#/components/daw/useFocusScrollHold';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 
 type DeviceControlReasonProps = {
@@ -37,42 +38,6 @@ const ReasonArea = ({
         }}
     />
 );
-
-type FocusScrollHold = {
-    start: () => void;
-    release: () => void;
-    isHeld: () => boolean;
-};
-
-/**
- * Covers the scroll that focusing a control out of view causes, which would close the tooltip. The browser sends
- * that scroll event in the next frame, ahead of the frame callbacks, so a hold ends with the next frame.
- */
-const useFocusScrollHold = (): FocusScrollHold => {
-    const frameRef = useRef(0);
-
-    const release = (): void => {
-        cancelAnimationFrame(frameRef.current);
-        frameRef.current = 0;
-    };
-    const start = (): void => {
-        release();
-        frameRef.current = requestAnimationFrame(() => {
-            frameRef.current = 0;
-        });
-    };
-    const isHeld = (): boolean => frameRef.current !== 0;
-
-    useEffect(
-        () => () => {
-            cancelAnimationFrame(frameRef.current);
-            frameRef.current = 0;
-        },
-        []
-    );
-
-    return { start, release, isHeld };
-};
 
 /**
  * Keeps a dimmed control's reason with it: a tooltip on hover, on keyboard focus, on a tap and on any press of

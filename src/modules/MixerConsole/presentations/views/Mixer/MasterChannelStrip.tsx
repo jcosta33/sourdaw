@@ -490,7 +490,7 @@ const MasterChannelSurface = ({
             {/* As high as M, S and the name of another strip, so the fader does not move when the key shows. */}
             <div className="flex h-[55px] w-full shrink-0 flex-col items-center gap-2">
                 {track?.muted ? <MasterMuteButton track={track} /> : null}
-                <span className="mixer-strip-name grid w-full flex-1 place-items-center pt-[3px] text-xs text-text-primary">
+                <span className="mixer-strip-name grid w-full flex-1 place-items-center pt-[3px] text-[10px] leading-3">
                     Master
                 </span>
             </div>
