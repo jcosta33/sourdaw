@@ -25,6 +25,17 @@ function renderRow(patch: Partial<CrustPatch> = {}) {
 const push = (): HTMLElement => screen.getByRole('slider', { name: 'Push, input gain' });
 const ceilingField = (): HTMLElement => screen.getByRole('spinbutton', { name: 'Output ceiling in dBTP' });
 
+function smallestBoxHolding(first: HTMLElement, second: HTMLElement): HTMLElement {
+    let box = first.parentElement;
+    while (box && !box.contains(second)) {
+        box = box.parentElement;
+    }
+    if (!box) {
+        throw new Error('The two share no box');
+    }
+    return box;
+}
+
 /** jsdom has no pointer capture, which the slider asks of its thumb. */
 function allowCapture(thumb: HTMLElement): void {
     Object.defineProperties(thumb, {
@@ -73,6 +84,20 @@ describe('CrustFaderRow', () => {
         expect(ceilingField()).toHaveValue(-0.3);
         // The typed field alone carries its name, so the two controls can be told apart.
         expect(screen.getAllByLabelText('Output ceiling in dBTP')).toEqual([ceilingField()]);
+    });
+
+    it('boxes each figure with its own fader, so that a wrapping row cannot part them', () => {
+        renderRow();
+        const ceiling = screen.getByRole('slider', { name: 'Ceiling, output level' });
+        const truePeak = screen.getByRole('button', { name: 'True peak' });
+
+        const pushBox = smallestBoxHolding(screen.getByText('Push'), push());
+        const ceilingBox = smallestBoxHolding(ceilingField(), ceiling);
+
+        expect(pushBox).not.toContainElement(ceiling);
+        expect(pushBox).not.toContainElement(truePeak);
+        expect(ceilingBox).not.toContainElement(push());
+        expect(ceilingBox).not.toContainElement(truePeak);
     });
 
     it.each([

@@ -46,35 +46,40 @@ export const CrustFaderRow = ({
             style={RULER_STYLE}
             className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] leading-[14px] font-medium @[780px]:relative @[780px]:block @[780px]:h-7"
         >
-            <div className="flex w-14 flex-col whitespace-nowrap tabular-nums @[780px]:absolute @[780px]:top-0 @[780px]:left-0">
-                <span className="text-muted-foreground">Push</span>
-                <span className="text-foreground">{pushText}</span>
+            {/* Each figure and its fader wrap as one; on the ruler the two are placed apart. */}
+            <div className="flex flex-1 items-center gap-x-3 @[780px]:contents">
+                <div className="flex w-14 flex-col whitespace-nowrap tabular-nums @[780px]:absolute @[780px]:top-0 @[780px]:left-0">
+                    <span className="text-muted-foreground">Push</span>
+                    <span className="text-foreground">{pushText}</span>
+                </div>
+                <CrustFader
+                    param="gain"
+                    name="Push, input gain"
+                    value={patch.gain}
+                    valueText={pushText}
+                    min={0}
+                    max={18}
+                    setParam={setParam}
+                    gestures={gestures}
+                    className="min-w-40 flex-1 @[780px]:absolute @[780px]:top-0 @[780px]:left-(--crust-push-left) @[780px]:w-(--crust-push-width) @[780px]:min-w-0"
+                />
             </div>
-            <CrustFader
-                param="gain"
-                name="Push, input gain"
-                value={patch.gain}
-                valueText={pushText}
-                min={0}
-                max={18}
-                setParam={setParam}
-                gestures={gestures}
-                className="min-w-40 flex-1 @[780px]:absolute @[780px]:top-0 @[780px]:left-(--crust-push-left) @[780px]:w-(--crust-push-width) @[780px]:min-w-0"
-            />
-            <div className="@[780px]:absolute @[780px]:top-0 @[780px]:right-[calc(100%-var(--crust-ceiling-end))]">
-                <CrustCeilingField ceiling={patch.ceiling} entry={ceilingEntry} />
+            <div className="flex items-center gap-x-3 @[780px]:contents">
+                <div className="@[780px]:absolute @[780px]:top-0 @[780px]:right-[calc(100%-var(--crust-ceiling-end))]">
+                    <CrustCeilingField ceiling={patch.ceiling} entry={ceilingEntry} />
+                </div>
+                <CrustFader
+                    param="ceiling"
+                    name="Ceiling, output level"
+                    value={patch.ceiling}
+                    valueText={`${formatSignedDb(patch.ceiling)} dBTP`}
+                    min={-6}
+                    max={0}
+                    setParam={setParam}
+                    gestures={gestures}
+                    className="w-32 @[780px]:absolute @[780px]:top-0 @[780px]:left-(--crust-ceiling-left) @[780px]:w-(--crust-ceiling-width)"
+                />
             </div>
-            <CrustFader
-                param="ceiling"
-                name="Ceiling, output level"
-                value={patch.ceiling}
-                valueText={`${formatSignedDb(patch.ceiling)} dBTP`}
-                min={-6}
-                max={0}
-                setParam={setParam}
-                gestures={gestures}
-                className="w-32 @[780px]:absolute @[780px]:top-0 @[780px]:left-(--crust-ceiling-left) @[780px]:w-(--crust-ceiling-width)"
-            />
             <Button
                 type="button"
                 size="panel"
