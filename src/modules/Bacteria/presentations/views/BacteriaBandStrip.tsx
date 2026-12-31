@@ -89,7 +89,6 @@ function BandGain({ deviceId, bandIndex, committedValue, reason }: BandGainProps
                         step={0.5}
                         defaultValue={0}
                         bipolar
-                        arcColor="var(--part-color)"
                         dimmed={reason !== null}
                     />
                 )}

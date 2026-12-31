@@ -4,10 +4,12 @@ import { DawInfoTip } from '#/components/daw/DawInfoTip';
 import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { Button } from '#/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
+import { cn } from '#/utils/Styles/cn';
 
 import { type BacteriaBandSwitchKey } from '../../useCases/bacteriaParamBridge/chooseBacteriaValueWithAudio';
 import { ModuleScreen } from '../components/ModuleScreen';
 import { type BacteriaBandKnobKey, getBacteriaBandKnobReason } from '../helpers/bacteriaBandKnobs';
+import { BAND_COLOUR_CLASS_NAMES } from '../helpers/signalPathLayout';
 import { type BacteriaPanelModel } from '../hooks/useBacteriaPanel';
 import { useShownBand } from '../hooks/useShownBand';
 
@@ -155,7 +157,11 @@ export const BandModuleControls = ({ panel, band }: BandModuleProps): ReactEleme
         <div
             role="group"
             aria-label={`Band ${bandIndex + 1} ${label}`}
-            className="flex flex-col gap-3 @[39rem]/bacteria-controls:flex-row @[39rem]/bacteria-controls:items-start @[39rem]/bacteria-controls:gap-6"
+            // The picture and the knob arcs take the colour of the band they belong to.
+            className={cn(
+                'flex flex-col gap-3 @[39rem]/bacteria-controls:flex-row @[39rem]/bacteria-controls:items-start @[39rem]/bacteria-controls:gap-6',
+                BAND_COLOUR_CLASS_NAMES[bandIndex]
+            )}
         >
             <ModuleScreen moduleId={id} band={shownBand} enabled={band[switchKey] && !panel.state.patch.bypass} />
             <div className="flex min-w-0 flex-col gap-3 @[39rem]/bacteria-controls:flex-1">
