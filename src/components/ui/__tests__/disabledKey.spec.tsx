@@ -32,9 +32,7 @@ function forcedColour(element: Element): string | undefined {
             !rule.selector.includes('::') &&
             element.matches(rule.selector)
     );
-    return matching
-        .flatMap((rule) => rule.declarations)
-        .findLast(({ property }) => property === 'color')?.value;
+    return matching.flatMap((rule) => rule.declarations).findLast(({ property }) => property === 'color')?.value;
 }
 
 /** Every `box-shadow` a lamp is given, by the lamp utilities and by the plain rules of a key's dot. */
