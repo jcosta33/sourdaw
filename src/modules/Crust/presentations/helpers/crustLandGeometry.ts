@@ -1,3 +1,5 @@
+import { crustClearFigures } from './crustPictureLabels';
+
 /** The size the land is laid out for. A shorter screen squeezes it, and a narrower one narrows the scale. */
 export const CRUST_LAND_SIZE = { width: 1168, height: 340 };
 
@@ -13,8 +15,6 @@ const ROW_COUNT = 40;
 const COLUMN_STEP = 4;
 /** How much smaller the last row is drawn than the first. */
 const DEPTH = 1.15;
-/** How close two frequency figures may stand. */
-const FIGURE_GAP = 44;
 /** How strong the last row's line is. Every line keeps 3:1 in both themes, with room for a darker light screen. */
 const FAINTEST_LINE = 0.82;
 /** How strong the front row's fill is, low enough that the next row's fill leaves every line at 3:1. */
@@ -112,21 +112,21 @@ export function crustBandSpans(layout: CrustLandLayout, splitsHz: readonly numbe
     return spans;
 }
 
-type CrustFrequencyMark = { hz: number; x: number; isSplit: boolean };
+type CrustFrequencyMark = { hz: number; x: number; y: number; isSplit: boolean };
 
-/** Every split, and the round frequencies that stand clear of them and of each other. */
+/** The frequencies printed under the scale: the splits first, then the round ones, each only where it has room. */
 export function crustLandMarks(layout: CrustLandLayout, splitsHz: readonly number[]): CrustFrequencyMark[] {
-    const markAt = (hz: number, isSplit: boolean): CrustFrequencyMark => ({ hz, x: crustLandX(layout, hz), isSplit });
+    const markAt = (hz: number, isSplit: boolean): CrustFrequencyMark => ({
+        hz,
+        x: crustLandX(layout, hz),
+        y: layout.bandBase + 17,
+        isSplit,
+    });
     const splits = splitsHz.map((hz) => markAt(hz, true));
     // The two ends come first, so that a narrow scale keeps them.
     const round = [LOWEST_HZ, HIGHEST_HZ, 50, 100, 200, 500, 1_000, 2_000, 5_000, 10_000];
 
-    return round.reduce((marks, hz) => {
-        const mark = markAt(hz, false);
-        const isClear = marks.every((other) => Math.abs(other.x - mark.x) >= FIGURE_GAP);
-
-        return isClear ? [...marks, mark] : marks;
-    }, splits);
+    return crustClearFigures(splits.concat(round.map((hz) => markAt(hz, false))));
 }
 
 type BandSpot = { x: number; y: number; room: number };
@@ -141,7 +141,7 @@ function clearance(curves: readonly (readonly number[])[], column: number, y: nu
 }
 
 /** Where a band's figure has the most room between the curves, near the middle of its part of the scale. */
-export function crustBandFigureSpot(
+function bandFigureSpot(
     layout: CrustLandLayout,
     curves: readonly (readonly number[])[],
     columns: readonly number[],
@@ -164,4 +164,32 @@ export function crustBandFigureSpot(
         y: heights[0] ?? layout.bandTop,
         room: Number.NEGATIVE_INFINITY,
     });
+}
+
+type CrustBandFigure = { band: number; takeDb: number; x: number; y: number };
+
+/**
+ * Each band's figure, lowest band first. A band with no stretch on the scale has none, nor does one whose figure would
+ * run into that of a band taking as much or more.
+ */
+export function crustBandFigures(
+    layout: CrustLandLayout,
+    curves: readonly (readonly number[])[],
+    columns: readonly number[],
+    splitsHz: readonly number[],
+    takesDb: readonly number[]
+): CrustBandFigure[] {
+    const spans = crustBandSpans(layout, splitsHz);
+    const figures = takesDb.flatMap((takeDb, band): CrustBandFigure[] => {
+        const span = spans[band];
+        if (span === undefined || span[1] - span[0] < 1) {
+            return [];
+        }
+        const { x, y } = bandFigureSpot(layout, curves, columns, span);
+
+        return [{ band, takeDb, x, y }];
+    });
+    const mostTakenFirst = figures.toSorted((first, second) => first.takeDb - second.takeDb);
+
+    return crustClearFigures(mostTakenFirst).toSorted((first, second) => first.band - second.band);
 }

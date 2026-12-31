@@ -2,6 +2,7 @@ import { type ReactElement } from 'react';
 
 import { type CrustPatch, effectiveCrustOutputBitDepth } from '../../models/CrustPatch';
 import { CRUST_BIT_DEPTHS, type CrustDitherBar, crustDitherFade, crustDitherNoiseDb } from '../helpers/crustDitherFade';
+import { crustClearFigures } from '../helpers/crustPictureLabels';
 import { CRUST_GRID_CLASS_NAME } from '../helpers/crustScreenInk';
 
 import { CrustScreen } from './CrustScreen';
@@ -15,6 +16,8 @@ const MIDDLE = 46;
 const PLOT_LEFT = 14;
 const BAR_WIDTH = 2;
 const LEVELS_DB = [0, -50, -100, -150, -200];
+/** The order the levels are named in: the two ends first, so that a narrow scale keeps them. */
+const NAMED_FIRST_DB = [0, -200, -100, -50, -150];
 
 const levelX = (width: number, db: number): number => PLOT_LEFT - (db * (width - 154)) / 200;
 
@@ -52,18 +55,24 @@ function fadePaths(width: number, bars: readonly CrustDitherBar[]): { tone: stri
     return { tone: tone.join(''), noise: noise.join('') };
 }
 
-const Scale = ({ width }: { width: number }): ReactElement => (
-    <>
-        {LEVELS_DB.map((db) => (
-            <g key={db}>
-                <path d={`M${levelX(width, db) + 0.5} 8V84`} className={CRUST_GRID_CLASS_NAME} />
-                <text x={levelX(width, db)} y={99} textAnchor={db === 0 ? 'start' : 'middle'}>
+/** A line at every level, and a name under each that has room for one. */
+const Scale = ({ width }: { width: number }): ReactElement => {
+    const wanted = NAMED_FIRST_DB.map((db) => ({ db, x: levelX(width, db), y: 99 }));
+    const labels = crustClearFigures(wanted).toSorted((first, second) => second.db - first.db);
+
+    return (
+        <>
+            {LEVELS_DB.map((db) => (
+                <path key={db} d={`M${levelX(width, db) + 0.5} 8V84`} className={CRUST_GRID_CLASS_NAME} />
+            ))}
+            {labels.map(({ db, x, y }) => (
+                <text key={db} data-slot="level-label" x={x} y={y} textAnchor={db === 0 ? 'start' : 'middle'}>
                     {levelLabel(db)}
                 </text>
-            </g>
-        ))}
-    </>
-);
+            ))}
+        </>
+    );
+};
 
 /** The noise each word length leaves in silence, the running one lit. */
 const NoiseTable = ({

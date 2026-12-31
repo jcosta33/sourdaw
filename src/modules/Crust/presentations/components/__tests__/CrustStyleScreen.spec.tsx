@@ -1,24 +1,12 @@
 import { render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { stubCrustScreenSize } from '../../../__tests__/stubCrustScreenSize';
 import { type CrustPatch, DEFAULT_CRUST_PATCH } from '../../../models/CrustPatch';
 import { algorithmOfStyle } from '../../../models/CrustStyle';
 import { crustGainDb, crustHitFrame, crustHitRun } from '../../helpers/crustHitRun';
 import { crustStyleRuns } from '../../helpers/crustStyleRuns';
 import { CrustStyleScreen } from '../CrustStyleScreen';
-
-/** Gives the screen a width of its own, which jsdom lays nothing out to measure. */
-function stubScreenWidth(width: number): void {
-    class ResizeObserverStub {
-        constructor(private readonly report: (entries: { contentRect: { width: number; height: number } }[]) => void) {}
-        observe(): void {
-            this.report([{ contentRect: { width, height: 148 } }]);
-        }
-        disconnect(): void {}
-    }
-
-    vi.stubGlobal('ResizeObserver', ResizeObserverStub);
-}
 
 /** Punchy with 80% transient link, five bands, mid/side. */
 const PUNCHY_BUS: Partial<CrustPatch> = {
@@ -90,7 +78,7 @@ describe('Crust style screen', () => {
     });
 
     it.each([900, 285])('draws nothing of the plot under the legend on a %i px screen', (width) => {
-        stubScreenWidth(width);
+        stubCrustScreenSize({ width, height: 148 });
         // A release this slow keeps the curve low right up to the last time the plot shows.
         const { picture, times } = renderStyles({ releaseAuto: false, release: 1_000 });
 
@@ -110,7 +98,7 @@ describe('Crust style screen', () => {
         [366, ['0', '200', '400 ms']],
         [260, ['0', '400 ms']],
     ])('names only times that stand apart on a %i px screen', (width, expected) => {
-        stubScreenWidth(width);
+        stubCrustScreenSize({ width, height: 148 });
         const { picture } = renderStyles();
 
         const labels = Array.from(picture.querySelectorAll('[data-slot="time-label"]'), (label) => label.textContent);

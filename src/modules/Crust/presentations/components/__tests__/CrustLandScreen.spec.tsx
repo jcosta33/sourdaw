@@ -1,8 +1,9 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { contrastRatio, mix, readThemeToken, THEMES } from '#/styles/testing/themeTokens';
 
+import { stubCrustScreenSize } from '../../../__tests__/stubCrustScreenSize';
 import { type CrustPatch, DEFAULT_CRUST_PATCH } from '../../../models/CrustPatch';
 import { crustCrossoverFrequencies } from '../../helpers/crustCrossoverFrequencies';
 import { crustHitRun } from '../../helpers/crustHitRun';
@@ -45,6 +46,10 @@ const stopTokens = (stops: NodeListOf<Element>): string[] =>
     Array.from(new Set(Array.from(stops, (stop) => stop.getAttribute('stop-color')?.slice(4, -1) ?? '')));
 
 describe('Crust land screen', () => {
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
+
     it('says the most each band takes from the hit, and what the final stage takes', () => {
         const { slot } = renderLand();
 
@@ -68,6 +73,24 @@ describe('Crust land screen', () => {
         const splits = Array.from(picture.querySelectorAll('[data-split="true"]'));
         expect(textsOf(splits)).toEqual(['32 Hz', '80 Hz', '2 kHz', '8 kHz']);
         expect(textsOf(Array.from(picture.querySelectorAll('[data-split="false"]')))).toContain('20 kHz');
+    });
+
+    it('prints no two figures into each other on a narrow screen, and keeps every line', () => {
+        stubCrustScreenSize({ width: 284, height: 340 });
+        const { slot, picture } = renderLand();
+
+        const figures = [...slot('band-take'), ...Array.from(picture.querySelectorAll('text[data-split]'))];
+        const places = figures.map((figure) => [Number(figure.getAttribute('x')), Number(figure.getAttribute('y'))]);
+        const collisions = places.flatMap(([x = 0, y = 0], index) =>
+            places.slice(index + 1).filter(([x2 = 0, y2 = 0]) => Math.abs(x2 - x) < 44 && Math.abs(y2 - y) < 11)
+        );
+
+        expect(collisions).toEqual([]);
+        // 80 Hz stands too near 32 Hz to be named, and 8 kHz too near 2 kHz.
+        expect(textsOf(Array.from(picture.querySelectorAll('[data-split="true"]')))).toEqual(['32 Hz', '2 kHz']);
+        expect(textsOf(slot('band-take'))).toContain('−5.8 dB');
+        expect(slot('split-line')).toHaveLength(4);
+        expect(slot('split-foot')).toHaveLength(4);
     });
 
     it('draws one band and no split when wideband', () => {

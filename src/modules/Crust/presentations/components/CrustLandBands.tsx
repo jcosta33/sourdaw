@@ -4,8 +4,7 @@ import { type CrustPatch } from '../../models/CrustPatch';
 import { type CrustComplex, crustMagnitude } from '../helpers/crustBandResponses';
 import {
     CRUST_LAND_MARGIN,
-    crustBandFigureSpot,
-    crustBandSpans,
+    crustBandFigures,
     type CrustLandLayout,
     crustLandMarks,
     crustLandX,
@@ -59,7 +58,7 @@ const FrequencyMarks = ({
                 key={mark.hz}
                 data-split={mark.isSplit}
                 x={mark.x}
-                y={layout.bandBase + 17}
+                y={mark.y}
                 textAnchor="middle"
                 className={mark.isSplit ? CRUST_FIGURE_CLASS_NAME : undefined}
             >
@@ -71,7 +70,7 @@ const FrequencyMarks = ({
 
 type Band = { takeDb: number; colour: string; points: CrustPoint[] };
 
-/** Each band's figure, where it has the most room. A band with no stretch on the scale has none. */
+/** Each band's figure, where it has the most room. */
 const BandTakes = ({
     layout,
     bands,
@@ -85,30 +84,23 @@ const BandTakes = ({
 }): ReactElement => {
     const curves = bands.map((band) => band.points.map(([, y]) => y));
     const columnXs = columns.map((column) => column.x);
-    const spans = crustBandSpans(layout, splitsHz);
+    const takesDb = bands.map((band) => band.takeDb);
+    const figures = crustBandFigures(layout, curves, columnXs, splitsHz, takesDb);
 
     return (
         <g className={CRUST_HALO_CLASS_NAME}>
-            {bands.map((band, index) => {
-                const span = spans[index];
-                if (span === undefined || span[1] - span[0] < 1) {
-                    return null;
-                }
-                const spot = crustBandFigureSpot(layout, curves, columnXs, span);
-
-                return (
-                    <text
-                        key={band.colour}
-                        data-slot="band-take"
-                        x={spot.x}
-                        y={spot.y}
-                        textAnchor="middle"
-                        className={CRUST_FIGURE_CLASS_NAME}
-                    >
-                        {crustGainFigure(band.takeDb)}
-                    </text>
-                );
-            })}
+            {figures.map((figure) => (
+                <text
+                    key={figure.band}
+                    data-slot="band-take"
+                    x={figure.x}
+                    y={figure.y}
+                    textAnchor="middle"
+                    className={CRUST_FIGURE_CLASS_NAME}
+                >
+                    {crustGainFigure(figure.takeDb)}
+                </text>
+            ))}
         </g>
     );
 };

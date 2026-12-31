@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { stubCrustScreenSize } from '../../../__tests__/stubCrustScreenSize';
 import { type CrustPatch } from '../../../models/CrustPatch';
 import { CrustDitherScreen } from '../CrustDitherScreen';
 
@@ -21,6 +22,10 @@ function renderDither(dither: CrustPatch['dither'], outputBitDepth: CrustPatch['
 }
 
 describe('Crust dither screen', () => {
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
+
     it('lists the noise each word length leaves', () => {
         const { rows } = renderDither('off');
 
@@ -47,6 +52,19 @@ describe('Crust dither screen', () => {
         expect(picture).toHaveAccessibleName(`A tone fading into the noise of a ${depth} output. ${EVERY_NOISE}`);
         expect(chosen()).toHaveLength(1);
         expect(chosen()[0]).toHaveTextContent(depth);
+    });
+
+    it.each([
+        [426, ['0', '−50', '−100', '−150', '−200 dB']],
+        [285, ['0', '−100', '−200 dB']],
+    ])('names only levels that stand apart on a %i px screen, and keeps every line', (width, expected) => {
+        stubCrustScreenSize({ width, height: 110 });
+        const { picture } = renderDither('off');
+
+        const labels = Array.from(picture.querySelectorAll('[data-slot="level-label"]'), (label) => label.textContent);
+
+        expect(labels).toEqual(expected);
+        expect(picture.querySelectorAll('path[d$="V84"]')).toHaveLength(5);
     });
 
     it('draws the noise the dither adds around the fading tone', () => {

@@ -11,6 +11,25 @@ const BAND_COLOURS = [
 /** A change smaller than this reads as none. */
 const LEAST_CHANGE_DB = 0.05;
 
+/** How close two figures of one line may stand, from the middle of one to the middle of the other. */
+const FIGURE_GAP = 44;
+/** How far apart two lines of figures stand once they no longer run into each other. */
+const FIGURE_HEIGHT = 11;
+
+/** Of figures given in the order they matter, each that runs into none kept before it. */
+export function crustClearFigures<Figure extends { x: number; y: number }>(figures: readonly Figure[]): Figure[] {
+    const kept: Figure[] = [];
+    for (const figure of figures) {
+        const isClear = kept.every(
+            (other) => Math.abs(other.x - figure.x) >= FIGURE_GAP || Math.abs(other.y - figure.y) >= FIGURE_HEIGHT
+        );
+        if (isClear) {
+            kept.push(figure);
+        }
+    }
+    return kept;
+}
+
 /** One band is the whole device, so it takes the device's own colour. */
 export function crustBandColour(band: number, bandCount: number): string {
     const colour = bandCount === 1 ? 'var(--color-device-crust)' : BAND_COLOURS[band];
