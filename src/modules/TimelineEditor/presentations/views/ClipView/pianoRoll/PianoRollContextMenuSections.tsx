@@ -264,7 +264,7 @@ export function PianoRollContextMenuGrooveSection({
             <DawMenuSeparator />
             <DawMenuButton
                 role="menuitem"
-                className="font-medium text-[var(--color-accent-lavender)]"
+                className="font-medium text-[var(--color-accent-lavender)] focus-visible:text-[var(--color-accent-lavender)]"
                 onClick={handlers.aiComplete}
             >
                 AI Auto-Complete
