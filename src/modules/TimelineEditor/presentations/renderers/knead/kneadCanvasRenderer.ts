@@ -29,17 +29,10 @@ type ScenePaint = {
     beatCells: readonly KneadBeatCell[];
 };
 
-/** The row lines' width: the theme's, but never under one device pixel. */
-function resolveRowLineWidth(token: string, devicePixelRatio: number): number {
-    const parsed = parseFloat(token);
-    const width = Number.isFinite(parsed) ? parsed : 1;
-    return Math.max(1, Math.round(width * devicePixelRatio)) / devicePixelRatio;
-}
-
 function drawRows({ ctx, scene, palette }: ScenePaint): void {
     const { view, scale, devicePixelRatio } = scene;
     const { tokens } = palette;
-    const lineWidth = resolveRowLineWidth(tokens.fineLineWidth, devicePixelRatio);
+    const lineWidth = resolveTimeLineWidth(devicePixelRatio);
     const firstRow = Math.max(0, Math.floor(view.scrollTop / view.rowHeight));
     for (let row = firstRow; row < TOTAL_ROWS; row++) {
         const y = RULER_HEIGHT + row * view.rowHeight - view.scrollTop;
@@ -63,13 +56,12 @@ function drawGround({ ctx, scene, palette }: ScenePaint): void {
 function drawTimeLines({ ctx, scene, palette, beatCells }: ScenePaint): void {
     const { view, devicePixelRatio } = scene;
     const { tokens } = palette;
-    const snapWidth = resolveRowLineWidth(tokens.fineLineWidth, devicePixelRatio);
     const lineWidth = resolveTimeLineWidth(devicePixelRatio);
 
     for (const cell of beatCells) {
         ctx.fillStyle = tokens.lineSnap;
         for (const x of cell.snapXs) {
-            ctx.fillRect(toDevicePixel(x, devicePixelRatio), 0, snapWidth, view.height);
+            ctx.fillRect(toDevicePixel(x, devicePixelRatio), 0, lineWidth, view.height);
         }
         if (cell.lowBeat === cell.beat) {
             ctx.fillStyle = cell.beat % BEATS_PER_BAR === 0 ? tokens.lineBar : tokens.lineBeat;

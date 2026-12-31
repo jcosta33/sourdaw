@@ -27,9 +27,12 @@ export type SourceWindow = {
     endSeconds: number;
 };
 
+/** How wide one second of the clip is at 100% zoom. */
+export const KNEAD_PIXELS_PER_SECOND = 300;
+
 /** How wide the whole clip is at a zoom. */
 export const getLogicalCanvasWidth = (windowDurationSeconds: number, zoom: number): number =>
-    Math.max(1, Math.floor(windowDurationSeconds * 300 * zoom));
+    Math.max(1, Math.floor(windowDurationSeconds * KNEAD_PIXELS_PER_SECOND * zoom));
 
 export type KneadHandleVisibility = {
     left: boolean;
@@ -61,9 +64,7 @@ export const getVisibleBlobSpan = (
 };
 
 export type ClipWindow = {
-    clipStartBeat: number;
     windowStartSeconds: number;
-    windowDurationSeconds: number;
     windowEndSeconds: number;
 };
 
@@ -75,7 +76,7 @@ export const resolveClipWindow = (
 ): ClipWindow => {
     const clip = track?.clips.find((candidate) => candidate.id === clipId);
     if (!clip) {
-        return { clipStartBeat: 0, windowStartSeconds: 0, windowDurationSeconds: 0, windowEndSeconds: 0 };
+        return { windowStartSeconds: 0, windowEndSeconds: 0 };
     }
     const clipStartBeat = Number.isFinite(clip.startBeat) ? clip.startBeat : 0;
     const clipEndBeat = Number.isFinite(clip.endBeat) ? clip.endBeat : clipStartBeat;
@@ -89,9 +90,7 @@ export const resolveClipWindow = (
         secondsBetweenBeats(tempoChanges, clipStartBeat, clipEndBeat, transportTempo)
     );
     return {
-        clipStartBeat,
         windowStartSeconds,
-        windowDurationSeconds,
         windowEndSeconds: windowStartSeconds + windowDurationSeconds,
     };
 };
