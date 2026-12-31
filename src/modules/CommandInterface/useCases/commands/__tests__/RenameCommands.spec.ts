@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { renameClip } from '#/modules/Arrangement/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { promptUser } from '#/utils/Notification/promptUser';
 
@@ -15,7 +14,6 @@ vi.mock('#/modules/Command/useCases', () => ({
 }));
 vi.mock('#/modules/Arrangement/useCases', () => ({
     removeTrack: vi.fn(),
-    renameClip: vi.fn(),
     splitClip: vi.fn(),
 }));
 vi.mock('#/modules/Project/useCases', () => ({
@@ -77,7 +75,7 @@ describe('rename commands use the themed promptUser dialog (not window.prompt)',
         expect(executeUserAppAction).not.toHaveBeenCalled();
     });
 
-    it('rename-clip prompts with the current name and renames the clip with the entered value', async () => {
+    it('rename-clip prompts with the current name and dispatches renameClip with the entered value', async () => {
         vi.mocked(promptUser).mockResolvedValue('New Clip');
 
         runAction(clipCommands.find((command) => command.id === 'rename-clip'));
@@ -86,15 +84,18 @@ describe('rename commands use the themed promptUser dialog (not window.prompt)',
         expect(promptUser).toHaveBeenCalledWith(
             expect.objectContaining({ title: 'Rename clip', initialValue: 'Old Clip' })
         );
-        expect(renameClip).toHaveBeenCalledWith('c1', 'New Clip');
+        expect(executeUserAppAction).toHaveBeenCalledWith({
+            type: 'renameClip',
+            payload: { clipId: 'c1', name: 'New Clip' },
+        });
     });
 
-    it('rename-clip renames nothing when the prompt is cancelled', async () => {
+    it('rename-clip dispatches nothing when the prompt is cancelled', async () => {
         vi.mocked(promptUser).mockResolvedValue(null);
 
         runAction(clipCommands.find((command) => command.id === 'rename-clip'));
         await flush();
 
-        expect(renameClip).not.toHaveBeenCalled();
+        expect(executeUserAppAction).not.toHaveBeenCalled();
     });
 });

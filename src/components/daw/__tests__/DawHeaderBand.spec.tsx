@@ -50,4 +50,26 @@ describe('DawHeaderBand', () => {
         expect(screen.getByTestId('band')).not.toHaveClass('border-shadow-edge');
         expect(screen.getByTestId('band')).toHaveClass('mb-2');
     });
+
+    it.each([true, false])('gives a heading inside a panel no side padding (compact: %s)', (compact) => {
+        render(<DawHeaderBand data-testid="band" placement="inPanel" compact={compact} title="Track Role" />);
+        expect(screen.getByTestId('band')).toHaveClass('px-0');
+        expect(screen.getByTestId('band')).not.toHaveClass('px-2');
+        expect(screen.getByTestId('band')).not.toHaveClass('px-3');
+    });
+
+    it('keeps the side padding of a bar across its panel', () => {
+        render(<DawHeaderBand data-testid="band" compact title="Mixer" />);
+        expect(screen.getByTestId('band')).toHaveClass('px-2');
+    });
+
+    it('pulls the key of a heading inside a panel out by its inset', () => {
+        render(<DawHeaderBand placement="inPanel" title="Devices" actions={<button type="button">+</button>} />);
+        expect(screen.getByRole('button', { name: '+' }).parentElement).toHaveClass('-mr-[6.5px]');
+    });
+
+    it('leaves the key of a bar where the bar puts it', () => {
+        render(<DawHeaderBand data-testid="band" title="Mixer" actions={<button type="button">+</button>} />);
+        expect(screen.getByRole('button', { name: '+' }).parentElement).toBe(screen.getByTestId('band'));
+    });
 });

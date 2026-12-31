@@ -172,16 +172,22 @@ vi.mock('../../../components/Inspector/InspectorDetailHeader', () => ({
         title,
         onBack,
         backLabel,
+        parentName,
+        kind,
     }: {
         title: React.ReactNode;
         onBack: () => void;
         backLabel: string;
+        parentName?: string;
+        kind?: string;
     }) => (
         <div>
             <button type="button" onClick={onBack}>
                 {backLabel}
             </button>
             <div>{title}</div>
+            {/* Attributes, so the track name and kind add no second text match to the view. */}
+            <span data-testid="header-line" data-parent={parentName} data-kind={kind} />
         </div>
     ),
 }));
@@ -204,7 +210,6 @@ vi.mock('#/utils/UI/colorPresets', () => ({
 
 const arrangementMocks = vi.hoisted(() => ({
     getClipEndLimit: vi.fn<(clipId: string) => number | null>(),
-    renameClip: vi.fn(),
 }));
 
 vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => {
@@ -216,8 +221,6 @@ vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => {
         trimClipEnd: vi.fn(),
         setClipFade: vi.fn(),
         setClipGain: vi.fn(),
-        setClipColor: vi.fn(),
-        renameClip: arrangementMocks.renameClip,
         setClipFollowAction: vi.fn(),
     };
 });
@@ -267,6 +270,7 @@ describe('ClipInspector', () => {
         },
         trackId: 'track-1',
         trackName: 'Lead Synth',
+        trackColor: 'oklch(0.56 0.17 350)',
         onBack: vi.fn(),
     };
 
@@ -292,17 +296,39 @@ describe('ClipInspector', () => {
         fireEvent.change(input, { target: { value: 'Renamed Audio' } });
 
         fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
-        expect(arrangementMocks.renameClip).not.toHaveBeenCalled();
+        expect(commandMocks.executeUserAppAction).not.toHaveBeenCalled();
         expect(input).toBeInTheDocument();
 
         fireEvent.keyDown(input, { key: 'Enter' });
-        expect(arrangementMocks.renameClip).toHaveBeenCalledExactlyOnceWith('clip-1', 'Renamed Audio');
+        expect(commandMocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'renameClip',
+            payload: { clipId: 'clip-1', name: 'Renamed Audio' },
+        });
     });
 
     it('should call onBack when back button is clicked', () => {
         render(<ClipInspector {...defaultProps} />);
         fireEvent.click(screen.getByText('Back to track'));
         expect(defaultProps.onBack).toHaveBeenCalled();
+    });
+
+    it.each([
+        ['audio', 'Audio clip'],
+        ['midi', 'MIDI clip'],
+    ] as const)('heads a %s clip with its track and the kind "%s"', (type, kind) => {
+        render(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, type }} />);
+        const header = screen.getByTestId('header-line');
+        expect(header).toHaveAttribute('data-parent', 'Lead Synth');
+        expect(header).toHaveAttribute('data-kind', kind);
+    });
+
+    it('opens the rename field from the title by keyboard, not by a single pointer click', () => {
+        render(<ClipInspector {...defaultProps} />);
+        const title = screen.getByRole('button', { name: 'Test Audio' });
+        fireEvent.click(title, { detail: 1 });
+        expect(screen.queryByLabelText('Rename clip Test Audio')).not.toBeInTheDocument();
+        fireEvent.click(title, { detail: 0 });
+        expect(screen.getByLabelText('Rename clip Test Audio')).toHaveValue('Test Audio');
     });
 
     it('should render Position section', () => {
