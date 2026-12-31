@@ -1,4 +1,5 @@
 use super::super::*;
+use super::super::errors::PluginGuiError;
 use super::support::*;
 use crate::host::dormant_attach_wake::AttachHold;
 use crate::host::plugin_window::testing::DedicatedUiWindowHost;
