@@ -203,6 +203,10 @@ describe('ExportDialog controls', () => {
         expect(rangeRow?.parentElement).not.toContainElement(notice);
         const foot = screen.getByTestId('export-foot');
         expect(notice.compareDocumentPosition(foot)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+        // A notice card is lifted clear of the first marked foot, so that one holds the messages too.
+        const markedFoot = screen.getByRole('dialog').querySelector('[data-slot="dialog-footer"]');
+        expect(markedFoot).toContainElement(notice);
+        expect(markedFoot).toContainElement(foot);
         expect(tail.getAttribute('aria-describedby')?.split(' ')).toContain(notice.id);
         expect(autoDetect).toBeVisible();
         expect(autoDetect).toBeChecked();

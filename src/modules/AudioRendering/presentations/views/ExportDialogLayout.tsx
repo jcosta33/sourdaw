@@ -49,7 +49,8 @@ export const ExportDialogLayout = (props: ExportDialogLayoutProps): ReactElement
             <DawDialogBody scrollable className="@container gap-4 px-6 pt-0 pb-5 scroll-pb-5">
                 {props.children}
             </DawDialogBody>
-            <div>
+            {/* The messages belong to the foot, so that a notice does not cover them. */}
+            <div data-slot="dialog-footer">
                 <BrowserExportUnavailableNotice unavailable={props.browserExportUnavailable} />
                 {props.messages}
                 <DawDialogFooter align="end" className="flex-wrap gap-3 px-6 py-4" data-testid="export-foot">
