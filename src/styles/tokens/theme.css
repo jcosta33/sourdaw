@@ -313,6 +313,11 @@
     --color-piano-roll-silent: #000000;
     /* How strongly the silent span is veiled in that colour. */
     --piano-roll-silent-share: 59%;
+    --color-piano-roll-lane: #0a0908;
+    --color-piano-roll-rail: #0f0e0d;
+    --color-piano-roll-gap: #000000;
+    /* How much of its colour the recorded wave keeps over its row. */
+    --waveform-rest-share: 30%;
 
     /* Control rail: the edge that identifies Crust's meters and the nodes of Fermenter's signal view (WCAG 1.4.11).
        controlRailContrast.spec.ts holds it at 3:1 on the base, default, raised, overlay and dialog surfaces and on the floating-surface composite. */

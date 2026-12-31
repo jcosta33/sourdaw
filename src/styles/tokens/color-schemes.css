@@ -217,6 +217,10 @@
     --color-piano-roll-ink: #26221f;
     --color-piano-roll-silent: #a39d94;
     --piano-roll-silent-share: 55%;
+    --color-piano-roll-lane: #c9c4bd;
+    --color-piano-roll-rail: #c5c0b8;
+    --color-piano-roll-gap: rgba(58, 46, 34, 0.34);
+    --waveform-rest-share: 32%;
 
     --color-control-rail-edge: #6b625a;
     /* The global scrollbar thumb: the light theme's grey, just over 3:1 against the hardest surface (deep). */

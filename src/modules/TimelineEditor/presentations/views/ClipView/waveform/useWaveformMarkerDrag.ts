@@ -11,77 +11,92 @@ import {
 
 import { addManualWarpMarker, removeWarpMarker } from '#/modules/Arrangement/useCases';
 
-import { useWarpMarkerDragPreview } from '../../../hooks/useWarpMarkerDragPreview';
+import { type PassId, type PlacedMarker, type WaveformTimeline } from '../../../helpers/waveformTimeline';
+import { type useWarpMarkerDragPreview } from '../../../hooks/useWarpMarkerDragPreview';
+import { isInWaveBand, resolveWaveformLayout } from '../../../renderers/waveform/waveformLayout';
+import { beatAtX, readDevicePixelRatio } from '../../../renderers/waveform/waveformScene';
 
 import { type WaveformWarpState } from './waveformModel';
+
+const HIT_REACH = 8;
+const DRAG_THRESHOLD = 4;
+
+/** The origin of the pass a marker was picked up in, held for the whole drag. */
+type HeldPass = PlacedMarker<WaveformWarpState['markers'][number]>['pass'];
 
 type WaveformMarkerDragState = {
     id: string;
     startX: number;
-    startOriginalBeat: number;
-    startWarpedBeat: number;
+    held: HeldPass;
+    warpedBeat: number | null;
 };
 
 type UseWaveformMarkerDragOptions = {
     clipId: string;
     canvasRef: RefObject<HTMLCanvasElement | null>;
-    containerRef: RefObject<HTMLDivElement | null>;
-    storedWarpState: WaveformWarpState;
+    leftBeatRef: RefObject<number>;
+    markerDrag: ReturnType<typeof useWarpMarkerDragPreview>;
+    warpState: WaveformWarpState;
+    timeline: WaveformTimeline;
+    /** Where the file starts in the song, as a pass reads it, under another warp state. */
+    readOriginBeat: (warpState: WaveformWarpState, passId: PassId) => number;
     beatWidth: number;
 };
 
-type WaveformMarkerDragContext = {
-    clipId: string;
-    canvasRef: RefObject<HTMLCanvasElement | null>;
-    containerRef: RefObject<HTMLDivElement | null>;
-    beatWidth: number;
-    warpState: WaveformWarpState;
-    markerDrag: ReturnType<typeof useWarpMarkerDragPreview>;
+type WaveformMarkerDragContext = UseWaveformMarkerDragOptions & {
+    shiftBeats: number;
     draggingMarkerRef: RefObject<WaveformMarkerDragState | null>;
     didDragRef: RefObject<boolean>;
-    setIsDraggingMarker: Dispatch<SetStateAction<boolean>>;
+    setHeld: Dispatch<SetStateAction<HeldPass | null>>;
 };
 
-type WaveformMarkerPointer = { clientX: number };
+type WaveformPointer = { x: number; inWave: boolean };
 
-const getWaveformCanvasX = (
-    canvasRef: RefObject<HTMLCanvasElement | null>,
-    containerRef: RefObject<HTMLDivElement | null>,
-    event: WaveformMarkerPointer
-): number => {
-    const canvas = canvasRef.current;
+const readPointer = (
+    canvas: HTMLCanvasElement | null,
+    event: { clientX: number; clientY: number }
+): WaveformPointer => {
     if (!canvas) {
-        return 0;
+        return { x: 0, inWave: false };
     }
     const rect = canvas.getBoundingClientRect();
-    return event.clientX - rect.left + (containerRef.current?.scrollLeft ?? 0);
+    const layout = resolveWaveformLayout(canvas.clientHeight);
+    return { x: event.clientX - rect.left, inWave: isInWaveBand(layout, event.clientY - rect.top) };
 };
 
+/** The song beat under a canvas x, read from the same left edge the canvas is painted from. */
+const beatUnder = (context: WaveformMarkerDragContext, leftBeat: number, x: number): number =>
+    beatAtX({ leftBeat, beatWidth: context.beatWidth, devicePixelRatio: readDevicePixelRatio() }, x);
+
+const songBeatAt = (context: WaveformMarkerDragContext, x: number): number =>
+    beatUnder(context, context.leftBeatRef.current - context.shiftBeats, x);
+
 const hitTestWaveformMarker = (
-    warpState: WaveformWarpState,
-    beatWidth: number,
+    context: WaveformMarkerDragContext,
     x: number
-): WaveformWarpState['markers'][number] | null =>
-    warpState.markers.find((marker) => Math.abs(marker.warpedBeat * beatWidth - x) < 8) ?? null;
+): PlacedMarker<WaveformWarpState['markers'][number]> | null => {
+    const beat = songBeatAt(context, x);
+    const reach = HIT_REACH / context.beatWidth;
+    const near = context.timeline.placeMarkers(context.warpState.markers, beat - reach, beat + reach);
+    return near.find((placed) => Math.abs(placed.beat - beat) < reach) ?? null;
+};
 
 const handleMarkerPointerDown = (context: WaveformMarkerDragContext, event: PointerEvent<HTMLCanvasElement>): void => {
-    if (!context.warpState.enabled) {
+    // Only the double-click that closes a drag is ignored, so every new press starts afresh.
+    context.didDragRef.current = false;
+    const pointer = readPointer(context.canvasRef.current, event);
+    if (!context.warpState.enabled || !pointer.inWave) {
         return;
     }
-    const x = getWaveformCanvasX(context.canvasRef, context.containerRef, event);
-    const hit = hitTestWaveformMarker(context.warpState, context.beatWidth, x);
+    const hit = hitTestWaveformMarker(context, pointer.x);
     if (!hit) {
         return;
     }
-    context.markerDrag.begin(hit.id);
-    context.draggingMarkerRef.current = {
-        id: hit.id,
-        startX: x,
-        startOriginalBeat: hit.originalBeat,
-        startWarpedBeat: hit.warpedBeat,
-    };
-    context.didDragRef.current = false;
-    context.setIsDraggingMarker(true);
+    const { id } = hit.marker;
+    context.leftBeatRef.current -= context.shiftBeats;
+    context.markerDrag.begin(id);
+    context.draggingMarkerRef.current = { id, startX: pointer.x, held: hit.pass, warpedBeat: null };
+    context.setHeld(hit.pass);
     (event.target as HTMLCanvasElement).setPointerCapture(event.pointerId);
     event.preventDefault();
 };
@@ -91,20 +106,21 @@ const handleMarkerPointerMove = (context: WaveformMarkerDragContext, event: Poin
     if (!drag) {
         return;
     }
-    const x = getWaveformCanvasX(context.canvasRef, context.containerRef, event);
-    const dx = Math.abs(x - drag.startX);
-    if (dx > 4) {
+    const { x } = readPointer(context.canvasRef.current, event);
+    if (Math.abs(x - drag.startX) > DRAG_THRESHOLD) {
         context.didDragRef.current = true;
     }
     if (context.didDragRef.current) {
-        const newBeat = Math.max(0, x / context.beatWidth);
+        const pointedBeat = beatUnder(context, context.leftBeatRef.current, x) - drag.held.originBeat;
+        const newBeat = Math.max(drag.held.firstFileBeat, Math.min(drag.held.lastFileBeat, pointedBeat));
+        drag.warpedBeat = newBeat;
         context.markerDrag.move(drag.id, newBeat);
     }
 };
 
 const endMarkerDrag = (context: WaveformMarkerDragContext): void => {
     context.draggingMarkerRef.current = null;
-    context.setIsDraggingMarker(false);
+    context.setHeld(null);
 };
 
 const cancelMarkerDrag = (context: WaveformMarkerDragContext): void => {
@@ -112,28 +128,46 @@ const cancelMarkerDrag = (context: WaveformMarkerDragContext): void => {
     endMarkerDrag(context);
 };
 
+// The held view shift moves into the left beat, so nothing on screen jumps on release.
+const keepViewInPlace = (context: WaveformMarkerDragContext, drag: WaveformMarkerDragState): void => {
+    const { warpedBeat } = drag;
+    if (warpedBeat === null) {
+        return;
+    }
+    const moved: WaveformWarpState = {
+        ...context.warpState,
+        markers: context.warpState.markers.map((marker) => {
+            if (marker.id !== drag.id) {
+                return marker;
+            }
+            return { ...marker, warpedBeat };
+        }),
+    };
+    context.leftBeatRef.current -= drag.held.originBeat - context.readOriginBeat(moved, drag.held.id);
+};
+
 const finishMarkerDrag = (context: WaveformMarkerDragContext): void => {
     const drag = context.draggingMarkerRef.current;
     if (!drag) {
         return;
     }
+    keepViewInPlace(context, drag);
     endMarkerDrag(context);
     context.markerDrag.release(drag.id);
 };
 
 const handleMarkerDoubleClick = (context: WaveformMarkerDragContext, event: MouseEvent<HTMLCanvasElement>): void => {
-    if (!context.warpState.enabled || context.didDragRef.current) {
+    const pointer = readPointer(context.canvasRef.current, event);
+    if (!context.warpState.enabled || context.didDragRef.current || !pointer.inWave) {
         return;
     }
-    const canvas = context.canvasRef.current;
-    if (!canvas) {
-        return;
-    }
-    const x = getWaveformCanvasX(context.canvasRef, context.containerRef, event);
-    const beat = x / context.beatWidth;
-    const hitMarker = hitTestWaveformMarker(context.warpState, context.beatWidth, x);
+    const hitMarker = hitTestWaveformMarker(context, pointer.x);
     if (hitMarker) {
-        void removeWarpMarker(context.clipId, hitMarker.id);
+        void removeWarpMarker(context.clipId, hitMarker.marker.id);
+        return;
+    }
+    const beat = context.timeline.fileBeatAt(songBeatAt(context, pointer.x));
+    if (beat === null) {
         return;
     }
     void addManualWarpMarker({ clipId: context.clipId, beat });
@@ -142,7 +176,7 @@ const handleMarkerDoubleClick = (context: WaveformMarkerDragContext, event: Mous
 export const useWaveformMarkerDrag = (
     options: UseWaveformMarkerDragOptions
 ): {
-    warpState: WaveformWarpState;
+    shiftBeats: number;
     isDraggingMarker: boolean;
     handlePointerDown: (event: PointerEvent<HTMLCanvasElement>) => void;
     handlePointerMove: (event: PointerEvent<HTMLCanvasElement>) => void;
@@ -150,32 +184,38 @@ export const useWaveformMarkerDrag = (
     cancelMarkerDrag: () => void;
     handleDoubleClick: (event: MouseEvent<HTMLCanvasElement>) => void;
 } => {
-    const { clipId, canvasRef, containerRef, storedWarpState, beatWidth } = options;
-    const markerDrag = useWarpMarkerDragPreview(clipId);
-    const warpState = markerDrag.overlay(storedWarpState);
+    const { clipId, timeline } = options;
     const draggingMarkerRef = useRef<WaveformMarkerDragState | null>(null);
-    const [isDraggingMarker, setIsDraggingMarker] = useState(false);
+    const [held, setHeld] = useState<HeldPass | null>(null);
     const didDragRef = useRef(false);
+
+    // A clip change abandons the hold along with the drag.
+    const [heldClipId, setHeldClipId] = useState(clipId);
+    if (heldClipId !== clipId) {
+        setHeldClipId(clipId);
+        setHeld(null);
+    }
 
     useEffect(() => {
         didDragRef.current = false;
         draggingMarkerRef.current = null;
     }, [clipId]);
 
+    let shiftBeats = 0;
+    if (held !== null) {
+        shiftBeats = held.originBeat - timeline.originBeatOfPass(held.id);
+    }
+
     const context: WaveformMarkerDragContext = {
-        clipId,
-        canvasRef,
-        containerRef,
-        beatWidth,
-        warpState,
-        markerDrag,
+        ...options,
+        shiftBeats,
         draggingMarkerRef,
         didDragRef,
-        setIsDraggingMarker,
+        setHeld,
     };
     return {
-        warpState,
-        isDraggingMarker,
+        shiftBeats,
+        isDraggingMarker: held !== null,
         handlePointerDown: (event) => handleMarkerPointerDown(context, event),
         handlePointerMove: (event) => handleMarkerPointerMove(context, event),
         finishMarkerDrag: () => finishMarkerDrag(context),
