@@ -2284,25 +2284,23 @@ describe('declared parameter range agrees with the knob that drives it', () => {
         expect(BUILTIN_PLUGINS.some((descriptor) => descriptor.id === 'builtin-synth')).toBe(true);
     });
 
-    it('the Decay EQ overlay’s own travel matches the range the descriptor declares', () => {
+    it('the Decay EQ point’s own travel matches the range the descriptor declares', () => {
         // Leg 2 by hand, for the six parameters the generic scanner cannot
-        // reach. `DecayEqOverlay` is a canvas: it has no `min={…}`/`max={…}`
-        // attributes, it clamps in `handlePointerMove` against two module
-        // constants, and those constants are the control's real travel. Without
-        // this the six sit in `noKnob` and the census says nothing about them —
-        // which is exactly the silent coverage hole the per-device pin above
-        // exists to make visible.
+        // reach. `DecayEqPoint` serves all six bands from one slider whose
+        // writes name no parameter, and it clamps a drag against the same two
+        // constants as the slider's `min`/`max`, so those constants are the
+        // control's real travel. Without this the six sit in `noKnob` and the
+        // census says nothing about them — which is exactly the silent coverage
+        // hole the per-device pin above exists to make visible.
         //
-        // Read out of the source for the same reason the Rust arms are: the
-        // component is not importable here without pulling in a canvas, and the
-        // constants are module-private by design.
-        const overlay = readFileSync(
-            join(REPO_ROOT, 'src/modules/ProofChamber/presentations/components/DecayEqOverlay.tsx'),
+        // Read out of the source for the same reason the Rust arms are.
+        const point = readFileSync(
+            join(REPO_ROOT, 'src/modules/ProofChamber/presentations/components/DecayEqPoint.tsx'),
             'utf8'
         );
         const travel = (name: string): number => {
-            const hit = new RegExp(String.raw`const ${name} = (${NUMBER});`).exec(overlay);
-            expect(hit, `${name} is no longer a numeric literal in DecayEqOverlay.tsx`).not.toBeNull();
+            const hit = new RegExp(String.raw`const ${name} = (${NUMBER});`).exec(point);
+            expect(hit, `${name} is no longer a numeric literal in DecayEqPoint.tsx`).not.toBeNull();
             return Number(hit![1]);
         };
 
@@ -2319,7 +2317,7 @@ describe('declared parameter range agrees with the knob that drives it', () => {
         ]);
 
         for (const param of bands) {
-            expect([param.minValue, param.maxValue], `${param.id} declared range against the overlay`).toStrictEqual([
+            expect([param.minValue, param.maxValue], `${param.id} declared range against the point`).toStrictEqual([
                 travel('MIN_MULT'),
                 travel('MAX_MULT'),
             ]);
@@ -2790,13 +2788,13 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             // resolves through the PARAM_MAP translation.
             //
             // The `decay_eq_*` six are the one entry here that *does* have
-            // travel — they are not booleans or selectors. Their control is a
-            // canvas (`DecayEqOverlay`), so there is no `min={…}`/`max={…}`
-            // literal on an element for leg 2 to read; the travel lives in the
-            // overlay's own `MIN_MULT`/`MAX_MULT` constants. Listing them here
-            // and stopping would be the silent coverage hole this file exists
-            // to prevent, so `the decay eq overlay's own travel matches the
-            // declared range` below closes the leg by hand.
+            // travel — they are not booleans or selectors. One slider
+            // (`DecayEqPoint`) serves all six and names no parameter, so there
+            // is nothing for leg 2 to pair; the travel lives in that file's
+            // `MIN_MULT`/`MAX_MULT` constants. Listing them here and stopping
+            // would be the silent coverage hole this file exists to prevent, so
+            // `the Decay EQ point's own travel matches the range the descriptor
+            // declares` above closes the leg by hand.
             'dutch-oven': [
                 'decay_eq_0',
                 'decay_eq_1',

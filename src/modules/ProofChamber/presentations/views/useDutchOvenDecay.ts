@@ -33,10 +33,13 @@ export function useDutchOvenDecay(parameterValues: Readonly<Record<string, numbe
         const measure = async (): Promise<void> => {
             try {
                 const decay = await measureDutchOvenDecay(requested, controller.signal);
-                if (!controller.signal.aborted) {
-                    setMeasured(
-                        decay.state === 'decays' ? { kind: 'decays', bands: decay.bands } : { kind: 'waiting' }
-                    );
+                if (controller.signal.aborted) {
+                    return;
+                }
+                if (decay.state === 'decays') {
+                    setMeasured({ kind: 'decays', bands: decay.bands });
+                } else {
+                    setMeasured({ kind: 'waiting' });
                 }
             } catch (error) {
                 if (!controller.signal.aborted) {

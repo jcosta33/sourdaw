@@ -98,9 +98,10 @@ const ProofChamberFirstReflections = ({ panel }: SectionProps): ReactElement => 
 /** The measured 1 kHz time once there is one, and the knob's own law until then. */
 function decayKnobReadout(panel: ProofChamberPanelModel): string {
     const measured = measuredDecaySeconds(panel.tail, 1000);
-    return measured === null
-        ? formatDecayReadout(panel.effectiveDecay, panel.params.algorithm)
-        : formatDecaySeconds(measured);
+    if (measured === null) {
+        return formatDecayReadout(panel.effectiveDecay, panel.params.algorithm);
+    }
+    return formatDecaySeconds(measured);
 }
 
 const ProofChamberTailLoopKnobs = ({ panel }: SectionProps): ReactElement => (
