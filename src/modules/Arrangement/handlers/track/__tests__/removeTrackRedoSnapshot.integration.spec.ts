@@ -456,8 +456,8 @@ describe('removeTrack redo snapshot after a collaborator edit', () => {
 
     it('clears and restores a surviving source MIDI route when its destination is removed', async () => {
         seedTracks([
-            TrackDummy.create({ id: 'track-src', name: 'Arp', kind: 'midi', midiOutputTrackId: 'track-dst' }),
-            TrackDummy.create({ id: 'track-dst', name: 'Piano', kind: 'midi' }),
+            dummyTrack({ id: 'track-src', name: 'Arp', kind: 'midi', midiOutputTrackId: 'track-dst' }),
+            dummyTrack({ id: 'track-dst', name: 'Piano', kind: 'midi' }),
         ]);
 
         await executeAppAction({ type: 'removeTrack', payload: { trackId: 'track-dst' } }, { source: 'manual' });
@@ -475,9 +475,9 @@ describe('removeTrack redo snapshot after a collaborator edit', () => {
 
     it('refuses to undo a destination removal that would close a MIDI output cycle', async () => {
         seedTracks([
-            TrackDummy.create({ id: 'track-a', name: 'Arp', kind: 'midi', midiOutputTrackId: 'track-b' }),
-            TrackDummy.create({ id: 'track-b', name: 'Piano', kind: 'midi', midiOutputTrackId: 'track-c' }),
-            TrackDummy.create({ id: 'track-c', name: 'Strings', kind: 'midi' }),
+            dummyTrack({ id: 'track-a', name: 'Arp', kind: 'midi', midiOutputTrackId: 'track-b' }),
+            dummyTrack({ id: 'track-b', name: 'Piano', kind: 'midi', midiOutputTrackId: 'track-c' }),
+            dummyTrack({ id: 'track-c', name: 'Strings', kind: 'midi' }),
         ]);
 
         await executeAppAction({ type: 'removeTrack', payload: { trackId: 'track-b' } }, { source: 'manual' });
@@ -499,14 +499,17 @@ describe('removeTrack redo snapshot after a collaborator edit', () => {
         expect(documentTrack('track-b')).toBeUndefined();
         expect(documentTrack('track-a')?.midiOutputTrackId).toBeNull();
         expect(documentTrack('track-c')?.midiOutputTrackId).toBe('track-a');
-        expect(notifyUserMock).toHaveBeenCalledWith('Cannot undo "Remove track": project state has changed', 'warning');
+        expect(notifyUserMock).toHaveBeenCalledWith(
+            'Cannot undo "Remove track "Piano"": project state has changed',
+            'warning'
+        );
     });
 
     it('refuses to undo a removal when the restored MIDI route points at a concurrently deleted track', async () => {
         seedTracks([
-            TrackDummy.create({ id: 'track-src', name: 'Arp', kind: 'midi' }),
-            TrackDummy.create({ id: 'track-dst', name: 'Piano', kind: 'midi', midiOutputTrackId: 'track-out' }),
-            TrackDummy.create({ id: 'track-out', name: 'Strings', kind: 'midi' }),
+            dummyTrack({ id: 'track-src', name: 'Arp', kind: 'midi' }),
+            dummyTrack({ id: 'track-dst', name: 'Piano', kind: 'midi', midiOutputTrackId: 'track-out' }),
+            dummyTrack({ id: 'track-out', name: 'Strings', kind: 'midi' }),
         ]);
 
         await executeAppAction({ type: 'removeTrack', payload: { trackId: 'track-dst' } }, { source: 'manual' });
@@ -522,6 +525,9 @@ describe('removeTrack redo snapshot after a collaborator edit', () => {
         expect(documentTrack('track-dst')).toBeUndefined();
         expect(track('track-dst')).toBeUndefined();
         expect(track('track-src')?.midiOutputTrackId).toBeNull();
-        expect(notifyUserMock).toHaveBeenCalledWith('Cannot undo "Remove track": project state has changed', 'warning');
+        expect(notifyUserMock).toHaveBeenCalledWith(
+            'Cannot undo "Remove track "Piano"": project state has changed',
+            'warning'
+        );
     });
 });

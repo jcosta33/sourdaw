@@ -11,6 +11,7 @@ import { requestApprovedWindowClose } from './shellComposition.js';
 import { systemTimers } from './timers.js';
 import { getWindowChromeOptions } from './windowChrome.js';
 import { attachWebContentsPolicy } from './windowContentPolicy.js';
+import { reportWindowFullScreen } from './windowFullScreen.js';
 import { reportWindowVisibility } from './windowVisibility.js';
 
 import type { createHostedPluginDocument } from './hostedPluginDocument.js';
@@ -185,6 +186,7 @@ export const createMainWindow = (input: MainWindowInput): BrowserWindow => {
     // window reports its own transitions so a recreated window is wired fresh.
     window.on('maximize', () => window.webContents.send(WINDOW_MAXIMIZED_CHANGED_CHANNEL, true));
     window.on('unmaximize', () => window.webContents.send(WINDOW_MAXIMIZED_CHANGED_CHANNEL, false));
+    reportWindowFullScreen(window);
     reportWindowVisibility(window, (hidden) => {
         window.webContents.send(WINDOW_HIDDEN_CHANGED_CHANNEL, hidden);
     });

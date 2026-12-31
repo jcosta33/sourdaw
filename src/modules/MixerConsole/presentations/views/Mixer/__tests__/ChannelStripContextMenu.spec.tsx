@@ -70,6 +70,8 @@ function createActions(): ChannelStripActions {
         releasePanAutomation: vi.fn(),
         displayGain: 0.8,
         displayPan: 0,
+        isSettingGain: false,
+        isSettingPan: false,
     };
 }
 
@@ -250,11 +252,6 @@ describe('ChannelStripContextMenu', () => {
         expect(onClose).toHaveBeenCalledTimes(2);
     });
 
-    it('draws Remove from VCA in the shared row tone', () => {
-        render(
-            <ChannelStripContextMenu
-                track={createViewTrack({ vcaGroupId: 'vca-1' })}
-                actions={createActions()}
                 position={{ x: 120, y: 120, keyboardOpen: false }}
                 menuRef={createRef<HTMLDivElement | null>()}
                 onClose={vi.fn()}
@@ -265,5 +262,28 @@ describe('ChannelStripContextMenu', () => {
         const row = screen.getByRole('menuitem', { name: 'Remove from VCA' });
         expect(row).toHaveClass('text-text-secondary', 'focus-visible:text-text-primary');
         expect(row).not.toHaveClass('text-muted-foreground');
+    });
+
+    it('names each colour chip after the colour it sets', () => {
+        const actions = createActions();
+
+        render(
+            <ChannelStripContextMenu
+                track={createViewTrack()}
+                actions={actions}
+                position={{ x: 120, y: 120, keyboardOpen: false }}
+                menuRef={createRef<HTMLDivElement | null>()}
+                onClose={vi.fn()}
+                onRename={vi.fn()}
+            />
+        );
+
+        const names = screen
+            .getAllByRole('button', { name: /^Set color / })
+            .map((chip) => chip.getAttribute('aria-label'));
+        expect(new Set(names).size).toBe(12);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Set color muted coral' }));
+        expect(actions.setColor).toHaveBeenCalledExactlyOnceWith('oklch(0.40 0.07 20)');
     });
 });

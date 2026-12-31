@@ -135,7 +135,7 @@ export const SpatialMapRenderer = ({ width, height, onSampleClick }: SpatialMapR
             width={width}
             height={height}
             onClick={handleClick}
-            className="cursor-crosshair bg-surface-base/50 rounded-lg"
+            className="h-auto max-w-full cursor-crosshair bg-surface-base/50 rounded-lg"
         />
     );
 };

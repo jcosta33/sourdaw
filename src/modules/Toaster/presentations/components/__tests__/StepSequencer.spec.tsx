@@ -153,8 +153,28 @@ describe('StepSequencer', () => {
 
     it('keeps a forced-colours foot on the ruler step being played only', () => {
         renderSeq({ isPlaying: true, currentStep: 1 });
-        expect(screen.getByTestId('toaster-ruler-step-1')).toHaveClass('daw-forced-on');
-        expect(screen.getByTestId('toaster-ruler-step-2')).not.toHaveClass('daw-forced-on');
+
+        const shipped = stylesheetRules();
+        const conditional = ['@media (forced-colors: active)'];
+        const marked = '.toaster-ruler-step[data-current]';
+        expect(shipped).toContainEqual({
+            selector: marked,
+            conditional,
+            declarations: [{ property: 'position', value: 'relative' }],
+        });
+        expect(shipped).toContainEqual({
+            selector: `${marked}::after`,
+            conditional,
+            declarations: expect.arrayContaining([
+                { property: 'content', value: "''" },
+                { property: 'position', value: 'absolute' },
+                { property: 'bottom', value: '0' },
+                { property: 'height', value: '3px' },
+                { property: 'background-color', value: 'Highlight' },
+            ]),
+        });
+        expect(screen.getByTestId('toaster-ruler-step-1').matches(marked)).toBe(true);
+        expect(screen.getByTestId('toaster-ruler-step-2').matches(marked)).toBe(false);
     });
 
     it('should surface the Alt-drag velocity gesture and the L key in the per-cell tooltip', () => {

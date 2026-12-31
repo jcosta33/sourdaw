@@ -4,6 +4,7 @@ import { XIcon } from 'lucide-react';
 import { Dialog as DialogPrimitive } from 'radix-ui';
 
 import { Button } from '#/components/ui/button';
+import { leaveEscapeToPendingEdit } from '#/components/ui/pending-edit-escape';
 import { cn } from '#/utils/Styles/cn';
 
 export function Dialog({ ...props }: ComponentProps<typeof DialogPrimitive.Root>) {
@@ -157,6 +158,7 @@ export function DialogContent({
     size = 'default',
     frame = 'sheet',
     onCloseAutoFocus,
+    onEscapeKeyDown,
     ...props
 }: ComponentProps<typeof DialogPrimitive.Content> & {
     /** Classes for the scrim, which has to share a raised layer with its content. */
@@ -182,6 +184,7 @@ export function DialogContent({
                     DIALOG_FRAME_CLASS_NAMES[frame],
                     className
                 )}
+                onEscapeKeyDown={leaveEscapeToPendingEdit(onEscapeKeyDown)}
                 {...props}
             >
                 {children}

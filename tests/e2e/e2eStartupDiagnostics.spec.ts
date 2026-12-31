@@ -155,14 +155,14 @@ test('applies the persisted Light theme before the real entry module paints', as
         await expect(page.locator('html')).toHaveClass('light');
         await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
         await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#d8d1c7');
-        await expect(page.locator('#entry-startup')).toHaveCSS('background-color', 'rgb(216, 209, 199)');
+        await expect(page.locator('#entry-startup')).toHaveCSS('background-color', 'rgb(239, 235, 228)');
         await expect(page.locator('#entry-startup')).toHaveCSS('color', 'rgb(41, 37, 33)');
         await expect(page.getByLabel(LAUNCH_SCREEN_NAME)).toHaveCount(0);
         expect(entryRequests).toBe(1);
         await expect.poll(async () => (await readVisibleStartupFrames()).length).toBeGreaterThan(0);
         const visibleStartupFrames = await readVisibleStartupFrames();
         for (const frame of visibleStartupFrames) {
-            expect(frame).toEqual({ backgroundColor: 'rgb(216, 209, 199)', color: 'rgb(41, 37, 33)' });
+            expect(frame).toEqual({ backgroundColor: 'rgb(239, 235, 228)', color: 'rgb(41, 37, 33)' });
         }
 
         entryGate.resolve('release entry');
@@ -294,7 +294,9 @@ test('reveals the saved Light theme on the unsupported-phone gate', async ({ bro
 
         await phone.goto('/');
 
-        await expect(phone.getByText('Desktop DAW')).toBeVisible({ timeout: LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS });
+        await expect(phone.getByText(/Open it on a larger screen/)).toBeVisible({
+            timeout: LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS,
+        });
         await expect(phone.locator('html')).toHaveClass('light');
         await expect(phone.locator('html')).toHaveCSS('visibility', 'visible');
         await expect(phone.getByTestId('transport-play')).toHaveCount(0);
@@ -314,7 +316,7 @@ test.describe('with JavaScript disabled', () => {
             page.getByText("If this screen remains, use your browser's Reload to try starting Sourdaw again.")
         ).toBeVisible();
         await expect(page.locator('html')).toHaveCSS('visibility', 'visible');
-        await expect(page.locator('#entry-startup')).toHaveCSS('background-color', 'rgb(0, 0, 0)');
+        await expect(page.locator('#entry-startup')).toHaveCSS('background-color', 'rgb(19, 18, 17)');
         await expect(page.locator('#entry-startup')).toHaveCSS('color', 'rgb(238, 238, 238)');
     });
 });

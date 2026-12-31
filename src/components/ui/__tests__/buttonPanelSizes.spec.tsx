@@ -48,11 +48,11 @@ describe('the lamp of a small panel key that is on', () => {
         expect(screen.getByRole('button', { pressed: true })).toHaveClass('daw-lamp', 'aria-pressed:daw-key-on');
     });
 
-    it('is the line under the icon of a square key', () => {
+    it('is the lit icon of a square key', () => {
         render(<Button size="icon-panel-sm" aria-label="Solo" aria-pressed />);
         const key = screen.getByRole('button', { pressed: true });
 
-        expect(key).toHaveClass('aria-pressed:daw-lamp-line', 'aria-pressed:daw-key-on');
+        expect(key).toHaveClass('aria-pressed:daw-lamp-icon', 'aria-pressed:daw-key-on');
         expect(key).not.toHaveClass('daw-lamp');
     });
 });
