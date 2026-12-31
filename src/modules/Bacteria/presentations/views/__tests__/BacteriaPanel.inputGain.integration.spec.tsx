@@ -478,41 +478,63 @@ describe('Bacteria panel parameter writes', () => {
     it.each([
         ['Output', 'outputGain'],
         ['Band 1 gain', 'band0_gain'],
-    ])('saves a drag of %s as one step and undoes it to a missing parameter', async (name, parameter) => {
+    ])('saves a first drag of %s as its own step, undone and redone alone', async (name, parameter) => {
         render(<BacteriaPanel deviceId={DEVICE_ID} />);
         const knob = inputKnob(name);
         const baseline = undoDepth();
+        fireEvent.click(screen.getByRole('button', { name: 'Bypass' }));
+        await waitFor(() => expect(undoDepth()).toBe(baseline + 1));
 
         startDrag(knob);
         fireEvent.pointerMove(knob, { pointerId: 1, clientY: 50 });
         fireEvent.pointerUp(knob, { pointerId: 1 });
 
-        await waitFor(() => expect(undoDepth()).toBe(baseline + 1));
+        await waitFor(() => expect(undoDepth()).toBe(baseline + 2));
         expect(rawParameterValues()).toHaveProperty(parameter, 16);
 
         await act(undo);
 
         expect(rawParameterValues()).not.toHaveProperty(parameter);
+        expect(rawParameterValues()).toHaveProperty('bypass', 1);
         expect(knob).toHaveAttribute('aria-valuenow', '0');
+        expect(undoDepth()).toBe(baseline + 1);
+
+        await act(redo);
+
+        expect(rawParameterValues()).toHaveProperty(parameter, 16);
+        expect(rawParameterValues()).toHaveProperty('bypass', 1);
+        expect(knob).toHaveAttribute('aria-valuenow', '16');
     });
 
     it.each([
         ['Solo band 1', 'band0_solo'],
         ['Mute band 1', 'band0_mute'],
-    ])('saves %s as one step and undoes it to a missing parameter', async (name, parameter) => {
+    ])('saves a first press of %s as its own step, undone and redone alone', async (name, parameter) => {
         render(<BacteriaPanel deviceId={DEVICE_ID} />);
         const key = screen.getByRole('button', { name });
         const baseline = undoDepth();
+        fireEvent.click(screen.getByRole('button', { name: 'Bypass' }));
+        await waitFor(() => expect(undoDepth()).toBe(baseline + 1));
 
         fireEvent.click(key);
 
-        await waitFor(() => expect(undoDepth()).toBe(baseline + 1));
+        await waitFor(() => expect(undoDepth()).toBe(baseline + 2));
         expect(rawParameterValues()).toHaveProperty(parameter, 1);
 
         await act(undo);
 
         expect(rawParameterValues()).not.toHaveProperty(parameter);
+        expect(rawParameterValues()).toHaveProperty('bypass', 1);
         expect(key).toHaveAttribute('aria-pressed', 'false');
+        expect(engineWrites).toHaveBeenLastCalledWith(TRACK_ID, DEVICE_ID, parameter, 0);
+        expect(undoDepth()).toBe(baseline + 1);
+
+        await act(redo);
+
+        expect(rawParameterValues()).toHaveProperty(parameter, 1);
+        expect(rawParameterValues()).toHaveProperty('bypass', 1);
+        expect(key).toHaveAttribute('aria-pressed', 'true');
+        expect(engineWrites).toHaveBeenLastCalledWith(TRACK_ID, DEVICE_ID, parameter, 1);
     });
 
     it('shows the device-wide gain on a band that saves none', () => {

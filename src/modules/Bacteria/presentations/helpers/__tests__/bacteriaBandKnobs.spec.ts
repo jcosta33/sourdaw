@@ -21,6 +21,13 @@ const SWITCHES = {
     spectralFreeze: DEFAULT_BAND.spectralFreeze,
 } satisfies Record<BacteriaBandSwitchKey, boolean>;
 
+const STRIP_AND_ROUTING = {
+    solo: DEFAULT_BAND.solo,
+    mute: DEFAULT_BAND.mute,
+    gain: DEFAULT_BAND.gain,
+    routingMode: DEFAULT_BAND.routingMode,
+};
+
 const TYPES = {
     distortionMode: DEFAULT_BAND.distortionMode,
     filterMode: DEFAULT_BAND.filterMode,
@@ -33,6 +40,7 @@ describe('Bacteria band defaults', () => {
             ...Object.entries(BACTERIA_BAND_KNOBS).map(([key, knob]): [string, unknown] => [key, knob.defaultValue]),
             ...Object.entries(SWITCHES),
             ...Object.entries(TYPES),
+            ...Object.entries(STRIP_AND_ROUTING),
         ];
         const expected: Record<string, number | null> = { bypass: 0 };
         for (let band = 0; band < 6; band++) {
