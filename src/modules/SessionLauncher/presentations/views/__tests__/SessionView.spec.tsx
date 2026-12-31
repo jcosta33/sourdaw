@@ -1,6 +1,8 @@
 import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { backgroundPaint } from '#/styles/testing/backgroundPaint';
+
 import { sessionLaunchStore } from '../../../stores/sessionLaunchStore';
 import { SessionView } from '../SessionView';
 
@@ -237,17 +239,14 @@ describe('SessionView', () => {
             render(<SessionView />);
 
             const activeSlot = screen.getByRole('button', { name: 'Audio 1 scene 1 - clip loaded' });
-            expect(activeSlot.className).toContain('bg-[var(--color-state-play)]/20');
+            expect(activeSlot.className).toContain('bg-[var(--color-state-play)]/(--label-tint-share)');
 
             const playIcon = activeSlot.querySelector('svg.lucide-play');
             expect(playIcon?.getAttribute('class')).toContain('fill-[var(--color-state-play)]');
 
             const badge = within(activeSlot).getByText('Clip');
-            expect(badge.className).toContain('bg-[var(--color-state-play)]/(--label-tint-share)');
             expect(badge.className).toContain('text-[var(--color-state-play)]');
-            // No inline background-color on the active badge: the color
-            // override yields undefined and React omits the property.
-            expect(badge.style.backgroundColor).toBe('');
+            expect(backgroundPaint(badge)).toEqual([]);
         });
 
         it('styles the loaded inactive slot with the inset background, no play icon, and a muted badge carrying the track color', () => {
