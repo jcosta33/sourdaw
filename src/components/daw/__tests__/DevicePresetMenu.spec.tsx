@@ -138,6 +138,59 @@ describe('DevicePresetMenu', () => {
         expect(rowNames(list)).toEqual(['Tube']);
     });
 
+    it('calls what it offers presets when the caller passes no words', () => {
+        const list = renderOpenList();
+        const field = within(list).getByRole('searchbox', { name: 'Search Sample presets' });
+
+        expect(field).toHaveAttribute('placeholder', 'Search presets');
+        expect(within(list).getByRole('group', { name: 'Preset categories' })).toBeVisible();
+        expect(within(list).getByText('4 presets')).toBeVisible();
+
+        search(list, 'no such row');
+
+        expect(within(list).getByRole('status')).toHaveTextContent('No presets match your search.');
+        expect(within(list).getByText('0 presets')).toBeVisible();
+    });
+
+    it('says the caller’s words on the key, the search, the count and the list', () => {
+        const words = {
+            openKey: 'Voices',
+            searchPlaceholder: 'Find a voice',
+            searchLabel: 'Search Sample voices',
+            one: 'voice',
+            many: 'voices',
+            empty: 'No voices match.',
+            popoverLabel: 'Sample voices',
+            categoriesLabel: 'Voice families',
+            rowsLabel: 'Voices',
+        };
+        render(
+            <DevicePresetMenu
+                deviceName="Sample"
+                groups={GROUPS}
+                currentName="Tape"
+                onChoose={() => {}}
+                words={words}
+            />,
+            { wrapper: Tooltips }
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'Voices' }));
+        const list = screen.getByRole('dialog', { name: 'Sample voices' });
+        const field = within(list).getByRole('searchbox', { name: 'Search Sample voices' });
+
+        expect(field).toHaveAttribute('placeholder', 'Find a voice');
+        expect(within(list).getByRole('group', { name: 'Voice families' })).toBeVisible();
+        expect(within(list).getByRole('group', { name: 'Voices' })).toBeVisible();
+        expect(within(list).getByText('4 voices')).toBeVisible();
+
+        fireEvent.change(field, { target: { value: 'fold' } });
+        expect(within(list).getByText('1 voice')).toBeVisible();
+
+        fireEvent.change(field, { target: { value: 'no such row' } });
+        expect(within(list).getByRole('status')).toHaveTextContent('No voices match.');
+    });
+
     it('reports the chosen row by its id and stays open', () => {
         const onChoose = vi.fn();
         const list = renderOpenList('Tape', onChoose);
