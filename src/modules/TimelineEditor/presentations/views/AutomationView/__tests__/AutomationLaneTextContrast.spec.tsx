@@ -6,8 +6,8 @@ import { automationGrounds, everyTrackColor } from '#/helpers/__tests__/trackMar
 import { contrastRatio, readThemeToken, THEMES, type Theme } from '#/styles/testing/themeTokens';
 
 import { AutomationLaneControls } from '../AutomationLaneControls';
-import { AutomationObjectRegion } from '../AutomationObjectRegion';
 import { buildLineColor } from '../automationLaneRow/buildLineColor';
+import { AutomationObjectRegion } from '../AutomationObjectRegion';
 
 /** The ink classes a text on the lane may take, each with the token it reads. */
 const INK_TOKENS = new Map([
@@ -17,8 +17,9 @@ const INK_TOKENS = new Map([
 ]);
 
 function inkTokenOf(element: Element): string {
-    const tokens = Array.from(element.classList, (name) => INK_TOKENS.get(name)).filter((token) => token !== undefined);
-    const [token] = tokens;
+    const token = Array.from(element.classList, (name) => INK_TOKENS.get(name)).find(
+        (candidate) => candidate !== undefined
+    );
     if (token === undefined) {
         throw new Error(`No ink measured here colours ${element.getAttribute('class')}`);
     }
