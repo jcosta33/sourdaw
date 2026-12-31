@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type Track, trackStore } from '#/modules/Arrangement/stores';
@@ -191,14 +191,61 @@ describe('CrumbsPanel', () => {
 
         expect(screen.getByText('Sample')).toBeInTheDocument();
         expect(screen.getByRole('group', { name: 'Status' })).toContainElement(screen.getByRole('status'));
-        expect(screen.getByRole('region', { name: 'Controls' })).toBeInTheDocument();
+        for (const name of ['Pitch and stack', 'Envelope', 'Filter', 'Output']) {
+            expect(screen.getByRole('region', { name })).toBeInTheDocument();
+        }
         expect(screen.getByText('Waveform')).toBeInTheDocument();
+    });
+
+    it('offers the five modes as tabs, selecting only the current one, which names the mode panel', () => {
+        setMode(DEVICE, 'drum');
+        render(<CrumbsPanel deviceId={DEVICE} />);
+
+        const tabList = screen.getByRole('tablist', { name: 'Sampler mode' });
+        const tabs = within(tabList).getAllByRole('tab');
+        expect(tabs.map((tab) => tab.textContent)).toEqual(['Quick', 'Drum', 'Slice', 'Warp', 'Record']);
+        expect(within(tabList).getAllByRole('tab', { selected: true })).toHaveLength(1);
+        const drum = within(tabList).getByRole('tab', { name: 'Drum', selected: true });
+        const modePanel = screen.getByRole('tabpanel', { name: 'Drum' });
+        expect(drum).toHaveAttribute('aria-controls', modePanel.id);
+        expect(modePanel).toContainElement(screen.getByRole('region', { name: 'Pad bay' }));
+        expect(modePanel).not.toContainElement(screen.getByRole('slider', { name: 'Gain' }));
+    });
+
+    it('keeps the mode tabs to one tab stop, with arrow keys moving between them', () => {
+        render(<CrumbsPanel deviceId={DEVICE} />);
+        const quick = screen.getByRole('tab', { name: 'Quick' });
+        const drum = screen.getByRole('tab', { name: 'Drum' });
+        const stops = screen.getAllByRole('tab').filter((tab) => tab.tabIndex === 0);
+        expect(stops).toEqual([quick]);
+
+        quick.focus();
+        fireEvent.keyDown(quick, { key: 'ArrowRight' });
+        expect(drum).toHaveFocus();
+        fireEvent.keyDown(drum, { key: 'ArrowLeft' });
+        expect(quick).toHaveFocus();
+        expect(switchModeMock).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        { label: 'Quick', mode: 'quick', from: 'drum' },
+        { label: 'Drum', mode: 'drum', from: 'quick' },
+        { label: 'Slice', mode: 'slice', from: 'quick' },
+        { label: 'Warp', mode: 'warp', from: 'quick' },
+        { label: 'Record', mode: 'record', from: 'quick' },
+    ] as const)('asks for $label mode when its tab is chosen', ({ label, mode, from }) => {
+        setMode(DEVICE, from);
+        render(<CrumbsPanel deviceId={DEVICE} />);
+
+        fireEvent.click(screen.getByRole('tab', { name: label }));
+
+        expect(switchModeMock).toHaveBeenCalledExactlyOnceWith(DEVICE, mode);
     });
 
     it('forwards mode and parameter control interactions to their use cases', () => {
         render(<CrumbsPanel deviceId={DEVICE} />);
 
-        fireEvent.click(screen.getByRole('button', { name: 'Drum' }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Drum' }));
         expect(switchModeMock).toHaveBeenCalledExactlyOnceWith(DEVICE, 'drum');
 
         const gain = screen.getByRole('slider', { name: 'Gain' });
@@ -234,7 +281,16 @@ describe('CrumbsPanel', () => {
         setActiveSample(DEVICE, seedSample({ fileName }));
         render(<CrumbsPanel deviceId={DEVICE} />);
 
+        // The name box truncates, so its title carries the whole name.
         expect(screen.getByText(fileName)).not.toHaveClass('sr-only');
+        expect(screen.getByText(fileName)).toHaveAttribute('title', fileName);
+        expect(screen.queryByText('No sample')).not.toBeInTheDocument();
+    });
+
+    it('reads "No sample" in the name box before a sample is loaded', () => {
+        render(<CrumbsPanel deviceId={DEVICE} />);
+
+        expect(screen.getByText('No sample')).not.toHaveAttribute('title');
     });
 
     it('shows an em dash for missing root and bpm', () => {
@@ -246,11 +302,12 @@ describe('CrumbsPanel', () => {
     });
 
     // The status readout sits in a LED beside an icon, so match on the LED
-    // element's own text content rather than a fragmented text node.
+    // element's own text content rather than a fragmented text node. Its
+    // wrappers hold the same text, so only the status itself counts.
     const hasOwnText =
         (text: string) =>
         (_content: string, el: Element | null): boolean =>
-            el?.textContent === text;
+            el?.getAttribute('role') === 'status' && el.textContent === text;
 
     // The panel no longer owns the instance's lifetime (#4204), so the readout
     // is read from the engine's own state rather than remembered from one
@@ -519,6 +576,12 @@ describe('CrumbsPanel', () => {
         expect(screen.getAllByText(isThreeVoices).length).toBeGreaterThan(0);
     });
 
+    it('shows no voice count while no voice is counted', () => {
+        render(<CrumbsPanel deviceId={DEVICE} />);
+
+        expect(screen.getByRole('group', { name: 'Status' })).not.toHaveTextContent('voices');
+    });
+
     it('keeps the gain control keyboard-operable inside the named region', () => {
         render(<CrumbsPanel deviceId={DEVICE} />);
         const region = screen.getByRole('region', { name: 'Crumbs controls' });
@@ -528,12 +591,13 @@ describe('CrumbsPanel', () => {
         expect(setParamMock).toHaveBeenCalledExactlyOnceWith(DEVICE, 'masterGain', 0.81, false);
     });
 
-    it('prevents section cards from collapsing when faceplate is compressed', () => {
+    it('prevents section cards from collapsing when the panel is compressed', () => {
         setMode(DEVICE, 'drum');
+        setActiveSample(DEVICE, seedSample());
         const { container } = render(<CrumbsPanel deviceId={DEVICE} />);
         const cards = container.querySelectorAll('.crumbs-window.shrink-0');
         expect(cards.length).toBeGreaterThanOrEqual(4);
-        for (const title of ['Sample', 'Pad bay', 'Waveform', 'Controls']) {
+        for (const title of ['Sample', 'Pad bay', 'Waveform', 'Loop']) {
             const section = screen.getByRole('region', { name: title });
             expect(section).toHaveClass('shrink-0', 'crumbs-window');
         }
