@@ -170,10 +170,7 @@ describe('Crust land screen', () => {
             const crossing = fills.slice(lowest, lowest + 4);
 
             return crossing.map((_, catching) =>
-                crossing.reduce(
-                    (under, fill, band) => mix(fill.colour, under, band === catching ? strong : faint),
-                    bed
-                )
+                crossing.reduce((under, fill, band) => mix(fill.colour, under, band === catching ? strong : faint), bed)
             );
         });
 
