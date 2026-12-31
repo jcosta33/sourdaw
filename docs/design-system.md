@@ -61,7 +61,7 @@ Compose shadows from the colour tokens (`--color-recess-cut`, `--color-shadow-ed
 - `--color-ring` is focus. In the dark theme it is `#4a7f80`, a 1px outline at full strength with no opacity and no other colour (cyan, peach, lavender, purple or white). It measures at least 3:1 on every dark surface, keys and slot; the lowest is the lightest raised surface, at 3.80:1.
 - Resting borders and sheet edges in the dark theme are at most `rgb(255 238 214 / .055)` (`--color-border-soft`, `--color-light-edge`). An edge that is the only sign of a control or drop target keeps 3:1 with `--color-border-focus`. `--color-border-active` (0.25 cream, about 2.1:1 on the dark surfaces) is below 3:1, so it does not outline a control.
 - Record, clip, solo, mute, play and selection keep their own tokens and stay distinct from brass and from each other.
-- A label on a tint of its own colour takes the tint's strength from `--label-tint-share`, which each theme sets.
+- A label on a tint of its own colour takes the tint's strength from `--label-tint-share` at rest and `--label-tint-hover-share` pointed at, which each theme sets. On a search card, whose ground already has the colour, the badge takes the fainter `--card-label-tint-share`.
 
 State never rests on colour alone, nor on a change of weight, which no class can set.
 
