@@ -54,7 +54,7 @@ function HallBlock({ block, nameId, loadProgress, onChoose, onPoint }: BlockProp
         'fill-[color-mix(in_srgb,var(--part-color)_var(--levain-rest-mix),var(--color-screen))] forced-colors:fill-[CanvasText]';
     let nameClassName = 'fill-screen-label text-caption forced-colors:fill-[CanvasText]';
     if (block.chosen) {
-        seatClassName = 'fill-device-levain forced-colors:fill-[Highlight]';
+        seatClassName = 'fill-(--part-color) forced-colors:fill-[Highlight]';
         nameClassName = 'fill-text-primary text-caption forced-colors:fill-[CanvasText]';
     }
 

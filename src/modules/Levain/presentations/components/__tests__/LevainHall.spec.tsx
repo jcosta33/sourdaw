@@ -82,17 +82,37 @@ describe('LevainHall', () => {
         }
     });
 
-    it('lights the chosen articulation coral and rests the others in the quiet tone of their family', () => {
+    it('lights a held block sage, a short block coral and a plucked block amber', () => {
+        const families = [
+            ['sustain', '--color-part-sage'],
+            ['spiccato', '--color-device-levain'],
+            ['pizzicato', '--color-part-amber'],
+        ] as const;
+        const spiccato = { articulationId: ARTICULATION_ID_BY_TYPE.spiccato, ...KEYS, loVel: 0, hiVel: 127 };
+        const bank = { ...BANK, recordings: [...BANK.recordings, spiccato] };
+
+        for (const [type, colour] of families) {
+            const { container, unmount } = renderHall({ bank, currentArticulation: type });
+            const seat = container.querySelector(`[data-seat^="${ARTICULATION_ID_BY_TYPE[type]}:"]`)!;
+
+            expect(seat.querySelector('path'), type).toHaveClass(
+                'fill-(--part-color)',
+                'forced-colors:fill-[Highlight]'
+            );
+            expect(seat.closest('[class*="--part-color"]'), type).toHaveClass(`[--part-color:var(${colour})]`);
+            unmount();
+        }
+    });
+
+    it('rests a block that is not chosen in the quiet tone of its family', () => {
         const { container } = renderHall({ currentArticulation: 'pizzicato' });
-        const chosen = container.querySelector('[data-seat^="10:"] path')!;
         const resting = container.querySelector('[data-seat^="0:"] path')!;
 
-        expect(chosen).toHaveClass('fill-device-levain', 'forced-colors:fill-[Highlight]');
         expect(resting).toHaveClass(
             'fill-[color-mix(in_srgb,var(--part-color)_var(--levain-rest-mix),var(--color-screen))]',
             'forced-colors:fill-[CanvasText]'
         );
-        expect(resting).not.toHaveClass('fill-device-levain');
+        expect(resting).not.toHaveClass('fill-(--part-color)');
     });
 
     it('shows a load error in place of the chosen articulation', () => {

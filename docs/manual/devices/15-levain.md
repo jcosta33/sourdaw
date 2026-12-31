@@ -70,9 +70,10 @@ still sounds, under its own names, until the new one takes over. The light on th
 none for it, the **Long** block is lit and the middle reads **Plays the Long recordings**. Point at a
 seat to read its keys, loudness, and take.
 
-The lit block is coral. A resting block is coloured by how it is played: held notes (**Long**,
-**Tremolo**, trills, **Legato** and the other sustained ones) sage, short strokes coral, and
-**Pizzicato** amber. The knobs under **Legato** light their arcs in the sage of held notes.
+A block is coloured by how it is played: held notes (**Long**, **Tremolo**, trills, **Legato** and
+the other sustained ones) sage, short strokes coral, and **Pizzicato** amber. The lit block takes
+that colour in full and the others rest in a quieter tone of theirs. The knobs under **Legato**
+light their arcs in the sage of held notes.
 
 Click a block to choose its articulation, the same choice as in **Articulation**. With the
 keyboard, choose from **Articulation**.
