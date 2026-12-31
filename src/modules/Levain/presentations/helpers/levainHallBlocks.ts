@@ -141,10 +141,8 @@ function seatLabel(
     peers: readonly LevainBankRecording[],
     loudness: string | undefined
 ): string {
-    const takes = peers
-        .filter((peer) => peer.loVel === recording.loVel && peer.loKey === recording.loKey)
-        .map((peer) => peer.take)
-        .sort((left, right) => left - right);
+    const alternates = peers.filter((peer) => peer.loVel === recording.loVel && peer.loKey === recording.loKey);
+    const takes = alternates.map((peer) => peer.take).sort((left, right) => left - right);
     const parts = [name, keyRange(recording)];
     if (loudness) {
         parts.push(loudness);
@@ -186,12 +184,10 @@ function blockRows(
  * The hall's blocks, front to back. The lit block is what the engine sounds: the chosen articulation, or the
  * sustain recordings when the bank has none of the chosen one.
  */
-export function buildLevainHallBlocks({
-    bank,
-    articulations,
-    currentArticulation,
-    dynamics,
-}: LevainHallBlocksInput): { blocks: LevainHallBlockSpec[]; choice: LevainHallChoice } {
+export function buildLevainHallBlocks({ bank, articulations, currentArticulation, dynamics }: LevainHallBlocksInput): {
+    blocks: LevainHallBlockSpec[];
+    choice: LevainHallChoice;
+} {
     const recorded = recordedArticulations(bank, articulations);
     const chosen =
         recorded.find(({ type }) => type === currentArticulation) ?? recorded.find(({ type }) => type === 'sustain');
