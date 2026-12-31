@@ -1,9 +1,14 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { TooltipProvider } from '#/components/ui/tooltip';
 
 import { type BacteriaModAssignment, DEFAULT_PATCH } from '../../../models/BacteriaPatch';
 import { bacteriaStore, DEFAULT_BACTERIA_STATE } from '../../../stores/bacteriaStore';
 import { BacteriaPanel } from '../BacteriaPanel';
+
+// The shared setup stubs the tooltip out, which leaves a tip's text in the page before its icon is pressed.
+vi.unmock('#/components/ui/tooltip');
 
 const route = (sourceId: string, targetParam: string, amount: number): BacteriaModAssignment => ({
     sourceId,
@@ -22,7 +27,7 @@ const ROUTES = [
 const renderPanel = (modAssignments: BacteriaModAssignment[], activeModule = DEFAULT_BACTERIA_STATE.activeModule) => {
     const patch = { ...DEFAULT_PATCH, bandCount: 2, modAssignments };
     bacteriaStore.set({ 'dev-1': { ...DEFAULT_BACTERIA_STATE, activeModule, patch } });
-    render(<BacteriaPanel deviceId="dev-1" />);
+    render(<BacteriaPanel deviceId="dev-1" />, { wrapper: TooltipProvider });
 };
 
 const rows = () =>
@@ -79,8 +84,9 @@ describe('Bacteria moves of the chosen band', () => {
 
         fireEvent.click(routing.getByRole('button', { name: 'Mid/side' }));
 
-        expect(screen.getByRole('button', { name: 'About Band 1 routing' })).toBeInTheDocument();
-        expect(screen.getByText("Doesn't change the sound yet.")).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'About Band 1 routing' }));
+
+        expect(screen.getByRole('tooltip')).toHaveTextContent("Doesn't change the sound yet.");
         expect(bacteriaStore.value?.['dev-1']?.patch.bands[0]?.routingMode).toBe('mid-side');
     });
 });

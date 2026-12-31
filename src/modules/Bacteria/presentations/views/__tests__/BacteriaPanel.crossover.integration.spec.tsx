@@ -410,6 +410,23 @@ describe('Bacteria crossover controls', () => {
         expect(engine.corners).toEqual([200, 800, 2500, 6000, 12000]);
     });
 
+    it('saves a corner moved by keyboard to its limit, with the corners it carries, in one step', async () => {
+        const before = device(3, 200, 800, 2500, 6000, 12000);
+        const after = device(3, 200, 20_000, 20_000, 20_000, 20_000);
+        open(before);
+
+        fireEvent.keyDown(screen.getByRole('slider', { name: 'Crossover 2' }), { key: 'End' });
+        await savedAs(after);
+
+        expect(shownCorners()[1]).toBe(20_000);
+        expect(engine.corners).toEqual([200, 20_000, 20_000, 20_000, 20_000]);
+
+        await act(() => undo());
+
+        expect(savedValues()).toEqual(before);
+        expect(engine.corners).toEqual([200, 800, 2500, 6000, 12000]);
+    });
+
     it.each([
         {
             name: 'crossovers saved out of order',

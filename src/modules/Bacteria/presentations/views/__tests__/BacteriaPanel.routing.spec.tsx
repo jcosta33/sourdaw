@@ -110,21 +110,6 @@ describe('BacteriaPanel knob write routing', () => {
 describe('BacteriaPanel signal path', () => {
     const { patch } = makeState({});
 
-    beforeEach(() => {
-        setBacteriaParamWithAudio.mockClear();
-    });
-
-    it('saves only the dragged crossover of a path that was moved by keyboard', () => {
-        bacteriaStore.set({
-            'dev-1': makeState({ patch: { ...patch, bandCount: 3, globalRouting: 'parallel' } }),
-        });
-        render(<BacteriaPanel deviceId="dev-1" />);
-
-        fireEvent.keyDown(screen.getByRole('slider', { name: 'Crossover 2' }), { key: 'End' });
-
-        expect(setBacteriaParamWithAudio.mock.calls).toEqual([['dev-1', 'crossoverFreq2', 20_000]]);
-    });
-
     it('chooses the band and module of a pressed station', () => {
         bacteriaStore.set({ 'dev-1': makeState({ patch: { ...patch, bandCount: 2 } }) });
         render(<BacteriaPanel deviceId="dev-1" />);
