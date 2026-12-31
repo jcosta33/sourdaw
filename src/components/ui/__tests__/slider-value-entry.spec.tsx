@@ -384,8 +384,8 @@ const SliderBesideALane = ({ takes, writes }: { takes: 'away' | 'elsewhere'; wri
             {target === null ? null : (
                 <Slider
                     value={[30]}
-                    onValueChange={([value]) => writes.push(`change ${target} ${value}`)}
-                    onValueCommit={([value]) => writes.push(`commit ${target} ${value}`)}
+                    onValueChange={(next) => writes.push(`change ${target} ${next.join()}`)}
+                    onValueCommit={(next) => writes.push(`commit ${target} ${next.join()}`)}
                     aria-label="Level"
                 />
             )}
