@@ -257,11 +257,23 @@ describe('leaving a tempo control with its value unchanged', () => {
                 { id: 'end', beat: 16, tempo: 140, curve: 'instant' },
             ],
         });
+        flushAutomergeStorageWrites();
+        expect(getCrdtDoc('root')).toMatchObject({ tempoMap: tempoMapStore.value });
         renderEditor();
         openTempo();
         fireEvent.change(addRowBpm(), { target: { value: '110' } });
         await pressAdd();
         expect(tempoMapStore.value?.changes[0]).toMatchObject({ tempo: 110, curve: 'linear' });
+        flushAutomergeStorageWrites();
+        expect(getCrdtDoc('root')).toMatchObject({
+            tempoMap: {
+                changes: [
+                    { id: 'ramp', beat: 0, tempo: 110, curve: 'linear' },
+                    { id: 'end', beat: 16, tempo: 140, curve: 'instant' },
+                ],
+            },
+        });
+        expect(undoStore.value?.past).toHaveLength(1);
         fireEvent.change(addRowBeat(), { target: { value: '0' } });
         expect(screen.getByRole('combobox', { name: 'New tempo change curve type' })).toHaveValue('linear');
         fireEvent.change(screen.getByRole('combobox', { name: 'New tempo change curve type' }), {
