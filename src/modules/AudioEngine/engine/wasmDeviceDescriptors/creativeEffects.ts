@@ -193,10 +193,12 @@ async function publishBacteriaResult(
     collaborators.reportLatency(deviceId, (initialLatency / audioContext.sampleRate) * 1000);
     const setParam: BacteriaNodeResult['setParam'] = (paramId, ...args) => {
         const device = trackId === undefined ? undefined : readDeviceOnStrip(trackId, deviceId);
-        const targets =
-            device?.type === 'bacteria'
-                ? listBacteriaBandWriteTargets(paramId, (bandId) => Object.hasOwn(device.parameterValues, bandId))
-                : [paramId];
+        if (device?.type !== 'bacteria') {
+            result.setParam(paramId, ...args);
+            return;
+        }
+
+        const targets = listBacteriaBandWriteTargets(paramId, (bandId) => Object.hasOwn(device.parameterValues, bandId));
         for (const target of targets) {
             result.setParam(target, ...args);
         }

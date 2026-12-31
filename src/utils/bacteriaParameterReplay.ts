@@ -101,12 +101,9 @@ function listInheritingBandIds(paramId: string, ownsBand: (bandId: string) => bo
 }
 
 export function listBacteriaBandWriteTargets(paramId: string, ownsBand: (bandId: string) => boolean): string[] {
+    const bandParameterIds: readonly string[] = BACTERIA_BAND_PARAMETER_IDS;
     // These legacy patch keys have no corresponding per-band DSP setters.
-    if (
-        paramId === 'modulationEnabled' ||
-        paramId === 'routingMode' ||
-        !BACTERIA_BAND_PARAMETER_IDS.some((bandParameter) => paramId === bandParameter)
-    ) {
+    if (paramId === 'modulationEnabled' || paramId === 'routingMode' || !bandParameterIds.includes(paramId)) {
         return [paramId];
     }
 
