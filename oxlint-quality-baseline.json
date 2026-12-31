@@ -12048,16 +12048,6 @@
             "count": 1
         }
     },
-    "src/modules/Preferences/presentations/views/preferences/LayoutSection.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
-    "src/modules/Preferences/presentations/views/preferences/__tests__/LayoutSection.spec.tsx": {
-        "sourdaw-craft/no-complex-ternary-branch": {
-            "count": 1
-        }
-    },
     "src/modules/Preferences/stores/__tests__/validateStoredPreferences.spec.ts": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
