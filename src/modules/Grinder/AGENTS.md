@@ -18,3 +18,4 @@ Public surface: `useCases/index.ts`, `stores/index.ts`, `presentations/views/ind
 - Output level at the engine boundary is pinned to a strict ±1 dB band with a −0.3 dB safety limiter idle at shipped defaults (`crates/daw-dsp/tests/engine_output_level.rs`). Any tonal or stage changes must verify output level calibration.
 - NAM model loading and IR parsing allocate only during file load; real-time block rendering in `daw-dsp::grinder` is strictly non-allocating and non-blocking.
 - Pedal reordering must synchronize both the UI chain order and the audio DSP node routing simultaneously.
+- Imported amp (NAM) profiles are never stored as opaque numeric-parameter blobs.
