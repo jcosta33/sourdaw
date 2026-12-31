@@ -180,6 +180,28 @@ describe('Slider', () => {
         expect(onValueCommit).toHaveBeenCalledWith([150]);
     });
 
+    it('commits a true minus sign in a typed value as the minus', () => {
+        const onValueChange = vi.fn();
+        const onValueCommit = vi.fn();
+        render(
+            <Slider
+                value={[0]}
+                onValueChange={onValueChange}
+                onValueCommit={onValueCommit}
+                min={-200}
+                max={200}
+                aria-label="Balance"
+            />
+        );
+
+        fireEvent.doubleClick(screen.getByRole('slider', { name: 'Balance' }));
+        fireEvent.change(screen.getByRole('textbox'), { target: { value: '−150' } });
+        fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+
+        expect(onValueChange).toHaveBeenCalledWith([-150]);
+        expect(onValueCommit).toHaveBeenCalledWith([-150]);
+    });
+
     it.each(['', '   ', 'loud'])('writes nothing when %j is typed for a plain number', (text) => {
         const onValueChange = vi.fn();
         const onValueCommit = vi.fn();
