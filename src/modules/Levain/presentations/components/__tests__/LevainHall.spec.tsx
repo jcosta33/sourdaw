@@ -81,10 +81,10 @@ describe('LevainHall', () => {
         const front = seats(container)[0]!;
 
         fireEvent.pointerEnter(front);
-        expect(screen.getByText('C4 to C♯4, soft')).toBeInTheDocument();
+        expect(screen.getByText('Long, C4 to C♯4, soft')).toBeInTheDocument();
 
         fireEvent.pointerLeave(front);
-        expect(screen.queryByText('C4 to C♯4, soft')).not.toBeInTheDocument();
+        expect(screen.queryByText('Long, C4 to C♯4, soft')).not.toBeInTheDocument();
     });
 
     it('fills seats from the lowest key as the bank loads', () => {

@@ -173,6 +173,15 @@ describe('buildLevainHall', () => {
         expect(lights(hall(layered('sustain', layers), { dynamics: 1 }))).toEqual(loud);
     });
 
+    it.each([
+        { dynamics: 0, expected: [0.7, 0, 0, 0] },
+        { dynamics: 0.5, expected: [0.495, 0, 0.495, 0.495] },
+    ])('lights one take of the partner layer at Dynamics $dynamics', ({ dynamics, expected }) => {
+        const takes = [0, 1].flatMap((take) => layered('sustain', TWO_LAYERS).map((layer) => ({ ...layer, take })));
+
+        expect(lights(hall(takes, { dynamics }))).toEqual(expected);
+    });
+
     it('keeps a key recorded at one loudness fully lit', () => {
         const oneLayer = hall([recording('sustain')], { dynamics: 0 });
         expect(lights(oneLayer)).toEqual([0.7]);
@@ -189,7 +198,7 @@ describe('buildLevainHall', () => {
         expect(picture.choice).toMatchObject({ name: 'Staccato', detail: 'Plays the Long recordings' });
     });
 
-    it('names a seat by its keys, loudness and take', () => {
+    it('names a seat by its articulation, keys, loudness and take', () => {
         const keys = { rootNote: 64, loKey: 63, hiKey: 66, loVel: 64, hiVel: 127 };
         const picture = hall([
             recording('sustain', { ...keys, take: 0 }),
@@ -198,10 +207,16 @@ describe('buildLevainHall', () => {
         ]);
 
         expect(picture.blocks[0]!.seats.map((seat) => seat.label)).toEqual([
-            'D♯4 to F♯4, soft',
-            'D♯4 to F♯4, loud, take 1 of 2',
-            'D♯4 to F♯4, loud, take 2 of 2',
+            'Long, D♯4 to F♯4, soft',
+            'Long, D♯4 to F♯4, loud, take 1 of 2',
+            'Long, D♯4 to F♯4, loud, take 2 of 2',
         ]);
+    });
+
+    it('spells the sharps of the axis labels as the seat names spell them', () => {
+        const picture = hall([recording('sustain', { rootNote: 61, loVel: 0, hiVel: 127 })]);
+
+        expect(picture.keyLabels[0]?.text).toBe('C♯4');
     });
 
     it('shrinks to a narrow screen and then names only the lit block', () => {

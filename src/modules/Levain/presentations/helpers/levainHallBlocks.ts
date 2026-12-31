@@ -85,6 +85,7 @@ function layersSoftToLoud(recordings: readonly LevainBankRecording[]): LevainBan
 }
 
 // A note blends the layer its velocity picks with the next louder one, or the next softer one at the top.
+// The engine alternates takes only in the picked layer; the partner always plays its first recording covering the key.
 function crossfadeGain(
     recording: LevainBankRecording,
     peers: readonly LevainBankRecording[],
@@ -104,19 +105,26 @@ function crossfadeGain(
     }
 
     const louder = covering.find((layer) => layer.hiVel > primary.hiVel);
-    const softer = covering.findLast((layer) => layer.hiVel < primary.hiVel);
-    const lower = louder ? primary : softer;
-    const upper = louder ?? primary;
-    if (recording.loVel === lower?.loVel) {
-        return weights.soft;
+    const partner = louder ?? covering.findLast((layer) => layer.hiVel < primary.hiVel);
+    if (!partner) {
+        return 1;
     }
-    if (recording.loVel === upper.loVel) {
-        return weights.loud;
+    const pickedWeight = louder ? weights.soft : weights.loud;
+    const partnerWeight = louder ? weights.loud : weights.soft;
+    if (recording.loVel === primary.loVel) {
+        return pickedWeight;
     }
-    return 0;
+    if (recording.loVel !== partner.loVel) {
+        return 0;
+    }
+
+    const firstPlayed = peers.find(
+        (peer) => peer.loVel === partner.loVel && peer.loKey <= recording.loKey && recording.loKey <= peer.hiKey
+    );
+    return firstPlayed === recording ? partnerWeight : 0;
 }
 
-function keyName(key: number): string {
+export function keyName(key: number): string {
     return (formatMidiNoteName(key) ?? String(key)).replace('#', '♯');
 }
 
@@ -128,6 +136,7 @@ function keyRange({ loKey, hiKey }: LevainBankRecording): string {
 }
 
 function seatLabel(
+    name: string,
     recording: LevainBankRecording,
     peers: readonly LevainBankRecording[],
     loudness: string | undefined
@@ -136,7 +145,7 @@ function seatLabel(
         .filter((peer) => peer.loVel === recording.loVel && peer.loKey === recording.loKey)
         .map((peer) => peer.take)
         .sort((left, right) => left - right);
-    const parts = [keyRange(recording)];
+    const parts = [name, keyRange(recording)];
     if (loudness) {
         parts.push(loudness);
     }
@@ -146,7 +155,11 @@ function seatLabel(
     return parts.join(', ');
 }
 
-function blockRows(recordings: readonly LevainBankRecording[], weights: LightWeights): LevainHallRowSpec[] {
+function blockRows(
+    name: string,
+    recordings: readonly LevainBankRecording[],
+    weights: LightWeights
+): LevainHallRowSpec[] {
     const layers = layersSoftToLoud(recordings);
     const rows: LevainHallRowSpec[] = [];
     for (const [layer, { loVel }] of layers.entries()) {
@@ -161,7 +174,7 @@ function blockRows(recordings: readonly LevainBankRecording[], weights: LightWei
                     loKey: recording.loKey,
                     hiKey: recording.hiKey,
                     gain: crossfadeGain(recording, recordings, weights),
-                    label: seatLabel(recording, recordings, loudness),
+                    label: seatLabel(name, recording, recordings, loudness),
                 }));
             rows.push({ layer, seats });
         }
@@ -194,7 +207,7 @@ export function buildLevainHallBlocks({
             chosen: type === chosen?.type,
             layerCount: layersSoftToLoud(recordings).length,
             recordingCount: recordings.length,
-            rows: blockRows(recordings, weights),
+            rows: blockRows(name, recordings, weights),
         };
     });
 

@@ -1,7 +1,6 @@
-import { formatMidiNoteName } from '#/utils/noteNames';
-
 import {
     buildLevainHallBlocks,
+    keyName,
     type LevainHallBlockSpec,
     type LevainHallBlocksInput,
     type LevainHallChoice,
@@ -209,7 +208,7 @@ function keyLabels(frame: Frame, outer: number): LevainHallPicture['keyLabels'] 
     const lowest: LevainHallText & { tick: string | null } = {
         x: centre - radius,
         y: base + 4,
-        text: formatMidiNoteName(lowKey) ?? '',
+        text: keyName(lowKey),
         anchor: 'middle',
         tick: null,
     };
@@ -221,7 +220,7 @@ function keyLabels(frame: Frame, outer: number): LevainHallPicture['keyLabels'] 
         }
         const { x, y } = point(frame, key + 0.5, radius);
         const tick = `M ${coordinates(frame, key + 0.5, outer + 2)} L ${coordinates(frame, key + 0.5, outer + 6)}`;
-        labels.push({ x, y: y + 4, text: formatMidiNoteName(key) ?? '', anchor: 'middle', tick });
+        labels.push({ x, y: y + 4, text: keyName(key), anchor: 'middle', tick });
     }
     return labels;
 }
