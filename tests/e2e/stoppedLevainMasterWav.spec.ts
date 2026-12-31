@@ -28,15 +28,20 @@ declare global {
 
 async function prepareFixture(page: Page) {
     const editor = page.getByRole('region', { name: 'Levain editor', exact: true });
-    const section = editor.getByRole('combobox', { name: 'Levain section', exact: true });
     await expect(editor.getByRole('status', { name: 'Engine ready', exact: true })).toBeVisible({
         timeout: ENGINE_READY_TIMEOUT_MS,
     });
-    await section.selectOption('Instruments');
-    const cello = editor.getByRole('region', { name: 'Instrument results' }).getByRole('button', { name: /^Cellos/ });
+    const instruments = page
+        .getByRole('dialog', { name: 'Levain', exact: true })
+        .getByRole('button', { name: 'Instruments', exact: true });
+    await instruments.click();
+    const list = page.getByRole('dialog', { name: 'Levain instruments', exact: true });
+    const cello = list.getByRole('button', { name: 'Cellos', exact: true });
     await cello.click();
     await expect(cello).toHaveAttribute('aria-pressed', 'true');
-    await expect(editor.getByRole('status', { name: 'Samples', exact: true })).toHaveText('Samples: Ready', {
+    await instruments.click();
+    await expect(list).toHaveCount(0);
+    await expect(editor.getByRole('status', { name: 'Samples', exact: true })).toHaveText('Samples ready', {
         timeout: SAMPLE_READY_TIMEOUT_MS,
     });
 
@@ -106,7 +111,6 @@ async function prepareFixture(page: Page) {
         return { subjectId: subject.id, deviceId: device.id, clipId, referenceId };
     }, input);
 
-    await section.selectOption('Output');
     await expect(editor.getByRole('slider', { name: 'Master', exact: true })).toHaveAttribute('aria-valuenow', '0.8');
     return fixture;
 }

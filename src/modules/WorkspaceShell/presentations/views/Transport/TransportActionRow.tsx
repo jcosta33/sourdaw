@@ -50,7 +50,7 @@ export const TransportActionRow = ({
     const playheadDisplay = <PlayheadDisplay tempo={transport.tempo} timeDisplayMode={timeDisplayMode} />;
 
     return (
-        <div className="transport-bar__action-row daw-panel-surface rounded-lg">
+        <div className="transport-bar__action-row daw-panel-surface rounded-lg" data-tooltips-below>
             <Row className="transport-bar__action-left min-w-0">
                 {narrowRow ? (
                     <div className="transport-bar__playhead">

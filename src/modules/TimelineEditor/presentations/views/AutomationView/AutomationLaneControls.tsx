@@ -25,7 +25,7 @@ export const AutomationLaneControls = ({
     onClose,
 }: AutomationLaneControlsProps): ReactElement => (
     <Row gap={0.5} className="absolute top-1 right-2 z-10">
-        {selectedCount > 0 ? <span className="text-[8px] text-muted-foreground mr-1">{selectedCount} sel</span> : null}
+        {selectedCount > 0 ? <span className="text-[8px] text-foreground mr-1">{selectedCount} sel</span> : null}
         <Tooltip>
             <TooltipTrigger asChild>
                 <Button

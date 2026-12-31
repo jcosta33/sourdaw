@@ -3,6 +3,14 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
 import { TooltipProvider } from '#/components/ui/tooltip';
+import { ConfirmDialog } from '#/infra/dialogService/ConfirmDialog';
+import { createEventBus } from '#/infra/events/createEventBus';
+import {
+    type ConfirmPayload,
+    type NotifyPayload,
+    type PromptPayload,
+    setNotificationEventBus,
+} from '#/utils/Notification/notificationEventBus';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { type PreviewHandle } from '../../../hooks/usePreviewAudio';
@@ -248,6 +256,31 @@ describe('InstrumentsTab', () => {
         expect(screen.getByRole('button', { name: 'Add Blank MIDI Track' }).className).toContain(
             FORCED_EDGE_CLASS_NAME
         );
+    });
+
+    it('continues the Standard Grain rows with the quiet actions, with no gap between them', () => {
+        renderWithTooltip(
+            <InstrumentsTab
+                selectedTrackId={mockTrack.id}
+                searchQuery=""
+                selectedTrack={mockTrack}
+                favorites={new Set()}
+                onToggleFavorite={vi.fn()}
+                preview={mockPreview}
+                currentRoute={mockRoute}
+                pushRoute={vi.fn()}
+            />
+        );
+
+        const list = screen.getByRole('group', { name: 'Standard Grain' });
+        const save = screen.getByRole('button', { name: 'Save as Preset: "Track 1"' });
+        const addBlank = screen.getByRole('button', { name: 'Add Blank MIDI Track' });
+
+        expect(save.previousElementSibling).toBe(list);
+        expect(addBlank.previousElementSibling).toBe(save);
+        expect(list.parentElement?.className).toBe('flex flex-col');
+        expect(save).toHaveAccessibleDescription('Save "Track 1" as preset');
+        expect(addBlank).toHaveAccessibleDescription('Add a blank MIDI track with a default synthesizer');
     });
 
     it('returns keyboard focus to the My Presets row that opened the route', () => {
@@ -773,7 +806,10 @@ describe('InstrumentsTab', () => {
         expect(screen.getByText('Saved Synth')).toBeInTheDocument();
     });
 
-    it('refreshes the User Library after deleting a user preset without changing the search query', () => {
+    it('refreshes the User Library after deleting a user preset without changing the search query', async () => {
+        setNotificationEventBus(
+            createEventBus<{ 'ui.notify': NotifyPayload; 'ui.confirm': ConfirmPayload; 'ui.prompt': PromptPayload }>()
+        );
         const userPresets: FactoryPresetMock[] = [
             {
                 id: 'stored-preset',
@@ -796,23 +832,30 @@ describe('InstrumentsTab', () => {
         });
 
         renderWithTooltip(
-            <InstrumentsTab
-                selectedTrackId={mockTrack.id}
-                searchQuery=""
-                selectedTrack={mockTrack}
-                favorites={new Set()}
-                onToggleFavorite={vi.fn()}
-                preview={mockPreview}
-                currentRoute={{ id: 'instruments-user', title: 'My Presets' }}
-                pushRoute={vi.fn()}
-            />
+            <>
+                <InstrumentsTab
+                    selectedTrackId={mockTrack.id}
+                    searchQuery=""
+                    selectedTrack={mockTrack}
+                    favorites={new Set()}
+                    onToggleFavorite={vi.fn()}
+                    preview={mockPreview}
+                    currentRoute={{ id: 'instruments-user', title: 'My Presets' }}
+                    pushRoute={vi.fn()}
+                />
+                <ConfirmDialog />
+            </>
         );
         expect(screen.getByText('Stored Preset')).toBeInTheDocument();
 
         fireEvent.contextMenu(screen.getByText('Stored Preset'));
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+        const question = await screen.findByRole('dialog', { name: 'Delete "Stored Preset"?' });
+        expect(arrangementMocks.deleteUserPreset).not.toHaveBeenCalled();
+        fireEvent.click(within(question).getByRole('button', { name: 'Delete' }));
 
-        expect(arrangementMocks.deleteUserPreset).toHaveBeenCalledWith('stored-preset');
-        expect(screen.queryByText('Stored Preset')).not.toBeInTheDocument();
+        await waitFor(() => expect(screen.queryByText('Stored Preset')).not.toBeInTheDocument());
+        expect(arrangementMocks.deleteUserPreset).toHaveBeenCalledExactlyOnceWith('stored-preset');
         expect(screen.getByText('No presets in this category.')).toBeInTheDocument();
     });
 

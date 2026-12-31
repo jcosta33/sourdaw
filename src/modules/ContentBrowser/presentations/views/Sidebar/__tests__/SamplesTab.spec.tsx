@@ -1,8 +1,10 @@
 import { type ReactElement } from 'react';
 
 import { fireEvent, render, screen } from '@testing-library/react';
+import { Folder } from 'lucide-react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { DawBrowserRow } from '#/components/daw/DawBrowserRow';
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
 
@@ -118,6 +120,10 @@ const renderSamplesTab = ({ preview = createPreview(), samples = mockSamples }: 
 const clickPreviewButton = (sampleName: string) => {
     fireEvent.click(screen.getByRole('button', { name: `Preview ${sampleName}` }));
 };
+
+// No layout is computed here, so the classes that set a height stand for it.
+const heightClassNames = (element: Element | null): string[] =>
+    Array.from(element?.classList ?? []).filter((name) => /^(?:h|min-h|max-h)-/.test(name));
 
 const cachedBuffer: AudioBuffer = {
     copyFromChannel: vi.fn<(destination: Float32Array, channelNumber: number, bufferOffset?: number) => void>(),
@@ -247,6 +253,42 @@ describe('SamplesTab', () => {
 
         expect(addBrowserSample).not.toHaveBeenCalled();
         expect(onToggleFavorite).toHaveBeenCalledExactlyOnceWith('s1');
+    });
+
+    it('titles a named category with the shared group title', () => {
+        renderSamplesTab();
+
+        const group = screen.getByRole('group', { name: 'Drums' });
+
+        expect(group).toContainElement(screen.getByText('Kick'));
+        expect(screen.getByText('Drums')).toHaveClass('px-1', 'text-[11px]', 'text-[var(--color-browser-row-meta)]');
+    });
+
+    it('draws no title over samples in the default import category', () => {
+        renderSamplesTab({ samples: mockSamples.map((sample) => ({ ...sample, category: 'Imported' })) });
+
+        expect(screen.queryByRole('group')).toBeNull();
+        expect(screen.getByText('Kick')).toBeInTheDocument();
+    });
+
+    it('takes the browser row insets, hover fill and name tone', () => {
+        renderSamplesTab();
+
+        const row = screen.getByText('Kick').closest('[draggable="true"]');
+        const add = screen.getByRole('button', { name: 'Add Kick to timeline' });
+
+        expect(row).toHaveClass('rounded-[4px]', 'pl-3', 'pr-2.5', 'hover:bg-[var(--color-browser-row-hover)]');
+        expect(add).toHaveClass('text-text-name', 'group-hover:text-text-primary');
+    });
+
+    it('gives a sample line the height of a browser row', () => {
+        renderSamplesTab();
+        renderWithTooltip(<DawBrowserRow icon={Folder} label="Presets" onClick={vi.fn<() => void>()} />);
+
+        const sampleLine = screen.getByRole('button', { name: 'Add Kick to timeline' }).parentElement;
+        const browserRow = screen.getByRole('button', { name: 'Presets' });
+
+        expect(heightClassNames(sampleLine)).toEqual(heightClassNames(browserRow));
     });
 
     it('states the sample count and the drop hint beneath the rows', () => {

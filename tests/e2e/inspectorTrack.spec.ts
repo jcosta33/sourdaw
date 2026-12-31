@@ -15,7 +15,8 @@ test.describe('Inspector — Track Properties', () => {
     test('Inspector shows track properties with interactive controls for selected track', async ({ page }) => {
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
         await expect(inspector).toBeVisible();
-        await expect(inspector.getByText('Kind:')).toBeVisible();
+        await expect(inspector.getByRole('button', { name: 'Rename track: MIDI 1', exact: true })).toHaveText('MIDI 1');
+        await expect(inspector.getByText(/^midi$/i)).toHaveCount(0);
         await expect(inspector.getByText('Color')).toBeVisible();
         await expect(inspector.getByText('Volume', { exact: true })).toBeVisible();
         await expect(inspector.getByText('Devices')).toBeVisible();

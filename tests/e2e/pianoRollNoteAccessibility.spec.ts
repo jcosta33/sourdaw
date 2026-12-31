@@ -1,5 +1,6 @@
 import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { openPianoRollNoteNavigator } from './helpers/pianoRollToolbar';
 
 test('piano-roll notes can be selected and edited from the keyboard', async ({ page }) => {
     await setupWorkspace(page);
@@ -25,11 +26,11 @@ test('piano-roll notes can be selected and edited from the keyboard', async ({ p
     await page.mouse.click(drawOrigin.x + 80, drawOrigin.y + 58);
     await expect(page.getByLabel(/^2 notes in /)).toBeVisible();
 
-    const trigger = page.getByRole('button', { name: 'Note navigator' });
+    // The list opens from a row of Options and hands the focus back to the Options button.
+    const trigger = page.getByTestId('toolbar-options');
     const listbox = page.getByRole('listbox', { name: 'Piano roll notes' });
     await expect(listbox).toHaveCount(0);
-    await trigger.focus();
-    await page.keyboard.press('Enter');
+    await openPianoRollNoteNavigator(page);
     await expect(listbox).toBeFocused();
     const first = listbox.getByRole('option', { name: /starts at clip beat 1,/ });
     const second = listbox.getByRole('option', { name: /starts at clip beat 2,/ });
@@ -60,7 +61,7 @@ test('piano-roll notes can be selected and edited from the keyboard', async ({ p
     await expect(listbox).toHaveCount(0);
     await expect(trigger).toBeFocused();
 
-    await page.keyboard.press('Enter');
+    await openPianoRollNoteNavigator(page);
     await expect(listbox).toBeFocused();
     await page.keyboard.press('End');
     await page.keyboard.press('Enter');
@@ -70,7 +71,9 @@ test('piano-roll notes can be selected and edited from the keyboard', async ({ p
     await expect(page.getByLabel(/^1 note in /)).toBeVisible();
     await expect(trigger).toBeVisible();
 
+    // This opening is by mouse, so the list takes the focus from a click too.
     await trigger.click();
+    await page.getByRole('button', { name: 'Note navigator…', exact: true }).click();
     await expect(listbox).toBeFocused();
     await expect(first).toBeVisible();
     await expect(second).toHaveCount(0);

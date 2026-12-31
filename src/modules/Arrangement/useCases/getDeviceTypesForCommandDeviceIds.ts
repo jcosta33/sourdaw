@@ -31,24 +31,44 @@ function contractIdentityFromDeviceSnapshot(snapshot: object): string | undefine
     return pluginId ?? readNonEmptyStringProp(snapshot, 'type');
 }
 
+function readOwnValue(value: unknown, key: string): unknown {
+    if (typeof value !== 'object' || value === null) {
+        return undefined;
+    }
+    return Object.getOwnPropertyDescriptor(value, key)?.value;
+}
+
+function readList(value: unknown): readonly unknown[] {
+    return Array.isArray(value) ? value : [];
+}
+
+/** The device snapshots a command carries. A removed track's devices are not live until its restore runs. */
+function readCarriedDeviceSnapshots(argumentsValue: Readonly<Record<string, unknown>>): unknown[] {
+    const trackRestores = [argumentsValue, ...readList(argumentsValue.restores)];
+    const trackDevices = trackRestores.flatMap((restore) =>
+        readList(readOwnValue(readOwnValue(restore, 'trackSnapshot'), 'devices'))
+    );
+    return [argumentsValue.deviceSnapshot, ...trackDevices];
+}
+
 function resolveDeviceSnapshotTypes(
     argumentsValue: Readonly<Record<string, unknown>>,
     requestedIds: ReadonlySet<string>,
     resolved: Record<string, string>
 ): void {
-    const deviceSnapshot = argumentsValue.deviceSnapshot;
-    if (typeof deviceSnapshot !== 'object' || deviceSnapshot === null || Array.isArray(deviceSnapshot)) {
-        return;
+    for (const snapshot of readCarriedDeviceSnapshots(argumentsValue)) {
+        if (typeof snapshot !== 'object' || snapshot === null || Array.isArray(snapshot)) {
+            continue;
+        }
+        const snapshotId = readNonEmptyStringProp(snapshot, 'id');
+        if (snapshotId === undefined || !requestedIds.has(snapshotId) || resolved[snapshotId] !== undefined) {
+            continue;
+        }
+        const contractIdentity = contractIdentityFromDeviceSnapshot(snapshot);
+        if (contractIdentity !== undefined) {
+            resolved[snapshotId] = contractIdentity;
+        }
     }
-    const snapshotId = readNonEmptyStringProp(deviceSnapshot, 'id');
-    if (snapshotId === undefined || !requestedIds.has(snapshotId) || resolved[snapshotId] !== undefined) {
-        return;
-    }
-    const contractIdentity = contractIdentityFromDeviceSnapshot(deviceSnapshot);
-    if (contractIdentity === undefined) {
-        return;
-    }
-    resolved[snapshotId] = contractIdentity;
 }
 
 export function getDeviceTypesForCommandDeviceIds(input: {

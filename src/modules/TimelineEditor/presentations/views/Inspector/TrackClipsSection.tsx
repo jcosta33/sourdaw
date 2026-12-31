@@ -81,7 +81,7 @@ export const TrackClipsSection = ({ track, onSelectClip }: TrackClipsSectionProp
                                     <Button
                                         variant="default"
                                         size="xs"
-                                        className="h-5 flex-1 bg-[var(--color-accent-lavender)]/20 hover:bg-[var(--color-accent-lavender)]/25 text-[var(--color-accent-lavender)]"
+                                        className="h-5 flex-1 bg-[var(--color-accent-lavender)]/(--label-tint-share) hover:bg-[var(--color-accent-lavender)]/(--label-tint-hover-share) text-[var(--color-accent-lavender)]"
                                         onClick={(event) => {
                                             event.stopPropagation();
                                             acceptGhostClip(clip.id);
@@ -106,7 +106,7 @@ export const TrackClipsSection = ({ track, onSelectClip }: TrackClipsSectionProp
                     ))}
                 </div>
             ) : (
-                <div className="mx-1">
+                <div>
                     <DawEmptyState
                         compact
                         title="No clips on this track"

@@ -35,7 +35,18 @@ describe('Crust Routing view dither word length', () => {
 
         expect(screen.queryByRole('group', { name: 'Output bit depth' })).not.toBeInTheDocument();
         expect(screen.queryByRole('button', { name: '16-bit' })).not.toBeInTheDocument();
+        expect(screen.queryByText('Bit depth')).not.toBeInTheDocument();
         expect(screen.queryByText(/Fixed at/)).not.toBeInTheDocument();
+    });
+
+    it.each(['tpdf16', 'powr1'] as const)('prints a quiet Bit depth label beside the keys for %s', (dither) => {
+        renderDitherRows({ dither });
+
+        const label = screen.getByText('Bit depth');
+
+        expect(label).toBeVisible();
+        expect(label).toHaveClass('text-xs', 'text-text-tertiary', 'whitespace-nowrap');
+        expect(label.parentElement).toContainElement(screen.getByRole('group', { name: 'Output bit depth' }));
     });
 
     it('locks output bit depth to 16-bit for tpdf16 even when stored outputBitDepth is 24', () => {

@@ -70,9 +70,10 @@ async function importTrack(page: Page, index: number, name: string, buffer: Buff
 async function setFader(page: Page, slider: Locator, title: 'Track' | 'Master', value: '0 dB' | '-∞') {
     await slider.locator('[data-role="fader-cap"]').click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Enter Value', exact: true }).click();
-    const prompt = page.getByRole('dialog', { name: `Enter ${title} Gain`, exact: true });
-    await prompt.getByRole('textbox', { name: `Enter ${title} Gain`, exact: true }).fill(value);
-    await prompt.getByRole('button', { name: 'Set Gain', exact: true }).click();
+    const promptName = `Enter ${title.toLowerCase()} gain`;
+    const prompt = page.getByRole('dialog', { name: promptName, exact: true });
+    await prompt.getByRole('textbox', { name: promptName, exact: true }).fill(value);
+    await prompt.getByRole('button', { name: 'Set gain', exact: true }).click();
     await expect(prompt).toBeHidden();
     await expect(slider).toHaveAttribute('aria-valuenow', value === '-∞' ? '0' : '1');
 }
@@ -118,7 +119,7 @@ async function prepareMixer(page: Page): Promise<Locator> {
         '0 dB'
     );
     await page.getByRole('button', { name: 'Track options', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Select master track', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Select Master Track', exact: true }).click();
     const trim = page.getByTestId('inspector-track-gain');
     await trim.getByRole('spinbutton').dblclick();
     await trim.getByRole('textbox').fill('0');
@@ -162,8 +163,9 @@ async function prepareMixer(page: Page): Promise<Locator> {
     await send.focus();
     await page.keyboard.press('End');
     await expect.poll(async () => (await readFixture()).wetSend).toEqual({ level: 1, preFader: false });
-    await wet.getByRole('button', { name: 'Toggle send to Bus 1 pre-fader', exact: true }).click();
-    await expect(wet.getByRole('button', { name: 'Toggle send to Bus 1 post-fader', exact: true })).toHaveText('PRE');
+    await send.press('Shift+F10');
+    await page.getByRole('menuitemcheckbox', { name: 'Pre-fader' }).click();
+    await expect(wet.getByRole('group', { name: 'Bus 1, pre-fader', exact: true })).toBeVisible();
     await expect(dry.getByRole('slider', { name: 'Send to Bus 1', exact: true })).toHaveAttribute('aria-valuenow', '0');
 
     await expect.poll(readFixture).toEqual({

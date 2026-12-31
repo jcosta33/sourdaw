@@ -28,7 +28,7 @@ test.describe('ProofChamber tail knobs — keyboard response', () => {
         await inspector.getByText('Dutch Oven', { exact: false }).first().click();
         await expect(page.getByRole('slider', { name: 'Size' })).toBeVisible({ timeout: 15_000 });
         const tone = page
-            .getByRole('navigation', { name: 'Dutch Oven sections' })
+            .getByRole('navigation', { name: 'Dutch Oven settings' })
             .getByRole('button', { name: 'Tone' });
         await tone.click();
         await expect(tone).toHaveAttribute('aria-pressed', 'true');
@@ -63,7 +63,7 @@ test.describe('ProofChamber tail knobs — keyboard response', () => {
 
     test('Gravity knob responds to keyboard', async ({ page }) => {
         await page
-            .getByRole('navigation', { name: 'Dutch Oven sections' })
+            .getByRole('navigation', { name: 'Dutch Oven settings' })
             .getByRole('button', { name: 'Advanced' })
             .click();
         const gravity = page.getByRole('slider', { name: 'Gravity' }).first();

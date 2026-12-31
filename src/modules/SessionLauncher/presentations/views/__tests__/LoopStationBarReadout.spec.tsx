@@ -25,6 +25,8 @@ describe('LoopStationBarReadout', () => {
         });
     };
 
+    const readout = () => screen.getByText('Bar').closest('[aria-live="polite"]');
+
     beforeEach(() => {
         rafCallbacks = new Map();
         nextRafId = 1;
@@ -48,8 +50,9 @@ describe('LoopStationBarReadout', () => {
         playhead.current = 32;
         render(<LoopStationBarReadout syncToTransport isTicking numerator={4} discretePlayheadPosition={0} />);
 
-        const readout = screen.getByText('Bar 9.1');
-        expect(readout).toHaveAttribute('aria-live', 'polite');
+        expect(readout()).toHaveTextContent('Bar 9.1');
+        expect(readout()).toHaveAttribute('aria-live', 'polite');
+        expect(readout()).toHaveAttribute('aria-atomic', 'true');
         expect(rafSpy).toHaveBeenCalledTimes(1);
     });
 
@@ -57,8 +60,8 @@ describe('LoopStationBarReadout', () => {
         playhead.current = 0;
         render(<LoopStationBarReadout syncToTransport isTicking numerator={4} discretePlayheadPosition={0} />);
 
-        const readout = screen.getByText('Bar 1.1');
-        const setTextContent = vi.spyOn(readout, 'textContent', 'set');
+        const value = screen.getByText('1.1');
+        const setTextContent = vi.spyOn(value, 'textContent', 'set');
 
         playhead.current = 0.5;
         tick();
@@ -67,7 +70,7 @@ describe('LoopStationBarReadout', () => {
         playhead.current = 1.1;
         tick();
         expect(setTextContent).toHaveBeenCalledTimes(1);
-        expect(readout).toHaveTextContent('Bar 1.2');
+        expect(readout()).toHaveTextContent('Bar 1.2');
     });
 
     it('cancels rAF and snaps to discretePlayheadPosition when ticking stops', () => {
@@ -75,7 +78,7 @@ describe('LoopStationBarReadout', () => {
         const { rerender } = render(
             <LoopStationBarReadout syncToTransport isTicking numerator={4} discretePlayheadPosition={0} />
         );
-        expect(screen.getByText('Bar 2.3')).toBeInTheDocument();
+        expect(readout()).toHaveTextContent('Bar 2.3');
 
         const rafCallsBeforeStop = rafSpy.mock.calls.length;
         rerender(
@@ -83,20 +86,21 @@ describe('LoopStationBarReadout', () => {
         );
 
         expect(cancelSpy).toHaveBeenCalled();
-        expect(screen.getByText('Bar 2.2')).toBeInTheDocument();
+        expect(readout()).toHaveTextContent('Bar 2.2');
         expect(rafSpy).toHaveBeenCalledTimes(rafCallsBeforeStop);
 
         playhead.current = 32;
         tick();
-        expect(screen.getByText('Bar 2.2')).toBeInTheDocument();
+        expect(readout()).toHaveTextContent('Bar 2.2');
     });
 
-    it('renders Free and skips or cancels rAF when syncToTransport is false', () => {
+    it('renders Free under its Bar label and skips or cancels rAF when syncToTransport is false', () => {
         const { rerender } = render(
             <LoopStationBarReadout syncToTransport={false} isTicking numerator={4} discretePlayheadPosition={8} />
         );
 
         expect(screen.getByText('Free')).toBeInTheDocument();
+        expect(readout()).toHaveTextContent('Bar Free');
         expect(rafSpy).not.toHaveBeenCalled();
 
         rerender(<LoopStationBarReadout syncToTransport isTicking numerator={4} discretePlayheadPosition={0} />);
@@ -115,14 +119,14 @@ describe('LoopStationBarReadout', () => {
         const { rerender } = render(
             <LoopStationBarReadout syncToTransport isTicking numerator={4} discretePlayheadPosition={0} />
         );
-        expect(screen.getByText('Bar 2.3')).toBeInTheDocument();
+        expect(readout()).toHaveTextContent('Bar 2.3');
 
         rerender(<LoopStationBarReadout syncToTransport isTicking numerator={3} discretePlayheadPosition={0} />);
-        expect(screen.getByText('Bar 3.1')).toBeInTheDocument();
+        expect(readout()).toHaveTextContent('Bar 3.1');
 
         playhead.current = 9;
         tick();
-        expect(screen.getByText('Bar 4.1')).toBeInTheDocument();
+        expect(readout()).toHaveTextContent('Bar 4.1');
     });
 
     it('cancels the active rAF loop on unmount', () => {

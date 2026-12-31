@@ -72,7 +72,7 @@ const HeaderRowItems = ({ onChooseChord }: { onChooseChord?: () => void }): Reac
     <>
         <DropdownMenuSeparator />
         <DropdownMenuSub>
-            <DropdownMenuSubTrigger className={MENU_ITEM_CLASS}>Add adjustment layer</DropdownMenuSubTrigger>
+            <DropdownMenuSubTrigger className={MENU_ITEM_CLASS}>Add Adjustment Layer</DropdownMenuSubTrigger>
             <DropdownMenuSubContent loop>
                 {ADJUSTMENT_EFFECT_TYPES.map((effectType) => (
                     <DropdownMenuItem key={effectType} onClick={() => createAdjustmentLayerOfType(effectType)}>
@@ -82,11 +82,11 @@ const HeaderRowItems = ({ onChooseChord }: { onChooseChord?: () => void }): Reac
             </DropdownMenuSubContent>
         </DropdownMenuSub>
         <DropdownMenuItem onClick={() => addSectionAt(playheadPositionRef.current)} className={MENU_ITEM_CLASS}>
-            Add section
+            Add Section
         </DropdownMenuItem>
         {onChooseChord ? (
             <DropdownMenuItem onClick={onChooseChord} className={MENU_ITEM_CLASS}>
-                Add chord
+                Add Chord…
             </DropdownMenuItem>
         ) : null}
     </>

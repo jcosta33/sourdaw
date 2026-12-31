@@ -129,18 +129,18 @@ async function importArrangementControl(page: Page, trackId: string) {
 async function recordStoppedSlot(page: Page, row: number, inputFrames: number) {
     const region = page.getByRole('region', { name: 'Loop station' });
     await region
-        .getByRole('button', { name: `Create loop slot row ${row} on ${LOOP_TRACK_NAME}`, exact: true })
+        .getByRole('button', { name: `New slot, row ${row} on ${LOOP_TRACK_NAME}`, exact: true })
         .first()
         .click();
     await region
         .getByRole('button', { name: `Record or overdub slot ${row} on ${LOOP_TRACK_NAME}`, exact: true })
         .click();
-    await expect(region.getByText('Rec', { exact: true })).toBeVisible();
+    await expect(region.getByText('Recording', { exact: true })).toBeVisible();
     await waitForLoopStationInputFrames(page, inputFrames);
     await region.getByRole('button', { name: `Finish slot ${row} on ${LOOP_TRACK_NAME}`, exact: true }).click();
-    await expect(region.getByText('Play', { exact: true })).toBeVisible();
+    await expect(region.getByText('Playing', { exact: true })).toBeVisible();
     await region.getByRole('button', { name: `Stop slot ${row} on ${LOOP_TRACK_NAME}`, exact: true }).click();
-    await expect(region.getByText('Stop', { exact: true })).toHaveCount(row);
+    await expect(region.getByText('Stopped', { exact: true })).toHaveCount(row);
 }
 
 async function removeLocalProjectData(page: Page): Promise<void> {
@@ -294,8 +294,8 @@ test('saves, cold-reopens and replays two stopped stereo loops from the project 
         }
         await page.locator('#bottom-dock-tab-loopStation').click();
         const region = page.getByRole('region', { name: 'Loop station' });
-        await expect(region.getByText('Stop', { exact: true })).toHaveCount(2);
-        await expect(region.getByRole('button', { name: 'Arm loop station' })).toBeVisible();
+        await expect(region.getByText('Stopped', { exact: true })).toHaveCount(2);
+        await expect(region.getByRole('button', { name: 'Arm keys' })).toBeVisible();
         await observeFolderLoopMonitor(page);
         const replayed = [];
         for (const [index, slot] of before.slots.entries()) {
@@ -305,7 +305,7 @@ test('saves, cold-reopens and replays two stopped stereo loops from the project 
             await region
                 .getByRole('button', { name: `Play slot ${slot.row + 1} on ${LOOP_TRACK_NAME}`, exact: true })
                 .click();
-            await expect(region.getByText('Play', { exact: true })).toHaveCount(1);
+            await expect(region.getByText('Playing', { exact: true })).toHaveCount(1);
             const replay = await readFolderLoopReplay(page, index, slot.bufferId);
             replayed.push({ slotId: slot.id, bufferId: slot.bufferId, ...replay });
             expect(replay).toMatchObject({
@@ -327,7 +327,7 @@ test('saves, cold-reopens and replays two stopped stereo loops from the project 
             await region
                 .getByRole('button', { name: `Stop slot ${slot.row + 1} on ${LOOP_TRACK_NAME}`, exact: true })
                 .click();
-            await expect(region.getByText('Stop', { exact: true })).toHaveCount(2);
+            await expect(region.getByText('Stopped', { exact: true })).toHaveCount(2);
         }
         expect(await countFolderLoopStarts(page)).toBe(2);
         await testInfo.attach('stopped-loop-monitor-replay', {
@@ -338,8 +338,10 @@ test('saves, cold-reopens and replays two stopped stereo loops from the project 
             .map(({ id, bufferId }) => ({ id, bufferId }))
             .sort((a, b) => a.id.localeCompare(b.id));
         const undo = page.getByTestId('transport-undo');
-        const clear = region.getByRole('button', { name: `Clear slot 1 on ${LOOP_TRACK_NAME}`, exact: true });
-        await clear.click();
+        await region
+            .getByRole('button', { name: `More actions for slot 1 on ${LOOP_TRACK_NAME}`, exact: true })
+            .click();
+        await page.getByRole('button', { name: `Clear loop, slot 1 on ${LOOP_TRACK_NAME}`, exact: true }).click();
         await expect(
             region.getByRole('button', { name: `Play slot 1 on ${LOOP_TRACK_NAME}`, exact: true })
         ).toBeDisabled();
@@ -353,7 +355,7 @@ test('saves, cold-reopens and replays two stopped stereo loops from the project 
         await expect.poll(() => readDocumentLoops(page, trackId)).toEqual(expectedBindings);
 
         await region
-            .getByRole('button', { name: `Create loop slot row 3 on ${LOOP_TRACK_NAME}`, exact: true })
+            .getByRole('button', { name: `New slot, row 3 on ${LOOP_TRACK_NAME}`, exact: true })
             .first()
             .click();
         await expect(
@@ -371,7 +373,7 @@ test('saves, cold-reopens and replays two stopped stereo loops from the project 
         await page.getByRole('menuitem', { name: 'Delete Track', exact: true }).click();
         await page
             .getByRole('dialog', { name: /Delete/i })
-            .getByRole('button', { name: 'Delete', exact: true })
+            .getByRole('button', { name: 'Delete track', exact: true })
             .click();
         await expect(arrangementTrack).toHaveCount(0);
         await expect.poll(() => readDocumentLoops(page, trackId)).toEqual([]);

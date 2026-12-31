@@ -50,7 +50,10 @@ export const MixerPopupOption = ({
     ...props
 }: MixerPopupOptionProps): ReactElement => (
     <DawMenuButton
-        className={cn(active && 'text-[var(--color-accent-cyan)]', className)}
+        className={cn(
+            active && 'text-[var(--color-accent-cyan)] focus-visible:text-[var(--color-accent-cyan)]',
+            className
+        )}
         tone={tone}
         shortcut={shortcut}
         leadingContent={leadingContent}

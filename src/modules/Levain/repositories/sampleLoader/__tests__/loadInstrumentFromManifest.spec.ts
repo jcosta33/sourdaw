@@ -680,6 +680,24 @@ describe('loadInstrumentFromManifest', () => {
         }
     });
 
+    it('reports the recordings of the bank it loads', async () => {
+        const onBankSummary = vi.fn();
+
+        await loadInstrumentFromManifest({
+            manifestUrl: '/m.json',
+            buildZoneTables,
+            basePath: '/base',
+            expectedInstrumentId: 'violin-1',
+            nodePort: makePort(),
+            onBankSummary,
+        });
+
+        expect(onBankSummary).toHaveBeenCalledExactlyOnceWith({
+            instrumentId: 'violin-1',
+            recordings: [{ articulationId: 0, rootNote: 60, loKey: 0, hiKey: 127, loVel: 0, hiVel: 127, take: 0 }],
+        });
+    });
+
     it('builds the zone map for a normal (un-aborted) load', async () => {
         const port = makePort();
 

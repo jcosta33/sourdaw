@@ -83,7 +83,7 @@ describe('loop station undo entries', () => {
         loopStationStoreMock.value = emptyLoopState();
         toggleArm();
         expect(pushUndoEntryMock).toHaveBeenCalledTimes(1);
-        expect(pushUndoEntryMock.mock.calls[0]![0]).toBe('Arm loop station');
+        expect(pushUndoEntryMock.mock.calls[0]![0]).toBe('Arm keys');
     });
 
     it('toggleSync pushes undo with a direction-specific label', () => {
@@ -158,7 +158,7 @@ describe('loop station undo entries', () => {
     it('toggleArm uses a disarm label, and its undo/redo callbacks restore each direction', () => {
         loopStationStoreMock.value = { ...emptyLoopState(), armed: true };
         toggleArm();
-        expect(pushUndoEntryMock.mock.calls[0]![0]).toBe('Disarm loop station');
+        expect(pushUndoEntryMock.mock.calls[0]![0]).toBe('Disarm keys');
 
         const [, undoFn, redoFn] = pushUndoEntryMock.mock.calls[0]!;
 

@@ -1,13 +1,14 @@
 'use client';
 
-import { type ComponentProps, type PointerEvent, useRef, useState } from 'react';
+import { type ComponentProps, type PointerEvent, type RefObject, useRef, useState } from 'react';
 
 import { Slider as SliderPrimitive } from 'radix-ui';
 
+import { isMacPlatform } from '#/utils/platformCapabilities';
 import { cn } from '#/utils/Styles/cn';
 
 import { useSliderGesture } from './slider-gesture';
-import { SliderValueEntry } from './slider-value-entry';
+import { type SliderEntryHandle, SliderValueEntry } from './slider-value-entry';
 
 type SliderLookProps =
     | { look?: 'cap'; off?: never }
@@ -16,6 +17,13 @@ type SliderLookProps =
           look: 'bar';
           /** Quiets the fill of a level that doesn't apply now, which can still be read and set. */
           off?: boolean;
+          orientation?: 'horizontal';
+          inverted?: never;
+      }
+    | {
+          /** A level set by a cap lying across a groove, which shows no fill. */
+          look: 'fader';
+          off?: never;
           orientation?: 'horizontal';
           inverted?: never;
       };
@@ -29,7 +37,12 @@ const CAP_ROOT_CLASS_NAME =
 const BAR_ROOT_CLASS_NAME =
     'h-[26px] cursor-pointer data-[disabled]:cursor-default outline-ring has-[[data-slot=slider-thumb]:focus-visible]:outline-1 has-[[data-slot=slider-thumb]:focus-visible]:-outline-offset-1';
 
+// The minimum width keeps the row wider than the cap: in a narrower one the travel, and so the values, would invert.
+const FADER_ROOT_CLASS_NAME =
+    'h-7 min-w-14 cursor-pointer data-[disabled]:cursor-default outline-ring has-[[data-slot=slider-thumb]:focus-visible]:outline-1 has-[[data-slot=slider-thumb]:focus-visible]:outline-offset-2';
+
 const CAP_TRACK_CLASS_NAME = cn(
+    'bg-slider-slot',
     'data-[orientation=horizontal]:h-[3px] data-[orientation=horizontal]:w-full data-[orientation=vertical]:h-full data-[orientation=vertical]:w-[3px]',
     // The 16px thumb box holds the 12px cap 2px in from each end, so the track ends there too.
     'data-[orientation=horizontal]:mx-0.5 data-[orientation=vertical]:my-0.5',
@@ -42,15 +55,40 @@ const CAP_TRACK_CLASS_NAME = cn(
 
 // Forced colours drop the slot's own colour, so there alone a 1px line marks the empty part.
 const BAR_TRACK_CLASS_NAME =
-    'h-[3px] w-full forced-colors:before:absolute forced-colors:before:inset-x-0 forced-colors:before:top-px forced-colors:before:h-px forced-colors:before:bg-[CanvasText]';
+    'h-[3px] w-full bg-slider-slot forced-colors:before:absolute forced-colors:before:inset-x-0 forced-colors:before:top-px forced-colors:before:h-px forced-colors:before:bg-[CanvasText]';
 
-// A bar draws no cap: its thumb is the unseen target at the fill's end, 24px high.
-const LOOK_CLASS_NAMES: Record<SliderLook, { root: string; track: string; thumb: string }> = {
-    cap: { root: CAP_ROOT_CLASS_NAME, track: CAP_TRACK_CLASS_NAME, thumb: 'size-4' },
-    bar: { root: BAR_ROOT_CLASS_NAME, track: BAR_TRACK_CLASS_NAME, thumb: 'h-6 w-4 data-[disabled]:cursor-default' },
+const FADER_TRACK_CLASS_NAME =
+    'daw-fader-slot h-1 w-full rounded-micro forced-colors:data-[disabled]:border-[GrayText]';
+
+type SliderLookStyle = {
+    root: string;
+    track: string;
+    thumb: string;
+    /** The thumb's width where the whole row is the control; absent where only the drawn parts are. */
+    rowThumbWidth?: number;
+    /** Set where the cap must stay under the pointer that holds it, from one end of the travel to the other. */
+    thumbAlignment?: 'edge';
 };
 
-const FILL_CLASS_NAME = 'bg-control-fill-patina forced-colors:bg-[Highlight]';
+// A bar draws no cap: its thumb is the unseen target at the fill's end, 24px high.
+const LOOKS: Record<SliderLook, SliderLookStyle> = {
+    cap: { root: CAP_ROOT_CLASS_NAME, track: CAP_TRACK_CLASS_NAME, thumb: 'size-4' },
+    bar: {
+        root: BAR_ROOT_CLASS_NAME,
+        track: BAR_TRACK_CLASS_NAME,
+        thumb: 'h-6 w-4 data-[disabled]:cursor-default',
+        rowThumbWidth: 16,
+    },
+    fader: {
+        root: FADER_ROOT_CLASS_NAME,
+        track: FADER_TRACK_CLASS_NAME,
+        thumb: 'h-[22px] w-7 data-[disabled]:cursor-default',
+        rowThumbWidth: 28,
+        thumbAlignment: 'edge',
+    },
+};
+
+const FILL_CLASS_NAME = 'bg-(--part-color,var(--color-control-fill-patina)) forced-colors:bg-[Highlight]';
 
 // A bar quiets by the state the primitive marks on it, which a disabled fieldset sets as well as the prop.
 const BAR_DISABLED_FILL_CLASS_NAME = 'data-[disabled]:bg-choice-idle forced-colors:data-[disabled]:bg-[GrayText]';
@@ -65,23 +103,134 @@ function fillClassName({ look, off }: { look: SliderLook; off?: boolean }): stri
     return cn(FILL_CLASS_NAME, BAR_DISABLED_FILL_CLASS_NAME);
 }
 
-/** A disabled bar takes no typed value and no reset. The thumb and the root both carry the state. */
-function refusesEdits(look: SliderLook, element: Element | null): boolean {
-    return look === 'bar' && element?.hasAttribute('data-disabled') === true;
+function answersAcrossRow(look: SliderLook): boolean {
+    return LOOKS[look].rowThumbWidth !== undefined;
 }
 
 /**
- * Whether a press resets a bar: a Cmd or Ctrl press anywhere across it, taken before it can set the level under
- * the pointer. One inside the typed-value box belongs to the text there.
+ * A disabled slider that answers across its row takes no typed value and no reset. The thumb and the root both
+ * carry the state.
  */
-function takesBarResetPress(event: PointerEvent<HTMLElement>): boolean {
+function refusesEdits(look: SliderLook, element: Element | null): boolean {
+    return answersAcrossRow(look) && element?.hasAttribute('data-disabled') === true;
+}
+
+/**
+ * Whether a press resets the slider: a Cmd or Ctrl press anywhere across its row, taken before it can set the
+ * level under the pointer. One inside the typed-value box belongs to the text there.
+ */
+function takesRowResetPress(look: SliderLook, event: PointerEvent<HTMLElement>): boolean {
     const modified = event.metaKey || event.ctrlKey;
-    if (!modified || event.target instanceof HTMLInputElement) {
+    if (!answersAcrossRow(look) || !modified || event.target instanceof HTMLInputElement) {
         return false;
     }
     event.preventDefault();
     event.stopPropagation();
-    return !refusesEdits('bar', event.currentTarget);
+    // A secondary button, and Ctrl on a Mac, ask for a menu: the level stays where it is.
+    if (event.button > 0 || (event.ctrlKey && isMacPlatform())) {
+        return false;
+    }
+    return !refusesEdits(look, event.currentTarget);
+}
+
+/** Whether a Cmd or Ctrl press landed on a thumb, which resets every look. */
+function pressesThumbToReset(event: PointerEvent<HTMLElement>): boolean {
+    const modified = event.metaKey || event.ctrlKey;
+    const { target } = event;
+    return modified && target instanceof Element && target.closest('[data-slot="slider-thumb"]') !== null;
+}
+
+/** A Cmd or Ctrl press on the thumb resets, and reaches neither the drag nor the rest of the slider. */
+function resetOnThumbPress(event: PointerEvent<HTMLElement>, reset: () => void): void {
+    if (event.metaKey || event.ctrlKey) {
+        event.preventDefault();
+        event.stopPropagation();
+        reset();
+    }
+}
+
+/**
+ * Ends typing for a press outside the typed-value box, and says whether that is all the press does. A reset drops
+ * the text and goes on to reset; any other primary press takes the typed value and stops there.
+ */
+function spendsPressOnTyping(
+    entry: SliderEntryHandle | null,
+    event: PointerEvent<HTMLElement>,
+    { resets }: { resets: boolean }
+): boolean {
+    if (entry === null || event.target instanceof HTMLInputElement) {
+        return false;
+    }
+    if (resets) {
+        entry.end({ accept: false });
+        return false;
+    }
+    if (event.button !== 0) {
+        return false;
+    }
+    entry.end({ accept: true });
+    event.preventDefault();
+    event.stopPropagation();
+    return true;
+}
+
+type PressCaptureProps = Pick<
+    ComponentProps<typeof SliderPrimitive.Root>,
+    'onPointerDownCapture' | 'onPointerMoveCapture' | 'onPointerUpCapture'
+>;
+
+/** Takes each press before the slider does: a reset of a whole row, or a press that only ends typing. */
+function useSliderPress({
+    look,
+    entryRef,
+    canReset,
+    reset,
+    handlers,
+}: {
+    look: SliderLook;
+    entryRef?: RefObject<SliderEntryHandle | null>;
+    canReset: boolean;
+    reset: () => void;
+    handlers: PressCaptureProps;
+}) {
+    // The one box open on this slider, on whichever thumb.
+    const ownEntryRef = useRef<SliderEntryHandle>(null);
+    const openEntryRef = entryRef ?? ownEntryRef;
+    // A touch stays with the element it began on, so a spent press is kept from the slider until it lifts.
+    const spentPointerRef = useRef<number | null>(null);
+
+    const captureProps: PressCaptureProps = {
+        onPointerDownCapture: (event) => {
+            handlers.onPointerDownCapture?.(event);
+            const takesRowReset = takesRowResetPress(look, event);
+            // Where the whole row answers, a press on its thumb is the row's to judge: a menu press resets nothing.
+            const resetsThumb = !answersAcrossRow(look) && pressesThumbToReset(event);
+            const resets = canReset && (takesRowReset || resetsThumb);
+            const spent = spendsPressOnTyping(openEntryRef.current, event, { resets });
+            spentPointerRef.current = spent ? event.pointerId : null;
+            if (takesRowReset) {
+                reset();
+            }
+        },
+        onPointerMoveCapture: (event) => {
+            handlers.onPointerMoveCapture?.(event);
+            // A release outside the slider goes unheard: a move with no button held shows the press is over.
+            if (event.buttons === 0) {
+                spentPointerRef.current = null;
+            }
+            if (spentPointerRef.current === event.pointerId) {
+                event.stopPropagation();
+            }
+        },
+        onPointerUpCapture: (event) => {
+            handlers.onPointerUpCapture?.(event);
+            if (spentPointerRef.current === event.pointerId) {
+                spentPointerRef.current = null;
+                event.stopPropagation();
+            }
+        },
+    };
+    return { entryRef: openEntryRef, captureProps };
 }
 
 type SliderValues = { value?: number[]; defaultValue?: number[]; min: number; max: number };
@@ -97,11 +246,32 @@ function computeValues({ value, defaultValue, min, max }: SliderValues): number[
     return [Math.round((min + max) / 2)];
 }
 
-/** How the typed-value box shows a value and reads it back; `read` returns null for text that writes nothing. */
-type SliderTypedText = {
-    print: (value: number) => string;
-    read: (text: string, openedText: string) => number | null;
-};
+type ReadTypedText = (text: string, openedText: string) => number | null;
+
+/** How the typed-value box shows a value and takes it back. */
+type SliderTypedText = { print: (value: number) => string } & (
+    | {
+          /** The slider value the text stands for, or null for text that writes nothing. */
+          read: ReadTypedText;
+          write?: never;
+      }
+    | {
+          /** For a value the slider's travel can't carry: the caller writes it, and the slider reports nothing. */
+          write: (text: string, openedText: string) => void;
+          read?: never;
+      }
+);
+
+/** The box's text, taken either way. A slider that refuses edits hands nothing to `write`. */
+function readTyped(typedText: SliderTypedText, refused: boolean, text: string, openedText: string): number | null {
+    if (typedText.write === undefined) {
+        return typedText.read(text, openedText);
+    }
+    if (!refused) {
+        typedText.write(text, openedText);
+    }
+    return null;
+}
 
 const PLAIN_NUMBER_TEXT: SliderTypedText = {
     print: String,
@@ -110,7 +280,7 @@ const PLAIN_NUMBER_TEXT: SliderTypedText = {
         if (text.trim() === '') {
             return null;
         }
-        const num = Number(text);
+        const num = Number(text.replaceAll('−', '-'));
         return isNaN(num) ? null : num;
     },
 };
@@ -134,10 +304,12 @@ function Slider({
     step = 1,
     'aria-label': ariaLabel,
     'aria-labelledby': ariaLabelledBy,
+    'aria-describedby': ariaDescribedBy,
     'aria-valuetext': ariaValueText,
     look = 'cap',
     off,
     typedText = PLAIN_NUMBER_TEXT,
+    entryRef,
     ...props
 }: ComponentProps<typeof SliderPrimitive.Root> & {
     trackClassName?: string;
@@ -145,6 +317,8 @@ function Slider({
     thumbClassName?: string;
     /** For a slider whose value is not the figure a person would type. */
     typedText?: SliderTypedText;
+    /** For a caller that takes a press before the slider sees it, and so ends typing itself. */
+    entryRef?: RefObject<SliderEntryHandle | null>;
 } & SliderLookProps) {
     const canEdit = onValueChange !== undefined;
     const _values = computeValues({ value, defaultValue, min, max });
@@ -162,6 +336,13 @@ function Slider({
             gesture.commitValue(Array.isArray(defaultValue) ? defaultValue : [defaultValue]);
         }
     };
+    const press = useSliderPress({
+        look,
+        entryRef,
+        canReset: canEdit && defaultValue !== undefined,
+        reset: resetToDefault,
+        handlers: props,
+    });
 
     return (
         <SliderPrimitive.Root
@@ -171,20 +352,16 @@ function Slider({
             min={min}
             max={max}
             step={step}
+            thumbAlignment={LOOKS[look].thumbAlignment}
             className={cn(
                 'relative flex min-w-0 w-full touch-none items-center select-none data-[orientation=vertical]:h-full data-[orientation=vertical]:min-h-44 data-[orientation=vertical]:w-auto data-[orientation=vertical]:flex-col',
-                // The slot is 3px; the strip that answers a click is 6px across a cap slider, the whole row of a bar.
-                LOOK_CLASS_NAMES[look].root,
+                // A click is answered 6px across a cap slider, and over the whole row of a bar or a fader.
+                LOOKS[look].root,
                 className
             )}
             {...props}
             {...gesture.rootProps}
-            onPointerDownCapture={(event) => {
-                props.onPointerDownCapture?.(event);
-                if (look === 'bar' && takesBarResetPress(event)) {
-                    resetToDefault();
-                }
-            }}
+            {...press.captureProps}
         >
             <SliderRail look={look} off={off} trackClassName={trackClassName} rangeClassName={rangeClassName} />
             {Array.from({ length: _values.length }, (_, thumbIndex) => (
@@ -203,8 +380,10 @@ function Slider({
                     vertical={props.orientation === 'vertical'}
                     ariaLabel={ariaLabel}
                     ariaLabelledBy={ariaLabelledBy}
+                    ariaDescribedBy={ariaDescribedBy}
                     typedText={typedText}
                     ariaValueText={ariaValueText}
+                    entryRef={press.entryRef}
                 />
             ))}
         </SliderPrimitive.Root>
@@ -225,16 +404,18 @@ function SliderRail({
     return (
         <SliderPrimitive.Track
             data-slot="slider-track"
-            className={cn('relative grow overflow-hidden bg-slider-slot', LOOK_CLASS_NAMES[look].track, trackClassName)}
+            className={cn('relative grow overflow-hidden', LOOKS[look].track, trackClassName)}
         >
-            <SliderPrimitive.Range
-                data-slot="slider-range"
-                className={cn(
-                    'absolute data-[orientation=horizontal]:h-full data-[orientation=vertical]:w-full',
-                    fillClassName({ look, off }),
-                    rangeClassName
-                )}
-            />
+            {look === 'fader' ? null : (
+                <SliderPrimitive.Range
+                    data-slot="slider-range"
+                    className={cn(
+                        'absolute data-[orientation=horizontal]:h-full data-[orientation=vertical]:w-full',
+                        fillClassName({ look, off }),
+                        rangeClassName
+                    )}
+                />
+            )}
         </SliderPrimitive.Track>
     );
 }
@@ -255,8 +436,10 @@ type SliderThumbNodeProps = {
     vertical: boolean;
     ariaLabel?: string;
     ariaLabelledBy?: string;
+    ariaDescribedBy?: string;
     typedText: SliderTypedText;
     ariaValueText?: string;
+    entryRef: RefObject<SliderEntryHandle | null>;
 };
 
 function SliderThumbNode({
@@ -273,16 +456,20 @@ function SliderThumbNode({
     vertical,
     ariaLabel,
     ariaLabelledBy,
+    ariaDescribedBy,
     typedText,
     ariaValueText,
+    entryRef,
 }: SliderThumbNodeProps) {
     const thumbRef = useRef<HTMLSpanElement>(null);
     // An uncontrolled slider's `values` stay at their default, so the thumb is asked when typing opens.
     const [opening, setOpening] = useState<{ value: number; text: string } | null>(null);
 
+    // The box can outlive the state it was opened in, so the thumb is asked again.
+    const refusesTyped = (): boolean => !canEdit || thumbRef.current?.hasAttribute('data-disabled') === true;
+
     const acceptTyped = (typed: number): void => {
-        // The box can outlive the state it was opened in, so the thumb is asked again.
-        if (!canEdit || refusesEdits(look, thumbRef.current)) {
+        if (refusesTyped()) {
             return;
         }
         const newVals = [...values];
@@ -290,8 +477,8 @@ function SliderThumbNode({
         commitValue(newVals);
     };
 
-    // A key that ends typing removes the box, so focus goes back to the value it was typing.
-    const endTypingByKey = (): void => {
+    // Ending typing in place removes the box, so focus goes back to the value it was typing.
+    const handBackFocus = (): void => {
         setOpening(null);
         thumbRef.current?.focus();
     };
@@ -302,21 +489,17 @@ function SliderThumbNode({
             data-slot="slider-thumb"
             aria-label={ariaLabel}
             aria-labelledby={ariaLabelledBy}
+            aria-describedby={ariaDescribedBy}
             aria-valuetext={ariaValueText}
             className={cn(
                 'group/thumb relative flex shrink-0 items-center justify-center cursor-pointer outline-none disabled:pointer-events-none disabled:opacity-50',
-                LOOK_CLASS_NAMES[look].thumb,
+                LOOKS[look].thumb,
                 thumbClassName
             )}
-            onPointerDown={(event) => {
-                if (event.metaKey || event.ctrlKey) {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    onReset();
-                }
-            }}
+            onPointerDown={(event) => resetOnThumbPress(event, onReset)}
             onDoubleClick={(event) => {
-                if (refusesEdits(look, event.currentTarget)) {
+                // A modified double click has already reset on its presses.
+                if (event.metaKey || event.ctrlKey || refusesEdits(look, event.currentTarget)) {
                     return;
                 }
                 const live = Number(event.currentTarget.getAttribute('aria-valuenow'));
@@ -324,14 +507,23 @@ function SliderThumbNode({
             }}
         >
             {look === 'cap' ? <SliderCap vertical={vertical} /> : null}
+            {look === 'fader' ? <LyingFaderCap /> : null}
             {opening === null ? null : (
                 <SliderValueEntry
+                    handleRef={entryRef}
+                    aria-label={ariaLabel}
+                    aria-labelledby={ariaLabelledBy}
                     opening={opening}
-                    place={{ bar: look === 'bar', value: controlledValue ?? opening.value, min, max }}
-                    read={typedText.read}
+                    place={{
+                        rowThumbWidth: LOOKS[look].rowThumbWidth,
+                        value: controlledValue ?? opening.value,
+                        min,
+                        max,
+                    }}
+                    read={(text, openedText) => readTyped(typedText, refusesTyped(), text, openedText)}
                     onAccept={acceptTyped}
                     onClose={() => setOpening(null)}
-                    onEndByKey={endTypingByKey}
+                    onHandBack={handBackFocus}
                 />
             )}
         </SliderPrimitive.Thumb>
@@ -358,4 +550,22 @@ function SliderCap({ vertical }: { vertical: boolean }) {
     );
 }
 
-export { Slider };
+function LyingFaderCap() {
+    return (
+        <span
+            aria-hidden="true"
+            className={cn(
+                'daw-fader-cap-lying pointer-events-none relative block size-full rounded-micro',
+                // The thumb carries the state, which a disabled fieldset sets as well as the prop.
+                'group-data-[disabled]/thumb:[--fader-line:var(--color-fader-mark)]',
+                // A veil of the panel's ground fades the cap without letting the groove show through it.
+                'group-data-[disabled]/thumb:[--fader-veil:color-mix(in_srgb,var(--color-bg-panel)_50%,transparent)]',
+                // Forced colours drop the gradients, so the line is drawn again as a fill, inside the border.
+                'forced-colors:bg-[Canvas] forced-colors:after:absolute forced-colors:after:inset-y-0 forced-colors:after:left-[12.5px] forced-colors:after:w-px forced-colors:after:bg-[CanvasText]',
+                'forced-colors:group-data-[disabled]/thumb:border-[GrayText] forced-colors:group-data-[disabled]/thumb:after:bg-[GrayText]'
+            )}
+        />
+    );
+}
+
+export { Slider, type SliderEntryHandle };

@@ -68,10 +68,16 @@ const DEVICE_EDITORS = {
         deviceColor: 'var(--color-device-toaster)',
         render: (id: string) => <ToasterPanel deviceId={id} />,
     },
-    levain: { label: 'Levain', accent: DEVICE_ACCENTS.amber, render: (id: string) => <LevainPanel deviceId={id} /> },
+    levain: {
+        label: 'Levain',
+        accent: DEVICE_ACCENTS.amber,
+        deviceColor: 'var(--color-device-levain)',
+        render: (id: string) => <LevainPanel deviceId={id} />,
+    },
     proofChamber: {
         label: 'Dutch Oven',
         accent: DEVICE_ACCENTS.cyan,
+        deviceColor: 'var(--color-device-dutch-oven)',
         render: (id: string) => <ProofChamberPanel deviceId={id} />,
     },
     gluten: {
@@ -104,7 +110,12 @@ const DEVICE_EDITORS = {
         deviceColor: 'var(--color-device-crust)',
         render: (id: string) => <CrustPanel deviceId={id} />,
     },
-    sampler: { label: 'Sampler', accent: DEVICE_ACCENTS.peach, render: (id: string) => <CrumbsPanel deviceId={id} /> },
+    sampler: {
+        label: 'Crumbs',
+        accent: DEVICE_ACCENTS.peach,
+        deviceColor: 'var(--color-device-crumbs)',
+        render: (id: string) => <CrumbsPanel deviceId={id} />,
+    },
     grandBoule: {
         label: 'Grand Boule',
         accent: DEVICE_ACCENTS.amber,

@@ -1,6 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { isModalSurfaceOpen } from '#/utils/UI/modalSurfaces';
+
 import { ProjectLoadFailureOverlay } from '../ProjectLoadFailureOverlay';
 
 const MESSAGE = 'Your previous session was closed to open this project, and the project failed to open.';
@@ -53,5 +55,14 @@ describe('ProjectLoadFailureOverlay', () => {
 
         fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true });
         expect(reload).toHaveFocus();
+    });
+
+    it('counts as an open modal surface for as long as it is on screen', () => {
+        const { unmount } = renderOverlay();
+        expect(isModalSurfaceOpen()).toBe(true);
+
+        unmount();
+
+        expect(isModalSurfaceOpen()).toBe(false);
     });
 });

@@ -9,6 +9,7 @@ import {
     gainEnvelopeStore,
     trackStore,
 } from '#/modules/Arrangement/stores';
+import { getClipEndLimit } from '#/modules/Arrangement/useCases';
 import { getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
 import {
     defaultTransportState,
@@ -34,14 +35,20 @@ type WaveformSource = {
     envelope: ClipGainEnvelope | undefined;
     buffer: AudioBuffer | null;
     clock: TempoSourceClock;
+    /** The farthest end the clip may be given, or null when only the editor's own range limits it. */
+    endLimit: number | null;
     formatPosition: (beat: number) => string;
 };
 
 // The buffer cache announces nothing, so there is nothing to subscribe to: each render reads the snapshot.
 const subscribeToNothing = (): (() => void) => () => undefined;
 
-const useCachedBuffer = (bufferId: string): AudioBuffer | null =>
+export const useCachedBuffer = (bufferId: string): AudioBuffer | null =>
     useSyncExternalStore(subscribeToNothing, () => getCachedAudioBuffer({ bufferId }));
+
+// The limit comes from that cache and the tempo map, neither of which the clip's id stands for.
+const useClipEndLimit = (clipId: string): number | null =>
+    useSyncExternalStore(subscribeToNothing, () => getClipEndLimit(clipId));
 
 export const useWaveformSource = ({ clipId, bufferId }: UseWaveformSourceOptions): WaveformSource => {
     const trackState = useStore(trackStore, defaultTrackState);
@@ -59,6 +66,7 @@ export const useWaveformSource = ({ clipId, bufferId }: UseWaveformSourceOptions
         envelope: envelopes[clipId],
         buffer: useCachedBuffer(bufferId),
         clock: { tempo, changes },
+        endLimit: useClipEndLimit(clipId),
         formatPosition: (beat) => formatBarBeatTick({ ...meter, beat }),
     };
 };

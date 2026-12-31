@@ -91,7 +91,7 @@ export class ErrorBoundary extends Component<Props, State> {
                 className="overflow-auto p-3 text-center"
                 style={{ height: FALLBACK_HEIGHT.inline, backgroundColor: 'var(--color-background)' }}
             >
-                <h1 className="text-sm text-text-primary">{TITLE}</h1>
+                <h1 className="text-sm text-text-name">{TITLE}</h1>
                 <p className="max-w-md text-xs text-text-secondary select-text wrap-anywhere">{message}</p>
                 <Button type="button" onClick={this.tryAgain}>
                     Try Again

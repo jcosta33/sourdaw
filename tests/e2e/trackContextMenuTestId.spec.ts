@@ -61,7 +61,7 @@ test.describe('Track context menu — text-targeted', () => {
         await trackRow.click({ button: 'right' });
         await page.waitForTimeout(300);
 
-        const renameItem = page.getByRole('menuitem', { name: /^Rename$/i });
+        const renameItem = page.getByRole('menuitem', { name: /^Rename…$/i });
         await expect(renameItem).toBeVisible({ timeout: 5000 });
     });
 

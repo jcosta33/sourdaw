@@ -119,6 +119,10 @@ const BACTERIA_PARAMS: readonly PluginParamDef[] = [
  * writes them as `bandN_key`, which no parameter declares.
  */
 const BACTERIA_BAND_CONTROL_DEFAULTS: Readonly<Record<string, number>> = {
+    solo: 0,
+    mute: 0,
+    gain: 0,
+    routingMode: 0,
     distortionEnabled: 0,
     distortionMode: 0,
     drive: 25,
@@ -127,6 +131,12 @@ const BACTERIA_BAND_CONTROL_DEFAULTS: Readonly<Record<string, number>> = {
     bitDepth: 16,
     sampleRateReduce: 1,
     tubeBias: 0.5,
+    // Not drawn, with the handles where a first drawing starts.
+    driveCurveDrawn: 0,
+    driveCurveX1: 0.21,
+    driveCurveY1: -1,
+    driveCurveX2: -0.21,
+    driveCurveY2: 1,
     filterEnabled: 0,
     filterMode: 0,
     filterCutoff: 8000,

@@ -30,6 +30,7 @@ import {
 import { LibraryPlayerSection } from './LibraryPlayerSection';
 import { useLibraryBrowserPreview, type LibraryBrowserPreviewController } from './useLibraryBrowserPreview';
 import { useLibraryPick } from './useLibraryPick';
+import { useSampleWaveform } from './useSampleWaveform';
 import { useSongFitReader } from './useSongFit';
 
 export type AddSamplePlacement = (sample: { id: string; name: string; path: string; libraryRootId: string }) => void;
@@ -106,6 +107,7 @@ function LibrarySampleRow({
     onKeyDown,
     readSongFit,
 }: LibrarySampleRowProps): ReactElement {
+    const { peaks, peaksRequest } = useSampleWaveform(sample);
     const handleClick = (): void => {
         setActiveIndex(index);
         if (previewController.isAuditioning(sample.id)) {
@@ -118,6 +120,8 @@ function LibrarySampleRow({
         <SampleRow
             sample={sample}
             songFit={readSongFit(sample.analysis)}
+            peaks={peaks}
+            peaksRequest={peaksRequest}
             isPlaying={previewController.isAuditioning(sample.id)}
             isShownInPlayer={sample.id === playerSampleId}
             sourceBpmStatus={previewController.sourceBpmStatus(sample)}
@@ -245,6 +249,8 @@ function ActiveLibraryPanel({
     onPickSample,
     onAddSample,
 }: ActiveLibraryPanelProps): ReactElement {
+    const showsSamplesHeader = folderView && !visible.holdsFoldersOnly;
+
     return (
         // In a short window the list keeps two rows and the whole column scrolls, so the player stays reachable.
         <Stack grow className="overflow-y-auto">
@@ -264,26 +270,24 @@ function ActiveLibraryPanel({
                         subfolderCount={visible.subfolders.length}
                     />
                 )}
-                <div className="px-1">
-                    <LibraryFoldersList subfolders={visible.subfolders} fileCountIndex={fileCountIndex} />
-                    {folderView ? <LibrarySamplesHeader fileCount={visible.files.length} /> : null}
-                    <LibrarySampleList
-                        shownFiles={shownFiles}
-                        listCursor={listCursor}
-                        playerSampleId={playerSample?.id}
-                        listRef={listRef}
-                        setActiveIndex={setActiveIndex}
-                        previewController={previewController}
-                        syncToProjectTempo={previewController.syncToProjectTempo}
-                        showBrowserDecodeWarnings={showBrowserDecodeWarnings}
-                        onAddSample={onAddSample}
-                    />
-                    {visible.files.length > 500 ? (
-                        <div className="text-center py-2 text-[9px] text-muted-foreground/40">
-                            Showing first 500 of {visible.files.length} files
-                        </div>
-                    ) : null}
-                </div>
+                <LibraryFoldersList subfolders={visible.subfolders} fileCountIndex={fileCountIndex} />
+                {showsSamplesHeader ? <LibrarySamplesHeader fileCount={visible.files.length} /> : null}
+                <LibrarySampleList
+                    shownFiles={shownFiles}
+                    listCursor={listCursor}
+                    playerSampleId={playerSample?.id}
+                    listRef={listRef}
+                    setActiveIndex={setActiveIndex}
+                    previewController={previewController}
+                    syncToProjectTempo={previewController.syncToProjectTempo}
+                    showBrowserDecodeWarnings={showBrowserDecodeWarnings}
+                    onAddSample={onAddSample}
+                />
+                {visible.files.length > 500 ? (
+                    <div className="text-center py-2 text-[9px] text-muted-foreground/40">
+                        Showing first 500 of {visible.files.length} files
+                    </div>
+                ) : null}
             </div>
             {playerSample ? (
                 <LibraryPlayerSection

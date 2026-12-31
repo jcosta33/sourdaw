@@ -57,7 +57,7 @@ export const TakesSection = ({ trackId }: TakesSectionProps): ReactElement | nul
     };
 
     return (
-        <div className="pt-2">
+        <div>
             <DawHeaderBand
                 compact
                 placement="inPanel"

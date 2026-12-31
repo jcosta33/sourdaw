@@ -22,7 +22,7 @@ vi.mock('#/utils/Notification/notifyUser', () => ({
     notifyUser: vi.fn(),
 }));
 
-// 20px per beat; a lane value v of 0..1 sits at y = 96 - 92 * v.
+// 20px per beat; a lane value v of 0..1 sits at y = 91 - 82 * v.
 const PIXELS_PER_BEAT = 20;
 const CONTAINER_WIDTH = 400;
 

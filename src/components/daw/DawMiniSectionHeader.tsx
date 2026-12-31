@@ -10,6 +10,6 @@ type DawMiniSectionHeaderProps = ClosedProps<HTMLAttributes<HTMLDivElement>> & {
 export const DawMiniSectionHeader = ({ label, showSeam = true, ...props }: DawMiniSectionHeaderProps): ReactElement => (
     <div {...props} className="w-full space-y-0.5">
         {showSeam ? <div className="daw-seam my-1 h-px" /> : null}
-        <div className="block text-center text-caption font-medium text-text-tertiary">{label}</div>
+        <div className="block text-center text-caption text-text-tertiary">{label}</div>
     </div>
 );
