@@ -240,7 +240,7 @@ beforeEach(async () => {
                                                     objective: prompt,
                                                     constraints: [],
                                                     scope: {
-                                                        targetIds: [source.id, source.trackId, destinationTrackId],
+                                                        targetIds: [source.id, destinationTrackId],
                                                         targetRanges: [],
                                                         protectedTargetIds: [],
                                                         protectedRanges: [],
