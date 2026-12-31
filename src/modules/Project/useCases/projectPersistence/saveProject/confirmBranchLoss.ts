@@ -13,8 +13,7 @@ type ConfirmBranchLossOptions = {
 function describeUnsavedWorkLoss(keptName: string): { what: string; detail: string } {
     return {
         what: `Unsaved work in “${keptName}”`,
-        detail:
-            'Anything not in the project’s last save, which may be from another branch. To keep it, cancel and save',
+        detail: 'Anything not in the project’s last save, which may be from another branch. To keep it, cancel and save',
     };
 }
 

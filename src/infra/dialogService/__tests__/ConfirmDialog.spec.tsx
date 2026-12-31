@@ -103,8 +103,8 @@ describe('ConfirmDialog', () => {
         });
 
         const dialog = screen.getByRole('dialog', { name: 'Delete “Bass”?' });
-        expect([...dialog.querySelectorAll('dt')].map((term) => term.textContent)).toEqual(['Removes', 'Undo']);
-        expect([...dialog.querySelectorAll('dd')].map((definition) => definition.textContent)).toEqual([
+        expect(Array.from(dialog.querySelectorAll('dt'), (term) => term.textContent)).toEqual(['Removes', 'Undo']);
+        expect(Array.from(dialog.querySelectorAll('dd'), (definition) => definition.textContent)).toEqual([
             'The trackand what is on it: 2 clips',
             'Brings it all back, until you leave this arrangement, branch or project',
         ]);
@@ -123,13 +123,8 @@ describe('ConfirmDialog', () => {
         });
 
         const dialog = screen.getByRole('dialog', { name: 'Delete 5 branches?' });
-        const listed = dialog.querySelector('dd [aria-hidden="true"]');
-        expect([...(listed?.children ?? [])].map((line) => line.textContent)).toEqual([
-            '“A”',
-            '“B”',
-            '“C”',
-            'and 2 more',
-        ]);
+        const listed = dialog.querySelectorAll('dd [aria-hidden="true"] > *');
+        expect(Array.from(listed, (line) => line.textContent)).toEqual(['“A”', '“B”', '“C”', 'and 2 more']);
         expect(screen.getByText('“A”')).toHaveClass('truncate');
         expect(screen.getByText('“A”, “B”, “C”, “D” and “E”')).toHaveClass('sr-only');
         expect(dialog).toHaveAccessibleDescription(/Removes.*“A”, “B”, “C”, “D” and “E”.*Undo.*Not possible/);
@@ -152,7 +147,7 @@ describe('ConfirmDialog', () => {
         });
 
         const dialog = screen.getByRole('dialog', { name: 'Delete 1 branch?' });
-        expect([...dialog.querySelectorAll('dt')].map((term) => term.textContent)).toEqual(['Removes', 'Undo']);
+        expect(Array.from(dialog.querySelectorAll('dt'), (term) => term.textContent)).toEqual(['Removes', 'Undo']);
         expect(dialog.querySelectorAll('dd')).toHaveLength(3);
         expect(dialog).toHaveAccessibleDescription(/“Idea”.*Unsaved work in “Main”.*cancel and save.*Undo/);
     });

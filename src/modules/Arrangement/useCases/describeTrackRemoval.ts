@@ -12,7 +12,9 @@ type RemovableTrack = {
     alternatives: readonly { id: string; clips: readonly ClipIdentity[] }[];
 };
 
-const countOf = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? '' : 's'}`;
+function countOf(count: number, noun: string): string {
+    return `${count} ${noun}${count === 1 ? '' : 's'}`;
+}
 
 /** Names only what the track has, counting every clip that goes with it, those of other alternatives included. */
 function describeContents(track: RemovableTrack): string | undefined {

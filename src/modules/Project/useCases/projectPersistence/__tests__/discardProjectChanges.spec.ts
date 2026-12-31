@@ -95,8 +95,7 @@ describe('discardProjectChanges', () => {
                     },
                     alsoRemoves: {
                         what: 'Unsaved work in “Idea”',
-                        detail:
-                            'Anything not in the project’s last save, which may be from another branch. To keep it, cancel and save',
+                        detail: 'Anything not in the project’s last save, which may be from another branch. To keep it, cancel and save',
                     },
                     undo: 'Not possible',
                 },

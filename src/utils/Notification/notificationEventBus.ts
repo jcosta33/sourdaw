@@ -34,8 +34,7 @@ export type ConfirmFate = {
 
 /** A confirmation explains itself in running text or in its two fixed lines, never both. */
 export type ConfirmQuestion = (
-    | { message: string; fate?: never }
-    | { message?: never; title: string; fate: ConfirmFate }
+    { message: string; fate?: never } | { message?: never; title: string; fate: ConfirmFate }
 ) & {
     title?: string;
     confirmLabel?: string;

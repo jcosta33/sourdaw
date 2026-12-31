@@ -88,8 +88,7 @@ describe('confirmBranchLoss', () => {
 
     const unsavedWorkLoss = {
         what: 'Unsaved work in “Main”',
-        detail:
-            'Anything not in the project’s last save, which may be from another branch. To keep it, cancel and save',
+        detail: 'Anything not in the project’s last save, which may be from another branch. To keep it, cancel and save',
     };
 
     it('warns that unsaved work on the open branch goes too when the route discards it', async () => {
