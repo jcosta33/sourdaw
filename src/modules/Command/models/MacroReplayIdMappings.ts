@@ -1,5 +1,8 @@
+import { type AppAction } from '#/utils/handlerContract';
+
 export type MacroReplayIdMappings = {
     tempoRowIds: Map<string, string>;
+    tempoAdds: Map<string, (Extract<AppAction, { type: 'editTempoMap' }> | null)[]>;
     automationLaneIds: Map<string, string>;
     automationPointIds: Map<string, string>;
     sidechainRouteIds: Map<string, string>;

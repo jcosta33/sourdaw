@@ -74,6 +74,7 @@ describe('macro tempo row aliases use admitted arguments only after success', ()
         ]);
         execute.mockImplementation(async (_action, options) => {
             options?.observeMaterializedAction?.(admittedAdd());
+            options?.onCommitted?.();
         });
         await replayTempoMapMacroAction(inverseRemove(), ids, {});
         expect(ids).toEqual(
@@ -103,6 +104,15 @@ describe('macro tempo row aliases use admitted arguments only after success', ()
     it('does not bind an action cancelled before owner admission', async () => {
         execute.mockResolvedValue(undefined);
         const ids = new Map([['recorded', 'previous']]);
+        await replayTempoMapMacroAction(inverseRemove(), ids, {});
+        expect(ids).toEqual(new Map([['recorded', 'previous']]));
+    });
+
+    it('does not bind an observed write that does not commit', async () => {
+        const ids = new Map([['recorded', 'previous']]);
+        execute.mockImplementation(async (_action, options) => {
+            options?.observeMaterializedAction?.(admittedAdd());
+        });
         await replayTempoMapMacroAction(inverseRemove(), ids, {});
         expect(ids).toEqual(new Map([['recorded', 'previous']]));
     });

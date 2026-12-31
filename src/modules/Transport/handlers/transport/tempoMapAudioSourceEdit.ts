@@ -7,6 +7,7 @@ import { getCrdtDoc } from '#/modules/CrdtDocument/useCases';
 import {
     type AppAction,
     type HandlerCommitValidation,
+    type HandlerMaterializationContext,
     type HandlerSessionActionEntry,
     type HandlerValidationContext,
 } from '#/utils/handlerContract';
@@ -67,6 +68,9 @@ function admittedPlan(value: unknown): TempoMapRowPlan | null {
 }
 
 function planMatchesEdit(edit: EditAction['payload']['edit'], plan: TempoMapRowPlan): boolean {
+    if (edit.type === 'remove' && plan.operation === 'add') {
+        return plan.after.at(-1)?.id === edit.id;
+    }
     if (edit.type !== plan.operation) {
         return false;
     }
@@ -160,7 +164,13 @@ function sourceInput(payload: RestoreAction['payload']) {
     };
 }
 
-export function materializeTempoMapEdit(action: EditAction): void {
+export function materializeTempoMapEdit(action: EditAction, context?: HandlerMaterializationContext): void {
+    const captured = context?.replaysRecordedAction && isTempoMapEditCapture(action.payload) ? action.payload : null;
+    if (captured && captured.edit.type === 'remove' && captured.rowPlan.operation === 'add') {
+        return;
+    }
+    const preserveInitial =
+        !context?.replaysRecordedAction || (captured !== null && getTempoMapInitialAddAnchor(captured.rowPlan) !== null);
     delete action.payload.rowPlan;
     delete action.payload.audioSourcePromotion;
     if (!isTempoMapEdit(action.payload.edit)) {
@@ -181,7 +191,7 @@ export function materializeTempoMapEdit(action: EditAction): void {
         changes: tempoMapStore.value?.changes ?? null,
         edit: action.payload.edit,
         createRow: createTempoChange,
-        initialTempo: transportStore.value?.tempo,
+        initialTempo: preserveInitial ? transportStore.value?.tempo : undefined,
     });
     const transport = transportStore.value;
     if (result.status !== 'ready' || !transport) {
@@ -217,12 +227,17 @@ export function capturedTempoMapReplay(action: EditAction, rowDirection: 'apply'
     if (!isTempoMapEditCapture(action.payload)) {
         return null;
     }
+    const reverse = action.payload.edit.type === 'remove' && action.payload.rowPlan.operation === 'add';
+    let direction = rowDirection;
+    if (reverse) {
+        direction = rowDirection === 'apply' ? 'restore' : 'apply';
+    }
     return {
         type: 'restoreTempoMapEdit',
         payload: {
             rowPlan: structuredClone(action.payload.rowPlan),
-            rowDirection,
-            sourceDirection: rowDirection === 'apply' ? 'promote' : 'restore',
+            rowDirection: direction,
+            sourceDirection: direction === 'apply' ? 'promote' : 'restore',
             audioSourcePromotion: structuredClone(action.payload.audioSourcePromotion),
         },
     };

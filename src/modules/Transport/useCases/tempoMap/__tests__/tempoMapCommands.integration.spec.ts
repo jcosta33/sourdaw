@@ -11,13 +11,18 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { takeLaneStore, trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, normalizeTrack, resolveClipsWithComping } from '#/modules/Arrangement/useCases';
+import { actionHistoryStore } from '#/modules/CrdtDocument/stores';
 import { getAudioRenderingHandlers } from '#/modules/AudioRendering/useCases';
 import { getAutomationHandlers } from '#/modules/Automation/useCases';
-import { clearHandlerRegistry, undoHistoryStore } from '#/modules/Command/stores';
+import { clearHandlerRegistry, macroStore, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
     executeAppAction,
     executeAppActionBatch,
+    getMacroHandlers,
+    revertAction,
+    startMacroRecording,
+    stopMacroRecording,
     isAppActionConflictError,
     redo,
     registerProductionCommandHandlers,
@@ -138,6 +143,7 @@ describe('public tempo-map musical commands', () => {
             getMidiNoteTransformHandlers(),
             getChordTrackHandlers(),
             getMidiGrooveHandlers(),
+            getMacroHandlers(),
             getProjectHandlers(),
             getTransportHandlers(),
             getYeastHandlers(),
@@ -150,6 +156,7 @@ describe('public tempo-map musical commands', () => {
         disposeProjection = undefined;
         clearUndoHistory();
         clearHandlerRegistry();
+        macroStore.set({ macros: [], recording: false, currentRecording: [] });
         takeLaneStore.set({ lanes: [] });
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         tempoMapStore.set({ changes: [] });
@@ -265,6 +272,7 @@ describe('public tempo-map musical commands', () => {
             getMidiNoteTransformHandlers(),
             getChordTrackHandlers(),
             getMidiGrooveHandlers(),
+            getMacroHandlers(),
             getProjectHandlers(),
             getTransportHandlers(),
             getYeastHandlers(),
@@ -367,6 +375,102 @@ describe('public tempo-map musical commands', () => {
             expect(getCrdtDoc('root')).toMatchObject({ tempoMap: tempoMapStore.value });
         });
     });
+    it.each(['empty', 'unrelated', 'occupied', 'noop'] as const)(
+        'replays a recorded first Add and revert against %s destination',
+        async (destination) => {
+            macroStore.set({ macros: [], recording: false, currentRecording: [] });
+            startMacroRecording();
+            await addTempoChange(8, 150);
+            const entry = actionHistoryStore.value!.entries.at(-1)!;
+            expect(await revertAction(entry.id)).toEqual({ status: 'executed' });
+            stopMacroRecording('Tempo Add and revert');
+            const macro = macroStore.value!.macros.at(-1)!;
+            expect(macro.actions).toHaveLength(2);
+
+            let original: { id: string; beat: number; tempo: number; curve: 'instant' }[] = [];
+            if (destination === 'unrelated') {
+                original = [{ id: 'other', beat: 20, tempo: 90, curve: 'instant' }];
+            } else if (destination === 'occupied' || destination === 'noop') {
+                original = [{ id: 'occupied', beat: 8, tempo: destination === 'noop' ? 150 : 90, curve: 'instant' }];
+            }
+            tempoMapStore.set({ changes: original });
+            flushAutomergeStorageWrites();
+            clearUndoHistory();
+            await executeAppAction({ type: 'playMacro', payload: { macroId: macro.id } });
+            expect(tempoMapStore.value!.changes).toEqual(original);
+            expect(getCrdtDoc('root')).toMatchObject({ tempoMap: { changes: original } });
+            if (destination !== 'noop') {
+                expect((await undo()).headConsumed).toBe(true);
+                expect((await undo()).headConsumed).toBe(true);
+                expect(tempoMapStore.value!.changes).toEqual(original);
+                expect((await redo()).headConsumed).toBe(true);
+                expect((await redo()).headConsumed).toBe(true);
+                expect(tempoMapStore.value!.changes).toEqual(original);
+            }
+        }
+    );
+
+    it('replays the original paired inverse after later Adds reuse its target ID', async () => {
+        macroStore.set({ macros: [], recording: false, currentRecording: [] });
+        startMacroRecording();
+        await addTempoChange(8, 150);
+        const firstId = actionHistoryStore.value!.entries.at(-1)!.id;
+        await addTempoChange(8, 160);
+        await addTempoChange(8, 150);
+        expect(await revertAction(firstId)).toEqual({ status: 'executed' });
+        stopMacroRecording('Repeated target');
+        const macro = macroStore.value!.macros.at(-1)!;
+        expect(macro.actions).toHaveLength(4);
+        clearUndoHistory();
+
+        await executeAppAction({ type: 'playMacro', payload: { macroId: macro.id } });
+        expect(tempoMapStore.value!.changes).toEqual([]);
+        expect(getCrdtDoc('root')).toMatchObject({ tempoMap: { changes: [] } });
+    });
+
+    it('rolls back the paired Add and its reverse when a later macro step fails', async () => {
+        macroStore.set({ macros: [], recording: false, currentRecording: [] });
+        startMacroRecording();
+        await addTempoChange(8, 150);
+        const entry = actionHistoryStore.value!.entries.at(-1)!;
+        expect(await revertAction(entry.id)).toEqual({ status: 'executed' });
+        stopMacroRecording('Rollback');
+        const macro = macroStore.value!.macros.at(-1)!;
+        macroStore.set({
+            macros: [
+                {
+                    ...macro,
+                    actions: [
+                        ...macro.actions,
+                        { type: 'editTempoMap', payload: { edit: { type: 'add', beat: -1, tempo: 150 } } },
+                    ],
+                },
+            ],
+            recording: false,
+            currentRecording: [],
+        });
+        clearUndoHistory();
+
+        await expect(executeAppAction({ type: 'playMacro', payload: { macroId: macro.id } })).rejects.toThrow();
+        expect(tempoMapStore.value!.changes).toEqual([]);
+        expect(getCrdtDoc('root')).toMatchObject({ tempoMap: { changes: [] } });
+        expect(undoHistoryStore.value?.past).toHaveLength(0);
+    });
+
+    it('keeps a legacy raw macro Add as a single row', async () => {
+        macroStore.set({
+            macros: [{ id: 'legacy', name: 'Legacy', createdAt: 0, actions: [
+                { type: 'editTempoMap', payload: { edit: { type: 'add', beat: 8, tempo: 150 } } },
+            ] }],
+            recording: false,
+            currentRecording: [],
+        });
+        await executeAppAction({ type: 'playMacro', payload: { macroId: 'legacy' } });
+        expect(tempoMapStore.value!.changes).toEqual([
+            { id: expect.any(String), beat: 8, tempo: 150, curve: 'instant' },
+        ]);
+    });
+
     it('preserves the base tempo before the first later change through Undo and Redo', async () => {
         transportStore.set({ ...defaultTransportState, tempo: 132 });
         flushAutomergeStorageWrites();
