@@ -839,7 +839,7 @@ describe('semantic light theme', () => {
             'Shaved off',
             'True peak',
         ]);
-        expect(crustWallScreenSource).toContain('<dt>{label}</dt>');
+        expect(crustWallScreenSource).toContain('<dt id={labelId}>{label}</dt>');
 
         // Nothing but the screen and its own colour lies behind any of them.
         const grounds = crustWallScreenSource.match(/\bbg-[a-z-]+|\bdaw-[a-z-]+/gu);
