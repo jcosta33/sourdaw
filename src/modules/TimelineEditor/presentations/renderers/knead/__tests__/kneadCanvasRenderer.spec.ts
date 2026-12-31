@@ -51,6 +51,13 @@ const makeScene = (blobs: NoteBlob[], scrollLeft = 0): KneadScene => ({
     devicePixelRatio: 1,
 });
 
+const textStyle = (style: CanvasRenderingContext2D['fillStyle']): string => {
+    if (typeof style !== 'string') {
+        throw new TypeError('expected a colour written as text');
+    }
+    return style;
+};
+
 const paint = (blobs: NoteBlob[], scrollLeft = 0) => {
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d');
@@ -62,11 +69,11 @@ const paint = (blobs: NoteBlob[], scrollLeft = 0) => {
     const dashes = vi.spyOn(ctx, 'setLineDash');
     const rects: { color: string; box: number[] }[] = [];
     vi.spyOn(ctx, 'fillRect').mockImplementation((x, y, width, height) => {
-        rects.push({ color: String(ctx.fillStyle), box: [x, y, width, height] });
+        rects.push({ color: textStyle(ctx.fillStyle), box: [x, y, width, height] });
     });
     const strokes: string[] = [];
     vi.spyOn(ctx, 'stroke').mockImplementation(() => {
-        strokes.push(String(ctx.strokeStyle));
+        strokes.push(textStyle(ctx.strokeStyle));
     });
 
     // The canvas stub is one object, so its spies still hold the calls of an earlier paint.
