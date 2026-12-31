@@ -1,10 +1,9 @@
-import { resolveEligibleDeviceWriteTarget, trackStore } from '#/modules/Arrangement/stores';
-import { executeUserAppActionBatch } from '#/modules/Command/useCases';
+import { resolveEligibleDeviceWriteTarget } from '#/modules/Arrangement/stores';
 
 import { clampDriveCurveHandle } from '../../models/BacteriaPatch';
 import { getBacteriaState, setBacteriaBandParam } from '../../stores/bacteriaStore';
 
-import { paramBatcher } from './helpers';
+import { commitBacteriaParameterDrawing } from './commitBacteriaParameterDrawing';
 
 type BacteriaDriveCurve = { x1: number; y1: number; x2: number; y2: number };
 
@@ -40,37 +39,18 @@ export function drawBacteriaDriveCurveWithAudio(deviceId: string, bandIndex: num
     setBacteriaBandParam(deviceId, bandIndex, 'driveCurveX2', x2);
     setBacteriaBandParam(deviceId, bandIndex, 'driveCurveY2', y2);
 
-    const stored = storedParameterValues(target.deviceId);
-    const changed = [
+    const handles = [
         { name: 'driveCurveX1', value: x1 },
         { name: 'driveCurveY1', value: y1 },
         { name: 'driveCurveX2', value: x2 },
         { name: 'driveCurveY2', value: y2 },
         // Last, so the engine holds the whole curve before it starts using it.
         { name: 'driveCurveDrawn', value: 1 },
-    ]
-        .map(({ name, value }) => ({ paramId: `band${bandIndex}_${name}`, value }))
-        .filter(({ paramId, value }) => stored[paramId] !== value);
+    ];
 
-    for (const { paramId } of changed) {
-        paramBatcher.cancel(`${target.deviceId}:${paramId}`);
-    }
-    if (changed.length === 0) {
-        return;
-    }
-
-    void executeUserAppActionBatch(
-        changed.map(({ paramId, value }) => ({
-            type: 'setDeviceParameter' as const,
-            payload: { deviceId: target.deviceId, paramId, value, automationRecordingPolicy: 'suppressed' as const },
-        })),
-        { groupLabel: 'Draw drive curve' }
-    );
-}
-
-function storedParameterValues(deviceId: string): Record<string, number> {
-    const device = trackStore.value?.tracks
-        .flatMap((track) => track.devices)
-        .find((candidate) => candidate.id === deviceId);
-    return device?.parameterValues ?? {};
+    commitBacteriaParameterDrawing({
+        deviceId: target.deviceId,
+        groupLabel: 'Draw drive curve',
+        values: handles.map(({ name, value }) => ({ paramId: `band${bandIndex}_${name}`, value })),
+    });
 }

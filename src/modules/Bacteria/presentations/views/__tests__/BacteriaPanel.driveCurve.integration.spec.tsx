@@ -34,7 +34,8 @@ import {
     setNotificationEventBus,
 } from '#/utils/Notification/notificationEventBus';
 
-import { bacteriaStore, setBacteriaActiveBand } from '../../../stores/bacteriaStore';
+import { bacteriaStore, getBacteriaState, setBacteriaActiveBand } from '../../../stores/bacteriaStore';
+import { drawBacteriaDriveCurveWithAudio } from '../../../useCases/bacteriaParamBridge/drawBacteriaDriveCurveWithAudio';
 import { bacteriaParameterPersistencePort } from '../../../useCases/bacteriaParameterPersistencePort';
 import { getBacteriaHandlers } from '../../../useCases/getBacteriaHandlers';
 import { BacteriaPanel } from '../BacteriaPanel';
@@ -51,6 +52,16 @@ const DRAGGED = {
     band0_driveCurveY1: 0.5,
     band0_driveCurveX2: 0.33,
     band0_driveCurveY2: 0.33,
+};
+
+/** A curve on a band no case drags, written to show that everything asked for before it has landed. */
+const SENTINEL = { x1: 0, y1: 0, x2: 0, y2: 0 };
+const SAVED_SENTINEL = {
+    band2_driveCurveDrawn: 1,
+    band2_driveCurveX1: 0,
+    band2_driveCurveY1: 0,
+    band2_driveCurveX2: 0,
+    band2_driveCurveY2: 0,
 };
 
 function device(id: string, parameterValues: Device['parameterValues']): Device {
@@ -245,7 +256,7 @@ describe('Bacteria Drive curve in the project', () => {
         expect(shownPath()).toBe(first);
     });
 
-    it.each(['band', 'device'])('writes no curve when the %s changes in the middle of a drag', (changed) => {
+    it.each(['band', 'device'])('writes no curve when the %s changes in the middle of a drag', async (changed) => {
         seedDevices({ bandCount: 2 });
         const { rerender } = render(<BacteriaPanel deviceId={DEVICE} />);
         openSection('Shapes');
@@ -263,8 +274,18 @@ describe('Bacteria Drive curve in the project', () => {
         fireEvent.pointerUp(curveScreen(), { pointerId: 1 });
 
         expect(shownPath()).toBe(undrawn);
-        expect(undoSteps()).toBe(0);
-        expect(savedValues()).toEqual({ bandCount: 2 });
-        expect(savedValues(OTHER_DEVICE)).toEqual({ bandCount: 1 });
+        expect(getBacteriaState(DEVICE).patch.bands[0]).toMatchObject({ driveCurveDrawn: false, driveCurveY1: -0.33 });
+
+        // A device's drawings are written in turn, so one made now on each lands after any the release made.
+        act(() => {
+            drawBacteriaDriveCurveWithAudio(DEVICE, 2, SENTINEL);
+            drawBacteriaDriveCurveWithAudio(OTHER_DEVICE, 2, SENTINEL);
+        });
+        await waitFor(() => expect(undoSteps()).toBeGreaterThanOrEqual(2));
+        await waitFor(() => expect(savedValues(OTHER_DEVICE)).toHaveProperty('band2_driveCurveDrawn', 1));
+
+        expect(savedValues()).toEqual({ bandCount: 2, ...SAVED_SENTINEL });
+        expect(savedValues(OTHER_DEVICE)).toEqual({ bandCount: 1, ...SAVED_SENTINEL });
+        expect(undoSteps()).toBe(2);
     });
 });

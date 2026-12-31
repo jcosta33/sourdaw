@@ -70,11 +70,23 @@ function clampLevel(value: number): number {
     return Math.max(-1, Math.min(1, value));
 }
 
+function roundLevel(value: number): number {
+    return Math.round(value * KEY_PRECISION) / KEY_PRECISION;
+}
+
 function stepLevel(value: number, step: number): number {
     if (step === 0) {
         return value;
     }
-    return clampLevel(Math.round((value + step) * KEY_PRECISION) / KEY_PRECISION);
+    return clampLevel(roundLevel(value + step));
+}
+
+/** The given level where keys have come back to it, however many more decimals it has than their rounding. */
+function releasedLevel(moved: number, given: number): number {
+    if (roundLevel(moved) === roundLevel(given)) {
+        return given;
+    }
+    return moved;
 }
 
 /** The nearer handle within reach of the pointer, the first of two on top of each other. */
@@ -191,8 +203,9 @@ function releaseKeys(editing: Editing): void {
         return;
     }
     const given = handlePoints(editing.curve)[gesture.handle];
-    if (gesture.point.x !== given.x || gesture.point.y !== given.y) {
-        editing.onCurveChange(moveHandle(editing.curve, gesture.handle, gesture.point));
+    const point = { x: releasedLevel(gesture.point.x, given.x), y: releasedLevel(gesture.point.y, given.y) };
+    if (point.x !== given.x || point.y !== given.y) {
+        editing.onCurveChange(moveHandle(editing.curve, gesture.handle, point));
     }
     endGesture(editing);
 }
@@ -202,6 +215,11 @@ function pressKey(editing: Editing, handle: DriveCurveHandle, event: KeyboardEve
     if (isPlainEscapePress(event) && editing.gestureRef.current?.source === 'keys') {
         event.preventDefault();
         endGesture(editing);
+        return;
+    }
+    // macOS reports no release of an arrow let go while Cmd is down, so Cmd ends the change.
+    if (event.key === 'Meta') {
+        releaseKeys(editing);
         return;
     }
     const direction = ARROW_DIRECTIONS.get(event.key);

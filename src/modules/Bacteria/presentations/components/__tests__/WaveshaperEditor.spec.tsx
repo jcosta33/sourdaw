@@ -7,6 +7,8 @@ import { WaveshaperEditor } from '../WaveshaperEditor';
 
 // On a 110 by 110 screen the first handle stands at (30, 80), the second at (80, 30) and the centre at (55, 55).
 const GIVEN = { x1: -0.5, y1: -0.5, x2: 0.5, y2: 0.5 };
+/** The same numbers in another object, as a new render of the owner gives them. */
+const GIVEN_AGAIN = { x1: -0.5, y1: -0.5, x2: 0.5, y2: 0.5 };
 const GIVEN_PATH = 'M0 100C25 75 75 25 100 0';
 const DRAGGED_PATH = 'M0 100C50 50 75 25 100 0';
 const DRAGGED = { x1: 0, y1: 0, x2: 0.5, y2: 0.5 };
@@ -187,7 +189,7 @@ describe('WaveshaperEditor — drag interaction', () => {
         fireEvent.pointerDown(surface, { clientX: 30, clientY: 80, pointerId: 1 });
         fireEvent.pointerMove(surface, { clientX: 55, clientY: 55, pointerId: 1 });
 
-        rerender(<WaveshaperEditor curve={{ ...GIVEN }} onCurveChange={onCurveChange} />);
+        rerender(<WaveshaperEditor curve={GIVEN_AGAIN} onCurveChange={onCurveChange} />);
 
         expect(shownPath()).toBe(DRAGGED_PATH);
         fireEvent.pointerUp(surface, { pointerId: 1 });
@@ -415,6 +417,48 @@ describe('WaveshaperEditor — keyboard', () => {
         expect(shownPath()).toBe(GIVEN_PATH);
         fireEvent.keyUp(first, { key: 'ArrowRight' });
         fireEvent.blur(first);
+
+        expect(onCurveChange).not.toHaveBeenCalled();
+    });
+
+    it('leaves Shift+Escape to the app and keeps the draft', () => {
+        const onCurveChange = vi.fn();
+        render(<WaveshaperEditor curve={GIVEN} onCurveChange={onCurveChange} />);
+        const first = handle('First handle');
+        fireEvent.keyDown(first, { key: 'ArrowRight' });
+
+        // True means the event was not marked as taken.
+        expect(fireEvent.keyDown(first, { key: 'Escape', shiftKey: true })).toBe(true);
+        expect(first).toHaveAttribute('aria-valuenow', '-48');
+        fireEvent.keyUp(first, { key: 'ArrowRight' });
+
+        expect(onCurveChange).toHaveBeenCalledExactlyOnceWith({ ...GIVEN, x1: -0.48 });
+    });
+
+    it('ends a held arrow’s change when Meta is pressed, and leaves Meta to the app', () => {
+        const onCurveChange = vi.fn();
+        render(<WaveshaperEditor curve={GIVEN} onCurveChange={onCurveChange} />);
+        const first = handle('First handle');
+        fireEvent.keyDown(first, { key: 'ArrowRight' });
+
+        expect(fireEvent.keyDown(first, { key: 'Meta', metaKey: true })).toBe(true);
+
+        expect(onCurveChange).toHaveBeenCalledExactlyOnceWith({ ...GIVEN, x1: -0.48 });
+    });
+
+    it.each([
+        { saved: 'the key step’s decimals', curve: GIVEN },
+        { saved: 'more decimals than the key step', curve: { x1: -0.333333, y1: 0.123456, x2: 0.5, y2: 0.5 } },
+    ])('sends nothing for keys that end where they began, from $saved', ({ curve }) => {
+        const onCurveChange = vi.fn();
+        render(<WaveshaperEditor curve={curve} onCurveChange={onCurveChange} />);
+        const first = handle('First handle');
+
+        fireEvent.keyDown(first, { key: 'ArrowRight' });
+        fireEvent.keyDown(first, { key: 'ArrowLeft' });
+        fireEvent.keyDown(first, { key: 'ArrowUp' });
+        fireEvent.keyDown(first, { key: 'ArrowDown' });
+        fireEvent.keyUp(first, { key: 'ArrowDown' });
 
         expect(onCurveChange).not.toHaveBeenCalled();
     });

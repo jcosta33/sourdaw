@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { createEventBus } from '#/infra/events/createEventBus';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, getArrangementHandlers } from '#/modules/Arrangement/useCases';
@@ -12,12 +13,19 @@ import {
     setActionHistoryMetadataPort,
     undo,
 } from '#/modules/Command/useCases';
+import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
 import {
     createCrdtDoc,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
+import {
+    type ConfirmPayload,
+    type NotifyPayload,
+    type PromptPayload,
+    setNotificationEventBus,
+} from '#/utils/Notification/notificationEventBus';
 
 import { bacteriaStore, getBacteriaState } from '../../../stores/bacteriaStore';
 import { hydrateBacteriaPatchFromProject } from '../../hydrateBacteriaPatchFromProject';
@@ -70,9 +78,32 @@ async function draw(curve = CURVE): Promise<void> {
     });
 }
 
+function undoSteps(): number {
+    return new Set(undoEntries().map((entry) => entry.groupId)).size;
+}
+
+type NotificationEvents = { 'ui.notify': NotifyPayload; 'ui.confirm': ConfirmPayload; 'ui.prompt': PromptPayload };
+
+let notifications = createEventBus<NotificationEvents>();
+
+/** The real gate that refuses every project write while the project needs repair. */
+function requireProjectRepair(): void {
+    agentProjectRepairStateStore.set({
+        audioGraphValid: false,
+        detectedRevision: 'revision-1',
+        inspectionAvailable: true,
+        projectInvariantsValid: false,
+        rawProjectRetained: true,
+        repairCandidates: [],
+        status: 'repair-required',
+    });
+}
+
 describe('drawing a Bacteria drive curve', () => {
     beforeEach(() => {
         fillCommandRegisteredPorts();
+        notifications = createEventBus<NotificationEvents>();
+        setNotificationEventBus(notifications);
         engineWrites.length = 0;
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('bacteria drive curve');
@@ -117,6 +148,7 @@ describe('drawing a Bacteria drive curve', () => {
         clearHandlerRegistry();
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         bacteriaStore.set({});
+        agentProjectRepairStateStore.set(null);
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
     });
@@ -153,6 +185,84 @@ describe('drawing a Bacteria drive curve', () => {
         expect(Object.fromEntries(engineWrites.map((write) => [write.paramId, write.value]))).toEqual(STORED_CURVE);
         hydrateBacteriaPatchFromProject(DEVICE_ID);
         expect(sessionBand()).toMatchObject({ driveCurveDrawn: true, driveCurveX1: -0.5, driveCurveY2: 0.9 });
+    });
+
+    it('shows the project’s curve again, and says so, when the drawing is refused', async () => {
+        hydrateBacteriaPatchFromProject(DEVICE_ID);
+        const notified: NotifyPayload[] = [];
+        notifications.on('ui.notify', (payload) => {
+            notified.push(payload);
+        });
+        requireProjectRepair();
+
+        drawBacteriaDriveCurveWithAudio(DEVICE_ID, 0, CURVE);
+        expect(sessionBand()).toMatchObject({ driveCurveDrawn: true, driveCurveX1: -0.5 });
+
+        await vi.waitFor(() => {
+            expect(sessionBand()).toMatchObject(UNDRAWN);
+        });
+        expect(storedParameterValues()).toEqual({ band0_distortionMode: 8 });
+        expect(engineWrites).toEqual([]);
+        expect(undoEntries()).toEqual([]);
+        expect(notified).toHaveLength(1);
+    });
+
+    it('ends on the earlier curve when it is drawn again before the one between is written', async () => {
+        await draw();
+        engineWrites.length = 0;
+
+        drawBacteriaDriveCurveWithAudio(DEVICE_ID, 0, { ...CURVE, x1: 0.1 });
+        drawBacteriaDriveCurveWithAudio(DEVICE_ID, 0, CURVE);
+        await vi.waitFor(() => {
+            expect(undoSteps()).toBe(3);
+        });
+
+        expect(storedParameterValues()).toEqual({ band0_distortionMode: 8, ...STORED_CURVE });
+        expect(sessionBand()).toMatchObject({ driveCurveX1: -0.5 });
+        expect(engineWrites).toEqual([
+            { paramId: 'band0_driveCurveX1', value: 0.1 },
+            { paramId: 'band0_driveCurveX1', value: -0.5 },
+        ]);
+    });
+
+    it('ends on exactly the later of two curves drawn before either is written', async () => {
+        await draw();
+        engineWrites.length = 0;
+
+        drawBacteriaDriveCurveWithAudio(DEVICE_ID, 0, { ...CURVE, x1: 0.1 });
+        drawBacteriaDriveCurveWithAudio(DEVICE_ID, 0, { ...CURVE, y1: 0.2 });
+        await vi.waitFor(() => {
+            expect(undoSteps()).toBe(3);
+        });
+
+        expect(storedParameterValues()).toEqual({
+            band0_distortionMode: 8,
+            ...STORED_CURVE,
+            band0_driveCurveY1: 0.2,
+        });
+        expect(sessionBand()).toMatchObject({ driveCurveX1: -0.5, driveCurveY1: 0.2 });
+        expect(engineWrites).toEqual([
+            { paramId: 'band0_driveCurveX1', value: 0.1 },
+            { paramId: 'band0_driveCurveX1', value: -0.5 },
+            { paramId: 'band0_driveCurveY1', value: 0.2 },
+        ]);
+    });
+
+    it('makes one undo step for each drawing that changed something', async () => {
+        drawBacteriaDriveCurveWithAudio(DEVICE_ID, 0, CURVE);
+        drawBacteriaDriveCurveWithAudio(DEVICE_ID, 0, CURVE);
+        drawBacteriaDriveCurveWithAudio(DEVICE_ID, 0, { ...CURVE, y2: -0.2 });
+        await vi.waitFor(() => {
+            expect(storedParameterValues()).toHaveProperty('band0_driveCurveY2', -0.2);
+            expect(undoSteps()).toBeGreaterThan(1);
+        });
+
+        expect(undoSteps()).toBe(2);
+        expect(undoEntries()).toHaveLength(6);
+
+        await undo();
+
+        expect(storedParameterValues()).toEqual({ band0_distortionMode: 8, ...STORED_CURVE });
     });
 
     it('writes only the handle numbers a later drawing moves', async () => {

@@ -26,7 +26,7 @@ const DRAWN_OR_CHOSEN_BAND_KEYS: ReadonlySet<string> = new Set([
  */
 export function readBacteriaEngineParameterValues(device: BacteriaProjectDevice): Readonly<Record<string, number>> {
     const stored = device.parameterValues;
-    const values = { ...stored };
+    const absent: Record<string, number> = {};
     const absentDefaults = getPluginById('bacteria')?.undeclaredParameterDefaults ?? {};
 
     for (const [parameterId, value] of Object.entries(absentDefaults)) {
@@ -37,9 +37,9 @@ export function readBacteriaEngineParameterValues(device: BacteriaProjectDevice)
         // A stored unprefixed value speaks for every band without its own, and
         // filling a band here would take its place.
         if (!Object.hasOwn(stored, parameterId) && !Object.hasOwn(stored, bandKey)) {
-            values[parameterId] = value;
+            absent[parameterId] = value;
         }
     }
 
-    return values;
+    return { ...stored, ...absent };
 }
