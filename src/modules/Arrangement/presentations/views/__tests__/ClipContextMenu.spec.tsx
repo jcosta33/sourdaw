@@ -394,6 +394,7 @@ describe('ClipContextMenu', () => {
         const heading = screen.getByText('AI');
         expect(heading).toHaveAttribute('data-tone', 'strong');
         expect(heading).not.toHaveAttribute('class');
+        expect(heading.firstElementChild).toBeEmptyDOMElement();
     });
 
     it('describes the MIDI export item with its song-position and pitch-bend disclosure', async () => {

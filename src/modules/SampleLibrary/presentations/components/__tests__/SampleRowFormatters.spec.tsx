@@ -8,7 +8,7 @@ import type { SampleRecord } from '../../../models/LibraryTypes';
 /**
  * Specs for SampleRow's display formatting and interaction branches.
  * The existing spec only covers the risky-format badge. These cover
- * formatDuration (4 branches), formatSize (3 branches), play/stop toggle,
+ * the length column, formatSize (3 branches), play/stop toggle,
  * favorite toggle, and conditional add-to-track button.
  */
 
@@ -49,21 +49,26 @@ beforeEach(() => {
     vi.clearAllMocks();
 });
 
-describe('SampleRow — formatDuration display', () => {
+describe('SampleRow — length display', () => {
     it('shows nothing for missing duration', () => {
         renderRow(makeSample({ format: {} }));
         // No duration text rendered.
         expect(screen.queryByText(/\d+\.\d+s/)).toBeNull();
     });
 
-    it('shows m:ss for sub-second durations (< 1s)', () => {
+    it('shows tenths for sub-second durations (< 1s)', () => {
         renderRow(makeSample({ format: { durationSec: 0.4 } }));
-        expect(screen.getByText('0:00')).toBeInTheDocument();
+        expect(screen.getByText('0:00.4')).toBeInTheDocument();
     });
 
-    it('shows m:ss, rounded to whole seconds, for durations between 1 and 60', () => {
+    it('shows tenths under ten seconds and whole seconds from there', () => {
         renderRow(makeSample({ format: { durationSec: 2.4 } }));
-        expect(screen.getByText('0:02')).toBeInTheDocument();
+        expect(screen.getByText('0:02.4')).toBeInTheDocument();
+    });
+
+    it('rounds to whole seconds between ten seconds and a minute', () => {
+        renderRow(makeSample({ format: { durationSec: 12.4 } }));
+        expect(screen.getByText('0:12')).toBeInTheDocument();
     });
 
     it('shows m:ss for durations >= 60 seconds', () => {

@@ -26,7 +26,7 @@ An idle key is one flat tone level with its sheet, inside a seam, with no gradie
 
 Pressing in is for few things. `daw-recess` is kept for holes (fields, dropdowns, readouts, screens, sliders and faders), for keys that are on, for the active tool, and for the main tabs of a window, panel or dock: one row of main tabs per window, panel or dock, never a second row inside it. Every other chosen item lies flat: `bg-choice-fill` behind a bright `text-choice` label, with no shadow, line, lamp or glow and the same corners. `bg-choice-fill-hover` is half that fill, and an unchosen item under the pointer takes it with a brighter (dark) or darker (light) label (`CHOICE_HOVER_CLASS_NAME` in `src/components/daw/rowState.ts`). Pick-one and multi-select rows use this flat choice; a multi-select row keeps its lamp or tick. The fill is `--color-choice-fill` (dark `rgb(255 238 214 / .06)`, light `rgb(60 40 20 / .08)`).
 
-`DawTabStrip` presses its chosen tab by default (`placement="main"`). A strip inside a tab passes `placement="nested"`, which lies the chosen tab flat on the choice fill.
+`DawTabStrip` presses its chosen tab by default (`placement="main"`). A strip inside a tab passes `placement="nested"`, which draws it as one 26px segmented group, with the group line round it and the chosen tab flat on the choice fill inside; it stays a tab list, with the arrows for a narrow panel.
 
 Picking one of several in a slot (the `segment` button) has no lamp and no tray. The chosen one lies flat, as above; the others draw no face and take `text-choice-idle`. `DawKeySlot` groups them and draws one line round the group; a slot with `outlined={false}` (tabs and lists) and a packed panel row (`keepKeyWidths`) have none.
 
@@ -63,6 +63,7 @@ Compose shadows from the colour tokens (`--color-recess-cut`, `--color-shadow-ed
 - `--color-ring` is focus. In the dark theme it is `#4a7f80`, a 1px outline at full strength with no opacity and no other colour (cyan, peach, lavender, purple or white). It measures at least 3:1 on every dark surface, keys and slot; the lowest is the lightest raised surface, at 3.80:1.
 - Resting borders and sheet edges in the dark theme are at most `rgb(255 238 214 / .055)` (`--color-border-soft`, `--color-light-edge`). An edge that is the only sign of a control or drop target keeps 3:1 with `--color-border-focus`. `--color-border-active` (0.25 cream, about 2.1:1 on the dark surfaces) is below 3:1, so it does not outline a control.
 - Record, clip, solo, mute, play and selection keep their own tokens and stay distinct from brass and from each other.
+- A label on a tint of its own colour takes the tint's strength from `--label-tint-share` at rest and `--label-tint-hover-share` pointed at, which each theme sets. On a search card, whose ground already has the colour, the badge takes the fainter `--card-label-tint-share`.
 
 State never rests on colour alone, nor on a change of weight, which no class can set.
 

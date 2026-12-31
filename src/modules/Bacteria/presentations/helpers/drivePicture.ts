@@ -1,4 +1,4 @@
-import { type BacteriaBand, type BacteriaDistortionMode } from '../../models/BacteriaPatch';
+import { BACTERIA_DRIVE_CURVE_SPAN, type BacteriaBand, type BacteriaDistortionMode } from '../../models/BacteriaPatch';
 
 import {
     ASYMMETRY_FLOOR,
@@ -8,6 +8,7 @@ import {
     TUBE_BIAS_SCALE,
     TUBE_SATURATION_SHARE,
 } from './bacteriaEngineConstants';
+import { drawnCurveShaper } from './driveCurveLevels';
 import { acrossWith, clampTo, linePath, type PictureInput, type PictureShape } from './picturePath';
 
 type Shaper = (driven: number, band: BacteriaBand) => number;
@@ -34,8 +35,8 @@ const tube: Shaper = (driven, band) => {
     return saturated * TUBE_SATURATION_SHARE + Math.tanh(biased) * (1 - TUBE_SATURATION_SHARE);
 };
 
-// Breakdown and Custom play Soft clip. Smudge blurs over time and then soft clips, so a held signal
-// gets the Soft clip curve.
+// Breakdown plays Soft clip, and so does Custom until a curve is drawn. Smudge blurs over time and then
+// soft clips, so a held signal gets the Soft clip curve.
 const SHAPERS: Record<BacteriaDistortionMode, Shaper> = {
     'soft-clip': softClip,
     'hard-clip': (driven) => clampTo(driven, -1, 1),
@@ -50,9 +51,25 @@ const SHAPERS: Record<BacteriaDistortionMode, Shaper> = {
 
 const driveGain = (band: BacteriaBand): number => 1 + Math.max(band.drive, 0) * DRIVE_GAIN_PER_STEP;
 
-/** Inputs where a curve turns too sharply for an even grid: Foldback's corners and Wavefold's crests. */
+const playsDrawnCurve = (band: BacteriaBand): boolean => band.distortionMode === 'custom' && band.driveCurveDrawn;
+
+const shaperFor = (band: BacteriaBand): Shaper => {
+    if (playsDrawnCurve(band)) {
+        return drawnCurveShaper(band);
+    }
+    return SHAPERS[band.distortionMode];
+};
+
+/**
+ * Inputs where a curve turns too sharply for an even grid: Foldback's corners, Wavefold's crests and the
+ * ends of a drawn curve.
+ */
 const turningInputs = (band: BacteriaBand): number[] => {
     const gain = driveGain(band);
+    if (playsDrawnCurve(band)) {
+        const end = BACTERIA_DRIVE_CURVE_SPAN / gain;
+        return [-end, end];
+    }
     if (band.distortionMode === 'foldback') {
         const corner = Math.max(band.foldbackThreshold, 0.01) / gain;
         return [-corner, corner];
@@ -65,9 +82,9 @@ const turningInputs = (band: BacteriaBand): number[] => {
     return [];
 };
 
-const transfer = (band: BacteriaBand, input: number): number => {
+const transfer = (band: BacteriaBand, shaper: Shaper, input: number): number => {
     const driven = input * driveGain(band);
-    const shaped = SHAPERS[band.distortionMode](driven, band);
+    const shaped = shaper(driven, band);
     if (Math.abs(band.asymmetry) <= ASYMMETRY_FLOOR) {
         return shaped;
     }
@@ -78,7 +95,8 @@ const transfer = (band: BacteriaBand, input: number): number => {
 export const drawDrive = ({ band, width, height, size }: PictureInput): PictureShape[] => {
     const segments = size === 'large' ? 194 : 80;
     const turns = turningInputs(band).map((input) => (input + 1) / 2);
-    const outputs = acrossWith(segments, turns, width).map((t) => ({ t, value: transfer(band, t * 2 - 1) }));
+    const shaper = shaperFor(band);
+    const outputs = acrossWith(segments, turns, width).map((t) => ({ t, value: transfer(band, shaper, t * 2 - 1) }));
     const top = Math.max(1e-6, ...outputs.map(({ value }) => Math.abs(value)));
     const middle = height / 2;
 

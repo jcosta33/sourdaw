@@ -28,6 +28,7 @@
     --color-device-glyph: #5b4a33;
 
     --color-text-primary: #292521;
+    --color-text-name: var(--color-text-primary);
     --color-text-secondary: #4c4540;
     --color-text-tertiary: #5f5750;
     --color-text-disabled: #8a8076;
@@ -154,6 +155,8 @@
     --card-tint: 11%;
     --card-tint-hover: 18%;
     --card-kind-share: 90%;
+    --label-tint-share: 10%;
+    --label-tint-hover-share: 15%;
 
     --color-state-record: #af1d24;
     --color-state-clip: #8c2a6c;

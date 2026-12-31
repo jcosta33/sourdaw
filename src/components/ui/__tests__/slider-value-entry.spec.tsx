@@ -317,6 +317,18 @@ describe('a press on the slider while its box is open', () => {
         expect(moved).toHaveBeenCalledTimes(1);
     });
 
+    it.each(['bar', 'fader'] as const)('keeps the typed value on a Mac menu press on a %s thumb', (look) => {
+        const platform = vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel');
+        const writes: Write[] = [];
+        render(<HeldSlider look={look} writes={writes} />);
+        typeOver(openBox(), '80');
+
+        fireEvent.pointerDown(thumbOf(), { pointerId: 1, button: 0, ctrlKey: true });
+
+        expect(writes).toEqual(ONE_EDIT_OF_80);
+        platform.mockRestore();
+    });
+
     it('drops its text on a modified press beside a bipolar slider, where it still resets', () => {
         const onValueCommit = vi.fn();
         render(

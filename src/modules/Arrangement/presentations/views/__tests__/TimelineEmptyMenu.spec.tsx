@@ -226,7 +226,8 @@ describe('TimelineEmptyMenu', () => {
         renderWithTooltip(<TimelineEmptyMenu x={100} y={100} trackId={null} beat={8} onClose={mockOnClose} />);
 
         const heading = screen.getByText('AI Generate');
-        expect(heading).toHaveClass('flex', 'font-medium', 'text-text-tertiary');
+        expect(heading).toHaveClass('flex', 'text-caption', 'text-text-tertiary');
+        expect(heading.className).not.toMatch(/(?:^|\s)font-(?:medium|semibold|bold)(?:\s|$)/u);
         expect(heading).not.toHaveClass('text-muted-foreground/70');
         expect(heading.firstElementChild).toBeEmptyDOMElement();
     });
@@ -235,6 +236,14 @@ describe('TimelineEmptyMenu', () => {
         renderWithTooltip(<TimelineEmptyMenu x={150} y={200} trackId={null} beat={8} onClose={mockOnClose} />);
         const menu = screen.getByRole('menu');
         expect(menu).toHaveStyle({ left: '150px', top: '200px' });
+    });
+
+    it('keeps the panel wide enough for its marker chips near the window’s right edge', () => {
+        renderWithTooltip(
+            <TimelineEmptyMenu x={window.innerWidth - 5} y={200} trackId={null} beat={8} onClose={mockOnClose} />
+        );
+
+        expect(screen.getByRole('menu').style.left).toBe(`${String(window.innerWidth - 240)}px`);
     });
 
     it('dispatches an audio clip on Add Clip Here for a non-midi track', () => {

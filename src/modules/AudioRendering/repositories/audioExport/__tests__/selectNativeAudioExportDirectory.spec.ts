@@ -22,7 +22,7 @@ describe('selectNativeAudioExportDirectory', () => {
         expect(desktopOpenDialog).toHaveBeenCalledWith({
             directory: true,
             multiple: false,
-            title: 'Select Output Folder for Slices (Stems)',
+            title: 'Select Output Folder for Stems',
         });
     });
 });

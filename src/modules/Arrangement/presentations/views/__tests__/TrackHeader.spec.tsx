@@ -231,6 +231,8 @@ describe('TrackHeader', () => {
         renderWithTooltip(<TrackHeader track={{ ...track, disabled: true }} isSelected={false} />);
         expect(screen.getByText('Disabled')).toHaveClass('sr-only');
         expect(screen.getByTitle('Disabled').querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+        // The narrow row's stylesheet rule that clips the marks beside the name leaves this one whole by it.
+        expect(screen.getByTitle('Disabled')).toHaveAttribute('data-disabled-mark');
     });
 
     it('dims a disabled folder name, and no enabled one', () => {
@@ -770,6 +772,17 @@ describe('TrackHeader', () => {
 
         renderWithTooltip(<TrackHeader track={track} isSelected={true} />);
         expect(getHeader(name)).toHaveClass('daw-forced-on');
+    });
+
+    it('names a channel row as the group its track name takes its hover and selected tone from', () => {
+        const { unmount } = renderWithTooltip(<TrackHeader track={mockTrack} isSelected={false} />);
+        expect(getHeader('Test Track')).toHaveClass('group/track-row');
+        expect(getHeader('Test Track')).not.toHaveAttribute('data-selected');
+        unmount();
+
+        renderWithTooltip(<TrackHeader track={mockTrack} isSelected={true} />);
+        expect(getHeader('Test Track')).toHaveClass('group/track-row');
+        expect(getHeader('Test Track')).toHaveAttribute('data-selected', 'true');
     });
 
     it('renders a drum-machine folder like any other folder', () => {

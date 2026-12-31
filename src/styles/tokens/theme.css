@@ -209,6 +209,11 @@
     --card-tint-hover: 34%;
     /* A kind word's share of its device colour, the rest being black: all of it in dark. */
     --card-kind-share: 100%;
+    /* The fill under a label written in the fill's own colour, at rest and pointed at. */
+    --label-tint-share: 20%;
+    --label-tint-hover-share: 25%;
+    /* Fainter on a card whose ground is already tinted with the label's colour. */
+    --card-label-tint-share: 4%;
 
     /* == Layer 5: Borders, Text and Seams == */
     --color-border-hairline: rgba(255, 238, 214, 0.035);
@@ -219,6 +224,7 @@
     --color-tour-ring: var(--color-border-focus);
 
     --color-text-primary: #f0ece7;
+    --color-text-name: var(--color-text-secondary);
     --color-text-secondary: #c4bfb9;
     --color-text-tertiary: #a39e98;
     --color-text-disabled: #5f5a55;
