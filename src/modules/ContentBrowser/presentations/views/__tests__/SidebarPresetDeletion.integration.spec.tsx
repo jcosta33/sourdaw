@@ -114,10 +114,12 @@ const chooseFromMenu = (presetName: string, entry: string): void => {
     fireEvent.click(within(menu).getByRole('menuitem', { name: entry }));
 };
 
-// A real right click presses the pointer on the row before the context menu is asked for.
-const rightClick = (row: HTMLElement): void => {
-    fireEvent.pointerDown(row, { button: 2 });
-    fireEvent.contextMenu(row);
+// A real right click presses the pointer, focuses the pressed button, then asks for the context menu.
+const rightClick = (button: HTMLElement): void => {
+    fireEvent.pointerDown(button, { button: 2 });
+    fireEvent.mouseDown(button, { button: 2 });
+    act(() => button.focus());
+    fireEvent.contextMenu(button);
 };
 
 const clickMenuEntry = (name: string): void => {
@@ -202,6 +204,46 @@ describe('saved presets in the Instruments tab', () => {
         closeMenu();
         expect(presetRow('Warm Keys')).toHaveFocus();
         pressSpace(presetRow('Warm Keys'));
+
+        expect(commandMocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith({ type: 'togglePlayback' });
+        expect(arrangementMocks.compileLoadPresetActions).not.toHaveBeenCalled();
+    });
+
+    it.each(['Preview Warm Keys', 'Add Warm Keys to favorites'])(
+        'keeps Space on the transport after a right click on "%s" and Escape',
+        (name) => {
+            savePreset('Warm Keys');
+            renderBrowser();
+            openMyPresets();
+            const pressed = screen.getByRole('button', { name });
+
+            rightClick(pressed);
+            expect(pressed).toHaveAttribute('aria-expanded', 'true');
+            expect(presetRow('Warm Keys')).not.toHaveAttribute('aria-expanded');
+            pressEscape();
+            expect(pressed).toHaveFocus();
+            expect(pressed).not.toHaveAttribute('aria-expanded');
+            pressSpace(pressed);
+
+            expect(commandMocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith({ type: 'togglePlayback' });
+            expect(previewMocks.play).not.toHaveBeenCalled();
+            expect(screen.getByRole('button', { name: 'Add Warm Keys to favorites' })).toBeInTheDocument();
+            expect(arrangementMocks.compileLoadPresetActions).not.toHaveBeenCalled();
+        }
+    );
+
+    it('keeps Space on the transport after a right click on one row and then on another', () => {
+        savePreset('Warm Keys');
+        savePreset('Cold Keys');
+        renderBrowser();
+        openMyPresets();
+
+        rightClick(presetRow('Warm Keys'));
+        rightClick(presetRow('Cold Keys'));
+        expect(screen.getByRole('menu')).toHaveAccessibleName('Cold Keys actions');
+        pressEscape();
+        expect(presetRow('Cold Keys')).toHaveFocus();
+        pressSpace(presetRow('Cold Keys'));
 
         expect(commandMocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith({ type: 'togglePlayback' });
         expect(arrangementMocks.compileLoadPresetActions).not.toHaveBeenCalled();

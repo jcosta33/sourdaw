@@ -548,6 +548,40 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
             expect(await screen.findByRole('menuitem', { name: 'Choose item' })).toBeInTheDocument();
             expect(mocks.handleKeydown).not.toHaveBeenCalled();
         });
+
+        it('routes Space from a second trigger whose press closed the first trigger popup', () => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(<Host />);
+            const first = mount(document.createElement('button'));
+            const second = mount(document.createElement('button'));
+            // Focus moves into the popup the trigger controls; closing it hands focus back to the trigger.
+            const openPopup = (trigger: HTMLElement): (() => void) => {
+                const popup = mount(document.createElement('div'));
+                popup.id = 'controlled-popup';
+                const entry = popup.appendChild(document.createElement('button'));
+                trigger.setAttribute('aria-expanded', 'true');
+                trigger.setAttribute('aria-controls', popup.id);
+                entry.focus();
+                return () => {
+                    trigger.removeAttribute('aria-expanded');
+                    popup.remove();
+                    trigger.focus();
+                };
+            };
+
+            focusByPointer(first);
+            const closeFirst = openPopup(first);
+            second.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+            closeFirst();
+            second.focus();
+            const closeSecond = openPopup(second);
+            closeSecond();
+            const event = dispatchKey(second, { key: ' ' });
+
+            expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: ' ' }));
+            expect(event.defaultPrevented).toBe(true);
+        });
     });
 
     describe('native button activation', () => {

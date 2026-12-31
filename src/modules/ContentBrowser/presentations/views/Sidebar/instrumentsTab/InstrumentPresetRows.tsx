@@ -1,11 +1,11 @@
-import { type AriaAttributes, type KeyboardEvent, type ReactElement, useId, useRef, useState } from 'react';
+import { type KeyboardEvent, type ReactElement, useId, useRef, useState } from 'react';
 
 import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
 import { DawMenuButton, DawMenuSeparator } from '#/components/daw/DawMenuParts';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
 import { type SoundPresetView as SoundPreset } from '../../../../models/SoundPresetViewTypes';
-import { PresetItem } from '../../../components/Sidebar/PresetItem';
+import { type PresetControl, PresetItem } from '../../../components/Sidebar/PresetItem';
 import { type PreviewHandle } from '../../../hooks/usePreviewAudio';
 
 import { focusPresetRow } from './presetRowFocus';
@@ -19,7 +19,18 @@ type PresetRowsView = {
     actions: InstrumentPresetActions;
 };
 
-type SavedPresetMenuState = { preset: SoundPreset; x: number; y: number };
+/** What a menu was opened from. `button` is a pressed preview or favorite button; when null the row takes focus. */
+type MenuOpener = { button: HTMLButtonElement | null; control: PresetControl };
+
+const ROW_OPENER: MenuOpener = { button: null, control: 'row' };
+
+function findPressedOpener(target: EventTarget): MenuOpener {
+    const button = target instanceof Element ? target.closest('button') : null;
+    const control = button?.closest('[data-preset-control]')?.getAttribute('data-preset-control');
+    return control === 'preview' || control === 'favorite' ? { button, control } : ROW_OPENER;
+}
+
+type SavedPresetMenuState = { preset: SoundPreset; x: number; y: number; control: PresetControl };
 
 type SavedPresetMenuProps = {
     id: string;
@@ -91,13 +102,15 @@ export function InstrumentPresetRows({ presets, view, hideCategory }: Instrument
     const { selectedTrackId, favorites, onToggleFavorite, preview, actions } = view;
     const [menu, setMenu] = useState<SavedPresetMenuState | null>(null);
     const menuId = useId();
-    // The shortcut layer reads these to keep Space on the transport when a pointer-opened menu hands focus back.
-    const openMenuOwner: AriaAttributes = { 'aria-expanded': true, 'aria-controls': menuId };
 
-    // The row takes focus first, so whatever opens over it hands focus back to it on closing.
-    const openMenu = (preset: SoundPreset, x: number, y: number): void => {
-        focusPresetRow(preset.id);
-        setMenu({ preset, x, y });
+    // The opener takes focus first, so whatever opens over it hands focus back to it on closing.
+    const openMenu = (preset: SoundPreset, x: number, y: number, { button, control }: MenuOpener): void => {
+        if (button) {
+            button.focus();
+        } else {
+            focusPresetRow(preset.id);
+        }
+        setMenu({ preset, x, y, control });
     };
     const askToDelete = (preset: SoundPreset): void => {
         const index = presets.indexOf(preset);
@@ -120,7 +133,7 @@ export function InstrumentPresetRows({ presets, view, hideCategory }: Instrument
             // Stops the browser raising its own `contextmenu` event for the same press.
             event.preventDefault();
             const row = event.currentTarget.getBoundingClientRect();
-            openMenu(preset, row.left, row.bottom);
+            openMenu(preset, row.left, row.bottom, ROW_OPENER);
         }
     };
 
@@ -137,11 +150,11 @@ export function InstrumentPresetRows({ presets, view, hideCategory }: Instrument
                     onContextMenu={(event) => {
                         if (!preset.isFactory) {
                             event.preventDefault();
-                            openMenu(preset, event.clientX, event.clientY);
+                            openMenu(preset, event.clientX, event.clientY, findPressedOpener(event.target));
                         }
                     }}
                     onKeyDown={(event) => handleRowKey(event, preset)}
-                    menuOwner={menu?.preset.id === preset.id ? openMenuOwner : undefined}
+                    menuOwner={menu?.preset.id === preset.id ? { control: menu.control, menuId } : undefined}
                     preview={preview}
                     hideCategory={hideCategory}
                 />

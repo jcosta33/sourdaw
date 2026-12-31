@@ -233,7 +233,7 @@ function focusinHandler(state: PointerFocusState, event: FocusEvent): void {
     if (state.popup && target === state.popup.trigger && state.popup.trigger.getAttribute('aria-expanded') !== 'true') {
         state.restoredPointerOwner = state.popup.trigger;
         state.popup = null;
-        state.pendingTrigger = null;
+        // The pending trigger stays: a press on another button may be what closed this popup.
         return;
     }
     if (state.popup && isWithinControlledPopup(state.popup.id, target)) {
