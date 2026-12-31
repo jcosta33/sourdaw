@@ -53,8 +53,19 @@ export const CrustReadouts = ({
     const peakNoteRef = useRef<HTMLSpanElement>(null);
 
     useCrustFeedDrawing(feed, function writeReadouts() {
-        const { lufsShortTerm, lra, truepeakMax } = feed.meters();
+        const meters = feed.meters();
+        const isOver = meters !== null && isTruePeakOverCeiling(meters, ceilingDb);
+        if (peakNoteRef.current) {
+            peakNoteRef.current.hidden = !isOver;
+        }
 
+        if (meters === null) {
+            for (const readout of [overRef, rangeRef, shavedRef, peakRef]) {
+                writeReadout(readout.current, NO_READING, false);
+            }
+            return;
+        }
+        const { lufsShortTerm, lra, truepeakMax } = meters;
         if (targetLufs === null) {
             writeReadout(overRef.current, NO_READING, false);
         } else {
@@ -62,13 +73,8 @@ export const CrustReadouts = ({
         }
         writeReadout(rangeRef.current, `${lra.toFixed(1)} LU`, false);
         writeExcess(shavedRef.current, deepestRecentReductionDb(feed.rows()));
-
-        const isOver = isTruePeakOverCeiling(truepeakMax, ceilingDb);
         const peakText = isSilent(truepeakMax) ? NO_READING : `${formatSignedDb(truepeakMax)} dBTP`;
         writeReadout(peakRef.current, peakText, isOver);
-        if (peakNoteRef.current) {
-            peakNoteRef.current.hidden = !isOver;
-        }
     });
 
     return (
@@ -101,10 +107,11 @@ export const CrustOutputMeter = ({ feed }: { feed: CrustWallFeed }): ReactElemen
         if (!meter) {
             return;
         }
-        const { outputDb } = feed.meters();
+        const outputDb = feed.meters()?.outputDb ?? Number.NEGATIVE_INFINITY;
         const now = Math.min(METER_MAX_DB, Math.max(METER_MIN_DB, outputDb));
+        const text = isSilent(outputDb) ? 'Below meter floor' : `${formatSignedDb(outputDb)} dBFS`;
         meter.setAttribute('aria-valuenow', String(now));
-        meter.setAttribute('aria-valuetext', isSilent(outputDb) ? 'Below meter floor' : `${outputDb.toFixed(1)} dBFS`);
+        meter.setAttribute('aria-valuetext', text);
     });
 
     return (

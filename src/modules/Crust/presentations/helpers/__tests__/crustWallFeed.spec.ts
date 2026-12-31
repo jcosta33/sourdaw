@@ -15,6 +15,7 @@ const SILENT: CrustShownMeters = {
     lufsIntegrated: -100,
     lra: 0,
     truepeakMax: -100,
+    truepeakExceeded: false,
 };
 
 /** A time within the numbered fifteenth of a second. */
@@ -51,6 +52,16 @@ describe('createCrustWallFeed', () => {
         }
 
         expect(feed.rows()).toHaveLength(63);
+    });
+
+    it('moves on with empty rows and no meters while idle', () => {
+        const feed = createCrustWallFeed(SILENT);
+        feed.record(SILENT, reading(-6), inRow(1));
+
+        feed.idle(inRow(3));
+
+        expect(feed.rows().map((row) => row?.outputDb ?? null)).toEqual([null, null, -6]);
+        expect(feed.meters()).toBeNull();
     });
 
     it('holds the newest meters, and empties its rows when reset', () => {

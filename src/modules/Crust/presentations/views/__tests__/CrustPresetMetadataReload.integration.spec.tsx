@@ -257,7 +257,7 @@ describe('Crust preset name and loudness target persistence across reload', () =
         await waitFor(() => {
             expect(getDevice('a').deviceState?.data.streamingPreset).toBe('amazon');
             expect(targetTrigger()).toHaveTextContent('Amazon Music');
-            expect(screen.getByRole('spinbutton', { name: 'Output ceiling in dBTP' })).toHaveValue(-2);
+            expect(screen.getByRole('spinbutton', { name: 'Output ceiling in dBTP' })).toHaveValue('−2');
         });
 
         simulateReload('a');

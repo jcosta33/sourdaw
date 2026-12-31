@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { createCrustFaderDrag, fineDrag } from '../crustFaderDrag';
+import { createCrustFaderDrag, FINE_DRAG_SHARE, PLAIN_DRAG_SHARE, relativeDrag } from '../crustFaderDrag';
 
 const RANGE = { min: 0, max: 18, step: 0.1 };
+
+/** A drag that started at 100px on 6 dB, on a travel of 180px. */
+const dragFromSix = (share: number) => relativeDrag({ x: 100, value: 6 }, 180, RANGE, share);
 
 function writer() {
     return {
@@ -70,28 +73,49 @@ describe('createCrustFaderDrag', () => {
         expect(to.cancel).toHaveBeenCalledTimes(1);
     });
 
-    it('moves a fine drag a tenth as far as a plain one, and writes it once on release', () => {
+    it('writes nothing, and cancels nothing, for a gesture refused as it opens', () => {
         const drag = createCrustFaderDrag();
         const to = writer();
-        drag.press(1, fineDrag(100, 6, 180, RANGE));
+        to.isCurrent.mockReturnValue(false);
 
-        // 100px of a 180px travel is 10 dB plainly, and 1 dB finely.
-        drag.moveFine(1, 200, RANGE, to);
+        drag.preview(2, to);
+        drag.commit(2, to);
+        drag.cancel();
+
+        expect(to.set).not.toHaveBeenCalled();
+        expect(to.cancel).not.toHaveBeenCalled();
+
+        // Nothing was marked cancelled, so the same drag goes through once the earlier write has applied.
+        to.isCurrent.mockReturnValue(true);
+        drag.preview(3, to);
+        expect(to.set).toHaveBeenCalledExactlyOnceWith(3, true);
+    });
+
+    it.each([
+        // 100px of a 180px travel is 10 dB, and a tenth of that finely.
+        ['the whole way', PLAIN_DRAG_SHARE, 16],
+        ['a tenth as far', FINE_DRAG_SHARE, 7],
+    ])('moves a relative drag %s from where the level was, and writes it once on release', (_, share, level) => {
+        const drag = createCrustFaderDrag();
+        const to = writer();
+        drag.press(1, dragFromSix(share));
+
+        drag.moveRelative(1, 200, RANGE, to);
         drag.release(1, to);
 
         expect(to.set.mock.calls).toEqual([
-            [7, true],
-            [7, false],
+            [level, true],
+            [level, false],
         ]);
     });
 
     it('ignores another pointer and a press that has not moved the level', () => {
         const drag = createCrustFaderDrag();
         const to = writer();
-        drag.press(1, fineDrag(100, 6, 180, RANGE));
+        drag.press(1, dragFromSix(FINE_DRAG_SHARE));
 
-        drag.moveFine(2, 200, RANGE, to);
-        drag.moveFine(1, 101, RANGE, to);
+        drag.moveRelative(2, 200, RANGE, to);
+        drag.moveRelative(1, 101, RANGE, to);
         drag.release(1, to);
 
         expect(to.acquire).not.toHaveBeenCalled();

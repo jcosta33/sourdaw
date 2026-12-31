@@ -29,12 +29,16 @@ describe('readout figures', () => {
 
 describe('isTruePeakOverCeiling', () => {
     it.each([
-        // The engine's own flag trips here, a hair over the ceiling.
-        [-0.299975, false],
-        [-0.26, false],
-        [-0.24, true],
-        [-100, false],
-    ])('reads %s dBTP against -0.3 as over: %s', (truePeak, isOver) => {
-        expect(isTruePeakOverCeiling(truePeak, -0.3)).toBe(isOver);
+        // The engine's flag trips here by rounding, a hair over the ceiling.
+        [-0.299975, true, -0.3, false],
+        [-0.26, true, -0.3, false],
+        [-0.24, true, -0.3, true],
+        // Automation holds the engine's ceiling at -3, under the stored -0.3.
+        [-2, true, -0.3, true],
+        // Automation holds it over the stored -3, so the engine does not flag the peak.
+        [-1, false, -3, false],
+        [-100, false, -0.3, false],
+    ])('reads %s dBTP, flagged %s, against stored %s as over: %s', (truepeakMax, truepeakExceeded, stored, isOver) => {
+        expect(isTruePeakOverCeiling({ truepeakMax, truepeakExceeded }, stored)).toBe(isOver);
     });
 });

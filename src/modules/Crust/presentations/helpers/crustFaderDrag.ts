@@ -1,5 +1,6 @@
-/** A drag with Ctrl or Cmd held moves the level a tenth as far as a plain one. */
-const FINE_SHARE = 0.1;
+/** The share of the pointer's travel a drag moves the level by: the whole of it, or a tenth with Ctrl or Cmd. */
+export const PLAIN_DRAG_SHARE = 1;
+export const FINE_DRAG_SHARE = 0.1;
 
 export type CrustFaderRange = { min: number; max: number; step: number };
 
@@ -13,14 +14,19 @@ export type CrustFaderWriter = {
     cancel: () => void;
 };
 
-/** Where a fine drag started, and how far a pixel of it moves the level. */
-export type CrustFineDrag = { startX: number; startValue: number; dbPerPx: number };
+/** Where a drag that moves the level from where it stood started, and how far a pixel of it moves it. */
+export type CrustRelativeDrag = { startX: number; startValue: number; dbPerPx: number };
 
-type Press = { pointerId: number; released: boolean; fine: CrustFineDrag | null };
+type Press = { pointerId: number; released: boolean; relative: CrustRelativeDrag | null };
 type Gesture = { token: string | number; value: number; cancel: () => void };
 
-export function fineDrag(startX: number, startValue: number, travelPx: number, range: CrustFaderRange): CrustFineDrag {
-    return { startX, startValue, dbPerPx: (FINE_SHARE * (range.max - range.min)) / travelPx };
+export function relativeDrag(
+    start: { x: number; value: number },
+    travelPx: number,
+    range: CrustFaderRange,
+    share: number
+): CrustRelativeDrag {
+    return { startX: start.x, startValue: start.value, dbPerPx: (share * (range.max - range.min)) / travelPx };
 }
 
 function steppedValue(value: number, { min, max, step }: CrustFaderRange): number {
@@ -62,6 +68,10 @@ export function createCrustFaderDrag() {
             return;
         }
         const token = live?.token ?? writer.acquire();
+        // A new gesture is refused while an earlier write is still applying, and that write has to be left alone.
+        if (live === null && !writer.isCurrent(token)) {
+            return;
+        }
         live = { token, value, cancel: writer.cancel };
         writer.set(value, true);
     }
@@ -83,14 +93,14 @@ export function createCrustFaderDrag() {
         preview,
         commit,
         cancel,
-        press(pointerId: number, fine: CrustFineDrag | null): void {
-            press = { pointerId, released: false, fine };
+        press(pointerId: number, relative: CrustRelativeDrag | null): void {
+            press = { pointerId, released: false, relative };
         },
-        moveFine(pointerId: number, clientX: number, range: CrustFaderRange, writer: CrustFaderWriter): void {
-            if (!press?.fine || press.released || press.pointerId !== pointerId) {
+        moveRelative(pointerId: number, clientX: number, range: CrustFaderRange, writer: CrustFaderWriter): void {
+            if (!press?.relative || press.released || press.pointerId !== pointerId) {
                 return;
             }
-            const { startX, startValue, dbPerPx } = press.fine;
+            const { startX, startValue, dbPerPx } = press.relative;
             const value = steppedValue(startValue + (clientX - startX) * dbPerPx, range);
             if (value !== (live?.value ?? startValue)) {
                 preview(value, writer);
@@ -101,8 +111,8 @@ export function createCrustFaderDrag() {
                 return;
             }
             press.released = true;
-            // The slider commits its own drags. A fine drag is committed here.
-            if (press.fine && live !== null) {
+            // The slider commits its own drags. A relative drag is committed here.
+            if (press.relative && live !== null) {
                 commit(live.value, writer);
             }
         },

@@ -11,6 +11,7 @@ const SILENT: CrustShownMeters = {
     lufsIntegrated: -100,
     lra: 0,
     truepeakMax: -100,
+    truepeakExceeded: false,
 };
 
 const LOUD: CrustShownMeters = {
@@ -20,6 +21,7 @@ const LOUD: CrustShownMeters = {
     lufsIntegrated: -9.1,
     lra: 4.2,
     truepeakMax: -0.1,
+    truepeakExceeded: true,
 };
 
 function renderScreen({
@@ -84,7 +86,41 @@ describe('CrustWallScreen', () => {
         expect(figure('Loudness range')).toHaveTextContent('4.2 LU');
         expect(figure('Shaved off')).toHaveTextContent('4.2 dB');
         expect(figure('True peak')).toHaveTextContent('−0.1 dBTP');
-        expect(screen.getByRole('meter', { name: 'Processed peak' })).toHaveAttribute('aria-valuetext', '-6.0 dBFS');
+        expect(screen.getByRole('meter', { name: 'Processed peak' })).toHaveAttribute('aria-valuetext', '−6.0 dBFS');
+    });
+
+    it.each([
+        // Automation holds the engine's ceiling under the stored -0.3, and the engine flags the peak.
+        [-2, true, 'past'],
+        // The engine does not flag a peak over the stored ceiling while automation holds its own higher.
+        [-0.1, false, 'plain'],
+        // Rounding flags a peak on the ceiling.
+        [-0.299975, true, 'plain'],
+    ])('marks a held true peak of %s dBTP, flagged %s, as %s', (truepeakMax, truepeakExceeded, tone) => {
+        const { feed, figure } = renderScreen();
+
+        act(() => feed.record({ ...LOUD, truepeakMax, truepeakExceeded }, { outputDb: -6, reductionDb: 0 }, 1010));
+
+        expect(figure('True peak')?.querySelector('[data-tone]')).toHaveAttribute('data-tone', tone);
+    });
+
+    it('shows the no-reading marks while there is nothing metered', () => {
+        const { feed, part, figure } = renderScreen();
+        act(() => feed.record(LOUD, { outputDb: -6, reductionDb: 4 }, 1010));
+
+        act(() => feed.idle(1210));
+
+        for (const label of ['Momentary', 'Short-term', 'Integrated', 'Over target', 'Loudness range', 'Shaved off']) {
+            expect(figure(label), label).toHaveTextContent('—');
+        }
+        expect(figure('True peak')).toHaveTextContent('—');
+        expect(part('loudness-under')).toHaveAttribute('d', '');
+        // The last reading has moved down the wall, and nothing stands in its place.
+        expect(part('wall-cap')).toHaveAttribute('d', 'M511 26v3');
+        expect(screen.getByRole('meter', { name: 'Processed peak' })).toHaveAttribute(
+            'aria-valuetext',
+            'Below meter floor'
+        );
     });
 
     it('stands the ceiling and the target as walls', () => {

@@ -1,6 +1,6 @@
 /** A level at or under this is silence: the engine reports -100 for none. */
 const SILENT_DB = -99;
-/** The engine flags true peaks a hair over the ceiling, so the reading turns amber only past this margin. */
+/** The engine's rounding flags a peak a hair over the ceiling, so one this close to it is not over. */
 export const TRUE_PEAK_MARGIN_DB = 0.05;
 
 export const NO_READING = '—';
@@ -37,6 +37,13 @@ export function overTargetDb(lufsShortTerm: number, targetLufs: number): number 
     return Math.max(0, lufsShortTerm - targetLufs);
 }
 
-export function isTruePeakOverCeiling(truePeakDb: number, ceilingDb: number): boolean {
-    return truePeakDb > ceilingDb + TRUE_PEAK_MARGIN_DB;
+/**
+ * The engine judges the held peak against the ceiling it is running, which automation can move away from the
+ * stored one, so its flag decides. The stored ceiling only settles a peak that rounding put over.
+ */
+export function isTruePeakOverCeiling(
+    meters: { truepeakMax: number; truepeakExceeded: boolean },
+    storedCeilingDb: number
+): boolean {
+    return meters.truepeakExceeded && Math.abs(meters.truepeakMax - storedCeilingDb) > TRUE_PEAK_MARGIN_DB;
 }

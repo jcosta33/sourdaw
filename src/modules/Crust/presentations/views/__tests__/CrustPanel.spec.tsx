@@ -215,7 +215,7 @@ describe('CrustPanel', () => {
 
         act(() => updateCrustMeters('crust-1', { outputDb: -84 }));
 
-        expect(outputMeter()).toHaveAttribute('aria-valuetext', '-84.0 dBFS');
+        expect(outputMeter()).toHaveAttribute('aria-valuetext', '−84.0 dBFS');
     });
 
     it('opens on the readings the store already holds', () => {
@@ -223,7 +223,7 @@ describe('CrustPanel', () => {
 
         render(<CrustPanel deviceId="crust-1" />);
 
-        expect(outputMeter()).toHaveAttribute('aria-valuetext', '-12.0 dBFS');
+        expect(outputMeter()).toHaveAttribute('aria-valuetext', '−12.0 dBFS');
         expect(within(wall()).getByText('−9.0')).toBeInTheDocument();
         expect(within(wall()).getByText('7.5 LU')).toBeInTheDocument();
     });
@@ -261,9 +261,7 @@ describe('CrustPanel', () => {
 
         render(<CrustPanel deviceId="crust-b" />);
 
-        expect(screen.getByRole('spinbutton', { name: 'Output ceiling in dBTP' })).toHaveValue(
-            DEFAULT_CRUST_PATCH.ceiling
-        );
+        expect(screen.getByRole('spinbutton', { name: 'Output ceiling in dBTP' })).toHaveValue('−0.3');
         expect(screen.getAllByText('Ceiling')).toHaveLength(1);
         expect(screen.getByText('dBTP')).toBeInTheDocument();
     });
@@ -279,7 +277,7 @@ describe('CrustPanel', () => {
         act(() => updateCrustMeters('crust-a', { outputDb: -12 }));
 
         // B's panel shows B's frame, not the -12 A emitted.
-        expect(outputMeter()).toHaveAttribute('aria-valuetext', '-30.0 dBFS');
+        expect(outputMeter()).toHaveAttribute('aria-valuetext', '−30.0 dBFS');
     });
 
     it('hydrates the visible patch from the project before first paint of the effect run', () => {
@@ -301,7 +299,7 @@ describe('CrustPanel', () => {
             for (const name of ['Lookahead', 'Link transients', 'Frequency', 'Drive', 'Mix']) {
                 expect(screen.getByRole('slider', { name }), name).toBeVisible();
             }
-            for (const name of ['Push, input gain', 'Output ceiling in dBTP']) {
+            for (const name of ['Push, input gain', 'Ceiling, output level']) {
                 expect(screen.getByRole('slider', { name }), name).toBeVisible();
             }
             expect(screen.getByRole('button', { name: 'Reset peak' })).toBeVisible();

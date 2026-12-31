@@ -39,6 +39,28 @@ function allowCapture(thumb: HTMLElement): void {
     vi.spyOn(slider, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 180, 28));
 }
 
+/**
+ * The slider and the box around it, 180px long. A press off the cap takes the pointer for that box, so the drag
+ * that follows is read there.
+ */
+function boxesOf(thumb: HTMLElement): { slider: Element; fader: HTMLElement } {
+    const slider = thumb.closest('[data-slot="slider"]');
+    const fader = slider?.parentElement;
+    if (!slider || !fader) {
+        throw new Error('The fader has no boxes');
+    }
+    Object.defineProperty(fader, 'setPointerCapture', { configurable: true, value: vi.fn() });
+    // The slider asks these of whatever it is pressed on, when the press is left to it.
+    Object.defineProperties(slider, {
+        setPointerCapture: { configurable: true, value: vi.fn() },
+        releasePointerCapture: { configurable: true, value: vi.fn() },
+        hasPointerCapture: { configurable: true, value: () => false },
+    });
+    vi.spyOn(fader, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 180, 28));
+    vi.spyOn(slider, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 180, 28));
+    return { slider, fader };
+}
+
 describe('CrustFaderRow', () => {
     it('names both faders and reads each level with its unit', () => {
         renderRow({ gain: 6 });
@@ -46,14 +68,16 @@ describe('CrustFaderRow', () => {
         expect(push()).toHaveAttribute('aria-valuenow', '6');
         expect(push()).toHaveAttribute('aria-valuetext', '+6.0 dB');
         expect(screen.getByText('+6.0 dB')).toBeVisible();
-        const ceiling = screen.getByRole('slider', { name: 'Output ceiling in dBTP' });
+        const ceiling = screen.getByRole('slider', { name: 'Ceiling, output level' });
         expect(ceiling).toHaveAttribute('aria-valuetext', '−0.3 dBTP');
-        expect(ceilingField()).toHaveValue(-0.3);
+        expect(ceilingField()).toHaveValue('−0.3');
+        // The typed field alone carries its name, so the two controls can be told apart.
+        expect(screen.getAllByLabelText('Output ceiling in dBTP')).toEqual([ceilingField()]);
     });
 
     it.each([
         ['Push, input gain', 'gain', 6.1],
-        ['Output ceiling in dBTP', 'ceiling', -0.2],
+        ['Ceiling, output level', 'ceiling', -0.2],
     ])('previews and then writes %s once for an arrow key', (name, param, next) => {
         const { setParam } = renderRow({ gain: 6 });
 
@@ -80,15 +104,31 @@ describe('CrustFaderRow', () => {
         ]);
     });
 
+    it.each([
+        // 41px of the cap's 164px travel is 4.5 of Push's 18 dB, and 82px is 3 of the ceiling's 6 dB.
+        ['Push, input gain', 'gain', 170, 129, 1.5],
+        ['Ceiling, output level', 'ceiling', 10, -72, -3.3],
+    ])('leaves %s alone for a press off the cap, and drags it from where it was', (name, param, from, to, level) => {
+        const { setParam } = renderRow({ gain: 6 });
+        const { slider, fader } = boxesOf(screen.getByRole('slider', { name }));
+
+        fireEvent.pointerDown(slider, { button: 0, pointerId: 1, clientX: from });
+        fireEvent.pointerUp(fader, { pointerId: 1, clientX: from });
+        expect(setParam).not.toHaveBeenCalled();
+
+        fireEvent.pointerDown(slider, { button: 0, pointerId: 2, clientX: from });
+        fireEvent.pointerMove(fader, { pointerId: 2, clientX: to });
+        fireEvent.pointerUp(fader, { pointerId: 2, clientX: to });
+
+        expect(setParam.mock.calls).toEqual([
+            [param, level, true],
+            [param, level, false],
+        ]);
+    });
+
     it('moves a tenth as far for a Ctrl drag', () => {
         const { setParam } = renderRow();
-        const fader = push().closest('[data-slot="slider"]')?.parentElement;
-        if (!fader) {
-            throw new Error('The fader has no box');
-        }
-        // The fine press takes the pointer for the box around the slider, so the drag is read there.
-        Object.defineProperty(fader, 'setPointerCapture', { configurable: true, value: vi.fn() });
-        vi.spyOn(fader, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 180, 28));
+        const { fader } = boxesOf(push());
 
         fireEvent.pointerDown(push(), { button: 0, pointerId: 1, clientX: 0, ctrlKey: true });
         fireEvent.pointerMove(fader, { pointerId: 1, clientX: 164 });
@@ -155,7 +195,31 @@ describe('CrustFaderRow', () => {
 
         expect(ceilingEntry.cancel).toHaveBeenCalledTimes(1);
         expect(ceilingEntry.settle).not.toHaveBeenCalled();
-        expect(ceilingField()).toHaveValue(-0.3);
+        expect(ceilingField()).toHaveValue('−0.3');
+    });
+
+    it.each(['-1.5', '−1.5', '−1,5'])('takes %s typed as minus one and a half', (text) => {
+        const { ceilingEntry } = renderRow();
+
+        fireEvent.focus(ceilingField());
+        fireEvent.change(ceilingField(), { target: { value: text } });
+
+        expect(ceilingEntry.preview).toHaveBeenCalledExactlyOnceWith(-1.5);
+    });
+
+    it.each([
+        ['ArrowUp', -0.2, '−0.2'],
+        ['ArrowDown', -0.4, '−0.4'],
+    ])('steps the typed ceiling by a tenth for %s, and settles it on Enter', (key, level, text) => {
+        const { ceilingEntry } = renderRow();
+        fireEvent.focus(ceilingField());
+
+        fireEvent.keyDown(ceilingField(), { key });
+
+        expect(ceilingEntry.preview).toHaveBeenCalledExactlyOnceWith(level);
+        expect(ceilingField()).toHaveValue(text);
+        fireEvent.keyDown(ceilingField(), { key: 'Enter' });
+        expect(ceilingEntry.settle).toHaveBeenCalledTimes(1);
     });
 
     it('cancels a ceiling field left empty', () => {

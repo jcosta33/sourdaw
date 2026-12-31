@@ -5,8 +5,10 @@ import {
     createCrustFaderDrag,
     type CrustFaderRange,
     type CrustFaderWriter,
-    type CrustFineDrag,
-    fineDrag,
+    type CrustRelativeDrag,
+    FINE_DRAG_SHARE,
+    PLAIN_DRAG_SHARE,
+    relativeDrag,
 } from '../helpers/crustFaderDrag';
 
 /** The width of the slider's thumb box, which its travel is short of the slider by. */
@@ -36,10 +38,18 @@ function useCancelWhenTheFaderOrWindowGoes(drag: ReturnType<typeof createCrustFa
     }, [drag]);
 }
 
-/** A Ctrl or Cmd press takes the drag from the slider, so it can move the level finely. */
-function takeFinePress(event: PointerEvent<HTMLDivElement>, options: FaderOptions): CrustFineDrag | null {
-    const modified = event.metaKey || event.ctrlKey;
-    if (!modified || event.button !== 0 || event.target instanceof HTMLInputElement) {
+/** A press on the cap, or in the box that opens on it, is the slider's own. */
+function isOnCap(target: EventTarget): boolean {
+    return target instanceof Element && target.closest('[role="slider"]') !== null;
+}
+
+/**
+ * The slider would jump to wherever its track is pressed, so a press off the cap is taken from it and drags the
+ * level from where it stood. A Ctrl or Cmd press anywhere is taken too, to move the level finely.
+ */
+function takeRelativePress(event: PointerEvent<HTMLDivElement>, options: FaderOptions): CrustRelativeDrag | null {
+    const isFine = event.metaKey || event.ctrlKey;
+    if (event.button !== 0 || event.target instanceof HTMLInputElement || (!isFine && isOnCap(event.target))) {
         return null;
     }
     event.preventDefault();
@@ -51,7 +61,8 @@ function takeFinePress(event: PointerEvent<HTMLDivElement>, options: FaderOption
     }
     surface.querySelector<HTMLElement>('[role="slider"]')?.focus();
     surface.setPointerCapture(event.pointerId);
-    return fineDrag(event.clientX, options.value, travel, options);
+    const share = isFine ? FINE_DRAG_SHARE : PLAIN_DRAG_SHARE;
+    return relativeDrag({ x: event.clientX, value: options.value }, travel, options, share);
 }
 
 /**
@@ -79,10 +90,10 @@ export function useCrustFaderGesture(options: FaderOptions) {
         surface: {
             onPointerDownCapture(event: PointerEvent<HTMLDivElement>): void {
                 drag.restart();
-                drag.press(event.pointerId, takeFinePress(event, options));
+                drag.press(event.pointerId, takeRelativePress(event, options));
             },
             onPointerMove: (event: PointerEvent<HTMLDivElement>): void =>
-                drag.moveFine(event.pointerId, event.clientX, options, writer),
+                drag.moveRelative(event.pointerId, event.clientX, options, writer),
             onPointerUpCapture: (event: PointerEvent<HTMLDivElement>): void => drag.release(event.pointerId, writer),
             onPointerCancelCapture: loseSliding,
             onLostPointerCaptureCapture: loseSliding,

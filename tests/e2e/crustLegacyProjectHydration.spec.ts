@@ -120,9 +120,9 @@ test('imported historical Crust values render within bounds without rewriting th
 
     const panel = page.getByRole('region', { name: 'Crust controls', exact: true });
     for (const { deviceId, readout, ceiling } of [
-        { deviceId: LEGACY, readout: '+18.0 dB', ceiling: '-6' },
-        { deviceId: REFERENCE, readout: '+6.2 dB', ceiling: '-1.7' },
-        { deviceId: LEGACY, readout: '+18.0 dB', ceiling: '-6' },
+        { deviceId: LEGACY, readout: '+18.0 dB', ceiling: '−6' },
+        { deviceId: REFERENCE, readout: '+6.2 dB', ceiling: '−1.7' },
+        { deviceId: LEGACY, readout: '+18.0 dB', ceiling: '−6' },
     ]) {
         await inspector.getByTestId(`device-card-${deviceId}`).click();
         await expect(panel).toBeVisible();

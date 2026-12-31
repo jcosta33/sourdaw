@@ -55,11 +55,12 @@ beforeEach(() => {
     fillCommandRegisteredPorts();
 });
 
-const audioEngine = vi.hoisted(() => ({ updateDeviceParam: vi.fn() }));
+const audioEngine = vi.hoisted(() => ({ updateDeviceParam: vi.fn(), updateDeviceBypass: vi.fn() }));
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     updateDeviceParam: audioEngine.updateDeviceParam,
+    updateDeviceBypass: audioEngine.updateDeviceBypass,
 }));
 
 function crustTracks() {
@@ -390,13 +391,13 @@ describe('Crust rendered project controls', () => {
         // Covers the Output ceiling number-input edit and project action contract.
         render(<CrustPanel deviceId="crust-a" />);
         const ceiling = screen.getByRole('spinbutton', { name: 'Output ceiling in dBTP' });
-        expect(ceiling).toHaveValue(-0.3);
+        expect(ceiling).toHaveValue('−0.3');
         fireEvent.focus(ceiling);
         expect(rawParameter('crust-a', 'ceiling')).toBeUndefined();
         fireEvent.change(ceiling, { target: { value: '-2' } });
 
         await waitFor(() => {
-            expect(ceiling).toHaveValue(-2);
+            expect(ceiling).toHaveValue('-2');
             expect(getCrustState('crust-a').patch).toMatchObject({
                 attack: 0,
                 attackAuto: true,
@@ -903,14 +904,14 @@ describe('Crust rendered project controls', () => {
 
     it('writes the ceiling once from its fader, as one undo step', async () => {
         render(<CrustPanel deviceId="crust-a" />);
-        const ceiling = screen.getByRole('slider', { name: 'Output ceiling in dBTP' });
+        const ceiling = screen.getByRole('slider', { name: 'Ceiling, output level' });
         expect(ceiling).toHaveAttribute('aria-valuetext', '−0.3 dBTP');
 
         fireEvent.keyDown(ceiling, { key: 'ArrowDown' });
 
         await expectCrustParameter('crust-a', 'ceiling', -0.4);
         expect(ceiling).toHaveAttribute('aria-valuetext', '−0.4 dBTP');
-        expect(screen.getByRole('spinbutton', { name: 'Output ceiling in dBTP' })).toHaveValue(-0.4);
+        expect(screen.getByRole('spinbutton', { name: 'Output ceiling in dBTP' })).toHaveValue('−0.4');
         expect(captureUndoHistory().past).toHaveLength(1);
         expect(projectParameter('crust-b', 'ceiling')).toBeUndefined();
     });
@@ -930,6 +931,48 @@ describe('Crust rendered project controls', () => {
         expect(getCrustState('crust-a').patch.gain).toBe(0);
         expect(projectParameter('crust-a', 'gain')).toBeUndefined();
         expect(captureUndoHistory().past).toHaveLength(0);
+    });
+
+    it('keeps an edit still applying when another key arrives before it has landed', async () => {
+        render(<CrustPanel deviceId="crust-a" />);
+        const gain = screen.getByRole('slider', { name: 'Push, input gain' });
+
+        fireEvent.keyDown(gain, { key: 'ArrowUp' });
+        fireEvent.keyDown(gain, { key: 'ArrowUp' });
+
+        await expectCrustParameter('crust-a', 'gain', 0.1);
+        expect(gain).toHaveAttribute('aria-valuenow', '0.1');
+        expect(captureUndoHistory().past).toHaveLength(1);
+    });
+
+    it('shows no readings and moves the wall on empty while the device is bypassed', async () => {
+        const clock = vi.spyOn(performance, 'now').mockReturnValue(1010);
+        const panel = render(<CrustPanel deviceId="crust-a" />);
+        const cap = () => panel.container.querySelector('[data-slot="wall-cap"]');
+        const peakMeter = screen.getByRole('meter', { name: 'Processed peak' });
+        act(() => updateCrustMeters('crust-a', { outputDb: -6, lra: 7.5 }));
+        expect(screen.getByText('7.5 LU')).toBeInTheDocument();
+
+        clock.mockReturnValue(1210);
+        await act(() =>
+            executeUserAppAction({ type: 'bypassDevice', payload: { deviceId: 'crust-a', bypassed: true } })
+        );
+        // The engine stops metering a bypassed device, so a slice that still changes is no reading.
+        act(() => updateCrustMeters('crust-a', { outputDb: -3 }));
+
+        expect(cap()).toHaveAttribute('d', 'M511 26v3');
+        expect(peakMeter).toHaveAttribute('aria-valuetext', 'Below meter floor');
+        expect(screen.queryByText('7.5 LU')).not.toBeInTheDocument();
+
+        clock.mockReturnValue(1280);
+        await act(() =>
+            executeUserAppAction({ type: 'bypassDevice', payload: { deviceId: 'crust-a', bypassed: false } })
+        );
+        act(() => updateCrustMeters('crust-a', { outputDb: -9 }));
+
+        expect(cap()).toHaveAttribute('d', 'M457 14v3M511 30v3');
+        expect(peakMeter).toHaveAttribute('aria-valuetext', '−9.0 dBFS');
+        clock.mockRestore();
     });
 
     it('keeps the wall’s history across a look at Routing', () => {

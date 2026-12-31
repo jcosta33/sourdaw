@@ -194,7 +194,8 @@ async function prepareCrust(page: Page): Promise<string> {
     const ceiling = controls.getByRole('spinbutton', { name: 'Output ceiling in dBTP', exact: true });
     await ceiling.fill(String(CEILING_DB));
     await ceiling.press('Enter');
-    await expect(ceiling).toHaveValue(String(CEILING_DB));
+    // The field shows a figure with a true minus sign.
+    await expect(ceiling).toHaveValue(String(CEILING_DB).replace('-', '−'));
     const truePeak = controls.getByRole('button', { name: 'True peak', exact: true });
     await expect(truePeak).toHaveAttribute('aria-pressed', 'true');
     await truePeak.click();

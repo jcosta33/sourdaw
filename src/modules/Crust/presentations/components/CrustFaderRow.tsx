@@ -66,7 +66,7 @@ export const CrustFaderRow = ({
             </div>
             <CrustFader
                 param="ceiling"
-                name="Output ceiling in dBTP"
+                name="Ceiling, output level"
                 value={patch.ceiling}
                 valueText={`${formatSignedDb(patch.ceiling)} dBTP`}
                 min={-6}

@@ -31,7 +31,7 @@ const LoudnessBar = ({
     const valueRef = useRef<HTMLSpanElement>(null);
 
     useCrustFeedDrawing(feed, function drawBar() {
-        const lufs = feed.meters()[field];
+        const lufs = feed.meters()?.[field] ?? Number.NEGATIVE_INFINITY;
         const paths = loudnessPaths(lufs, targetLufs, y);
         underRef.current?.setAttribute('d', paths.under);
         overRef.current?.setAttribute('d', paths.over);

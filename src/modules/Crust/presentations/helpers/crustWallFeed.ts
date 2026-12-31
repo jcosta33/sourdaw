@@ -18,15 +18,19 @@ export type CrustShownMeters = {
     lufsIntegrated: number;
     lra: number;
     truepeakMax: number;
+    truepeakExceeded: boolean;
 };
 
 export type CrustWallFeed = {
     /** Newest first. A time in which no reading fell has no row. */
     rows: () => readonly (CrustWallRow | null)[];
-    meters: () => CrustShownMeters;
+    /** Null while there is no reading to show. */
+    meters: () => CrustShownMeters | null;
     /** Calls the listener after every change. */
     subscribe: (listener: () => void) => () => void;
     record: (meters: CrustShownMeters, reading: CrustWallReading, atMs: number) => void;
+    /** Moves the rows on to a time with nothing metered in it. */
+    idle: (atMs: number) => void;
     /** Empties the rows, as for another device. */
     reset: (meters: CrustShownMeters) => void;
 };
@@ -46,7 +50,7 @@ function heldRow(held: CrustWallRow | null, reading: CrustWallReading): CrustWal
 /** The meter readings of one device over the last few seconds, kept apart from what draws them. */
 export function createCrustWallFeed(initialMeters: CrustShownMeters): CrustWallFeed {
     const listeners = new Set<() => void>();
-    let meters = initialMeters;
+    let meters: CrustShownMeters | null = initialMeters;
     let rows: (CrustWallRow | null)[] = [];
     let newestRowAt: number | null = null;
 
@@ -79,6 +83,11 @@ export function createCrustWallFeed(initialMeters: CrustShownMeters): CrustWallF
             meters = nextMeters;
             startRows(Math.floor(atMs / WALL_ROW_MS));
             rows[0] = heldRow(rows[0] ?? null, reading);
+            tellListeners();
+        },
+        idle(atMs) {
+            meters = null;
+            startRows(Math.floor(atMs / WALL_ROW_MS));
             tellListeners();
         },
         reset(nextMeters) {
