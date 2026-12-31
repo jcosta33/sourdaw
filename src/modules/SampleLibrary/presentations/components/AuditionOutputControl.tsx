@@ -1,8 +1,22 @@
-import { type ReactElement, useId } from 'react';
+import { type ReactElement } from 'react';
 
-import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
+import { ChevronDown } from 'lucide-react';
 
-const REASONS = {
+import { Button } from '#/components/ui/button';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuRadioGroup,
+    DropdownMenuRadioItem,
+    DropdownMenuTrigger,
+} from '#/components/ui/dropdown-menu';
+import { cn } from '#/utils/Styles/cn';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
+
+const OUTPUT_NAMES = { main: 'Main 1/2', cue: 'Cue 3/4' };
+const UNAVAILABLE_INK_CLASS_NAME = 'text-label-unavailable forced-colors:text-[GrayText]';
+
+export const CUE_UNAVAILABLE_REASONS = {
     native: 'Cue is unavailable while native playback owns the output.',
     stereo: 'Cue needs an output with at least four channels.',
     unavailable: 'Cue output is unavailable.',
@@ -16,29 +30,63 @@ type AuditionOutputControlProps = {
 };
 
 export function AuditionOutputControl({ output, availability, onChange }: AuditionOutputControlProps): ReactElement {
-    const outputId = useId();
-    const helpId = useId();
-    const reason = REASONS[availability];
+    const reason = CUE_UNAVAILABLE_REASONS[availability];
+    // Why the output that is chosen cannot be used; undefined while it can.
+    let chosenReason: string | undefined;
+    if (output === 'cue') {
+        chosenReason = reason;
+    }
+    const handleValueChange = (value: string): void => {
+        if (value === 'main') {
+            onChange('main');
+            return;
+        }
+        // The unavailable item stays focusable, so choosing it has to be refused here.
+        if (reason === undefined) {
+            onChange('cue');
+        }
+    };
+
     return (
-        <>
-            <label className="flex items-center gap-1.5" htmlFor={outputId}>
-                Audition output
-                <DawCompactSelect
-                    id={outputId}
-                    value={output}
-                    aria-describedby={reason ? helpId : undefined}
-                    onChange={(event) => {
-                        const destination = event.currentTarget.value === 'cue' ? 'cue' : 'main';
-                        onChange(destination);
-                    }}
+        <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+                <Button
+                    variant="bare"
+                    size="bare"
+                    type="button"
+                    aria-label={`Audition output, ${OUTPUT_NAMES[output]}`}
+                    title={chosenReason}
+                    className={`daw-recess h-[26px] w-[92px] justify-between gap-1 rounded-sm px-2 text-[11px] text-foreground hover:bg-accent ${FORCED_EDGE_CLASS_NAME}`}
                 >
-                    <option value="main">Main 1/2</option>
-                    <option value="cue" disabled={availability !== 'available'}>
-                        Cue 3/4
-                    </option>
-                </DawCompactSelect>
-            </label>
-            {reason ? <p id={helpId}>{reason}</p> : null}
-        </>
+                    <span className={cn('truncate leading-[14px]', chosenReason && UNAVAILABLE_INK_CLASS_NAME)}>
+                        {OUTPUT_NAMES[output]}
+                    </span>
+                    <ChevronDown className="size-3 text-text-secondary" aria-hidden="true" />
+                </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+                <DropdownMenuRadioGroup value={output} onValueChange={handleValueChange}>
+                    <DropdownMenuRadioItem value="main">{OUTPUT_NAMES.main}</DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem
+                        value="cue"
+                        aria-disabled={reason === undefined ? undefined : true}
+                        onSelect={(event) => {
+                            if (reason !== undefined) {
+                                event.preventDefault();
+                            }
+                        }}
+                    >
+                        <span className="block max-w-[13rem] whitespace-normal">
+                            <span className={cn('block', reason && UNAVAILABLE_INK_CLASS_NAME)}>
+                                {OUTPUT_NAMES.cue}
+                            </span>
+                            {reason === undefined ? null : (
+                                <span className="block text-[11px] leading-[14px] text-text-secondary">{reason}</span>
+                            )}
+                        </span>
+                    </DropdownMenuRadioItem>
+                </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+        </DropdownMenu>
     );
 }
