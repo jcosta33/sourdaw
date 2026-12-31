@@ -3,11 +3,12 @@ import { type ReactElement, type RefObject, useRef, useState } from 'react';
 import { Check, ChevronDown, Circle, Ellipsis } from 'lucide-react';
 import { RadioGroup } from 'radix-ui';
 
-import { DawMenuButton, DawMenuControlRow, DawMenuSeparator } from '#/components/daw/DawMenuParts';
+import { DawMenuButton, DawMenuSeparator } from '#/components/daw/DawMenuParts';
 import { Button } from '#/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import { cn } from '#/utils/Styles/cn';
+import { MENU_CONTROL_ROW_CLASS_NAME } from '#/utils/Styles/menuShape';
 
 import { TOOL_ROW_PART_WIDTH } from '../../../helpers/fitPianoRollToolbar';
 import { MPE_EXPRESSION_LANES, type MpeExpressionLane } from '../../../helpers/mpeAvailability';
@@ -155,22 +156,32 @@ function NarrowRows(props: PianoRollOptionsProps): ReactElement | null {
                     testId="toolbar-constrain"
                 />
             ) : null}
-            {slidersInOptions ? (
-                <>
-                    <span data-testid="toolbar-zoom">
-                        <DawMenuControlRow label="Horizontal zoom">
-                            <PianoRollZoomSlider {...props} axis="horizontal" className="w-full" />
-                        </DawMenuControlRow>
-                    </span>
-                    <span data-testid="toolbar-vertical-zoom">
-                        <DawMenuControlRow label="Vertical zoom">
-                            <PianoRollZoomSlider {...props} axis="vertical" className="w-full" />
-                        </DawMenuControlRow>
-                    </span>
-                </>
-            ) : null}
+            {slidersInOptions ? <ZoomRows {...props} /> : null}
             <DawMenuSeparator />
         </>
+    );
+}
+
+const ZOOM_ROWS = [
+    { axis: 'horizontal', label: 'Horizontal zoom', testId: 'toolbar-zoom' },
+    { axis: 'vertical', label: 'Vertical zoom', testId: 'toolbar-vertical-zoom' },
+] as const;
+
+/** One grid for both rows: the longer label sets the column, so the two tracks start and end together. */
+function ZoomRows(props: PianoRollZoomProps): ReactElement {
+    return (
+        <div className="grid grid-cols-[auto_minmax(0,1fr)]">
+            {ZOOM_ROWS.map(({ axis, label, testId }) => (
+                <div
+                    key={axis}
+                    className={cn(MENU_CONTROL_ROW_CLASS_NAME, 'col-span-2 grid grid-cols-subgrid')}
+                    data-testid={testId}
+                >
+                    <span className="text-caption text-text-tertiary">{label}</span>
+                    <PianoRollZoomSlider {...props} axis={axis} className="w-full min-w-0" />
+                </div>
+            ))}
+        </div>
     );
 }
 

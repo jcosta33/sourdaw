@@ -592,6 +592,20 @@ describe('PianoRollToolbar in a narrow row', () => {
         expect(handlers.onZoomChange).toHaveBeenCalledWith(4);
     });
 
+    it('lays both zoom rows of Options on one grid, so that their tracks line up', () => {
+        measured.width = 540;
+        renderToolbar();
+        const options = openOptions();
+
+        const horizontal = within(options).getByTestId('toolbar-zoom');
+        const vertical = within(options).getByTestId('toolbar-vertical-zoom');
+
+        expect(vertical.parentElement).toBe(horizontal.parentElement);
+        expect(horizontal.parentElement).toHaveClass('grid', 'grid-cols-[auto_minmax(0,1fr)]');
+        expect(horizontal).toHaveClass('grid', 'col-span-2', 'grid-cols-subgrid');
+        expect(vertical).toHaveClass('grid', 'col-span-2', 'grid-cols-subgrid');
+    });
+
     it('hands the focus to Options when the focused control leaves the row', () => {
         measured.width = 1280;
         const toolbar = renderToolbar();
