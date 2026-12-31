@@ -31,9 +31,10 @@ type CurvesProps = {
     chosenBand: number;
     /** Which bands play, one flag for each shown band. */
     playing: readonly boolean[];
+    onChooseBand: (band: number) => void;
 };
 
-export const SignalPathCurves = ({ chosenBand, playing, ...split }: CurvesProps): ReactElement => (
+export const SignalPathCurves = ({ chosenBand, playing, onChooseBand, ...split }: CurvesProps): ReactElement => (
     <>
         {playing.map((live, band) => {
             const curve = crossoverCurve(split, band);
@@ -41,17 +42,21 @@ export const SignalPathCurves = ({ chosenBand, playing, ...split }: CurvesProps)
             return (
                 <g key={BAND_COLOUR_CLASS_NAMES[band]} className={live ? BAND_COLOUR_CLASS_NAMES[band] : undefined}>
                     <path
+                        aria-hidden="true"
+                        data-area={band}
                         d={`${curve}L${CURVE_BASE_X} ${LANES_BOTTOM}L${CURVE_BASE_X} ${LANES_TOP}Z`}
                         className={cn(
+                            'cursor-pointer [pointer-events:fill]',
                             live ? 'fill-[color-mix(in_srgb,var(--part-color)_22%,transparent)]' : 'fill-choice-fill',
                             chosen ? null : 'opacity-55',
                             'forced-colors:fill-none'
                         )}
+                        onClick={() => onChooseBand(band)}
                     />
                     <path
                         data-curve=""
                         d={curve}
-                        className={cn('fill-none', strandClassName(live ? 'live' : 'off', chosen))}
+                        className={cn('pointer-events-none fill-none', strandClassName(live ? 'live' : 'off', chosen))}
                         strokeWidth={1.2}
                     />
                 </g>
@@ -74,28 +79,57 @@ function keyTarget(event: KeyboardEvent, hz: number): number | undefined {
     return targets.get(event.key);
 }
 
+type Drag = {
+    pointerId: number;
+    pressY: number;
+    /** Every corner as it stood at the press, so neighbours pushed along come back with the pointer. */
+    start: readonly number[];
+    moved: boolean;
+};
+
 type HandleProps = {
     index: number;
-    hz: number;
-    onMove: (hz: number) => void;
+    frequencies: readonly number[];
+    onChange: (index: number, frequencies: number[]) => void;
     onGestureEnd: () => void;
 };
 
-const SignalPathHandle = ({ index, hz, onMove, onGestureEnd }: HandleProps): ReactElement => {
-    const dragging = useRef(false);
+const SignalPathHandle = ({ index, frequencies, onChange, onGestureEnd }: HandleProps): ReactElement => {
+    const drag = useRef<Drag | null>(null);
+    const hz = frequencies[index] ?? MIN_AUDIBLE_FREQ_HZ;
 
-    const drag = (event: PointerEvent<HTMLDivElement>): void => {
-        const box = event.currentTarget.closest('[data-signal-path]')?.getBoundingClientRect();
-        if (dragging.current && box) {
-            onMove(frequencyAtY(event.clientY - box.top));
+    const grab = (event: PointerEvent<HTMLDivElement>): void => {
+        if (event.button !== 0 || drag.current) {
+            return;
         }
+        drag.current = { pointerId: event.pointerId, pressY: event.clientY, start: frequencies, moved: false };
+        event.currentTarget.setPointerCapture(event.pointerId);
     };
 
-    const release = (): void => {
-        if (dragging.current) {
-            dragging.current = false;
-            onGestureEnd();
+    const move = (event: PointerEvent<HTMLDivElement>): void => {
+        const held = drag.current;
+        if (held?.pointerId !== event.pointerId || (!held.moved && event.clientY === held.pressY)) {
+            return;
         }
+        held.moved = true;
+        const pressedAt = frequencyY(held.start[index] ?? MIN_AUDIBLE_FREQ_HZ);
+        const next = frequencyAtY(pressedAt + event.clientY - held.pressY);
+        onChange(index, moveCrossover(held.start, index, next));
+    };
+
+    const release = (event: PointerEvent<HTMLDivElement>, outcome: 'keep' | 'restore'): void => {
+        const held = drag.current;
+        if (held?.pointerId !== event.pointerId) {
+            return;
+        }
+        drag.current = null;
+        if (!held.moved) {
+            return;
+        }
+        if (outcome === 'restore') {
+            onChange(index, [...held.start]);
+        }
+        onGestureEnd();
     };
 
     const step = (event: KeyboardEvent): void => {
@@ -105,7 +139,7 @@ const SignalPathHandle = ({ index, hz, onMove, onGestureEnd }: HandleProps): Rea
         }
         event.preventDefault();
         event.stopPropagation();
-        onMove(target);
+        onChange(index, moveCrossover(frequencies, index, target));
         onGestureEnd();
     };
 
@@ -121,13 +155,11 @@ const SignalPathHandle = ({ index, hz, onMove, onGestureEnd }: HandleProps): Rea
             aria-valuetext={spokenFrequency(hz)}
             className="group pointer-events-auto absolute h-[14px] w-[144px] cursor-ns-resize touch-none outline-none"
             style={{ left: 50, top: frequencyY(hz) - 7 }}
-            onPointerDown={(event) => {
-                dragging.current = true;
-                event.currentTarget.setPointerCapture(event.pointerId);
-            }}
-            onPointerMove={drag}
-            onPointerUp={release}
-            onPointerCancel={release}
+            onPointerDown={grab}
+            onPointerMove={move}
+            onPointerUp={(event) => release(event, 'keep')}
+            onPointerCancel={(event) => release(event, 'restore')}
+            onLostPointerCapture={(event) => release(event, 'restore')}
             onKeyDown={step}
         >
             <span className="absolute inset-x-[10px] top-[6.5px] h-px bg-text-tertiary forced-colors:bg-[CanvasText]" />
@@ -165,8 +197,8 @@ export const SignalPathHandles = ({ frequencies, bandCount, onChange, onGestureE
                     </span>
                     <SignalPathHandle
                         index={index}
-                        hz={hz}
-                        onMove={(next) => onChange(index, moveCrossover(frequencies, index, next))}
+                        frequencies={frequencies}
+                        onChange={onChange}
                         onGestureEnd={onGestureEnd}
                     />
                 </div>

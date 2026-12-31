@@ -35,7 +35,7 @@ export const SignalPath = ({
     onCrossoverGestureEnd,
     ...grid
 }: SignalPathProps): ReactElement => {
-    const { width, routing, levels, chosenBand } = grid;
+    const { width, routing, levels, chosenBand, onChooseBand } = grid;
     const shown = bands.slice(0, bandCount);
     const states = laneStates({ bands: shown, routing, bypassed });
     const corners = engineCrossovers(crossoverFrequencies);
@@ -43,7 +43,6 @@ export const SignalPath = ({
 
     return (
         <div
-            data-signal-path=""
             className={cn(
                 'daw-screen relative shrink-0 overflow-clip rounded-[3px] select-none',
                 '[--strand-mix:68%] [:root.light_&]:[--strand-mix:80%]',
@@ -60,6 +59,7 @@ export const SignalPath = ({
                 slope={slope}
                 crossoverType={crossoverType}
                 chosenBand={chosenBand}
+                onChooseBand={onChooseBand}
             />
             <div aria-hidden="true" className="absolute inset-x-0 top-[11px] text-[11px] leading-[14px]">
                 {SIGNAL_MODULES.map((station, column) => (

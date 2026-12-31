@@ -1,4 +1,4 @@
-import { type ComponentProps } from 'react';
+import { type ComponentProps, type ReactElement, useState } from 'react';
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -47,6 +47,31 @@ const station = (name: string) => screen.getByRole('button', { name });
 const tabStops = () => screen.getByRole('grid').querySelectorAll('button[tabindex="0"]');
 
 const press = (key: string) => fireEvent.keyDown(document.activeElement ?? document.body, { key });
+
+/** Saves what the path sends, as its caller does, so a drag is redrawn between moves. */
+const Saving = (saved: Props): ReactElement => {
+    const [frequencies, setFrequencies] = useState(saved.crossoverFrequencies);
+
+    return (
+        <SignalPath
+            {...saved}
+            crossoverFrequencies={frequencies}
+            onCrossoverChange={(index, next) => {
+                setFrequencies(next);
+                saved.onCrossoverChange(index, next);
+            }}
+        />
+    );
+};
+
+const renderDraggable = (name: string) => {
+    const onCrossoverChange = vi.fn();
+    const onCrossoverGestureEnd = vi.fn();
+    render(<Saving {...props({ onCrossoverChange, onCrossoverGestureEnd })} />);
+    const slider = screen.getByRole('slider', { name });
+    slider.setPointerCapture = vi.fn();
+    return { slider, onCrossoverChange, onCrossoverGestureEnd };
+};
 
 describe('SignalPath', () => {
     beforeEach(() => {
@@ -195,20 +220,68 @@ describe('SignalPath', () => {
         expect(screen.getByRole('slider', { name: 'Crossover 2' })).toHaveAttribute('aria-valuetext', '1.2 kHz');
     });
 
-    it('drags a crossover to the frequency under the pointer and ends the gesture once', () => {
-        const onCrossoverChange = vi.fn();
-        const onCrossoverGestureEnd = vi.fn();
-        render(<SignalPath {...props({ onCrossoverChange, onCrossoverGestureEnd })} />);
-        const slider = screen.getByRole('slider', { name: 'Crossover 2' });
-        slider.setPointerCapture = vi.fn();
+    it('drags a crossover by how far the pointer goes, wherever on the handle it was grabbed', () => {
+        const { slider, onCrossoverChange, onCrossoverGestureEnd } = renderDraggable('Crossover 2');
 
-        fireEvent.pointerDown(slider, { pointerId: 1 });
-        fireEvent.pointerMove(slider, { pointerId: 1, clientY: 34 });
+        fireEvent.pointerDown(slider, { pointerId: 1, button: 0, clientY: 500 });
+        fireEvent.pointerMove(slider, { pointerId: 1, clientY: -500 });
         fireEvent.pointerUp(slider, { pointerId: 1 });
-        fireEvent.pointerMove(slider, { pointerId: 1, clientY: 322 });
+        fireEvent.lostPointerCapture(slider, { pointerId: 1 });
+        fireEvent.pointerMove(slider, { pointerId: 1, clientY: 500 });
 
         expect(onCrossoverChange.mock.calls).toEqual([[1, [20, 20, 5000, 9000, 14_000]]]);
         expect(onCrossoverGestureEnd).toHaveBeenCalledTimes(1);
+    });
+
+    it('brings pushed neighbours back when the pointer goes back within one drag', () => {
+        const { slider, onCrossoverChange } = renderDraggable('Crossover 1');
+
+        fireEvent.pointerDown(slider, { pointerId: 1, button: 0, clientY: 100 });
+        fireEvent.pointerMove(slider, { pointerId: 1, clientY: 250 });
+        fireEvent.pointerMove(slider, { pointerId: 1, clientY: 100 });
+
+        expect(onCrossoverChange.mock.calls[0]?.[1][1]).toBeGreaterThan(1200);
+        expect(onCrossoverChange.mock.calls.at(-1)).toEqual([0, [200, 1200, 5000, 9000, 14_000]]);
+    });
+
+    it.each(['pointerCancel', 'lostPointerCapture'] as const)(
+        'puts the corners back before the gesture ends on %s',
+        (ending) => {
+            const { slider, onCrossoverChange, onCrossoverGestureEnd } = renderDraggable('Crossover 1');
+
+            fireEvent.pointerDown(slider, { pointerId: 1, button: 0, clientY: 100 });
+            fireEvent.pointerMove(slider, { pointerId: 1, clientY: 250 });
+            fireEvent[ending](slider, { pointerId: 1 });
+
+            expect(onCrossoverChange.mock.calls.at(-1)).toEqual([0, [200, 1200, 5000, 9000, 14_000]]);
+            expect(onCrossoverGestureEnd).toHaveBeenCalledTimes(1);
+            expect(onCrossoverChange.mock.invocationCallOrder.at(-1)).toBeLessThan(
+                onCrossoverGestureEnd.mock.invocationCallOrder[0] ?? 0
+            );
+        }
+    );
+
+    it('calls nothing for another button or a press that does not move', () => {
+        const { slider, onCrossoverChange, onCrossoverGestureEnd } = renderDraggable('Crossover 1');
+
+        fireEvent.pointerDown(slider, { pointerId: 1, button: 2, clientY: 100 });
+        fireEvent.pointerMove(slider, { pointerId: 1, clientY: 250 });
+        fireEvent.pointerDown(slider, { pointerId: 2, button: 0, clientY: 100 });
+        fireEvent.pointerMove(slider, { pointerId: 2, clientY: 100 });
+        fireEvent.pointerMove(slider, { pointerId: 3, clientY: 250 });
+        fireEvent.pointerUp(slider, { pointerId: 2 });
+
+        expect(onCrossoverChange).not.toHaveBeenCalled();
+        expect(onCrossoverGestureEnd).not.toHaveBeenCalled();
+    });
+
+    it('chooses a band from its area in the crossover', () => {
+        const onChooseBand = vi.fn();
+        const { container } = render(<SignalPath {...props({ onChooseBand })} />);
+
+        fireEvent.click(container.querySelector('[data-area="2"]') ?? document.body);
+
+        expect(onChooseBand.mock.calls).toEqual([[2]]);
     });
 
     it('redraws a strand on a new level without rebuilding the crossover curves', () => {

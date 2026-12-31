@@ -71,6 +71,7 @@ type SignalPathDrawingProps = {
     slope: number;
     crossoverType: BacteriaCrossoverMode;
     chosenBand: number;
+    onChooseBand: (band: number) => void;
 };
 
 /** Everything behind the buttons: the chosen lane's ground, the crossover and the strands. */
@@ -83,6 +84,7 @@ export const SignalPathDrawing = ({
     slope,
     crossoverType,
     chosenBand,
+    onChooseBand,
 }: SignalPathDrawingProps): ReactElement => {
     const laneCount = states.length;
     const chosenLane = chosenBand < laneCount ? laneOf(laneCount, chosenBand) : null;
@@ -108,6 +110,7 @@ export const SignalPathDrawing = ({
                     crossoverType={crossoverType}
                     chosenBand={chosenBand}
                     playing={playing}
+                    onChooseBand={onChooseBand}
                 />
             ) : null}
             {states.map((state, index) => {
