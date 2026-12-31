@@ -180,6 +180,15 @@ describe('Slider', () => {
         expect(onValueCommit).toHaveBeenCalledWith([150]);
     });
 
+    it('opens the value field with its text selected, so typing replaces it', () => {
+        render(<Slider value={[40]} onValueChange={vi.fn()} aria-label="Level" />);
+
+        fireEvent.doubleClick(screen.getByRole('slider', { name: 'Level' }));
+
+        const field = screen.getByRole<HTMLInputElement>('textbox');
+        expect([field.selectionStart, field.selectionEnd]).toEqual([0, field.value.length]);
+    });
+
     it.each(['', '   ', 'loud'])('writes nothing when %j is typed for a plain number', (text) => {
         const onValueChange = vi.fn();
         const onValueCommit = vi.fn();

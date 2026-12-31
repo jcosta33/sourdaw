@@ -181,6 +181,13 @@ describe('SendsEditor', () => {
         expect(screen.getByText('-6.0 dB')).toBeInTheDocument();
     });
 
+    it('announces the send slider in decibels, not in control travel', () => {
+        const busTrack: Track = { ...mockTrack, id: 'bus-1', name: 'Bus 1', kind: 'bus' };
+        mockUseTracks.mockReturnValue({ tracks: [busTrack] });
+        render(<SendsEditor track={{ ...mockTrack, sends: [{ busId: 'bus-1', level: 0.5, preFader: false }] }} />);
+        expect(screen.getByRole('slider', { name: 'Send to Bus 1' })).toHaveAttribute('aria-valuetext', '-6.0 dB');
+    });
+
     it('reads out a closed send as silence rather than a finite level', () => {
         const busTrack: Track = { ...mockTrack, id: 'bus-1', name: 'Bus 1', kind: 'bus' };
         mockUseTracks.mockReturnValue({ tracks: [busTrack] });

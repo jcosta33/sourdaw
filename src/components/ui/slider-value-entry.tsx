@@ -57,6 +57,7 @@ function SliderValueEntry({
             style={editBox.style}
             value={text}
             onChange={(changeEvent) => setTyped({ opening, text: changeEvent.target.value })}
+            onFocus={(focusEvent) => focusEvent.currentTarget.select()}
             // A press that places the caret or selects a word must not reach the thumb or the slider.
             onPointerDown={(pointerEvent) => pointerEvent.stopPropagation()}
             onDoubleClick={(mouseEvent) => mouseEvent.stopPropagation()}
