@@ -309,25 +309,40 @@ describe('pending hosted audio duplicate on the Arrangement surface', () => {
         expect(readProject()).toEqual(before);
     });
 
-    it.each(['stale content', 'project switch'] as const)('clears the pending ghost on %s', async (change) => {
+    it('clears the pending ghost on stale content while preserving the source', async () => {
         await propose();
         await expectPendingGhost();
         await act(async () => {
-            if (change === 'stale content') {
-                mutateCrdtDoc<Record<string, unknown>>({
-                    id: 'root',
-                    changeFn: (document) => {
-                        document.duplicatePreviewWitness = true;
-                    },
-                });
-            } else {
-                resetCrdtProjectAuthority('replacement audio project');
-            }
+            mutateCrdtDoc<Record<string, unknown>>({
+                id: 'root',
+                changeFn: (document) => {
+                    document.duplicatePreviewWitness = true;
+                },
+            });
         });
         const changed = readProject();
         await waitFor(() => expect(drawnClips().filter((clip) => clip.isGhost)).toEqual([]));
         expect(readProject()).toEqual(changed);
         expect(trackStore.value?.tracks[0]?.clips).toEqual([source]);
+    });
+
+    it('retires the pending ghost and outgoing projection when project identity changes', async () => {
+        await propose();
+        await expectPendingGhost();
+        const previousIdentity = captureProjectIdentity();
+        await act(async () => {
+            resetCrdtProjectAuthority('replacement audio project');
+        });
+        expect(captureProjectIdentity()).not.toBe(previousIdentity);
+        expect(trackStore.value?.tracks).toEqual([]);
+        const changed = readProject();
+        await waitFor(() => {
+            const latest = drawing.render.mock.calls.at(-1)?.[0];
+            expect(latest).toBeDefined();
+            expect(latest?.tracks).toEqual([]);
+            expect(latest?.tracks.flatMap((track) => track.clips).filter((clip) => clip.isGhost)).toEqual([]);
+        });
+        expect(readProject()).toEqual(changed);
     });
 
     it('creates one physical duplicate only through ordinary Confirm and retires the ghost', async () => {
