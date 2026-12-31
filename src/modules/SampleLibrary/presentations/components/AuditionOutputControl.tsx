@@ -83,9 +83,7 @@ export function AuditionOutputControl({ output, availability, onChange }: Auditi
                         }}
                     >
                         <span className="block max-w-[13rem] whitespace-normal">
-                            <span className={cn('block', cueNameInk)}>
-                                {OUTPUT_NAMES.cue}
-                            </span>
+                            <span className={cn('block', cueNameInk)}>{OUTPUT_NAMES.cue}</span>
                             {reason === undefined ? null : (
                                 <span className="block text-[11px] leading-[14px] text-text-secondary">{reason}</span>
                             )}
