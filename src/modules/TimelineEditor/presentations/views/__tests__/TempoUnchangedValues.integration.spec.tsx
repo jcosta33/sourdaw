@@ -342,6 +342,29 @@ describe('leaving a tempo control with its value unchanged', () => {
         await expectNothingWritten(headsBefore);
     });
 
+    it('moves the add row four beats on from the playhead without binary noise', async () => {
+        transportStore.set({ ...defaultTransportState, tempo: 120, playheadPosition: 0.56 });
+        flushAutomergeStorageWrites();
+        renderEditor();
+        openTempo();
+
+        await pressAdd();
+        expect(addRowBeat()).toHaveDisplayValue('4.56');
+        await pressAdd();
+
+        expect(askedFor).toMatchObject([{ payload: { edit: { beat: 0.56 } } }, { payload: { edit: { beat: 4.56 } } }]);
+    });
+
+    it('keeps the decimals of a typed beat when it moves the add row on', async () => {
+        renderEditor();
+        openTempo();
+
+        fireEvent.change(addRowBeat(), { target: { value: '2.345' } });
+        await pressAdd();
+
+        expect(addRowBeat()).toHaveDisplayValue('6.345');
+    });
+
     it('moves an untouched offer with the song tempo while the popover is open', () => {
         renderEditor();
         openTempo();

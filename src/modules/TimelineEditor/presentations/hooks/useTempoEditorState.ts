@@ -351,7 +351,8 @@ export const useTempoEditorState = (): TempoEditorState => {
             payload: { edit: { type: 'add', beat, tempo, curve: newCurve } },
         });
         tapTimesRef.current = [];
-        setNewBeat(String(beat + 4));
+        // A plain sum can put binary noise in the field, as in 4.5600000000000005; 12 digits drop only that.
+        setNewBeat(String(Number((beat + 4).toPrecision(12))));
     };
 
     const removeChange = (id: string): void => {
