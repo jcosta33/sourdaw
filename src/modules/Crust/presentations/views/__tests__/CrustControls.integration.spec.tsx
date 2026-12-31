@@ -123,8 +123,8 @@ function choice(group: string, name: string): HTMLElement {
 }
 
 function expectNoReadouts(): void {
-    for (const label of ['Over target', 'Loudness range', 'Shaved off', 'True peak']) {
-        expect(screen.getByText(label).nextElementSibling, label).toHaveTextContent('—');
+    for (const name of ['Over target', 'Loudness range', 'Shaved off', 'True peak']) {
+        expect(screen.getByRole('definition', { name }), name).toHaveTextContent('—');
     }
 }
 
