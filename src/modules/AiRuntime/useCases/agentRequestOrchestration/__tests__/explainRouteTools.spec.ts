@@ -375,6 +375,47 @@ describe('Explain reaches the shared answer kernel', () => {
         expect(toolNames).toContain('command.batch.propose');
     });
 
+    it.each(['explain', 'plan'] as const)('grounds track meter reset guidance only in Explain: %s', async (mode) => {
+        await selectHostedFixture();
+        const reply = 'Use the track meter reset controls to clear the local held display.';
+        script([[{ ...answer, arguments: { answer: reply, receiptIds: [] } }]]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage('How do I reset the held peak and clipping mark on the Vocal track?', { mode });
+        } finally {
+            verifyProject();
+        }
+
+        expect(agentRunStore.value?.runs[0]).toMatchObject({ mode, phase: 'completed' });
+        expect(chatStore.value?.messages.at(-1)?.content).toBe(reply);
+        expect(boundary.cloud).toHaveBeenCalledTimes(1);
+        const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
+        expect(systemPrompt).toEqual(expect.any(String));
+        const guidance = [
+            'On a regular track in the Mixer, activate Reset peak on <track> over the level meter',
+            'Clear clipping on <track> on the clipping mark',
+            'Both clear the local held peak and clipping display; later meter readings can populate them again.',
+            'Clear clipping returns focus to the gain control.',
+            'These controls do not change the audio, gain or routing, or repair clipping in the signal.',
+        ];
+        const tools: readonly ToolSchema[] = boundary.cloud.mock.calls[0]?.[2];
+        const toolNames = tools.map((tool) => tool.function.name).sort();
+        if (mode === 'explain') {
+            expect(guidance.filter((fragment) => !systemPrompt?.includes(fragment))).toEqual([]);
+            expect(toolNames).toEqual([
+                'agent.command-index.search',
+                'analysis.measure',
+                'answer.respond',
+                'command.batch.decline',
+                'project.query',
+                'recipe.discover',
+            ]);
+        } else {
+            expect(guidance.filter((fragment) => systemPrompt?.includes(fragment))).toEqual([]);
+            expect(toolNames).toContain('command.batch.propose');
+        }
+    });
+
     it('carries conditional fader undo guidance through read-only command search receipts', async () => {
         clearHandlerRegistry();
         registerHandlerMap(getArrangementHandlers());
