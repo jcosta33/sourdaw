@@ -1,7 +1,7 @@
 import { type CrustPatch } from '../../models/CrustPatch';
 import { setCrustParam } from '../../stores/crustStore';
 
-import { algorithmFromStyle } from './algorithmFromStyle';
+import { commitCrustChoice } from './commitCrustChoice';
 import { createFlushHandlers } from './createFlushHandlers';
 import { crustBridgeDeps, encodeCrustValue, paramBatcher } from './helpers';
 
@@ -20,7 +20,8 @@ export function setCrustParamWithAudio<Key extends keyof CrustPatch>(
     //                name). Still write the store; only the engine push is
     //                skipped — otherwise selecting a loudness target would
     //                never reach patch.streamingPreset.
-    //  - number    → encoded; write the store and schedule the engine push.
+    //  - number    → encoded; a switch or choice is committed as an undo step,
+    //                a number is written and its engine push scheduled.
     const encodedValue = encodeCrustValue(key, value);
     if (encodedValue === null) {
         return;
@@ -31,30 +32,16 @@ export function setCrustParamWithAudio<Key extends keyof CrustPatch>(
         return;
     }
 
-    setCrustParam(deviceId, key, value);
-
-    let derivedAlgorithm: number | undefined;
-    if (key === 'style' && typeof value === 'string') {
-        const algorithm = algorithmFromStyle(value);
-        if (algorithm !== null) {
-            // Engine already applied from_style_index from the style write, so
-            // the derived key never reaches the engine; it is persisted from
-            // the same flush as style, after it, because the web host replays
-            // a record in first-insertion order and style must precede the
-            // algorithm it derives.
-            setCrustParam(deviceId, 'algorithm', algorithm);
-
-            const encodedAlgorithm = encodeCrustValue('algorithm', algorithm);
-            if (typeof encodedAlgorithm === 'number') {
-                derivedAlgorithm = encodedAlgorithm;
-            }
-        }
+    if (encodedValue !== undefined && typeof value !== 'number') {
+        void commitCrustChoice(deviceId, key, value, encodedValue);
+        return;
     }
 
+    setCrustParam(deviceId, key, value);
     if (encodedValue === undefined) {
         return;
     }
 
     const compositeKey = `${deviceId}:${key}`;
-    paramBatcher.schedule(compositeKey, { deviceId, key, value: encodedValue, derivedAlgorithm }, flushCrustParam);
+    paramBatcher.schedule(compositeKey, { deviceId, key, value: encodedValue }, flushCrustParam);
 }

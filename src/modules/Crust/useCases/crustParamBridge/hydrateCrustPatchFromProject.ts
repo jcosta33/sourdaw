@@ -73,15 +73,12 @@ function isStoredTrue(stored: number): boolean {
 /**
  * The project's `parameterValues` record is the engine's numeric encoding (the
  * same numbers `persistDeviceParam` writes), so every enum name here is read
- * back through the index tables the encoder owns. A stored number outside a
- * table leaves that field at its current patch value rather than inventing a
- * neighbour — a corrupt record must not be silently reinterpreted.
+ * back through the index tables the encoder owns. An absent value shows what the
+ * engine plays without one. A stored number outside a table leaves that field at
+ * its current patch value rather than inventing a neighbour — a corrupt record
+ * must not be silently reinterpreted.
  */
-function withGlobalFields(
-    patch: CrustPatch,
-    parameterValues: Record<string, number>,
-    restorePresetDefaults: boolean
-): CrustPatch {
+function withGlobalFields(patch: CrustPatch, parameterValues: Record<string, number>): CrustPatch {
     let next = patch;
 
     // Stored project values can be out of range; keep the visible patch on the declared range.
@@ -97,10 +94,9 @@ function withGlobalFields(
     }
 
     for (const field of BOOLEAN_FIELDS) {
-        let stored = parameterValues[field];
-        if (restorePresetDefaults && !Object.hasOwn(parameterValues, field)) {
-            stored = Number(DEFAULT_CRUST_PATCH[field]);
-        }
+        const stored = Object.hasOwn(parameterValues, field)
+            ? parameterValues[field]
+            : Number(DEFAULT_CRUST_PATCH[field]);
         if (isFiniteNumber(stored) && !Object.is(next[field], isStoredTrue(stored))) {
             next = { ...next, [field]: isStoredTrue(stored) };
         }
@@ -128,19 +124,12 @@ function absentEnumValue(field: EnumField, patch: CrustPatch): string {
     return field === 'scrollSpeed' ? patch.scrollSpeed : DEFAULT_CRUST_PATCH[field];
 }
 
-function withEnumFields(
-    patch: CrustPatch,
-    parameterValues: Record<string, number>,
-    restorePresetDefaults: boolean
-): CrustPatch {
+function withEnumFields(patch: CrustPatch, parameterValues: Record<string, number>): CrustPatch {
     let next = patch;
     for (const field of Object.keys(ENUM_FIELD_NAMES) as EnumField[]) {
-        let name: string | null = null;
-        if (Object.hasOwn(parameterValues, field)) {
-            name = nameAt(ENUM_FIELD_NAMES[field], parameterValues[field]);
-        } else if (restorePresetDefaults || (field === 'algorithm' && Object.hasOwn(parameterValues, 'style'))) {
-            name = absentEnumValue(field, next);
-        }
+        const name = Object.hasOwn(parameterValues, field)
+            ? nameAt(ENUM_FIELD_NAMES[field], parameterValues[field])
+            : absentEnumValue(field, next);
         if (name !== null && next[field] !== name) {
             next = { ...next, [field]: name };
         }
@@ -232,12 +221,9 @@ export function hydrateCrustPatchFromProject(
     const parameterValues = device.parameterValues ?? {};
 
     const currentPatch = getCrustState(deviceId).patch;
-    // The regular projection can observe a queued enum or switch gesture before its frame writes.
-    // Only committed preset replay restores those missing controls to their engine defaults.
-    const restorePresetDefaults = presetMetadata !== undefined;
-    let patch = withGlobalFields(currentPatch, parameterValues, restorePresetDefaults);
+    let patch = withGlobalFields(currentPatch, parameterValues);
     patch = withPresetMetadata(patch, device.deviceState, presetMetadata);
-    patch = withEnumFields(patch, parameterValues, restorePresetDefaults);
+    patch = withEnumFields(patch, parameterValues);
     patch = withStoredOversampling(
         patch,
         Object.hasOwn(parameterValues, CRUST_PARAM_IDS.oversampling)
