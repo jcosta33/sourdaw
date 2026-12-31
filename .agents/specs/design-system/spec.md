@@ -78,8 +78,8 @@ Verify with: `manual` — render the component gallery in both themes and confir
 ### AC-004 — Signal colors follow DAW conventions
 
 Solo, mute, record-arm, playback-active, and selection must each render from the defined
-signal tokens (solo yellow from `--color-lamp-solo` and `--color-letter-solo`, mute pink from
-`--color-lamp-mute` and `--color-letter-mute`, record red, playback green, selection blue). Solo and
+signal tokens (solo yellow from `--color-letter-solo`, mute pink from `--color-letter-mute`,
+record red, playback green, selection blue). Solo and
 mute must stay distinct and must not be told apart by colour alone: each key carries its own letter.
 Brass (`--color-primary`) must paint the primary action; the focused skip links and the error screen
 are the only other uses. Lit (`--color-lit`) must mean on, selected, active, in

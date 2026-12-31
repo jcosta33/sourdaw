@@ -25,6 +25,7 @@ import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { type Device } from '../../../models/TrackViewTypes';
 
+import { claimRemoveKey } from './claimRemoveKey';
 import { type DeviceEditor, type DeviceSlot } from './deriveDeviceSlot';
 import { DeviceCardMenu } from './DeviceCardMenu';
 
@@ -386,7 +387,10 @@ export const DeviceCard = ({
                 }}
                 onDrop={(event) => reorderDevice(event, trackId, device.id)}
                 onContextMenu={openMenuAtPointer}
-                onKeyDown={openMenuFromKey}
+                onKeyDown={(event) => {
+                    claimRemoveKey(event, () => remove(true));
+                    openMenuFromKey(event);
+                }}
             >
                 <div className="flex h-[38px] items-center gap-2 pr-2.5 pl-1.5">
                     <DevicePowerKey device={device} unavailable={slot.unavailable} />
