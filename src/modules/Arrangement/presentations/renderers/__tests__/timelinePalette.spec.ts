@@ -1707,7 +1707,7 @@ const LIGHT_TOKENS = {
     textTertiary: '#4d4640',
     selection: '#1f4c86',
     ghost: '#4d3c65',
-    linked: '#085457',
+    linked: '#084f52',
     comp: '#025a33',
 };
 const LIGHT_TOKEN_NAMES = Object.keys(LIGHT_TOKENS) as (keyof typeof LIGHT_TOKENS)[];

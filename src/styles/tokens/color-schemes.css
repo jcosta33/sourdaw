@@ -107,10 +107,10 @@
     --lamp-lightness: 0.74;
     --lamp-chroma: 0.15;
 
-    --color-accent-cyan: #085457;
-    --color-accent-mint: #025a33;
+    --color-accent-cyan: #084f52;
+    --color-accent-mint: #02522e;
     --color-accent-lavender: #4d3c65;
-    --color-accent-peach: #6e4514;
+    --color-accent-peach: #653f12;
     --color-accent-amber: #654904;
     --color-accent-red: #821d00;
     --color-accent-orange: #733d18;
@@ -161,7 +161,7 @@
     --card-tint-hover: 18%;
     --card-kind-share: 90%;
     --label-tint-share: 10%;
-    --label-tint-hover-share: 15%;
+    --label-tint-hover-share: 12%;
 
     --color-state-record: #9c1024;
     --color-state-clip: #8a2160;
