@@ -52,7 +52,7 @@ export const BrowserRouteSection = ({
     </Stack>
 );
 
-/** Trailing, ruled-off content such as the plugin browser or a shortcut row. */
+/** Trailing content such as the plugin browser, set off by the space a titled group has. No rule. */
 export const BrowserRouteFooter = ({
     children,
     bleedRight = false,
@@ -61,10 +61,7 @@ export const BrowserRouteFooter = ({
     /** Let the footer reach 2px into the right inset so its content matches the prior 203px box. */
     bleedRight?: boolean;
 }): ReactElement => (
-    <div
-        className={cn('mt-1.5 border-t border-border/20 pt-2', bleedRight && '-mr-0.5')}
-        data-testid="browser-route-footer"
-    >
+    <div className={cn('pt-[11px]', bleedRight && '-mr-0.5')} data-testid="browser-route-footer">
         {children}
     </div>
 );

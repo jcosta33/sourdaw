@@ -193,6 +193,8 @@ describe('mixer snapshots', () => {
         openMenu();
 
         expect(screen.getByTestId('mixer-recall-snapshot')).toHaveAttribute('aria-disabled', 'true');
+        expect(screen.getByTestId('mixer-recall-snapshot')).toHaveClass('data-[disabled]:text-label-unavailable');
+        expect(screen.getByTestId('mixer-recall-snapshot').className).not.toMatch(/opacity-(?!100)/u);
     });
 
     it('recalls the snapshot through the apply action', () => {

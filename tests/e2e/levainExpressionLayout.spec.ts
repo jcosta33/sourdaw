@@ -11,6 +11,11 @@ test('keeps Expression readable and reachable as Levain is resized', async ({ pa
     await browser.getByRole('button', { name: /^Levain/ }).click();
     await expect(page.getByRole('button', { name: 'Close Levain' })).toBeVisible({ timeout: 30_000 });
 
+    await page
+        .getByRole('dialog', { name: 'Levain', exact: true })
+        .getByRole('tab', { name: 'Playing', exact: true })
+        .click();
+
     const editor = page.getByRole('region', { name: 'Levain editor' });
     const section = editor.getByRole('region', { name: 'Expression', exact: true });
     const chart = section.getByRole('img', { name: /CC1 dynamics response/ });

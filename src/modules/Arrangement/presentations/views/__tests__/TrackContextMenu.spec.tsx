@@ -524,12 +524,15 @@ describe('TrackContextMenu', () => {
     it('waits for confirmation before flattening a frozen track', () => {
         vi.mocked(confirmUser).mockReturnValue(new Promise<boolean>(() => {}));
         openFrozenMenu();
-        const confirmation: unknown = vi.mocked(confirmUser).mock.calls[0]?.[0];
-        expect(confirmation).toMatchObject({ confirmLabel: 'Flatten' });
-        if (!confirmation || typeof confirmation !== 'object') {
-            throw new Error('Flatten confirmation options were not supplied');
-        }
-        expect('message' in confirmation ? confirmation.message : undefined).toMatch(/clips.*devices/i);
+        expect(vi.mocked(confirmUser).mock.calls[0]?.[0]).toMatchObject({
+            title: expect.stringMatching(/^Flatten “.+”\?$/),
+            fate: {
+                removes: { what: 'Its clips and devices', detail: 'One rendered audio clip takes their place' },
+                undo: 'Only until you leave this arrangement, branch or project',
+            },
+            confirmLabel: 'Flatten',
+            variant: 'danger',
+        });
         expect(vi.mocked(executeUserAppAction)).not.toHaveBeenCalled();
         expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     });

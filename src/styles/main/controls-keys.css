@@ -284,6 +284,48 @@ button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='ghost'
         color: GrayText;
     }
 
+    /* What is chosen is a value, so its text and icons are not greyed. A menu item is no button, and is disabled
+     * by `data-disabled`. */
+    button.daw-key-quiet:disabled[data-variant='segment']:is(
+            [aria-pressed='true'],
+            [aria-checked='true'],
+            [aria-selected='true']
+        ),
+    button.daw-key-quiet:disabled[data-variant='segment']:is(
+            [aria-pressed='true'],
+            [aria-checked='true'],
+            [aria-selected='true']
+        )
+        *,
+    button.daw-key-quiet:disabled[data-variant='row']:is(
+            [aria-pressed='true'],
+            [aria-checked='true'],
+            [aria-selected='true'],
+            [aria-current]:not([aria-current='false'])
+        ),
+    button.daw-key-quiet:disabled[data-variant='row']:is(
+            [aria-pressed='true'],
+            [aria-checked='true'],
+            [aria-selected='true'],
+            [aria-current]:not([aria-current='false'])
+        )
+        *,
+    button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='ghost']):is(
+            [role='radio'][aria-checked='true'],
+            [aria-selected='true']
+        ),
+    button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='ghost']):is(
+            [role='radio'][aria-checked='true'],
+            [aria-selected='true']
+        )
+        *,
+    button.daw-key-quiet:disabled.daw-quiet-chosen,
+    button.daw-key-quiet:disabled.daw-quiet-chosen *,
+    .daw-quiet-chosen[data-disabled],
+    .daw-quiet-chosen[data-disabled] * {
+        color: CanvasText;
+    }
+
     button.daw-key-quiet:disabled,
     button.daw-key-quiet.daw-quiet-focusable[aria-disabled='true'] {
         border-color: GrayText;

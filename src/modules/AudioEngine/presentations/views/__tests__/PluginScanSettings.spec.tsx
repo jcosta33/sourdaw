@@ -141,7 +141,7 @@ describe('PluginScanSettings', () => {
             grantedFolders: [],
         });
         render(<PluginScanSettings />);
-        expect(screen.getByText('Scanning...')).toBeInTheDocument();
+        expect(screen.getByText('Scanning...')).toHaveClass('text-text-secondary!');
     });
 
     it('should show plugins found count', () => {

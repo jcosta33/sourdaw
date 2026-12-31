@@ -699,6 +699,15 @@ describe('TransportBar', () => {
         expect(windowChromeMocks.listenFullScreen).not.toHaveBeenCalled();
     });
 
+    it('asks the tooltips of the transport row, and not of the project bar, to hang below it', () => {
+        renderTransportBar();
+
+        const askingBar = screen.getByTestId('transport-stop').closest('[data-tooltips-below]');
+
+        expect(askingBar).toHaveClass('transport-bar__action-row');
+        expect(screen.getByTestId('window-titlebar-region').closest('[data-tooltips-below]')).toBeNull();
+    });
+
     it('draws no window margin strip when the shell runs neither desktop chrome', () => {
         renderTransportBar();
 

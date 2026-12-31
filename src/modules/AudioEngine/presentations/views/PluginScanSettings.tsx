@@ -29,6 +29,7 @@ import {
     startPluginScan,
 } from '#/modules/PluginHost/useCases';
 import { getPlatformCapabilities, DISABLED_REASONS } from '#/utils/platformCapabilities';
+import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 
 /** Drawn like the field headings beside it in the preferences' Audio page, with the icon in the label's ink. */
 const PluginPathsHeading = (): ReactElement => (
@@ -253,7 +254,11 @@ export const PluginScanSettings = (): ReactElement | null => {
                         ) : (
                             <RefreshCw className="size-3" aria-hidden="true" />
                         )}
-                        {state.isScanning ? 'Scanning...' : 'Scan Now'}
+                        {state.isScanning ? (
+                            <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>Scanning...</span>
+                        ) : (
+                            'Scan Now'
+                        )}
                     </Button>
 
                     <div className="flex-1" />

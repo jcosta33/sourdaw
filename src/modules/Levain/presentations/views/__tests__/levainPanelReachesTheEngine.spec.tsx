@@ -132,13 +132,13 @@ function offlineValue(posted: PostedMessage[], name: string): number | undefined
     return posted.findLast((message) => message.type === 'param' && message.name === name)?.value;
 }
 
-function clickArticulation(name: string): void {
+function articulationKey(name: string): HTMLElement {
     const region = screen.getByRole('region', { name: 'Articulations' });
-    fireEvent.click(within(region).getByRole('button', { name: new RegExp(`^${name}`) }));
+    return within(region).getByRole('button', { name: new RegExp(`^${name}`) });
 }
 
-function openArticulations(): void {
-    fireEvent.change(screen.getByRole('combobox', { name: 'Levain section' }), { target: { value: 'Articulations' } });
+function clickArticulation(name: string): void {
+    fireEvent.click(articulationKey(name));
 }
 
 /**
@@ -232,7 +232,6 @@ describe('LevainPanel edits reach the live engine', () => {
         // engine id ever regresses to the positional index it used to be, and it is
         // not the default (sustain, id 0) — which the engine already holds from
         // registration and would therefore agree on for the wrong reason.
-        openArticulations();
         await act(async () => clickArticulation('Tremolo'));
 
         const { port, posted } = fakePort();
@@ -247,29 +246,17 @@ describe('LevainPanel edits reach the live engine', () => {
 
     it('keeps the panel readout on the articulation it sent', async () => {
         render(<LevainPanel deviceId={DEVICE_ID} />);
+        expect(articulationKey('Tremolo')).toHaveAttribute('aria-pressed', 'false');
 
-        openArticulations();
         await act(async () => clickArticulation('Tremolo'));
 
         // The readout is the display name resolved from the patch entry, not the
         // raw type. A fix that reached the engine by routing around the store
         // mutator would send 13 and leave this reading "Long".
         expect(levainStore.value?.[DEVICE_ID]?.currentArticulationDisplay).toBe('Tremolo');
-        expect(screen.getByRole('combobox', { name: 'Selected patch articulation' })).toHaveValue('tremolo');
-        expect(screen.getByRole('combobox', { name: 'Selected patch articulation' })).toHaveDisplayValue('Tremolo D1');
+        expect(articulationKey('Tremolo')).toHaveAttribute('aria-pressed', 'true');
+        expect(articulationKey('Tremolo')).toHaveTextContent('D1');
         expect(levainStore.value?.[DEVICE_ID]?.patch.currentArticulation).toBe('tremolo');
-    });
-
-    it('routes the inline choice to the engine and reconciles the detailed grid', async () => {
-        render(<LevainPanel deviceId={DEVICE_ID} />);
-        const selector = screen.getByRole('combobox', { name: 'Selected patch articulation' });
-        expect(selector).toHaveValue('sustain');
-        await act(async () => fireEvent.change(selector, { target: { value: 'tremolo' } }));
-        expect(selector).toHaveValue('tremolo');
-        expect(selector).toHaveDisplayValue('Tremolo D1');
-        expect(lastLiveValue(setParam, 'current_articulation')).toBe(13);
-        openArticulations();
-        expect(screen.getByRole('button', { name: /Tremolo/ })).toHaveAttribute('aria-pressed', 'true');
     });
 
     it('does not send to a device the write boundary rejects', async () => {
@@ -287,7 +274,6 @@ describe('LevainPanel edits reach the live engine', () => {
         setNotificationEventBus({ emit: vi.fn(() => Promise.resolve()), on: vi.fn() });
         render(<LevainPanel deviceId={DEVICE_ID} />);
 
-        openArticulations();
         await act(async () => clickArticulation('Tremolo'));
 
         expect(lastLiveValue(setParam, 'current_articulation')).toBeUndefined();
@@ -306,11 +292,11 @@ describe('LevainPanel edits reach the live engine', () => {
         flushAutomergeStorageWrites();
         expect(lastLiveValue(setParam, 'mic_0_volume')).toBe(0.31);
 
-        const detail = screen.getByRole('region', { name: 'Selection detail' });
-        fireEvent.click(screen.getByRole('button', { name: 'Browse instruments' }));
-        await act(async () => fireEvent.click(screen.getByRole('button', { name: /^Cellos/ })));
-        expect(screen.getByRole('region', { name: 'Selection detail' })).toBe(detail);
-        expect(detail).toHaveTextContent('Cellos');
+        const slot = screen.getByRole('group', { name: 'Instrument' });
+        fireEvent.click(screen.getByRole('button', { name: 'Instruments' }));
+        await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Cellos' })));
+        expect(screen.getByRole('group', { name: 'Instrument' })).toBe(slot);
+        expect(slot).toHaveTextContent('Cellos');
         expect(levainStore.value?.[DEVICE_ID]?.uiLevel).toBe(6);
         flushFrames();
 

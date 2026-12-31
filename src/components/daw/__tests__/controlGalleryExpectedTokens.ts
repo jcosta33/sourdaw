@@ -303,7 +303,7 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     },
     { name: '--color-choice', darkValue: '#f0ece7', lightValue: '#14110f' },
     { name: '--color-choice-idle', darkValue: '#88837d', lightValue: '#5f5750' },
-    { name: '--color-label-unavailable', darkValue: '#88837d', lightValue: '#776d64' },
+    { name: '--color-label-unavailable', darkValue: '#6f6963', lightValue: '#776d64' },
     { name: '--color-choice-edge', darkValue: '#76716c', lightValue: '#776e66' },
     { name: '--color-swatch-ring', darkValue: '#66615b', lightValue: '#8a8178' },
     {
@@ -374,6 +374,9 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     { name: '--color-piano-roll-rail', darkValue: '#0f0e0d', lightValue: '#c5c0b8' },
     { name: '--color-piano-roll-gap', darkValue: '#000000', lightValue: 'rgba(58, 46, 34, 0.34)' },
     { name: '--waveform-rest-share', darkValue: '30%', lightValue: '32%' },
+    { name: '--knead-soft-share', darkValue: '58%', lightValue: '88%' },
+    { name: '--knead-note-edge-share', darkValue: '82%', lightValue: '100%' },
+    { name: '--color-knead-curve-on-fill', darkValue: '#0b0908', lightValue: '#f1ede8' },
     { name: '--color-control-rail-edge', darkValue: '#857e78', lightValue: '#6b625a' },
     { name: '--color-scrollbar-thumb', darkValue: '#6f675e', lightValue: '#7b7368' },
     { name: '--slider-line-edge', darkValue: '1px', lightValue: '0px' },

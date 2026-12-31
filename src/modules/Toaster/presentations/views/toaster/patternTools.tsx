@@ -4,6 +4,7 @@ import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
+import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 
 import { applyEuclideanToTrack } from '../../../useCases/applyEuclidean';
 
@@ -254,7 +255,9 @@ function MorphControls({ panel }: PanelSectionProps): ReactElement {
                     void panel.onToggleMorph();
                 }}
             >
-                {morph.enabled ? 'On' : 'Off'}
+                <span className={isTargetUnavailable ? READABLE_WHEN_UNAVAILABLE_CLASS_NAME : undefined}>
+                    {morph.enabled ? 'On' : 'Off'}
+                </span>
             </Button>
             <PercentBox
                 label="Morph position"

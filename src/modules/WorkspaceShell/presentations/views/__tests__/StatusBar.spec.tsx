@@ -161,9 +161,9 @@ describe('StatusBar', () => {
     });
 
     describe('master output readout width', () => {
-        // The meter writes `${(20 * log10(peak)).toFixed(1)} dB`, with a true minus, for any positive
-        // peak. A float32 peak bottoms out near 1.4e-45, which is −897.1 dB, so no readout is wider.
-        const widestReadout = '−897.1 dB';
+        // At or below −60 dB the meter writes −∞, and the loudest float32 peak is 770.6 dB, so no readout
+        // is wider than a figure just above the floor.
+        const widestReadout = '−59.9 dB';
 
         it('reserves a width in ch that holds the widest level readout', () => {
             renderWithTooltip(<StatusBar />);
