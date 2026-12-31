@@ -3,7 +3,11 @@ import { useEffect, useRef, useState } from 'react';
 import { useStore } from '#/infra/store/useStore';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { playheadPositionRef, tempoMapStore, transportStore, type TransportState } from '#/modules/Transport/stores';
-import { resolveTempoFieldState, resolveTimeSignatureFieldState } from '#/modules/Transport/useCases';
+import {
+    resolveTempoFieldState,
+    resolveTempoMapAddOffer,
+    resolveTimeSignatureFieldState,
+} from '#/modules/Transport/useCases';
 
 import { roundToHundredths } from '../helpers/roundToHundredths';
 
@@ -55,21 +59,22 @@ type AddRowTempoInput = {
     newBeat: string;
     playheadBeat: number;
     defaultTempo: number;
-    hasTransportState: boolean;
 };
 
 /**
  * The add row's BPM. A fixed starting value would change the song's tempo when added as it stands, so until
  * the user types, the row offers the tempo already in force at its beat.
  */
-const useAddRowTempo = ({ changes, newBeat, playheadBeat, defaultTempo, hasTransportState }: AddRowTempoInput) => {
+const useAddRowTempo = ({ changes, newBeat, playheadBeat, defaultTempo }: AddRowTempoInput) => {
     const [typedTempo, setTypedTempo] = useState<string | null>(null);
+    const [explicitCurve, setExplicitCurve] = useState<TempoCurve | null>(null);
 
     let offerBeat = parseFloat(newBeat);
     if (Number.isNaN(offerBeat)) {
         offerBeat = playheadBeat;
     }
-    const offered = resolveTempoFieldState({ changes, beat: offerBeat, defaultTempo, hasTransportState }).tempo;
+    const offer = resolveTempoMapAddOffer({ changes, beat: offerBeat, defaultTempo });
+    const offered = offer.tempo;
 
     let shownTempo = String(roundToHundredths(offered));
     let tempoToAdd = offered;
@@ -78,7 +83,7 @@ const useAddRowTempo = ({ changes, newBeat, playheadBeat, defaultTempo, hasTrans
         tempoToAdd = parseFloat(typedTempo);
     }
 
-    return { shownTempo, tempoToAdd, setTypedTempo };
+    return { shownTempo, tempoToAdd, setTypedTempo, curve: explicitCurve ?? offer.curve, setExplicitCurve };
 };
 
 export type TempoEditorState = {
@@ -271,9 +276,9 @@ export const useTempoEditorState = (): TempoEditorState => {
         newBeat,
         playheadBeat: beat,
         defaultTempo: transport.tempo,
-        hasTransportState,
     });
-    const [newCurve, setNewCurve] = useState<TempoCurve>('instant');
+    const newCurve = addRowTempo.curve;
+    const setNewCurve = addRowTempo.setExplicitCurve;
     const [editingChangeId, setEditingChangeId] = useState<string | null>(null);
     const [editingChangeTempo, setEditingChangeTempo] = useState('');
 
@@ -334,6 +339,7 @@ export const useTempoEditorState = (): TempoEditorState => {
         }
         setNewBeat(String(Math.max(0, roundToHundredths(playheadBeat))));
         addRowTempo.setTypedTempo(null);
+        addRowTempo.setExplicitCurve(null);
         setMapOpen(true);
     };
 
