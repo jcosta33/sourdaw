@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { defaultSoloModeState, defaultTrackState, soloModeStore, trackStore } from '#/modules/Arrangement/stores';
-import { normalizeTrack } from '#/modules/Arrangement/useCases';
+import { normalizeTrack, setArrangementEventBus } from '#/modules/Arrangement/useCases';
 import { getTrackPeakLevel } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { readThemeToken } from '#/styles/testing/themeTokens';
@@ -80,6 +80,8 @@ const pad = (id: string, extra: Partial<TrackInput> = {}): TrackInput => ({
 
 beforeEach(() => {
     fillAudioEngineToken();
+    // A strip row's click selects its track, which emits through the arrangement bus.
+    setArrangementEventBus({ emit: () => Promise.resolve() });
     vi.mocked(getTrackPeakLevel).mockReturnValue(0);
 });
 
