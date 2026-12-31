@@ -166,7 +166,8 @@ describe('DropdownMenuSegmentRow', () => {
         render(<Harness />);
 
         expect(part('Wide')).toHaveClass('text-choice-idle', 'focus-visible:text-choice');
-        expect(part('Wide')).not.toHaveClass('text-text-secondary', 'focus-visible:text-text-primary');
+        expect(part('Wide')).not.toHaveClass('text-text-secondary');
+        expect(part('Wide')).not.toHaveClass('focus-visible:text-text-primary');
     });
 
     it('names the row in the quiet caption tone and marks it for its caller', () => {
@@ -194,7 +195,8 @@ describe('DropdownMenuSegmentRow', () => {
         render(<Harness initial="normal" />);
 
         expect(part('Normal')).toHaveClass('text-choice', 'data-[disabled]:text-choice');
-        expect(part('Normal')).not.toHaveClass('text-label-unavailable', 'data-[disabled]:text-(--quiet-label)');
+        expect(part('Normal')).not.toHaveClass('text-label-unavailable');
+        expect(part('Normal')).not.toHaveClass('data-[disabled]:text-(--quiet-label)');
     });
 
     it('does not accept styling', () => {
