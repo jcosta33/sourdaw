@@ -190,7 +190,7 @@ export const EffectItem = ({
         >
             <Row justify="between">
                 <Stack className="min-w-0">
-                    <span className="text-[12px] font-semibold text-foreground/90 leading-tight block truncate drop-shadow-sm">
+                    <span className="text-[12px] font-semibold text-text-name group-hover:text-text-primary leading-tight block truncate drop-shadow-sm">
                         {plugin.name}
                     </span>
                     <span className="text-[10px] text-muted-foreground/70 mt-0.5 capitalize">

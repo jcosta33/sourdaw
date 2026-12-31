@@ -364,7 +364,7 @@ export const LoopStationPanel = (): ReactElement => {
             <DawHeaderBand
                 className="shrink-0"
                 title="Loop Station"
-                titleClassName="text-[11px] font-semibold text-foreground uppercase tracking-wider"
+                titleClassName="text-[11px] font-semibold text-text-name uppercase tracking-wider"
                 actions={
                     <Row gap={1}>
                         <LoopStationBarReadout
@@ -459,7 +459,7 @@ export const LoopStationPanel = (): ReactElement => {
                         {tracks.map((track) => (
                             <Stack shrink={false} className="w-52" key={track.id}>
                                 <Row
-                                    className="h-6 border-b border-r border-border-hairline px-2 text-[10px] font-medium text-foreground"
+                                    className="h-6 border-b border-r border-border-hairline px-2 text-[10px] font-medium text-text-name"
                                     style={{
                                         borderLeft:
                                             track.color !== null && track.color !== undefined

@@ -23,6 +23,8 @@ import {
     chooseBacteriaValueWithAudio,
 } from '../../useCases/bacteriaParamBridge/chooseBacteriaValueWithAudio';
 import { createBacteriaCrossoverControl } from '../../useCases/bacteriaParamBridge/createBacteriaCrossoverControl';
+import { drawBacteriaDriveCurveWithAudio } from '../../useCases/bacteriaParamBridge/drawBacteriaDriveCurveWithAudio';
+import { resetBacteriaDriveCurveWithAudio } from '../../useCases/bacteriaParamBridge/resetBacteriaDriveCurveWithAudio';
 import { setBacteriaBandParamWithAudio } from '../../useCases/bacteriaParamBridge/setBacteriaBandParamWithAudio';
 import { setBacteriaModAssignmentsWithAudio } from '../../useCases/bacteriaParamBridge/setBacteriaModAssignmentsWithAudio';
 import { setBacteriaParamWithAudio } from '../../useCases/bacteriaParamBridge/setBacteriaParamWithAudio';
@@ -100,7 +102,17 @@ function createBacteriaPanelParamActions(deviceId: string, state: BacteriaState)
         setBacteriaBandParamWithAudio(deviceId, bandIndex, 'routingMode', mode);
     };
 
+    const drawDriveCurve = (curve: { x1: number; y1: number; x2: number; y2: number }): void => {
+        drawBacteriaDriveCurveWithAudio(deviceId, state.activeBand, curve);
+    };
+
+    const resetDriveCurve = (): void => {
+        resetBacteriaDriveCurveWithAudio(deviceId, state.activeBand);
+    };
+
     return {
+        drawDriveCurve,
+        resetDriveCurve,
         setGlobalParam,
         setCrossoverFreq,
         commitCrossoverFreq,

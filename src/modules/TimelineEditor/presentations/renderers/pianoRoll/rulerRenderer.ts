@@ -11,7 +11,7 @@ const RULER_LABEL_BASELINE = 13;
 /** Below this beat width the beat numbers would run into each other. */
 const BEAT_NUMBER_MIN_BEAT_WIDTH = 48;
 
-export type DrawBeatRulerInput = {
+type DrawBeatRulerInput = {
     ctx: CanvasRenderingContext2D;
     startPx: number;
     widthPx: number;
@@ -60,7 +60,7 @@ export function drawBeatRuler(input: DrawBeatRulerInput): void {
     }
 }
 
-export type PaintRulerInput = {
+type PaintRulerInput = {
     ruler: HTMLCanvasElement | null;
     /** The scroll offset the ruler was last painted at. */
     paintedScrollRef: { current: number | null };

@@ -1,7 +1,20 @@
 import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
+import {
+    choosePianoRollScaleRoot,
+    expectPianoRollOption,
+    expectPianoRollScaleKey,
+    pianoRollTool,
+    togglePianoRollOption,
+    togglePianoRollScaleKey,
+    withPianoRollOptions,
+    withPianoRollScaleWindow,
+    withPianoRollZoomSlider,
+} from './helpers/pianoRollToolbar';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
+const SECOND_LANE = /^Second lane/;
+const GHOST_NOTES = /^Ghost notes/;
 
 async function add_track(page: import('@playwright/test').Page, kind: string): Promise<void> {
     await page.keyboard.press(`${MOD}+k`);
@@ -27,62 +40,57 @@ test.describe('Piano-roll toolbar — toggle state', () => {
     });
 
     test('Fold-to-scale toggle flips aria-pressed', async ({ page }) => {
-        const fold = page.getByRole('button', { name: 'Toggle fold to scale' });
-        const before = await fold.getAttribute('aria-pressed');
-        await fold.click();
-        await expect(fold).not.toHaveAttribute('aria-pressed', before ?? '');
+        await expectPianoRollScaleKey(page, 'Fold', false);
+        await togglePianoRollScaleKey(page, 'Fold');
+        await expectPianoRollScaleKey(page, 'Fold', true);
     });
 
     test('Constrain-notes-to-scale toggle flips aria-pressed', async ({ page }) => {
-        const constrain = page.getByRole('button', { name: 'Constrain notes to scale' });
-        const before = await constrain.getAttribute('aria-pressed');
-        await constrain.click();
-        await expect(constrain).not.toHaveAttribute('aria-pressed', before ?? '');
+        await expectPianoRollScaleKey(page, 'Constrain', false);
+        await togglePianoRollScaleKey(page, 'Constrain');
+        await expectPianoRollScaleKey(page, 'Constrain', true);
     });
 
-    test('Step-input-mode toggle flips aria-pressed', async ({ page }) => {
-        const step = page.getByRole('button', { name: 'Toggle step input mode' });
-        const before = await step.getAttribute('aria-pressed');
+    test('Step-input tool flips aria-checked', async ({ page }) => {
+        const step = pianoRollTool(page, 'Step input');
+        const before = await step.getAttribute('aria-checked');
         await step.click();
-        await expect(step).not.toHaveAttribute('aria-pressed', before ?? '');
+        await expect(step).not.toHaveAttribute('aria-checked', before ?? '');
     });
 
-    test('Ghost-notes toggle flips aria-pressed', async ({ page }) => {
-        const ghost = page.getByRole('button', { name: 'Toggle ghost notes' });
-        const before = await ghost.getAttribute('aria-pressed');
-        await ghost.click();
-        await expect(ghost).not.toHaveAttribute('aria-pressed', before ?? '');
+    test('Ghost-notes toggle flips aria-checked', async ({ page }) => {
+        await expectPianoRollOption(page, GHOST_NOTES, true);
+        await togglePianoRollOption(page, GHOST_NOTES);
+        await expectPianoRollOption(page, GHOST_NOTES, false);
     });
 
-    test('Paint-mode toggle flips aria-pressed', async ({ page }) => {
-        const paint = page.getByRole('button', { name: 'Toggle paint mode' });
-        const before = await paint.getAttribute('aria-pressed');
+    test('Paint tool flips aria-checked', async ({ page }) => {
+        const paint = pianoRollTool(page, 'Paint');
+        const before = await paint.getAttribute('aria-checked');
         await paint.click();
-        await expect(paint).not.toHaveAttribute('aria-pressed', before ?? '');
+        await expect(paint).not.toHaveAttribute('aria-checked', before ?? '');
     });
 
-    test('Chord-stamp-mode toggle flips aria-pressed', async ({ page }) => {
-        const chord = page.getByRole('button', { name: 'Toggle chord stamp mode' });
-        const before = await chord.getAttribute('aria-pressed');
+    test('Chord tool flips aria-checked', async ({ page }) => {
+        const chord = pianoRollTool(page, 'Chord');
+        const before = await chord.getAttribute('aria-checked');
         await chord.click();
-        await expect(chord).not.toHaveAttribute('aria-pressed', before ?? '');
+        await expect(chord).not.toHaveAttribute('aria-checked', before ?? '');
     });
 
-    test('Expression-view toggle reveals the velocity lane', async ({ page }) => {
-        const expr = page.getByRole('button', { name: /Toggle Expression View/i });
-        const selector = page.getByRole('combobox', { name: 'Active expression lane' });
-        const readout = page.getByText('Velocity only for this instrument', { exact: true });
+    test('Second-lane toggle reveals the velocity lane', async ({ page }) => {
         const lane = page.getByRole('group', { name: 'velocity lane', exact: true });
-        await expect(expr).toHaveAttribute('aria-pressed', 'false');
-        await expect(readout).toHaveCount(0);
-        await expr.click();
-        await expect(expr).toHaveAttribute('aria-pressed', 'true');
-        await expect(selector).toHaveCount(0);
-        await expect(readout).toBeVisible();
+        await expectPianoRollOption(page, SECOND_LANE, false);
+        await expect(lane).toHaveCount(0);
+        await withPianoRollOptions(page, async (options) => {
+            const second = options.getByRole('checkbox', { name: SECOND_LANE });
+            await second.click();
+            await expect(second).toHaveAttribute('aria-checked', 'true');
+            await expect(options.getByRole('radiogroup', { name: 'Second lane shows' })).toHaveCount(0);
+        });
         await expect(lane).toBeVisible();
-        await expr.click();
-        await expect(expr).toHaveAttribute('aria-pressed', 'false');
-        await expect(readout).toHaveCount(0);
+        await togglePianoRollOption(page, SECOND_LANE);
+        await expectPianoRollOption(page, SECOND_LANE, false);
         await expect(lane).toHaveCount(0);
     });
 });
@@ -94,25 +102,23 @@ test.describe('Piano-roll — scale selectors', () => {
         await open_midi_editor(page);
     });
 
-    test('Scale root and type comboboxes are present and hold a value', async ({ page }) => {
-        const root = page.getByRole('combobox', { name: /Scale root note/i });
-        const type = page.getByRole('combobox', { name: /Scale type/i });
-        await expect(root).toBeVisible();
-        await expect(type).toBeVisible();
-
-        expect(await root.locator('option').count()).toBeGreaterThan(0);
-        expect(await type.locator('option').count()).toBeGreaterThan(0);
+    test('The Scale window offers roots and types with one of each chosen', async ({ page }) => {
+        await withPianoRollScaleWindow(page, async (scale) => {
+            const roots = scale.getByRole('radiogroup', { name: 'Scale root note' });
+            const types = scale.getByRole('radiogroup', { name: 'Scale type' });
+            await expect(roots.getByRole('radio')).toHaveCount(12);
+            await expect(roots.getByRole('radio', { checked: true })).toHaveCount(1);
+            await expect(types.getByRole('radio', { checked: true })).toHaveCount(1);
+        });
     });
 
     test('Changing the scale root updates the selected value', async ({ page }) => {
-        const root = page.getByRole('combobox', { name: /Scale root note/i });
-        const before = await root.inputValue();
+        await withPianoRollScaleWindow(page, async (scale) => {
+            const last = scale.getByRole('radio', { name: 'B', exact: true });
+            await expect(last).toHaveAttribute('aria-checked', 'false');
+        });
 
-        const options = await root.locator('option').allInnerTexts();
-        const target = options[options.length - 1];
-        await root.selectOption({ label: target });
-
-        expect(await root.inputValue()).not.toBe(before);
+        await choosePianoRollScaleRoot(page, 'B');
     });
 });
 
@@ -124,9 +130,10 @@ test.describe('Piano-roll — zoom', () => {
     });
 
     test('Zoom slider exposes a numeric value', async ({ page }) => {
-        const zoom = page.getByRole('slider', { name: /Horizontal zoom/i });
-        await expect(zoom).toBeVisible();
-        // The default zoom of 1 renders as 100 percent.
-        await expect(zoom).toHaveAttribute('aria-valuenow', '100');
+        await withPianoRollZoomSlider(page, 'Horizontal zoom', async (zoom) => {
+            await expect(zoom).toBeVisible();
+            // The default zoom of 1 renders as 100 percent.
+            await expect(zoom).toHaveAttribute('aria-valuenow', '100');
+        });
     });
 });

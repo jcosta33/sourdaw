@@ -51,6 +51,28 @@ describe('DawPluginSectionCard', () => {
         expect(Array.from(heading?.children ?? [], (child) => child.textContent)).toEqual(['Filter', 'LP']);
     });
 
+    it.each(['hidden', 'badge'] as const)(
+        'rests the title in the secondary tone in %s mode until a caller gives it a colour',
+        (detailMode) => {
+            const { rerender } = render(
+                <DawPluginSectionCard title="Filter" detailMode={detailMode}>
+                    content
+                </DawPluginSectionCard>
+            );
+
+            expect(screen.getByText('Filter')).toHaveClass('text-xs', 'text-text-secondary');
+
+            rerender(
+                <DawPluginSectionCard title="Filter" detailMode={detailMode} titleClassName="text-muted-foreground">
+                    content
+                </DawPluginSectionCard>
+            );
+
+            expect(screen.getByText('Filter')).toHaveClass('text-xs', 'text-muted-foreground');
+            expect(screen.getByText('Filter')).not.toHaveClass('text-text-secondary');
+        }
+    );
+
     it.each(['hidden', 'badge'] as const)('omits the optional detail in %s mode', (detailMode) => {
         render(
             <DawPluginSectionCard data-testid="section-card" title="Filter" detailMode={detailMode}>

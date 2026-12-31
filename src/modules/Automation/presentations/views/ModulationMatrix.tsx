@@ -50,7 +50,7 @@ export const ModulationMatrix = (): ReactElement => {
             <DawHeaderBand
                 className="shrink-0"
                 title="Modulation"
-                titleClassName="text-[11px] font-semibold text-foreground uppercase tracking-wider"
+                titleClassName="text-[11px] font-semibold text-text-name uppercase tracking-wider"
                 actions={
                     <Button
                         ref={newButtonRef}

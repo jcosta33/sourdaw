@@ -13,6 +13,7 @@ import {
     type BacteriaModAssignment,
     type BacteriaPatch,
     type BacteriaRoutingMode,
+    clampDriveCurveHandle,
     DEFAULT_BAND,
     DEFAULT_PATCH,
 } from '../models/BacteriaPatch';
@@ -128,6 +129,13 @@ const NUMERIC_BAND_FIELDS = [
     'codecArtifact',
     'convolutionMix',
     'convolutionSeparation',
+] as const satisfies readonly (keyof BacteriaBand)[];
+
+const DRIVE_CURVE_HANDLE_FIELDS = [
+    'driveCurveX1',
+    'driveCurveY1',
+    'driveCurveX2',
+    'driveCurveY2',
 ] as const satisfies readonly (keyof BacteriaBand)[];
 
 const BOOLEAN_BAND_FIELDS = [
@@ -465,7 +473,40 @@ function hydrateBandFromProject(
         }
     }
 
-    return hydrateBandModes(next, storedBandValue, playedBandValue);
+    return hydrateBandModes(hydrateDriveCurve(next, playedBandValue), storedBandValue, playedBandValue);
+}
+
+/**
+ * A band that neither saves a curve nor plays a device-wide one has none: it
+ * never had one, or undo took its first drawing back. Its handles stand where a
+ * first drawing starts, whatever is stored: people editing at once each have
+ * their values merged on their own, which can leave a moved handle on such a band.
+ */
+function hydrateDriveCurve(
+    band: BacteriaBand,
+    playedBandValue: (key: keyof BacteriaBand, defaultValue: number) => number | undefined
+): BacteriaBand {
+    let next = band;
+
+    const drawn = isStoredTrue(playedBandValue('driveCurveDrawn', Number(DEFAULT_BAND.driveCurveDrawn)) ?? 0);
+    if (next.driveCurveDrawn !== drawn) {
+        next = { ...next, driveCurveDrawn: drawn };
+    }
+
+    for (const field of DRIVE_CURVE_HANDLE_FIELDS) {
+        let handle = DEFAULT_BAND[field];
+        if (drawn) {
+            const played = playedBandValue(field, DEFAULT_BAND[field]);
+            if (isFiniteNumber(played)) {
+                handle = clampDriveCurveHandle(played);
+            }
+        }
+        if (!Object.is(next[field], handle)) {
+            next = { ...next, [field]: handle };
+        }
+    }
+
+    return next;
 }
 
 function hydrateBandModes(

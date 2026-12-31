@@ -89,7 +89,9 @@ export const AffectedTracksPicker = ({
                 }}
             >
                 <DialogHeader>
-                    <DialogTitle className="pr-6 text-base wrap-anywhere">Affected Tracks for {layer.name}</DialogTitle>
+                    <DialogTitle className="pr-6 text-base text-text-name wrap-anywhere">
+                        Affected Tracks for {layer.name}
+                    </DialogTitle>
                     <AffectedTracksSummary count={selected.size} />
                 </DialogHeader>
 
