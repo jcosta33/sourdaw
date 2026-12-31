@@ -58,6 +58,8 @@ function watchDialogFoot(card: HTMLElement, onLift: (lift: NoticeLift) => void):
     // card gives way instead until the focus moves.
     let acted = false;
     let held = false;
+    // A focus that arrives while the pointer is down is held too: a scroll would move what is being pressed.
+    let pointerDown = false;
     const measure = (): void => {
         const dialog = Array.from(document.querySelectorAll(DIALOG_CONTENT_SELECTOR)).at(-1);
         if (!dialog) {
@@ -78,11 +80,15 @@ function watchDialogFoot(card: HTMLElement, onLift: (lift: NoticeLift) => void):
     };
     // A Tab press is followed by the focus moving, which takes the hand off again.
     const follow = (event: Event): void => {
+        pointerDown ||= event.type === 'pointerdown';
         acted = event.type !== 'focusin';
         if (!acted) {
-            held = false;
+            held = pointerDown;
             measure();
         }
+    };
+    const release = (): void => {
+        pointerDown = false;
     };
     const scrolled = (event: Event): void => {
         const box = event.target;
@@ -105,6 +111,11 @@ function watchDialogFoot(card: HTMLElement, onLift: (lift: NoticeLift) => void):
     // A press on a scrollbar and the scrolling keys move the content as a wheel does.
     document.addEventListener('pointerdown', follow, true);
     document.addEventListener('keydown', follow, true);
+    // A scrollbar may not report its release, so a key ends the press too.
+    document.addEventListener('pointerup', release, true);
+    document.addEventListener('pointercancel', release, true);
+    document.addEventListener('keydown', release, true);
+    window.addEventListener('blur', release);
     measure();
 
     return () => {
@@ -116,6 +127,10 @@ function watchDialogFoot(card: HTMLElement, onLift: (lift: NoticeLift) => void):
         document.removeEventListener('wheel', follow, true);
         document.removeEventListener('pointerdown', follow, true);
         document.removeEventListener('keydown', follow, true);
+        document.removeEventListener('pointerup', release, true);
+        document.removeEventListener('pointercancel', release, true);
+        document.removeEventListener('keydown', release, true);
+        window.removeEventListener('blur', release);
     };
 }
 

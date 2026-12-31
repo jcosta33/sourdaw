@@ -294,10 +294,39 @@ describe('NotificationToast over the foot of a dialog', () => {
         send(scroller);
         scroller.scrollTop = 0;
         fireEvent.scroll(scroller);
+        // A press ends before the focus moves on.
+        fireEvent.pointerUp(scroller);
 
         expect(scroll.scrolled()).toBe(0);
         expect(toast.style.opacity).toBe('0');
         act(() => screen.getByRole('button', { name: 'WAV' }).focus());
+        expect(scroll.scrolled()).toBe(46);
+        expect(toast.style.opacity).toBe('');
+    });
+
+    it('moves nothing under a press that focuses a covered control, and scrolls again for the keyboard', async () => {
+        render(<ToastOverForm overflowY="auto" />);
+        await settle();
+        const scroll = standInForScrolling();
+        // The focus starts on the foot, clear of the card, so that nothing has been scrolled yet.
+        act(() => screen.getByRole('button', { name: 'Export' }).focus());
+        const toast = notifyFailure();
+        const pressed = screen.getByRole('checkbox', { name: 'Normalise' });
+
+        fireEvent.pointerDown(pressed);
+        act(() => pressed.focus());
+
+        expect(scroll.scrolled()).toBe(0);
+        expect(toast.style.opacity).toBe('0');
+
+        fireEvent.pointerUp(pressed);
+        resize('[data-notice-toast]');
+
+        expect(scroll.scrolled()).toBe(0);
+
+        fireEvent.keyDown(pressed, { key: 'Tab' });
+        act(() => screen.getByRole('button', { name: 'WAV' }).focus());
+
         expect(scroll.scrolled()).toBe(46);
         expect(toast.style.opacity).toBe('');
     });
