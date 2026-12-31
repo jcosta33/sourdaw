@@ -15,7 +15,7 @@ type CrumbsKeyboardProps = {
 export const CrumbsKeyboard = ({ litKey }: CrumbsKeyboardProps): ReactElement => (
     <div
         aria-hidden="true"
-        className="absolute inset-x-0 top-[303px] h-[70px] overflow-hidden bg-screen-key-gap text-[11px] leading-[14px]"
+        className="absolute inset-x-0 top-[303px] h-[70px] overflow-hidden bg-screen-key-gap text-[11px] leading-[14px] forced-colors:forced-color-adjust-none"
     >
         {CRUMBS_KEYS.white.map(({ index, left, width, name }) => (
             <div
@@ -41,10 +41,7 @@ export const CrumbsKeyboard = ({ litKey }: CrumbsKeyboardProps): ReactElement =>
                 key={index}
                 data-key={index}
                 data-lit={index === litKey ? '' : undefined}
-                className={cn(
-                    'absolute top-0 h-[38px]',
-                    index === litKey ? 'bg-screen-crumbs' : 'bg-screen-key-black'
-                )}
+                className={cn('absolute top-0 h-[38px]', index === litKey ? 'bg-screen-crumbs' : 'bg-screen-key-black')}
                 style={{ left: `calc(${index * LANE_PERCENT}% + 2.5px)`, width: `calc(${LANE_PERCENT}% - 5px)` }}
             />
         ))}

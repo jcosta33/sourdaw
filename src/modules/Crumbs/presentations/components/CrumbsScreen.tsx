@@ -1,5 +1,8 @@
 import { type ReactElement } from 'react';
 
+import { DawInfoTip } from '#/components/daw/DawInfoTip';
+import { Row } from '#/components/layout';
+import { TooltipProvider } from '#/components/ui/tooltip';
 import { cn } from '#/utils/Styles/cn';
 
 import { CrumbsKeyboard } from './CrumbsKeyboard';
@@ -44,16 +47,31 @@ type CrumbsScreenProps = {
     emptyMessageId: string;
 };
 
-/** The keys cut the sample into 16 equal pieces, wherever the markers sit. */
 function describeSlices(markerCount: number): string {
     if (markerCount === 0) {
         return 'Each key plays one slice';
     }
     if (markerCount === 1) {
-        return '1 marker, keys play 16 equal slices';
+        return '1 marker';
     }
-    return `${markerCount} markers, keys play 16 equal slices`;
+    return `${markerCount} markers`;
 }
+
+/** The line over the picture. Placed markers don't move what the keys play, which its info icon says. */
+const SliceNote = ({ markerCount }: { markerCount: number }): ReactElement => (
+    <Row
+        align="center"
+        gap={1}
+        className="absolute top-[10px] left-3 right-[232px] text-[11px] leading-[14px] text-screen-label"
+    >
+        <span>{describeSlices(markerCount)}</span>
+        {markerCount > 0 ? (
+            <TooltipProvider>
+                <DawInfoTip about="slice markers">The keys play 16 equal slices, wherever the markers sit.</DawInfoTip>
+            </TooltipProvider>
+        ) : null}
+    </Row>
+);
 
 type PictureProps = Pick<CrumbsScreenProps, 'instanceId' | 'peaks' | 'totalFrames' | 'onPositionSubscribe' | 'slices'>;
 
@@ -126,9 +144,7 @@ export const CrumbsScreen = ({
         </p>
         {slices && totalFrames !== null ? (
             <>
-                <p className="absolute top-[10px] left-3 right-[232px] bg-screen text-[11px] leading-[14px] text-screen-label">
-                    {describeSlices(slices.markers.length)}
-                </p>
+                <SliceNote markerCount={slices.markers.length} />
                 <div className="absolute inset-x-0 top-[62px]" style={{ height: MARKER_HEIGHT }}>
                     <SliceOverlay
                         markers={slices.markers}

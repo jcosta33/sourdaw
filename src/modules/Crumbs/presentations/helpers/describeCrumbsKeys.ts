@@ -8,6 +8,9 @@ const LANES = 16;
 const KEYS_DRAWN = LANES + 1;
 const BLACK_NOTES = new Set([1, 3, 6, 8, 10]);
 const WHITE_NAMES: Record<number, string> = { 0: 'C', 2: 'D', 4: 'E', 5: 'F', 7: 'G', 9: 'A', 11: 'B' };
+/** A white key's width in lanes: C to E share five lanes among three keys, F to B seven among four. */
+const NARROW_GROUP_WIDTH = 5 / 3;
+const WIDE_GROUP_WIDTH = 7 / 4;
 /** A name closer than this to the right edge, in lanes, is left out. */
 const NAME_ROOM = 12 / 73;
 
@@ -23,7 +26,12 @@ export type CrumbsWhiteKey = {
 
 function nameKey(note: number, index: number): string {
     const letter = WHITE_NAMES[note] ?? '';
-    return note === 0 ? `${letter}${2 + index / 12}` : letter;
+    if (note !== 0) {
+        return letter;
+    }
+
+    const octave = 2 + index / 12;
+    return `${letter}${octave}`;
 }
 
 function describeKeys(): { white: CrumbsWhiteKey[]; black: number[] } {
@@ -38,7 +46,7 @@ function describeKeys(): { white: CrumbsWhiteKey[]; black: number[] } {
             continue;
         }
 
-        const width = note < 5 ? 5 / 3 : 7 / 4;
+        const width = note < 5 ? NARROW_GROUP_WIDTH : WIDE_GROUP_WIDTH;
         const hasRoom = left + width / 2 < LANES - NAME_ROOM;
         white.push({ index, left, width, name: hasRoom ? nameKey(note, index) : null });
         left += width;

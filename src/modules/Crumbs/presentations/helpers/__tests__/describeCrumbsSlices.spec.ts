@@ -74,17 +74,6 @@ describe('describeCrumbsSlicePicture', () => {
 describe('CRUMBS_KEYS', () => {
     it('lays sixteen keys from C2 and leaves the key cut off at the edge unnamed', () => {
         expect(CRUMBS_KEYS.black).toEqual([1, 3, 6, 8, 10, 13, 15]);
-        expect(CRUMBS_KEYS.white.map((key) => key.name)).toEqual([
-            'C2',
-            'D',
-            'E',
-            'F',
-            'G',
-            'A',
-            'B',
-            'C3',
-            'D',
-            null,
-        ]);
+        expect(CRUMBS_KEYS.white.map((key) => key.name)).toEqual(['C2', 'D', 'E', 'F', 'G', 'A', 'B', 'C3', 'D', null]);
     });
 });

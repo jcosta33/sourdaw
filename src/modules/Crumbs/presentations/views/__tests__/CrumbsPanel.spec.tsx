@@ -562,7 +562,11 @@ describe('CrumbsPanel', () => {
         render(<CrumbsPanel deviceId={DEVICE} />);
 
         expect(screen.getByRole('slider', { name: 'Slice marker S2' })).toHaveAttribute('aria-valuenow', '48000');
-        expect(screen.getByText('2 markers, keys play 16 equal slices')).toBeInTheDocument();
+        expect(screen.getByText('2 markers')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'About slice markers' }));
+        expect(screen.getByRole('tooltip')).toHaveTextContent(
+            'The keys play 16 equal slices, wherever the markers sit.'
+        );
 
         fireEvent.keyDown(screen.getByRole('slider', { name: 'Slice marker S2' }), { key: 'Enter' });
 

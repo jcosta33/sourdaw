@@ -132,7 +132,10 @@ export function describeCrumbsPlayhead(frame: number, frameCount: number): { sli
     const slice = Math.floor((frame * CRUMBS_SLICE_COUNT) / frameCount);
     const start = sliceStart(frameCount, slice);
     const length = sliceStart(frameCount, slice + 1) - start;
-    const within = length > 0 ? (frame - start) / length : 0;
+    let within = 0;
+    if (length > 0) {
+        within = (frame - start) / length;
+    }
     const x = slice * LANE_WIDTH + PIECE_INSET + PIECE_WIDTH * within;
 
     return { slice, percent: (x / CRUMBS_SCREEN_WIDTH) * 100 };

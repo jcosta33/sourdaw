@@ -34,6 +34,10 @@ export const CrumbsSlicePicture = ({
     const { frameCount, sampleRate } = sample;
     const { playingSlice, playheadRef } = useCrumbsSlicePlayhead({ instanceId, frameCount, onPositionSubscribe });
     const picture = describeCrumbsSlicePicture(sample);
+    let envelopeLine: string | null = null;
+    if (playingSlice !== null) {
+        envelopeLine = describeCrumbsEnvelopeLine(sample, playingSlice);
+    }
 
     return (
         <>
@@ -57,10 +61,10 @@ export const CrumbsSlicePicture = ({
                 <path d={picture.recorded} className="fill-screen-crumbs-rest" />
                 <path d={picture.even} className="fill-screen-crumbs" />
                 <path d={picture.odd} className="fill-screen-crumbs-alt" />
-                {playingSlice === null ? null : (
+                {envelopeLine === null ? null : (
                     <path
                         data-slot="envelope-line"
-                        d={describeCrumbsEnvelopeLine(sample, playingSlice)}
+                        d={envelopeLine}
                         fill="none"
                         strokeWidth={1.5}
                         vectorEffect="non-scaling-stroke"
@@ -98,7 +102,7 @@ export const CrumbsSlicePicture = ({
                 ref={playheadRef}
                 aria-hidden="true"
                 data-slot="playhead"
-                className="pointer-events-none absolute top-16 h-[224px] w-px bg-text-primary ring-1 ring-screen"
+                className="pointer-events-none absolute top-16 h-[224px] border-l border-text-primary ring-1 ring-screen"
                 style={{ display: 'none' }}
             />
             <CrumbsKeyboard litKey={playingSlice} />
