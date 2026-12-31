@@ -20,7 +20,7 @@ const SCALE_KEY_NAMES: Record<ScaleKey, string> = {
 /** A tool's radio. The chosen Chord key also names its chord type, so it is matched by its first word. */
 export function pianoRollTool(surface: Surface, name: PianoRollToolName): Locator {
     return surface
-        .getByRole('radiogroup', { name: 'Editing tools' })
+        .getByRole('radiogroup', { name: 'Note tools' })
         .getByRole('radio', { name: new RegExp(`^${name}(,|$)`) });
 }
 

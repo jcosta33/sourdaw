@@ -223,7 +223,7 @@ function ToolMenuKey({ tool, onChooseTool, chordType, onChordTypeChange }: Piano
                 <TooltipContent>{chosen?.name}</TooltipContent>
             </Tooltip>
             <DropdownMenuContent align="start" aria-label="Tool">
-                <DropdownMenuRadioGroup value={tool} onValueChange={chooseTool} aria-label="Editing tools">
+                <DropdownMenuRadioGroup value={tool} onValueChange={chooseTool} aria-label="Note tools">
                     {TOOLS.map((entry) => (
                         <DropdownMenuRadioItem
                             key={entry.tool}
@@ -264,7 +264,7 @@ export function PianoRollToolKeys({ folded, ...props }: PianoRollToolKeysProps &
             gap={0.5}
             shrink={false}
             role="radiogroup"
-            aria-label="Editing tools"
+            aria-label="Note tools"
             onBlur={(event) => {
                 // Tab back into the group lands on the chosen tool.
                 if (!event.currentTarget.contains(event.relatedTarget)) {

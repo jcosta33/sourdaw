@@ -90,7 +90,7 @@ describe('PianoRollToolbar', () => {
 
         const row = screen.getByRole('toolbar', { name: 'Clip editor tools' });
         expect(within(row).getByRole('button', { name: 'Verse' })).toBeInTheDocument();
-        expect(within(row).getByRole('radiogroup', { name: 'Editing tools' })).toBeInTheDocument();
+        expect(within(row).getByRole('radiogroup', { name: 'Note tools' })).toBeInTheDocument();
         expect(within(row).getByRole('button', { name: 'Snap 1/16' })).toBeInTheDocument();
         expect(within(row).getByRole('button', { name: 'Scale, Chromatic' })).toBeInTheDocument();
         expect(within(row).getByRole('button', { name: 'Toggle fold to scale' })).toBeInTheDocument();
@@ -103,7 +103,7 @@ describe('PianoRollToolbar', () => {
     it('checks only the tool in use and names all five', () => {
         renderToolbar({ tool: 'paint' });
 
-        const radios = within(screen.getByRole('radiogroup', { name: 'Editing tools' })).getAllByRole('radio');
+        const radios = within(screen.getByRole('radiogroup', { name: 'Note tools' })).getAllByRole('radio');
         expect(radios.map((radio) => radio.getAttribute('aria-label'))).toEqual([
             'Select',
             'Paint',
@@ -574,7 +574,7 @@ describe('PianoRollToolbar in a narrow row', () => {
         const names = screen.getAllByRole('menuitemradio').map((item) => item.textContent);
         fireEvent.click(screen.getByRole('menuitemradio', { name: 'Paint' }));
 
-        expect(screen.queryByRole('radiogroup', { name: 'Editing tools' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('radiogroup', { name: 'Note tools' })).not.toBeInTheDocument();
         expect(names).toEqual(['Select', 'Paint', 'Chord', 'Lasso', 'Step input']);
         expect(handlers.onChooseTool).toHaveBeenCalledExactlyOnceWith('paint');
         await waitFor(() => expect(key).toHaveFocus());
