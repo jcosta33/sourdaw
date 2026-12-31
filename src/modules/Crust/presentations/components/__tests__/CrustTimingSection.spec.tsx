@@ -49,6 +49,23 @@ describe('Crust timing', () => {
         expect(knob('Release')).toHaveAttribute('aria-valuetext', 'Auto');
     });
 
+    it('says a zero Release is automatic while its Auto is off, and writes nothing', () => {
+        const zero = { release: 0, releaseAuto: false };
+        const { setParam, rerenderPatch } = renderTiming(zero);
+        expect(knob('Release')).toHaveAttribute('aria-valuenow', '0');
+        expect(knob('Release')).toHaveAttribute('aria-valuetext', 'Auto (0 ms)');
+        expect(screen.getByText('Auto (0 ms)')).toBeVisible();
+        expect(autoKey('Release auto')).toHaveAttribute('aria-pressed', 'false');
+
+        rerenderPatch({ ...zero, release: 100 });
+        expect(knob('Release')).toHaveAttribute('aria-valuetext', '100 ms');
+        expect(screen.getByText('100 ms')).toBeVisible();
+
+        rerenderPatch({ ...zero, releaseAuto: true });
+        expect(knob('Release')).toHaveAttribute('aria-valuetext', 'Auto');
+        expect(setParam).not.toHaveBeenCalled();
+    });
+
     it.each([
         ['Attack', { attackAuto: true, releaseAuto: false }, 'Release'],
         ['Release', { attackAuto: false, releaseAuto: true }, 'Attack'],
