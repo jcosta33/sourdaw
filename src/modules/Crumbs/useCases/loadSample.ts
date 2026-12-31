@@ -161,6 +161,17 @@ async function publishSampleDetails(
     }
 }
 
+/** Marks `meta`'s waveform as pending for as long as `read` runs. */
+async function whileReadingWaveform(instanceId: string, meta: SampleMeta, read: () => Promise<void>): Promise<void> {
+    setReadingWaveform(instanceId, true);
+    await read();
+    // Keyed on the sample, not on ownership: a load that lost the device still ends its own
+    // read, or the sample it left in the store would read as pending for good.
+    if (crumbsStore.value?.[instanceId]?.activeSample === meta) {
+        setReadingWaveform(instanceId, false);
+    }
+}
+
 function toSampleMeta(result: CrumbsLoadResult, filePath: string): SampleMeta {
     return {
         sampleId: result.sampleId,
@@ -274,13 +285,9 @@ export async function loadSampleFromPath(
             return undefined;
         }
 
-        setReadingWaveform(instanceId, true);
-        await publishSampleDetails(instanceId, result, targetWidth, ownsPublication);
-        // Keyed on the sample, not on ownership: a load that lost the device still ends its own
-        // read, or the sample it left in the store would read as pending for good.
-        if (crumbsStore.value?.[instanceId]?.activeSample === meta) {
-            setReadingWaveform(instanceId, false);
-        }
+        await whileReadingWaveform(instanceId, meta, () =>
+            publishSampleDetails(instanceId, result, targetWidth, ownsPublication)
+        );
 
         if (!ownsPublication()) {
             return undefined;
