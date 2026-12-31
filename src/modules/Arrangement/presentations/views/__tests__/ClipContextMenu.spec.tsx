@@ -608,7 +608,7 @@ describe('ClipContextMenu', () => {
     it('routes Continue MIDI through the toast wrapper, not the user dispatch wrapper', () => {
         render(<ClipContextMenu x={0} y={0} clipId="midi1" splitBeat={4} onClose={mockOnClose} />);
 
-        fireEvent.click(screen.getByRole('button', { name: 'Continue MIDI…' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Continue MIDI' }));
 
         const action = { type: 'completeMidi', payload: { clipId: 'midi1', bars: 4 } };
         expect(executeAppAction).toHaveBeenCalledWith(action);

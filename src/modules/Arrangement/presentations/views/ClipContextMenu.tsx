@@ -329,7 +329,7 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
                     );
                 })}
             >
-                Continue MIDI…
+                Continue MIDI
             </DawMenuButton>
             <DawMenuButton
                 role="menuitem"
