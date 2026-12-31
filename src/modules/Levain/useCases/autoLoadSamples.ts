@@ -12,6 +12,33 @@ import { setSampleLoadError, setSampleLoadProgress } from '../stores/levainStore
 /** Each device's pending clear of a finished load's progress, so that the next load can cancel it. */
 const pendingProgressClears = new Map<string, ReturnType<typeof setTimeout>>();
 
+/** `'none'` for a load the device's panel must not show, such as an offline render's. */
+type LoadBar = 'panel' | 'none';
+
+function startLoadProgress(loadBar: LoadBar, deviceId: string): void {
+    if (loadBar === 'none') {
+        return;
+    }
+    // A finished load was never aborted, so its delayed clear would otherwise wipe this one's progress.
+    clearTimeout(pendingProgressClears.get(deviceId));
+    setSampleLoadProgress(deviceId, 0.01);
+}
+
+function finishLoadProgress(loadBar: LoadBar, deviceId: string, signal?: AbortSignal): void {
+    // A superseded load must not claim 100% over the newer load's progress.
+    if (loadBar === 'none' || signal?.aborted) {
+        return;
+    }
+    setSampleLoadProgress(deviceId, 1.0);
+    const pendingClear = setTimeout(() => {
+        if (signal?.aborted) {
+            return;
+        }
+        setSampleLoadProgress(deviceId, null);
+    }, 300);
+    pendingProgressClears.set(deviceId, pendingClear);
+}
+
 /**
  * A device that followed another device's upload of the same bank is failed by
  * the worklet when that device's load ends (its processor disposed, its load
@@ -60,13 +87,18 @@ async function loadAgainWhileOrphaned<Bank>(load: () => Promise<Bank>, signal?: 
  * store field, using the return value — recording the commitment for every
  * resolved bank, but writing the store only when its own load was not
  * superseded.
+ *
+ * An offline render passes `loadBar` as `'none'`: its load then leaves the
+ * panel's progress, and any error already there, as they are. A failure of its
+ * own is still recorded.
  */
 export async function autoLoadLevainSamples(
     deviceId: string,
     nodePort: MessagePort,
     instrumentId: string,
     signal?: AbortSignal,
-    onDecodedProgress?: (progress: LevainLoadProgress) => void
+    onDecodedProgress?: (progress: LevainLoadProgress) => void,
+    loadBar: LoadBar = 'panel'
 ): Promise<readonly (MicPositionType | null)[] | null> {
     // The repository owns the desktop IPC: on desktop it resolves the bundled
     // resource directory (massive sample banks straight from OS resources); on
@@ -81,9 +113,7 @@ export async function autoLoadLevainSamples(
 
     const manifestUrl = `${manifestBase}/manifest.json`;
 
-    // A load that already finished was never aborted, so its delayed clear would otherwise wipe this one's progress.
-    clearTimeout(pendingProgressClears.get(deviceId));
-    setSampleLoadProgress(deviceId, 0.01);
+    startLoadProgress(loadBar, deviceId);
 
     let bank: Awaited<ReturnType<typeof loadInstrumentFromManifest>>;
     try {
@@ -101,7 +131,7 @@ export async function autoLoadLevainSamples(
                         if (signal?.aborted) {
                             return;
                         }
-                        if (typeof progress === 'number') {
+                        if (loadBar === 'panel' && typeof progress === 'number') {
                             setSampleLoadProgress(deviceId, progress);
                         }
                         onDecodedProgress?.(progress);
@@ -123,21 +153,7 @@ export async function autoLoadLevainSamples(
         throw error;
     }
 
-    // Completed but superseded — don't claim 100%/Ready over the newer load's
-    // progress UI. The bank itself is already committed in the engine (the
-    // handshake above only resolves after `sampleBankLoaded`), so the caller
-    // still needs its names below to restore them if the superseding load
-    // goes on to fail.
-    if (!signal?.aborted) {
-        setSampleLoadProgress(deviceId, 1.0);
-        const pendingClear = setTimeout(() => {
-            if (signal?.aborted) {
-                return;
-            }
-            setSampleLoadProgress(deviceId, null);
-        }, 300);
-        pendingProgressClears.set(deviceId, pendingClear);
-    }
+    finishLoadProgress(loadBar, deviceId, signal);
 
     return bank ? bank.micPositions : null;
 }

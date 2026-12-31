@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { toLevainDeviceState } from '../../models/LevainDeviceState';
 import { type MicPositionType } from '../../models/LevainPatch';
+import { loadInstrumentFromManifest } from '../../repositories/sampleLoader/loadInstrumentFromManifest';
 import { defaultLevainState, levainStore } from '../../stores/levainStore';
 import { captureOfflineLevain } from '../captureOfflineLevain';
 import { prepareOfflineLevain } from '../prepareOfflineLevain';
@@ -13,12 +14,21 @@ const mocks = vi.hoisted(() => ({
             _port: MessagePort,
             _instrumentId: string,
             _signal?: AbortSignal
-        ): Promise<readonly MicPositionType[] | null> => Promise.resolve(null)
+        ): Promise<readonly (MicPositionType | null)[] | null> => Promise.resolve(null)
     ),
 }));
 
 vi.mock('../autoLoadSamples', () => ({
     autoLoadLevainSamples: mocks.autoLoadLevainSamples,
+}));
+
+// Only the cases that run the real loader route reach these two.
+vi.mock('../../repositories/sampleLoader/loadInstrumentFromManifest', () => ({
+    loadInstrumentFromManifest: vi.fn(),
+}));
+
+vi.mock('../../repositories/sampleLoader/resolveSampleBasePath', () => ({
+    resolveSampleBasePath: vi.fn((instrumentId: string) => Promise.resolve(`/samples/levain/${instrumentId}`)),
 }));
 
 type PostedMessage = { type: string; instrumentId?: string; name?: string; value?: number };
@@ -53,7 +63,14 @@ describe('prepareOfflineLevain', () => {
         await prepareOfflineLevain({ deviceId: 'device-a', port, captured });
 
         expect(posted).toContainEqual({ type: 'param', name: 'master_gain', value: 0.37 });
-        expect(mocks.autoLoadLevainSamples).toHaveBeenCalledWith('device-a', port, 'cello', undefined);
+        expect(mocks.autoLoadLevainSamples).toHaveBeenCalledWith(
+            'device-a',
+            port,
+            'cello',
+            undefined,
+            undefined,
+            'none'
+        );
     });
 
     it('hydrates an alternate supplied device without borrowing or writing live owner state', async () => {
@@ -71,7 +88,14 @@ describe('prepareOfflineLevain', () => {
         await prepareOfflineLevain({ deviceId: 'device-a', port, captured });
 
         expect(posted).toContainEqual({ type: 'param', name: 'master_gain', value: 0.28 });
-        expect(mocks.autoLoadLevainSamples).toHaveBeenCalledWith('device-a', port, 'cello', undefined);
+        expect(mocks.autoLoadLevainSamples).toHaveBeenCalledWith(
+            'device-a',
+            port,
+            'cello',
+            undefined,
+            undefined,
+            'none'
+        );
         expect(levainStore.value).toEqual(live);
     });
 
@@ -87,7 +111,14 @@ describe('prepareOfflineLevain', () => {
         await prepareOfflineLevain({ deviceId: 'device-a', port });
 
         expect(posted).toContainEqual({ type: 'param', name: 'current_articulation', value: 13 });
-        expect(mocks.autoLoadLevainSamples).toHaveBeenCalledWith('device-a', port, 'cello', undefined);
+        expect(mocks.autoLoadLevainSamples).toHaveBeenCalledWith(
+            'device-a',
+            port,
+            'cello',
+            undefined,
+            undefined,
+            'none'
+        );
     });
 
     it('applies the complete numeric patch before the offline sample bank starts loading', async () => {
@@ -188,7 +219,14 @@ describe('prepareOfflineLevain', () => {
 
         await prepareOfflineLevain({ deviceId: 'device-a', port, signal: controller.signal });
 
-        expect(mocks.autoLoadLevainSamples).toHaveBeenCalledWith('device-a', port, 'cello', controller.signal);
+        expect(mocks.autoLoadLevainSamples).toHaveBeenCalledWith(
+            'device-a',
+            port,
+            'cello',
+            controller.signal,
+            undefined,
+            'none'
+        );
     });
 
     it('falls back to the default instrument for a device with no patch entry', async () => {
@@ -201,7 +239,9 @@ describe('prepareOfflineLevain', () => {
             'never-opened',
             port,
             defaultLevainState.patch.instrumentId,
-            undefined
+            undefined,
+            undefined,
+            'none'
         );
     });
 
@@ -239,6 +279,39 @@ describe('prepareOfflineLevain', () => {
         await expect(prepareOfflineLevain({ deviceId: 'device-a', port: fakePort().port })).rejects.toThrow(
             'bank commit rejected'
         );
+    });
+
+    describe('the live panel while an export or freeze loads its own copy of the bank', () => {
+        const liveState = { ...defaultLevainState, sampleLoadError: 'live load failed' };
+
+        beforeEach(async () => {
+            const actual = await vi.importActual<typeof import('../autoLoadSamples')>('../autoLoadSamples');
+            mocks.autoLoadLevainSamples.mockImplementation(actual.autoLoadLevainSamples);
+            levainStore.set({ 'device-a': liveState });
+        });
+
+        it('writes no progress and leaves a live load error in place', async () => {
+            vi.mocked(loadInstrumentFromManifest).mockImplementationOnce((input) => {
+                input.onProgress?.(0.5);
+                return Promise.resolve(undefined);
+            });
+            const before = levainStore.value;
+
+            await prepareOfflineLevain({ deviceId: 'device-a', port: fakePort().port });
+
+            expect(loadInstrumentFromManifest).toHaveBeenCalled();
+            expect(levainStore.value).toBe(before);
+        });
+
+        it('still records a failure of its own', async () => {
+            vi.mocked(loadInstrumentFromManifest).mockRejectedValueOnce(new Error('offline bank rejected'));
+
+            await expect(prepareOfflineLevain({ deviceId: 'device-a', port: fakePort().port })).rejects.toThrow(
+                'offline bank rejected'
+            );
+
+            expect(levainStore.value?.['device-a']?.sampleLoadError).toBe('offline bank rejected');
+        });
     });
 
     describe('loadedMicPositions ownership — the offline route never writes it', () => {

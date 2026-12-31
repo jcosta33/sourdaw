@@ -154,6 +154,15 @@ describe('autoLoadLevainSamples', () => {
             await newer;
         });
 
+        it('leaves a finished load its pending clear when a load without a load bar follows', async () => {
+            await autoLoadLevainSamples('d1', {} as MessagePort, 'violin-1');
+            await autoLoadLevainSamples('d1', {} as MessagePort, 'violin-1', undefined, undefined, 'none');
+
+            await vi.advanceTimersByTimeAsync(300);
+
+            expect(setSampleLoadProgress).toHaveBeenLastCalledWith('d1', null);
+        });
+
         it('still clears the bar of one device when a load starts for another', async () => {
             await autoLoadLevainSamples('d1', {} as MessagePort, 'violin-1');
             const pending = Promise.withResolvers<undefined>();
