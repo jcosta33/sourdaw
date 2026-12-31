@@ -30,6 +30,17 @@ describe('InlineTrackName', () => {
         expect(screen.getByText('Test Track')).toBeInTheDocument();
     });
 
+    it('dims the name of a disabled track, and not of an enabled one', () => {
+        const { rerender } = render(<InlineTrackName track={mockTrack} />);
+        expect(screen.getByText('Test Track')).toHaveClass('text-text-primary');
+        expect(screen.getByText('Test Track')).not.toHaveClass('text-label-unavailable');
+
+        rerender(<InlineTrackName track={{ ...mockTrack, disabled: true }} />);
+
+        expect(screen.getByText('Test Track')).toHaveClass('text-label-unavailable');
+        expect(screen.getByText('Test Track')).not.toHaveClass('text-text-primary');
+    });
+
     it('should enter edit mode on double click', () => {
         render(<InlineTrackName track={mockTrack} />);
         const name = screen.getByText('Test Track');
