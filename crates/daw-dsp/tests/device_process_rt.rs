@@ -943,6 +943,7 @@ fn crust_process_does_not_allocate_while_limiting() {
     assert_all_finite(&warmup, "crust");
 
     assert_no_alloc(|| {
+        instance.set_param("reset_loudness", 1.0);
         for block in 0..GUARDED_BLOCKS {
             // SAFETY: input buffers are 4096 samples (`CrustInstance::new`),
             // never resized, and `BLOCK` (128) is within them.

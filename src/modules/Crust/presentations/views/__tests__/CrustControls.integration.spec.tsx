@@ -871,6 +871,7 @@ describe('Crust rendered project controls', () => {
         expect(integrated).toHaveTextContent('−9.0');
         expect(peakMeter).toHaveAttribute('aria-valuenow', '-10');
         const patch = getCrustState('crust-a').patch;
+        audioEngine.updateDeviceParam.mockClear();
 
         fireEvent.click(reset);
 
@@ -884,8 +885,9 @@ describe('Crust rendered project controls', () => {
         });
         expect(getCrustState('crust-a').patch).toBe(patch);
         expect(getCrustMeters('crust-b')).toMatchObject({ outputDb: -6, lufsIntegrated: -15, truepeakMax: -2 });
-        // The engine's true-peak hold is the one reading it can be told to clear.
-        expect(audioEngine.updateDeviceParam).toHaveBeenCalledExactlyOnceWith('master', 'crust-a', 'resetTruePeak', 1);
+        expect(audioEngine.updateDeviceParam).toHaveBeenCalledTimes(2);
+        expect(audioEngine.updateDeviceParam).toHaveBeenNthCalledWith(1, 'master', 'crust-a', 'resetLoudness', 1);
+        expect(audioEngine.updateDeviceParam).toHaveBeenNthCalledWith(2, 'master', 'crust-a', 'resetTruePeak', 1);
     });
 
     it('clears the true-peak hold and its amber, and pushes the reset to the eligible engine target', async () => {

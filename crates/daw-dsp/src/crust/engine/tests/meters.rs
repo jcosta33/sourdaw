@@ -1,5 +1,115 @@
-use super::support::{db, render, SAMPLE_RATE};
+use super::support::{db, overdriven_programme, render, SAMPLE_RATE};
 use crate::crust::engine::CrustEngine;
+
+#[test]
+fn loudness_reset_starts_fresh_quiet_history_without_resetting_another_engine() {
+    let tone = |amplitude: f32, seconds: usize| -> Vec<f32> {
+        (0..SAMPLE_RATE as usize * seconds)
+            .map(|frame| {
+                amplitude
+                    * (2.0 * std::f32::consts::PI * 1_000.0 * frame as f32 / SAMPLE_RATE).sin()
+            })
+            .collect()
+    };
+    let mut reset = CrustEngine::new(SAMPLE_RATE);
+    let mut control = CrustEngine::new(SAMPLE_RATE);
+    for engine in [&mut reset, &mut control] {
+        engine.set_param("lookahead", 5.0);
+        engine.set_param("gain", 6.0);
+        engine.set_param("ceiling", -6.0);
+    }
+
+    for amplitude in [0.8, 0.08, 0.008] {
+        let input = tone(amplitude, 6);
+        assert_eq!(
+            render(&mut reset, &input, &input),
+            render(&mut control, &input, &input)
+        );
+    }
+    let before = reset.meters();
+    assert!(
+        before.lra > 1.0,
+        "programme did not establish a loudness range"
+    );
+    let latency = reset.latency_samples();
+
+    reset.set_param("reset_loudness", 1.0);
+
+    let cleared = reset.meters();
+    assert_eq!(cleared.lufs_integrated, -100.0);
+    assert_eq!(cleared.lra, 0.0);
+    assert_eq!(cleared.true_peak_max, before.true_peak_max);
+    assert_eq!(cleared.lufs_momentary, before.lufs_momentary);
+    assert_eq!(cleared.lufs_short_term, before.lufs_short_term);
+    assert_eq!(reset.latency_samples(), latency);
+    assert_eq!(control.meters().lufs_integrated, before.lufs_integrated);
+    assert_eq!(control.meters().lra, before.lra);
+
+    let quiet = tone(0.008, 4);
+    assert_eq!(
+        render(&mut reset, &quiet, &quiet),
+        render(&mut control, &quiet, &quiet)
+    );
+    let fresh = reset.meters();
+    assert!((fresh.lufs_integrated - fresh.lufs_short_term).abs() < 0.1);
+    assert!(
+        fresh.lra < 0.1,
+        "steady quiet audio retained pre-reset range"
+    );
+    assert!(control.meters().lufs_integrated - fresh.lufs_integrated > 10.0);
+
+    reset.set_param("reset_loudness", 1.0);
+    reset.set_param("reset_loudness", 1.0);
+    assert_eq!(reset.meters().lufs_integrated, -100.0);
+    assert_eq!(reset.meters().lra, 0.0);
+    render(&mut reset, &quiet, &quiet);
+    assert!((reset.meters().lufs_integrated - fresh.lufs_integrated).abs() < 0.1);
+}
+
+#[test]
+fn loudness_reset_preserves_active_processing_delay_and_bypass() {
+    let mut reset = CrustEngine::new(SAMPLE_RATE);
+    let mut control = CrustEngine::new(SAMPLE_RATE);
+    for engine in [&mut reset, &mut control] {
+        engine.set_param("lookahead", 5.0);
+        engine.set_param("gain", 12.0);
+        engine.set_param("ceiling", -6.0);
+        engine.set_param("sat_enabled", 1.0);
+        engine.set_param("sat_drive", 9.0);
+        engine.set_param("sat_mix", 60.0);
+        engine.set_param("sc_hpf_enabled", 1.0);
+    }
+    let (left, right) = overdriven_programme(12_288);
+    assert_eq!(
+        render(&mut reset, &left, &right),
+        render(&mut control, &left, &right)
+    );
+    assert!(reset.meters().gr_db < -1.0);
+    let latency = reset.latency_samples();
+    assert!(latency > 0);
+
+    reset.set_param("reset_loudness", 1.0);
+
+    let processed = render(&mut reset, &left, &right);
+    assert_eq!(processed, render(&mut control, &left, &right));
+    assert_eq!(reset.latency_samples(), latency);
+    for engine in [&mut reset, &mut control] {
+        engine.set_param("bypass", 1.0);
+    }
+    reset.set_param("reset_loudness", 1.0);
+    let bypassed = render(&mut reset, &left, &right);
+    assert_eq!(bypassed, render(&mut control, &left, &right));
+    let processed_peak = processed
+        .0
+        .iter()
+        .fold(0.0_f32, |peak, sample| peak.max(sample.abs()));
+    let bypassed_peak = bypassed
+        .0
+        .iter()
+        .fold(0.0_f32, |peak, sample| peak.max(sample.abs()));
+    assert!(bypassed_peak > processed_peak * 2.0);
+    assert_eq!(reset.latency_samples(), latency);
+}
 
 // -----------------------------------------------------------------------
 // Meters and modes
