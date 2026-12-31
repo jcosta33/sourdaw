@@ -437,16 +437,6 @@
       "count": 1
     }
   },
-  "src/modules/TimelineEditor/presentations/views/AutomationLane/CCLane.tsx": {
-    "react-hooks/refs": {
-      "count": 2
-    }
-  },
-  "src/modules/TimelineEditor/presentations/views/AutomationLane/PitchBendLane.tsx": {
-    "react-hooks/refs": {
-      "count": 5
-    }
-  },
   "src/modules/TimelineEditor/presentations/views/AutomationView.tsx": {
     "react-hooks/refs": {
       "count": 3

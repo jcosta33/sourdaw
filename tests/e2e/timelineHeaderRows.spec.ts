@@ -404,7 +404,7 @@ test.describe('Timeline header rows', () => {
             });
             await optionsKey(page).focus();
             await page.keyboard.press('Enter');
-            await page.getByRole('menuitem', { name: 'Add Chord' }).press('Enter');
+            await page.getByRole('menuitem', { name: 'Add Chord…' }).press('Enter');
             await expect(page.locator('[data-chord-picker] button').first()).toBeFocused();
 
             await page.evaluate(async () => {
@@ -482,7 +482,7 @@ for (const theme of ['dark', 'light'] as const) {
 
         await rest();
         await openMenuByKey();
-        await page.getByRole('menuitem', { name: 'Add Chord', exact: true }).press('Enter');
+        await page.getByRole('menuitem', { name: 'Add Chord…', exact: true }).press('Enter');
         await expect(picker).toBeFocused();
         await keyShowsAlone('with the chord picker open');
     });

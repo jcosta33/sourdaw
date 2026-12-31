@@ -6,7 +6,7 @@ import { useStore } from '#/infra/store/useStore';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 
 import { isMpeLaneAvailableForDeviceTypes } from '../../helpers/mpeAvailability';
-import { PITCH_RAIL_WIDTH } from '../../helpers/pianoRollConstants';
+import { PITCH_RAIL_WIDTH, POINT_LANE_LEAD } from '../../helpers/pianoRollConstants';
 import { CCLane } from '../AutomationLane/CCLane';
 import { PitchBendLane } from '../AutomationLane/PitchBendLane';
 import { PressureLane } from '../AutomationLane/PressureLane';
@@ -73,6 +73,8 @@ export const AutomationLane = ({
 
     const laneOption = LANE_OPTIONS.find((output) => output.value === selectedLane) ?? LANE_OPTIONS[0]!;
     const mode = laneOption.mode;
+    const drawsPoints = mode.kind === 'cc' || mode.kind === 'pitchBend';
+    const scrollerLead = drawsPoints ? POINT_LANE_LEAD : 0;
 
     const renderLane = (): ReactElement => {
         if (mode.kind === 'velocity') {
@@ -126,10 +128,13 @@ export const AutomationLane = ({
                     controller={mode.controller}
                     beatWidth={beatWidth}
                     contentWidth={contentWidth}
+                    scrollRef={scrollRef}
                 />
             );
         }
-        return <PitchBendLane clipId={clipId} beatWidth={beatWidth} contentWidth={contentWidth} />;
+        return (
+            <PitchBendLane clipId={clipId} beatWidth={beatWidth} contentWidth={contentWidth} scrollRef={scrollRef} />
+        );
     };
 
     return (
@@ -159,10 +164,11 @@ export const AutomationLane = ({
                     style={{ width: PITCH_RAIL_WIDTH }}
                 />
                 {/* Scrollable lane area — synced to PianoRoll scroll */}
+                {/* The padding gives back what the margin takes: beat 0 and the scroll range stay put. */}
                 <div
                     ref={scrollRef}
                     className="flex-1 overflow-x-auto overflow-y-hidden"
-                    style={{ scrollbarWidth: 'none' }}
+                    style={{ scrollbarWidth: 'none', marginLeft: -scrollerLead, paddingLeft: scrollerLead }}
                 >
                     <div style={{ width: contentWidth, height: '100%' }}>{renderLane()}</div>
                 </div>
