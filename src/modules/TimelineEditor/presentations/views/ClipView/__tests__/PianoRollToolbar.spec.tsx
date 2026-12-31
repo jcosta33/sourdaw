@@ -14,6 +14,9 @@ vi.mock('../../../hooks/useElementWidth', () => ({
     useElementWidth: () => measured.width,
 }));
 
+// The shared stand-in drops what a trigger is handed, so the Options key inside one would open nothing.
+vi.unmock('#/components/ui/tooltip');
+
 type ToolbarProps = ComponentProps<typeof PianoRollToolbar>;
 
 const handlers = {

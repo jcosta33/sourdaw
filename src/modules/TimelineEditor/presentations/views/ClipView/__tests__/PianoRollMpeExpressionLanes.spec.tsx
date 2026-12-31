@@ -40,6 +40,9 @@ const { midiState, trackState } = vi.hoisted(() => ({
     },
 }));
 
+// The shared stand-in drops what a trigger is handed, so the Options key inside one would open nothing.
+vi.unmock('#/components/ui/tooltip');
+
 vi.mock('#/modules/MIDI/stores', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/MIDI/stores')>()),
     midiStore: {
