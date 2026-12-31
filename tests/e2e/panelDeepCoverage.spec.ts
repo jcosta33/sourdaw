@@ -109,8 +109,8 @@ test.describe('Adjustment layers', () => {
         await expect(eq_item).toBeVisible();
         await eq_item.click();
 
-        // A layer row appears (named "EQ Layer").
-        await expect(strip.getByText(/EQ Layer/i)).toBeVisible();
+        // A layer row appears (named "Eq Layer").
+        await expect(strip.getByText(/Eq Layer/i)).toBeVisible();
     });
 });
 

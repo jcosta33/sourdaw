@@ -30,10 +30,14 @@ const ADJUSTMENT_EFFECT_LABELS: Record<AdjustmentEffectType, string> = {
 export const getAdjustmentEffectLabel = (effectType: AdjustmentEffectType): string =>
     ADJUSTMENT_EFFECT_LABELS[effectType];
 
+// Projects save this name, so its spelling stays as it is whatever the menu item reads.
+const getNewAdjustmentLayerName = (effectType: AdjustmentEffectType): string =>
+    `${effectType.charAt(0).toUpperCase()}${effectType.slice(1)} Layer`;
+
 export const createAdjustmentLayerOfType = (effectType: AdjustmentEffectType): void => {
     // The layer shows up through the store; nothing here waits on the command.
     void executeUserAppAction({
         type: 'createAdjustmentLayer',
-        payload: { name: `${getAdjustmentEffectLabel(effectType)} Layer`, effectType },
+        payload: { name: getNewAdjustmentLayerName(effectType), effectType },
     });
 };
