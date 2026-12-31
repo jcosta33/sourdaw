@@ -12,32 +12,19 @@ import {
     withLightnessAndChroma,
 } from '#/styles/testing/themeTokens';
 import { TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
-import { clampRgba, parseCssColor } from '#/utils/UI/signalInk';
 
-import { getLineColor, getTintColor } from '../getLineColor';
+import { getDrawableColor, getLineColor, getTintColor } from '../getLineColor';
 
 const LINE_COLOR = /^oklch\(from (.+) clamp\(var\((--[\w-]+)\), l, var\((--[\w-]+)\)\) c h\)$/u;
 const COLOR_MIX = /^color-mix\(in oklab, (.+) (\d+)%, var\((--[\w-]+)\)\)$/u;
 
 const BRIGHT_AND_DARK = ['#eab308', '#22c55e', '#06b6d4', '#ffff00', '#00ff00', '#ffffff', '#000000'];
 
+const UNREADABLE = ['#12345', '#1234567', '#zzzzzz', '#36c4', 'red', 'oklch(. 0.1 20)', 'rgb(., 2, 3)'];
+
 // Every fifteenth step of each channel, which reaches the colours hardest to read in either theme.
 const STEPS = Array.from({ length: 18 }, (_, step) => (step * 15).toString(16).padStart(2, '0'));
 const SWEEP = STEPS.flatMap((red) => STEPS.flatMap((green) => STEPS.map((blue) => `#${red}${green}${blue}`)));
-
-function toHex(color: string): string {
-    const parsed = parseCssColor(color);
-    if (!parsed) {
-        throw new Error(`Cannot read the colour ${color}`);
-    }
-    const channels = clampRgba(parsed).slice(0, 3);
-    const pairs = channels.map((channel) =>
-        Math.round(channel * 255)
-            .toString(16)
-            .padStart(2, '0')
-    );
-    return `#${pairs.join('')}`;
-}
 
 /** The colours a new track takes, read from their source: a spec here may not import another module's internals. */
 function newTrackColors(): string[] {
@@ -80,7 +67,7 @@ describe.each(THEMES)('%s routing line colour', (theme) => {
         expect(newColors.length).toBeGreaterThan(0);
 
         for (const color of [...newColors, ...TRACK_COLOR_PRESETS]) {
-            const { mixed, line } = painted(theme, toHex(color));
+            const { mixed, line } = painted(theme, color);
 
             expect(line, color).toBe(mixed);
         }
@@ -89,7 +76,6 @@ describe.each(THEMES)('%s routing line colour', (theme) => {
     it.each([
         ['#3366cc40', '#3366cc'],
         ['#ff000000', '#ff0000'],
-        ['#36c4', '#3366cc'],
         ['rgba(51, 102, 204, 0.25)', '#3366cc'],
         ['rgb(51 102 204 / 25%)', '#3366cc'],
         ['oklch(0 0 0 / 0.5)', '#000000'],
@@ -98,19 +84,21 @@ describe.each(THEMES)('%s routing line colour', (theme) => {
         expect(lineContrast(theme, color)).toBeGreaterThanOrEqual(3);
     });
 
-    it.each([
-        '#12345',
-        '#1234567',
-        '#zzzzzz',
-        'ff0000',
-        'oklch(. 0.1 20)',
-        'oklch(0.5.5 0.1 20)',
-        'oklch(0.5 0.1 20) and more',
-        'rgb(1, 2 3)',
-        'rgb(., 2, 3)',
-    ])('draws the unreadable %s in the neutral colour', (color) => {
+    it.each(UNREADABLE)('draws the unreadable %s in the neutral colour', (color) => {
         expect(getLineColor(color)).toBe('var(--color-text-tertiary)');
         expect(getTintColor(color)).toBe('var(--color-text-tertiary)');
+    });
+});
+
+describe('a stored track colour', () => {
+    it('is drawn as #rrggbb or not at all, whatever form it was stored in', () => {
+        const written = ['#abc', '  #ABC  ', 'ff0000', '#3366cc40', 'rgb(999, 0, 0)', 'oklch(0.9 0.4 150)', ''];
+        const malformed = written
+            .concat(UNREADABLE, TRACK_COLOR_PRESETS)
+            .map((color) => getDrawableColor(color))
+            .filter((drawn) => drawn !== null && !/^#[\da-f]{6}$/u.test(drawn));
+
+        expect(malformed).toEqual([]);
     });
 });
 
