@@ -306,6 +306,7 @@ export function setCrustStreamingPreset(deviceId: string, presetId: string): Pro
             if (previous) {
                 try {
                     await previous.promise;
+                    committed.value = previous.committed.value;
                 } catch (error) {
                     logger.error(new Error('Prior Crust loudness target write failed', { cause: error }));
                 }
@@ -313,7 +314,14 @@ export function setCrustStreamingPreset(deviceId: string, presetId: string): Pro
             if (latestChoiceByDevice.get(deviceId) !== choice) {
                 return false;
             }
-            return await commitStreamingPreset(deviceId, presetId, choice, origin, previous?.committed.value ?? null, committed);
+            return await commitStreamingPreset(
+                deviceId,
+                presetId,
+                choice,
+                origin,
+                previous?.committed.value ?? null,
+                committed
+            );
         } finally {
             if (pendingByDevice.get(deviceId)?.choice === choice) {
                 pendingByDevice.delete(deviceId);

@@ -13,6 +13,7 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTrackState, sanitizeTrackSnapshot, type Track, trackStore } from '#/modules/Arrangement/stores';
 import { clearHandlerRegistry, undoHistoryStore } from '#/modules/Command/stores';
+import * as commandApi from '#/modules/Command/useCases';
 import {
     clearUndoHistory,
     executeUserAppAction,
@@ -646,6 +647,38 @@ describe('Crust factory preset history on the mounted panel', () => {
         expect(rawTrack().devices[0]!.deviceState?.data.streamingPreset).toBe('cd_master');
         expect(undoHistoryStore.value?.past).toEqual([]);
         expect(notifications).toMatchObject([{ level: 'warning' }]);
+    });
+    it('retains a committed predecessor through a superseded middle Target pick', async () => {
+        const execute = commandApi.executeUserAppAction;
+        const queued: Promise<boolean>[] = [];
+        const admission = vi.spyOn(commandApi, 'executeUserAppAction').mockImplementationOnce((action, options) =>
+            execute(action, {
+                ...options,
+                shouldExecute: () => {
+                    const accepted = options?.shouldExecute?.() ?? true;
+                    queued.push(setCrustStreamingPreset('a', 'tidal'));
+                    queued.push(setCrustStreamingPreset('a', 'amazon'));
+                    return accepted;
+                },
+            })
+        );
+        try {
+            const first = await setCrustStreamingPreset('a', 'youtube');
+            const results = await Promise.all(queued);
+            expect(first).toBe(false);
+            expect(results).toEqual([false, true]);
+            expect(rawTrack().devices[0]!.parameterValues.ceiling).toBe(-2);
+            expect(rawTrack().devices[0]!.deviceState?.data.streamingPreset).toBe('amazon');
+            expect(undoHistoryStore.value?.past).toHaveLength(2);
+            await undo();
+            expect(rawTrack().devices[0]!.deviceState?.data.streamingPreset).toBe('youtube');
+            expect(rawTrack().devices[0]!.parameterValues.ceiling).toBe(-1);
+            await undo();
+            expect(rawTrack().devices[0]!.parameterValues.ceiling).toBe(-1.5);
+            expect(rawTrack().devices[0]!.deviceState?.data).not.toHaveProperty('streamingPreset');
+        } finally {
+            admission.mockRestore();
+        }
     });
     it('keeps the latest valid rapid Target pick on its original device', async () => {
         const first = setCrustStreamingPreset('a', 'youtube');
