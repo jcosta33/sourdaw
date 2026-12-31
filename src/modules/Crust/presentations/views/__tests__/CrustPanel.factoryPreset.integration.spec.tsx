@@ -223,7 +223,7 @@ describe('Crust factory preset history on the mounted panel', () => {
         const before = structuredClone(rawTrack());
         expect(before.devices[0]!.parameterValues).not.toHaveProperty('attackAuto');
         const ceiling = screen.getByRole('spinbutton', { name: 'Output ceiling in dBTP' });
-        expect(ceiling).toHaveValue('−1.5');
+        expect(ceiling).toHaveValue(-1.5);
         // The saved name is still Init, but these settings are no longer what Init stands for.
         expect(shownPreset()).toHaveTextContent('Custom');
         expect(getCrustState('a').patch.name).toBe('Init');
@@ -238,7 +238,7 @@ describe('Crust factory preset history on the mounted panel', () => {
         expect(presetRow('Punchy Bus')).toHaveAttribute('aria-pressed', 'true');
         await closePreset(trigger);
         const after = structuredClone(rawTrack());
-        expect(ceiling).toHaveValue('−0.3');
+        expect(ceiling).toHaveValue(-0.3);
         expect(shownPreset()).toHaveTextContent('Punchy Bus');
         expect(after.devices[0]!.parameterValues).toEqual(PUNCHY);
         expect(after.devices[0]!.deviceState).toEqual({
@@ -263,7 +263,7 @@ describe('Crust factory preset history on the mounted panel', () => {
         await act(() => undo());
         expect(rawTrack()).toEqual(before);
         expect(trackStore.value?.tracks[0]).toEqual(before);
-        expect(ceiling).toHaveValue('−1.5');
+        expect(ceiling).toHaveValue(-1.5);
         expect(shownPreset()).toHaveTextContent('Custom');
         expect(getCrustState('a').patch.name).toBe('Init');
         expect(trigger).toHaveFocus();
@@ -278,7 +278,7 @@ describe('Crust factory preset history on the mounted panel', () => {
         expect(shownPreset()).toHaveTextContent('Punchy Bus');
         expect(routing).toHaveAttribute('aria-selected', 'true');
         fireEvent.click(screen.getByRole('tab', { name: 'Limiter' }));
-        expect(screen.getByRole('spinbutton', { name: 'Output ceiling in dBTP' })).toHaveValue('−0.3');
+        expect(screen.getByRole('spinbutton', { name: 'Output ceiling in dBTP' })).toHaveValue(-0.3);
         expectEngine(PUNCHY);
         await act(() => undo());
         await act(() => undo());

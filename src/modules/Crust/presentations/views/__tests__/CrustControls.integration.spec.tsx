@@ -391,13 +391,13 @@ describe('Crust rendered project controls', () => {
         // Covers the Output ceiling number-input edit and project action contract.
         render(<CrustPanel deviceId="crust-a" />);
         const ceiling = screen.getByRole('spinbutton', { name: 'Output ceiling in dBTP' });
-        expect(ceiling).toHaveValue('−0.3');
+        expect(ceiling).toHaveValue(-0.3);
         fireEvent.focus(ceiling);
         expect(rawParameter('crust-a', 'ceiling')).toBeUndefined();
         fireEvent.change(ceiling, { target: { value: '-2' } });
 
         await waitFor(() => {
-            expect(ceiling).toHaveValue('-2');
+            expect(ceiling).toHaveValue(-2);
             expect(getCrustState('crust-a').patch).toMatchObject({
                 attack: 0,
                 attackAuto: true,
@@ -911,7 +911,7 @@ describe('Crust rendered project controls', () => {
 
         await expectCrustParameter('crust-a', 'ceiling', -0.4);
         expect(ceiling).toHaveAttribute('aria-valuetext', '−0.4 dBTP');
-        expect(screen.getByRole('spinbutton', { name: 'Output ceiling in dBTP' })).toHaveValue('−0.4');
+        expect(screen.getByRole('spinbutton', { name: 'Output ceiling in dBTP' })).toHaveValue(-0.4);
         expect(captureUndoHistory().past).toHaveLength(1);
         expect(projectParameter('crust-b', 'ceiling')).toBeUndefined();
     });

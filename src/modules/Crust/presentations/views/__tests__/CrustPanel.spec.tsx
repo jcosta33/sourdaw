@@ -261,7 +261,9 @@ describe('CrustPanel', () => {
 
         render(<CrustPanel deviceId="crust-b" />);
 
-        expect(screen.getByRole('spinbutton', { name: 'Output ceiling in dBTP' })).toHaveValue('−0.3');
+        expect(screen.getByRole('spinbutton', { name: 'Output ceiling in dBTP' })).toHaveValue(
+            DEFAULT_CRUST_PATCH.ceiling
+        );
         expect(screen.getAllByText('Ceiling')).toHaveLength(1);
         expect(screen.getByText('dBTP')).toBeInTheDocument();
     });

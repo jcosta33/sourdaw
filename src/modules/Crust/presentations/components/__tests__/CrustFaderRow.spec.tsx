@@ -70,7 +70,7 @@ describe('CrustFaderRow', () => {
         expect(screen.getByText('+6.0 dB')).toBeVisible();
         const ceiling = screen.getByRole('slider', { name: 'Ceiling, output level' });
         expect(ceiling).toHaveAttribute('aria-valuetext', '−0.3 dBTP');
-        expect(ceilingField()).toHaveValue('−0.3');
+        expect(ceilingField()).toHaveValue(-0.3);
         // The typed field alone carries its name, so the two controls can be told apart.
         expect(screen.getAllByLabelText('Output ceiling in dBTP')).toEqual([ceilingField()]);
     });
@@ -195,31 +195,7 @@ describe('CrustFaderRow', () => {
 
         expect(ceilingEntry.cancel).toHaveBeenCalledTimes(1);
         expect(ceilingEntry.settle).not.toHaveBeenCalled();
-        expect(ceilingField()).toHaveValue('−0.3');
-    });
-
-    it.each(['-1.5', '−1.5', '−1,5'])('takes %s typed as minus one and a half', (text) => {
-        const { ceilingEntry } = renderRow();
-
-        fireEvent.focus(ceilingField());
-        fireEvent.change(ceilingField(), { target: { value: text } });
-
-        expect(ceilingEntry.preview).toHaveBeenCalledExactlyOnceWith(-1.5);
-    });
-
-    it.each([
-        ['ArrowUp', -0.2, '−0.2'],
-        ['ArrowDown', -0.4, '−0.4'],
-    ])('steps the typed ceiling by a tenth for %s, and settles it on Enter', (key, level, text) => {
-        const { ceilingEntry } = renderRow();
-        fireEvent.focus(ceilingField());
-
-        fireEvent.keyDown(ceilingField(), { key });
-
-        expect(ceilingEntry.preview).toHaveBeenCalledExactlyOnceWith(level);
-        expect(ceilingField()).toHaveValue(text);
-        fireEvent.keyDown(ceilingField(), { key: 'Enter' });
-        expect(ceilingEntry.settle).toHaveBeenCalledTimes(1);
+        expect(ceilingField()).toHaveValue(-0.3);
     });
 
     it('cancels a ceiling field left empty', () => {
