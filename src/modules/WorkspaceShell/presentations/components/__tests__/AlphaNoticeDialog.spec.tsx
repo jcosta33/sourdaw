@@ -37,10 +37,10 @@ describe('AlphaNoticeDialog', () => {
         );
     });
 
-    it('renders the explanatory body text mentioning GitHub feedback routes', () => {
+    it('says one thing about the alpha, and leaves the GitHub routes to the keys', () => {
         render(<AlphaNoticeDialog open onOpenChange={vi.fn()} />);
-        expect(screen.getByText(/GitHub Discussion/)).toBeInTheDocument();
-        expect(screen.getByText(/bugs in GitHub Discussions/)).toBeInTheDocument();
+        expect(screen.getByText('This is an early alpha, and features will change.')).toBeInTheDocument();
+        expect(screen.queryByText(/GitHub|overproofed/)).not.toBeInTheDocument();
     });
 
     it('uses appearance-aware tokens and a primary dismiss button', () => {
@@ -58,7 +58,7 @@ describe('AlphaNoticeDialog', () => {
         expect(screen.getByRole('button', { name: /Let me cook/ })).toHaveAttribute('data-variant', 'primary');
         expect(screen.getByRole('button', { name: /Let me cook/ })).toHaveAttribute('data-size', 'xl');
         expect(screen.getByRole('heading', { name: /Alpha version/ })).toHaveClass('text-heading', 'text-text-primary');
-        expect(screen.getByText(/This app is in early alpha/)).toHaveClass('text-text-secondary');
+        expect(screen.getByText('This is an early alpha, and features will change.')).toHaveClass('text-text-secondary');
         // The same dim as every other dialog, so it follows the theme.
         expect(document.querySelector('[data-slot="dialog-overlay"]')).toHaveClass('bg-bg-scrim');
     });
@@ -67,7 +67,7 @@ describe('AlphaNoticeDialog', () => {
         render(<AlphaNoticeDialog open onOpenChange={vi.fn()} />);
 
         const dialog = screen.getByRole('dialog', { name: 'Alpha version 0.1.0' });
-        expect(dialog).toHaveAccessibleDescription(/This app is in early alpha/);
+        expect(dialog).toHaveAccessibleDescription('This is an early alpha, and features will change.');
         expect(screen.getByRole('heading', { name: 'Alpha version 0.1.0' })).not.toHaveClass('sr-only');
         // The slot a notice stands above, so that it covers none of the three keys.
         const foot = document.querySelector('[data-slot="dialog-footer"]');
