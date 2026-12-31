@@ -21,7 +21,7 @@ export const DawPluginSectionHeader = ({
     <Row justify="between" gap={2} className={className} {...props}>
         <span
             className={cn(
-                'uppercase tracking-wider',
+                'uppercase tracking-wider text-text-name',
                 size === 'xs' ? 'text-[8px] font-bold' : 'text-[10px] font-medium',
                 titleClassName
             )}

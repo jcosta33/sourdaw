@@ -36,7 +36,7 @@ describe('InlineTrackName', () => {
 
         expect(name).toHaveClass(
             'text-text-name',
-            'group-hover/track-row:text-text-primary',
+            'not-in-data-touch-pointer:group-hover/track-row:text-text-primary',
             'group-data-selected/track-row:text-text-primary'
         );
         expect(name).not.toHaveClass('text-text-primary');
@@ -44,6 +44,14 @@ describe('InlineTrackName', () => {
         fireEvent.doubleClick(name);
 
         expect(screen.getByLabelText('Rename track Test Track')).toHaveClass('text-text-primary');
+    });
+
+    it("keeps a hidden track's name in the primary tone at rest, since its row is dimmed", () => {
+        render(<InlineTrackName track={{ ...mockTrack, hidden: true }} />);
+        const name = screen.getByText('Test Track');
+
+        expect(name).toHaveClass('text-text-primary');
+        expect(name).not.toHaveClass('text-text-name');
     });
 
     it('should enter edit mode on double click', () => {
