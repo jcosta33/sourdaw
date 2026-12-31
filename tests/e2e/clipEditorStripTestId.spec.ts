@@ -37,7 +37,7 @@ function toolRow(page: Page): Locator {
 }
 
 function clipSlot(page: Page): Locator {
-    // The slot is first in the row; Snap and a chosen Chord key open menus of their own.
+    // The slot is first in the row; Snap and the folded tool key open menus of their own.
     return toolRow(page).locator('button[aria-haspopup="menu"]').first();
 }
 

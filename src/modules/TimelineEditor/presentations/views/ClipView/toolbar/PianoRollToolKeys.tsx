@@ -72,9 +72,8 @@ function ToolKey({ entry, chosen, onChoose, chordList, ref }: ToolKeyProps): Rea
                     style={{ width: chordList ? TOOL_ROW_PART_WIDTH.chordKey : TOOL_ROW_PART_WIDTH.toolKey }}
                     role="radio"
                     aria-checked={chosen}
-                    aria-haspopup={chordList ? 'menu' : undefined}
-                    aria-expanded={chordList?.open}
-                    // With the list's id the app's keys can tell that the pointer opened it from here.
+                    // With the mark and the list's id the app's keys can tell that the pointer opened it from here.
+                    data-popup-open={chordList?.open ? '' : undefined}
                     aria-controls={chordList?.open ? chordList.listId : undefined}
                     aria-label={chordList ? `${entry.name}, ${chordList.chordType}` : entry.name}
                     tabIndex={chosen ? 0 : -1}
@@ -99,7 +98,7 @@ function ToolKey({ entry, chosen, onChoose, chordList, ref }: ToolKeyProps): Rea
                     ) : null}
                 </Button>
             </TooltipTrigger>
-            <TooltipContent>{entry.name}</TooltipContent>
+            <TooltipContent>{chordList ? `${entry.name}: press again to choose the type` : entry.name}</TooltipContent>
         </Tooltip>
     );
 }

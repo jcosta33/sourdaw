@@ -161,11 +161,24 @@ describe('PianoRollToolbar', () => {
         expect(closed).toBeNull();
         expect(list.id).not.toBe('');
         expect(key).toHaveAttribute('aria-controls', list.id);
-        expect(key).toHaveAttribute('aria-expanded', 'true');
+        expect(within(list).getByRole('menuitemradio', { name: 'major' })).toBeVisible();
+        expect(key).toHaveAttribute('data-popup-open');
 
         fireEvent.keyDown(list, { key: 'Escape' });
 
         expect(key).not.toHaveAttribute('aria-controls');
+        expect(key).not.toHaveAttribute('data-popup-open');
+    });
+
+    it.each<[ToolbarProps['tool'], string, string]>([
+        ['chord', 'Chord, major', 'Chord: press again to choose the type'],
+        ['select', 'Chord', 'Chord'],
+    ])('describes the Chord key while the tool is %s', async (chosenTool, name, words) => {
+        renderToolbar({ tool: chosenTool });
+
+        act(() => tool(name).focus());
+
+        expect((await screen.findByRole('tooltip')).textContent).toBe(words);
     });
 
     it('lists the chord types on arrow down', () => {
