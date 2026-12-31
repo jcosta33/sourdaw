@@ -58,7 +58,8 @@ export function AuditionOutputControl({ output, availability, onChange }: Auditi
                     title={chosenReason}
                     className={`daw-recess h-[26px] w-[92px] justify-between gap-1 rounded-sm px-2 text-[11px] text-foreground hover:bg-accent ${FORCED_EDGE_CLASS_NAME}`}
                 >
-                    <span className={cn('truncate leading-[14px]', chosenReason && UNAVAILABLE_INK_CLASS_NAME)}>
+                    {/* The chosen output is a value: it says where the sound would go, so it stays readable. */}
+                    <span className={cn('truncate leading-[14px]', chosenReason && 'text-text-secondary')}>
                         {OUTPUT_NAMES[output]}
                     </span>
                     <ChevronDown className="size-3 text-text-secondary" aria-hidden="true" />
@@ -70,6 +71,8 @@ export function AuditionOutputControl({ output, availability, onChange }: Auditi
                     <DropdownMenuRadioItem
                         value="cue"
                         aria-disabled={reason === undefined ? undefined : true}
+                        // Its dimmed name is too faint on the highlight; the focus line still marks it.
+                        className={reason && 'aria-disabled:focus:bg-transparent'}
                         onSelect={(event) => {
                             if (reason !== undefined) {
                                 event.preventDefault();

@@ -737,6 +737,7 @@ const rowGrounds = (theme: Theme): Painted[] => [
     tokenColor(theme, '--surface-raised'),
 ];
 
+// The accent highlight is not one of the unavailable colour's grounds: in dark it falls short of 3:1 there.
 describe.each(THEMES)('unavailable label contrast in %s', (theme) => {
     it('is quieter than the idle choice and still 3:1 on the grounds of segments, menus and raised keys', () => {
         const unavailable = tokenColor(theme, '--color-label-unavailable');

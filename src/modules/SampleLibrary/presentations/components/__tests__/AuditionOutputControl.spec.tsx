@@ -28,4 +28,28 @@ describe('AuditionOutputControl', () => {
         expect(cue).toBeChecked();
         expect(cue).toHaveAttribute('aria-disabled', 'true');
     });
+
+    it('keeps the highlight off the unavailable Cue item only', () => {
+        const { rerender } = render(<AuditionOutputControl output="main" availability="stereo" onChange={vi.fn()} />);
+        openMenu('Audition output, Main 1/2');
+        const cue = (): HTMLElement => screen.getByRole('menuitemradio', { name: /Cue 3\/4/ });
+
+        expect(cue()).toHaveClass('aria-disabled:focus:bg-transparent');
+        expect(screen.getByRole('menuitemradio', { name: 'Main 1/2' })).not.toHaveClass(
+            'aria-disabled:focus:bg-transparent'
+        );
+
+        rerender(<AuditionOutputControl output="main" availability="available" onChange={vi.fn()} />);
+
+        expect(cue()).not.toHaveClass('aria-disabled:focus:bg-transparent');
+    });
+
+    it('keeps the chosen output readable on the trigger while it cannot be used', () => {
+        render(<AuditionOutputControl output="cue" availability="stereo" onChange={vi.fn()} />);
+
+        const value = screen.getByText('Cue 3/4');
+
+        expect(value).toHaveClass('text-text-secondary');
+        expect(value).not.toHaveClass('text-label-unavailable');
+    });
 });
