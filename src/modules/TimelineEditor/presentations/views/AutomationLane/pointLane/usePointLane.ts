@@ -6,7 +6,7 @@ import { trackStore } from '#/modules/Arrangement/stores';
 
 import { POINT_LANE_LEAD } from '../../../helpers/pianoRollConstants';
 import { type LaneCanvasHandle, useLaneCanvas } from '../../../hooks/useLaneCanvas';
-import { drawLaneGround, prepareLaneCanvas } from '../../../renderers/notePropertyLane/laneCanvas';
+import { type LaneCanvasTarget, drawLaneGround, prepareLaneCanvas } from '../../../renderers/notePropertyLane/laneCanvas';
 import { getNotePalette } from '../../../renderers/pianoRoll/notePalette';
 import {
     type NotePropertyTrackState,
@@ -45,7 +45,7 @@ const clipScrolledLead = (scroller: HTMLElement): void => {
 export const usePointLane = ({ clipId, scrollRef, beatWidth, midValue }: PointLaneOptions): PointLane => {
     const trackState = useStore<NotePropertyTrackState>(trackStore, DEFAULT_NOTE_PROPERTY_TRACK_STATE);
     // This paint runs on mount and on every scroll, so the clip is in place before and after the first one.
-    const { canvasRef, containerRef, height } = useLaneCanvas(scrollRef, (target) => {
+    const paintGround = (target: LaneCanvasTarget): void => {
         if (target.scrollElement) {
             clipScrolledLead(target.scrollElement);
         }
@@ -54,7 +54,9 @@ export const usePointLane = ({ clipId, scrollRef, beatWidth, midValue }: PointLa
             const midY = laneYForValue(midValue, surface.height, POINT_LANE_BOTTOM_PAD);
             drawLaneGround({ ...surface, beatWidth, midY });
         }
-    });
+    };
+    // Without a clip the lane shows a notice in place of its container.
+    const { canvasRef, containerRef, height } = useLaneCanvas(scrollRef, paintGround, clipId !== null);
 
     // The scroller outlives this lane and serves lanes that have no lead-in.
     useEffect(() => {
