@@ -19,6 +19,33 @@ type BipolarSliderProps = ClosedProps<{
     formatValue?: (val: number) => string;
 }>;
 
+// Going to a position and back leaves float noise: -6 returns as -5.999999999999993. Adding 0 turns -0 into 0.
+const withoutFloatNoise = (value: number): number => Number(value.toFixed(9)) + 0;
+
+/** The typed-value box of a slider that runs on positions reads and prints the values those positions stand for. */
+function domainTypedText({
+    step,
+    toDomain,
+    toPosition,
+}: {
+    step: number;
+    toDomain: (position: number) => number;
+    toPosition: (value: number) => number;
+}) {
+    const decimals = step > 0 ? Math.max(0, Math.ceil(-Math.log10(step))) : 1;
+    return {
+        print: (position: number): string => String(Number(toDomain(position).toFixed(decimals))),
+        read: (text: string): number | null => {
+            // A typographic minus says the same figure. `Number` reads blank text as 0.
+            const typed = text.trim().replace('\u2212', '-');
+            if (typed === '' || Number.isNaN(Number(typed))) {
+                return null;
+            }
+            return toPosition(Number(typed));
+        },
+    };
+}
+
 export const BipolarSlider = ({
     value,
     onValueChange,
@@ -35,11 +62,12 @@ export const BipolarSlider = ({
     // We visually represent this as a slider from 0-100 where 50 is center (0)
     // assuming min is negative and max is positive and symmetric, or close to it.
     const range = max - min;
-    const normalized = range === 0 ? 50 : ((value - min) / range) * 100;
+    const toPosition = (domain: number): number => (range === 0 ? 50 : ((domain - min) / range) * 100);
+    const toDomain = (position: number): number => withoutFloatNoise(min + (position / 100) * range);
+    const normalized = toPosition(value);
 
     // Default position
-    const normalizedDefault = range === 0 ? 50 : ((defaultValue - min) / range) * 100;
-    const toDomain = (position: number): number => min + (position / 100) * range;
+    const normalizedDefault = toPosition(defaultValue);
 
     const handleChange = ([position]: number[]): void => {
         if (position !== undefined) {
@@ -87,6 +115,7 @@ export const BipolarSlider = ({
 
                 <Slider
                     entryRef={entryRef}
+                    typedText={domainTypedText({ step, toDomain, toPosition })}
                     aria-label={ariaLabel ?? label ?? 'Bipolar value'}
                     value={[normalized]}
                     onValueChange={handleChange}
