@@ -279,8 +279,11 @@ export function spokenPosition(position: string): string {
     return spoken;
 }
 
+let measureCanvas: HTMLCanvasElement | null = null;
+
 function measureLabel(text: string): number {
-    const ctx = document.createElement('canvas').getContext('2d');
+    measureCanvas ??= document.createElement('canvas');
+    const ctx = measureCanvas.getContext('2d');
     if (!ctx) {
         return 0;
     }
