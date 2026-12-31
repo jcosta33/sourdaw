@@ -245,7 +245,10 @@ export const AutomationAddLaneControl = ({
                                         {param.name}
                                         {param.unavailableReason ? (
                                             <span
-                                                className={cn('block text-[10px]', READABLE_WHEN_UNAVAILABLE_CLASS_NAME)}
+                                                className={cn(
+                                                    'block text-[10px]',
+                                                    READABLE_WHEN_UNAVAILABLE_CLASS_NAME
+                                                )}
                                             >
                                                 Unavailable: {param.unavailableReason}
                                             </span>
