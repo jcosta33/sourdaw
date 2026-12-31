@@ -162,17 +162,15 @@ type SliderTypedText = { print: (value: number) => string } & (
       }
 );
 
-/** The box's reader for either way of taking the text. A slider that refuses edits hands nothing to `write`. */
-function typedReader(typedText: SliderTypedText, refuses: () => boolean): ReadTypedText {
-    return (text, openedText) => {
-        if (typedText.write === undefined) {
-            return typedText.read(text, openedText);
-        }
-        if (!refuses()) {
-            typedText.write(text, openedText);
-        }
-        return null;
-    };
+/** The box's text, taken either way. A slider that refuses edits hands nothing to `write`. */
+function readTyped(typedText: SliderTypedText, refused: boolean, text: string, openedText: string): number | null {
+    if (typedText.write === undefined) {
+        return typedText.read(text, openedText);
+    }
+    if (!refused) {
+        typedText.write(text, openedText);
+    }
+    return null;
 }
 
 const PLAIN_NUMBER_TEXT: SliderTypedText = {
@@ -411,7 +409,7 @@ function SliderThumbNode({
                         min,
                         max,
                     }}
-                    read={typedReader(typedText, refusesTyped)}
+                    read={(text, openedText) => readTyped(typedText, refusesTyped(), text, openedText)}
                     onAccept={acceptTyped}
                     onClose={() => setOpening(null)}
                     onEndByKey={endTypingByKey}
