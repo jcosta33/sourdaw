@@ -129,7 +129,7 @@ describe('tempo map admission during Loop Station capture', () => {
         const sources = structuredClone(trackStore.value);
         const history = structuredClone(undoHistoryStore.value);
         const seed = before?.changes.find((row) => row.beat === 4);
-        if (!seed) {
+        if (!before || !seed) {
             throw new Error('Expected the seeded beat-4 change');
         }
         const actualEdit = edit.type === 'update' || edit.type === 'remove' ? { ...edit, id: seed.id } : edit;
@@ -143,9 +143,9 @@ describe('tempo map admission during Loop Station capture', () => {
         await executeAppAction(action);
         const rows = tempoMapStore.value!.changes;
         const expectedRows = {
-            add: [...before!.changes, expect.objectContaining({ beat: 8, tempo: 137, curve: 'instant' })],
-            update: before!.changes.map((row) => (row.id === seed.id ? { ...row, tempo: 137 } : row)),
-            remove: before!.changes.filter((row) => row.id !== seed.id),
+            add: [...before.changes, expect.objectContaining({ beat: 8, tempo: 137, curve: 'instant' })],
+            update: before.changes.map((row) => (row.id === seed.id ? { ...row, tempo: 137 } : row)),
+            remove: before.changes.filter((row) => row.id !== seed.id),
             replace: [expect.objectContaining({ beat: 8, tempo: 137, curve: 'instant' })],
         };
         expect(rows).toEqual(expectedRows[edit.type]);
