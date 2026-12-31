@@ -1,4 +1,12 @@
-import { type Dispatch, type DragEvent, type SetStateAction, useEffect, useRef, useState } from 'react';
+import {
+    type Dispatch,
+    type DragEvent,
+    type SetStateAction,
+    useEffect,
+    useLayoutEffect,
+    useRef,
+    useState,
+} from 'react';
 
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { getBranchesLostOnReplacement } from '#/modules/CrdtDocument/useCases';
@@ -86,7 +94,8 @@ const useFocusAfterFailedOpen = (): ((key: string) => void) => {
     // Held in an object, so that the same project failing twice moves the focus twice.
     const [failed, setFailed] = useState<{ key: string } | null>(null);
 
-    useEffect(() => {
+    // Before the dialog's focus trap sees the loading view gone, which would send the focus to the dialog first.
+    useLayoutEffect(() => {
         if (failed === null) {
             return;
         }
