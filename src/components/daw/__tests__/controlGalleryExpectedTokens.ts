@@ -214,7 +214,7 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     { name: '--color-part-orange', darkValue: '#dc9558', lightValue: '#733d18' },
     { name: '--color-part-red', darkValue: '#eb7e63', lightValue: '#942301' },
     { name: '--color-part-ivory', darkValue: '#f3dfca', lightValue: '#3b2d22' },
-    { name: '--color-levain-seat-resting', darkValue: '#7b5651', lightValue: '#865f58' },
+    { name: '--levain-rest-mix', darkValue: '68%', lightValue: '76%' },
     { name: '--color-card-floor', darkValue: '#070606', lightValue: '#c9c4bd' },
     { name: '--color-card-floor-hover', darkValue: '#090808', lightValue: '#cdc8c2' },
     { name: '--card-tint', darkValue: '22%', lightValue: '11%' },

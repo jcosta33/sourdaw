@@ -10,6 +10,7 @@ import {
     type LevainHallPicture,
     type LevainHallSeat,
 } from '../helpers/levainHallGeometry';
+import { articulationPartClassName } from '../helpers/levainPartColours';
 
 import type { LevainBankSummary, LevainLoadFailure } from '../../models/LevainBankSummary';
 import type { ArticulationEntry, ArticulationType } from '../../models/LevainPatch';
@@ -47,7 +48,9 @@ type BlockProps = {
 
 function HallBlock({ block, nameId, loadProgress, onChoose, onPoint }: BlockProps): ReactElement {
     const seats = block.seats.filter((seat) => loadProgress === null || seat.start < loadProgress);
-    let seatClassName = 'fill-levain-seat-resting forced-colors:fill-[CanvasText]';
+    // A resting seat takes the quiet tone of its family: that colour mixed into the screen.
+    let seatClassName =
+        'fill-[color-mix(in_srgb,var(--part-color)_var(--levain-rest-mix),var(--color-screen))] forced-colors:fill-[CanvasText]';
     let nameClassName = 'fill-screen-label text-caption forced-colors:fill-[CanvasText]';
     if (block.chosen) {
         seatClassName = 'fill-device-levain forced-colors:fill-[Highlight]';
@@ -55,7 +58,7 @@ function HallBlock({ block, nameId, loadProgress, onChoose, onPoint }: BlockProp
     }
 
     return (
-        <g className={onChoose ? 'cursor-pointer' : undefined} onClick={onChoose}>
+        <g className={cn(articulationPartClassName(block.type), onChoose ? 'cursor-pointer' : null)} onClick={onChoose}>
             <path d={block.area} fill="transparent" />
             {block.namePath !== null && (
                 <>

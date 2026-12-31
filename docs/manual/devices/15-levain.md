@@ -69,6 +69,10 @@ the previous one keeps sounding until the load finishes. The light on the lit se
 none for it, the **Long** block is lit and the middle reads **Plays the Long recordings**. Point at a
 seat to read its keys, loudness, and take.
 
+The lit block is coral. A resting block is coloured by how it is played: held notes (**Long**,
+**Tremolo**, trills, **Legato** and the other sustained ones) sage, short strokes coral, and
+**Pizzicato** amber.
+
 Click a block to choose its articulation, the same choice as in **Articulations**. With the
 keyboard, choose from **Articulations**.
 

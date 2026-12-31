@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { createDefaultPatch } from '../../../models/LevainPatch';
+import { ARTICULATION_ID_BY_TYPE, createDefaultPatch } from '../../../models/LevainPatch';
 import { LevainHall, type LevainHallProps } from '../LevainHall';
 
 import type { LevainBankSummary } from '../../../models/LevainBankSummary';
@@ -54,6 +54,43 @@ describe('LevainHall', () => {
         expect(screen.getByText('2 of 3 recordings')).toBeInTheDocument();
         expect(screen.getByText('Each seat is one recording')).toBeInTheDocument();
         expect(screen.getByText('Samples ready')).toBeInTheDocument();
+    });
+
+    it('colours each block by how its articulation is played', () => {
+        const families = [
+            ['sustain', '--color-part-sage'],
+            ['tremolo', '--color-part-sage'],
+            ['trill-half', '--color-part-sage'],
+            ['legato', '--color-part-sage'],
+            ['spiccato', '--color-device-levain'],
+            ['staccato', '--color-device-levain'],
+            ['pizzicato', '--color-part-amber'],
+        ] as const;
+        const recordings = families.map(([type]) => ({
+            articulationId: ARTICULATION_ID_BY_TYPE[type],
+            ...KEYS,
+            loVel: 0,
+            hiVel: 127,
+        }));
+        const { container } = renderHall({ bank: { ...BANK, recordings } });
+
+        for (const [type, colour] of families) {
+            const seat = container.querySelector(`[data-seat^="${ARTICULATION_ID_BY_TYPE[type]}:"]`)!;
+            expect(seat.closest('[class*="--part-color"]'), type).toHaveClass(`[--part-color:var(${colour})]`);
+        }
+    });
+
+    it('lights the chosen articulation coral and rests the others in the quiet tone of their family', () => {
+        const { container } = renderHall({ currentArticulation: 'pizzicato' });
+        const chosen = container.querySelector('[data-seat^="10:"] path')!;
+        const resting = container.querySelector('[data-seat^="0:"] path')!;
+
+        expect(chosen).toHaveClass('fill-device-levain', 'forced-colors:fill-[Highlight]');
+        expect(resting).toHaveClass(
+            'fill-[color-mix(in_srgb,var(--part-color)_var(--levain-rest-mix),var(--color-screen))]',
+            'forced-colors:fill-[CanvasText]'
+        );
+        expect(resting).not.toHaveClass('fill-device-levain');
     });
 
     it('shows a load error in place of the chosen articulation', () => {
