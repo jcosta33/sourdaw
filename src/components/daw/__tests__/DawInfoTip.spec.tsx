@@ -259,31 +259,75 @@ describe('DawInfoTip', () => {
         expect(icon()).toHaveFocus();
     });
 
-    const openings = [
-        { opening: 'hover', delayDuration: 0, open: () => hover(icon()) },
-        { opening: 'keyboard focus', delayDuration: NEVER_BY_HOVER, open: () => tabTo(icon()) },
-        { opening: 'a press', delayDuration: NEVER_BY_HOVER, open: () => press(icon()) },
-        { opening: 'a tap', delayDuration: NEVER_BY_HOVER, open: () => tap(icon()) },
+    type Opening = { opening: string; delayDuration: number; open: () => Promise<void> };
+    type Closing = {
+        closing: string;
+        onPointerDown: ((event: PointerEvent) => void) | undefined;
+        close: () => void;
+    };
+
+    /** Each opening resolves once the layer that closes the tip is listening. */
+    const openings: Opening[] = [
+        {
+            opening: 'hover',
+            delayDuration: 0,
+            open: async () => {
+                await hover(icon());
+                await nextTask();
+            },
+        },
+        {
+            opening: 'keyboard focus',
+            delayDuration: NEVER_BY_HOVER,
+            open: async () => {
+                tabTo(icon());
+                await nextTask();
+            },
+        },
+        {
+            opening: 'a press',
+            delayDuration: NEVER_BY_HOVER,
+            open: async () => {
+                press(icon());
+                await nextTask();
+            },
+        },
+        {
+            opening: 'a tap',
+            delayDuration: NEVER_BY_HOVER,
+            open: async () => {
+                tap(icon());
+                await nextTask();
+            },
+        },
     ];
     const pressElsewhere = () => {
         fireEvent.pointerDown(screen.getByRole('button', { name: 'Elsewhere' }), { pointerType: 'mouse' });
     };
-    const closings = [
+    const closings: Closing[] = [
         { closing: 'a plain press elsewhere', onPointerDown: undefined, close: pressElsewhere },
         {
             closing: 'a press on a control that stops its pointerdown',
-            onPointerDown: (event: PointerEvent) => event.stopPropagation(),
+            onPointerDown: (event) => {
+                event.stopPropagation();
+            },
             close: pressElsewhere,
         },
         {
             closing: 'a press on a control that stops and prevents its pointerdown',
-            onPointerDown: (event: PointerEvent) => {
+            onPointerDown: (event) => {
                 event.stopPropagation();
                 event.preventDefault();
             },
             close: pressElsewhere,
         },
-        { closing: 'Escape', onPointerDown: undefined, close: () => fireEvent.keyDown(icon(), { key: 'Escape' }) },
+        {
+            closing: 'Escape',
+            onPointerDown: undefined,
+            close: () => {
+                fireEvent.keyDown(icon(), { key: 'Escape' });
+            },
+        },
     ];
 
     it.each(openings.flatMap((opened) => closings.map((closed) => ({ ...opened, ...closed }))))(
@@ -299,7 +343,6 @@ describe('DawInfoTip', () => {
                 delayDuration
             );
             await open();
-            await nextTask();
             expect(shown()).toHaveTextContent(FACT);
 
             close();
@@ -313,7 +356,6 @@ describe('DawInfoTip', () => {
         async ({ delayDuration, open }) => {
             renderTip(tip, delayDuration);
             await open();
-            await nextTask();
 
             fireEvent.pointerDown(icon(), { pointerType: 'mouse', pointerId: 1 });
             fireEvent.pointerDown(screen.getByRole('tooltip'), { pointerType: 'mouse', pointerId: 1 });
