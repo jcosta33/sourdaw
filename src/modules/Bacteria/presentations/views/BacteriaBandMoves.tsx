@@ -144,7 +144,8 @@ export const BacteriaBandRouting = ({ panel }: { panel: BacteriaPanelModel }): R
                 {name}
                 <DawInfoTip about={name}>Doesn't change the sound yet.</DawInfoTip>
             </span>
-            <div className="w-[226px]">
+            {/* A column, so the keys fill the box rather than centring in it at their own width. */}
+            <div className="flex w-[226px] flex-col">
                 <BacteriaPickOne
                     name={name}
                     options={ROUTING_CHOICES}

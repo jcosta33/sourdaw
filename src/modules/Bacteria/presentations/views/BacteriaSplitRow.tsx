@@ -63,7 +63,8 @@ export const BacteriaSplitRow = ({ panel }: { panel: BacteriaPanelModel }): Reac
 
     return (
         <div className="flex flex-wrap items-center gap-x-[34px] gap-y-2">
-            <div className="w-[226px] shrink-0">
+            {/* A column, so the keys fill the box rather than centring in it at their own width. */}
+            <div className="flex w-[226px] shrink-0 flex-col">
                 <BacteriaPickOne
                     name="Routing"
                     options={ROUTINGS}
