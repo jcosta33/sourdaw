@@ -17,8 +17,8 @@ import { describe, expect, it } from 'vitest';
 
 import { Button } from '#/components/ui/button';
 
-import { utilityBody } from '../testing/controlSurfaces';
-import { stylesheetRules } from '../testing/mainStylesheetRules';
+import { cssList, utilityBody } from '../testing/controlSurfaces';
+import { parseStylesheet, stylesheetRules } from '../testing/mainStylesheetRules';
 import { readStylesheet } from '../testing/readStylesheet';
 
 // Every class that draws a control as on or held.
@@ -238,11 +238,103 @@ function forcedBlocks(): string[] {
     });
 }
 
-// A browser forces `background-image` to none for anything but a file, so a gradient draws no mark there.
+const SYSTEM_COLOURS = [
+    'accentcolor',
+    'accentcolortext',
+    'activetext',
+    'buttonborder',
+    'buttonface',
+    'buttontext',
+    'canvas',
+    'canvastext',
+    'field',
+    'fieldtext',
+    'graytext',
+    'highlight',
+    'highlighttext',
+    'linktext',
+    'mark',
+    'marktext',
+    'selecteditem',
+    'selecteditemtext',
+    'visitedtext',
+];
+
+// Everything else a gradient may say: its direction, its shape and the arithmetic of a stop.
+const GRADIENT_WORDS = new Set([
+    ...SYSTEM_COLOURS,
+    'transparent',
+    ...['to', 'top', 'right', 'bottom', 'left', 'at', 'center', 'from', 'circle', 'ellipse'],
+    ...['closest-side', 'closest-corner', 'farthest-side', 'farthest-corner', 'calc', '+', '-', '*', '/'],
+]);
+const GRADIENT_NUMBER = /^-?(?:\d*\.)?\d+(?:px|%|em|rem|deg|rad|turn)?$/u;
+const PSEUDO_ELEMENT = /(?<![\s>+~(])(?:::[\w-]+(?:\([^()]*\))?|:(?:before|after)(?![\w-]))/gu;
+
+/** What stands between the brackets of every gradient in a value. */
+function gradientArguments(value: string): string[] {
+    return Array.from(value.matchAll(/gradient\(/gu), (match) => {
+        const start = match.index + match[0].length;
+        let depth = 1;
+        let end = start;
+        while (depth > 0 && end < value.length) {
+            depth += value[end] === '(' ? 1 : 0;
+            depth -= value[end] === ')' ? 1 : 0;
+            end += 1;
+        }
+        return value.slice(start, end - 1);
+    });
+}
+
+function usesOnlySystemColours(gradient: string): boolean {
+    const words = gradient.split(/[\s,()]+/u).filter((word) => word !== '');
+    return words.every((word) => GRADIENT_WORDS.has(word.toLowerCase()) || GRADIENT_NUMBER.test(word));
+}
+
+/**
+ * The selectors in a forced-colours block whose gradient would not show as written: the element has not
+ * opted out of forced colours there, or a colour in the gradient is not the system's.
+ */
+function gradientsAtFault(block: string): string[] {
+    // The declarations written directly in the block are those of `&`, the element the block belongs to.
+    const bare = block.replaceAll(/[^{};]*\{[^{}]*\}/gu, '');
+    const rules = [...parseStylesheet(`& {${bare}}`), ...parseStylesheet(block)].flatMap(
+        ({ selector, declarations }) => cssList(selector).map((single) => ({ selector: single, declarations }))
+    );
+    const optedOut = new Set(
+        rules
+            .filter(({ declarations }) =>
+                declarations.some(({ property, value }) => property === 'forced-color-adjust' && value === 'none')
+            )
+            .map(({ selector }) => selector)
+    );
+
+    return rules
+        .filter(({ selector, declarations }) => {
+            const gradients = declarations.flatMap(({ value }) => gradientArguments(value));
+            const kept = optedOut.has(selector.replace(PSEUDO_ELEMENT, ''));
+            return gradients.length > 0 && !(kept && gradients.every(usesOnlySystemColours));
+        })
+        .map(({ selector }) => selector);
+}
+
+// A browser forces `background-image` to none for anything but a file, unless the element opts out of forced
+// colours. An element that does keeps the gradient's own colours, so those have to be the system's.
 describe('marks under forced colours', () => {
-    it('paints none of them with a gradient', () => {
+    it('draws a gradient only where its element opts out and every colour in it is a system colour', () => {
         expect(forcedBlocks().length).toBeGreaterThan(0);
-        expect(forcedBlocks().filter((block) => block.includes('gradient('))).toEqual([]);
+        expect(forcedBlocks().flatMap(gradientsAtFault)).toEqual([]);
+    });
+
+    it('reports a gradient in a themed colour, and one on an element that has not opted out', () => {
+        const block = `
+            .system { forced-color-adjust: none; }
+            .system::before { background: repeating-linear-gradient(90deg, GrayText 0 2px, transparent 2px 4px); }
+            .themed { forced-color-adjust: none; }
+            .themed::before { background: linear-gradient(var(--color-progress-off), Canvas); }
+            .adjusted::before { background: linear-gradient(CanvasText, Canvas); }
+        `;
+
+        expect(gradientsAtFault(block)).toEqual(['.themed::before', '.adjusted::before']);
     });
 
     it.each(['daw-fader-tick', 'daw-fader-mark', 'daw-cap', 'daw-fader-cap', 'daw-fader-slot', 'daw-bulb'])(
