@@ -1,8 +1,12 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import { PAD_COLORS } from '#/utils/UI/padColors';
 
 import { readStylesheet } from '../testing/readStylesheet';
+import { surfaceBackdrops } from '../testing/surfaceBackdrops';
 import {
     colorDistance,
     contrastRatio,
@@ -119,8 +123,21 @@ const padGrounds = [
     '--surface-raised',
 ];
 
-// The strength of the wash a struck Crumbs pad draws in its line colour.
-const CRUMBS_FLASH_ALPHA = 0.4;
+const readSource = (path: string): string => readFileSync(resolve(process.cwd(), path), 'utf8');
+
+const TOASTER_PAD_KNOBS = readSource('src/modules/Toaster/presentations/views/toaster/padKnobs.tsx');
+
+/** The strength of the wash a struck Crumbs pad draws in its line colour. */
+function crumbsFlashAlpha(): number {
+    const source = readSource('src/modules/Crumbs/presentations/components/PadGrid.tsx');
+    const percent = /\bopacity-(\d+)\b[^"]*"\s+style=\{\{ backgroundColor: 'var\(--pad-line\)' \}\}/u.exec(source)?.[1];
+    if (percent === undefined) {
+        throw new Error('PadGrid.tsx declares no flash opacity');
+    }
+    return Number(percent) / 100;
+}
+
+const CRUMBS_FLASH_ALPHA = crumbsFlashAlpha();
 
 describe.each(THEMES)('%s pad colours', (theme) => {
     it.each(padGrounds)('keeps the line of every pad colour at 3:1 or better on %s', (ground) => {
@@ -145,11 +162,18 @@ describe.each(THEMES)('%s pad colours', (theme) => {
         }
     });
 
-    it('keeps the text of a flashing pad at 4.5:1 or better on its line colour', () => {
-        const text = readThemeToken(theme, '--color-surface-overlay');
+    it("keeps the selected pad's name at 4.5:1 or better on the device window's sheet", () => {
+        const nameClass = /<h2\s+className="([^"]*)"/u.exec(TOASTER_PAD_KNOBS)?.[1];
+        expect(nameClass?.split(' ').filter((name) => name.startsWith('text-'))).toEqual([
+            'text-xs',
+            'text-(--pad-text)',
+        ]);
+
         for (const pad of PAD_COLORS) {
-            const ratio = contrastRatio(text, padLine(theme, pad));
-            expect(ratio, `${pad} line`).toBeGreaterThanOrEqual(4.5);
+            const text = padTintColour(theme, pad, '--pad-text');
+            for (const sheet of surfaceBackdrops(theme, 'daw-floating-surface')) {
+                expect(contrastRatio(text, sheet), `${pad} on ${sheet}`).toBeGreaterThanOrEqual(4.5);
+            }
         }
     });
 
