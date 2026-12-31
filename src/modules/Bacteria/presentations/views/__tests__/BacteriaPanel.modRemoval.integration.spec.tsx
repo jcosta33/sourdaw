@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
@@ -68,6 +68,14 @@ const GAIN = route('macro1', 'band0_gain', -0.3);
 const ADDED = route('lorenz', 'band0_drive', 0.75);
 const SECOND = route('lfo2', 'band0_drive', -0.5);
 
+const DRIVE_KEY = 'Remove LFO 1 from Band 1 Drive, +50%';
+const CUTOFF_KEY = 'Remove Envelope from Band 1 Cutoff, +25%';
+const GAIN_KEY = 'Remove Macro 1 from Band 1 Gain, −30%';
+
+/** Routes into the mix and into band 2, which band 1's list leaves out. */
+const MIX = route('lorenz', 'mix', 1);
+const OTHER_BAND = route('lfo2', 'band1_drive', 0.1);
+
 /** The tables the engine was handed, in order. */
 const engineTables: unknown[] = [];
 
@@ -84,7 +92,7 @@ function observeEngine(): void {
     });
 }
 
-/** Open a project that saves these routes, on the tab that holds the source dock. */
+/** Open a project that saves these routes. */
 function open(routes: BacteriaModAssignment[]): void {
     const track: Track = createTrack({ id: TRACK_ID, name: 'Guitar', kind: 'audio' });
     const devices = [
@@ -100,7 +108,6 @@ function open(routes: BacteriaModAssignment[]): void {
     trackStore.set({ tracks: [{ ...track, devices }], selectedTrackId: TRACK_ID, ghostClips: [] });
     flushAutomergeStorageWrites();
     render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
-    fireEvent.click(screen.getByRole('tab', { name: 'Motion' }));
     engineTables.length = 0;
 }
 
@@ -125,8 +132,12 @@ function holding(routes: BacteriaModAssignment[], steps: number): ReturnType<typ
     return { steps, panel: routes, saved: routes, engine: mapBacteriaModAssignments(routes) };
 }
 
+const removeKey = (name: string) => screen.getByRole('button', { name });
 const addKey = () => screen.getByRole('button', { name: 'Add' });
 const dockRemoveKeys = () => screen.getAllByRole('button', { name: '×' });
+
+/** Signal's Add opens the dock in Motion, aimed at the chosen band. */
+const openDock = () => fireEvent.click(addKey());
 
 function addFromDock({ sourceId, targetParam, amount }: BacteriaModAssignment): void {
     fireEvent.change(screen.getByLabelText('Modulation source'), { target: { value: sourceId } });
@@ -200,7 +211,7 @@ describe('Bacteria modulation routes', () => {
     it('removes the middle route in one step, and undoes and redoes it in its place', async () => {
         open([DRIVE, CUTOFF, GAIN]);
 
-        fireEvent.click(dockRemoveKeys()[1]!);
+        fireEvent.click(removeKey(CUTOFF_KEY));
         await waitFor(() => expect(held()).toEqual(holding([DRIVE, GAIN], 1)));
 
         await act(() => undo());
@@ -210,12 +221,41 @@ describe('Bacteria modulation routes', () => {
         await waitFor(() => expect(held()).toEqual(holding([DRIVE, GAIN], 1)));
     });
 
+    it('removes the pressed route where its row stands apart from its place in the table', async () => {
+        open([MIX, DRIVE, OTHER_BAND, CUTOFF, GAIN]);
+
+        fireEvent.click(removeKey(CUTOFF_KEY));
+
+        await waitFor(() => expect(held()).toEqual(holding([MIX, DRIVE, OTHER_BAND, GAIN], 1)));
+    });
+
+    it('removes the second of two equal routes when its key is pressed', async () => {
+        open([DRIVE, CUTOFF, DRIVE]);
+
+        fireEvent.click(screen.getAllByRole('button', { name: DRIVE_KEY })[1]!);
+
+        await waitFor(() => expect(held()).toEqual(holding([DRIVE, CUTOFF], 1)));
+    });
+
+    it('keeps focus in the list when an undo takes the focused row away', async () => {
+        open([DRIVE]);
+        openDock();
+        addFromDock(ADDED);
+        await waitFor(() => expect(held()).toEqual(holding([DRIVE, ADDED], 1)));
+        fireEvent.click(screen.getByRole('tab', { name: 'Signal' }));
+
+        const added = removeKey('Remove Lorenz from Band 1 Drive, +75%');
+        act(() => added.focus());
+        await act(() => undo());
+
+        await waitFor(() => expect(removeKey(DRIVE_KEY)).toHaveFocus());
+    });
+
     it('removes the two pressed routes in two steps when the presses come quickly', async () => {
         open([DRIVE, CUTOFF, GAIN]);
-        const [removeDrive, removeCutoff] = dockRemoveKeys();
 
-        fireEvent.click(removeDrive!);
-        fireEvent.click(removeCutoff!);
+        fireEvent.click(removeKey(DRIVE_KEY));
+        fireEvent.click(removeKey(CUTOFF_KEY));
         await waitFor(() => expect(held()).toEqual(holding([GAIN], 2)));
 
         await act(() => undo());
@@ -226,7 +266,7 @@ describe('Bacteria modulation routes', () => {
         open([DRIVE, CUTOFF]);
         refuseWrites();
 
-        fireEvent.click(dockRemoveKeys()[0]!);
+        fireEvent.click(removeKey(DRIVE_KEY));
 
         await waitFor(() => expect(notices).toHaveBeenCalled());
         expect(getBacteriaState(DEVICE_ID).patch.modAssignments).toEqual([DRIVE, CUTOFF]);
@@ -237,11 +277,42 @@ describe('Bacteria modulation routes', () => {
         expect(undoStore.value?.past.length ?? 0).toBe(0);
     });
 
+    it('moves focus to the next remove key, then to Add', async () => {
+        open([DRIVE, CUTOFF, GAIN]);
+        const list = () => screen.getByRole('list', { name: 'Moving band 1' });
+
+        removeKey(CUTOFF_KEY).focus();
+        fireEvent.click(removeKey(CUTOFF_KEY));
+
+        await waitFor(() => expect(removeKey(GAIN_KEY)).toHaveFocus());
+        expect(within(list()).getAllByRole('listitem')).toHaveLength(2);
+
+        fireEvent.click(removeKey(GAIN_KEY));
+
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Add' })).toHaveFocus());
+    });
+
+    it('leaves focus alone once it has moved on before the row is gone', async () => {
+        open([DRIVE, CUTOFF]);
+
+        removeKey(CUTOFF_KEY).focus();
+        fireEvent.click(removeKey(CUTOFF_KEY));
+        act(() => addKey().focus());
+        await waitFor(() => expect(held()).toEqual(holding([DRIVE], 1)));
+        act(() => addKey().blur());
+
+        await act(() => undo());
+        await waitFor(() => expect(held()).toEqual(holding([DRIVE, CUTOFF], 0)));
+
+        expect(document.body).toHaveFocus();
+    });
+
     it('takes every add and remove as its own step, undone and redone in order', async () => {
         open([DRIVE, CUTOFF]);
 
-        fireEvent.click(dockRemoveKeys()[0]!);
+        fireEvent.click(removeKey(DRIVE_KEY));
         await waitFor(() => expect(held()).toEqual(holding([CUTOFF], 1)));
+        openDock();
         addFromDock(ADDED);
         await waitFor(() => expect(held()).toEqual(holding([CUTOFF, ADDED], 2)));
         fireEvent.click(dockRemoveKeys()[0]!);
@@ -262,6 +333,7 @@ describe('Bacteria modulation routes', () => {
 
     it('keeps both routes when two adds come quickly, one step each', async () => {
         open([DRIVE]);
+        openDock();
 
         addFromDock(ADDED);
         addFromDock(SECOND);
@@ -276,6 +348,7 @@ describe('Bacteria modulation routes', () => {
         { first: 'remove', between: [] },
     ])('takes both presses in order when $first is pressed first', async ({ first, between }) => {
         open([DRIVE]);
+        openDock();
         const remove = () => fireEvent.click(dockRemoveKeys()[0]!);
         const add = () => addFromDock(ADDED);
         const presses = first === 'add' ? [add, remove] : [remove, add];
@@ -291,6 +364,7 @@ describe('Bacteria modulation routes', () => {
 
     it('shows nothing unsaved and says so when an add is refused', async () => {
         open([DRIVE]);
+        openDock();
         refuseWrites();
 
         addFromDock(ADDED);
@@ -307,6 +381,7 @@ describe('Bacteria modulation routes', () => {
     it('holds the table at 64 routes when two adds come quickly', async () => {
         const nearlyFull = Array.from({ length: 63 }, () => DRIVE);
         open(nearlyFull);
+        openDock();
 
         addFromDock(ADDED);
         addFromDock(SECOND);

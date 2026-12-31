@@ -241,6 +241,8 @@
     --color-border-soft: rgba(255, 238, 214, 0.055);
     --color-border-focus: #4a7f80;
     --color-border-active: rgba(255, 238, 214, 0.25);
+    /* The thin edge of a tile that is on but not the chosen one. */
+    --color-border-tile: rgba(255, 238, 214, 0.12);
     /* The line round what the welcome tour lights. It stands against the dim as well as the lit control. */
     --color-tour-ring: var(--color-border-focus);
 
