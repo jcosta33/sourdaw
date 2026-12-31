@@ -14,7 +14,10 @@ export const SearchSummary = ({ count, query, className, ...props }: SearchSumma
 
     return (
         <div
-            className={cn('py-0.5 text-[9px] font-medium uppercase tracking-widest text-muted-foreground/70', className)}
+            className={cn(
+                'py-0.5 text-[9px] font-medium uppercase tracking-widest text-muted-foreground/70',
+                className
+            )}
             {...props}
         >
             {count} result{count !== 1 ? 's' : ''} for &quot;{query}&quot;

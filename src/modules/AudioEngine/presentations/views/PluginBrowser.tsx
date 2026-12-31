@@ -139,9 +139,7 @@ const PluginFormatGroup = ({
         />
         {isCollapsed
             ? null
-            : plugins.map((plugin) => (
-                  <PluginRow key={plugin.id} plugin={plugin} selectedTrackId={selectedTrackId} />
-              ))}
+            : plugins.map((plugin) => <PluginRow key={plugin.id} plugin={plugin} selectedTrackId={selectedTrackId} />)}
     </div>
 );
 
