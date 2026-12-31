@@ -905,7 +905,7 @@ describe('createLevainBridge', () => {
             deps.persistDeviceParam.mockClear();
 
             const patch = createDefaultPatch('cello');
-            bridge.applyPatchToEngine('d1', patch);
+            bridge.applyPatchToEngine('d1', patch, {});
             flushRaf();
 
             for (const { name, value } of projectLevainPatchToEngineParameters(patch)) {
@@ -927,7 +927,7 @@ describe('createLevainBridge', () => {
                 deps.persistDeviceParam.mockClear();
 
                 deps.setResolutionStatus(status);
-                bridge.applyPatchToEngine('d1', createDefaultPatch('cello'));
+                bridge.applyPatchToEngine('d1', createDefaultPatch('cello'), {});
                 flushRaf();
 
                 expect(device.setParam).not.toHaveBeenCalled();

@@ -20,8 +20,8 @@ import { Input } from '#/components/ui/input';
 import { backgroundPaint } from '../testing/backgroundPaint';
 import { flatSurface, gradientSurfaces, litKeySurface, textColor, tokenColor } from '../testing/controlSurfaces';
 import { readStylesheet } from '../testing/readStylesheet';
-import { surfaceBackdrops } from '../testing/surfaceBackdrops';
-import { THEMES } from '../testing/themeTokens';
+import { readColour, surfaceBackdrops } from '../testing/surfaceBackdrops';
+import { readThemeToken, THEMES } from '../testing/themeTokens';
 
 const tokens = readStylesheet('src/styles/tokens.css');
 const indexHtml = readFileSync(resolve(process.cwd(), 'index.html'), 'utf8');
@@ -67,6 +67,14 @@ const crustLimiterModeSource = readFileSync(
 );
 const crustRoutingSource = readFileSync(
     resolve(process.cwd(), 'src/modules/Crust/presentations/components/CrustRoutingView.tsx'),
+    'utf8'
+);
+const crustCurveRowsSource = readFileSync(
+    resolve(process.cwd(), 'src/modules/Crust/presentations/components/CrustCurveRows.tsx'),
+    'utf8'
+);
+const crustBandsDisplaySource = readFileSync(
+    resolve(process.cwd(), 'src/modules/Crust/presentations/components/CrustBandsDisplay.tsx'),
     'utf8'
 );
 const crustTargetMenuSource = readFileSync(
@@ -876,6 +884,36 @@ describe('semantic light theme', () => {
                 expect(contrast(foreground, background), `${token} on ${background}`).toBeGreaterThanOrEqual(4.5);
             }
         }
+    });
+
+    it.each(THEMES)('keeps the Crust style rows and bands display readable in %s', (theme) => {
+        for (const source of [crustCurveRowsSource, crustBandsDisplaySource]) {
+            expect(source).not.toMatch(/\btext-(?:[a-z-]+|\[var\(--color-[a-z-]+\)\])\/\d+/u);
+        }
+        expect(crustCurveRowsSource).toContain('stroke-screen-reduction');
+        expect(crustCurveRowsSource).toContain('stroke-choice-idle');
+        expect(crustBandsDisplaySource).toContain('daw-screen');
+        expect(crustBandsDisplaySource).toContain('text-screen-label');
+
+        const fill = readColour(theme, 'var(--color-choice-fill)');
+        const hoverFill = readColour(theme, 'var(--color-choice-fill-hover)');
+        for (const sheet of surfaceBackdrops(theme, 'daw-floating-surface')) {
+            const chosenRow = composite(fill.hex, sheet, fill.alpha);
+            const hoveredRow = composite(hoverFill.hex, sheet, hoverFill.alpha);
+            for (const [token, ground, floor] of [
+                ['--color-choice-idle', sheet, 4.5],
+                ['--color-choice', hoveredRow, 4.5],
+                ['--color-choice', chosenRow, 4.5],
+                ['--color-screen-reduction', chosenRow, 3],
+            ] as const) {
+                expect(contrast(readThemeToken(theme, token), ground), `${token} on ${ground}`).toBeGreaterThanOrEqual(
+                    floor
+                );
+            }
+        }
+        expect(
+            contrast(readThemeToken(theme, '--color-screen-label'), readThemeToken(theme, '--color-screen'))
+        ).toBeGreaterThanOrEqual(4.5);
     });
 
     it('keeps the shared choice row detail text opaque', () => {

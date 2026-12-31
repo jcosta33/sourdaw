@@ -9632,9 +9632,6 @@
         },
         "sourdaw-craft/no-conditional-empty-spread": {
             "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 1
         }
     },
     "src/modules/ContentBrowser/presentations/views/Sidebar/MacrosPanel.tsx": {
@@ -10089,11 +10086,6 @@
     },
     "src/modules/Crumbs/models/CrumbsDeviceState.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
-    "src/modules/Crumbs/presentations/components/CrumbsControls.tsx": {
-        "eslint/max-lines-per-function": {
             "count": 1
         }
     },
@@ -14294,13 +14286,10 @@
     },
     "src/modules/WorkspaceShell/presentations/views/Prompt/LlmStatusBadge.tsx": {
         "eslint/complexity": {
-            "count": 2
+            "count": 1
         },
         "eslint/max-lines-per-function": {
-            "count": 2
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
+            "count": 1
         }
     },
     "src/modules/WorkspaceShell/presentations/views/Prompt/__tests__/LlmStatusBadge.spec.tsx": {
@@ -15210,7 +15199,7 @@
     },
     "tests/e2e/mixerSendsRoutingTestId.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 3
+            "count": 1
         }
     },
     "tests/e2e/mixerSnapshotTestId.spec.ts": {

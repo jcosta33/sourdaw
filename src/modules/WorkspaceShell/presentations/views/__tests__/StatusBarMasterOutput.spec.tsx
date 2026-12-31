@@ -59,6 +59,18 @@ describe('StatusBarMasterOutput', () => {
         expect(frameAt(0).text).toBe('−∞ dB');
     });
 
+    it.each([
+        { peak: 'the float residue of an idle engine', level: 1.5e-16 },
+        { peak: 'exactly on the meter floor of -60 dB', level: 0.001 },
+    ])('shows −∞ dB, with nothing filled, for a peak that is $peak', ({ level }) => {
+        expect(frameAt(level)).toEqual({ text: '−∞ dB', covered: '100.0%' });
+    });
+
+    it('still reads a figure just above the meter floor', () => {
+        // 0.0011 amplitude is about -59.2 dB.
+        expect(frameAt(0.0011).text).toBe('−59.2 dB');
+    });
+
     it('shows +∞ dB, not "Infinity dB", when the master peak is infinite', () => {
         expect(frameAt(Number.POSITIVE_INFINITY)).toEqual({ text: '+∞ dB', covered: '0.0%' });
     });

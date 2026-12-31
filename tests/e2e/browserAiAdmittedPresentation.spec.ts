@@ -49,25 +49,41 @@ test('offers browser model onboarding once a WebGPU device is admitted', async (
     await expect(page.getByText('AI unavailable', { exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'Load AI', exact: true }).click();
 
-    // Model options are DawChooserCard buttons named "<display> <description>
-    // <params> <sizes>", so each carries its download size in GB.
-    const cards = page.getByRole('button').filter({ hasText: /GB/ });
-    await expect(cards.nth(0)).toBeVisible({ timeout: 10_000 });
-    expect(await cards.count()).toBeGreaterThan(1);
+    // Model rows are buttons named "<display> <size> <use>", so each carries
+    // its download size in GB.
+    const rows = page.getByRole('group', { name: 'Local models' }).getByRole('button');
+    await expect(rows.nth(0)).toBeVisible({ timeout: 10_000 });
+    expect(await rows.filter({ hasText: /GB/ }).count()).toBeGreaterThan(1);
 
-    // The download button's label is the per-model contract: it names the
-    // selected model, so selecting a card retitles it.
-    const downloadButton = page.getByRole('button', { name: /Download & Load /i });
-    await expect(downloadButton).toHaveText(/Download & Load Pro/);
+    // The download key's label is the per-model contract: it names the
+    // selected model, so selecting a row retitles it.
+    const downloadButton = page.getByRole('button', { name: /Download and load /i });
+    await expect(downloadButton).toHaveText(/Download and load Pro/);
 
-    // A card is picked by its title alone: the title is the only element whose whole text is the
-    // display name, while a description may contain it as a substring ("project" holds "Pro").
-    // Strict mode makes a second match fail rather than pick a card silently.
-    await cards.filter({ has: page.getByText('Standard', { exact: true }) }).click();
-    await expect(downloadButton).toHaveText(/Download & Load Standard/);
+    // A row is picked by its name alone: the name is the only element whose whole text is the
+    // display name, while a use line may contain it as a substring ("project" holds "Pro").
+    // Strict mode makes a second match fail rather than pick a row silently.
+    const standard = rows.filter({ has: page.getByText('Standard', { exact: true }) });
+    await standard.click();
+    await expect(downloadButton).toHaveText(/Download and load Standard/);
 
-    await cards.filter({ has: page.getByText('Light', { exact: true }) }).click();
-    await expect(downloadButton).toHaveText(/Download & Load Light/);
+    const light = rows.filter({ has: page.getByText('Light', { exact: true }) });
+    await light.click();
+    await expect(downloadButton).toHaveText(/Download and load Light/);
+
+    // Tab has to reach each row: focusing one from script would not show it is in the tab order.
+    await light.focus();
+    await page.keyboard.press('Tab');
+    await expect(standard).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(standard).toHaveAttribute('aria-pressed', 'true');
+    await expect(downloadButton).toHaveText(/Download and load Standard/);
+
+    await page.keyboard.press('Shift+Tab');
+    await expect(light).toBeFocused();
+    await page.keyboard.press('Space');
+    await expect(light).toHaveAttribute('aria-pressed', 'true');
+    await expect(standard).toHaveAttribute('aria-pressed', 'false');
 
     await expect(page.getByText(/Downloads and verifies this model/i)).toBeVisible();
 });

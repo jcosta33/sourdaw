@@ -43,6 +43,12 @@ type Host = {
     messages: unknown[];
 };
 
+/** Both panels stand, and a panel shows a voice count only while it is above zero. */
+function expectNoVoiceCounted(): void {
+    expect(screen.getAllByRole('group', { name: 'Status' })).toHaveLength(2);
+    expect(screen.queryAllByText(/^\d+ voices$/)).toHaveLength(0);
+}
+
 afterEach(() => {
     cleanup();
     retireCrumbsProjectSessions();
@@ -191,7 +197,7 @@ describe('live Crumbs voice telemetry', () => {
         renderBlock(a);
         expect(renderBlock(b)).toBe(0);
         poll();
-        expect(screen.getAllByText('0 voices')).toHaveLength(2);
+        expectNoVoiceCounted();
 
         send(a, { type: 'noteOn', note: 60, velocity: 100 });
         renderBlock(a);
@@ -199,11 +205,11 @@ describe('live Crumbs voice telemetry', () => {
         expect(screen.getByText('1 voices')).toBeTruthy();
         native.add('a');
         poll();
-        expect(screen.getAllByText('0 voices')).toHaveLength(2);
+        expectNoVoiceCounted();
         native.delete('a');
         poll();
         poll();
-        expect(screen.getAllByText('0 voices')).toHaveLength(2);
+        expectNoVoiceCounted();
         renderBlock(a);
         poll();
         expect(screen.getByText('1 voices')).toBeTruthy();
@@ -217,7 +223,7 @@ describe('live Crumbs voice telemetry', () => {
         act(() => ensureCrumbsInstanceFromProject('a'));
         renderBlock(a);
         poll();
-        expect(screen.getAllByText('0 voices')).toHaveLength(2);
+        expectNoVoiceCounted();
 
         holdNextReady = true;
         const stale = create('a', false);
