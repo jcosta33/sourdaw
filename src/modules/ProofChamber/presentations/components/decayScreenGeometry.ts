@@ -162,7 +162,9 @@ function stretches(plot: DecayPlot, curve: DecayCurve): Vertex[][] {
     return all.filter((stretch) => stretch.length > 1);
 }
 
-const vertexText = ({ x, y }: Vertex): string => `${x.toFixed(1)} ${y.toFixed(2)}`;
+function vertexText({ x, y }: Vertex): string {
+    return `${x.toFixed(1)} ${y.toFixed(2)}`;
+}
 
 export function linePath(plot: DecayPlot, curve: DecayCurve): string {
     return stretches(plot, curve)
@@ -239,7 +241,9 @@ export function decayLevelLabels(
         return [];
     }
     const hz = plot.hz(x);
-    const lineAt = (levelDb: number): number => plot.y(measuredCurve(bands, levelDb)(hz) ?? 0);
+    function lineAt(levelDb: number): number {
+        return plot.y(measuredCurve(bands, levelDb)(hz) ?? 0);
+    }
     if (lineAt(50) - lineAt(60) < 13) {
         return [];
     }

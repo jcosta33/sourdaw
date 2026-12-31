@@ -135,20 +135,16 @@ export function useProofChamberPanel(deviceId: string) {
     const selectAlgorithm = (next: ProofChamberAlgorithm): void => selectProofChamberAlgorithm(deviceId, next);
     const selectSpace = (space: SpaceType): Promise<void> =>
         selectProofChamberSpace(deviceId, source.projectParameterValues, space);
-    const changeDecayEqBand = (
-        band: number,
-        multiplier: number,
-        undoGroup?: ReturnType<typeof generateGroupId>
-    ): void => {
+    function changeDecayEqBand(band: number, multiplier: number, undoGroup?: ReturnType<typeof generateGroupId>): void {
         const field = PROOF_CHAMBER_DECAY_EQ_BANDS[band];
         if (!decayEqGate.isInert && field !== undefined) {
             setChamberParam(deviceId, field, multiplier, undoGroup);
         }
-    };
-    const startDecayEqDrag = (band: number, label: string) => {
+    }
+    function startDecayEqDrag(band: number, label: string) {
         const undoGroup = generateGroupId(`Set Decay EQ ${label}`);
         return (multiplier: number): void => changeDecayEqBand(band, multiplier, undoGroup);
-    };
+    }
 
     return {
         params,

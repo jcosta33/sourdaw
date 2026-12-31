@@ -36,14 +36,14 @@ export function computeDutchOvenDecay(
     { parameterValues, sampleRate }: DutchOvenDecayRequest
 ): DutchOvenDecay {
     const replayed = listOfflineReplayedParameters('dutch-oven', parameterValues);
-    const createEngine = (): DecayEngine => {
+    function createEngine(): DecayEngine {
         const engine = host.createEngine(sampleRate);
         for (const [name, value] of replayed) {
             applyProofChamberParam(engine, name, value);
         }
         applyProofChamberParam(engine, 'mix', 1);
         return engine;
-    };
+    }
 
     const engine = createEngine();
     try {

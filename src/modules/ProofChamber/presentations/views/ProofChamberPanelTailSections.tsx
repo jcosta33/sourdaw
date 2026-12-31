@@ -5,7 +5,6 @@ import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { DecayEqPoint } from '../components/DecayEqPoint';
-import { DecayScreenPicture } from '../components/DecayScreenPicture';
 import {
     DECAY_SCREEN_FULL_WIDTH,
     decayPlot,
@@ -16,6 +15,7 @@ import {
     topCurve,
     type DecayScreenContent,
 } from '../components/decayScreenGeometry';
+import { DecayScreenPicture } from '../components/DecayScreenPicture';
 
 import { type ProofChamberPanelModel } from './useProofChamberPanel';
 
@@ -79,7 +79,9 @@ function useScreenWidth(): [RefObject<HTMLDivElement | null>, number] {
         if (!element) {
             return undefined;
         }
-        const measure = (): void => setWidth(element.clientWidth || DECAY_SCREEN_FULL_WIDTH);
+        function measure(): void {
+            setWidth(element.clientWidth || DECAY_SCREEN_FULL_WIDTH);
+        }
         measure();
         const observer = new ResizeObserver(measure);
         observer.observe(element);

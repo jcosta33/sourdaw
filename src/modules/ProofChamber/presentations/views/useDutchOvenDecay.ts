@@ -30,7 +30,7 @@ export function useDutchOvenDecay(parameterValues: Readonly<Record<string, numbe
             return undefined;
         }
         const controller = new AbortController();
-        const measure = async (): Promise<void> => {
+        async function measure(): Promise<void> {
             try {
                 const decay = await measureDutchOvenDecay(requested, controller.signal);
                 if (controller.signal.aborted) {
@@ -47,7 +47,7 @@ export function useDutchOvenDecay(parameterValues: Readonly<Record<string, numbe
                     setMeasured({ kind: 'failed' });
                 }
             }
-        };
+        }
         const timer = setTimeout(() => void measure(), DEBOUNCE_MS);
         return () => {
             clearTimeout(timer);

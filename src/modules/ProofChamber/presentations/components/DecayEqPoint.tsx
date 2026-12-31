@@ -28,16 +28,16 @@ type DecayEqPointProps = {
     onDragStart: () => (value: number) => void;
 };
 
-const draggedValue = (drag: Drag, clientY: number): number => {
+function draggedValue(drag: Drag, clientY: number): number {
     const value = drag.startValue * 2 ** ((drag.startY - clientY) / PIXELS_PER_DOUBLING);
     return Math.round(Math.min(MAX_MULT, Math.max(MIN_MULT, value)) * 100) / 100;
-};
+}
 
 /** The pointer handlers of a vertical drag, which doubles the multiplier for every fixed distance upward. */
 function useDecayEqDrag({ value, reason, onDragStart }: Pick<DecayEqPointProps, 'value' | 'reason' | 'onDragStart'>) {
     const dragRef = useRef<Drag | null>(null);
 
-    const startDrag = (event: PointerEvent<HTMLDivElement>): void => {
+    function startDrag(event: PointerEvent<HTMLDivElement>): void {
         if (reason !== null || event.button !== 0) {
             return;
         }
@@ -51,8 +51,8 @@ function useDecayEqDrag({ value, reason, onDragStart }: Pick<DecayEqPointProps, 
             lastValue: value,
             write: onDragStart(),
         };
-    };
-    const drag = (event: PointerEvent<HTMLDivElement>): void => {
+    }
+    function drag(event: PointerEvent<HTMLDivElement>): void {
         const current = dragRef.current;
         if (!current || current.pointerId !== event.pointerId || reason !== null) {
             return;
@@ -62,10 +62,10 @@ function useDecayEqDrag({ value, reason, onDragStart }: Pick<DecayEqPointProps, 
             current.lastValue = next;
             current.write(next);
         }
-    };
-    const endDrag = (): void => {
+    }
+    function endDrag(): void {
         dragRef.current = null;
-    };
+    }
 
     return {
         onPointerDown: startDrag,

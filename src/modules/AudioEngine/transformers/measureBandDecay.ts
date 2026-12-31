@@ -108,14 +108,17 @@ function readSecondsToDrop(
     if (!tail) {
         return null;
     }
-    const secondsToDrop = (level: DecayLevelDb): number => {
-        const target = (remaining[0]! + tail.energy) * 10 ** (-level / 10);
+    const cutTail = tail;
+
+    function secondsToDrop(level: DecayLevelDb): number {
+        const target = (remaining[0]! + cutTail.energy) * 10 ** (-level / 10);
         const frame =
-            target >= tail.energy
-                ? firstFrameAtOrBelow(remaining, target - tail.energy)
-                : remaining.length + (tail.segmentFrames * Math.log(target / tail.energy)) / Math.log(tail.ratio);
+            target >= cutTail.energy
+                ? firstFrameAtOrBelow(remaining, target - cutTail.energy)
+                : remaining.length +
+                  (cutTail.segmentFrames * Math.log(target / cutTail.energy)) / Math.log(cutTail.ratio);
         return Math.max(0, frame - arrivalFrame) / sampleRate;
-    };
+    }
 
     return {
         10: secondsToDrop(10),

@@ -16,7 +16,9 @@ import { initSync, ProofChamberInstance } from '../wasm/proof_chamber.js';
 function measure({ wasmModule, ...request }: DutchOvenDecayWorkerRequest): DutchOvenDecayWorkerReply {
     try {
         const { memory } = initSync({ module: wasmModule });
-        const createEngine = (sampleRate: number) => new ProofChamberInstance(sampleRate);
+        function createEngine(sampleRate: number) {
+            return new ProofChamberInstance(sampleRate);
+        }
         return { type: 'measured', decay: computeDutchOvenDecay({ memory, createEngine }, request) };
     } catch (error) {
         return { type: 'failed', message: error instanceof Error ? error.message : String(error) };
