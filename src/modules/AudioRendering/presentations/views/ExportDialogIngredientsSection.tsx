@@ -8,7 +8,7 @@ import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
 
 import { FidelitySettings } from './ExportDialogFidelitySection';
-import { FORMAT_OPTIONS, withMinusSignedNumbers } from './exportDialogText';
+import { FORMAT_OPTIONS } from './exportDialogText';
 import { type ExportDialogDraftModel } from './useExportDialogDraft';
 
 type IngredientsProps = {
@@ -43,11 +43,19 @@ const FormatChoices = ({ draft, exporting }: IngredientsProps): ReactElement => 
                                 data-testid={`export-format-${format.value}`}
                                 checked={active}
                                 disabled={exporting}
+                                aria-describedby={format.info ? `${boxId}-info` : undefined}
                                 onChange={() => draft.toggleFormat(format.value)}
                             />
                             <span className="text-[13px] leading-[18px] whitespace-nowrap">{format.label}</span>
                         </label>
-                        {format.info ? <DawInfoTip about={format.label}>{format.info}</DawInfoTip> : null}
+                        {format.info ? (
+                            <>
+                                <span id={`${boxId}-info`} className="sr-only">
+                                    {format.info}
+                                </span>
+                                <DawInfoTip about={format.label}>{format.info}</DawInfoTip>
+                            </>
+                        ) : null}
                     </div>
                 );
             })}
@@ -97,7 +105,7 @@ export const IngredientsSection = ({ draft, exporting }: IngredientsProps): Reac
                 {draft.activeFactory ? (
                     <Row justify="between" align="start" gap={3}>
                         <p className="text-caption leading-[15px] text-text-tertiary">
-                            {withMinusSignedNumbers(draft.activeFactory.description)}
+                            {draft.activeFactory.description}
                         </p>
                         <Button
                             type="button"
@@ -109,11 +117,6 @@ export const IngredientsSection = ({ draft, exporting }: IngredientsProps): Reac
                             Reset this target
                         </Button>
                     </Row>
-                ) : null}
-                {podcast ? (
-                    <p className="text-caption leading-[15px] text-text-tertiary">
-                        Loudness and peak targets apply before encoding. MP3 encoding can alter peaks.
-                    </p>
                 ) : null}
             </div>
         </section>

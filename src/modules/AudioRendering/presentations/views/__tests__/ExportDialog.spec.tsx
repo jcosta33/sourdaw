@@ -976,12 +976,22 @@ describe('ExportDialog', () => {
         expect(vi.mocked(saveExportSettings).mock.calls.at(-1)![0]).toMatchObject({ bitDepth: 24 });
     });
 
-    it('reads the negative level in a target description with a true minus sign', () => {
+    it.each([
+        'Spotify stereo master',
+        'Apple Music stereo master',
+        'YouTube audio master for video',
+        'Podcast RSS MP3',
+        'Game Audio PCM',
+    ])('shows no line claiming a loudness target for %s in As mixed', (target) => {
         render(<ExportDialog open onClose={vi.fn()} />);
+        editTarget(target);
 
-        editTarget('Spotify stereo master');
+        fireEvent.click(screen.getByRole('radio', { name: 'As mixed' }));
 
-        expect(screen.getByText(/^Lossless stereo starting point/)).toHaveTextContent('target −14 LUFS');
+        const section = screen.getByRole('group', { name: 'Format' }).closest('section');
+        const lines = Array.from(section?.querySelectorAll('p') ?? [], (line) => line.textContent);
+        expect(lines).not.toHaveLength(0);
+        expect(lines.filter((line) => /LUFS|peak targets|targets apply|before encoding/i.test(line))).toEqual([]);
     });
 
     it('lists Custom first and ticks its box whenever no other target is ticked', () => {

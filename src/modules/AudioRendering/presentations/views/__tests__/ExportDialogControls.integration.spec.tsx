@@ -174,6 +174,18 @@ describe('ExportDialog controls', () => {
         expect(screen.getByTestId(`export-format-${format}`)).not.toBeChecked();
     });
 
+    it('describes the Ogg Vorbis and Opus boxes by their encoder setting, under their names alone', () => {
+        render(<ExportDialog open onClose={() => {}} />);
+
+        const ogg = screen.getByTestId('export-format-ogg');
+        expect(ogg).toHaveAccessibleName('Ogg Vorbis');
+        expect(ogg).toHaveAccessibleDescription('Variable quality 4');
+        const opus = screen.getByTestId('export-format-opus');
+        expect(opus).toHaveAccessibleName('Opus');
+        expect(opus).toHaveAccessibleDescription('128 kbps VBR, 48 kHz');
+        expect(screen.getByTestId('export-format-wav')).not.toHaveAttribute('aria-describedby');
+    });
+
     it('offers an info key for no other format', () => {
         render(<ExportDialog open onClose={() => {}} />);
 
