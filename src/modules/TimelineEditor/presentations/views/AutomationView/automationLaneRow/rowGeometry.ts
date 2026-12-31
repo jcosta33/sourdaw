@@ -221,6 +221,25 @@ export const buildRowCurve = ({ lane, keyedPoints, geometry }: RowCurveInput): R
     return { segments, outlineD, fillD: `${outlineD} L ${beatToX(end.beat)} ${baseY} L ${startX} ${baseY} Z` };
 };
 
+const ringValue = (
+    points: readonly AutomationPoint[],
+    index: number,
+    point: AutomationPoint,
+    next: AutomationPoint
+): number => {
+    // A jump has no curve to sit on, and halfway up it keeps the ring clear of both its points.
+    if (next.beat === point.beat) {
+        return (point.value + next.value) / 2;
+    }
+    return evaluateAutomationCurve({
+        firstPoint: point,
+        secondPoint: next,
+        beat: (point.beat + next.beat) / 2,
+        previousPoint: points[index - 1],
+        nextPoint: points[index + 2],
+    });
+};
+
 /**
  * A ring on each bendable segment with both ends in view, on the curve at its middle beat, or halfway up
  * a jump. Where a zoomed range puts that outside the lane, the ring stays at the edge, within reach.
@@ -236,17 +255,7 @@ export const buildTensionHandles = ({ lane, keyedPoints, geometry }: RowCurveInp
             continue;
         }
         const middleBeat = (point.beat + next.beat) / 2;
-        // A jump has no curve to sit on, and halfway up it keeps the ring clear of both its points.
-        const value =
-            next.beat === point.beat
-                ? (point.value + next.value) / 2
-                : evaluateAutomationCurve({
-                      firstPoint: point,
-                      secondPoint: next,
-                      beat: middleBeat,
-                      previousPoint: lane.points[index - 1],
-                      nextPoint: lane.points[index + 2],
-                  });
+        const value = ringValue(lane.points, index, point, next);
         tensionHandles.push({
             key,
             cx: geometry.beatToX(middleBeat),
