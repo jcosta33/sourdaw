@@ -487,8 +487,13 @@ function hydrateDriveCurve(
     }
 
     for (const field of DRIVE_CURVE_HANDLE_FIELDS) {
-        const played = drawn ? playedBandValue(field, DEFAULT_BAND[field]) : DEFAULT_BAND[field];
-        const handle = isFiniteNumber(played) ? clampDriveCurveHandle(played) : DEFAULT_BAND[field];
+        let handle = DEFAULT_BAND[field];
+        if (drawn) {
+            const played = playedBandValue(field, DEFAULT_BAND[field]);
+            if (isFiniteNumber(played)) {
+                handle = clampDriveCurveHandle(played);
+            }
+        }
         if (!Object.is(next[field], handle)) {
             next = { ...next, [field]: handle };
         }
