@@ -304,6 +304,7 @@ function Slider({
     step = 1,
     'aria-label': ariaLabel,
     'aria-labelledby': ariaLabelledBy,
+    'aria-describedby': ariaDescribedBy,
     'aria-valuetext': ariaValueText,
     look = 'cap',
     off,
@@ -379,6 +380,7 @@ function Slider({
                     vertical={props.orientation === 'vertical'}
                     ariaLabel={ariaLabel}
                     ariaLabelledBy={ariaLabelledBy}
+                    ariaDescribedBy={ariaDescribedBy}
                     typedText={typedText}
                     ariaValueText={ariaValueText}
                     entryRef={press.entryRef}
@@ -434,6 +436,7 @@ type SliderThumbNodeProps = {
     vertical: boolean;
     ariaLabel?: string;
     ariaLabelledBy?: string;
+    ariaDescribedBy?: string;
     typedText: SliderTypedText;
     ariaValueText?: string;
     entryRef: RefObject<SliderEntryHandle | null>;
@@ -453,6 +456,7 @@ function SliderThumbNode({
     vertical,
     ariaLabel,
     ariaLabelledBy,
+    ariaDescribedBy,
     typedText,
     ariaValueText,
     entryRef,
@@ -485,6 +489,7 @@ function SliderThumbNode({
             data-slot="slider-thumb"
             aria-label={ariaLabel}
             aria-labelledby={ariaLabelledBy}
+            aria-describedby={ariaDescribedBy}
             aria-valuetext={ariaValueText}
             className={cn(
                 'group/thumb relative flex shrink-0 items-center justify-center cursor-pointer outline-none disabled:pointer-events-none disabled:opacity-50',

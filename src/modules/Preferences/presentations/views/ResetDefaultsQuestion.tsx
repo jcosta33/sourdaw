@@ -27,9 +27,9 @@ export const ResetDefaultsQuestion = ({ open, onClose }: ResetDefaultsQuestionPr
         >
             <DialogTitle className="text-xl leading-[26px]">Reset Defaults?</DialogTitle>
             <DialogDescription className="mt-2 mb-5 text-[13px] leading-[19px] text-balance text-text-secondary">
-                General, Appearance, Layout, the processing profile, MIDI channel and velocity, minimap height and
-                transient detection sensitivity go back to their defaults, and Sourdaw may ask about a hosted AI
-                provider again. Devices, plugin folders, AI settings and shortcuts stay as they are.
+                General, Appearance, the processing profile, MIDI channel and velocity, minimap height and transient
+                detection sensitivity go back to their defaults, and Sourdaw may ask about a hosted AI provider again.
+                Devices, plugin folders, AI settings and shortcuts stay as they are.
             </DialogDescription>
             <Row data-slot="dialog-footer" justify="end" gap={3}>
                 <Button lamp={false} onClick={onClose}>

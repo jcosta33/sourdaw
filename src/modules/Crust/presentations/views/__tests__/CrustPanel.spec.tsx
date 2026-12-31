@@ -331,27 +331,28 @@ describe('CrustPanel', () => {
         expect(useCaseMocks.hydrateCrustPatchFromProject).toHaveBeenCalledWith('crust-1');
     });
 
-    it('opens in Limiter and keeps the selected section through patch and meter updates', () => {
+    it('opens in Limiter with every control on one sheet, through patch and meter updates', () => {
         crustInstancesForTest = { 'crust-1': instanceWith({ uiLevel: 5 }) };
         const panel = render(<CrustPanel deviceId="crust-1" />);
         expect(screen.getByRole('tab', { name: 'Limiter' })).toHaveAttribute('aria-selected', 'true');
-        const selector = screen.getByRole('combobox', { name: 'Crust section' });
-        expect(selector).toHaveValue('Limiter');
-        expect(screen.getByRole('switch', { name: 'Attack auto' })).toBeVisible();
-
-        fireEvent.change(selector, { target: { value: 'Saturation' } });
-        expect(screen.getByRole('switch', { name: 'Saturation' })).toBeVisible();
-        expect(screen.queryByRole('switch', { name: 'Attack auto' })).toBeNull();
+        const expectEveryControl = () => {
+            for (const name of ['Attack auto', 'Release auto', 'High-pass', 'Saturation', 'True peak']) {
+                expect(screen.getByRole('button', { name }), name).toBeVisible();
+            }
+            for (const name of ['Lookahead', 'Link transients', 'Frequency', 'Drive', 'Mix', 'Input gain']) {
+                expect(screen.getByRole('slider', { name }), name).toBeVisible();
+            }
+            expect(screen.getByRole('group', { name: 'Limiter algorithm' })).toBeVisible();
+            expect(screen.getByRole('spinbutton', { name: 'Output ceiling in dBTP' })).toBeVisible();
+            expect(screen.queryByRole('combobox', { name: 'Crust section' })).toBeNull();
+        };
+        expectEveryControl();
 
         crustInstancesForTest = { 'crust-1': instanceWith({ uiLevel: 1, name: 'Punchy Bus' }) };
         useCaseMocks.useCrustMeters.mockReturnValue({ ...INITIAL_METERS, lufsShortTerm: -7 });
         panel.rerender(<CrustPanel deviceId="crust-1" />);
-        expect(selector).toHaveValue('Saturation');
-        expect(screen.getByRole('switch', { name: 'Saturation' })).toBeVisible();
-        expect(screen.getByRole('group', { name: 'Limiter algorithm' })).toBeVisible();
-        expect(screen.getByRole('slider', { name: 'Input gain' })).toBeVisible();
-        expect(screen.getByRole('spinbutton', { name: 'Output ceiling in dBTP' })).toBeVisible();
-        expect(screen.getByRole('button', { name: 'True peak' })).toBeVisible();
+
+        expectEveryControl();
         expect(useCaseMocks.setCrustParamWithAudio).not.toHaveBeenCalled();
     });
 
@@ -373,9 +374,8 @@ describe('CrustPanel', () => {
 
     it('keeps saturation on the existing parameter carrier', () => {
         render(<CrustPanel deviceId="crust-1" />);
-        fireEvent.change(screen.getByRole('combobox', { name: 'Crust section' }), { target: { value: 'Saturation' } });
 
-        fireEvent.click(screen.getByRole('switch', { name: 'Saturation' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Saturation' }));
         expect(useCaseMocks.setCrustParamWithAudio).toHaveBeenCalledWith('crust-1', 'satEnabled', true);
     });
 
@@ -395,14 +395,15 @@ describe('CrustPanel', () => {
         expect(useCaseMocks.resetCrustTruePeakIndicator).toHaveBeenCalledWith('crust-1');
     });
 
-    it('offers a chip for every oversampling factor the engine builds a stage for', () => {
+    it('offers a key for every oversampling factor the engine builds a stage for', () => {
         // Enumerated from the model's list rather than retyped, so a factor the
         // panel fails to render fails here.
         render(<CrustPanel deviceId="crust-1" />);
+        const group = within(screen.getByRole('group', { name: 'Oversampling' }));
 
         for (const factor of CRUST_OVERSAMPLE_FACTORS) {
-            const label = factor === 1 ? 'OS off' : `${factor}×`;
-            expect(screen.getByRole('button', { name: label })).toBeInTheDocument();
+            const label = factor === 1 ? 'Off' : `${factor}×`;
+            expect(group.getByRole('button', { name: label })).toBeInTheDocument();
         }
     });
 

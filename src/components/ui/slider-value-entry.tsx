@@ -106,7 +106,8 @@ function useOutsidePress(boxRef: RefObject<HTMLInputElement | null>, onPress: ()
         }
         const page = box.ownerDocument;
         const hear = (event: PointerEvent): void => {
-            if (!isAnsweredBySlider(box, event)) {
+            // A box that lies outside any slider must not take a press on itself for one elsewhere.
+            if (event.target !== box && !isAnsweredBySlider(box, event)) {
                 press();
             }
         };

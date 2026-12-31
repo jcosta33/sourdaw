@@ -184,12 +184,16 @@ const AutoKnob = ({
 const SliderRow = ({
     label,
     value,
+    min,
+    max,
     onChange,
     gestureAuthority,
     onCancel,
 }: {
     label: string;
     value: number;
+    min: number;
+    max: number;
     onChange: (value: number, transient?: boolean, recordingSample?: boolean) => void;
     gestureAuthority?: GestureAuthority;
     onCancel?: () => void;
@@ -216,8 +220,8 @@ const SliderRow = ({
             <span className="w-14 shrink-0 text-nano text-muted-foreground">{label}</span>
             <Slider
                 value={[value]}
-                min={0}
-                max={100}
+                min={min}
+                max={max}
                 step={1}
                 className="flex-1"
                 aria-label={label}
@@ -275,6 +279,8 @@ const ChannelLinkControls = ({ patch, setParam, gestureAuthority, onCancel }: Se
         <SliderRow
             label="Link Trans"
             value={patch.channelLinkTransient}
+            min={0}
+            max={100}
             gestureAuthority={gestureAuthority?.(CRUST_PARAM_IDS.channelLinkTransient)}
             onCancel={onCancel ? () => onCancel(CRUST_PARAM_IDS.channelLinkTransient) : undefined}
             onChange={(value, transient, recordingSample) =>
@@ -284,6 +290,8 @@ const ChannelLinkControls = ({ patch, setParam, gestureAuthority, onCancel }: Se
         <SliderRow
             label="Link Rel"
             value={patch.channelLinkRelease}
+            min={0}
+            max={100}
             gestureAuthority={gestureAuthority?.(CRUST_PARAM_IDS.channelLinkRelease)}
             onCancel={onCancel ? () => onCancel(CRUST_PARAM_IDS.channelLinkRelease) : undefined}
             onChange={(value, transient, recordingSample) =>
