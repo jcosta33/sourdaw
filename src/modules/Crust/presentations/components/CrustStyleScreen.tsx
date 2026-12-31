@@ -1,7 +1,7 @@
 import { type ReactElement } from 'react';
 
 import { crustGainDb, crustHitFrame, type CrustHitRun, crustRecoveryMs } from '../helpers/crustHitRun';
-import { CRUST_GRID_CLASS_NAME, CRUST_HALO_CLASS_NAME } from '../helpers/crustScreenInk';
+import { CRUST_GRID_CLASS_NAME } from '../helpers/crustScreenInk';
 import { type CrustStyleRun, type CrustStyleRuns } from '../helpers/crustStyleRuns';
 
 import { CrustScreen } from './CrustScreen';
@@ -17,9 +17,28 @@ const BOTTOM = TOP + 6 * PX_PER_DB;
 const LEVELS_DB = [0, -3, -6];
 const TIMES_MS = [0, 100, 200, 300, 400];
 const LEGEND_ROW = 16;
+/** Room for the longest style name beside the longest time. */
+const LEGEND_WIDTH = 118;
+const LEGEND_INSET = 12;
+const LEGEND_GAP = 8;
+/** How far apart two time labels must stand for the last one, which reads leftwards, to clear the one before. */
+const TIME_LABEL_ROOM = 48;
+
+/** The legend has a column of its own, so nothing the plot draws can run through its words. */
+const legendLeft = (width: number): number => width - LEGEND_INSET - LEGEND_WIDTH;
+
+const plotRight = (width: number): number => legendLeft(width) - LEGEND_GAP;
 
 const timeX = (width: number, ms: number): number =>
-    PLOT_LEFT + ((ms - FIRST_MS) * (width - 16 - PLOT_LEFT)) / (LAST_MS - FIRST_MS);
+    PLOT_LEFT + ((ms - FIRST_MS) * (plotRight(width) - PLOT_LEFT)) / (LAST_MS - FIRST_MS);
+
+/** The times that are named, far enough apart to read. The grid keeps every line. */
+function labelledTimes(width: number): number[] {
+    const pxPerMs = (plotRight(width) - PLOT_LEFT) / (LAST_MS - FIRST_MS);
+    const step = [100, 200].find((ms) => ms * pxPerMs >= TIME_LABEL_ROOM) ?? LAST_MS;
+
+    return TIMES_MS.filter((ms) => ms % step === 0);
+}
 
 const levelY = (db: number): number => TOP - db * PX_PER_DB;
 
@@ -44,19 +63,25 @@ const Grid = ({ width }: { width: number }): ReactElement => (
     <>
         {LEVELS_DB.map((db) => (
             <g key={db}>
-                <path d={`M${PLOT_LEFT} ${levelY(db)}H${width - 16}`} className={CRUST_GRID_CLASS_NAME} />
+                <path d={`M${PLOT_LEFT} ${levelY(db)}H${plotRight(width)}`} className={CRUST_GRID_CLASS_NAME} />
                 <text x={30} y={levelY(db) + 4} textAnchor="end">
                     {db === 0 ? '0' : `−${-db}`}
                 </text>
             </g>
         ))}
         {TIMES_MS.map((ms) => (
-            <g key={ms}>
-                <path d={`M${timeX(width, ms)} ${TOP}V${BOTTOM}`} className={CRUST_GRID_CLASS_NAME} />
-                <text x={timeX(width, ms)} y={134} textAnchor={ms === LAST_MS ? 'end' : 'middle'}>
-                    {ms === LAST_MS ? `${ms} ms` : ms}
-                </text>
-            </g>
+            <path key={ms} d={`M${timeX(width, ms)} ${TOP}V${BOTTOM}`} className={CRUST_GRID_CLASS_NAME} />
+        ))}
+        {labelledTimes(width).map((ms) => (
+            <text
+                key={ms}
+                data-slot="time-label"
+                x={timeX(width, ms)}
+                y={134}
+                textAnchor={ms === LAST_MS ? 'end' : 'middle'}
+            >
+                {ms === LAST_MS ? `${ms} ms` : ms}
+            </text>
         ))}
     </>
 );
@@ -78,11 +103,11 @@ const LegendRow = ({
         data-chosen={isChosen}
         className={isChosen ? 'fill-screen-reduction forced-colors:fill-[Highlight]' : undefined}
     >
-        <text x={width - 140} y={y}>
+        <text x={legendLeft(width)} y={y}>
             {style.name}
         </text>
         <text
-            x={width - 22}
+            x={width - LEGEND_INSET}
             y={y}
             textAnchor="end"
             className={isChosen ? undefined : 'fill-text-primary forced-colors:fill-[CanvasText]'}
@@ -93,33 +118,6 @@ const LegendRow = ({
 );
 
 const legendY = (rows: number, index: number): number => 102 - (rows - 1 - index) * LEGEND_ROW;
-
-/** A plate of the screen's own colour, which keeps the other curves out from under the legend. */
-const LegendPlate = ({ width, rows }: { width: number; rows: number }): ReactElement => (
-    <rect
-        x={width - 146}
-        y={legendY(rows, 0) - 13}
-        width={130}
-        height={rows * LEGEND_ROW + 4}
-        rx={2}
-        className="fill-screen forced-colors:fill-[Canvas]"
-    />
-);
-
-/** The legend's text, which lies over the running curve. */
-const LegendText = ({ width, styles }: { width: number; styles: CrustStyleRuns }): ReactElement => (
-    <g className={CRUST_HALO_CLASS_NAME}>
-        {styles.runs.map((style, index) => (
-            <LegendRow
-                key={style.algorithm}
-                style={style}
-                isChosen={style === styles.chosen}
-                width={width}
-                y={legendY(styles.runs.length, index)}
-            />
-        ))}
-    </g>
-);
 
 /** How each style lets go after the hit, the running one filled in with what it takes. */
 export const CrustStyleScreen = ({ styles }: { styles: CrustStyleRuns }): ReactElement => {
@@ -155,7 +153,6 @@ export const CrustStyleScreen = ({ styles }: { styles: CrustStyleRuns }): ReactE
                             fillOpacity={0.24}
                             className="fill-screen-reduction forced-colors:fill-none"
                         />
-                        <LegendPlate width={width} rows={styles.runs.length} />
                         <path
                             data-slot="recovery-curve"
                             data-chosen
@@ -164,7 +161,15 @@ export const CrustStyleScreen = ({ styles }: { styles: CrustStyleRuns }): ReactE
                             strokeWidth={1.8}
                             className="stroke-screen-reduction forced-colors:stroke-[Highlight]"
                         />
-                        <LegendText width={width} styles={styles} />
+                        {styles.runs.map((style, index) => (
+                            <LegendRow
+                                key={style.algorithm}
+                                style={style}
+                                isChosen={style === styles.chosen}
+                                width={width}
+                                y={legendY(styles.runs.length, index)}
+                            />
+                        ))}
                     </>
                 );
             }}

@@ -1,12 +1,24 @@
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { type CrustPatch, DEFAULT_CRUST_PATCH } from '../../../models/CrustPatch';
 import { algorithmOfStyle } from '../../../models/CrustStyle';
 import { crustGainDb, crustHitFrame, crustHitRun } from '../../helpers/crustHitRun';
-import { CRUST_HALO_CLASS_NAME } from '../../helpers/crustScreenInk';
 import { crustStyleRuns } from '../../helpers/crustStyleRuns';
 import { CrustStyleScreen } from '../CrustStyleScreen';
+
+/** Gives the screen a width of its own, which jsdom lays nothing out to measure. */
+function stubScreenWidth(width: number): void {
+    class ResizeObserverStub {
+        constructor(private readonly report: (entries: { contentRect: { width: number; height: number } }[]) => void) {}
+        observe(): void {
+            this.report([{ contentRect: { width, height: 148 } }]);
+        }
+        disconnect(): void {}
+    }
+
+    vi.stubGlobal('ResizeObserver', ResizeObserverStub);
+}
 
 /** Punchy with 80% transient link, five bands, mid/side. */
 const PUNCHY_BUS: Partial<CrustPatch> = {
@@ -28,6 +40,10 @@ function renderStyles(patch: Partial<CrustPatch> = PUNCHY_BUS) {
 }
 
 describe('Crust style screen', () => {
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
+
     it('gives each style its curve and its time, with the running one marked', () => {
         const { picture, times, curves } = renderStyles();
 
@@ -73,17 +89,32 @@ describe('Crust style screen', () => {
         expect(times()[0]).toHaveTextContent('over 1 s');
     });
 
-    it('paints the haloed legend text after the running curve, so the curve never strikes it through', () => {
-        // A release this slow runs the curve through the legend's rows.
-        const { times, curves } = renderStyles({ releaseAuto: false, release: 1_000 });
+    it.each([900, 285])('draws nothing of the plot under the legend on a %i px screen', (width) => {
+        stubScreenWidth(width);
+        // A release this slow keeps the curve low right up to the last time the plot shows.
+        const { picture, times } = renderStyles({ releaseAuto: false, release: 1_000 });
 
-        const chosen = curves().find((curve) => curve.hasAttribute('data-chosen'));
+        const legendEdge = Math.min(...times().map((time) => Number(time.querySelector('text')?.getAttribute('x'))));
+        const paths = Array.from(picture.querySelectorAll('path'), (path) => path.getAttribute('d') ?? '');
+        // Each move, line and horizontal command names its x first.
+        const xs = paths.flatMap((path) => Array.from(path.matchAll(/[MLH](-?[\d.]+)/gu), (match) => Number(match[1])));
 
-        expect(times()).not.toHaveLength(0);
-        for (const time of times()) {
-            expect(chosen?.compareDocumentPosition(time)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-            // Each row's text inherits the halo from the group round the rows.
-            expect(time.parentElement).toHaveClass(...CRUST_HALO_CLASS_NAME.split(' '));
-        }
+        // Three curves, the fill, three level lines and five time lines.
+        expect(paths).toHaveLength(12);
+        expect(legendEdge).toBeLessThan(width);
+        expect(Math.max(...xs)).toBeLessThan(legendEdge);
+    });
+
+    it.each([
+        [900, ['0', '100', '200', '300', '400 ms']],
+        [366, ['0', '200', '400 ms']],
+        [260, ['0', '400 ms']],
+    ])('names only times that stand apart on a %i px screen', (width, expected) => {
+        stubScreenWidth(width);
+        const { picture } = renderStyles();
+
+        const labels = Array.from(picture.querySelectorAll('[data-slot="time-label"]'), (label) => label.textContent);
+
+        expect(labels).toEqual(expected);
     });
 });
