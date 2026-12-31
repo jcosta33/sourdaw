@@ -1,4 +1,4 @@
-import { FADER_MAX_GAIN } from '../../src/utils/audioLevelLaw';
+import { FADER_HEADROOM_DB } from '../../src/utils/audioLevelLaw';
 
 import { expect, test } from './e2eTest';
 import { launch_from_template, launch_new_project, open_browser_project_settings, setupWorkspace } from './e2eUtils';
@@ -54,13 +54,15 @@ test.describe('Inspector notes and gain', () => {
         await expect(notes).toHaveValue('Production notes here');
     });
 
-    test('Track gain slider holds a numeric value', async ({ page }) => {
+    test('Track gain readout holds its level in dB and spans silence to the fader ceiling', async ({ page }) => {
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
-        const gain = inspector.getByRole('slider', { name: /gain/i });
-        // A new track's gain defaults to 0.8, rendered as percent of unity.
-        await expect(gain).toHaveAttribute('aria-valuenow', '80');
-        await expect(gain).toHaveAttribute('aria-valuemin', '0');
-        await expect(gain).toHaveAttribute('aria-valuemax', String(FADER_MAX_GAIN * 100));
+        const gain = inspector.getByRole('spinbutton', { name: /volume$/i });
+        // A new track's gain defaults to 0.8 of unity.
+        await expect(gain).toHaveAttribute('aria-valuetext', '-1.9 dB');
+        await gain.press('End');
+        await expect(gain).toHaveAttribute('aria-valuetext', `${FADER_HEADROOM_DB.toFixed(1)} dB`);
+        await gain.press('Home');
+        await expect(gain).toHaveAttribute('aria-valuetext', '-∞ dB');
     });
 });
 

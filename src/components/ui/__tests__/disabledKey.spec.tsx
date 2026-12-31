@@ -206,10 +206,10 @@ describe('a disabled key', () => {
                 <Button type="button" disabled>
                     Gone
                 </Button>
-                <Button type="button" className="daw-quiet-focusable" aria-disabled>
+                <Button type="button" unavailable>
                     Held
                 </Button>
-                <Button type="button" className="daw-quiet-focusable" aria-disabled={false}>
+                <Button type="button" unavailable={false}>
                     Usable
                 </Button>
             </>
@@ -233,15 +233,23 @@ describe('a disabled key', () => {
         expect(usable).toEqual({});
     });
 
-    it('lets the pointer through a key that stays focusable, as through a disabled one', () => {
+    it('cancels a mouse press on a key that stays focusable, and leaves one on a usable key alone', () => {
+        const onMouseDown = vi.fn();
         render(
-            <Button type="button" className="daw-quiet-focusable" aria-disabled>
-                Held
-            </Button>
+            <>
+                <Button type="button" unavailable onMouseDown={onMouseDown}>
+                    Held
+                </Button>
+                <Button type="button" onMouseDown={onMouseDown}>
+                    Usable
+                </Button>
+            </>
         );
 
-        const declarations = quietDeclarations(screen.getByRole('button', { name: 'Held' }));
-        expect(declarations.get('pointer-events')).toBe('none');
+        expect(fireEvent.mouseDown(screen.getByRole('button', { name: 'Held' }))).toBe(false);
+        expect(onMouseDown).not.toHaveBeenCalled();
+        expect(fireEvent.mouseDown(screen.getByRole('button', { name: 'Usable' }))).toBe(true);
+        expect(onMouseDown).toHaveBeenCalledOnce();
     });
 
     it('takes the system grey under forced colours', () => {

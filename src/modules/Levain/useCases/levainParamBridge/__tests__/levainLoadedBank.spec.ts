@@ -14,6 +14,7 @@ function summaryOf(instrumentId: InstrumentId): LevainBankSummary {
     return {
         instrumentId,
         recordings: [{ articulationId: 0, rootNote: 60, loKey: 60, hiKey: 61, loVel: 0, hiVel: 127, take: 0 }],
+        recordedSlurs: false,
     };
 }
 
