@@ -43,7 +43,7 @@ Redirected installs, retained stack evidence, Git grafts/replacements and
 unresolved guard failures for the branch refuse. Foreign and parent worktrees
 remain untouched.
 
-The immutable `.agents/lane-adoptions/` receipt and native reflog explicitly
+The immutable adoption receipt folder and native reflog explicitly
 record present custody, not original birth or historical stack association.
 No stack descriptor, fork marker or historical admission receipt is created.
 A matching interrupted operation can continue only while its native birth,

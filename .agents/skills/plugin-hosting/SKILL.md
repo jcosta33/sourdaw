@@ -75,8 +75,7 @@ Only scanning is process-isolated (rule 3). A hosted instance processes inline o
 
 ## References
 
-When changing scan policy, worker isolation, or plugin runtime ownership, read:
+When changing scan policy, worker isolation, or plugin runtime ownership, also read the daw-plugin-host crate's notes on scan policy, worker isolation and audio-thread rules. Two recorded decisions apply:
 
-- [crates/daw-plugin-host/AGENTS.md](../../../crates/daw-plugin-host/AGENTS.md) — scan policy, worker isolation, and audio-thread rules for the host crate.
-- [.agents/decisions/0003-engine-owned-plugin-runtime-owner.md](../../decisions/0003-engine-owned-plugin-runtime-owner.md) — engine-owned plugin runtime.
-- [.agents/decisions/0004-plugin-hosting-security-policy.md](../../decisions/0004-plugin-hosting-security-policy.md) — security policy decision.
+- Engine-owned native plugins have a non-RT runtime owner. The engine remains the audio runtime executor and must not own plugin editor lifecycle or plugin state serialization. The owner holds the live instance, exposes an RT-safe processing and parameter endpoint to the engine, and exposes a slow-path control endpoint for state save and restore, capability queries and native editor windows.
+- Native plugin-hosting security policy is explicit: scan roots are native-owned, and custom roots need a native or user-granted directory choice (rule 3).

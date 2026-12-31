@@ -3,7 +3,7 @@
 ## Author lane setup
 
 Use `pnpm lane:open` from the [claim procedure](../SKILL.md#a-claim). The default
-is `.agents/worktrees/`. The command uses `git worktree add`, records the actual
+is the standard lane folder. The command uses `git worktree add`, records the actual
 author model as branch metadata and locks the checkout as `active:sourdaw-author`.
 It stamps the author App identity without minting a token or running `gh`.
 `pnpm lane:identity` restamps it.
@@ -17,14 +17,14 @@ server belongs to this checkout through warmup and the UI scripts.
 
 ## Checkpoint receipts
 
-For owned staging and checkpoint commits, run `node scripts/gitCheckpoint.ts add -- <paths>` or
-`node scripts/gitCheckpoint.ts commit <git arguments>` from the lane. The command runs Git once
+For owned staging and checkpoint commits, run the checkpoint helper's `add -- <paths>` or `commit <git arguments>`
+subcommand from the lane. The command runs Git once
 with its ordinary environment and hooks, streams stderr, and prints a private receipt location and
 writer PID. The initial private receipt must be created before Git starts; failure to create it
 refuses the checkpoint. Once Git starts, a diagnostic storage failure does not change its result.
 Receipts contain selected source and index hashes, Git metadata, bounded stderr and a
 stall observation; retain them when a checkpoint fails. They may contain private paths and Git
-output. They default to the artifact workspace ([Artifacts](../../../../AGENTS.md#artifacts)): discovery resolves the
+output. They default to the artifact workspace named in the root agent rules: discovery resolves the
 primary checkout as the parent of `git rev-parse --git-common-dir`, then compares the primary and home mount points
 from strictly parsed `df -P` output. Same-mount artifacts use the home directory; otherwise they use the primary
 checkout's mount. Unsupported or malformed discovery, including a primary checkout that is itself the mount point,
@@ -42,7 +42,7 @@ evidence.
 Successful delivery queues local cleanup after merge, receipt and tracker bookkeeping and after the
 delivery lock is released. A delivered PR stays delivered when its lane is protected or cleanup is
 pending. The deterministic `pnpm lane:cleanup` worker also discovers missed deliveries and merged
-legacy detached lanes under `.agents/review-worktrees/`; it never creates review worktrees.
+legacy detached lanes in the review-worktree folder; it never creates review worktrees.
 The explicit `pnpm lane:cleanup --retry-queued` retries only existing nonterminal records, respecting
 record and shared inspection deadlines without discovering new lanes.
 It reuses `lane:remove` with fresh exact-head merge or native supersession proof, a directory identity
@@ -60,12 +60,12 @@ the record and all guard, branch, index, archive, and lock custody and performs 
 
 Install or refresh the macOS user job with `pnpm lane:cleanup:install` from an approved current
 checkout. It runs at login and periodically, using a verified `origin/main` runtime under the primary
-checkout's gitignored `.agents/lane-cleanup/`, independent of removed author lanes and primary
+checkout's gitignored lane-cleanup folder, independent of removed author lanes and primary
 working-tree drift. Installation may refresh only the protected primary
-`scripts/trustedGithubWriteBootstrap.ts` from approved Git objects when it matches HEAD/index or the
+trusted GitHub-write bootstrap module from approved Git objects when it matches HEAD/index or the
 exact previously installed approved blob; local launcher edits and staged changes refuse. This is
 the sole tracked-primary installation exception; every other primary edit survives. The installed
-job performs no dependency install. The worker preserves common Git `info/exclude` entries while
+job performs no dependency install. The worker preserves common Git exclude entries while
 excluding only its operational namespace when the primary's tracked ignore rules are older. Inspect
 `pnpm lane:cleanup --status` from a current checkout, the records and historical logs in that
 directory, `~/Library/Logs/Sourdaw/lane-cleanup/worker.log` and `worker-error.log` for current
@@ -110,7 +110,7 @@ recover the retained work before cleanup.
 Both commands still refuse an in-flight operation recorded in its administration directory and
 unregister the lane natively only after these proofs pass.
 When `lane:remove` unlocks an author-locked branch lane or an owned detached review lane (under
-`.agents/review-worktrees/` or expected `.agents/worktrees/` review paths, whether unlocked or
+the legacy review-worktree folder or the expected lane review paths, whether unlocked or
 `active:sourdaw-author`-locked) and native `git worktree remove` fails after Git has already dropped
 the worktree registration while leaving the directory on disk (with or without `.git`), it records
 durable remainder ownership under the common Git directory (`sourdaw-failed-removal-ownership/`),

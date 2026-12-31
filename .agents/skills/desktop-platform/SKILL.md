@@ -32,9 +32,9 @@ Typical split: Web for the browser audio graph, AudioWorklet DSP, Canvas/WebGL s
 
 ### 2. The shell is a bridge, not the business core
 
-Command bodies live in `crates/sourdaw-native` and know nothing about any shell. The Electron layer (`electron/`) exposes commands over IPC, relays events and streams, translates payloads, and manages platform integration. It never owns domain rules, feature truth, or multi-step business workflows, and never absorbs logic because it is nearby. A command is a body in the crate plus an opaque wrapper in the shell; the wrapper holds no behaviour.
+Command bodies live in the sourdaw-native crate and know nothing about any shell. The Electron layer exposes commands over IPC, relays events and streams, translates payloads, and manages platform integration. It never owns domain rules, feature truth, or multi-step business workflows, and never absorbs logic because it is nearby. A command is a body in the crate plus an opaque wrapper in the shell; the wrapper holds no behaviour.
 
-Exposing a command to the renderer is a product decision recorded in `electron/commands.ts` (`EXPOSED_COMMANDS` / `DENIED_COMMANDS`). `electron/__tests__/commands.spec.ts` enforces that the two lists partition the addon's registered surface and that every exposed command has a production caller.
+Exposing a command to the renderer is a product decision recorded in the Electron command lists (`EXPOSED_COMMANDS` / `DENIED_COMMANDS`). The Electron commands spec enforces that the two lists partition the addon's registered surface and that every exposed command has a production caller.
 
 Design for the weakest target as the realism floor (WebGPU, media APIs, hardware access). Align dev and prod capability assumptions. Push platform differences behind the bridge.
 
@@ -44,33 +44,33 @@ Contract tests should drive the production caller through the bridge and registe
 
 ### 3. Commands for one-shot requests; events/streams for ongoing feedback
 
-**Commands:** open/save, file dialog, list MIDI ports, load plugin metadata. **Events/streams:** progress, token streaming, device notifications, metering relays. The crate-side seams are the traits in `crates/sourdaw-native/src/events.rs`.
+**Commands:** open/save, file dialog, list MIDI ports, load plugin metadata. **Events/streams:** progress, token streaming, device notifications, metering relays. The crate-side seams are the traits in the sourdaw-native events module.
 
 **Why:** a one-shot modeled as a stream, or a stream as repeated commands, fights the transport.
 
 ### 4. Keep transport payloads explicit and free of runtime internals
 
-Payloads crossing the bridge are serializable, typed, minimal, and stable. Arguments cross **positionally** in addon parameter order — `SOURDAW_COMMAND_ARGUMENTS` in `src/utils/sourdawCommandArguments.ts` is the pinned order. Bulk bytes cross as raw buffers, never JSON number arrays. Never leak a native or runtime handle over IPC; explicit DTOs only.
+Payloads crossing the bridge are serializable, typed, minimal, and stable. Arguments cross **positionally** in addon parameter order — `SOURDAW_COMMAND_ARGUMENTS` in the shared utils is the pinned order. Bulk bytes cross as raw buffers, never JSON number arrays. Never leak a native or runtime handle over IPC; explicit DTOs only.
 
 Browser file and directory picker calls belong in module-root repositories. For gesture-gated pickers, invoke the capability synchronously in the user activation call chain before awaiting its result.
 
-Frontend desktop I/O belongs only in module-root `src/modules/<M>/repositories/` or the exact `src/utils/desktopBridge.ts` adapter. Only `src/utils/__tests__/desktopBridge.spec.ts` may mock the adapter dependencies. Nested `useCases/repositories` and `presentations/repositories` folders, all other `src/**` origins, and non-allowlisted bridge callers are forbidden; depcruise enforces `desktop-ipc-only-in-repositories` as an **error**.
+Frontend desktop I/O belongs only in module-root repositories folders or the exact desktop bridge adapter in the shared utils. Only the desktop bridge spec in the shared utils tests may mock the adapter dependencies. Nested repositories folders under use cases and presentation, all other source origins, and non-allowlisted bridge callers are forbidden; depcruise enforces `desktop-ipc-only-in-repositories` as an **error**.
 
 **Why:** a runtime handle over IPC couples the frontend to Rust internals and breaks on native refactors.
 
 ### 5. Empirically verify the FFI bridge
 
-There is **no** binding-generation pipeline — Cargo does not regenerate frontend types. When changing native commands, events, or state models, align hand-maintained invoke call sites and DTOs, then let PR CI verify with its TypeScript typechecks and the affected unit run over `electron/__tests__/commands.spec.ts` (signature and argument-order parity lives there).
+There is **no** binding-generation pipeline — Cargo does not regenerate frontend types. When changing native commands, events, or state models, align hand-maintained invoke call sites and DTOs, then let PR CI verify with its TypeScript typechecks and the affected unit run over the Electron commands spec (signature and argument-order parity lives there).
 
 **Why:** serialization mismatches are invisible to a mental model and only surface at the compiler or the parity spec.
 
 ### Node worker realms
 
 The inline Electron shutdown watchdog runs in a separate Node realm. Keep its dependencies limited
-to the literal `node:worker_threads` require; `electron/__tests__/shutdownWatchdog.spec.ts` checks
+to the literal `node:worker_threads` require; The shutdown watchdog spec checks
 the source passed to its constructor for that and rejects representative other loader syntax. That
 syntax check is not a sandbox or a general dependency-closure proof, so review new loading forms
-and capabilities explicitly. `electron/__tests__/shutdown.spec.ts` exercises the real worker's
+and capabilities explicitly. The shutdown spec exercises the real worker's
 synchronous-hang deadline and cleanup through the timer seam. Update these focused checks when the
 worker changes.
 
@@ -80,5 +80,5 @@ Module-boundary, barrel, and use-case layout rules (architecture skills). Plugin
 
 ## References
 
-- When changing native crate bodies or RT boundaries, read [crates/sourdaw-native/AGENTS.md](../../../crates/sourdaw-native/AGENTS.md).
-- `scripts/boundaries/dependency-cruiser.shared.cjs` — `desktop-ipc-only-in-repositories`.
+- When changing native crate bodies or RT boundaries, also read the sourdaw-native crate's notes.
+- Dependency-cruiser shared rules — `desktop-ipc-only-in-repositories`.

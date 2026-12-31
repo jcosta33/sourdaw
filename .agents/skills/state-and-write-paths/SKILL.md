@@ -30,7 +30,7 @@ Unclassified state is how DAW truth corrupts: a store field that is half project
 | Async fetch/cache | Server/query results                                                                                 | TanStack Query or equivalent — not business writes         |
 | Telemetry         | Published meter readings, playhead display, underruns, CPU load (accumulators stay engine state)     | Runtime/relay layer — never fed back into truth            |
 
-Never invent a new category: fit the value or split it. Keep an observable runtime store in its owner’s `stores/` layer, private unless a foreign read contract is needed. Unsubscribed browser preferences belong in an owning repository behind use cases; a disposable store adds no observable state.
+Never invent a new category: fit the value or split it. Keep an observable runtime store in its owner's stores layer, private unless a foreign read contract is needed. Unsubscribed browser preferences belong in an owning repository behind use cases; a disposable store adds no observable state.
 
 **Why:** two categories “fitting” means the design is mixed; split the value or the owner before coding.
 
@@ -78,7 +78,7 @@ Never persist a derivative as truth. Selectors stay read-only — no write side 
 
 **Why:** stored derivatives drift from source truth and become a second model.
 
-**Enforced by:** `src/modules/CrdtDocument/useCases/projection/__tests__/projectionIsReadOnly.spec.ts` (document writes only in slots declaring `derivedFromSiblingSlot`); does not check selector purity.
+**Enforced by:** the `projectionIsReadOnly` spec in CrdtDocument's projection tests (document writes only in slots declaring `derivedFromSiblingSlot`); does not check selector purity.
 
 ### 8. Async fetch/cache is not editable business state
 
@@ -94,4 +94,4 @@ When a committed command must update another module's transient state such as Pr
 
 ### 10. A grouped inverse is captured from the owning action prefix
 
-When an action captures project state for grouped undo, its owning domain supplies the prefix state. Follow the [grouped inverse and batch validation rules](../crdt-collaboration/SKILL.md#10-a-grouped-inverse-is-captured-from-the-owning-action-prefix).
+When an action captures project state for grouped undo, its owning domain supplies the prefix state. Follow the grouped inverse and batch validation rules (rule 10) in the crdt-collaboration skill.

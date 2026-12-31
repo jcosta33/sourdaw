@@ -25,14 +25,14 @@ Undo is not Automerge history. It is an inverse-action stack beside the document
 
 **Why:** a write that skips the transaction is invisible to undo, persistence, and merge — three features lost for the price of one shortcut. An inverse is captured only by the handler that knows the state it overwrites; no document history can reconstruct it after the fact.
 
-See [src/modules/Command/AGENTS.md](../../../src/modules/Command/AGENTS.md) §Invariants & Traps for the session-mirror verification rule when admitting a previously unpersisted command to the session undo mirror.
+When admitting a previously unpersisted command to the session undo mirror, search the existing session-mirror round-trip specs for real setup calls to that command and update them: its setup entries now stay on the saved `past` stack across reload, and PR CI runs those specs.
 
 ### 2. Re-enter the transaction scope after an `await`
 
 `runWithAutomergeStorageTransaction` installs the transaction for the **synchronous** execution of the handler only. Capture the scope synchronously, before the first `await`, and re-enter it for each later write:
 
 ```ts
-import { captureAutomergeStorageTransactionScope } from '#/infra/store/storage/createAutomergeStorage';
+import { captureAutomergeStorageTransactionScope } from '<the Automerge storage adapter>';
 
 export async function commitSomething(input: Input): Promise<void> {
     const scope = captureAutomergeStorageTransactionScope();
@@ -43,17 +43,17 @@ export async function commitSomething(input: Input): Promise<void> {
 }
 ```
 
-`scope(callback)` takes a synchronous callback; never `await` inside it. Two writes separated by an `await` need two `scope(...)` calls. Worked example: `src/modules/Knead/useCases/pitch/commitPitchEdit.ts`.
+`scope(callback)` takes a synchronous callback; never `await` inside it. Two writes separated by an `await` need two `scope(...)` calls. Worked example: the Knead module's pitch-edit commit use case (`commitPitchEdit`).
 
 **Why:** a write after the first `await` is unscoped: it commits on its own and survives an abort that should have discarded it. Capturing after an `await`, or awaiting inside `scope`, fails silently — no error, type failure, or lint hit. Capture is explicit because browsers have no async context propagation. A dev-mode thenable assertion cannot catch the second case, because the action dispatchers legitimately pass `() => handler.execute(...)` to `scope` to run a handler's synchronous portion in the transaction.
 
 ### 3. CrdtDocument owns the document; modules own projections
 
-Document lifecycle — create/load/save, branches, merge, semantic action history, compaction — belongs to CrdtDocument. Stores fed from the document are projections (`src/modules/CrdtDocument/useCases/projection/projectProjection.ts`): derived, disposable, rebuildable; never a second truth and never patched by hand.
+Document lifecycle — create/load/save, branches, merge, semantic action history, compaction — belongs to CrdtDocument. Stores fed from the document are projections (the `projectProjection` use case in CrdtDocument): derived, disposable, rebuildable; never a second truth and never patched by hand.
 
 **Why:** two writable copies of one truth diverge; a projection you cannot throw away becomes the bug you cannot find.
 
-**Enforced by:** `src/modules/CrdtDocument/useCases/projection/__tests__/projectionIsReadOnly.spec.ts` (a projection pass writes to the document only in slots declaring `derivedFromSiblingSlot`); does not enforce disposable-projection discipline elsewhere.
+**Enforced by:** the `projectionIsReadOnly` spec in CrdtDocument's projection tests (a projection pass writes to the document only in slots declaring `derivedFromSiblingSlot`); does not enforce disposable-projection discipline elsewhere.
 
 ### 4. Only the owner's write path, inside a transaction, writes a CRDT-backed store
 
@@ -61,7 +61,7 @@ A CRDT-backed (projected or Automerge-persisted) store is written only by its ow
 
 **Why:** a write outside the owner's transaction bypasses rule 1: the document, undo, persistence, and collaboration never see it.
 
-**Enforced by:** Oxlint `sourdaw/no-foreign-store-write` (error) for foreign stores within [state-and-write-paths rule 2](../state-and-write-paths/SKILL.md#2-one-owner-per-authoritative-write); does not catch an owner's write outside a transaction.
+**Enforced by:** Oxlint `sourdaw/no-foreign-store-write` (error) for foreign stores within state-and-write-paths rule 2; does not catch an owner's write outside a transaction.
 
 ### 5. The document holds serializable truth only
 
@@ -71,11 +71,11 @@ No `AudioContext`, nodes, worklet handles, plugin instances, or editor windows i
 
 ### 6. Know the persistence layers
 
-Browser: CRDT-backed stores persist via the Automerge storage adapter (`src/infra/store/storage/createAutomergeStorage.ts`). Native: the `daw-collab` crate reads and writes `.sdaw` bundles — magic `SDAW`, version u16, per-doc Automerge saves (`crates/daw-collab/src/persistence.rs`); TS encode/decode lives in `CrdtDocument/useCases/sdawFileFormat/`. Filesystem access goes through repositories (`nativeCrdtPersistence/`), never components.
+Browser: CRDT-backed stores persist via the Automerge storage adapter (`createAutomergeStorage` in the infra store storage layer). Native: the `daw-collab` crate reads and writes `.sdaw` bundles — magic `SDAW`, version u16, per-doc Automerge saves (its persistence module); TS encode/decode lives in CrdtDocument's `.sdaw` file-format use cases. Filesystem access goes through the native CRDT persistence repository, never components.
 
 **Why:** two formats, one document model — confusing them corrupts saves at the boundary.
 
-**Enforced by:** `src/modules/CrdtDocument/useCases/sdawFileFormat/__tests__/sdawCrossLanguageConformance.spec.ts` for cross-language `.sdaw` format parity; dependency-cruiser `usecases-only-write-boundary-to-repositories` and `presentation-no-direct-repositories` for the repository boundary.
+**Enforced by:** the `sdawCrossLanguageConformance` spec in CrdtDocument's `.sdaw` format tests for cross-language `.sdaw` format parity; dependency-cruiser `usecases-only-write-boundary-to-repositories` and `presentation-no-direct-repositories` for the repository boundary.
 
 ### 7. Persisted-asset ownership is not navigation metadata
 
@@ -85,7 +85,7 @@ For persisted assets, trace the authoritative record read and its failure semant
 
 ### 8. Transports vary; the document model does not
 
-Transport, session, and presence belong to the Collaboration module; the document belongs to CrdtDocument. That split, and the transports themselves, are canonical in [src/modules/Collaboration/AGENTS.md](../../../src/modules/Collaboration/AGENTS.md).
+Transport, session, and presence belong to the Collaboration module; the document belongs to CrdtDocument. That split, and the transports themselves, are canonical in the Collaboration module.
 
 **Why:** fixes land in the wrong layer when transport and document ownership blur.
 
@@ -95,7 +95,7 @@ Automerge guarantees convergence of concurrent edits. It does not guarantee sens
 
 **Why:** convergence without semantics yields a technically-consistent document nobody can explain.
 
-**Enforced by:** `src/modules/Command/useCases/__tests__/actionLabels.spec.ts` for the registered label map; does not verify inverse exactness or label quality.
+**Enforced by:** the `actionLabels` spec in Command's use-case tests for the registered label map; does not verify inverse exactness or label quality.
 
 ### 10. A grouped inverse is captured from the owning action prefix
 
@@ -103,4 +103,4 @@ Automerge guarantees convergence of concurrent edits. It does not guarantee sens
 
 **Why:** capturing from the live pre-batch state restores the wrong value on grouped undo and redo.
 
-See [test-design rule 11](../test-design/SKILL.md#11-prefix-dependent-inverses-need-real-grouped-replay) for grouped replay verification.
+See test-design rule 11 for grouped replay verification.

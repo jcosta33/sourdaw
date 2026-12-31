@@ -8,7 +8,7 @@ description: >-
 
 ## Purpose
 
-Follow this path from claim to cleanup. Root [AGENTS.md](../../../AGENTS.md) governs ownership,
+Follow this path from claim to cleanup. The root agent rules govern ownership,
 checks, delivery and review. Fix a script refusal at its named cause and retry through the
 same route.
 
@@ -59,10 +59,10 @@ apply only to real issues. [Session boards](references/session-boards.md)
 
 1. Check `git worktree list` and `gh pr list --state open --json number,headRefName,files` for an
    existing claim or overlap. Inspect live diffs and trace changed inputs to generated fields.
-   Apply root [lane overlap rules](../../../AGENTS.md#delivery).
+   Apply the root agent rules on lane overlap for delivery.
 2. Open `pnpm lane:open [issue] [slug] --type <type> --model <model>` with the
    author's actual model. For a host-selected location, add `--path <absolute-checkout-path>`
-   and attach the printed checkout. Omitting the option uses `.agents/worktrees/`. The command
+   and attach the printed checkout. Omitting the option uses the default lane folder. The command
    opens the lane from `origin/main` and stamps author identity.
    Stack only on a clean, committed, owned parent in this repository. Add
    `--stack-on <absolute-parent-lane>`. Publish the parent first and verify the combined
@@ -107,7 +107,7 @@ Use `--lane` to disambiguate lanes for an issue. Use `--relates` for a slice tha
 open. The author must commit a conventional subject and a clean lane before publishing.
 
 Write for a teammate outside the session. A product change with any handwritten path under
-`src/modules/`, `src/components/`, or `electron/` teaches what to do in the app and what to see or
+the domain modules, shared UI components or the Electron shell teaches what to do in the app and what to see or
 hear. Put a launch in the step that uses it. For internal work, show the tool's observable result.
 A GitHub-hosted screenshot beside a written step can help the reader find a control or recognize a result.
 Only test-only changes name specs. [Titles, body rules and refusals](references/lane-publication.md#titles-and-pull-request-bodies)
@@ -132,7 +132,7 @@ published head under observation. Keep that head fixed for the round. If the hea
 a new bundle, observe CI for the new head and start a fresh round. Re-prepare when base context
 changes.
 
-Read `manifest.json` and use `contracts/AGENTS.md` as the root policy. When a source it references
+Read `manifest.json` and use the root agent rules copy in `contracts/` as the root policy. When a source it references
 is absent from `contracts/`, resolve the link from the referring file's original repository path
 and read `git show <baseSha>:<repo-relative-path>` using the manifest's merge-base SHA. Follow any
 nested references at that same revision. Use the bundle's `diff.patch` and
@@ -237,7 +237,7 @@ environment. Fix them, start a repair lane or file them with evidence. Name the
 repair owner and verify how the blocked owner will learn that the fix landed.
 
 GitHub can count a later green `Gate`, but `deliver` refuses a head with any
-failed non-draft `health-gates.yml` attempt. Publish a genuine repair on a new head.
+failed non-draft attempt of the `Health gates` workflow. Publish a genuine repair on a new head.
 
 When a required check fails because of a filed defect, preserve the original evidence with the
 owning issue: the run URL and attempt, full head SHA, failed check and matrix shard, relevant failure
