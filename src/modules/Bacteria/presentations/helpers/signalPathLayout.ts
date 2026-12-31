@@ -59,6 +59,12 @@ export const stationX = (routing: BacteriaRoutingMode, width: number, column: nu
     return first + ((width - margin - first) / (STATION_COUNT - 1)) * column;
 };
 
+/** The least width at which the nine tiles of a lane stand side by side without touching. */
+export const narrowBelow = (routing: BacteriaRoutingMode): number => {
+    const { first, margin } = STATIONS[routing];
+    return first + margin + (STATION_COUNT - 1) * (TILE_WIDTH + 1);
+};
+
 export type LaneState = 'live' | 'muted' | 'off' | 'unused';
 
 type Routed = { bands: readonly BacteriaBand[]; routing: BacteriaRoutingMode; bypassed: boolean };
@@ -107,6 +113,18 @@ export const laneWords = (state: LaneState, level: number | undefined): string =
         return SILENT_WORDS[state];
     }
     return level === undefined ? '' : decibels(level);
+};
+
+/** What Mid/side does that no lane shows by itself. */
+export const midSideNotes = (routing: BacteriaRoutingMode, bands: readonly BacteriaBand[]): string[] => {
+    if (routing !== 'mid-side') {
+        return [];
+    }
+    const notes = bands.length === 1 ? ['Side passes direct'] : [];
+    if (bands.some((band) => band.solo)) {
+        notes.push('Solo ignored in M/S');
+    }
+    return notes;
 };
 
 export const laneName = (routing: BacteriaRoutingMode, index: number): string => {

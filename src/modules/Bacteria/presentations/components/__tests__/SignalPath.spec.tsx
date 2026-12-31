@@ -126,6 +126,92 @@ describe('SignalPath', () => {
         expect(screen.getByRole('button', { name: 'Band 4' })).toHaveAccessibleDescription('Off');
     });
 
+    it('says a disabled band is off', () => {
+        const bands = sixBands();
+        bands[0] = band({ enabled: false });
+        render(<SignalPath {...props({ bands, routing: 'serial' })} />);
+
+        expect(screen.getByRole('button', { name: 'Band 1' })).toHaveAccessibleDescription('Off');
+    });
+
+    it('takes no notice of a solo on a band that is not shown', () => {
+        const bands = sixBands();
+        bands[5] = band({ solo: true });
+        render(<SignalPath {...props({ bands })} />);
+
+        expect(screen.getByRole('button', { name: 'Band 1' })).toHaveAccessibleDescription('−26.0 dB');
+    });
+
+    it('says that solo is ignored in mid/side and plays both lanes', () => {
+        const bands = sixBands();
+        bands[0] = band({ solo: true });
+        render(<SignalPath {...props({ bands, routing: 'mid-side' })} />);
+
+        expect(screen.getByText('Solo ignored in M/S')).toBeVisible();
+        expect(screen.getByRole('button', { name: 'Band 2, side' })).toHaveAccessibleDescription('−39.3 dB');
+        expect(screen.queryByText('Side passes direct')).not.toBeInTheDocument();
+    });
+
+    it('says the side passes direct when mid/side has one band', () => {
+        render(<SignalPath {...props({ bandCount: 1, chosenBand: 0, routing: 'mid-side' })} />);
+
+        expect(screen.getByText('Side passes direct')).toBeVisible();
+    });
+
+    it('stands a band’s stations in the order the engine runs them', () => {
+        render(<SignalPath {...props({ bandCount: 1, chosenBand: 0 })} />);
+
+        const cells = screen.getAllByRole('gridcell');
+        const names = cells.map((cell) => cell.querySelector('button')?.getAttribute('aria-label'));
+
+        expect(names).toEqual(
+            ['Drive', 'Filter', 'Chorus', 'Phaser', 'Granular', 'Spectral', 'Shift', 'Lo-Fi', 'Body'].map(
+                (label) => `Band 1 ${label}, off`
+            )
+        );
+    });
+
+    it.each([
+        { routing: 'serial' as const, least: 658 },
+        { routing: 'mid-side' as const, least: 658 },
+        { routing: 'parallel' as const, least: 802 },
+    ])('shows every lane in $routing from $least px and only the chosen one below', ({ routing, least }) => {
+        const { rerender } = render(<SignalPath {...props({ routing, width: least })} />);
+        expect(screen.getAllByRole('row')).toHaveLength(4);
+
+        rerender(<SignalPath {...props({ routing, width: least - 1 })} />);
+
+        expect(screen.getAllByRole('row')).toHaveLength(1);
+        expect(screen.getByRole('button', { name: /^Band 2(, side)?$/ })).toBeInTheDocument();
+        expect(screen.getAllByRole('gridcell')).toHaveLength(9);
+    });
+
+    it('keeps the crossover above the chosen lane in a narrow window, in parallel only', () => {
+        const { rerender } = render(<SignalPath {...props({ width: 320 })} />);
+        expect(screen.getAllByRole('slider')).toHaveLength(3);
+
+        rerender(<SignalPath {...props({ width: 320, routing: 'serial' })} />);
+
+        expect(screen.queryByRole('slider')).not.toBeInTheDocument();
+    });
+
+    it('walks and chooses the narrow lane by keyboard and click, with one tab stop', () => {
+        const onChooseStation = vi.fn();
+        render(<SignalPath {...props({ width: 320, onChooseStation })} />);
+        expect(tabStops()).toHaveLength(1);
+        station('Band 2 Filter, off').focus();
+
+        press('ArrowRight');
+        expect(station('Band 2 Chorus, off')).toHaveFocus();
+        press('Home');
+        expect(station('Band 2')).toHaveFocus();
+        press('End');
+        fireEvent.click(station('Band 2 Body, off'));
+
+        expect(tabStops()).toHaveLength(1);
+        expect(onChooseStation).toHaveBeenCalledExactlyOnceWith(1, 'convolution');
+    });
+
     it('draws a louder band with a thicker strand, from 1.5px up to 12px', () => {
         const { container } = render(<SignalPath {...props({ levels: [6, -27, -80, -100, 0, 0] })} />);
 

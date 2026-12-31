@@ -33,7 +33,16 @@ type NameProps = {
 };
 
 /** The whole lane behind the stations: its name above the strand, its words below. */
-const SignalPathName = ({ name, words, chosen, left, width, height, thickness, handlers }: NameProps): ReactElement => {
+export const SignalPathName = ({
+    name,
+    words,
+    chosen,
+    left,
+    width,
+    height,
+    thickness,
+    handlers,
+}: NameProps): ReactElement => {
     const wordsId = useId();
 
     return (

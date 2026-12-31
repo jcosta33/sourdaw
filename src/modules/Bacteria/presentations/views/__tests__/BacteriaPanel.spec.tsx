@@ -21,13 +21,12 @@ describe('BacteriaPanel', () => {
         expect(screen.getByText('Band energy')).toBeInTheDocument();
     });
 
-    it('stands the band strips and the crossover map in Signal once each', () => {
+    it('stands the signal path and the band strips in Signal once each', () => {
         render(<BacteriaPanel deviceId="dev-1" />);
 
+        expect(screen.getAllByRole('grid', { name: 'Signal path' })).toHaveLength(1);
         expect(screen.getAllByRole('grid', { name: 'Bands' })).toHaveLength(1);
-        expect(screen.getByText('Crossover tray')).toBeInTheDocument();
         expect(screen.getByText('Band cards')).toBeInTheDocument();
-        expect(screen.getByText('Signal petri')).toBeInTheDocument();
     });
 
     it.each([1, 2, 3, 4, 5] as const)('opens on Signal and keeps the tabs local for legacy level %s', (uiLevel) => {
@@ -131,7 +130,8 @@ describe('BacteriaPanel', () => {
         });
         render(<BacteriaPanel deviceId="dev-1" />);
 
-        fireEvent.click(screen.getByRole('button', { name: 'Band 6' }));
+        // The chips are toggles; the signal path's lane of the same name is not.
+        fireEvent.click(screen.getByRole('button', { name: 'Band 6', pressed: false }));
         fireEvent.click(screen.getByRole('button', { name: 'Body' }));
         expect(screen.getByRole('group', { name: 'Body' })).toBeInTheDocument();
         expect(
@@ -142,7 +142,7 @@ describe('BacteriaPanel', () => {
         expect(screen.getByRole('slider', { name: 'Speed' })).toBeInTheDocument();
 
         fireEvent.click(tab('Signal'));
-        expect(screen.getByRole('button', { name: 'Band 6' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByRole('button', { name: 'Band 6', pressed: true })).toBeInTheDocument();
         expect(
             within(screen.getByRole('grid', { name: 'Bands' })).getByRole('row', { name: 'Band 6' })
         ).toHaveAttribute('aria-selected', 'true');

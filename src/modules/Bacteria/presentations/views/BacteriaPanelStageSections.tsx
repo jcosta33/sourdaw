@@ -3,84 +3,34 @@ import { type ReactElement } from 'react';
 import { DawPluginLed } from '#/components/daw/DawPluginLed';
 import { Row, Stack } from '#/components/layout';
 
-import { CrossoverDisplay } from '../components/CrossoverDisplay';
-import { FitRendererWidth } from '../components/FitRendererWidth';
 import { ModulationDock } from '../components/ModulationDock';
-import { NodeGraphEditor } from '../components/NodeGraphEditor';
-import { SpectrumAnalyzer } from '../components/SpectrumAnalyzer';
 import { type BacteriaPanelModel } from '../hooks/useBacteriaPanel';
 
 import { BandStrips, BChip, K, ROUTING_MODES, SectionHeader } from './BacteriaPanelParts';
 
 type StageSectionProps = { panel: BacteriaPanelModel };
 
-const SplitTray = ({ panel }: StageSectionProps): ReactElement => {
+export const SplitBandCards = ({ panel }: StageSectionProps): ReactElement => {
     const { state } = panel;
     return (
-        <Stack gap={3} className="bacteria-window p-3">
-            <SectionHeader
-                eyebrow="Band broth"
-                title="Crossover tray"
-                description="Split the signal, retune the boundaries, and keep the lanes readable."
-                detail={`${state.patch.bandCount} bands`}
-            />
-            <FitRendererWidth maxWidth={560}>
-                {(width) => (
-                    <SpectrumAnalyzer
-                        width={width}
-                        height={94}
-                        crossoverFreqs={[
-                            state.patch.crossoverFreq1,
-                            state.patch.crossoverFreq2,
-                            state.patch.crossoverFreq3,
-                            state.patch.crossoverFreq4,
-                            state.patch.crossoverFreq5,
-                        ]}
-                        bandCount={state.patch.bandCount}
-                        showHeatmap
-                    />
-                )}
-            </FitRendererWidth>
-            <CrossoverDisplay
-                bandCount={state.patch.bandCount}
-                crossoverFreqs={[
-                    state.patch.crossoverFreq1,
-                    state.patch.crossoverFreq2,
-                    state.patch.crossoverFreq3,
-                    state.patch.crossoverFreq4,
-                    state.patch.crossoverFreq5,
-                ]}
-                crossoverMode={state.patch.crossoverMode}
-                activeBand={state.activeBand}
-                onBandSelect={panel.setActiveBand}
-                onCrossoverChange={panel.setCrossoverFreq}
-            />
+        <Stack gap={2} className="gap-2.5 p-2.5">
+            <Stack grow gap={3} className="bacteria-window min-h-0 p-3">
+                <Row justify="between" gap={2}>
+                    <Stack gap={1}>
+                        <div className="text-micro uppercase tracking-[0.24em] text-muted-foreground">Band cards</div>
+                        <div className="text-[12px] font-medium text-foreground">The organism split open</div>
+                    </Stack>
+                    <DawPluginLed tone="mint">{state.patch.crossoverMode}</DawPluginLed>
+                </Row>
+                <BandStrips
+                    state={state}
+                    onSelectBand={panel.setActiveBand}
+                    onParamChange={panel.setBandParamFromStrip}
+                />
+            </Stack>
         </Stack>
     );
 };
-
-const SplitBandCards = ({ panel }: StageSectionProps): ReactElement => {
-    const { state } = panel;
-    return (
-        <Stack grow gap={3} className="bacteria-window min-h-0 p-3">
-            <Row justify="between" gap={2}>
-                <Stack gap={1}>
-                    <div className="text-micro uppercase tracking-[0.24em] text-muted-foreground">Band cards</div>
-                    <div className="text-[12px] font-medium text-foreground">The organism split open</div>
-                </Stack>
-                <DawPluginLed tone="mint">{state.patch.crossoverMode}</DawPluginLed>
-            </Row>
-            <BandStrips state={state} onSelectBand={panel.setActiveBand} onParamChange={panel.setBandParamFromStrip} />
-        </Stack>
-    );
-};
-
-export const SplitHero = ({ panel }: StageSectionProps): ReactElement => (
-    <Stack gap={2} className="gap-2.5 p-2.5">
-        <SplitTray panel={panel} />
-        <SplitBandCards panel={panel} />
-    </Stack>
-);
 
 export const SplitCrossoverControls = ({ panel }: StageSectionProps): ReactElement => {
     const { state } = panel;
@@ -151,42 +101,6 @@ export const ModulationDockSection = ({ panel }: StageSectionProps): ReactElemen
         />
     </Stack>
 );
-
-export const RouteHero = ({ panel }: StageSectionProps): ReactElement => {
-    const { state } = panel;
-    return (
-        <Stack gap={2} className="gap-2.5 p-2.5">
-            <Stack gap={3} className="bacteria-window p-3">
-                <SectionHeader
-                    eyebrow="Dish map"
-                    title="Signal petri"
-                    description="The signal path for the selected global routing mode."
-                    detail={state.patch.globalRouting.replace('-', ' ')}
-                />
-                <Stack grow align="center" justify="center">
-                    <FitRendererWidth maxWidth={620}>
-                        {(width) => (
-                            <NodeGraphEditor
-                                width={width}
-                                height={248}
-                                bandCount={state.patch.bandCount}
-                                bands={state.patch.bands}
-                                globalRouting={state.patch.globalRouting}
-                                crossoverFreqs={[
-                                    state.patch.crossoverFreq1,
-                                    state.patch.crossoverFreq2,
-                                    state.patch.crossoverFreq3,
-                                    state.patch.crossoverFreq4,
-                                    state.patch.crossoverFreq5,
-                                ]}
-                            />
-                        )}
-                    </FitRendererWidth>
-                </Stack>
-            </Stack>
-        </Stack>
-    );
-};
 
 export const RouteDeck = ({ panel }: StageSectionProps): ReactElement => {
     const { state } = panel;

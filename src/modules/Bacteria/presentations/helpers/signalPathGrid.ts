@@ -1,7 +1,20 @@
+import { type BacteriaBand } from '../../models/BacteriaPatch';
+
+import { type LaneState, SIGNAL_MODULES } from './signalPathLayout';
+
 /** A cell of the grid: the band's name in column -1, the rest are stations. */
 export type GridCell = { band: number; column: number };
 
 export const NAME_COLUMN = -1;
+
+/** The columns of each band's row: its name, then every station it has. */
+export const gridRows = (bands: readonly BacteriaBand[], states: readonly LaneState[]): number[][] =>
+    bands.map((band, index) => {
+        const stations = SIGNAL_MODULES.flatMap((station, column) =>
+            states[index] !== 'unused' || band[station.flag] ? [column] : []
+        );
+        return [NAME_COLUMN, ...stations];
+    });
 
 type Move = (rows: readonly (readonly number[])[], from: GridCell) => GridCell;
 

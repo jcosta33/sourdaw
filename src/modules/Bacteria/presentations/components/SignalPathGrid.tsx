@@ -1,7 +1,7 @@
 import { type ReactElement } from 'react';
 
 import { type BacteriaBand, type BacteriaRoutingMode } from '../../models/BacteriaPatch';
-import { NAME_COLUMN } from '../helpers/signalPathGrid';
+import { gridRows } from '../helpers/signalPathGrid';
 import {
     laneName,
     laneOf,
@@ -13,16 +13,6 @@ import {
 import { useSignalPathGrid } from '../hooks/useSignalPathGrid';
 
 import { SignalPathLane } from './SignalPathLane';
-
-/** The columns of each band's row: its name, then every station it has. */
-function gridRows(bands: readonly BacteriaBand[], states: readonly LaneState[]): number[][] {
-    return bands.map((band, index) => {
-        const stations = SIGNAL_MODULES.flatMap((station, column) =>
-            states[index] !== 'unused' || band[station.flag] ? [column] : []
-        );
-        return [NAME_COLUMN, ...stations];
-    });
-}
 
 export type SignalPathGridProps = {
     width: number;
