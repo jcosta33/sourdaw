@@ -1,8 +1,9 @@
-import { type ComponentProps, type ReactElement, useId, useRef, useState } from 'react';
+import { type ComponentProps, type ReactElement, useId, useState } from 'react';
 
 import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
 import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { DawSearchInput } from '#/components/daw/DawSearchInput';
+import { useFocusScrollHold } from '#/components/daw/useFocusScrollHold';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover';
@@ -75,28 +76,6 @@ function escapeKeepsList(event: KeyboardEvent): boolean {
     const clearsSearch = event.target instanceof HTMLInputElement && event.target.value !== '';
     return clearsSearch || event.repeat;
 }
-
-/**
- * Covers the scroll that brings a focused row into view, which would close its tooltip. The browser sends that
- * scroll event ahead of the next frame's callbacks, so a hold ends with that frame.
- */
-const useFocusScrollHold = (): { start: () => void; release: () => void; isHeld: () => boolean } => {
-    const frameRef = useRef(0);
-
-    const release = (): void => {
-        cancelAnimationFrame(frameRef.current);
-        frameRef.current = 0;
-    };
-    const start = (): void => {
-        release();
-        frameRef.current = requestAnimationFrame(() => {
-            frameRef.current = 0;
-        });
-    };
-    const isHeld = (): boolean => frameRef.current !== 0;
-
-    return { start, release, isHeld };
-};
 
 type PresetKeyProps = ComponentProps<'button'> & { presetName: string; current: boolean; descriptionId?: string };
 

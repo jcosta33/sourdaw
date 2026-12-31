@@ -5,6 +5,8 @@ import { launch_new_project, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 const SEND_POSITION = '63';
+// The send's typed field reads decibels, and this level sits at that slider position.
+const SEND_LEVEL_DB = '-22.2';
 
 async function openInspector(page: Page): Promise<Locator> {
     const toggle = page.getByRole('button', { name: 'Toggle inspector', exact: true });
@@ -49,7 +51,7 @@ test('manual send lane picker, point editing, and history preserve the assigned 
     await expect(send).toBeFocused();
     await expect(send).toHaveAttribute('aria-valuenow', '0');
     await send.dblclick();
-    await send.getByRole('textbox').fill(SEND_POSITION);
+    await send.getByRole('textbox').fill(SEND_LEVEL_DB);
     await send.getByRole('textbox').press('Enter');
     await expect(send.getByRole('textbox')).toHaveCount(0);
     await expect(send).toHaveAttribute('aria-valuenow', SEND_POSITION);
