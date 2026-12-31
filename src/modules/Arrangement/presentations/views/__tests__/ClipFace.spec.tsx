@@ -255,6 +255,44 @@ describe('ClipFace', () => {
         expect(parts(container).path).toBe('M0 6h45v6h-45z');
     });
 
+    it('keeps a held note whole when a shorter one of its pitch starts well inside it', () => {
+        setNotes([
+            { id: 'long', pitch: 60, startBeat: 0, duration: 2, velocity: 100 },
+            { id: 'short', pitch: 60, startBeat: 1, duration: 1 / 2, velocity: 100 },
+        ]);
+
+        const { container } = render(face());
+
+        expect(parts(container).path).toBe('M0 6h45v6h-45z');
+    });
+
+    it('keeps a held note whole when a shorter one of another pitch shares its pixel row', () => {
+        // Over the three octaves from C2 to C5 the rows are under a pixel, so B3 and C4 stand on one foot.
+        setNotes([
+            { id: 'low', pitch: 36, startBeat: 0, duration: 1, velocity: 100 },
+            { id: 'held', pitch: 59, startBeat: 0, duration: 4, velocity: 100 },
+            { id: 'short', pitch: 60, startBeat: 2, duration: 1, velocity: 100 },
+            { id: 'high', pitch: 72, startBeat: 0, duration: 1, velocity: 100 },
+        ]);
+
+        const { container } = render(face());
+
+        expect(parts(container).path).toBe('M0 11.5h22.5v0.5h-22.5zM0 4h90v0.5h-90zM0 0h22.5v0.5h-22.5z');
+    });
+
+    it('draws a loud drum hit in the place of a softer one that crowds it', () => {
+        showClip({}, '#3355aa', false, [TOASTER]);
+        // A flam: the accent starts 1 px after the soft hit.
+        setNotes([
+            { id: 'soft', pitch: 36, startBeat: 0, duration: 1 / 16, velocity: 64 },
+            { id: 'loud', pitch: 36, startBeat: 1 / 20, duration: 1 / 16, velocity: 127 },
+        ]);
+
+        const { container } = render(face());
+
+        expect(parts(container).path).toBe('M0 0h2.5v12h-2.5z');
+    });
+
     it('thins drum hits of different velocity against one another', () => {
         showClip({}, '#3355aa', false, [TOASTER]);
         // Loud and soft in turn, about 1.4 px apart.

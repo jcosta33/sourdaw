@@ -57,17 +57,35 @@ function renderClip({ clip, notes, drumNotes, warp }: ClipPreviewSource): ClipRe
     return { ...clip, midiNotes: projectMidiNotes(notes), drumNotes, warp };
 }
 
-/** A stroke as it can be drawn after the kept one: moved clear of it if crowded, null if too little is left. */
+/**
+ * A louder drum hit that a softer kept one crowds, drawn from the kept one's start so that both take one
+ * place and the accent still shows; null if the stroke is not one.
+ */
+function accentOverKept(stroke: Stroke, kept: Stroke): Stroke | null {
+    const end = stroke.x + stroke.width;
+    const crowded = stroke.x < kept.x + MIN_STROKE_START_SPACING;
+    if (!crowded || stroke.height <= kept.height || end < kept.x + kept.width) {
+        return null;
+    }
+    return { ...stroke, x: kept.x, width: end - kept.x };
+}
+
+/** A stroke as it can be drawn after the kept one: moved clear of it if crowded, null if nothing is to be drawn. */
 function clearOfKept(stroke: Stroke, kept: Stroke): Stroke | null {
+    const end = stroke.x + stroke.width;
+    const keptEnd = kept.x + kept.width;
+    // One that ends inside the kept stroke is already pictured, and drawing it apart would cut a held note short.
+    if (end < keptEnd) {
+        return null;
+    }
+
     const earliest = kept.x + MIN_STROKE_START_SPACING;
     if (stroke.x >= earliest) {
         return stroke;
     }
 
-    const end = stroke.x + stroke.width;
     const width = end - earliest;
-    // One that ends inside the kept stroke is already pictured, and moving it would cut a held note short.
-    if (end <= kept.x + kept.width || width < MIN_MOVED_STROKE_WIDTH) {
+    if (end === keptEnd || width < MIN_MOVED_STROKE_WIDTH) {
         return null;
     }
     return { ...stroke, x: earliest, width };
@@ -79,6 +97,12 @@ function separateStrokes(row: readonly Stroke[]): Stroke[] {
         const previous = kept.at(-1);
         if (!previous) {
             kept.push(stroke);
+            continue;
+        }
+
+        const accent = accentOverKept(stroke, previous);
+        if (accent) {
+            kept[kept.length - 1] = accent;
             continue;
         }
 

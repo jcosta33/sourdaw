@@ -241,6 +241,22 @@ describe('SessionView', () => {
         expect(launchedSlots()).toEqual({});
     });
 
+    it('shows Stop all as unavailable while there are no session tracks', () => {
+        showTracks([]);
+
+        render(<SessionView />);
+
+        expect(screen.getByRole('button', { name: 'Stop all clips' })).toBeDisabled();
+    });
+
+    it('offers Stop all once there is a session track', () => {
+        showTracks([audio]);
+
+        render(<SessionView />);
+
+        expect(screen.getByRole('button', { name: 'Stop all clips' })).toBeEnabled();
+    });
+
     it('dims the head of a track while it has no clip launched', () => {
         sessionLaunchStore.set({ activeSlots: { 'track-1': 1, 'track-2': 3 } });
 

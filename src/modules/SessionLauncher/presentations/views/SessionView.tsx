@@ -117,6 +117,7 @@ export const SessionView = (): ReactElement => {
                     type="button"
                     className="absolute top-px left-0 z-30 w-[74px] gap-[7px] px-0"
                     aria-label="Stop all clips"
+                    disabled={tracks.length === 0}
                     onClick={stopAllSessionSlots}
                 >
                     <span
