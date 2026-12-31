@@ -120,7 +120,8 @@ const LEAST_DRAWN_WIDTH = 5;
 
 /** Whether any of a note, where it stands, where it was sung, its curves or its target, is on the display. */
 function isNoteInView({ view, scale }: KneadNotePaint, blob: NoteBlob): boolean {
-    const startX = kneadSecondsToX(view, blob.startTime);
+    // A note is drawn from the window's start, so its least width counts from there.
+    const startX = kneadSecondsToX(view, Math.max(blob.startTime, view.window.startSeconds));
     const endX = Math.max(kneadSecondsToX(view, blob.endTime), startX + LEAST_DRAWN_WIDTH);
     if (endX < 0 || startX > view.width) {
         return false;

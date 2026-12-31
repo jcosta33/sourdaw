@@ -8,7 +8,7 @@ import { resolveSnapStepsPerBeat } from '../../../renderers/pianoRoll/gridRender
 
 import { kneadSecondsToX, type KneadView } from './kneadEditorModel';
 
-/** A beat read this far before an end still belongs to the stretch that ends there. */
+/** A beat read this far inside an end of a stretch is still on the stretch's own side of it. */
 const END_EPSILON_BEATS = 1e-6;
 
 /** Where the clip's beats are heard in its source, for the first pass of a loop. */
@@ -94,7 +94,8 @@ function resolveStretches(axis: KneadBeatAxis): BeatStretch[] {
 type StretchRead = { lowRead: number; highRead: number; fromX: number; endX: number; isHeard: boolean };
 
 function readStretch(axis: KneadBeatAxis, view: KneadView, { lowBeat, highBeat }: BeatStretch): StretchRead | null {
-    const lowRead = Math.min(lowBeat, axis.toBeat - END_EPSILON_BEATS);
+    // A restart may lie a rounding error after the stretch's first beat, too close to split off.
+    const lowRead = Math.min(lowBeat + END_EPSILON_BEATS, axis.toBeat - END_EPSILON_BEATS);
     const highRead = Math.max(lowRead, highBeat - END_EPSILON_BEATS);
     const startSeconds = axis.sourceSecondsAt(lowRead);
     const endSeconds = axis.sourceSecondsAt(highRead);
@@ -117,7 +118,7 @@ function snapXs(axis: KneadBeatAxis, view: KneadView, stretch: BeatStretch, beat
         if (snapBeat < stretch.lowBeat || snapBeat >= stretch.highBeat) {
             continue;
         }
-        const seconds = axis.heardSourceSecondsAt(snapBeat);
+        const seconds = axis.heardSourceSecondsAt(snapBeat + END_EPSILON_BEATS);
         if (seconds !== null) {
             xs.push(kneadSecondsToX(view, seconds));
         }

@@ -145,6 +145,34 @@ describe('resolveKneadBeatCells', () => {
         ]);
     });
 
+    it('reads a beat from the new side of a restart a rounding error after it', () => {
+        const startBeat = 14 / 3;
+        const clip = audioClip({
+            startBeat,
+            endBeat: startBeat + 8,
+            loopEnabled: true,
+            loopLength: 4,
+            loopOriginBeat: 3,
+            stretchMode: 'repitch',
+            stretchRatio: 2,
+            audioOffsetSeconds: 0.8333333333333335,
+            audioLoopStartSeconds: 0,
+            audioLoopPassEntrySeconds: 0.8333333333333335,
+            audioLoopPassOriginBeat: startBeat,
+        });
+
+        const cells = cellsOf({ clip, view: viewFrom(0.8333333333333335) });
+
+        expect(extentOf(cells.find((cell) => cell.beat === 7))).toEqual([7, -250, 50]);
+    });
+
+    it('reads a snap line from the new side of a restart just after it', () => {
+        const cells = cellsOf({ clip: startTrimmedLoop(0.25 + 1e-9), view: viewFrom(0) });
+        const snapXs = cells.filter((cell) => cell.beat === 4).flatMap((cell) => cell.snapXs);
+
+        expect(snapXs.map((x) => Math.round(x * 10) / 10)).toEqual([0, 37.5, 75]);
+    });
+
     it('keeps the beat in which the recording ends, at its true width', () => {
         const cells = cellsOf({ clip: audioClip({ endBeat: 8 }), sourceDurationSeconds: 3.8, view: viewFrom(0) });
 

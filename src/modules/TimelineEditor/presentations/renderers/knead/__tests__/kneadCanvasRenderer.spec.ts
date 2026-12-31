@@ -69,6 +69,8 @@ const paint = (blobs: NoteBlob[], scrollLeft = 0) => {
         strokes.push(String(ctx.strokeStyle));
     });
 
+    // The canvas stub is one object, so its spies still hold the calls of an earlier paint.
+    vi.clearAllMocks();
     drawKneadCanvas(canvas, ctx, makeScene(blobs, scrollLeft));
 
     return {
@@ -78,6 +80,7 @@ const paint = (blobs: NoteBlob[], scrollLeft = 0) => {
         rects,
         strokes,
         texts: () => texts.mock.calls.map(([text]) => text),
+        textSpots: () => texts.mock.calls.map(([text, x]) => [text, x]),
         dashedCalls: () => dashes.mock.calls.filter(([dash]) => Array.from(dash).length > 0).length,
     };
 };
@@ -145,12 +148,18 @@ describe('drawKneadCanvas', () => {
 
     it('paints neither a note nor its bar outside the view', () => {
         const beside = paint([pitched(6033, { startTime: 5, endTime: 6 })]);
-        const above = paint([pitched(9600)]);
-
         expect(beside.boxes).not.toHaveBeenCalled();
         expect(beside.texts()).toEqual([]);
         expect(beside.rects.filter((rect) => rect.box[0] === 1500.5)).toEqual([]);
-        expect(above.boxes).not.toHaveBeenCalled();
+
+        expect(paint([pitched(9600)]).boxes).not.toHaveBeenCalled();
+    });
+
+    it('paints a note that only its least width keeps in view, counted from the window', () => {
+        // Scrolled 2 px on: the note ends 1.4 px left of the view and is drawn 4 px wide from the window's start.
+        const { boxes } = paint([pitched(6000, { startTime: -1, endTime: 0.002 })], 2);
+
+        expect(boxes).toHaveBeenCalled();
     });
 
     it('leaves out the same numbers wherever the view is scrolled', () => {
@@ -162,6 +171,12 @@ describe('drawKneadCanvas', () => {
         expect(paint(near).texts()).toEqual(['+33']);
         // The first number is now off the left edge; it still keeps the second one out.
         expect(paint(near, 303).texts()).toEqual([]);
+
+        // Wide enough to show at this scroll, the first number is still the one of the two that is painted.
+        vi.restoreAllMocks();
+        const ctx = document.createElement('canvas').getContext('2d')!;
+        vi.spyOn(ctx, 'measureText').mockReturnValue({ ...ctx.measureText(''), width: 20 });
+        expect(paint(near, 305).textSpots()).toEqual([['+33', -2.5]]);
     });
 
     it('marks the target pitch of a note that is far off', () => {

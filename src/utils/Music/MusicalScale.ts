@@ -115,8 +115,8 @@ export function quantizeCentsToScale(cents: number, root: number, scaleName: str
 
 /** The semitone of the scale nearest to a pitch, in cents; the lower one when two are as near. */
 export function nearestScaleSemitoneCents(cents: number, root: number, scaleName: string): number {
-    // A root between two semitones has no scale to walk to.
-    if (!Number.isFinite(cents) || !Number.isInteger(root)) {
+    // The walk below ends only from a semitone that can be counted from, against a root on a semitone.
+    if (!Number.isSafeInteger(Math.floor(cents / 100)) || !Number.isInteger(root)) {
         return cents;
     }
     const pattern = getScalePattern(scaleName) ?? CHROMATIC_PATTERN;

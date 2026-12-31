@@ -37,6 +37,10 @@ describe('nearestScaleSemitoneCents', () => {
     it('returns the pitch as it is for a root between two semitones', () => {
         expect(nearestScaleSemitoneCents(6033, 0.5, 'major')).toBe(6033);
     });
+
+    it('returns a pitch too large to count semitones from as it is', () => {
+        expect(nearestScaleSemitoneCents(100 * 2 ** 61, 0, 'major')).toBe(100 * 2 ** 61);
+    });
 });
 
 describe('scale labels', () => {
