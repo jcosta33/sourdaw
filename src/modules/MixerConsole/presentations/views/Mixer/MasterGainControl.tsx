@@ -13,13 +13,13 @@ import { DawMenuButton } from '#/components/daw/DawMenuParts';
 import { Fader } from '#/components/daw/Fader';
 import { captureProjectTransitionAuthority } from '#/modules/Project/useCases';
 import { defaultTransportState } from '#/modules/Transport/useCases';
-import { FADER_MAX_GAIN, formatGainDb, TRACK_FADER_LAW } from '#/utils/audioLevelLaw';
+import { FADER_MAX_GAIN, formatGainDb } from '#/utils/audioLevelLaw';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 import { promptUser } from '#/utils/Notification/promptUser';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 import { withMinusSign } from '#/utils/withMinusSign';
 
-import { isUnchangedEntry, parseMasterGainEntry } from './parseMasterGainEntry';
+import { GAIN_ENTRY_RANGE, isUnchangedEntry, parseMasterGainEntry } from './parseMasterGainEntry';
 
 type MasterGainControlProps = {
     value: number;
@@ -214,7 +214,7 @@ function useMasterGainActions(
         closeMenu();
         const input = await promptUser({
             title: 'Enter Master Gain',
-            message: `Enter master gain from ${withMinusSign(TRACK_FADER_LAW.floorDb)} to +${TRACK_FADER_LAW.ceilingDb} dB; −∞ for silence.`,
+            message: `Enter master gain ${GAIN_ENTRY_RANGE}; −∞ for silence.`,
             initialValue,
             confirmLabel: 'Set Gain',
         });
@@ -227,10 +227,7 @@ function useMasterGainActions(
         }
         const gain = parseMasterGainEntry(input);
         if (gain === null) {
-            notifyUser(
-                `Enter a valid master gain from ${withMinusSign(TRACK_FADER_LAW.floorDb)} to +${TRACK_FADER_LAW.ceilingDb} dB, or −∞ for silence.`,
-                'error'
-            );
+            notifyUser(`Enter a valid master gain ${GAIN_ENTRY_RANGE}, or −∞ for silence.`, 'error');
             return;
         }
         onEnterValue(gain);

@@ -47,7 +47,10 @@ const ColumnReading = ({ trackId, silent }: { trackId: string | null; silent?: S
         return (
             <span
                 id={silent.id}
-                className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rotate-180 text-[11px] leading-[14px] whitespace-nowrap text-text-secondary [writing-mode:vertical-rl]"
+                className={cn(
+                    'absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rotate-180 [writing-mode:vertical-rl]',
+                    'text-[11px] leading-[14px] whitespace-nowrap text-text-secondary'
+                )}
             >
                 {silent.word}
             </span>
@@ -73,13 +76,7 @@ type PeakMeterColumnProps = {
 };
 
 /** The meter or its word, with the clip mark over either. */
-const PeakMeterColumn = ({
-    trackId,
-    channelName,
-    silent,
-    clipDb,
-    onClearClip,
-}: PeakMeterColumnProps): ReactElement => {
+const PeakMeterColumn = ({ trackId, channelName, silent, clipDb, onClearClip }: PeakMeterColumnProps): ReactElement => {
     const isMaster = trackId === null;
 
     return (
@@ -209,9 +206,7 @@ export const MixerLevelReadout = ({
                 </span>
             </Row>
             {keyRow}
-            <StripValueLine marks={marks} besideKey={besideKey} size={valueSize}>
-                {shown}
-            </StripValueLine>
+            <StripValueLine marks={marks} besideKey={besideKey} size={valueSize}>{shown}</StripValueLine>
         </>
     );
 };

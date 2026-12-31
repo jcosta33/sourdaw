@@ -102,7 +102,7 @@ async function observePlayback(page: Page, endBeat: number) {
                         return;
                     }
                     // The readout writes a true minus sign, which `Number` does not read.
-                    const heldTitle = (hold.getAttribute('title') ?? '').replace('−', '-');
+                    const heldTitle = (hold.getAttribute('title') ?? '').replaceAll('−', '-');
                     samples.push({
                         beat,
                         playing: play.getAttribute('aria-label') === 'Pause',
@@ -145,7 +145,7 @@ function assertLiveReadings(
     expect(
         inside.some((sample) => {
             const match = /^([+−-]?\d+(?:\.\d+)?)\s*dB$/.exec(sample.out);
-            return match !== null && Number(match[1].replace('−', '-')) > -50;
+            return match !== null && Number(match[1].replaceAll('−', '-')) > -50;
         })
     ).toBe(true);
 }

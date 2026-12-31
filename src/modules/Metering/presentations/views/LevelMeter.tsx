@@ -161,10 +161,8 @@ function useMeterFrame(source: LevelMeterProps, schedulerId: string, refs: Meter
             const trueDb = linearToDb(rawPeak);
             const peak = Math.min(rawPeak, FULL_SCALE_LINEAR);
             const peakDb = linearToDb(peak);
-            announceMeterValue(
-                trueDb === Number.POSITIVE_INFINITY ? '+∞ dB' : withMinusSign(`${trueDb.toFixed(1)} dB`),
-                peakDb
-            );
+            const measured = withMinusSign(`${trueDb.toFixed(1)} dB`);
+            announceMeterValue(trueDb === Number.POSITIVE_INFINITY ? '+∞ dB' : measured, peakDb);
             paintBar(`${((1 - toScaleShare(peakDb)) * 100).toFixed(1)}%`);
 
             vuSample[0] = peak;

@@ -10,7 +10,7 @@ import {
 
 import { trackStore } from '#/modules/Arrangement/stores';
 import { captureProjectTransitionAuthority } from '#/modules/Project/useCases';
-import { FADER_MAX_GAIN, formatGainDb, TRACK_FADER_LAW } from '#/utils/audioLevelLaw';
+import { FADER_MAX_GAIN, formatGainDb } from '#/utils/audioLevelLaw';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 import { promptUser } from '#/utils/Notification/promptUser';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
@@ -18,7 +18,7 @@ import { withMinusSign } from '#/utils/withMinusSign';
 
 import { type Track } from '../../../../models/TrackViewTypes';
 import { type ChannelStripActions } from '../../../hooks/useChannelStripActions';
-import { isUnchangedEntry, parseMasterGainEntry } from '../parseMasterGainEntry';
+import { GAIN_ENTRY_RANGE, isUnchangedEntry, parseMasterGainEntry } from '../parseMasterGainEntry';
 
 import { focusFirstMenuItem, isContextMenuKey } from './menuKeyboard';
 
@@ -79,7 +79,7 @@ const VALUE_MENU_SPECS: Record<ValueMenuKind, ValueMenuSpec> = {
         isInRange: (value) => value >= 0 && value <= FADER_MAX_GAIN,
         prompt: {
             title: 'Enter Track Gain',
-            message: `Enter track gain from ${withMinusSign(TRACK_FADER_LAW.floorDb)} to +${TRACK_FADER_LAW.ceilingDb} dB; −∞ for silence.`,
+            message: `Enter track gain ${GAIN_ENTRY_RANGE}; −∞ for silence.`,
             confirmLabel: 'Set Gain',
         },
         entryErrorMessage: 'Enter a valid track gain in dB, or −∞ for silence.',

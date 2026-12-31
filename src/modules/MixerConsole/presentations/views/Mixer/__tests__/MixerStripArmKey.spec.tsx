@@ -48,8 +48,7 @@ const armKeys = (id: string): (string | null)[] =>
         .queryAllByRole('button', { name: /^(Arm|Disarm)$/ })
         .map((key) => key.getAttribute('aria-label'));
 
-const armKey = (id: string, name: 'Arm' | 'Disarm'): HTMLElement =>
-    within(strip(id)).getByRole('button', { name });
+const armKey = (id: string, name: 'Arm' | 'Disarm'): HTMLElement => within(strip(id)).getByRole('button', { name });
 
 const armAction = (trackId: string, armed: boolean) => ({ type: 'armTrack', payload: { trackId, armed } });
 
@@ -154,7 +153,7 @@ describe('the Arm key by strip width', () => {
         expect(strip('armed')).toHaveFocus();
     });
 
-    it('says the level in the tooltip of a narrow strip’s armed key, which can stand in the value’s place', async () => {
+    it('says the level in the tooltip of a narrow armed key, which can stand in the value’s place', async () => {
         showMixer('narrow');
 
         act(() => armKey('armed', 'Disarm').focus());

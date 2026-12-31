@@ -5,6 +5,7 @@ import { ScrollArea, ScrollBar } from '#/components/ui/scroll-area';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { timelineEditingStore } from '#/modules/Arrangement/stores';
 import { getTracksShownInViews } from '#/modules/Arrangement/useCases';
+import { cn } from '#/utils/Styles/cn';
 
 import { type Track } from '../../models/TrackViewTypes';
 import { useTracks } from '../hooks/useTracks';
@@ -58,7 +59,12 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
         <Stack shrink={false} style={style} role="region" aria-label="Mixer panel">
             {/* The viewport content fills the dock; the padding keeps a strip that takes the focus clear of Master,
                 which stays at the right edge. */}
-            <ScrollArea className="mixer-strips min-h-0 flex-1 [&_[data-slot=scroll-area-viewport]]:scroll-pr-24 [&_[data-slot=scroll-area-viewport]>div]:h-full">
+            <ScrollArea
+                className={cn(
+                    'mixer-strips min-h-0 flex-1',
+                    '[&_[data-slot=scroll-area-viewport]]:scroll-pr-24 [&_[data-slot=scroll-area-viewport]>div]:h-full'
+                )}
+            >
                 {/* Delete removes nothing on a strip. Only an insert row does, and it takes the key first. */}
                 <Row
                     role="grid"

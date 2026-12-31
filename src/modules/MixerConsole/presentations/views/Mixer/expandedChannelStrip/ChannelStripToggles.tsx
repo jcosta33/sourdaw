@@ -170,13 +170,10 @@ export const StripArmRow = ({ track, actions, setting, level }: StripArmRowProps
     }
     let key: ReactNode = null;
     if (showsArmKey(track)) {
-        key = <ArmKey track={track} actions={actions} leavesOnDisarm={!keepsUnarmedKey(track)} note={note} />;
+        const leavesOnDisarm = !keepsUnarmedKey(track);
+        key = <ArmKey track={track} actions={actions} leavesOnDisarm={leavesOnDisarm} note={note} />;
     }
-    return (
-        <ArmRow armed={track.armed} setting={setting}>
-            {key}
-        </ArmRow>
-    );
+    return <ArmRow armed={track.armed} setting={setting}>{key}</ArmRow>;
 };
 
 const isMonitoringOn = (track: Track): boolean => track.inputMonitoring === 'on';
@@ -261,12 +258,17 @@ type MuteSoloProps = ToggleProps & {
     width: ChannelStripWidth;
 };
 
-export const ChannelStripMuteSolo = ({ track, actions, width }: MuteSoloProps): ReactElement => (
-    <Row justify="center" gap={2} className="shrink-0">
-        <MuteToggle track={track} actions={actions} />
-        <SoloToggle track={track} actions={actions} />
-        {width === 'wide' && showsArmKey(track) ? (
-            <ArmKey track={track} actions={actions} leavesOnDisarm={!keepsUnarmedKey(track)} />
-        ) : null}
-    </Row>
-);
+export const ChannelStripMuteSolo = ({ track, actions, width }: MuteSoloProps): ReactElement => {
+    let armKey: ReactNode = null;
+    if (width === 'wide' && showsArmKey(track)) {
+        const leavesOnDisarm = !keepsUnarmedKey(track);
+        armKey = <ArmKey track={track} actions={actions} leavesOnDisarm={leavesOnDisarm} />;
+    }
+    return (
+        <Row justify="center" gap={2} className="shrink-0">
+            <MuteToggle track={track} actions={actions} />
+            <SoloToggle track={track} actions={actions} />
+            {armKey}
+        </Row>
+    );
+};

@@ -1,13 +1,17 @@
 import { resolveLevelArgument, TRACK_FADER_LAW } from '#/utils/audioLevelLaw';
+import { withMinusSign } from '#/utils/withMinusSign';
+
+/** The levels an entry dialog says it takes. */
+export const GAIN_ENTRY_RANGE = `from ${withMinusSign(TRACK_FADER_LAW.floorDb)} to +${TRACK_FADER_LAW.ceilingDb} dB`;
 
 /** Whether an entry gives back the text its dialog opened with, typed with either minus sign. */
 export const isUnchangedEntry = (input: string, initialValue: string): boolean =>
-    input.replace('−', '-') === initialValue.replace('−', '-');
+    input.replaceAll('−', '-') === initialValue.replaceAll('−', '-');
 
 /** Interprets one entered master-fader level as a linear gain. */
 export function parseMasterGainEntry(input: string): number | null {
     // A level copied from a readout carries a true minus sign.
-    const text = input.trim().replace('−', '-');
+    const text = input.trim().replaceAll('−', '-');
     if (/^-(?:inf|infinity|∞)(?:\s*dB)?$/iu.test(text)) {
         return 0;
     }

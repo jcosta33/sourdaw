@@ -41,6 +41,7 @@ function VcaFaderSection({
     narrow: boolean;
 }): ReactElement {
     const { controlRef, onControlContextMenu, onControlKeyDown, invalidate } = menu;
+    const level = withMinusSign(formatGainDb(actions.displayGain));
     return (
         <>
             <div
@@ -72,7 +73,7 @@ function VcaFaderSection({
             </div>
             {narrow ? <ArmRow /> : null}
             <StripValueLine marks={<HiddenChannelBadge hidden={track.hidden} trackId={track.id} />}>
-                {withMinusSign(formatGainDb(actions.displayGain))}
+                {level}
             </StripValueLine>
         </>
     );
