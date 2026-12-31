@@ -1,5 +1,5 @@
 import { trackStore } from '#/modules/Arrangement/stores';
-import { executeUserAppActionBatch } from '#/modules/Command/useCases';
+import { executeUserAppActionBatch, generateGroupId } from '#/modules/Command/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { hydrateBacteriaPatchFromProject } from '../hydrateBacteriaPatchFromProject';
@@ -66,7 +66,9 @@ async function commitAfter(
         committed = true;
     }
     try {
-        await executeUserAppActionBatch(actions, { groupLabel, onCommitted });
+        // A batch of one is given no group of its own, and history shows a label only for a group.
+        const { groupId } = generateGroupId(groupLabel);
+        await executeUserAppActionBatch(actions, { groupId, groupLabel, onCommitted });
     } catch (error) {
         notifyUser(error instanceof Error ? error.message : `${groupLabel} failed`, 'error');
     }

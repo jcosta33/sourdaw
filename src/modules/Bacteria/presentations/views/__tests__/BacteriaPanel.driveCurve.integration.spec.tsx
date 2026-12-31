@@ -95,10 +95,10 @@ function savedValues(id = DEVICE): Device['parameterValues'] {
     return structuredClone(saved.parameterValues);
 }
 
-/** Undo takes back a group's actions together; a drawing that writes one value has no group. */
+/** Undo takes back a group's actions together, and every drawing is one group. */
 function undoSteps(): number {
     const past = undoHistoryStore.value?.past ?? [];
-    return new Set(past.map((entry) => entry.groupId ?? entry.id)).size;
+    return new Set(past.map((entry) => entry.groupId)).size;
 }
 
 function watchAudioEngine(): void {
@@ -287,6 +287,33 @@ describe('Bacteria Drive curve in the project', () => {
         await act(undo);
         await waitFor(() => expect(shownPath()).toBe(undrawn));
         expect(savedValues()).toEqual({ bandCount: 1 });
+    });
+
+    it('labels a step that changes one number, and undoes and redoes it', async () => {
+        const drawnBefore = { bandCount: 1, ...RESET, band0_driveCurveDrawn: 1 };
+        seedDevices(drawnBefore);
+        render(<BacteriaPanel deviceId={DEVICE} />);
+        openSection('Shapes');
+        const before = shownPath();
+        const first = within(driveCurve()).getByRole('slider', { name: 'First handle' });
+
+        fireEvent.keyDown(first, { key: 'ArrowUp', shiftKey: true });
+        fireEvent.keyUp(first, { key: 'ArrowUp' });
+
+        await waitFor(() => expect(undoSteps()).toBe(1));
+        expect(undoHistoryStore.value?.past).toEqual([
+            expect.objectContaining({ groupId: expect.any(String), groupLabel: 'Draw drive curve' }),
+        ]);
+        expect(savedValues()).toEqual({ ...drawnBefore, band0_driveCurveY1: -0.8 });
+        const after = shownPath();
+
+        await act(undo);
+        await waitFor(() => expect(shownPath()).toBe(before));
+        expect(savedValues()).toEqual(drawnBefore);
+
+        await act(redo);
+        await waitFor(() => expect(shownPath()).toBe(after));
+        expect(savedValues()).toEqual({ ...drawnBefore, band0_driveCurveY1: -0.8 });
     });
 
     it('shows and draws each band its own curve', async () => {

@@ -79,9 +79,9 @@ async function draw(curve = CURVE): Promise<void> {
     });
 }
 
-/** A drawing that writes one value has no group, and is a step of its own. */
+/** Undo takes back a group's actions together, and every drawing is one group. */
 function undoSteps(): number {
-    return new Set(undoEntries().map((entry) => entry.groupId ?? entry.id)).size;
+    return new Set(undoEntries().map((entry) => entry.groupId)).size;
 }
 
 type NotificationEvents = { 'ui.notify': NotifyPayload; 'ui.confirm': ConfirmPayload; 'ui.prompt': PromptPayload };
