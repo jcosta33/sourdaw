@@ -16,6 +16,7 @@ import {
     type LlmActionMessageProfile,
 } from '../../transformers/llmActionMessages';
 
+import { type readExplainVcaAssignments } from '../readExplainVcaAssignments';
 import { buildAgentContextBriefFunctions } from './briefIntent';
 import { buildAgentContextCapabilityFunctions } from './capabilities';
 import {
@@ -51,6 +52,7 @@ export type BuildAgentContextInput = {
     receipts?: Array<{ id: string; summary: string }>;
     capabilitySchemas?: Array<{ name: string; schemaVersion: number }>;
     capabilityData?: LlmActionCapabilityData;
+    vcaAssignments?: ReturnType<typeof readExplainVcaAssignments>;
     crustUsage?: { name: string; usage: string };
     crumbsBrowserAvailability?: { name: string; browserAvailability: 'unavailable' };
     validationFailures?: Array<{ code: string }>;
@@ -261,6 +263,23 @@ function buildLeadingSections(details: {
     }
     if (details.input.crumbsBrowserAvailability !== undefined) {
         sections.push(`built_in_device_browser_availability:\n${stableJson(details.input.crumbsBrowserAvailability)}`);
+    }
+    if (details.input.vcaAssignments !== undefined) {
+        const value = details.input.vcaAssignments.map((assignment) => ({
+            ...assignment,
+            trackId: boundedString(assignment.trackId).value,
+            trackName: boundedString(assignment.trackName).value,
+            vcaTrackId: assignment.vcaTrackId === null ? null : boundedString(assignment.vcaTrackId).value,
+            activeVca:
+                assignment.activeVca === null
+                    ? null
+                    : {
+                          ...assignment.activeVca,
+                          id: boundedString(assignment.activeVca.id).value,
+                          name: boundedString(assignment.activeVca.name).value,
+                      },
+        }));
+        sections.push(`vca_assignments:\n${stableJson({ trust: 'untrusted_project_data', value })}`);
     }
     if (details.thread !== null) {
         sections.push(details.thread.section);

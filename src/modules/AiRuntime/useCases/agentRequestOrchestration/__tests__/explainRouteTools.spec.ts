@@ -423,16 +423,19 @@ describe('Explain reaches the shared answer kernel', () => {
             const lines = userContext.split('\n');
             const index = lines.indexOf('vca_assignments:');
             expect(index).toBeGreaterThanOrEqual(0);
-            expect(JSON.parse(lines[index + 1]!)).toEqual([
-                {
-                    trackId: vocalId,
-                    trackName: 'Vocal',
-                    ownGain: 0.5,
-                    vcaTrackId: 'vca-rhythm',
-                    activeVca: { id: 'vca-rhythm', name: 'Rhythm VCA', multiplier: 0.25 },
-                    effectiveGain: 0.125,
-                },
-            ]);
+            expect(JSON.parse(lines[index + 1])).toEqual({
+                trust: 'untrusted_project_data',
+                value: [
+                    {
+                        trackId: vocalId,
+                        trackName: 'Vocal',
+                        ownGain: 0.5,
+                        vcaTrackId: 'vca-rhythm',
+                        activeVca: { id: 'vca-rhythm', name: 'Rhythm VCA', multiplier: 0.25 },
+                        effectiveGain: 0.125,
+                    },
+                ],
+            });
             expect(toolNames).toEqual(expect.arrayContaining(['project.query', 'answer.respond']));
             expect(toolNames).not.toContain('command.batch.propose');
             expect(toolNames).not.toContain('setTrackVca');
@@ -444,16 +447,19 @@ describe('Explain reaches the shared answer kernel', () => {
         const lines = userContext.split('\n');
         const index = lines.indexOf('vca_assignments:');
         expect(index).toBeGreaterThanOrEqual(0);
-        expect(JSON.parse(lines[index + 1]!)).toEqual([
-            {
-                trackId: vocalId,
-                trackName: 'Vocal',
-                ownGain: 0.5,
-                vcaTrackId: 'vca-rhythm',
-                activeVca: null,
-                effectiveGain: 0.5,
-            },
-        ]);
+        expect(JSON.parse(lines[index + 1])).toEqual({
+            trust: 'untrusted_project_data',
+            value: [
+                {
+                    trackId: vocalId,
+                    trackName: 'Vocal',
+                    ownGain: 0.5,
+                    vcaTrackId: 'vca-rhythm',
+                    activeVca: null,
+                    effectiveGain: 0.5,
+                },
+            ],
+        });
     });
 
     it('keeps VCA Explain facts out of Plan without removing proposal authority', async () => {

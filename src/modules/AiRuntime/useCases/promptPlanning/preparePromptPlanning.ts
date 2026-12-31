@@ -27,6 +27,7 @@ import { getPlanningProviderToolSchemas } from '../getPlanningProviderToolSchema
 import { isBriefWritingRequest } from '../isBriefWritingRequest';
 import { projectDeclarativeTransformSnapshot } from '../projectDeclarativeTransformSnapshot';
 import { projectPlanningProviderToolSchemas } from '../projectPlanningProviderToolSchemas';
+import { readExplainVcaAssignments } from '../readExplainVcaAssignments';
 import { getArticulationTransferPromptScope } from '../workflowScopes/getArticulationTransferPromptScope';
 import { getBackingVocalPlatePromptScope } from '../workflowScopes/getBackingVocalPlatePromptScope';
 import { getBassProcessingCopyPromptScope } from '../workflowScopes/getBassProcessingCopyPromptScope';
@@ -170,6 +171,7 @@ function createPlanningContextBuilder(state: {
     getPlanningSystemPrompt: () => string;
 }): (receiptContext: string | null) => ReturnType<typeof buildAgentContext> {
     const { input, readonly, scopes, providerToolSchemas, getPlanningSystemPrompt } = state;
+    const vcaAssignments = readonly ? readExplainVcaAssignments(input.context) : undefined;
     let crustUsage: Parameters<typeof buildAgentContext>[0]['crustUsage'];
     if (readonly && input.context.availableDeviceTypes?.some((device) => device.id === 'crust')) {
         const crust = getPluginById('crust');
@@ -226,6 +228,7 @@ function createPlanningContextBuilder(state: {
             capabilitySchemas,
             capabilityData,
             crustUsage,
+            vcaAssignments,
             crumbsBrowserAvailability,
             validationFailures: agentRun?.errors.map((error) => ({ code: error.code })),
             rejectionEvidence: input.correction?.rejectionEvidence,
