@@ -66,10 +66,13 @@ function notesPath(source: ClipPreviewSource): string {
     return shapesPath(opening, pitches) || shapesPath(clip, pitches);
 }
 
-/** Out along the top of one loop pass's peaks and back along the bottom. */
-function outlinePath(beats: Float64Array, peaks: ArrayLike<number>, x: (beat: number) => number): string {
+/** Out along the top of one loop pass's peaks and back along the bottom, the last peak held to the pass's end. */
+function outlinePath(binEdges: Float64Array, peaks: ArrayLike<number>, x: (beat: number) => number): string {
     const middle = CLIP_PREVIEW_HEIGHT / 2;
-    const points = Array.from(peaks, (peak, index) => ({ across: round(x(beats[index] ?? 0)), peak }));
+    const points = Array.from(binEdges, (beat, index) => ({
+        across: round(x(beat)),
+        peak: peaks[Math.min(index, peaks.length - 1)] ?? 0,
+    }));
     const top = points.map(({ across, peak }) => `L${across} ${round(middle - peak * middle)}`);
     const bottom = points.toReversed().map(({ across, peak }) => `L${across} ${round(middle + peak * middle)}`);
     return `M${points[0]?.across ?? 0} ${middle}${top.join('')}${bottom.join('')}z`;
@@ -89,6 +92,7 @@ function waveformPath(source: ClipPreviewSource): string {
         viewportStartBeat: clip.startBeat,
         viewportEndBeat: clip.endBeat,
         pixelsPerBeat: CLIP_PREVIEW_WIDTH / beatCount,
+        minBins: 1,
         tempo: source.tempo,
         sourceTimeline: timeline,
     };

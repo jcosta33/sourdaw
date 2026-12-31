@@ -96,6 +96,18 @@ function setNotes(notes: typeof NOTES): void {
     midiStore.set({ notesByClipId: { 'clip-1': notes }, ccByClipId: {}, pitchBendByClipId: {} });
 }
 
+function twoSecondBuffer(): AudioBuffer {
+    return {
+        sampleRate: 48_000,
+        length: 96_000,
+        duration: 2,
+        numberOfChannels: 1,
+        getChannelData: () => new Float32Array(96_000),
+        copyFromChannel: () => undefined,
+        copyToChannel: () => undefined,
+    };
+}
+
 const face = (marker?: string) => <ClipFace trackId="track-1" clipId="clip-1" marker={marker} />;
 
 function parts(container: HTMLElement) {
@@ -142,6 +154,7 @@ describe('ClipFace', () => {
             document.documentElement.style.removeProperty(name);
         }
         resetResolvedTokenCache();
+        vi.mocked(getCachedAudioBufferWaveformPeaks).mockReset();
     });
 
     it('shows the clip name, whole in its tooltip', () => {
@@ -225,15 +238,7 @@ describe('ClipFace', () => {
 
     it('draws the waveform of an audio clip from its cached peaks', () => {
         showClip({ type: 'audio', audioBufferId: 'take-2' });
-        vi.mocked(getCachedAudioBuffer).mockReturnValueOnce({
-            sampleRate: 48_000,
-            length: 96_000,
-            duration: 2,
-            numberOfChannels: 1,
-            getChannelData: () => new Float32Array(96_000),
-            copyFromChannel: () => undefined,
-            copyToChannel: () => undefined,
-        });
+        vi.mocked(getCachedAudioBuffer).mockReturnValueOnce(twoSecondBuffer());
         vi.mocked(getCachedAudioBufferWaveformPeaks).mockImplementationOnce(({ numBins }) =>
             new Float32Array(numBins).fill(0.5)
         );
@@ -241,6 +246,25 @@ describe('ClipFace', () => {
         const { container } = render(face());
 
         expect(parts(container).path).toMatch(/^M0 6L0 3/u);
+    });
+
+    it.each([
+        ['one bin wide', 256, '1.41'],
+        ['narrower than a bin', 512, '0.7'],
+    ])('draws every pass of a looped audio clip to its end, with passes %s', (_case, endBeat, firstPassEnd) => {
+        showClip({ type: 'audio', audioBufferId: `loop-${endBeat}`, endBeat, loopEnabled: true, loopLength: 4 });
+        vi.mocked(getCachedAudioBuffer).mockReturnValueOnce(twoSecondBuffer());
+        vi.mocked(getCachedAudioBufferWaveformPeaks).mockImplementation(({ numBins }) =>
+            new Float32Array(numBins).fill(0.5)
+        );
+
+        const { container } = render(face());
+
+        const { path } = parts(container);
+        const firstPass = `M0 6L0 3L${firstPassEnd} 3L${firstPassEnd} 9L0 9z`;
+        expect(path.slice(0, firstPass.length)).toBe(firstPass);
+        expect(path.match(/M/gu)).toHaveLength(endBeat / 4);
+        expect(path).toContain('L90 3L90 9');
     });
 
     it('builds the path again only when the clip’s content changes', () => {

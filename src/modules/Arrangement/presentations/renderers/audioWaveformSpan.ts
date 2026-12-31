@@ -21,7 +21,7 @@ type SourceTimeline = NonNullable<TimelineRenderModel['sourceTimeline']>;
 type WaveformWindow = Pick<
     TimelineRenderModel,
     'viewportStartBeat' | 'viewportEndBeat' | 'pixelsPerBeat' | 'tempo' | 'sourceTimeline'
->;
+> & { minBins?: number };
 
 function flatSourceTimeline(secondsPerBeat: number): SourceTimeline {
     return {
@@ -165,6 +165,7 @@ function layoutKey({
         visibleStartBeat,
         visibleEndBeat,
         model.pixelsPerBeat,
+        model.minBins,
         sampleRate,
         bufferLength,
         maxBins,
@@ -266,6 +267,10 @@ type OccurrenceContext = {
     maxBins: number;
 };
 
+function passBinCount(audibleBeats: number, { model, maxBins }: OccurrenceContext): number {
+    return Math.max(model.minBins ?? 0, Math.min(maxBins, Math.floor(audibleBeats * model.pixelsPerBeat)));
+}
+
 function buildWarpedSegmentOccurrence({
     segment,
     iterationIndex,
@@ -279,7 +284,7 @@ function buildWarpedSegmentOccurrence({
     warpMap: WarpMap;
     context: OccurrenceContext;
 }): AudioWaveformOccurrence | null {
-    const { visibleStartBeat, visibleEndBeat, model, timeline, sampleRate, bufferLength, maxBins } = context;
+    const { visibleStartBeat, visibleEndBeat, timeline, sampleRate, bufferLength } = context;
     const segmentStartBeat = iterationStartBeat + segment.startOffsetBeats;
     const segmentEndBeat = iterationStartBeat + segment.endOffsetBeats;
     const visStartBeat = Math.max(segmentStartBeat, visibleStartBeat);
@@ -311,7 +316,7 @@ function buildWarpedSegmentOccurrence({
     if (endSample <= startSample) {
         return null;
     }
-    const numBins = Math.min(maxBins, Math.floor((audibleEndBeat - audibleStartBeat) * model.pixelsPerBeat));
+    const numBins = passBinCount(audibleEndBeat - audibleStartBeat, context);
     if (numBins <= 0) {
         return null;
     }
@@ -386,7 +391,6 @@ function appendUnwarpedOccurrences(
         timeline,
         sampleRate,
         bufferLength,
-        maxBins,
     } = context;
     for (let iteration = firstIteration; iteration < lastIteration; iteration++) {
         const iterationStartBeat = source.startBeat + iteration * loopLengthBeats;
@@ -425,7 +429,7 @@ function appendUnwarpedOccurrences(
             if (!visibleSpan) {
                 continue;
             }
-            const numBins = Math.min(maxBins, Math.floor(visibleSpan.audibleTimelineBeats * model.pixelsPerBeat));
+            const numBins = passBinCount(visibleSpan.audibleTimelineBeats, context);
             if (numBins > 0) {
                 occurrences.push({ iteration: occurrences.length, span: visibleSpan, numBins });
             }
