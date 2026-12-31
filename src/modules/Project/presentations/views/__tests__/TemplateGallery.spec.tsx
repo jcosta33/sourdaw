@@ -177,10 +177,10 @@ describe('TemplateGallery', () => {
         expect(demo).toHaveClass('@container');
         expect(screen.getByText(/Drones, plucks/)).toHaveClass(
             'h-[30px]',
-            '@max-[180px]:h-[45px]',
-            '@max-[180px]:line-clamp-3'
+            '@max-[188px]:h-[45px]',
+            '@max-[188px]:line-clamp-3'
         );
-        expect(demo.firstElementChild).toHaveClass('@max-[180px]:[--summary-third-line:15px]');
+        expect(demo.firstElementChild).toHaveClass('@max-[188px]:[--summary-third-line:15px]');
     });
 
     it.each(['Pop Song', 'Nebula Drift'])(

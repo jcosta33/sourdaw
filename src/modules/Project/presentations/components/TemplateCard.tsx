@@ -44,7 +44,7 @@ export const TemplateCard = ({ template, preview, onSelect, disabled = false }: 
         >
             {/* A narrow card has no room for its text in two lines. The third one comes out of its picture, so that
                 every card keeps its height. */}
-            <span className="relative block @max-[180px]:[--summary-third-line:15px]">{preview}</span>
+            <span className="relative block @max-[188px]:[--summary-third-line:15px]">{preview}</span>
             <span
                 className={cn(
                     'relative mt-[9px] truncate text-[13px] leading-[18px] text-name-idle',
@@ -65,7 +65,7 @@ export const TemplateCard = ({ template, preview, onSelect, disabled = false }: 
                     // The measure of the narrowest card that has room to spare: a wider one still breaks the text
                     // over two lines, so that the last row of a gallery ends where it is sized to end.
                     'relative line-clamp-2 h-[30px] max-w-[260px] text-[11px] leading-[15px] text-pretty text-text-tertiary',
-                    '@max-[180px]:line-clamp-3 @max-[180px]:h-[45px]',
+                    '@max-[188px]:line-clamp-3 @max-[188px]:h-[45px]',
                     'group-disabled:text-label-unavailable'
                 )}
             >

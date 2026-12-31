@@ -8,7 +8,7 @@ import { type GalleryFilter, TEMPLATE_TABS } from '../components/templateCategor
 
 import { TemplatePreviewThumb } from './TemplatePreviewThumb';
 
-// Three cards of 180px and their two 16px gaps: any narrower and the summaries need a third line.
+// Three cards of at least 180px and their two 16px gaps.
 const DIALOG_COLUMNS = 'grid-cols-2 @min-[572px]:grid-cols-3 @min-[880px]:grid-cols-4';
 
 // The launch shelf stands beside its start plate from 960px of window and takes the whole width below that. Stacked,
