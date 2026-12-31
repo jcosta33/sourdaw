@@ -147,6 +147,8 @@
     }
 
     .transport-bar__prompt-window {
+        /* Hung from the plate's inner edge here, not from the field, so less clears the bar. */
+        margin-top: 5px;
         left: 0.5rem;
         right: 0.5rem;
         width: auto;
