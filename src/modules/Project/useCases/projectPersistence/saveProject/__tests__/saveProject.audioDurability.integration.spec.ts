@@ -774,8 +774,8 @@ describe('saveProject audio durability integration', () => {
                     [
                         'ui.confirm',
                         expect.objectContaining({
-                            title: 'Leave "Reopened Loop Station" without saving?',
-                            confirmLabel: "Don't Save",
+                            title: 'Leave “Reopened Loop Station” without saving?',
+                            confirmLabel: 'Don’t save',
                             cancelLabel: 'Cancel',
                             variant: 'danger',
                         }),

@@ -22,7 +22,10 @@ const mocks = vi.hoisted(() => ({
     project: vi.fn(),
     pushHistory: vi.fn(),
     recordExecution: vi.fn(),
-    recordReceipt: vi.fn(() => ({ warning: null, effectsPending: false })),
+    recordReceipt: vi.fn((): { warning: string | null; effectsPending: boolean } => ({
+        warning: null,
+        effectsPending: false,
+    })),
     requireManualRepair: vi.fn((..._args: unknown[]): string | null => null),
     updateConfirmation: vi.fn(),
     updateFollowUp: vi.fn(),
@@ -409,6 +412,77 @@ describe('settleConfirmedBatchOutcome', () => {
             expect.objectContaining({
                 status: 'executed',
                 error: expect.not.stringContaining('could not be persisted'),
+            })
+        );
+    });
+
+    it('records the report of a clean commit as a plain apply report', async () => {
+        await settleConfirmedBatchOutcome(createInput('committed'));
+
+        const report = 'Executed after confirmation:\n\nreceipt';
+        expect(mocks.updateMessage).toHaveBeenCalledWith(
+            'assistant-1',
+            expect.objectContaining({ content: report, plainApplyReport: report })
+        );
+    });
+
+    it('records no plain apply report when the commit carries a warning', async () => {
+        await settleConfirmedBatchOutcome(createInput('committed-with-warning'));
+
+        expect(mocks.updateMessage).toHaveBeenCalledWith(
+            'assistant-1',
+            expect.objectContaining({
+                content: expect.stringContaining('follow-up warning'),
+                plainApplyReport: undefined,
+            })
+        );
+    });
+
+    it('records no plain apply report when the receipt was not fully persisted', async () => {
+        mocks.recordReceipt.mockReturnValue({ warning: 'The run receipt was not stored', effectsPending: false });
+
+        await settleConfirmedBatchOutcome(createInput('committed'));
+
+        expect(mocks.updateMessage).toHaveBeenCalledWith(
+            'assistant-1',
+            expect.objectContaining({
+                content: 'Executed after confirmation:\n\nreceipt\n\nThe run receipt was not stored',
+                plainApplyReport: undefined,
+            })
+        );
+    });
+
+    it('records no plain apply report while an effect of the commit is pending', async () => {
+        mocks.recordReceipt.mockReturnValue({ warning: null, effectsPending: true });
+
+        await settleConfirmedBatchOutcome(createInput('committed-with-warning', { pendingEffect: true }));
+
+        expect(mocks.updateMessage).toHaveBeenCalledWith(
+            'assistant-1',
+            expect.objectContaining({
+                content: expect.stringContaining('At least one external effect remains pending'),
+                plainApplyReport: undefined,
+            })
+        );
+    });
+
+    it('records no plain apply report when the report names protected targets', async () => {
+        const input = createInput('committed');
+        input.confirmation = {
+            ...input.confirmation,
+            approvalSnapshot: {
+                ...input.confirmation.approvalSnapshot,
+                protectedUnchanged: [{ id: 'track-lead', name: 'Lead' }],
+            },
+        };
+
+        await settleConfirmedBatchOutcome(input);
+
+        expect(mocks.updateMessage).toHaveBeenCalledWith(
+            'assistant-1',
+            expect.objectContaining({
+                content: 'Executed after confirmation:\n\nreceipt',
+                plainApplyReport: undefined,
             })
         );
     });

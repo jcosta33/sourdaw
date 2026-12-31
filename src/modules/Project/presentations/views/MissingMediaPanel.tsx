@@ -1,6 +1,7 @@
-import { type ReactElement, useState } from 'react';
+import { type ReactElement, useEffect, useRef, useState } from 'react';
 
 import { Button } from '#/components/ui/button';
+import { focusLandmarkIfUnfocused } from '#/components/ui/dialog';
 import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover';
 import { useStore } from '#/infra/store/useStore';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
@@ -32,8 +33,10 @@ function describeRepair(
     if (eligibility !== 'eligible') {
         return 'This source cannot be relinked until its clip owners are editable';
     }
-    return 'Drop a replacement file on the clip to relink it';
+    return 'Drop a replacement file on its waveform in the Editor to relink it';
 }
+
+const CLEARS_PROJECT_BAR_OFFSET = 10;
 
 /** `bufferId` is not unique per row: splitting or duplicating a clip leaves two
  * clips on one track sharing a source buffer, which is identical in kind,
@@ -69,16 +72,21 @@ const MissingMediaRowControls = ({
     }
     let locateButton: ReactElement | null = null;
     if (primary && eligibility === 'eligible') {
+        const isLocating = locatingBufferId === item.bufferId;
         locateButton = (
             <Button
                 size="sm"
                 variant="default"
-                disabled={locatingBufferId !== null}
+                disabled={locatingBufferId !== null && !isLocating}
+                // The locating key keeps focus: a focused button that becomes `disabled` drops it to the page.
+                aria-disabled={isLocating}
                 onClick={() => {
-                    void onLocate(item);
+                    if (locatingBufferId === null) {
+                        void onLocate(item);
+                    }
                 }}
             >
-                {locatingBufferId === item.bufferId ? 'Locating…' : 'Locate…'}
+                {isLocating ? 'Locating…' : 'Locate…'}
             </Button>
         );
     }
@@ -86,13 +94,13 @@ const MissingMediaRowControls = ({
     let revealButton: ReactElement | null = null;
     if (clipId) {
         revealButton = (
-            <Button size="sm" variant="ghost" onClick={() => revealClip(clipId)}>
+            <Button size="sm" variant="default" onClick={() => revealClip(clipId)}>
                 Reveal clip
             </Button>
         );
     }
     return (
-        <div className="mt-1 flex gap-1">
+        <div className="mt-2 flex gap-2">
             {locateButton}
             {revealButton}
         </div>
@@ -102,10 +110,10 @@ const MissingMediaRowControls = ({
 const MissingMediaRow = (props: MissingMediaRowProps): ReactElement => {
     const { item, eligibility } = props;
     return (
-        <li className="px-2 py-1.5">
-            <p className="text-sm">{item.label}</p>
-            <p className="text-xs text-muted-foreground">{item.trackName}</p>
-            <p className="text-xs text-muted-foreground/80">{describeRepair(item, eligibility)}</p>
+        <li>
+            <p className="break-words text-[13px] leading-[18px]">{item.label}</p>
+            <p className="break-words text-caption leading-[15px] text-text-secondary">{item.trackName}</p>
+            <p className="text-caption leading-[15px] text-text-tertiary">{describeRepair(item, eligibility)}</p>
             <MissingMediaRowControls {...props} />
         </li>
     );
@@ -113,7 +121,17 @@ const MissingMediaRow = (props: MissingMediaRowProps): ReactElement => {
 
 export const MissingMediaPanel = (): ReactElement | null => {
     const missingMedia = useStore(missingMediaStore, defaultMissingMediaStoreState);
-    if (missingMedia.items.length === 0) {
+    const hasItems = missingMedia.items.length > 0;
+    const hadItemsRef = useRef(hasItems);
+
+    useEffect(() => {
+        if (hadItemsRef.current && !hasItems) {
+            focusLandmarkIfUnfocused();
+        }
+        hadItemsRef.current = hasItems;
+    }, [hasItems]);
+
+    if (!hasItems) {
         return null;
     }
     return <MissingMediaPanelContent items={missingMedia.items} />;
@@ -123,6 +141,14 @@ const MissingMediaPanelContent = ({ items }: { items: MissingMediaItem[] }): Rea
     const tracks = useStore(trackStore, defaultTrackState);
     const [open, setOpen] = useState(false);
     const [locatingBufferId, setLocatingBufferId] = useState<string | null>(null);
+    const panelRef = useRef<HTMLDivElement>(null);
+
+    // A relink takes the focused key out with the track write, ahead of the scan that removes its row.
+    useEffect(() => {
+        if (document.activeElement === document.body) {
+            panelRef.current?.focus();
+        }
+    }, [items, tracks]);
 
     const primaryRowByBuffer = new Map<string, string>();
     const eligibilityByBuffer = new Map<string, ReturnType<typeof readRelinkAudioSourceEligibility>>();
@@ -165,12 +191,21 @@ const MissingMediaPanelContent = ({ items }: { items: MissingMediaItem[] }): Rea
                         {summary}
                     </Button>
                 </PopoverTrigger>
-                <PopoverContent align="start" sideOffset={6} aria-label="Missing media" className="w-80 p-2">
-                    <p className="px-2 py-1 text-xs text-muted-foreground">
-                        The project opened without this audio. Playback is silent where it is referenced.
+                <PopoverContent
+                    ref={panelRef}
+                    align="start"
+                    sideOffset={CLEARS_PROJECT_BAR_OFFSET}
+                    aria-label="Missing media"
+                    className="w-80 p-4"
+                >
+                    <p className="text-dense leading-4 text-text-secondary">
+                        Playback is silent where this audio is used.
                     </p>
-                    {referenceNote ? <p className="px-2 py-1 text-xs text-muted-foreground">{referenceNote}</p> : null}
-                    <ul className="max-h-64 overflow-y-auto">
+                    {referenceNote ? (
+                        <p className="mt-2 text-caption leading-[15px] text-text-tertiary">{referenceNote}</p>
+                    ) : null}
+                    {/* The side padding holds a key's focus ring, which the scrolling list would cut off. */}
+                    <ul className="-mx-1 mt-3 flex max-h-64 flex-col gap-3 overflow-y-auto overscroll-contain px-1 py-0.5">
                         {items.map((item) => (
                             <MissingMediaRow
                                 key={rowKey(item)}

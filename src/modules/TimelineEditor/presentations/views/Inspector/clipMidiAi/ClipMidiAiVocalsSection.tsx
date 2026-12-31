@@ -83,7 +83,7 @@ const ClipMidiAiDownloadVoiceEmpty = ({ onDownload }: { onDownload: () => void }
             <Button
                 variant="default"
                 size="xs"
-                className="h-6 bg-[var(--color-accent-peach)]/20 hover:bg-[var(--color-accent-peach)]/25 text-[var(--color-accent-peach)]"
+                className="h-6 bg-[var(--color-accent-peach)]/(--label-tint-share) hover:bg-[var(--color-accent-peach)]/(--label-tint-hover-share) text-[var(--color-accent-peach)]"
                 onClick={onDownload}
             >
                 <Download className="size-3 mr-1" aria-hidden="true" />
@@ -153,7 +153,7 @@ const ClipMidiAiSpokenForm = ({ panel, actions }: ClipMidiAiVocalsSectionProps):
         <Button
             variant="default"
             size="xs"
-            className="w-full h-6 bg-[var(--color-accent-peach)]/20 hover:bg-[var(--color-accent-peach)]/25 text-[var(--color-accent-peach)]"
+            className="w-full h-6 bg-[var(--color-accent-peach)]/(--label-tint-share) hover:bg-[var(--color-accent-peach)]/(--label-tint-hover-share) text-[var(--color-accent-peach)]"
             onClick={actions.handlePreviewVoice}
             disabled={panel.isRenderingTts || !panel.ttsText.trim()}
         >
@@ -203,7 +203,7 @@ const ClipMidiAiSungControls = ({ panel, actions }: ClipMidiAiVocalsSectionProps
         <Button
             variant="default"
             size="xs"
-            className="w-full h-6 bg-[var(--color-accent-lavender)]/20 hover:bg-[var(--color-accent-lavender)]/25 text-[var(--color-accent-lavender)]"
+            className="w-full h-6 bg-[var(--color-accent-lavender)]/(--label-tint-share) hover:bg-[var(--color-accent-lavender)]/(--label-tint-hover-share) text-[var(--color-accent-lavender)]"
             onClick={actions.handleRenderSinging}
             disabled={panel.isRenderingSvs}
         >
@@ -246,7 +246,7 @@ const ClipMidiAiSungVoiceEmpty = (): ReactElement => (
             <Button
                 variant="default"
                 size="xs"
-                className="h-6 bg-[var(--color-accent-lavender)]/20 hover:bg-[var(--color-accent-lavender)]/25 text-[var(--color-accent-lavender)]"
+                className="h-6 bg-[var(--color-accent-lavender)]/(--label-tint-share) hover:bg-[var(--color-accent-lavender)]/(--label-tint-hover-share) text-[var(--color-accent-lavender)]"
                 onClick={openPreferencesDialog}
             >
                 <Download className="size-3 mr-1" aria-hidden="true" />
@@ -355,7 +355,7 @@ export const ClipMidiAiVocalsSection = ({ panel, actions }: ClipMidiAiVocalsSect
                     onClick={() => panel.setVocalMode('spoken')}
                     className={`flex-1 h-5 text-[9px] font-medium rounded transition-colors ${
                         panel.vocalMode === 'spoken'
-                            ? 'bg-[var(--color-accent-peach)]/20 text-[var(--color-accent-peach)]'
+                            ? 'bg-[var(--color-accent-peach)]/(--label-tint-share) text-[var(--color-accent-peach)]'
                             : 'bg-surface-overlay/50 text-muted-foreground/60 hover:text-muted-foreground'
                     }`}
                 >

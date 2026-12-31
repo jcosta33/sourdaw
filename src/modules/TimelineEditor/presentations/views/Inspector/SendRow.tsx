@@ -4,11 +4,13 @@ import { DawHitArea } from '#/components/daw/DawHitArea';
 import { Slider } from '#/components/ui/slider';
 import { commitSendEdit, commitSendLevel, compileSendPreFaderAction } from '#/modules/Arrangement/useCases';
 import { setSend as previewSend } from '#/modules/Routing/useCases';
-import { gainToDb, levelToSendPosition, sendPositionToLevel } from '#/utils/audioLevelLaw';
+import { dbToGain, formatGainDb, levelToSendPosition, sendPositionToLevel } from '#/utils/audioLevelLaw';
 import { cn } from '#/utils/Styles/cn';
+import { readTypedDecibels } from '#/utils/typedDecibels';
 
 import { type Track } from '../../../models/TrackViewTypes';
 
+import { claimRemoveKey } from './claimRemoveKey';
 import { keepLevelOnMenuPress, SendMenu, useSendMenu } from './SendMenu';
 
 type SendState = Track['sends'][number];
@@ -28,10 +30,25 @@ type SendRowProps = {
  * -6 dB, not half as loud.
  */
 function formatSendLevel(level: number): string {
-    if (level <= 0) {
-        return '-∞ dB';
-    }
-    return `${gainToDb(level).toFixed(1)} dB`;
+    return `${formatGainDb(level)} dB`;
+}
+
+/** The slider counts in control travel, so its typed-value box is read and written in decibels here. */
+function sendTypedText(level: number) {
+    return {
+        print: (): string => formatGainDb(level),
+        read: (text: string, openedText: string): number | null => {
+            // Left as it opened, the text must write nothing: it is rounded, and the level may have moved since.
+            if (text === openedText) {
+                return null;
+            }
+            const db = readTypedDecibels(text);
+            if (db === null) {
+                return null;
+            }
+            return levelToSendPosition(dbToGain(db));
+        },
+    };
 }
 
 /**
@@ -69,18 +86,22 @@ const useSendLevelGesture = (trackId: string, busId: string, send: SendState) =>
 type PreFaderKeyProps = {
     busName: string;
     isPreFader: boolean;
+    /** The row's menu is drawn outside the row, so focus in it is not focus in the row. */
+    isMenuOpen: boolean;
     onToggle: () => void;
 };
 
 /**
  * A pre-fader send says so at rest. A post-fader one shows its key only when
- * the row is pointed at or holds focus, where it stays in the tab order.
+ * the row is pointed at, holds focus or has its menu open, where it stays in the
+ * tab order.
  */
-const PreFaderKey = ({ busName, isPreFader, onToggle }: PreFaderKeyProps): ReactElement => (
+const PreFaderKey = ({ busName, isPreFader, isMenuOpen, onToggle }: PreFaderKeyProps): ReactElement => (
     <span
         className={cn(
             '-my-px shrink-0 rounded-micro',
             !isPreFader &&
+                !isMenuOpen &&
                 'opacity-0 group-hover/send:opacity-100 group-focus-within/send:opacity-100 [@media(hover:none)]:opacity-100'
         )}
     >
@@ -123,6 +144,7 @@ const SendSlider = ({ busName, level, onPreview, onCommit }: SendSliderProps): R
             max={100}
             step={1}
             aria-label={`Send to ${busName}`}
+            typedText={sendTypedText(level)}
             className="w-full"
         />
     </div>
@@ -143,7 +165,11 @@ export const SendRow = ({ rowKey, trackId, bus, send, onFocusChange }: SendRowPr
             data-send-row={rowKey}
             className="group/send flex min-w-0 flex-col gap-[5px]"
             onContextMenu={menu.openAtPointer}
-            onKeyDown={menu.openFromKeyboard}
+            onKeyDown={(event) => {
+                // A send has no removal here, so the key does nothing.
+                claimRemoveKey(event);
+                menu.openFromKeyboard(event);
+            }}
             onFocus={() => onFocusChange(rowKey)}
             onBlur={() => onFocusChange(null)}
         >
@@ -151,7 +177,12 @@ export const SendRow = ({ rowKey, trackId, bus, send, onFocusChange }: SendRowPr
                 <span className="min-w-0 truncate text-xs leading-4 text-text-primary" title={bus.name}>
                     {bus.name}
                 </span>
-                <PreFaderKey busName={bus.name} isPreFader={send.preFader} onToggle={togglePreFader} />
+                <PreFaderKey
+                    busName={bus.name}
+                    isPreFader={send.preFader}
+                    isMenuOpen={menu.position !== null}
+                    onToggle={togglePreFader}
+                />
                 <span className="ml-auto shrink-0 whitespace-nowrap pl-1.5 text-[11px] leading-[14px] tabular-nums text-text-secondary">
                     {formatSendLevel(gesture.level)}
                 </span>

@@ -2064,6 +2064,7 @@ const HOSTED_BODY_COVERAGE: Readonly<Record<string, CoverageRow>> = {
     },
     [`${USE_CASES}/parsePromptToActions.ts`]: { kind: 'composes', cases: [EXPLAIN_CASE] },
     [`${USE_CASES}/planPromptActions.ts`]: { kind: 'forwards', via: [`${USE_CASES}/parsePromptToActions.ts`] },
+    [`${USE_CASES}/planSelectedPresetRequest.ts`]: { kind: 'forwards', via: [`${USE_CASES}/parsePromptToActions.ts`] },
     [`${USE_CASES}/submitAdmittedPromptRequest.ts`]: {
         kind: 'forwards',
         via: [`${USE_CASES}/parsePromptToActions.ts`],

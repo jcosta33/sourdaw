@@ -10,9 +10,8 @@
  * Calling one kernel from these paths makes monitor == bounce == readout by
  * construction. Do not fork this math back into any path.
  *
- * The editor's `buildCurvePath` still computes the curve as an SVG path
- * (geometry, not a scalar value) for rendering; reconcile its control-point
- * handling with this kernel.
+ * The editor's `buildCurvePath` draws linear, step, stairs and in-range bezier
+ * segments as SVG geometry and samples THIS function for every other shape.
  *
  * This kernel lives in shared utils because a live service and a repository
  * both may import it there, while a repository may not reach a foreign

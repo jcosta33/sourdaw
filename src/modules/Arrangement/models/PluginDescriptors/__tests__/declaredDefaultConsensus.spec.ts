@@ -1215,11 +1215,13 @@ const KNOWN_DEFAULT_DIVERGENCES: readonly DefaultDivergence[] = [];
  */
 const PANEL_FILES: readonly { readonly file: string; readonly declared?: number; readonly readable: number }[] = [
     { file: 'src/modules/Bacteria/presentations/components/BandStrip.tsx', declared: 1, readable: 1 },
+    // Draws every band knob from the typed knob table, so it writes no literal.
+    { file: 'src/modules/Bacteria/presentations/views/BacteriaBandKnob.tsx', readable: 0 },
     { file: 'src/modules/Bacteria/presentations/views/BacteriaInputGainKnob.tsx', declared: 1, readable: 1 },
     { file: 'src/modules/Bacteria/presentations/views/BacteriaMixKnob.tsx', declared: 1, readable: 1 },
     { file: 'src/modules/Bacteria/presentations/views/BacteriaPanelMorphSections.tsx', readable: 0 },
     { file: 'src/modules/Bacteria/presentations/views/BacteriaPanelParts.tsx', readable: 0 },
-    { file: 'src/modules/Crumbs/presentations/components/CrumbsControls.tsx', declared: 14, readable: 10 },
+    { file: 'src/modules/Crumbs/presentations/components/CrumbsControls.tsx', declared: 13, readable: 10 },
     { file: 'src/modules/Crust/presentations/components/CrustControlZone.tsx', readable: 0 },
     { file: 'src/modules/Fermenter/presentations/components/AdditiveSection.tsx', readable: 0 },
     { file: 'src/modules/Fermenter/presentations/components/CrumbsSection.tsx', readable: 0 },

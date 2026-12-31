@@ -26,8 +26,10 @@ test.describe('Bottom dock routing', () => {
         await expect(page.getByRole('tab', { name: 'Routing', exact: true })).toHaveAttribute('aria-selected', 'true');
         await expect(page.getByRole('region', { name: 'Mixer panel' })).toHaveCount(0);
         const routing = page.getByRole('tabpanel', { name: 'Routing' });
-        await expect(routing.getByText('Routing matrix', { exact: true })).toBeVisible();
-        await expect(routing.getByRole('columnheader', { name: 'Master', exact: true })).toBeVisible();
+        const matrix = routing.getByRole('region', { name: 'Routing matrix' });
+        await expect(matrix).toBeVisible();
+        await expect(matrix.getByText('No buses yet', { exact: true })).toBeVisible();
+        await expect(matrix.getByText('Master', { exact: true })).toBeVisible();
 
         await page.getByRole('button', { name: 'Toggle bottom dock' }).click();
         await expect(routing).toHaveCount(0);

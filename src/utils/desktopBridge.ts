@@ -419,7 +419,7 @@ export function desktopSetZoomFactor(factor: number): void {
     sourdawBridge().display.setZoomFactor(factor);
 }
 
-/** The frameless window chrome's controls. Only meaningful on the Linux desktop build. */
+/** The window chrome's controls: the frameless Linux buttons and the window's own states. */
 export function desktopWindowControls(): SourdawDesktopBridge['windowControls'] {
     return sourdawBridge().windowControls;
 }

@@ -36,6 +36,7 @@ export function setDisplayScale(scale: number): void {
     }
 
     if (isDesktopRuntime()) {
+        document.documentElement.style.setProperty('--display-scale', String(scale));
         desktopSetZoomFactor(scale);
         return;
     }
