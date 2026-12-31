@@ -465,7 +465,7 @@ describe('Sidebar', () => {
         expect(screen.getByPlaceholderText(/Search/)).toBeInTheDocument();
     });
 
-    it('renders the search field full width with no close button beside it', () => {
+    it('offers the search field with no close key beside it', () => {
         render(<Sidebar />);
 
         expect(screen.queryByRole('button', { name: 'Close browser' })).not.toBeInTheDocument();
