@@ -48,7 +48,10 @@ type TemplateGroupProps = {
 
 const TemplateGroup = ({ title, columns, format, templates, onSelect, disabled }: TemplateGroupProps): ReactElement => (
     <section className="mt-6 first:mt-3.5">
-        <h3 className="mb-2.5 text-[13px] leading-[18px] text-muted-foreground">{title}</h3>
+        {/* The tabs say what the templates are; only the demos need a heading on screen, to stand apart. */}
+        <h3 className={format === 'demo' ? 'mb-2.5 text-[13px] leading-[18px] text-muted-foreground' : 'sr-only'}>
+            {title}
+        </h3>
         <div className={cn('grid gap-x-4 gap-y-[18px]', columns)}>
             {templates.map((template) => (
                 <TemplateCard

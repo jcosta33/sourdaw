@@ -36,6 +36,16 @@ describe('TemplateGallery', () => {
         expect(screen.queryByText("Hear what's cooking")).not.toBeInTheDocument();
     });
 
+    it.each(['dialog', 'launch'] as const)(
+        'names the templates for a screen reader only and writes the Demos heading, in the %s layout',
+        (layout) => {
+            render(<TemplateGallery layout={layout} templates={TEMPLATES} onSelect={vi.fn()} />);
+
+            expect(screen.getByRole('heading', { level: 3, name: 'Templates' })).toHaveClass('sr-only');
+            expect(screen.getByRole('heading', { level: 3, name: 'Demos' })).not.toHaveClass('sr-only');
+        }
+    );
+
     it.each([
         ['Demos', 'Demos'],
         ['Music', 'Templates'],

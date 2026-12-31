@@ -78,14 +78,35 @@ describe('TemplateChooser', () => {
         expect(buttons.length).toBeGreaterThanOrEqual(0);
     });
 
-    it('keeps its description for screen readers and writes no line that only decorates', () => {
+    it('shows its title alone, with no description shown or spoken', () => {
         render(<TemplateChooser open onClose={vi.fn()} />);
 
         const dialog = screen.getByRole('dialog', { name: 'Start a new project' });
-        expect(dialog).toHaveAccessibleDescription('Pick a recipe or start from scratch.');
-        expect(screen.getByText('Pick a recipe or start from scratch.')).toHaveClass('sr-only');
-        expect(screen.queryByText(/Every great loaf/)).not.toBeInTheDocument();
+        expect(dialog).not.toHaveAttribute('aria-describedby');
+        expect(screen.queryByText(/Pick a recipe|start from scratch|Every great loaf/)).not.toBeInTheDocument();
         expect(screen.queryByText('Pre-baked recipes')).not.toBeInTheDocument();
+    });
+
+    it('names the templates for a screen reader only, so the pictures stand under the tabs', () => {
+        render(<TemplateChooser open onClose={vi.fn()} />);
+
+        expect(screen.getByRole('heading', { level: 3, name: 'Templates' })).toHaveClass('sr-only');
+        expect(screen.getByRole('heading', { level: 3, name: 'Demos' })).not.toHaveClass('sr-only');
+    });
+
+    it('describes the wait with what is being set up', async () => {
+        mocks.projectStoreValue.value = { dirty: false };
+        vi.mocked(saveProject).mockResolvedValue(true);
+        vi.mocked(createFromTemplate).mockReturnValue(new Promise(() => {}));
+
+        render(<TemplateChooser open onClose={vi.fn()} />);
+        fireEvent.click(screen.getByRole('button', { name: /Guard Spec Song/ }));
+
+        await waitFor(() =>
+            expect(screen.getByRole('dialog', { name: 'Warming up...' })).toHaveAccessibleDescription(
+                'Setting up tracks, instruments, and effects'
+            )
+        );
     });
 
     it('switches to the template when the pre-switch save succeeds clean', async () => {

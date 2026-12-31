@@ -231,12 +231,10 @@ const ChooserBody = ({
                 <SourdawLogo className="h-7 opacity-80" paused />
                 <div className="min-w-0">
                     <DialogTitle>{isLoading ? 'Warming up...' : 'Start a new project'}</DialogTitle>
-                    {/* The title and cards say this over the gallery; the dialog is still described by it. */}
-                    <DialogDescription className={isLoading ? undefined : 'sr-only'}>
-                        {isLoading
-                            ? 'Setting up tracks, instruments, and effects'
-                            : 'Pick a recipe or start from scratch.'}
-                    </DialogDescription>
+                    {/* Over the gallery the title stands alone; only the wait has a note to be described by. */}
+                    {isLoading ? (
+                        <DialogDescription>Setting up tracks, instruments, and effects</DialogDescription>
+                    ) : null}
                 </div>
             </Row>
         </DialogHeader>

@@ -273,6 +273,7 @@ describe('LaunchScreen', () => {
         ]) {
             expect(screen.queryByText(line)).not.toBeInTheDocument();
         }
+        expect(screen.getByRole('heading', { level: 3, name: 'Templates' })).toHaveClass('sr-only');
         expect(screen.getByText('Drop audio or MIDI to start instantly')).toBeInTheDocument();
         expect(screen.getByText('Import from Ableton, Bitwig, Studio One…')).toBeInTheDocument();
     });
