@@ -65,7 +65,10 @@ const panel = () => (
 describe('LoopStationPanel pad keys', () => {
     beforeEach(() => {
         const tracks = nineTracks();
-        showGrid(tracks, tracks.flatMap((track) => [slotAt(track.id, 0), slotAt(track.id, 1), slotAt(track.id, 4)]));
+        showGrid(
+            tracks,
+            tracks.flatMap((track) => [slotAt(track.id, 0), slotAt(track.id, 1), slotAt(track.id, 4)])
+        );
     });
 
     afterEach(() => {

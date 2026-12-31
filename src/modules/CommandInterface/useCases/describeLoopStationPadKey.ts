@@ -30,7 +30,9 @@ function spellForAria({ key, mod, shift, alt }: ShortcutCombo): string {
     if (shift) {
         held.push('Shift');
     }
-    const spell = (modifiers: string[]): string => [...modifiers, name].join('+');
+    function spell(modifiers: string[]): string {
+        return [...modifiers, name].join('+');
+    }
 
     // `mod` is either platform key, so both presses are named.
     if (mod) {

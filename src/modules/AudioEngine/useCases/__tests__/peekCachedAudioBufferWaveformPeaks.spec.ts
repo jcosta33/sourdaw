@@ -42,6 +42,13 @@ function peek(bufferId: string): Float32Array | null {
     return peekCachedAudioBufferWaveformPeaks({ bufferId, numBins: 4 });
 }
 
+/** Fills the cache with `<prefix>-0` as its oldest buffer and `<prefix>-1` next. */
+function fillCache(prefix: string): void {
+    for (let index = 0; index < RESIDENT_CAP; index += 1) {
+        hold(`${prefix}-${index}`);
+    }
+}
+
 describe('peekCachedAudioBufferWaveformPeaks', () => {
     beforeAll(() => {
         configureLiveAudioBufferReferences(() => []);
@@ -66,21 +73,23 @@ describe('peekCachedAudioBufferWaveformPeaks', () => {
         expect(getCachedAudioBufferWaveformPeaks({ bufferId: 'shared', numBins: 4 })).toBe(peeked);
     });
 
-    it.each([false, true])('leaves the oldest buffer next to be evicted (read for display: %s)', (displayed) => {
-        const oldest = `oldest-${displayed}`;
-        const second = `second-${displayed}`;
-        hold(oldest);
-        hold(second);
-        for (let index = 2; index < RESIDENT_CAP; index += 1) {
-            hold(`filler-${displayed}-${index}`);
-        }
+    it('evicts the oldest buffer when nothing read it', () => {
+        fillCache('unread');
 
-        const shown = displayed ? peek(oldest) : null;
-        hold(`overflow-${displayed}`);
+        hold('unread-overflow');
 
-        expect(shown !== null).toBe(displayed);
-        expect(peek(oldest)).toBeNull();
-        expect(peek(second)).not.toBeNull();
+        expect(peek('unread-0')).toBeNull();
+        expect(peek('unread-1')).not.toBeNull();
+    });
+
+    it('evicts that same oldest buffer after a display read of it', () => {
+        fillCache('drawn');
+        expect(peek('drawn-0')).not.toBeNull();
+
+        hold('drawn-overflow');
+
+        expect(peek('drawn-0')).toBeNull();
+        expect(peek('drawn-1')).not.toBeNull();
     });
 
     it('writes no access stamp, where the counted read does', async () => {
