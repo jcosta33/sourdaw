@@ -4,7 +4,19 @@
  * Users draw a transfer function f(x) with draggable control points.
  * Evaluates the curve using the Bernstein basis with C¹ continuity.
  */
-import { type ReactElement, useRef, useState, useEffect } from 'react';
+import { type PointerEvent, type ReactElement, useRef, useState } from 'react';
+
+import { POINT_INSET_PX, readScreenPointer } from '../helpers/readScreenPointer';
+import {
+    ANCHOR_CLASS_NAME,
+    GRID_CLASS_NAME,
+    LINE_CLASS_NAME,
+    MARK_CLASS_NAME,
+    REFERENCE_CLASS_NAME,
+} from '../helpers/shapePaint';
+
+import { PointPlot } from './PointPlot';
+import { ShapeEditorFrame } from './ShapeEditorFrame';
 
 type Point = { x: number; y: number };
 
@@ -16,11 +28,11 @@ type BezierSegment = {
 };
 
 type WaveshaperEditorProps = {
-    width: number;
-    height: number;
     segments: BezierSegment[];
     onSegmentsChange: (segments: BezierSegment[]) => void;
 };
+
+type ControlKey = 'p1' | 'p2';
 
 const DEFAULT_SEGMENTS: BezierSegment[] = [
     {
@@ -31,199 +43,164 @@ const DEFAULT_SEGMENTS: BezierSegment[] = [
     },
 ];
 
-function toCanvas(p: Point, w: number, h: number): Point {
-    return {
-        x: (p.x + 1) * 0.5 * w,
-        y: (1 - (p.y + 1) * 0.5) * h,
-    };
+const GRAB_DISTANCE_PX = 10;
+// The lines start and end outside the plot, so they reach the screen's own edges.
+const GRID_PATH = 'M25 -100V200M50 -100V200M75 -100V200M-100 25H200M-100 50H200M-100 75H200';
+
+/** A point's place on the screen, in percent from its top left. */
+function toScreen(point: Point): Point {
+    return { x: (point.x + 1) * 50, y: (1 - point.y) * 50 };
 }
 
-function fromCanvas(cx: number, cy: number, w: number, h: number): Point {
-    return {
-        x: (cx / w) * 2 - 1,
-        y: 1 - (cy / h) * 2,
-    };
+function screenText(point: Point): string {
+    const { x, y } = toScreen(point);
+    return `${x} ${y}`;
 }
 
-export const WaveshaperEditor = ({
-    width,
-    height,
-    segments: initialSegments,
-    onSegmentsChange,
-}: WaveshaperEditorProps): ReactElement => {
-    const canvasRef = useRef<HTMLCanvasElement>(null);
+function curvePath(segments: BezierSegment[]): string {
+    const parts = segments.map(
+        ({ p0, p1, p2, p3 }) => `M${screenText(p0)}C${screenText(p1)} ${screenText(p2)} ${screenText(p3)}`
+    );
+    return parts.join('');
+}
+
+function useControlPointDrag({ segments: initialSegments, onSegmentsChange }: WaveshaperEditorProps) {
     const [segments, setSegments] = useState<BezierSegment[]>(
         initialSegments.length > 0 ? initialSegments : DEFAULT_SEGMENTS
     );
-    const dragRef = useRef<{ segIdx: number; pointKey: 'p1' | 'p2' } | null>(null);
+    const dragRef = useRef<{ segIdx: number; pointKey: ControlKey } | null>(null);
 
-    // §150.2 — only redraw when the curve content or canvas size changes.
-    // `drawCurve` is defined inside the effect so its only reactive inputs
-    // (segments, width, height) are exactly the declared dependencies — no
-    // exhaustive-deps suppression needed.
-    useEffect(() => {
-        const drawCurve = (): void => {
-            const canvas = canvasRef.current;
-            if (!canvas) {
-                return;
-            }
-            const ctx = canvas.getContext('2d');
-            if (!ctx) {
-                return;
-            }
-
-            ctx.clearRect(0, 0, width, height);
-
-            // Background
-            ctx.fillStyle = '#0a0a0a';
-            ctx.fillRect(0, 0, width, height);
-
-            // Grid
-            ctx.strokeStyle = 'rgba(255,255,255,0.05)';
-            ctx.lineWidth = 1;
-            for (let i = 0; i <= 4; i++) {
-                const x = (i / 4) * width;
-                const y = (i / 4) * height;
-                ctx.beginPath();
-                ctx.moveTo(x, 0);
-                ctx.lineTo(x, height);
-                ctx.stroke();
-                ctx.beginPath();
-                ctx.moveTo(0, y);
-                ctx.lineTo(width, y);
-                ctx.stroke();
-            }
-
-            // Identity line (diagonal)
-            ctx.strokeStyle = 'rgba(255,255,255,0.1)';
-            ctx.setLineDash([4, 4]);
-            ctx.beginPath();
-            ctx.moveTo(0, height);
-            ctx.lineTo(width, 0);
-            ctx.stroke();
-            ctx.setLineDash([]);
-
-            // Draw Bezier curve
-            ctx.strokeStyle = 'rgb(244, 63, 94)';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            for (const seg of segments) {
-                const p0 = toCanvas(seg.p0, width, height);
-                const p1 = toCanvas(seg.p1, width, height);
-                const p2 = toCanvas(seg.p2, width, height);
-                const p3 = toCanvas(seg.p3, width, height);
-                ctx.moveTo(p0.x, p0.y);
-                ctx.bezierCurveTo(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y);
-            }
-            ctx.stroke();
-
-            // Draw control points
-            for (const seg of segments) {
-                // Control lines
-                ctx.strokeStyle = 'rgba(244, 63, 94, 0.3)';
-                ctx.lineWidth = 1;
-                const cp0 = toCanvas(seg.p0, width, height);
-                const cp1 = toCanvas(seg.p1, width, height);
-                const cp2 = toCanvas(seg.p2, width, height);
-                const cp3 = toCanvas(seg.p3, width, height);
-                ctx.beginPath();
-                ctx.moveTo(cp0.x, cp0.y);
-                ctx.lineTo(cp1.x, cp1.y);
-                ctx.stroke();
-                ctx.beginPath();
-                ctx.moveTo(cp3.x, cp3.y);
-                ctx.lineTo(cp2.x, cp2.y);
-                ctx.stroke();
-
-                // Control point circles
-                for (const cp of [cp1, cp2]) {
-                    ctx.fillStyle = 'rgb(244, 63, 94)';
-                    ctx.beginPath();
-                    ctx.arc(cp.x, cp.y, 4, 0, Math.PI * 2);
-                    ctx.fill();
-                }
-
-                // Anchor points
-                for (const ap of [cp0, cp3]) {
-                    ctx.fillStyle = 'white';
-                    ctx.beginPath();
-                    ctx.arc(ap.x, ap.y, 3, 0, Math.PI * 2);
-                    ctx.fill();
-                }
-            }
-        };
-
-        drawCurve();
-    }, [segments, width, height]);
-
-    const handlePointerDown = (e: React.PointerEvent): void => {
-        const rect = canvasRef.current?.getBoundingClientRect();
-        if (!rect) {
+    const onPointerDown = (event: PointerEvent<HTMLDivElement>): void => {
+        const pointer = readScreenPointer(event, POINT_INSET_PX);
+        if (!pointer) {
             return;
         }
-        const cx = e.clientX - rect.left;
-        const cy = e.clientY - rect.top;
 
         // Find closest control point
-        for (let si = 0; si < segments.length; si++) {
-            const seg = segments[si]!;
-            for (const key of ['p1', 'p2'] as const) {
-                const cp = toCanvas(seg[key], width, height);
-                const dist = Math.sqrt((cx - cp.x) ** 2 + (cy - cp.y) ** 2);
-                if (dist < 10) {
-                    dragRef.current = { segIdx: si, pointKey: key };
-                    e.currentTarget.setPointerCapture(e.pointerId);
+        for (const [segIdx, segment] of segments.entries()) {
+            for (const pointKey of ['p1', 'p2'] as const) {
+                const { x, y } = toScreen(segment[pointKey]);
+                const distance = Math.hypot(
+                    pointer.x - (x / 100) * pointer.width,
+                    pointer.y - (y / 100) * pointer.height
+                );
+                if (distance < GRAB_DISTANCE_PX) {
+                    dragRef.current = { segIdx, pointKey };
+                    event.currentTarget.setPointerCapture(event.pointerId);
                     return;
                 }
             }
         }
     };
 
-    const handlePointerMove = (e: React.PointerEvent): void => {
-        if (!dragRef.current) {
+    const onPointerMove = (event: PointerEvent<HTMLDivElement>): void => {
+        const drag = dragRef.current;
+        if (!drag) {
             return;
         }
-        const rect = canvasRef.current?.getBoundingClientRect();
-        if (!rect) {
+        const pointer = readScreenPointer(event, POINT_INSET_PX);
+        if (!pointer) {
             return;
         }
-        const cx = e.clientX - rect.left;
-        const cy = e.clientY - rect.top;
-        const newPoint = fromCanvas(cx, cy, width, height);
-        newPoint.x = Math.max(-1.5, Math.min(1.5, newPoint.x));
-        newPoint.y = Math.max(-1.5, Math.min(1.5, newPoint.y));
+        const dragged = {
+            x: Math.max(-1, Math.min(1, (pointer.x / pointer.width) * 2 - 1)),
+            y: Math.max(-1, Math.min(1, 1 - (pointer.y / pointer.height) * 2)),
+        };
 
-        const newSegments = [...segments];
-        const seg = { ...newSegments[dragRef.current.segIdx]! };
-        seg[dragRef.current.pointKey] = newPoint;
-        newSegments[dragRef.current.segIdx] = seg;
-        setSegments(newSegments);
+        setSegments(
+            segments.map((segment, index) => {
+                if (index !== drag.segIdx) {
+                    return segment;
+                }
+                return { ...segment, [drag.pointKey]: dragged };
+            })
+        );
     };
 
-    const handlePointerUp = (): void => {
+    const onPointerUp = (): void => {
         if (dragRef.current) {
             onSegmentsChange(segments);
             dragRef.current = null;
         }
     };
 
-    const handlePointerCancel = (): void => {
+    const onPointerCancel = (): void => {
         dragRef.current = null;
     };
 
+    return { segments, pointer: { onPointerDown, onPointerMove, onPointerUp, onPointerCancel } };
+}
+
+/** The handle lines, control points and end points. They stay their CSS-pixel size on a screen of any shape. */
+const ControlPoints = ({ segment }: { segment: BezierSegment }): ReactElement => {
+    const p0 = toScreen(segment.p0);
+    const p1 = toScreen(segment.p1);
+    const p2 = toScreen(segment.p2);
+    const p3 = toScreen(segment.p3);
+    const handles = [
+        { name: 'p1', from: p0, to: p1 },
+        { name: 'p2', from: p3, to: p2 },
+    ];
+
     return (
-        <div className="relative">
-            <canvas
-                ref={canvasRef}
-                width={width}
-                height={height}
-                className="rounded-lg border border-border/30 cursor-crosshair"
-                onPointerDown={handlePointerDown}
-                onPointerMove={handlePointerMove}
-                onPointerUp={handlePointerUp}
-                onPointerCancel={handlePointerCancel}
-            />
-            <span className="absolute top-1 left-1 text-nano text-muted-foreground font-mono">Transfer Function</span>
-        </div>
+        <g>
+            {handles.map(({ name, from, to }) => (
+                <line
+                    key={name}
+                    x1={`${from.x}%`}
+                    y1={`${from.y}%`}
+                    x2={`${to.x}%`}
+                    y2={`${to.y}%`}
+                    strokeOpacity={0.75}
+                    className={LINE_CLASS_NAME}
+                />
+            ))}
+            {handles.map(({ name, to }) => (
+                <circle key={name} cx={`${to.x}%`} cy={`${to.y}%`} r={4} className={MARK_CLASS_NAME} />
+            ))}
+            <circle cx={`${p0.x}%`} cy={`${p0.y}%`} r={3} className={ANCHOR_CLASS_NAME} />
+            <circle cx={`${p3.x}%`} cy={`${p3.y}%`} r={3} className={ANCHOR_CLASS_NAME} />
+        </g>
+    );
+};
+
+export const WaveshaperEditor = (props: WaveshaperEditorProps): ReactElement => {
+    const { segments, pointer } = useControlPointDrag(props);
+
+    return (
+        <ShapeEditorFrame title="Drive curve" pointer={pointer}>
+            <PointPlot>
+                <svg role="img" aria-label="Drive transfer curve" className="size-full overflow-visible">
+                    <svg
+                        viewBox="0 0 100 100"
+                        preserveAspectRatio="none"
+                        width="100%"
+                        height="100%"
+                        className="overflow-visible"
+                    >
+                        <path d={GRID_PATH} fill="none" vectorEffect="non-scaling-stroke" className={GRID_CLASS_NAME} />
+                        <path
+                            d="M0 100L100 0"
+                            fill="none"
+                            vectorEffect="non-scaling-stroke"
+                            strokeDasharray="2 5"
+                            className={REFERENCE_CLASS_NAME}
+                        />
+                        <path
+                            data-slot="shape-curve"
+                            d={curvePath(segments)}
+                            fill="none"
+                            vectorEffect="non-scaling-stroke"
+                            strokeWidth={2.2}
+                            strokeLinejoin="round"
+                            className={LINE_CLASS_NAME}
+                        />
+                    </svg>
+                    {Array.from(segments.entries(), ([slot, segment]) => (
+                        <ControlPoints key={slot} segment={segment} />
+                    ))}
+                </svg>
+            </PointPlot>
+        </ShapeEditorFrame>
     );
 };

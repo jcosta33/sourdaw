@@ -947,7 +947,8 @@ describe('AutomationLaneRow', () => {
             expect.any(Function),
             expect.any(Function),
             expect.anything(),
-            'first'
+            'first',
+            []
         );
         fireEvent.mouseDown(second, { button: 0 });
         expect(onPointMouseDown).toHaveBeenLastCalledWith(
@@ -957,7 +958,8 @@ describe('AutomationLaneRow', () => {
             expect.any(Function),
             expect.any(Function),
             expect.anything(),
-            'second'
+            'second',
+            []
         );
     });
 

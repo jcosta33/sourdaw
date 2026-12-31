@@ -1,6 +1,6 @@
-import { type ReactElement, useRef, useState } from 'react';
+import { type ReactElement, useState } from 'react';
 
-import { Row, Stack } from '#/components/layout';
+import { Stack } from '#/components/layout';
 import { useStore } from '#/infra/store/useStore';
 import {
     defaultTrackState,
@@ -9,15 +9,14 @@ import {
     trackStore,
     warpStateStore,
 } from '#/modules/Arrangement/stores';
-import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
-import { cn } from '#/utils/Styles/cn';
+
+import { useWarpMarkerDragPreview } from '../../hooks/useWarpMarkerDragPreview';
 
 import { useWaveformAudioDrop } from './waveform/useWaveformAudioDrop';
-import { useWaveformEditorRenderer } from './waveform/useWaveformEditorRenderer';
-import { useWaveformMarkerDrag } from './waveform/useWaveformMarkerDrag';
 import { WaveformContextMenu, useWaveformContextMenu } from './waveform/WaveformContextMenu';
 import { WaveformEditorToolbar } from './waveform/WaveformEditorToolbar';
 import { type WaveformEditorProps, type WaveformWarpState } from './waveform/waveformModel';
+import { WaveformSurface } from './waveform/WaveformSurface';
 
 // Read through the subscribed snapshot so the compiler's memoization can see
 // which store write invalidates the overlay; getWarpState would hide that input.
@@ -29,61 +28,24 @@ export const WaveformEditor = ({ clipId, audioBufferId }: WaveformEditorProps): 
     // so undo, collab sync and external warp writes re-render the open clip.
     const trackState = useStore(trackStore, defaultTrackState);
     const warpStateSnapshot = useStore(warpStateStore, defaultWarpStateStoreState);
-    const projectBaseTempo = useStore(transportStore, defaultTransportState).tempo;
-    const canvasRef = useRef<HTMLCanvasElement>(null);
-    const containerRef = useRef<HTMLDivElement>(null);
     const [zoom, setZoom] = useState(1);
     const drop = useWaveformAudioDrop({ clipId, audioBufferId });
-    const storedWarpState: WaveformWarpState = readWaveformWarpState(clipId, warpStateSnapshot);
-    const beatWidth = Math.max(1, 40 * zoom);
-    const bufferId = audioBufferId ?? clipId;
-    const markerDrag = useWaveformMarkerDrag({
-        clipId,
-        canvasRef,
-        containerRef,
-        storedWarpState,
-        beatWidth,
-    });
-    useWaveformEditorRenderer({
-        canvasRef,
-        containerRef,
-        bufferId,
-        zoom,
-        bufferVersion: drop.bufferVersion,
-        warpState: markerDrag.warpState,
-        beatWidth,
-        projectBaseTempo,
-    });
+    const preview = useWarpMarkerDragPreview(clipId);
+    const warpState = preview.overlay(readWaveformWarpState(clipId, warpStateSnapshot));
     const contextMenu = useWaveformContextMenu();
-    const { warpState } = markerDrag;
+
     return (
         <Stack grow className="overflow-hidden">
             <WaveformEditorToolbar clipId={clipId} zoom={zoom} onZoomChange={setZoom} warpState={warpState} />
-            <div
-                ref={containerRef}
-                className={cn('flex-1 overflow-auto relative', drop.isDragging && 'ring-2 ring-lit ring-inset')}
-                onDragOver={drop.handleDragOver}
-                onDragLeave={drop.handleDragLeave}
-                onDrop={drop.handleDrop}
-            >
-                <canvas
-                    ref={canvasRef}
-                    className={markerDrag.isDraggingMarker ? 'cursor-ew-resize' : 'cursor-crosshair'}
-                    aria-label="Waveform editor"
-                    onPointerDown={markerDrag.handlePointerDown}
-                    onPointerMove={markerDrag.handlePointerMove}
-                    onPointerUp={markerDrag.finishMarkerDrag}
-                    onPointerCancel={markerDrag.cancelMarkerDrag}
-                    onLostPointerCapture={markerDrag.finishMarkerDrag}
-                    onDoubleClick={markerDrag.handleDoubleClick}
-                    onContextMenu={contextMenu.openContextMenu}
-                />
-                {drop.isDragging ? (
-                    <Row justify="center" className="absolute inset-0 bg-lit/10 pointer-events-none">
-                        <span className="text-sm font-medium text-lit">Drop audio file here</span>
-                    </Row>
-                ) : null}
-            </div>
+            <WaveformSurface
+                clipId={clipId}
+                bufferId={audioBufferId ?? clipId}
+                zoom={zoom}
+                warpState={warpState}
+                preview={preview}
+                drop={drop}
+                onContextMenu={contextMenu.openContextMenu}
+            />
             {contextMenu.menu ? (
                 <WaveformContextMenu
                     menu={contextMenu.menu}

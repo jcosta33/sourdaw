@@ -16,10 +16,6 @@ vi.mock('../../components/CaptureKeyButton', () => ({
     ),
 }));
 
-vi.mock('../preferencesShared', () => ({
-    SectionTitle: ({ title }: { title: string }) => <h2>{title}</h2>,
-}));
-
 function definition(id: string, label: string, defaultKeys: string[]): ShortcutDefinition {
     return { id, label, category: 'transport', defaultKeys, action: { type: 'callback', id } };
 }

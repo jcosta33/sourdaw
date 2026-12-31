@@ -2,7 +2,7 @@ import { type DeliveryPreset } from '../../models/DeliveryTarget';
 import { validateWavLoudnessReportPlan } from '../../useCases/audioExport/validateWavLoudnessReportPlan';
 import { resolveDeliveryTargets } from '../../useCases/resolveDeliveryTargets';
 
-import { type DeliveryDraft, type PodcastMetadata } from './exportDialogDraft';
+import { type DeliveryDraft, type ExportMode, type PodcastMetadata } from './exportDialogDraft';
 import { resolveExportBitDepths } from './resolveExportBitDepths';
 import { resolveExportDither } from './resolveExportDither';
 
@@ -48,10 +48,15 @@ const targetDraftForId = (id: string, input: ChosenTargetsInput) => {
     };
 };
 
-const chosenTargetDrafts = (input: ChosenTargetsInput) => {
+/** The targets an export writes: the ticked ones, or Custom while none is ticked. */
+export const chosenTargetDrafts = (input: ChosenTargetsInput) => {
     const ids = input.selectedTargetIds.length > 0 ? input.selectedTargetIds : ['custom'];
     return ids.map((id) => targetDraftForId(id, input));
 };
+
+/** Stems, and more than one file, are delivered together: as a folder or one archive. */
+export const requiresExportArchive = ({ mode, fileCount }: { mode: ExportMode; fileCount: number }): boolean =>
+    mode === 'stems' || fileCount > 1;
 
 export const resolveExportDialogTargetPlan = (input: ExportDialogTargetPlanInput) => {
     const targetPlan = resolveDeliveryTargets({

@@ -61,7 +61,7 @@ fn agent_asset_saga_register_handle_refuses_a_built_in_root_path_without_a_grant
     let sample = BuiltInRootFile::create();
     let owner = owner_named("lease-builtin-root");
 
-    let refused = in_saga_session(Vec::new(), || register(&sample.path, "read", &owner));
+    let refused = in_saga_session(Vec::new(), || register(sample.path(), "read", &owner));
 
     assert_eq!(refused.state, AgentAssetSagaState::Failed);
     assert_eq!(refused.failure, Some(AgentAssetFailureKind::AccessDenied));

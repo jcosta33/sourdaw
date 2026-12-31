@@ -397,7 +397,7 @@ describe('the master key', () => {
 
         fireEvent.contextMenu(key());
 
-        expect(screen.getByRole('menuitem', { name: 'Add folder' })).toBeInTheDocument();
+        expect(screen.getByRole('menuitem', { name: 'Add Folder' })).toBeInTheDocument();
     });
 
     it.each([

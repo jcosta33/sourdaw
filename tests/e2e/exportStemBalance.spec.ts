@@ -237,7 +237,7 @@ test('integer stems preserve stereo balance above unity and leave a below-unity 
         0
     );
     await page.getByRole('button', { name: 'Track options', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Select master track', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Select Master Track', exact: true }).click();
     const masterTrack = page.getByTestId('inspector-track-gain').getByRole('slider');
     await masterTrack.dblclick();
     await masterTrack.getByRole('textbox').fill('100');
