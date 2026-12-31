@@ -89,6 +89,11 @@ vi.mock('../../../useCases/resetPreferences', () => ({
     resetPreferences: mocks.resetPreferences,
 }));
 
+// The real section asks the engine which profile it runs, and this file builds no engine.
+vi.mock('../preferences/PerformanceSection', () => ({
+    PerformanceSection: () => <div data-testid="processing-profile" />,
+}));
+
 vi.mock('../preferences/GeneralSection', () => ({
     GeneralSection: ({ update }: { update: (partial: { soloMode: 'pfl' }) => void }) => (
         <button type="button" onClick={() => update({ soloMode: 'pfl' })}>
@@ -116,6 +121,17 @@ describe('PreferencesDialog', () => {
         rerender(<PreferencesDialog open={true} onClose={vi.fn()} />);
         expect(screen.queryByTestId('audio-device-picker')).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Change solo mode' })).toBeInTheDocument();
+    });
+
+    it('opens Audio, with the processing profile on it, for a request naming the old performance page', () => {
+        const { rerender } = render(<PreferencesDialog open={false} onClose={vi.fn()} />);
+
+        rerender(<PreferencesDialog open={true} onClose={vi.fn()} requestedSection="performance" />);
+
+        expect(screen.getByRole('button', { name: 'Audio' })).toHaveAttribute('aria-current', 'page');
+        expect(screen.getByRole('heading', { level: 2, name: 'Audio' })).toBeInTheDocument();
+        expect(screen.getByTestId('processing-profile')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Performance' })).not.toBeInTheDocument();
     });
 
     it('opens Appearance, with the panel placements, on a request for the layout section', () => {
@@ -242,7 +258,6 @@ describe('PreferencesDialog', () => {
             'Appearance',
             'Audio',
             'MIDI',
-            'Performance',
             'AI',
             'Shortcuts',
         ]);
@@ -252,7 +267,7 @@ describe('PreferencesDialog', () => {
         expect(Array.from(navigation.children)).toEqual(rows);
 
         const buttons = within(screen.getByRole('dialog')).getAllByRole('button');
-        expect(buttons.slice(0, 8)).toEqual([...rows, screen.getByRole('button', { name: 'Reset Defaults' })]);
+        expect(buttons.slice(0, 7)).toEqual([...rows, screen.getByRole('button', { name: 'Reset Defaults' })]);
         expect(buttons.at(-1)).toBe(screen.getByRole('button', { name: 'Close' }));
         expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
     });
@@ -266,6 +281,7 @@ describe('PreferencesDialog', () => {
 
         expect(audioButton).toHaveFocus();
         expect(screen.getByTestId('audio-device-picker')).toBeInTheDocument();
+        expect(screen.getByTestId('processing-profile')).toBeInTheDocument();
         expect(screen.getByTestId('plugin-scan-settings')).toBeInTheDocument();
     });
 

@@ -6305,11 +6305,6 @@
             "count": 1
         }
     },
-    "src/modules/AudioEngine/presentations/views/AudioDevicePicker.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/AudioEngine/presentations/views/MidiDevicePicker.tsx": {
         "eslint/complexity": {
             "count": 1
@@ -6326,11 +6321,6 @@
             "count": 1
         },
         "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
-        }
-    },
-    "src/modules/AudioEngine/presentations/views/PluginScanSettings.tsx": {
-        "eslint/max-lines-per-function": {
             "count": 1
         }
     },

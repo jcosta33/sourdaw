@@ -77,25 +77,26 @@ test.describe('Preferences settings', () => {
         await page.keyboard.press('Escape');
     });
 
-    test('Performance section exposes the audio-processing-profile selector and switches its description', async ({
+    test('Audio section exposes the audio-processing-profile choice and says when it waits for a reload', async ({
         page,
     }) => {
         const dialog = page.getByRole('dialog').filter({ hasText: /Preferences/i });
-        // Navigate to the Performance section (not the default General view).
-        await dialog.getByRole('button', { name: 'Performance', exact: true }).click();
+        // Navigate to the Audio section (not the default General view).
+        await dialog.getByRole('button', { name: 'Audio', exact: true }).click();
 
-        const profile = dialog.getByRole('combobox', { name: 'Audio processing profile' });
-        await expect(profile).toBeVisible();
-        // Two named profiles are offered (low-latency and high-capacity).
-        expect(await profile.locator('option').count()).toBeGreaterThanOrEqual(2);
+        const profile = dialog.getByRole('radiogroup', { name: 'Audio processing profile' });
+        await expect(profile).toHaveAccessibleDescription(/Chrome chooses the actual device latency/);
+        await expect(profile.getByRole('radio')).toHaveCount(2);
 
-        // The descriptive paragraph tracks the selected profile, so changing the
-        // select is a state change a test can observe — not a static control.
-        const description = dialog.getByText(/Chrome chooses the actual device latency/i);
-        // Default is low-latency → live-playing copy.
-        await expect(description).toContainText('live playing');
-        await profile.selectOption('highCapacity');
-        await expect(description).toContainText('dense sessions');
+        // The engine was built with the default profile, so only the other one waits for a reload.
+        const waiting = dialog.getByText('Waits for a reload of Sourdaw.');
+        await expect(profile.getByRole('radio', { name: 'Low latency' })).toBeChecked();
+        await expect(waiting).toHaveCount(0);
+        await profile.getByRole('radio', { name: 'High capacity' }).click();
+        await expect(profile.getByRole('radio', { name: 'High capacity' })).toBeChecked();
+        await expect(waiting).toBeVisible();
+        await profile.getByRole('radio', { name: 'Low latency' }).click();
+        await expect(waiting).toHaveCount(0);
     });
 
     test('Appearance section exposes a UI scale slider with a value', async ({ page }) => {
