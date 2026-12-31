@@ -8,6 +8,8 @@ import { DawInfoTip } from '#/components/daw/DawInfoTip';
 import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
+import { cn } from '#/utils/Styles/cn';
+import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 
 import { MAX_MANUAL_TAIL_SECONDS } from '../../models/ExportSettings';
 
@@ -99,7 +101,13 @@ const RenderRangeChoice = ({
                             aria-describedby={choice.descriptionId}
                         >
                             {choice.name}
-                            <span id={choice.descriptionId} className="text-caption">
+                            <span
+                                id={choice.descriptionId}
+                                className={cn(
+                                    'text-caption',
+                                    (exporting || !choice.available) && READABLE_WHEN_UNAVAILABLE_CLASS_NAME
+                                )}
+                            >
                                 {choice.detail}
                             </span>
                         </Button>

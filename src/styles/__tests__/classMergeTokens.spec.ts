@@ -67,6 +67,8 @@ const tokensWithoutMerging = [
     '--label-tint-hover-share',
     '--card-label-tint-share',
     '--waveform-rest-share',
+    '--knead-soft-share',
+    '--knead-note-edge-share',
     '--master-bar-quiet-alpha',
     '--routing-selected-weight',
     '--routing-line-min-lightness',

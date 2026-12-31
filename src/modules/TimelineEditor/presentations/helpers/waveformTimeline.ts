@@ -56,6 +56,10 @@ export type WaveformTimeline = {
     openingBeat: number;
     stretchRatio: number;
     heardSourceSecondsAt: (beat: number) => number | null;
+    /** The source second a beat of the clip reads, also where that falls outside the recording. */
+    passSourceSecondsAt: (beat: number) => number | null;
+    /** The song beats at which the first pass takes up its source anew, its start among them. */
+    firstPassBeats: readonly number[];
     /** The clip gain and fades heard at a beat inside the clip. */
     heardFadeGainAt: (beat: number) => number;
     recordedSourceSecondsAt: (beat: number) => number | null;
@@ -144,6 +148,8 @@ const EMPTY_TIMELINE: WaveformTimeline = {
     openingBeat: 0,
     stretchRatio: 1,
     heardSourceSecondsAt: () => null,
+    passSourceSecondsAt: () => null,
+    firstPassBeats: [],
     heardFadeGainAt: () => 1,
     recordedSourceSecondsAt: () => null,
     placeMarkers: (markers, fromBeat, toBeat) =>
@@ -382,6 +388,8 @@ export function buildWaveformTimeline(input: WaveformTimelineInput): WaveformTim
         openingBeat: Math.max(contentStartBeat, startBeat - LEAD_BEATS),
         stretchRatio: read.rate,
         heardSourceSecondsAt,
+        passSourceSecondsAt: passSecondsAt,
+        firstPassBeats: walk.segmentsOf(0).map((segment) => startBeat + segment.startOffsetBeats),
         heardFadeGainAt: createHeardFadeGain({ ...read, ...walk }),
         recordedSourceSecondsAt,
         ...createMarkerAxis({ read, walk, fileTempo, headSeconds }),

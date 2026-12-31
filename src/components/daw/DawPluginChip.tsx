@@ -110,7 +110,7 @@ function keyClassNames({ active, oneOfSeveral, tone }: ChipState & Pick<Required
 function unusableClassNames({ active, oneOfSeveral, tone }: ChipState & Pick<Required<DawPluginChipProps>, 'tone'>) {
     if (oneOfSeveral) {
         return active
-            ? 'daw-quiet-chosen daw-forced-on border-transparent bg-choice-fill text-(--quiet-label) hover:border-transparent hover:bg-choice-fill hover:text-(--quiet-label) forced-colors:text-[GrayText] forced-colors:hover:text-[GrayText] forced-colors:after:bg-[GrayText]!'
+            ? 'daw-quiet-chosen daw-forced-on border-transparent bg-choice-fill text-(--quiet-label) hover:border-transparent hover:bg-choice-fill hover:text-(--quiet-label) forced-colors:text-[CanvasText] forced-colors:hover:text-[CanvasText] forced-colors:after:bg-[GrayText]!'
             : 'daw-ghost-edge border-transparent bg-transparent text-label-unavailable hover:border-transparent hover:bg-transparent hover:text-label-unavailable forced-colors:border-[GrayText] forced-colors:text-[GrayText] forced-colors:hover:border-[GrayText] forced-colors:hover:text-[GrayText]';
     }
     const litClassName = cn(

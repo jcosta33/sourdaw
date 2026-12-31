@@ -373,7 +373,7 @@ test('saves, cold-reopens and replays two stopped stereo loops from the project 
         await page.getByRole('menuitem', { name: 'Delete Track', exact: true }).click();
         await page
             .getByRole('dialog', { name: /Delete/i })
-            .getByRole('button', { name: 'Delete', exact: true })
+            .getByRole('button', { name: 'Delete track', exact: true })
             .click();
         await expect(arrangementTrack).toHaveCount(0);
         await expect.poll(() => readDocumentLoops(page, trackId)).toEqual([]);

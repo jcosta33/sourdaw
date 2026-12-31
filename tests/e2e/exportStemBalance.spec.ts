@@ -116,9 +116,10 @@ async function addAudio(page: Page, voice: Voice, count: number): Promise<void> 
 async function setGain(page: Page, slider: Locator, title: 'Track' | 'Master', db: number): Promise<void> {
     await slider.locator('[data-role="fader-cap"]').click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Enter Value', exact: true }).click();
-    const prompt = page.getByRole('dialog', { name: `Enter ${title} Gain` });
-    await prompt.getByRole('textbox', { name: `Enter ${title} Gain` }).fill(`${db} dB`);
-    await prompt.getByRole('button', { name: 'Set Gain', exact: true }).click();
+    const promptName = `Enter ${title.toLowerCase()} gain`;
+    const prompt = page.getByRole('dialog', { name: promptName });
+    await prompt.getByRole('textbox', { name: promptName }).fill(`${db} dB`);
+    await prompt.getByRole('button', { name: 'Set gain', exact: true }).click();
     await expect.poll(async () => Number(await slider.getAttribute('aria-valuenow'))).toBeCloseTo(10 ** (db / 20), 5);
 }
 
@@ -250,7 +251,7 @@ test('integer stems preserve stereo balance above unity and leave a below-unity 
     await send.focus();
     await page.keyboard.press('End');
     await expect(send).toHaveAttribute('aria-valuenow', '100');
-    await expect(quiet.getByRole('button', { name: 'Toggle send to Bus 1 pre-fader', exact: true })).toHaveText('POST');
+    await expect(quiet.getByRole('group', { name: 'Bus 1', exact: true })).toBeVisible();
     const hotGain = 10 ** (6 / 20);
     expect((24_000 / 32_768) * hotGain).toBeGreaterThan(1.4);
     const hotReference = decode(

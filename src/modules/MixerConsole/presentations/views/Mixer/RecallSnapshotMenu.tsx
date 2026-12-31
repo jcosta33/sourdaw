@@ -131,7 +131,7 @@ export const RecallSnapshotMenu = ({ controls, onCloseMenu }: RecallSnapshotMenu
     return (
         <DropdownMenuSub>
             <DropdownMenuSubTrigger
-                className="pl-8 data-[disabled]:pointer-events-none data-[disabled]:opacity-45"
+                className="pl-8 data-[disabled]:pointer-events-none"
                 data-testid="mixer-recall-snapshot"
                 disabled={controls.snapshots.length === 0}
                 {...controls.itemPointerProps}
