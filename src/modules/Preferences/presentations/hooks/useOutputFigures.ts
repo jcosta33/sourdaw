@@ -14,7 +14,6 @@ export function useOutputFigures(): ReturnType<typeof readOutputFigures> {
             // Unchanged figures keep the object in state, so React has nothing to draw.
             setFigures((current) => (JSON.stringify(current) === JSON.stringify(next) ? current : next));
         };
-        refresh();
         const timer = window.setInterval(refresh, REFRESH_MS);
         return () => window.clearInterval(timer);
     }, []);
