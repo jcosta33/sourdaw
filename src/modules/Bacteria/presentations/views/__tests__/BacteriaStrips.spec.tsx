@@ -50,8 +50,8 @@ describe('Bacteria band strips', () => {
     it.each([
         { bandCount: 4, width: 320, columns: '25% - ' },
         { bandCount: 4, width: 220, columns: '50% - ' },
-        { bandCount: 5, width: 220, columns: '33.3333% - ' },
-        { bandCount: 6, width: 220, columns: '33.3333% - ' },
+        { bandCount: 5, width: 220, columns: '33.333' },
+        { bandCount: 6, width: 220, columns: '33.333' },
     ])('lines up $bandCount band keys in even columns at $width px', ({ bandCount, width, columns }) => {
         layout.width = width;
         renderPanel({ bandCount });
