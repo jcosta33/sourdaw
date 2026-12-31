@@ -7,6 +7,7 @@ import { type BacteriaCrossoverMode } from '../../models/BacteriaPatch';
 import {
     cornerTakenBy,
     CURVE_BASE_X,
+    CURVE_PEAK_X,
     crossoverCurve,
     crossoverStops,
     frequencyAtY,
