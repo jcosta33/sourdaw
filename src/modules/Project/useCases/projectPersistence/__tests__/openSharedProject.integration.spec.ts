@@ -1237,7 +1237,7 @@ describe('openSharedProject', () => {
             title: 'Leave “Own” and delete 2 branches?',
             confirmLabel: 'Delete branches',
         });
-        expect(mocks.confirmUser.mock.calls[1]?.[0].message).toContain('"Idea" and "Late" will be deleted.');
+        expect(mocks.confirmUser.mock.calls[1]?.[0].message).toContain('“Idea” and “Late” will be deleted.');
         expect(openName()).toBe('Own');
         expect(runtime.branchStore.value?.branches.map(({ name }) => name)).toEqual(['Main', 'Idea', 'Late']);
         expect(runtime.crdt.captureProjectRootIdentity()).toBe(rootBefore);

@@ -89,7 +89,7 @@ describe('discardProjectChanges', () => {
         expect(confirmation.confirmUser).toHaveBeenCalledExactlyOnceWith(
             expect.objectContaining({
                 message: expect.stringContaining(
-                    'Anything in "Idea" that isn\'t in the project\'s last save will be lost too, ' +
+                    'Anything in “Idea” that isn’t in the project’s last save will be lost too, ' +
                         'and that save may be from another branch. To keep it, cancel and save.'
                 ),
             })

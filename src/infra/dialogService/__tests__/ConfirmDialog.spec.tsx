@@ -171,7 +171,7 @@ describe('ConfirmDialog', () => {
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
 
-    // A transient save failure opens Don't Save while the user is typing: a
+    // A transient save failure opens Don’t save while the user is typing: a
     // stray Space or Enter must never pick the destructive answer.
     it('gives a danger confirmation Cancel as its initial focus and Enter on its content cancels', async () => {
         const fire = await renderAndGetHandler();
@@ -180,8 +180,8 @@ describe('ConfirmDialog', () => {
             fire(
                 makePayload({
                     variant: 'danger',
-                    title: 'Leave "Song" without saving?',
-                    confirmLabel: "Don't Save",
+                    title: 'Leave “Song” without saving?',
+                    confirmLabel: 'Don’t save',
                     cancelLabel: 'Cancel',
                     resolve,
                 })
@@ -189,7 +189,7 @@ describe('ConfirmDialog', () => {
         });
 
         await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus());
-        expect(screen.getByRole('button', { name: "Don't Save" })).not.toHaveFocus();
+        expect(screen.getByRole('button', { name: 'Don’t save' })).not.toHaveFocus();
 
         fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Enter' });
 

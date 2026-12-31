@@ -41,8 +41,8 @@ describe('confirmBranchLoss', () => {
         expect(confirmUser).toHaveBeenCalledExactlyOnceWith({
             title: 'Leave “Night Session” and delete 1 branch?',
             message:
-                '"Idea" will be deleted. ' +
-                "This can't be undone. To keep it, cancel, switch to it and use Export Project File.",
+                '“Idea” will be deleted. ' +
+                'This can’t be undone. To keep it, cancel, switch to it and use Export Project File.',
             confirmLabel: 'Delete branch',
             cancelLabel: 'Cancel',
             variant: 'danger',
@@ -58,8 +58,8 @@ describe('confirmBranchLoss', () => {
             expect.objectContaining({
                 title: 'Leave “Night Session” and delete 2 branches?',
                 message:
-                    '"Idea" and "Mix B" will be deleted. ' +
-                    "This can't be undone. To keep one, cancel, switch to it and use Export Project File.",
+                    '“Idea” and “Mix B” will be deleted. ' +
+                    'This can’t be undone. To keep one, cancel, switch to it and use Export Project File.',
                 confirmLabel: 'Delete branches',
             })
         );
@@ -72,13 +72,13 @@ describe('confirmBranchLoss', () => {
 
         expect(confirmUser).toHaveBeenCalledWith(
             expect.objectContaining({
-                message: expect.stringContaining('"A", "B", "C", "D", "E", "F" and "G" will be deleted.'),
+                message: expect.stringContaining('“A”, “B”, “C”, “D”, “E”, “F” and “G” will be deleted.'),
             })
         );
     });
 
     const unsavedWorkSentence =
-        'Anything in "Main" that isn\'t in the project\'s last save will be lost too, ' +
+        'Anything in “Main” that isn’t in the project’s last save will be lost too, ' +
         'and that save may be from another branch. To keep it, cancel and save.';
 
     it('warns that unsaved work on the open branch goes too when the route discards it', async () => {
@@ -88,7 +88,7 @@ describe('confirmBranchLoss', () => {
 
         expect(confirmUser).toHaveBeenCalledExactlyOnceWith(
             expect.objectContaining({
-                message: `"Idea" will be deleted. This can't be undone. To keep it, cancel, switch to it and use Export Project File. ${unsavedWorkSentence}`,
+                message: `“Idea” will be deleted. This can’t be undone. To keep it, cancel, switch to it and use Export Project File. ${unsavedWorkSentence}`,
             })
         );
     });
@@ -107,7 +107,7 @@ describe('confirmBranchLoss', () => {
 
         await confirmBranchLoss({ discardsUnsavedWork: true });
 
-        expect(vi.mocked(confirmUser).mock.calls[0]?.[0].message).toContain('"Main" and "Idea" will be deleted.');
+        expect(vi.mocked(confirmUser).mock.calls[0]?.[0].message).toContain('“Main” and “Idea” will be deleted.');
         expect(vi.mocked(confirmUser).mock.calls[0]?.[0].message).not.toContain('last save');
     });
 

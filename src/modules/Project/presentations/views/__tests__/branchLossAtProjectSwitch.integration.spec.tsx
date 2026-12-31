@@ -157,7 +157,7 @@ describe('resetCrdtProjectWithTransportStopped with real branches', () => {
 
         await expect(confirmBranchLoss()).resolves.toBe('stay');
 
-        expect(mocks.confirmUser.mock.calls[0]?.[0].message).toContain('"Main" will be deleted.');
+        expect(mocks.confirmUser.mock.calls[0]?.[0].message).toContain('“Main” will be deleted.');
         expect(openBranches()).toEqual(branches);
         expect(captureProjectRootIdentity()).toBe(rootIdentity);
         expect(getCrdtDoc('root')).toBe(root);
@@ -214,7 +214,7 @@ describe('resetCrdtProjectWithTransportStopped with real branches', () => {
 
         await expect(reset).resolves.toEqual({ status: 'refused', reason: 'declined' });
         expect(mocks.confirmUser).toHaveBeenCalledTimes(2);
-        expect(mocks.confirmUser.mock.calls[1]?.[0].message).toContain('"Main" and "Idea" will be deleted.');
+        expect(mocks.confirmUser.mock.calls[1]?.[0].message).toContain('“Main” and “Idea” will be deleted.');
         expect(branches.names).toEqual(['Main', 'Idea', 'Late']);
         expect(openBranches()).toEqual(branches);
         expect(captureProjectRootIdentity()).toBe(rootIdentity);
@@ -248,7 +248,7 @@ describe('resetCrdtProjectWithTransportStopped with real branches', () => {
         await expect(reset).resolves.toEqual({ status: 'refused', reason: 'declined' });
         unsubscribe();
         expect(mocks.confirmUser).toHaveBeenCalledTimes(2);
-        expect(mocks.confirmUser.mock.calls[1]?.[0].message).toContain('"Main" will be deleted.');
+        expect(mocks.confirmUser.mock.calls[1]?.[0].message).toContain('“Main” will be deleted.');
         // The reset's Main-only list never reached the live store.
         expect(projections.filter((names) => names === 'Main')).toEqual([]);
         expect(openBranches()).toMatchObject({ names: ['Main', 'Idea'] });

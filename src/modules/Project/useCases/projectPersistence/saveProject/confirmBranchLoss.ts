@@ -11,7 +11,7 @@ type ConfirmBranchLossOptions = {
 };
 
 function listBranchNames(names: string[]): string {
-    const quoted = names.map((name) => `"${name}"`);
+    const quoted = names.map((name) => `“${name}”`);
     const last = quoted.pop() ?? '';
     if (quoted.length === 0) {
         return last;
@@ -21,7 +21,7 @@ function listBranchNames(names: string[]): string {
 
 function describeUnsavedWorkLoss(keptName: string): string {
     return (
-        `Anything in "${keptName}" that isn't in the project's last save will be lost too, ` +
+        `Anything in “${keptName}” that isn’t in the project’s last save will be lost too, ` +
         'and that save may be from another branch. To keep it, cancel and save.'
     );
 }
@@ -35,7 +35,7 @@ function describeBranchLoss(
     const count = single ? '1 branch' : `${String(lost.length)} branches`;
     const names = listBranchNames(lost.map(({ name }) => name));
     let message =
-        `${names} will be deleted. This can't be undone. ` +
+        `${names} will be deleted. This can’t be undone. ` +
         `To keep ${single ? 'it' : 'one'}, cancel, switch to it and use Export Project File.`;
     if (discardsUnsavedWork && kept) {
         message = `${message} ${describeUnsavedWorkLoss(kept.name)}`;
