@@ -11525,6 +11525,8 @@ describe('delivery author authentication', () => {
             const report = manualReportFixture(headSha);
             const snapshot = pullRequest({ baseRefOid: baseSha, headRefOid: headSha });
             const { port, calls, receipts } = fakePort({ primary: [snapshot, snapshot] });
+            port.liveDeliveryTarget = () => ({ main: baseSha, head: headSha });
+            port.lintLedgerCrossing = () => ({ main: baseSha, mergeBase: baseSha, paths: [] });
             const { dependencies } = classificationDependencies({
                 root,
                 baseSha,
