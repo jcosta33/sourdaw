@@ -282,6 +282,7 @@ describe('Levain knobs across an instrument change', () => {
 
         await loadInstrument(DEVICE_ID, 'violin-1');
 
+        expect([readState().patch.macros[1], worklet.engine.cc11, native.engine.cc11]).toEqual([1, 127, 127]);
         expectDefaultKnobsToSound();
     });
 
@@ -348,6 +349,7 @@ describe('Levain knobs across an instrument change', () => {
 
         await loadInstrument(DEVICE_ID, 'violin-2');
 
+        expect([worklet.engine.cc1, native.engine.cc1]).toEqual([64, 64]);
         expectDefaultKnobsToSound();
     });
 
