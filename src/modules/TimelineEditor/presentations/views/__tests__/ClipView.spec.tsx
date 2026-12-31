@@ -727,12 +727,14 @@ describe('ClipView', () => {
         const menu = screen.getByRole('menu');
         await waitFor(() => expect(menu.contains(document.activeElement)).toBe(true));
         const row = screen.getByRole('menuitemradio', { name: /^Chorus / });
+        // A closed menu hands its focus back later, and says so on its own element when it does.
+        const focusHandedBack = new Promise<void>((resolve) => {
+            menu.addEventListener('focusScope.autoFocusOnUnmount', () => resolve(), { once: true });
+        });
         fireEvent.pointerDown(row, { pointerId: 1 });
         fireEvent.pointerUp(row, { pointerId: 1 });
         fireEvent.click(row);
-        await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
-        // The closed menu hands its focus back on the next task.
-        await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+        await act(() => focusHandedBack);
         fireEvent.keyDown(document.activeElement ?? document.body, { key: ' ' });
 
         expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({ type: 'togglePlayback' });
