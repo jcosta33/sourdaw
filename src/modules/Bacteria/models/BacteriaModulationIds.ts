@@ -166,6 +166,46 @@ export function resolveMappedBacteriaModAssignments(
     return mapBacteriaModAssignments(assignments as BacteriaModAssignment[]);
 }
 
+/** The band module a target moves, for the targets that belong to one. Gain and Mix move a level only. */
+export function bacteriaModTargetModule(targetParam: string): { band: number; module: 'distortion' | 'filter' } | null {
+    const bandMatch = BAND_TARGET_PATTERN.exec(targetParam);
+    if (!bandMatch) {
+        return null;
+    }
+    const band = Number(bandMatch[1]);
+    if (bandMatch[2] === 'drive') {
+        return { band, module: 'distortion' };
+    }
+    return bandMatch[2] === 'filterCutoff' ? { band, module: 'filter' } : null;
+}
+
+const BAND_TARGET_NAMES: Readonly<Record<string, string>> = { gain: 'Gain', drive: 'Drive', filterCutoff: 'Cutoff' };
+
+/** Which band a target belongs to and what it moves there; nothing for a target of the whole signal. */
+export function bacteriaModBandTarget(targetParam: string): { band: number; name: string } | null {
+    const bandMatch = BAND_TARGET_PATTERN.exec(targetParam);
+    const name = BAND_TARGET_NAMES[bandMatch?.[2] ?? ''];
+    return bandMatch && name !== undefined ? { band: Number(bandMatch[1]), name } : null;
+}
+
+const MOD_SOURCE_NAMES: Readonly<Record<string, string>> = {
+    lfo1: 'LFO 1',
+    lfo2: 'LFO 2',
+    env: 'Envelope',
+    lorenz: 'Lorenz',
+    lorenzZ: 'Lorenz Z',
+    stepseq: 'Steps',
+};
+
+/** The musician-facing name of a source; an id outside the engine's table keeps its own spelling. */
+export function bacteriaModSourceLabel(sourceId: string): string {
+    const macroNumber = /^macro([1-8])$/.exec(sourceId)?.[1];
+    if (macroNumber !== undefined) {
+        return `Macro ${macroNumber}`;
+    }
+    return MOD_SOURCE_NAMES[sourceId] ?? sourceId;
+}
+
 /** One selectable target in the dock's add flow, with its display label. */
 export type BacteriaModulationTargetChoice = { id: string; label: string };
 

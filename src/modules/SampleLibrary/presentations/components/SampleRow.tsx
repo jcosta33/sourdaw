@@ -5,6 +5,7 @@ import { type ReactElement, useId } from 'react';
 
 import { Star, SearchCode, AlertTriangle, Plus, Check } from 'lucide-react';
 
+import { BROWSER_ROW_EDGE_CLASS_NAME, BROWSER_ROW_HOVER_CLASS_NAME } from '#/components/daw/DawBrowserRow';
 import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
@@ -27,11 +28,26 @@ const STOP_PATH = 'M1.5 1.5h7v7h-7z';
 const FIT_TEXT_CLASS_NAME = 'text-foreground';
 const NO_FIT_TEXT_CLASS_NAME = 'text-text-tertiary';
 
+/** With no tempo, key or fit mark beside it, the name runs on to the row's right edge. */
+const SAMPLE_NAME_CLASS_NAME = cn(
+    'block truncate text-xs',
+    // The right column and the space before it.
+    'group-has-[[data-sample-marks]:empty]:-mr-[66px]',
+    // The decode warning and its gap on top of that.
+    'group-has-[[data-sample-marks]:empty]:group-has-[[data-sample-warning]]:-mr-[80px]',
+    // A name with no waveform under it keeps that room, so it stays clear of the length.
+    'group-has-[[data-sample-marks]:empty]:only:mb-[17px]',
+    // Room for the row actions, on the same three conditions that show them.
+    'group-has-[[data-sample-marks]:empty]:group-hover:pr-8',
+    'group-has-[[data-sample-marks]:empty]:group-has-[button:focus-visible]:pr-8',
+    'group-has-[[data-sample-marks]:empty]:group-has-[[data-sample-row-action]:focus]:pr-8'
+);
+
 type SampleRowProps = {
     sample: SampleRecord;
     /** How this sample's tempo and key compare with the song. */
     songFit: SampleSongFit;
-    /** `expected` holds room for them. Without either the name is drawn alone, in the middle. */
+    /** `expected` holds room for them. Without either the name is drawn alone. */
     peaks?: readonly number[] | 'expected';
     /** Asks for the peaks while the row is in view. */
     peaksRequest?: VisibleRequest;
@@ -98,7 +114,8 @@ const SampleRowPreviewButton = ({
         aria-label={isPlaying ? `Stop ${displayName}` : `Play ${displayName}`}
         aria-describedby={!isPlaying ? descriptionId : undefined}
         className={cn(
-            'size-3.5 mr-1 rounded flex items-center justify-start shrink-0 transition-colors',
+            // As wide as a browser row's glyph, with the same space to the name.
+            'size-4 mr-2 rounded flex items-center justify-start shrink-0 transition-colors',
             isPlaying ? 'text-[var(--color-accent-peach)]' : 'text-text-tertiary hover:text-foreground'
         )}
         onClick={(e) => {
@@ -159,7 +176,7 @@ type SampleRowMetadataProps = {
 
 /**
  * Tempo and key over the length, with the favorite star beside the length. On hover/focus the first line
- * gives way to the action overlay, so the actions never reserve row width.
+ * gives way to the action overlay, so this column never widens for the actions.
  */
 const SampleRowMetadata = ({
     sample,
@@ -178,7 +195,10 @@ const SampleRowMetadata = ({
     }
     return (
         <span className="flex w-[58px] shrink-0 flex-col items-end gap-[3px] text-[11px] leading-[14px] tabular-nums">
-            <span className="flex h-3.5 items-center gap-[3px] whitespace-nowrap group-hover:invisible group-has-[button:focus-visible]:invisible group-has-[[data-sample-row-action]:focus]:invisible">
+            <span
+                data-sample-marks
+                className="flex h-3.5 items-center gap-[3px] whitespace-nowrap group-hover:invisible group-has-[button:focus-visible]:invisible group-has-[[data-sample-row-action]:focus]:invisible"
+            >
                 {fitsSong(songFit) ? (
                     <span
                         role="img"
@@ -222,7 +242,7 @@ const SampleRowActions = ({
     onAddToTrack,
     onFindSimilar,
 }: SampleRowActionsProps): ReactElement => (
-    <span className="pointer-events-none absolute right-1 top-1.5 flex h-3.5 items-center gap-1 opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-has-[button:focus-visible]:pointer-events-auto group-has-[button:focus-visible]:opacity-100 group-has-[[data-sample-row-action]:focus]:pointer-events-auto group-has-[[data-sample-row-action]:focus]:opacity-100 transition-opacity">
+    <span className="pointer-events-none absolute right-2.5 top-1.5 flex h-3.5 items-center gap-1 opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-has-[button:focus-visible]:pointer-events-auto group-has-[button:focus-visible]:opacity-100 group-has-[[data-sample-row-action]:focus]:pointer-events-auto group-has-[[data-sample-row-action]:focus]:opacity-100 transition-opacity">
         {/* Add to track — keyboard/non-pointer alternative to drag-to-timeline */}
         {onAddToTrack ? (
             <Button
@@ -268,7 +288,12 @@ const SampleRowActions = ({
  * desktop build decodes them.
  */
 const SampleRowDecodeWarning = ({ ext }: { ext: string }): ReactElement => (
-    <span title={`${ext.toUpperCase()} may not preview in your browser`} className="shrink-0">
+    <span
+        data-sample-warning
+        title={`${ext.toUpperCase()} may not preview in your browser`}
+        // Beside the length when the name runs through the line above.
+        className="shrink-0 group-has-[[data-sample-marks]:empty]:mb-2 group-has-[[data-sample-marks]:empty]:self-end"
+    >
         <AlertTriangle className="size-2.5 text-state-warning" />
     </span>
 );
@@ -327,11 +352,12 @@ function sampleRowName(sample: SampleRecord, songFit: SampleSongFit): string {
     return parts.filter(Boolean).join(', ');
 }
 
+/** The row's ground and its name's colour, which the name inherits: every other text in the row sets its own. */
 function rowFillClassName(isOn: boolean): string {
     if (isOn) {
-        return 'bg-choice-fill daw-forced-on';
+        return 'bg-choice-fill daw-forced-on text-text-primary';
     }
-    return 'hover:bg-choice-fill-hover';
+    return cn(BROWSER_ROW_HOVER_CLASS_NAME, 'text-text-name hover:text-text-primary');
 }
 
 type SampleRowNameProps = {
@@ -345,7 +371,7 @@ function SampleRowName({ name, peaks, peaksRequest, playing }: SampleRowNameProp
     const ref = useVisibleRequest<HTMLSpanElement>(peaksRequest);
     return (
         <span ref={ref} className="mr-1 min-w-0 flex-1">
-            <span className="block truncate text-xs text-foreground">{name}</span>
+            <span className={SAMPLE_NAME_CLASS_NAME}>{name}</span>
             {peaks ? <SampleWaveform size="row" peaks={peaks} playing={playing} /> : null}
         </span>
     );
@@ -381,7 +407,8 @@ export const SampleRow = ({
         <Row
             gap={1}
             className={cn(
-                'h-11 rounded px-1 relative cursor-grab active:cursor-grabbing group',
+                'h-11 relative cursor-grab active:cursor-grabbing group',
+                BROWSER_ROW_EDGE_CLASS_NAME,
                 fillClassName,
                 FOCUS_ROW_CLASS_NAME,
                 FORCED_EDGE_CLASS_NAME

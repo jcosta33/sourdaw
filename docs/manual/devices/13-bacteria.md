@@ -15,8 +15,9 @@ The Effects card reads **Multi-band mangler · Distortion · Granular · Spectra
 ## At a glance
 
 - Three tabs: **Signal**, **Motion**, **Shapes**.
-- **Signal** holds the band chips, **Input**, **Output**, **Mix**, the selected band's chosen
-  module, the crossover, the routing, and the meters.
+- **Signal** holds one row of settings for the split, the signal path with each band's **S**,
+  **M** and gain, **Input**, **Mix** and **Output**, the chosen module of the chosen band, and what
+  moves that band.
 - **Motion** holds the morph pad, the modulation settings, and the source dock.
 - Up to six bands, with serial, parallel, and mid-side routing.
 
@@ -24,9 +25,9 @@ The Effects card reads **Multi-band mangler · Distortion · Granular · Spectra
 
 1. Add Bacteria to a track and play material through it.
 2. Open **Presets** and select a preset, step with the arrows, or stay on **Init**.
-3. If starting from **Init**, on **Signal** choose the **Drive** module chip, press the **Drive**
-   key below it so its lamp lights, then turn the **Drive** knob.
-4. In **Crossover controls**, choose more bands, then select the routing under **Routing mode**.
+3. If starting from **Init**, on **Signal** press **Drive** in the lane of **Band 1**, press the
+   **Drive** key below the path so its lamp lights, then turn the **Drive** knob.
+4. In the top row, choose more **Bands**, then the routing.
 
 A new device is one band, serial, with the Mix knob at 1 and Input and Output at 0 dB.
 Modules start off.
@@ -36,12 +37,12 @@ Modules start off.
 
 | Tab        | What you get                                                                                                            |
 | ---------- | ----------------------------------------------------------------------------------------------------------------------- |
-| **Signal** | Band chips, gain staging, the chosen module, crossover, band cards, signal petri, routing, meters                       |
+| **Signal** | Split settings, signal path, band strips, Input, Mix and Output, the chosen module, what moves the band                 |
 | **Motion** | Morph field, snapshots, current broth, performance cluster, crosshair offsets, motion core, bench controls, source dock |
 | **Shapes** | Drive curve, Drawn LFO, Step pattern, Spectral gate                                                                     |
 
-The band chips select which band the chosen module edits. Selection stays with the session.
-The LED beside the chips names the active module.
+Pressing a lane in the signal path chooses the band that the module below edits. Selection stays
+with the session.
 
 ## Presets list
 
@@ -130,13 +131,15 @@ Heading **Source dock**. Pills: **LFO 1**, **LFO 2**, **Env Follow**, **Lorenz**
 Choose **Modulation source** and **Modulation target**, set the depth from −100% to +100%,
 and click **Add**. Targets include **Master Mix** and each active band's **Drive** and
 **Cutoff**. Click **×** on an active assignment row to remove it. Adding a route is one undo step,
-and so is removing one. Bacteria holds at most 64 routes.
+and so is removing one. Bacteria holds at most 64 routes; with all of them in use, **Add** is dimmed
+and says so.
 Source activity alone does not establish an audible change. Check the target and listen to the
 result.
 
 ## Signal: gain staging
 
-The global **Input**, **Output**, and **Mix** controls sit under the band chips on **Signal**. The
+The global **Input**, **Mix**, and **Output** controls stand at the right of the signal path, or
+below it in a narrow window. The
 dry tap is taken before **Input**. At an effective Mix of 0, neither trim changes the original dry
 signal, which is delay-aligned. A Master Mix modulation route can offset the knob value.
 
@@ -146,13 +149,12 @@ signal, which is delay-aligned. A Master Mix modulation route can offset the kno
 | **Output** | −24 to +24 dB | 0 dB    | Gain on the wet path before Mix                     |
 | **Mix**    | 0 to 1        | 1       | Dry/wet blend. An effective value of 1 is fully wet |
 
-**Band energy** in the footer shows per-band level, **B1** … with a dB readout.
+One drag of **Input** or **Output** is one undo step.
 
 ## Signal: bands
 
-Choose a band chip, then a module chip: **Drive**, **Filter**, **Chorus**, **Phaser**,
-**Granular**, **Spectral**, **Shift**, **Lo-Fi**, or **Body**. The chosen module is drawn below the
-chips:
+Press a module in a band's lane: **Drive**, **Filter**, **Chorus**, **Phaser**, **Granular**,
+**Spectral**, **Shift**, **Lo-Fi**, or **Body**. The chosen module is drawn below the signal path:
 
 1. A key with the module's name and a lamp, then **Band N**. Press the key to turn the module on or
    off for that band. All modules start off. **Granular** and **Spectral** also have **Freeze** at
@@ -167,7 +169,9 @@ The picture beside the controls, or above them in a narrow window, shows what th
 settings, drawn from the settings and not measured. It leaves out **Mix**, **Feedback**, **Spread**,
 **Codec**, the filter's envelope and Drive's **Rate divide**, and shows **Offset** and **Pitch** only
 where they shorten a grain. Above a **Rate** of about 8 Hz, **Chorus** and **Phaser** draw no more
-cycles.
+cycles. The **Drive** curve always fills the box, so it doesn't show output level. Modulation and
+macros don't move the picture. Where many **Comb** teeth crowd together, fewer are drawn than there
+are.
 
 One knob drag is one undo step. Pressing the module key, a type key, **Freeze**, or **Bypass** is one
 undo step each. Pressing the type that is already chosen changes nothing.
@@ -243,7 +247,7 @@ Types: **Lowpass**, **Highpass**, **Bandpass**, **Notch**, **Formant**, **Comb**
 | **Pitch**        | −24 to +24 st | 0 st    | Grain transpose            |
 | **Mix**          | 0 to 100%     | 50%     | Module dry/wet             |
 
-An info icon beside **Offset** says when wet grains can run out of recorded audio.
+An info icon appears beside **Offset** when wet grains can run out of recorded audio.
 
 ### Spectral
 
@@ -296,13 +300,36 @@ between bodies keeps their current input history; choosing None and then a body 
 Re-enabling a skipped, muted or bypassed Spring starts fresh too, so an old frozen tail does not
 reappear. A normal transport stop leaves the effect tail free to decay.
 
-## Signal: crossover
+## Signal: signal path
 
-### Crossover tray
+The signal path stands under the top row of **Signal**. It has one lane for each live
+band, named **Band 1** …, with the nine modules in the order they run. A module that is on shows a
+picture of its settings. One that is off shows a ring. A dot on a picture's corner means a
+modulation route moves that module: **Drive** or **Cutoff**.
 
-Heading **Crossover tray**, badge **N bands**. Same analyser and split map as **Current broth**.
-**Band cards** sit under it: **Band 1** …, **S** / **M**, module dots (**DST**, **FLT**, **CHR**,
-**GRN**, **SPC**, **FSH**, **PHS**, **LFI**, **BDY**), and a gain knob.
+The strand through a lane is thicker the louder the band, and the lane says its level, or **Muted**,
+**Off**, or **Not used**. The pictures of a lane that does not play are grey.
+
+- Press a lane's name to choose the band. Press a module to choose the band and the module.
+- One Tab stop covers the lanes. The arrow keys move between names and modules, and **Home** and
+  **End** go to the ends of a lane.
+
+In **Serial** the end of each lane leads to the start of the next. A band that is muted, or off
+because another is soloed, still passes the signal on unchanged: its lane says **Muted** or **Off**,
+and its strand is as thick as the signal going through it. In **Mid/side**, **Band 1** is the
+mid and **Band 2** the side; with one band it says **Side passes direct**, and where a band is soloed
+it says **Solo ignored in M/S**. In **Parallel** the crossover stands at the left, 20 Hz at the top
+and 20 kHz at the bottom, with a handle for each corner. A press on a band's area chooses that band.
+Moving a corner is described under **Signal: crossover**.
+
+In a narrow window the path shows only the chosen band's lane, with its modules in a row of five
+over a row of four, or three rows of three when narrower, and, in **Parallel**, the crossover above.
+The **Band** keys over the path choose which band.
+
+### Band strips
+
+Each band has a strip level with its lane: **S**, **M**, a gain knob and its value. In a narrow
+window the chosen band's strip stands under the path.
 
 | Control   | Range         | Default | What it does                         |
 | --------- | ------------- | ------- | ------------------------------------ |
@@ -310,21 +337,22 @@ Heading **Crossover tray**, badge **N bands**. Same analyser and split map as **
 | **M**     | on / off      | off     | Mute this band                       |
 | Band gain | −24 to +24 dB | 0 dB    | Level of that band after its modules |
 
-The LED on the card row prints the crossover mode (`lr4` or `linear-phase`).
+One press of **S** or **M**, and one drag of the gain, is one undo step. In **Mid/side**, **S** is
+dimmed because it has no effect there, and the strips of bands past 2 say
+**Mid/side uses bands 1 and 2**.
 
-### Crossover controls
+## Signal: crossover
 
-Heading **Crossover controls**.
+The top row holds these after the routing choice.
 
-| Control                                 | Range      | Default   | What it does            |
-| --------------------------------------- | ---------- | --------- | ----------------------- |
-| **1 band** … **6 bands**                | 1 to 6     | 1 band    | How many lanes are live |
-| **12 dB** **24 dB** **36 dB** **48 dB** | those four | **24 dB** | Crossover slope         |
-| **LR4** / **Linear**                    | those two  | **LR4**   | Crossover flavour       |
+| Control                               | Range      | Default | What it does            |
+| ------------------------------------- | ---------- | ------- | ----------------------- |
+| **Bands** **1** … **6**               | 1 to 6     | 1       | How many lanes are live |
+| **Slope** **12** **24** **36** **48** | those four | **24**  | Slope in dB per octave  |
+| **LR4** / **Linear**                  | those two  | **LR4** | Crossover flavour       |
 
-To use the crossover, select **Parallel** under **Routing mode** and choose at least two
-bands here. The slope chips select a setting of 12, 24, 36, or 48 dB per octave. **LR4** selects
-a minimum-phase crossover. **Linear** selects a linear-phase crossover. In Parallel, Linear adds
+To use the crossover, choose **Parallel** and at least two bands. Until then **Slope** and the type
+are dimmed and say why. **LR4** selects a minimum-phase crossover. **Linear** selects a linear-phase crossover. In Parallel, Linear adds
 63 samples of crossover delay for each split. Its short filters can give weak separation at low
 cutoff frequencies. Content can also appear in an unexpected band. For example, low-frequency
 content can land predominantly in the higher band.
@@ -332,41 +360,51 @@ content can land predominantly in the higher band.
 Corners used as the count grows: 200 Hz, 800 Hz, 2500 Hz, 6000 Hz, 12 kHz. Each is 20 Hz to
 20 kHz.
 
-To move a corner, drag its split on the map. It stops at the splits beside it, and the two can share
-a frequency; drag down from there to move the lower one, up to move the upper one. A higher corner
-that the band count hides moves along when pushed. One drag is one undo step, and **Escape** during
-the drag gives it up. A saved project whose corners are out of order shows the corners that play.
+To move a corner, drag its handle in the signal path: down for a higher frequency, up for a lower
+one. It stops at the corners beside it, and two can share a frequency; from there, drag up to move
+the lower one and down to move the upper one. A higher corner that the band count hides moves along
+when pushed. One drag is one undo step, **Escape** during the drag gives it up, and a drag that ends
+where it began changes nothing.
 
-Choosing a band count, a slope, **LR4** or **Linear**, or a **Routing mode** is one undo step each.
+From the keyboard, **Tab** to a handle. **↑** and **→** raise the frequency and **↓** and **←** lower
+it, a semitone each and finer with **Shift**; **Home** and **End** take it as far as its neighbours
+allow. Each press is one undo step.
+
+The split on **Motion**'s map moves the same corners: drag it left or right. A saved project whose
+corners are out of order shows the corners that play.
+
+Choosing a band count, a slope, **LR4** or **Linear**, or a routing under **Routing** is one undo step each.
 Pressing the one already chosen changes nothing.
 
 ## Signal: routing
 
-### Signal petri
+### Routing
 
-Heading **Signal petri**. The diagram shows the selected global signal path and the enabled effects
-in processing order. Bypassed serial bands and silent parallel or mid-side paths are labeled. In
-mid-side mode, one band leaves the side direct; bands beyond the first two are unused. Solo is ignored
-in mid-side mode. The diagram is not a graph you rewire by dragging.
-
-### Routing mode
-
-Heading **Routing mode**.
+The first choice of the top row.
 
 | Control                              | Range       | Default    | What it does               |
 | ------------------------------------ | ----------- | ---------- | -------------------------- |
 | **Serial** **Parallel** **Mid/side** | those three | **Serial** | How the live bands combine |
 
-### Lane overrides
+### Band routing
 
-Heading **Lane overrides**, marked **Stored only**. One row per configured band: **Band 1** … with **serial**, **parallel**, and
-**M/S**. Default per band is **serial**.
+**Band N routing**, beside the module of the chosen band: **Serial**, **Parallel**, and
+**Mid/side**. Default per band is **Serial**.
 
 > [!WARNING]
-> **Not yet active.** The per-band chips remember **serial** / **parallel** / **M/S** and do not
-> override **Routing mode**. Global **Serial** / **Parallel** / **Mid/side** still combine the live
-> bands.
+> **Not yet active.** A band's own routing is saved and doesn't change the sound yet, as its info
+> icon says. The routing in the top row still combines the live bands.
 > [#2401](https://github.com/jcosta33/sourdaw/issues/2401)
+
+## Signal: moving the chosen band
+
+**Moving band N** lists every modulation route into the chosen band: the source, **to**, **Drive**,
+**Cutoff** or **Gain**, and the depth in percent. With none it says **Nothing yet**. The **×** on a
+row removes that route, as one undo step.
+
+**Add** opens **Motion** at **Source dock**, with the chosen band as the target: its **Cutoff** while
+**Filter** is chosen, otherwise its **Drive**. Choose the source and depth there, then press **Add**.
+The route you add is one undo step.
 
 ## Shapes
 
@@ -412,26 +450,23 @@ a modulation pattern. The current **Step pattern** grid cannot write step values
 
 ## Meters and readouts
 
-Footer tiles:
+The top row of **Signal** ends with three readings.
 
-| Tile            | Shows                        |
-| --------------- | ---------------------------- |
-| **Input**       | Input level, dB              |
-| **Output**      | Output level, dB             |
-| **Latency**     | Device latency, `N smp`      |
-| **Active band** | `B1` … for the selected band |
-| **Band energy** | Per-band meters              |
+| Reading     | Shows                     |
+| ----------- | ------------------------- |
+| **In**      | Input level, dB           |
+| **Out**     | Output level, dB          |
+| **Latency** | Device latency in samples |
 
-The band-chip row names the active module. The tiles and band meters sit at the foot of
-**Signal**. When nothing feeds Bacteria, **Input**, **Output** and the band meters read −100 dB,
-their reading for silence.
+Silence reads **−∞ dB**. Each band's level is the thickness of its strand and the words in its lane.
+When nothing feeds Bacteria, **In**, **Out** and the bands fall to silence.
 
 ## Presets
 
 Factory presets are under **Presets** in the title row. Loading one replaces the whole patch,
 including band count, routing, and which modules are on.
 
-The selected tab, the module chip, and the selected band are not saved with the project.
+The selected tab, the chosen module, and the chosen band are not saved with the project.
 
 ## Automation and control
 

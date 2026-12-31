@@ -164,7 +164,7 @@ test('Mixer Master and Out show real in-clip C4 playback without consuming each 
     await browser.getByRole('tab', { name: 'Effects', exact: true }).click();
     await browser.getByRole('button', { name: /^Dynamics/ }).click();
     await browser.getByRole('button', { name: /^Crust/ }).click();
-    await expect(page.getByRole('slider', { name: 'Input gain', exact: true })).toBeVisible();
+    await expect(page.getByRole('slider', { name: 'Push, input gain', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Close Crust', exact: true }).click();
     const timeline = page.getByLabel('Timeline editor surface');
     await expect(timeline).toBeVisible();

@@ -12,9 +12,14 @@ import { executeAppAction } from '#/modules/Command/useCases';
 import { MidiLearnButton } from '#/modules/ControlSurface/presentations/views';
 import { PlayingMixerValue } from '#/modules/Transport/presentations/views';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
+import { cn } from '#/utils/Styles/cn';
 
 import { type Track } from '../../../models/TrackViewTypes';
 import { ControlHeader } from '../../components/Inspector/ControlHeader';
+import {
+    LEARN_KEY_LEADING_CLASS_NAME,
+    LEARN_KEY_TRAILING_CLASS_NAME,
+} from '../../components/Inspector/learnKeyClassNames';
 import { SurfaceCard } from '../../components/Inspector/SurfaceCard';
 
 type TrackLevelSectionProps = {
@@ -73,6 +78,8 @@ export const TrackLevelSection = ({ track }: TrackLevelSectionProps): ReactEleme
 
     const activeGain = localGain !== null ? localGain : track.gain;
     const activePan = localPan !== null ? localPan : track.pan;
+    const panReadout = formatPan(activePan);
+    const panLearnRowClassName = cn('mt-0.5', LEARN_KEY_LEADING_CLASS_NAME);
 
     return (
         <div>
@@ -85,7 +92,7 @@ export const TrackLevelSection = ({ track }: TrackLevelSectionProps): ReactEleme
                             label="Gain"
                             labelClassName="font-medium text-foreground"
                             value={
-                                <Row gap={1.5}>
+                                <Row gap={1.5} className={LEARN_KEY_TRAILING_CLASS_NAME}>
                                     <span className="text-[10px] font-mono text-muted-foreground">
                                         {(activeGain * 100).toFixed(0)}%
                                     </span>
@@ -94,7 +101,7 @@ export const TrackLevelSection = ({ track }: TrackLevelSectionProps): ReactEleme
                             }
                             valueClassName="font-normal"
                         />
-                        <Row justify="center" className="w-full px-1">
+                        <Row justify="center" className="w-full">
                             {/*
                              * Percent of unity, so the readout above and this
                              * control share one scale. The travel is the fader
@@ -160,19 +167,17 @@ export const TrackLevelSection = ({ track }: TrackLevelSectionProps): ReactEleme
                 {track.kind === 'vca' ? null : (
                     <SurfaceCard className="w-full p-3">
                         <Row gap={3} className="w-full">
-                            <Stack justify="center" grow gap={1.5} className="min-w-0 overflow-hidden">
+                            <Stack justify="center" grow gap={1.5} className="min-w-0">
                                 <span className="text-[10px] font-medium text-foreground truncate w-full">Pan</span>
-                                <span className="text-[10px] font-mono text-muted-foreground">
-                                    {formatPan(activePan)}
-                                </span>
-                                <Row gap={1.5} className="mt-0.5">
+                                <span className="text-[10px] font-mono text-muted-foreground">{panReadout}</span>
+                                <Row gap={1.5} className={panLearnRowClassName}>
                                     <MidiLearnButton targetType="trackPan" trackId={track.id} />
                                 </Row>
                                 <PlayingMixerValue
                                     trackId={track.id}
                                     automationMode={track.automationMode}
                                     parameter="pan"
-                                    baseValue={formatPan(activePan)}
+                                    baseValue={panReadout}
                                 />
                             </Stack>
                             <Row

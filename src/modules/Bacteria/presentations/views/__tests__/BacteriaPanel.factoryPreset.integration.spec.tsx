@@ -308,7 +308,7 @@ describe('Bacteria factory preset history', () => {
         render(<BacteriaPanel deviceId={DEVICE} />);
 
         fireEvent.click(screen.getByRole('button', { name: 'Band 3' }));
-        expect(screen.getByRole('button', { name: 'Band 3' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByRole('button', { name: 'Band 3' })).toHaveAttribute('aria-current', 'true');
 
         fireEvent.click(screen.getByRole('button', { name: 'Presets' }));
         fireEvent.click(screen.getByRole('button', { name: 'Grain Cloud' }));
@@ -316,7 +316,7 @@ describe('Bacteria factory preset history', () => {
         await waitFor(() => expect(getBacteriaState(DEVICE).patch.name).toBe('Grain Cloud'));
         expect(getBacteriaState(DEVICE).patch.bandCount).toBe(1);
         expect(getBacteriaState(DEVICE).activeBand).toBe(0);
-        expect(screen.getByRole('button', { name: 'Band 1' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByRole('button', { name: 'Band 1' })).toHaveAttribute('aria-current', 'true');
         expect(screen.queryByRole('button', { name: 'Band 3' })).not.toBeInTheDocument();
         expect(screen.queryByText('Band 3')).not.toBeInTheDocument();
     });

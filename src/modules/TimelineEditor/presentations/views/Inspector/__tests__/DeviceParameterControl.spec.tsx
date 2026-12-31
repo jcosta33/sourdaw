@@ -838,6 +838,30 @@ describe('DeviceParameterControl', () => {
             expect(group?.parentElement).toHaveClass('flex-wrap');
         });
 
+        it('leaves the row on the right edge when the drawn automation key ends it', () => {
+            render(<DeviceParameterControl param={dbParam} device={mockDevice} trackId="track-1" />);
+            const group = screen.getByTestId('midi-learn-btn').parentElement;
+            expect(group).not.toHaveClass('-mr-[7.5px]');
+        });
+
+        it('puts the learn key letter on the right edge when no automation key follows it', () => {
+            render(
+                <DeviceParameterControl
+                    param={{ ...dbParam, automatable: false }}
+                    device={mockDevice}
+                    trackId="track-1"
+                />
+            );
+            const group = screen.getByTestId('midi-learn-btn').parentElement;
+            expect(group).toHaveClass('-mr-[7.5px]');
+        });
+
+        it('puts the learn key letter on the left edge under a knob label', () => {
+            render(<DeviceParameterControl param={mockParam} device={mockDevice} trackId="track-1" />);
+            const group = screen.getByTestId('midi-learn-btn').parentElement;
+            expect(group).toHaveClass('-ml-[7.5px]');
+        });
+
         it('shows the value once, in the header, with the parameter unit', () => {
             const device: Device = { ...mockDevice, parameterValues: { gain: -13 } };
             render(<DeviceParameterControl param={dbParam} device={device} trackId="track-1" />);

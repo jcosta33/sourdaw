@@ -128,6 +128,17 @@ function libraryPanelFillsHeight({
     return section === 'library' && routeId === 'library' && libSubTab !== 'find';
 }
 
+/**
+ * Library always, and Instruments and Effects at rest, share one inset, so their rows share both edges. The
+ * menu-opened views and active Instruments or Effects searches cancel it.
+ */
+function usesSharedInset({ section, searchQuery }: { section: SidebarSection; searchQuery: string }): boolean {
+    if (section === 'library') {
+        return true;
+    }
+    return (section === 'instruments' || section === 'effects') && searchQuery.trim() === '';
+}
+
 function describeScrollAreaClassName({
     fillsHeight,
     usesInsetLayout,
@@ -136,7 +147,7 @@ function describeScrollAreaClassName({
     usesInsetLayout: boolean;
 }): string {
     if (fillsHeight) {
-        return '-mx-2.5 flex-1 [&>[data-slot=scroll-area-viewport]>div]:h-full';
+        return '-mr-1.5 flex-1 [&>[data-slot=scroll-area-viewport]>div]:h-full';
     }
     return usesInsetLayout ? '-mr-1.5 flex-1' : '-mx-2.5 flex-1';
 }
@@ -275,9 +286,7 @@ const SidebarContent = ({
     };
 
     const [searchQuery, setSearchQuery] = useState('');
-    // Instruments and Effects use the shared inset at rest; the other sections and active
-    // searches cancel it to restore their prior content boxes.
-    const usesInsetLayout = (section === 'instruments' || section === 'effects') && searchQuery.trim() === '';
+    const usesInsetLayout = usesSharedInset({ section, searchQuery });
     const nonFillTabPanelClassName = usesInsetLayout ? 'h-full pr-1.5' : 'h-full pl-1 pr-0.5';
     // On the Library Folders view the one field drives the library's own search, the store every
     // other writer (the agent's searchSamples action included) also uses.
@@ -379,7 +388,7 @@ const SidebarContent = ({
     const renderLibrarySubTab = (): ReactElement => {
         if (libSubTab === 'folders') {
             return (
-                <div className="flex min-h-0 flex-1 flex-col px-1" data-testid="browser-folders-content">
+                <div className="flex min-h-0 flex-1 flex-col" data-testid="browser-folders-content">
                     <LibraryBrowser preview={preview.library} onAddSample={(sample) => void addBrowserSample(sample)} />
                 </div>
             );
@@ -387,7 +396,7 @@ const SidebarContent = ({
         if (libSubTab === 'mine') {
             return (
                 <div
-                    className="flex min-h-0 flex-1 flex-col px-2"
+                    className="flex min-h-0 flex-1 flex-col"
                     data-testid="browser-imported-content"
                     onDragOver={(event) => event.preventDefault()}
                     onDrop={(event) => {
@@ -417,7 +426,7 @@ const SidebarContent = ({
             );
         }
         return (
-            <div className="px-2" data-testid="browser-find-content">
+            <div data-testid="browser-find-content">
                 <OnlineSampleBrowser preview={preview} />
             </div>
         );
@@ -436,7 +445,7 @@ const SidebarContent = ({
                     activeId={libSubTab}
                     items={LIBRARY_SUB_TAB_ITEMS}
                     onChange={setLibSubTab}
-                    className="shrink-0 px-2 pb-2"
+                    className="shrink-0 pb-2"
                     size="browser"
                     equalWidth
                     placement="nested"
@@ -451,7 +460,7 @@ const SidebarContent = ({
             role="tabpanel"
             id={browserPanelId}
             {...describeBrowserPanelName({ shownView, viewTitle: currentRoute.title, activeTab })}
-            className={libraryFillsPanel ? 'flex h-full min-h-0 flex-col pl-1 pr-0.5' : nonFillTabPanelClassName}
+            className={libraryFillsPanel ? 'flex h-full min-h-0 flex-col pr-1.5' : nonFillTabPanelClassName}
         >
             {renderLibraryTab()}
             <SidebarRouteContent

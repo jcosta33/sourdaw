@@ -183,6 +183,19 @@ describe('ModulationDock — add flow', () => {
         );
     }
 
+    it('refuses an add to a full table and says why', () => {
+        const row = { sourceId: 'lfo1', targetParam: 'mix', amount: 0.5, bipolar: true };
+        const onAssignmentAdd = vi.fn();
+        renderDock({ ...DEFAULT_PATCH, modAssignments: Array.from({ length: 64 }, () => row) }, onAssignmentAdd);
+        const add = screen.getByRole('button', { name: 'Add' });
+
+        fireEvent.click(add);
+
+        expect(add).toHaveAttribute('aria-disabled', 'true');
+        expect(add).toHaveAccessibleDescription('All 64 routes are in use');
+        expect(onAssignmentAdd).not.toHaveBeenCalled();
+    });
+
     it('renders the source select, target select, depth slider, and Add button', () => {
         renderDock(DEFAULT_PATCH, vi.fn());
         expect(screen.getByLabelText('Modulation source')).toBeTruthy();

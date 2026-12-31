@@ -3,7 +3,7 @@ import { type ReactElement } from 'react';
 import { DawPluginChip } from '#/components/daw/DawPluginChip';
 import { DawPluginLed } from '#/components/daw/DawPluginLed';
 import { RotaryKnob } from '#/components/daw/RotaryKnob';
-import { Grid, Row, Stack } from '#/components/layout';
+import { Row, Stack } from '#/components/layout';
 
 import {
     type BacteriaConvolutionIr,
@@ -11,8 +11,6 @@ import {
     type BacteriaFilterMode,
     type BacteriaPatch,
 } from '../../models/BacteriaPatch';
-import { type BacteriaState } from '../../stores/bacteriaStore';
-import { BandStrip } from '../components/BandStrip';
 
 export const EFFECT_MODULES = [
     { id: 'distortion', label: 'Drive' },
@@ -55,7 +53,6 @@ export const BODY_CHOICES = [
     { id: 'metal', label: 'Metal' },
     { id: 'spring', label: 'Spring' },
 ] as const satisfies ReadonlyArray<{ id: BacteriaConvolutionIr; label: string }>;
-export const ROUTING_MODES = ['serial', 'parallel', 'mid-side'] as const;
 
 export function formatValue(v: number, unit: string): string {
     if (unit === 'dB') {
@@ -98,15 +95,6 @@ export type BacteriaBand = BacteriaPatch['bands'][number];
 type NumericKeys<TObj> = { [TProp in keyof TObj]: TObj[TProp] extends number ? TProp : never }[keyof TObj];
 
 export type NumericGlobalKey = NumericKeys<BacteriaPatch>;
-export type NumericBandKey = NumericKeys<BacteriaBand>;
-
-/** Boolean-typed band fields BandStrip toggles via a numeric 0/1 payload. */
-const BAND_BOOLEAN_KEYS = ['solo', 'mute'] as const;
-type BandBooleanKey = (typeof BAND_BOOLEAN_KEYS)[number];
-
-export function isBandBooleanKey(key: keyof BacteriaBand): key is BandBooleanKey {
-    return (BAND_BOOLEAN_KEYS as readonly string[]).includes(key);
-}
 
 type KnobChromeProps = {
     v: number;
@@ -182,78 +170,3 @@ export const BChip = ({
         {children}
     </DawPluginChip>
 );
-
-export const MetricCell = ({ label, value }: { label: string; value: string }): ReactElement => (
-    <Stack gap={1} className="bacteria-window min-w-0 px-2 py-2">
-        <span className="text-micro uppercase tracking-[0.24em] text-muted-foreground">{label}</span>
-        <span className="font-mono text-[12px] wrap-anywhere text-foreground">{value}</span>
-    </Stack>
-);
-
-export const BandMeters = ({ state }: { state: BacteriaState }): ReactElement => (
-    <Stack gap={2} className="bacteria-window px-3 py-2">
-        <Row justify="between" gap={2}>
-            <span className="text-micro uppercase tracking-[0.24em] text-muted-foreground">Band energy</span>
-            <span className="text-micro text-muted-foreground">{state.patch.bandCount} active lanes</span>
-        </Row>
-        <Grid gap={2} className="grid-cols-[repeat(auto-fit,minmax(min(100%,5rem),1fr))]">
-            {Array.from({ length: state.patch.bandCount }, (_, index) => {
-                const level = Math.max(0, Math.min(1, ((state.bandLevels[index] ?? -60) + 60) / 60));
-                return (
-                    <Stack key={index} gap={1} grow className="min-w-0">
-                        <div className="h-2 overflow-hidden rounded-full bg-black/40">
-                            <div
-                                className="h-full rounded-full bg-[linear-gradient(90deg,var(--color-accent-mint),var(--color-accent-cyan),var(--color-accent-lavender))]"
-                                style={{ width: `${Math.max(6, level * 100)}%` }}
-                            />
-                        </div>
-                        <Row justify="between" gap={2} className="text-micro text-muted-foreground">
-                            <span>B{index + 1}</span>
-                            <span className="font-mono">{formatValue(state.bandLevels[index] ?? -100, 'dB')}</span>
-                        </Row>
-                    </Stack>
-                );
-            })}
-        </Grid>
-    </Stack>
-);
-
-type BandStripsProps = {
-    state: BacteriaState;
-    onSelectBand: (index: number) => void;
-    onParamChange: (bandIndex: number, key: string, value: number) => void;
-};
-
-/**
- * The band strips for the lanes the patch actually carries. A bandCount that
- * names a lane with no stored band skips that strip rather than rendering the
- * previous panel's non-null assertion.
- */
-export const BandStrips = ({ state, onSelectBand, onParamChange }: BandStripsProps): ReactElement => (
-    <Row role="grid" aria-label="Bands" wrap gap={2}>
-        {getVisibleBands(state).map(({ index, band }) => (
-            <BandStrip
-                key={index}
-                index={index}
-                band={band}
-                isActive={state.activeBand === index}
-                onSelect={() => onSelectBand(index)}
-                onParamChange={(key, value) => onParamChange(index, key, value)}
-            />
-        ))}
-    </Row>
-);
-
-type IndexedBand = { index: number; band: BacteriaBand };
-
-function getVisibleBands(state: BacteriaState): IndexedBand[] {
-    const bands: IndexedBand[] = [];
-    for (let index = 0; index < state.patch.bandCount; index += 1) {
-        const band = state.patch.bands[index];
-        if (band !== undefined) {
-            bands.push({ index, band });
-        }
-    }
-
-    return bands;
-}

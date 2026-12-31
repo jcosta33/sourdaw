@@ -27,6 +27,7 @@ export const BacteriaPanel = ({ deviceId }: { deviceId: string }): ReactElement 
     const panelId = useId();
     const controlsRef = useRef<HTMLElement>(null);
     const SectionContent = SECTION_CONTENT[section];
+    const [requestedTarget, setRequestedTarget] = useState<string>();
 
     // The sections share one scroller, so a newly chosen one would otherwise open where the last was left.
     const selectSection = (next: BacteriaSection): void => {
@@ -34,6 +35,12 @@ export const BacteriaPanel = ({ deviceId }: { deviceId: string }): ReactElement 
             controlsRef.current.scrollTop = 0;
         }
         setSection(next);
+        setRequestedTarget(undefined);
+    };
+
+    const addModulation = (targetParam: string): void => {
+        selectSection('Motion');
+        setRequestedTarget(targetParam);
     };
 
     return (
@@ -54,16 +61,21 @@ export const BacteriaPanel = ({ deviceId }: { deviceId: string }): ReactElement 
                 // Shapes scrolls only in a smaller window, whose body already leaves the width handle its room.
                 className={cn(
                     '@container/bacteria-controls isolate min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-2 [scrollbar-gutter:stable] [&>*]:shrink-0',
-                    section === 'Shapes' ? '[scrollbar-gutter:auto]' : 'device-window-scroller'
+                    section === 'Shapes' ? '[scrollbar-gutter:auto]' : 'device-window-scroller',
+                    section === 'Signal' && 'px-4 pt-3.5 pb-4'
                 )}
             >
                 <div
                     id={panelId}
                     role="tabpanel"
                     aria-labelledby={getDawTabId(tabsId, section)}
-                    className={cn('flex flex-col gap-2', section === 'Shapes' && 'grow')}
+                    className={cn(
+                        'flex flex-col gap-2',
+                        section === 'Signal' && 'gap-3',
+                        section === 'Shapes' && 'grow'
+                    )}
                 >
-                    <SectionContent panel={panel} />
+                    <SectionContent panel={panel} requestedTarget={requestedTarget} onAddModulation={addModulation} />
                 </div>
             </Stack>
         </div>
