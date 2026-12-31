@@ -164,6 +164,16 @@ describe.each(THEMES)('%s device window marks', (theme) => {
             }
         }
     );
+
+    it.each(['reflections', 'tail', 'character', 'output'])(
+        'keeps the Dutch Oven %s ring colour at 3:1 or better against the knob track',
+        (part) => {
+            const ring = readThemeToken(theme, `--color-dutch-oven-${part}`);
+            const track = readThemeToken(theme, '--color-knob-track');
+
+            expect(contrastRatio(ring, track), `${part} on ${track}`).toBeGreaterThanOrEqual(3);
+        }
+    );
 });
 
 // A dark outline is the only edge some controls have, so it must stay visible on every dark ground a control
