@@ -245,7 +245,7 @@ describe('ExportDialog controls', () => {
         const notice = document.getElementById('export-tail-notice');
         expect(notice).toHaveTextContent('2.00 s minimum (0.00 s detected)');
         expect(notice).toHaveClass('sr-only');
-        const key = screen.getByRole('button', { name: 'About Auto-detect' });
+        const key = screen.getByRole('button', { name: 'About tail minimum' });
         expect(key.closest('label')).toBeNull();
         expect(tail.getAttribute('aria-describedby')?.split(' ')).toContain('export-tail-notice');
         expect(autoDetect).toBeVisible();
@@ -256,7 +256,7 @@ describe('ExportDialog controls', () => {
         expect(tail).toBeEnabled();
         expect(tail).toHaveValue(2);
         expect(screen.queryByText(/s minimum/u)).not.toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: 'About Auto-detect' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'About tail minimum' })).not.toBeInTheDocument();
         expect(tail).toHaveAccessibleDescription('Extra seconds so reverb/delay can ring out.');
 
         fireEvent.change(tail, { target: { value: '5' } });

@@ -174,7 +174,7 @@ const TailControls = ({
                     <span id={TAIL_NOTICE_ID} className="sr-only">
                         {detail}
                     </span>
-                    <DawInfoTip about="Auto-detect">{detail}</DawInfoTip>
+                    <DawInfoTip about="tail minimum">{detail}</DawInfoTip>
                 </>
             ) : null}
         </Row>

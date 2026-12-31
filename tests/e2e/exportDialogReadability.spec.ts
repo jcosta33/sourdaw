@@ -265,7 +265,7 @@ test('The loudness and tail info keys stay inside the window at 360px width', as
         throw new Error('The export dialog has no box');
     }
 
-    for (const name of ['About Loudness', 'About Auto-detect']) {
+    for (const name of ['About Loudness', 'About tail minimum']) {
         const key = dialog.getByRole('button', { name, exact: true });
         await key.scrollIntoViewIfNeeded();
         const box = await key.boundingBox();
