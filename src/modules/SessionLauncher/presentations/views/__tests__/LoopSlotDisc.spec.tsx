@@ -184,13 +184,13 @@ describe('LoopSlotDisc', () => {
         mocks.createReader.mockReturnValue(() => ({ fraction, completedPasses: 0 }));
         const view = render(disc(slotWith({ state: 'playing' })));
         expect(mocks.createReader).toHaveBeenCalledExactlyOnceWith('slot-1');
-        expect(hand(view.container)?.style.transform).toBe('rotate(90.00deg)');
+        expect(hand(view.container)?.style.transform).toBe('rotate(90deg)');
         expect(hand(view.container)?.style.visibility).toBe('visible');
 
         fraction = 0.5;
         frames.at(-1)?.(0);
 
-        expect(hand(view.container)?.style.transform).toBe('rotate(180.00deg)');
+        expect(hand(view.container)?.style.transform).toBe('rotate(180deg)');
         view.rerender(disc(slotWith()));
         expect(hand(view.container)).toBeNull();
         expect(window.cancelAnimationFrame).toHaveBeenLastCalledWith(frames.length);
@@ -204,7 +204,7 @@ describe('LoopSlotDisc', () => {
         frames.at(-1)?.(0);
 
         expect(hand(container)?.style.visibility).toBe('visible');
-        expect(hand(container)?.style.transform).toBe('rotate(270.00deg)');
+        expect(hand(container)?.style.transform).toBe('rotate(270deg)');
     });
 
     it.each(['stopped', 'ready', 'overdubbing', 'recording', 'waiting'] as const)('draws no hand while %s', (state) => {

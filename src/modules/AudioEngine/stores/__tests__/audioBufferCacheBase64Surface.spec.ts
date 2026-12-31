@@ -78,6 +78,11 @@ const ENCODED_PCM = encodeFloat32(PCM);
 function buildInvocations(): Record<string, () => unknown> {
     return {
         get: () => audioBufferCache.get('pcm'),
+        subscribe: () => {
+            const unsubscribe = audioBufferCache.subscribe(() => undefined);
+            audioBufferCache.set('pcm-heard', makeAudioBuffer([PCM]));
+            unsubscribe();
+        },
         readRuntimeMaterialPublication: () => {
             const buffer = audioBufferCache.get('pcm');
             if (!buffer) {
