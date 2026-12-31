@@ -71,7 +71,9 @@ export const DropdownMenuSegmentRow = <Value extends string>({
 
     return (
         <Row justify="between" gap={2} className="min-h-[26px] pl-[26px] pr-2" data-testid={testId}>
-            <span id={labelId} className="truncate text-xs text-text-tertiary">{label}</span>
+            <span id={labelId} className="truncate text-xs text-text-tertiary">
+                {label}
+            </span>
             <DropdownMenuRadioGroup
                 aria-labelledby={labelId}
                 value={value}
@@ -79,8 +81,8 @@ export const DropdownMenuSegmentRow = <Value extends string>({
             >
                 {options.map((option) => (
                     <DropdownMenuRadioItem
-                        {...itemPointerProps}
                         key={option.value}
+                        {...itemPointerProps}
                         value={option.value}
                         disabled={option.disabled}
                         className={cn(
