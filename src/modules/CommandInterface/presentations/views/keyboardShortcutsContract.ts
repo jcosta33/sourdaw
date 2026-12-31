@@ -211,6 +211,7 @@ type PointerFocusState = {
     popup: PointerPopup | null;
     restoredPointerOwner: HTMLButtonElement | null;
     pointerOwnedDialog: boolean;
+    tabbingInPopup: boolean;
 };
 
 const MODAL_DIALOG_SELECTOR = '[aria-modal="true"], [role="alertdialog"]';
@@ -276,6 +277,13 @@ function focusinHandler(state: PointerFocusState, event: FocusEvent): void {
     state.restoredPointerOwner = null;
 }
 
+// A Tab pressed inside the popup keeps it only while focus stays inside, so landing on its trigger leaves it too.
+function endPopupLeftByTab(state: PointerFocusState, target: EventTarget | null): void {
+    if (state.tabbingInPopup && state.popup && !isWithinControlledPopup(state.popup.id, target)) {
+        state.popup = null;
+    }
+}
+
 // A dialog can return focus to another button than the one that opened it, as when that one was deleted.
 function claimFocusAfterDialog(state: PointerFocusState, target: EventTarget | null): void {
     if (state.pointerOwnedDialog && target instanceof HTMLButtonElement && !isWithinModalDialog(target)) {
@@ -300,8 +308,10 @@ function handler(state: PointerFocusState, event: KeyboardEvent): void {
     state.pointerPressedButton = null;
     if (event.key === 'Tab') {
         state.pointerFocusedButton = null;
-        state.popup = null;
         state.restoredPointerOwner = null;
+        if (!state.tabbingInPopup) {
+            state.popup = null;
+        }
     }
     dispatchShortcut(event, state.pointerFocusedButton);
 }
@@ -340,6 +350,8 @@ function keydownCaptureHandler(state: PointerFocusState, event: KeyboardEvent): 
     if (!isWithinModalDialog(event.target)) {
         state.pointerOwnedDialog = false;
     }
+    state.tabbingInPopup =
+        event.key === 'Tab' && state.popup !== null && isWithinControlledPopup(state.popup.id, event.target);
     captureRestoredActivation(state, event);
     claimMenuKeyTrigger(state, event);
 }
@@ -356,9 +368,11 @@ export const useGlobalKeyboardShortcuts = (): void => {
             popup: null,
             restoredPointerOwner: null,
             pointerOwnedDialog: false,
+            tabbingInPopup: false,
         };
         const onPointerdown = (event: PointerEvent) => pointerdownHandler(state, event);
         const onFocusin = (event: FocusEvent) => {
+            endPopupLeftByTab(state, event.target);
             focusinHandler(state, event);
             claimFocusAfterDialog(state, event.target);
         };
@@ -367,6 +381,7 @@ export const useGlobalKeyboardShortcuts = (): void => {
         const onKeydownCapture = (event: KeyboardEvent) => keydownCaptureHandler(state, event);
 
         const keyupHandler = (event: KeyboardEvent) => {
+            state.tabbingInPopup = false;
             handleKeyup(event.key);
         };
 

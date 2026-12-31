@@ -355,6 +355,18 @@ describe('saved presets in the Instruments tab', () => {
             },
         },
         {
+            route: 'a right click, Tab in the menu and Escape',
+            focused: 'Warm Keys',
+            openAndClose: async () => {
+                rightClick(presetRow('Warm Keys'));
+                const next = screen.getByRole('menuitem', { name: 'Preview' });
+                fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Load' }), { key: 'Tab' });
+                act(() => next.focus());
+                fireEvent.keyUp(next, { key: 'Tab' });
+                pressEscape();
+            },
+        },
+        {
             route: 'a right click, Delete and a press on the backdrop',
             focused: 'Warm Keys',
             openAndClose: async () => {

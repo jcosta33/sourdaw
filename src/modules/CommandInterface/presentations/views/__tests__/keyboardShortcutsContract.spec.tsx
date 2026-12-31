@@ -716,6 +716,93 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
             expect(accepted).toBe(true);
         });
 
+        const tabKeys: [label: string, shiftKey: boolean][] = [
+            ['Tab', false],
+            ['Shift+Tab', true],
+        ];
+
+        // Focus moves as the browser's default for the key, between the key going down and coming up.
+        function tabTo(destination: HTMLElement, shiftKey: boolean): void {
+            dispatchKey(document.activeElement!, { key: 'Tab', shiftKey });
+            destination.focus();
+            destination.dispatchEvent(new KeyboardEvent('keyup', { key: 'Tab', shiftKey, bubbles: true }));
+        }
+
+        it.each(tabKeys)('keeps the popup owner through %s inside the popup', (_label, shiftKey) => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(<Host />);
+            const trigger = mount(document.createElement('button'));
+
+            focusByPointer(trigger);
+            const close = openPopup(trigger);
+            const next = document.getElementById('controlled-popup')!.appendChild(document.createElement('button'));
+            tabTo(next, shiftKey);
+            close();
+            mocks.handleKeydown.mockClear();
+            const event = dispatchKey(trigger, { key: ' ' });
+
+            expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: ' ' }));
+            expect(event.defaultPrevented).toBe(true);
+        });
+
+        it.each(tabKeys)('ends the popup owner when %s leaves it for another button', (_label, shiftKey) => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(<Host />);
+            const trigger = mount(document.createElement('button'));
+            const outside = mount(document.createElement('button'));
+
+            focusByPointer(trigger);
+            const close = openPopup(trigger);
+            tabTo(outside, shiftKey);
+            mocks.handleKeydown.mockClear();
+            const onOutside = dispatchKey(outside, { key: ' ' });
+            close();
+            const onTrigger = dispatchKey(trigger, { key: ' ' });
+
+            expect(mocks.handleKeydown).not.toHaveBeenCalled();
+            expect(onOutside.defaultPrevented).toBe(false);
+            expect(onTrigger.defaultPrevented).toBe(false);
+        });
+
+        it.each(tabKeys)('claims no trigger reached by %s as its popup closes behind it', (_label, shiftKey) => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(<Host />);
+            const trigger = mount(document.createElement('button'));
+
+            focusByPointer(trigger);
+            openPopup(trigger);
+            // A popup that closes as focus leaves it can stop reading as open before the focus arrives.
+            trigger.removeAttribute('aria-expanded');
+            tabTo(trigger, shiftKey);
+            mocks.handleKeydown.mockClear();
+            const event = dispatchKey(trigger, { key: ' ' });
+
+            expect(mocks.handleKeydown).not.toHaveBeenCalled();
+            expect(event.defaultPrevented).toBe(false);
+        });
+
+        it.each(tabKeys)('ends the popup owner when %s lands on its still-open trigger', (_label, shiftKey) => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(<Host />);
+            const trigger = mount(document.createElement('button'));
+
+            focusByPointer(trigger);
+            openPopup(trigger);
+            tabTo(trigger, shiftKey);
+            // Only a popup still owned would carry the pointer through this dialog.
+            openDialog().remove();
+            trigger.focus();
+            mocks.handleKeydown.mockClear();
+            const event = dispatchKey(trigger, { key: ' ' });
+
+            expect(mocks.handleKeydown).not.toHaveBeenCalled();
+            expect(event.defaultPrevented).toBe(false);
+        });
+
         // A dialog that takes focus on a button of its own, as a question does.
         function openDialog(attribute = 'aria-modal', value = 'true'): HTMLElement {
             const dialog = mount(document.createElement('div'));
