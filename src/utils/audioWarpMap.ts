@@ -119,14 +119,40 @@ function normaliseMarkers(markers: readonly WarpMarkerLike[]): WarpMarkerLike[] 
     return kept;
 }
 
-export function canInsertWarpMarker(markers: readonly WarpMarkerLike[], marker: WarpMarkerLike): boolean {
+export function canInsertWarpMarker(
+    markers: readonly WarpMarkerLike[],
+    marker: WarpMarkerLike,
+    currentMap: WarpMap
+): boolean {
     const previous = normaliseMarkers(markers);
-    const next = new Set(normaliseMarkers([...markers, marker]));
-    return next.size === previous.length + 1 && next.has(marker) && previous.every((anchor) => next.has(anchor));
+    const survivors = normaliseMarkers([...markers, marker]);
+    const next = new Set(survivors);
+    if (next.size !== previous.length + 1 || !next.has(marker) || !previous.every((anchor) => next.has(anchor))) {
+        return false;
+    }
+
+    const nextMap = buildMap(survivors, currentMap.referenceTempo);
+    if (nextMap === null) {
+        return false;
+    }
+
+    const nextKnots = new Set(nextMap.knotBeats);
+    const oldBends = currentMap.knotBeats.subarray(1, -1);
+    if (!oldBends.every((beat) => nextKnots.has(beat))) {
+        return false;
+    }
+
+    // A stored marker omitted by simplification can become a knot when the new pin splits its segment.
+    const oldKnots = new Set(currentMap.knotBeats);
+    return nextMap.knotBeats.every(
+        (beat, index) =>
+            beat === marker.warpedBeat ||
+            oldKnots.has(beat) ||
+            sourceAtWarpedBeat(currentMap, beat) === nextMap.knotSourceSeconds[index]
+    );
 }
 
-function buildMap(markers: readonly WarpMarkerLike[], tempo: number): WarpMap | null {
-    const survivors = normaliseMarkers(markers);
+function buildMap(survivors: readonly WarpMarkerLike[], tempo: number): WarpMap | null {
     if (survivors.length === 0) {
         return null;
     }
@@ -178,7 +204,7 @@ export function resolveWarpMap(warp: WarpStateLike | undefined, projectBaseTempo
     if (cached?.tempo === tempo) {
         return cached.map;
     }
-    const map = buildMap(warp.markers, tempo);
+    const map = buildMap(normaliseMarkers(warp.markers), tempo);
     mapCache.set(warp.markers, { tempo, map });
     return map;
 }

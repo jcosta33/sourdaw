@@ -27,6 +27,7 @@ import { type ConfirmPayload, type NotifyPayload, type PromptPayload } from '#/u
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
+import { getAudioWaveformOccurrences } from '../../../presentations/renderers/audioWaveformSpan';
 import {
     closeWarpActionProject,
     openWarpActionProject,
@@ -171,6 +172,91 @@ describe('registered elastic marker operations', () => {
         expect(getCrdtDoc<Root>('root')?.warpStates).toEqual(rootBefore);
         expect(undoHistoryStore.value).toEqual(historyBefore);
         expect(getCrdtDoc<Root>('root')?.actionHistory).toEqual(durableHistoryBefore);
+    });
+
+    it.each(insertions)('preserves an exact waveform sample boundary through the $route', async ({ add }) => {
+        setWarpState(clipId, {
+            enabled: true,
+            markers: [
+                { id: 'left', originalBeat: 0, warpedBeat: 0 },
+                { id: 'simplified', originalBeat: 1, warpedBeat: 2 + 8e-13 },
+                { id: 'right', originalBeat: 2, warpedBeat: 4 },
+            ],
+            stretchMode: 'repitch',
+            originalTempo: 120,
+        });
+        flushAutomergeStorageWrites();
+
+        const sampleInterval = () =>
+            getAudioWaveformOccurrences({
+                clip: {
+                    id: clipId,
+                    name: 'Warped audio',
+                    type: 'audio',
+                    startBeat: 0,
+                    endBeat: 4,
+                    color: '',
+                    muted: false,
+                    midiNotes: [],
+                    fadeInBeats: 0,
+                    fadeOutBeats: 0,
+                    warp: getWarpState(clipId),
+                },
+                model: {
+                    dataDirty: true,
+                    tracks: [],
+                    selectedTrackId: null,
+                    selectedClipId: null,
+                    selectedClipIds: [],
+                    playheadPosition: 0,
+                    viewportStartBeat: 2,
+                    viewportEndBeat: 3,
+                    beatsPerPixel: 0.01,
+                    pixelsPerBeat: 100,
+                    trackHeight: 80,
+                    scrollY: 0,
+                    tempo: 120,
+                    timeSignatureNumerator: 4,
+                    timeSignatureDenominator: 4,
+                },
+                sampleRate: 48_000,
+                bufferLength: 96_000,
+                maxBins: 100,
+            }).map(({ span }) => [span.startSample, span.endSample]);
+
+        const projectedBefore = structuredClone(getWarpState(clipId));
+        const rootBefore = structuredClone(getCrdtDoc<Root>('root')?.warpStates);
+        const historyBefore = structuredClone(undoHistoryStore.value);
+        const durableHistoryBefore = structuredClone(getCrdtDoc<Root>('root')?.actionHistory);
+        expect(sampleInterval()).toEqual([[24_000, 36_000]]);
+
+        await add(2.5);
+        flushAutomergeStorageWrites();
+
+        expect(sampleInterval()).toEqual([[24_000, 36_000]]);
+        expect(getWarpState(clipId)).toEqual(projectedBefore);
+        expect(getCrdtDoc<Root>('root')?.warpStates).toEqual(rootBefore);
+        expect(undoHistoryStore.value).toEqual(historyBefore);
+        expect(getCrdtDoc<Root>('root')?.actionHistory).toEqual(durableHistoryBefore);
+    });
+
+    it('inserts on an exterior collinear segment at a non-integer reference conversion', async () => {
+        setWarpState(clipId, {
+            enabled: true,
+            markers: [
+                { id: 'left', originalBeat: 0, warpedBeat: 0 },
+                { id: 'right', originalBeat: 3, warpedBeat: 6 },
+            ],
+            stretchMode: 'repitch',
+            originalTempo: 117,
+        });
+        flushAutomergeStorageWrites();
+
+        await addManualWarpMarker({ clipId, beat: 7.1 });
+
+        const added = getWarpState(clipId).markers[2];
+        expect(added?.originalBeat).toBeCloseTo(3.55, 12);
+        expect(added?.warpedBeat).toBe(7.1);
     });
 
     it('keeps legacy forward macro input while undo and redo carry the created identity', async () => {

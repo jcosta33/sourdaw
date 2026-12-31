@@ -15,7 +15,7 @@ export function addManualMarkerToState(
     }
 
     const marker = createWarpMarker(originalBeat, warpedBeat, { origin: 'user' });
-    if (map !== null && !canInsertWarpMarker(state.markers, marker)) {
+    if (map !== null && !canInsertWarpMarker(state.markers, marker, map)) {
         return state;
     }
 
