@@ -958,11 +958,6 @@
             "count": 1
         }
     },
-    "src/components/daw/DawPickerRow.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/components/daw/Fader.tsx": {
         "eslint/complexity": {
             "count": 2

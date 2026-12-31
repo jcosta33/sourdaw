@@ -182,6 +182,31 @@ describe('SampleRow — fit with the song', () => {
     });
 });
 
+describe('SampleRow — edges and name colour shared with the browser rows', () => {
+    it('takes the browser row insets and hover fill, with the name in the name tone at rest', () => {
+        render(<SampleRow sample={createSample()} isPlaying={false} {...baseProps} />);
+
+        const row = screen.getByRole('option');
+
+        expect(row).toHaveClass('rounded-[4px]', 'pl-3', 'pr-2.5');
+        expect(row).toHaveClass('hover:bg-[var(--color-browser-row-hover)]');
+        expect(row).toHaveClass('text-text-name', 'hover:text-text-primary');
+        expect(screen.getByRole('button', { name: 'Play a' })).toHaveClass('size-4', 'mr-2');
+    });
+
+    it.each([
+        ['playing', { isPlaying: true, isShownInPlayer: false }],
+        ['shown in the player', { isPlaying: false, isShownInPlayer: true }],
+    ])('keeps the name bright while the sample is %s', (_state, state) => {
+        render(<SampleRow sample={createSample()} {...baseProps} {...state} />);
+
+        const row = screen.getByRole('option');
+
+        expect(row).toHaveClass('bg-choice-fill', 'text-text-primary');
+        expect(row).not.toHaveClass('text-text-name');
+    });
+});
+
 describe('SampleRow — name, tooltip and Tab order', () => {
     it('names the tempo, the spoken key and the favorite state', () => {
         const sample = createSample({

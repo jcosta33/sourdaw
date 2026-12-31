@@ -268,26 +268,24 @@ function ActiveLibraryPanel({
                         subfolderCount={visible.subfolders.length}
                     />
                 )}
-                <div className="px-1">
-                    <LibraryFoldersList subfolders={visible.subfolders} fileCountIndex={fileCountIndex} />
-                    {folderView ? <LibrarySamplesHeader fileCount={visible.files.length} /> : null}
-                    <LibrarySampleList
-                        shownFiles={shownFiles}
-                        listCursor={listCursor}
-                        playerSampleId={playerSample?.id}
-                        listRef={listRef}
-                        setActiveIndex={setActiveIndex}
-                        previewController={previewController}
-                        syncToProjectTempo={previewController.syncToProjectTempo}
-                        showBrowserDecodeWarnings={showBrowserDecodeWarnings}
-                        onAddSample={onAddSample}
-                    />
-                    {visible.files.length > 500 ? (
-                        <div className="text-center py-2 text-[9px] text-muted-foreground/40">
-                            Showing first 500 of {visible.files.length} files
-                        </div>
-                    ) : null}
-                </div>
+                <LibraryFoldersList subfolders={visible.subfolders} fileCountIndex={fileCountIndex} />
+                {folderView ? <LibrarySamplesHeader fileCount={visible.files.length} /> : null}
+                <LibrarySampleList
+                    shownFiles={shownFiles}
+                    listCursor={listCursor}
+                    playerSampleId={playerSample?.id}
+                    listRef={listRef}
+                    setActiveIndex={setActiveIndex}
+                    previewController={previewController}
+                    syncToProjectTempo={previewController.syncToProjectTempo}
+                    showBrowserDecodeWarnings={showBrowserDecodeWarnings}
+                    onAddSample={onAddSample}
+                />
+                {visible.files.length > 500 ? (
+                    <div className="text-center py-2 text-[9px] text-muted-foreground/40">
+                        Showing first 500 of {visible.files.length} files
+                    </div>
+                ) : null}
             </div>
             {playerSample ? (
                 <LibraryPlayerSection

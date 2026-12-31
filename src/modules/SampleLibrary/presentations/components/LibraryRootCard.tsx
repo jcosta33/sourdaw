@@ -1,12 +1,13 @@
 /**
- * LibraryRootCard — a connected folder root: its name and status on two lines, a chevron at rest and an
- * options menu with Rescan, Restore access while access lapsed, and Disconnect that shows on hover,
- * focus within, while open, and always on touch.
+ * LibraryRootCard — a connected folder root as one browser row: its name, its file count and a chevron, with a
+ * second line only while something is wrong or running. An options menu with Rescan, Restore access while access
+ * lapsed, and Disconnect takes the chevron's place on hover, focus within, while open, and always on touch.
  */
 import { type ReactElement } from 'react';
 
 import { ChevronRight, Ellipsis, Folder } from 'lucide-react';
 
+import { DawBrowserRow } from '#/components/daw/DawBrowserRow';
 import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
 import { Button } from '#/components/ui/button';
 import {
@@ -16,12 +17,8 @@ import {
     DropdownMenuTrigger,
 } from '#/components/ui/dropdown-menu';
 import { confirmUser } from '#/utils/Notification/confirmUser';
-import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { type LibraryRoot } from '../../models/LibraryTypes';
-
-/** The folder icons' one neutral warm colour, as drawn: sand in the dark theme, umber in the light. */
-export const LIBRARY_FOLDER_ICON_CLASS = 'text-[#cbb594] [:root.light_&]:text-[#5a4a36]';
 
 type LibraryRootCardProps = {
     root: LibraryRoot;
@@ -32,33 +29,53 @@ type LibraryRootCardProps = {
     onRequestPermission?: () => void;
 };
 
-type RootStatus = {
-    statusText: string;
-    isOffline: boolean;
-};
+type RootLine = { count: string; status?: never } | { count?: never; status: string };
 
-function describeNameClass({ isActive, isOffline }: { isActive: boolean; isOffline: boolean }): string {
-    if (isActive) {
-        return 'text-choice';
-    }
-    if (isOffline) {
-        return 'text-muted-foreground';
-    }
-    return 'text-foreground';
-}
+/** `spokenState` is what the accessible name adds. */
+type RootSummary = RootLine & { spokenState: string; isOffline: boolean };
 
-function describeRootStatus(root: LibraryRoot): RootStatus {
+function summarizeRoot(root: LibraryRoot): RootSummary {
+    const count = root.fileCount.toLocaleString();
     if (root.status === 'ready') {
-        return { statusText: `${root.fileCount.toLocaleString()} files`, isOffline: false };
+        return { spokenState: `${count} files`, count, isOffline: false };
     }
     if (root.status === 'scanning') {
-        return { statusText: 'Scanning...', isOffline: false };
+        return { spokenState: 'Scanning...', status: 'Scanning...', isOffline: false };
     }
     if (root.status === 'permission_required') {
-        return { statusText: 'Access needed', isOffline: false };
+        return { spokenState: 'Access needed', status: 'Access needed', isOffline: false };
     }
-    return { statusText: `Offline, ${root.fileCount.toLocaleString()} files known`, isOffline: true };
+    const offline = `Offline, ${count} files known`;
+    return { spokenState: offline, status: offline, isOffline: true };
 }
+
+type RootOptionsMenuProps = {
+    rootName: string;
+    onRescan: () => void;
+    onRestoreAccess: (() => void) | undefined;
+    onDisconnect: () => void;
+};
+
+const RootOptionsMenu = ({ rootName, onRescan, onRestoreAccess, onDisconnect }: RootOptionsMenuProps): ReactElement => (
+    <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+            <Button
+                variant="bare"
+                size="bare"
+                type="button"
+                aria-label={`Options for ${rootName}`}
+                className={`size-6 rounded flex items-center justify-center text-muted-foreground hover:bg-white/10 hover:text-foreground ${FOCUS_ROW_CLASS_NAME}`}
+            >
+                <Ellipsis className="size-3.5" aria-hidden="true" />
+            </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+            <DropdownMenuItem onSelect={() => onRescan()}>Rescan</DropdownMenuItem>
+            {onRestoreAccess ? <DropdownMenuItem onSelect={onRestoreAccess}>Restore access</DropdownMenuItem> : null}
+            <DropdownMenuItem onSelect={onDisconnect}>Disconnect…</DropdownMenuItem>
+        </DropdownMenuContent>
+    </DropdownMenu>
+);
 
 export const LibraryRootCard = ({
     root,
@@ -68,8 +85,7 @@ export const LibraryRootCard = ({
     onRemove,
     onRequestPermission,
 }: LibraryRootCardProps): ReactElement => {
-    const { statusText, isOffline } = describeRootStatus(root);
-    const nameClass = describeNameClass({ isActive, isOffline });
+    const summary = summarizeRoot(root);
     const restoreAccess = root.status === 'permission_required' ? onRequestPermission : undefined;
 
     // Disconnecting deletes the folder's favorites, tags and analysis; the files on disk stay.
@@ -90,56 +106,25 @@ export const LibraryRootCard = ({
     };
 
     return (
-        <div className="group/root relative flex flex-col gap-0.5">
-            <button
-                type="button"
-                aria-pressed={isActive}
-                aria-label={`Library folder ${root.name}, ${statusText}`}
-                className={`flex w-full min-w-0 items-start gap-2 rounded-md py-1.5 pl-1 pr-7 text-left transition-colors ${FOCUS_ROW_CLASS_NAME} ${FORCED_EDGE_CLASS_NAME} ${
-                    isActive ? 'bg-choice-fill daw-forced-on' : 'hover:bg-choice-fill-hover'
-                }`}
-                onClick={onSelect}
-                onKeyDown={(event) => {
-                    if (event.key === 'Enter' || event.key === ' ') {
-                        event.preventDefault();
-                        onSelect();
-                    }
-                }}
-            >
-                <Folder className={`mt-0.5 size-3.5 shrink-0 ${LIBRARY_FOLDER_ICON_CLASS}`} aria-hidden="true" />
-                <span className="grid min-w-0 flex-1 gap-px">
-                    <span className={`truncate text-xs font-medium ${nameClass}`}>{root.name}</span>
-                    <span className="truncate text-[11px] text-text-tertiary">{statusText}</span>
-                </span>
-            </button>
-
-            <span
-                aria-hidden="true"
-                className="pointer-events-none absolute right-1.5 top-1 flex size-6 items-center justify-center text-muted-foreground/40 transition-opacity group-hover/root:opacity-0 group-focus-within/root:opacity-0 group-has-[[aria-expanded=true]]/root:opacity-0 [@media(hover:none)]:hidden"
-            >
-                <ChevronRight className="size-3" aria-hidden="true" />
-            </span>
-
-            <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                    <Button
-                        variant="bare"
-                        size="bare"
-                        type="button"
-                        aria-label={`Options for ${root.name}`}
-                        className={`absolute right-1.5 top-1 size-6 rounded flex items-center justify-center text-muted-foreground pointer-events-none opacity-0 transition-opacity hover:bg-white/10 hover:text-foreground group-hover/root:pointer-events-auto group-hover/root:opacity-100 group-focus-within/root:pointer-events-auto group-focus-within/root:opacity-100 aria-expanded:pointer-events-auto aria-expanded:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100 ${FOCUS_ROW_CLASS_NAME}`}
-                    >
-                        <Ellipsis className="size-3.5" aria-hidden="true" />
-                    </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                    <DropdownMenuItem onSelect={() => onRescan()}>Rescan</DropdownMenuItem>
-                    {restoreAccess ? (
-                        <DropdownMenuItem onSelect={restoreAccess}>Restore access</DropdownMenuItem>
-                    ) : null}
-                    <DropdownMenuItem onSelect={handleDisconnect}>Disconnect…</DropdownMenuItem>
-                </DropdownMenuContent>
-            </DropdownMenu>
-        </div>
+        <DawBrowserRow
+            icon={Folder}
+            glyphTone="folder"
+            label={root.name}
+            accessibleName={`Library folder ${root.name}, ${summary.spokenState}`}
+            count={summary.count}
+            status={summary.status}
+            isDimmed={summary.isOffline}
+            isPressed={isActive}
+            endMark={ChevronRight}
+            endMarkControl={
+                <RootOptionsMenu
+                    rootName={root.name}
+                    onRescan={onRescan}
+                    onRestoreAccess={restoreAccess}
+                    onDisconnect={handleDisconnect}
+                />
+            }
+            onClick={onSelect}
+        />
     );
 };
