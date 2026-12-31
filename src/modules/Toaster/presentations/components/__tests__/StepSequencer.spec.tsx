@@ -424,7 +424,8 @@ describe('StepSequencer keyboard shortcuts', () => {
         expect(screen.queryByRole('menu', { name: 'Step Settings' })).toBeNull();
 
         fireEvent.keyDown(cell, { key: 'l' });
-        expect(screen.getByRole('menu', { name: 'Step Settings' })).toBeTruthy();
+        const settings = screen.getByRole('menu', { name: 'Step Settings' });
+        expect(within(settings).getByText('Sound')).toBeTruthy();
         expect(onKeyDown).toHaveBeenCalledTimes(3);
     });
 });
