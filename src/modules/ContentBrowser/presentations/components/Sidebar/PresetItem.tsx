@@ -103,7 +103,7 @@ export const PresetItem = ({
         >
             <div
                 data-preset-control="preview"
-                className="relative z-10 opacity-70 group-hover:opacity-100 transition-opacity"
+                className="pointer-events-none relative z-10 opacity-70 group-hover:opacity-100 transition-opacity [&>button]:pointer-events-auto"
             >
                 <PreviewButton
                     menuOwner={openedFrom('preview')}
