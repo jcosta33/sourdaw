@@ -364,7 +364,7 @@ export const LoopStationPanel = (): ReactElement => {
             <DawHeaderBand
                 className="shrink-0"
                 title="Loop Station"
-                titleClassName="text-[11px] font-semibold text-foreground uppercase tracking-wider"
+                titleClassName="text-[11px] font-semibold text-text-name uppercase tracking-wider"
                 actions={
                     <Row gap={1}>
                         <LoopStationBarReadout

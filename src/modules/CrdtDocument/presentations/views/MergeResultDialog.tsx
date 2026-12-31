@@ -44,7 +44,7 @@ export const MergeResultDialog = ({ result, onClose }: MergeResultDialogProps): 
                             className="px-4 py-3"
                             startSlot={<AlertTriangle className="size-3.5 text-[var(--color-state-warning)]" />}
                             title="Merge Failed"
-                            titleClassName="text-[11px] text-foreground"
+                            titleClassName="text-[11px] text-text-name"
                         />
                         <Stack gap={4} className="px-4 py-4">
                             <p className="text-sm leading-relaxed text-muted-foreground">
@@ -83,7 +83,7 @@ export const MergeResultDialog = ({ result, onClose }: MergeResultDialogProps): 
                         className="px-4 py-3"
                         startSlot={<CheckCircle2 className="size-3.5 text-[var(--color-state-success)]" />}
                         title="Merge Complete"
-                        titleClassName="text-[11px] text-foreground"
+                        titleClassName="text-[11px] text-text-name"
                     />
                     <Stack gap={4} className="px-4 py-4">
                         <Stack gap={2} className="text-sm text-foreground/88">
