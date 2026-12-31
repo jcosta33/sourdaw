@@ -28,6 +28,8 @@ const HEADING_BUTTON_WIDTH = 20;
 const COLOR_DOT_WIDTH = 8;
 const BADGE_PADDING = 14;
 const BADGE_CHARACTER_WIDTH = 6.2;
+/** The capitals run wider than the estimate for one character. */
+const DRAW_TEXT_WIDTH = 33;
 
 const CONTROLS_WIDTH = 64;
 const SELECTION_CHARACTER_WIDTH = 4.5;
@@ -71,7 +73,7 @@ const headingWidth = ({
         widths.push(badgeWidth(widestValueText(lane, parameterUnit)));
     }
     if (isDrawMode) {
-        widths.push(badgeWidth('DRAW'));
+        widths.push(DRAW_TEXT_WIDTH + BADGE_PADDING);
     }
     if (geometry.isYZoomed) {
         const range = formatParameterRange(geometry.vMin, geometry.vMax, lane.parameterId, {
