@@ -63,10 +63,10 @@ type KneadScaleControlsProps = {
 };
 
 const KneadRetuneControl = ({ clipId, kneadState }: KneadStateControlProps): ReactElement => (
-    <Row gap={2}>
-        <span className="text-[10px] uppercase font-bold text-muted-foreground w-12 text-right">Retune</span>
+    <Row gap={2} className="min-w-26">
+        <span className="text-[10px] uppercase font-bold text-muted-foreground w-12 shrink-0 text-right">Retune</span>
         <Slider
-            className="w-24"
+            className="w-24 min-w-12"
             aria-label="Retune speed"
             value={[kneadState.retuneSpeedMs ?? 25]}
             min={0}
@@ -77,7 +77,7 @@ const KneadRetuneControl = ({ clipId, kneadState }: KneadStateControlProps): Rea
 );
 
 const KneadScaleControls = ({ clipId, keyRoot, scaleName }: KneadScaleControlsProps): ReactElement => (
-    <Row gap={3}>
+    <Row gap={3} shrink={false}>
         <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Scale</p>
         <Row gap={1}>
             <DawCompactSelect
@@ -120,10 +120,10 @@ const KneadScaleControls = ({ clipId, keyRoot, scaleName }: KneadScaleControlsPr
 
 const KneadHumanizeControls = ({ clipId, kneadState }: KneadStateControlProps): ReactElement => (
     <>
-        <Row gap={2}>
-            <span className="text-[10px] uppercase font-bold text-muted-foreground w-12 text-right">Human</span>
+        <Row gap={2} className="min-w-26">
+            <span className="text-[10px] uppercase font-bold text-muted-foreground w-12 shrink-0 text-right">Human</span>
             <Slider
-                className="w-24"
+                className="w-24 min-w-12"
                 aria-label="Humanize"
                 value={[kneadState.humanizePercent ?? 40]}
                 min={0}
@@ -134,7 +134,7 @@ const KneadHumanizeControls = ({ clipId, kneadState }: KneadStateControlProps): 
                 }
             />
         </Row>
-        <Row gap={2} className="px-3 border-l border-border">
+        <Row gap={2} shrink={false} className="px-3 border-l border-border">
             <DawCompactCheckbox
                 checked={kneadState.formantPreserve ?? true}
                 onChange={(event) =>
@@ -158,7 +158,7 @@ const KneadHumanizeControls = ({ clipId, kneadState }: KneadStateControlProps): 
 const KneadEditorBlobControls = ({ clipId, kneadState, keyRoot, scaleName }: KneadBlobControlsProps): ReactElement => (
     <>
         <KneadRetuneControl clipId={clipId} kneadState={kneadState} />
-        <div className="h-4 w-[1px] bg-border mx-1" />
+        <div className="h-4 w-[1px] shrink-0 bg-border mx-1" />
         <KneadScaleControls clipId={clipId} keyRoot={keyRoot} scaleName={scaleName} />
         <KneadHumanizeControls clipId={clipId} kneadState={kneadState} />
     </>
@@ -192,7 +192,7 @@ const KneadEditorCommitControls = ({
         });
     };
     return (
-        <Row gap={2} className="ml-auto">
+        <Row gap={2} shrink={false} className="ml-auto">
             {canCommitPitchEdit ? (
                 <Button
                     ref={commitButtonRef}
