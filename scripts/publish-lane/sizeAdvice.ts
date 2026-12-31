@@ -35,7 +35,13 @@ export function reportOpeningSize(lane: string, base: string, head: string, git:
     }
 }
 
-export function reportUpdatingSize(lane: string, base: string, previousHead: string, proposedHead: string, git: string): void {
+export function reportUpdatingSize(
+    lane: string,
+    base: string,
+    previousHead: string,
+    proposedHead: string,
+    git: string
+): void {
     try {
         const previous = measure(base, previousHead, lane, git);
         const proposed = measure(base, proposedHead, lane, git);
