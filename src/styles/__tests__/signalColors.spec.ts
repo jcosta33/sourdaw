@@ -73,6 +73,25 @@ describe.each(THEMES)('%s signal colours', (theme) => {
     });
 });
 
+const FIXED_PALETTE_TOKENS = [
+    'red-400',
+    'blue-400',
+    'amber-500',
+    'cyan-500',
+    'emerald-400',
+    'emerald-500',
+    'indigo-400',
+    'purple-400',
+].map((hue) => `--color-${hue}`);
+
+describe('light fixed palette colours', () => {
+    it.each(FIXED_PALETTE_TOKENS)('keeps %s at 3:1 or better on a well', (token) => {
+        const well = readThemeToken('light', '--color-surface-well');
+
+        expect(contrastRatio(readThemeToken('light', token), well)).toBeGreaterThanOrEqual(3);
+    });
+});
+
 /** A chosen pad's edge: its line colour faded toward the pad's lower face, as the shipped rule names it. */
 function chosenPadEdge(theme: Theme, pad: string): string {
     return padTintColour(theme, pad, '--pad-edge');

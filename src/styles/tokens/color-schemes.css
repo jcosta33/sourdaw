@@ -183,6 +183,15 @@
     --color-lit: #563000;
     /* The stock red is too faint for text on these sheets. */
     --color-red-500: var(--color-state-record);
+    /* The stock muted hues fall under 3:1 on the darker sheets. */
+    --color-red-400: #994c4c;
+    --color-blue-400: #4d648a;
+    --color-amber-500: #7d5e25;
+    --color-cyan-500: #3b6a72;
+    --color-emerald-400: #306e50;
+    --color-emerald-500: #376d56;
+    --color-indigo-400: #59608f;
+    --color-purple-400: #715988;
 
     /* Timeline */
     --color-timeline-grid-bar: rgba(61, 50, 42, 0.16);

@@ -79,6 +79,14 @@
     --color-accent-indigo: #4a60a0;
     --color-lit: #f4c480;
     --color-red-500: #984848;
+    --color-red-400: #b06060;
+    --color-blue-400: #6880a8;
+    --color-amber-500: #987840;
+    --color-cyan-500: #508088;
+    --color-emerald-400: #5a9878;
+    --color-emerald-500: #4a8068;
+    --color-indigo-400: #6870a0;
+    --color-purple-400: #806898;
 
     /* Label strengths */
     --label-tint-share: 20%;
