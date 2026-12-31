@@ -2,6 +2,7 @@ import { type Device, trackStore } from '#/modules/Arrangement/stores';
 import { getValueWhenDeviceParameterIsAbsent } from '#/modules/Arrangement/useCases';
 
 import { decodeBacteriaBody, NO_BODY_INDEX } from '../models/BacteriaBodyIndex';
+import { keyCrossovers, readPlayedCrossovers } from '../models/BacteriaCrossovers';
 import { fromBacteriaModAssignmentsState, rowsEqual } from '../models/BacteriaModAssignmentsState';
 import {
     type BacteriaBand,
@@ -183,7 +184,7 @@ function hydrateNumericGlobalFields(patch: BacteriaPatch, parameters: Record<str
     for (const field of NUMERIC_GLOBAL_FIELDS) {
         // Undo removes a parameter that was absent before the action; fall back to the default.
         let fallback: number | undefined;
-        if (field === 'inputGain' || field === 'mix') {
+        if (field === 'inputGain' || field === 'mix' || field === 'bandCount' || field === 'crossoverSlope') {
             fallback = DEFAULT_PATCH[field];
         }
         const stored = parameters[field] ?? fallback;
@@ -231,16 +232,20 @@ function projectSnapshots(patch: BacteriaPatch, deviceState: unknown, snapshotsL
 type FactoryProjection = {
     name: string;
     parameterValues: Record<string, number>;
-    modAssignments: BacteriaModAssignment[];
+    /** Absent when the write does not own the routing table. */
+    modAssignments?: BacteriaModAssignment[];
 };
 
 function hydrateGlobalModes(patch: BacteriaPatch, parameterValues: Record<string, number>): BacteriaPatch {
     let next = patch;
-    const crossoverMode = nameAt(CROSSOVER_MODE_NAMES, parameterValues.crossoverMode);
+    // As with the numbers, undo of a first choice leaves none saved.
+    const savedMode = parameterValues.crossoverMode ?? CROSSOVER_MODE_INDEX[DEFAULT_PATCH.crossoverMode];
+    const crossoverMode = nameAt(CROSSOVER_MODE_NAMES, savedMode);
     if (crossoverMode !== null && next.crossoverMode !== crossoverMode) {
         next = { ...next, crossoverMode: crossoverMode as BacteriaCrossoverMode };
     }
-    const globalRouting = nameAt(ROUTING_MODE_NAMES, parameterValues.globalRouting);
+    const savedRouting = parameterValues.globalRouting ?? ROUTING_MODE_INDEX[DEFAULT_PATCH.globalRouting];
+    const globalRouting = nameAt(ROUTING_MODE_NAMES, savedRouting);
     if (globalRouting !== null && next.globalRouting !== globalRouting) {
         next = { ...next, globalRouting: globalRouting as BacteriaRoutingMode };
     }
@@ -248,7 +253,9 @@ function hydrateGlobalModes(patch: BacteriaPatch, parameterValues: Record<string
 }
 
 function projectPatchParameters(patch: BacteriaPatch, parameterValues: Record<string, number>): BacteriaPatch {
-    let next = hydrateNumericGlobalFields(patch, parameterValues);
+    // Corners saved out of order are not what plays, and the panel shows what plays.
+    const corners = Object.fromEntries(keyCrossovers(readPlayedCrossovers(parameterValues)));
+    let next = hydrateNumericGlobalFields(patch, { ...parameterValues, ...corners });
     for (const field of BOOLEAN_GLOBAL_FIELDS) {
         let stored = parameterValues[field];
         if (field === 'bypass') {
@@ -353,7 +360,7 @@ function projectDevicePatch({
     if (factory && factory.name !== current.name) {
         named = { ...current, name: factory.name };
     }
-    const projectAllChunks = factory !== undefined || !alreadyHydrated;
+    const projectAllChunks = factory?.modAssignments !== undefined || !alreadyHydrated;
     let routed = named;
     if (projectAllChunks || modAssignmentsChunkChanged(previousDeviceState, device.deviceState)) {
         routed = projectRoutingTable(named, device.deviceState, factory?.modAssignments);
