@@ -29,9 +29,7 @@ const SAME_CORNER_PX = 4;
 /** Of the corners standing together, the one that is free to move that way. */
 export const cornerTakenBy = (corners: readonly number[], index: number, direction: number): number => {
     const at = frequencyY(corners[index] ?? MIN_AUDIBLE_FREQ_HZ);
-    const together = corners.flatMap((hz, other) =>
-        Math.abs(frequencyY(hz) - at) < SAME_CORNER_PX ? [other] : []
-    );
+    const together = corners.flatMap((hz, other) => (Math.abs(frequencyY(hz) - at) < SAME_CORNER_PX ? [other] : []));
     return (direction > 0 ? together.at(-1) : together[0]) ?? index;
 };
 

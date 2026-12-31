@@ -1,12 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-    bandShare,
-    cornerTakenBy,
-    crossoverCurve,
-    frequencyLabelRows,
-    stepFrequency,
-} from '../signalPathCrossover';
+import { bandShare, cornerTakenBy, crossoverCurve, frequencyLabelRows, stepFrequency } from '../signalPathCrossover';
 
 const twoBands = {
     bandCount: 2,
@@ -51,7 +45,12 @@ describe('bandShare', () => {
     ])(
         'splits $hz Hz at a linear-phase $corner Hz corner as the engine does (corrected: $correctedLinear)',
         ({ correctedLinear, corner, hz, below, above }) => {
-            const split = { ...twoBands, frequencies: [corner], crossoverType: 'linear-phase', correctedLinear } as const;
+            const split = {
+                ...twoBands,
+                frequencies: [corner],
+                crossoverType: 'linear-phase',
+                correctedLinear,
+            } as const;
 
             expect(bandShare(split, 0, hz)).toBeCloseTo(below, 3);
             expect(bandShare(split, 1, hz)).toBeCloseTo(above, 3);
@@ -59,7 +58,12 @@ describe('bandShare', () => {
     );
 
     it('draws a linear-phase band that stands over unity at the peak line and no further', () => {
-        const split = { ...twoBands, frequencies: [2500], crossoverType: 'linear-phase', correctedLinear: false } as const;
+        const split = {
+            ...twoBands,
+            frequencies: [2500],
+            crossoverType: 'linear-phase',
+            correctedLinear: false,
+        } as const;
 
         const reaches = crossoverCurve(split, 0)
             .slice(1)

@@ -114,10 +114,7 @@ const NarrowLane = ({
             <div
                 role="row"
                 data-lane={chosenBand}
-                className={cn(
-                    'grid pb-2',
-                    state === 'live' ? BAND_COLOUR_CLASS_NAMES[chosenBand] : null
-                )}
+                className={cn('grid pb-2', state === 'live' ? BAND_COLOUR_CLASS_NAMES[chosenBand] : null)}
                 style={{ gridTemplateColumns: `repeat(${perRow}, ${CELL_WIDTH}px)` }}
             >
                 <NarrowHeader

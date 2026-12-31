@@ -170,4 +170,3 @@ export const BChip = ({
         {children}
     </DawPluginChip>
 );
-
