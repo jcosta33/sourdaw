@@ -1,5 +1,5 @@
 import { type Track } from '../models/Track';
-import { applySoloLogic, hasActiveSoloTrack, type SoloMode } from '../services/applySoloLogic';
+import { applySoloLogic, findKitFolder, hasActiveSoloTrack, type SoloMode } from '../services/applySoloLogic';
 
 export type { SoloMode };
 
@@ -48,6 +48,13 @@ export type EffectiveAudibility = {
      * a solo-gated track must feed nothing at all.
      */
     soloGatedByTrackId: ReadonlyMap<string, boolean>;
+    /**
+     * Tracks solo gates, yet some of whose sound still reaches the mix in live
+     * monitoring: the send feeders of what is soloed, and kit pads whose effects
+     * leave through their kit's folder. For what a strip shows; an export reads
+     * `audibleByTrackId`, which leaves their dry sound out.
+     */
+    heardWhileGatedTrackIds: ReadonlySet<string>;
     /** The kit pads whose notes solo withholds (the planner's rule). */
     withheldPadTrackIds: ReadonlySet<string>;
     /** The pad-host kit folders solo withholds (the planner's rule). */
@@ -64,6 +71,35 @@ export function hasActiveSolo({
     return hasActiveSoloTrack(tracks, stripTrackIds);
 }
 
+type HeardWhileGatedInput = {
+    tracks: readonly Track[];
+    stripTrackIds: ReadonlySet<string>;
+    plan: ReturnType<typeof applySoloLogic>;
+    audibleByTrackId: ReadonlyMap<string, boolean>;
+};
+
+function collectHeardWhileGated({
+    tracks,
+    stripTrackIds,
+    plan,
+    audibleByTrackId,
+}: HeardWhileGatedInput): ReadonlySet<string> {
+    const heard = new Set(plan.sendAudition.ungatedFeederTrackIds);
+
+    // A gated pad the planner does not withhold still plays, into an open kit folder.
+    for (const track of tracks) {
+        if (!plan.soloGatedTrackIds.has(track.id) || plan.withheldPadTrackIds.has(track.id)) {
+            continue;
+        }
+        const kitFolder = findKitFolder(track, tracks, stripTrackIds);
+        if (kitFolder && audibleByTrackId.get(kitFolder.id) === true) {
+            heard.add(track.id);
+        }
+    }
+
+    return heard;
+}
+
 export function deriveEffectiveAudibility({
     tracks,
     soloMode,
@@ -74,7 +110,7 @@ export function deriveEffectiveAudibility({
     // concern, so audibility is derived from a plan with no carried hold. Each
     // eligible strip track receives exactly one `setMute`, whose negation is
     // that track's audibility.
-    const { actions, soloGatedTrackIds, withheldPadTrackIds, withheldPadHostTrackIds } = applySoloLogic({
+    const plan = applySoloLogic({
         tracks,
         soloMode,
         unityHeldTrackIds: new Set(),
@@ -84,10 +120,10 @@ export function deriveEffectiveAudibility({
 
     const audibleByTrackId = new Map<string, boolean>();
     const soloGatedByTrackId = new Map<string, boolean>();
-    for (const action of actions) {
+    for (const action of plan.actions) {
         if (action.type === 'setMute') {
             audibleByTrackId.set(action.trackId, !action.muted);
-            soloGatedByTrackId.set(action.trackId, soloGatedTrackIds.has(action.trackId));
+            soloGatedByTrackId.set(action.trackId, plan.soloGatedTrackIds.has(action.trackId));
         }
     }
 
@@ -95,7 +131,8 @@ export function deriveEffectiveAudibility({
         anySoloed: hasActiveSolo({ tracks, stripTrackIds }),
         audibleByTrackId,
         soloGatedByTrackId,
-        withheldPadTrackIds,
-        withheldPadHostTrackIds,
+        heardWhileGatedTrackIds: collectHeardWhileGated({ tracks, stripTrackIds, plan, audibleByTrackId }),
+        withheldPadTrackIds: plan.withheldPadTrackIds,
+        withheldPadHostTrackIds: plan.withheldPadHostTrackIds,
     };
 }

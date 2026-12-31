@@ -33,7 +33,9 @@ function findSilentReason(track: Track, tracks: Track[], audibility: EffectiveAu
     if (findActiveVcaTrack(track.vcaGroupId, tracks)?.muted) {
         return 'vcaMuted';
     }
-    if (audibility.soloGatedByTrackId.get(track.id) === true) {
+    // A send into what is soloed, or a kit's shared effects, is heard through a gate.
+    const gated = audibility.soloGatedByTrackId.get(track.id) === true;
+    if (gated && !audibility.heardWhileGatedTrackIds.has(track.id)) {
         return 'notSoloed';
     }
     return null;

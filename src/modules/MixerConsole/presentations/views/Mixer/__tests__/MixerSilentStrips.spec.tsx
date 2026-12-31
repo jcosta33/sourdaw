@@ -39,6 +39,24 @@ const bus = (id: string, extra: Partial<TrackInput> = {}): TrackInput => ({ id, 
 
 const vca = (id: string, extra: Partial<TrackInput> = {}): TrackInput => ({ id, name: id, kind: 'vca', ...extra });
 
+const sendsTo = (busId: string) => [{ busId, level: 0.5, preFader: false }];
+
+/** A folder that hosts its pads' outputs, so it owns a strip that solo can open. */
+const kit = (id: string): TrackInput => ({
+    id,
+    name: id,
+    kind: 'folder',
+    devices: [{ id: `${id}-toaster`, name: 'Toaster', type: 'toaster', bypassed: false, parameterValues: {} }],
+});
+
+const pad = (id: string, extra: Partial<TrackInput> = {}): TrackInput => ({
+    id,
+    name: id,
+    kind: 'midi',
+    parentId: 'kit',
+    ...extra,
+});
+
 beforeEach(() => {
     fillAudioEngineToken();
     vi.mocked(getTrackPeakLevel).mockReturnValue(0);
@@ -108,6 +126,49 @@ describe('mixer strips that are not heard', () => {
         expect(meters('cue')).toHaveLength(1);
     });
 
+    it.each(['sip', 'pfl'] as const)('keeps the meter on a track that sends into a soloed bus in %s', (soloMode) => {
+        act(() => soloModeStore.set({ soloMode }));
+
+        showMixer([bus('verb', { soloed: true }), audio('sender', { sends: sendsTo('verb') }), audio('other')]);
+
+        expect(meters('sender')).toHaveLength(1);
+        expect(strip('sender')).toHaveAccessibleDescription('Audio');
+        expect(strip('other')).toHaveAccessibleDescription('Audio Not soloed');
+    });
+
+    it('keeps the meters along a chain that ends in a send into a soloed bus', () => {
+        showMixer([
+            bus('verb', { soloed: true }),
+            bus('drums', { soloSafe: false, sends: sendsTo('verb') }),
+            audio('kick', { outputId: 'drums' }),
+            bus('idle', { soloSafe: false }),
+        ]);
+
+        expect(meters('drums')).toHaveLength(1);
+        expect(meters('kick')).toHaveLength(1);
+        expect(strip('drums')).toHaveAccessibleDescription('Bus');
+        expect(strip('kick')).toHaveAccessibleDescription('Audio');
+        expect(strip('idle')).toHaveAccessibleDescription('Bus Not soloed');
+    });
+
+    it('still says a muted track is muted though it sends into a soloed bus', () => {
+        showMixer([bus('verb', { soloed: true }), audio('hushed', { muted: true, sends: sendsTo('verb') })]);
+
+        expect(strip('hushed')).toHaveAccessibleDescription('Audio Muted');
+        expect(meters('hushed')).toHaveLength(0);
+    });
+
+    it.each([
+        { soloed: 'kit', description: 'MIDI' },
+        { soloed: 'kit-pad', description: 'MIDI Not soloed' },
+    ])('reads a pad that outputs past its kit as "$description" while $soloed is soloed', (scenario) => {
+        const tracks = [kit('kit'), pad('kit-pad', { outputId: 'kit' }), pad('past-pad', { outputId: 'master' })];
+
+        showMixer(tracks.map((track) => ({ ...track, soloed: track.id === scenario.soloed })));
+
+        expect(strip('past-pad')).toHaveAccessibleDescription(scenario.description);
+    });
+
     it('keeps a latched clip clearable while a word stands in the meter place', async () => {
         vi.mocked(getTrackPeakLevel).mockReturnValue(1.5);
         showMixer([audio('hot', { muted: true })]);
@@ -121,10 +182,7 @@ describe('mixer strips that are not heard', () => {
     });
 
     it('gives Master and a VCA strip no word', () => {
-        showMixer([
-            vca('Drums', { muted: true }),
-            { id: 'master', name: 'Master', kind: 'master', muted: true },
-        ]);
+        showMixer([vca('Drums', { muted: true }), { id: 'master', name: 'Master', kind: 'master', muted: true }]);
 
         expect(within(strip('Drums')).queryByText('Muted')).toBeNull();
         expect(within(screen.getByTestId('channel-master')).queryByText('Muted')).toBeNull();
