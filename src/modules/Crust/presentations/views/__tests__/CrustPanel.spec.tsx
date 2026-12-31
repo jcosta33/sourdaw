@@ -179,15 +179,15 @@ describe('CrustPanel', () => {
         fireEvent.keyDown(screen.getByRole('button', { name: /^Loudness target:/ }), { key: 'Enter' });
 
         expect(screen.getAllByRole('menuitemradio').map((item) => item.textContent)).toEqual([
-            'Spotify / Apple Music-14 LUFS · TP -1.0',
-            'YouTube-14 LUFS · TP -1.0',
-            'Tidal-14 LUFS · TP -1.0',
-            'Amazon Music-14 LUFS · TP -2.0',
-            'EBU R128-23 LUFS · TP -1.0',
-            'ATSC A/85 (US TV)-24 LUFS · TP -2.0',
-            'CD Master-9 LUFS · TP -0.1',
-            'Club / Dance-8 LUFS · TP -0.3',
-            'Hi-Fi Streaming-12 LUFS · TP -1.0',
+            'Spotify / Apple Music−14 LUFS · TP −1.0',
+            'YouTube−14 LUFS · TP −1.0',
+            'Tidal−14 LUFS · TP −1.0',
+            'Amazon Music−14 LUFS · TP −2.0',
+            'EBU R128−23 LUFS · TP −1.0',
+            'ATSC A/85 (US TV)−24 LUFS · TP −2.0',
+            'CD Master−9 LUFS · TP −0.1',
+            'Club / Dance−8 LUFS · TP −0.3',
+            'Hi-Fi Streaming−12 LUFS · TP −1.0',
             'Custom…',
         ]);
     });
