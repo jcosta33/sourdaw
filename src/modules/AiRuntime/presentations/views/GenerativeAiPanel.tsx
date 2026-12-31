@@ -6,6 +6,7 @@ import { DawCompactTextarea } from '#/components/daw/DawCompactTextarea';
 import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
 import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
 import { DawKeySlot } from '#/components/daw/DawKeySlot';
+import { DawPanelSurface } from '#/components/daw/DawPanelSurface';
 import { DawUtilitySection } from '#/components/daw/DawUtilitySection';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
@@ -107,9 +108,9 @@ export const GenerativeAiPanel = (): ReactElement | null => {
     };
 
     return (
-        <Stack
-            shrink={false}
-            className="w-[320px] border-l border-border/40 bg-surface-base h-full animate-in slide-in-from-right-8 duration-200"
+        <DawPanelSurface
+            tone="dock"
+            className="h-full w-full overflow-hidden animate-in slide-in-from-right-8 duration-200"
         >
             {/* Header */}
             <DawHeaderBand
@@ -294,7 +295,7 @@ export const GenerativeAiPanel = (): ReactElement | null => {
                     </div>
                 ) : null}
             </div>
-        </Stack>
+        </DawPanelSurface>
     );
 };
 
