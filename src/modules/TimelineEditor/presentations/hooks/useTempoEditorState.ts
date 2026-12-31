@@ -3,7 +3,11 @@ import { useEffect, useRef, useState } from 'react';
 import { useStore } from '#/infra/store/useStore';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { playheadPositionRef, tempoMapStore, transportStore, type TransportState } from '#/modules/Transport/stores';
-import { resolveTempoFieldState, resolveTempoMapAddOffer, resolveTimeSignatureFieldState } from '#/modules/Transport/useCases';
+import {
+    resolveTempoFieldState,
+    resolveTempoMapAddOffer,
+    resolveTimeSignatureFieldState,
+} from '#/modules/Transport/useCases';
 
 import { roundToHundredths } from '../helpers/roundToHundredths';
 

@@ -91,6 +91,7 @@ export { seedTransportForNewProject } from './seedTransportForNewProject';
 export { defaultTransportState } from './transportQueries/helpers';
 export { getTransportState } from './transportQueries/getTransportState';
 export { getTempoMapState } from './transportQueries/getTempoMapState';
+export { resolveTempoMapAddOffer } from './transportQueries/resolveTempoMapAddOffer';
 export { resolveTempoFieldState } from './transportQueries/resolveTempoFieldState';
 export { resolveTimeSignatureFieldState } from './transportQueries/resolveTimeSignatureFieldState';
 export { getTimeSignatureAtBeat } from './transportQueries/getTimeSignatureAtBeat';
@@ -110,5 +111,3 @@ export { measureMusicalLength } from './transportQueries/measureMusicalLength';
 
 export { prepareMonitoredSynthVoice } from './scheduling/startMonitoredSynthVoice';
 export { readOwnedAppliedAutomationValue } from './scheduling/applyAutomation/readOwnedAppliedAutomationValue';
-
-export { resolveTempoMapAddOffer } from './transportQueries/resolveTempoMapAddOffer';

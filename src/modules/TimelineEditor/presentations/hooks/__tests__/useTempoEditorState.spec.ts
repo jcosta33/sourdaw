@@ -188,10 +188,9 @@ const defaultResolveTimeSignatureFieldState = (input: ResolveTimeSignatureFieldS
 
 const mockResolveTimeSignatureFieldState = vi.fn(defaultResolveTimeSignatureFieldState);
 
-vi.mock('#/modules/Transport/useCases', async () => ({
-    resolveTempoMapAddOffer: (
-        await import('#/modules/Transport/useCases/transportQueries/resolveTempoMapAddOffer')
-    ).resolveTempoMapAddOffer,
+vi.mock('#/modules/Transport/useCases', async (importOriginal) => ({
+    resolveTempoMapAddOffer: (await importOriginal<typeof import('#/modules/Transport/useCases')>())
+        .resolveTempoMapAddOffer,
     preferencesSeededTransportState: vi.fn(),
     resolveTempoFieldState: (input: ResolveTempoFieldStateInput): TempoFieldState => {
         return mockResolveTempoFieldState(input);

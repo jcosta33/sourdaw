@@ -235,7 +235,7 @@ describe('leaving a tempo control with its value unchanged', () => {
         await expectNothingWritten(headsBefore);
     });
 
-    it('keeps an occupied ramp and raw document heads when the reopened add offer is untouched', async () => {
+    it('keeps an occupied ramp and raw document heads when the add offer is untouched', async () => {
         const changes = [
             { id: 'ramp', beat: 0, tempo: 100, curve: 'linear' as const },
             { id: 'end', beat: 16, tempo: 140, curve: 'instant' as const },
@@ -262,9 +262,12 @@ describe('leaving a tempo control with its value unchanged', () => {
         fireEvent.change(addRowBpm(), { target: { value: '110' } });
         await pressAdd();
         expect(tempoMapStore.value?.changes[0]).toMatchObject({ tempo: 110, curve: 'linear' });
+        fireEvent.change(addRowBeat(), { target: { value: '0' } });
+        expect(screen.getByRole('combobox', { name: 'New tempo change curve type' })).toHaveValue('linear');
         fireEvent.change(screen.getByRole('combobox', { name: 'New tempo change curve type' }), {
             target: { value: 'instant' },
         });
+        expect(screen.getByRole('combobox', { name: 'New tempo change curve type' })).toHaveValue('instant');
         await pressOutsideUntilClosed('Tempo');
         openTempo();
         expect(screen.getByRole('combobox', { name: 'New tempo change curve type' })).toHaveValue('linear');
