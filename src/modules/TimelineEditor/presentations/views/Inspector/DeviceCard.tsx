@@ -170,7 +170,7 @@ const DeviceOpenKey = ({ device, slot, onSelectDevice }: DeviceOpenKeyProps): Re
                 aria-hidden="true"
                 className={cn(
                     'grid w-6 shrink-0 place-items-center',
-                    quiet ? 'text-choice-idle' : 'text-(--color-browser-row-glyph)'
+                    quiet ? 'text-choice-idle' : 'text-(--color-device-glyph)'
                 )}
             >
                 <Icon className="size-3.5" />
