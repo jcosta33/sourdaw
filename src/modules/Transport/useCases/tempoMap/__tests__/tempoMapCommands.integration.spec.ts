@@ -367,6 +367,29 @@ describe('public tempo-map musical commands', () => {
             expect(getCrdtDoc('root')).toMatchObject({ tempoMap: tempoMapStore.value });
         });
     });
+    it('preserves the base tempo before the first later change through Undo and Redo', async () => {
+        transportStore.set({ ...defaultTransportState, tempo: 132 });
+        flushAutomergeStorageWrites();
+        const prefixSeconds = readSecondsAtBeat({ beat: 8 });
+
+        await addTempoChange(8, 150);
+        const rows = structuredClone(tempoMapStore.value!.changes);
+        expect(rows).toEqual([
+            { id: expect.any(String), beat: 0, tempo: 132, curve: 'instant' },
+            { id: expect.any(String), beat: 8, tempo: 150, curve: 'instant' },
+        ]);
+        expect(readTempoAtBeat({ beat: 0 })).toBe(132);
+        expect(readTempoAtBeat({ beat: 8 })).toBe(150);
+        expect(readSecondsAtBeat({ beat: 8 })).toBeCloseTo(prefixSeconds);
+        expect(getCrdtDoc('root')).toMatchObject({ tempoMap: { changes: rows } });
+
+        expect((await undo()).headConsumed).toBe(true);
+        expect(tempoMapStore.value!.changes).toEqual([]);
+        expect((await redo()).headConsumed).toBe(true);
+        expect(tempoMapStore.value!.changes).toEqual(rows);
+        expect(getCrdtDoc('root')).toMatchObject({ tempoMap: { changes: rows } });
+    });
+
     it('keeps EPS arrival/head ordering, the default curve and unrelated rows through real Add', async () => {
         const rows = [
             { id: 'ramp', beat: 0, tempo: 100, curve: 'linear' as const },

@@ -10,10 +10,12 @@ import {
     type HandlerSessionActionEntry,
     type HandlerValidationContext,
 } from '#/utils/handlerContract';
+import { DEFAULT_TEMPO_BPM } from '#/utils/tempoDefaults';
 import { isRecord, valuesEqual } from '#/utils/structuralEquality';
 import {
     decodeTempoMapRowPlan,
     isTempoMapEdit,
+    getTempoMapInitialAddAnchor,
     observeTempoMapRowPlan,
     readTempoMapRows,
     type TempoMapRowPlan,
@@ -28,7 +30,7 @@ import {
     samplesToBeat,
     secondsBetweenBeats,
 } from '../../models/TempoMap';
-import { isTempoAudioSourcePromotion } from '../../stores/tempoAudioSourcePromotion';
+import { isTempoAudioSourcePromotion, readTempoSourceClockValue } from '../../stores/tempoAudioSourcePromotion';
 import { tempoMapStore } from '../../stores/tempoMapStore';
 import { runWithTempoMapRowWriteIntent, runWithTempoSourcePreservation } from '../../stores/tempoWriteIntent';
 import { transportStore } from '../../stores/transportStore';
@@ -69,7 +71,7 @@ function planMatchesEdit(edit: EditAction['payload']['edit'], plan: TempoMapRowP
         return false;
     }
     const before = plan.before[0];
-    const after = plan.after[0];
+    const after = getTempoMapInitialAddAnchor(plan) ? plan.after[1] : plan.after[0];
     const bounded = (tempo: number) => Math.max(MIN_TEMPO_MAP_TEMPO, Math.min(MAX_TEMPO_MAP_TEMPO, tempo));
     if (edit.type === 'replace') {
         return (
@@ -179,6 +181,7 @@ export function materializeTempoMapEdit(action: EditAction): void {
         changes: tempoMapStore.value?.changes ?? null,
         edit: action.payload.edit,
         createRow: createTempoChange,
+        initialTempo: transportStore.value?.tempo,
     });
     const transport = transportStore.value;
     if (result.status !== 'ready' || !transport) {
@@ -239,6 +242,15 @@ function rowCommitGuard(payload: RestoreAction['payload']): HandlerCommitValidat
     const beforeCommit = () => {
         const document = getCrdtDoc('root');
         const changes = document ? readTempoMapRows(document) : null;
+        const anchor = getTempoMapInitialAddAnchor(plan);
+        if (document && anchor && payload.rowDirection === 'apply') {
+            const tempo = document.transport === undefined
+                ? DEFAULT_TEMPO_BPM
+                : readTempoSourceClockValue(document, null);
+            if (tempo !== anchor.tempo) {
+                return 'Tempo-map base tempo changed before commit';
+            }
+        }
         return changes && applyTempoMapRowPlan({ changes, plan, direction: payload.rowDirection })
             ? null
             : 'Tempo-map row owner changed before commit';

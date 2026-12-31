@@ -91,6 +91,9 @@ function prepareEditedRows(input: Input, changes: readonly TempoMapRow[]): EditR
             ) {
                 return { status: 'rejected' };
             }
+            if (changes.length === 0 && edit.beat > 0 && input.initialTempo !== undefined) {
+                after = [input.createRow(0, input.initialTempo, 'instant'), ...after];
+            }
             next = [...changes, ...after].sort((left, right) => left.beat - right.beat);
         }
     } else {
@@ -121,6 +124,7 @@ function prepareEditedRows(input: Input, changes: readonly TempoMapRow[]): EditR
 type Input = {
     readonly changes: readonly TempoMapRow[] | null;
     readonly edit: TempoMapEdit;
+    readonly initialTempo?: number;
     readonly createRow?: (beat: number, tempo: number, curve: TempoMapRow['curve']) => TempoMapRow;
 };
 
