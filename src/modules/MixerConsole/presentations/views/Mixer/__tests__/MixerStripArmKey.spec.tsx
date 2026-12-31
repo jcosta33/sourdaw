@@ -16,6 +16,8 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     executeUserAppAction: mocks.executeUserAppAction,
 }));
 
+vi.unmock('#/components/ui/tooltip');
+
 type TrackInput = Parameters<typeof normalizeTrack>[0];
 
 type Width = typeof defaultWorkspaceState.channelStripWidth;
@@ -35,7 +37,7 @@ const showMixer = (width: Width, inputs: TrackInput[] = TRACKS): void => {
         trackStore.set({ tracks: inputs.map((input) => normalizeTrack(input)), selectedTrackId: null });
     });
     render(
-        <TooltipProvider>
+        <TooltipProvider delayDuration={0}>
             <MixerPanel />
         </TooltipProvider>
     );
@@ -153,10 +155,13 @@ describe('the Arm key by strip width', () => {
         expect(strip('armed')).toHaveFocus();
     });
 
-    it('says the level in the tooltip of a narrow armed key, which can stand in the value’s place', async () => {
+    it.each([
+        { opened: 'by keyboard focus', open: (key: HTMLElement) => act(() => key.focus()) },
+        { opened: 'by pointer', open: (key: HTMLElement) => fireEvent.pointerMove(key, { pointerType: 'mouse' }) },
+    ])('says the level in the tooltip of a narrow armed key, opened $opened', async ({ open }) => {
         showMixer('narrow');
 
-        act(() => armKey('armed', 'Disarm').focus());
+        open(armKey('armed', 'Disarm'));
 
         expect(await screen.findByRole('tooltip')).toHaveTextContent('Disarm, gain 0.0 dB');
     });
