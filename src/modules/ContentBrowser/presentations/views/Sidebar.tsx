@@ -2,9 +2,10 @@ import { type AriaAttributes, type CSSProperties, type ReactElement, useState, u
 
 import { X } from 'lucide-react';
 
+import { DawPanelSurface } from '#/components/daw/DawPanelSurface';
 import { DawSearchInput } from '#/components/daw/DawSearchInput';
 import { DawTabStrip, getDawTabId } from '#/components/daw/DawTabStrip';
-import { Row, Stack } from '#/components/layout';
+import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { ScrollArea } from '#/components/ui/scroll-area';
 import { useStore } from '#/infra/store/useStore';
@@ -482,11 +483,10 @@ const SidebarContent = ({
     const scrollAreaClassName = describeScrollAreaClassName({ fillsHeight: libraryFillsPanel, usesInsetLayout });
 
     return (
-        <Stack
+        <DawPanelSurface
             as="aside"
-            shrink={false}
-            gap={3}
-            className="contain-strict border-r border-border-hairline bg-surface-tray p-2.5 shadow-[inset_-1px_0_0_rgba(255,255,255,0.02)]"
+            tone="dock"
+            className="contain-strict gap-3 p-[9px]"
             style={style}
             aria-label="Browser panel"
         >
@@ -531,7 +531,7 @@ const SidebarContent = ({
                 />
             ) : null}
             <ScrollArea className={scrollAreaClassName}>{browserPanel}</ScrollArea>
-        </Stack>
+        </DawPanelSurface>
     );
 };
 
