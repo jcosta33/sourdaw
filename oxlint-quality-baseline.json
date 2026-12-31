@@ -9632,9 +9632,6 @@
         },
         "sourdaw-craft/no-conditional-empty-spread": {
             "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 1
         }
     },
     "src/modules/ContentBrowser/presentations/views/Sidebar/MacrosPanel.tsx": {
