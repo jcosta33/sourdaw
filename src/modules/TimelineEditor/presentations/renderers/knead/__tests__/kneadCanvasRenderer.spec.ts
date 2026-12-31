@@ -116,6 +116,7 @@ describe('drawKneadCanvas', () => {
 
     it('numbers a note only from 25 cents off', () => {
         expect(paint([pitched(6024)]).texts()).toEqual([]);
+        expect(paint([pitched(6025)]).texts()).toEqual(['+25']);
         expect(paint([pitched(6033)]).texts()).toEqual(['+33']);
         expect(paint([pitched(6162)]).texts()).toEqual(['−38']);
     });
@@ -125,6 +126,21 @@ describe('drawKneadCanvas', () => {
         const { texts } = paint([pitched(6033), pitched(6033, { id: 'blob-2' })]);
 
         expect(texts()).toEqual(['+33']);
+    });
+
+    it("stands a sharp note's strip bar on the zero line and hangs a flat one's under it", () => {
+        // The strip starts at 282 and its zero line lies at 306.
+        const barOf = (cents: number): number[] =>
+            paint([pitched(cents)]).rects.find(({ box }) => box[1]! > 282 && box[2]! < 800)?.box ?? [];
+
+        const [, sharpTop, , sharpHeight] = barOf(6033);
+        expect(sharpTop! + sharpHeight!).toBeCloseTo(306);
+        expect(sharpHeight).toBeGreaterThan(1);
+
+        vi.restoreAllMocks();
+        const [, flatTop, , flatHeight] = barOf(6162);
+        expect(flatTop).toBe(307);
+        expect(flatHeight).toBeGreaterThan(1);
     });
 
     it('paints neither a note nor its bar outside the view', () => {

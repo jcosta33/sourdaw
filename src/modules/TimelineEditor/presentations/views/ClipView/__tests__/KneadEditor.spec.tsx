@@ -422,6 +422,10 @@ describe('KneadEditor', () => {
 
         afterEach(() => {
             vi.restoreAllMocks();
+            vi.unstubAllGlobals();
+            document.documentElement.style.removeProperty('--font-sans');
+            resetResolvedTokenCache();
+            Reflect.deleteProperty(document, 'fonts');
             for (const property of ['clientWidth', 'clientHeight', 'scrollLeft', 'scrollTop']) {
                 Reflect.deleteProperty(HTMLElement.prototype, property);
             }
@@ -959,7 +963,7 @@ describe('KneadEditor', () => {
                 expect(next.blobs[0]?.endTime).toBeCloseTo(0.6);
             });
 
-            it.each(['pointerUp', 'pointerCancel'] as const)('%s ends the drag', (release) => {
+            it.each(['pointerUp', 'pointerCancel', 'lostPointerCapture'] as const)('%s ends the drag', (release) => {
                 render(<KneadEditor {...defaultProps} />);
                 const canvas = getCanvas();
 
@@ -1053,6 +1057,35 @@ describe('KneadEditor', () => {
                 expect(handleSides()).toEqual(['left', 'right']);
             });
 
+            it('scrolls sideways to a later note the arrow keys reach', () => {
+                installAnalyzedState(
+                    makeClipState([makeBlob(), makeBlob({ id: 'blob-2', startTime: 4, endTime: 4.4 })])
+                );
+                render(<KneadEditor {...defaultProps} />);
+                const canvas = getCanvas();
+                fireEvent.focus(canvas);
+
+                fireEvent.keyDown(canvas, { key: 'ArrowDown' });
+
+                expect(getScroller().scrollLeft).toBe(1192);
+            });
+
+            it.each([
+                { under: 'the ruler', scrollTop: 1628, y: 10 },
+                { under: 'the strip', scrollTop: 1338, y: 300 },
+            ])('takes no hold of a note hidden under $under', ({ scrollTop, y }) => {
+                render(<KneadEditor {...defaultProps} />);
+                const canvas = getCanvas();
+                scrollTo(0, scrollTop);
+
+                fireEvent.pointerMove(canvas, { clientX: 90, clientY: y });
+                expect(handleSides()).toEqual([]);
+                fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 90, clientY: y });
+                fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 90, clientY: y - 24 });
+
+                expect(updateClipKneadState).not.toHaveBeenCalled();
+            });
+
             it.each([
                 { by: 'the keyboard', isFocusVisible: true, scrollLeft: 1192 },
                 { by: 'a click', isFocusVisible: false, scrollLeft: 0 },
@@ -1087,23 +1120,25 @@ describe('KneadEditor', () => {
                 );
                 const { rerender } = render(<KneadEditor {...defaultProps} />);
                 const canvas = getCanvas();
-                const openedAt = getScroller().scrollTop;
+                // Away from where the view opened, so that a view put back there would show.
+                const scrolledTo = getScroller().scrollTop - 40;
+                scrollTo(0, scrolledTo);
 
-                fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 90, clientY: 150 });
+                fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 90, clientY: 190 });
                 expect(getReadout()).toHaveTextContent('Target A4 0¢');
-                fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 90, clientY: 126 });
+                fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 90, clientY: 166 });
                 expect(updateClipKneadState).toHaveBeenCalled();
 
                 installAnalyzedState(
                     makeClipState([makeBlob({ originalPitchCenterCents: 6900, pitchCenterCents: 7000 })])
                 );
                 rerender(<KneadEditor {...defaultProps} />);
-                fireEvent.pointerUp(canvas, { pointerId: 1, clientX: 90, clientY: 126 });
+                fireEvent.pointerUp(canvas, { pointerId: 1, clientX: 90, clientY: 166 });
 
                 expect(getReadout()).toHaveTextContent('Detected A4 0¢');
                 expect(getReadout()).toHaveTextContent('Target A#4 0¢');
                 expect(getReadout()).toHaveTextContent('Shift +100¢ (+1.00 st)');
-                expect(getScroller().scrollTop).toBe(openedAt);
+                expect(getScroller().scrollTop).toBe(scrolledTo);
             });
 
             it.each([
@@ -1239,7 +1274,6 @@ describe('KneadEditor', () => {
                 });
 
                 expect(getCanvas().width).toBe(1600);
-                vi.unstubAllGlobals();
             });
 
             it('repaints in the app sans font once fonts finish loading', () => {
@@ -1259,9 +1293,49 @@ describe('KneadEditor', () => {
                 });
 
                 expect(ctx.font).toContain('Later Sans');
-                document.documentElement.style.removeProperty('--font-sans');
-                resetResolvedTokenCache();
-                Reflect.deleteProperty(document, 'fonts');
+            });
+
+            it('shades and rules the rows where a scroll of part of a row puts them', () => {
+                const fillRectSpy = vi.spyOn(captureCanvasContext(), 'fillRect');
+                render(<KneadEditor {...defaultProps} />);
+                fillRectSpy.mockClear();
+
+                scrollTo(0, 1500);
+
+                // C#4, outside C major: 18 of ruler, 66 rows of 24 above it, 1500 scrolled away.
+                expect(fillRectSpy).toHaveBeenCalledWith(0, 102, 800, 24);
+                expect(fillRectSpy).toHaveBeenCalledWith(0, 125, 800, 1);
+            });
+
+            it('takes the new size of a resized display and paints it', () => {
+                const measures: (() => void)[] = [];
+                vi.stubGlobal(
+                    'ResizeObserver',
+                    class {
+                        constructor(private readonly measure: () => void) {}
+                        observe(element: Element): void {
+                            if (element.hasAttribute('data-knead-scroller')) {
+                                measures.push(this.measure);
+                            }
+                        }
+                        unobserve(): void {}
+                        disconnect(): void {}
+                    }
+                );
+                const fillRectSpy = vi.spyOn(captureCanvasContext(), 'fillRect');
+                render(<KneadEditor {...defaultProps} />);
+                fillRectSpy.mockClear();
+
+                stubDisplaySize(666, 429);
+                act(() => {
+                    for (const measure of measures) {
+                        measure();
+                    }
+                });
+
+                expect(getCanvas().width).toBe(600);
+                expect(getCanvas().height).toBe(429);
+                expect(fillRectSpy).toHaveBeenCalledWith(0, 0, 600, 429);
             });
         });
 
@@ -1286,6 +1360,8 @@ describe('KneadEditor', () => {
             type StoreOptions = {
                 blobs?: NoteBlob[];
                 tempoChanges?: TempoChangeFixture[];
+                /** The project tempo, which rules where the tempo map is empty. */
+                projectTempo?: number;
             };
 
             const noteAt = (startTime: number, endTime: number, overrides: Partial<NoteBlob> = {}): NoteBlob =>
@@ -1297,7 +1373,11 @@ describe('KneadEditor', () => {
                     ...overrides,
                 });
 
-            const installStores = ({ blobs = [noteAt(9, 12)], tempoChanges = [] }: StoreOptions = {}) => {
+            const installStores = ({
+                blobs = [noteAt(9, 12)],
+                tempoChanges = [],
+                projectTempo = defaultTransportState.tempo,
+            }: StoreOptions = {}) => {
                 const state = {
                     knead: {
                         activeClipId: null,
@@ -1314,7 +1394,7 @@ describe('KneadEditor', () => {
                         return state.knead;
                     }
                     if (fallback && typeof fallback === 'object' && 'isPlaying' in fallback) {
-                        return fallback;
+                        return { ...fallback, tempo: projectTempo };
                     }
                     if (fallback && typeof fallback === 'object' && 'changes' in fallback) {
                         return state.tempo;
@@ -1431,6 +1511,47 @@ describe('KneadEditor', () => {
                 const left = document.querySelector<HTMLElement>('[data-knead-handle="left"]');
                 expect(left?.style.left).toBe('300.5px');
                 expect(left?.style.width).toBe('3px');
+                expect(document.querySelector<HTMLElement>('[data-knead-handle="right"]')?.style.left).toBe('1196.5px');
+            });
+
+            it("takes the project's tempo where there is no tempo map", () => {
+                installStores({ projectTempo: 60 });
+                render(<KneadEditor {...defaultProps} />);
+
+                // 32 beats at 60 BPM are 32 s, at 300 px a second.
+                expect(clipWidth()).toBe('9600px');
+            });
+
+            it('rules the beats of a trimmed window where a scroll puts them', () => {
+                installStores();
+                const ctx = captureCanvasContext();
+                const fillTextSpy = vi.spyOn(ctx, 'fillText');
+                const fillRectSpy = vi.spyOn(ctx, 'fillRect');
+                const translateSpy = vi.spyOn(ctx, 'translate');
+                render(<KneadEditor {...defaultProps} />);
+                fillTextSpy.mockClear();
+                fillRectSpy.mockClear();
+                translateSpy.mockClear();
+
+                scrollTo(675);
+
+                // Beat 69 stands 5 beats of 150 px into the clip, 75 px into the view. The ruler counts from beat zero.
+                expect(translateSpy).toHaveBeenCalledWith(-10_275, 0);
+                expect(fillTextSpy).toHaveBeenCalledWith('18.2', 10_354, 13);
+                expect(fillRectSpy).toHaveBeenCalledWith(75, 0, 1, 329);
+            });
+
+            it.each([
+                { kind: 'looped', clip: { loopEnabled: true, loopLength: 4 }, beat: 5, x: 150 },
+                { kind: 'stretched', clip: { stretchMode: 'repitch', stretchRatio: 2 }, beat: 2, x: 600 },
+            ])('stands the playhead over the source heard in a $kind clip', ({ clip, beat, x }) => {
+                vi.mocked(useTracks).mockReturnValue(trackWith({ id: 'clip-1', startBeat: 0, endBeat: 16, ...clip }));
+                installStores();
+                parkPlayhead(beat);
+
+                render(<KneadEditor {...defaultProps} />);
+
+                expect(playheadX()).toBe(x);
             });
 
             it('clips a left-straddling note and hides its off-window left handle', () => {
@@ -1543,13 +1664,15 @@ describe('KneadEditor', () => {
             });
 
             it('does not draw the playhead outside the clip', () => {
+                // One beat is 150 px of an 800 px view, so there is room beside the clip for a playhead to show.
+                vi.mocked(useTracks).mockReturnValue(trackWith({ id: 'clip-1', startBeat: 0, endBeat: 1 }));
                 installStores();
-                parkPlayhead(10);
+                parkPlayhead(0.5);
                 render(<KneadEditor {...defaultProps} />);
-                expect(playheadX()).toBeNull();
+                expect(playheadX()).toBe(75);
 
                 act(() => {
-                    parkPlayhead(100);
+                    parkPlayhead(2);
                 });
 
                 expect(playheadX()).toBeNull();
