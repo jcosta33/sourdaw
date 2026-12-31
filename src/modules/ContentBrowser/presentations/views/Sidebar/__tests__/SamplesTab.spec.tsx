@@ -298,6 +298,18 @@ describe('SamplesTab', () => {
         expect(screen.getByText('Drop audio files here, or use Import.')).toBeInTheDocument();
     });
 
+    it('says once that there are no samples, with no box, icon or repeated instruction', () => {
+        renderSamplesTab({ samples: [] });
+
+        const sentence = screen.getByText('No samples yet');
+
+        expect(sentence.tagName).toBe('P');
+        expect(sentence.querySelector('svg')).toBeNull();
+        expect(sentence.parentElement?.querySelector('svg, .daw-empty-state-surface')).toBeNull();
+        expect(screen.getByText('Drop audio files here, or use Import.')).toBeInTheDocument();
+        expect(screen.queryByText(/drag audio files/i)).not.toBeInTheDocument();
+    });
+
     it('hands a clicked sample to the shared browser placement', () => {
         renderSamplesTab();
 

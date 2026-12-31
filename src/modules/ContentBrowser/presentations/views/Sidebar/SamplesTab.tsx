@@ -1,13 +1,12 @@
 import { type DragEvent, type ReactElement } from 'react';
 
-import { Star, Upload } from 'lucide-react';
+import { Star } from 'lucide-react';
 
 import {
     BROWSER_ROW_EDGE_CLASS_NAME,
     BROWSER_ROW_HEIGHT_CLASS_NAME,
     BROWSER_ROW_HOVER_CLASS_NAME,
 } from '#/components/daw/DawBrowserRow';
-import { DawEmptyState } from '#/components/daw/DawEmptyState';
 import { LatchButton } from '#/components/daw/LatchButton';
 import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
 import { Row, Stack } from '#/components/layout';
@@ -18,6 +17,7 @@ import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { addBrowserSample } from '../../../useCases/addBrowserSample';
+import { EmptyState } from '../../components/Sidebar/EmptyState';
 import { PreviewButton } from '../../components/Sidebar/PreviewButton';
 import { RouteGroup } from '../../components/Sidebar/RouteGroup';
 import { type SampleItem } from '../../components/Sidebar/sidebarConstants';
@@ -159,16 +159,7 @@ export const SamplesTab = ({
                 </LatchButton>
             </Row>
             <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-                {samples.length === 0 ? (
-                    <div className="px-3 py-4">
-                        <DawEmptyState
-                            compact
-                            icon={<Upload className="size-4" />}
-                            title="No samples yet"
-                            description="Click Import above or drag audio files here."
-                        />
-                    </div>
-                ) : null}
+                {samples.length === 0 ? <EmptyState message="No samples yet" /> : null}
                 {categories.map((category) => {
                     const rows = renderCategoryRows(category);
                     if (onlyDefaultCategory) {
