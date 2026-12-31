@@ -2,6 +2,7 @@ import { type Device, trackStore } from '#/modules/Arrangement/stores';
 import { getValueWhenDeviceParameterIsAbsent } from '#/modules/Arrangement/useCases';
 
 import { decodeBacteriaBody, NO_BODY_INDEX } from '../models/BacteriaBodyIndex';
+import { keyCrossovers, readPlayedCrossovers } from '../models/BacteriaCrossovers';
 import { fromBacteriaModAssignmentsState, rowsEqual } from '../models/BacteriaModAssignmentsState';
 import {
     type BacteriaBand,
@@ -12,6 +13,7 @@ import {
     type BacteriaModAssignment,
     type BacteriaPatch,
     type BacteriaRoutingMode,
+    clampDriveCurveHandle,
     DEFAULT_BAND,
     DEFAULT_PATCH,
 } from '../models/BacteriaPatch';
@@ -129,6 +131,13 @@ const NUMERIC_BAND_FIELDS = [
     'convolutionSeparation',
 ] as const satisfies readonly (keyof BacteriaBand)[];
 
+const DRIVE_CURVE_HANDLE_FIELDS = [
+    'driveCurveX1',
+    'driveCurveY1',
+    'driveCurveX2',
+    'driveCurveY2',
+] as const satisfies readonly (keyof BacteriaBand)[];
+
 const BOOLEAN_BAND_FIELDS = [
     'enabled',
     'solo',
@@ -152,12 +161,9 @@ const BOOLEAN_BAND_FIELDS = [
  * other one is a control whose undo removes the value it first saved.
  */
 const KEPT_WHEN_ABSENT = new Set<keyof BacteriaBand>([
-    'gain',
     'oversampling',
     'breakdownDepth',
     'enabled',
-    'solo',
-    'mute',
     'modulationEnabled',
 ]);
 
@@ -175,7 +181,13 @@ function hydrateNumericGlobalFields(patch: BacteriaPatch, parameters: Record<str
     for (const field of NUMERIC_GLOBAL_FIELDS) {
         // Undo removes a parameter that was absent before the action; fall back to the default.
         let fallback: number | undefined;
-        if (field === 'inputGain' || field === 'mix') {
+        if (
+            field === 'inputGain' ||
+            field === 'mix' ||
+            field === 'outputGain' ||
+            field === 'bandCount' ||
+            field === 'crossoverSlope'
+        ) {
             fallback = DEFAULT_PATCH[field];
         }
         const stored = parameters[field] ?? fallback;
@@ -223,16 +235,20 @@ function projectSnapshots(patch: BacteriaPatch, deviceState: unknown, snapshotsL
 type FactoryProjection = {
     name: string;
     parameterValues: Record<string, number>;
-    modAssignments: BacteriaModAssignment[];
+    /** Absent when the write does not own the routing table. */
+    modAssignments?: BacteriaModAssignment[];
 };
 
 function hydrateGlobalModes(patch: BacteriaPatch, parameterValues: Record<string, number>): BacteriaPatch {
     let next = patch;
-    const crossoverMode = nameAt(CROSSOVER_MODE_NAMES, parameterValues.crossoverMode);
+    // As with the numbers, undo of a first choice leaves none saved.
+    const savedMode = parameterValues.crossoverMode ?? CROSSOVER_MODE_INDEX[DEFAULT_PATCH.crossoverMode];
+    const crossoverMode = nameAt(CROSSOVER_MODE_NAMES, savedMode);
     if (crossoverMode !== null && next.crossoverMode !== crossoverMode) {
         next = { ...next, crossoverMode: crossoverMode as BacteriaCrossoverMode };
     }
-    const globalRouting = nameAt(ROUTING_MODE_NAMES, parameterValues.globalRouting);
+    const savedRouting = parameterValues.globalRouting ?? ROUTING_MODE_INDEX[DEFAULT_PATCH.globalRouting];
+    const globalRouting = nameAt(ROUTING_MODE_NAMES, savedRouting);
     if (globalRouting !== null && next.globalRouting !== globalRouting) {
         next = { ...next, globalRouting: globalRouting as BacteriaRoutingMode };
     }
@@ -240,7 +256,9 @@ function hydrateGlobalModes(patch: BacteriaPatch, parameterValues: Record<string
 }
 
 function projectPatchParameters(patch: BacteriaPatch, parameterValues: Record<string, number>): BacteriaPatch {
-    let next = hydrateNumericGlobalFields(patch, parameterValues);
+    // Corners saved out of order are not what plays, and the panel shows what plays.
+    const corners = Object.fromEntries(keyCrossovers(readPlayedCrossovers(parameterValues)));
+    let next = hydrateNumericGlobalFields(patch, { ...parameterValues, ...corners });
     for (const field of BOOLEAN_GLOBAL_FIELDS) {
         let stored = parameterValues[field];
         if (field === 'bypass') {
@@ -345,7 +363,7 @@ function projectDevicePatch({
     if (factory && factory.name !== current.name) {
         named = { ...current, name: factory.name };
     }
-    const projectAllChunks = factory !== undefined || !alreadyHydrated;
+    const projectAllChunks = factory?.modAssignments !== undefined || !alreadyHydrated;
     let routed = named;
     if (projectAllChunks || modAssignmentsChunkChanged(previousDeviceState, device.deviceState)) {
         routed = projectRoutingTable(named, device.deviceState, factory?.modAssignments);
@@ -458,7 +476,40 @@ function hydrateBandFromProject(
         }
     }
 
-    return hydrateBandModes(next, storedBandValue, playedBandValue);
+    return hydrateBandModes(hydrateDriveCurve(next, playedBandValue), storedBandValue, playedBandValue);
+}
+
+/**
+ * A band that neither saves a curve nor plays a device-wide one has none: it
+ * never had one, or undo took its first drawing back. Its handles stand where a
+ * first drawing starts, whatever is stored: people editing at once each have
+ * their values merged on their own, which can leave a moved handle on such a band.
+ */
+function hydrateDriveCurve(
+    band: BacteriaBand,
+    playedBandValue: (key: keyof BacteriaBand, defaultValue: number) => number | undefined
+): BacteriaBand {
+    let next = band;
+
+    const drawn = isStoredTrue(playedBandValue('driveCurveDrawn', Number(DEFAULT_BAND.driveCurveDrawn)) ?? 0);
+    if (next.driveCurveDrawn !== drawn) {
+        next = { ...next, driveCurveDrawn: drawn };
+    }
+
+    for (const field of DRIVE_CURVE_HANDLE_FIELDS) {
+        let handle = DEFAULT_BAND[field];
+        if (drawn) {
+            const played = playedBandValue(field, DEFAULT_BAND[field]);
+            if (isFiniteNumber(played)) {
+                handle = clampDriveCurveHandle(played);
+            }
+        }
+        if (!Object.is(next[field], handle)) {
+            next = { ...next, [field]: handle };
+        }
+    }
+
+    return next;
 }
 
 function hydrateBandModes(

@@ -102,7 +102,8 @@ describe('UndoHistoryPanel', () => {
 
         const { container } = render(<UndoHistoryPanel />);
         expect(screen.getByText(/Undo History/i)).toBeInTheDocument();
-        expect(container.firstElementChild).toHaveClass('top-full', 'left-0', 'mt-[6px]');
+        // The Undo key ends 6px above the project bar's bottom edge, so 10px opens 4px under the bar.
+        expect(container.firstElementChild).toHaveClass('top-full', 'left-0', 'mt-[10px]');
     });
 
     it('should render empty state when no history', () => {

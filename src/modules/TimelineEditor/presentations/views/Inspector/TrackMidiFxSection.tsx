@@ -378,7 +378,7 @@ export const TrackMidiFxSection = ({ track }: TrackMidiFxSectionProps): ReactEle
                                     <Settings2 className="size-3 text-accent-primary" />
                                     <span className="text-xs font-semibold">{fx.name}</span>
                                 </Row>
-                                <Row gap={0.5}>
+                                <Row gap={0.5} className="-mr-1.5">
                                     <Tooltip>
                                         <TooltipTrigger asChild>
                                             <Button
@@ -421,7 +421,7 @@ export const TrackMidiFxSection = ({ track }: TrackMidiFxSectionProps): ReactEle
                             </Row>
 
                             {/* Parameter Controls */}
-                            <Row align="stretch" wrap gap={4} className="px-1 py-1">
+                            <Row align="stretch" wrap gap={4} className="py-1">
                                 {fx.type === 'arp' ? (
                                     <>
                                         <Stack align="center" gap={1}>

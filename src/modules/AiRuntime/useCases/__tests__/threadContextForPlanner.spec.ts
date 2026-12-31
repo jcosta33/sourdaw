@@ -491,7 +491,6 @@ describe('thread context for the planner', () => {
                 commandPalette: { title: 'Palette', exportAudio: 'Export' },
                 audioExport: {
                     mixdown: 'Mix',
-                    mixdownDetail: '(all)',
                     outputChannels: 'Channels',
                     stereo: 'Two',
                     wav: 'Wave',

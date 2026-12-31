@@ -22,7 +22,7 @@ function projectInstrumentPatch(device: Device, state: LevainState, bankChanged:
             currentArticulationDisplay: projected.currentArticulationDisplay,
         },
     });
-    applyPatchToEngine(device.id, projected.patch);
+    applyPatchToEngine(device.id, projected.patch, device.parameterValues);
     if (bankChanged) {
         loadSamplesForInstrument(device.id, projected.patch.instrumentId);
     }

@@ -46,6 +46,7 @@ const mocks = vi.hoisted(() => ({
     renameTrack: vi.fn(),
     releaseTouchAutomation: vi.fn(),
     confirmUser: vi.fn(),
+    describeTrackRemoval: vi.fn((track: { name: string }) => ({ title: `Remove ${track.name}` })),
     logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
     // The undo stack top the strip's record gate reads. A stable sentinel is
     // what makes "nothing recorded" observable: the gate arms only when the top
@@ -70,6 +71,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     setTrackColor: mocks.setTrackColor,
     removeTrack: mocks.removeTrack,
     renameTrack: mocks.renameTrack,
+    describeTrackRemoval: mocks.describeTrackRemoval,
 }));
 
 vi.mock('#/modules/Command/useCases', () => ({
@@ -1165,18 +1167,16 @@ describe('useChannelStripActions', () => {
         expect(mocks.releaseTouchAutomation).not.toHaveBeenCalled();
     });
 
-    it('removeWithConfirm says what the delete costs rather than that it is permanent', async () => {
+    it('removeWithConfirm asks the track-delete question about its track before removing it', async () => {
         mocks.confirmUser.mockResolvedValue(true);
-        const { result } = renderHook(() => useChannelStripActions(makeTrack({ id: 'track-1', name: 'Lead Vocal' })));
+        const track = makeTrack({ id: 'track-1', name: 'Lead Vocal' });
+        const { result } = renderHook(() => useChannelStripActions(track));
 
         result.current.removeWithConfirm();
 
-        expect(mocks.confirmUser).toHaveBeenCalledWith({
-            title: 'Delete "Lead Vocal"?',
-            message: 'The track, its clips and its devices are removed. Undo restores them.',
-            confirmLabel: 'Delete',
-            variant: 'danger',
-        });
+        expect(mocks.describeTrackRemoval).toHaveBeenCalledWith(track);
+        expect(mocks.confirmUser).toHaveBeenCalledWith({ title: 'Remove Lead Vocal' });
+        expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
         await waitFor(() => {
             expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
                 type: 'removeTrack',

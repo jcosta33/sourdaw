@@ -277,10 +277,8 @@ vi.mock('../Timeline/ScratchPadView', () => ({
 }));
 
 vi.mock('../ArrangeEmptyStateShell', () => ({
-    ArrangeEmptyStateShell: ({ active, children }: { active?: boolean; children: React.ReactNode }) => (
-        <div data-testid="empty-state-shell" data-active={active}>
-            {children}
-        </div>
+    ArrangeEmptyStateShell: ({ children }: { children: React.ReactNode }) => (
+        <div data-testid="empty-state-shell">{children}</div>
     ),
 }));
 

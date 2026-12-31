@@ -26,6 +26,8 @@ crumbsStore.set({
     [deviceId]: {
         ...defaultCrumbsState,
         activeSample: empty ? null : loadedSample,
+        // With no peaks the screen says the waveform cannot be shown, and the status has no word to scroll to.
+        waveformPeaks: empty ? [] : [-0.5, 0.5, -0.25, 0.25],
     },
 });
 

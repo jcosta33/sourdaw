@@ -39,19 +39,19 @@ describe('microphone fader gain', () => {
         }
         render(<Harness />);
         const slider = screen.getByRole('slider', { name: /close level/i });
-        expect(slider).toHaveAttribute('aria-valuetext', '-6.0 dB');
+        expect(slider).toHaveAttribute('aria-valuetext', '−6.0 dB');
         const track = slider.querySelector('[data-role="fader-track"]')!;
         fireEvent.pointerDown(track, { button: 0, pointerId: 1, clientY: 30 });
         fireEvent.pointerUp(slider, { pointerId: 1 });
         expect(onUpdate).toHaveBeenLastCalledWith(0, { volume: expect.closeTo(0.7, 9) });
         expect(onSend).toHaveBeenLastCalledWith(0, 'volume', expect.closeTo(0.7, 9));
-        expect(slider).toHaveAttribute('aria-valuetext', '-3.1 dB');
+        expect(slider).toHaveAttribute('aria-valuetext', '−3.1 dB');
         fireEvent.keyDown(slider, { key: 'End' });
         expect(onSend).toHaveBeenLastCalledWith(0, 'volume', 1);
         expect(slider).toHaveAttribute('aria-valuetext', '0.0 dB');
         fireEvent.keyDown(slider, { key: 'Home' });
         expect(onSend).toHaveBeenLastCalledWith(0, 'volume', 0);
-        expect(slider).toHaveAttribute('aria-valuetext', '-∞ dB');
+        expect(slider).toHaveAttribute('aria-valuetext', '−∞ dB');
     });
 
     it('shows a saved 0.7 gain at 70% travel with its true level', () => {
@@ -59,7 +59,7 @@ describe('microphone fader gain', () => {
         render(<MicBlendSlider micPositions={[mic]} showFull onSendMicParam={vi.fn()} onUpdateMicPosition={vi.fn()} />);
         const slider = screen.getByRole('slider', { name: /close level/i });
         expect(slider).toHaveAttribute('aria-valuenow', '0.7');
-        expect(slider).toHaveAttribute('aria-valuetext', '-3.1 dB');
+        expect(slider).toHaveAttribute('aria-valuetext', '−3.1 dB');
         expect((slider.querySelector('[data-role="fader-cap"]') as HTMLElement).style.bottom).toBe('calc(70% - 20px)');
         expect((slider.querySelector('[data-role="fader-unity"]') as HTMLElement).style.bottom).toBe('100%');
     });

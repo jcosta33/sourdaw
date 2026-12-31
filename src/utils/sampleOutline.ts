@@ -50,15 +50,17 @@ export async function readSamplePeaks(
     return peaks;
 }
 
+export function readBufferChannels(buffer: AudioBuffer): Float32Array<ArrayBuffer>[] {
+    return Array.from({ length: buffer.numberOfChannels }, (_, index) => buffer.getChannelData(index));
+}
+
 export async function readSampleOutline(
     id: string,
     buffer: AudioBuffer,
     signal: AbortSignal
 ): Promise<SampleOutline | null> {
-    const readChannels = (): Float32Array[] =>
-        Array.from({ length: buffer.numberOfChannels }, (_, index) => buffer.getChannelData(index));
     const durationSec = buffer.duration;
-    const peaks = await readSamplePeaks(readChannels, COLUMNS, signal);
+    const peaks = await readSamplePeaks(() => readBufferChannels(buffer), COLUMNS, signal);
     if (peaks === null) {
         return null;
     }

@@ -193,9 +193,6 @@ export async function launch_new_project_via_ui(page: Page, options: LaunchFirst
 export async function launch_from_template({ page, template_name }: LaunchFromTemplateInput): Promise<void> {
     await wait_for_launch_first_paint(page);
 
-    await page.locator('#launch-from-template').click();
-    await expect(page.getByText('Start a new project')).toBeVisible();
-
     const template_button = page.getByRole('button', { name: template_name });
     await expect(template_button).toBeVisible({ timeout: 10_000 });
     await template_button.click();

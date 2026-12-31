@@ -17,9 +17,9 @@ import {
     defaultExternalPluginRestoreFailureState,
 } from '#/modules/PluginHost/stores';
 import { isSupportedPluginFormat } from '#/modules/PluginHost/useCases';
-import { getDevicePanelFocusFallback } from '#/modules/WorkspaceShell/useCases';
 import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
+import { getDevicePanelFocusFallback } from '#/utils/UI/getDevicePanelFocusFallback';
 
 import { type Track } from '../../../models/TrackViewTypes';
 import { readExternalPluginStateChunk } from '../../helpers/externalPluginStateFile';
@@ -171,7 +171,9 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
             />
             <div className="flex items-center justify-between gap-2">
                 <h2 className="min-w-0 truncate text-xs leading-4 text-text-secondary">Devices</h2>
-                <AddDeviceMenu trackId={track.id} />
+                <div className="-my-[5px]">
+                    <AddDeviceMenu trackId={track.id} />
+                </div>
             </div>
             {track.devices.length === 0 ? <EmptyDeviceRack /> : null}
             {track.devices.map((device) => (

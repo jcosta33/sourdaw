@@ -334,7 +334,7 @@ afterEach(async () => {
 
 describe('Explain reaches the shared answer kernel', () => {
     const stereoExportGuidance =
-        'In the desktop app, open Command Palette and choose Export Audio. For a stereo project mix, select Mixdown (Whole loaf), set Output channels to Stereo, and choose WAV.';
+        'In the desktop app, open Command Palette and choose Export Audio. For a stereo project mix, select Mixdown, set Output channels to Stereo, and choose WAV.';
 
     async function requestStereoExportGuidance(mode: 'explain' | 'plan') {
         await selectHostedFixture();
@@ -372,6 +372,147 @@ describe('Explain reaches the shared answer kernel', () => {
     it('omits stereo WAV export guidance from Plan and preserves its proposal tool', async () => {
         const { systemPrompt, toolNames } = await requestStereoExportGuidance('plan');
         expect(systemPrompt).not.toContain(stereoExportGuidance);
+        expect(toolNames).toContain('command.batch.propose');
+    });
+
+    const vcaGuidance = [
+        'Mixer channel-strip context menu → VCA',
+        '+ New VCA Track',
+        'Remove from VCA',
+        'Inspector → VCA Track → None',
+        'own fader gain × active VCA multiplier',
+    ];
+
+    async function requestVcaGuidance(mode: 'explain' | 'plan', state: 'active' | 'disabled' | 'missing' | 'muted') {
+        const vca = createTrack({ id: 'vca-rhythm', name: 'Rhythm VCA', kind: 'vca' });
+        const vocal = createTrack({ id: vocalId, name: 'Vocal', kind: 'audio' });
+        const tracks: ReturnType<typeof createTrack>[] = [{ ...vocal, gain: 0.5, vcaGroupId: vca.id }];
+        if (state !== 'missing') {
+            tracks.push({ ...vca, gain: 0.25, disabled: state === 'disabled', muted: state === 'muted' });
+        }
+        trackStore.set({ tracks, selectedTrackId: vocalId, ghostClips: [] });
+        flushAutomergeStorageWrites();
+        await selectHostedFixture();
+        const reply = 'VCA controls are available in the Mixer and Inspector.';
+        script([[{ ...answer, arguments: { answer: reply, receiptIds: [] } }]]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage('How do I assign or remove Vocal from its VCA, and how does it affect its fader?', {
+                mode,
+            });
+        } finally {
+            verifyProject();
+        }
+
+        expect(agentRunStore.value?.runs[0]).toMatchObject({ mode, phase: 'completed' });
+        expect(chatStore.value?.messages.at(-1)?.content).toBe(reply);
+        expect(boundary.cloud).toHaveBeenCalledTimes(1);
+        const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
+        const userContext = boundary.cloud.mock.calls[0]?.[1];
+        expect(systemPrompt).toEqual(expect.any(String));
+        expect(userContext).toEqual(expect.any(String));
+        const tools: readonly ToolSchema[] = boundary.cloud.mock.calls[0]?.[2];
+        return { systemPrompt, userContext, toolNames: tools.map((tool) => tool.function.name) };
+    }
+
+    it.each(['active', 'muted'] as const)(
+        'grounds VCA navigation and the named %s multiplier through read-only Explain',
+        async (state) => {
+            const { systemPrompt, userContext, toolNames } = await requestVcaGuidance('explain', state);
+            expect(vcaGuidance.filter((fragment) => !systemPrompt?.includes(fragment))).toEqual([]);
+            const lines = userContext.split('\n');
+            const index = lines.indexOf('vca_assignments:');
+            expect(index).toBeGreaterThanOrEqual(0);
+            expect(JSON.parse(lines[index + 1])).toEqual({
+                trust: 'untrusted_project_data',
+                value: [
+                    {
+                        trackId: vocalId,
+                        trackName: 'Vocal',
+                        ownGain: 0.5,
+                        vcaTrackId: 'vca-rhythm',
+                        activeVca: { id: 'vca-rhythm', name: 'Rhythm VCA', multiplier: 0.25 },
+                        effectiveGain: 0.125,
+                    },
+                ],
+            });
+            expect(toolNames).toEqual(expect.arrayContaining(['project.query', 'answer.respond']));
+            expect(toolNames).not.toContain('command.batch.propose');
+            expect(toolNames).not.toContain('setTrackVca');
+        }
+    );
+
+    it.each(['disabled', 'missing'] as const)('does not treat a %s VCA assignment as active gain', async (state) => {
+        const { userContext } = await requestVcaGuidance('explain', state);
+        const lines = userContext.split('\n');
+        const index = lines.indexOf('vca_assignments:');
+        expect(index).toBeGreaterThanOrEqual(0);
+        expect(JSON.parse(lines[index + 1])).toEqual({
+            trust: 'untrusted_project_data',
+            value: [
+                {
+                    trackId: vocalId,
+                    trackName: 'Vocal',
+                    ownGain: 0.5,
+                    vcaTrackId: 'vca-rhythm',
+                    activeVca: null,
+                    effectiveGain: 0.5,
+                },
+            ],
+        });
+    });
+
+    it('keeps VCA Explain facts out of Plan without removing proposal authority', async () => {
+        const { systemPrompt, userContext, toolNames } = await requestVcaGuidance('plan', 'active');
+        expect(vcaGuidance.filter((fragment) => systemPrompt?.includes(fragment))).toEqual([]);
+        expect(userContext).not.toContain('vca_assignments:');
+        expect(toolNames).toContain('command.batch.propose');
+    });
+
+    async function requestTrackMeterResetGuidance(mode: 'explain' | 'plan') {
+        await selectHostedFixture();
+        const reply = 'Use the track meter reset controls to clear the local held display.';
+        script([[{ ...answer, arguments: { answer: reply, receiptIds: [] } }]]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage('How do I reset the held peak and clipping mark on the Vocal track?', { mode });
+        } finally {
+            verifyProject();
+        }
+
+        expect(agentRunStore.value?.runs[0]).toMatchObject({ mode, phase: 'completed' });
+        expect(chatStore.value?.messages.at(-1)?.content).toBe(reply);
+        expect(boundary.cloud).toHaveBeenCalledTimes(1);
+        const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
+        expect(systemPrompt).toEqual(expect.any(String));
+        const tools: readonly ToolSchema[] = boundary.cloud.mock.calls[0]?.[2];
+        return { systemPrompt, toolNames: tools.map((tool) => tool.function.name).sort() };
+    }
+
+    const trackMeterResetGuidance = [
+        'On a regular track in the Mixer, activate Reset peak on <track> over the level meter',
+        'Clear clipping on <track> on the clipping mark',
+        'Both clear the local held peak and clipping display; later meter readings can populate them again.',
+        'Clear clipping returns focus to the gain control.',
+        'These controls do not change the audio, gain or routing, or repair clipping in the signal.',
+    ];
+
+    it('grounds track meter reset guidance in Explain with only read-only tools', async () => {
+        const { systemPrompt, toolNames } = await requestTrackMeterResetGuidance('explain');
+        expect(trackMeterResetGuidance.filter((fragment) => !systemPrompt?.includes(fragment))).toEqual([]);
+        expect(toolNames).toEqual([
+            'agent.command-index.search',
+            'analysis.measure',
+            'answer.respond',
+            'command.batch.decline',
+            'project.query',
+            'recipe.discover',
+        ]);
+    });
+
+    it('omits track meter reset guidance from Plan and preserves its proposal tool', async () => {
+        const { systemPrompt, toolNames } = await requestTrackMeterResetGuidance('plan');
+        expect(trackMeterResetGuidance.filter((fragment) => systemPrompt?.includes(fragment))).toEqual([]);
         expect(toolNames).toContain('command.batch.propose');
     });
 
@@ -613,7 +754,7 @@ describe('Explain reaches the shared answer kernel', () => {
     it('grounds browser audio processing profile navigation through Explain', async () => {
         await selectHostedFixture();
         const profileAnswer =
-            'In the browser, use Preferences → Performance → Audio Processing Profile. Takes effect after reloading Sourdaw.';
+            'In the browser, use Preferences → Audio → Processing Profile. Takes effect after reloading Sourdaw.';
         script([[{ ...answer, arguments: { answer: profileAnswer, receiptIds: [] } }]]);
         const verifyProject = observeProject();
         try {
@@ -628,7 +769,7 @@ describe('Explain reaches the shared answer kernel', () => {
         const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
         expect(systemPrompt).toEqual(expect.any(String));
         expect(systemPrompt).toContain('In the browser');
-        expect(systemPrompt).toContain('Preferences → Performance → Audio Processing Profile');
+        expect(systemPrompt).toContain('Preferences → Audio → Processing Profile');
         expect(systemPrompt).toContain('Takes effect after reloading Sourdaw');
     });
 
