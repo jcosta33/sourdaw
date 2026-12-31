@@ -199,8 +199,11 @@ const MOD_SOURCE_NAMES: Readonly<Record<string, string>> = {
 
 /** The musician-facing name of a source; an id outside the engine's table keeps its own spelling. */
 export function bacteriaModSourceLabel(sourceId: string): string {
-    const macro = /^macro([1-8])$/.exec(sourceId);
-    return macro ? `Macro ${macro[1]}` : (MOD_SOURCE_NAMES[sourceId] ?? sourceId);
+    const macroNumber = /^macro([1-8])$/.exec(sourceId)?.[1];
+    if (macroNumber !== undefined) {
+        return `Macro ${macroNumber}`;
+    }
+    return MOD_SOURCE_NAMES[sourceId] ?? sourceId;
 }
 
 /** One selectable target in the dock's add flow, with its display label. */
