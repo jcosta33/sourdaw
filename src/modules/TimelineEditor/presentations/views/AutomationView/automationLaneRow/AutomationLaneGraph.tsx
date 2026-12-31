@@ -43,6 +43,7 @@ export type AutomationLaneGraphProps = {
     dragPointBeat: number | null;
     hoveredBeat: number | null;
     pressedPoint: AutomationPoint | null;
+    pressedRingKey: string | null;
     enteredPoint: AutomationPoint | null;
     rubberBand: RubberBand | null;
     tensionDrag: TensionDrag | null;
@@ -108,6 +109,7 @@ export const AutomationLaneGraph = (props: AutomationLaneGraphProps): ReactEleme
         geometry,
         tensionHandles,
         tensionBeat,
+        pressedRingKey: props.pressedRingKey,
         dragPointBeat: props.dragPointBeat,
         hoveredBeat: props.hoveredBeat,
         pressedPoint: props.pressedPoint,

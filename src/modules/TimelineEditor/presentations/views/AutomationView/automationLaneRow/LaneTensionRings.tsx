@@ -6,7 +6,7 @@ type LaneTensionRingsProps = {
     tensionHandles: TensionHandle[];
     lineColor: string;
     activeBeat: number | null;
-    onTensionMouseDown: (pointBeat: number, event: MouseEvent<SVGCircleElement>) => void;
+    onTensionMouseDown: (ring: TensionHandle, event: MouseEvent<SVGCircleElement>) => void;
 };
 
 export const LaneTensionRings = ({
@@ -24,7 +24,7 @@ export const LaneTensionRings = ({
                     r={12}
                     fill="transparent"
                     className="cursor-ns-resize"
-                    onMouseDown={(event) => onTensionMouseDown(handle.beat, event)}
+                    onMouseDown={(event) => onTensionMouseDown(handle, event)}
                 />
                 <circle
                     cx={handle.cx}

@@ -47,8 +47,15 @@ const Harness = (): ReactElement | null => {
     );
 };
 
-const renderLane = (points: AutomationPoint[]): HTMLElement => {
-    automationStore.set({ lanes: [makeLane(points)] });
+const jumpPoints = (): AutomationPoint[] => [
+    { id: 'start', beat: 0, value: 0.5, curve: 'linear', tension: 0 },
+    { id: 'low', beat: 4, value: 0.25, curve: 'exponential', tension: 0.4 },
+    { id: 'high', beat: 4, value: 0.75, curve: 's-curve', tension: -0.7 },
+    { id: 'end', beat: 8, value: 0.5, curve: 'linear', tension: 0 },
+];
+
+const renderLane = (points: AutomationPoint[], view: Partial<AutomationLane> = {}): HTMLElement => {
+    automationStore.set({ lanes: [{ ...makeLane(points), ...view }] });
     const { container } = render(<Harness />);
     for (const svg of container.querySelectorAll('svg')) {
         svg.getBoundingClientRect = () => new DOMRect(0, 0, CONTAINER_WIDTH, 100);
@@ -115,13 +122,33 @@ describe('AutomationLaneRow lifted label', () => {
         expect(liftedLabel(container)).toHaveTextContent('50R');
     });
 
-    it('reads the tension of the ring being dragged on a jump', () => {
+    it('leaves out the resting label of the hovered point and no other on its beat', () => {
         const container = renderLane([
-            { id: 'start', beat: 0, value: 0.5, curve: 'linear', tension: 0 },
-            { id: 'low', beat: 4, value: 0.25, curve: 'exponential', tension: 0.4 },
-            { id: 'high', beat: 4, value: 0.75, curve: 's-curve', tension: -0.7 },
-            { id: 'end', beat: 8, value: 0.5, curve: 'linear', tension: 0 },
+            { id: 'lower', beat: 10, value: 0.25, curve: 'linear', tension: 0 },
+            { id: 'upper', beat: 10, value: 0.75, curve: 'linear', tension: 0 },
         ]);
+
+        fireEvent.mouseEnter(hitTarget(container, '[data-auto-point]', 0));
+
+        const resting = Array.from(container.querySelectorAll('[data-point-value-label="resting"]'), (label) =>
+            String(label.textContent)
+        );
+        expect(resting).toEqual(['75R']);
+    });
+
+    it('reads the tension of a jump ring that lies apart at the edge of a zoomed lane', () => {
+        // From 0.4 to 1 the low point is off range, so the ring of the jump itself is held at the lower edge.
+        const container = renderLane(jumpPoints(), { viewMinValue: 0.4, viewMaxValue: 1 });
+
+        fireEvent.mouseDown(hitTarget(container, '[data-tension-handle]', 0), { button: 0, clientX: 80, clientY: 91 });
+
+        expect(liftedLabel(container)).toHaveTextContent('+0.40');
+        expect(liftedLabel(container).style.left).toBe('69px');
+        expect(liftedLabel(container).style.top).toBe('91px');
+    });
+
+    it('reads the tension of the ring being dragged on a jump', () => {
+        const container = renderLane(jumpPoints());
 
         fireEvent.mouseDown(hitTarget(container, '[data-tension-handle]', 1), { button: 0, clientX: 80, clientY: 50 });
 

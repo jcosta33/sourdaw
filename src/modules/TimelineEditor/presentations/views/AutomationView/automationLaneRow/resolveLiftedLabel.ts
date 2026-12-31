@@ -9,6 +9,8 @@ export type LiftedLabelInput = {
     geometry: LaneGeometry;
     tensionHandles: readonly TensionHandle[];
     tensionBeat: number | null;
+    /** The bend ring last pressed: both rings of a jump share a beat and can lie apart. */
+    pressedRingKey: string | null;
     dragPointBeat: number | null;
     hoveredBeat: number | null;
     /** The points last pressed and last entered, which tell apart those sharing a beat. */
@@ -30,9 +32,8 @@ const isHeldPoint = (point: AutomationPoint, held: AutomationPoint | null): bool
     return point.id === undefined && point.value === held.value;
 };
 
-const resolveTensionLabel = (tensionHandles: readonly TensionHandle[], tensionBeat: number): LiftedLabel | null => {
-    // The last ring on a beat is drawn on top, so it is the one the pointer can drag.
-    const handle = tensionHandles.findLast((candidate) => candidate.beat === tensionBeat);
+const resolveTensionLabel = (tensionHandles: readonly TensionHandle[], ringKey: string | null): LiftedLabel | null => {
+    const handle = tensionHandles.find((candidate) => candidate.key === ringKey);
     if (handle === undefined) {
         return null;
     }
@@ -43,7 +44,7 @@ const resolveTensionLabel = (tensionHandles: readonly TensionHandle[], tensionBe
 export const resolveLiftedLabel = (input: LiftedLabelInput): ResolvedLiftedLabel => {
     const { points, geometry, tensionHandles, tensionBeat, dragPointBeat, formatValue } = input;
     if (tensionBeat !== null) {
-        return { label: resolveTensionLabel(tensionHandles, tensionBeat), pointKey: null };
+        return { label: resolveTensionLabel(tensionHandles, input.pressedRingKey), pointKey: null };
     }
 
     let beat = input.hoveredBeat;
