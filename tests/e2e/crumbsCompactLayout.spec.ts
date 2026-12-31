@@ -191,7 +191,8 @@ for (const sampleState of ['empty', 'loaded']) {
         );
         const waveform = panel.getByRole('region', { name: 'Waveform' });
         const sample = panel.getByRole('region', { name: 'Sample', exact: true });
-        await expect(sample.getByText(sampleState === 'empty' ? 'Drop a sample to begin' : 'Rate')).toBeVisible();
+        const sampleText = sampleState === 'empty' ? 'Drop a sample to begin' : 'Rate';
+        await expect(sample.getByText(sampleText, { exact: true })).toBeVisible();
 
         const firstGroup = panel.getByRole('region', { name: 'Pitch and stack', exact: true });
         const strip = await firstGroup.locator('..').boundingBox();

@@ -11,7 +11,7 @@ const ENVELOPE: EnvelopeParams = { attack: 0.01, hold: 0, decay: 0.3, sustain: 1
 const STACKED: VoiceStackParams = { stackCount: 3, detuneSpread: 12, stackSpread: 0.4 };
 const SINGLE: VoiceStackParams = { stackCount: 1, detuneSpread: 0, stackSpread: 0 };
 const STACK_REASON = 'Detune and Spread need at least two voices.';
-const RELEASE_REASON = 'Slices play to the end, so Release has no effect here.';
+const RELEASE_REASON = 'Release has no effect on slices.';
 
 function defaultProps(overrides: Partial<Props> = {}): Props {
     return {

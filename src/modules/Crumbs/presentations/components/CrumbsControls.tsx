@@ -45,7 +45,7 @@ type CrumbsControlsProps = {
 };
 
 const SINGLE_VOICE_REASON = 'Detune and Spread need at least two voices.';
-const SLICE_RELEASE_REASON = 'Slices play to the end, so Release has no effect here.';
+const SLICE_RELEASE_REASON = 'Release has no effect on slices.';
 
 /** A knob in its cell, ringed in its group's part colour where the group has one. */
 const Knob = (knobProps: Omit<ComponentProps<typeof DeviceKnob>, 'arcColor'>): ReactElement => (

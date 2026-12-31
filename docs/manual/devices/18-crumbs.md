@@ -92,7 +92,7 @@ While **Voices** is 1, **Detune** and **Spread** are faded. They can still be se
 | **Sustain** | 0 to 1        | 1       | percent                                 |
 | **Release** | 0.001 to 10 s | 0.1 s   | milliseconds below 0.1 s, else seconds  |
 
-In **Slice** mode **Release** is faded: slices play to the end.
+In **Slice** mode **Release** is faded: it has no effect on slices.
 
 ### Filter and Output
 
