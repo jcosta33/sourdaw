@@ -222,24 +222,39 @@ async function openExportDialog(page: Page, theme: Theme, viewport: Viewport): P
     return dialog;
 }
 
-test('Export types stay apart at 360px width', async ({ page }) => {
-    // Opened at the narrowest listed size first: the project is launched at a width the launch screen is made for.
-    const dialog = await openExportDialog(page, 'dark', { width: 420, height: 800 });
-    await page.setViewportSize({ width: 360, height: 800 });
-    const names = ['Mixdown', 'Stems', 'Render to clip'];
+for (const height of [800, 400]) {
+    test(`Export types keep their labels at 360x${String(height)}`, async ({ page }) => {
+        // Opened at the narrowest listed size first: the project is launched at a width the launch screen is made for.
+        const dialog = await openExportDialog(page, 'dark', { width: 420, height: 800 });
+        await page.setViewportSize({ width: 360, height });
+        const names = ['Mixdown', 'Stems', 'Render to clip'];
+        const frame = await dialog.evaluate((element) => {
+            const { left, right } = element.getBoundingClientRect();
+            return { left, right };
+        });
 
-    const keys = await Promise.all(
-        names.map((name) =>
-            dialog.getByRole('radio', { name, exact: true }).evaluate((element) => {
-                const { left, right } = element.getBoundingClientRect();
-                return { left, right, clipped: element.scrollWidth > element.clientWidth + 1 };
-            })
-        )
-    );
-    expect(keys.map((key) => key.clipped)).toEqual([false, false, false]);
-    expect(keys[0].right).toBeLessThanOrEqual(keys[1].left + GEOMETRY_TOLERANCE);
-    expect(keys[1].right).toBeLessThanOrEqual(keys[2].left + GEOMETRY_TOLERANCE);
-});
+        const keys = await Promise.all(
+            names.map((name) =>
+                dialog.getByRole('radio', { name, exact: true }).evaluate((element) => {
+                    const { left, right, top, bottom } = element.getBoundingClientRect();
+                    const clipped = element.scrollWidth > element.clientWidth + 1;
+                    return { left, right, top, bottom, clipped };
+                })
+            )
+        );
+
+        expect(keys.map((key) => key.clipped)).toEqual([false, false, false]);
+        for (const [index, key] of keys.entries()) {
+            expect(key.left).toBeGreaterThanOrEqual(frame.left - GEOMETRY_TOLERANCE);
+            expect(key.right).toBeLessThanOrEqual(frame.right + GEOMETRY_TOLERANCE);
+            for (const later of keys.slice(index + 1)) {
+                const beside = key.right <= later.left + GEOMETRY_TOLERANCE;
+                const above = key.bottom <= later.top + GEOMETRY_TOLERANCE;
+                expect(beside || above).toBe(true);
+            }
+        }
+    });
+}
 
 for (const theme of THEMES) {
     for (const viewport of VIEWPORTS) {

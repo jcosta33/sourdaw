@@ -55,10 +55,10 @@ export const ExportTypeSection = ({
             }
         }}
     >
-        <DawKeySlot fullWidth>
+        <DawKeySlot size="panel" columns={{ most: 3, minWidth: 100 }}>
             {EXPORT_KINDS.map((kind) => (
                 <RadioGroup.Item key={kind.value} value={kind.value} asChild>
-                    <Button variant="segment" size="sm" data-testid={kind.testId}>
+                    <Button variant="segment" size="sm" className="h-6" data-testid={kind.testId}>
                         {kind.name}
                     </Button>
                 </RadioGroup.Item>
