@@ -22,7 +22,9 @@ const RING_STEPS = 144;
 /** The directions shown moving, fifteen degrees apart from hard left to hard right and beyond. */
 const DIRECTIONS = [-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5];
 /** How strongly the field is drawn at each later time, fainter the further it has opened again. */
-const LATER_OPACITIES: Readonly<Record<number, number>> = { 25: 1, 50: 0.94, 100: 0.87, 200: 0.8 };
+const LATER_OPACITIES: Readonly<Record<number, number>> = { 25: 1, 50: 0.96, 100: 0.92, 200: 0.88 };
+/** How strong both of the field's fills are, low enough that every ring and the handle's focus ring keep 3:1. */
+const FIELD_FILL_OPACITY = 0.18;
 
 /** Mid is straight up and side grows to the right, around a centre near the foot of the screen. */
 type FieldLayout = { width: number; centreX: number; centreY: number; radius: number };
@@ -80,10 +82,16 @@ const Field = ({
                 <path
                     fillRule="evenodd"
                     d={`${untouched}${pressed}`}
-                    fillOpacity={0.24}
+                    fillOpacity={FIELD_FILL_OPACITY}
                     className="fill-screen-reduction forced-colors:fill-none"
                 />
-                <path d={pressed} fill="var(--color-part-indigo)" opacity={0.2} className="forced-colors:fill-none" />
+                <path
+                    data-slot="field-inner"
+                    d={pressed}
+                    fill="var(--color-part-indigo)"
+                    opacity={FIELD_FILL_OPACITY}
+                    className="forced-colors:fill-none"
+                />
                 {DIRECTIONS.map((step) => {
                     const angle = (step * Math.PI) / 12;
                     const from = movedPoint(layout, mode, UNTOUCHED, angle);
@@ -107,7 +115,11 @@ const Field = ({
                         className="forced-colors:stroke-[CanvasText]"
                     />
                 ))}
-                <path d={untouched} className="stroke-choice-idle forced-colors:stroke-[CanvasText]" />
+                <path
+                    data-slot="field-untouched"
+                    d={untouched}
+                    className="stroke-choice-idle forced-colors:stroke-[CanvasText]"
+                />
                 <path
                     data-slot="field-pressed"
                     d={pressed}

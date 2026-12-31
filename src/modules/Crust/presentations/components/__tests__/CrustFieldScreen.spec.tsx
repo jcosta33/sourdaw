@@ -67,6 +67,8 @@ describe('Crust field screen', () => {
         const tint = Number(takenFill()?.getAttribute('fill-opacity'));
         const taken = mix(readThemeToken(theme, '--color-screen-reduction'), bed, tint);
         const colour = readThemeToken(theme, '--color-part-indigo');
+        const innerTint = Number(slot('field-inner')[0]?.getAttribute('opacity'));
+        const inner = mix(colour, bed, innerTint);
         const opacities = rings.map((ring) => Number(ring.getAttribute('stroke-opacity')));
 
         expect(rings).toHaveLength(4);
@@ -74,11 +76,26 @@ describe('Crust field screen', () => {
             expect(ring).toHaveAttribute('stroke', 'var(--color-part-indigo)');
         }
         for (const opacity of opacities) {
-            for (const ground of [bed, taken]) {
+            for (const ground of [bed, taken, inner]) {
                 expect(contrastRatio(mix(colour, ground, opacity), ground), `${opacity}`).toBeGreaterThanOrEqual(3);
             }
         }
         expect(opacities).toEqual([...new Set(opacities)].sort((first, second) => second - first));
+    });
+
+    it.each(THEMES)('keeps the untouched ring and the focus ring at 3:1 over the fills in the %s theme', (theme) => {
+        const { slot, takenFill } = renderField();
+        const bed = readThemeToken(theme, '--color-screen');
+        const tint = Number(takenFill()?.getAttribute('fill-opacity'));
+        const taken = mix(readThemeToken(theme, '--color-screen-reduction'), bed, tint);
+        const innerTint = Number(slot('field-inner')[0]?.getAttribute('opacity'));
+        const inner = mix(readThemeToken(theme, '--color-part-indigo'), bed, innerTint);
+
+        expect(slot('field-untouched')[0]).toHaveClass('stroke-choice-idle');
+        expect(contrastRatio(readThemeToken(theme, '--color-choice-idle'), taken)).toBeGreaterThanOrEqual(3);
+        for (const ground of [taken, inner]) {
+            expect(contrastRatio(readThemeToken(theme, '--color-border-focus'), ground)).toBeGreaterThanOrEqual(3);
+        }
     });
 
     it.each([
