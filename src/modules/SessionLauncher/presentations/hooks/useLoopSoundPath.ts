@@ -1,10 +1,6 @@
 import { useSyncExternalStore } from 'react';
 
-import {
-    getCachedAudioBuffer,
-    getCachedAudioBufferWaveformPeaks,
-    subscribeToAudioBufferCache,
-} from '#/modules/AudioEngine/useCases';
+import { peekCachedAudioBufferWaveformPeaks, subscribeToAudioBufferCache } from '#/modules/AudioEngine/useCases';
 
 import { buildLoopSoundPath, LOOP_SOUND_LINES } from '../helpers/loopSoundPath';
 
@@ -12,11 +8,13 @@ import { buildLoopSoundPath, LOOP_SOUND_LINES } from '../helpers/loopSoundPath';
 const pathsByPeaks = new WeakMap<Float32Array, string>();
 
 function readLoopSoundPath(bufferId: string | undefined): string | null {
-    // Peaks of audio that is not loaded read as silence, which would draw a ring that is not there.
-    if (bufferId === undefined || getCachedAudioBuffer({ bufferId }) === null) {
+    if (bufferId === undefined) {
         return null;
     }
-    const peaks = getCachedAudioBufferWaveformPeaks({ bufferId, numBins: LOOP_SOUND_LINES });
+    const peaks = peekCachedAudioBufferWaveformPeaks({ bufferId, numBins: LOOP_SOUND_LINES });
+    if (peaks === null) {
+        return null;
+    }
     const known = pathsByPeaks.get(peaks);
     if (known !== undefined) {
         return known;

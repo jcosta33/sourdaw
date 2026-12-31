@@ -404,6 +404,27 @@ export function readWaveformPeaks(
     // see it. Coalescing makes this at most one committed
     // stamp per window per id, not one readwrite transaction per paint.
     refreshAccessTime(id);
+    return readBufferPeaks(id, buffer, numBins, windowOpts);
+}
+
+/** For a view that only shows the buffer: reading it here is not a use, so it neither promotes nor stamps. */
+export function peekWaveformPeaks(id: string, numBins: number): Float32Array | null {
+    const buffer = cache.get(id);
+    if (!buffer) {
+        return null;
+    }
+    if (numBins <= 0) {
+        return new Float32Array(0);
+    }
+    return readBufferPeaks(id, buffer, numBins);
+}
+
+function readBufferPeaks(
+    id: string,
+    buffer: AudioBuffer,
+    numBins: number,
+    windowOpts?: { startSample?: number; endSample?: number }
+): Float32Array {
     const totalSamples = buffer.length;
     const rawStart = windowOpts?.startSample ?? 0;
     const rawEnd = windowOpts?.endSample ?? totalSamples;

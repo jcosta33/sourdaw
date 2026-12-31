@@ -1,7 +1,11 @@
 import { act, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { holdAudioBufferForSession } from '#/modules/AudioEngine/useCases';
+import {
+    configureHistoryAudioBufferReferences,
+    configureLiveAudioBufferReferences,
+    holdAudioBufferForSession,
+} from '#/modules/AudioEngine/useCases';
 
 import { describeLoopSlotCell } from '../../helpers/describeLoopSlotCell';
 import { LoopSlotDisc } from '../LoopSlotDisc';
@@ -158,6 +162,21 @@ describe('LoopSlotDisc', () => {
 
         expect(sound(container)).toBeNull();
         expect(container.querySelector('circle')).toHaveAttribute('r', '20');
+    });
+
+    it('does not keep the audio it draws in the cache', async () => {
+        configureLiveAudioBufferReferences(() => []);
+        configureHistoryAudioBufferReferences(() => []);
+        await load('drawn', 1);
+        const { container } = render(disc(slotWith({ audioBufferId: 'drawn' })));
+        expect(sound(container)).not.toBeNull();
+
+        // The cache keeps 64 unprotected buffers, so this many newer ones push out every older one.
+        for (let index = 0; index < 64; index += 1) {
+            await load(`newer-${index}`, 1);
+        }
+
+        expect(sound(container)).toBeNull();
     });
 
     it('turns the hand of a playing loop by its playback fraction, and stops when it stops', () => {
