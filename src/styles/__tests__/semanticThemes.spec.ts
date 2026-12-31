@@ -79,6 +79,20 @@ const crustTargetMenuSource = readFileSync(
     resolve(process.cwd(), 'src/modules/Crust/presentations/components/CrustTargetMenu.tsx'),
     'utf8'
 );
+const crustRoutingPictureSource = [
+    'src/modules/Crust/presentations/components/CrustScreen.tsx',
+    'src/modules/Crust/presentations/components/CrustHitHandle.tsx',
+    'src/modules/Crust/presentations/components/CrustLandScreen.tsx',
+    'src/modules/Crust/presentations/components/CrustLandSurface.tsx',
+    'src/modules/Crust/presentations/components/CrustLandBands.tsx',
+    'src/modules/Crust/presentations/components/CrustStyleScreen.tsx',
+    'src/modules/Crust/presentations/components/CrustFieldScreen.tsx',
+    'src/modules/Crust/presentations/components/CrustDitherScreen.tsx',
+    'src/modules/Crust/presentations/helpers/crustScreenInk.ts',
+    'src/modules/Crust/presentations/helpers/crustPictureLabels.ts',
+]
+    .map((path) => readFileSync(resolve(process.cwd(), path), 'utf8'))
+    .join('\n');
 const grinderPanelSource = [
     'src/modules/Grinder/presentations/views/GrinderPanel.tsx',
     'src/modules/Grinder/presentations/views/grinderPanel/GrinderPanelPrimitives.tsx',
@@ -909,6 +923,32 @@ describe('semantic light theme', () => {
         expect(
             contrast(readThemeToken(theme, '--color-screen-label'), readThemeToken(theme, '--color-screen'))
         ).toBeGreaterThanOrEqual(4.5);
+    });
+
+    it.each(THEMES)('keeps the Crust Routing pictures readable on their screens in %s', (theme) => {
+        expect(crustRoutingPictureSource).toContain('daw-screen');
+        expect(crustRoutingPictureSource).not.toMatch(/\b(?:text|fill|stroke)-[a-z][a-z-]*\/\d+/u);
+        expect(crustRoutingPictureSource).not.toMatch(/\b(?:blur-|backdrop-|drop-shadow|mix-blend-)|<filter\b/u);
+
+        const bed = readThemeToken(theme, '--color-screen');
+        for (const token of ['--color-screen-label', '--color-text-primary', '--color-screen-reduction']) {
+            expect(contrast(readThemeToken(theme, token), bed), `${token} text`).toBeGreaterThanOrEqual(4.5);
+        }
+        for (const token of ['--color-choice-idle', '--color-screen-reference', '--color-border-focus']) {
+            expect(contrast(readThemeToken(theme, token), bed), `${token} mark`).toBeGreaterThanOrEqual(3);
+        }
+
+        const bands = ['coral', 'pink', 'lavender', 'indigo', 'steel'].map((part) => `--color-part-${part}`);
+        const text = readThemeToken(theme, '--color-text-primary');
+        for (const token of [...bands, '--color-device-crust']) {
+            const band = readThemeToken(theme, token);
+            expect(crustRoutingPictureSource).toContain(`var(${token})`);
+            expect(contrast(band, bed), `${token} mark`).toBeGreaterThanOrEqual(3);
+
+            // A band's figure can lie where two bands' fills cross, at their strongest.
+            const crossed = composite(band, composite(band, bed, 0.3), 0.3);
+            expect(contrast(text, crossed), `figure over ${token}`).toBeGreaterThanOrEqual(4.5);
+        }
     });
 
     it('keeps the shared choice row detail text opaque', () => {

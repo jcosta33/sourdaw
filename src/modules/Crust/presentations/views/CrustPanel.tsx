@@ -8,6 +8,7 @@ import { DawReadoutRow } from '#/components/daw/DawReadoutRow';
 import { getDawTabId } from '#/components/daw/DawTabStrip';
 import { Grid, Row, Stack } from '#/components/layout';
 import { useStore } from '#/infra/store/useStore';
+import { getAudioSampleRate } from '#/modules/AudioEngine/useCases';
 
 import { CRUST_PARAM_IDS } from '../../models/CrustParamIds';
 import { type CrustPatch } from '../../models/CrustPatch';
@@ -22,6 +23,7 @@ import { CrustLimiterModeControls } from '../components/CrustLimiterModeControls
 import { CrustMeteringStrip } from '../components/CrustMeteringStrip';
 import { CrustRoutingView } from '../components/CrustRoutingView';
 import { CrustWaveformDisplay } from '../components/CrustWaveformDisplay';
+import { CRUST_HIT_AT_REST } from '../helpers/crustHitMoves';
 import { getLufsTarget, getStreamingPresetLabel, type StreamingPreset } from '../helpers/crustStreamingTargets';
 import { useCrustMeters } from '../hooks/useCrustMeters';
 import { useCrustParameterGesture } from '../hooks/useCrustParameterGesture';
@@ -56,6 +58,8 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
     const { patch } = allInstances[deviceId] ?? getCrustState(deviceId);
     const meters = useCrustMeters(deviceId);
     const [view, setView] = useState<CrustView>('limiter');
+    // Where the Routing pictures' hit lies. It lasts as long as the window and is no setting of the device.
+    const [hit, setHit] = useState(CRUST_HIT_AT_REST);
     const tabsId = useId();
     const panelId = useId();
 
@@ -301,7 +305,17 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                     aria-labelledby={getDawTabId(tabsId, view)}
                     className="flex grow flex-col gap-2"
                 >
-                    {view === 'routing' ? <CrustRoutingView patch={patch} setParam={handleSetParam} /> : limiterView}
+                    {view === 'routing' ? (
+                        <CrustRoutingView
+                            patch={patch}
+                            setParam={handleSetParam}
+                            sampleRate={getAudioSampleRate()}
+                            hit={hit}
+                            onMoveHit={setHit}
+                        />
+                    ) : (
+                        limiterView
+                    )}
                 </div>
             </Stack>
         </div>

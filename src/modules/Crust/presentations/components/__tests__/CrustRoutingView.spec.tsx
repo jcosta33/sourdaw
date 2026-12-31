@@ -1,26 +1,39 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import { type ReactElement, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { type CrustPatch, DEFAULT_CRUST_PATCH } from '../../../models/CrustPatch';
+import { CRUST_HIT_AT_REST } from '../../helpers/crustHitMoves';
 import { CrustRoutingView } from '../CrustRoutingView';
 
-function renderRouting(patch: Partial<CrustPatch> = {}) {
-    const setParam = vi.fn<(key: keyof CrustPatch, value: unknown) => void>();
-    const rendered = render(
+type SetParam = (key: keyof CrustPatch, value: unknown) => void;
+
+/** The view with the hit held the way the panel holds it. */
+const Routing = ({ patch, setParam }: { patch: Partial<CrustPatch>; setParam: SetParam }): ReactElement => {
+    const [hit, setHit] = useState(CRUST_HIT_AT_REST);
+
+    return (
         <div data-device-editor="" tabIndex={-1}>
-            <CrustRoutingView patch={{ ...DEFAULT_CRUST_PATCH, ...patch }} setParam={setParam} />
+            <CrustRoutingView
+                patch={{ ...DEFAULT_CRUST_PATCH, ...patch }}
+                setParam={setParam}
+                sampleRate={48_000}
+                hit={hit}
+                onMoveHit={setHit}
+            />
         </div>
     );
+};
+
+function renderRouting(patch: Partial<CrustPatch> = {}) {
+    const setParam = vi.fn<SetParam>();
+    const rendered = render(<Routing patch={patch} setParam={setParam} />);
 
     return {
         ...rendered,
         setParam,
         rerenderPatch: (nextPatch: Partial<CrustPatch>) =>
-            rendered.rerender(
-                <div data-device-editor="" tabIndex={-1}>
-                    <CrustRoutingView patch={{ ...DEFAULT_CRUST_PATCH, ...nextPatch }} setParam={setParam} />
-                </div>
-            ),
+            rendered.rerender(<Routing patch={nextPatch} setParam={setParam} />),
     };
 }
 
@@ -28,15 +41,17 @@ function choice(group: string, name: string): HTMLElement {
     return within(screen.getByRole('group', { name: group })).getByRole('button', { name });
 }
 
-/** The height a style's drawn line stands at, at one of its 200 points. */
-function curveHeight(style: string, point: number): number {
-    const line = choice('Limiter style', style).querySelector('[data-slot="curve-line"]');
-    const drawn = line?.getAttribute('d')?.slice(1).split(' L')[point]?.split(' ')[1];
-    if (drawn === undefined) {
-        throw new Error(`The ${style} row draws no point ${point}`);
-    }
-    return Number(drawn);
+function styleScreen(): HTMLElement {
+    return screen.getByRole('img', { name: /How each style lets go after the hit/u });
 }
+
+/** Punchy with 80% transient link, five bands, mid/side. */
+const PUNCHY_BUS: Partial<CrustPatch> = {
+    algorithm: 'punchy',
+    channelLinkTransient: 80,
+    multiBand: '5band',
+    stereoMode: 'ms',
+};
 
 describe('Crust Routing view', () => {
     it('marks the chosen style and writes the style alone', () => {
@@ -67,41 +82,27 @@ describe('Crust Routing view', () => {
         expect(choice('Limiter style', 'Loud')).toHaveAttribute('aria-pressed', 'false');
     });
 
-    it.each(['Transparent', 'Punchy', 'Loud'] as const)('names the %s style in a list row', (name) => {
+    it.each(['Transparent', 'Punchy', 'Loud'] as const)('names the %s style on a key', (name) => {
         renderRouting();
 
         expect(choice('Limiter style', name)).toHaveAccessibleName(name);
-        expect(choice('Limiter style', name)).toHaveClass('h-7');
     });
 
-    // A point at -x dB stands 4 + 4.2x down the drawing.
-    it.each([
-        ['Transparent', 24.202],
-        ['Punchy', 14.832],
-        ['Loud', 10.523],
-    ] as const)('draws the %s row with the algorithm its style picks', (name, height) => {
-        renderRouting();
+    it('times each style with the algorithm it picks', () => {
+        renderRouting(PUNCHY_BUS);
 
-        expect(curveHeight(name, 60)).toBeCloseTo(height, 1);
+        expect(styleScreen()).toHaveAccessibleName(
+            'How each style lets go after the hit: Transparent 314 ms, Punchy 56 ms, Loud 17 ms'
+        );
     });
 
-    it('redraws the curves for the patch timing', () => {
+    it('redraws the style screen for the patch timing', () => {
         const { rerenderPatch } = renderRouting();
-        expect(curveHeight('Punchy', 199)).toBeCloseTo(4.025, 1);
+        expect(styleScreen()).not.toHaveAccessibleName(/over 1 s/u);
 
-        rerenderPatch({ releaseAuto: false, release: 500 });
+        rerenderPatch({ releaseAuto: false, release: 1_000 });
 
-        expect(curveHeight('Punchy', 199)).toBeCloseTo(14.206, 1);
-    });
-
-    it('redraws the curves for a manual attack and a longer look-ahead', () => {
-        const { rerenderPatch } = renderRouting();
-        expect(curveHeight('Punchy', 13)).toBeCloseTo(4, 1);
-
-        rerenderPatch({ attackAuto: false, attack: 5, lookahead: 8 });
-
-        // Point 13 is sample 1560, 19 samples into a 240 sample ramp: 1 - 19/240, about -0.716 dB.
-        expect(curveHeight('Punchy', 13)).toBeCloseTo(7.009, 1);
+        expect(styleScreen()).toHaveAccessibleName(/Transparent over 1 s/u);
     });
 
     it('shows the splits the patch makes', () => {
@@ -113,31 +114,42 @@ describe('Crust Routing view', () => {
         expect(screen.getByRole('img', { name: '3 bands, split at 120 Hz and 4 kHz' })).toBeInTheDocument();
     });
 
-    it('reads Style, Stereo, Bands and Dither in that order', () => {
+    it('reads Bands, Style, Stereo and Dither in that order', () => {
         renderRouting();
 
         const headings = screen.getAllByRole('heading', { level: 2 });
 
-        expect(headings.map((heading) => heading.textContent)).toEqual(['Style', 'Stereo', 'Bands', 'Dither']);
+        expect(headings.map((heading) => heading.textContent)).toEqual(['Bands', 'Style', 'Stereo', 'Dither']);
     });
 
     it('takes the keyboard through the controls in the order they read', () => {
         const { container } = renderRouting();
 
-        const controls = Array.from(container.querySelectorAll('button, select'), (control) =>
-            control instanceof HTMLSelectElement ? control.getAttribute('aria-label') : control.textContent
+        const controls = Array.from(
+            container.querySelectorAll('button, [role="slider"]'),
+            (control) => control.getAttribute('aria-label') ?? control.textContent
         );
 
         expect(controls).toEqual([
+            'Wideband',
+            '3 bands',
+            '5 bands',
+            'Frequency of the hit',
             'Transparent',
             'Punchy',
             'Loud',
             'Stereo',
             'Mid/Side',
-            'Wideband',
-            '3 bands',
-            '5 bands',
-            'Dither mode',
+            'Place of the hit in the stereo field',
+            '16-bit',
+            '24-bit',
+            '32-bit',
+            'Off',
+            'TPDF 16-bit',
+            'TPDF 24-bit',
+            'POW-R 1',
+            'POW-R 2',
+            'POW-R 3',
         ]);
     });
 
@@ -157,10 +169,32 @@ describe('Crust Routing view', () => {
 
     it('writes the dither selection', () => {
         const { setParam } = renderRouting();
+        expect(choice('Dither mode', 'Off')).toHaveAttribute('aria-pressed', 'true');
 
-        fireEvent.change(screen.getByRole('combobox', { name: 'Dither mode' }), { target: { value: 'powr2' } });
+        fireEvent.click(choice('Dither mode', 'POW-R 2'));
 
         expect(setParam).toHaveBeenCalledExactlyOnceWith('dither', 'powr2');
+    });
+
+    it.each(['POW-R 1', 'POW-R 2', 'POW-R 3'])('says on the %s key that its noise is the TPDF noise', (name) => {
+        renderRouting();
+
+        expect(choice('Dither mode', name)).toHaveAttribute('title', 'The same noise as TPDF at the chosen bit depth');
+    });
+
+    it('moves the hit without writing to the device', () => {
+        const { setParam } = renderRouting();
+        const frequency = screen.getByRole('slider', { name: 'Frequency of the hit' });
+        const place = screen.getByRole('slider', { name: 'Place of the hit in the stereo field' });
+        expect(frequency).toHaveAttribute('aria-valuetext', '200 Hz');
+        expect(place).toHaveAttribute('aria-valuetext', 'Center');
+
+        fireEvent.keyDown(frequency, { key: 'PageUp' });
+        fireEvent.keyDown(place, { key: 'End' });
+
+        expect(frequency).toHaveAttribute('aria-valuetext', '400 Hz');
+        expect(place).toHaveAttribute('aria-valuetext', '100% right');
+        expect(setParam).not.toHaveBeenCalled();
     });
 
     it('prints every section name in an opaque foreground', () => {
@@ -173,15 +207,16 @@ describe('Crust Routing view', () => {
         }
     });
 
-    it('hands the focus to the device window when the focused bit depth goes with its dither', () => {
-        const { container, rerenderPatch } = renderRouting({ dither: 'powr2' });
+    it('keeps the focus on the bit depth key when its dither is turned off', () => {
+        const { rerenderPatch } = renderRouting({ dither: 'powr2' });
         const key = screen.getByRole('button', { name: '32-bit' });
         key.focus();
         expect(key).toHaveFocus();
 
         rerenderPatch({ dither: 'off' });
 
-        expect(screen.queryByRole('group', { name: 'Output bit depth' })).not.toBeInTheDocument();
-        expect(container.querySelector('[data-device-editor]')).toHaveFocus();
+        expect(screen.getByRole('button', { name: '32-bit' })).toBe(key);
+        expect(key).toHaveFocus();
+        expect(key).toHaveAttribute('aria-disabled', 'true');
     });
 });

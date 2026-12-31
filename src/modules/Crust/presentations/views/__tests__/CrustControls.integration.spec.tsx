@@ -60,6 +60,8 @@ const audioEngine = vi.hoisted(() => ({ updateDeviceParam: vi.fn() }));
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     updateDeviceParam: audioEngine.updateDeviceParam,
+    // The Routing pictures are computed at the session's rate, and no engine is composed here.
+    getAudioSampleRate: () => 48_000,
 }));
 
 function crustTracks() {
@@ -272,7 +274,7 @@ describe('Crust rendered project controls', () => {
         selectView('Routing');
         expect(choice('Limiter style', 'Transparent')).toBeVisible();
         expect(choice('Bands', '3 bands')).toBeVisible();
-        expect(screen.getByRole('combobox', { name: 'Dither mode' })).toBeVisible();
+        expect(screen.getByRole('group', { name: 'Dither mode' })).toBeVisible();
         selectView('Limiter');
         expect(limiterWitness()).toBeVisible();
 
@@ -842,11 +844,13 @@ describe('Crust rendered project controls', () => {
         );
 
         selectView('Routing');
-        const dither = screen.getByRole('combobox', { name: 'Dither mode' });
-        expect(dither).toHaveValue('off');
-        fireEvent.change(dither, { target: { value: 'powr2' } });
+        const ditherOff = choice('Dither mode', 'Off');
+        const powr2 = choice('Dither mode', 'POW-R 2');
+        expect(ditherOff).toHaveAttribute('aria-pressed', 'true');
+        fireEvent.click(powr2);
         await waitFor(() => {
-            expect(dither).toHaveValue('powr2');
+            expect(powr2).toHaveAttribute('aria-pressed', 'true');
+            expect(ditherOff).toHaveAttribute('aria-pressed', 'false');
             expect(getCrustState('crust-a').patch.dither).toBe('powr2');
         });
         await expectCrustParameter('crust-a', 'dither', 4);
