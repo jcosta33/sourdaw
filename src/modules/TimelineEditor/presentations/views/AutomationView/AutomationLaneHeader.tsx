@@ -81,12 +81,12 @@ export const AutomationLaneHeader = ({
             </DawMicroBadge>
         ) : null}
         {isDrawMode ? (
-            <DawMicroBadge tone="peach" className="font-mono text-[var(--color-accent-peach)]/80">
+            <DawMicroBadge tone="peach" className="font-mono text-[var(--color-accent-peach)]/(--label-soft-share)">
                 DRAW
             </DawMicroBadge>
         ) : null}
         {isYZoomed ? (
-            <DawMicroBadge tone="cyan" className="font-mono text-[var(--color-accent-cyan)]/80">
+            <DawMicroBadge tone="cyan" className="font-mono text-[var(--color-accent-cyan)]/(--label-soft-share)">
                 Y:{formatParameterRange(viewMin, viewMax, parameterId, { unit: parameterUnit, parameterRange })}
             </DawMicroBadge>
         ) : null}

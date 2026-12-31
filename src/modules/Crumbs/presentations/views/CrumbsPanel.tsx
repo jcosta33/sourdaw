@@ -59,7 +59,7 @@ const SectionCard = ({
         className="crumbs-window min-w-0 shrink-0 gap-2 p-2.5 @2xl:p-3"
         title={title}
         detail={detail}
-        titleClassName="text-[var(--color-accent-lavender)]/70"
+        titleClassName="text-[var(--color-accent-lavender)]/(--label-soft-share)"
     >
         {children}
     </DawPluginSectionCard>

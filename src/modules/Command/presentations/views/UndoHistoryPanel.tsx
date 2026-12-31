@@ -98,7 +98,7 @@ const UndoHistoryList = (): ReactElement => {
                 ) : null}
 
                 <div className="px-3 py-1">
-                    <DawEyebrowLabel className="flex items-center gap-1 text-[var(--color-state-success)]/80">
+                    <DawEyebrowLabel className="flex items-center gap-1 text-[var(--color-state-success)]/(--label-soft-share)">
                         <span className="size-1.5 rounded-full bg-[var(--color-state-success)]" />
                         Current State
                     </DawEyebrowLabel>

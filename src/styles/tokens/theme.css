@@ -41,6 +41,8 @@
     --color-bg-scrim: rgba(0, 0, 0, 0.6);
     --color-strip-top: var(--color-bg-panelInset);
     --color-strip-bottom: var(--color-bg-well);
+    /* The title row of a floating window that is not a device window. */
+    --color-window-title-row: var(--surface-deep);
 
     /* Expanded Semantic Aliases */
     --color-surface-app: var(--surface-deep);
@@ -417,6 +419,8 @@
     --color-switch-floor: #0b0a09;
     /* A key that is on: how much of its light its label keeps before the text colour takes over. */
     --key-label-tone: 90%;
+    /* How much of its accent or state colour a soft label keeps. */
+    --label-soft-share: 80%;
     /* A pad's colour is mixed before it is drawn: how much of it the line keeps, and toward what. */
     --pad-line-share: 62%;
     --pad-line-ink: #fff0d6;

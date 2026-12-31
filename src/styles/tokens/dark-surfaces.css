@@ -18,6 +18,7 @@
     --color-accent: #24221f;
     --color-strip-top: var(--color-bg-panelInset);
     --color-strip-bottom: var(--color-bg-well);
+    --color-window-title-row: var(--surface-deep);
     --color-timeline-lane: var(--color-bg-well);
     --color-timeline-folder-row: var(--color-bg-tray);
 
@@ -60,6 +61,7 @@
     --color-accent-rose: #c06070;
     --color-accent-indigo: #4a60a0;
     --color-lit: #f4c480;
+    --color-red-500: #984848;
 
     /* Semantic aliases re-declared so var() re-evaluates inside this dark scope. */
     --color-background: var(--surface-deep);

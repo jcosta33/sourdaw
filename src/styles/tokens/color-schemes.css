@@ -24,6 +24,8 @@
     /* The control strip holds tools, so it is a sheet here and not a floor. */
     --color-strip-top: var(--surface-plate-top);
     --color-strip-bottom: var(--surface-base);
+    /* The accent titles of a floating window need a sheet: the floor is too dark for them. */
+    --color-window-title-row: var(--surface-base);
 
     --color-browser-row-glyph: #6a625a;
     --color-browser-row-hover: rgb(70 55 40 / 0.08);
@@ -153,6 +155,8 @@
     --color-state-play: #025a33;
     --color-state-selection: #1f4c86;
     --color-lit: #563000;
+    /* The stock red is too faint for text on these sheets. */
+    --color-red-500: var(--color-state-record);
 
     /* Timeline */
     --color-timeline-grid-bar: rgba(61, 50, 42, 0.16);
@@ -293,6 +297,8 @@
     --shadow-fader-cap: 0 2px 2px -0.5px rgba(48, 30, 16, 0.55);
     --color-switch-floor: #c9c4bd;
     --key-label-tone: 80%;
+    /* A faded accent does not read on silver, so soft labels keep all of it. */
+    --label-soft-share: 100%;
     --pad-line-ink: #2a1a0e;
     --pad-edge-share: 93%;
     --pad-text-share: 75%;
