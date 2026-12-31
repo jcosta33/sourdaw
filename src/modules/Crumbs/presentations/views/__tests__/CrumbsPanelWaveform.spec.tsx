@@ -58,7 +58,7 @@ describe('CrumbsPanel sample waveform readout', () => {
         setActiveSample(DEVICE, SAMPLE);
         setLoading(DEVICE, true);
         const { container } = render(<CrumbsPanel deviceId={DEVICE} />);
-        const region = container.querySelector('[aria-live="polite"]');
+        const region = container.querySelector('.daw-screen [aria-live="polite"]');
 
         expect(screen.queryByText(MISSING)).not.toBeInTheDocument();
         expect(screen.getByRole('status')).toHaveTextContent('Loading...');
