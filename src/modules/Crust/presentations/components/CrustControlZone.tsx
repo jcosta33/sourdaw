@@ -11,8 +11,8 @@ import { Slider } from '#/components/ui/slider';
 import { cn } from '#/utils/Styles/cn';
 
 import { CRUST_PARAM_IDS } from '../../models/CrustParamIds';
-import { getCrustEffectiveAttackMs } from '../../models/getCrustEffectiveAttackMs';
 import { CRUST_OVERSAMPLE_FACTORS, type CrustPatch } from '../../models/CrustPatch';
+import { getCrustEffectiveAttackMs } from '../../models/getCrustEffectiveAttackMs';
 
 import { CrustSatCurve } from './CrustSatCurve';
 
@@ -163,7 +163,9 @@ const AutoKnob = ({
         <span className="text-micro text-muted-foreground leading-none">{label}</span>
         <span className="text-micro font-mono text-muted-foreground">{auto ? 'Auto' : fmtKnob(value, 'ms')}</span>
         {!auto && effectiveValue !== undefined && fmtKnob(effectiveValue, 'ms') !== fmtKnob(value, 'ms') ? (
-            <span className="text-micro font-mono text-muted-foreground">Effective {fmtKnob(effectiveValue, 'ms')}</span>
+            <span className="text-micro font-mono text-muted-foreground">
+                Effective {fmtKnob(effectiveValue, 'ms')}
+            </span>
         ) : null}
         <DawPluginToggle
             id={toggleId}
@@ -317,6 +319,14 @@ const SidechainHighPass = ({ patch, setParam, gestureAuthority, onCancel }: Sect
     </div>
 );
 
+function getPanelEffectiveAttack(patch: CrustPatch, sampleRate?: number): number | undefined {
+    if (sampleRate === undefined) {
+        return undefined;
+    }
+
+    return getCrustEffectiveAttackMs(patch.attack, patch.lookahead, patch.truePeak, sampleRate);
+}
+
 const LimiterControls = ({ patch, setParam, sampleRate, gestureAuthority, onCancel }: SectionProps): ReactElement => (
     <Grid gap={2} className="items-start @3xl:grid-cols-2">
         {/* Timing knobs */}
@@ -335,11 +345,7 @@ const LimiterControls = ({ patch, setParam, sampleRate, gestureAuthority, onCanc
             />
             <AutoKnob
                 auto={patch.attackAuto}
-                effectiveValue={
-                    sampleRate === undefined
-                        ? undefined
-                        : getCrustEffectiveAttackMs(patch.attack, patch.lookahead, patch.truePeak, sampleRate)
-                }
+                effectiveValue={getPanelEffectiveAttack(patch, sampleRate)}
                 onAutoChange={(auto) => setParam(CRUST_PARAM_IDS.attackAuto, auto)}
                 value={patch.attack}
                 gestureAuthority={gestureAuthority?.(CRUST_PARAM_IDS.attack)}
