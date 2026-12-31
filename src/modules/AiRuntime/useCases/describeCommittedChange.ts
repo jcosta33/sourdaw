@@ -60,6 +60,11 @@ function formatPan(pan: number): string {
     return `L${-position}`;
 }
 
+function formatVolume(gain: number): string {
+    const level = formatGainDb(gain).replaceAll('-', '−');
+    return `Volume ${level} dB`;
+}
+
 /** The value a mixer change left on its track. A level or pan is read from what its undo expects to find. */
 function readMixerValue({ action, inverseAction }: ActionEntry): string | null {
     if (action.type === 'muteTrack') {
@@ -69,8 +74,7 @@ function readMixerValue({ action, inverseAction }: ActionEntry): string | null {
         return action.payload.soloed ? 'Soloed' : 'Solo off';
     }
     if (inverseAction?.type === 'setTrackGain') {
-        const level = formatGainDb(inverseAction.payload.expectedGain).replaceAll('-', '−');
-        return `Volume ${level} dB`;
+        return formatVolume(inverseAction.payload.expectedGain);
     }
     if (inverseAction?.type === 'setTrackPan') {
         return `Pan ${formatPan(inverseAction.payload.expectedPan)}`;
@@ -96,6 +100,10 @@ export function describeCommittedChange(entry: HistoryEntry, tracks: NamedTracks
     const described = { name: null, detail: label, statesValue: false };
     if (entry.kind !== 'action') {
         return described;
+    }
+    if (entry.inverseAction?.type === 'restoreMasterGain') {
+        const detail = formatVolume(entry.inverseAction.payload.expectedPercent / 100);
+        return { name: 'Master', detail, statesValue: true };
     }
     const name = readTrackName(entry.action, tracks);
     if (name === null) {

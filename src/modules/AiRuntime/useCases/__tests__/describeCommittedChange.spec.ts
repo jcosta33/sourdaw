@@ -25,7 +25,7 @@ const renderChorus: AppAction = {
     },
 };
 
-function historyEntry(label: string, action: AppAction) {
+function historyEntry(label: string, action: AppAction, inverseAction: AppAction | null = null) {
     return {
         id: 'entry-1',
         label,
@@ -33,7 +33,7 @@ function historyEntry(label: string, action: AppAction) {
         source: 'prompt' as const,
         kind: 'action' as const,
         action,
-        inverseAction: null,
+        inverseAction,
     };
 }
 
@@ -138,6 +138,20 @@ describe('describeCommittedChange', () => {
         expect(describeCommittedChange(entry, [{ id: 'track-bass', name: 'Bass' }])).toEqual({
             name: 'Bass',
             detail: 'Muted',
+            statesValue: true,
+        });
+    });
+
+    it('states the level a master change left, under the name of the master strip', () => {
+        const entry = historyEntry(
+            'Set master gain',
+            { type: 'setMasterGain', payload: { gain: 0.5 } },
+            { type: 'restoreMasterGain', payload: { expectedPercent: 50, replacementPercent: 80 } }
+        );
+
+        expect(describeCommittedChange(entry, [])).toEqual({
+            name: 'Master',
+            detail: 'Volume −6.0 dB',
             statesValue: true,
         });
     });

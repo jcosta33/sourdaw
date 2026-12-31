@@ -234,6 +234,16 @@ describe('chat change line after the change is applied', () => {
         expect(within(line).getByText('Undone, your song is as it was')).toBeInTheDocument();
     });
 
+    it('states the level a master change left, and leaves out the report that says no more', async () => {
+        await applyInChat([{ type: 'setMasterGain', payload: { gain: 0.5 } }]);
+        render(<ThreadHarness />);
+        const line = screen.getByRole('group', { name: 'Change applied' });
+
+        expect(within(line).getByTitle('Master, Volume −6.0 dB')).toBeInTheDocument();
+        expect(within(line).getByRole('button', { name: 'Undo Master, Volume −6.0 dB' })).toBeInTheDocument();
+        expect(screen.queryByText(/Executed:/)).not.toBeInTheDocument();
+    });
+
     it('takes the Undo off a master level moved after the request, and gives it back with the value', async () => {
         await applyInChat([{ type: 'setMasterGain', payload: { gain: 0.5 } }]);
         render(<ThreadHarness />);
