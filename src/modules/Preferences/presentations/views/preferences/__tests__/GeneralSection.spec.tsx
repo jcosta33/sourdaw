@@ -34,16 +34,8 @@ describe('GeneralSection', () => {
 
         const icons = screen.getAllByRole('button', { name: /^About / });
 
-        expect(icons.map((icon) => icon.getAttribute('aria-label'))).toEqual([
-            'About Auto Save',
-            'About Solo Mode',
-            'About Voice Command Key',
-        ]);
-        expect(icons.map((icon) => icon.previousElementSibling?.textContent)).toEqual([
-            'Auto Save',
-            'Solo Mode',
-            'Voice Command Key',
-        ]);
+        expect(icons.map((icon) => icon.getAttribute('aria-label'))).toEqual(['About Auto Save', 'About Solo Mode']);
+        expect(icons.map((icon) => icon.previousElementSibling?.textContent)).toEqual(['Auto Save', 'Solo Mode']);
         expect(icons.filter((icon) => icon.closest('label') !== null)).toEqual([]);
     });
 

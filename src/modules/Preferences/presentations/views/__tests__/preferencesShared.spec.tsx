@@ -44,10 +44,10 @@ describe('ToggleRow', () => {
 
 describe('VoiceKeyEditor', () => {
     // The literal accessible-name contract the browser display-scale E2E
-    // addresses: the uppercased key plus the visible change/voice hint.
-    const idleCaptureName = 'Voice command key V — Click to change — hold to activate voice input';
+    // addresses: the uppercased key plus how to change it.
+    const idleCaptureName = 'Voice command key V — Click to change';
 
-    it('names the capture button with the uppercased key and the change/voice hint', () => {
+    it('names the capture button with the uppercased key and how to change it', () => {
         render(<VoiceKeyEditor currentKey="v" onChange={vi.fn()} />);
 
         expect(screen.getByRole('button', { name: idleCaptureName })).toBeInTheDocument();

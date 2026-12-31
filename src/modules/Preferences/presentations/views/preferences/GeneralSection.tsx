@@ -66,7 +66,7 @@ const SOLO_MODE_FACTS: Record<SoloModePreference, string> = {
 };
 
 const AUTO_SAVE_FACT =
-    'Saves a copy you can reopen, whenever playback is stopped. Crash recovery runs even when this is off.';
+    'Saves a copy you can reopen at the chosen interval, while playback is stopped. Crash recovery runs even when this is off.';
 const AUTO_SAVE_DESCRIPTION_ID = 'auto-save-policy-description';
 
 const SnapToGridRow = ({ prefs, update }: SectionProps): ReactElement => {
@@ -146,7 +146,7 @@ const AutoSaveRow = ({ prefs, update }: SectionProps): ReactElement => {
     };
 
     return (
-        <SettingRow label="Auto Save" info={AUTO_SAVE_FACT} infoId={AUTO_SAVE_DESCRIPTION_ID}>
+        <SettingRow label="Auto Save" info={{ id: AUTO_SAVE_DESCRIPTION_ID, text: AUTO_SAVE_FACT }}>
             <Switch
                 checked={prefs.autoSave}
                 onCheckedChange={(autoSave) => update({ autoSave })}
@@ -255,7 +255,10 @@ export const GeneralSection = ({ prefs, update }: SectionProps): ReactElement =>
                 </SettingGroup>
                 <RecordingRows prefs={prefs} update={update} />
                 <SettingGroup>
-                    <SettingRow label="Solo Mode" info={SOLO_MODE_FACTS[prefs.soloMode]} infoId={soloModeDescriptionId}>
+                    <SettingRow
+                        label="Solo Mode"
+                        info={{ id: soloModeDescriptionId, text: SOLO_MODE_FACTS[prefs.soloMode] }}
+                    >
                         <div className="min-w-0 flex-1">
                             <DawSegmentGroup
                                 label="Solo Mode"
