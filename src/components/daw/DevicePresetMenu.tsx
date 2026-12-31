@@ -284,6 +284,35 @@ const PresetSearch = ({ words, search, onSearchChange, presetCount }: PresetSear
     </div>
 );
 
+type PresetCategoryKeysProps = {
+    groups: readonly DevicePresetCategory[];
+    label: string;
+    category: string;
+    onCategoryChange: (category: string) => void;
+};
+
+/** A key for each group's category, after one that shows them all. */
+const PresetCategoryKeys = ({ groups, label, category, onCategoryChange }: PresetCategoryKeysProps): ReactElement => {
+    const categories = ['all', ...groups.map((group) => group.category)];
+
+    return (
+        <DawKeySlot size="panel" keepKeyWidths role="group" aria-label={label}>
+            {categories.map((entry) => (
+                <Button
+                    key={entry}
+                    type="button"
+                    variant="segment"
+                    size="panel-segment"
+                    aria-pressed={category === entry}
+                    onClick={() => onCategoryChange(entry)}
+                >
+                    <span className="capitalize">{entry === 'all' ? 'All' : entry}</span>
+                </Button>
+            ))}
+        </DawKeySlot>
+    );
+};
+
 type DevicePresetMenuProps = {
     deviceName: string;
     groups: readonly DevicePresetCategory[];
@@ -305,7 +334,6 @@ export const DevicePresetMenu = ({
     const [search, setSearch] = useState('');
     const [category, setCategory] = useState('all');
 
-    const categories = ['all', ...groups.map((group) => group.category)];
     const shownGroups = filterGroups(groups, search, category);
     const presetCount = shownGroups.reduce((count, group) => count + group.presets.length, 0);
     const rowProps = { currentName, onChoose, onClose: () => setIsOpen(false) };
@@ -329,20 +357,14 @@ export const DevicePresetMenu = ({
                 }}
             >
                 <PresetSearch words={words} search={search} onSearchChange={setSearch} presetCount={presetCount} />
-                <DawKeySlot size="panel" keepKeyWidths role="group" aria-label={words.categoriesLabel}>
-                    {categories.map((entry) => (
-                        <Button
-                            key={entry}
-                            type="button"
-                            variant="segment"
-                            size="panel-segment"
-                            aria-pressed={category === entry}
-                            onClick={() => setCategory(entry)}
-                        >
-                            <span className="capitalize">{entry === 'all' ? 'All' : entry}</span>
-                        </Button>
-                    ))}
-                </DawKeySlot>
+                {groups.length > 1 && (
+                    <PresetCategoryKeys
+                        groups={groups}
+                        label={words.categoriesLabel}
+                        category={category}
+                        onCategoryChange={setCategory}
+                    />
+                )}
                 {presetCount > 0 ? (
                     // The list reaches the popover's right edge, so a scrollbar's reserved space takes the place of
                     // the padding. The rows stop at the popover's inner width, which keeps them off the edge

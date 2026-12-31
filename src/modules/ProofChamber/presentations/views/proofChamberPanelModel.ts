@@ -13,15 +13,15 @@ import {
     usesRt60DecayLaw,
 } from '../../models/ProofChamberState';
 
-export const SPACES: ReadonlyArray<{ id: SpaceType; label: string; mood: string }> = [
-    { id: 'hall', label: 'Hall', mood: 'Wide bloom' },
-    { id: 'room', label: 'Room', mood: 'Short body' },
-    { id: 'plate', label: 'Plate', mood: 'Bright sheet' },
-    { id: 'chamber', label: 'Chamber', mood: 'Wood and stone' },
-    { id: 'cathedral', label: 'Cathedral', mood: 'Huge tail' },
-    { id: 'shimmer', label: 'Shimmer', mood: 'Lifted top' },
-    { id: 'infinite', label: 'Infinite', mood: 'Freeze loaf' },
-    { id: 'spring', label: 'Spring', mood: 'Boing and drip' },
+export const SPACES: ReadonlyArray<{ id: SpaceType; label: string }> = [
+    { id: 'hall', label: 'Hall' },
+    { id: 'room', label: 'Room' },
+    { id: 'plate', label: 'Plate' },
+    { id: 'chamber', label: 'Chamber' },
+    { id: 'cathedral', label: 'Cathedral' },
+    { id: 'shimmer', label: 'Shimmer' },
+    { id: 'infinite', label: 'Infinite' },
+    { id: 'spring', label: 'Spring' },
 ];
 
 export const defaultTrackState = { tracks: [], selectedTrackId: null, ghostClips: [] };
@@ -47,8 +47,14 @@ export const SATURATION_CURVES = [
 
 export const ALGORITHMS = PROOF_CHAMBER_ALGORITHMS.map((id) => ({ id, label: ALGORITHM_LABELS[id] }));
 
-export const CHAMBER_SECTIONS = ['Tone', 'Decay EQ', 'Shimmer', 'Routing', 'Motion', 'Advanced'] as const;
+export const CHAMBER_SECTIONS = ['Tone', 'Decay EQ', 'Shimmer', 'Motion', 'Advanced'] as const;
 export type ChamberSection = (typeof CHAMBER_SECTIONS)[number];
+
+export const CHAMBER_VIEWS = [
+    { id: 'reverb', label: 'Reverb' },
+    { id: 'signal-flow', label: 'Signal flow' },
+] as const;
+export type ChamberView = (typeof CHAMBER_VIEWS)[number]['id'];
 
 export function formatValue(value: number, unit: string): string {
     if (unit === '%') {

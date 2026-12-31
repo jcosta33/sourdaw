@@ -41,7 +41,7 @@ async function prepareFixture(page: Page) {
     await expect(cello).toHaveAttribute('aria-pressed', 'true');
     await instruments.click();
     await expect(list).toHaveCount(0);
-    await expect(editor.getByRole('status', { name: 'Samples', exact: true })).toHaveText('Samples: Ready', {
+    await expect(editor.getByRole('status', { name: 'Samples', exact: true })).toHaveText('Samples ready', {
         timeout: SAMPLE_READY_TIMEOUT_MS,
     });
 
