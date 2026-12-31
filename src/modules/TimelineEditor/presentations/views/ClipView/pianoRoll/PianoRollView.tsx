@@ -4,6 +4,7 @@ import { Row, Stack } from '#/components/layout';
 import { logger } from '#/infra/logger/appLogger';
 import {
     setNoteVelocity,
+    setNoteVelocities,
     setNotePressure,
     setNoteSlide,
     setNotePitchBend,
@@ -110,7 +111,7 @@ function writePitchBend(cid: string, nid: string, val: number | undefined): void
 
 function expressionWriter(lane: PianoRollExpressionLaneName): NotePropertyWriter {
     if (lane === 'velocity') {
-        return { setValue: setNoteVelocity };
+        return { setValue: setNoteVelocity, setValues: setNoteVelocities };
     }
     const hasValue = (node: MidiNote): boolean => node[lane] !== undefined;
     if (lane === 'pressure') {

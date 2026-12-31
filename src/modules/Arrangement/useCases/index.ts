@@ -272,6 +272,7 @@ export { selectTrack } from './toggleTrackState/selectTrack';
 export { setAutomationMode } from './toggleTrackState/setAutomationMode';
 export { commitTrackOutput } from './toggleTrackState/commitTrackOutput';
 export { listTrackOutputDestinations } from './toggleTrackState/listTrackOutputDestinations';
+export { TRACK_OUTPUT_ROUTING_LABELS } from './toggleTrackState/trackOutputRoutingLabels';
 export { soloTrack } from './toggleTrackState/soloTrack';
 export { soloTrackExclusive } from './toggleTrackState/soloTrackExclusive';
 export { toggleChordTrackFollow } from './toggleTrackState/toggleChordTrackFollow';
@@ -293,6 +294,7 @@ export { setShowHiddenTracks } from './timelineEditing/setShowHiddenTracks';
 export { getInlineAutomationLaneIds } from './getInlineAutomationLaneIds';
 export { getTracksShownInViews } from './getTracksShownInViews';
 export { getHiddenTrackIds } from './getHiddenTrackIds';
+export { getOutermostCollapsedFolderIds } from './getOutermostCollapsedFolderIds';
 export { selectTrackRevealingHidden } from './toggleTrackState/selectTrackRevealingHidden';
 
 // ── Track View / Zoom ─────────────────────────────────────────────────────────
@@ -345,6 +347,7 @@ export { isReverbDeviceType } from './isReverbDeviceType';
 export { clampDeviceParameterValue } from './clampDeviceParameterValue';
 export { quantiseDeviceParameterValue } from './quantiseDeviceParameterValue';
 export { derivedDeviceParameterValue } from './derivedDeviceParameterValue';
+export { getValueWhenDeviceParameterIsAbsent } from './getValueWhenDeviceParameterIsAbsent';
 export { linkedDeviceParameterValues } from './linkedDeviceParameterValues';
 export { keptLinkedDeviceParameterValues } from './keptLinkedDeviceParameterValues';
 export { isDeviceParameterAutomatable } from './isDeviceParameterAutomatable';

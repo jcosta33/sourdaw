@@ -154,8 +154,6 @@ function dispatchShortcut(event: KeyboardEvent, pointerButton: Element | null): 
     //     canvas is not focusable, so no React handler can claim it.
     //     Its double-fire with the global clip-delete needs a
     //     different mechanism.
-    //   • Mixer — has no keyboard Delete of its own, so claiming
-    //     would disable delete with no replacement.
     if (event.defaultPrevented) {
         return;
     }

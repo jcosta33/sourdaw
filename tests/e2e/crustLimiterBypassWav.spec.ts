@@ -125,7 +125,7 @@ async function prepareCrust(page: Page): Promise<string> {
     }
     const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
     await page.getByRole('button', { name: 'Track options', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Select master track', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Select Master Track', exact: true }).click();
     const gain = inspector.getByTestId('inspector-track-gain').getByRole('slider');
     await gain.dblclick();
     await gain.getByRole('textbox').fill('100');
@@ -189,7 +189,10 @@ async function prepareCrust(page: Page): Promise<string> {
         'aria-checked',
         'false'
     );
-    await section.selectOption('Dither');
+    await page
+        .getByRole('dialog', { name: 'Crust', exact: true })
+        .getByRole('tab', { name: 'Routing', exact: true })
+        .click();
     await controls.getByRole('combobox', { name: 'Dither mode', exact: true }).selectOption('off');
     await expect(controls.getByRole('combobox', { name: 'Dither mode', exact: true })).toHaveValue('off');
     await expect

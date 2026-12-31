@@ -57,8 +57,8 @@ function contrast(first: number, second: number): number {
 }
 
 /**
- * Which pixels the glyph is painted on: where a capture with it differs from one without it. A lamp line
- * beside a small glyph is not text ground.
+ * Which pixels the glyph is painted on: where a capture with it differs from one without it. Whatever else
+ * is painted beside a small glyph is not text ground.
  */
 function groundUnderGlyph(painted: number[], hidden: number[]): number[] {
     const ground: number[] = [];
@@ -76,7 +76,7 @@ function groundUnderGlyph(painted: number[], hidden: number[]): number[] {
 
 /**
  * The lowest contrast of the label's colour against what is painted under it: under its whole box, or only
- * under its glyph, for a key that draws its lamp in the same box. A glyph that cannot be told
+ * under its glyph, for a key that paints more than its ground in the same box. A glyph that cannot be told
  * from its ground counts as 1.
  */
 async function minimumTextContrast(label: Locator, over: 'box' | 'glyph' = 'box'): Promise<number> {

@@ -11,6 +11,8 @@ import { ToolSelector } from '../ToolSelector';
 
 import { AutoScrollToggle } from './AutoScrollToggle';
 
+const MORE_CLEARS_TRANSPORT_BAR_OFFSET = 20;
+
 export type TransportMoreMenuProps = {
     open: boolean;
     onOpenChange: (open: boolean) => void;
@@ -37,6 +39,7 @@ export const TransportMoreMenu = ({
             <PopoverContent
                 ref={surfaceRef}
                 align="end"
+                sideOffset={MORE_CLEARS_TRANSPORT_BAR_OFFSET}
                 aria-label="More transport controls"
                 className="daw-sheet-focus"
                 // The first control's tooltip would open with focus and take the first Escape.

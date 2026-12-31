@@ -32,6 +32,7 @@ import {
     openWarpActionProject,
     WARP_AUDIO_CLIP_ID,
 } from '../../../__tests__/warpActionProject';
+import { getAudioWaveformOccurrences } from '../../../presentations/renderers/audioWaveformSpan';
 import { trackStore } from '../../../stores/trackStore';
 import { getStoredWarpState, getWarpState, setWarpState } from '../../../stores/warpStates';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
@@ -42,6 +43,44 @@ type TempoChange = TempoMapStoreState['changes'][number];
 const clipId = WARP_AUDIO_CLIP_ID;
 type Root = { warpStates?: { states: Record<string, unknown> }; actionHistory?: { entries: unknown[] } };
 let unsubscribe: () => void;
+
+function sampleInterval(viewportStartBeat: number, viewportEndBeat: number): number[][] {
+    return getAudioWaveformOccurrences({
+        clip: {
+            id: clipId,
+            name: 'Warped audio',
+            type: 'audio',
+            startBeat: 0,
+            endBeat: 8,
+            color: '',
+            muted: false,
+            midiNotes: [],
+            fadeInBeats: 0,
+            fadeOutBeats: 0,
+            warp: getWarpState(clipId),
+        },
+        model: {
+            dataDirty: true,
+            tracks: [],
+            selectedTrackId: null,
+            selectedClipId: null,
+            selectedClipIds: [],
+            playheadPosition: 0,
+            viewportStartBeat,
+            viewportEndBeat,
+            beatsPerPixel: 0.01,
+            pixelsPerBeat: 100,
+            trackHeight: 80,
+            scrollY: 0,
+            tempo: 120,
+            timeSignatureNumerator: 4,
+            timeSignatureDenominator: 4,
+        },
+        sampleRate: 48_000,
+        bufferLength: 96_000,
+        maxBins: 100,
+    }).map(({ span }) => [span.startSample, span.endSample]);
+}
 
 beforeEach(() => {
     openWarpActionProject();
@@ -86,45 +125,174 @@ describe('registered elastic marker operations', () => {
         await redo();
         expect(getWarpState(clipId)).toEqual(state);
     });
-    it.each([
+    const insertions = [
         {
             route: 'registered action',
-            add: () => executeAppAction({ type: 'elasticAddMarker', payload: { clipId, localBeat: 1 } }),
+            add: (beat: number) => executeAppAction({ type: 'elasticAddMarker', payload: { clipId, localBeat: beat } }),
         },
         {
             route: 'editor owner operation',
-            add: () => addManualWarpMarker({ clipId, beat: 1 }),
+            add: (beat: number) => addManualWarpMarker({ clipId, beat }),
         },
-    ])('preserves bent markers and warp metadata through the $route', async ({ add }) => {
+    ];
+
+    it.each(insertions)('inserts on the existing warp segment through the $route', async ({ add }) => {
         const bent = {
             id: 'existing-bent-marker',
             originalBeat: 2,
-            warpedBeat: 2.5,
+            warpedBeat: 4,
             origin: 'transient-auto' as const,
             confidence: 0.83,
             locked: true,
         };
-        const before = { enabled: true, markers: [bent], stretchMode: 'phase-vocoder' as const, originalTempo: 117 };
+        const right = {
+            id: 'right-bent-marker',
+            originalBeat: 6,
+            warpedBeat: 8,
+            origin: 'user' as const,
+            locked: false,
+        };
+        const before = {
+            enabled: true,
+            markers: [bent, right],
+            stretchMode: 'phase-vocoder' as const,
+            originalTempo: 120,
+        };
         setWarpState(clipId, before);
         flushAutomergeStorageWrites();
         expect(getCrdtDoc<Root>('root')?.warpStates?.states[clipId]).toEqual(before);
 
-        await add();
+        await add(6);
         flushAutomergeStorageWrites();
         const actual = getWarpState(clipId);
-        const added = actual.markers[0];
+        const added = actual.markers[1];
         expect(added).toEqual({
             id: expect.any(String),
-            originalBeat: 1,
-            warpedBeat: 1,
+            originalBeat: 4,
+            warpedBeat: 6,
             origin: 'user',
             locked: false,
         });
         expect(added?.id).not.toBe(bent.id);
-        const expected = { ...before, markers: [added, bent] };
+        const expected = { ...before, markers: [bent, added, right] };
         expect(actual).toEqual(expected);
         expect(getCrdtDoc<Root>('root')?.warpStates?.states[clipId]).toEqual(expected);
+
+        await undo();
+        expect(getWarpState(clipId)).toEqual(before);
+
+        await redo();
+        expect(getWarpState(clipId)).toEqual(expected);
     });
+
+    it.each(insertions)('leaves a near-collision and Undo history unchanged through the $route', async ({ add }) => {
+        const before = {
+            enabled: true,
+            markers: [
+                { id: 'left', originalBeat: 1, warpedBeat: 2 },
+                { id: 'nearby', originalBeat: 1 + 1.5e-9, warpedBeat: 8 },
+                { id: 'right', originalBeat: 3, warpedBeat: 12 },
+            ],
+            stretchMode: 'repitch' as const,
+            originalTempo: 120,
+        };
+        setWarpState(clipId, before);
+        flushAutomergeStorageWrites();
+        const rootBefore = structuredClone(getCrdtDoc<Root>('root')?.warpStates);
+        const projectedBefore = structuredClone(getWarpState(clipId));
+        const historyBefore = structuredClone(undoHistoryStore.value);
+        const durableHistoryBefore = structuredClone(getCrdtDoc<Root>('root')?.actionHistory);
+
+        await add(7);
+        flushAutomergeStorageWrites();
+
+        expect(getWarpState(clipId)).toEqual(projectedBefore);
+        expect(getCrdtDoc<Root>('root')?.warpStates).toEqual(rootBefore);
+        expect(undoHistoryStore.value).toEqual(historyBefore);
+        expect(getCrdtDoc<Root>('root')?.actionHistory).toEqual(durableHistoryBefore);
+    });
+
+    it.each([
+        {
+            name: 'a simplified stored marker would become a bend',
+            markers: [
+                { id: 'left', originalBeat: 0, warpedBeat: 0 },
+                { id: 'simplified', originalBeat: 1, warpedBeat: 2 + 8e-13 },
+                { id: 'right', originalBeat: 2, warpedBeat: 4 },
+            ],
+            hoverBeat: 2.5,
+            start: 2,
+            end: 3,
+            samples: [24_000, 36_000],
+        },
+        {
+            name: 'an interior pin would become a bend after rounding',
+            markers: [
+                { id: 'left', originalBeat: 0, warpedBeat: 0 },
+                { id: 'right', originalBeat: 2, warpedBeat: 3 },
+            ],
+            hoverBeat: 2.99999999,
+            start: 4.5,
+            end: 5.25,
+            samples: [72_000, 84_000],
+        },
+    ])('preserves the waveform sample boundary when $name', async ({ markers, hoverBeat, start, end, samples }) => {
+        setWarpState(clipId, {
+            enabled: true,
+            markers,
+            stretchMode: 'repitch',
+            originalTempo: 120,
+        });
+        flushAutomergeStorageWrites();
+
+        const projectedBefore = structuredClone(getWarpState(clipId));
+        const rootBefore = structuredClone(getCrdtDoc<Root>('root')?.warpStates);
+        const historyBefore = structuredClone(undoHistoryStore.value);
+        const durableHistoryBefore = structuredClone(getCrdtDoc<Root>('root')?.actionHistory);
+        expect(sampleInterval(start, end)).toEqual([samples]);
+
+        await executeAppAction({ type: 'elasticAddMarker', payload: { clipId, localBeat: hoverBeat } });
+        flushAutomergeStorageWrites();
+
+        expect(sampleInterval(start, end)).toEqual([samples]);
+        expect(getWarpState(clipId)).toEqual(projectedBefore);
+        expect(getCrdtDoc<Root>('root')?.warpStates).toEqual(rootBefore);
+        expect(undoHistoryStore.value).toEqual(historyBefore);
+        expect(getCrdtDoc<Root>('root')?.actionHistory).toEqual(durableHistoryBefore);
+    });
+
+    it.each(insertions)('keeps the exterior marker and earlier waveform span through the $route', async ({ add }) => {
+        setWarpState(clipId, {
+            enabled: true,
+            markers: [
+                { id: 'left', originalBeat: 0, warpedBeat: 0 },
+                { id: 'right', originalBeat: 2, warpedBeat: 3 },
+            ],
+            stretchMode: 'repitch',
+            originalTempo: 120,
+        });
+        flushAutomergeStorageWrites();
+        const before = structuredClone(getWarpState(clipId));
+        expect(sampleInterval(1.5, 2.25)).toEqual([[24_000, 36_000]]);
+
+        await add(7);
+        flushAutomergeStorageWrites();
+
+        const after = structuredClone(getWarpState(clipId));
+        expect(after).toEqual({
+            ...before,
+            markers: [
+                ...before.markers,
+                { id: expect.any(String), originalBeat: 7, warpedBeat: 7, origin: 'user', locked: false },
+            ],
+        });
+        expect(sampleInterval(1.5, 2.25)).toEqual([[24_000, 36_000]]);
+        await undo();
+        expect(getWarpState(clipId)).toEqual(before);
+        await redo();
+        expect(getWarpState(clipId)).toEqual(after);
+    });
+
     it('keeps legacy forward macro input while undo and redo carry the created identity', async () => {
         macroStore.set({ macros: [], recording: true, currentRecording: [] });
         const action = { type: 'elasticAddMarker' as const, payload: { clipId, localBeat: 2 } };

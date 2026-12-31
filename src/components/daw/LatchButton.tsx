@@ -19,18 +19,18 @@ const KEY_PADDING: Partial<Record<NonNullable<LatchButtonProps['size']>, string>
     lg: 'px-[17px]',
 };
 
-/** A latch that is on, by what it means: the colour of its lamp, and of its letter or icon. */
+/** A latch that is on, by what it means: the colour of its letter or icon. */
 // The labels stay readable and at least 8 apart in both themes.
 const ON_LOOKS = {
     lit: { key: '', label: 'text-text-primary' },
-    solo: { key: '[--lamp:var(--color-lamp-solo)]', label: 'text-letter-solo' },
-    mute: { key: '[--lamp:var(--color-lamp-mute)]', label: 'text-letter-mute' },
+    solo: { key: '', label: 'text-letter-solo' },
+    mute: { key: '', label: 'text-letter-mute' },
     record: {
-        key: '[--lamp:var(--color-lamp-record)] [--key-light:var(--color-state-record)] [--key-label-tone:90%]',
+        key: '[--key-light:var(--color-state-record)] [--key-label-tone:90%]',
         label: 'text-key-label',
     },
     play: {
-        key: '[--lamp:var(--color-lamp-play)] [--key-light:var(--color-state-play)] [--key-label-tone:96%]',
+        key: '[--key-light:var(--color-state-play)] [--key-label-tone:96%]',
         label: 'text-key-label',
     },
 };
@@ -44,13 +44,13 @@ function lampClassName(
     const tall = size === 'transport' || size === 'transport-toggle';
     const small = size === 'icon' || size === 'icon-sm';
 
-    // The Record key of the transport says it with its filled circle alone.
-    if (variant === 'record' && (tall || size === 'icon')) {
+    // A latch with a meaning says it with the colour of its label.
+    if (variant !== 'lit') {
         return '';
     }
-    // Strip latches and small keys carry a line, whether or not they announce a pressed state.
-    if (variant !== 'lit' || small) {
-        return active ? 'daw-lamp-line' : '';
+    // Small keys light their icon, whether or not they announce a pressed state.
+    if (small) {
+        return active ? 'daw-lamp-icon' : '';
     }
     return tall ? 'daw-lamp-over' : 'daw-lamp';
 }
@@ -58,8 +58,8 @@ function lampClassName(
 /**
  * LatchButton
  *
- * A DAW toggle recessed into the panel. It stays where it is when it latches; its lamp and the recess
- * say it is on. Built for React 19 (no forwardRef).
+ * A DAW toggle recessed into the panel. It stays where it is when it latches; the recess says it is on,
+ * with a lamp, a lit icon or a coloured label. Built for React 19 (no forwardRef).
  */
 export function LatchButton({
     active = false,

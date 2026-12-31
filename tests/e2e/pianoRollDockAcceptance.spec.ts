@@ -129,7 +129,7 @@ async function setDisplayScale(frame: Frame, scale: number): Promise<void> {
     }
     await expect(slider).toHaveAttribute('aria-valuenow', String(scale * 100));
     await expect.poll(() => frame.evaluate(() => window.innerWidth)).toBe(Math.round(OUTER_VIEWPORT.width / scale));
-    await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
 }
 
 async function framePointToPage(

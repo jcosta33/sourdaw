@@ -23,7 +23,8 @@
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { setNoteVelocity } from '#/modules/MIDI/useCases';
+import { pushUndoEntry } from '#/modules/Command/useCases';
+import { setNoteVelocities, setNoteVelocity } from '#/modules/MIDI/useCases';
 
 import { bareClipEditor } from '../../../../__tests__/pianoRollEditor';
 import { PianoRoll } from '../PianoRoll';
@@ -186,18 +187,23 @@ vi.mock('#/components/daw/DawSideRail', () => ({
 // Whole-module mock: same fake constants the roll's geometry specs use, so the
 // panel gets a large, deterministic content width (256 beats * 40px =
 // 10,240px) far past any initial viewport.
-vi.mock('../../../helpers/pianoRollConstants', () => ({
-    NOTE_NAMES: ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'],
-    GRID_BEATS: 256,
-    ROW_HEIGHT: 24,
-    RULER_HEIGHT: 28,
-    PITCH_RAIL_WIDTH: 40,
-    EMPTY_NOTES: [],
-    getVisiblePitches: vi.fn(() => [60, 61, 62, 63, 64]),
-    getPianoRollExtentBeats: vi.fn(() => 256),
-    getPianoRollContentHeight: (rowCount: number) => 28 + rowCount * 24,
-    getPianoRollRowTop: (row: number) => 28 + row * 24,
-}));
+vi.mock('../../../helpers/pianoRollConstants', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../../helpers/pianoRollConstants')>();
+    return {
+        getPaintedNoteLeft: actual.getPaintedNoteLeft,
+        getPaintedNoteWidth: actual.getPaintedNoteWidth,
+        NOTE_NAMES: ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'],
+        GRID_BEATS: 256,
+        ROW_HEIGHT: 24,
+        RULER_HEIGHT: 28,
+        PITCH_RAIL_WIDTH: 40,
+        EMPTY_NOTES: [],
+        getVisiblePitches: vi.fn(() => [60, 61, 62, 63, 64]),
+        getPianoRollExtentBeats: vi.fn(() => 256),
+        getPianoRollContentHeight: (rowCount: number) => 28 + rowCount * 24,
+        getPianoRollRowTop: (row: number) => 28 + row * 24,
+    };
+});
 
 describe('PianoRoll expression lane reachability (real NotePropertyLane)', () => {
     const defaultProps = {
@@ -318,7 +324,7 @@ describe('PianoRoll expression lane reachability (real NotePropertyLane)', () =>
         };
         // The draw runs inside the act that toggles the panel in, so the spy
         // has to be seated before the toggle fires.
-        const roundRect = vi.spyOn(ctx2d, 'roundRect');
+        const fillRect = vi.spyOn(ctx2d, 'fillRect');
 
         render(
             <PianoRoll {...defaultProps} openedClipIds={['clip-1', 'clip-2']} selectedNoteIds={new Set(['n1', 'n2'])} />
@@ -328,8 +334,9 @@ describe('PianoRoll expression lane reachability (real NotePropertyLane)', () =>
         });
 
         // The selection reaches into clip-2, so its note is a bar in this lane
-        // — at its own beat, in the timeline's shared beat space: x = 2*40+1.
-        expect(roundRect).toHaveBeenCalledWith(81, expect.any(Number), 38, 80, [2, 2, 0, 0]);
+        // — at its own beat, in the timeline's shared beat space: x = 2*40+0.5.
+        // Velocity 80 on a 131px lane: 17px free on top of a 114px scale.
+        expect(fillRect).toHaveBeenCalledWith(80.5, expect.closeTo(59.19, 1), 39, expect.closeTo(71.81, 1));
 
         const laneCanvas = screen.getByLabelText('velocity lane').querySelector('canvas');
         if (!laneCanvas) {
@@ -339,6 +346,43 @@ describe('PianoRoll expression lane reachability (real NotePropertyLane)', () =>
         // And painting it addresses clip-2, not the primary clip.
         fireEvent.pointerDown(laneCanvas, { pointerId: 1, clientX: 90, clientY: 2 });
         expect(setNoteVelocity).toHaveBeenCalledWith('clip-2', 'n2', 127);
+    });
+
+    it('restores a ramp dragged back to its start in the velocity lane, with no undo step', () => {
+        const low = { id: 'n1', pitch: 60, startBeat: 0, duration: 1, velocity: 100 };
+        const fine = { id: 'n2', pitch: 65, startBeat: 2, duration: 1, velocity: 30.5 };
+        midiState.notesByClipId = { 'clip-1': [low, fine] };
+        const store = (clipId: string, noteId: string, velocity: number): void => {
+            for (const note of midiState.notesByClipId[clipId] ?? []) {
+                if (note.id === noteId) {
+                    note.velocity = velocity;
+                }
+            }
+        };
+        // As the app's setters do: one note at a time rounds, a batch keeps the number.
+        vi.mocked(setNoteVelocity).mockImplementation((clipId, noteId, velocity) => {
+            store(clipId, noteId, Math.round(velocity));
+        });
+        vi.mocked(setNoteVelocities).mockImplementation((clipId, updates) => {
+            for (const { noteId, velocity } of updates) {
+                store(clipId, noteId, velocity);
+            }
+        });
+        render(<PianoRoll {...defaultProps} selectedNoteIds={new Set(['n1', 'n2'])} />);
+        act(() => invokeToolbarHandler('onToggleExpressionView'));
+        const handle = screen.getByLabelText('velocity lane').querySelector('div.cursor-ns-resize');
+        if (!handle) {
+            throw new Error('Expected the left ramp handle');
+        }
+
+        fireEvent.pointerDown(handle, { pointerId: 3, clientX: 20, clientY: 47 });
+        fireEvent.pointerMove(handle, { pointerId: 3, clientX: 20, clientY: 87 });
+        expect(low.velocity).not.toBe(100);
+        fireEvent.pointerMove(handle, { pointerId: 3, clientX: 20, clientY: 47 });
+        fireEvent.pointerUp(handle, { pointerId: 3, clientX: 20, clientY: 47 });
+
+        expect([low.velocity, fine.velocity]).toEqual([100, 30.5]);
+        expect(pushUndoEntry).not.toHaveBeenCalled();
     });
 
     it('draws recorded pressure and slide curves through the direct PianoRoll expression selector', () => {

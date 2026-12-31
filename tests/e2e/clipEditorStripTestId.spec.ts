@@ -77,7 +77,7 @@ async function giveLongNames(page: Page): Promise<void> {
     await trackInput.press('Enter');
 
     await page.getByLabel('Timeline editor surface').click({ button: 'right', position: { x: 40, y: 30 } });
-    await page.getByRole('menuitem', { name: 'Rename Clip' }).click();
+    await page.getByRole('menuitem', { name: 'Rename Clip…' }).click();
     const clipInput = page.getByRole('menu').getByRole('textbox');
     await clipInput.fill(LONG_CLIP_NAME);
     await clipInput.press('Enter');

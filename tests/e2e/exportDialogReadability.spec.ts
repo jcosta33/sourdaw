@@ -228,6 +228,35 @@ async function openExportDialog(page: Page, theme: Theme, viewport: Viewport): P
     return dialog;
 }
 
+test('Export types stay apart and the subtitle stands under the title at 360px width', async ({ page }) => {
+    // Opened at the narrowest listed size first: the project is launched at a width the launch screen is made for.
+    const dialog = await openExportDialog(page, 'dark', { width: 420, height: 800 });
+    await page.setViewportSize({ width: 360, height: 800 });
+    const names = ['Mixdown (Whole loaf)', 'Stems (Slices)', 'Render to clip (Inline)'];
+
+    for (const second of ['Whole loaf', 'Slices', 'Inline']) {
+        await expect(dialog.getByText(second, { exact: true })).toBeHidden();
+    }
+    const keys = await Promise.all(
+        names.map((name) =>
+            dialog.getByRole('radio', { name, exact: true }).evaluate((element) => {
+                const { left, right } = element.getBoundingClientRect();
+                return { left, right, clipped: element.scrollWidth > element.clientWidth + 1 };
+            })
+        )
+    );
+    expect(keys.map((key) => key.clipped)).toEqual([false, false, false]);
+    expect(keys[0].right).toBeLessThanOrEqual(keys[1].left + GEOMETRY_TOLERANCE);
+    expect(keys[1].right).toBeLessThanOrEqual(keys[2].left + GEOMETRY_TOLERANCE);
+
+    const title = await dialog.getByRole('heading', { name: 'Export audio' }).boundingBox();
+    const subtitle = await dialog.getByText('The Sourdaw bakery — fresh mixes, ready to share.').boundingBox();
+    if (title === null || subtitle === null) {
+        throw new Error('The export dialog has no title or subtitle box');
+    }
+    expect(subtitle.y).toBeGreaterThanOrEqual(title.y + title.height - GEOMETRY_TOLERANCE);
+});
+
 for (const theme of THEMES) {
     for (const viewport of VIEWPORTS) {
         test(`Export format tiles stay contained and readable in ${theme} theme at ${viewport.width}x${viewport.height}`, async ({
