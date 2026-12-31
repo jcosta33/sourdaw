@@ -13443,9 +13443,6 @@
     "src/modules/TimelineEditor/presentations/views/Timeline/ScratchPadView.tsx": {
         "eslint/max-lines-per-function": {
             "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 1
         }
     },
     "src/modules/TimelineEditor/presentations/views/TimelineMinimapResizeHandle.tsx": {

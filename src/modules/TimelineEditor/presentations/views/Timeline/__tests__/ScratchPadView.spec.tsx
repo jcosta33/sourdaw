@@ -152,6 +152,21 @@ describe('ScratchPadView', () => {
         expect(chorusBlock.style.getPropertyValue('--signal')).toBe(liftSignalColor('oklch(0.55 0.12 10)'));
     });
 
+    it('colours a block with no colour of its own by its place, starting over after the sixth', () => {
+        mockScratchPadState = {
+            sections: Array.from({ length: 7 }, (_, order) => ({ ...sectionA, id: `s${String(order)}`, order })),
+        };
+        render(<ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />);
+
+        const shown = mockScratchPadState.sections.map((_, order) =>
+            sectionBlock(`s${String(order)}`).style.getPropertyValue('--signal')
+        );
+
+        expect(shown).toEqual(
+            [260, 150, 30, 330, 200, 80, 260].map((hue) => liftSignalColor(`oklch(0.40 0.08 ${String(hue)})`))
+        );
+    });
+
     it('keeps an edge on a section block under forced colours', () => {
         mockScratchPadState = { sections: [sectionA] };
         render(<ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />);

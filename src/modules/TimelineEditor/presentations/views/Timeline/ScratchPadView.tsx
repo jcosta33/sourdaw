@@ -57,6 +57,14 @@ const SECTION_SWATCHES = [
     { value: 'oklch(0.40 0.08 80)', label: 'Set color amber' },
 ];
 
+const paletteColorAt = (index: number): string => {
+    const swatch = SECTION_SWATCHES[index % SECTION_SWATCHES.length];
+    if (!swatch) {
+        throw new Error(`No scratch pad colour for the section at ${String(index)}`);
+    }
+    return swatch.value;
+};
+
 // Unclaimed, either key reaches the window shortcut that deletes the selected timeline clips.
 const claimDeleteKey = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.target !== event.currentTarget) {
@@ -293,10 +301,11 @@ export const ScratchPadView = ({
                     ) : (
                         <Row align="stretch" gap={1} className="h-full">
                             {sections.map((section, index) => {
+                                const paletteColor = paletteColorAt(index);
                                 const color =
                                     section.color && section.color !== 'oklch(0.5 0.1 260)'
                                         ? section.color
-                                        : SECTION_SWATCHES[index % SECTION_SWATCHES.length]!.value;
+                                        : paletteColor;
                                 const isEditing = editing?.sectionId === section.id;
                                 const duration = section.endBeat - section.startBeat;
 
