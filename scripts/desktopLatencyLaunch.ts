@@ -10,7 +10,7 @@ const LAUNCH_NEW_PROJECT_SELECTOR = '#launch-new-project';
 const STATUS_BAR_SELECTOR = 'footer[aria-label="Application status"]';
 /** The overlay that covers the workspace until a project is ready. */
 const LAUNCH_OVERLAY_SELECTOR = '[role="dialog"][aria-label="Sourdaw — start a project"]';
-/** The overlay's own exit transition is 700 ms; two polls this far apart tell a real unmount from a render gap. */
+/** Two polls this far apart, longer than the overlay's 200 ms exit fade, tell a real unmount from a render gap. */
 const OVERLAY_ABSENCE_POLL_MS = 500;
 /** The first-run tour overlay and its own dismiss control. */
 const ONBOARDING_TOUR_SELECTOR = '[role="dialog"][aria-label="Onboarding tour"]';
@@ -18,7 +18,7 @@ const SKIP_TOUR_BUTTON_NAME = 'Skip tour';
 /** The browser panel's own tab bar, scoped inside `[aria-label="Browser panel"]`. */
 const BROWSER_PANEL_SELECTOR = '[aria-label="Browser panel"]';
 const EFFECTS_TAB_NAME = 'Effects';
-/** The alpha notice dialog carries no accessible name (see `dismissAlphaNotice`), so its dismiss control is what this polls for. */
+/** The alpha notice's own dismiss control, which is what `dismissAlphaNotice` polls for. */
 const ALPHA_NOTICE_DISMISS_NAME = 'Let me cook';
 /** Long enough for `AlphaNoticeDialog` to have mounted after the project is ready, if it was going to at all. */
 const ALPHA_NOTICE_GRACE_MS = 3_000;
@@ -32,8 +32,8 @@ function effectsTab(page: Page): Locator {
 /**
  * The workspace renders beneath the launch overlay, so the status bar can
  * exist in the DOM while the overlay still covers the whole app. Returning
- * "gone" on a single absent reading would race the overlay's own 700 ms exit
- * transition (opacity, then unmount); two consecutive absent polls 500 ms
+ * "gone" on a single absent reading would race the overlay's own 200 ms exit
+ * fade (opacity, then unmount); two consecutive absent polls 500 ms
  * apart is what tells a genuine unmount from a transient gap between two
  * renders that both still have it mounted.
  */
@@ -112,12 +112,9 @@ export async function openNewProjectFromLaunchScreen(page: Page, timeoutMs: numb
 /**
  * `AppShell` opens `AlphaNoticeDialog` as soon as `project.initialized &&
  * !alphaDismissed` — right after a fresh profile's first project is created —
- * and does not start the onboarding tour until it closes. `AlphaNoticeDialog`
- * renders a plain `<h2>`, not Radix's own `DialogTitle`, so `DialogContent`
- * never gets a `titlePresent` context value and never sets `aria-labelledby`:
- * the dialog carries no accessible name to poll `[role="dialog"]` by. Its
+ * and does not start the onboarding tour until it closes. The dialog's
  * "Let me cook" dismiss control is unique in the app and exists only while
- * the dialog is mounted, so that is what this polls for instead. A profile
+ * the dialog is mounted, so that is what this polls for. A profile
  * that already dismissed the notice (persisted `alphaNoticeStore` state)
  * never shows it again — `ALPHA_NOTICE_GRACE_MS` after this step starts is
  * long enough for the dialog to have mounted if it was going to, so once

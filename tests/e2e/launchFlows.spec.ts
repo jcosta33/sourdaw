@@ -1,10 +1,12 @@
 import { type Locator } from '@playwright/test';
+import { stringify as superjsonStringify } from 'superjson';
 
 import { chooseProjectDirectory } from './chosenProjectDirectory';
 import { expect, test } from './e2eTest';
 import {
     launch_new_project,
     launch_new_project_via_ui,
+    RECENT_PROJECTS_STORAGE_KEY,
     setupWorkspace,
     wait_for_launch_first_paint,
     wait_for_workspace_ready,
@@ -31,44 +33,67 @@ test.describe('Launch Screen & Project Entry', () => {
         test('keeps every home action reachable at 900 by 700', async ({ page }) => {
             await page.setViewportSize({ width: 900, height: 700 });
             await wait_for_launch_first_paint(page);
-            const card = page.getByTestId('launch-home-card');
-            const importButton = page.locator('#launch-import-dawproject');
-            const exportButton = page.locator('#launch-export-dawproject');
-            await expect(card).toBeVisible();
-            await expect(page.locator('#launch-new-project')).toBeVisible();
-            await expect(page.locator('#launch-from-template')).toBeVisible();
-            await expect(page.locator('#launch-demo-project')).toBeVisible();
+            const scroller = page.getByTestId('launch-scroller');
+            const plate = page.getByTestId('launch-start-plate');
+            await expect(plate).toBeVisible();
 
-            const overflow = await card.evaluate((element) => ({
+            // One column here, so the page itself scrolls and nothing spills sideways.
+            const overflow = await scroller.evaluate((element) => ({
                 clientHeight: element.clientHeight,
+                clientWidth: element.clientWidth,
                 scrollHeight: element.scrollHeight,
+                scrollWidth: element.scrollWidth,
             }));
             expect(overflow.scrollHeight).toBeGreaterThan(overflow.clientHeight);
+            expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth);
 
-            await exportButton.scrollIntoViewIfNeeded();
-            const cardBox = await boxOf(card, 'Launch home card');
-            for (const [control, name] of [
-                [importButton, 'Import project'],
-                [exportButton, 'Export project'],
-            ] as const) {
-                await expect(control).toBeVisible();
-                const controlBox = await boxOf(control, name);
-                expect(controlBox.y).toBeGreaterThanOrEqual(cardBox.y);
-                expect(controlBox.y + controlBox.height).toBeLessThanOrEqual(cardBox.y + cardBox.height);
+            for (const control of [
+                page.locator('#launch-new-project'),
+                page.locator('#launch-import-dawproject'),
+                page.getByRole('button', { name: 'Cinematic' }),
+                page.getByRole('button', { name: /Nebula Drift/i }),
+            ]) {
+                await control.scrollIntoViewIfNeeded();
+                await expect(control).toBeInViewport({ ratio: 1 });
             }
+        });
+
+        test('keeps the two plates within a wide window', async ({ page }) => {
+            await page.setViewportSize({ width: 1440, height: 900 });
+            await wait_for_launch_first_paint(page);
+            const scroller = page.getByTestId('launch-scroller');
+
+            const plate_box = await boxOf(page.getByTestId('launch-start-plate'), 'Start plate');
+            expect(plate_box.width).toBe(320);
+            const overflow = await scroller.evaluate((element) => element.scrollHeight - element.clientHeight);
+            expect(overflow).toBeLessThanOrEqual(0);
+        });
+
+        test('scrolls the tabs away with the cards', async ({ page }) => {
+            await page.setViewportSize({ width: 1000, height: 700 });
+            await wait_for_launch_first_paint(page);
+            const tab_list = page.getByRole('tablist', { name: 'Template category' });
+            // The workspace under the start screen has a tab panel of its own.
+            const shelf = page.getByRole('region', { name: 'Create a project' });
+            const last_card = shelf.getByRole('tabpanel').getByRole('button').last();
+            const tabs_box = await boxOf(tab_list, 'Template category tabs');
+
+            await last_card.scrollIntoViewIfNeeded();
+
+            await expect(last_card).toBeInViewport({ ratio: 1 });
+            expect((await boxOf(tab_list, 'Template category tabs')).y).toBeLessThan(tabs_box.y);
         });
 
         test('Can browse the template grid and filter by category', async ({ page }) => {
             const launch_screen = page.getByLabel('Sourdaw — start a project');
             await launch_screen.waitFor({ state: 'visible' });
 
-            await page.locator('#launch-from-template').click();
-
-            await expect(page.getByText('Start a new project')).toBeVisible();
+            await expect(page.getByRole('region', { name: 'Create a project' })).toBeVisible();
+            await expect(page.getByRole('button', { name: 'Empty Project' })).toHaveCount(0);
             await expect(page.getByRole('button', { name: 'EDM' })).toBeVisible();
             await expect(page.getByRole('button', { name: 'Cinematic' })).toBeVisible();
 
-            await page.getByRole('radio', { name: 'Film', exact: true }).click();
+            await page.getByRole('tab', { name: 'Film', exact: true }).click();
 
             await expect(page.getByRole('button', { name: 'Cinematic' })).toBeVisible();
             await expect(page.getByRole('button', { name: 'EDM' })).toBeHidden();
@@ -76,25 +101,24 @@ test.describe('Launch Screen & Project Entry', () => {
 
         test('Template view keeps its place and card size under every category filter', async ({ page }) => {
             await page.getByLabel('Sourdaw — start a project').waitFor({ state: 'visible' });
-            await page.locator('#launch-from-template').click();
 
-            const back_button = page.getByRole('button', { name: 'Back to home' });
-            const chip_group = page.getByRole('radiogroup', { name: 'Template category' });
+            const panel = page.getByRole('region', { name: 'Create a project' }).getByRole('tabpanel');
+            const tab_list = page.getByRole('tablist', { name: 'Template category' });
             const card = page.getByRole('button', { name: 'Cinematic' });
-            await expect(back_button).toBeVisible();
+            await expect(panel).toBeVisible();
             await expect(card).toBeVisible();
 
-            const back_box = await boxOf(back_button, 'Back button');
-            const chips_box = await boxOf(chip_group, 'Template category group');
+            const panel_box = await boxOf(panel, 'Card area');
+            const tabs_box = await boxOf(tab_list, 'Template category tabs');
             const all_card_box = await boxOf(card, 'Cinematic card');
 
             for (const name of ['Music', 'Demos', 'Podcast', 'Film']) {
-                await page.getByRole('radio', { name, exact: true }).click();
-                await expect(page.getByRole('radio', { name, exact: true })).toBeChecked();
-                const back_now = await boxOf(back_button, 'Back button');
-                const chips_now = await boxOf(chip_group, 'Template category group');
-                expect(Math.abs(back_now.y - back_box.y)).toBeLessThanOrEqual(1);
-                expect(Math.abs(chips_now.y - chips_box.y)).toBeLessThanOrEqual(1);
+                await page.getByRole('tab', { name, exact: true }).click();
+                await expect(page.getByRole('tab', { name, exact: true })).toHaveAttribute('aria-selected', 'true');
+                const panel_now = await boxOf(panel, 'Card area');
+                const tabs_now = await boxOf(tab_list, 'Template category tabs');
+                expect(Math.abs(panel_now.y - panel_box.y)).toBeLessThanOrEqual(1);
+                expect(Math.abs(tabs_now.y - tabs_box.y)).toBeLessThanOrEqual(1);
             }
 
             await expect(card).toBeVisible();
@@ -106,9 +130,6 @@ test.describe('Launch Screen & Project Entry', () => {
             test.setTimeout(60000);
             const launch_screen = page.getByLabel('Sourdaw — start a project');
             await launch_screen.waitFor({ state: 'visible' });
-
-            await page.locator('#launch-from-template').click();
-            await expect(page.getByText('Start a new project')).toBeVisible();
 
             await page.getByRole('button', { name: 'Lo-fi' }).click();
             await wait_for_workspace_ready(page);
@@ -123,8 +144,7 @@ test.describe('Launch Screen & Project Entry', () => {
             const launch_screen = page.getByLabel('Sourdaw — start a project');
             await launch_screen.waitFor({ state: 'visible' });
 
-            await page.locator('#launch-demo-project').click();
-            await expect(page.getByText('Start a new project')).toBeVisible();
+            await page.getByRole('tab', { name: 'Demos', exact: true }).click();
             await expect(page.getByRole('button', { name: /Nebula Drift/i })).toBeVisible();
 
             await page.getByRole('button', { name: /Nebula Drift/i }).click();
@@ -134,17 +154,6 @@ test.describe('Launch Screen & Project Entry', () => {
             const track_list = page.getByRole('grid', { name: /Track list/i });
             await expect(track_list.getByRole('row').filter({ hasText: 'Sub Drone' }).first()).toBeVisible();
             await expect(page.getByRole('region', { name: 'Arrangement sections' })).toContainText('Intro Drift');
-        });
-
-        test('Can navigate back from grid view to home', async ({ page }) => {
-            const launch_screen = page.getByLabel('Sourdaw — start a project');
-            await launch_screen.waitFor({ state: 'visible' });
-
-            await page.locator('#launch-from-template').click();
-            await expect(page.getByText('Start a new project')).toBeVisible();
-
-            await page.getByRole('button', { name: 'Back to home' }).click();
-            await expect(page.locator('#launch-new-project')).toBeVisible();
         });
 
         test('Reduced motion drops the launch overlay exit transition', async ({ page }) => {
@@ -161,11 +170,49 @@ test.describe('Launch Screen & Project Entry', () => {
             test('Launch overlay fades out into the workspace', async ({ page }) => {
                 const launch_screen = page.getByLabel('Sourdaw — start a project');
                 await launch_screen.waitFor({ state: 'visible' });
-                await expect(launch_screen).toHaveCSS('transition-property', 'opacity, scale');
-                await expect(launch_screen).toHaveCSS('transition-duration', '0.65s');
+                await expect(launch_screen).toHaveCSS('transition-property', 'opacity');
+                await expect(launch_screen).toHaveCSS('transition-duration', '0.2s');
 
                 await launch_new_project_via_ui(page);
             });
+        });
+    });
+
+    test.describe('Launch screen with a recent project', () => {
+        test.beforeEach(async ({ page }) => {
+            const seeded = superjsonStringify([{ name: 'Recent Mix', key: 'e2e-recent', updatedAt: Date.now() }]);
+            await setupWorkspace(page, {
+                localStorage: [{ name: RECENT_PROJECTS_STORAGE_KEY, value: seeded }],
+            });
+        });
+
+        test('Can navigate back from All projects to home', async ({ page }) => {
+            const launch_screen = page.getByLabel('Sourdaw — start a project');
+            await launch_screen.waitFor({ state: 'visible' });
+
+            await page.getByRole('button', { name: 'All projects…' }).click();
+            await expect(page.getByRole('heading', { name: 'All projects' })).toBeVisible();
+            await expect(page.getByRole('region', { name: 'Create a project' })).toHaveCount(0);
+
+            await page.getByRole('button', { name: 'Back to home' }).click();
+            await expect(page.getByRole('region', { name: 'Create a project' })).toBeVisible();
+            await expect(page.locator('#launch-new-project')).toBeVisible();
+        });
+
+        test('brings All projects into view when it opens below the start plate', async ({ page }) => {
+            await page.setViewportSize({ width: 900, height: 360 });
+            await wait_for_launch_first_paint(page);
+            const link = page.getByRole('button', { name: 'All projects…' });
+            // The link is on screen, so choosing it scrolls nothing, and the view opens under the start plate,
+            // which runs off the bottom: nothing but the view itself can bring its heading up.
+            await expect(link).toBeInViewport({ ratio: 1 });
+            const plate_box = await boxOf(page.getByTestId('launch-start-plate'), 'Start plate');
+            expect(plate_box.y + plate_box.height).toBeGreaterThan(360);
+
+            await link.click();
+
+            await expect(page.getByRole('heading', { name: 'All projects' })).toBeInViewport({ ratio: 1 });
+            await expect(page.getByRole('button', { name: 'Back to home' })).toBeFocused();
         });
     });
 

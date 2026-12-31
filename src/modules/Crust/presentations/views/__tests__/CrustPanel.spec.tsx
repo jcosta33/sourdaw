@@ -7,14 +7,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
 }));
 
 import { CRUST_OVERSAMPLE_FACTORS, DEFAULT_CRUST_PATCH } from '../../../models/CrustPatch';
-import {
-    crustStore,
-    crustMeterStore,
-    defaultCrustState,
-    INITIAL_METERS,
-    type CrustInstanceState,
-    type CrustMeterState,
-} from '../../../stores/crustStore';
+import { crustStore, crustMeterStore, type CrustInstanceState, updateCrustMeters } from '../../../stores/crustStore';
 import * as gestureUseCase from '../../../useCases/createCrustParameterGesture';
 import { CrustPanel } from '../CrustPanel';
 
@@ -23,7 +16,6 @@ const useCaseMocks = vi.hoisted(() => ({
     resetCrustTruePeakIndicator: vi.fn(),
     setCrustParamWithAudio: vi.fn(),
     hydrateCrustPatchFromProject: vi.fn(),
-    useCrustMeters: vi.fn(),
     setCrustStreamingPreset: vi.fn(),
 }));
 
@@ -47,12 +39,7 @@ vi.mock('../../../useCases/resetCrustTruePeakIndicator', () => ({
     resetCrustTruePeakIndicator: useCaseMocks.resetCrustTruePeakIndicator,
 }));
 
-// The meters hook is the panel's only meter source, so each case hands it an
-// exact reading. The patch arrives through the instances store below.
-vi.mock('../../hooks/useCrustMeters', () => ({
-    useCrustMeters: (deviceId: string) => (useCaseMocks.useCrustMeters as (id: string) => CrustMeterState)(deviceId),
-}));
-
+// Readings arrive through the real meter store, which the panel subscribes to.
 // useStore is mocked so each case can hand CrustPanel an exact instances map
 // and observe what the view derives from it. Any other store (e.g. the track
 // state the hydration effect reads) falls back to its supplied default so the
@@ -71,19 +58,13 @@ vi.mock('#/infra/store/useStore', () => ({
 // the import; reference it lazily through a holder.
 const crustStoreRef: { current: unknown } = { current: undefined };
 
-// CrustWaveformDisplay is the public surface where the input/output meter floor
-// reaches the renderer. Capture the props CrustPanel forwards to it.
-const waveformProps = vi.fn();
-vi.mock('../../components/CrustWaveformDisplay', () => ({
-    CrustWaveformDisplay: (props: { inputDb: number; outputDb: number }) => {
-        waveformProps(props);
-        return null;
-    },
-}));
+/** The output level as the panel tells it to a screen reader. */
+function outputMeter(): HTMLElement {
+    return screen.getByRole('meter', { name: 'Processed peak' });
+}
 
-function lastWaveformProps(): { inputDb: number; outputDb: number } {
-    const calls = waveformProps.mock.calls;
-    return calls[calls.length - 1]?.[0] as { inputDb: number; outputDb: number };
+function wall(): HTMLElement {
+    return screen.getByRole('group', { name: /^Output level over the last four seconds/ });
 }
 
 function instanceWith(patchPartial: Partial<typeof DEFAULT_CRUST_PATCH>): CrustInstanceState {
@@ -116,7 +97,6 @@ describe('CrustPanel', () => {
         vi.clearAllMocks();
         crustStoreRef.current = crustStore;
         crustInstancesForTest = {};
-        useCaseMocks.useCrustMeters.mockReturnValue(INITIAL_METERS);
         crustStore.set({});
         crustMeterStore.set({});
     });
@@ -147,7 +127,7 @@ describe('CrustPanel', () => {
 
     it('keeps the focus inside the open target menu', () => {
         render(<CrustPanel deviceId="crust-1" />);
-        const reset = screen.getByRole('button', { name: 'Reset' });
+        const reset = screen.getByRole('button', { name: 'Reset peak' });
         fireEvent.keyDown(screen.getByRole('button', { name: /^Loudness target:/ }), { key: 'Enter' });
         const menu = screen.getByRole('menu');
 
@@ -171,7 +151,7 @@ describe('CrustPanel', () => {
         expect(lastRow).toHaveFocus();
     });
 
-    it('writes the chosen target’s true peak to the ceiling once, after the target is accepted', async () => {
+    it('delegates a Target selection once without a separate ceiling gesture', async () => {
         const { start, change } = spyOnGesture();
         const accepted = Promise.withResolvers<boolean>();
         useCaseMocks.setCrustStreamingPreset.mockReturnValue(accepted.promise);
@@ -183,8 +163,8 @@ describe('CrustPanel', () => {
         expect(start).not.toHaveBeenCalled();
         expect(change).not.toHaveBeenCalled();
         await act(async () => accepted.resolve(true));
-        expect(start).toHaveBeenCalledExactlyOnceWith('ceiling');
-        expect(change).toHaveBeenCalledExactlyOnceWith('ceiling', -2, false, true);
+        expect(start).not.toHaveBeenCalled();
+        expect(change).not.toHaveBeenCalled();
     });
 
     it('leaves the ceiling alone when the target is refused', async () => {
@@ -205,15 +185,15 @@ describe('CrustPanel', () => {
         fireEvent.keyDown(screen.getByRole('button', { name: /^Loudness target:/ }), { key: 'Enter' });
 
         expect(screen.getAllByRole('menuitemradio').map((item) => item.textContent)).toEqual([
-            'Spotify / Apple Music-14 LUFS · TP -1.0',
-            'YouTube-14 LUFS · TP -1.0',
-            'Tidal-14 LUFS · TP -1.0',
-            'Amazon Music-14 LUFS · TP -2.0',
-            'EBU R128-23 LUFS · TP -1.0',
-            'ATSC A/85 (US TV)-24 LUFS · TP -2.0',
-            'CD Master-9 LUFS · TP -0.1',
-            'Club / Dance-8 LUFS · TP -0.3',
-            'Hi-Fi Streaming-12 LUFS · TP -1.0',
+            'Spotify / Apple Music−14 LUFS · TP −1.0',
+            'YouTube−14 LUFS · TP −1.0',
+            'Tidal−14 LUFS · TP −1.0',
+            'Amazon Music−14 LUFS · TP −2.0',
+            'EBU R128−23 LUFS · TP −1.0',
+            'ATSC A/85 (US TV)−24 LUFS · TP −2.0',
+            'CD Master−9 LUFS · TP −0.1',
+            'Club / Dance−8 LUFS · TP −0.3',
+            'Hi-Fi Streaming−12 LUFS · TP −1.0',
             'Custom…',
         ]);
     });
@@ -230,70 +210,52 @@ describe('CrustPanel', () => {
         expect(change).not.toHaveBeenCalled();
     });
 
-    it('forwards the store meter floor (-100) for input/output verbatim', () => {
-        useCaseMocks.useCrustMeters.mockReturnValue(defaultCrustState);
+    it('tells a screen reader the output is below the meter floor before any reading', () => {
+        render(<CrustPanel deviceId="crust-1" />);
+
+        expect(outputMeter()).toHaveAttribute('aria-valuetext', 'Below meter floor');
+        expect(outputMeter()).toHaveAttribute('aria-valuenow', '-60');
+    });
+
+    it('names a reading under the meter floor with its own figure, not the floor', () => {
+        render(<CrustPanel deviceId="crust-1" />);
+
+        act(() => updateCrustMeters('crust-1', { outputDb: -84 }));
+
+        expect(outputMeter()).toHaveAttribute('aria-valuetext', '−84.0 dBFS');
+    });
+
+    it('opens on the readings the store already holds', () => {
+        updateCrustMeters('crust-1', { outputDb: -12, lufsShortTerm: -9, lra: 7.5 });
 
         render(<CrustPanel deviceId="crust-1" />);
 
-        const props = lastWaveformProps();
-        // INITIAL_METERS seeds inputDb/outputDb at -100; the panel must read it
-        // straight from the store, not impose its own number.
-        expect(props.inputDb).toBe(defaultCrustState.inputDb);
-        expect(props.outputDb).toBe(defaultCrustState.outputDb);
-        expect(props.inputDb).toBe(-100);
-        expect(props.outputDb).toBe(-100);
+        expect(outputMeter()).toHaveAttribute('aria-valuetext', '−12.0 dBFS');
+        expect(within(wall()).getByText('−9.0')).toBeInTheDocument();
+        expect(within(wall()).getByText('7.5 LU')).toBeInTheDocument();
     });
 
-    it('passes the store meter values through without a -60 view fallback', () => {
-        // The store is the single source of the meter floor. A value the view
-        // never produces on its own must reach the renderer untouched.
-        useCaseMocks.useCrustMeters.mockReturnValue({ ...INITIAL_METERS, inputDb: -73, outputDb: -84 });
-
-        render(<CrustPanel deviceId="crust-1" />);
-
-        const props = lastWaveformProps();
-        expect(props.inputDb).toBe(-73);
-        expect(props.outputDb).toBe(-84);
-    });
-
-    it('does not inject a -60 magic number when a meter field is absent', () => {
-        // A nullish meter field is what distinguishes a faithful pass-through
-        // from a magic-number fallback: the renderer must not receive a
-        // fabricated default.
-        useCaseMocks.useCrustMeters.mockReturnValue({
-            ...INITIAL_METERS,
-            inputDb: undefined as unknown as number,
-            outputDb: undefined as unknown as number,
-        });
-
-        render(<CrustPanel deviceId="crust-1" />);
-
-        const props = lastWaveformProps();
-        expect(props.inputDb).not.toBe(-60);
-        expect(props.outputDb).not.toBe(-60);
-    });
-
-    it('treats the custom preset as no fixed LUFS target (null), matching its skipped ceiling write', () => {
-        // 'custom' labels itself "Custom" and skips the ceiling write, so the
-        // derived target must be null — not the −14 its row carries. The
-        // waveform's lufsTarget prop is the
-        // observable seam: a non-null number here would draw a target line and
-        // drive penalty math the label denies.
+    it('draws no target figure for the custom preset, matching its skipped ceiling write', () => {
+        // 'custom' labels itself "Custom" and skips the ceiling write, so the screen must not show the −14 its
+        // row carries, nor an excess over it.
         crustInstancesForTest = { 'crust-1': instanceWith({ streamingPreset: 'custom' }) };
+        updateCrustMeters('crust-1', { lufsShortTerm: -7 });
 
         render(<CrustPanel deviceId="crust-1" />);
 
-        const props = lastWaveformProps() as unknown as { lufsTarget: number | null };
-        expect(props.lufsTarget).toBeNull();
+        expect(within(wall()).queryByText('−14 LUFS')).toBeNull();
+        expect(wall().querySelector('[data-slot="loudness-target"]')).toBeNull();
+        expect(within(wall()).getByText('Over target').nextElementSibling).toHaveTextContent('—');
     });
 
-    it('derives the fixed LUFS target for a non-custom preset', () => {
+    it('draws the chosen preset’s target figure and the excess over it', () => {
         crustInstancesForTest = { 'crust-1': instanceWith({ streamingPreset: 'ebu_r128' }) };
+        updateCrustMeters('crust-1', { lufsShortTerm: -20 });
 
         render(<CrustPanel deviceId="crust-1" />);
 
-        const props = lastWaveformProps() as unknown as { lufsTarget: number | null };
-        expect(props.lufsTarget).toBe(-23);
+        expect(within(wall()).getByText('−23 LUFS')).toBeInTheDocument();
+        expect(within(wall()).getByText('Over target').nextElementSibling).toHaveTextContent('3.0 dB');
     });
 
     it('renders its own device’s patch, never another instance’s (#3672)', () => {
@@ -314,18 +276,17 @@ describe('CrustPanel', () => {
     });
 
     it('renders its own device’s meters even after another instance ticked (#3672)', () => {
-        useCaseMocks.useCrustMeters.mockImplementation((deviceId: string) =>
-            deviceId === 'crust-a' ? { ...INITIAL_METERS, inputDb: -12 } : { ...INITIAL_METERS, inputDb: -30 }
-        );
         crustInstancesForTest = {
             'crust-a': instanceWith({}),
             'crust-b': instanceWith({}),
         };
-
+        updateCrustMeters('crust-b', { outputDb: -30 });
         render(<CrustPanel deviceId="crust-b" />);
 
-        // B's panel forwards B's frame, not the -12 A emitted.
-        expect(lastWaveformProps().inputDb).toBe(-30);
+        act(() => updateCrustMeters('crust-a', { outputDb: -12 }));
+
+        // B's panel shows B's frame, not the -12 A emitted.
+        expect(outputMeter()).toHaveAttribute('aria-valuetext', '−30.0 dBFS');
     });
 
     it('hydrates the visible patch from the project before first paint of the effect run', () => {
@@ -336,27 +297,32 @@ describe('CrustPanel', () => {
         expect(useCaseMocks.hydrateCrustPatchFromProject).toHaveBeenCalledWith('crust-1');
     });
 
-    it('opens in Limiter and keeps the selected section through patch and meter updates', () => {
+    it('opens in Limiter with every control on one sheet, through patch and meter updates', () => {
         crustInstancesForTest = { 'crust-1': instanceWith({ uiLevel: 5 }) };
         const panel = render(<CrustPanel deviceId="crust-1" />);
         expect(screen.getByRole('tab', { name: 'Limiter' })).toHaveAttribute('aria-selected', 'true');
-        const selector = screen.getByRole('combobox', { name: 'Crust section' });
-        expect(selector).toHaveValue('Limiter');
-        expect(screen.getByRole('switch', { name: 'Attack auto' })).toBeVisible();
-
-        fireEvent.change(selector, { target: { value: 'Saturation' } });
-        expect(screen.getByRole('switch', { name: 'Saturation' })).toBeVisible();
-        expect(screen.queryByRole('switch', { name: 'Attack auto' })).toBeNull();
+        const expectEveryControl = () => {
+            for (const name of ['Attack auto', 'Release auto', 'High-pass', 'Saturation', 'True peak']) {
+                expect(screen.getByRole('button', { name }), name).toBeVisible();
+            }
+            for (const name of ['Lookahead', 'Link transients', 'Frequency', 'Drive', 'Mix']) {
+                expect(screen.getByRole('slider', { name }), name).toBeVisible();
+            }
+            for (const name of ['Push, input gain', 'Ceiling, output level']) {
+                expect(screen.getByRole('slider', { name }), name).toBeVisible();
+            }
+            expect(screen.getByRole('button', { name: 'Reset peak' })).toBeVisible();
+            expect(screen.getByRole('group', { name: 'Limiter algorithm' })).toBeVisible();
+            expect(screen.getByRole('spinbutton', { name: 'Output ceiling in dBTP' })).toBeVisible();
+            expect(screen.queryByRole('combobox', { name: 'Crust section' })).toBeNull();
+        };
+        expectEveryControl();
 
         crustInstancesForTest = { 'crust-1': instanceWith({ uiLevel: 1, name: 'Punchy Bus' }) };
-        useCaseMocks.useCrustMeters.mockReturnValue({ ...INITIAL_METERS, lufsShortTerm: -7 });
+        act(() => updateCrustMeters('crust-1', { lufsShortTerm: -7 }));
         panel.rerender(<CrustPanel deviceId="crust-1" />);
-        expect(selector).toHaveValue('Saturation');
-        expect(screen.getByRole('switch', { name: 'Saturation' })).toBeVisible();
-        expect(screen.getByRole('group', { name: 'Limiter algorithm' })).toBeVisible();
-        expect(screen.getByRole('slider', { name: 'Input gain' })).toBeVisible();
-        expect(screen.getByRole('spinbutton', { name: 'Output ceiling in dBTP' })).toBeVisible();
-        expect(screen.getByRole('button', { name: 'True peak' })).toBeVisible();
+
+        expectEveryControl();
         expect(useCaseMocks.setCrustParamWithAudio).not.toHaveBeenCalled();
     });
 
@@ -364,50 +330,43 @@ describe('CrustPanel', () => {
         const panel = render(<CrustPanel deviceId="crust-1" />);
 
         fireEvent.click(screen.getByRole('tab', { name: 'Routing' }));
-        crustInstancesForTest = { 'crust-1': instanceWith({ style: 'loud', uiLevel: 1 }) };
-        useCaseMocks.useCrustMeters.mockReturnValue({ ...INITIAL_METERS, lufsShortTerm: -9 });
+        crustInstancesForTest = { 'crust-1': instanceWith({ style: 'loud', algorithm: 'wall', uiLevel: 1 }) };
+        act(() => updateCrustMeters('crust-1', { lufsShortTerm: -9 }));
         panel.rerender(<CrustPanel deviceId="crust-1" />);
 
         expect(screen.getByRole('tab', { name: 'Routing' })).toHaveAttribute('aria-selected', 'true');
         const view = within(screen.getByRole('tabpanel', { name: 'Routing' }));
         expect(view.getByRole('button', { name: 'Loud' })).toHaveAttribute('aria-pressed', 'true');
         expect(view.getByRole('group', { name: 'Bands' })).toBeVisible();
-        expect(screen.queryByRole('slider', { name: 'Input gain' })).toBeNull();
+        expect(screen.queryByRole('slider', { name: 'Push, input gain' })).toBeNull();
         expect(useCaseMocks.setCrustParamWithAudio).not.toHaveBeenCalled();
     });
 
     it('keeps saturation on the existing parameter carrier', () => {
         render(<CrustPanel deviceId="crust-1" />);
-        fireEvent.change(screen.getByRole('combobox', { name: 'Crust section' }), { target: { value: 'Saturation' } });
 
-        fireEvent.click(screen.getByRole('switch', { name: 'Saturation' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Saturation' }));
         expect(useCaseMocks.setCrustParamWithAudio).toHaveBeenCalledWith('crust-1', 'satEnabled', true);
     });
 
-    it('should route footer meter reset through the Crust panel meter use case with the device id', () => {
+    it('should route Reset peak through the panel meter and true peak use cases with the device id', () => {
         render(<CrustPanel deviceId="crust-1" />);
 
-        fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Reset peak' }));
 
-        expect(useCaseMocks.resetCrustPanelMeters).toHaveBeenCalledWith('crust-1');
+        expect(useCaseMocks.resetCrustPanelMeters).toHaveBeenCalledExactlyOnceWith('crust-1');
+        expect(useCaseMocks.resetCrustTruePeakIndicator).toHaveBeenCalledExactlyOnceWith('crust-1');
     });
 
-    it('should route true peak reset through the Crust true peak use case with the device id', () => {
-        render(<CrustPanel deviceId="crust-1" />);
-
-        fireEvent.click(screen.getByRole('button', { name: 'Reset true peak indicator' }));
-
-        expect(useCaseMocks.resetCrustTruePeakIndicator).toHaveBeenCalledWith('crust-1');
-    });
-
-    it('offers a chip for every oversampling factor the engine builds a stage for', () => {
+    it('offers a key for every oversampling factor the engine builds a stage for', () => {
         // Enumerated from the model's list rather than retyped, so a factor the
         // panel fails to render fails here.
         render(<CrustPanel deviceId="crust-1" />);
+        const group = within(screen.getByRole('group', { name: 'Oversampling' }));
 
         for (const factor of CRUST_OVERSAMPLE_FACTORS) {
-            const label = factor === 1 ? 'OS off' : `${factor}×`;
-            expect(screen.getByRole('button', { name: label })).toBeInTheDocument();
+            const label = factor === 1 ? 'Off' : `${factor}×`;
+            expect(group.getByRole('button', { name: label })).toBeInTheDocument();
         }
     });
 
@@ -439,7 +398,7 @@ describe('CrustPanel', () => {
         // ancestors maps to `contentinfo` and collides with the app status bar,
         // which must be the page's unique landmark.
         expect(screen.queryByRole('contentinfo')).toBeNull();
-        expect(screen.getByRole('button', { name: 'Reset' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Reset peak' })).toBeInTheDocument();
     });
 
     it('offers a keyboard-focusable Crust controls scroll region', () => {
@@ -447,18 +406,19 @@ describe('CrustPanel', () => {
         expect(screen.getByRole('region', { name: 'Crust controls' })).toHaveAttribute('tabindex', '0');
     });
 
-    it('uses opaque semantic foregrounds for section labels', () => {
+    it('uses opaque semantic foregrounds for the fader labels', () => {
         render(<CrustPanel deviceId="crust-1" />);
 
-        const sectionLabel = screen.getByText('Mission control');
-        expect(sectionLabel).toHaveClass('text-muted-foreground');
-        expect(sectionLabel.className).not.toMatch(/text-muted-foreground\//u);
+        for (const name of ['Push', 'Ceiling']) {
+            const label = screen.getByText(name);
+            expect(label).toHaveClass('text-muted-foreground');
+            expect(label.className).not.toMatch(/text-muted-foreground\//u);
+        }
     });
 
     it('keeps control zone scroll container from collapsing sections with [&>*]:shrink-0', () => {
         render(<CrustPanel deviceId="crust-1" />);
-        const missionControlHeader = screen.getByText('Mission control');
-        const scrollContainer = missionControlHeader.closest('.overflow-y-auto');
+        const scrollContainer = wall().closest('.overflow-y-auto');
         expect(scrollContainer).not.toBeNull();
         expect(scrollContainer).toHaveClass('[&>*]:shrink-0');
     });

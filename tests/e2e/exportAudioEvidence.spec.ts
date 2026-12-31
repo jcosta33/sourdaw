@@ -80,7 +80,6 @@ test('exports a 30 s loop region of the Nebula Drift mix as a stereo WAV', async
 
         const launchScreen = page.getByLabel('Sourdaw — start a project');
         await expect(launchScreen).toBeVisible({ timeout: LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS });
-        await page.locator('#launch-demo-project').click();
         const card = page.getByRole('button', { name: /Nebula Drift/i });
         await expect(card).toBeVisible();
         await card.click();
@@ -94,7 +93,7 @@ test('exports a 30 s loop region of the Nebula Drift mix as a stereo WAV', async
         const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
         await expect(dialog).toBeVisible();
         await expect(dialog.getByTestId('export-format-wav')).toBeChecked();
-        await expect(dialog.getByRole('checkbox', { name: 'MP3 Lossy crust', exact: true })).not.toBeChecked();
+        await expect(dialog.getByRole('checkbox', { name: 'MP3', exact: true })).not.toBeChecked();
         await expect(dialog.getByRole('checkbox', { name: /FLAC/i })).not.toBeChecked();
         await expect(dialog.getByRole('radio', { name: 'Whole project' })).toBeChecked();
         const loopRegion = dialog.getByRole('radio', {

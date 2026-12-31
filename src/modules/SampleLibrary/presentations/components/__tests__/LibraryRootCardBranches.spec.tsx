@@ -39,22 +39,59 @@ function renderCard(overrides: Record<string, unknown> = {}) {
     return { onSelect, onRescan, onRemove };
 }
 
+// What a browser does with a key on a focused button: unless the key press is prevented, Enter clicks at
+// keydown and Space at keyup.
+function pressKeyOnButton(button: HTMLElement, key: string): void {
+    if (!fireEvent.keyDown(button, { key })) {
+        return;
+    }
+    if (key === 'Enter') {
+        fireEvent.click(button);
+        return;
+    }
+    if (fireEvent.keyUp(button, { key })) {
+        fireEvent.click(button);
+    }
+}
+
 beforeEach(() => {
     vi.clearAllMocks();
 });
 
 describe('LibraryRootCard — status text branches', () => {
-    it('shows file count when status is ready', () => {
+    it('shows the file count on the name line, with no second line, when status is ready', () => {
         render(
             <LibraryRootCard
-                root={makeRoot({ status: 'ready', fileCount: 42 })}
+                root={makeRoot({ status: 'ready', fileCount: 1284 })}
                 isActive={false}
                 onSelect={vi.fn()}
                 onRescan={vi.fn()}
                 onRemove={vi.fn()}
             />
         );
-        expect(screen.getByText('42 files')).toBeInTheDocument();
+        const row = screen.getByRole('button', { name: `Library folder My Drive, ${(1284).toLocaleString()} files` });
+        expect(screen.getByText((1284).toLocaleString()).parentElement).toBe(row);
+        expect(screen.queryByText(/files/)).toBeNull();
+        expect(row).toHaveClass('h-8');
+        expect(row).not.toHaveAttribute('aria-describedby');
+    });
+
+    it.each<[LibraryRoot['status'], string]>([
+        ['scanning', 'Scanning...'],
+        ['permission_required', 'Access needed'],
+        ['offline', 'Offline, 42 files known'],
+    ])('says %s on a second line in place of the count', (status, words) => {
+        render(
+            <LibraryRootCard
+                root={makeRoot({ status })}
+                isActive={false}
+                onSelect={vi.fn()}
+                onRescan={vi.fn()}
+                onRemove={vi.fn()}
+            />
+        );
+        expect(screen.getByText(words)).toHaveClass('basis-full');
+        expect(screen.queryByText('42')).toBeNull();
     });
 
     it('shows "Scanning..." when status is scanning', () => {
@@ -205,19 +242,26 @@ describe('LibraryRootCard — options menu', () => {
         if (!chevron) {
             throw new Error('Expected the resting chevron to render');
         }
-        expect(chevron.parentElement).toHaveClass(
-            'group-hover/root:opacity-0',
-            'group-focus-within/root:opacity-0',
-            '[@media(hover:none)]:hidden'
+        expect(chevron).toHaveClass(
+            'group-hover/browser-row-host:opacity-0',
+            'group-focus-within/browser-row-host:opacity-0',
+            '[@media(hover:none)]:opacity-0'
         );
-        expect(screen.getByRole('button', { name: 'Options for My Drive' })).toHaveClass(
-            'group-hover/root:pointer-events-auto',
-            'group-hover/root:opacity-100',
-            'group-focus-within/root:pointer-events-auto',
-            'group-focus-within/root:opacity-100',
+        expect(screen.getByRole('button', { name: 'Options for My Drive' }).parentElement).toHaveClass(
+            'group-hover/browser-row-host:pointer-events-auto',
+            'group-hover/browser-row-host:opacity-100',
+            'group-focus-within/browser-row-host:pointer-events-auto',
+            'group-focus-within/browser-row-host:opacity-100',
             '[@media(hover:none)]:pointer-events-auto',
             '[@media(hover:none)]:opacity-100'
         );
+    });
+
+    it('has no tooltip or title on the folder row', () => {
+        renderCard();
+        const row = screen.getByRole('button', { name: 'Library folder My Drive, 42 files' });
+        expect(row).not.toHaveAttribute('title');
+        expect(row).not.toHaveAttribute('aria-describedby');
     });
 });
 
@@ -296,33 +340,22 @@ describe('LibraryRootCard — card click and keyboard', () => {
         expect(onSelect).toHaveBeenCalledTimes(1);
     });
 
-    it('calls onSelect on Enter key', () => {
-        const onSelect = vi.fn();
-        render(
-            <LibraryRootCard
-                root={makeRoot()}
-                isActive={false}
-                onSelect={onSelect}
-                onRescan={vi.fn()}
-                onRemove={vi.fn()}
-            />
-        );
-        fireEvent.keyDown(screen.getByRole('button', { name: /Library folder My Drive, 42 files/i }), { key: 'Enter' });
+    it.each(['Enter', ' '])('opens the folder on "%s", pressed once by the button itself', (key) => {
+        const { onSelect } = renderCard();
+        const row = screen.getByRole('button', { name: 'Library folder My Drive, 42 files' });
+        expect(row.tagName).toBe('BUTTON');
+
+        pressKeyOnButton(row, key);
+
         expect(onSelect).toHaveBeenCalledTimes(1);
     });
 
-    it('calls onSelect on Space key', () => {
-        const onSelect = vi.fn();
-        render(
-            <LibraryRootCard
-                root={makeRoot()}
-                isActive={false}
-                onSelect={onSelect}
-                onRescan={vi.fn()}
-                onRemove={vi.fn()}
-            />
-        );
-        fireEvent.keyDown(screen.getByRole('button', { name: /Library folder My Drive, 42 files/i }), { key: ' ' });
-        expect(onSelect).toHaveBeenCalledTimes(1);
+    // A shortcut that claims Space, such as the transport's, only gets a key the row did not prevent.
+    it.each(['Enter', ' '])('leaves the "%s" key press for the browser and the app shortcuts', (key) => {
+        const { onSelect } = renderCard();
+        const row = screen.getByRole('button', { name: 'Library folder My Drive, 42 files' });
+
+        expect(fireEvent.keyDown(row, { key })).toBe(true);
+        expect(onSelect).not.toHaveBeenCalled();
     });
 });

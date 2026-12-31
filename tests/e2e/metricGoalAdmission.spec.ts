@@ -250,7 +250,7 @@ for (const scenario of ['chat', 'prompt-bar', 'chat-after-edit'] as const) {
                 const trackList = page.getByRole('grid', { name: 'Track list', exact: true });
                 const bassRow = trackList.locator(`[data-track-id="${subjects.bassId}"]`);
                 await bassRow.click({ button: 'right', position: { x: 8, y: 8 } });
-                await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
+                await page.getByRole('menuitem', { name: 'Rename…', exact: true }).click();
                 const editor = page.getByRole('textbox', { name: 'Rename Track', exact: true });
                 await editor.fill('Bass renamed independently');
                 await editor.press('Enter');

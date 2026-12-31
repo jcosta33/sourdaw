@@ -10,6 +10,8 @@ export { createTrack } from './createTrack';
 export { normalizeTrack } from './normalizeTrack';
 export { nextDefaultTrackName } from './nextDefaultTrackName';
 export { removeTrack } from './removeTrack';
+export { describeTrackFlatten } from './describeTrackFlatten';
+export { describeTrackRemoval } from './describeTrackRemoval';
 export { renameTrack } from './renameTrack';
 export { reserveNextTrackColorForCommand } from './reserveNextTrackColorForCommand';
 export { getDeviceContractVersionForCommand } from './getDeviceContractVersionForCommand';
@@ -284,6 +286,7 @@ export { toggleVariationLanes } from './toggleTrackState/toggleVariationLanes';
 
 export { setSoloMode } from './soloMode/setSoloMode';
 export { syncSoloModePreference } from './soloMode/syncSoloModePreference';
+export { readSilentReasons } from './readSilentReasons';
 
 // ── Timeline Editing ──────────────────────────────────────────────────────────
 
@@ -294,6 +297,7 @@ export { setShowHiddenTracks } from './timelineEditing/setShowHiddenTracks';
 export { getInlineAutomationLaneIds } from './getInlineAutomationLaneIds';
 export { getTracksShownInViews } from './getTracksShownInViews';
 export { getHiddenTrackIds } from './getHiddenTrackIds';
+export { getOutermostCollapsedFolderIds } from './getOutermostCollapsedFolderIds';
 export { selectTrackRevealingHidden } from './toggleTrackState/selectTrackRevealingHidden';
 
 // ── Track View / Zoom ─────────────────────────────────────────────────────────

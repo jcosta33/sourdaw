@@ -91,7 +91,7 @@ export function LibrarySamplePlayer({
         <div
             role="group"
             aria-label={`Player, ${screen.sample.name}`}
-            className="@container flex shrink-0 flex-col gap-2 px-1 pt-2"
+            className="@container flex shrink-0 flex-col gap-2 px-px pt-2"
             onFocus={onFocus}
         >
             <SamplePlayerScreen

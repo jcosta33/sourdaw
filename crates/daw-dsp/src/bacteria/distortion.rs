@@ -3,11 +3,12 @@
 //! Supports: soft clip, hard clip, foldback, wavefold, bitcrush,
 //! tube emulation, smudge (spectral transient blur into the base shaper).
 //!
-//! `Breakdown` and `Custom` are selectable in the panel but have no distinct
-//! algorithm: Breakdown's processor is a stub with no pitch shift, and
-//! Custom's waveshaper is not wired; both render as `SoftClip`.
+//! `Custom` shapes with the band's drawn curve, and renders as `SoftClip`
+//! until one has been drawn. `Breakdown` is selectable in the panel but its
+//! processor is a stub with no pitch shift, so it renders as `SoftClip`.
 
 use super::stft::SmudgeProcessor;
+use super::waveshaper::{CustomWaveshaper, HandleCoordinate};
 use crate::params::DRIVE;
 
 /// Channels the band chain runs through one `DistortionProcessor`.
@@ -22,9 +23,8 @@ const MAX_SR_DIVIDER: u32 = 64;
 
 /// Selects the shaping stage applied to Bacteria's driven signal.
 ///
-/// `Breakdown` and `Custom` take the soft-clip path here: Breakdown has no
-/// distinct algorithm, and Custom's waveshaper is not wired into the signal
-/// path.
+/// `Breakdown` has no distinct algorithm and takes the soft-clip path, as does
+/// `Custom` while no curve has been drawn.
 #[derive(Clone, Copy, PartialEq)]
 pub enum DistortionMode {
     SoftClip,
@@ -68,6 +68,8 @@ pub struct DistortionProcessor {
     sr_reduce: u32,       // sample rate divider
     tube_bias: f32,       // 0–1
     breakdown_depth: f32, // 0–4 octaves
+    curve_drawn: bool,
+    waveshaper: CustomWaveshaper,
 
     /// Per-channel sample-and-hold state for Bitcrush's rate reduction.
     ///
@@ -102,6 +104,8 @@ impl DistortionProcessor {
             sr_reduce: 1,
             tube_bias: 0.5,
             breakdown_depth: 1.0,
+            curve_drawn: false,
+            waveshaper: CustomWaveshaper::new(),
             sr_counter: [0; CHANNELS],
             sr_hold: [0.0; CHANNELS],
             smudge: [SmudgeProcessor::new(), SmudgeProcessor::new()],
@@ -168,6 +172,11 @@ impl DistortionProcessor {
             "sampleRateReduce" => self.sr_reduce = (value as u32).clamp(1, MAX_SR_DIVIDER),
             "tubeBias" => self.tube_bias = value,
             "breakdownDepth" => self.breakdown_depth = value,
+            "driveCurveDrawn" => self.curve_drawn = value > 0.5,
+            "driveCurveX1" => self.waveshaper.set_handle(HandleCoordinate::X1, value),
+            "driveCurveY1" => self.waveshaper.set_handle(HandleCoordinate::Y1, value),
+            "driveCurveX2" => self.waveshaper.set_handle(HandleCoordinate::X2, value),
+            "driveCurveY2" => self.waveshaper.set_handle(HandleCoordinate::Y2, value),
             _ => {}
         }
     }
@@ -207,11 +216,8 @@ impl DistortionProcessor {
                 let blurred = self.smudge[channel].process_sample(driven);
                 self.soft_clip(blurred)
             }
-            DistortionMode::Breakdown | DistortionMode::Custom => {
-                // Breakdown has no implementation to route to. Custom's
-                // waveshaper is not wired into the signal path.
-                self.soft_clip(driven)
-            }
+            DistortionMode::Custom if self.curve_drawn => self.waveshaper.process_sample(driven),
+            DistortionMode::Breakdown | DistortionMode::Custom => self.soft_clip(driven),
         };
 
         if self.asymmetry.abs() > 0.001 {

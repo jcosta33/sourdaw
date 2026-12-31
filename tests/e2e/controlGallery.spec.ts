@@ -53,7 +53,7 @@ test('development control gallery shows source tokens and interactive shared con
     await expect(fader).toHaveAttribute('aria-valuetext', /dB$/);
     await track.click({ position: { x: trackBox.width / 2, y: trackBox.height * 0.3 } });
     expect(Number(await fader.getAttribute('aria-valuenow'))).toBeCloseTo(1, 1);
-    await expect(fader).toHaveAttribute('aria-valuetext', /^-?0\.\d dB$/);
+    await expect(fader).toHaveAttribute('aria-valuetext', /^−?0\.\d dB$/);
     await track.click({ position: { x: trackBox.width / 2, y: trackBox.height * 0.1 } });
     expect(Number(await fader.getAttribute('aria-valuenow'))).toBeGreaterThan(1);
     await expect(fader).toHaveAttribute('aria-valuetext', /dB$/);

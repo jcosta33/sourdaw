@@ -97,6 +97,7 @@ export type PianoRollInteractionArgs = {
         isDuplicate?: boolean;
         durationOverride?: Map<string, number>;
         beatOverride?: Map<string, { beat: number; duration: number }>;
+        isHeld?: (note: Pick<MidiNote, 'pitch' | 'startBeat'>) => boolean;
     } | null>;
 };
 
@@ -450,8 +451,8 @@ export function insertFrozenNote(input: InsertFrozenNoteInput): boolean {
 
 export function resolveInteractionTargets(args: PianoRollInteractionArgs): PianoRollInteractionTargets {
     // A9: every note-creation gesture — step input, chord stamp, paint, draw,
-    // click-stamp — lands in the focused clip, because the toolbar selector
-    // promises "Focused clip for note input". Each gesture's undo closures
+    // click-stamp — lands in the focused clip, because the clip slot's list
+    // says "New notes go to" that clip. Each gesture's undo closures
     // must retract from this same target or undo would miss the clip the note
     // actually went to.
     //

@@ -14,6 +14,8 @@ type BacteriaBandKnobProps = {
     committedValue: number;
     /** Why the knob has no effect right now, or null while it has one. */
     reason: string | null;
+    /** Told what the knob shows ahead of the project, and undefined once it shows the saved value. */
+    onPreview: (value: number | undefined) => void;
 };
 
 /** One band value's knob. It belongs to the device and id it mounted with, so key it by both. */
@@ -23,6 +25,7 @@ export function BacteriaBandKnob({
     knobKey,
     committedValue,
     reason,
+    onPreview,
 }: BacteriaBandKnobProps): ReactElement {
     const { label, min, max, step, fineStep, defaultValue, reading, scale, bipolar } = BACTERIA_BAND_KNOBS[knobKey];
     const [preview, setPreview] = useState<number>();
@@ -30,7 +33,10 @@ export function BacteriaBandKnob({
         createBacteriaParameterControl(
             deviceId,
             { id: `band${bandIndex}_${knobKey}`, defaultValue, name: label },
-            setPreview
+            (next) => {
+                setPreview(next);
+                onPreview(next);
+            }
         )
     );
     useLayoutEffect(() => control.connect(), [control]);
@@ -60,7 +66,6 @@ export function BacteriaBandKnob({
                         defaultValue={defaultValue}
                         scale={scale}
                         bipolar={bipolar}
-                        tone="mint"
                         dimmed={reason !== null}
                         aria-describedby={reasonId}
                     />

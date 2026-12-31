@@ -193,12 +193,16 @@ const AutoKnob = ({
 const SliderRow = ({
     label,
     value,
+    min,
+    max,
     onChange,
     gestureAuthority,
     onCancel,
 }: {
     label: string;
     value: number;
+    min: number;
+    max: number;
     onChange: (value: number, transient?: boolean, recordingSample?: boolean) => void;
     gestureAuthority?: GestureAuthority;
     onCancel?: () => void;
@@ -225,8 +229,8 @@ const SliderRow = ({
             <span className="w-14 shrink-0 text-nano text-muted-foreground">{label}</span>
             <Slider
                 value={[value]}
-                min={0}
-                max={100}
+                min={min}
+                max={max}
                 step={1}
                 className="flex-1"
                 aria-label={label}
@@ -271,12 +275,21 @@ const SliderRow = ({
 // ── Algorithm data ────────────────────────────────────────────────────────────
 
 const SAT_ALGORITHMS = ['soft', 'hard', 'tape', 'tube', 'fold'] as const;
+const SAT_ALGORITHM_LABELS: Record<(typeof SAT_ALGORITHMS)[number], string> = {
+    soft: 'Soft',
+    hard: 'Hard',
+    tape: 'Tape',
+    tube: 'Tube',
+    fold: 'Fold',
+};
 
 const ChannelLinkControls = ({ patch, setParam, gestureAuthority, onCancel }: SectionProps): ReactElement => (
     <Stack gap={1}>
         <SliderRow
             label="Link Trans"
             value={patch.channelLinkTransient}
+            min={0}
+            max={100}
             gestureAuthority={gestureAuthority?.(CRUST_PARAM_IDS.channelLinkTransient)}
             onCancel={onCancel ? () => onCancel(CRUST_PARAM_IDS.channelLinkTransient) : undefined}
             onChange={(value, transient, recordingSample) =>
@@ -286,6 +299,8 @@ const ChannelLinkControls = ({ patch, setParam, gestureAuthority, onCancel }: Se
         <SliderRow
             label="Link Rel"
             value={patch.channelLinkRelease}
+            min={0}
+            max={100}
             gestureAuthority={gestureAuthority?.(CRUST_PARAM_IDS.channelLinkRelease)}
             onCancel={onCancel ? () => onCancel(CRUST_PARAM_IDS.channelLinkRelease) : undefined}
             onChange={(value, transient, recordingSample) =>
@@ -443,7 +458,7 @@ const SaturationControls = ({ patch, setParam, gestureAuthority, onCancel }: Sec
                         disabled={!patch.satEnabled}
                         aria-pressed={patch.satAlgorithm === a}
                     >
-                        {a}
+                        {SAT_ALGORITHM_LABELS[a]}
                     </DawPluginChip>
                 ))}
             </Row>

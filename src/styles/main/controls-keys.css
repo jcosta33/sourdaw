@@ -189,13 +189,33 @@
 }
 
 /* A key that can't be used keeps its full strength and goes quiet: one colour for its label and icons, over
- * any that the variant or a caller set. These rules are in no layer, so they outrank every utility. */
+ * any that the variant or a caller set. These rules are in no layer, so they outrank every utility.
+ * `data-unavailable` is the same key kept in the Tab order. `daw-quiet-focusable` is a flat key that must keep
+ * its focus while it can't be used, so it says so with `aria-disabled` and takes the same look. */
 button.daw-key-quiet:disabled,
-button.daw-key-quiet:disabled * {
+button.daw-key-quiet:disabled *,
+button.daw-key-quiet[data-unavailable],
+button.daw-key-quiet[data-unavailable] *,
+button.daw-key-quiet.daw-quiet-focusable[aria-disabled='true'],
+button.daw-key-quiet.daw-quiet-focusable[aria-disabled='true'] * {
     color: var(--quiet-label, var(--color-label-unavailable));
 }
 
-button.daw-key-quiet:disabled {
+button.daw-key-quiet[data-unavailable] {
+    cursor: default;
+}
+
+button.daw-key-quiet[data-unavailable][aria-busy='true'] {
+    cursor: progress;
+}
+
+/* As with a disabled key, the pointer passes through: no hover, no press. */
+button.daw-key-quiet.daw-quiet-focusable[aria-disabled='true'] {
+    pointer-events: none;
+}
+
+button.daw-key-quiet:disabled,
+button.daw-key-quiet.daw-quiet-focusable[aria-disabled='true'] {
     text-decoration-color: currentcolor;
 }
 
@@ -204,12 +224,16 @@ button.daw-key-quiet:disabled[data-variant='destructive'] {
 }
 
 /* A key with a face lies flat on its sheet, and in light keeps half an outline. */
-button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='destructive']) {
+button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='destructive']),
+button.daw-key-quiet[data-unavailable]:is([data-variant='default'], [data-variant='destructive']),
+button.daw-key-quiet.daw-quiet-focusable[aria-disabled='true'] {
     --tw-shadow: var(--shadow-seam);
     background-color: transparent;
 }
 
-:root.light button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='destructive']) {
+:root.light button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='destructive']),
+:root.light button.daw-key-quiet[data-unavailable]:is([data-variant='default'], [data-variant='destructive']),
+:root.light button.daw-key-quiet.daw-quiet-focusable[aria-disabled='true'] {
     --tw-shadow: inset 0 0 0 1px rgba(58, 46, 34, 0.17), 0 0.5px 0 rgba(255, 254, 250, 0.35);
 }
 
@@ -266,12 +290,66 @@ button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='ghost'
 
 @media (forced-colors: active) {
     button.daw-key-quiet:disabled,
-    button.daw-key-quiet:disabled * {
+    button.daw-key-quiet:disabled *,
+    button.daw-key-quiet[data-unavailable],
+    button.daw-key-quiet[data-unavailable] *,
+    button.daw-key-quiet.daw-quiet-focusable[aria-disabled='true'],
+    button.daw-key-quiet.daw-quiet-focusable[aria-disabled='true'] * {
         color: GrayText;
     }
 
-    button.daw-key-quiet:disabled {
+    /* What is chosen is a value, so its text and icons are not greyed. A menu item is no button, and is disabled
+     * by `data-disabled`. */
+    button.daw-key-quiet:disabled[data-variant='segment']:is(
+            [aria-pressed='true'],
+            [aria-checked='true'],
+            [aria-selected='true']
+        ),
+    button.daw-key-quiet:disabled[data-variant='segment']:is(
+            [aria-pressed='true'],
+            [aria-checked='true'],
+            [aria-selected='true']
+        )
+        *,
+    button.daw-key-quiet:disabled[data-variant='row']:is(
+            [aria-pressed='true'],
+            [aria-checked='true'],
+            [aria-selected='true'],
+            [aria-current]:not([aria-current='false'])
+        ),
+    button.daw-key-quiet:disabled[data-variant='row']:is(
+            [aria-pressed='true'],
+            [aria-checked='true'],
+            [aria-selected='true'],
+            [aria-current]:not([aria-current='false'])
+        )
+        *,
+    button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='ghost']):is(
+            [role='radio'][aria-checked='true'],
+            [aria-selected='true']
+        ),
+    button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='ghost']):is(
+            [role='radio'][aria-checked='true'],
+            [aria-selected='true']
+        )
+        *,
+    button.daw-key-quiet:disabled.daw-quiet-chosen,
+    button.daw-key-quiet:disabled.daw-quiet-chosen *,
+    .daw-quiet-chosen[data-disabled],
+    .daw-quiet-chosen[data-disabled] * {
+        color: CanvasText;
+    }
+
+    button.daw-key-quiet:disabled,
+    button.daw-key-quiet[data-unavailable],
+    button.daw-key-quiet.daw-quiet-focusable[aria-disabled='true'] {
         border-color: GrayText;
+    }
+
+    /* A held Space still makes it `:active`, and the pressed look would thicken its foot. */
+    button.daw-key-quiet[data-unavailable],
+    button.daw-key-quiet.daw-quiet-focusable[aria-disabled='true'] {
+        border-bottom-width: 1px;
     }
 
     button.daw-key-quiet:disabled.daw-forced-on::after,

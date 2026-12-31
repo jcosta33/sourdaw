@@ -174,7 +174,6 @@ test.describe('Mixer default window capacity', () => {
         test.setTimeout(120_000);
         await page.setViewportSize({ width: 1440, height: 900 });
         await setupWorkspace(page);
-        await page.locator('#launch-demo-project').click();
         await page.getByRole('button', { name: /Concrete Pulse/i }).click();
         await wait_for_workspace_ready(page);
 

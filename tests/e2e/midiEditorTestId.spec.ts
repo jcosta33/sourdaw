@@ -1,5 +1,12 @@
 import { test, expect } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
+import {
+    expectPianoRollOption,
+    expectPianoRollScaleKey,
+    pianoRollTool,
+    togglePianoRollOption,
+    togglePianoRollScaleKey,
+} from './helpers/pianoRollToolbar';
 
 async function createMidiTrackAndClip(page: import('@playwright/test').Page): Promise<void> {
     const emptyStateMidiButton = page.locator('button').filter({ hasText: 'MIDI' }).filter({ hasText: 'Keys' });
@@ -38,76 +45,63 @@ test.describe('MIDI Editor toolbar — test-id targeted', () => {
     test('paint mode toggles aria-pressed on → off', async ({ page }) => {
         const paint = page.getByTestId('toolbar-paint');
         await expect(paint).toBeVisible();
-        await expect(paint).toHaveAttribute('aria-pressed', 'false');
+        await expect(paint).toHaveAttribute('aria-checked', 'false');
 
         await paint.click();
-        await expect(paint).toHaveAttribute('aria-pressed', 'true');
+        await expect(paint).toHaveAttribute('aria-checked', 'true');
 
-        await paint.click();
-        await expect(paint).toHaveAttribute('aria-pressed', 'false');
+        await pianoRollTool(page, 'Select').click();
+        await expect(paint).toHaveAttribute('aria-checked', 'false');
     });
 
-    test('ghost notes toggle round-trips aria-pressed', async ({ page }) => {
-        const ghost = page.getByTestId('toolbar-ghost');
-        await expect(ghost).toBeVisible();
-
-        const before = await ghost.getAttribute('aria-pressed');
-        await ghost.click();
-        await expect(ghost).not.toHaveAttribute('aria-pressed', before ?? '');
+    test('ghost notes toggle round-trips aria-checked', async ({ page }) => {
+        await expectPianoRollOption(page, /^Ghost notes/, true);
+        await togglePianoRollOption(page, /^Ghost notes/);
+        await expectPianoRollOption(page, /^Ghost notes/, false);
     });
 
     test('fold-to-scale toggle round-trips aria-pressed', async ({ page }) => {
-        const fold = page.getByTestId('toolbar-fold-to-scale');
-        await expect(fold).toBeVisible();
-        await expect(fold).toHaveAttribute('aria-pressed', 'false');
-
-        await fold.click();
-        await expect(fold).toHaveAttribute('aria-pressed', 'true');
-
-        await fold.click();
-        await expect(fold).toHaveAttribute('aria-pressed', 'false');
+        await expectPianoRollScaleKey(page, 'Fold', false);
+        await togglePianoRollScaleKey(page, 'Fold');
+        await expectPianoRollScaleKey(page, 'Fold', true);
+        await togglePianoRollScaleKey(page, 'Fold');
+        await expectPianoRollScaleKey(page, 'Fold', false);
     });
 
-    test('step input toggle round-trips aria-pressed', async ({ page }) => {
+    test('step input tool round-trips aria-checked', async ({ page }) => {
         const step = page.getByTestId('toolbar-step-input');
         await expect(step).toBeVisible();
-        await expect(step).toHaveAttribute('aria-pressed', 'false');
+        await expect(step).toHaveAttribute('aria-checked', 'false');
 
         await step.click();
-        await expect(step).toHaveAttribute('aria-pressed', 'true');
+        await expect(step).toHaveAttribute('aria-checked', 'true');
 
-        await step.click();
-        await expect(step).toHaveAttribute('aria-pressed', 'false');
+        await pianoRollTool(page, 'Select').click();
+        await expect(step).toHaveAttribute('aria-checked', 'false');
     });
 
     test('constrain-to-scale toggle round-trips aria-pressed', async ({ page }) => {
-        const constrain = page.getByTestId('toolbar-constrain');
-        await expect(constrain).toBeVisible();
-        await expect(constrain).toHaveAttribute('aria-pressed', 'false');
-
-        await constrain.click();
-        await expect(constrain).toHaveAttribute('aria-pressed', 'true');
+        await expectPianoRollScaleKey(page, 'Constrain', false);
+        await togglePianoRollScaleKey(page, 'Constrain');
+        await expectPianoRollScaleKey(page, 'Constrain', true);
     });
 
-    test('chord stamp toggle round-trips aria-pressed', async ({ page }) => {
+    test('chord stamp tool round-trips aria-checked', async ({ page }) => {
         const chord = page.getByTestId('toolbar-chord');
         await expect(chord).toBeVisible();
-        await expect(chord).toHaveAttribute('aria-pressed', 'false');
+        await expect(chord).toHaveAttribute('aria-checked', 'false');
 
         await chord.click();
-        await expect(chord).toHaveAttribute('aria-pressed', 'true');
+        await expect(chord).toHaveAttribute('aria-checked', 'true');
 
-        await chord.click();
-        await expect(chord).toHaveAttribute('aria-pressed', 'false');
+        await pianoRollTool(page, 'Select').click();
+        await expect(chord).toHaveAttribute('aria-checked', 'false');
     });
 
-    test('expression view toggle round-trips aria-pressed', async ({ page }) => {
-        const expression = page.getByTestId('toolbar-expression');
-        await expect(expression).toBeVisible();
-
-        const before = await expression.getAttribute('aria-pressed');
-        await expression.click();
-        await expect(expression).not.toHaveAttribute('aria-pressed', before ?? '');
+    test('second lane toggle round-trips aria-checked', async ({ page }) => {
+        await expectPianoRollOption(page, /^Second lane/, false);
+        await togglePianoRollOption(page, /^Second lane/);
+        await expectPianoRollOption(page, /^Second lane/, true);
     });
 
     test('drawing notes in piano roll enables undo', async ({ page }) => {

@@ -79,12 +79,12 @@ describe.each(THEMES)('%s piano roll note palette', (theme) => {
         vi.mocked(resolveToken).mockReset();
     });
 
-    function useTheme(): void {
+    function mockThemeTokens(): void {
         vi.mocked(resolveToken).mockImplementation((property) => readThemeToken(theme, property));
     }
 
     it('fills a louder note further from the ground at every velocity step', () => {
-        useTheme();
+        mockThemeTokens();
         const direction = theme === 'dark' ? 1 : -1;
 
         for (const color of STOCK_CLIP_COLORS) {
@@ -96,7 +96,7 @@ describe.each(THEMES)('%s piano roll note palette', (theme) => {
     });
 
     it('outlines every stock, assigned and extreme clip colour at 3:1 on both row colours', () => {
-        useTheme();
+        mockThemeTokens();
         const rows = [
             readThemeToken(theme, '--color-piano-roll-row'),
             readThemeToken(theme, '--color-piano-roll-row-shaded'),
@@ -111,7 +111,7 @@ describe.each(THEMES)('%s piano roll note palette', (theme) => {
     });
 
     it('leaves an edge that already reads as the clip colour mixes it', () => {
-        useTheme();
+        mockThemeTokens();
         const noteInk = parsed(readThemeToken(theme, '--color-piano-roll-note-ink'));
         const ground = parsed(readThemeToken(theme, '--color-piano-roll-note-ground'));
         const share = parseShare(readThemeToken(theme, '--piano-roll-note-edge-share'), 0);
@@ -122,8 +122,26 @@ describe.each(THEMES)('%s piano roll note palette', (theme) => {
         }
     });
 
+    it('tops every stock clip colour bar at 3:1 on the lane', () => {
+        mockThemeTokens();
+        const lane = readThemeToken(theme, '--color-piano-roll-lane');
+
+        for (const color of STOCK_CLIP_COLORS) {
+            const cap = toHex(getNotePalette(color).barCap);
+            expect(contrastRatio(cap, lane), color).toBeGreaterThanOrEqual(3);
+        }
+    });
+
+    it('writes lane numbers and the empty-lane sentence at 4.5:1 on the lane', () => {
+        const lane = readThemeToken(theme, '--color-piano-roll-lane');
+
+        for (const ink of ['--color-piano-roll-beat-number', '--color-piano-roll-bar-number']) {
+            expect(contrastRatio(readThemeToken(theme, ink), lane), ink).toBeGreaterThanOrEqual(4.5);
+        }
+    });
+
     it('mixes the edge again when a row colour changes', () => {
-        useTheme();
+        mockThemeTokens();
         const before = getNotePalette(DEFAULT_CLIP_COLOR).edge;
         vi.mocked(resolveToken).mockImplementation((property) => {
             if (property === '--color-piano-roll-row') {
@@ -136,7 +154,7 @@ describe.each(THEMES)('%s piano roll note palette', (theme) => {
     });
 
     it('writes a note name at 4.5:1 or better on every fill', () => {
-        useTheme();
+        mockThemeTokens();
 
         for (const color of STOCK_CLIP_COLORS) {
             const palette = getNotePalette(color);
@@ -149,7 +167,7 @@ describe.each(THEMES)('%s piano roll note palette', (theme) => {
     });
 
     it('draws an unreadable clip colour in the default clip colour', () => {
-        useTheme();
+        mockThemeTokens();
 
         expect(getNotePalette('not a colour').fills).toEqual(getNotePalette(DEFAULT_CLIP_COLOR).fills);
     });

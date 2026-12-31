@@ -66,6 +66,45 @@
     }
 }
 
+/*
+ * The fader's cap lying down, for travel from side to side. A caller's state sets `--fader-line`, and `--fader-veil`
+ * to fade the shading beneath the line.
+ */
+@utility daw-fader-cap-lying {
+    background:
+        linear-gradient(
+            90deg,
+            transparent 13.5px,
+            var(--fader-line, var(--color-fader-cap-line)) 0 14.5px,
+            transparent 0
+        ),
+        linear-gradient(var(--fader-veil, transparent), var(--fader-veil, transparent)),
+        linear-gradient(
+            180deg,
+            var(--color-fader-cap-lying-edge-light),
+            transparent 1.5px calc(100% - 2px),
+            var(--color-fader-cap-lying-edge-shade)
+        ),
+        linear-gradient(
+            90deg,
+            var(--color-fader-cap-lying-start) 0,
+            var(--color-fader-cap-lying-bevel) 1.75px,
+            var(--color-fader-cap-lying-shoulder) 2.75px,
+            var(--color-fader-cap-lying-mid) 14px,
+            var(--color-fader-cap-lying-shoulder) 25.25px,
+            var(--color-fader-cap-lying-chamfer) 26.25px,
+            var(--color-fader-cap-lying-foot) 28px
+        );
+    --tw-shadow: var(--shadow-fader-cap);
+    box-shadow:
+        var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
+        var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+    /* Forced colours drop the shadow and the gradients: an outline, with the line the slider draws, is the cap. */
+    @media (forced-colors: active) {
+        border: 1px solid CanvasText;
+    }
+}
+
 @utility daw-fader-slot {
     background-color: var(--color-fader-slot);
     --tw-shadow: var(--shadow-fader-slot);

@@ -154,7 +154,7 @@ test('Dutch Oven keyboard decay EQ edits survive a project reopen', async ({ pag
     await page.keyboard.press('Space');
     await expect(plate).toHaveAttribute('aria-pressed', 'true');
 
-    const sections = panel.getByRole('navigation', { name: 'Dutch Oven sections' });
+    const sections = panel.getByRole('navigation', { name: 'Dutch Oven settings' });
     const decay = sections.getByRole('button', { name: 'Decay EQ' });
     await sections.getByRole('button', { name: 'Tone' }).focus();
     await page.keyboard.press('Tab');
@@ -213,7 +213,7 @@ test('Dutch Oven keyboard decay EQ edits survive a project reopen', async ({ pag
             .getByRole('button', { name: 'FDN 8' });
         await expect(restoredFdn).toHaveAttribute('aria-pressed', 'true');
         const restoredDecay = restoredPanel
-            .getByRole('navigation', { name: 'Dutch Oven sections' })
+            .getByRole('navigation', { name: 'Dutch Oven settings' })
             .getByRole('button', { name: 'Decay EQ' });
         await restoredDecay.focus();
         await reopened.keyboard.press('Space');

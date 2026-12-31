@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest';
 
 import { type Device, type Track } from '#/modules/Arrangement/stores';
 
-import { createFindDeviceRef, encodeCrustValue, STYLE_TO_ALGORITHM } from '../helpers';
+import { algorithmOfStyle } from '../../../models/CrustStyle';
+import { createFindDeviceRef, encodeCrustValue } from '../helpers';
 
 function createDevice(id: string): Device {
     return {
@@ -105,14 +106,14 @@ describe('encodeCrustValue', () => {
     });
 });
 
-describe('STYLE_TO_ALGORITHM', () => {
+describe('algorithmOfStyle', () => {
     // Same three pairs as the DSP's `Algorithm::from_style_index`.
     it.each([
         ['transparent', 'transparent'],
         ['punchy', 'punchy'],
         ['loud', 'wall'],
     ] as const)('should map style %s to algorithm %s', (style, algorithm) => {
-        expect(STYLE_TO_ALGORITHM[style]).toBe(algorithm);
+        expect(algorithmOfStyle(style)).toBe(algorithm);
     });
 });
 

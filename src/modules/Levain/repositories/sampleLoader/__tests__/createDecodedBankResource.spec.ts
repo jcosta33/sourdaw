@@ -179,6 +179,29 @@ describe('createDecodedBankResource', () => {
         });
     });
 
+    it('announces the recordings it keeps before any sample is decoded, on a cache hit too', async () => {
+        const announced = vi.fn();
+        const sample = Promise.withResolvers<DecodedSample>();
+        const resource = createDecodedBankResource({
+            maxDecodedBytes: 1024,
+            maxConcurrentSampleLoads: 1,
+            loadManifest: vi.fn().mockResolvedValue(createManifest({ files: ['a.wav'] })),
+            loadSample: () => sample.promise,
+        });
+
+        const first = loadBank(resource, { ...DEFAULT_INPUT, onBankSummary: announced });
+        await vi.waitFor(() => expect(announced).toHaveBeenCalledTimes(1));
+        expect(announced.mock.calls[0]![0]).toMatchObject({
+            instrumentId: 'violin-1',
+            recordings: [{ articulationId: 0, loKey: 0, hiKey: 127, take: 0 }],
+        });
+
+        sample.resolve(createSample(1));
+        await first;
+        await loadBank(resource, { ...DEFAULT_INPUT, onBankSummary: announced });
+        expect(announced).toHaveBeenCalledTimes(2);
+    });
+
     it("slices the loaded mic position names to the load's maxMics cap", async () => {
         const resource = createDecodedBankResource({
             maxDecodedBytes: 1024,
