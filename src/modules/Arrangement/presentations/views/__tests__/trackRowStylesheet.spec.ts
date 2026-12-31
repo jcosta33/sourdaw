@@ -342,6 +342,20 @@ describe('track row rules in main.css', () => {
         ).toEqual([]);
     });
 
+    it('lowers a narrow row’s name floor beside the disabled mark, and keeps the floor’s override', () => {
+        const besideMark = stylesheetRules()
+            .filter((rule) => rule.selector.includes('.track-row-name:has(> [data-disabled-mark])'))
+            .map((rule) => [rule.selector, rule.conditional, rule.declarations]);
+
+        expect(besideMark).toEqual([
+            [
+                '.track-row-channel .track-row-name:has(> [data-disabled-mark]) > :is([data-track-name], input)',
+                ['@container track-header (max-width: 196px)'],
+                [{ property: 'min-width', value: 'var(--track-name-min, min(20px, calc(100% - 1rem)))' }],
+            ],
+        ]);
+    });
+
     it('styles no channel row from inside its own size query, which an element cannot ask', () => {
         // With every bracketed part gone, what follows the last combinator of each selector is what it styles.
         const subjects = (selector: string): string[] => {

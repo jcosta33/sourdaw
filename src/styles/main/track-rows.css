@@ -395,6 +395,11 @@
         min-width: var(--track-name-min, min(20px, 100%));
     }
 
+    /* Beside the disabled mark the name's floor leaves it room, the mark's width and the gap before it. */
+    .track-row-channel .track-row-name:has(> [data-disabled-mark]) > :is([data-track-name], input) {
+        min-width: var(--track-name-min, min(20px, calc(100% - 1rem)));
+    }
+
     .track-row-channel .track-row-name > :not([data-track-name], input, button, [data-disabled-mark], :focus-visible) {
         flex-shrink: 1;
         min-width: 0;
