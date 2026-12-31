@@ -1,5 +1,6 @@
 import { logger } from '#/infra/logger/appLogger';
 import { getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
+import { undoHistoryStore } from '#/modules/Command/stores';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -12,16 +13,23 @@ import { undoLastLayer } from './undoLastLayer';
 import { updateLoopSlot } from './updateLoopSlot';
 
 export async function changeLoopHistory(slotId: string, direction: 'undo' | 'redo'): Promise<void> {
-    const state = loopStationStore.value;
-    const slot = state?.slots.find((candidate) => candidate.id === slotId);
-    if (!state || !slot) {
+    const slot = loopStationStore.value?.slots.find((candidate) => candidate.id === slotId);
+    if (!slot) {
         return;
     }
     const owner = loopSlotAudio.get(slotId);
+    if (owner?.kind === 'loop' && owner.overdub) {
+        return;
+    }
+    // These keys add a history step, which drops Redo and any recording only Redo still holds.
+    if (redoHoldsLoopTake()) {
+        notifyUser(
+            'Redo still holds a recording. Use the app’s Redo to bring it back, or the app’s Undo to go further back.',
+            'warning'
+        );
+        return;
+    }
     if (owner?.kind === 'loop') {
-        if (owner.overdub) {
-            return;
-        }
         const history = owner.history;
         if (history && canRestoreHistory(slot, owner, history, direction)) {
             await replaceHistory({ slot, owner, history, direction });
@@ -31,6 +39,16 @@ export async function changeLoopHistory(slotId: string, direction: 'undo' | 'red
     if (direction === 'undo') {
         await undoLastLayer(slotId);
     }
+}
+
+function redoHoldsLoopTake(): boolean {
+    return (undoHistoryStore.value?.future ?? []).some((entry) => {
+        if (entry.kind !== 'action') {
+            return false;
+        }
+        const replay = entry.redoAction ?? entry.action;
+        return replay.type === 'editLoopStationSlot' && replay.payload.kind === 'restore';
+    });
 }
 
 function canRestoreHistory(

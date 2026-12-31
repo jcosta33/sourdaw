@@ -1,7 +1,5 @@
 import { type ChangeEvent, type ReactElement } from 'react';
 
-import { Cpu } from 'lucide-react';
-
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 
 import {
@@ -36,7 +34,7 @@ export const PerformanceSection = ({ prefs, update }: SectionProps): ReactElemen
     };
 
     return (
-        <PreferencesPage icon={<Cpu className="size-4" />} title={AUDIO_PROCESSING_PROFILE_GUIDANCE.section}>
+        <PreferencesPage title={AUDIO_PROCESSING_PROFILE_GUIDANCE.section}>
             <FieldGroup label={AUDIO_PROCESSING_PROFILE_GUIDANCE.field}>
                 <DawCompactSelect
                     value={selectedProfile}
