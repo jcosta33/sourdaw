@@ -190,7 +190,7 @@
     --color-timeline-folder-lane: #e3ddd4;
     --color-clip-body-top-ground: #f5f1eb;
     --color-clip-body-bottom-ground: #e9e4dc;
-    --color-clip-note-ground: #292521;
+    --color-clip-note-ground: var(--color-text-primary);
     --timeline-clip-source: lifted;
     --track-color-max-chroma: 0.14;
     --color-clip-edge: #3d322a;
@@ -201,7 +201,7 @@
     --timeline-overview-clip-alpha: 1;
     --timeline-overview-clip-ink-share: 23%;
     --color-timeline-band-line: rgba(255, 254, 250, 0.5);
-    --color-timeline-edge-grip: color-mix(in oklab, var(--color-text-primary) 57%, transparent);
+    --color-timeline-edge-grip: color-mix(in oklab, var(--color-text-primary) 61%, transparent);
     --color-timeline-fade-grip: color-mix(in oklab, var(--color-text-primary) 80%, transparent);
     --color-timeline-loop: #8f4a0e;
     --color-timeline-loop-off: #9a9187;

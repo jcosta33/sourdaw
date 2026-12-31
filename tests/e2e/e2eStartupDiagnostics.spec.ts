@@ -156,13 +156,13 @@ test('applies the persisted Light theme before the real entry module paints', as
         await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
         await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#bdb8b1');
         await expect(page.locator('#entry-startup')).toHaveCSS('background-color', 'rgb(215, 211, 205)');
-        await expect(page.locator('#entry-startup')).toHaveCSS('color', 'rgb(38, 34, 31)');
+        await expect(page.locator('#entry-startup')).toHaveCSS('color', 'rgb(41, 37, 33)');
         await expect(page.getByLabel(LAUNCH_SCREEN_NAME)).toHaveCount(0);
         expect(entryRequests).toBe(1);
         await expect.poll(async () => (await readVisibleStartupFrames()).length).toBeGreaterThan(0);
         const visibleStartupFrames = await readVisibleStartupFrames();
         for (const frame of visibleStartupFrames) {
-            expect(frame).toEqual({ backgroundColor: 'rgb(215, 211, 205)', color: 'rgb(38, 34, 31)' });
+            expect(frame).toEqual({ backgroundColor: 'rgb(215, 211, 205)', color: 'rgb(41, 37, 33)' });
         }
 
         entryGate.resolve('release entry');

@@ -108,7 +108,7 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     {
         name: '--color-timeline-edge-grip',
         darkValue: '#736f69',
-        lightValue: 'color-mix(in oklab, var(--color-text-primary) 57%, transparent)',
+        lightValue: 'color-mix(in oklab, var(--color-text-primary) 61%, transparent)',
     },
     {
         name: '--color-timeline-fade-grip',
@@ -172,7 +172,7 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     { name: '--master-bar-quiet-alpha', darkValue: '0.5', lightValue: '0.55' },
     { name: '--color-clip-body-top-ground', darkValue: '#171412', lightValue: '#f5f1eb' },
     { name: '--color-clip-body-bottom-ground', darkValue: '#110f0e', lightValue: '#e9e4dc' },
-    { name: '--color-clip-note-ground', darkValue: '#f3e2c8', lightValue: '#292521' },
+    { name: '--color-clip-note-ground', darkValue: '#f3e2c8', lightValue: 'var(--color-text-primary)' },
     { name: '--timeline-clip-source', darkValue: 'raw', lightValue: 'lifted' },
     { name: '--track-color-max-chroma', darkValue: '1', lightValue: '0.14' },
     { name: '--color-clip-edge', darkValue: '#171412', lightValue: '#3d322a' },
