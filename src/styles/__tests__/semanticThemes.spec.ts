@@ -1351,6 +1351,23 @@ describe('semantic light theme', () => {
         }
     });
 
+    it('keeps the Grinder tone curve visible on its black box in Light', () => {
+        const chart = /<svg[^>]*?\bbg-black\/(\d+)\b[^>]*?aria-label="Tone stack response"[\s\S]*?<\/svg>/u.exec(
+            grinderPanelSource
+        );
+        const strength = Number(chart?.[1]) / 100;
+        const strokeToken = /fill="none"\s+stroke="var\((--[a-z-]+)\)"/u.exec(chart?.[0] ?? '')?.[1];
+        if (strokeToken === undefined) {
+            throw new Error('Missing Grinder tone curve stroke');
+        }
+
+        const curve = readLightColor(strokeToken);
+        for (const [stop, windowBackground] of Object.entries(grinderWindowStops())) {
+            const background = composite('#000000', windowBackground, strength);
+            expect(contrast(curve, background), `tone curve over ${stop}`).toBeGreaterThanOrEqual(3);
+        }
+    });
+
     it('keeps every Grinder chip and toggle tone readable on the lit key in Light', () => {
         const grinderSource = grinderPanelSource;
         const toggleSource = readFileSync(resolve(process.cwd(), 'src/components/daw/DawPluginToggle.tsx'), 'utf8');

@@ -64,6 +64,7 @@
     --color-accent-lavender: #a89bc4;
     --color-accent-peach: #c9a07a;
     --color-accent-amber: #c4aa5f;
+    --color-amber-on-shade: var(--color-accent-amber);
     --color-accent-red: #c49090;
     --color-accent-orange: #f1a54b;
     --color-accent-pink: #c18fa3;
