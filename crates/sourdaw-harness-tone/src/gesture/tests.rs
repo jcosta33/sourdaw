@@ -280,10 +280,8 @@ impl Plugin {
         // SAFETY: the host begins the processing lifecycle before process.
         assert!(unsafe { crate::plugin::start_processing(self.raw) });
         // SAFETY: the stereo buffers cover every frame, and the output event list is live.
-        assert_eq!(
-            unsafe { crate::plugin::process(self.raw, &process) },
-            CLAP_PROCESS_CONTINUE
-        );
+        let status = unsafe { crate::plugin::process(self.raw, &process) };
+        assert_eq!(status, CLAP_PROCESS_CONTINUE);
         // SAFETY: process completed, so processing can stop.
         unsafe { crate::plugin::stop_processing(self.raw) };
         // SAFETY: processing has stopped before deactivation.
