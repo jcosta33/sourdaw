@@ -239,11 +239,10 @@
     /* A device's screen: its near-black bed is told from the sheet by a dark line all round the recess. */
     --shadow-screen: inset 0 0 0 1px var(--color-shadow-edge), var(--shadow-recess);
 
-    /* A window lifted off the sheet (the tour's card, the alpha notice) and the dim over the app behind it. */
+    /* A window lifted off the sheet (the tour's card, the alpha notice). */
     --color-lift-top: #1d1b1a;
     --color-lift-bottom: #171615;
     --shadow-lifted: 0 0 0 1px #000000, 0 12px 32px rgb(0 0 0 / 0.8), inset 0 0 0 1px rgb(255 238 214 / 0.055);
-    --color-dim: rgb(0 0 0 / 0.6);
 
     /* For picking one of several (tools, tabs, segments): the label of the chosen one and of the others. */
     --color-choice: #f0ece7;

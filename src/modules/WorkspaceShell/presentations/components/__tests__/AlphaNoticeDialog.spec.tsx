@@ -59,6 +59,8 @@ describe('AlphaNoticeDialog', () => {
         expect(screen.getByRole('button', { name: /Let me cook/ })).toHaveAttribute('data-size', 'xl');
         expect(screen.getByText(/Alpha Version/)).toHaveClass('text-text-tertiary');
         expect(screen.getByText(/This app is in early alpha/)).toHaveClass('text-text-secondary');
+        // The same dim as every other dialog, so it follows the theme.
+        expect(document.querySelector('[data-slot="dialog-overlay"]')).toHaveClass('bg-bg-scrim');
     });
 
     it('names the dialog for screen readers only and describes it with the body text', () => {

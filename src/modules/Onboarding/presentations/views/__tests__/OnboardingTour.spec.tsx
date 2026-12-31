@@ -120,6 +120,7 @@ describe('OnboardingTour', () => {
             const spotlight = screen.getByTestId('onboarding-spotlight-ring');
             expect(spotlight).toHaveAttribute('x', '90.5');
             expect(spotlight).toHaveAttribute('width', '35');
+            expect(screen.getByTestId('onboarding-dim')).toHaveClass('fill-bg-scrim');
         } finally {
             hiddenAnchor.remove();
             visibleAnchor.remove();
@@ -370,6 +371,7 @@ describe('OnboardingTour', () => {
 
             expect(getTourCard()).toHaveStyle({ top: '294px', left: '352px' });
             expect(screen.queryByTestId('onboarding-spotlight-ring')).toBeNull();
+            expect(screen.getByTestId('onboarding-dim')).toHaveClass('bg-bg-scrim');
         });
 
         it('centres the card without a spotlight when the anchor is hidden', () => {

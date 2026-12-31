@@ -266,7 +266,6 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
         darkValue: '0 0 0 1px #000000, 0 12px 32px rgb(0 0 0 / 0.8), inset 0 0 0 1px rgb(255 238 214 / 0.055)',
         lightValue: '0 0 0 1px rgb(70 55 40 / 0.24), 0 12px 32px rgb(70 55 40 / 0.28)',
     },
-    { name: '--color-dim', darkValue: 'rgb(0 0 0 / 0.6)', lightValue: null },
     { name: '--color-choice', darkValue: '#f0ece7', lightValue: '#14110f' },
     { name: '--color-choice-idle', darkValue: '#88837d', lightValue: '#5f5750' },
     { name: '--color-label-unavailable', darkValue: '#88837d', lightValue: '#776d64' },

@@ -284,7 +284,7 @@ const placeTourCard = (spotlight: Rect | null, card: Size, viewport: Size): { to
 /** Dims the window, leaving the spotlight clear and ringed. */
 const TourDim = ({ spotlight, viewport }: { spotlight: Rect | null; viewport: Size }): ReactElement => {
     if (spotlight === null) {
-        return <div className="absolute inset-0 bg-dim" aria-hidden="true" />;
+        return <div data-testid="onboarding-dim" className="absolute inset-0 bg-bg-scrim" aria-hidden="true" />;
     }
     return (
         <svg
@@ -308,11 +308,12 @@ const TourDim = ({ spotlight, viewport }: { spotlight: Rect | null; viewport: Si
                 </mask>
             </defs>
             <rect
+                data-testid="onboarding-dim"
                 x="0"
                 y="0"
                 width={viewport.width}
                 height={viewport.height}
-                className="fill-dim"
+                className="fill-bg-scrim"
                 mask="url(#onboarding-spotlight-mask)"
             />
             {/* Half a pixel in, so the 1px line lands on whole pixels. */}
