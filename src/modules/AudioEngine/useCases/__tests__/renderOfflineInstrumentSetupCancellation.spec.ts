@@ -193,6 +193,24 @@ describe('renderOffline — cancelling during offline instrument setup (#4440)',
         setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     });
 
+    it.each([true, false])('reports a failed Levain setup without warning for a healthy one, failed=%s', async (failed) => {
+        const onWarning = vi.fn();
+        setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
+            captureOfflineInstrument: () => () =>
+                failed ? Promise.reject(new Error('sample unavailable')) : Promise.resolve(),
+        });
+
+        await renderOffline({ durationBeats: 4, sampleRate: SAMPLE_RATE, onWarning });
+
+        if (failed) {
+            expect(onWarning).toHaveBeenCalledTimes(1);
+            expect(onWarning).toHaveBeenCalledWith(expect.stringMatching(/Levain track.*levain.*sample unavailable/));
+        } else {
+            expect(onWarning).not.toHaveBeenCalled();
+        }
+    });
+
     it('aborts a pending instrument setup at cancellation, releases the lock, and never reports success', async () => {
         let setupSignal: AbortSignal | undefined;
         const settleSetups: Array<(value: void) => void> = [];
