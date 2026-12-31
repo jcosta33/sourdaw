@@ -25,7 +25,6 @@ import {
     setArrangementEventBus,
     setTrackStoreState,
 } from '#/modules/Arrangement/useCases';
-import { audioBufferCache } from '#/modules/AudioEngine/stores';
 import { registerCrdtStorageRuntime } from '#/modules/CrdtDocument/useCases';
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import {
@@ -34,13 +33,12 @@ import {
     setProjectIdentityTransitionDependencies,
 } from '#/modules/Project/useCases';
 
-import {
-    clearRuntimeCachedAudioBuffers,
-    getCachedAudioBuffer,
-    prepareCachedAudioBuffersFromIdb,
-    readAudioEngine,
-    renderOffline,
-} from '../../useCases';
+import { audioBufferCache } from '../../stores/audioBufferCache';
+import { clearRuntimeCachedAudioBuffers } from '../../useCases/clearRuntimeCachedAudioBuffers';
+import { readAudioEngine } from '../../useCases/engineAccess/readAudioEngine';
+import { getCachedAudioBuffer } from '../../useCases/getCachedAudioBuffer';
+import { prepareCachedAudioBuffersFromIdb } from '../../useCases/prepareCachedAudioBuffersFromIdb';
+import { renderOffline } from '../../useCases/renderOffline';
 
 const RATE = 48_000;
 const FRAMES = 24_000;

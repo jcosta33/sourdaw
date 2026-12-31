@@ -312,6 +312,14 @@ function ButtonGallery(): ReactElement {
                     bar on
                 </Button>
             </div>
+            {/* The same icon sizes as above, on, to compare each with its key at rest. */}
+            <div role="group" aria-label="Icon keys on" className="flex items-center gap-2">
+                {ICON_SIZES.map((size) => (
+                    <Button key={size} size={size} aria-pressed aria-label={`size ${size} on`}>
+                        <Plus />
+                    </Button>
+                ))}
+            </div>
             <p className="text-[11px] text-text-secondary">
                 A downloaded model stays in storage until you{' '}
                 <Button variant="link" size="inline">

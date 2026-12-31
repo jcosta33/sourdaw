@@ -25,9 +25,9 @@ import { DragResizeHandle } from '#/components/ui/DragResizeHandle';
 import { clamp } from '#/utils/Math/clamp';
 import { cn } from '#/utils/Styles/cn';
 import { beginDragGesture, isDragGestureActive, isPlainEscapePress } from '#/utils/UI/activeDragGesture';
+import { getDevicePanelFocusFallback } from '#/utils/UI/getDevicePanelFocusFallback';
 
 import { type ShowDevicePanelGenericPayload } from '../../events/WorkspaceEvents';
-import { getDevicePanelFocusFallback } from '../../useCases/panels/devicePanels/getDevicePanelFocusFallback';
 import { useOpeningPointerAdmission } from '../hooks/useOpeningPointerAdmission';
 
 import { DeviceTitleRow, type TitleMovement } from './DeviceTitleRow';
