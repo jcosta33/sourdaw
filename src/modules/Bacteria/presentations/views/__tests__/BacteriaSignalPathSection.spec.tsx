@@ -1,6 +1,6 @@
 import { type ReactElement } from 'react';
 
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { type Track, trackStore } from '#/modules/Arrangement/stores';
@@ -85,6 +85,7 @@ describe('Bacteria signal path readings', () => {
 
         act(() => bacteriaStore.set({ [DEVICE_ID]: { ...state, patch } }));
 
-        expect(screen.getByRole('button', { name: 'Band 3' })).toHaveFocus();
+        const path = within(screen.getByRole('grid', { name: 'Signal path' }));
+        expect(path.getByRole('button', { name: 'Band 3' })).toHaveFocus();
     });
 });

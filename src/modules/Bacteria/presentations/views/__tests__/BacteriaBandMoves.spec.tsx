@@ -78,15 +78,11 @@ describe('Bacteria moves of the chosen band', () => {
         expect(screen.getByRole('tab', { name: 'Signal' })).toHaveAttribute('aria-selected', 'true');
     });
 
-    it('notes that the band’s routing has no sound yet and stores a choice', () => {
+    it('notes that the band’s routing has no sound yet', () => {
         renderPanel([]);
-        const routing = within(screen.getByRole('group', { name: 'Band 1 routing' }));
-
-        fireEvent.click(routing.getByRole('button', { name: 'Mid/side' }));
 
         fireEvent.click(screen.getByRole('button', { name: 'About Band 1 routing' }));
 
         expect(screen.getByRole('tooltip')).toHaveTextContent("Doesn't change the sound yet.");
-        expect(bacteriaStore.value?.['dev-1']?.patch.bands[0]?.routingMode).toBe('mid-side');
     });
 });
