@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
+import { type KeyboardEvent, useLayoutEffect, useRef } from 'react';
 
 /**
  * Puts a keyboard user back on the title once a key closes its rename field. A rename opened with the
@@ -24,6 +24,12 @@ export function useTitleRenameFocus(editing: boolean) {
         },
         noteKeyClose: (): void => {
             returnToTitleRef.current = openedByKeyboardRef.current;
+        },
+        /** A held Enter would otherwise click the title it was just returned to on every repeat. */
+        ignoreRepeatedEnter: (press: KeyboardEvent<HTMLButtonElement>): void => {
+            if (press.key === 'Enter' && press.repeat) {
+                press.preventDefault();
+            }
         },
     };
 }

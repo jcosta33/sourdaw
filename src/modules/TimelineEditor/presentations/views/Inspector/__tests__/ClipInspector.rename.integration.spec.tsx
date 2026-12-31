@@ -197,13 +197,24 @@ describe('ClipInspector clip name and colour through the real actions and histor
         expect(unprevented).toBe(key !== 'Enter');
     });
 
-    it('leaves focus on the page after a rename opened with the mouse', () => {
+    it('leaves focus on the page after a mouse rename that follows a keyboard rename', () => {
         render(<Inspector />);
+        fireEvent.click(screen.getByRole('button', { name: 'Verse' }));
+        fireEvent.keyDown(screen.getByRole('textbox', { name: 'Rename clip Verse' }), { key: 'Enter' });
         fireEvent.doubleClick(screen.getByText('Verse'), { detail: 2 });
 
         fireEvent.keyDown(screen.getByRole('textbox', { name: 'Rename clip Verse' }), { key: 'Enter' });
 
         expect(document.body).toHaveFocus();
+    });
+
+    it('ignores a repeated Enter on the title', () => {
+        render(<Inspector />);
+        const title = screen.getByRole('button', { name: 'Verse' });
+
+        // A prevented key press does not click the button.
+        expect(fireEvent.keyDown(title, { key: 'Enter', repeat: true })).toBe(false);
+        expect(fireEvent.keyDown(title, { key: 'Enter' })).toBe(true);
     });
 
     it('records one named undo step for a new colour, which Undo and Redo reverse', async () => {

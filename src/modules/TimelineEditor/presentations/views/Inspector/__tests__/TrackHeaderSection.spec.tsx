@@ -360,6 +360,15 @@ describe('TrackHeaderSection', () => {
         expect(document.body).toHaveFocus();
     });
 
+    it('ignores a repeated Enter on the title', () => {
+        render(<TrackHeaderSection track={mockTrack} />);
+        const title = screen.getByRole('button', { name: `Rename track: ${mockTrack.name}` });
+
+        // A prevented key press does not click the button.
+        expect(fireEvent.keyDown(title, { key: 'Enter', repeat: true })).toBe(false);
+        expect(fireEvent.keyDown(title, { key: 'Enter' })).toBe(true);
+    });
+
     it('closes the name field on Escape without renaming', () => {
         render(<TrackHeaderSection track={mockTrack} />);
         fireEvent.click(screen.getByRole('button', { name: `Rename track: ${mockTrack.name}` }));

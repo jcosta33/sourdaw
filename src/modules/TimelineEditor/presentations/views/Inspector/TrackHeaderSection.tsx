@@ -36,7 +36,7 @@ const TRACK_KIND_LABELS: Record<Track['kind'], string | undefined> = {
 export const TrackHeaderSection = ({ track }: TrackHeaderSectionProps): ReactElement => {
     const [editingName, setEditingName] = useState(false);
     const [nameValue, setNameValue] = useState(track.name);
-    const { titleRef, noteOpening, noteKeyClose } = useTitleRenameFocus(editingName);
+    const { titleRef, noteOpening, noteKeyClose, ignoreRepeatedEnter } = useTitleRenameFocus(editingName);
 
     const isFreezing = track.freezeState.status === 'freezing';
     const isStale = track.freezeState.status === 'stale';
@@ -194,6 +194,7 @@ export const TrackHeaderSection = ({ track }: TrackHeaderSectionProps): ReactEle
                 variant="bare"
                 size="bare"
                 className={TITLE_BUTTON_CLASS_NAME}
+                onKeyDown={ignoreRepeatedEnter}
                 onClick={(event) => {
                     noteOpening(event);
                     setEditingName(true);
