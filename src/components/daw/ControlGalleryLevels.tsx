@@ -4,7 +4,27 @@ import { BipolarSlider } from '#/components/ui/bipolar-slider';
 import { Slider } from '#/components/ui/slider';
 
 import { GallerySection } from './ControlGallerySection';
+import { DawCompactCheckbox } from './DawCompactCheckbox';
+import { DawInfoTip } from './DawInfoTip';
 import { LED } from './LED';
+
+export function InfoTipGallery(): ReactElement {
+    return (
+        <GallerySection title="Info tip">
+            {['WAV', 'Ogg'].map((format) => (
+                <div key={format} className="flex items-center gap-1.5 text-[11px] text-text-secondary">
+                    <label className="flex items-center gap-1.5">
+                        <DawCompactCheckbox type="radio" name="gallery-format" defaultChecked={format === 'WAV'} />
+                        {format}
+                    </label>
+                    <DawInfoTip about={format}>
+                        {format === 'WAV' ? 'Lossless, larger files.' : 'Lossy, smaller files.'}
+                    </DawInfoTip>
+                </div>
+            ))}
+        </GallerySection>
+    );
+}
 
 export function SliderGallery(): ReactElement {
     const [level, setLevel] = useState([40]);

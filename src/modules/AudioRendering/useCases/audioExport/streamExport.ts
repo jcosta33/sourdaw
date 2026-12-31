@@ -33,7 +33,8 @@ type StreamExportAudioOptions = {
     name: string;
     /** The stem's track id; a reported WAV records it so a renamed file still names its stem. */
     stemId?: string;
-    onProgress: (format: DeliveryFormat, fraction: number, targetId: string) => void;
+    /** `fileName` is the written file's name, empty where the picker did not say what was chosen. */
+    onProgress: (format: DeliveryFormat, fraction: number, targetId: string, fileName: string) => void;
     onLimited: (target: Target) => void;
 };
 
@@ -198,6 +199,26 @@ function listLoweredFiles(target: Target, pass: DeliveryPass): { fileName: strin
     return [{ fileName: pass.fileName, gain: pass.overGain }];
 }
 
+/**
+ * The name an entry has once saved. A single picked file keeps the picked name, not the entry's; on the
+ * desktop it takes the entry's extension. Empty where the picker did not say what was chosen.
+ */
+function nameOnDisk(input: StreamExportInput, destination: ExportDestination, fileName: string): string {
+    const chosen = input.destination;
+    if (chosen.kind === 'browser') {
+        if (chosen.archive) {
+            return fileName;
+        }
+        return 'pickedName' in destination ? destination.pickedName : '';
+    }
+    if (chosen.directoryPath || !chosen.selectedFilePath) {
+        return fileName;
+    }
+    const extension = fileName.slice(fileName.lastIndexOf('.'));
+    const path = chosen.selectedFilePath.replace(/\.[a-z0-9]+$/iu, extension);
+    return path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
+}
+
 /** Write one target's pass in one format. */
 async function writeDeliveryPass(input: {
     format: DeliveryFormat;
@@ -278,10 +299,7 @@ function openStemSet(
     });
 }
 
-/** Storage precedes rendering; each borrowed render drains all targets before its owner continues. */
-export async function streamExport(input: StreamExportInput) {
-    const targets = 'targets' in input ? copyTargets(input.targets) : undefined;
-    const formatLists = targets?.map((target) => target.formats) ?? ('formats' in input ? [input.formats] : []);
+function assertShippedFormats(formatLists: readonly (readonly DeliveryFormat[])[]): void {
     if (
         formatLists.length === 0 ||
         formatLists.some(
@@ -290,6 +308,13 @@ export async function streamExport(input: StreamExportInput) {
     ) {
         throw new Error('Unsupported delivery format.');
     }
+}
+
+/** Storage precedes rendering; each borrowed render drains all targets before its owner continues. */
+export async function streamExport(input: StreamExportInput) {
+    const targets = 'targets' in input ? copyTargets(input.targets) : undefined;
+    const formatLists = targets?.map((target) => target.formats) ?? ('formats' in input ? [input.formats] : []);
+    assertShippedFormats(formatLists);
     validateWavLoudnessReportPlan({
         includeWavLoudnessReports: input.includeWavLoudnessReports,
         exportMode: input.exportMode,
@@ -300,7 +325,11 @@ export async function streamExport(input: StreamExportInput) {
     let stagedReports = 0;
     let committed = false;
     let stemSet: ReturnType<typeof createStemSet> | undefined;
+    const writesOneFile =
+        input.destination.kind === 'native' ? !input.destination.directoryPath : !input.destination.archive;
     return {
+        /** The name of the only file this export writes; empty when it writes several, or none is known. */
+        singleFileName: writesOneFile ? nameOnDisk(input, destination, `.${formatLists[0]?.[0] ?? ''}`) : '',
         /** A stem export's steps: `write` is this export's per-stem delivery, run once the set is known. */
         holdStems(write: Parameters<typeof createStemSet>[0]['write']) {
             stemSet = openStemSet(targets, input, write);
@@ -352,7 +381,10 @@ export async function streamExport(input: StreamExportInput) {
                         stemId: options.stemId,
                         reported: requireReportPairs,
                         destination,
-                        progress: (fraction) => options.onProgress(format, fraction, target.id),
+                        progress: (fraction) => {
+                            const written = nameOnDisk(input, destination, `${name}.${format}`);
+                            options.onProgress(format, fraction, target.id, written);
+                        },
                         checkCancelled: input.checkCancelled,
                         signal: input.signal,
                     });
