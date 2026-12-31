@@ -80,10 +80,10 @@ describe('ADSREnvelope', () => {
         spyOnGetContext(ctx);
 
         const { rerender, container } = render(<ADSREnvelope {...defaultProps} />);
-        expect(fillTextSpy).not.toHaveBeenCalledWith('drag to adjust', expect.any(Number), expect.any(Number));
+        expect(fillTextSpy).not.toHaveBeenCalledWith('Drag to adjust', expect.any(Number), expect.any(Number));
 
         rerender(<ADSREnvelope {...defaultProps} onParamChange={vi.fn()} />);
-        expect(fillTextSpy).toHaveBeenCalledWith('drag to adjust', expect.any(Number), expect.any(Number));
+        expect(fillTextSpy).toHaveBeenCalledWith('Drag to adjust', expect.any(Number), expect.any(Number));
 
         expect(container.querySelector('canvas')).toHaveAttribute('aria-label', 'ADSR envelope shape');
         vi.restoreAllMocks();

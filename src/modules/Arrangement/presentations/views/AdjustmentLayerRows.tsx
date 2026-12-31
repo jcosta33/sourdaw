@@ -570,6 +570,7 @@ export const AdjustmentLayerRows = ({
             style={{ height: getAdjustmentLayerStripHeight(ui.layers.length) }}
             role="region"
             aria-label="Adjustment layers"
+            data-onboarding="layer-strip"
         >
             {/* Static wrapper: the rows stay positioned against the strip surface. */}
             <AdjustmentLayerGrid ui={ui} pixelsPerBeat={pixelsPerBeat} scrollX={scrollX} focus={focus} />

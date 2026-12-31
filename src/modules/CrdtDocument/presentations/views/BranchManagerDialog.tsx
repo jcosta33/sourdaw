@@ -177,7 +177,7 @@ export const BranchManagerDialog = ({ onClose }: BranchManagerDialogProps): Reac
                         className="px-4 py-3"
                         startSlot={<GitBranch className="size-3.5 text-muted-foreground" />}
                         title="Branches"
-                        titleClassName="text-[11px] text-foreground"
+                        titleClassName="text-[11px] text-text-name"
                         actions={
                             <Button variant="ghost" size="icon-xs" onClick={onClose} aria-label="Close branch manager">
                                 <X className="size-3" />
@@ -223,7 +223,7 @@ export const BranchManagerDialog = ({ onClose }: BranchManagerDialogProps): Reac
                             })}
                         </Stack>
 
-                        <Row align="stretch" gap={1.5}>
+                        <Row data-slot="dialog-footer" align="stretch" gap={1.5}>
                             <Input
                                 aria-label="New branch name"
                                 value={newBranchName}

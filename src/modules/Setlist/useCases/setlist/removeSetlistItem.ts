@@ -2,6 +2,8 @@ import { pushUndoEntry } from '#/modules/Command/useCases';
 
 import { setlistStore, type SetlistState } from '../../stores/setlistStore';
 
+import { restoreSetlistItems } from './restoreSetlistItems';
+
 export function removeSetlistItem(id: string): void {
     const state = setlistStore.value;
     if (!state) {
@@ -39,7 +41,7 @@ export function removeSetlistItem(id: string): void {
 
     pushUndoEntry(
         `Remove setlist item: ${removed.name}`,
-        () => setlistStore.set(previous),
-        () => setlistStore.set(next)
+        () => restoreSetlistItems(next, previous),
+        () => restoreSetlistItems(previous, next)
     );
 }

@@ -76,7 +76,7 @@ export const TempoMapAddRow = ({ time }: { time: TempoEditorState }): ReactEleme
             TEMPO_MAP_COLUMNS_CLASS_NAME,
             TEMPO_MAP_GUTTER_CLASS_NAME,
             // The bottom padding keeps the fields' focus rings inside the clipped box.
-            'mt-2 items-end overflow-hidden border-t border-border pt-2 pb-0.5'
+            'mt-2 items-end overflow-hidden border-t border-border pt-2 pb-1'
         )}
     >
         <NumberColumn

@@ -45,6 +45,8 @@ const bacteriaSources = [
     'src/modules/Bacteria/presentations/components/BezierLfoEditor.tsx',
     'src/modules/Bacteria/presentations/components/WaveshaperEditor.tsx',
     'src/modules/Bacteria/presentations/components/SpectralBinEditor.tsx',
+    'src/modules/Bacteria/presentations/components/ShapeEditorFrame.tsx',
+    'src/modules/Bacteria/presentations/views/BacteriaShapesSections.tsx',
     'src/modules/Bacteria/presentations/components/XYMorphPad.tsx',
 ].map((path) => ({ path, source: readFileSync(resolve(process.cwd(), path), 'utf8') }));
 const gainSource = readFileSync(
@@ -753,13 +755,16 @@ describe('semantic light theme', () => {
         for (const { role, className } of [...rows, ...captions]) {
             const foregroundClass = className
                 .split(/\s+/u)
-                .findLast((name) => /^text-(?:muted-foreground|text-secondary)(?:\/\d+)?$/u.test(name));
+                .findLast((name) => /^text-(?:muted-foreground|text-secondary|text-tertiary)(?:\/\d+)?$/u.test(name));
             if (foregroundClass === undefined) {
                 throw new Error(`Missing ${role} foreground class`);
             }
-            const token = foregroundClass.startsWith('text-muted-foreground')
-                ? '--color-muted-foreground'
-                : '--color-text-secondary';
+            let token = '--color-text-secondary';
+            if (foregroundClass.startsWith('text-muted-foreground')) {
+                token = '--color-muted-foreground';
+            } else if (foregroundClass.startsWith('text-text-tertiary')) {
+                token = '--color-text-tertiary';
+            }
             const alphaSource = /\/(\d+)$/u.exec(foregroundClass)?.[1];
             const baseForeground = readLightColor(token);
             for (const [stop, background] of Object.entries(crustWindowStops())) {
@@ -878,7 +883,7 @@ describe('semantic light theme', () => {
             resolve(process.cwd(), 'src/components/daw/DawPluginChoiceRow.tsx'),
             'utf8'
         );
-        const detailClass = /<span className="([^"]*tracking-\[0\.2em\][^"]*)">/u.exec(choiceRowSource)?.[1] ?? '';
+        const detailClass = /<span className="([^"]*)">\{detail\}<\/span>/u.exec(choiceRowSource)?.[1] ?? '';
         expect(detailClass).toContain('text-muted-foreground');
         expect(detailClass).not.toMatch(/text-muted-foreground\//u);
     });

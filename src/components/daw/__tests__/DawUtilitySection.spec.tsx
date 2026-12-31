@@ -36,6 +36,14 @@ describe('DawUtilitySection', () => {
         expect(body).toHaveTextContent('body');
     });
 
+    it('renders the title in the name tone', () => {
+        render(<DawUtilitySection title="Inputs">body</DawUtilitySection>);
+        const title = screen.getByText('Inputs');
+
+        expect(title).toHaveClass('text-text-name');
+        expect(title).not.toHaveClass('text-text-tertiary');
+    });
+
     it('preserves title, detail, actions, then body order when optional slots are present', () => {
         render(
             <DawUtilitySection

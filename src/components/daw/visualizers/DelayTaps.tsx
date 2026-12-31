@@ -191,7 +191,7 @@ const drawDelayTaps = (
         ctx.fillStyle = palette.labelColor;
         ctx.font = visualizerFont('sans');
         ctx.textAlign = 'center';
-        ctx.fillText('drag to adjust', width / 2, pad + 8);
+        ctx.fillText('Drag to adjust', width / 2, pad + 8);
     }
 
     return {
