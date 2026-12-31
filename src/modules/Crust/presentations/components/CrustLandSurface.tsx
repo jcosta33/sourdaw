@@ -19,6 +19,8 @@ import { CRUST_LINE_CLASS_NAME, CRUST_SPLIT_CLASS_NAME, CRUST_TICK_CLASS_NAME } 
 
 const SPLIT_POINTS = 41;
 const TIME_MARKS_MS = [0, 100, 200, 400];
+const FAR_TIME_MARKS_MS = [200, 400];
+const NARROW_LAND_WIDTH = 420;
 const LEVEL_MARKS: readonly { dropDb: number; label: string }[] = [
     { dropDb: 0, label: '0 dB' },
     { dropDb: 6, label: '−6' },
@@ -174,18 +176,28 @@ const SplitLines = ({
     </>
 );
 
+/** On a narrow picture the far time labels would run into the final-stage readout, so only their ticks stay. */
+function labelsTimeMark(ms: number, width: number): boolean {
+    const isFar = FAR_TIME_MARKS_MS.includes(ms);
+
+    return !isFar || width >= NARROW_LAND_WIDTH;
+}
+
 /** The times at the right edge and the levels at the left edge. */
 const EdgeMarks = ({ layout }: { layout: CrustLandLayout }): ReactElement => (
     <>
         {TIME_MARKS_MS.map((ms) => {
             const [x, y] = crustLandPoint(layout, layout.width - CRUST_LAND_MARGIN, 0, ms);
+            const label = labelsTimeMark(ms, layout.width);
 
             return (
                 <g key={ms}>
                     <path d={`M${x + 5} ${y}h5`} className={CRUST_TICK_CLASS_NAME} />
-                    <text x={x + 15} y={y + 4}>
-                        {ms === 0 ? '0' : `${ms} ms`}
-                    </text>
+                    {label ? (
+                        <text x={x + 15} y={y + 4}>
+                            {ms === 0 ? '0' : `${ms} ms`}
+                        </text>
+                    ) : null}
                 </g>
             );
         })}

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { contrastRatio, mix, readThemeToken, THEMES } from '#/styles/testing/themeTokens';
@@ -91,6 +91,23 @@ describe('Crust land screen', () => {
         expect(textsOf(slot('band-take'))).toContain('−5.8 dB');
         expect(slot('split-line')).toHaveLength(4);
         expect(slot('split-foot')).toHaveLength(4);
+    });
+
+    it('leaves the far time labels off a narrow screen and prints them on a wide one', () => {
+        stubCrustScreenSize({ width: 284, height: 340 });
+        renderLand();
+
+        expect(screen.queryByText('200 ms')).toBeNull();
+        expect(screen.queryByText('400 ms')).toBeNull();
+        expect(screen.getByText('100 ms')).toBeInTheDocument();
+        cleanup();
+
+        stubCrustScreenSize({ width: 600, height: 340 });
+        renderLand();
+
+        expect(screen.getByText('200 ms')).toBeInTheDocument();
+        expect(screen.getByText('400 ms')).toBeInTheDocument();
+        expect(screen.getByText('100 ms')).toBeInTheDocument();
     });
 
     it('draws one band and no split when wideband', () => {
