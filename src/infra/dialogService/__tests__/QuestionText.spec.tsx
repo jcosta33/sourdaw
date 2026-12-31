@@ -83,7 +83,6 @@ describe('the text of a question that does not fit its window', () => {
         promptHandlerRef.current = null;
         vi.stubGlobal('ResizeObserver', ReportingResizeObserver);
         injectDependencies(onConfirmation, { eventBus: confirmBus });
-        injectDependencies(onPrompt, { eventBus: promptBus });
     });
 
     afterEach(() => {
@@ -170,6 +169,8 @@ describe('the text of a question that does not fit its window', () => {
     });
 
     it('does the same for a prompt, leaving focus on its field', async () => {
+        // Both subscriptions ask for the same bus and each injection clears the last, so the prompt's goes in here.
+        injectDependencies(onPrompt, { eventBus: promptBus });
         render(<PromptDialog />);
         await waitFor(() => expect(promptHandlerRef.current).not.toBeNull());
         act(() => {
