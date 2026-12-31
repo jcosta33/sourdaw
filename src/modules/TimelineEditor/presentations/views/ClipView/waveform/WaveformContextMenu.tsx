@@ -15,6 +15,10 @@ import { menuBtnClass, menuSepClass } from '#/utils/UI/contextMenuStyles';
 
 import { type WaveformMenu, type WaveformMenuPosition } from './waveformModel';
 
+// An AI row keeps its own tone while it is acted on.
+const AI_ROW_CLASS_NAME =
+    'justify-between text-[var(--color-accent-lavender)] hover:bg-accent hover:text-[var(--color-accent-lavender)] focus-visible:text-[var(--color-accent-lavender)]';
+
 type WaveformMenuAction = () => void | Promise<void>;
 type RunWaveformMenuAction = (action: WaveformMenuAction) => () => void;
 
@@ -137,7 +141,7 @@ const WaveformAiMenuActions = ({
                     variant="bare"
                     size="bare"
                     type="button"
-                    className={cn(menuBtnClass, 'justify-between text-[var(--color-accent-lavender)] hover:bg-accent')}
+                    className={cn(menuBtnClass, AI_ROW_CLASS_NAME)}
                     role="menuitem"
                     disabled={disabled}
                     onClick={runMenuAction(() => {
@@ -167,7 +171,7 @@ const WaveformAiMenuActions = ({
             variant="bare"
             size="bare"
             type="button"
-            className={cn(menuBtnClass, 'justify-between text-[var(--color-accent-lavender)] hover:bg-accent')}
+            className={cn(menuBtnClass, AI_ROW_CLASS_NAME)}
             role="menuitem"
             onClick={runMenuAction(async () => {
                 const track = tracks.find((candidate) => candidate.clips.some((clip) => clip.id === clipId));

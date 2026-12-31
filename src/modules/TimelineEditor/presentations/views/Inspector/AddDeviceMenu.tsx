@@ -36,7 +36,7 @@ const BuiltinDeviceItems = ({ trackId, label, plugins }: BuiltinDeviceItemsProps
         {plugins.map((plugin) => (
             <DropdownMenuItem
                 key={plugin.id}
-                className={cn(menuBtnClass, 'text-foreground')}
+                className={menuBtnClass}
                 onSelect={() => {
                     // The action boundary makes the add one undoable Automerge transaction, and it
                     // consumes the committed-degraded rejection of a runtime that cannot realize it.
@@ -80,7 +80,7 @@ const ExternalDeviceItems = ({ trackId }: { trackId: string }): ReactElement => 
             {supportedPlugins.map((plugin) => (
                 <DropdownMenuItem
                     key={plugin.id}
-                    className={cn(menuBtnClass, 'justify-between text-foreground')}
+                    className={cn(menuBtnClass, 'justify-between')}
                     onSelect={() => {
                         void executeUserAppAction({
                             type: 'loadExternalPlugin',

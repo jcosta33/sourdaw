@@ -13,7 +13,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({ disableWarp: vi.fn(), enableW
 vi.mock('#/modules/AudioAnalysis/useCases', () => ({ audioToMidi: vi.fn() }));
 vi.mock('#/modules/Command/useCases', () => ({ executeUserAppAction: vi.fn() }));
 
-const denoiseEntry = (): HTMLElement => {
+const renderMenu = () =>
     render(
         <WaveformContextMenu
             menu={{ x: 0, y: 0 }}
@@ -25,8 +25,41 @@ const denoiseEntry = (): HTMLElement => {
             onClose={() => undefined}
         />
     );
+
+const denoiseEntry = (): HTMLElement => {
+    renderMenu();
     return screen.getByRole('menuitem', { name: /AI Denoise/ });
 };
+
+describe('WaveformContextMenu row tones', () => {
+    it('writes the clip rows quietly until they are acted on', () => {
+        renderMenu();
+
+        for (const name of ['Normalize', 'Reverse', 'Enable Warp']) {
+            expect(screen.getByRole('menuitem', { name })).toHaveClass(
+                'text-text-secondary',
+                'hover:text-text-primary',
+                'focus-visible:text-text-primary'
+            );
+        }
+    });
+
+    it('keeps an AI row in its own tone at rest, under the pointer and on focus', () => {
+        renderMenu();
+
+        const row = screen.getByRole('menuitem', { name: /Audio → MIDI/ });
+        expect(row).toHaveClass(
+            'text-[var(--color-accent-lavender)]',
+            'hover:text-[var(--color-accent-lavender)]',
+            'focus-visible:text-[var(--color-accent-lavender)]'
+        );
+        expect(row).not.toHaveClass(
+            'text-text-secondary',
+            'hover:text-text-primary',
+            'focus-visible:text-text-primary'
+        );
+    });
+});
 
 describe('WaveformContextMenu AI Denoise badge', () => {
     beforeEach(() => {

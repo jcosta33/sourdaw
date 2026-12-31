@@ -16,6 +16,24 @@ export function formatBarBeat(positionBeats: number, numerator: number): string 
     return `${bar}.${beat}`;
 }
 
+function toOneDecimal(value: number): number {
+    return Math.round(value * 10) / 10;
+}
+
+/** A loop's own length: in bars when it is a whole number of them, else in beats, and nothing while unset. */
+export function formatLoopLength(lengthBeats: number, beatsPerBar: number): string {
+    if (lengthBeats <= 0) {
+        return '';
+    }
+    const beats = toOneDecimal(lengthBeats);
+    // Rounded alike, since a bar of five sixteenths is itself 1.25 beats.
+    const bars = Math.round(beats / beatsPerBar);
+    if (toOneDecimal(bars * beatsPerBar) === beats) {
+        return bars === 1 ? '1 bar' : `${bars} bars`;
+    }
+    return beats === 1 ? '1 beat' : `${beats} beats`;
+}
+
 /** Formats a loop slot's playhead position relative to its own loop length. */
 export function formatLoopProgress(slot: LoopSlot, positionBeats: number, numerator: number): string {
     if (slot.lengthBeats <= 0) {
