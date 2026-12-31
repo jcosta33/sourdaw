@@ -61,14 +61,16 @@ describe('BrowserRouteSection', () => {
 });
 
 describe('BrowserRouteFooter', () => {
-    it('renders its children under a rule', () => {
+    it('sets its children off with the space of a titled group and no rule', () => {
         render(
             <BrowserRouteFooter>
                 <span>Footer</span>
             </BrowserRouteFooter>
         );
 
-        expect(screen.getByText('Footer').parentElement).toHaveClass('border-t');
+        const footer = screen.getByText('Footer').parentElement;
+        expect(footer).toHaveClass('pt-[11px]');
+        expect(footer?.className).not.toContain('border');
     });
 
     it('bleeds only the footer variant that asks for it', () => {

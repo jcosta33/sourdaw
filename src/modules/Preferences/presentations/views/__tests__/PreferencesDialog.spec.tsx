@@ -138,6 +138,15 @@ describe('PreferencesDialog', () => {
         expect(screen.queryByRole('button', { name: 'Performance' })).not.toBeInTheDocument();
     });
 
+    it('opens Appearance, with the panel placements, on a request for the layout section', () => {
+        const { rerender } = render(<PreferencesDialog open={false} onClose={vi.fn()} />);
+
+        rerender(<PreferencesDialog open={true} onClose={vi.fn()} requestedSection="layout" />);
+
+        expect(screen.getByRole('button', { name: 'Appearance' })).toHaveAttribute('aria-current', 'page');
+        expect(screen.getByRole('region', { name: 'Panel Placement' })).toBeInTheDocument();
+    });
+
     it.each([false, true])('marks a focused page of the page list with one outline (forced colours: %s)', (forced) => {
         render(<PreferencesDialog open={true} onClose={vi.fn()} />);
         const page = screen.getByRole('button', { name: 'Appearance' });
@@ -251,7 +260,6 @@ describe('PreferencesDialog', () => {
         expect(rows.map((button) => button.textContent.trim())).toEqual([
             'General',
             'Appearance',
-            'Layout',
             'Audio',
             'MIDI',
             'AI',
@@ -263,7 +271,7 @@ describe('PreferencesDialog', () => {
         expect(Array.from(navigation.children)).toEqual(rows);
 
         const buttons = within(screen.getByRole('dialog')).getAllByRole('button');
-        expect(buttons.slice(0, 8)).toEqual([...rows, screen.getByRole('button', { name: 'Reset Defaults' })]);
+        expect(buttons.slice(0, 7)).toEqual([...rows, screen.getByRole('button', { name: 'Reset Defaults' })]);
         expect(buttons.at(-1)).toBe(screen.getByRole('button', { name: 'Close' }));
         expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
     });
@@ -298,7 +306,7 @@ describe('PreferencesDialog', () => {
 
         const question = screen.getByRole('alertdialog', { name: 'Reset Defaults?' });
         expect(question).toHaveAccessibleDescription(
-            'General, Appearance, Layout, the processing profile, MIDI channel and velocity, minimap height and transient detection sensitivity go back to their defaults, and Sourdaw may ask about a hosted AI provider again. Devices, plugin folders, AI settings and shortcuts stay as they are.'
+            'General, Appearance, the processing profile, MIDI channel and velocity, minimap height and transient detection sensitivity go back to their defaults, and Sourdaw may ask about a hosted AI provider again. Devices, plugin folders, AI settings and shortcuts stay as they are.'
         );
         expect(within(question).getByRole('button', { name: 'Cancel' })).toHaveFocus();
         expect(mocks.resetPreferences).not.toHaveBeenCalled();

@@ -502,13 +502,13 @@ describe('Crumbs panel edits reach the node in the track strip', () => {
         render(<CrumbsPanel deviceId={CRUMBS_DEVICE_ID} />);
 
         // The intent half is a conditional-rendering gate rather than a knob
-        // readout: the Pad bay section exists only in Drum mode, so its arrival
+        // readout: the pad group exists only in Drum mode, so its arrival
         // proves the panel really changed mode and did not just repaint a chip.
-        expect(screen.queryByText('Pad bay')).toBeNull();
+        expect(screen.queryByRole('group', { name: 'Pads' })).toBeNull();
 
         fireEvent.click(screen.getByText('Drum'));
 
-        expect(screen.queryByText('Pad bay')).not.toBeNull();
+        expect(screen.queryByRole('group', { name: 'Pads' })).not.toBeNull();
         expect(strip.modes).toContain('drum');
     });
 });

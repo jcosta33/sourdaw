@@ -91,7 +91,9 @@ describe('PluginScanSettings', () => {
         (getPlatformCapabilities as ReturnType<typeof vi.fn>).mockReturnValue({ hasPluginScanning });
         render(<PluginScanSettings />);
 
-        expect(screen.getByText('Plugin Paths')).toHaveClass('text-xs', 'text-text-secondary');
+        const name = screen.getByText('Plugin Paths');
+        expect(name).toHaveClass('text-xs', 'text-text-secondary');
+        expect(name.className).not.toMatch(/(?:^|\s)font-(?:medium|semibold|bold)(?:\s|$)/u);
     });
 
     it('draws the unavailable reason as a plain line with no scan keys', () => {
@@ -135,7 +137,7 @@ describe('PluginScanSettings', () => {
             grantedFolders: [],
         });
         render(<PluginScanSettings />);
-        expect(screen.getByText('Scanning...')).toBeInTheDocument();
+        expect(screen.getByText('Scanning...')).toHaveClass('text-text-secondary!');
     });
 
     it('should show plugins found count', () => {

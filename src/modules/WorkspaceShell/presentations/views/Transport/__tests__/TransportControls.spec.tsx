@@ -148,7 +148,11 @@ describe('TransportControls', () => {
         renderWithTooltip(<TransportControls {...defaultProps} {...props} />);
         const toggle = screen.getByRole('button', { name, pressed: on });
 
-        expect(latchKeyPaint(toggle)).toEqual({ ...expectedLatchKey({ light: 'lit', on }), line: false });
+        // A tall key has room for the dot, so its icon keeps its own colour.
+        expect(latchKeyPaint(toggle)).toEqual({
+            ...expectedLatchKey({ light: 'lit', on }),
+            marks: ['daw-lamp-over'],
+        });
         expect(toggle).toHaveClass('daw-lamp-over', 'h-9', 'w-8');
     });
 
@@ -216,8 +220,8 @@ describe('TransportControls', () => {
             fills: ['bg-primary'],
             lit: false,
             plain: false,
-            line: false,
-            lamps: [],
+            marks: [],
+            label: [],
         });
         expect(play).toHaveClass('daw-brass', 'data-[active=true]:daw-brass-pressed');
         expect(play).toHaveAttribute('data-active', String(isPlaying));

@@ -6,7 +6,6 @@ import { trackStore } from '#/modules/Arrangement/stores';
 import {
     type BacteriaConvolutionIr,
     type BacteriaModAssignment,
-    type BacteriaPatch,
     type BacteriaRoutingMode,
 } from '../../models/BacteriaPatch';
 import {
@@ -16,6 +15,7 @@ import {
     setBacteriaActiveBand,
     setBacteriaActiveModule,
 } from '../../stores/bacteriaStore';
+import { addBacteriaModAssignment } from '../../useCases/bacteriaParamBridge/addBacteriaModAssignment';
 import { applyBacteriaMorphWithAudio } from '../../useCases/bacteriaParamBridge/applyBacteriaMorph';
 import { captureBacteriaSnapshot } from '../../useCases/bacteriaParamBridge/captureBacteriaSnapshot';
 import { chooseBacteriaBodyWithAudio } from '../../useCases/bacteriaParamBridge/chooseBacteriaBodyWithAudio';
@@ -23,8 +23,11 @@ import {
     type BacteriaChoice,
     chooseBacteriaValueWithAudio,
 } from '../../useCases/bacteriaParamBridge/chooseBacteriaValueWithAudio';
+import { createBacteriaCrossoverControl } from '../../useCases/bacteriaParamBridge/createBacteriaCrossoverControl';
+import { drawBacteriaDriveCurveWithAudio } from '../../useCases/bacteriaParamBridge/drawBacteriaDriveCurveWithAudio';
+import { removeBacteriaModAssignment } from '../../useCases/bacteriaParamBridge/removeBacteriaModAssignment';
+import { resetBacteriaDriveCurveWithAudio } from '../../useCases/bacteriaParamBridge/resetBacteriaDriveCurveWithAudio';
 import { setBacteriaBandParamWithAudio } from '../../useCases/bacteriaParamBridge/setBacteriaBandParamWithAudio';
-import { setBacteriaModAssignmentsWithAudio } from '../../useCases/bacteriaParamBridge/setBacteriaModAssignmentsWithAudio';
 import { setBacteriaParamWithAudio } from '../../useCases/bacteriaParamBridge/setBacteriaParamWithAudio';
 import { hydrateBacteriaPatchFromProject } from '../../useCases/hydrateBacteriaPatchFromProject';
 import {
@@ -36,14 +39,6 @@ import {
 } from '../views/BacteriaPanelParts';
 
 const defaultTrackState = { tracks: [], selectedTrackId: null, ghostClips: [] };
-
-const CROSSOVER_FREQ_KEYS = [
-    'crossoverFreq1',
-    'crossoverFreq2',
-    'crossoverFreq3',
-    'crossoverFreq4',
-    'crossoverFreq5',
-] as const satisfies ReadonlyArray<NumericGlobalKey>;
 
 function useBacteriaPanelState(deviceId: string): BacteriaState {
     const allInstances = useStore(bacteriaStore, {});
@@ -68,16 +63,16 @@ function createBacteriaPanelParamActions(deviceId: string, state: BacteriaState)
         setBacteriaParamWithAudio(deviceId, key, value);
     };
 
-    const setParam = <TKey extends keyof BacteriaPatch>(key: TKey, value: BacteriaPatch[TKey]): void => {
-        setBacteriaParamWithAudio(deviceId, key, value);
-    };
-
+    // A drag calls the first as it moves, then one of the other two.
+    const crossover = createBacteriaCrossoverControl(deviceId);
     const setCrossoverFreq = (index: number, frequency: number): void => {
-        const key = CROSSOVER_FREQ_KEYS[index];
-        if (key === undefined) {
-            return;
-        }
-        setGlobalParam(key, frequency);
+        crossover.move(index, frequency);
+    };
+    const commitCrossoverFreq = (): void => {
+        void crossover.commit();
+    };
+    const cancelCrossoverFreq = (): void => {
+        crossover.cancel();
     };
 
     const choose = (choice: BacteriaChoice): void => {
@@ -108,10 +103,21 @@ function createBacteriaPanelParamActions(deviceId: string, state: BacteriaState)
         setBacteriaBandParamWithAudio(deviceId, bandIndex, 'routingMode', mode);
     };
 
+    const drawDriveCurve = (curve: { x1: number; y1: number; x2: number; y2: number }): void => {
+        drawBacteriaDriveCurveWithAudio(deviceId, state.activeBand, curve);
+    };
+
+    const resetDriveCurve = (): void => {
+        resetBacteriaDriveCurveWithAudio(deviceId, state.activeBand);
+    };
+
     return {
+        drawDriveCurve,
+        resetDriveCurve,
         setGlobalParam,
-        setParam,
         setCrossoverFreq,
+        commitCrossoverFreq,
+        cancelCrossoverFreq,
         choose,
         setBandParamFromStrip,
         chooseBody,
@@ -119,7 +125,7 @@ function createBacteriaPanelParamActions(deviceId: string, state: BacteriaState)
     };
 }
 
-function createBacteriaPanelDeviceActions(deviceId: string, state: BacteriaState) {
+function createBacteriaPanelDeviceActions(deviceId: string) {
     const setActiveBand = (index: number): void => {
         setBacteriaActiveBand(deviceId, index);
     };
@@ -137,14 +143,11 @@ function createBacteriaPanelDeviceActions(deviceId: string, state: BacteriaState
     };
 
     const addModAssignment = (assignment: BacteriaModAssignment): void => {
-        setBacteriaModAssignmentsWithAudio(deviceId, [...state.patch.modAssignments, assignment]);
+        void addBacteriaModAssignment(deviceId, assignment);
     };
 
     const removeModAssignment = (index: number): void => {
-        setBacteriaModAssignmentsWithAudio(
-            deviceId,
-            state.patch.modAssignments.filter((_, current) => current !== index)
-        );
+        void removeBacteriaModAssignment(deviceId, index);
     };
 
     return {
@@ -160,7 +163,7 @@ function createBacteriaPanelDeviceActions(deviceId: string, state: BacteriaState
 export function useBacteriaPanel(deviceId: string) {
     const state = useBacteriaPanelState(deviceId);
     const paramActions = createBacteriaPanelParamActions(deviceId, state);
-    const deviceActions = createBacteriaPanelDeviceActions(deviceId, state);
+    const deviceActions = createBacteriaPanelDeviceActions(deviceId);
     const moduleMeta = getModuleMeta(state.activeModule);
 
     return {

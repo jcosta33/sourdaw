@@ -8,6 +8,7 @@ import { macroReplayRemapByActionType } from '../MacroReplayRemap';
 function createMappings(trackAlternativeIds: ReadonlyArray<readonly [string, string]>): MacroReplayIdMappings {
     return {
         tempoRowIds: new Map(),
+        tempoAdds: new Map(),
         automationLaneIds: new Map(),
         automationPointIds: new Map(),
         sidechainRouteIds: new Map(),

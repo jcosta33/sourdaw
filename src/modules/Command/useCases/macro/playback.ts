@@ -149,7 +149,7 @@ async function executeMacroAction(
     options: { groupId: string; groupLabel: string }
 ): Promise<void> {
     if (lookupReplayRoute(action).kind === 'tempo-map') {
-        await replayTempoMapMacroAction(action, mappings.tempoRowIds, options);
+        await replayTempoMapMacroAction(action, mappings.tempoRowIds, options, mappings.tempoAdds);
         return;
     }
     const replayAction = lookupPayloadReset(lowerSourceMacroAction(action, mappings.tempoRowIds));
@@ -202,6 +202,7 @@ export async function playMacro(macroId: string): Promise<void> {
     const { groupId, groupLabel } = generateGroupId(`Macro: ${macro.name}`);
     const replayIdMappings: MacroReplayIdMappings = {
         tempoRowIds: new Map(),
+        tempoAdds: new Map(),
         automationLaneIds: new Map(),
         automationPointIds: new Map(),
         sidechainRouteIds: new Map(),

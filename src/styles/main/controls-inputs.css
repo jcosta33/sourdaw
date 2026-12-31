@@ -88,15 +88,15 @@
         linear-gradient(
             45deg,
             transparent calc(50% - 0.07px - var(--icon-stroke-width) / 2),
-            var(--color-choice-idle) calc(50% + 0.43px - var(--icon-stroke-width) / 2),
-            var(--color-choice-idle) calc(50% - 0.07px + var(--icon-stroke-width) / 2),
+            var(--select-chevron-ink, var(--color-choice-idle)) calc(50% + 0.43px - var(--icon-stroke-width) / 2),
+            var(--select-chevron-ink, var(--color-choice-idle)) calc(50% - 0.07px + var(--icon-stroke-width) / 2),
             transparent calc(50% + 0.43px + var(--icon-stroke-width) / 2)
         ),
         linear-gradient(
             -45deg,
             transparent calc(50% - 0.07px - var(--icon-stroke-width) / 2),
-            var(--color-choice-idle) calc(50% + 0.43px - var(--icon-stroke-width) / 2),
-            var(--color-choice-idle) calc(50% - 0.07px + var(--icon-stroke-width) / 2),
+            var(--select-chevron-ink, var(--color-choice-idle)) calc(50% + 0.43px - var(--icon-stroke-width) / 2),
+            var(--select-chevron-ink, var(--color-choice-idle)) calc(50% - 0.07px + var(--icon-stroke-width) / 2),
             transparent calc(50% + 0.43px + var(--icon-stroke-width) / 2)
         );
     background-repeat: no-repeat;

@@ -36,6 +36,8 @@ function describeRepair(
     return 'Drop a replacement file on its waveform in the Editor to relink it';
 }
 
+const CLEARS_PROJECT_BAR_OFFSET = 10;
+
 /** `bufferId` is not unique per row: splitting or duplicating a clip leaves two
  * clips on one track sharing a source buffer, which is identical in kind,
  * track and buffer. The clip id is the only disambiguator, and a frozen track
@@ -192,7 +194,7 @@ const MissingMediaPanelContent = ({ items }: { items: MissingMediaItem[] }): Rea
                 <PopoverContent
                     ref={panelRef}
                     align="start"
-                    sideOffset={6}
+                    sideOffset={CLEARS_PROJECT_BAR_OFFSET}
                     aria-label="Missing media"
                     className="w-80 p-4"
                 >

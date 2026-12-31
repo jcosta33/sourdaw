@@ -3,6 +3,7 @@ import { type KeyRelation } from './SampleSongFit';
 
 const SEMITONES_PER_OCTAVE = 12;
 const TENTHS_PER_MINUTE = 600;
+const TENTHS_SHOWN_BELOW = 100;
 
 const KEY_WORDS: Record<KeyRelation, { key: string; keyRest: string }> = {
     same: { key: 'Same key', keyRest: ' as the song' },
@@ -81,4 +82,15 @@ export function formatPlayTime(seconds: number): string {
     const minutes = Math.floor(tenths / TENTHS_PER_MINUTE);
     const rest = (tenths - minutes * TENTHS_PER_MINUTE) / 10;
     return `${minutes}:${rest.toFixed(1).padStart(4, '0')}`;
+}
+
+/** A sample's length in a list: tenths under ten seconds, where they tell short sounds apart, else `0:12`. */
+export function formatSampleLength(seconds: number): string {
+    if (Math.round(seconds * 10) < TENTHS_SHOWN_BELOW) {
+        return formatPlayTime(seconds);
+    }
+    const whole = Math.round(seconds);
+    const minutes = Math.floor(whole / 60);
+    const rest = whole - minutes * 60;
+    return `${minutes}:${String(rest).padStart(2, '0')}`;
 }
