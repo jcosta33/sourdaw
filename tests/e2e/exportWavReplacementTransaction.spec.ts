@@ -283,7 +283,7 @@ test('cancelled WAV replacement preserves the completed destination and a new lo
         await expect.poll(async () => (await readProof(page)).transactions[1].aborts).toBe(1);
         await expect(dialog.getByText('Export cancelled.', { exact: true })).toBeVisible();
         await expect(dialog.getByRole('button', { name: 'Export mixdown', exact: true })).toBeEnabled();
-        await expect(dialog.getByText('Ready in browser', { exact: true })).toBeVisible();
+        await expect(dialog.getByRole('group', { name: 'Export summary' })).toBeVisible();
         expect((await readProof(page)).transactions[1]).toMatchObject({ writes: 1, closes: 0, aborts: 1, held: false });
         expect(await readDestination(page, directory)).toEqual(original);
         await expectOnlyDestination(page, directory);

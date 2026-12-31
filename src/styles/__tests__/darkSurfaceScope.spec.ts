@@ -110,7 +110,7 @@ describe('dark surface scope', () => {
         }
     });
 
-    it('is applied to LaunchScreen root dialog', () => {
+    it('is applied to the LaunchScreen canvas', () => {
         expect(launchScreenSource).toContain('data-surface-theme="dark"');
     });
 });
