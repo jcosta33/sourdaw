@@ -44,13 +44,14 @@ const PLACES: readonly Place[] = [
     },
 ];
 
-// A fill behind a variant such as `hover:` is not at rest, and a solid fill is a dot or a bar, not a label's ground.
+// A fill behind a variant is not at rest, and a solid fill is a dot or a bar, not a label's ground.
 const RESTING_FILL = /(?<![^\s'"`])bg-\[var\((--color-[\w-]+)\)\]\/([^\s'"`]+)/gu;
+const POINTED_FILL = /(?<![^\s'"`])hover:bg-\[var\((--color-[\w-]+)\)\]\/([^\s'"`]+)/gu;
 
-const restingFillsIn = (source: string): { colour: string; strength: string }[] => {
+const fillsIn = (source: string, pattern: RegExp): { colour: string; strength: string }[] => {
     const text = readFileSync(resolve(process.cwd(), source), 'utf8');
     const fills = new Map(
-        Array.from(text.matchAll(RESTING_FILL), ([className, colour = '', strength = '']) => {
+        Array.from(text.matchAll(pattern), ([className, colour = '', strength = '']) => {
             if (!/^(?:\d+|\(--[\w-]+\))$/u.test(strength)) {
                 throw new Error(`Cannot read the strength of ${className} in ${source}`);
             }
@@ -60,20 +61,43 @@ const restingFillsIn = (source: string): { colour: string; strength: string }[] 
     return [...fills.values()];
 };
 
-const labels = PLACES.flatMap(({ source, grounds }) =>
-    restingFillsIn(source).flatMap((fill) =>
-        Object.entries(grounds).map(([ground, readGround]) => ({
-            ...fill,
-            file: source.slice(source.lastIndexOf('/') + 1),
-            ground,
-            readGround,
-        }))
-    )
-);
+const labelsFilledBy = (pattern: RegExp) =>
+    PLACES.flatMap(({ source, grounds }) =>
+        fillsIn(source, pattern).flatMap((fill) =>
+            Object.entries(grounds).map(([ground, readGround]) => ({
+                ...fill,
+                file: source.slice(source.lastIndexOf('/') + 1),
+                ground,
+                readGround,
+            }))
+        )
+    );
+
+type Label = ReturnType<typeof labelsFilledBy>[number];
+
+const labels = [
+    ...labelsFilledBy(RESTING_FILL).map((label) => ({ ...label, state: 'resting' })),
+    ...labelsFilledBy(POINTED_FILL).map((label) => ({ ...label, state: 'pointed-at' })),
+];
+
+function labelRatio(theme: Theme, { colour, strength, readGround }: Label): number {
+    const text = readThemeToken(theme, colour);
+    const tinted = mix(text, readGround(theme), alphaOf(theme, strength));
+
+    return contrastRatio(text, tinted);
+}
+
+// The one label known to miss, in dark: lavender pointed at on a clip card. Its figure may only rise.
+const isKnownShortfall = (theme: Theme, label: (typeof labels)[number]) =>
+    theme === 'dark' &&
+    label.state === 'pointed-at' &&
+    label.colour === '--color-accent-lavender' &&
+    label.file === 'TrackClipsSection.tsx' &&
+    label.ground === 'a hovered clip card';
 
 describe('tinted label contrast', () => {
     it.each(PLACES)('should find a tinted label in $source', ({ source }) => {
-        expect(restingFillsIn(source)).not.toEqual([]);
+        expect(fillsIn(source, RESTING_FILL)).not.toEqual([]);
     });
 
     it('should tint more faintly in light than in dark', () => {
@@ -82,14 +106,21 @@ describe('tinted label contrast', () => {
         expect(alphaOf('light', share)).toBeLessThan(alphaOf('dark', share));
     });
 
-    describe.each(THEMES)('%s', (theme) => {
-        it.each(labels)(
-            'should keep $colour/$strength in $file at 4.5:1 on $ground',
-            ({ colour, strength, readGround }) => {
-                const text = readThemeToken(theme, colour);
-                const tinted = mix(text, readGround(theme), alphaOf(theme, strength));
+    it('should hold the known pointed-at shortfall in dark where it is', () => {
+        const ratios = labels
+            .filter((label) => isKnownShortfall('dark', label))
+            .map((label) => labelRatio('dark', label));
 
-                expect(contrastRatio(text, tinted)).toBeGreaterThanOrEqual(4.5);
+        expect(ratios).toHaveLength(1);
+        expect(Math.min(...ratios)).toBeGreaterThanOrEqual(4.23);
+        expect(Math.max(...ratios)).toBeLessThan(4.5);
+    });
+
+    describe.each(THEMES)('%s', (theme) => {
+        it.each(labels.filter((label) => !isKnownShortfall(theme, label)))(
+            'should keep the $state $colour/$strength in $file at 4.5:1 on $ground',
+            (label) => {
+                expect(labelRatio(theme, label)).toBeGreaterThanOrEqual(4.5);
             }
         );
     });
