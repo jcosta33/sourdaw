@@ -162,6 +162,20 @@ const clickBackdropOfDeleteQuestion = async (name: string): Promise<void> => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 };
 
+// A right press on the backdrop dismisses nothing, yet a browser still drops focus to the body for it.
+const rightPressBackdropOfDeleteQuestion = async (name: string): Promise<void> => {
+    const dialog = await findDeleteQuestion(name);
+    const backdrop = document.querySelector<HTMLElement>('[data-slot="dialog-overlay"]')!;
+    fireEvent.pointerDown(backdrop, { button: 2 });
+    fireEvent.mouseDown(backdrop, { button: 2 });
+    act(() => within(dialog).getByRole('button', { name: 'Cancel' }).blur());
+    fireEvent.pointerUp(backdrop, { button: 2 });
+    fireEvent.mouseUp(backdrop, { button: 2 });
+    fireEvent.contextMenu(backdrop);
+    expect(dialog).toBeInTheDocument();
+    expect(document.body).toHaveFocus();
+};
+
 // jsdom performs no default action for a key, so this presses Space as a browser would: the focused button
 // activates on keyup unless something claimed the key.
 const pressSpace = (button: HTMLElement): void => {
@@ -373,6 +387,17 @@ describe('saved presets in the Instruments tab', () => {
                 rightClick(presetRow('Warm Keys'));
                 clickMenuEntry('Delete');
                 await clickBackdropOfDeleteQuestion('Warm Keys');
+            },
+        },
+        {
+            route: 'a right click, Delete, a right press on the backdrop and Escape',
+            focused: 'Warm Keys',
+            openAndClose: async () => {
+                rightClick(presetRow('Warm Keys'));
+                clickMenuEntry('Delete');
+                await rightPressBackdropOfDeleteQuestion('Warm Keys');
+                pressEscape();
+                await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
             },
         },
         {

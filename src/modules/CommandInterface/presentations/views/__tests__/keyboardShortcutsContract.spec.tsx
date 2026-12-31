@@ -867,6 +867,24 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
             expect(event.defaultPrevented).toBe(true);
         });
 
+        it('keeps the pointer as owner through a key outside its open dialog', () => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(<Host />);
+            const opener = mount(document.createElement('button'));
+
+            focusByPointer(opener);
+            const dialog = openDialog();
+            dispatchKey(document.body, { key: 'Escape' });
+            dialog.remove();
+            opener.focus();
+            mocks.handleKeydown.mockClear();
+            const event = dispatchKey(opener, { key: ' ' });
+
+            expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: ' ' }));
+            expect(event.defaultPrevented).toBe(true);
+        });
+
         it('keeps the pointer as owner through keys and presses inside its dialog', () => {
             openSessionWithCommandHandlers();
             mocks.handleKeydown.mockReturnValue(true);
