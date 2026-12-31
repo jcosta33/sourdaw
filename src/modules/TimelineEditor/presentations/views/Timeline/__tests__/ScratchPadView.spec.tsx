@@ -432,6 +432,29 @@ describe('ScratchPadView', () => {
         expect(expected).toHaveFocus();
     });
 
+    it('leaves focus on a control the musician moved to before the deleted block left', async () => {
+        mockScratchPadState = { sections: [sectionA, sectionB] };
+        scratchPadStore.set({ sections: [sectionA, sectionB] });
+        executeUserAppAction.mockImplementationOnce(() => {
+            scratchPadStore.set({ sections: [sectionB] });
+            return Promise.resolve();
+        });
+        const { rerender } = render(<ScratchPadUnmountHarness open />);
+        const menuTarget = sectionBlock('s1');
+        menuTarget.focus();
+        fireEvent.contextMenu(menuTarget);
+        fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+        const elsewhere = screen.getByRole('button', { name: 'Elsewhere' });
+        elsewhere.focus();
+        await executeUserAppAction.mock.results.at(-1)?.value;
+
+        mockScratchPadState = { sections: [sectionB] };
+        rerender(<ScratchPadUnmountHarness open />);
+
+        expect(menuTarget).not.toBeInTheDocument();
+        expect(elsewhere).toHaveFocus();
+    });
+
     it('does not move focus when a refused delete is followed by the block leaving another way', async () => {
         mockScratchPadState = { sections: [sectionA, sectionB] };
         scratchPadStore.set({ sections: [sectionA, sectionB] });
