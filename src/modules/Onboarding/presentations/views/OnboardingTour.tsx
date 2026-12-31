@@ -12,6 +12,7 @@ import { defaultOnboardingState, onboardingStore } from '../../stores/onboarding
 import { advanceOnboardingStep } from '../../useCases/advanceOnboardingStep';
 import { dismissOnboardingTour } from '../../useCases/dismissOnboardingTour';
 import { regressOnboardingStep } from '../../useCases/regressOnboardingStep';
+
 import { type OnboardingAnchor, type OnboardingTarget, TOUR_STEPS } from './onboardingTourSteps';
 
 const CARD_GAP = 10;
