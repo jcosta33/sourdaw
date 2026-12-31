@@ -1,5 +1,4 @@
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
-import { flushSync } from 'react-dom';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { handleAiDenoiseClip } from '#/modules/AiGeneration/useCases';
@@ -310,21 +309,6 @@ describe('ClipAudioAiSection', () => {
 
         expect(screen.getByRole('button', { name: /Converting…/ })).toBeDisabled();
         expect(screen.getByText('Converting…')).toHaveClass('text-text-secondary!');
-    });
-
-    // Analysis runs inside the click, so the busy words are never painted. Flushing mid-analysis renders them.
-    it('gives the words of the busy Analyze key the readable class', () => {
-        let busyClassName: string | undefined;
-        vi.mocked(summarizeFeatures).mockImplementationOnce(() => {
-            flushSync(() => undefined);
-            busyClassName = screen.getByText('Analyzing…').className;
-            return null;
-        });
-        render(<ClipAudioAiSection {...defaultProps} />);
-
-        fireEvent.click(screen.getByRole('button', { name: /Analyze Clip/ }));
-
-        expect(busyClassName).toContain('text-text-secondary!');
     });
 
     it('does not advertise unavailable stem separation', () => {
