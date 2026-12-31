@@ -13,6 +13,9 @@ import {
     DropdownMenuSeparator,
     DropdownMenuRadioGroup,
     DropdownMenuRadioItem,
+    DropdownMenuShortcut,
+    DropdownMenuSub,
+    DropdownMenuSubTrigger,
 } from '../dropdown-menu';
 
 describe('DropdownMenu', () => {
@@ -139,6 +142,57 @@ describe('DropdownMenu', () => {
             expect(item).not.toHaveClass('daw-quiet-chosen', 'data-[disabled]:text-(--quiet-label)');
             expect(item.className).not.toMatch(/opacity-(?!100)/u);
         }
+    });
+
+    it('quiets the shortcut of a disabled item, checkbox and radio with its name', async () => {
+        render(
+            <DropdownMenu open>
+                <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+                <DropdownMenuContent>
+                    <DropdownMenuItem disabled>
+                        Clear<DropdownMenuShortcut>⌥S</DropdownMenuShortcut>
+                    </DropdownMenuItem>
+                    <DropdownMenuCheckboxItem checked disabled>
+                        Ticked<DropdownMenuShortcut>⌘T</DropdownMenuShortcut>
+                    </DropdownMenuCheckboxItem>
+                    <DropdownMenuRadioGroup value="one">
+                        <DropdownMenuRadioItem value="two" disabled>
+                            Other<DropdownMenuShortcut>⌘O</DropdownMenuShortcut>
+                        </DropdownMenuRadioItem>
+                    </DropdownMenuRadioGroup>
+                </DropdownMenuContent>
+            </DropdownMenu>
+        );
+        await screen.findByRole('menuitem', { name: /Clear/ });
+
+        for (const keys of ['⌥S', '⌘T', '⌘O']) {
+            const shortcut = screen.getByText(keys);
+            expect(shortcut).toHaveClass('in-data-[disabled]:text-label-unavailable');
+            expect(shortcut.closest('[data-disabled]')).toHaveAttribute('role', expect.stringMatching(/^menuitem/u));
+        }
+    });
+
+    it('quiets a disabled sub trigger and its chevron', async () => {
+        render(
+            <DropdownMenu open>
+                <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+                <DropdownMenuContent>
+                    <DropdownMenuSub>
+                        <DropdownMenuSubTrigger disabled>Recall</DropdownMenuSubTrigger>
+                    </DropdownMenuSub>
+                </DropdownMenuContent>
+            </DropdownMenu>
+        );
+
+        const trigger = await screen.findByRole('menuitem', { name: 'Recall' });
+
+        expect(trigger).toHaveAttribute('data-disabled');
+        expect(trigger).toHaveClass(
+            'data-[disabled]:text-label-unavailable',
+            'forced-colors:data-[disabled]:text-[GrayText]',
+            'forced-colors:data-[disabled]:[&_*]:text-[GrayText]'
+        );
+        expect(trigger.querySelector('svg')).toHaveClass('in-data-[disabled]:text-label-unavailable');
     });
 
     it('keeps a chosen disabled radio at its value colour, and an unchosen one unavailable', async () => {

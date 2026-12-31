@@ -56,13 +56,14 @@ function DropdownMenuSubTrigger({ className, children, ref, ...props }: Dropdown
                 'flex cursor-default select-none items-center gap-2 text-text-primary outline-none transition-[background,color,box-shadow] focus:bg-accent data-[state=open]:bg-accent [&_svg]:pointer-events-none',
                 // Icons take the margin slot. The chevron is the last child and stays at the right edge.
                 '[&>svg:not(:last-child)]:absolute [&>svg:not(:last-child)]:left-[7px] [&>svg:not(:last-child)]:top-1/2 [&>svg:not(:last-child)]:size-3 [&>svg:not(:last-child)]:-translate-y-1/2 [&>svg:not(:last-child)]:shrink-0',
+                'data-[disabled]:text-label-unavailable',
                 MENU_ENTRY_CLASS_NAME,
                 className
             )}
             {...props}
         >
             {children}
-            <ChevronRight className="ml-auto size-3 text-text-tertiary" />
+            <ChevronRight className="ml-auto size-3 text-text-tertiary in-data-[disabled]:text-label-unavailable" />
         </DropdownMenuPrimitive.SubTrigger>
     );
 }
@@ -218,7 +219,16 @@ function DropdownMenuSeparator({ className, ref, ...props }: DropdownMenuSeparat
 DropdownMenuSeparator.displayName = DropdownMenuPrimitive.Separator.displayName;
 
 const DropdownMenuShortcut = ({ className, ...props }: HTMLAttributes<HTMLSpanElement>) => {
-    return <span className={cn('ml-auto pl-4 text-caption text-text-tertiary', className)} {...props} />;
+    // A shortcut belongs to its entry's name, so it turns quiet with the entry.
+    return (
+        <span
+            className={cn(
+                'ml-auto pl-4 text-caption text-text-tertiary in-data-[disabled]:text-label-unavailable',
+                className
+            )}
+            {...props}
+        />
+    );
 };
 DropdownMenuShortcut.displayName = 'DropdownMenuShortcut';
 
