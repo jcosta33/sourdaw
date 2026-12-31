@@ -77,14 +77,17 @@ describe('Crust detector', () => {
         expect(typeButton('Link transients')).toHaveFocus();
     });
 
-    it('writes nothing on Enter in an untouched box, so a value changed meanwhile stands', () => {
+    it.each([
+        ['Enter', (box: HTMLElement) => fireEvent.keyDown(box, { key: 'Enter' })],
+        ['leaving', (box: HTMLElement) => act(() => box.blur())],
+    ])('writes nothing on %s in an untouched box, so a value changed meanwhile stands', (_ending, end) => {
         const { setParam, rerender } = renderDetector({ channelLinkTransient: 80 });
         // An edit in an earlier opening must not count for the next one.
         fireEvent.keyDown(openTypedValue('Link transients', '20'), { key: 'Escape' });
         fireEvent.click(typeButton('Link transients'));
         rerender({ channelLinkTransient: 30 });
 
-        fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+        end(screen.getByRole('textbox'));
 
         expect(setParam).not.toHaveBeenCalled();
         expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
@@ -101,26 +104,58 @@ describe('Crust detector', () => {
         expect(typeButton('Link transients')).toHaveFocus();
     });
 
-    it('writes nothing on blur and gives focus back when no other control took it', () => {
+    it('writes what was typed once on blur, and gives focus back when no other control took it', () => {
         const { setParam } = renderDetector({ channelLinkTransient: 80 });
         const box = openTypedValue('Link transients', '20');
 
         act(() => box.blur());
 
-        expect(setParam).not.toHaveBeenCalled();
+        expect(setParam.mock.calls).toEqual([['channelLinkTransient', 20]]);
         expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
         expect(typeButton('Link transients')).toHaveFocus();
     });
 
-    it('writes nothing when focus moves to another control, and leaves it there', () => {
+    it('writes what was typed once when focus moves to another control, and leaves it there', () => {
         const { setParam } = renderDetector({ channelLinkTransient: 80 });
         openTypedValue('Link transients', '20');
 
         act(() => knob('Frequency').focus());
 
-        expect(setParam).not.toHaveBeenCalled();
+        expect(setParam.mock.calls).toEqual([['channelLinkTransient', 20]]);
         expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
         expect(knob('Frequency')).toHaveFocus();
+    });
+
+    it('writes what was typed once on a press elsewhere', () => {
+        const { setParam } = renderDetector({ channelLinkTransient: 80 });
+        openTypedValue('Link transients', '20');
+
+        fireEvent.pointerDown(screen.getByRole('heading', { name: 'Detector' }));
+
+        expect(setParam.mock.calls).toEqual([['channelLinkTransient', 20]]);
+        expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    });
+
+    it('stays open for a press on the box itself', () => {
+        const { setParam } = renderDetector({ channelLinkTransient: 80 });
+        const box = openTypedValue('Link transients', '20');
+
+        fireEvent.pointerDown(box);
+
+        expect(screen.getByRole('textbox')).toHaveValue('20');
+        expect(setParam).not.toHaveBeenCalled();
+    });
+
+    it('stays open with its text when the window loses focus', () => {
+        const { setParam } = renderDetector({ channelLinkTransient: 80 });
+        const box = openTypedValue('Link transients', '20');
+
+        // A blur that leaves the box as the focused element is what a window losing focus sends.
+        fireEvent.blur(box);
+
+        expect(screen.getByRole('textbox')).toHaveValue('20');
+        expect(box).toHaveFocus();
+        expect(setParam).not.toHaveBeenCalled();
     });
 
     it('offers typing under the two link knobs only', () => {
