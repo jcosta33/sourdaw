@@ -2,8 +2,10 @@ import { render, screen, fireEvent, act, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { TrackDummy } from '#/modules/Arrangement/__tests__/TrackDummy';
+import { readThemeToken } from '#/styles/testing/themeTokens';
 import { dbToGain, FADER_MAX_GAIN, formatGainDb } from '#/utils/audioLevelLaw';
 
+import { stripNameColor, stripNameSize } from '../../../../__tests__/stripNamePaint';
 import { MasterChannelStrip } from '../MasterChannelStrip';
 
 import type { AppAction } from '#/utils/handlerContract';
@@ -183,6 +185,18 @@ describe('MasterChannelStrip', () => {
     it('should show "Master" label', () => {
         render(<MasterChannelStrip />);
         expect(screen.getByText('Master')).toBeInTheDocument();
+    });
+
+    it.each([
+        { state: 'resting', isSelected: false, dark: '--color-text-secondary' },
+        { state: 'selected', isSelected: true, dark: '--color-text-primary' },
+    ])('draws the name of a $state strip small, in its tone', ({ isSelected, dark }) => {
+        render(<MasterChannelStrip isSelected={isSelected} />);
+        const name = screen.getByText('Master');
+
+        expect(stripNameColor('dark', name)).toBe(readThemeToken('dark', dark));
+        expect(stripNameColor('light', name)).toBe(readThemeToken('light', '--color-text-primary'));
+        expect(stripNameSize(name)).toEqual(['text-[10px]', 'leading-3']);
     });
 
     it('opens the master gain context menu and commits Reset to Default through the typed action', async () => {

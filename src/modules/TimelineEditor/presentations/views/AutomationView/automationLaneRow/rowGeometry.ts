@@ -157,7 +157,7 @@ export const buildRowPathSegments = ({
         }
         const allIdx = pointIndexByRef.get(current) ?? -1;
         const prevPt = allIdx > 0 ? lane.points[allIdx - 1] : undefined;
-        const nextPt = allIdx < lane.points.length - 1 ? lane.points[allIdx + 1] : undefined;
+        const nextPt = lane.points[allIdx + 2];
         pathD += ` ${buildCurvePath(current, next, beatToX, valueToY, prevPt, nextPt)}`;
     }
 

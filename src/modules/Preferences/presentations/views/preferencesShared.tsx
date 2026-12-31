@@ -12,15 +12,6 @@ import { Switch } from '#/components/ui/switch';
 import { GRID_SNAP_OPTIONS, type GridSnapOption } from '../../models/Preferences';
 import { CaptureKeyButton } from '../components/CaptureKeyButton';
 
-// ── SectionTitle ──────────────────────────────────────────────────────
-
-export const SectionTitle = ({ icon, title }: { icon: ReactElement; title: string }): ReactElement => (
-    <Row gap={2}>
-        <span className="shrink-0 text-muted-foreground">{icon}</span>
-        <h2 className="truncate text-sm font-semibold text-foreground">{title}</h2>
-    </Row>
-);
-
 // ── FieldGroup ────────────────────────────────────────────────────────
 
 export const FieldGroup = ({ label, children }: { label: string; children: React.ReactNode }): ReactElement => (

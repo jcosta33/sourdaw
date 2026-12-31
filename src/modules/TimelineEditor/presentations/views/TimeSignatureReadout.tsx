@@ -75,7 +75,7 @@ function TimeSigScopeNote({
             role="note"
             aria-label="Time signature edit scope"
             data-testid="transport-time-signature-scope"
-            className="pointer-events-none mt-2 rounded-md border border-border px-2.5 py-1.5 text-[11px] leading-snug"
+            className="pointer-events-none mt-2 text-[11px] leading-snug"
         >
             {target?.kind === 'event' ? (
                 <>
@@ -87,11 +87,11 @@ function TimeSigScopeNote({
             ) : (
                 <>
                     <div className="font-semibold text-foreground">Project base meter</div>
-                    <div className="text-muted-foreground">
-                        {target?.hasBeatZeroOverride
-                            ? 'Updates the project starting meter. A meter event at beat 0 currently overrides it.'
-                            : 'Updates the project-wide starting time signature.'}
-                    </div>
+                    {target?.hasBeatZeroOverride ? (
+                        <div className="text-muted-foreground">
+                            Updates the project starting meter. A meter event at beat 0 currently overrides it.
+                        </div>
+                    ) : null}
                 </>
             )}
         </div>
