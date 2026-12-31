@@ -1,4 +1,4 @@
-import { canvasFont, fillTabularText } from '#/utils/UI/canvasFont';
+import { type TabularTextContext, canvasFont, fillTabularText } from '#/utils/UI/canvasFont';
 import { resolveToken } from '#/utils/UI/resolveToken';
 
 import { getPaintedNoteLeft, getPaintedNoteWidth } from '../../helpers/pianoRollConstants';
@@ -11,11 +11,20 @@ import {
 } from '../../views/AutomationLane/notePropertyLane/notePropertyLaneModel';
 import { type NotePalette, getNotePalette } from '../pianoRoll/notePalette';
 
+import {
+    type BarNeighbours,
+    type LaneBar,
+    CAP_HEIGHT,
+    drawSeparators,
+    edgeTopOf,
+    findNeighbours,
+    placeNumbers,
+} from './barOverlap';
 import { type LaneCanvasTarget, drawLaneGround, prepareLaneCanvas } from './laneCanvas';
 
-const NUMBER_MIN_BAR_WIDTH = 24;
-const NUMBER_GAP = 4;
-const CAP_HEIGHT = 2;
+const DIGITS = '0123456789';
+/** The shortest stretch a press finds a note on, however short the note is painted. */
+const HIT_MIN_WIDTH = 3.5;
 
 type StrokeNoteCurveInput = {
     ctx: CanvasRenderingContext2D;
@@ -63,16 +72,6 @@ const resolveLaneInks = (): LaneInks => ({
     curve: resolveToken('--color-piano-roll-ink', '#f0ece7'),
 });
 
-type LaneBar = {
-    note: MidiNote;
-    left: number;
-    width: number;
-    top: number;
-    value: number;
-    selected: boolean;
-    palette: NotePalette;
-};
-
 type DrawLaneBarInput = {
     ctx: CanvasRenderingContext2D;
     bar: LaneBar;
@@ -89,38 +88,77 @@ const drawBarBody = ({ ctx, bar, height, inks }: DrawLaneBarInput): void => {
     ctx.fillRect(left, top, width, height - top);
 };
 
-type DrawLaneBarTopInput = DrawLaneBarInput & {
+const drawBarEdge = ({ ctx, bar, height }: DrawLaneBarInput): void => {
+    const { left, width, selected, palette } = bar;
+
+    ctx.fillStyle = selected ? palette.selectedEdge : palette.barCap;
+    ctx.fillRect(left, edgeTopOf(bar, height), width, CAP_HEIGHT);
+};
+
+/** Measures each glyph once per paint, where tabular drawing would measure them all for every number. */
+const cacheMeasures = (ctx: CanvasRenderingContext2D): TabularTextContext => {
+    const measured = new Map<string, TextMetrics>();
+    return {
+        get textAlign() {
+            return ctx.textAlign;
+        },
+        set textAlign(align) {
+            ctx.textAlign = align;
+        },
+        measureText: (text) => {
+            const metrics = measured.get(text) ?? ctx.measureText(text);
+            measured.set(text, metrics);
+            return metrics;
+        },
+        fillText: (text, x, y) => ctx.fillText(text, x, y),
+    };
+};
+
+type DrawNumbersInput = {
+    ctx: CanvasRenderingContext2D;
+    bars: readonly LaneBar[];
+    neighbours: BarNeighbours;
+    height: number;
+    inks: LaneInks;
+};
+
+const drawNumbers = ({ ctx, bars, neighbours, height, inks }: DrawNumbersInput): void => {
+    const text = cacheMeasures(ctx);
+    const digitAdvance = Math.max(...Array.from(DIGITS, (digit) => text.measureText(digit).width));
+
+    for (const { plate, isOverBody, selected, ...number } of placeNumbers({ bars, neighbours, height, digitAdvance })) {
+        if (isOverBody) {
+            ctx.fillStyle = inks.lane;
+            ctx.fillRect(plate.left, plate.top, plate.right - plate.left, plate.bottom - plate.top);
+        }
+        ctx.fillStyle = selected ? inks.selectedNumber : inks.number;
+        fillTabularText(text, number.text, number.x, number.y);
+    }
+};
+
+type DrawBarCurveInput = DrawLaneBarInput & {
     beatWidth: number;
     getCurve?: (note: MidiNote) => readonly NoteCurvePoint[] | undefined;
 };
 
-/** Everything that must stay visible over the bodies of the other notes of a chord. */
-const drawBarTop = ({ ctx, bar, height, inks, beatWidth, getCurve }: DrawLaneBarTopInput): void => {
-    const { note, left, width, top, value, selected, palette } = bar;
-
-    ctx.fillStyle = selected ? palette.selectedEdge : palette.barCap;
-    // A value of 0 has no body, so its cap stays inside the lane to show the note.
-    ctx.fillRect(left, Math.min(top, height - CAP_HEIGHT), width, CAP_HEIGHT);
-
-    if (height >= LANE_NUMBERS_MIN_HEIGHT && width >= NUMBER_MIN_BAR_WIDTH) {
-        ctx.fillStyle = selected ? inks.selectedNumber : inks.number;
-        fillTabularText(ctx, String(Math.round(value)), left + width / 2, top - NUMBER_GAP);
-    }
-
+const drawBarCurve = ({ ctx, bar, height, inks, beatWidth, getCurve }: DrawBarCurveInput): void => {
+    const { note, value } = bar;
     const curve = getCurve?.(note);
-    if (curve !== undefined && curve.length > 0) {
-        const x = note.startBeat * beatWidth;
-        strokeNoteCurve({
-            ctx,
-            x,
-            endX: x + note.duration * beatWidth,
-            startValue: value,
-            curve,
-            beatWidth,
-            height,
-            ink: inks.curve,
-        });
+    if (curve === undefined || curve.length === 0) {
+        return;
     }
+
+    const x = note.startBeat * beatWidth;
+    strokeNoteCurve({
+        ctx,
+        x,
+        endX: x + note.duration * beatWidth,
+        startValue: value,
+        curve,
+        beatWidth,
+        height,
+        ink: inks.curve,
+    });
 };
 
 type DrawNotePropertyLaneInput = LaneCanvasTarget & {
@@ -131,6 +169,46 @@ type DrawNotePropertyLaneInput = LaneCanvasTarget & {
     getValue: (note: MidiNote) => number;
     getCurve?: (note: MidiNote) => readonly NoteCurvePoint[] | undefined;
     colorForClip: (clipId: string) => string;
+};
+
+type CollectBarsInput = Pick<
+    DrawNotePropertyLaneInput,
+    'laneNotes' | 'selectedNoteIds' | 'beatWidth' | 'getValue' | 'colorForClip'
+> & {
+    height: number;
+    viewportWidth: number;
+    scrollPx: number;
+};
+
+/** The bars of the drawn slice, in paint order. */
+const collectBars = ({
+    laneNotes,
+    selectedNoteIds,
+    beatWidth,
+    getValue,
+    colorForClip,
+    height,
+    viewportWidth,
+    scrollPx,
+}: CollectBarsInput): LaneBar[] => {
+    const palettes = new Map<string, NotePalette>();
+    const bars: LaneBar[] = [];
+    for (const { note, clipId } of laneNotes) {
+        const left = getPaintedNoteLeft(note.startBeat, beatWidth);
+        const width = getPaintedNoteWidth(note.duration * beatWidth);
+        // Cull against the drawn slice. A long clip's bars are mostly
+        // off-viewport at any useful zoom, and this loop runs on every frame of
+        // a scroll.
+        if (left + width < scrollPx || left - 1 > scrollPx + viewportWidth) {
+            continue;
+        }
+        const palette = palettes.get(clipId) ?? getNotePalette(colorForClip(clipId));
+        palettes.set(clipId, palette);
+        const value = getValue(note);
+        const top = laneYForValue(value, height);
+        bars.push({ note, left, width, top, value, selected: selectedNoteIds.has(note.id), palette });
+    }
+    return bars;
 };
 
 export const drawNotePropertyLane = ({
@@ -166,29 +244,26 @@ export const drawNotePropertyLane = ({
         return;
     }
 
-    const palettes = new Map<string, NotePalette>();
-    const bars: LaneBar[] = [];
-    for (const { note, clipId } of laneNotes) {
-        const left = getPaintedNoteLeft(note.startBeat, beatWidth);
-        const width = getPaintedNoteWidth(note.duration * beatWidth);
-        // Cull against the drawn slice. A long clip's bars are mostly
-        // off-viewport at any useful zoom, and this loop runs on every frame of
-        // a scroll.
-        if (left + width < scrollPx || left - 1 > scrollPx + viewportWidth) {
-            continue;
-        }
-        const palette = palettes.get(clipId) ?? getNotePalette(colorForClip(clipId));
-        palettes.set(clipId, palette);
-        const value = getValue(note);
-        const top = laneYForValue(value, height);
-        bars.push({ note, left, width, top, value, selected: selectedNoteIds.has(note.id), palette });
-    }
-
+    const bars = collectBars({ laneNotes, selectedNoteIds, beatWidth, getValue, colorForClip, ...surface });
     for (const bar of bars) {
         drawBarBody({ ctx, bar, height, inks });
     }
+
+    // Over every body, in an order that lets nothing cover an edge or a curve: the separators, the
+    // edges, the numbers, the curves.
+    const neighbours = findNeighbours(bars);
+    ctx.fillStyle = inks.lane;
     for (const bar of bars) {
-        drawBarTop({ ctx, bar, height, inks, beatWidth, getCurve });
+        drawSeparators({ ctx, bar, neighbours: neighbours.get(bar) ?? [], height });
+    }
+    for (const bar of bars) {
+        drawBarEdge({ ctx, bar, height, inks });
+    }
+    if (height >= LANE_NUMBERS_MIN_HEIGHT) {
+        drawNumbers({ ctx, bars, neighbours, height, inks });
+    }
+    for (const bar of bars) {
+        drawBarCurve({ ctx, bar, height, inks, beatWidth, getCurve });
     }
 };
 
@@ -206,9 +281,9 @@ export const hitNoteAtX = (
         if (entry === undefined) {
             continue;
         }
-        const nx = entry.note.startBeat * beatWidth;
-        const barW = Math.max(3, entry.note.duration * beatWidth - 2);
-        if (mx >= nx + 1 && mx <= nx + 1 + barW) {
+        const left = getPaintedNoteLeft(entry.note.startBeat, beatWidth);
+        const width = Math.max(HIT_MIN_WIDTH, getPaintedNoteWidth(entry.note.duration * beatWidth));
+        if (mx >= left && mx <= left + width) {
             return entry;
         }
     }
