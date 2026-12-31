@@ -111,8 +111,10 @@ mod callback_witness {
     type CallbackThreads = Arc<Mutex<Vec<ThreadId>>>;
 
     unsafe extern "C" fn record_on_main_thread(plugin: *const clap_plugin) {
+        // SAFETY: the host passed the live fixture plugin pointer to its callback.
+        let data = unsafe { (*plugin).plugin_data };
         // SAFETY: the live fixture plugin owns this box until its destroy callback.
-        let threads = unsafe { &*((*plugin).plugin_data.cast::<CallbackThreads>()) };
+        let threads = unsafe { &*data.cast::<CallbackThreads>() };
         threads
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -120,8 +122,9 @@ mod callback_witness {
     }
 
     unsafe extern "C" fn destroy(plugin: *const clap_plugin) {
-        // SAFETY: install boxed both allocations and the wrapper calls destroy once.
+        // SAFETY: install boxed this plugin and the wrapper calls destroy once.
         let plugin = unsafe { Box::from_raw(plugin.cast_mut()) };
+        // SAFETY: install transferred the boxed observations to this plugin.
         drop(unsafe { Box::from_raw(plugin.plugin_data.cast::<CallbackThreads>()) });
     }
 
@@ -441,11 +444,15 @@ impl ClapWrapper {
 
     #[cfg(feature = "engine-owned-command-fixture")]
     #[doc(hidden)]
-    pub fn request_engine_owned_command_fixture_callback(&self) {
+    pub fn request_engine_owned_command_fixture_callback(&self) -> bool {
         assert!(self.command_fixture.is_some() && !self._host.host_data.is_null());
-        let request_callback = self._host.request_callback.expect("host request_callback");
+        let Some(request_callback) = self._host.request_callback else {
+            return false;
+        };
+
         // SAFETY: the borrowed wrapper keeps the descriptor and its host data live.
         unsafe { request_callback(&*self._host) };
+        true
     }
 
     /// Leave the fixture at the processing state of a freshly activated plugin.

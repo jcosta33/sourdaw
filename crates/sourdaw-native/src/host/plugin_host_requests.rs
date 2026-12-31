@@ -2329,8 +2329,8 @@ mod tests {
                             let daw_plugin_host::HostedRuntime::Clap(wrapper) = plugin else {
                                 panic!("expected the CLAP callback fixture");
                             };
-                            wrapper.request_engine_owned_command_fixture_callback();
-                            wrapper.request_engine_owned_command_fixture_callback();
+                            assert!(wrapper.request_engine_owned_command_fixture_callback());
+                            assert!(wrapper.request_engine_owned_command_fixture_callback());
                             Ok::<_, std::convert::Infallible>(())
                         })
                         .expect("request callbacks through the CLAP host ABI");
@@ -2362,7 +2362,7 @@ mod tests {
         let mut wrapper =
             ClapWrapper::new_engine_owned_command_fixture("Callback Fixture", vec![], false);
         let calls = wrapper.install_engine_owned_command_fixture_callback_witness();
-        wrapper.request_engine_owned_command_fixture_callback();
+        assert!(wrapper.request_engine_owned_command_fixture_callback());
         let (engine_plugins, _) = engine_plugins_for_callback_fixture(wrapper);
 
         assert!(take_pending_main_thread_callback_signal());
@@ -2395,7 +2395,7 @@ mod tests {
         let mut old_wrapper =
             ClapWrapper::new_engine_owned_command_fixture("Callback Fixture", vec![], false);
         let old_calls = old_wrapper.install_engine_owned_command_fixture_callback_witness();
-        old_wrapper.request_engine_owned_command_fixture_callback();
+        assert!(old_wrapper.request_engine_owned_command_fixture_callback());
         let (_, old_runtime) = engine_plugins_for_callback_fixture(old_wrapper);
 
         let mut replacement =
@@ -2444,7 +2444,7 @@ mod tests {
         let mut wrapper =
             ClapWrapper::new_engine_owned_command_fixture("Callback Fixture", vec![], false);
         let calls = wrapper.install_engine_owned_command_fixture_callback_witness();
-        wrapper.request_engine_owned_command_fixture_callback();
+        assert!(wrapper.request_engine_owned_command_fixture_callback());
         let (engine_plugins, runtime) = engine_plugins_for_callback_fixture(wrapper);
         let ui: Arc<dyn UiThread> = Arc::new(UnloadBeforeLanding {
             instances: Arc::clone(&engine_plugins),
