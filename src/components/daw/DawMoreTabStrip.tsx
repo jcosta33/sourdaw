@@ -88,10 +88,15 @@ export const DawMoreTabStrip = <TId extends string>({
     const measurementKey = `${itemKey}\n${fontRevision}`;
     // Every tab is shown for one layout pass after the tab set or the fonts change, so the pass can measure them.
     const showAll = layout.measuredFor !== measurementKey;
-    const hiddenIds = showAll ? [] : layout.hiddenIds;
-    const isHidden = (item: DawTabStripItem<TId>): boolean => hiddenIds.includes(item.id) && item.id !== activeId;
-    const hiddenItems = items.filter(isHidden);
+    // The key and its menu follow the last layout, so they stay mounted while every tab is shown for measuring.
+    const hiddenItems = items.filter((item) => layout.hiddenIds.includes(item.id) && item.id !== activeId);
+    const isHidden = (item: DawTabStripItem<TId>): boolean => !showAll && hiddenItems.includes(item);
     const tabHandlers = useTabHandlers(tablistRef, itemKey, 0);
+    const menuOpenRef = useRef(false);
+
+    const focusSelectedTab = (): void => {
+        tablistRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
+    };
 
     useEffect(() => {
         const row = rowRef.current;
@@ -143,8 +148,13 @@ export const DawMoreTabStrip = <TId extends string>({
         const focusedTabIndex = tabElements.findIndex((element) => element === document.activeElement);
         const focusedTabHidden = focusedTabIndex !== -1 && hiddenIndexes.includes(focusedTabIndex);
         const focusedKeyGone = document.activeElement === keyElement && next.hiddenIds.length === 0;
-        if (focusedTabHidden || focusedKeyGone) {
-            tablist.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
+        // The menu's focus sits in its portal, so a key that unmounts while the menu is open is caught here.
+        const keyGoneWhileMenuOpen = keyElement === null && menuOpenRef.current;
+        if (keyGoneWhileMenuOpen) {
+            menuOpenRef.current = false;
+        }
+        if (focusedTabHidden || focusedKeyGone || keyGoneWhileMenuOpen) {
+            focusSelectedTab();
         }
 
         setLayout((previous) => (isSameLayout(previous, next) ? previous : next));
@@ -163,6 +173,7 @@ export const DawMoreTabStrip = <TId extends string>({
 
     // A menu that closes without a choice, or a key that unmounted after one, must not leave the flag set.
     const handleMenuOpenChange = (open: boolean): void => {
+        menuOpenRef.current = open;
         if (open) {
             choseTabRef.current = false;
         }
@@ -177,7 +188,11 @@ export const DawMoreTabStrip = <TId extends string>({
     const tabStopId = items.some((item) => item.id === activeId) ? activeId : items[0]?.id;
 
     return (
-        <div ref={rowRef} className={cn('flex min-w-0 items-center', className)}>
+        <div
+            ref={rowRef}
+            // Scrolls rather than spilling over the mixer keys beside it in a very narrow column.
+            className={cn('flex min-w-0 items-center overflow-x-auto scrollbar-none!', className)}
+        >
             <div ref={tablistRef} role="tablist" aria-label={label} className="flex shrink-0">
                 {items.map((item) => (
                     <DawTabButton
@@ -222,10 +237,15 @@ export const DawMoreTabStrip = <TId extends string>({
                     <DropdownMenuContent
                         align="end"
                         onCloseAutoFocus={(event) => {
-                            // A chosen tab takes the focus itself; any other close returns it to the key.
+                            // A chosen tab takes the focus itself; a key that has gone hands it to the selected tab.
                             if (choseTabRef.current) {
                                 choseTabRef.current = false;
                                 event.preventDefault();
+                                return;
+                            }
+                            if (keyRef.current === null) {
+                                event.preventDefault();
+                                focusSelectedTab();
                             }
                         }}
                     >

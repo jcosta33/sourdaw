@@ -1,7 +1,7 @@
 import { type Locator } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { launch_new_project, select_dock_tab, setupWorkspace } from './e2eUtils';
 
 test.describe('Bottom Dock — Setlist & Loop Station', () => {
     test.beforeEach(async ({ page }) => {
@@ -12,7 +12,7 @@ test.describe('Bottom Dock — Setlist & Loop Station', () => {
 
     test.describe('Loop Station', () => {
         test.beforeEach(async ({ page }) => {
-            await page.locator('#bottom-dock-tab-loopStation').click();
+            await select_dock_tab(page, 'Loop Station');
         });
 
         test('Can arm and disarm the loop station with state change', async ({ page }) => {
@@ -68,7 +68,7 @@ test.describe('Bottom Dock — Setlist & Loop Station', () => {
 
     test.describe('Setlist', () => {
         test.beforeEach(async ({ page }) => {
-            await page.locator('#bottom-dock-tab-setlist').click();
+            await select_dock_tab(page, 'Setlist');
         });
 
         // setlistLoopStationTestId owns Add and the named new item.

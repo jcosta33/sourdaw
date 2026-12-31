@@ -409,7 +409,9 @@ export async function select_dock_tab(page: Page, name: string): Promise<void> {
     const tablist = page.getByRole('tablist', { name: 'Bottom dock' });
     await expect(tablist).toBeVisible();
     const tab = tablist.getByRole('tab', { name, exact: true });
-    if (!(await tab.isVisible())) {
+    if (await tab.isVisible()) {
+        await tab.click();
+    } else {
         await page.getByRole('button', { name: /more tabs?$/ }).click();
         await page.getByRole('menuitem', { name, exact: true }).click();
     }

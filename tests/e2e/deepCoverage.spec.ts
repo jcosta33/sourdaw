@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace, show_variation_lanes } from './e2eUtils';
+import { launch_new_project, select_dock_tab, setupWorkspace, show_variation_lanes } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -10,15 +10,15 @@ async function add_track(page: import('@playwright/test').Page, kind: string): P
 }
 
 /**
- * Open the bottom dock and switch to a tab identified by its id suffix.
+ * Open the bottom dock and switch to a tab by its accessible name.
  */
-async function open_dock_tab(page: import('@playwright/test').Page, tab_id: string): Promise<void> {
+async function open_dock_tab(page: import('@playwright/test').Page, name: string): Promise<void> {
     const toggle = page.getByRole('button', { name: 'Toggle bottom dock' });
     const pressed = (await toggle.getAttribute('aria-pressed')) ?? '';
     if (!pressed.match(/true/i)) {
         await toggle.click();
     }
-    await page.locator(`#bottom-dock-tab-${tab_id}`).click();
+    await select_dock_tab(page, name);
 }
 
 /** The AI change toast is a DawUtilityPanel[role=status] with Undo/Dismiss buttons. */
@@ -36,7 +36,7 @@ test.describe('Modulation matrix — real state mutations', () => {
         await setupWorkspace(page);
         await launch_new_project(page);
         await add_track(page, 'MIDI');
-        await open_dock_tab(page, 'modulation');
+        await open_dock_tab(page, 'Modulation');
     });
 
     test('New Modulator toggles aria-expanded and reveals the form fields', async ({ page }) => {
@@ -117,7 +117,7 @@ test.describe('Setlist — list mutations', () => {
     test.beforeEach(async ({ page }) => {
         await setupWorkspace(page);
         await launch_new_project(page);
-        await open_dock_tab(page, 'setlist');
+        await open_dock_tab(page, 'Setlist');
     });
 
     test('Add setlist item creates a list, removes the empty state, names items sequentially', async ({ page }) => {

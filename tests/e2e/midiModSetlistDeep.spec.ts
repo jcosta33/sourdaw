@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { launch_from_template, launch_new_project, setupWorkspace } from './e2eUtils';
+import { launch_from_template, launch_new_project, select_dock_tab, setupWorkspace } from './e2eUtils';
 import { pianoRollTool } from './helpers/pianoRollToolbar';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
@@ -10,13 +10,13 @@ async function add_track(page: import('@playwright/test').Page, kind: string): P
     await page.getByRole('option', { name: `Add ${kind} Track` }).click();
 }
 
-async function open_dock_tab(page: import('@playwright/test').Page, tab_id: string): Promise<void> {
+async function open_dock_tab(page: import('@playwright/test').Page, name: string): Promise<void> {
     const toggle = page.getByRole('button', { name: 'Toggle bottom dock' });
     const pressed = (await toggle.getAttribute('aria-pressed')) ?? '';
     if (!pressed.match(/true/i)) {
         await toggle.click();
     }
-    await page.locator(`#bottom-dock-tab-${tab_id}`).click();
+    await select_dock_tab(page, name);
 }
 
 /** Create a MIDI clip and open the piano-roll editor (proven pattern). */
@@ -59,7 +59,7 @@ test.describe('Modulation matrix — card lifecycle', () => {
         await setupWorkspace(page);
         await launch_new_project(page);
         await add_track(page, 'MIDI');
-        await open_dock_tab(page, 'modulation');
+        await open_dock_tab(page, 'Modulation');
     });
 
     test('Adding then removing a modulator returns to the empty state', async ({ page }) => {
@@ -84,7 +84,7 @@ test.describe('Setlist — items and auto-advance', () => {
     test.beforeEach(async ({ page }) => {
         await setupWorkspace(page);
         await launch_new_project(page);
-        await open_dock_tab(page, 'setlist');
+        await open_dock_tab(page, 'Setlist');
     });
 
     // Owns the auto-advance transition formerly claimed by setlistLoopStation.
@@ -110,7 +110,7 @@ test.describe('Loop station — arm/disarm', () => {
     test.beforeEach(async ({ page }) => {
         await setupWorkspace(page);
         await launch_new_project(page);
-        await open_dock_tab(page, 'loopStation');
+        await open_dock_tab(page, 'Loop Station');
     });
 
     test('Arming presses the Arm button and reveals the slots grid', async ({ page }) => {
@@ -168,7 +168,7 @@ test.describe('Analysis panel', () => {
         test.setTimeout(60000);
         await setupWorkspace(page);
         await launch_from_template({ page, template_name: /EDM/i });
-        await open_dock_tab(page, 'analysis');
+        await open_dock_tab(page, 'Analysis');
     });
 
     test('Analysis tab renders meter widgets in the dock panel', async ({ page }) => {

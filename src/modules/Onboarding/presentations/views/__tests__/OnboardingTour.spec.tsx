@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
@@ -674,6 +674,42 @@ describe('OnboardingTour', () => {
 
             expect(getTourCard()).toHaveStyle({ top: '16px', left: '560px' });
         });
+    });
+
+    it('follows a target that moves after a resize, once the second frame after the measure has run', () => {
+        storeState.stepIndex = 3;
+        const anchor = addAnchor('mixer-button', new DOMRect(96, 16, 24, 24));
+        const frames: FrameRequestCallback[] = [];
+        const requestFrame = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+            frames.push(callback);
+            return frames.length;
+        });
+        const cancelFrame = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => undefined);
+        // Runs the callbacks queued so far, as the next frame would.
+        const runFrame = (): void => {
+            for (const callback of frames.splice(0)) {
+                act(() => callback(0));
+            }
+        };
+
+        try {
+            render(<OnboardingTour />);
+            runFrame();
+
+            act(() => {
+                window.dispatchEvent(new Event('resize'));
+            });
+            // The dock's observer moves the target after this frame's measure and before the next one.
+            runFrame();
+            anchor.getBoundingClientRect = () => new DOMRect(200, 16, 24, 24);
+            runFrame();
+
+            expect(screen.getByTestId('onboarding-spotlight-ring')).toHaveAttribute('x', '194.5');
+        } finally {
+            requestFrame.mockRestore();
+            cancelFrame.mockRestore();
+            anchor.remove();
+        }
     });
 
     it('should advance on ArrowRight', async () => {

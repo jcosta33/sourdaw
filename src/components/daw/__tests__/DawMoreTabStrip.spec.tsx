@@ -204,4 +204,41 @@ describe('DawMoreTabStrip', () => {
         expect(tab('Delta')).not.toHaveAttribute('hidden');
         expect(tab('Gamma')).toHaveAttribute('hidden');
     });
+
+    it('keeps the more key mounted and focused through a tab-set change', () => {
+        layoutState.width = 260;
+        const onChange = vi.fn();
+        const strip = (items: DawTabStripItem<string>[]) => (
+            <DawMoreTabStrip label="Bottom dock" idPrefix="dock-tab" items={items} activeId="a" onChange={onChange} />
+        );
+        const view = render(strip(ITEMS));
+        act(() => moreKey().focus());
+
+        view.rerender(strip([...ITEMS, { id: 'e', label: 'Epsilon' }]));
+
+        expect(moreKey()).toHaveFocus();
+    });
+
+    it('focuses the selected tab when the key goes while it has focus', () => {
+        layoutState.width = 260;
+        renderStrip();
+        act(() => moreKey().focus());
+
+        resizeRow(500);
+
+        expect(screen.queryByRole('button', { name: /more tabs?$/ })).toBeNull();
+        expect(tab('Alpha')).toHaveFocus();
+    });
+
+    it('focuses the selected tab when the row widens while the menu is open', () => {
+        layoutState.width = 260;
+        renderStrip();
+        openMenu();
+        expect(screen.getAllByRole('menuitem')).toHaveLength(2);
+
+        resizeRow(500);
+
+        expect(screen.queryByRole('menu')).toBeNull();
+        expect(tab('Alpha')).toHaveFocus();
+    });
 });
