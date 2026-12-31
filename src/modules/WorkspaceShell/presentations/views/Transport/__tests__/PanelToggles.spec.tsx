@@ -194,7 +194,7 @@ describe('PanelToggles', () => {
         const viewKey = screen.getByRole('button', { name: 'View' });
 
         expect(screen.queryByTestId('toggle-browser')).not.toBeInTheDocument();
-        expect(viewKey).toHaveAttribute('data-onboarding', 'view-menu mixer-button inspector-button');
+        expect(viewKey).toHaveAttribute('data-onboarding', 'view-menu view-menu-keys mixer-button inspector-button');
 
         const ticks = openViewMenu().getAllByRole('menuitemcheckbox');
 

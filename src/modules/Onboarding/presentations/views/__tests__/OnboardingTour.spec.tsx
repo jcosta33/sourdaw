@@ -120,6 +120,7 @@ describe('OnboardingTour', () => {
             const spotlight = screen.getByTestId('onboarding-spotlight-ring');
             expect(spotlight).toHaveAttribute('x', '90.5');
             expect(spotlight).toHaveAttribute('width', '35');
+            expect(spotlight).toHaveClass('stroke-lit');
             expect(screen.getByTestId('onboarding-dim')).toHaveClass('fill-bg-scrim');
         } finally {
             hiddenAnchor.remove();
@@ -151,12 +152,17 @@ describe('OnboardingTour', () => {
             { step: 2, first: 'track-list', next: 'empty-arrange' },
             { step: 2, first: 'empty-arrange', next: 'view-menu' },
             { step: 3, first: 'inspector', next: 'inspector-button' },
+            { step: 4, first: 'mixer-tab', next: 'dock-tabs' },
+            { step: 4, first: 'dock-tabs', next: 'mixer-button' },
             { step: 5, first: 'add-track', next: 'empty-arrange' },
             { step: 5, first: 'empty-arrange', next: 'layer-strip' },
             { step: 5, first: 'layer-strip', next: 'view-menu' },
-            { step: 6, first: 'loop-station-tab', next: 'mixer-button' },
-            { step: 7, first: 'setlist-tab', next: 'mixer-button' },
-            { step: 8, first: 'modulation-tab', next: 'mixer-button' },
+            { step: 6, first: 'loop-station-tab', next: 'dock-tabs' },
+            { step: 6, first: 'dock-tabs', next: 'mixer-button' },
+            { step: 7, first: 'setlist-tab', next: 'dock-tabs' },
+            { step: 7, first: 'dock-tabs', next: 'mixer-button' },
+            { step: 8, first: 'modulation-tab', next: 'dock-tabs' },
+            { step: 8, first: 'dock-tabs', next: 'mixer-button' },
             { step: 9, first: 'timeline', next: 'empty-arrange' },
         ];
 
@@ -280,7 +286,9 @@ describe('OnboardingTour', () => {
             render(<OnboardingTour />);
 
             expect(getRing()).toHaveAttribute('x', '94.5');
-            expect(screen.getByText(/^Open the inspector/)).toHaveTextContent('then click a track once you have one.');
+            expect(screen.getByText(/^Press Inspector in the top bar/)).toHaveTextContent(
+                'Press Inspector in the top bar to open it, then click a track once you have one. Tweak gain, pan, sends, devices, and automation modes there.'
+            );
         });
 
         it('finds an element that stands for several targets', () => {
@@ -292,21 +300,218 @@ describe('OnboardingTour', () => {
             expect(getRing()).toHaveAttribute('x', '94.5');
         });
 
+        /** The View key once the bar has no room for the panel keys, which then sit in its menu. */
+        const VIEW_KEY_HOLDING_PANEL_KEYS = 'view-menu view-menu-keys mixer-button inspector-button';
+        const TRACK_LIST_WORDS =
+            'Tracks live here. Add more via the + button, or drag audio/MIDI files directly onto the timeline.';
+        const MIXER_TAB_WORDS =
+            'The mixer shows every track strip with faders and meters; the ⋯ menu beside the dock tabs shows their inserts, sends, inputs and outputs. Use VCA groups to control related tracks together.';
+        const LOOP_STATION_TAB_WORDS =
+            'Ableton-style clip slots — record loops into slots and fire them live with the QWERTY grid. Great for building up ideas without committing to a timeline position.';
+        const SETLIST_TAB_WORDS =
+            'Performance cue list — drag to reorder, auto-advance for live sets. Build a sequence of sections, intros, and songs you can trigger seamlessly on stage.';
+        const MODULATION_TAB_WORDS =
+            'Add LFO and Step modulators, then route them to any device parameter. Assign once, automate forever — modulation travels with the source.';
+
+        // `lit` is the control the ring goes round; `beside` is what else is on screen and must not take the ring.
         it.each([
-            { step: 2, target: 'track-list', text: /Add more via the \+ button, or drag/ },
-            { step: 2, target: 'empty-arrange', text: /drop audio\/MIDI files here/ },
-            { step: 2, target: 'view-menu', text: /the track list, which is hidden/ },
-            { step: 3, target: 'inspector', text: /^Click any track to open the inspector/ },
-            { step: 3, target: 'inspector-button', text: /^Open the inspector, then click any track/ },
-            { step: 5, target: 'empty-arrange', text: /Once you have tracks, one EQ or reverb/ },
-            { step: 9, target: 'empty-arrange', text: /right-click empty timeline space to generate drums/ },
-        ])('words step $step for $target', ({ step, target, text }) => {
+            { step: 2, lit: 'track-list', beside: ['view-menu'], words: TRACK_LIST_WORDS },
+            {
+                step: 2,
+                lit: 'empty-arrange',
+                beside: ['view-menu'],
+                words:
+                    'Tracks live here. Add your first one with Audio or MIDI, or drop audio/MIDI files here. After that, the + button in the track list adds more.',
+            },
+            {
+                step: 2,
+                lit: 'view-menu',
+                beside: [],
+                words:
+                    'Tracks live in the track list, which is hidden. Show it from the View menu, add more via its + button, or drag audio/MIDI files directly onto the timeline.',
+            },
+            {
+                step: 3,
+                lit: 'inspector',
+                beside: ['inspector-button'],
+                words:
+                    'Click any track to open the inspector. Tweak gain, pan, sends, devices, and automation modes from here.',
+            },
+            {
+                step: 3,
+                lit: VIEW_KEY_HOLDING_PANEL_KEYS,
+                beside: [],
+                words:
+                    'Choose Inspector in the View menu to open it; it shows the track you click. Tweak gain, pan, sends, devices, and automation modes there.',
+            },
+            {
+                step: 3,
+                lit: VIEW_KEY_HOLDING_PANEL_KEYS,
+                beside: ['empty-arrange'],
+                words:
+                    'Choose Inspector in the View menu to open it; it shows the track you click. Tweak gain, pan, sends, devices, and automation modes there.',
+            },
+            {
+                step: 3,
+                lit: 'inspector-button',
+                beside: ['view-menu'],
+                words:
+                    'Press Inspector in the top bar to open it, then click any track. Tweak gain, pan, sends, devices, and automation modes there.',
+            },
+            { step: 4, lit: 'mixer-tab', beside: ['dock-tabs', 'mixer-button'], words: MIXER_TAB_WORDS },
+            {
+                step: 4,
+                lit: 'dock-tabs',
+                beside: ['mixer-button'],
+                words:
+                    'Scroll these dock tabs with their arrows to reach Mixer, then press it. It shows every track strip with faders and meters.',
+            },
+            {
+                step: 4,
+                lit: VIEW_KEY_HOLDING_PANEL_KEYS,
+                beside: [],
+                words:
+                    'Choose Mixer in the View menu to open the dock, then pick its Mixer tab. It shows every track strip with faders and meters.',
+            },
+            {
+                step: 4,
+                lit: 'mixer-button',
+                beside: ['view-menu'],
+                words:
+                    'Press Mixer in the top bar to open the dock, then pick its Mixer tab. It shows every track strip with faders and meters.',
+            },
+            {
+                step: 5,
+                lit: 'add-track',
+                beside: ['view-menu'],
+                words:
+                    'Non-destructive effect regions that span multiple tracks. Add one with “Add track” (+): an EQ, compressor, or reverb that affects everything below it.',
+            },
+            {
+                step: 5,
+                lit: 'empty-arrange',
+                beside: ['view-menu'],
+                words:
+                    'Non-destructive effect regions that span tracks. Add a first track here; one EQ or reverb can then shape everything below it.',
+            },
+            {
+                step: 5,
+                lit: 'layer-strip',
+                beside: ['view-menu'],
+                words:
+                    'Your adjustment layers show in this strip. Each is a non-destructive effect region that shapes everything below it.',
+            },
+            {
+                step: 5,
+                lit: 'view-menu',
+                beside: [],
+                words:
+                    'Non-destructive effect regions that span tracks. Show the track list from the View menu, then use “Add track” there to make a layer.',
+            },
+            { step: 6, lit: 'loop-station-tab', beside: ['dock-tabs', 'mixer-button'], words: LOOP_STATION_TAB_WORDS },
+            {
+                step: 6,
+                lit: 'dock-tabs',
+                beside: ['mixer-button'],
+                words:
+                    'Scroll these dock tabs with their arrows to reach Loop Station, then press it. Record loops into clip slots and fire them live with the QWERTY grid.',
+            },
+            {
+                step: 6,
+                lit: VIEW_KEY_HOLDING_PANEL_KEYS,
+                beside: [],
+                words:
+                    'Choose Mixer in the View menu to open the dock, then pick its Loop Station tab. Record loops into clip slots and fire them live with the QWERTY grid.',
+            },
+            {
+                step: 6,
+                lit: 'mixer-button',
+                beside: ['view-menu'],
+                words:
+                    'Press Mixer in the top bar to open the dock, then pick its Loop Station tab. Record loops into clip slots and fire them live with the QWERTY grid.',
+            },
+            { step: 7, lit: 'setlist-tab', beside: ['dock-tabs', 'mixer-button'], words: SETLIST_TAB_WORDS },
+            {
+                step: 7,
+                lit: 'dock-tabs',
+                beside: ['mixer-button'],
+                words:
+                    'Scroll these dock tabs with their arrows to reach Setlist, then press it. A cue list of sections and songs to reorder and trigger on stage.',
+            },
+            {
+                step: 7,
+                lit: VIEW_KEY_HOLDING_PANEL_KEYS,
+                beside: [],
+                words:
+                    'Choose Mixer in the View menu to open the dock, then pick its Setlist tab. A cue list of sections and songs to reorder and trigger on stage.',
+            },
+            {
+                step: 7,
+                lit: 'mixer-button',
+                beside: ['view-menu'],
+                words:
+                    'Press Mixer in the top bar to open the dock, then pick its Setlist tab. A cue list of sections and songs to reorder and trigger on stage.',
+            },
+            { step: 8, lit: 'modulation-tab', beside: ['dock-tabs', 'mixer-button'], words: MODULATION_TAB_WORDS },
+            {
+                step: 8,
+                lit: 'dock-tabs',
+                beside: ['mixer-button'],
+                words:
+                    'Scroll these dock tabs with their arrows to reach Modulation, then press it. Route LFO and Step modulators to any device parameter.',
+            },
+            {
+                step: 8,
+                lit: VIEW_KEY_HOLDING_PANEL_KEYS,
+                beside: [],
+                words:
+                    'Choose Mixer in the View menu to open the dock, then pick its Modulation tab. Route LFO and Step modulators to any device parameter.',
+            },
+            {
+                step: 8,
+                lit: 'mixer-button',
+                beside: ['view-menu'],
+                words:
+                    'Press Mixer in the top bar to open the dock, then pick its Modulation tab. Route LFO and Step modulators to any device parameter.',
+            },
+            {
+                step: 9,
+                lit: 'timeline',
+                beside: [],
+                words:
+                    'Once you have a track, right-click empty space on the timeline to generate a drum pattern, chord progression, or melody, or right-click a MIDI clip for a bassline that follows it. Great for breaking writer’s block or laying down a starting point.',
+            },
+            {
+                step: 9,
+                lit: 'empty-arrange',
+                beside: [],
+                words:
+                    'Add a first track here. Then right-click empty timeline space to generate drums, chords or a melody, or a MIDI clip for a bassline.',
+            },
+        ])('words step $step for $lit beside $beside', ({ step, lit, beside, words }) => {
             storeState.stepIndex = step - 1;
-            place(target, preferredPlace);
+            for (const name of beside) {
+                place(name, otherPlace);
+            }
+            place(lit, preferredPlace);
 
             render(<OnboardingTour />);
 
-            expect(screen.getByText(text)).toHaveAttribute('aria-live', 'polite');
+            expect(getRing()).toHaveAttribute('x', '94.5');
+            expect(screen.getByText(words)).toHaveAttribute('aria-live', 'polite');
+        });
+
+        it('sends the reader along the dock tabs, not to the Mixer key, when the open dock hides the tab', () => {
+            storeState.stepIndex = 6;
+            place('mixer-button', otherPlace);
+            place('dock-tabs', preferredPlace);
+            placeInTabStrip('setlist-tab', new DOMRect(370, 700, 80, 30));
+
+            render(<OnboardingTour />);
+
+            expect(getRing()).toHaveAttribute('x', '94.5');
+            expect(screen.getByText(/^Scroll these dock tabs/)).toHaveTextContent('to reach Setlist');
+            expect(screen.queryByText(/Press Mixer/)).toBeNull();
         });
 
         it('says where generation is found, on the timeline and its MIDI clips', () => {

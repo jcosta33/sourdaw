@@ -80,7 +80,9 @@ export const ViewMenu = ({
 }: ViewMenuProps): ReactElement => {
     const { isPanelOpen } = useStore<{ isPanelOpen: boolean }>(aiStore, { isPanelOpen: false });
     // The tour points here for what this menu holds: any key it has taken in, and the track list's switch.
-    const onboardingAnchors = ['view-menu', ...panelKeys.flatMap((entry) => entry.onboardingAnchor ?? [])].join(' ');
+    // The second name says the panel keys are in here, so that the tour can word its step for that.
+    const menuAnchors = panelKeys.length > 0 ? ['view-menu', 'view-menu-keys'] : ['view-menu'];
+    const onboardingAnchors = [...menuAnchors, ...panelKeys.flatMap((entry) => entry.onboardingAnchor ?? [])].join(' ');
 
     return (
         <DropdownMenu>
