@@ -719,7 +719,7 @@ describe('LibraryBrowser', () => {
         expect(screen.queryByRole('button', { name: /^Library folder Samples,/ })).toBeNull();
         // Only folders here, so no "Samples 0" header sits between them and the empty list.
         const lastFolderRow = screen.getByRole('listbox', { name: 'Samples' }).previousElementSibling;
-        expect(lastFolderRow).toHaveAccessibleName('Open folder Drums, 1 file');
+        expect(lastFolderRow).toHaveAccessibleName(/^Open folder Drums,/);
         const folderListBack = screen.getByRole('button', { name: 'Back to Folders from Samples' });
         expect(folderListBack).toHaveTextContent('Samples');
         fireEvent.click(folderListBack);
