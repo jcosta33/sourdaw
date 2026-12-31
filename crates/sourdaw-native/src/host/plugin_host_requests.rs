@@ -2390,8 +2390,9 @@ mod tests {
         use crate::host::plugin_window::testing::DedicatedUiWindowHost;
 
         let _hint_guard = main_thread_callback_hint_guard();
-        let ui: Arc<dyn UiThread> = Arc::new(DedicatedUiWindowHost::start());
-        let _registered = registered_ui_thread_guard(Some(Arc::clone(&ui)));
+        let ui = Arc::new(DedicatedUiWindowHost::start());
+        let registered_ui = Arc::clone(&ui) as Arc<dyn UiThread>;
+        let _registered = registered_ui_thread_guard(Some(Arc::clone(&registered_ui)));
         let mut old_wrapper =
             ClapWrapper::new_engine_owned_command_fixture("Callback Fixture", vec![], false);
         let old_calls = old_wrapper.install_engine_owned_command_fixture_callback_witness();
@@ -2401,19 +2402,85 @@ mod tests {
         let mut replacement =
             ClapWrapper::new_engine_owned_command_fixture("Callback Fixture", vec![], false);
         let replacement_calls = replacement.install_engine_owned_command_fixture_callback_witness();
+        assert!(replacement.request_engine_owned_command_fixture_callback());
         let (engine_plugins, _) = engine_plugins_for_callback_fixture(replacement);
 
         assert!(take_pending_main_thread_callback_signal());
-        let retry =
-            visit_main_thread_callback(&old_runtime, "inst-1".to_string(), &engine_plugins, &ui)
-                .expect("the old visit reaches the UI owner check");
+        let retry = visit_main_thread_callback(
+            &old_runtime,
+            "inst-1".to_string(),
+            &engine_plugins,
+            &registered_ui,
+        )
+        .expect("the old visit reaches the UI owner check");
         assert!(retry);
-        service_pending_main_thread_callbacks(&engine_plugins);
         assert!(old_calls.lock().expect("old callback calls").is_empty());
         assert!(replacement_calls
             .lock()
             .expect("replacement callback calls")
             .is_empty());
+
+        service_pending_main_thread_callbacks(&engine_plugins);
+        assert!(old_calls.lock().expect("old callback calls").is_empty());
+        assert_eq!(
+            replacement_calls
+                .lock()
+                .expect("replacement callback calls")
+                .as_slice(),
+            &[ui.thread_id]
+        );
+    }
+
+    #[test]
+    fn a_callback_landing_on_a_replaced_ui_waits_for_the_new_ui() {
+        use crate::host::plugin_window::testing::DedicatedUiWindowHost;
+
+        struct ReplaceUiBeforeLanding {
+            old: DedicatedUiWindowHost,
+            replacement: Arc<DedicatedUiWindowHost>,
+        }
+
+        impl UiThread for ReplaceUiBeforeLanding {
+            fn is_ui_thread(&self) -> bool {
+                self.old.is_ui_thread()
+            }
+
+            fn run_on_ui_thread(
+                &self,
+                task: &Arc<crate::host::ui_thread::UiThreadTask>,
+            ) -> Result<(), UiThreadError> {
+                use_ui_thread(Arc::clone(&self.replacement) as Arc<dyn UiThread>);
+                self.old.run_on_ui_thread(task)
+            }
+        }
+
+        let _hint_guard = main_thread_callback_hint_guard();
+        let old = DedicatedUiWindowHost::start();
+        let replacement = Arc::new(DedicatedUiWindowHost::start());
+        assert_ne!(old.thread_id, replacement.thread_id);
+        let ui: Arc<dyn UiThread> = Arc::new(ReplaceUiBeforeLanding {
+            old,
+            replacement: Arc::clone(&replacement),
+        });
+        let _registered = registered_ui_thread_guard(Some(Arc::clone(&ui)));
+        let mut wrapper =
+            ClapWrapper::new_engine_owned_command_fixture("Callback Fixture", vec![], false);
+        let calls = wrapper.install_engine_owned_command_fixture_callback_witness();
+        assert!(wrapper.request_engine_owned_command_fixture_callback());
+        let (engine_plugins, runtime) = engine_plugins_for_callback_fixture(wrapper);
+
+        assert!(take_pending_main_thread_callback_signal());
+        let retry =
+            visit_main_thread_callback(&runtime, "inst-1".to_string(), &engine_plugins, &ui)
+                .expect("the posted visit landed on the old UI");
+        assert!(retry);
+        assert!(calls.lock().expect("callback calls").is_empty());
+
+        service_pending_main_thread_callbacks(&engine_plugins);
+        assert_eq!(
+            calls.lock().expect("callback calls").as_slice(),
+            &[replacement.thread_id]
+        );
     }
 
     #[test]
