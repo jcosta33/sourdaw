@@ -21,7 +21,7 @@ const surfaces = ['deep', 'base', 'default', 'plate-top', 'raised', 'overlay', '
 const wells = ['tray', 'well', 'recess', 'panelInset'].map((name) => `--color-bg-${name}`);
 const textLevels = ['primary', 'secondary', 'tertiary'].map((name) => `--color-text-${name}`);
 
-// A scrollbar thumb carries no text, a groove is a 2px divider, the lamp line is a 10px mark under a label,
+// A scrollbar thumb carries no text, a groove is a 2px divider,
 // and a switch's bulb is a 4px dot with no label on it. controlContrast.spec measures the lamp and the bulb.
 // The fader's caps carry only their line, which the same spec measures, and its marks are 1px rules beside
 // the slot. A select's chevron is a thin 5x2.5px line drawn over the select's recess floor, not a backdrop for text.
@@ -30,7 +30,6 @@ const gradientsWithoutText = [
     'daw-select-chevron',
     'daw-groove-x',
     'daw-groove-y',
-    'daw-lamp-line',
     'daw-bulb',
     'daw-fader-cap',
     'daw-fader-cap-lying',

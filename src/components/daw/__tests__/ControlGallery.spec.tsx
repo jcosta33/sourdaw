@@ -142,6 +142,15 @@ describe('ControlGallery', () => {
         ]);
     });
 
+    it('shows each icon key size on beside the ones at rest', () => {
+        render(<ControlGallery tokenCss={tokenSource} />);
+        const keys = within(screen.getByRole('group', { name: 'Icon keys on' })).getAllByRole('button');
+        const sizes = ['icon-xs', 'icon-sm', 'icon-transport', 'icon-wide', 'icon', 'icon-panel-sm', 'icon-panel'];
+
+        expect(keys.map((key) => key.getAttribute('data-size'))).toEqual(sizes);
+        expect(keys.filter((key) => key.getAttribute('aria-pressed') !== 'true')).toEqual([]);
+    });
+
     it('shows the bar key off and on', () => {
         render(<ControlGallery tokenCss={tokenSource} />);
         const keys = within(screen.getByRole('group', { name: 'Bar keys' })).getAllByRole('button');

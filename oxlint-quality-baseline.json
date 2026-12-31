@@ -8305,17 +8305,6 @@
             "count": 1
         }
     },
-    "src/modules/Bacteria/presentations/components/BezierLfoEditor.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 7
-        }
-    },
     "src/modules/Bacteria/presentations/components/CrossoverDisplay.tsx": {
         "eslint/max-lines-per-function": {
             "count": 1
@@ -8329,11 +8318,6 @@
             "count": 1
         }
     },
-    "src/modules/Bacteria/presentations/components/SpectralBinEditor.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/Bacteria/presentations/components/SpectrumAnalyzer.tsx": {
         "eslint/complexity": {
             "count": 1
@@ -8343,22 +8327,6 @@
         },
         "typescript/no-non-null-assertion": {
             "count": 7
-        }
-    },
-    "src/modules/Bacteria/presentations/components/StepSequencerEditor.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
-    "src/modules/Bacteria/presentations/components/WaveshaperEditor.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 2
         }
     },
     "src/modules/Bacteria/presentations/components/XYMorphPad.tsx": {
