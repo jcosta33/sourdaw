@@ -277,7 +277,7 @@ describe('PreferencesDialog', () => {
 
         const question = screen.getByRole('alertdialog', { name: 'Reset Defaults?' });
         expect(question).toHaveAccessibleDescription(
-            'General, Appearance, the processing profile and the MIDI channel and velocity go back to their defaults. Devices, plugin folders, AI and shortcuts stay as they are.'
+            'General, Appearance, Layout, the processing profile, MIDI channel and velocity, minimap height and transient detection sensitivity go back to their defaults, and Sourdaw may ask about a hosted AI provider again. Devices, plugin folders, AI settings and shortcuts stay as they are.'
         );
         expect(within(question).getByRole('button', { name: 'Cancel' })).toHaveFocus();
         expect(mocks.resetPreferences).not.toHaveBeenCalled();
