@@ -2,11 +2,17 @@ import { describe, expect, it } from 'vitest';
 
 import { orderDeviceParametersForReplay } from '#/utils/devicePatchPrecedence';
 
-import { CROSSOVER_FREQ_KEYS, moveCrossover, readPlayedCrossovers, writeCrossover } from '../BacteriaCrossovers';
+import {
+    CROSSOVER_FREQ_KEYS,
+    moveCrossover,
+    readPlayedCrossovers,
+    replayCrossovers,
+    writeCrossover,
+} from '../BacteriaCrossovers';
 
 /** The engine's push rule, transcribed apart from the one under test. */
-function playOnEngine(saved: Record<string, number>): number[] {
-    const corners = [200, 800, 2500, 6000, 12000];
+function playOnEngine(saved: Record<string, number>, start: number[] = [200, 800, 2500, 6000, 12000]): number[] {
+    const corners = [...start];
     for (const [paramId, value] of orderDeviceParametersForReplay('bacteria', saved)) {
         const index = CROSSOVER_FREQ_KEYS.findIndex((key) => key === paramId);
         if (index < 0) {
@@ -55,6 +61,33 @@ describe('readPlayedCrossovers', () => {
     ])('reads all five as the engine plays $name', ({ saved, played }) => {
         expect(playOnEngine(saved)).toEqual(played);
         expect(readPlayedCrossovers(saved)).toEqual(played);
+    });
+});
+
+/** A write of some corners only, as a preset load or an undo makes one: what it left saved and what it replaced. */
+describe('replayCrossovers', () => {
+    it('sends a corner the write left alone that now plays something other than it saves', () => {
+        const before = { crossoverFreq1: 200, crossoverFreq2: 800 };
+        const saved = { crossoverFreq1: 200, crossoverFreq2: 100 };
+
+        const sent = replayCrossovers(saved, { crossoverFreq2: 800 });
+
+        expect(sent).toEqual({ crossoverFreq1: 100, crossoverFreq2: 100 });
+        expect(playOnEngine(sent, readPlayedCrossovers(before))).toEqual(readPlayedCrossovers(saved));
+    });
+
+    it('sends a corner the write left alone that played something other than it saved until now', () => {
+        const before = { crossoverFreq1: 200, crossoverFreq2: 100 };
+        const saved = { crossoverFreq1: 200, crossoverFreq2: 800 };
+
+        const sent = replayCrossovers(saved, { crossoverFreq2: 100 });
+
+        expect(sent).toEqual({ crossoverFreq1: 200, crossoverFreq2: 800 });
+        expect(playOnEngine(sent, readPlayedCrossovers(before))).toEqual(readPlayedCrossovers(saved));
+    });
+
+    it('sends nothing for a write that touches no corner', () => {
+        expect(replayCrossovers({ crossoverFreq1: 5000, crossoverFreq2: 800 }, { bandCount: 2 })).toEqual({});
     });
 });
 

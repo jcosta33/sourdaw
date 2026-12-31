@@ -10,8 +10,14 @@ import {
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { type Track, trackStore } from '#/modules/Arrangement/stores';
-import { createTrack, getArrangementHandlers, persistBridgedDeviceParameter } from '#/modules/Arrangement/useCases';
+import {
+    createTrack,
+    getArrangementHandlers,
+    persistBridgedDeviceParameter,
+    setDeviceParameter,
+} from '#/modules/Arrangement/useCases';
 import { initEngineDeviceCollaborators, readAudioEngine } from '#/modules/AudioEngine/useCases';
+import * as automationUseCases from '#/modules/Automation/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -29,6 +35,7 @@ import {
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
 import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
+import { defaultTransportState, setGestureClockSource, transportStore } from '#/modules/Transport/stores';
 import { orderDeviceParametersForReplay } from '#/utils/devicePatchPrecedence';
 import {
     type ConfirmPayload,
@@ -269,6 +276,7 @@ describe('Bacteria crossover controls', () => {
         clearUndoHistory();
         resetActionReplayAuthority();
         bacteriaStore.set({});
+        transportStore.set({ ...defaultTransportState });
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
@@ -298,6 +306,35 @@ describe('Bacteria crossover controls', () => {
         expect(savedValues()).toEqual(after);
         expect(engine.corners).toEqual([800, 800, 2500, 6000, 12000]);
     });
+
+    it.each(['write', 'touch', 'latch'] as const)(
+        'records no automation for a drag, its release or its undo while the track plays in %s mode',
+        async (automationMode) => {
+            const before = device(3, 200, 800, 2500, 6000, 12000);
+            const after = device(3, 500, 800, 2500, 6000, 12000);
+            open(before);
+            const tracks = (trackStore.value?.tracks ?? []).map((track) => ({ ...track, automationMode }));
+            trackStore.set({ tracks, selectedTrackId: TRACK_ID, ghostClips: [] });
+            flushAutomergeStorageWrites();
+            setGestureClockSource({ getAudioTimeSeconds: () => 0, readNativeCursorBeats: () => 1 });
+            transportStore.set({ ...defaultTransportState, isPlaying: true });
+            const recording = vi.spyOn(automationUseCases, 'recordAutomationValue').mockImplementation(() => undefined);
+
+            drag(0, 200, 500);
+            await savedAs(after);
+            await act(() => undo());
+
+            expect(savedValues()).toEqual(before);
+            expect(engine.corners).toEqual([200, 800, 2500, 6000, 12000]);
+            expect(recording).not.toHaveBeenCalled();
+
+            // The same write without the suppression is recorded, so the pass was open all along.
+            act(() => {
+                setDeviceParameter(DEVICE_ID, 'crossoverFreq1', 300, { transient: true });
+            });
+            expect(recording).toHaveBeenCalledTimes(1);
+        }
+    );
 
     it('follows a drag past the neighbour and back without saving anything', async () => {
         const before = device(3, 200, 800, 2500, 6000, 12000);
