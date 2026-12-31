@@ -1,4 +1,4 @@
-import { act, render, screen, fireEvent, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest';
 
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
@@ -12,6 +12,7 @@ import { setProjectKeyRoot, setProjectScaleName } from '#/modules/Project/useCas
 import { defaultTransportState, playheadPositionRef, transportStore } from '#/modules/Transport/stores';
 import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
 import { notifyUser } from '#/utils/Notification/notifyUser';
+import { applyDocumentTheme } from '#/utils/UI/applyDocumentTheme';
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 
 import { buildWaveformTimeline } from '../../../helpers/waveformTimeline';
@@ -1319,6 +1320,17 @@ describe('KneadEditor', () => {
                 expect(new Set(acrossTops).size).toBeGreaterThan(1);
             });
 
+            it("opens at the clip's start when the notes arrive after a scroll during the analysis", () => {
+                installAnalyzedState(makeClipState([]));
+                const { rerender } = render(<KneadEditor {...defaultProps} />);
+                scrollTo(100);
+
+                installAnalyzedState(makeClipState([makeBlob()]));
+                rerender(<KneadEditor {...defaultProps} />);
+
+                expect(getScroller().scrollLeft).toBe(0);
+            });
+
             it('reports analysis progress on a progress bar', () => {
                 vi.mocked(useStore).mockImplementation((_store: unknown, fallback: unknown) => {
                     if (fallback && typeof fallback === 'object' && 'isAnalyzing' in fallback) {
@@ -1427,6 +1439,24 @@ describe('KneadEditor', () => {
         });
 
         describe('repainting', () => {
+            afterEach(() => {
+                document.documentElement.classList.remove('light', 'dark');
+                document.documentElement.removeAttribute('style');
+            });
+
+            it('repaints when the theme changes', async () => {
+                applyDocumentTheme('light');
+                const fillRectSpy = vi.spyOn(captureCanvasContext(), 'fillRect');
+                render(<KneadEditor {...defaultProps} />);
+                fillRectSpy.mockClear();
+
+                act(() => {
+                    applyDocumentTheme('dark');
+                });
+
+                await waitFor(() => expect(fillRectSpy).toHaveBeenCalledWith(0, 0, 800, 329));
+            });
+
             it('asks for no frame and leaves the canvas alone while nothing changes', () => {
                 const fillRectSpy = vi.spyOn(captureCanvasContext(), 'fillRect');
                 const rafSpy = vi.spyOn(window, 'requestAnimationFrame');

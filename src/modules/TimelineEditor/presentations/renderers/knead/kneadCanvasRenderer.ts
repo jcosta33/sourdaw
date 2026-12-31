@@ -67,7 +67,7 @@ function drawTimeLines({ ctx, scene, palette, beatCells }: ScenePaint): void {
         for (const x of cell.snapXs) {
             ctx.fillRect(toDevicePixel(x, devicePixelRatio), 0, lineWidth, view.height);
         }
-        if (cell.lowBeat === cell.beat) {
+        if (cell.hasBeatLine) {
             ctx.fillStyle = cell.beat % BEATS_PER_BAR === 0 ? tokens.lineBar : tokens.lineBeat;
             ctx.fillRect(toDevicePixel(cell.fromX, devicePixelRatio), 0, lineWidth, view.height);
         }

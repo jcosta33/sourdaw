@@ -83,11 +83,8 @@ export const useKneadViewport = (options: UseKneadViewportOptions): KneadViewpor
         // The view opens on the notes once, when a clip first has them; editing one never moves it.
         const placed = placedRef.current;
         const hasNotes = blobs.length > 0;
-        if (placed?.clipId !== clipId) {
+        if (placed?.clipId !== clipId || (hasNotes && !placed.hasNotes)) {
             leftSecondsRef.current = 0;
-            middleRowRef.current = resolveKneadOpeningRow(blobs);
-            placedRef.current = { clipId, hasNotes };
-        } else if (hasNotes && !placed.hasNotes) {
             middleRowRef.current = resolveKneadOpeningRow(blobs);
             placedRef.current = { clipId, hasNotes };
         }

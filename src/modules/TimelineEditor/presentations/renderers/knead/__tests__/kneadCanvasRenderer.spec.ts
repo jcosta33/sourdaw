@@ -58,7 +58,7 @@ const textStyle = (style: CanvasRenderingContext2D['fillStyle']): string => {
     return style;
 };
 
-const paint = (blobs: NoteBlob[], scrollLeft = 0) => {
+const paint = (blobs: NoteBlob[], scrollLeft = 0, overrides: Partial<KneadScene> = {}) => {
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d');
     if (!ctx) {
@@ -78,7 +78,7 @@ const paint = (blobs: NoteBlob[], scrollLeft = 0) => {
 
     // The canvas stub is one object, so its spies still hold the calls of an earlier paint.
     vi.clearAllMocks();
-    drawKneadCanvas(canvas, ctx, makeScene(blobs, scrollLeft));
+    drawKneadCanvas(canvas, ctx, { ...makeScene(blobs, scrollLeft), ...overrides });
 
     return {
         canvas,
@@ -122,6 +122,30 @@ describe('drawKneadCanvas', () => {
         // C#4 lies one row above middle C's, which runs from 138.
         expect(shadedTops).toContain(114);
         expect(shadedTops).not.toContain(138);
+    });
+
+    it('rules no beat line, above or in the strip, where a beat begins before the recording', () => {
+        const sourceSecondsAt = (beat: number): number => beat * 0.5 - 0.1;
+        const { rects } = paint([], 0, {
+            view: { ...makeScene([]).view, window: { startSeconds: -0.1, endSeconds: 7.9 } },
+            beatAxis: {
+                fromBeat: 0,
+                toBeat: 4,
+                heardSourceSecondsAt: sourceSecondsAt,
+                sourceSecondsAt,
+                sourceDurationSeconds: 60,
+                restartBeats: [],
+            },
+        });
+        // 329 is the display's height and 47 the strip's; the ruler's own marks are shorter.
+        const lineHeightsAt = (x: number): number[] =>
+            rects
+                .filter(({ box }) => box[0] === x && box[2] === 1 && (box[3] === 329 || box[3] === 47))
+                .map(({ box }) => box[3]!);
+
+        expect(lineHeightsAt(0)).toEqual([]);
+        // The second beat begins inside the recording: its line, and the strip's part of it.
+        expect(lineHeightsAt(150)).toEqual([329, 47]);
     });
 
     it('numbers a note only from 25 cents off', () => {

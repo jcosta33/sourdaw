@@ -193,6 +193,13 @@ describe('resolveKneadBeatCells', () => {
         expect(extentOf(cells[0])).toEqual([0, 0, 150]);
     });
 
+    it('gives no beat line to a beat that begins before the recording, only its snap lines', () => {
+        const cells = cellsOf({ clip: audioClip({ audioOffsetSeconds: -0.1 }), view: viewFrom(-0.1) });
+
+        expect(cells.map((cell) => cell.hasBeatLine)).toEqual([false, true, true, true, true]);
+        expect(cells[0]?.snapXs.map((x) => Math.round(x * 10) / 10)).toEqual([37.5, 75, 112.5]);
+    });
+
     it('has no lines without a clip', () => {
         expect(
             resolveKneadBeatCells(

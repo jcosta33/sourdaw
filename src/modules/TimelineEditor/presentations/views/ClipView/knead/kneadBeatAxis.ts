@@ -40,6 +40,8 @@ export type KneadBeatCell = {
     toX: number;
     /** Zero where the beat has no width to show. */
     beatWidth: number;
+    /** False for a cell that does not begin its beat, or whose beat begins before the recording. */
+    hasBeatLine: boolean;
     snapXs: number[];
 };
 
@@ -91,7 +93,14 @@ function resolveStretches(axis: KneadBeatAxis): BeatStretch[] {
 }
 
 /** A stretch's two ends, each read from the stretch's own side, with whether any of it is heard. */
-type StretchRead = { lowRead: number; highRead: number; fromX: number; endX: number; isHeard: boolean };
+type StretchRead = {
+    lowRead: number;
+    highRead: number;
+    fromX: number;
+    endX: number;
+    isHeard: boolean;
+    startsInSource: boolean;
+};
 
 function readStretch(axis: KneadBeatAxis, view: KneadView, { lowBeat, highBeat }: BeatStretch): StretchRead | null {
     // A restart may lie a rounding error after the stretch's first beat, too close to split off.
@@ -107,7 +116,8 @@ function readStretch(axis: KneadBeatAxis, view: KneadView, { lowBeat, highBeat }
         isHeard = startSeconds >= 0 && startSeconds <= axis.sourceDurationSeconds;
     }
     const fromX = kneadSecondsToX(view, startSeconds);
-    return { lowRead, highRead, fromX, endX: kneadSecondsToX(view, endSeconds), isHeard };
+    const endX = kneadSecondsToX(view, endSeconds);
+    return { lowRead, highRead, fromX, endX, isHeard, startsInSource: startSeconds >= 0 };
 }
 
 function snapXs(axis: KneadBeatAxis, view: KneadView, stretch: BeatStretch, beatWidth: number): number[] {
@@ -149,7 +159,15 @@ export function resolveKneadBeatCells(axis: KneadBeatAxis | null, view: KneadVie
         if (toX < 0 || fromX > view.width) {
             continue;
         }
-        cells.push({ beat, lowBeat, fromX, toX, beatWidth, snapXs: snapXs(axis, view, stretch, beatWidth) });
+        cells.push({
+            beat,
+            lowBeat,
+            fromX,
+            toX,
+            beatWidth,
+            hasBeatLine: lowBeat === beat && read.startsInSource,
+            snapXs: snapXs(axis, view, stretch, beatWidth),
+        });
     }
     return cells;
 }

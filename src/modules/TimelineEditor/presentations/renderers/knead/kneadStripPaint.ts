@@ -62,7 +62,7 @@ function drawStripGrid(paint: StripPaint, layout: StripLayout): void {
     fillStripLane(paint, layout);
     const lineWidth = resolveTimeLineWidth(devicePixelRatio);
     for (const cell of beatCells) {
-        if (cell.lowBeat !== cell.beat) {
+        if (!cell.hasBeatLine) {
             continue;
         }
         ctx.fillStyle = cell.beat % BEATS_PER_BAR === 0 ? palette.tokens.lineBar : palette.tokens.lineBeat;
