@@ -2,7 +2,7 @@ import { render, fireEvent, screen, waitFor, within } from '@testing-library/rea
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { useStore } from '#/infra/store/useStore';
-import { executeAppActionBatch, executeUserAppAction } from '#/modules/Command/useCases';
+import { executeAppActionBatch, executeUserAppAction, generateGroupId } from '#/modules/Command/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import {
@@ -75,16 +75,8 @@ vi.mock('../../../useCases/proofChamber/decodeImpulseResponse', () => ({
     ),
 }));
 
-// Replace the canvas-driven decay-EQ overlay with a button that surfaces its
-// `onChange` callback so the panel's dispatch contract can be exercised through
-// the public surface without simulating pointer drags on a <canvas>.
-vi.mock('../../components/DecayEqOverlay', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('../../components/DecayEqOverlay')>()),
-    DecayEqOverlay: ({ onChange }: { onChange: (band: number, mult: number) => void }) => (
-        <button type="button" data-testid="decay-eq-node" onClick={() => onChange(2, 1.75)}>
-            decay-eq-node
-        </button>
-    ),
+vi.mock('../useDutchOvenDecay', () => ({
+    useDutchOvenDecay: vi.fn(() => ({ kind: 'waiting' })),
 }));
 
 function algorithmChip(label: string): HTMLElement {
@@ -187,20 +179,29 @@ describe('ProofChamberPanel', () => {
         expect(fileName).toBeVisible();
     });
 
-    it('dispatches a decay-EQ band change with the contract `value` field', () => {
+    it('writes a whole Decay EQ point drag under one undo step', () => {
         render(<ProofChamberPanel deviceId="test-device" />);
-
-        // Drive the overlay's onChange (band 2 → multiplier 1.75).
-        fireEvent.click(screen.getByTestId('decay-eq-node'));
-
-        // Assert through the mock's public surface: the handler reads
-        // `payload.value`, so the band change must dispatch `value: 1.75`.
-        // Before the fix the panel sent `{ ..., mult }`, leaving `value`
-        // undefined — this matcher fails on the missing `value` field.
-        expect(executeUserAppAction).toHaveBeenCalledWith({
+        const point = screen.getByRole('slider', { name: 'Decay EQ Mid' }).closest('div');
+        if (!point) {
+            throw new TypeError('The Decay EQ point is missing');
+        }
+        Object.defineProperty(point, 'setPointerCapture', { value: vi.fn() });
+        const write = (value: number) => ({
             type: 'setDeviceParameter',
-            payload: { deviceId: 'test-device', paramId: 'decay_eq_2', value: 1.75 },
+            payload: { deviceId: 'test-device', paramId: 'decay_eq_2', value },
         });
+
+        fireEvent.pointerDown(point, { pointerId: 1, button: 0, clientY: 100 });
+        fireEvent.pointerMove(point, { pointerId: 1, clientY: 45 });
+        fireEvent.pointerMove(point, { pointerId: 1, clientY: 155 });
+        fireEvent.pointerUp(point, { pointerId: 1 });
+        fireEvent.pointerMove(point, { pointerId: 1, clientY: 45 });
+
+        expect(generateGroupId).toHaveBeenCalledExactlyOnceWith('Set Decay EQ Mid');
+        expect(vi.mocked(executeUserAppAction).mock.calls).toEqual([
+            [write(2), 'group-test'],
+            [write(0.5), 'group-test'],
+        ]);
     });
 
     /**
@@ -564,7 +565,7 @@ describe('ProofChamberPanel', () => {
         expect(key).toHaveAttribute('aria-pressed');
     });
 
-    it('makes the same decay-EQ write available through its native range control', () => {
+    it('dispatches a Decay EQ band change from its slider with the contract `value` field', () => {
         render(<ProofChamberPanel deviceId="test-device" />);
 
         const band = screen.getByRole('slider', { name: 'Decay EQ Mid' });
@@ -738,14 +739,39 @@ describe('ProofChamberPanel', () => {
         expect(screen.getByRole('region', { name: 'Dutch Oven controls' })).toHaveAttribute('tabindex', '0');
     });
 
-    it('keeps the Tail view and its six Decay EQ sliders available under every algorithm', () => {
+    it.each([
+        ['plate', 6],
+        ['fdn-8', 6],
+        ['fdn-16', 6],
+        ['spring', 6],
+        ['reverse', 0],
+    ] as const)('shows the Tail view under %s with %i Decay EQ sliders', (algorithm, count) => {
+        showEngineState({ algorithm });
         render(<ProofChamberPanel deviceId="test-device" />);
         const tail = screen.getByRole('region', { name: 'Tail view' });
 
-        for (const label of ['Plate', 'FDN 8', 'FDN 16', 'Spring', 'Reverse']) {
-            fireEvent.click(algorithmChip(label));
-            expect(screen.getByRole('region', { name: 'Tail view' })).toBe(tail);
-            expect(within(tail).getAllByRole('slider', { name: /^Decay EQ / })).toHaveLength(6);
-        }
+        expect(within(tail).queryAllByRole('slider', { name: /^Decay EQ / })).toHaveLength(count);
+    });
+
+    it('shows the Reverse window length and says why it has no Decay EQ', () => {
+        showEngineState({ algorithm: 'reverse', size: 0.6 });
+        render(<ProofChamberPanel deviceId="test-device" />);
+        const tail = screen.getByRole('region', { name: 'Tail view' });
+
+        const stand = within(tail).getByRole('button', { name: 'Decay EQ' });
+        expect(stand).toHaveAttribute('aria-disabled', 'true');
+        expect(stand).toHaveAccessibleDescription(/Reverse/);
+        expect(within(tail).getByRole('status')).toHaveTextContent('Played backwards, seconds');
+        expect(screen.getByText('Length')).toHaveTextContent('2.0 s');
+    });
+
+    it('shows a held block for Freeze, with no Decay EQ sliders', () => {
+        showEngineState({ freeze: true });
+        render(<ProofChamberPanel deviceId="test-device" />);
+        const tail = screen.getByRole('region', { name: 'Tail view' });
+
+        expect(within(tail).getByRole('status')).toHaveTextContent('Frozen: the tail holds');
+        expect(within(tail).queryByRole('slider')).not.toBeInTheDocument();
+        expect(within(tail).getByRole('button', { name: 'Decay EQ' })).toHaveAccessibleDescription(/Freeze/);
     });
 });

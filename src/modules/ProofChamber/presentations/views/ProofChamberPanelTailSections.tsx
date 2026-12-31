@@ -46,8 +46,7 @@ export const ProofChamberDecayTimes = ({ panel }: SectionProps): ReactElement =>
             {readouts.length > 0 && panel.tail.kind !== 'reverse' ? <b className="font-semibold">Decay time</b> : null}
             {readouts.map(({ label, value }) => (
                 <span key={label}>
-                    {label}
-                    <span className="ml-[7px] text-xs text-text-primary tabular-nums">{value}</span>
+                    {label} <span className="ml-1 text-xs text-text-primary tabular-nums">{value}</span>
                 </span>
             ))}
         </div>
