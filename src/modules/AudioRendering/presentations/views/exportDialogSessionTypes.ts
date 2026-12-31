@@ -24,6 +24,7 @@ export type ExportDialogSetters = {
     setProgress: (value: number) => void;
     setStatusText: (value: string) => void;
     setErrorText: (value: string) => void;
+    setFileName: (value: string) => void;
 };
 
 export type ExportDialogDraftSnapshot = {
@@ -98,5 +99,8 @@ export type ExportRunContext = {
     startBeat: number;
     durationBeats: number;
     tail: number;
-    encodingStartsAt: number;
+    /** The part of the bar, out of 100, that rendering fills. */
+    renderShare: number;
+    renderedFraction: number;
+    encodedFraction: number;
 };

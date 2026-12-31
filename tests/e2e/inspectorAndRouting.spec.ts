@@ -302,7 +302,7 @@ test.describe('Chord track — add and clear', () => {
         await page.getByRole('group', { name: 'Playback controls' }).waitFor({ state: 'visible', timeout: 10000 });
     });
 
-    test('Clear all chords removes every chord block and is then disabled', async ({ page }) => {
+    test('Clear All Chords removes every chord block and is then disabled', async ({ page }) => {
         const chord_track = page.getByRole('region', { name: 'Chord track' });
         await expect(chord_track).toBeVisible();
 
@@ -312,7 +312,7 @@ test.describe('Chord track — add and clear', () => {
         expect(initial).toBeGreaterThan(0);
 
         const options = page.getByRole('button', { name: 'Chord track options' });
-        const clear = page.getByRole('menuitem', { name: 'Clear all chords' });
+        const clear = page.getByRole('menuitem', { name: 'Clear All Chords' });
         await chord_track.hover();
         await options.click();
         await clear.click();

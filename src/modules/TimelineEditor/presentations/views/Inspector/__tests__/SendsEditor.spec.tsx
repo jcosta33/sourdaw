@@ -71,18 +71,6 @@ vi.mock('#/components/daw/DawEmptyState', () => ({
     ),
 }));
 
-vi.mock('#/components/daw/DawHeaderBand', () => ({
-    DawHeaderBand: ({ title }: { title?: string }) => <div data-testid="header-band">{title}</div>,
-}));
-
-vi.mock('#/components/daw/DawMicroBadge', () => ({
-    DawMicroBadge: ({ children, tone }: { children: React.ReactNode; tone?: string }) => (
-        <span data-testid="micro-badge" data-tone={tone}>
-            {children}
-        </span>
-    ),
-}));
-
 vi.mock('#/components/ui/slider', () => ({
     Slider: ({
         value,
@@ -112,34 +100,9 @@ vi.mock('#/components/ui/slider', () => ({
     ),
 }));
 
-vi.mock('#/components/ui/button', () => ({
-    Button: ({
-        children,
-        onClick,
-        'aria-label': ariaLabel,
-    }: {
-        children: React.ReactNode;
-        onClick?: () => void;
-        'aria-label'?: string;
-    }) => (
-        <button data-testid="button" onClick={onClick} aria-label={ariaLabel}>
-            {children}
-        </button>
-    ),
-}));
-
-vi.mock('../../../components/Inspector/ControlHeader', () => ({
-    ControlHeader: ({ label, value }: { label: string; value?: React.ReactNode }) => (
-        <div data-testid="control-header">
-            <span>{label}</span>
-            {value ? <div data-testid="control-value">{value}</div> : null}
-        </div>
-    ),
-}));
-
-vi.mock('../../../components/Inspector/SurfaceCard', () => ({
-    SurfaceCard: ({ children }: { children: React.ReactNode }) => <div data-testid="surface-card">{children}</div>,
-}));
+const openAddMenu = (): void => {
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Add send' }), { button: 0, ctrlKey: false });
+};
 
 describe('SendsEditor', () => {
     const mockTrack: Track = {
@@ -192,18 +155,20 @@ describe('SendsEditor', () => {
         expect(screen.getByText(/No bus tracks yet/i)).toBeInTheDocument();
     });
 
-    it('should render bus send controls when bus tracks exist', () => {
+    it('shows a row only for a bus the track sends to', () => {
         const busTrack: Track = { ...mockTrack, id: 'bus-1', name: 'Bus 1', kind: 'bus' };
-        mockUseTracks.mockReturnValue({ tracks: [busTrack] });
-        render(<SendsEditor track={mockTrack} />);
-        expect(screen.getByText('Bus 1')).toBeInTheDocument();
+        const otherBus: Track = { ...busTrack, id: 'bus-2', name: 'Bus 2' };
+        mockUseTracks.mockReturnValue({ tracks: [busTrack, otherBus] });
+        render(<SendsEditor track={{ ...mockTrack, sends: [{ busId: 'bus-1', level: 0.5, preFader: false }] }} />);
+        expect(screen.getByText('Bus 1')).toHaveAttribute('title', 'Bus 1');
+        expect(screen.queryByText('Bus 2')).not.toBeInTheDocument();
     });
 
     it('should render slider for send level control', () => {
         const busTrack: Track = { ...mockTrack, id: 'bus-1', name: 'Bus 1', kind: 'bus' };
         mockUseTracks.mockReturnValue({ tracks: [busTrack] });
-        render(<SendsEditor track={mockTrack} />);
-        expect(screen.getByTestId('slider')).toBeInTheDocument();
+        render(<SendsEditor track={{ ...mockTrack, sends: [{ busId: 'bus-1', level: 0.5, preFader: false }] }} />);
+        expect(screen.getByRole('slider', { name: 'Send to Bus 1' })).toBeInTheDocument();
     });
 
     // FX-7: the readout is decibels, not a percentage of a linear amplitude —
@@ -219,24 +184,38 @@ describe('SendsEditor', () => {
     it('reads out a closed send as silence rather than a finite level', () => {
         const busTrack: Track = { ...mockTrack, id: 'bus-1', name: 'Bus 1', kind: 'bus' };
         mockUseTracks.mockReturnValue({ tracks: [busTrack] });
-        render(<SendsEditor track={{ ...mockTrack, sends: [] }} />);
+        render(<SendsEditor track={{ ...mockTrack, sends: [{ busId: 'bus-1', level: 0, preFader: false }] }} />);
         expect(screen.getByText('-∞ dB')).toBeInTheDocument();
     });
 
-    it('should show PRE badge for pre-fader sends', () => {
+    it('says a pre-fader send is pre without being pointed at', () => {
         const busTrack: Track = { ...mockTrack, id: 'bus-1', name: 'Bus 1', kind: 'bus' };
         mockUseTracks.mockReturnValue({ tracks: [busTrack] });
         const trackWithPreSend = { ...mockTrack, sends: [{ busId: 'bus-1', level: 0.5, preFader: true }] };
         render(<SendsEditor track={trackWithPreSend} />);
-        expect(screen.getByText('PRE')).toBeInTheDocument();
+
+        const key = screen.getByRole('button', { name: 'Toggle send to Bus 1 post-fader' });
+        expect(key).toHaveTextContent('Pre');
+        expect(key).toHaveAttribute('title', 'Pre-fader (click for post)');
+        expect(key.parentElement).not.toHaveClass('opacity-0');
     });
 
-    it('should show POST badge for post-fader sends', () => {
+    it('keeps the post-fader key out of the resting row but in the tab order', () => {
         const busTrack: Track = { ...mockTrack, id: 'bus-1', name: 'Bus 1', kind: 'bus' };
         mockUseTracks.mockReturnValue({ tracks: [busTrack] });
         const trackWithPostSend = { ...mockTrack, sends: [{ busId: 'bus-1', level: 0.5, preFader: false }] };
         render(<SendsEditor track={trackWithPostSend} />);
-        expect(screen.getByText('POST')).toBeInTheDocument();
+
+        const key = screen.getByRole('button', { name: 'Toggle send to Bus 1 pre-fader' });
+        expect(screen.queryByText('Pre')).not.toBeInTheDocument();
+        expect(key).toHaveAttribute('title', 'Post-fader (click for pre)');
+        expect(key).not.toHaveAttribute('tabindex');
+        expect(key.parentElement).not.toHaveClass('hidden');
+        expect(key.parentElement).toHaveClass(
+            'opacity-0',
+            'group-hover/send:opacity-100',
+            'group-focus-within/send:opacity-100'
+        );
     });
 
     describe('undoable send edits', () => {
@@ -291,35 +270,105 @@ describe('SendsEditor', () => {
             });
         });
 
-        it('commits addSend when the track has no send to that bus yet', async () => {
+        it('commits a silent addSend for the bus chosen from the add menu', async () => {
             mockUseTracks.mockReturnValue({ tracks: [bus('bus-1')] });
             render(<SendsEditor track={mockTrack} />);
 
-            const slider = screen.getByTestId('slider');
-            fireEvent.change(slider, { target: { value: '40' } });
+            openAddMenu();
             await act(async () => {
-                fireEvent.mouseUp(slider);
+                fireEvent.click(screen.getByRole('menuitem', { name: 'bus-1' }));
             });
 
             expect(mockExecuteAppAction).toHaveBeenCalledOnce();
             expect(mockExecuteAppAction).toHaveBeenCalledWith({
                 type: 'addSend',
-                payload: { trackId: 'track-1', busId: 'bus-1', level: sendPositionToLevel(40) },
+                payload: { trackId: 'track-1', busId: 'bus-1', level: 0 },
             });
+            expect(mockPreviewSend).not.toHaveBeenCalled();
         });
 
-        it('removes the previewed send from the engine when the first send to a bus is refused', async () => {
+        it('takes the send back off the engine when adding it is refused', async () => {
             mockUseTracks.mockReturnValue({ tracks: [bus('bus-1')] });
             mockExecuteAppAction.mockRejectedValueOnce(new Error('conflict'));
             render(<SendsEditor track={mockTrack} />);
 
-            const slider = screen.getByTestId('slider');
-            fireEvent.change(slider, { target: { value: '40' } });
+            openAddMenu();
             await act(async () => {
-                fireEvent.mouseUp(slider);
+                fireEvent.click(screen.getByRole('menuitem', { name: 'bus-1' }));
             });
 
             expect(mockEngineRemoveSend).toHaveBeenCalledWith('track-1', 'bus-1');
+        });
+
+        it('offers the buses the track does not feed yet, then Create Bus', () => {
+            mockUseTracks.mockReturnValue({ tracks: [bus('bus-1'), bus('bus-2')] });
+            render(<SendsEditor track={{ ...mockTrack, sends: [sendTo('bus-1')] }} />);
+
+            openAddMenu();
+            const offered = screen.getAllByRole('menuitem').map((item) => item.textContent);
+            expect(offered).toEqual(['bus-2', 'Create Bus']);
+
+            fireEvent.click(screen.getByRole('menuitem', { name: 'Create Bus' }));
+            expect(mockExecuteUserAppAction).toHaveBeenCalledWith({
+                type: 'createBus',
+                payload: { busId: expect.any(String), name: 'Bus 1' },
+            });
+        });
+
+        it('says a bus with no send feeds no other bus', () => {
+            const selected = bus('bus-self');
+            mockUseTracks.mockReturnValue({ tracks: [selected, bus('bus-1')] });
+            render(<SendsEditor track={selected} />);
+
+            expect(screen.getByText('Feeds no other bus')).toBeInTheDocument();
+            expect(screen.getByRole('button', { name: 'Add send' })).toBeInTheDocument();
+        });
+
+        it.each([
+            { subject: 'a track with no send', track: mockTrack },
+            { subject: 'a bus that feeds one', track: bus('bus-self', { sends: [sendTo('bus-1')] }) },
+            { subject: 'a bus whose output goes into another bus', track: bus('bus-self', { outputId: 'bus-1' }) },
+        ])('does not say $subject feeds no other bus', ({ track }) => {
+            mockUseTracks.mockReturnValue({ tracks: [track, bus('bus-1')] });
+            render(<SendsEditor track={track} />);
+
+            expect(screen.getByRole('button', { name: 'Add send' })).toBeInTheDocument();
+            expect(screen.queryByText('Feeds no other bus')).not.toBeInTheDocument();
+        });
+
+        it('switches the tap point from the menu a right-click on the row opens', () => {
+            mockUseTracks.mockReturnValue({ tracks: [bus('bus-1')] });
+            render(<SendsEditor track={{ ...mockTrack, sends: [sendTo('bus-1')] }} />);
+
+            fireEvent.contextMenu(screen.getByText('bus-1'));
+            const entry = screen.getByRole('menuitemcheckbox', { name: 'Pre-fader' });
+            expect(entry).toHaveAttribute('aria-checked', 'false');
+            fireEvent.click(entry);
+
+            expect(mockExecuteAppAction).toHaveBeenCalledWith({
+                type: 'setSend',
+                payload: {
+                    trackId: 'track-1',
+                    busId: 'bus-1',
+                    level: 0.5,
+                    preFader: true,
+                    expectedLevel: 0.5,
+                    expectedPreFader: false,
+                },
+            });
+            expect(screen.queryByRole('menuitemcheckbox')).not.toBeInTheDocument();
+        });
+
+        it.each([
+            { key: 'ContextMenu', shiftKey: false },
+            { key: 'F10', shiftKey: true },
+        ])('opens the row menu from the $key key', ({ key, shiftKey }) => {
+            mockUseTracks.mockReturnValue({ tracks: [bus('bus-1')] });
+            render(<SendsEditor track={{ ...mockTrack, sends: [sendTo('bus-1', { preFader: true })] }} />);
+
+            fireEvent.keyDown(screen.getByRole('button', { name: /Toggle send to bus-1/ }), { key, shiftKey });
+
+            expect(screen.getByRole('menuitemcheckbox', { name: 'Pre-fader' })).toHaveAttribute('aria-checked', 'true');
         });
 
         it('commits a keyboard step as one setSend and leaves nothing to settle on unmount', async () => {
@@ -375,9 +424,10 @@ describe('SendsEditor', () => {
             });
             render(<SendsEditor track={edited} />);
 
-            expect(screen.getByRole('slider', { name: 'Send to bus-ok' })).toBeInTheDocument();
-            expect(screen.queryByRole('slider', { name: 'Send to bus-self' })).not.toBeInTheDocument();
-            expect(screen.queryByRole('slider', { name: 'Send to bus-loop' })).not.toBeInTheDocument();
+            openAddMenu();
+            expect(screen.getByRole('menuitem', { name: 'bus-ok' })).toBeInTheDocument();
+            expect(screen.queryByRole('menuitem', { name: 'bus-self' })).not.toBeInTheDocument();
+            expect(screen.queryByRole('menuitem', { name: 'bus-loop' })).not.toBeInTheDocument();
         });
 
         it('still lists a bus the track already sends to even when it would now close a loop', () => {
@@ -398,7 +448,7 @@ describe('SendsEditor', () => {
         // so the bus enters undo history (#4618).
         expect(mockExecuteUserAppAction).toHaveBeenCalledWith({
             type: 'createBus',
-            payload: { name: 'Bus 1' },
+            payload: { busId: expect.any(String), name: 'Bus 1' },
         });
     });
 
@@ -429,7 +479,7 @@ describe('SendsEditor', () => {
             fireEvent.click(screen.getByRole('button', { name: /Create Bus/i }));
             expect(mockExecuteUserAppAction).toHaveBeenCalledWith({
                 type: 'createBus',
-                payload: { name: 'Bus 2' },
+                payload: { busId: expect.any(String), name: 'Bus 2' },
             });
         });
 
@@ -449,7 +499,7 @@ describe('SendsEditor', () => {
             fireEvent.click(screen.getByRole('button', { name: /Create Bus/i }));
             expect(mockExecuteUserAppAction).toHaveBeenCalledWith({
                 type: 'createBus',
-                payload: { name: 'Bus 4' },
+                payload: { busId: expect.any(String), name: 'Bus 4' },
             });
         });
 
@@ -464,7 +514,7 @@ describe('SendsEditor', () => {
             fireEvent.click(screen.getByRole('button', { name: /Create Bus/i }));
             expect(mockExecuteUserAppAction).toHaveBeenCalledWith({
                 type: 'createBus',
-                payload: { name: 'Bus 1' },
+                payload: { busId: expect.any(String), name: 'Bus 1' },
             });
         });
 
@@ -479,7 +529,7 @@ describe('SendsEditor', () => {
             fireEvent.click(screen.getByRole('button', { name: /Create Bus/i }));
             expect(mockExecuteUserAppAction).toHaveBeenCalledWith({
                 type: 'createBus',
-                payload: { name: 'Bus 1' },
+                payload: { busId: expect.any(String), name: 'Bus 1' },
             });
         });
     });

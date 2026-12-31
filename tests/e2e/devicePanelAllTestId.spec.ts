@@ -203,7 +203,43 @@ test.describe('All device panels — open, verify, close', () => {
             'aria-description',
             'Populated; capturing overwrites the stored snapshot'
         );
-        // The tabs wrap inside the short title row here, so take the keyboard route to the other one.
+        // The tabs wrap inside the short title row here, and all of them stay in sight.
+        const actions = dialog.getByTestId('floating-device-panel-actions-scroller');
+        const actionsBox = await actions.boundingBox();
+        if (!actionsBox) {
+            throw new Error('Actions scroller has no bounding box');
+        }
+        // The boxes below say something only of a wrapped row.
+        const bypassBox = await actions.getByRole('button', { name: 'Bypass', exact: true }).boundingBox();
+        const firstTabBox = await dialog.getByRole('tab', { name: 'Signal', exact: true }).boundingBox();
+        if (!bypassBox || !firstTabBox) {
+            throw new Error('The Bypass key or the Signal tab has no bounding box');
+        }
+        expect(firstTabBox.y).toBeGreaterThanOrEqual(bypassBox.y + bypassBox.height);
+        for (const name of ['Signal', 'Motion', 'Shapes']) {
+            const tab = dialog.getByRole('tab', { name, exact: true });
+            const tabBox = await tab.boundingBox();
+            if (!tabBox) {
+                throw new Error(`The ${name} tab has no bounding box`);
+            }
+            expect(tabBox.x, name).toBeGreaterThanOrEqual(actionsBox.x - 0.5);
+            expect(tabBox.x + tabBox.width, name).toBeLessThanOrEqual(actionsBox.x + actionsBox.width + 0.5);
+            expect(tabBox.y, name).toBeGreaterThanOrEqual(actionsBox.y - 0.5);
+            expect(tabBox.y + tabBox.height, name).toBeLessThanOrEqual(actionsBox.y + actionsBox.height + 0.5);
+            const hit = await tab.evaluate((element) => {
+                const rect = element.getBoundingClientRect();
+                const target = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+                return element.contains(target);
+            });
+            expect(hit, name).toBe(true);
+        }
+        // A pointer reaches them.
+        const shapes = dialog.getByRole('tab', { name: 'Shapes', exact: true });
+        await shapes.click();
+        await expect(shapes).toHaveAttribute('aria-selected', 'true');
+        await motion.click();
+        await expect(motion).toHaveAttribute('aria-selected', 'true');
+        // And so does the keyboard.
         await motion.focus();
         await page.keyboard.press('ArrowLeft');
         const signal = dialog.getByRole('tab', { name: 'Signal', exact: true });

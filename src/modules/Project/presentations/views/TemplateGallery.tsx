@@ -104,6 +104,8 @@ export const TemplateGallery = ({
                     activeId={category}
                     onChange={setCategory}
                     panelId={panelId}
+                    size="title"
+                    tabClassName="px-[11px]"
                     className={cn('max-w-full', classes.tabs, heading ? classes.tabsBesideHeading : undefined)}
                 />
             </div>

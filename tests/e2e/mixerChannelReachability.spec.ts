@@ -24,7 +24,7 @@ async function setScaleTo125(page: Page, app: FrameLocator): Promise<void> {
         await scale.press('ArrowRight');
     }
     await expect(scale).toHaveAttribute('aria-valuenow', '125');
-    await preferences.getByRole('button', { name: 'Done', exact: true }).click();
+    await preferences.getByRole('button', { name: 'Close', exact: true }).click();
     const frame = page.frames().find((candidate) => candidate.parentFrame() === page.mainFrame());
     assert(frame !== undefined, 'application iframe frame is missing after changing UI scale');
     await expect.poll(() => frame.evaluate(() => innerWidth)).toBe(1152);

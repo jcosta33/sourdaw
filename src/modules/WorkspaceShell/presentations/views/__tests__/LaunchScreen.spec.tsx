@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Container } from '#/infra/di/Container';
 import { branchStore } from '#/modules/CrdtDocument/stores';
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
+import { isModalSurfaceOpen } from '#/utils/UI/modalSurfaces';
 
 import { setWorkspaceEventBus, type WorkspaceEventBus } from '../../../useCases/workspaceEventBus';
 import { LaunchScreen } from '../LaunchScreen';
@@ -23,6 +24,7 @@ type StoredProjectFixture =
 const mocks = vi.hoisted(() => ({
     createFromTemplate: vi.fn(),
     getRecentProjects: vi.fn((): RecentProjectFixture[] => []),
+    getPreviewLoop: vi.fn(() => undefined),
     getTemplates: vi.fn((): TemplateFixture[] => []),
     importDroppedLaunchFiles: vi.fn(),
     confirmUser: vi.fn<() => Promise<boolean>>(),
@@ -63,6 +65,7 @@ vi.mock('#/modules/Project/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Project/useCases')>()),
     createFromTemplate: mocks.createFromTemplate,
     getRecentProjects: mocks.getRecentProjects,
+    getPreviewLoop: mocks.getPreviewLoop,
     getTemplates: mocks.getTemplates,
     listStoredProjects: mocks.listStoredProjects,
     loadRecentProject: mocks.loadRecentProject,
@@ -78,6 +81,10 @@ vi.mock('#/utils/Notification/notifyUser', () => ({
 }));
 
 vi.mock('#/utils/Notification/confirmUser', () => ({ confirmUser: mocks.confirmUser }));
+
+vi.mock('../Transport/UnlitTitleStrip', () => ({
+    UnlitTitleStrip: () => <div data-testid="title-strip" />,
+}));
 
 /** Main, open, followed by one unopened branch for each name. */
 const branchListFixture = (...names: string[]) => ({
@@ -320,6 +327,15 @@ describe('LaunchScreen', () => {
         expect(dialog.querySelector('[data-surface-theme]')).toBeNull();
     });
 
+    it('counts as an open modal surface until it starts to exit', () => {
+        const { rerender } = render(<LaunchScreen exiting={false} />);
+        expect(isModalSurfaceOpen()).toBe(true);
+
+        rerender(<LaunchScreen exiting />);
+
+        expect(isModalSurfaceOpen()).toBe(false);
+    });
+
     it('fades out, without growing, and stops taking pointer input while exiting', () => {
         const { rerender } = render(<LaunchScreen exiting={false} />);
         const dialog = screen.getByRole('dialog', { name: /Sourdaw — start a project/ });
@@ -343,6 +359,18 @@ describe('LaunchScreen', () => {
         fireEvent.click(screen.getByRole('button', { name: /New Project/ }));
 
         expect(mocks.newProject).toHaveBeenCalledTimes(1);
+    });
+
+    it('announces the loading view as a status, in the chosen theme, with the strip that moves the window', () => {
+        mocks.newProject.mockReturnValue(new Promise(() => {}));
+        render(<LaunchScreen exiting={false} />);
+
+        fireEvent.click(screen.getByRole('button', { name: /New Project/ }));
+
+        const status = screen.getByRole('status');
+        expect(status).toHaveTextContent('New Project');
+        expect(status.closest('[data-surface-theme]')).toBeNull();
+        expect(status).toContainElement(screen.getByTestId('title-strip'));
     });
 
     it('restores the home view when direct new-project activation fails', async () => {

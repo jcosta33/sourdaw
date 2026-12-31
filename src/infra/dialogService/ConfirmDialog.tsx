@@ -78,7 +78,7 @@ export const ConfirmDialog = (): ReactElement => {
                 >
                     {pending.title ? <DialogTitle className="mb-2">{pending.title}</DialogTitle> : null}
                     <DialogDescription className="max-h-[50dvh] overflow-y-auto">{pending.message}</DialogDescription>
-                    <Row align="stretch" justify="end" gap={2} className="mt-4">
+                    <Row data-slot="dialog-footer" align="stretch" justify="end" gap={2} className="mt-4">
                         <Button ref={cancelRef} variant="ghost" size="sm" onClick={cancel}>
                             {pending.cancelLabel ?? 'Cancel'}
                         </Button>

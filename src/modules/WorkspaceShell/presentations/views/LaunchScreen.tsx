@@ -3,10 +3,11 @@ import { type DragEvent, type ReactElement } from 'react';
 import { FocusScope } from 'radix-ui/internal';
 
 import { focusLandmarkIfUnfocused } from '#/components/ui/dialog';
+import { useModalSurface } from '#/components/ui/useModalSurface';
 import { cn } from '#/utils/Styles/cn';
 
 import { LaunchBoard } from './launchScreen/LaunchBoard';
-import { LaunchLoadingView } from './launchScreen/LaunchSupportingViews';
+import { LaunchLoadingView } from './launchScreen/LaunchLoadingView';
 import { type LaunchFlow, useLaunchFlow } from './launchScreen/useLaunchFlow';
 
 export type LaunchScreenProps = {
@@ -38,6 +39,7 @@ const leaveDropTarget = (event: DragEvent<HTMLDivElement>, flow: LaunchFlow): vo
 export const LaunchScreen = ({ exiting }: LaunchScreenProps): ReactElement => {
     const flow = useLaunchFlow();
     const takesFiles = flow.view !== 'loading';
+    useModalSurface(!exiting);
 
     return (
         <FocusScope.FocusScope
@@ -62,13 +64,7 @@ export const LaunchScreen = ({ exiting }: LaunchScreenProps): ReactElement => {
                 onDrop={takesFiles ? flow.handleDrop : undefined}
             >
                 {flow.view === 'loading' ? (
-                    // The wait is drawn for a dark ground in either theme.
-                    <div
-                        data-surface-theme="dark"
-                        className="flex min-h-full items-center justify-center bg-background p-6"
-                    >
-                        <LaunchLoadingView loadingName={flow.loadingName} quipIndex={flow.quipIndex} />
-                    </div>
+                    <LaunchLoadingView loadingName={flow.loadingName} />
                 ) : (
                     <LaunchBoard flow={flow} />
                 )}

@@ -1,8 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
+import { createElement } from 'react';
+
+import { render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
+import { Slider } from '#/components/ui/slider';
 import { cn } from '#/utils/Styles/cn';
 
 import { readStylesheet } from '../testing/readStylesheet';
@@ -14,7 +18,6 @@ const readSource = (path: string): string => readFileSync(resolve(process.cwd(),
 
 const tokensCss = readStylesheet('src/styles/tokens.css');
 const floatingSurfaceCss = readStylesheet('src/styles/main.css');
-const sliderSource = readSource('src/components/ui/slider.tsx');
 const hammondSource = readSource(
     'src/modules/TimelineEditor/presentations/views/Inspector/layouts/HammondB3Layout.tsx'
 );
@@ -104,26 +107,18 @@ const lightFills = ['peach', 'lavender'];
 
 const classTokens = (classList: string): string[] => classList.split(/\s+/).filter((name) => name !== '');
 
-const capture = (source: string, pattern: RegExp, label: string): string => {
-    const value = pattern.exec(source)?.[1];
-    if (value === undefined) {
-        throw new Error(`${label} not found`);
+/** The classes the shared slider draws one of its parts with, before whatever its caller adds. */
+const sharedClasses = (slot: string): string => {
+    const { container } = render(createElement(Slider, { 'aria-label': 'Level', defaultValue: [50] }));
+    const part = container.querySelector(`[data-slot="${slot}"]`);
+    if (part === null) {
+        throw new Error(`${slot} not found`);
     }
-    return value;
+    return part.className;
 };
 
-/** The class literals the shared slider gives one of its parts, before whatever its caller adds. */
-const sharedClasses = (slot: string, override: string): string => {
-    const body = capture(
-        sliderSource,
-        new RegExp(`data-slot="${slot}"\\s*className=\\{cn\\(([\\s\\S]*?)${override}\\s*\\)\\}`),
-        `${slot} classes`
-    );
-    return Array.from(body.matchAll(/'([^'\n]*)'/g), (literal) => literal[1] ?? '').join(' ');
-};
-
-const sharedTrack = sharedClasses('slider-track', 'trackClassName');
-const sharedRange = sharedClasses('slider-range', 'rangeClassName');
+const sharedTrack = sharedClasses('slider-track');
+const sharedRange = sharedClasses('slider-range');
 
 /** What a caller passes to the shared slider under `prop`, or nothing. */
 const passed = (source: string, prop: string): string => new RegExp(`${prop}="([^"]*)"`).exec(source)?.[1] ?? '';
@@ -138,9 +133,9 @@ const railOwner = (name: string, source: string, fill: string): RailOwner => ({
 });
 
 const railOwners: RailOwner[] = [
-    railOwner('shared slider', '', 'patina'),
-    railOwner('Hammond drawbar', hammondSource, 'peach'),
-    railOwner('virtual keyboard velocity', keyboardSource, 'lavender'),
+    railOwner('shared slider', '', 'control-fill-patina'),
+    railOwner('Hammond drawbar', hammondSource, 'control-fill-peach'),
+    railOwner('virtual keyboard velocity', keyboardSource, 'virtual-key-velocity-fill'),
 ];
 
 const themedContrast = (theme: Theme, top: string, under: string): number => {
@@ -225,9 +220,9 @@ describe('slider rail contrast (WCAG 1.4.11)', () => {
     it.each([
         { ...railOwners[0]!, axis: 'horizontal', inset: 'mx-0.5' },
         { ...railOwners[1]!, axis: 'vertical', inset: 'my-1' },
-        { ...railOwners[2]!, axis: 'horizontal', inset: 'mx-0' },
+        { ...railOwners[2]!, axis: 'horizontal', inset: 'mx-0.5' },
     ])('should end the $name track where its cap stops', ({ track, axis, inset }) => {
-        // Half of what the thumb box is wider than the 12px cap: 16px, 20px and 12px boxes.
+        // Half of what the thumb box is wider than the 12px cap: 16px and 20px boxes.
         const insets = classTokens(track).filter((name) => name.startsWith(`data-[orientation=${axis}]:m`));
         expect(insets).toEqual([`data-[orientation=${axis}]:${inset}`]);
     });
@@ -236,6 +231,21 @@ describe('slider rail contrast (WCAG 1.4.11)', () => {
         const paints = classTokens(owner.range).filter(
             (name) => name.startsWith('bg-') || name.startsWith('[background')
         );
-        expect(paints).toEqual([`bg-control-fill-${owner.fill}`]);
+        expect(paints).toEqual([`bg-${owner.fill}`]);
     });
+
+    // The one fill whose hue follows the theme: patina is too faint on the light slot.
+    it.each([
+        { theme: 'dark', hue: 'patina' },
+        { theme: 'light', hue: 'lavender' },
+    ] as const)(
+        'should draw the virtual keyboard velocity fill in $hue in $theme, at 3:1 or more against the slot',
+        ({ theme, hue }) => {
+            const token = '--color-virtual-key-velocity-fill';
+
+            expect(readThemeToken(theme, token)).toBe(readThemeToken(theme, `--color-control-fill-${hue}`));
+            expect(themedContrast(theme, token, '--color-slider-slot')).toBeGreaterThanOrEqual(3);
+            expect(classTokens(railOwners[2]!.range)).toContain('forced-colors:bg-[Highlight]');
+        }
+    );
 });

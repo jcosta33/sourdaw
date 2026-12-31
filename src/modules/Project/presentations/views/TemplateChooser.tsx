@@ -321,7 +321,7 @@ export const TemplateChooser = ({ open, onClose, initialCategory = 'all' }: Temp
                 className={
                     isLoading
                         ? 'sm:max-w-[640px] overflow-hidden'
-                        : 'flex h-[calc(100dvh-4rem)] max-h-[760px] flex-col overflow-hidden sm:max-w-[1040px]'
+                        : 'flex h-[calc(100dvh-4rem)] max-h-[760px] flex-col overflow-hidden sm:max-w-[min(1040px,calc(100%-2rem))]'
                 }
             >
                 <ChooserBody

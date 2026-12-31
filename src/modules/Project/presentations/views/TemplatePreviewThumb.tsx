@@ -16,7 +16,6 @@ const FORMATS = {
     },
 } as const;
 
-/** The template's colour glows faintly out of a recessed ground, and tints its lines. */
 const PICTURE_CLASS = cn(
     'relative block overflow-hidden rounded-[4px] shadow-[var(--shadow-picture)] group-disabled:shadow-none',
     'bg-[radial-gradient(ellipse_78%_92%_at_50%_58%,color-mix(in_oklab,var(--picture-colour,var(--color-picture-ground))_var(--picture-tint),var(--color-picture-ground)),var(--color-picture-ground))]',

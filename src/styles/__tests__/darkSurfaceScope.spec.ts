@@ -8,9 +8,8 @@ import { contrastRatio, readThemeToken } from '../testing/themeTokens';
 
 const tokensStylesheet = readStylesheet('src/styles/tokens.css').replaceAll(/\/\*[\s\S]*?\*\//gu, '');
 
-const launchScreenSource = readFileSync(
-    resolve(process.cwd(), 'src/modules/WorkspaceShell/presentations/views/LaunchScreen.tsx'),
-    'utf8'
+const darkDisplaySources = ['CompressorCurve', 'DistortionCurve', 'OscillatorWaveform'].map((name) =>
+    readFileSync(resolve(process.cwd(), `src/components/daw/visualizers/${name}.tsx`), 'utf8')
 );
 
 const parseDarkSurfaceScope = (): ReadonlyMap<string, string> => {
@@ -37,7 +36,7 @@ const resolveScopedToken = (name: string): string => {
     return reference === undefined ? value : resolveScopedToken(reference);
 };
 
-/** Every sheet the scope paints, from the ground of the launch screen's wait to a raised one. */
+/** Every sheet the scope paints, from the deepest ground to a raised one. */
 const SCOPE_GROUNDS = ['--surface-deep', '--surface-base', '--surface-default', '--surface-raised'] as const;
 
 const REQUIRED_TOKENS = [
@@ -117,7 +116,9 @@ describe('dark surface scope', () => {
         }
     });
 
-    it('is applied to the LaunchScreen wait', () => {
-        expect(launchScreenSource).toContain('data-surface-theme="dark"');
+    it('is applied to the curve displays, which stay dark in either theme', () => {
+        for (const source of darkDisplaySources) {
+            expect(source).toContain('data-surface-theme="dark"');
+        }
     });
 });

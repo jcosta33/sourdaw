@@ -1,5 +1,7 @@
 import { type ReactElement, useId } from 'react';
 
+import { keepFocusInDeviceWindow } from '#/utils/UI/keepFocusInDeviceWindow';
+
 import { GLUTEN_PARAM_IDS } from '../../models/GlutenParamIds';
 import { OVERSAMPLING_FACTORS, type GlutenPatch, type GlutenTopology } from '../../models/GlutenPatch';
 import { setGlutenParamWithAudio } from '../../useCases/glutenParamBridge/setGlutenParamWithAudio';
@@ -9,7 +11,6 @@ import { GlutenPickOne } from '../components/GlutenPickOne';
 import { formatSpokenMilliseconds, formatValue } from '../helpers/formatGlutenValue';
 import { characterStagesFor, gateFor } from '../helpers/glutenPanelGates';
 import { TOPOLOGY_META } from '../helpers/glutenTypeAndStyle';
-import { keepFocusInDeviceWindow } from '../helpers/keepFocusInDeviceWindow';
 
 import { GlutenDiodeControls } from './GlutenDiodeControls';
 import { GlutenFetControls } from './GlutenFetControls';

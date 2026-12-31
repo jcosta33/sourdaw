@@ -20,7 +20,6 @@ import { importDroppedLaunchFiles } from '../../../useCases/importDroppedLaunchF
 
 import {
     getRecentRowId,
-    LOADING_QUIPS,
     PROJECT_ACTIVATION_FAILURE_MESSAGE,
     RECENT_PROJECTS_LIMIT,
     UNSUPPORTED_DROP_MESSAGE,
@@ -30,28 +29,9 @@ import {
     type StoredProject,
 } from './launchShared';
 
-const QUIP_ROTATION_MS = 2200;
 const STORED_PROJECTS_LOAD_ERROR = 'Could not load stored projects. Please try again.';
 
 type LaunchTemplate = ReturnType<typeof getTemplates>[number];
-
-const useQuipRotation = (view: LaunchView): number => {
-    const [quipIndex, setQuipIndex] = useState(0);
-    const intervalRef = useRef<ReturnType<typeof setInterval>>(undefined);
-
-    useEffect(() => {
-        if (view !== 'loading') {
-            clearInterval(intervalRef.current);
-            return undefined;
-        }
-        intervalRef.current = setInterval(() => {
-            setQuipIndex((i) => (i + 1) % LOADING_QUIPS.length);
-        }, QUIP_ROTATION_MS);
-        return () => clearInterval(intervalRef.current);
-    }, [view]);
-
-    return quipIndex;
-};
 
 type LaunchProjectActionsInput = {
     templates: LaunchTemplate[];
@@ -314,7 +294,6 @@ export type LaunchFlow = {
     loadingName: string;
     importingDawProject: boolean;
     isDragOver: boolean;
-    quipIndex: number;
     recentProjects: RecentProject[];
     storedProjects: readonly StoredProject[];
     storedProjectsLoading: boolean;
@@ -422,7 +401,6 @@ export const useLaunchFlow = (): LaunchFlow => {
     const stored = useStoredProjectsState();
     useLaunchLifecycle(view, setView, stored.requestRefresh);
     const templates = getTemplates();
-    const quipIndex = useQuipRotation(view);
     const projectActions = useLaunchProjectActions({
         templates,
         setOpeningKey,
@@ -458,7 +436,6 @@ export const useLaunchFlow = (): LaunchFlow => {
         loadingName,
         importingDawProject,
         isDragOver,
-        quipIndex,
         recentProjects,
         storedProjects: stored.storedProjects,
         storedProjectsLoading: stored.storedProjectsLoading,
