@@ -263,6 +263,14 @@
     --color-lift-bottom: #171615;
     --shadow-lifted: 0 0 0 1px #000000, 0 12px 32px rgb(0 0 0 / 0.8), inset 0 0 0 1px rgb(255 238 214 / 0.055);
 
+    /* A template picture: the ground it is drawn on, what its colour is mixed with, its beat lines and the
+     * recess it sits in. */
+    --color-picture-ground: #040303;
+    --color-picture-mix: #fff0d6;
+    --color-picture-beat: rgb(255 240 218 / 0.09);
+    --picture-tint: 13%;
+    --shadow-picture: var(--shadow-recess);
+
     /* For picking one of several (tools, tabs, segments): the label of the chosen one and of the others. */
     --color-choice: #f0ece7;
     --color-choice-idle: #88837d;
@@ -404,6 +412,12 @@
     --color-fader-slot: #040303;
     --color-fader-mark: #8f8373;
     --color-fader-tick: rgba(255, 238, 214, 0.2);
+    /* The line at the level automation holds: the tertiary text tone, darker in light to read on the slot. */
+    --color-fader-driven: var(--color-text-tertiary);
+    /* The automation sign beside a mixer strip's number: the faintest that keeps 3:1 on the strip at rest, and
+       the faintest that keeps it on the wash of a selected strip in any track colour. */
+    --color-automation-sign: var(--color-swatch-ring);
+    --color-automation-sign-selected: #807a74;
     --color-fader-cap-line: #6bb3b4;
     --color-fader-cap-side: rgba(0, 0, 0, 0.65);
     --color-fader-cap-crown: #5c3721;

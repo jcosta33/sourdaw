@@ -1,5 +1,6 @@
 import { type ReactElement, type MouseEvent, type ReactNode, useState, useRef, useEffect } from 'react';
 
+import { TRACK_COLOR_SWATCHES } from '#/components/daw/colorPresets';
 import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
 import { DawMenuInlineEditor } from '#/components/daw/DawMenuInlineEditor';
 import { DawMenuButton, DawMenuMutedRow, DawMenuSeparator } from '#/components/daw/DawMenuParts';
@@ -9,38 +10,29 @@ import { arrangementStore } from '#/modules/Project/stores';
 import { captureProjectTransitionAuthority } from '#/modules/Project/useCases';
 import { confirmUser } from '#/utils/Notification/confirmUser';
 import { notifyUser } from '#/utils/Notification/notifyUser';
-import { cn } from '#/utils/Styles/cn';
-import { TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
-import { type Track, type InputMonitoring } from '../../models/Track';
+import { type Track } from '../../models/Track';
 import { bounceTrack, type BounceOptions } from '../../useCases/freezeBounce/bounceTrack';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { importAudioClipToTrack } from '../../useCases/importAudioClipToTrack';
 import { importMidiFile } from '../../useCases/importMidiFile';
 import { saveTrackAsTemplate } from '../../useCases/saveTrackAsTemplate';
-import { setInputMonitoring } from '../../useCases/setTrackGainPan/setInputMonitoring';
-import { setTrackInput } from '../../useCases/setTrackInput';
-import { useAudioInputDevices } from '../hooks/useAudioInputDevices';
+import { isFromOutsideElement } from '../helpers/isFromOutsideElement';
 import { useTrackMuteToggle } from '../hooks/useTrackMuteToggle';
 import { useTracks } from '../hooks/useTracks';
 
 import { BounceOptionsDialog } from './BounceOptionsDialog';
 import { getFreezeAndBounceItems } from './TrackContextMenu/trackFreezeItems';
+import { AudioInputChoices, InputMonitoringChoices } from './TrackContextMenu/trackInputChoices';
 import {
+    getItemProps,
     getMuteItems,
     getSoloItems,
-    getSwitchProps,
     getVariationLanesItems,
     type MenuItem,
 } from './TrackContextMenu/trackSwitchItems';
 import { focusTrackRow, restoreTrackListFocusAfterRemoval, useTrackRowMenuFocus } from './TrackHeader/openTrackMenu';
-
-const INPUT_MON_OPTIONS: { value: InputMonitoring; label: string }[] = [
-    { value: 'auto', label: 'Auto' },
-    { value: 'on', label: 'On' },
-    { value: 'off', label: 'Off' },
-];
 
 const TRACK_KIND_NAME: Record<Track['kind'], string> = {
     audio: 'Audio track',
@@ -56,7 +48,7 @@ function getAudioInputItems(track: Track, open: () => void): MenuItem[] {
     if (track.kind !== 'audio') {
         return [];
     }
-    return [{ label: 'Audio Input…', action: open }];
+    return [{ label: 'Audio Input', action: open, opensView: true }];
 }
 
 function getHideTrackItem(track: Track, close: () => void): { label: string; action: () => void } {
@@ -131,6 +123,7 @@ function getInputMonitorItems(track: Track, openInputMonitor: () => void): MenuI
         {
             label: `Input Monitor: ${track.inputMonitoring.charAt(0).toUpperCase() + track.inputMonitoring.slice(1)}`,
             action: openInputMonitor,
+            opensView: true,
         },
     ];
 }
@@ -186,7 +179,6 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
     const [showColorPicker, setShowColorPicker] = useState(false);
     const [showInputMon, setShowInputMon] = useState(false);
     const [showAudioInputs, setShowAudioInputs] = useState(false);
-    const inputDevices = useAudioInputDevices(showAudioInputs);
     const toggleMute = useTrackMuteToggle(track.id, track.muted);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const midiInputRef = useRef<HTMLInputElement>(null);
@@ -196,6 +188,14 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
     const menuRef = useRef<HTMLDivElement>(null);
 
     const handleContextMenu = (event: MouseEvent<HTMLDivElement>) => {
+        if (isFromOutsideElement(event)) {
+            const inOwnMenu = event.target instanceof Node && menuRef.current?.contains(event.target);
+            // The browser's menu is of use only over text.
+            if (inOwnMenu && !(event.target instanceof HTMLInputElement)) {
+                event.preventDefault();
+            }
+            return;
+        }
         event.preventDefault();
 
         // A menu key or Shift+F10 names no pointer. A press inside the open menu leaves focus in it.
@@ -228,15 +228,6 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
             menuRef.current?.focus();
         }
     }, [showColorPicker, showInputMon, showAudioInputs]);
-
-    // Only a loaded list can say the stored device is not on this machine.
-    const inputChoices: { id: string | null; label: string }[] = [{ id: null, label: 'Default' }];
-    if (inputDevices !== null) {
-        inputChoices.push(...inputDevices);
-    }
-    if (inputDevices !== null && !inputChoices.some((choice) => choice.id === track.inputId)) {
-        inputChoices.push({ id: track.inputId, label: 'Unavailable device' });
-    }
 
     const handleDuplicate = () => {
         void executeUserAppAction({
@@ -351,14 +342,14 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
                       },
                   },
                   {
-                      label: 'Import Audio...',
+                      label: 'Import Audio…',
                       action: () => {
                           audioImportAuthorityRef.current = captureProjectTransitionAuthority();
                           fileInputRef.current?.click();
                       },
                   },
                   {
-                      label: 'Import MIDI...',
+                      label: 'Import MIDI…',
                       action: () => {
                           midiImportAuthorityRef.current = captureProjectTransitionAuthority();
                           midiInputRef.current?.click();
@@ -367,8 +358,8 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
               ]
             : []),
         { label: 'Duplicate Track', action: handleDuplicate },
-        { label: 'Rename', action: handleRenameStart },
-        { label: 'Track Color...', action: () => setShowColorPicker(true) },
+        { label: 'Rename…', action: handleRenameStart },
+        { label: 'Track Color', action: () => setShowColorPicker(true), opensView: true },
         { label: '---' },
         ...getArmItems(track, close),
         ...getMuteItems(track, toggleMute, close),
@@ -437,7 +428,7 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
                 <DawMenuMutedRow>Track Color</DawMenuMutedRow>
                 <div className="pl-[26px] pr-2">
                     <DawSwatchRow
-                        colors={TRACK_COLOR_PRESETS.map((color) => ({ value: color, label: 'Set color' }))}
+                        colors={TRACK_COLOR_SWATCHES}
                         value={track.color}
                         onChange={(color) => {
                             void executeUserAppAction({
@@ -451,48 +442,9 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
             </div>
         );
     } else if (showInputMon) {
-        menuInnerContent = (
-            <div>
-                <DawMenuMutedRow>Input Monitoring</DawMenuMutedRow>
-                {INPUT_MON_OPTIONS.map((opt) => (
-                    <DawMenuButton
-                        key={opt.value}
-                        role="menuitem"
-                        className={cn(track.inputMonitoring === opt.value && 'bg-accent/50')}
-                        active={track.inputMonitoring === opt.value}
-                        onClick={() => {
-                            setInputMonitoring(track.id, opt.value);
-                            close();
-                        }}
-                    >
-                        {opt.label}
-                    </DawMenuButton>
-                ))}
-            </div>
-        );
+        menuInnerContent = <InputMonitoringChoices track={track} onClose={close} />;
     } else if (showAudioInputs) {
-        menuInnerContent = (
-            <div>
-                <DawMenuMutedRow>Audio Input</DawMenuMutedRow>
-                {inputChoices.map((device) => (
-                    <DawMenuButton
-                        key={device.id ?? ''}
-                        role="menuitemradio"
-                        aria-checked={track.inputId === device.id}
-                        active={track.inputId === device.id}
-                        onClick={() => {
-                            setTrackInput(track.id, device.id);
-                            close();
-                        }}
-                    >
-                        {device.label}
-                    </DawMenuButton>
-                ))}
-                {inputDevices !== null && inputDevices.length === 0 ? (
-                    <DawMenuMutedRow>No audio inputs found</DawMenuMutedRow>
-                ) : null}
-            </div>
-        );
+        menuInnerContent = <AudioInputChoices track={track} onClose={close} />;
     } else {
         const items = actions.map((item, index) =>
             item.label === '---' ? (
@@ -500,7 +452,7 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
             ) : (
                 <DawMenuButton
                     key={index}
-                    {...getSwitchProps(item as MenuItem)}
+                    {...getItemProps(item as MenuItem)}
                     tone={'destructive' in item && item.destructive ? 'danger' : 'default'}
                     onClick={(item as MenuItem).action}
                     data-testid={(item as MenuItem).testId}

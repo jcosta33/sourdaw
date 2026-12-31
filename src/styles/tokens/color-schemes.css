@@ -67,6 +67,14 @@
     --color-lift-bottom: #dedad4;
     --shadow-lifted: 0 0 0 1px rgb(70 55 40 / 0.24), 0 12px 32px rgb(70 55 40 / 0.28);
 
+    --color-picture-ground: #c9c4bd;
+    --color-picture-mix: #2a1a0e;
+    --color-picture-beat: rgb(48 42 36 / 0.16);
+    --picture-tint: 9%;
+    --shadow-picture:
+        inset 0 1.55px 0.5px rgba(58, 44, 30, 0.38), inset 0 1.2px 0 rgba(58, 44, 30, 0.32),
+        0 -0.5px 0 rgba(58, 44, 30, 0.16), 0 0.5px 0 rgba(255, 253, 249, 0.27);
+
     --color-choice: #14110f;
     --color-choice-idle: #5f5750;
     --color-label-unavailable: #776d64;
@@ -276,6 +284,8 @@
     --color-fader-slot: #6d655c;
     --color-fader-mark: #3a3029;
     --color-fader-tick: rgba(48, 42, 36, 0.38);
+    --color-fader-driven: #1a1714;
+    --color-automation-sign-selected: #68605a;
     --color-fader-cap-line: #a4dcdc;
     --color-fader-cap-side: rgba(48, 24, 10, 0.5);
     --color-fader-cap-crown: #643c25;
