@@ -142,7 +142,7 @@ function resetOnModifiedPress(event: PointerEvent<HTMLElement>, onReset: () => v
     }
 }
 
-type SliderValues ={ value?: number[]; defaultValue?: number[]; min: number; max: number };
+type SliderValues = { value?: number[]; defaultValue?: number[]; min: number; max: number };
 
 function computeValues({ value, defaultValue, min, max }: SliderValues): number[] {
     if (value !== null && value !== undefined) {
