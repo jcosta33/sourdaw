@@ -155,6 +155,8 @@
     --card-tint: 11%;
     --card-tint-hover: 18%;
     --card-kind-share: 90%;
+    --label-tint-share: 10%;
+    --label-tint-hover-share: 15%;
 
     --color-state-record: #af1d24;
     --color-state-clip: #8c2a6c;

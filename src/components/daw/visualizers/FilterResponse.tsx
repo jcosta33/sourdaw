@@ -233,7 +233,7 @@ const drawFilterLabels = (
     } else if (isInteractive) {
         ctx.font = visualizerFont('sans');
         ctx.textAlign = 'left';
-        ctx.fillText('drag to adjust', 6, 12);
+        ctx.fillText('Drag to adjust', 6, 12);
     }
 };
 

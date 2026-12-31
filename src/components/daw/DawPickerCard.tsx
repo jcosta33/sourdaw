@@ -39,7 +39,7 @@ export const DawPickerCard = ({
         {media ? <div className="border-b border-border-soft bg-bg-well">{media}</div> : null}
         <Stack gap={1.5} className={cn('p-2', bodyClassName)}>
             <Row justify="between" gap={2}>
-                <div className="min-w-0 text-xs font-medium leading-none text-text-name group-hover:text-text-primary">
+                <div className="min-w-0 text-xs leading-none text-text-name group-hover:text-text-primary">
                     {heading}
                 </div>
                 {action ? <div className="shrink-0">{action}</div> : null}

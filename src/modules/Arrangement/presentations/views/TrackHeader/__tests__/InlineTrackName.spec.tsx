@@ -62,11 +62,11 @@ describe('InlineTrackName', () => {
         rerender(<InlineTrackName track={{ ...mockTrack, disabled: true }} />);
 
         expect(screen.getByText('Test Track')).toHaveClass('text-label-unavailable');
+        expect(screen.getByText('Test Track')).not.toHaveClass('text-text-name');
         expect(screen.getByText('Test Track')).not.toHaveClass(
-            'text-text-name',
-            'not-in-data-touch-pointer:group-hover/track-row:text-text-primary',
-            'group-data-selected/track-row:text-text-primary'
+            'not-in-data-touch-pointer:group-hover/track-row:text-text-primary'
         );
+        expect(screen.getByText('Test Track')).not.toHaveClass('group-data-selected/track-row:text-text-primary');
     });
 
     it('should enter edit mode on double click', () => {

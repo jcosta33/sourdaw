@@ -231,6 +231,8 @@ describe('TrackHeader', () => {
         renderWithTooltip(<TrackHeader track={{ ...track, disabled: true }} isSelected={false} />);
         expect(screen.getByText('Disabled')).toHaveClass('sr-only');
         expect(screen.getByTitle('Disabled').querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+        // The narrow row's stylesheet rule that clips the marks beside the name leaves this one whole by it.
+        expect(screen.getByTitle('Disabled')).toHaveAttribute('data-disabled-mark');
     });
 
     it('dims a disabled folder name, and no enabled one', () => {

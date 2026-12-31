@@ -20,7 +20,7 @@ describe('DawPluginSectionCard', () => {
         expect(card.tagName).toBe('SECTION');
         expect(card).toHaveClass('flex', 'flex-col', 'gap-3', 'p-3');
         expect(heading).toHaveClass('flex', 'flex-col', 'gap-1');
-        expect(title).toHaveClass('text-[8px]', 'font-semibold', 'uppercase', 'tracking-[0.24em]');
+        expect(title).toHaveClass('text-xs', 'text-text-secondary');
         expect(detail).toHaveClass('sr-only');
         expect(Array.from(card.children, (child) => child.textContent)).toEqual(['FilterLow pass', 'first', 'second']);
     });
@@ -52,7 +52,7 @@ describe('DawPluginSectionCard', () => {
     });
 
     it.each(['hidden', 'badge'] as const)(
-        'rests the title in the name tone in %s mode until a caller gives it a colour',
+        'rests the title in the secondary tone in %s mode until a caller gives it a colour',
         (detailMode) => {
             const { rerender } = render(
                 <DawPluginSectionCard title="Filter" detailMode={detailMode}>
@@ -60,7 +60,7 @@ describe('DawPluginSectionCard', () => {
                 </DawPluginSectionCard>
             );
 
-            expect(screen.getByText('Filter')).toHaveClass('text-[8px]', 'text-text-name');
+            expect(screen.getByText('Filter')).toHaveClass('text-xs', 'text-text-secondary');
 
             rerender(
                 <DawPluginSectionCard title="Filter" detailMode={detailMode} titleClassName="text-muted-foreground">
@@ -68,8 +68,8 @@ describe('DawPluginSectionCard', () => {
                 </DawPluginSectionCard>
             );
 
-            expect(screen.getByText('Filter')).toHaveClass('text-[8px]', 'text-muted-foreground');
-            expect(screen.getByText('Filter')).not.toHaveClass('text-text-name');
+            expect(screen.getByText('Filter')).toHaveClass('text-xs', 'text-muted-foreground');
+            expect(screen.getByText('Filter')).not.toHaveClass('text-text-secondary');
         }
     );
 
@@ -129,6 +129,6 @@ describe('DawPluginSectionCard', () => {
         expect(card).toHaveClass('flex-row', 'gap-1', 'p-1');
         expect(card).not.toHaveClass('flex-col', 'gap-3', 'p-3');
         expect(title).toHaveClass('text-sm', 'font-normal', 'normal-case', 'tracking-normal');
-        expect(title).not.toHaveClass('text-[8px]', 'font-semibold', 'uppercase', 'tracking-[0.24em]');
+        expect(title).not.toHaveClass('text-xs');
     });
 });

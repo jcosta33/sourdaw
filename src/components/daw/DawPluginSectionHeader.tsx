@@ -19,13 +19,7 @@ export const DawPluginSectionHeader = ({
     ...props
 }: DawPluginSectionHeaderProps): ReactElement => (
     <Row justify="between" gap={2} className={className} {...props}>
-        <span
-            className={cn(
-                'uppercase tracking-wider text-text-name',
-                size === 'xs' ? 'text-[8px] font-bold' : 'text-[10px] font-medium',
-                titleClassName
-            )}
-        >
+        <span className={cn('text-text-secondary', size === 'xs' ? 'text-caption' : 'text-xs', titleClassName)}>
             {title}
         </span>
         {actions ? <Row gap={1}>{actions}</Row> : null}

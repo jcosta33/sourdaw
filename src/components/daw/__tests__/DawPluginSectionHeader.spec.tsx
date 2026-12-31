@@ -10,14 +10,17 @@ describe('DawPluginSectionHeader', () => {
         expect(screen.getByRole('button', { name: 'add' })).toBeInTheDocument();
     });
 
-    it.each(['sm', 'xs'] as const)('rests the %s title in the name tone until a caller gives it a colour', (size) => {
-        const { rerender } = render(<DawPluginSectionHeader title="Macros" size={size} />);
+    it.each(['sm', 'xs'] as const)(
+        'rests the %s title in the secondary tone until a caller gives it a colour',
+        (size) => {
+            const { rerender } = render(<DawPluginSectionHeader title="Macros" size={size} />);
 
-        expect(screen.getByText('Macros')).toHaveClass('text-text-name');
+            expect(screen.getByText('Macros')).toHaveClass('text-text-secondary');
 
-        rerender(<DawPluginSectionHeader title="Macros" size={size} titleClassName="text-muted-foreground" />);
+            rerender(<DawPluginSectionHeader title="Macros" size={size} titleClassName="text-muted-foreground" />);
 
-        expect(screen.getByText('Macros')).toHaveClass('text-muted-foreground');
-        expect(screen.getByText('Macros')).not.toHaveClass('text-text-name');
-    });
+            expect(screen.getByText('Macros')).toHaveClass('text-muted-foreground');
+            expect(screen.getByText('Macros')).not.toHaveClass('text-text-secondary');
+        }
+    );
 });
