@@ -244,18 +244,26 @@ describe('Bacteria Drive curve in the project', () => {
         render(<BacteriaPanel deviceId={DEVICE} />);
         openSection('Shapes');
         const undrawn = shownPath();
+        const engine = vi.mocked(readAudioEngine().updateDeviceParam);
+        engine.mockClear();
+        /** Every drive-curve value this device's engine has been sent since then, oldest first. */
+        const sent = () =>
+            engine.mock.calls
+                .filter(([, deviceId, key]) => deviceId === DEVICE && key.includes('driveCurve'))
+                .map(([, , key, value]) => [key, value] as const);
         drawCurve();
         await waitFor(() => expect(undoSteps()).toBe(1));
         const drawn = shownPath();
-        const engine = vi.mocked(readAudioEngine().updateDeviceParam);
-        engine.mockClear();
+        const sentByDrawing = sent().length;
 
         fireEvent.keyDown(within(driveCurve()).getByRole('slider', { name: 'First handle' }), { key: 'Delete' });
 
         await waitFor(() => expect(undoSteps()).toBe(2));
         expect(savedValues()).toEqual({ bandCount: 1, ...RESET });
         expect(shownPath()).toBe(undrawn);
-        expect(Object.fromEntries(engine.mock.calls.map(([, , key, value]) => [key, value]))).toEqual(RESET);
+        expect(sent().slice(sentByDrawing)).toContainEqual(['band0_driveCurveDrawn', 0]);
+        // A reset sends only what differs, so this is the last value the engine heard for each.
+        expect(Object.fromEntries(sent())).toEqual(RESET);
 
         await act(undo);
         await waitFor(() => expect(shownPath()).toBe(drawn));

@@ -69,8 +69,9 @@ Heading **Morph field**, badge **A/B/C/D**. Drag the pad crosshair. Corners are 
 > [!WARNING]
 > **Capture all four corners.** A new device stores empty corners. Click **Capture** on each **Snap
 > A**–**D** card to store the current numeric settings for global controls and every active band.
-> The pad and **X** / **Y** interpolate settings held by all four corners and send them to the audio
-> engine; a setting missing from any corner does not move.
+> A corner leaves out each band's **Body** choice and drive curve. The pad and **X** / **Y**
+> interpolate settings held by all four corners and send them to the audio engine; a setting missing
+> from any corner does not move.
 
 ### Current broth
 
