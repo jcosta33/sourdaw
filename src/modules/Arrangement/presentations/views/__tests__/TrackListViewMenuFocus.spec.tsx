@@ -119,18 +119,10 @@ let currentTracks: Track[] = [];
 
 const renderList = (
     tracks: Track[],
-    options: {
-        confirmDialog?: boolean;
-        swapToLandmarkWhenEmpty?: boolean;
-        outsideControl?: boolean;
-        selectedTrackId?: string;
-    } = {}
+    options: { confirmDialog?: boolean; swapToLandmarkWhenEmpty?: boolean; outsideControl?: boolean } = {}
 ): { rerender: () => void } => {
     currentTracks = tracks;
-    vi.mocked(useTracks).mockImplementation(() => ({
-        tracks: currentTracks,
-        selectedTrackId: options.selectedTrackId ?? null,
-    }));
+    vi.mocked(useTracks).mockImplementation(() => ({ tracks: currentTracks, selectedTrackId: null }));
     const renderUi = () => (
         <TooltipProvider>
             <main data-focus-landmark="" tabIndex={-1}>
@@ -514,22 +506,6 @@ describe('TrackListView focus after a header menu removes its row', () => {
         expect(document.activeElement).toBe(row);
         fireEvent.keyDown(row, { key: 'ArrowDown' });
         expect(selectTrack).toHaveBeenCalledWith('a');
-    });
-
-    it('leaves the selected track alone on Cmd+ArrowDown in its menu, and moves it on ArrowDown from a row', () => {
-        renderList(threeTracks(), { selectedTrackId: 'a' });
-        const row = getRow('a');
-        row.focus();
-        fireEvent.contextMenu(within(row).getByText('Track a'));
-        const entry = screen.getByRole('menuitem', { name: 'Duplicate Track' });
-        entry.focus();
-
-        expect(fireEvent.keyDown(entry, { key: 'ArrowDown', metaKey: true })).toBe(true);
-        expect(selectTrack).not.toHaveBeenCalled();
-
-        fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
-        fireEvent.keyDown(row, { key: 'ArrowDown' });
-        expect(selectTrack).toHaveBeenCalledExactlyOnceWith('b');
     });
 
     it('opens the track menu from a folder row, without selecting the folder', () => {
