@@ -67,6 +67,7 @@ import {
     parseDeliveryReceipt,
     type ManualTestReport,
 } from '../deliveryReceipt.ts';
+import { classifiedDeliveryPort, retryDeliveryClassification } from '../deliveryRemoteInspection.ts';
 import {
     AUTHOR_BOT_NODE_ID,
     AUTHOR_MINT_PERMISSIONS,
@@ -16095,8 +16096,7 @@ describe('historical delivery receipts', () => {
 
 describe('delivery while main moves', () => {
     const limitRefusal =
-        'PR #42 main moved 7 times during this delivery; nothing conflicts, ' +
-        'run pnpm deliver 42 again when main is quieter';
+        'PR #42 main moved 7 times during this delivery; run pnpm deliver 42 again when main is quieter';
     const approved: ReviewState = {
         latestReviewerReviewDatabaseId: null,
         latestReviewerStateOnHead: 'APPROVED',
@@ -16283,6 +16283,61 @@ describe('delivery while main moves', () => {
             receiptId: 'IC_delivery_42_3',
             receiptBody: receipts[2]?.body,
         });
+    });
+
+    it('completes on the second receipt when merged after its merge request was refused', () => {
+        const { port, calls, tracker, receipts, persistedReceiptAuthority } = fakePort({
+            primary: [pullRequest(), pullRequest()],
+            steadyPrimary: pullRequest({ state: 'MERGED' }),
+            dependentSets: [[]],
+        });
+        const main = movingMain(port);
+        let stateChanged = false;
+        changeObservedCiState(port, () => stateChanged);
+        moveDuringFirstFinalProof(port, () => {
+            stateChanged = true;
+        });
+        const requestedMains = refuseMerges(port, 1, main.move);
+
+        deliverPullRequest(42, port, tracker);
+
+        expect(requestedMains).toHaveLength(1);
+        expect(receipts).toHaveLength(2);
+        expect(calls).toContain('PR #42 became merged during delivery; repaired 0 dependent(s)');
+        expect(callsStarting(calls, 'merge:')).toHaveLength(0);
+        expect(persistedReceiptAuthority()).toMatchObject({
+            phase: 'terminal',
+            receiptId: 'IC_delivery_42_2',
+            receiptBody: receipts[1]?.body,
+        });
+    });
+
+    it('asks for lock recovery instead of restarting while one of two writes is unanswered', async () => {
+        const { port } = steadyDelivery();
+        let attempts = 0;
+        const boundary = {
+            ownerOid: 'owner-oid',
+            markRemoteMutationAttempt: () => undefined,
+            registerSuccessfulCompletion: () => undefined,
+        };
+
+        const delivery = retryDeliveryClassification(
+            async (writes) => {
+                attempts += 1;
+                writes.markRemoteMutationAttempt();
+                writes.markRemoteMutationAttempt();
+                writes.markRemoteMutationSettled();
+                const classified = { kind: 'recovery', workflow: false } as const;
+                return classifiedDeliveryPort(42, '/unused', classified, port).liveDeliveryTarget(42);
+            },
+            boundary,
+            42
+        );
+
+        await expect(delivery).rejects.toThrow(
+            'PR #42 delivery target changed authority; inspect pnpm deliver --recover-lock 42 --owner owner-oid'
+        );
+        expect(attempts).toBe(1);
     });
 
     it('refuses before any receipt once main has moved past the limit', () => {

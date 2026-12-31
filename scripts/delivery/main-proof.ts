@@ -43,7 +43,7 @@ export function createMainProof(number: number, head: string, port: DeliveryPort
     let fetchedMain: string | undefined;
 
     const limitRefusal = () =>
-        `PR #${number} main moved ${moves} times during this delivery; nothing conflicts, ` +
+        `PR #${number} main moved ${moves} times during this delivery; ` +
         `run pnpm deliver ${number} again when main is quieter`;
 
     const countMove = (event: string): boolean => {

@@ -155,12 +155,12 @@ starts instead: when `main` moved during the proof, when the check just before t
 finds the same head and only `main` different, or when GitHub answers HTTP 405
 `Base branch was modified`. A new round reads and validates the whole pull request again and
 reproves the crossing. It reuses the posted receipt while the observed CI state is unchanged, and
-otherwise posts one for the new state. A changed head, body, title, base, approval, thread,
-authorization or dependent refuses as it would in the first round. Six moves are absorbed in one
-delivery attempt, counting those seen while proving and at the merge; the next one stops with a
-message that nothing conflicts and to run `pnpm deliver` again when `main` is quieter. A
-classification restart, after the workflow permission the delivery needs changes, begins a new
-count.
+otherwise posts one for the new state, except that a record an interrupted earlier run left frozen
+keeps its receipt. A changed head, body, title, base, approval, thread, authorization or dependent
+refuses as it would in the first round. Six moves are absorbed in one delivery attempt, counting
+those seen while proving and at the merge; the next one stops with a message to run `pnpm deliver`
+again when `main` is quieter. A classification restart, after the workflow permission the delivery
+needs changes, begins a new count.
 
 After a merge, once the delivery lock is released, `deliver` refreshes the commit-graph of the
 primary's shared object store with `git commit-graph write --reachable --split`, bounded to 120 s.

@@ -2,10 +2,7 @@ import { type LedgerMeasurementReadPort, type LedgerMeasurementRefPort } from '.
 import { type ManualTestReport } from '../deliveryReceipt.ts';
 import { type MintPermissions } from '../githubAppIdentity.ts';
 import { type LintLedgerCrossing } from '../lintLedgerCrossing.ts';
-import {
-    type PullRequestMutationSerialization,
-    type PullRequestRemoteMutationBoundary,
-} from '../pullRequestMutationLock.ts';
+import { type PullRequestMutationSerialization } from '../pullRequestMutationLock.ts';
 import { type ReviewState } from '../pullRequestReviewState.ts';
 import {
     type DeliveryLockRecoveryDependencies,
