@@ -295,7 +295,7 @@ describe('NotificationToast over the foot of a dialog', () => {
         scroller.scrollTop = 0;
         fireEvent.scroll(scroller);
         // A press ends before the focus moves on.
-        fireEvent.pointerUp(scroller);
+        fireEvent.mouseUp(scroller);
 
         expect(scroll.scrolled()).toBe(0);
         expect(toast.style.opacity).toBe('0');
@@ -319,12 +319,43 @@ describe('NotificationToast over the foot of a dialog', () => {
         expect(scroll.scrolled()).toBe(0);
         expect(toast.style.opacity).toBe('0');
 
-        fireEvent.pointerUp(pressed);
+        fireEvent.mouseUp(pressed);
         resize('[data-notice-toast]');
 
         expect(scroll.scrolled()).toBe(0);
 
         fireEvent.keyDown(pressed, { key: 'Tab' });
+        act(() => screen.getByRole('button', { name: 'WAV' }).focus());
+
+        expect(scroll.scrolled()).toBe(46);
+        expect(toast.style.opacity).toBe('');
+    });
+
+    it('moves nothing under a tap, which moves the focus after its pointerup', async () => {
+        render(<ToastOverForm overflowY="auto" />);
+        await settle();
+        const scroll = standInForScrolling();
+        act(() => screen.getByRole('button', { name: 'Export' }).focus());
+        const toast = notifyFailure();
+        const tapped = screen.getByRole('checkbox', { name: 'Normalise' });
+
+        fireEvent.pointerDown(tapped);
+        fireEvent.pointerUp(tapped);
+        act(() => tapped.focus());
+
+        expect(scroll.scrolled()).toBe(0);
+        expect(toast.style.opacity).toBe('0');
+    });
+
+    it('ends a press at its click, where no mouse release is sent', async () => {
+        render(<ToastOverForm overflowY="auto" />);
+        await settle();
+        const scroll = standInForScrolling();
+        act(() => screen.getByRole('button', { name: 'Export' }).focus());
+        const toast = notifyFailure();
+
+        fireEvent.pointerDown(screen.getByRole('button', { name: 'Export' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Export' }));
         act(() => screen.getByRole('button', { name: 'WAV' }).focus());
 
         expect(scroll.scrolled()).toBe(46);

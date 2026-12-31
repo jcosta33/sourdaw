@@ -111,8 +111,10 @@ function watchDialogFoot(card: HTMLElement, onLift: (lift: NoticeLift) => void):
     // A press on a scrollbar and the scrolling keys move the content as a wheel does.
     document.addEventListener('pointerdown', follow, true);
     document.addEventListener('keydown', follow, true);
-    // A scrollbar may not report its release, so a key ends the press too.
-    document.addEventListener('pointerup', release, true);
+    // A tap moves the focus after its pointerup, so the press ends with the mouse release, or with the click where
+    // that is not sent. A scrollbar may report neither, so a key ends the press too.
+    document.addEventListener('mouseup', release, true);
+    document.addEventListener('click', release, true);
     document.addEventListener('pointercancel', release, true);
     document.addEventListener('keydown', release, true);
     window.addEventListener('blur', release);
@@ -127,7 +129,8 @@ function watchDialogFoot(card: HTMLElement, onLift: (lift: NoticeLift) => void):
         document.removeEventListener('wheel', follow, true);
         document.removeEventListener('pointerdown', follow, true);
         document.removeEventListener('keydown', follow, true);
-        document.removeEventListener('pointerup', release, true);
+        document.removeEventListener('mouseup', release, true);
+        document.removeEventListener('click', release, true);
         document.removeEventListener('pointercancel', release, true);
         document.removeEventListener('keydown', release, true);
         window.removeEventListener('blur', release);
