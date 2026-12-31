@@ -356,6 +356,7 @@ Heading **Lane overrides**, marked **Stored only**. One row per configured band:
 ### Drive curve, Drawn LFO, Step pattern, Spectral gate
 
 Headings **Drive curve**, **Drawn LFO**, **Step pattern** (with **N steps** at its right), **Spectral gate**.
+An info icon beside each heading says that the drawing doesn't change the sound yet and isn't kept.
 
 > [!WARNING]
 > **Not yet active.** The four editors draw, but the strokes do not save and do not reach the

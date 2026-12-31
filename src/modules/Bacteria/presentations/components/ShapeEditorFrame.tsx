@@ -1,5 +1,6 @@
 import { type PointerEventHandler, type ReactElement, type ReactNode, useId } from 'react';
 
+import { DawInfoTip } from '#/components/daw/DawInfoTip';
 import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
@@ -33,7 +34,12 @@ export const ShapeEditorFrame = ({ title, detail, pointer, children }: ShapeEdit
     return (
         <div role="group" aria-labelledby={headingId} className="flex h-full min-h-0 min-w-0 flex-col">
             <div className="flex h-7 shrink-0 items-center justify-between gap-2">
-                <h3 id={headingId} className="text-[13px] font-medium text-text-secondary">{title}</h3>
+                <div className="flex items-center gap-1.5">
+                    <h3 id={headingId} className="text-[13px] font-medium text-text-secondary">{title}</h3>
+                    <DawInfoTip about={title}>
+                        Doesn&apos;t change the sound yet, and your drawing isn&apos;t kept.
+                    </DawInfoTip>
+                </div>
                 {detail === undefined ? null : (
                     <span className="text-[11px] tabular-nums text-text-secondary">{detail}</span>
                 )}
