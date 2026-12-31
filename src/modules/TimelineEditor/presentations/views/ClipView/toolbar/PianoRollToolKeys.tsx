@@ -58,8 +58,17 @@ type ToolKeyProps = {
     ref?: Ref<HTMLButtonElement>;
 };
 
+/** What the key is called, and what its tooltip says. */
+function toolKeyWords(name: string, chordList: ToolKeyProps['chordList']): { label: string; tooltip: string } {
+    if (!chordList) {
+        return { label: name, tooltip: name };
+    }
+    return { label: `${name}, ${chordList.chordType}`, tooltip: `${name}: press again to choose the type` };
+}
+
 function ToolKey({ entry, chosen, onChoose, chordList, ref }: ToolKeyProps): ReactElement {
     const press = chordList?.onOpen ?? onChoose;
+    const { label, tooltip } = toolKeyWords(entry.name, chordList);
     return (
         <Tooltip>
             <TooltipTrigger asChild>
@@ -75,7 +84,7 @@ function ToolKey({ entry, chosen, onChoose, chordList, ref }: ToolKeyProps): Rea
                     // With the mark and the list's id the app's keys can tell that the pointer opened it from here.
                     data-popup-open={chordList?.open ? '' : undefined}
                     aria-controls={chordList?.open ? chordList.listId : undefined}
-                    aria-label={chordList ? `${entry.name}, ${chordList.chordType}` : entry.name}
+                    aria-label={label}
                     tabIndex={chosen ? 0 : -1}
                     data-testid={entry.testId}
                     data-tool-control=""
@@ -98,7 +107,7 @@ function ToolKey({ entry, chosen, onChoose, chordList, ref }: ToolKeyProps): Rea
                     ) : null}
                 </Button>
             </TooltipTrigger>
-            <TooltipContent>{chordList ? `${entry.name}: press again to choose the type` : entry.name}</TooltipContent>
+            <TooltipContent>{tooltip}</TooltipContent>
         </Tooltip>
     );
 }
