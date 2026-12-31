@@ -79,12 +79,7 @@ export const TempoFieldRow = ({ time }: { time: TempoEditorState }): ReactElemen
                 <TooltipContent>{text.hint}</TooltipContent>
             </Tooltip>
             {text.lockBadge === null ? null : (
-                <Row
-                    as="span"
-                    gap={0.5}
-                    className="text-[11px] text-muted-foreground"
-                    data-testid="tempo-lock-reason"
-                >
+                <Row as="span" gap={0.5} className="text-[11px] text-muted-foreground" data-testid="tempo-lock-reason">
                     <Lock className="size-2.5" aria-hidden="true" />
                     {text.lockBadge}
                 </Row>
