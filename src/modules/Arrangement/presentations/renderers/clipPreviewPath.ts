@@ -17,6 +17,9 @@ export const CLIP_PREVIEW_HEIGHT = 12;
 /** Notes are placed on device pixels of a dense screen, so their edges stay sharp there. */
 const PIXEL_SCALE = 2;
 
+/** Four bars of common time: much more than this and the notes of a long clip merge into one bar. */
+const OPENING_BEATS = 16;
+
 export type ClipPreviewSource = {
     clip: Clip;
     notes: Parameters<typeof projectMidiNotes>[0];
@@ -34,19 +37,13 @@ function renderClip({ clip, notes, drumNotes, warp }: ClipPreviewSource): ClipRe
     return { ...clip, midiNotes: projectMidiNotes(notes), drumNotes, warp };
 }
 
-function notesPath(source: ClipPreviewSource): string {
-    const clip = renderClip(source);
-    if (clip.midiNotes.length === 0 || clip.endBeat <= clip.startBeat) {
-        return '';
-    }
-
+function shapesPath(clip: ClipRenderModel, pitches: ReturnType<typeof resolveMidiPitchWindow>): string {
     const frame = {
         x: 0,
         width: CLIP_PREVIEW_WIDTH * PIXEL_SCALE,
         contentTop: 0,
         contentHeight: CLIP_PREVIEW_HEIGHT * PIXEL_SCALE,
     };
-    const pitches = resolveMidiPitchWindow(clip.midiNotes, false, CLIP_PREVIEW_HEIGHT);
     const area = { frame, window: pitches };
     let path = '';
     forEachMidiPreviewShape(clip, area, { pixelScale: PIXEL_SCALE }, ({ x, y, width, height }) => {
@@ -55,6 +52,18 @@ function notesPath(source: ClipPreviewSource): string {
         path += `M${round(x / PIXEL_SCALE)} ${round(y / PIXEL_SCALE)}h${across}v${down}h${-across}z`;
     });
     return path;
+}
+
+function notesPath(source: ClipPreviewSource): string {
+    const clip = renderClip(source);
+    if (clip.midiNotes.length === 0 || clip.endBeat <= clip.startBeat) {
+        return '';
+    }
+
+    const pitches = resolveMidiPitchWindow(clip.midiNotes, false, CLIP_PREVIEW_HEIGHT);
+    const opening = { ...clip, endBeat: Math.min(clip.endBeat, clip.startBeat + OPENING_BEATS) };
+    // A clip that opens on silence shows all of itself, so it is not mistaken for an empty one.
+    return shapesPath(opening, pitches) || shapesPath(clip, pitches);
 }
 
 /** Out along the top of one loop pass's peaks and back along the bottom. */

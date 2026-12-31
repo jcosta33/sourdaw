@@ -189,6 +189,24 @@ describe('ClipFace', () => {
         expect(parts(container).path.match(/M/gu)).toHaveLength(2);
     });
 
+    it('pictures only the first four bars of a long note clip', () => {
+        showClip({ endBeat: 64 });
+        setNotes([...NOTES, { id: 'n3', pitch: 55, startBeat: 40, duration: 1, velocity: 100 }]);
+
+        const { container } = render(face());
+
+        expect(parts(container).path.match(/M/gu)).toHaveLength(2);
+    });
+
+    it('pictures the whole of a note clip whose first four bars are silent', () => {
+        showClip({ endBeat: 64 });
+        setNotes([{ id: 'n3', pitch: 55, startBeat: 40, duration: 1, velocity: 100 }]);
+
+        const { container } = render(face());
+
+        expect(parts(container).path.match(/M/gu)).toHaveLength(1);
+    });
+
     it('draws no picture for a clip with no notes', () => {
         setNotes([]);
 

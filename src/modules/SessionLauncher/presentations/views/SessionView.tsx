@@ -60,7 +60,10 @@ const SessionGrid = ({ tracks, activeSlots }: SessionGridProps): ReactElement =>
     const trackIds = tracks.map((track) => track.id);
     return (
         <>
-            <div aria-hidden="true" className="daw-recess absolute top-[30px] right-0 bottom-0 left-20 rounded-sm" />
+            <div
+                aria-hidden="true"
+                className="absolute top-[30px] right-0 bottom-0 left-20 rounded-sm bg-(--color-recess-floor)"
+            />
             {/* A pixel wider on the left, so a scene key's focus ring is not cut off. */}
             <div className="absolute inset-y-0 right-0 -left-px scroll-pt-[30px] scroll-pl-[81px] overflow-auto">
                 <div className="grid w-max grid-cols-[81px_auto] grid-rows-[30px_auto]">
@@ -126,11 +129,7 @@ export const SessionView = (): ReactElement => {
                     <SessionGrid tracks={tracks} activeSlots={activeSlots} />
                 ) : (
                     <div className="daw-recess absolute inset-x-0 top-[30px] bottom-0 flex items-center justify-center overflow-auto rounded-sm">
-                        <DawEmptyState
-                            plain
-                            title="No session tracks yet"
-                            description="Add a track to start launching clips and scenes from the grid."
-                        />
+                        <DawEmptyState plain title="No session tracks yet" />
                     </div>
                 )}
             </div>

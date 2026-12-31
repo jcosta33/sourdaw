@@ -254,7 +254,6 @@ describe('SessionView', () => {
         render(<SessionView />);
 
         expect(screen.getByText('No session tracks yet')).toBeInTheDocument();
-        expect(screen.getByText('Add a track to start launching clips and scenes from the grid.')).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /Launch scene/u })).not.toBeInTheDocument();
     });
 
