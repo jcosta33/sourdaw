@@ -33,6 +33,11 @@ export type LevainState = {
      * satisfy the type.
      */
     sampleLoadError?: string | null;
+    /**
+     * Non-null when the last export's or freeze's own copy of the bank failed to load. Held apart from
+     * `sampleLoadError` so that the next successful export clears this one and never a live load's.
+     */
+    offlineLoadError?: string | null;
     activeVoices: number;
     peakL: number;
     peakR: number;
@@ -58,6 +63,7 @@ export const defaultLevainState: LevainState = {
     engineReady: false,
     sampleLoadProgress: null,
     sampleLoadError: null,
+    offlineLoadError: null,
     activeVoices: 0,
     peakL: 0,
     peakR: 0,
@@ -67,6 +73,11 @@ export const defaultLevainState: LevainState = {
 };
 
 type LevainInstances = Record<string, LevainState>;
+
+/** The load failure the panel shows: the live bank's, otherwise that of the last export or freeze. */
+export function shownLoadError(state: LevainState): string | null {
+    return state.sampleLoadError ?? state.offlineLoadError ?? null;
+}
 
 export const levainStore = createStore<LevainInstances>({
     initialData: {},
@@ -106,7 +117,21 @@ export function setSampleLoadProgress(deviceId: string, progress: number | null)
     }
     // Starting a fresh load (progress becomes a number) clears any prior error.
     const sampleLoadError = progress === null ? state.sampleLoadError : null;
-    levainStore.set({ ...instances, [deviceId]: { ...state, sampleLoadProgress: progress, sampleLoadError } });
+    const offlineLoadError = progress === null ? state.offlineLoadError : null;
+    levainStore.set({
+        ...instances,
+        [deviceId]: { ...state, sampleLoadProgress: progress, sampleLoadError, offlineLoadError },
+    });
+}
+
+/** Leaves the live load's progress and error as they are. */
+export function setOfflineLoadError(deviceId: string, error: string | null): void {
+    const instances = levainStore.value ?? {};
+    const state = instances[deviceId];
+    if (!state || (state.offlineLoadError ?? null) === error) {
+        return;
+    }
+    levainStore.set({ ...instances, [deviceId]: { ...state, offlineLoadError: error } });
 }
 
 export function setSampleLoadError(deviceId: string, error: string | null): void {

@@ -17,11 +17,14 @@ const BANK: LevainBankSummary = {
     ],
 };
 
+const ARTICULATIONS = createDefaultPatch('violin-1').articulations;
+
 function renderHall(overrides: Partial<LevainHallProps> = {}) {
     const onChooseArticulation = vi.fn();
     const view = render(
         <LevainHall
-            articulations={createDefaultPatch('violin-1').articulations}
+            articulations={ARTICULATIONS}
+            offered={ARTICULATIONS}
             bank={BANK}
             currentArticulation="sustain"
             dynamics={0.5}
@@ -74,6 +77,34 @@ describe('LevainHall', () => {
         fireEvent.click(screen.getByText('Pizzicato'));
 
         expect(onChooseArticulation).toHaveBeenCalledExactlyOnceWith('pizzicato');
+    });
+
+    it('chooses the articulation of a seat that is clicked', () => {
+        const { container, onChooseArticulation } = renderHall();
+
+        fireEvent.click(container.querySelector('[data-seat^="10:"] path')!);
+
+        expect(onChooseArticulation).toHaveBeenCalledExactlyOnceWith('pizzicato');
+    });
+
+    it('neither invites nor takes a click on a block that is not offered', () => {
+        const offered = ARTICULATIONS.filter((articulation) => articulation.type !== 'pizzicato');
+        const { container, onChooseArticulation } = renderHall({ offered });
+        const name = screen.getByText('Pizzicato');
+        const seat = container.querySelector('[data-seat^="10:"] path')!;
+
+        fireEvent.click(name);
+        fireEvent.click(seat);
+
+        expect(onChooseArticulation).not.toHaveBeenCalled();
+        expect(seat.closest('.cursor-pointer')).toBeNull();
+        expect(container.querySelector('[data-seat^="0:"]')!.closest('.cursor-pointer')).not.toBeNull();
+    });
+
+    it('describes the picture with the recordings that stand in for the chosen articulation', () => {
+        renderHall({ currentArticulation: 'staccato' });
+
+        expect(screen.getByRole('img')).toHaveAccessibleDescription('Plays the Long recordings');
     });
 
     it('names the seat under the pointer until the pointer leaves it', () => {

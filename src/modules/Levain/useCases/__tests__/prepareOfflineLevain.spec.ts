@@ -303,14 +303,34 @@ describe('prepareOfflineLevain', () => {
             expect(levainStore.value).toBe(before);
         });
 
-        it('still records a failure of its own', async () => {
+        it('still records a failure of its own, apart from the live load error', async () => {
             vi.mocked(loadInstrumentFromManifest).mockRejectedValueOnce(new Error('offline bank rejected'));
 
             await expect(prepareOfflineLevain({ deviceId: 'device-a', port: fakePort().port })).rejects.toThrow(
                 'offline bank rejected'
             );
 
-            expect(levainStore.value?.['device-a']?.sampleLoadError).toBe('offline bank rejected');
+            expect(levainStore.value?.['device-a']).toEqual({
+                ...liveState,
+                offlineLoadError: 'offline bank rejected',
+            });
+        });
+
+        it.each([
+            ['a healthy panel', defaultLevainState],
+            ['a live load error', liveState],
+        ])('leaves %s as it was after a failed export and then a successful one', async (_start, start) => {
+            levainStore.set({ 'device-a': start });
+            vi.mocked(loadInstrumentFromManifest)
+                .mockRejectedValueOnce(new Error('offline bank rejected'))
+                .mockResolvedValueOnce(undefined);
+
+            await expect(prepareOfflineLevain({ deviceId: 'device-a', port: fakePort().port })).rejects.toThrow(
+                'offline bank rejected'
+            );
+            await prepareOfflineLevain({ deviceId: 'device-a', port: fakePort().port });
+
+            expect(levainStore.value?.['device-a']).toEqual(start);
         });
     });
 

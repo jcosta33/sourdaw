@@ -23,6 +23,8 @@ export type LevainHallProps = {
     /** The display name of the instrument those recordings belong to. */
     instrumentName: string;
     articulations: readonly ArticulationEntry[];
+    /** The articulations the patch's instrument offers; only their blocks can be chosen. */
+    offered: readonly ArticulationEntry[];
     currentArticulation: ArticulationType;
     /** The Dynamics macro, 0 to 1. */
     dynamics: number;
@@ -38,7 +40,8 @@ type BlockProps = {
     block: LevainHallBlock;
     nameId: string;
     loadProgress: number | null;
-    onChoose: () => void;
+    /** Absent for a block whose articulation cannot be chosen. */
+    onChoose: (() => void) | undefined;
     onPoint: (seatId: string | null) => void;
 };
 
@@ -52,7 +55,7 @@ function HallBlock({ block, nameId, loadProgress, onChoose, onPoint }: BlockProp
     }
 
     return (
-        <g className="cursor-pointer" onClick={onChoose}>
+        <g className={onChoose ? 'cursor-pointer' : undefined} onClick={onChoose}>
             <path d={block.area} fill="transparent" />
             {block.namePath !== null && (
                 <>
@@ -79,12 +82,18 @@ function HallBlock({ block, nameId, loadProgress, onChoose, onPoint }: BlockProp
     );
 }
 
+type ScaleProps = { picture: LevainHallPicture; showChoice: boolean; detailId: string };
+
 /** The axis, the key and loudness labels, and the chosen articulation's name and count. */
-function HallScale({ picture, showChoice }: { picture: LevainHallPicture; showChoice: boolean }): ReactElement {
+function HallScale({ picture, showChoice, detailId }: ScaleProps): ReactElement {
     const { choice } = picture;
     return (
         <g className="pointer-events-none">
-            <path className="stroke-screen-grid-strong forced-colors:stroke-[CanvasText]" d={picture.axis} fill="none" />
+            <path
+                className="stroke-screen-grid-strong forced-colors:stroke-[CanvasText]"
+                d={picture.axis}
+                fill="none"
+            />
             {picture.keyLabels.concat(picture.loudnessWords.map((word) => ({ ...word, tick: null }))).map((label) => (
                 <g key={`${label.text}:${label.x}`}>
                     <text
@@ -111,6 +120,7 @@ function HallScale({ picture, showChoice }: { picture: LevainHallPicture; showCh
                     </text>
                     <text
                         className="fill-screen-label text-caption forced-colors:fill-[CanvasText]"
+                        id={detailId}
                         x={choice.x}
                         y={choice.detailY}
                     >
@@ -132,7 +142,10 @@ function HallTooltip({ seat, onDismiss }: { seat: LevainHallSeat; onDismiss: () 
     return (
         <Tooltip open onOpenChange={handleOpenChange}>
             <TooltipTrigger asChild>
-                <span className="pointer-events-none absolute size-px" style={{ left: seat.anchor.x, top: seat.anchor.y }} />
+                <span
+                    className="pointer-events-none absolute size-px"
+                    style={{ left: seat.anchor.x, top: seat.anchor.y }}
+                />
             </TooltipTrigger>
             <TooltipContent>{seat.label}</TooltipContent>
         </Tooltip>
@@ -183,6 +196,7 @@ export function LevainHall({
     bank,
     instrumentName,
     articulations,
+    offered,
     currentArticulation,
     dynamics,
     loadProgress,
@@ -191,6 +205,7 @@ export function LevainHall({
     onChooseArticulation,
 }: LevainHallProps): ReactElement {
     const id = useId();
+    const detailId = `${id}-detail`;
     const { measureRef, width } = useMeasuredWidth();
     const [pointedId, setPointedId] = useState<string | null>(null);
 
@@ -206,6 +221,13 @@ export function LevainHall({
     }
     const pointed = picture?.blocks.flatMap((block) => block.seats).find((seat) => seat.id === pointedId);
 
+    function chooserFor(type: ArticulationType): (() => void) | undefined {
+        if (!offered.some((articulation) => articulation.type === type)) {
+            return undefined;
+        }
+        return () => onChooseArticulation(type);
+    }
+
     return (
         <div
             ref={measureRef}
@@ -213,6 +235,7 @@ export function LevainHall({
         >
             {picture && bank ? (
                 <svg
+                    aria-describedby={detailId}
                     aria-label={`${bank.recordings.length} recordings of ${instrumentName} by key, articulation and dynamic layer`}
                     className="block"
                     height={picture.height}
@@ -226,11 +249,11 @@ export function LevainHall({
                             block={block}
                             loadProgress={loadProgress}
                             nameId={`${id}-${block.type}`}
-                            onChoose={() => onChooseArticulation(block.type)}
+                            onChoose={chooserFor(block.type)}
                             onPoint={setPointedId}
                         />
                     ))}
-                    <HallScale picture={picture} showChoice={loadError === null} />
+                    <HallScale detailId={detailId} picture={picture} showChoice={loadError === null} />
                 </svg>
             ) : (
                 <div className="flex h-[400px] items-center justify-center text-caption text-screen-label">
