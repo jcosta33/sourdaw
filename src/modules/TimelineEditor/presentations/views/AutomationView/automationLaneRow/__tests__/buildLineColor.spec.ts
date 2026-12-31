@@ -61,6 +61,12 @@ describe.each(THEMES)('%s automation curve colour', (theme) => {
     });
 });
 
+describe('a lane colour that cannot be read', () => {
+    it.each(['', 'nonsense'])('mixes the neutral theme colour in place of "%s"', (color) => {
+        expect(buildLineColor(color)).toBe(buildLineColor('var(--color-text-tertiary)'));
+    });
+});
+
 describe('a lane colour given as a theme variable', () => {
     it('is mixed as it stands, within the same lightness bounds', () => {
         expect(buildLineColor('var(--color-palette-steel)')).toBe(

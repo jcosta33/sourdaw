@@ -231,6 +231,12 @@ describe('AutomationLaneRow', () => {
         expect(screen.getByTestId('lane-header')).toBeInTheDocument();
     });
 
+    it('keeps a press and drag on the lane from selecting its words', () => {
+        render(<AutomationLaneRow {...defaultProps} />);
+
+        expect(screen.getByRole('group', { name: /automation lane$/ })).toHaveClass('select-none');
+    });
+
     it('should render lane header', () => {
         render(<AutomationLaneRow {...defaultProps} />);
         expect(screen.getByTestId('lane-header')).toBeInTheDocument();

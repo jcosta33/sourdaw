@@ -107,7 +107,7 @@ export const useAutomationLaneView = ({
 };
 
 export const AUTOMATION_LANE_ROW_CLASS =
-    'relative border-b border-border/20 bg-[var(--color-automation-lane)] outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus';
+    'relative select-none border-b border-border/20 bg-[var(--color-automation-lane)] outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus';
 
 export const buildAutomationLaneHeaderProps = (lane: AutomationLane, view: AutomationLaneView) => ({
     parameterName: lane.parameterName,
