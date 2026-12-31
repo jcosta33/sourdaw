@@ -19,7 +19,7 @@ export function LevainPlayingRow({
         <section
             aria-labelledby={headingId}
             className={cn(
-                'grid gap-x-6 gap-y-3 @min-[56rem]/levain:grid-cols-[412px_minmax(0,732px)]',
+                'grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-3 @min-[56rem]/levain:grid-cols-[412px_minmax(0,732px)]',
                 partClassName
             )}
         >
