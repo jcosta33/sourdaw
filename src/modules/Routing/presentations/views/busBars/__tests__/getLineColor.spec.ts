@@ -112,9 +112,7 @@ function lineContrast(theme: Theme, color: string): number {
 
 describe.each(THEMES)('%s routing line colour', (theme) => {
     it('keeps any track colour at 3:1 or better on the floor and its own column tint', () => {
-        const faint = BRIGHT_AND_DARK.concat(FAR_OUTSIDE_SRGB, SWEEP).filter(
-            (color) => lineContrast(theme, color) < 3
-        );
+        const faint = BRIGHT_AND_DARK.concat(FAR_OUTSIDE_SRGB, SWEEP).filter((color) => lineContrast(theme, color) < 3);
 
         expect(faint).toEqual([]);
     });
