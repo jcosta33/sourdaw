@@ -357,6 +357,26 @@
                 "@stackSummary"
             ]
         },
+        "lane:resume": {
+            "entry": "scripts/resumeUnpublishedLane.ts",
+            "runner": "runResumeUnpublishedLaneCli",
+            "files": [
+                "scripts/resumeUnpublishedLane.ts",
+                "scripts/resumeUnpublishedLaneLocal.ts",
+                "scripts/claimTrackerIssue.ts",
+                "scripts/issueStatus.ts",
+                "scripts/laneOperationProbe.ts",
+                "scripts/customLanePath.ts",
+                "scripts/stackedLanes.ts",
+                "scripts/laneStackForkMarkers.ts",
+                "scripts/reconcileTrackerIssue.ts",
+                "scripts/trackerIssueReconciliation.ts",
+                "@githubAppIdentity",
+                "scripts/tokenBearingChildPlacement.ts",
+                "scripts/canonicalRecord.ts",
+                "@prContract"
+            ]
+        },
         "lane:sync-parent": {
             "entry": "scripts/syncParentLane.ts",
             "runner": "runSyncParentCli",

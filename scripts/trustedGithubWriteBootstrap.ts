@@ -31,6 +31,7 @@ const TRUSTED_COMMAND_NAMES = [
     'issue:reconcile',
     'session-board',
     'lane:publish',
+    'lane:resume',
     'lane:sync-parent',
     'pr:supersede',
     'review:accept',
