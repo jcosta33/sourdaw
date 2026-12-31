@@ -93,7 +93,7 @@ const ModelMenuContent = ({ source, engine, onLoad, onClose }: ModelMenuContentP
             </>
         ) : null}
         <DawMenuButton
-            className={cn('min-h-6 py-1 pl-2 text-text-secondary hover:text-text-primary', FORCED_EDGE_CLASS_NAME)}
+            className={cn('min-h-6 py-1 pl-2', FORCED_EDGE_CLASS_NAME)}
             onClick={() => {
                 onClose();
                 openPreferencesSection({ section: 'ai' });

@@ -30,8 +30,7 @@ export const AlphaNoticeDialog = ({ open, onOpenChange }: AlphaNoticeDialogProps
                     Alpha version 0.1.0
                 </DialogTitle>
                 <DialogDescription className="mt-4.5 text-[13px] leading-5 text-pretty text-text-secondary">
-                    This app is in early alpha. This might be overproofed, and features will change. If you have
-                    questions or feedback, start a GitHub Discussion. Please report bugs in GitHub Discussions.
+                    This is an early alpha, and features will change.
                 </DialogDescription>
 
                 {/* A notice raised over the dialog stands above this row of keys instead of covering it. */}
