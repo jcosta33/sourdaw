@@ -333,7 +333,7 @@ describe('track row rules in main.css', () => {
         );
 
         expect(clipsNameParts.map((rule) => rule.selector.replaceAll(/\s+/gu, ' '))).toContainEqual(
-            expect.stringContaining(':not([data-track-name], input, button, :focus-visible)')
+            expect.stringContaining(':not([data-track-name], input, button, [data-disabled-mark], :focus-visible)')
         );
         expect(
             rulesNaming('.track-row-name').flatMap((rule) =>

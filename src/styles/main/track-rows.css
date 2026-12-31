@@ -395,7 +395,7 @@
         min-width: var(--track-name-min, min(20px, 100%));
     }
 
-    .track-row-channel .track-row-name > :not([data-track-name], input, button, :focus-visible) {
+    .track-row-channel .track-row-name > :not([data-track-name], input, button, [data-disabled-mark], :focus-visible) {
         flex-shrink: 1;
         min-width: 0;
         overflow: clip;

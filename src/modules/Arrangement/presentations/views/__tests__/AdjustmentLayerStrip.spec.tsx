@@ -494,7 +494,7 @@ describe('AdjustmentLayerStrip', () => {
             mocks.layers = [layerSpanning(regionFrom(2, 8))];
             renderStrip();
 
-            expect(name()).toHaveClass(SIGNAL_SECTION_INK_CLASS, 'font-[450]', 'px-2', 'truncate');
+            expect(name()).toHaveClass(SIGNAL_SECTION_INK_CLASS, 'font-medium', 'px-2', 'truncate');
         });
 
         it('stands quietly at the row’s left end with no band in view', () => {
