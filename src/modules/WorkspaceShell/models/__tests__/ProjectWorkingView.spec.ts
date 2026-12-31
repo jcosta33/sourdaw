@@ -68,7 +68,7 @@ describe('ProjectWorkingView', () => {
             return allocateMainFirstWidths({
                 available: 1024 - 2 * SHELL_WINDOW_PADDING - SHELL_RESIZE_HANDLE_WIDTH,
                 minMain: MIN_ARRANGE_COLUMN_WIDTH,
-                sides: [{ preferred: decoded.workspace.sidebarWidth, min: 180 }],
+                sides: [{ preferred: decoded.workspace.sidebarWidth, min: 200 }],
             }).sides[0]!;
         };
 
@@ -102,7 +102,7 @@ describe('ProjectWorkingView', () => {
     });
 
     it.each([
-        ['sidebarWidth', 280.5, 180, 500],
+        ['sidebarWidth', 280.5, 200, 500],
         ['inspectorWidth', 280.5, 200, 500],
         ['trackListWidth', 220.5, 136, 400],
         ['sessionViewWidth', 320.5, 200, 800],
@@ -113,6 +113,12 @@ describe('ProjectWorkingView', () => {
         expect(decode(0)?.workspace[field]).toBe(min);
         expect(decode(1e308)?.workspace[field]).toBe(max);
         expect(decode(Number.NaN)?.workspace[field]).toBe(createDefaultProjectWorkingView().workspace[field]);
+    });
+
+    it('raises a sidebar saved at the earlier narrowest width of 180px to 200px', () => {
+        const decoded = decodeProjectWorkingView({ version: 1, workspace: { sidebarWidth: 180 } });
+
+        expect(decoded?.workspace.sidebarWidth).toBe(200);
     });
 
     it('raises a track list saved at the earlier narrowest width of 120px to 136px', () => {

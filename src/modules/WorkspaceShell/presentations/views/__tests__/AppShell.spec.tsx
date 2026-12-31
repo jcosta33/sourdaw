@@ -786,7 +786,7 @@ describe('AppShell', () => {
                 const sidebarHandle = screen.getByRole('separator', { name: 'Resize sidebar' });
                 expect(sidebarHandle).toHaveAttribute('aria-orientation', 'vertical');
                 expect(sidebarHandle).toHaveAttribute('aria-valuenow', '260');
-                expect(sidebarHandle).toHaveAttribute('aria-valuemin', '180');
+                expect(sidebarHandle).toHaveAttribute('aria-valuemin', '200');
                 expect(sidebarHandle).toHaveAttribute('aria-valuemax', '500');
 
                 const inspectorHandle = screen.getByRole('separator', { name: 'Resize inspector' });
@@ -807,7 +807,7 @@ describe('AppShell', () => {
                 expect(shown).toBeGreaterThan(0);
 
                 fireEvent.keyDown(handle, { key: 'Home' });
-                expect(workspaceStore.value?.sidebarWidth).toBe(180);
+                expect(workspaceStore.value?.sidebarWidth).toBe(200);
 
                 fireEvent.keyDown(handle, { key: 'End' });
                 expect(workspaceStore.value?.sidebarWidth).toBe(500);
