@@ -1,8 +1,8 @@
-import { STYLE_TO_ALGORITHM } from './helpers';
+import { algorithmOfStyle, isCrustStyle } from '../../models/CrustStyle';
 
-export function algorithmFromStyle(style: string): (typeof STYLE_TO_ALGORITHM)[keyof typeof STYLE_TO_ALGORITHM] | null {
-    if (style === 'transparent' || style === 'punchy' || style === 'loud') {
-        return STYLE_TO_ALGORITHM[style];
+export function algorithmFromStyle(style: string): ReturnType<typeof algorithmOfStyle> | null {
+    if (isCrustStyle(style)) {
+        return algorithmOfStyle(style);
     }
 
     return null;

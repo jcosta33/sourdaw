@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { describeSampleFit, describeSyncResult, formatPlayTime } from '../SamplePlayerText';
+import { describeSampleFit, describeSyncResult, formatPlayTime, formatSampleLength } from '../SamplePlayerText';
 
 describe('SamplePlayerText', () => {
     it('says how far the sample tempo stands from the song tempo', () => {
@@ -22,5 +22,13 @@ describe('SamplePlayerText', () => {
     it('carries a rounded-up second into the minutes', () => {
         expect(formatPlayTime(3.14)).toBe('0:03.1');
         expect(formatPlayTime(59.96)).toBe('1:00.0');
+    });
+
+    it('shows a length in tenths under ten seconds and in whole seconds from there', () => {
+        expect(formatSampleLength(0.4)).toBe('0:00.4');
+        expect(formatSampleLength(9.94)).toBe('0:09.9');
+        expect(formatSampleLength(9.96)).toBe('0:10');
+        expect(formatSampleLength(59.6)).toBe('1:00');
+        expect(formatSampleLength(125)).toBe('2:05');
     });
 });

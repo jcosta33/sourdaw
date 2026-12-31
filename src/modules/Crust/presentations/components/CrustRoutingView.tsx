@@ -1,9 +1,10 @@
-import { type ReactElement, type ReactNode } from 'react';
+import { type ReactElement } from 'react';
 
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { DeviceControlReason } from '#/components/daw/DeviceControlReason';
 import { Button } from '#/components/ui/button';
+import { cn } from '#/utils/Styles/cn';
 import { keepFocusInDeviceWindow } from '#/utils/UI/keepFocusInDeviceWindow';
 
 import { CRUST_PARAM_IDS } from '../../models/CrustParamIds';
@@ -13,15 +14,20 @@ import {
     effectiveCrustOutputBitDepth,
     impliedCrustDitherBitDepth,
 } from '../../models/CrustPatch';
+import { algorithmOfStyle, styleFromAlgorithm } from '../../models/CrustStyle';
+import { crustReleaseCurve } from '../helpers/crustReleaseCurve';
+
+import { CrustBandsDisplay } from './CrustBandsDisplay';
+import { CrustCurveRows } from './CrustCurveRows';
 
 type Setter = <TKey extends keyof CrustPatch>(key: TKey, value: CrustPatch[TKey]) => void;
 
 type ViewProps = { patch: CrustPatch; setParam: Setter };
 
 const STYLE_OPTIONS = [
-    { value: 'transparent', label: 'Transparent', description: 'Preserves dynamics for any mix' },
-    { value: 'punchy', label: 'Punchy', description: 'Snap & punch for rhythmic mixes' },
-    { value: 'loud', label: 'Loud', description: 'Maximum loudness' },
+    { value: 'transparent', label: 'Transparent' },
+    { value: 'punchy', label: 'Punchy' },
+    { value: 'loud', label: 'Loud' },
 ] as const;
 
 const BAND_OPTIONS = [
@@ -46,30 +52,22 @@ const DITHER_OPTIONS: readonly { id: CrustDither; label: string }[] = [
 
 const BIT_DEPTHS = [16, 24, 32] as const;
 
-const isCrustDither = (value: string): value is CrustDither => DITHER_OPTIONS.some((option) => option.id === value);
+const HEADING_CLASS_NAME = 'text-xs leading-7 font-medium whitespace-nowrap text-text-tertiary';
 
-/** A printed name in its own column, above its control where the panel is narrow. */
-const RoutingRow = ({ label, children }: { label: string; children: ReactNode }): ReactElement => (
-    <div className="grid gap-1 @sm:grid-cols-[96px_minmax(0,1fr)] @sm:items-start @sm:gap-0">
-        <span className="text-[11px] leading-[14px] text-text-tertiary @sm:leading-7">{label}</span>
-        <div className="min-w-0">{children}</div>
-    </div>
-);
+const isCrustDither = (value: string): value is CrustDither => DITHER_OPTIONS.some((option) => option.id === value);
 
 const RoutingPickOne = <Value extends string>({
     name,
     options,
     chosen,
     onChoose,
-    minKeyWidth,
 }: {
     name: string;
     options: readonly { value: Value; label: string }[];
     chosen: Value;
     onChoose: (value: Value) => void;
-    minKeyWidth: number;
 }): ReactElement => (
-    <DawKeySlot size="panel" columns={{ most: options.length, minWidth: minKeyWidth }} role="group" aria-label={name}>
+    <DawKeySlot size="panel" role="group" aria-label={name}>
         {options.map((option) => (
             <Button
                 key={option.value}
@@ -93,102 +91,151 @@ const BitDepthKeys = ({ patch, setParam }: ViewProps): ReactElement => {
     const ditherLabel = DITHER_OPTIONS.find((option) => option.id === patch.dither)?.label ?? patch.dither;
     const reason = isFixed ? `Fixed at ${impliedBitDepth}-bit by ${ditherLabel}.` : null;
 
+    // The label and its keys are one box, so a narrow row wraps them together.
     return (
-        <div ref={keepFocusInDeviceWindow} className="flex w-36 *:flex-1">
-            <DeviceControlReason reason={reason}>
-                {(reasonId) => (
-                    <DawKeySlot size="panel" role="group" aria-label="Output bit depth">
-                        {BIT_DEPTHS.map((depth) => (
-                            <Button
-                                key={depth}
-                                type="button"
-                                variant="segment"
-                                size="panel-segment"
-                                className="aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
-                                aria-label={`${depth}-bit`}
-                                aria-pressed={effectiveBitDepth === depth}
-                                aria-disabled={isFixed || undefined}
-                                aria-describedby={reasonId}
-                                onClick={() => {
-                                    if (!isFixed) {
-                                        setParam(CRUST_PARAM_IDS.outputBitDepth, depth);
-                                    }
-                                }}
-                            >
-                                {depth}
-                            </Button>
-                        ))}
-                    </DawKeySlot>
-                )}
-            </DeviceControlReason>
+        <div className="flex items-center gap-2.5">
+            <span className={HEADING_CLASS_NAME}>Bit depth</span>
+            <div ref={keepFocusInDeviceWindow} className="flex w-36 *:flex-1">
+                <DeviceControlReason reason={reason}>
+                    {(reasonId) => (
+                        <DawKeySlot size="panel" role="group" aria-label="Output bit depth">
+                            {BIT_DEPTHS.map((depth) => (
+                                <Button
+                                    key={depth}
+                                    type="button"
+                                    variant="segment"
+                                    size="panel-segment"
+                                    className="aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
+                                    aria-label={`${depth}-bit`}
+                                    aria-pressed={effectiveBitDepth === depth}
+                                    aria-disabled={isFixed || undefined}
+                                    aria-describedby={reasonId}
+                                    onClick={() => {
+                                        if (!isFixed) {
+                                            setParam(CRUST_PARAM_IDS.outputBitDepth, depth);
+                                        }
+                                    }}
+                                >
+                                    {depth}
+                                </Button>
+                            ))}
+                        </DawKeySlot>
+                    )}
+                </DeviceControlReason>
+            </div>
         </div>
     );
 };
 
-/** What the limiter does to the signal's shape on its way through: style, bands, stereo and dither. */
-export const CrustRoutingView = ({ patch, setParam }: ViewProps): ReactElement => {
-    const style = STYLE_OPTIONS.find((option) => option.value === patch.style);
+/** A heading row over what it names, with the same space under the heading in both columns. */
+const SECTION_CLASS_NAME = 'flex flex-col gap-2 @[720px]:gap-3';
+
+const COLUMN_CLASS_NAME = 'flex min-w-0 flex-col gap-3.5';
+
+const StyleSection = ({ patch, setParam }: ViewProps): ReactElement => {
+    const rows = STYLE_OPTIONS.map((option) => ({
+        value: option.value,
+        label: option.label,
+        gainsDb: crustReleaseCurve({
+            algorithm: algorithmOfStyle(option.value),
+            lookahead: patch.lookahead,
+            attack: patch.attack,
+            attackAuto: patch.attackAuto,
+            release: patch.release,
+            releaseAuto: patch.releaseAuto,
+            truePeak: patch.truePeak,
+        }),
+    }));
 
     return (
-        <div className="flex flex-col gap-3 p-2">
-            <RoutingRow label="Style">
-                <div className="max-w-72">
-                    <RoutingPickOne
-                        name="Limiter style"
-                        options={STYLE_OPTIONS}
-                        chosen={patch.style}
-                        onChoose={(value) => setParam(CRUST_PARAM_IDS.style, value)}
-                        minKeyWidth={84}
-                    />
-                </div>
-                <p className="mt-1 text-[11px] leading-[14px] text-text-tertiary">{style?.description}</p>
-            </RoutingRow>
-            <RoutingRow label="Bands">
-                <div className="max-w-72">
-                    <RoutingPickOne
-                        name="Bands"
-                        options={BAND_OPTIONS}
-                        chosen={patch.multiBand}
-                        onChoose={(value) => setParam(CRUST_PARAM_IDS.multiBand, value)}
-                        minKeyWidth={76}
-                    />
-                </div>
-            </RoutingRow>
-            <RoutingRow label="Stereo">
-                <div className="max-w-48">
-                    <RoutingPickOne
-                        name="Stereo mode"
-                        options={STEREO_OPTIONS}
-                        chosen={patch.stereoMode}
-                        onChoose={(value) => setParam(CRUST_PARAM_IDS.stereoMode, value)}
-                        minKeyWidth={76}
-                    />
-                </div>
-            </RoutingRow>
-            <RoutingRow label="Dither">
-                <DawCompactSelect
-                    size="panel"
-                    className="min-w-32"
-                    aria-label="Dither mode"
-                    value={patch.dither}
-                    onChange={(event) => {
-                        if (isCrustDither(event.target.value)) {
-                            setParam(CRUST_PARAM_IDS.dither, event.target.value);
-                        }
-                    }}
-                >
-                    {DITHER_OPTIONS.map((option) => (
-                        <option key={option.id} value={option.id}>
-                            {option.label}
-                        </option>
-                    ))}
-                </DawCompactSelect>
-            </RoutingRow>
-            {patch.dither === 'off' ? null : (
-                <RoutingRow label="Bit depth">
-                    <BitDepthKeys patch={patch} setParam={setParam} />
-                </RoutingRow>
-            )}
+        <div className={SECTION_CLASS_NAME}>
+            <h2 className={HEADING_CLASS_NAME}>Style</h2>
+            {/* The engine runs the algorithm, so the lit row follows it rather than the style field. */}
+            <CrustCurveRows
+                name="Limiter style"
+                rows={rows}
+                chosen={styleFromAlgorithm(patch.algorithm)}
+                rowHeight="list"
+                onChoose={(value) => setParam(CRUST_PARAM_IDS.style, value)}
+            />
         </div>
     );
 };
+
+const BandsSection = ({ patch, setParam }: ViewProps): ReactElement => (
+    <div className={cn(SECTION_CLASS_NAME, 'grow')}>
+        <div className="flex items-center justify-between gap-2">
+            <h2 className={HEADING_CLASS_NAME}>Bands</h2>
+            <RoutingPickOne
+                name="Bands"
+                options={BAND_OPTIONS}
+                chosen={patch.multiBand}
+                onChoose={(value) => setParam(CRUST_PARAM_IDS.multiBand, value)}
+            />
+        </div>
+        <div className="relative min-h-28 flex-1 @[720px]:min-h-18">
+            <div className="absolute inset-0">
+                <CrustBandsDisplay
+                    multiBand={patch.multiBand}
+                    crossover1={patch.crossover1}
+                    crossover2={patch.crossover2}
+                />
+            </div>
+        </div>
+    </div>
+);
+
+const StereoSection = ({ patch, setParam }: ViewProps): ReactElement => (
+    <div className="flex items-center justify-between gap-2">
+        <h2 className={HEADING_CLASS_NAME}>Stereo</h2>
+        <RoutingPickOne
+            name="Stereo mode"
+            options={STEREO_OPTIONS}
+            chosen={patch.stereoMode}
+            onChoose={(value) => setParam(CRUST_PARAM_IDS.stereoMode, value)}
+        />
+    </div>
+);
+
+const DitherSection = ({ patch, setParam }: ViewProps): ReactElement => (
+    <div className="flex flex-wrap items-center gap-2.5">
+        <h2 className={HEADING_CLASS_NAME}>Dither</h2>
+        <DawCompactSelect
+            size="panel"
+            className="min-w-32"
+            aria-label="Dither mode"
+            value={patch.dither}
+            onChange={(event) => {
+                if (isCrustDither(event.target.value)) {
+                    setParam(CRUST_PARAM_IDS.dither, event.target.value);
+                }
+            }}
+        >
+            {DITHER_OPTIONS.map((option) => (
+                <option key={option.id} value={option.id}>
+                    {option.label}
+                </option>
+            ))}
+        </DawCompactSelect>
+        {patch.dither === 'off' ? null : <BitDepthKeys patch={patch} setParam={setParam} />}
+    </div>
+);
+
+/** What the limiter does to the signal's shape on its way through: style, stereo, bands and dither. */
+export const CrustRoutingView = ({ patch, setParam }: ViewProps): ReactElement => (
+    // On the right, the gutter the scroll region reserves counts toward the margin, whatever its width.
+    <div className="grid grow grid-cols-1 grid-rows-[auto_1fr] gap-y-3.5 pt-1.5 pr-[max(0px,calc(100%+1.5rem-100cqw))] pb-2 pl-2 @[720px]:grid-cols-[280px_38px_minmax(0,1fr)] @[720px]:grid-rows-[1fr]">
+        <div className={COLUMN_CLASS_NAME}>
+            <StyleSection patch={patch} setParam={setParam} />
+            <StereoSection patch={patch} setParam={setParam} />
+        </div>
+        <div
+            aria-hidden="true"
+            className="hidden border-l border-shadow-edge shadow-[1px_0_0_var(--color-edge-sheet)] @[720px]:block @[720px]:justify-self-center"
+        />
+        <div className={COLUMN_CLASS_NAME}>
+            <BandsSection patch={patch} setParam={setParam} />
+            <DitherSection patch={patch} setParam={setParam} />
+        </div>
+    </div>
+);

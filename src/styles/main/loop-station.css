@@ -1,0 +1,29 @@
+@layer components {
+    /* A column carries its track's colour; the strip in its head and a playing cell's tint are drawn from it. */
+    .loop-station-column {
+        --track-color-shown: oklch(from var(--track-color) l min(c, var(--track-color-max-chroma)) h);
+    }
+
+    .loop-cell {
+        --loop-cell-ink: var(--color-text-tertiary);
+    }
+
+    /* The quieter ink falls short of 4.5:1 over a tint on light paper. */
+    .loop-cell[data-tint='record'],
+    .loop-cell[data-tint='playing'] {
+        --loop-cell-ink: var(--color-text-secondary);
+    }
+
+    .loop-cell[data-tint='record'] {
+        background-color: color-mix(in oklab, var(--color-state-record) 14%, transparent);
+    }
+
+    .loop-cell[data-tint='playing'] {
+        --loop-cell-color: color-mix(
+            in oklab,
+            var(--track-color-shown, var(--color-text-tertiary)) 62%,
+            var(--color-mixer-track-mark-mix)
+        );
+        background-color: color-mix(in oklab, var(--loop-cell-color) var(--loop-play-tint), transparent);
+    }
+}

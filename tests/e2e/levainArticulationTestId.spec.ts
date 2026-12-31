@@ -23,10 +23,6 @@ test.describe('Levain Articulations section', () => {
     test('Staccato takes the Long latch exclusively, then Close Levain unmounts the panel', async ({ page }) => {
         await expect(page.getByRole('status', { name: 'Engine ready' })).toBeVisible({ timeout: 30_000 });
 
-        const sections = page.getByRole('combobox', { name: 'Levain section' });
-        await sections.selectOption('Articulations');
-        await expect(sections).toHaveValue('Articulations');
-
         const rail = page.getByRole('region', { name: 'Articulations' });
         const long = rail.getByRole('button', { name: 'Long C1' });
         const staccato = rail.getByRole('button', { name: 'Staccato F1' });

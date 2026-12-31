@@ -210,6 +210,7 @@ describe('ModelManagerPanel', () => {
         render(<ModelManagerPanel />);
 
         fireEvent.click(screen.getByRole('button', { name: 'Remove Flute from storage' }));
+        expect(screen.getByText('Removing…')).toHaveClass('text-text-secondary!');
 
         expect(await screen.findByRole('alert', { name: 'Flute remove failed' })).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: 'Retry removing Flute' }));

@@ -90,23 +90,24 @@ function gainDrag() {
     return gain;
 }
 
+/** Drags a link knob that starts at 100 down to 65 and leaves the pointer held. */
 function startLinkDrag(name: string) {
     const link = screen.getByRole('slider', { name });
-    const root = link.closest('[data-slot="slider"]');
-    if (!(root instanceof HTMLElement)) {
-        throw new TypeError('Missing channel link slider root');
-    }
-    const capture = { held: false };
-    Object.defineProperties(root, {
-        setPointerCapture: { configurable: true, value: () => (capture.held = true) },
-        releasePointerCapture: { configurable: true, value: () => (capture.held = false) },
-        hasPointerCapture: { configurable: true, value: () => capture.held },
+    const setPointerCapture = vi.fn();
+    Object.defineProperties(link, {
+        setPointerCapture: { configurable: true, value: setPointerCapture },
+        releasePointerCapture: { configurable: true, value: vi.fn() },
     });
-    vi.spyOn(root, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 20));
 
-    fireEvent.pointerDown(root, { pointerId: 1, button: 0, clientX: 100, clientY: 10 });
-    fireEvent.pointerMove(root, { pointerId: 1, clientX: 65, clientY: 10 });
-    return { link, root };
+    fireEvent.pointerDown(link, { pointerId: 1, button: 0, clientY: 100 });
+    fireEvent.pointerMove(link, { pointerId: 1, clientY: 152 });
+    return { link, setPointerCapture };
+}
+
+function selectView(name: 'Limiter' | 'Routing'): void {
+    const tab = screen.getByRole('tab', { name });
+    fireEvent.click(tab);
+    expect(tab).toHaveAttribute('aria-selected', 'true');
 }
 
 describe('Crust numeric gestures through real Command and CRDT', () => {
@@ -248,7 +249,6 @@ describe('Crust numeric gestures through real Command and CRDT', () => {
 
     it('commits a real rotary drag exactly once and clears its transient drag state', async () => {
         render(<CrustPanel deviceId={DEVICE} />);
-        expect(screen.getByRole('combobox', { name: 'Crust section' })).toHaveValue('Limiter');
         const lookahead = screen.getByRole('slider', { name: 'Lookahead' });
         const releasePointerCapture = vi.fn();
         Object.defineProperties(lookahead, {
@@ -273,9 +273,8 @@ describe('Crust numeric gestures through real Command and CRDT', () => {
         expect(Object.hasOwn(rawDevice().parameterValues, 'lookahead')).toBe(false);
     });
 
-    it('cancels an active rotary preview when its section closes', () => {
+    it('cancels an active rotary preview when its view closes', () => {
         render(<CrustPanel deviceId={DEVICE} />);
-        const section = screen.getByRole('combobox', { name: 'Crust section' });
         const lookahead = screen.getByRole('slider', { name: 'Lookahead' });
         Object.defineProperties(lookahead, {
             setPointerCapture: { configurable: true, value: vi.fn() },
@@ -287,13 +286,13 @@ describe('Crust numeric gestures through real Command and CRDT', () => {
         expect(lookahead).toHaveAttribute('aria-valuenow', '4');
         expect(rawDevice().parameterValues).not.toHaveProperty('lookahead');
 
-        fireEvent.change(section, { target: { value: 'Saturation' } });
+        selectView('Routing');
         expect(screen.queryByRole('slider', { name: 'Lookahead' })).toBeNull();
         expect(getCrustState(DEVICE).patch.lookahead).toBe(2);
         expect(rawDevice().parameterValues).not.toHaveProperty('lookahead');
         expect(captureUndoHistory().past).toHaveLength(0);
 
-        fireEvent.change(section, { target: { value: 'Limiter' } });
+        selectView('Limiter');
         expect(screen.getByRole('slider', { name: 'Lookahead' })).toHaveAttribute('aria-valuenow', '2');
     });
 
@@ -311,7 +310,6 @@ describe('Crust numeric gestures through real Command and CRDT', () => {
         );
         clearUndoHistory();
         render(<CrustPanel deviceId={DEVICE} />);
-        expect(screen.getByRole('combobox', { name: 'Crust section' })).toHaveValue('Limiter');
         const lookahead = screen.getByRole('slider', { name: 'Lookahead' });
         Object.defineProperties(lookahead, {
             setPointerCapture: { configurable: true, value: vi.fn() },
@@ -336,8 +334,8 @@ describe('Crust numeric gestures through real Command and CRDT', () => {
     });
 
     it.each([
-        ['Link Trans', 'channelLinkTransient'],
-        ['Link Rel', 'channelLinkRelease'],
+        ['Link transients', 'channelLinkTransient'],
+        ['Link release', 'channelLinkRelease'],
     ] as const)('abandons the %s preview when leaving Limiter before pointer release', async (name, key) => {
         await act(() =>
             executeUserAppAction({
@@ -347,9 +345,8 @@ describe('Crust numeric gestures through real Command and CRDT', () => {
         );
         clearUndoHistory();
         render(<CrustPanel deviceId={DEVICE} />);
-        const selector = screen.getByRole('combobox', { name: 'Crust section' });
-        const { link, root } = startLinkDrag(name);
-        expect(root.hasPointerCapture(1)).toBe(true);
+        const { link, setPointerCapture } = startLinkDrag(name);
+        expect(setPointerCapture).toHaveBeenCalledWith(1);
         expect(link).toHaveAttribute('aria-valuenow', '65');
         expect(getCrustState(DEVICE).patch[key]).toBe(65);
         expect(rawDevice().parameterValues[key]).toBe(100);
@@ -357,36 +354,35 @@ describe('Crust numeric gestures through real Command and CRDT', () => {
         expect(captureUndoHistory().past).toHaveLength(0);
 
         await act(async () => {
-            fireEvent.change(selector, { target: { value: 'Saturation' } });
+            fireEvent.click(screen.getByRole('tab', { name: 'Routing' }));
         });
-        expect(selector).toHaveValue('Saturation');
+        expect(screen.getByRole('tab', { name: 'Routing' })).toHaveAttribute('aria-selected', 'true');
         expect(screen.queryByRole('slider', { name })).toBeNull();
         expect(rawDevice().parameterValues[key]).toBe(100);
         expect(projectedDevice().parameterValues[key]).toBe(100);
         expect(captureUndoHistory().past).toHaveLength(0);
         expect(getCrustState(DEVICE).patch[key]).toBe(100);
 
-        fireEvent.change(selector, { target: { value: 'Limiter' } });
+        selectView('Limiter');
         expect(screen.getByRole('slider', { name })).toHaveAttribute('aria-valuenow', '100');
 
         const freshDrag = startLinkDrag(name);
         expect(freshDrag.link).toHaveAttribute('aria-valuenow', '65');
         await act(async () => {
-            fireEvent.pointerUp(freshDrag.root, { pointerId: 1 });
+            fireEvent.pointerUp(freshDrag.link, { pointerId: 1 });
             expect(rawDevice().parameterValues[key]).toBe(100);
             expect(captureUndoHistory().past).toHaveLength(0);
-            fireEvent.change(selector, { target: { value: 'Saturation' } });
+            fireEvent.click(screen.getByRole('tab', { name: 'Routing' }));
         });
-        expect(selector).toHaveValue('Saturation');
+        expect(screen.getByRole('tab', { name: 'Routing' })).toHaveAttribute('aria-selected', 'true');
         await waitFor(() => expect(captureUndoHistory().past).toHaveLength(1));
         expect(rawDevice().parameterValues[key]).toBe(65);
         expect(projectedDevice().parameterValues[key]).toBe(65);
     });
 
-    it('keeps an external Link Trans edit when a second pointer replaces an abandoned preview', async () => {
+    it('keeps an external Link transients edit when a second pointer joins the drag it overtook', async () => {
         render(<CrustPanel deviceId={DEVICE} />);
-        expect(screen.getByRole('combobox', { name: 'Crust section' })).toHaveValue('Limiter');
-        const { link, root } = startLinkDrag('Link Trans');
+        const { link } = startLinkDrag('Link transients');
         expect(link).toHaveAttribute('aria-valuenow', '65');
         expect(rawDevice().parameterValues.channelLinkTransient).toBeUndefined();
         expect(captureUndoHistory().past).toHaveLength(0);
@@ -406,7 +402,7 @@ describe('Crust numeric gestures through real Command and CRDT', () => {
         expect(captureUndoHistory().past).toHaveLength(1);
 
         await act(async () => {
-            fireEvent.pointerDown(root, { pointerId: 2, button: 0, clientX: 10, clientY: 10 });
+            fireEvent.pointerDown(link, { pointerId: 2, button: 0, clientY: 10 });
         });
         expect(rawDevice().parameterValues.channelLinkTransient).toBe(10);
         expect(captureUndoHistory().past).toHaveLength(1);
@@ -416,10 +412,10 @@ describe('Crust numeric gestures through real Command and CRDT', () => {
         });
 
         await act(async () => {
-            fireEvent.pointerUp(root, { pointerId: 1 });
-            fireEvent.pointerCancel(root, { pointerId: 2 });
-            fireEvent.lostPointerCapture(root, { pointerId: 1 });
-            fireEvent.lostPointerCapture(root, { pointerId: 2 });
+            fireEvent.pointerUp(link, { pointerId: 1 });
+            fireEvent.pointerCancel(link, { pointerId: 2 });
+            fireEvent.lostPointerCapture(link, { pointerId: 1 });
+            fireEvent.lostPointerCapture(link, { pointerId: 2 });
             fireEvent.blur(window);
         });
         expect(rawDevice().parameterValues.channelLinkTransient).toBe(10);

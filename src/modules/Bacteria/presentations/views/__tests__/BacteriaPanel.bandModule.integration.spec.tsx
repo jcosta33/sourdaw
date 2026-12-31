@@ -105,6 +105,20 @@ function moduleKey(module: string, name: string): HTMLElement {
     return within(moduleGroup(module)).getByRole('button', { name });
 }
 
+function moduleScreen(module: string): HTMLElement {
+    const picture = moduleGroup(module).querySelector<HTMLElement>('[data-module-screen]');
+    if (!picture) {
+        throw new Error(`Expected a picture beside ${module}`);
+    }
+    return picture;
+}
+
+/** The lines on the module's screen, to tell one picture from another. */
+function drawnLines(module: string): Array<string | null> {
+    const lines = moduleScreen(module).querySelectorAll('path[data-role="line"]');
+    return Array.from(lines, (line) => line.getAttribute('d'));
+}
+
 function startDrag(knob: HTMLElement): void {
     fireEvent.pointerDown(knob, { button: 0, pointerId: 1, clientY: 100 });
     fireEvent.pointerMove(knob, { pointerId: 1, clientY: 75 });
@@ -306,6 +320,67 @@ describe('Bacteria chosen module', () => {
         expect(drawn).toEqual(knobs);
     });
 
+    function renderGranularCase(enabled: number, offset: number, pitch: number, freeze: number): HTMLElement {
+        const values = {
+            band0_granularEnabled: enabled,
+            band0_grainPosOffset: offset,
+            band0_grainPitch: pitch,
+            band0_grainFreeze: freeze,
+        };
+        seed(values);
+        setBacteriaActiveModule(DEVICE_ID, 'granular');
+        render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
+
+        expect(savedValues()).toEqual(values);
+        expect(undoDepth()).toBe(0);
+        expect(engineWrites).not.toHaveBeenCalled();
+        return moduleGroup('Band 1 Granular');
+    }
+
+    const GRANULAR_NOTE =
+        'At 0 ms, positive Pitch or Freeze can leave too little recorded audio for wet grains. Increase Offset.';
+
+    it.each([
+        { enabled: 1, offset: 0, pitch: 7, freeze: 0 },
+        { enabled: 1, offset: 0, pitch: 0, freeze: 1 },
+    ])('shows the granular note for %j', ({ enabled, offset, pitch, freeze }) => {
+        const group = renderGranularCase(enabled, offset, pitch, freeze);
+        const icon = within(group).getByRole('button', { name: 'About Offset' });
+
+        fireEvent.keyDown(document.body, { key: 'Tab' });
+        act(() => icon.focus());
+
+        expect(icon).toHaveFocus();
+        expect(screen.getByRole('tooltip')).toHaveTextContent(GRANULAR_NOTE);
+    });
+
+    it.each([
+        { enabled: 1, offset: 100, pitch: 7, freeze: 1 },
+        { enabled: 1, offset: 0, pitch: 0, freeze: 0 },
+        { enabled: 1, offset: 0, pitch: -7, freeze: 0 },
+        { enabled: 0, offset: 0, pitch: 7, freeze: 1 },
+    ])('omits the granular note for %j', ({ enabled, offset, pitch, freeze }) => {
+        const group = renderGranularCase(enabled, offset, pitch, freeze);
+
+        expect(within(group).queryByRole('button', { name: 'About Offset' })).toBeNull();
+        expect(screen.queryByText(GRANULAR_NOTE)).toBeNull();
+    });
+
+    it('keeps the Offset knob focused when releasing its drag takes the note away', async () => {
+        const group = renderGranularCase(1, 0, 7, 0);
+        const offset = moduleKnob('Band 1 Granular', 'Offset');
+        act(() => offset.focus());
+        startDrag(offset);
+        expect(within(group).getByRole('button', { name: 'About Offset' })).toBeInTheDocument();
+
+        fireEvent.pointerUp(offset, { pointerId: 1 });
+
+        await waitFor(() => expect(within(group).queryByRole('button', { name: 'About Offset' })).toBeNull());
+        expect(savedValues().band0_grainPosOffset).toBeGreaterThan(0);
+        expect(offset).toHaveFocus();
+        expect(undoDepth()).toBe(1);
+    });
+
     it('dims a Drive knob its type does not use, says why, and still sets it', async () => {
         render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
 
@@ -398,15 +473,63 @@ describe('Bacteria chosen module', () => {
     it('restores a knob when the write is refused', async () => {
         render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
         const drive = moduleKnob('Band 1 Drive', 'Drive');
+        const before = drawnLines('Band 1 Drive');
         startDrag(drive);
+        expect(drawnLines('Band 1 Drive')).not.toEqual(before);
         refuseProjectWrites();
 
         fireEvent.pointerUp(drive, { pointerId: 1 });
 
         await waitFor(() => expect(notices).toHaveBeenCalledWith(expect.objectContaining({ level: 'warning' })));
         await waitFor(() => expect(drive).toHaveAttribute('aria-valuenow', '25'));
+        expect(drawnLines('Band 1 Drive')).toEqual(before);
+        expect(engineWrites).toHaveBeenLastCalledWith('band0_drive', 25);
         expect(savedValues()).toEqual({});
         expect(undoDepth()).toBe(0);
+    });
+
+    it('redraws the picture for a type and for a knob while it is dragged', async () => {
+        render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
+        const softClip = drawnLines('Band 1 Drive');
+
+        fireEvent.click(moduleKey('Band 1 Drive', 'Hard clip'));
+
+        await waitFor(() => expect(savedValues()).toHaveProperty('band0_distortionMode', 1));
+        expect(drawnLines('Band 1 Drive')).not.toEqual(softClip);
+        const hardClip = drawnLines('Band 1 Drive');
+        const drive = moduleKnob('Band 1 Drive', 'Drive');
+
+        startDrag(drive);
+
+        expect(drawnLines('Band 1 Drive')).not.toEqual(hardClip);
+
+        fireEvent.pointerCancel(drive, { pointerId: 1 });
+
+        expect(drawnLines('Band 1 Drive')).toEqual(hardClip);
+    });
+
+    it('greys the picture while the module is off or Bacteria is bypassed', async () => {
+        render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
+        const line = () => moduleScreen('Band 1 Drive').querySelector('path[data-role="line"]');
+        expect(line()).toHaveClass('stroke-choice-idle');
+
+        fireEvent.click(moduleKey('Band 1 Drive', 'Drive'));
+
+        await waitFor(() => expect(line()).toHaveClass('stroke-[var(--part-color,var(--color-device-bacteria))]'));
+
+        fireEvent.click(screen.getByRole('button', { name: 'Bypass' }));
+
+        await waitFor(() => expect(line()).toHaveClass('stroke-choice-idle'));
+    });
+
+    it('keeps the picture and its frequency labels away from screen readers', () => {
+        setBacteriaActiveModule(DEVICE_ID, 'filter');
+        render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
+
+        const picture = moduleScreen('Band 1 Filter');
+
+        expect(picture).toHaveAttribute('aria-hidden', 'true');
+        expect(picture).toHaveTextContent('201k20 kHz');
     });
 
     it('writes a drag to neither band when the band changes under it', async () => {
@@ -424,6 +547,20 @@ describe('Bacteria chosen module', () => {
 
         expect(savedValues()).toEqual({ band1_distortionMode: 1 });
         expect(undoDepth()).toBe(1);
+    });
+
+    it("draws the other band's own values when the band changes under a drag", () => {
+        seed({ band1_drive: 80 });
+        render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
+        act(() => setBacteriaActiveBand(DEVICE_ID, 1));
+        expect(moduleKnob('Band 2 Drive', 'Drive')).toHaveAttribute('aria-valuenow', '80');
+        const secondBand = drawnLines('Band 2 Drive');
+        act(() => setBacteriaActiveBand(DEVICE_ID, 0));
+
+        startDrag(moduleKnob('Band 1 Drive', 'Drive'));
+        act(() => setBacteriaActiveBand(DEVICE_ID, 1));
+
+        expect(drawnLines('Band 2 Drive')).toEqual(secondBand);
     });
 
     it('follows the device-wide Drive while the band saves none, through a drag, undo and redo', async () => {
@@ -585,15 +722,18 @@ describe('Bacteria chosen module', () => {
         expect(control).toHaveAttribute('aria-pressed', 'true');
     });
 
-    it.each(['Breakdown', 'Custom'])('says %s sounds like Soft clip when the keyboard reaches it', async (name) => {
+    it.each([
+        { name: 'Breakdown', note: 'Sounds like Soft clip for now.' },
+        { name: 'Custom', note: 'Plays the Drive curve from Shapes. Sounds like Soft clip until you draw one.' },
+    ])('gives $name its note when the keyboard reaches it', async ({ name, note }) => {
         render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
         const segment = moduleKey('Band 1 Drive', name);
         expect(screen.queryByRole('tooltip')).toBeNull();
 
         fireEvent.focus(segment);
 
-        expect(await screen.findByRole('tooltip')).toHaveTextContent('Sounds like Soft clip for now.');
-        expect(segment).toHaveAccessibleDescription('Sounds like Soft clip for now.');
+        expect(await screen.findByRole('tooltip')).toHaveTextContent(note);
+        expect(segment).toHaveAccessibleDescription(note);
     });
 
     it('gives Soft clip no note', () => {

@@ -86,7 +86,7 @@ type SidebarRouteContentProps = {
 /** User-imported samples only — no placeholder data */
 const SAMPLE_LIBRARY: { id: string; name: string; category: string; duration: string }[] = [];
 
-/** Reads a duration as m:ss, the way the library rows do. */
+/** Reads a duration as m:ss. */
 function formatClockDuration(seconds: number): string {
     const totalSeconds = Math.round(seconds);
     const minutes = Math.floor(totalSeconds / 60);
@@ -437,7 +437,6 @@ const SidebarContent = ({
                     items={LIBRARY_SUB_TAB_ITEMS}
                     onChange={setLibSubTab}
                     className="shrink-0 px-2 pb-2"
-                    scrollerClassName="gap-1"
                     size="browser"
                     equalWidth
                     placement="nested"
@@ -506,6 +505,7 @@ const SidebarContent = ({
                     placeholder="Search"
                     aria-label="Search browser"
                     data-testid="browser-search"
+                    data-browser-search=""
                     containerClassName="h-[30px] min-w-0 flex-1 gap-2 px-2.5 py-0 [&_svg]:[stroke-width:1.8px]"
                     inputClassName="px-0.5 text-[13px]"
                 />

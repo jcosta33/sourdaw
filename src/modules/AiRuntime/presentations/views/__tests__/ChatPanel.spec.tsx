@@ -128,6 +128,9 @@ vi.mock('../../../useCases/recoverAgentRunPendingEffects', () => ({
     recoverAgentRunPendingEffects: vi.fn(),
 }));
 
+// This file's store double answers every store with the chat state, so no change line can be read here.
+vi.mock('../chatPanel/useChatChangeLines', () => ({ useChatChangeLines: () => new Map() }));
+
 vi.mock('#/modules/AiRuntime/useCases/aiPanelActions/toggleChat', () => ({
     toggleChat: vi.fn(),
 }));

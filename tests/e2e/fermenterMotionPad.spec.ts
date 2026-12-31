@@ -296,7 +296,7 @@ test.describe('Fermenter motion pad', () => {
         await page.mouse.move(near.x, near.y);
 
         await expect(page.getByRole('alert').filter({ hasText: 'Refused project write' })).toHaveCount(1);
-        await expect(page.getByRole('button', { name: 'Notification history, 1 unread' })).toBeVisible();
+        await expect(page.getByRole('button', { name: '1 new notice', exact: true })).toBeVisible();
         await expect.poll(knobs).toEqual(writtenKnobs);
         expect(await readProject(page)).toEqual(written);
         await page.mouse.up();
@@ -306,7 +306,7 @@ test.describe('Fermenter motion pad', () => {
         await expectPair(async () => (await readProject(page)).macros, 0.3, 0.6);
         expect((await readProject(page)).edits).toBe(before.edits);
         // Read after a later write has landed, so a second notice would have arrived by now.
-        await expect(page.getByRole('button', { name: 'Notification history, 1 unread' })).toBeVisible();
+        await expect(page.getByRole('button', { name: '1 new notice', exact: true })).toBeVisible();
     });
 
     for (const look of ['dark', 'light', 'forced colours'] as const) {

@@ -48,7 +48,6 @@ export async function openTemplateFixture(page: Page, templateId: string): Promi
     if (start !== 'launch-screen') {
         throw new HarnessError(`Expected the launch screen on a fresh scope, found "${start}".`);
     }
-    await page.locator('#launch-demo-project').click({ timeout: DIALOG_TIMEOUT_MS });
     await page.getByRole('button', { name, exact: true }).click({ timeout: DIALOG_TIMEOUT_MS });
     await waitUntilOverlayGone(page, PROJECT_TIMEOUT_MS);
     await dismissAlphaNotice(page, DIALOG_TIMEOUT_MS);

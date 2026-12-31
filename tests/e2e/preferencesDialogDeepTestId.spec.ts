@@ -6,12 +6,11 @@ async function openPreferences(page: import('@playwright/test').Page): Promise<v
     await page.getByRole('dialog').waitFor({ state: 'visible' });
 }
 
-// One label per section, unique to it, so its presence proves the content
+// A visible label unique to each section, so its presence proves the content
 // swapped after the nav click.
 const SECTION_MARKER: Record<string, RegExp> = {
     General: /Track Height/i,
-    Appearance: /Theme/i,
-    Layout: /Panel Placement/i,
+    Appearance: /Panel Placement/i,
     Audio: /Processing Profile/i,
     MIDI: /MIDI Input/i,
     AI: /AI execution backend/i,

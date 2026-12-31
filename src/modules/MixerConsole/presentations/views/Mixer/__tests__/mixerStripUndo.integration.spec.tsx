@@ -932,9 +932,12 @@ describe('mixer strip writes reach the project through the recorded path', () =>
             expect(vi.mocked(confirmUser)).toHaveBeenCalled();
         });
         expect(vi.mocked(confirmUser).mock.calls[0]![0]).toEqual({
-            title: 'Delete "Lead Vocal"?',
-            message: 'The track, its clips and its devices are removed. Undo restores them.',
-            confirmLabel: 'Delete',
+            title: 'Delete “Lead Vocal”?',
+            fate: {
+                removes: { what: 'The track', detail: 'and what is on it: 1 clip and 1 device' },
+                undo: 'Brings it all back, until you leave this arrangement, branch or project',
+            },
+            confirmLabel: 'Delete track',
             variant: 'danger',
         });
     });
@@ -1260,7 +1263,7 @@ describe('mixer strip writes reach the project through the recorded path', () =>
         render(<MixerStripRow />);
 
         openStripMenu();
-        const swatches = screen.getAllByLabelText('Set color');
+        const swatches = screen.getAllByLabelText(/^Set color /);
         fireEvent.click(swatches[1]!);
 
         await vi.waitFor(() => {
@@ -1275,14 +1278,14 @@ describe('mixer strip writes reach the project through the recorded path', () =>
         const chosen = 2;
         render(<MixerStripRow />);
         openStripMenu();
-        fireEvent.click(screen.getAllByRole('button', { name: 'Set color' })[chosen]!);
+        fireEvent.click(screen.getAllByRole('button', { name: /^Set color / })[chosen]!);
         await vi.waitFor(() => {
             expect(undoLabels()).toEqual(['Set track color']);
         });
 
         openStripMenu();
         const pressed = screen
-            .getAllByRole('button', { name: 'Set color' })
+            .getAllByRole('button', { name: /^Set color / })
             .map((chip) => chip.getAttribute('aria-pressed'));
 
         expect(pressed).toEqual(pressed.map((_, index) => String(index === chosen)));

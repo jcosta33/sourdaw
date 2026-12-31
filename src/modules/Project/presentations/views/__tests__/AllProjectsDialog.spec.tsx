@@ -84,6 +84,29 @@ describe('AllProjectsDialog', () => {
         expect(screen.getByRole('button', { name: /Older Song/ })).not.toHaveAttribute('aria-current');
     });
 
+    it('writes a project name in the resting tone, in full when pointed at, focused or open', async () => {
+        vi.mocked(listStoredProjects).mockResolvedValue([
+            readableEntry(0, {
+                name: 'Open Song',
+                projectId: '11111111-1111-4111-8111-111111111111',
+            }),
+            readableEntry(1, { name: 'Older Song' }),
+        ]);
+
+        render(<AllProjectsDialog open onClose={vi.fn()} />);
+
+        const resting = await screen.findByText('Older Song');
+        expect(screen.getByRole('button', { name: /Older Song/ })).toHaveClass('group');
+        expect(resting).toHaveClass(
+            'group-enabled:text-text-name',
+            'group-enabled:group-hover:text-foreground',
+            'group-focus-visible:text-foreground'
+        );
+        expect(resting).not.toHaveClass('text-foreground');
+        expect(resting).not.toHaveClass('text-text-primary');
+        expect(screen.getByText('Open Song')).not.toHaveClass('group-enabled:text-text-name');
+    });
+
     it('lets a long project name wrap instead of cutting it off', async () => {
         const name = 'Northern_Lights_suite_second_movement_rough_mix_take_07';
         const label = 'unreadable_backup_from_the_old_studio_machine_before_the_move';
@@ -218,6 +241,27 @@ describe('AllProjectsDialog', () => {
 
         deferred.resolve('committed');
         await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    });
+
+    it('keeps the last-edited time of a waiting row in its own colour while another project opens', async () => {
+        vi.mocked(listStoredProjects).mockResolvedValue([
+            readableEntry(1, { name: 'Slow Song' }),
+            readableEntry(2, { name: 'Other Song' }),
+        ]);
+        vi.mocked(openStoredProject).mockReturnValue(new Promise<never>(() => undefined));
+
+        render(<AllProjectsDialog open onClose={vi.fn()} />);
+        const opening = await screen.findByRole('button', { name: /Slow Song/ });
+        const waiting = screen.getByRole('button', { name: /Other Song/ });
+        const timeOf = (row: HTMLElement): Element | null => row.querySelector('.whitespace-nowrap');
+        expect(timeOf(waiting)).not.toHaveClass('text-text-tertiary!');
+
+        fireEvent.click(opening);
+
+        expect(waiting).toBeDisabled();
+        expect(timeOf(waiting)).toHaveClass('text-text-tertiary!', 'forced-colors:text-[CanvasText]!');
+        expect(timeOf(opening)).not.toHaveClass('text-text-tertiary!');
+        expect(waiting).not.toHaveClass('text-text-tertiary!');
     });
 
     it('re-enables rows after failed or cancelled opens', async () => {

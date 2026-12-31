@@ -1,6 +1,6 @@
 /**
  * Top-level Crumbs panel view.
- * Composes WaveformDisplay, PadGrid, SliceOverlay, and CrumbsControls
+ * Composes the window's title row, CrumbsControls, WaveformDisplay, PadGrid and SliceOverlay
  * into the full crumbs interface.
  */
 
@@ -11,6 +11,7 @@ import { Circle, Cpu, Volume2 } from 'lucide-react';
 import { DawPluginLed } from '#/components/daw/DawPluginLed';
 import { DawPluginMetricTile } from '#/components/daw/DawPluginMetricTile';
 import { DawPluginSectionCard } from '#/components/daw/DawPluginSectionCard';
+import { getDawTabId } from '#/components/daw/DawTabStrip';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { logger } from '#/infra/logger/appLogger';
@@ -40,10 +41,12 @@ import { triggerPadOn } from '../../useCases/triggerPad/triggerPadOn';
 import { debouncedUpdateMarkerPosition } from '../../useCases/updateSliceMarker/debouncedUpdateMarkerPosition';
 import { detectAndSetSlices } from '../../useCases/updateSliceMarker/detectAndSetSlices';
 import { updateVoiceStack } from '../../useCases/voiceStacking';
-import { CrumbsControls, CrumbsModeStrip } from '../components/CrumbsControls';
+import { CrumbsControls } from '../components/CrumbsControls';
 import { PadGrid } from '../components/PadGrid';
 import { SliceOverlay } from '../components/SliceOverlay';
 import { WaveformDisplay } from '../components/WaveformDisplay';
+
+import { CrumbsPanelHeader } from './CrumbsPanelHeader';
 
 const SectionCard = ({
     title,
@@ -106,6 +109,42 @@ const SliceAutoDetectControl = ({
     );
 };
 
+const SamplerStatus = ({
+    activeVoices,
+    engineReady,
+    isLoading,
+}: {
+    activeVoices: number;
+    engineReady: boolean | null;
+    isLoading: boolean;
+}): ReactElement => {
+    let statusLabel = 'Ready';
+    if (engineReady === false) {
+        statusLabel = 'Engine unavailable';
+    } else if (engineReady === null || isLoading) {
+        statusLabel = 'Loading...';
+    }
+
+    return (
+        <Row role="group" aria-label="Status" wrap gap={1}>
+            {activeVoices > 0 ? (
+                <DawPluginLed tone="lavender" className="flex items-center gap-1 py-0.5">
+                    <Cpu aria-hidden="true" className="size-3" />
+                    {activeVoices} voices
+                </DawPluginLed>
+            ) : null}
+            <DawPluginLed
+                role="status"
+                tone={engineReady === false ? 'danger' : 'lavender'}
+                className="flex items-center gap-1 py-0.5"
+            >
+                <Volume2 aria-hidden="true" className="size-3" />
+                {statusLabel}
+            </DawPluginLed>
+        </Row>
+    );
+};
+
 export const CrumbsPanel = ({ deviceId }: { deviceId: string }): ReactElement => {
     // §209.1 — Typed defaults instead of non-null assertion on live values.
     const state = useStoreSelector(crumbsStore, (s) => s?.[deviceId] ?? defaultCrumbsState);
@@ -122,6 +161,8 @@ export const CrumbsPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
     const nativeLifecycle = useStore(crumbsNativeLifecycleStore)[deviceId];
 
     const [isDragOver, setIsDragOver] = useState(false);
+    const tabsId = useId();
+    const panelId = useId();
     const recording = useStoreSelector(crumbsRecordingStore, (instances) => instances?.[deviceId]);
     const recordingPhase = recording?.phase ?? 'idle';
     const recordingActive = ['preparing', 'waiting', 'recording', 'finishing'].includes(recordingPhase);
@@ -166,7 +207,6 @@ export const CrumbsPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
         envelope,
         filterCutoff,
         filterResonance,
-        filterType,
         masterGain,
         tune,
         pan,
@@ -177,18 +217,11 @@ export const CrumbsPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
 
     const engineReady = readCrumbsEngineReadiness({ attachedNatively, hasInstanceState, nativeLifecycle });
 
-    let statusLabel = 'Ready';
-    if (engineReady === false) {
-        statusLabel = 'Engine unavailable';
-    } else if (engineReady === null || isLoading) {
-        statusLabel = 'Loading...';
-    }
-
-    const faceplate = (
+    return (
         <div
             role="region"
             aria-label="Crumbs controls"
-            className="crumbs-faceplate relative flex h-full min-h-0 flex-col rounded-[26px]"
+            className="@container/crumbs relative flex h-full min-h-0 min-w-0 flex-col"
             onDragOver={(e) => {
                 e.preventDefault();
                 e.dataTransfer.dropEffect = 'copy';
@@ -203,57 +236,50 @@ export const CrumbsPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
             {isDragOver ? (
                 <Row
                     justify="center"
-                    className="pointer-events-none absolute inset-0 z-10 rounded-[26px] border-2 border-dashed border-[var(--color-accent-lavender)] bg-[var(--color-accent-lavender)]/5"
+                    className="pointer-events-none absolute inset-0 z-10 border-2 border-dashed border-[var(--color-accent-lavender)] bg-[var(--color-accent-lavender)]/5"
                 >
                     <span className="text-sm font-medium text-[var(--color-accent-lavender)]">Drop sample here</span>
                 </Row>
             ) : null}
-            <Row
-                justify="between"
-                wrap
-                gap={1}
-                className="shrink-0 px-1 pt-2.5 pb-1 @sm:px-2.5 @sm:pt-1.5 @2xl:px-3 @2xl:pt-2 @2xl:pb-1.5"
-            >
-                <CrumbsModeStrip mode={mode} onModeChange={(nextMode) => switchCrumbsMode(deviceId, nextMode)} />
-                <Row role="group" aria-label="Status" wrap gap={1}>
-                    <DawPluginLed tone="lavender" className="flex items-center gap-1 py-0.5">
-                        <Cpu aria-hidden="true" className="size-3" />
-                        {activeVoices} voices
-                    </DawPluginLed>
-                    <DawPluginLed
-                        role="status"
-                        tone={engineReady === false ? 'danger' : 'lavender'}
-                        className="flex items-center gap-1 py-0.5"
-                    >
-                        <Volume2 aria-hidden="true" className="size-3" />
-                        {statusLabel}
-                    </DawPluginLed>
-                </Row>
-            </Row>
+            <CrumbsPanelHeader
+                fileName={activeSample?.fileName ?? null}
+                mode={mode}
+                tabsId={tabsId}
+                panelId={panelId}
+                onModeChange={(nextMode) => switchCrumbsMode(deviceId, nextMode)}
+            />
             <Stack
                 as="section"
                 aria-label="Sampler controls and sample details"
                 tabIndex={0}
-                grow
-                className="scroll-py-2 overflow-y-auto overscroll-y-contain rounded-b-[26px] px-2.5 pt-0.5 pb-2.5 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-border-focus @2xl:px-3 @2xl:pb-3"
+                className="device-window-scroller min-h-0 min-w-0 flex-1 scroll-py-2 overflow-y-auto overscroll-contain focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-border-focus"
             >
-                <div className="grid shrink-0 grid-cols-1 gap-2 @2xl:grid-cols-2 @2xl:gap-3 @4xl:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1fr)]">
-                    <section aria-label="Controls" className="crumbs-window min-w-0 shrink-0 p-2 @2xl:p-3">
-                        <CrumbsControls
-                            envelope={envelope}
-                            filterCutoff={filterCutoff}
-                            filterResonance={filterResonance}
-                            filterType={filterType}
-                            masterGain={masterGain}
-                            tune={tune}
-                            pan={pan}
-                            voiceStack={voiceStack}
-                            onParamChange={(paramId, value, isTransient) =>
-                                setCrumbsParamWithAudio(deviceId, paramId, value, isTransient)
-                            }
-                            onStackChange={(updates, isTransient) => updateVoiceStack(deviceId, updates, isTransient)}
-                        />
-                    </section>
+                <Stack shrink={false} className="device-window-content">
+                    <CrumbsControls
+                        mode={mode}
+                        envelope={envelope}
+                        filterCutoff={filterCutoff}
+                        filterResonance={filterResonance}
+                        masterGain={masterGain}
+                        tune={tune}
+                        pan={pan}
+                        voiceStack={voiceStack}
+                        onParamChange={(paramId, value, isTransient) =>
+                            setCrumbsParamWithAudio(deviceId, paramId, value, isTransient)
+                        }
+                        onStackChange={(updates, isTransient) => updateVoiceStack(deviceId, updates, isTransient)}
+                    />
+                </Stack>
+                <div aria-hidden="true" className="daw-groove-x h-0.5 shrink-0" />
+                <Stack shrink={false} className="device-window-content pt-2.5">
+                    <SamplerStatus activeVoices={activeVoices} engineReady={engineReady} isLoading={isLoading} />
+                </Stack>
+                <div
+                    role="tabpanel"
+                    id={panelId}
+                    aria-labelledby={getDawTabId(tabsId, mode)}
+                    className="device-window-content grid shrink-0 grid-cols-1 gap-2 py-2.5 @2xl:grid-cols-2 @2xl:gap-3 @4xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)]"
+                >
                     <SectionCard title="Waveform">
                         <div className="relative">
                             <WaveformDisplay
@@ -276,11 +302,6 @@ export const CrumbsPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                         </div>
                     </SectionCard>
                     <SectionCard title="Sample">
-                        {activeSample ? (
-                            <div className="min-w-0 wrap-anywhere text-[10px] text-foreground/70">
-                                {activeSample.fileName}
-                            </div>
-                        ) : null}
                         <Row align="stretch" wrap gap={2}>
                             {activeSample ? (
                                 <>
@@ -415,6 +436,4 @@ export const CrumbsPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
             </Stack>
         </div>
     );
-
-    return <div className="@container h-full min-h-0">{faceplate}</div>;
 };

@@ -52,7 +52,7 @@ const startFontWarmUp = (): void => {
             void settleFontLoad(`${weight} 13px ${family}`, WARM_UP_SAMPLE);
             void settleFontLoad(`italic ${weight} 13px ${family}`, WARM_UP_SAMPLE);
         }
-        // The launch screen's tagline is italic.
+        // The launch wait's kitchen line is italic.
         void settleFontLoad(`italic 400 13px ${family}`);
     }, 0);
 };

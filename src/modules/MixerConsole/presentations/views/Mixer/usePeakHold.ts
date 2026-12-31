@@ -1,7 +1,7 @@
 import { type RefObject, useEffect, useId, useRef, useState } from 'react';
 
 import { getTrackPeakLevel, getMasterPeakLevel } from '#/modules/AudioEngine/useCases';
-import { formatDecibels, METER_FLOOR_DB } from '#/utils/audioLevelLaw';
+import { formatMeterDb, METER_FLOOR_DB } from '#/utils/audioLevelLaw';
 import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
 
 const MIN_DB = METER_FLOOR_DB;
@@ -12,13 +12,6 @@ const linearToDb = (linear: number): number => {
         return MIN_DB;
     }
     return Math.max(MIN_DB, 20 * Math.log10(linear));
-};
-
-const formatPeakDb = (db: number): string => {
-    if (db === Number.POSITIVE_INFINITY) {
-        return '+∞';
-    }
-    return formatDecibels(db <= MIN_DB ? Number.NEGATIVE_INFINITY : db);
 };
 
 /**
@@ -38,7 +31,7 @@ const writePeakText = (control: HTMLElement | null, description: HTMLElement | n
     }
 };
 
-const peakTitle = (db: number): string => `Peak ${formatPeakDb(db)} dB. Click to reset`;
+const peakTitle = (db: number): string => `Peak ${formatMeterDb(db)} dB. Click to reset`;
 
 type PeakHold = {
     /** The button whose title and hidden description read the held peak. */

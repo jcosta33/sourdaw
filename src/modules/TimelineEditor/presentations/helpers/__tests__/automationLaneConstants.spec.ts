@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 
 import { getPlatformPlugins } from '#/modules/Arrangement/useCases';
 
-import { formatParameterRange, formatParameterValue, curveLabel } from '../automationLaneConstants';
+import { formatParameterRange, formatParameterValue } from '../automationLaneConstants';
 
 describe('formatParameterValue — gain', () => {
     it('returns "-∞ dB" for value <= 0', () => {
@@ -222,35 +222,5 @@ describe('formatParameterRange', () => {
                 parameterRange: { minValue: 0, maxValue: 1 },
             })
         ).toBe('20–80%');
-    });
-});
-
-describe('curveLabel', () => {
-    it('returns "S" for s-curve', () => {
-        expect(curveLabel('s-curve')).toBe('S');
-    });
-
-    it('returns "E" for exponential', () => {
-        expect(curveLabel('exponential')).toBe('E');
-    });
-
-    it('returns "⌐" for step', () => {
-        expect(curveLabel('step')).toBe('⌐');
-    });
-
-    it('returns "⊏" for stairs', () => {
-        expect(curveLabel('stairs')).toBe('⊏');
-    });
-
-    it('returns "~" for smooth', () => {
-        expect(curveLabel('smooth')).toBe('~');
-    });
-
-    it('returns empty string for linear', () => {
-        expect(curveLabel('linear')).toBe('');
-    });
-
-    it('returns empty string for bezier', () => {
-        expect(curveLabel('bezier')).toBe('');
     });
 });

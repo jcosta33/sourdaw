@@ -14,6 +14,7 @@ import {
     startPluginScan,
 } from '#/modules/PluginHost/useCases';
 import { getPlatformCapabilities, DISABLED_REASONS } from '#/utils/platformCapabilities';
+import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 
 type PluginScanState = typeof defaultPluginScanState;
 
@@ -284,7 +285,11 @@ export const PluginScanSettings = (): ReactElement => {
                     }}
                     disabled={state.isScanning}
                 >
-                    {state.isScanning ? 'Scanning...' : 'Scan Now'}
+                    {state.isScanning ? (
+                        <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>Scanning...</span>
+                    ) : (
+                        'Scan Now'
+                    )}
                 </Button>
             </PluginsFoundRow>
 

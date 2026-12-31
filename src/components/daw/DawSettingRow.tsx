@@ -1,10 +1,23 @@
 import { type ReactElement, type ReactNode } from 'react';
 
 import { DawInfoTip } from '#/components/daw/DawInfoTip';
+import { cn } from '#/utils/Styles/cn';
 
 /** Rows that belong together. A hairline stands in the middle of the space between one group and the next. */
-export const DawSettingGroup = ({ children }: { children: ReactNode }): ReactElement => (
-    <div className="flex flex-col gap-4 not-first:mt-[26px] not-first:border-t not-first:border-border not-first:pt-[25px]">
+export const DawSettingGroup = ({
+    className,
+    children,
+}: {
+    /** For a page with height to spare, which shares it out around its groups. */
+    className?: string;
+    children: ReactNode;
+}): ReactElement => (
+    <div
+        className={cn(
+            'flex flex-col gap-4 not-first:mt-[26px] not-first:border-t not-first:border-border not-first:pt-[25px]',
+            className
+        )}
+    >
         {children}
     </div>
 );

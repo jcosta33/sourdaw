@@ -138,7 +138,7 @@ for (const withAudio of [true, false]) {
         await expect(page.getByTestId('project-name')).toHaveText(TITLE);
         const trackList = page.getByRole('grid', { name: /Track list/i }).first();
         await expect(trackList.getByText(TRACK, { exact: true })).toBeVisible();
-        await page.getByRole('button', { name: /^Notification history/ }).click();
+        await page.getByRole('button', { name: /^(Notices|\d+ new notices?)$/ }).click();
         const history = page.getByRole('list', { name: 'Notifications' });
         await expect(history.getByText(`Imported ${TITLE} (2 tracks)`, { exact: true })).toBeVisible();
         const expectedClip = {

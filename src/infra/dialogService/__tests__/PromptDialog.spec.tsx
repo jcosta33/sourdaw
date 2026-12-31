@@ -58,6 +58,23 @@ describe('PromptDialog', () => {
         expect(screen.getByRole('textbox')).toHaveValue('Old Track');
     });
 
+    // jsdom lays nothing out, so this pins what keeps a window with a long title on a small screen.
+    it('caps the window and the title, and scrolls the title with the message above the field', async () => {
+        const fire = await renderAndGetHandler();
+        const title = `Rename ${'Bass'.repeat(80)}`;
+        act(() => {
+            fire(makePayload({ title }));
+        });
+
+        const text = screen.getByText(title).parentElement;
+        expect(screen.getByRole('dialog')).toHaveClass('flex', 'flex-col', 'max-h-[calc(100dvh-2rem)]');
+        expect(screen.getByText(title)).toHaveClass('line-clamp-3');
+        expect(screen.getByRole('dialog')).toHaveAccessibleName(title);
+        expect(text).toHaveClass('min-h-0', 'overflow-y-auto');
+        expect(text).toContainElement(screen.getByText('New track name'));
+        expect(text).not.toContainElement(screen.getByRole('textbox'));
+    });
+
     it('submits the trimmed input value on Enter and closes', async () => {
         const fire = await renderAndGetHandler();
         const resolve = vi.fn();
@@ -174,6 +191,39 @@ describe('PromptDialog', () => {
         });
         expect(field.selectionStart).toBe(0);
         expect(field.selectionEnd).toBe('Old Track'.length);
+    });
+
+    // A notice lifts itself off the marked foot, so the field has to be part of it.
+    it('marks the field and the keys as the foot, the main key last', async () => {
+        const fire = await renderAndGetHandler();
+        act(() => {
+            fire(makePayload({ confirmLabel: 'Rename' }));
+        });
+
+        const foot = screen.getByRole('textbox').parentElement;
+        expect(foot).toHaveAttribute('data-slot', 'dialog-footer');
+        expect(foot).toContainElement(screen.getByRole('button', { name: 'Cancel' }));
+        expect(screen.getByRole('button', { name: 'Rename' })).toHaveAttribute('data-variant', 'primary');
+    });
+
+    it.each(['Delete', 'Backspace'])('keeps %s from the window shortcut layer', async (key) => {
+        const fire = await renderAndGetHandler();
+        const resolve = vi.fn();
+        act(() => {
+            fire(makePayload({ resolve }));
+        });
+        const windowKeyDown = vi.fn();
+        window.addEventListener('keydown', windowKeyDown);
+
+        const onCancelKey = fireEvent.keyDown(screen.getByRole('button', { name: 'Cancel' }), { key });
+        const inField = fireEvent.keyDown(screen.getByRole('textbox'), { key });
+        window.removeEventListener('keydown', windowKeyDown);
+
+        expect(windowKeyDown).not.toHaveBeenCalled();
+        // The default action stays, so the field still deletes its own text.
+        expect(onCancelKey).toBe(true);
+        expect(inField).toBe(true);
+        expect(resolve).not.toHaveBeenCalled();
     });
 
     it('pulls focus back to the field when something outside the open dialog takes it', async () => {

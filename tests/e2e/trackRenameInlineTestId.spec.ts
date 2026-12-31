@@ -15,7 +15,6 @@ test.describe('Inline track rename', () => {
         test.setTimeout(120000);
         await setupWorkspace(page);
         await page.getByLabel('Sourdaw — start a project').waitFor({ state: 'visible' });
-        await page.locator('#launch-from-template').click();
         await page.getByRole('button', { name: 'Pop Song' }).click();
         await wait_for_workspace_ready(page);
     });
@@ -65,7 +64,7 @@ test.describe('Inline track rename', () => {
         await row.click({ button: 'right' });
         await page.getByRole('menu').waitFor({ state: 'visible' });
 
-        await page.getByRole('menuitem', { name: /^Rename$/ }).click();
+        await page.getByRole('menuitem', { name: /^Rename…$/ }).click();
 
         // The menu swaps to an inline editor whose input lives inside the menu.
         const menu = page.getByRole('menu');
