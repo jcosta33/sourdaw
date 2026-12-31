@@ -187,10 +187,7 @@ function createSelectedNoteIdsSetter(
 }
 
 /** The one tool in use: step input while step recording runs, wherever it was started from. */
-export function activePianoRollTool(
-    stepActive: boolean,
-    pointerTool: Exclude<PianoRollTool, 'step'>
-): PianoRollTool {
+export function activePianoRollTool(stepActive: boolean, pointerTool: Exclude<PianoRollTool, 'step'>): PianoRollTool {
     return stepActive ? 'step' : pointerTool;
 }
 
