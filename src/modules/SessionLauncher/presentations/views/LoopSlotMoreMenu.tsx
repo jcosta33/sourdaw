@@ -251,6 +251,12 @@ export const LoopSlotMoreMenu = ({
                 data-row={slot.row}
                 onOpenAutoFocus={onOpenAutoFocus}
                 onCloseAutoFocus={onCloseAutoFocus}
+                // A held Enter would repeat into a click on whichever row took focus when the menu opened.
+                onKeyDown={(event) => {
+                    if (event.repeat && event.key === 'Enter') {
+                        event.preventDefault();
+                    }
+                }}
             >
                 <MoreMenuRows
                     slot={slot}

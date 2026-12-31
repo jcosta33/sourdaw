@@ -48,4 +48,28 @@ describe('LoopSlotMoreMenu', () => {
         // False would mean something called preventDefault, which the global handler reads as spent.
         expect(fireEvent.keyDown(more, { key: 'Escape' })).toBe(true);
     });
+
+    it('ignores a held Enter on a menu row', () => {
+        const redoSlot: LoopSlot = { ...slot, overdubHistory: 'redo' };
+        render(
+            <TooltipProvider>
+                <LoopSlotMoreMenu
+                    ref={null}
+                    slot={redoSlot}
+                    slotNumber={1}
+                    trackName="Drums"
+                    offersStop={false}
+                    focusTargetRef={{ current: null }}
+                    feedback={100}
+                    onFeedbackChange={vi.fn()}
+                    onClear={vi.fn()}
+                />
+            </TooltipProvider>
+        );
+        fireEvent.click(screen.getByRole('button', { name: /^More actions for slot 1 on Drums/ }), { detail: 0 });
+        const redo = screen.getByRole('button', { name: 'Redo last layer on slot 1 for Drums' });
+
+        expect(fireEvent.keyDown(redo, { key: 'Enter', repeat: true })).toBe(false);
+        expect(fireEvent.keyDown(redo, { key: 'Enter' })).toBe(true);
+    });
 });
