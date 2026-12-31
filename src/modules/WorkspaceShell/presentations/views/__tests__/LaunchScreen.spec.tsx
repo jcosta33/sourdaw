@@ -105,7 +105,13 @@ const branchListFixture = (...names: string[]) => ({
 
 const scrollIntoView = vi.fn<HTMLElement['scrollIntoView']>();
 
-// The app stands its tooltips under one provider, which the tip beside the Import key needs.
+const layerOf = (element: Element | null): number =>
+    Number(/(?:^| )z-\[?(\d+)\]?(?: |$)/.exec(element?.className ?? '')?.[1]);
+
+// The shared setup stubs the tooltip out; the tip beside the Import key is observed through the real one.
+vi.unmock('#/components/ui/tooltip');
+
+// The app stands its tooltips under one provider, which that tip needs.
 const render = (screenUnderTest: ReactElement) => renderBare(screenUnderTest, { wrapper: TooltipProvider });
 
 describe('LaunchScreen', () => {
@@ -298,6 +304,10 @@ describe('LaunchScreen', () => {
 
         expect(await screen.findByRole('tooltip')).toHaveTextContent(sources);
         expect(importKey).toHaveAccessibleDescription(sources);
+        // The start screen is opaque and fills the window, so a tip on a lower layer is never seen.
+        const startScreen = screen.getByRole('dialog', { name: /Sourdaw — start a project/ });
+        const tip = document.querySelector('[data-slot="tooltip-content"]');
+        expect(layerOf(tip)).toBeGreaterThan(layerOf(startScreen));
     });
 
     it('sizes the pictures from the rows of the whole shelf, so that choosing a category resizes no card', () => {

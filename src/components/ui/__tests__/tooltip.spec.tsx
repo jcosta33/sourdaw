@@ -1,9 +1,13 @@
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
+import { NOTICE_LAYER } from '#/infra/dialogService/dialogServiceLayer';
+
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from '../tooltip';
 
 vi.unmock('#/components/ui/tooltip');
+
+const layerOf = (classes: string): number => Number(/(?:^| )z-\[?(\d+)\]?(?: |$)/.exec(classes)?.[1]);
 
 describe('Tooltip', () => {
     it('should show tooltip content when open', () => {
@@ -44,5 +48,20 @@ describe('Tooltip', () => {
             </TooltipProvider>
         );
         expect(document.querySelector('[data-slot="tooltip-content"]')).toHaveClass('max-w-60');
+    });
+
+    // The notices stand on the highest layer the app draws.
+    it('paints above the highest layer the app draws', () => {
+        render(
+            <TooltipProvider delayDuration={0}>
+                <Tooltip open>
+                    <TooltipTrigger>Target</TooltipTrigger>
+                    <TooltipContent>Tooltip copy</TooltipContent>
+                </Tooltip>
+            </TooltipProvider>
+        );
+        const content = document.querySelector('[data-slot="tooltip-content"]');
+
+        expect(layerOf(content?.className ?? '')).toBeGreaterThan(layerOf(NOTICE_LAYER));
     });
 });
