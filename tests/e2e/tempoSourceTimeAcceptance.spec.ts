@@ -829,7 +829,7 @@ async function zeroCrossingPreference(page: Page, enabled: boolean): Promise<voi
         await control.click();
     }
     await expect(control).toHaveAttribute('aria-checked', String(enabled));
-    await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(dialog).toBeHidden();
 }
 

@@ -14,6 +14,7 @@ import {
     settleNativePreparationWorkers,
 } from '#/helpers/__tests__/nativePreparationWorker';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
+import { type ConfirmUserOptions } from '#/utils/Notification/confirmUser';
 
 import { branchListFixture } from '../../../__tests__/branchListFixture';
 import { RECENT_PROJECTS_KEY } from '../../../models/ProjectData';
@@ -22,7 +23,7 @@ type FolderLink = { projectId: string; recentKey: string; root: { name: string }
 
 const mocks = vi.hoisted(() => ({
     notifyUser: vi.fn<(message: string, level: string) => void>(),
-    confirmUser: vi.fn<(options: { title?: string; message?: string; confirmLabel?: string }) => Promise<boolean>>(),
+    confirmUser: vi.fn<(options: ConfirmUserOptions) => Promise<boolean>>(),
     leaveCollaborationSession: vi.fn<() => Promise<void>>(),
     openProjectDirectory: vi.fn(),
     failWriteOf: null as ((key: string) => boolean) | null,
@@ -1232,12 +1233,15 @@ describe('openSharedProject', () => {
         expect(await join(document)).toBe('stayed');
 
         expect(mocks.confirmUser).toHaveBeenCalledTimes(2);
-        expect(mocks.confirmUser.mock.calls[0]?.[0].title).toBe('Leave "Own" and delete 1 branch?');
+        expect(mocks.confirmUser.mock.calls[0]?.[0].title).toBe('Leave “Own” and delete 1 branch?');
         expect(mocks.confirmUser.mock.calls[1]?.[0]).toMatchObject({
-            title: 'Leave "Own" and delete 2 branches?',
-            confirmLabel: 'Delete Branches',
+            title: 'Leave “Own” and delete 2 branches?',
+            confirmLabel: 'Delete branches',
         });
-        expect(mocks.confirmUser.mock.calls[1]?.[0].message).toContain('"Idea" and "Late" will be deleted.');
+        expect(mocks.confirmUser.mock.calls[1]?.[0].fate?.removes.names?.map(({ name }) => name)).toEqual([
+            '“Idea”',
+            '“Late”',
+        ]);
         expect(openName()).toBe('Own');
         expect(runtime.branchStore.value?.branches.map(({ name }) => name)).toEqual(['Main', 'Idea', 'Late']);
         expect(runtime.crdt.captureProjectRootIdentity()).toBe(rootBefore);

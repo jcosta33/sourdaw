@@ -34,15 +34,37 @@ describe('DawCompactSelect', () => {
         expect(screen.getByRole('combobox', { name: 'Shape' })).toHaveClass('daw-recess');
     });
 
-    it('keeps a disabled select value at secondary text colour, not opacity', () => {
+    it('draws a disabled select value in the unavailable colour, not by opacity', () => {
         render(
             <DawCompactSelect aria-label="Shape" disabled>
                 <option value="a">A</option>
             </DawCompactSelect>
         );
         const select = screen.getByRole('combobox', { name: 'Shape' });
-        expect(select).toHaveClass('disabled:text-text-secondary');
+        expect(select).toHaveClass('disabled:text-label-unavailable');
         expect(select.className).not.toMatch(/opacity-/u);
+    });
+
+    it('turns the arrow of a disabled select to the unavailable colour, and to the system one when forced', () => {
+        render(
+            <DawCompactSelect aria-label="Shape" disabled>
+                <option value="a">A</option>
+            </DawCompactSelect>
+        );
+        const select = screen.getByRole('combobox', { name: 'Shape' });
+        const declared = (conditional: boolean, property: string): string | undefined =>
+            chevronRules()
+                .filter((rule) => rule.conditional.length > 0 === conditional)
+                .flatMap((rule) => rule.declarations)
+                .find((declaration) => declaration.property === property)?.value;
+
+        expect(select).toHaveClass('disabled:[--select-chevron-ink:var(--color-label-unavailable)]');
+        expect(declared(false, 'background-image')).toContain('var(--select-chevron-ink, var(--color-choice-idle))');
+
+        // The system arrow is drawn in the select's own colour.
+        expect(declared(true, 'appearance')).toBe('auto');
+        expect(declared(true, 'background-image')).toBe('none');
+        expect(select).toHaveClass('forced-colors:disabled:text-[GrayText]');
     });
 
     it('takes the system grey when disabled under forced colours', () => {
@@ -127,10 +149,11 @@ describe('DawCompactSelect', () => {
                 .replaceAll('( ', '(')
                 .replaceAll(' )', ')');
         // Clear, the token, clear again: a band the icons' stroke wide, with nothing filled beside it.
+        const ink = 'var(--select-chevron-ink, var(--color-choice-idle))';
         const band =
             'transparent calc(50% - 0.07px - var(--icon-stroke-width) / 2), ' +
-            'var(--color-choice-idle) calc(50% + 0.43px - var(--icon-stroke-width) / 2), ' +
-            'var(--color-choice-idle) calc(50% - 0.07px + var(--icon-stroke-width) / 2), ' +
+            `${ink} calc(50% + 0.43px - var(--icon-stroke-width) / 2), ` +
+            `${ink} calc(50% - 0.07px + var(--icon-stroke-width) / 2), ` +
             'transparent calc(50% + 0.43px + var(--icon-stroke-width) / 2)';
 
         // The first layer is the left arm, falling to the right; the second rises from the foot.
@@ -377,7 +400,12 @@ describe('DawCompactSelect with an inline label', () => {
         const { select, label } = renderLabelled({ disabled: true });
 
         expect(select).toBeDisabled();
-        expect(select).toHaveClass('disabled:text-text-secondary', 'forced-colors:disabled:text-[GrayText]');
+        expect(select).toHaveClass(
+            'disabled:text-label-unavailable',
+            'disabled:[--select-chevron-ink:var(--color-label-unavailable)]',
+            'forced-colors:disabled:text-[GrayText]'
+        );
+        expect(label).toHaveClass('group-has-[select:disabled]/recess:text-label-unavailable');
         expect(label).toHaveClass('forced-colors:group-has-[select:disabled]/recess:text-[GrayText]');
         expect(select.parentElement).toHaveClass('has-[select:disabled]:pointer-events-none');
         expect(select.parentElement?.outerHTML).not.toMatch(/opacity-/u);

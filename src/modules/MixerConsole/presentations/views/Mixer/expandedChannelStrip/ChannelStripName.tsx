@@ -34,20 +34,29 @@ export const ChannelStripName = ({
     isRenaming,
     setIsRenaming,
 }: ChannelStripNameProps): ReactElement => {
+    const nameRef = useRef<HTMLDivElement>(null);
     const renameRef = useRef<HTMLInputElement>(null);
+    const endedByKeyRef = useRef(false);
+    // A key that ends the rename hands the focus back to the strip: left on the page, the next
+    // Delete would take the selected clips. It moves once the field is gone, whose blur would
+    // otherwise save the name that Escape discards.
     useEffect(() => {
         if (isRenaming) {
             renameRef.current?.focus();
             renameRef.current?.select();
+            return;
+        }
+        if (endedByKeyRef.current) {
+            endedByKeyRef.current = false;
+            nameRef.current?.closest<HTMLElement>('[role="row"]')?.focus();
         }
     }, [isRenaming]);
     const commitRename = (next: string): void => {
         rename(next);
         setIsRenaming(false);
     };
-    // The bottom padding keeps descenders inside the line-clamp box; the negative margin keeps the layout unchanged.
     return (
-        <div className="mixer-strip-name grid h-[29px] w-full shrink-0 place-items-center pt-[3px]">
+        <div ref={nameRef} className="mixer-strip-name grid h-[29px] w-full shrink-0 place-items-center pt-[3px]">
             {isRenaming ? (
                 <DawCompactInput
                     ref={renameRef}
@@ -61,16 +70,19 @@ export const ChannelStripName = ({
                             return;
                         }
                         if (event.key === 'Enter') {
+                            endedByKeyRef.current = true;
                             commitRename(event.currentTarget.value);
                         }
                         if (event.key === 'Escape') {
+                            endedByKeyRef.current = true;
                             setIsRenaming(false);
                         }
                     }}
                 />
             ) : (
                 <span
-                    className="-mb-0.5 line-clamp-2 w-full cursor-text break-words pb-0.5 text-center text-[10px] leading-3"
+                    // Padding here would let the top of a third line show; the line height holds the descenders.
+                    className="line-clamp-2 w-full cursor-text break-words text-center text-[10px] leading-[13px]"
                     onDoubleClick={() => setIsRenaming(true)}
                     title={title}
                 >

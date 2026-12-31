@@ -34,7 +34,7 @@ const CLIP_GAIN_MIN_DB = SEND_MIN_DB;
 const CLIP_GAIN_MAX_DB = gainToDb(2);
 
 function parseGainDbText(text: string): number | null {
-    const trimmed = text.trim().toLowerCase();
+    const trimmed = text.trim().toLowerCase().replaceAll('−', '-');
     if (trimmed === '-inf' || trimmed === '-infinity' || trimmed === '-∞') {
         return Number.NEGATIVE_INFINITY;
     }

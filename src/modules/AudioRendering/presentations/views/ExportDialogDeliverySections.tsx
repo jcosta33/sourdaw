@@ -1,4 +1,4 @@
-import { type ReactElement, useId } from 'react';
+import { type ReactElement, useId, useState } from 'react';
 
 import { DawCompactCheckbox } from '#/components/daw/DawCompactCheckbox';
 import { Row } from '#/components/layout';
@@ -16,7 +16,7 @@ type DeliveryProps = {
     exporting: boolean;
 };
 
-export const EXPORT_HEADING_CLASS_NAME = 'text-[13px] leading-[18px] text-foreground';
+const EXPORT_HEADING_CLASS_NAME = 'text-[13px] leading-[18px] text-foreground';
 
 /** One delivery target: the box says whether it is exported, the name picks the one being edited. */
 const DeliveryTargetRow = ({
@@ -33,29 +33,40 @@ const DeliveryTargetRow = ({
     exporting: boolean;
     onToggle: () => void;
     onEdit: () => void;
-}): ReactElement => (
-    <li
-        className={cn(
-            'flex min-h-[26px] items-center gap-2 rounded-sm pr-1 pl-2',
-            edited
-                ? 'bg-choice-fill text-choice forced-colors:outline forced-colors:outline-1'
-                : 'text-choice-idle hover:bg-choice-fill-hover hover:text-choice'
-        )}
-    >
-        <DawCompactCheckbox aria-label={`Export ${name}`} checked={chosen} disabled={exporting} onChange={onToggle} />
-        <Button
-            type="button"
-            variant="bare"
-            size="bare"
-            className="min-h-[26px] min-w-0 flex-1 justify-start text-left text-xs whitespace-normal disabled:opacity-100"
-            aria-current={edited ? 'true' : undefined}
-            disabled={exporting}
-            onClick={onEdit}
+}): ReactElement => {
+    // The edited target is the chosen entry, a current value, so an export does not quiet its name.
+    const exportingNameClassName = edited
+        ? 'text-text-secondary forced-colors:text-[CanvasText]'
+        : 'text-label-unavailable';
+    return (
+        <li
+            className={cn(
+                'flex min-h-[26px] items-center gap-2 rounded-sm pr-1 pl-2',
+                edited
+                    ? 'bg-choice-fill text-choice forced-colors:outline forced-colors:outline-1'
+                    : 'text-choice-idle hover:bg-choice-fill-hover hover:text-choice'
+            )}
         >
-            <span className={cn('leading-4', exporting && 'text-label-unavailable')}>{name}</span>
-        </Button>
-    </li>
-);
+            <DawCompactCheckbox
+                aria-label={`Export ${name}`}
+                checked={chosen}
+                disabled={exporting}
+                onChange={onToggle}
+            />
+            <Button
+                type="button"
+                variant="bare"
+                size="bare"
+                className="min-h-[26px] min-w-0 flex-1 justify-start text-left text-xs whitespace-normal disabled:opacity-100"
+                aria-current={edited ? 'true' : undefined}
+                disabled={exporting}
+                onClick={onEdit}
+            >
+                <span className={cn('leading-4', exporting && exportingNameClassName)}>{name}</span>
+            </Button>
+        </li>
+    );
+};
 
 const LoudnessReportsChoice = ({ draft, exporting }: DeliveryProps): ReactElement => {
     const helpId = useId();
@@ -68,7 +79,10 @@ const LoudnessReportsChoice = ({ draft, exporting }: DeliveryProps): ReactElemen
         sourceSampleRate: readExportAudioContext()?.sampleRate,
     });
     // A tick the chosen formats no longer fit stays operable, so that it can be cleared.
-    const locked = exporting || (!allowed && !draft.includeWavLoudnessReports);
+    const refused = !allowed && !draft.includeWavLoudnessReports;
+    const locked = exporting || refused;
+    // Disabling a focused box drops the keyboard's place, so a box cleared in focus waits until focus leaves.
+    const [clearedInFocus, setClearedInFocus] = useState(false);
     const help = allowed
         ? 'Stems, WAV only: a .loudness.json beside each stem measures the exact file written.'
         : WAV_LOUDNESS_REPORT_REFUSAL;
@@ -79,8 +93,17 @@ const LoudnessReportsChoice = ({ draft, exporting }: DeliveryProps): ReactElemen
                     aria-label="WAV loudness reports"
                     aria-describedby={helpId}
                     checked={draft.includeWavLoudnessReports}
-                    disabled={locked}
-                    onChange={(event) => draft.setIncludeWavLoudnessReports(event.target.checked)}
+                    disabled={exporting || (refused && !clearedInFocus)}
+                    aria-disabled={locked}
+                    onBlur={() => setClearedInFocus(false)}
+                    onChange={(event) => {
+                        const ticked = event.target.checked;
+                        if (ticked && !allowed) {
+                            return;
+                        }
+                        setClearedInFocus(!allowed && document.activeElement === event.target);
+                        draft.setIncludeWavLoudnessReports(ticked);
+                    }}
                 />
                 <span className={cn(locked && 'text-label-unavailable')}>WAV loudness reports</span>
             </Row>

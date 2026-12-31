@@ -87,12 +87,11 @@ type TrackMenuItemsProps = {
 
 const TrackMenuItems = ({ soloedCount, itemPointerProps }: TrackMenuItemsProps): ReactElement => (
     <>
-        <DropdownMenuItem className="pl-8" disabled={soloedCount === 0} onSelect={clearAllSolos} {...itemPointerProps}>
+        <DropdownMenuItem disabled={soloedCount === 0} onSelect={clearAllSolos} {...itemPointerProps}>
             Clear All Solos
             <DropdownMenuShortcut>⌥S</DropdownMenuShortcut>
         </DropdownMenuItem>
         <DropdownMenuItem
-            className="pl-8"
             data-testid="mixer-add-vca"
             onSelect={() => {
                 void executeUserAppAction({ type: 'addTrack', payload: { kind: 'vca' } });
@@ -153,7 +152,6 @@ export const MixerDockActions = (): ReactElement => {
                     <TrackMenuItems soloedCount={soloedCount} itemPointerProps={snapshots.itemPointerProps} />
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
-                        className="pl-8"
                         data-testid="mixer-save-snapshot"
                         onSelect={snapshots.save}
                         {...snapshots.itemPointerProps}
@@ -163,7 +161,6 @@ export const MixerDockActions = (): ReactElement => {
                     <RecallSnapshotMenu controls={snapshots} onCloseMenu={() => setMenuOpen(false)} />
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
-                        className="pl-8"
                         data-testid="mixer-ai-health"
                         onSelect={() => {
                             opensMixHealthRef.current = true;

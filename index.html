@@ -13,12 +13,28 @@
         <style>
             :root {
                 visibility: hidden;
-                --entry-startup-background: #000000;
+                --entry-startup-background: #131211;
                 --entry-startup-color: #eee;
             }
             :root.light {
-                --entry-startup-background: #d8d1c7;
+                --entry-startup-background: #efebe4;
                 --entry-startup-color: #292521;
+            }
+            body {
+                margin: 0;
+            }
+            #entry-startup h1 {
+                font-size: 23px;
+                font-weight: 300;
+                line-height: 30px;
+            }
+            #entry-startup p {
+                font-size: 13px;
+                font-weight: 500;
+                line-height: 19px;
+            }
+            #entry-startup button {
+                font: 500 13px/1.3 'Barlow', system-ui, sans-serif;
             }
         </style>
         <noscript>
@@ -40,7 +56,7 @@
                     place-items: center;
                     background: var(--entry-startup-background);
                     color: var(--entry-startup-color);
-                    font-family: system-ui;
+                    font-family: 'Barlow', system-ui, sans-serif;
                     text-align: center;
                 "
             >

@@ -12,6 +12,7 @@ export { setVoiceListeningStatus } from './setVoiceListeningStatus';
 export { setVoiceTranscribingStatus } from './setVoiceTranscribingStatus';
 export { toggleAiHistoryPanel } from './toggleAiHistoryPanel';
 export { recordAiActionGroup } from './recordAiActionGroup';
+export { initDiscardedUndoTracking } from './initDiscardedUndoTracking';
 
 export { DEFAULT_WEBLLM_MODEL, WEBLLM_MODELS } from './aiRuntimeQueries/modelInfo';
 export { chooseLocalModel } from './aiRuntimeQueries/chooseLocalModel';

@@ -83,6 +83,13 @@ describe('VoiceButton', () => {
         expect(button).toHaveAttribute('aria-pressed', 'true');
     });
 
+    it('keeps the listening key and its lit icon in the danger colour', () => {
+        renderVoiceButton({ isAvailable: true, isListening: true });
+
+        const button = screen.getByRole('button', { name: 'Stop voice command' });
+        expect(button).toHaveClass('text-[var(--color-state-danger)]', '[--lamp:var(--color-state-danger)]');
+    });
+
     it('passes the native browser event to the admission callback when clicked', () => {
         const onToggle = vi.fn();
 

@@ -146,6 +146,36 @@ describe('SpatialMapRenderer', () => {
         expect(onSampleClick).not.toHaveBeenCalledWith('far');
     });
 
+    it('scales down with its column and lands a click on the sample drawn there', () => {
+        const ctx = document.createElement('canvas').getContext('2d')!;
+        spyOnGetContext(ctx);
+        setLibraryState([
+            createSample({ id: 'left', x: -0.5, y: -0.5, favorite: false }),
+            createSample({ id: 'right', x: 0.5, y: 0.5, favorite: false }),
+        ]);
+        const onSampleClick = vi.fn();
+
+        const { container } = render(<SpatialMapRenderer width={240} height={180} onSampleClick={onSampleClick} />);
+        const canvas = container.querySelector('canvas');
+        vi.spyOn(canvas!, 'getBoundingClientRect').mockReturnValue({
+            left: 10,
+            top: 20,
+            width: 120,
+            height: 90,
+            right: 130,
+            bottom: 110,
+            x: 10,
+            y: 20,
+            toJSON: () => ({}),
+        });
+
+        // Drawn at half size, the canvas pixel (180, 135) of "right" sits at (90, 67.5) inside the box.
+        canvas?.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 100, clientY: 87.5 }));
+
+        expect(canvas).toHaveClass('h-auto', 'max-w-full');
+        expect(onSampleClick).toHaveBeenCalledExactlyOnceWith('right');
+    });
+
     it('does not invoke onSampleClick when the click misses every sample', () => {
         const ctx = document.createElement('canvas').getContext('2d')!;
         spyOnGetContext(ctx);
