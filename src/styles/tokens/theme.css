@@ -185,6 +185,23 @@
     --color-device-yeast: #e09aa6;
     --color-device-scoring: #a9b8ec;
 
+    /* The colours the parts of a device panel are told apart by: a stage, a band, a source. */
+    --color-part-yellow-green: #a9b073;
+    --color-part-mint: #7cc497;
+    --color-part-cyan: #6bb3b4;
+    --color-part-steel: #86a3bf;
+    --color-part-lavender: #b3a3cb;
+    --color-part-peach: #d1a87f;
+    --color-part-pink: #cb93a8;
+    --color-part-coral: #e58a7f;
+    --color-part-indigo: #9094cc;
+    --color-part-sage: #9dbb9d;
+    --color-part-amber: #cda75a;
+    --color-part-rose: #cf7f88;
+    --color-part-orange: #dc9558;
+    --color-part-red: #eb7e63;
+    --color-part-ivory: #f3dfca;
+
     /* Browser device cards: floor and how far the device colour tints it. */
     --color-card-floor: #070606;
     --color-card-floor-hover: #090808;
@@ -381,6 +398,12 @@
     --color-fader-slot: #040303;
     --color-fader-mark: #8f8373;
     --color-fader-tick: rgba(255, 238, 214, 0.2);
+    /* The line at the level automation holds: the tertiary text tone, darker in light to read on the slot. */
+    --color-fader-driven: var(--color-text-tertiary);
+    /* The automation sign beside a mixer strip's number: the faintest that keeps 3:1 on the strip at rest, and
+       the faintest that keeps it on the wash of a selected strip in any track colour. */
+    --color-automation-sign: var(--color-swatch-ring);
+    --color-automation-sign-selected: #807a74;
     --color-fader-cap-line: #6bb3b4;
     --color-fader-cap-side: rgba(0, 0, 0, 0.65);
     --color-fader-cap-crown: #5c3721;
