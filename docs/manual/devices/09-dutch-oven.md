@@ -95,7 +95,8 @@ Under the tail view the controls sit in four groups: **First reflections**, **Ta
 two columns or one when it is narrower. Every control is always on screen.
 
 Each group's knob rings have their own colour. A knob with no effect shows a plain grey ring, and a
-key with no effect dims. An on/off key with no effect also reads as off; its saved setting is kept.
+key with no effect goes grey; in a row of choices, the one that is set stays readable. An on/off key
+with no effect also reads as off; its saved setting is kept.
 
 ## First reflections
 

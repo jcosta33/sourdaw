@@ -624,18 +624,18 @@ describe('ProofChamberPanel', () => {
     });
 
     it.each([
-        ['Pre-delay', 'reflections'],
-        ['Decay', 'tail'],
-        ['Mod rate', 'character'],
-        ['Mix', 'output'],
-    ])('rings the %s knob in the colour of its %s group', (name, part) => {
+        ['Pre-delay', 'steel'],
+        ['Decay', 'orange'],
+        ['Mod rate', 'red'],
+        ['Mix', 'lavender'],
+    ])('rings the %s knob in its group’s %s part colour', (name, part) => {
         render(<ProofChamberPanel deviceId="test-device" />);
 
         const knob = screen.getByRole('slider', { name });
         const ring = knob.querySelector<HTMLElement>('[style*="conic-gradient"]');
 
-        expect(ring?.style.background).toContain('var(--c, var(--color-device-dutch-oven))');
-        expect(knob.closest('section')).toHaveClass(`[--c:var(--color-dutch-oven-${part})]`);
+        expect(ring?.style.background).toContain('var(--part-color,');
+        expect(knob.closest('section')).toHaveClass(`[--part-color:var(--color-part-${part})]`);
     });
 
     it('draws the ring of a dimmed knob with no coloured arc', () => {
@@ -645,7 +645,22 @@ describe('ProofChamberPanel', () => {
         const ring = knob.querySelector<HTMLElement>('[style*="conic-gradient"]');
 
         expect(ring?.style.background).toContain('var(--color-knob-track)');
-        expect(ring?.style.background).not.toContain('--color-device-dutch-oven');
+        expect(ring?.style.background).not.toContain('--part-color');
+    });
+
+    it('draws unavailable keys quiet through the shared button and marks the set choice', () => {
+        showEngineState({ algorithm: 'reverse' });
+        render(<ProofChamberPanel deviceId="test-device" />);
+
+        const freeze = screen.getByRole('button', { name: 'Freeze' });
+        expect(freeze).toHaveAttribute('aria-disabled', 'true');
+        expect(freeze).toHaveClass('daw-quiet-focusable');
+
+        const curves = within(screen.getByRole('group', { name: 'Saturation curve' }));
+        expect(curves.getByRole('button', { name: 'Tanh' })).toHaveAttribute('data-unavailable', 'true');
+        expect(curves.getByRole('button', { name: 'Tanh' })).toHaveClass('daw-quiet-chosen');
+        expect(curves.getByRole('button', { name: 'Clip' })).toHaveAttribute('data-unavailable', 'true');
+        expect(curves.getByRole('button', { name: 'Clip' })).not.toHaveClass('daw-quiet-chosen');
     });
 
     it.each([

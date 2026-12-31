@@ -8,17 +8,15 @@ import { cn } from '#/utils/Styles/cn';
 
 import { type ChamberControlRange } from './proofChamberPanelModel';
 
-/** The group's colour, or the device's own outside a group. */
-const LIVE_RING_COLOUR = 'var(--c, var(--color-device-dutch-oven))';
 /** An arc in the track's colour leaves a dimmed knob a plain grey ring. */
 const DIMMED_RING_COLOUR = 'var(--color-knob-track)';
 
-/** Each group's colour, which its knobs read as `--c`. */
+/** Each group's colour, which the rings of its knobs take. */
 const GROUP_COLOUR_CLASS_NAME = {
-    'First reflections': '[--c:var(--color-dutch-oven-reflections)]',
-    Tail: '[--c:var(--color-dutch-oven-tail)]',
-    Character: '[--c:var(--color-dutch-oven-character)]',
-    Output: '[--c:var(--color-dutch-oven-output)]',
+    'First reflections': '[--part-color:var(--color-part-steel)]',
+    Tail: '[--part-color:var(--color-part-orange)]',
+    Character: '[--part-color:var(--color-part-red)]',
+    Output: '[--part-color:var(--color-part-lavender)]',
 } as const;
 
 export const ChamberGroup = ({
@@ -32,7 +30,7 @@ export const ChamberGroup = ({
 
     return (
         <section aria-labelledby={headingId} className={cn('flex min-w-0 flex-col', GROUP_COLOUR_CLASS_NAME[name])}>
-            <h3 id={headingId} className="text-xs font-medium leading-4 text-text-primary">
+            <h3 id={headingId} className="text-xs font-medium leading-4 text-text-name">
                 {name}
             </h3>
             {children}
@@ -56,7 +54,7 @@ export const ChamberKnob = ({ reason, activeRange, min, max, ...knobProps }: Cha
         {(reasonId) => (
             <DeviceKnob
                 {...knobProps}
-                arcColor={reason === null ? LIVE_RING_COLOUR : DIMMED_RING_COLOUR}
+                arcColor={reason === null ? undefined : DIMMED_RING_COLOUR}
                 min={activeRange?.min ?? min}
                 max={activeRange?.max ?? max}
                 disabled={reason !== null}
@@ -86,7 +84,7 @@ export const ChamberLampKey = ({
                 <Button
                     type="button"
                     size="panel"
-                    className="flex aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
+                    className="flex daw-quiet-focusable"
                     aria-pressed={reason === null && isOn}
                     aria-disabled={reason !== null || undefined}
                     aria-describedby={reasonId}
@@ -102,6 +100,14 @@ export const ChamberLampKey = ({
         </DeviceControlReason>
     </div>
 );
+
+/** What is set stays readable while it can't be changed, and the other keys take no hover fill. */
+function unavailableChoiceClassName(isChosen: boolean): string {
+    if (isChosen) {
+        return 'daw-quiet-chosen forced-colors:text-[CanvasText]!';
+    }
+    return 'hover:bg-transparent';
+}
 
 /** One choice among a line of keys. While it has no effect the keys stay focusable, say why and write nothing. */
 export const ChamberPickOne = ({
@@ -127,15 +133,11 @@ export const ChamberPickOne = ({
                             type="button"
                             variant="segment"
                             size="panel-segment"
-                            className="aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
+                            unavailable={reason !== null}
+                            className={cn(reason !== null && unavailableChoiceClassName(chosen === option.id))}
                             aria-pressed={chosen === option.id}
-                            aria-disabled={reason !== null || undefined}
                             aria-describedby={reasonId}
-                            onClick={() => {
-                                if (reason === null) {
-                                    onChoose(option.id);
-                                }
-                            }}
+                            onClick={() => onChoose(option.id)}
                         >
                             {option.label}
                         </Button>
