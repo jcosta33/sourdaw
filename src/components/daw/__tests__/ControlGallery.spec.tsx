@@ -44,7 +44,7 @@ describe('ControlGallery', () => {
         expect(names).toEqual(
             expect.arrayContaining(['--text-metadata', '--text-label', '--text-value', '--text-body'])
         );
-        expect(rows).toHaveLength(512);
+        expect(rows).toHaveLength(518);
     });
 
     it('shows every state of the checkbox and the radio', () => {

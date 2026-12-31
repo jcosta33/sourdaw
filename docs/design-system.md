@@ -82,6 +82,7 @@ Use the existing control components and their real states:
 - `DawDisplaySurface` for readouts and focused status.
 - `DawTabStrip` for tabs; `size="title"` stands them in a window's title row, and a tab's `lamp` marks it with a lamp whose label is read while it is on.
 - `DawPickButton` for a recessed field that shows a value and opens a menu or popover to pick another.
+- `DawInfoTip` for a fact that doesn't earn a line of its own: a quiet info icon beside the name, whose tooltip opens by hover, keyboard focus or a press.
 - `DawValueReadout` for a value set by dragging or typing that reads large under its caption, with no knob, fader or card; `ValueField` is the compact field. Both take their drag and step keys from the same gesture.
 - `DawCompactInput` and `DawCompactSelect` with `size="sidebar"` for a 26px field or dropdown in a side panel.
 - `DawCompactSelect` with `size="slot"` for a 26px dropdown in a row of controls. `inlineLabel` puts a short quiet word inside its recess before the value: a press on it opens the list, focus rings the whole recess, and it names the control unless the caller does.

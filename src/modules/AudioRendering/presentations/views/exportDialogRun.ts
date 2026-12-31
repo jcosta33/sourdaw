@@ -23,6 +23,7 @@ import { renderToClip } from '../../useCases/renderToClip';
 
 import { deriveStemFileBaseNames } from './deriveStemFileBaseNames';
 import { type TailDetectionSnapshot, resolveEffectiveTailSeconds, resolveExportRange } from './exportDialogDraft';
+import { requiresExportArchive } from './exportDialogTargets';
 import { describeLoudnessReports, padDecimal, resolveExportMime, withMinusSign } from './exportDialogText';
 
 import type {
@@ -34,7 +35,19 @@ import type {
     TargetPlan,
 } from './exportDialogSessionTypes';
 
+/** How much of the bar rendering fills. Encoding takes the rest. */
+const MIXDOWN_RENDER_SHARE = 60;
+const STEMS_RENDER_SHARE = 50;
+
 const currentSession = (run: ExportRunContext): boolean => run.control.ownsDialog(run.session);
+
+/** Stems take turns at rendering and encoding, so each climbs on its own. 100 is kept for what is saved. */
+const reportProgress = (run: ExportRunContext, done: { rendered?: number; encoded?: number }): void => {
+    run.renderedFraction = Math.max(run.renderedFraction, done.rendered ?? 0);
+    run.encodedFraction = Math.max(run.encodedFraction, done.encoded ?? 0);
+    const percent = run.renderedFraction * run.renderShare + run.encodedFraction * (100 - run.renderShare);
+    run.input.setters.setProgress(Math.min(99, percent));
+};
 
 const clearActiveExport = (run: ExportRunContext): void => {
     const { activeExportRef, commitStartedRef } = run.input.refs;
@@ -61,6 +74,7 @@ const finishCancelledPreparation = (run: ExportRunContext): void => {
     }
     const { setters } = run.input;
     setters.setProgress(0);
+    setters.setFileName('');
     setters.setStatusText('Export cancelled.');
     run.control.scheduleForSession(run.session, 1500, () => {
         setters.setExporting(false);
@@ -76,7 +90,10 @@ const primaryDeliveryTarget = (targetPlan: TargetPlan) => {
 };
 
 const requiresArchive = (run: ExportRunContext): boolean =>
-    run.input.draft.mode === 'stems' || run.targetPlan.reduce((count, target) => count + target.formats.length, 0) > 1;
+    requiresExportArchive({
+        mode: run.input.draft.mode,
+        fileCount: run.targetPlan.reduce((count, target) => count + target.formats.length, 0),
+    });
 
 const selectNativeDestination = async (run: ExportRunContext): Promise<boolean> => {
     if (requiresArchive(run)) {
@@ -147,6 +164,7 @@ const openExportStorage = async (run: ExportRunContext, native: boolean): Promis
         includeWavLoudnessReports: run.input.draft.includeWavLoudnessReports,
         exportMode: run.exportMode,
     });
+    setters.setFileName(run.output.singleFileName);
 };
 
 export const prepareExportDestination = async (run: ExportRunContext): Promise<boolean> => {
@@ -284,15 +302,16 @@ const serializeExportAudio = async (
         source: input.buffer,
         name: input.name,
         stemId: input.stemId,
-        onProgress: whileNotCancelled(run, (format, fraction, targetId) => {
+        onProgress: whileNotCancelled(run, (format, fraction, targetId, fileName) => {
             const pass = passes.findIndex((candidate) => candidate.id === targetId && candidate.format === format);
             const target = run.targetPlan.find((candidate) => candidate.id === targetId);
             if (!target) {
                 throw new Error('Delivery target settings are unavailable.');
             }
-            run.input.setters.setStatusText(`Encoding ${input.name} — ${target.name} (${format.toUpperCase()})…`);
+            run.input.setters.setStatusText(`Encoding ${target.name} (${format.toUpperCase()})…`);
+            run.input.setters.setFileName(fileName);
             const encoded = (input.index + (pass + fraction) / passes.length) / input.total;
-            run.input.setters.setProgress(run.encodingStartsAt + encoded * (100 - run.encodingStartsAt));
+            reportProgress(run, { encoded });
         }),
         onLimited: (target) => {
             const ceiling = `${withMinusSign(padDecimal(target.ceilingDbTp))} dBTP`;
@@ -326,7 +345,7 @@ const runRenderToClipExport = async (run: ExportRunContext, projectRoot: string)
         sampleRate: renderSampleRate,
         onProgress: whileNotCancelled(run, (frac: number) => {
             const barPct = frac * 100;
-            setters.setProgress(barPct);
+            reportProgress(run, { rendered: frac });
             if (Math.round(barPct) % 5 === 0) {
                 setters.setStatusText('Rendering clip…');
             }
@@ -382,8 +401,7 @@ const runStemsExport = async (run: ExportRunContext): Promise<void> => {
     if (!stemSet) {
         throw new Error('Export storage is unavailable.');
     }
-    const renderShare = stemSet.holds ? 50 : 100;
-    run.encodingStartsAt = 100 - renderShare;
+    run.renderShare = STEMS_RENDER_SHARE;
     await exportStems({
         durationBeats: run.durationBeats,
         startBeat: run.startBeat,
@@ -398,7 +416,14 @@ const runStemsExport = async (run: ExportRunContext): Promise<void> => {
             const name = stemBaseNames.get(trackId) ?? trackId;
             await stemSet.add(buffer, { name, index, total, stemId: trackId });
         },
-        onProgress: whileNotCancelled(run, (fraction: number) => setters.setProgress(fraction * renderShare)),
+        onProgress: whileNotCancelled(run, (fraction: number) => {
+            reportProgress(run, { rendered: fraction });
+            // Short of the last stem, rendering goes on, so an encoded file's line no longer holds.
+            if (fraction < 1) {
+                setters.setStatusText('Rendering stems…');
+                setters.setFileName('');
+            }
+        }),
         onWarning: whileNotCancelled(run, (message: string) => {
             logger.warn(message);
             stemWarnings.add(message);
@@ -416,6 +441,7 @@ const runStemsExport = async (run: ExportRunContext): Promise<void> => {
 const runMixdownExport = async (run: ExportRunContext): Promise<void> => {
     const { setters } = run.input;
     setters.setStatusText('Rendering mixdown…');
+    run.renderShare = MIXDOWN_RENDER_SHARE;
     const mixWarnings = new Set<string>();
     await renderOffline({
         onRendered: async (source) =>
@@ -430,8 +456,8 @@ const runMixdownExport = async (run: ExportRunContext): Promise<void> => {
             run.targetPlan.some((target) => target.formats.includes('wav')) &&
             run.targetPlan.every((target) => target.sampleRate === run.canonicalSampleRate),
         onProgress: whileNotCancelled(run, (frac: number) => {
-            const barPct = frac * 60;
-            setters.setProgress(barPct);
+            const barPct = frac * MIXDOWN_RENDER_SHARE;
+            reportProgress(run, { rendered: frac });
             if (Math.round(barPct) % 5 === 0) {
                 setters.setStatusText('Rendering mixdown…');
             }
@@ -462,6 +488,7 @@ const commitExportOutput = async (run: ExportRunContext): Promise<void> => {
 const finishExportSuccess = (run: ExportRunContext): void => {
     const { setters } = run.input;
     setters.setProgress(100);
+    setters.setFileName(run.output?.singleFileName ?? '');
     const reports = describeLoudnessReports(run.output?.reportedFiles() ?? 0);
     if (reports) {
         setters.setStatusText(`Export complete. ${reports} written.`);
@@ -529,6 +556,7 @@ export const cleanupExportRun = async (run: ExportRunContext): Promise<void> => 
     }
     if (currentSession(run) && endedCancelled(run)) {
         setters.setProgress(0);
+        setters.setFileName('');
         setters.setStatusText('Export cancelled.');
         run.control.scheduleForSession(run.session, 1500, () => {
             setters.setExporting(false);
@@ -577,6 +605,8 @@ export const createExportRun = (input: {
         startBeat: 0,
         durationBeats: 0,
         tail: 0,
-        encodingStartsAt: 0,
+        renderShare: 100,
+        renderedFraction: 0,
+        encodedFraction: 0,
     };
 };
