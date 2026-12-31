@@ -142,6 +142,6 @@ export const FidelitySettings = ({ draft, exporting }: SettingProps): ReactEleme
         <DitherSetting draft={draft} exporting={exporting} />
         {draft.normalization === 'r128' ? <ExportTargetLoudnessField draft={draft} exporting={exporting} /> : null}
         {draft.formats.has('mp3') ? <Mp3QualitySetting draft={draft} exporting={exporting} /> : null}
-        <ExportCeilingField draft={draft} exporting={exporting} />
+        {draft.normalization === 'r128' ? <ExportCeilingField draft={draft} exporting={exporting} /> : null}
     </div>
 );

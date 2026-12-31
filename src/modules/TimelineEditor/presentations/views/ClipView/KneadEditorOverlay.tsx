@@ -32,7 +32,7 @@ function renderAnalyzingMessage(analysisProgress: number): ReactElement {
 
     return (
         <KneadDisplayMessage>
-            <p>Analyzing pitch tracking data...</p>
+            <p className="text-text-name">Analyzing pitch tracking data...</p>
             <p className="tabular-nums">{percent}%</p>
             <div
                 role="progressbar"
@@ -73,7 +73,7 @@ export const KneadEditorOverlay = ({
     if (!hasKnead) {
         return (
             <KneadDisplayMessage>
-                <p>Pitch Correction Disabled</p>
+                <p className="text-text-name">Pitch Correction Disabled</p>
                 <p className="max-w-xs">
                     Enable Knead on this track to analyze and edit the pitch of this audio clip in real-time.
                 </p>
@@ -99,7 +99,7 @@ export const KneadEditorOverlay = ({
         if (contour) {
             return (
                 <KneadDisplayMessage>
-                    <p>No pitch detected in this clip.</p>
+                    <p className="text-text-name">No pitch detected in this clip.</p>
                 </KneadDisplayMessage>
             );
         }
@@ -107,7 +107,7 @@ export const KneadEditorOverlay = ({
             const copy = ACTION_STATE_COPY[analysisStatus];
             return (
                 <KneadDisplayMessage>
-                    <p>{copy.message}</p>
+                    <p className="text-text-name">{copy.message}</p>
                     <Button ref={buttonRef} onClick={onRetryAnalysis} variant="default" size="sm">
                         {copy.actionLabel}
                     </Button>

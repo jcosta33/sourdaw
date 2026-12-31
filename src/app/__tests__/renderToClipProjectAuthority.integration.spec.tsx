@@ -207,7 +207,7 @@ async function beginInlineRender(boundary?: RenderBoundary) {
 
     const { ExportDialog } = runtime;
     render(<ExportDialog open onClose={() => undefined} />);
-    fireEvent.click(screen.getByRole('radio', { name: 'Render to clip (Inline)' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Render to clip' }));
     const target = screen.getByRole('combobox', { name: 'Target track' });
     expect(target).toHaveValue('new');
     expect(within(target).getByRole('option', { name: 'New audio track' })).toHaveProperty('selected', true);

@@ -104,7 +104,7 @@ export const DawBrowserRow = ({
             aria-label={accessibleName}
             aria-labelledby={accessibleName === undefined ? visibleNameIds : undefined}
             className={cn(
-                'flex h-8 w-full min-w-0 items-center gap-3 rounded-[4px] py-0 pr-2.5 pl-3 text-left hover:bg-[var(--color-browser-row-hover)] transition-colors',
+                'group/browser-row flex h-8 w-full min-w-0 items-center gap-3 rounded-[4px] py-0 pr-2.5 pl-3 text-left hover:bg-[var(--color-browser-row-hover)] transition-colors',
                 isQuiet ? 'text-text-secondary hover:text-foreground' : undefined,
                 FOCUS_ROW_CLASS_NAME,
                 FORCED_EDGE_CLASS_NAME
@@ -120,7 +120,7 @@ export const DawBrowserRow = ({
                 id={labelId}
                 className={cn(
                     'min-w-0 flex-1 truncate text-[13px] leading-[1.3]',
-                    isQuiet ? undefined : 'text-foreground'
+                    isQuiet ? undefined : 'text-text-name group-hover/browser-row:text-text-primary'
                 )}
             >
                 {label}

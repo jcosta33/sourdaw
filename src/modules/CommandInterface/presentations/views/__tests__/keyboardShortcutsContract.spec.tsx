@@ -1,3 +1,5 @@
+import { type ReactElement, useRef, useState } from 'react';
+
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -33,6 +35,41 @@ const Host = (): null => {
     useGlobalKeyboardShortcuts();
     return null;
 };
+
+// A radio cannot say it is expanded, so its open list is told by the mark alone.
+function MarkedRadioWithList(): ReactElement {
+    const [open, setOpen] = useState(false);
+    const radioRef = useRef<HTMLButtonElement>(null);
+    return (
+        <>
+            <button
+                ref={radioRef}
+                type="button"
+                role="radio"
+                aria-checked="true"
+                aria-controls={open ? 'marked-radio-list' : undefined}
+                data-popup-open={open ? '' : undefined}
+                onClick={() => setOpen(true)}
+            >
+                Marked radio
+            </button>
+            <DropdownMenu open={open} onOpenChange={setOpen}>
+                <DropdownMenuTrigger asChild>
+                    <span aria-hidden="true" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                    id="marked-radio-list"
+                    onCloseAutoFocus={(event) => {
+                        event.preventDefault();
+                        radioRef.current?.focus();
+                    }}
+                >
+                    <DropdownMenuItem>Choose item</DropdownMenuItem>
+                </DropdownMenuContent>
+            </DropdownMenu>
+        </>
+    );
+}
 
 // Reports whether the contract classified the most recent keydown as text entry.
 // jsdom returns `undefined` (not `false`) for `HTMLElement.isContentEditable`
@@ -547,6 +584,67 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
             fireEvent.keyDown(trigger, { key: ' ' });
             expect(await screen.findByRole('menuitem', { name: 'Choose item' })).toBeInTheDocument();
             expect(mocks.handleKeydown).not.toHaveBeenCalled();
+        });
+
+        it('routes Space to transport after a pointer choice from a list its marked trigger opened', async () => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(
+                <>
+                    <Host />
+                    <MarkedRadioWithList />
+                </>
+            );
+            const trigger = screen.getByRole('radio', { name: 'Marked radio' });
+            fireEvent.pointerDown(trigger, { pointerId: 1 });
+            trigger.focus();
+            fireEvent.click(trigger);
+            const item = await screen.findByRole('menuitem', { name: 'Choose item' });
+            await waitFor(() => {
+                expect(screen.getByRole('menu').contains(document.activeElement)).toBe(true);
+            });
+            fireEvent.pointerDown(item, { pointerId: 1 });
+            fireEvent.click(item);
+            await waitFor(() => {
+                expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+                expect(trigger).toHaveFocus();
+            });
+            mocks.handleKeydown.mockClear();
+
+            const accepted = fireEvent.keyDown(trigger, { key: ' ' });
+
+            expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(
+                expect.objectContaining({ key: ' ', keyTarget: 'workspace' })
+            );
+            expect(accepted).toBe(false);
+        });
+
+        it('leaves Space to a marked trigger whose list was opened by keyboard', async () => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(
+                <>
+                    <Host />
+                    <MarkedRadioWithList />
+                </>
+            );
+            const trigger = screen.getByRole('radio', { name: 'Marked radio' });
+            trigger.focus();
+            // jsdom does not turn a key press into the click a browser gives a button.
+            fireEvent.keyDown(trigger, { key: 'Enter' });
+            fireEvent.click(trigger);
+            const item = await screen.findByRole('menuitem', { name: 'Choose item' });
+            fireEvent.keyDown(item, { key: 'Escape' });
+            await waitFor(() => {
+                expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+                expect(trigger).toHaveFocus();
+            });
+            mocks.handleKeydown.mockClear();
+
+            const accepted = fireEvent.keyDown(trigger, { key: ' ' });
+
+            expect(mocks.handleKeydown).not.toHaveBeenCalled();
+            expect(accepted).toBe(true);
         });
     });
 
