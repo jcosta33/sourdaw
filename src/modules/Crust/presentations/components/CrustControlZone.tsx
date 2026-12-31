@@ -12,7 +12,7 @@ import { cn } from '#/utils/Styles/cn';
 
 import { CRUST_PARAM_IDS } from '../../models/CrustParamIds';
 import { CRUST_OVERSAMPLE_FACTORS, type CrustPatch } from '../../models/CrustPatch';
-import { getCrustPatchEffectiveAttackMs } from '../../models/getCrustPatchEffectiveAttackMs';
+import { getCrustPatchEffectiveAttackMs } from '../../models/getCrustEffectiveAttackMs';
 
 import { CrustSatCurve } from './CrustSatCurve';
 
