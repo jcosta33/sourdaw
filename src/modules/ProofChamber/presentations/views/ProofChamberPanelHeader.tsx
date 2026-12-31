@@ -4,6 +4,7 @@ import { DawTabStrip } from '#/components/daw/DawTabStrip';
 import { DevicePanelHeaderSlots } from '#/components/daw/DevicePanelHeader';
 import { DevicePresetMenu } from '#/components/daw/DevicePresetMenu';
 import { DevicePresetSlot } from '#/components/daw/DevicePresetSlot';
+import { neighbourByName } from '#/utils/neighbourByName';
 
 import { matchProofChamberSpace } from '../../models/matchProofChamberSpace';
 
@@ -12,16 +13,15 @@ import { type ProofChamberPanelModel } from './useProofChamberPanel';
 
 type HeaderProps = { panel: ProofChamberPanelModel };
 
-const PRESET_GROUPS = [{ category: 'spaces', presets: SPACES.map(({ id, label }) => ({ id, name: label })) }];
+const LISTED_SPACES = SPACES.map(({ id, label }) => ({ id, name: label }));
+const PRESET_GROUPS = [{ category: 'spaces', presets: LISTED_SPACES }];
 
 const ProofChamberPresetChooser = ({ panel }: HeaderProps): ReactElement => {
     const matchedSpace = matchProofChamberSpace(panel.params);
     const presetName = SPACES.find((space) => space.id === matchedSpace)?.label ?? 'Custom';
 
-    const stepSpace = (direction: 1 | -1): void => {
-        const fromSpace = matchedSpace ?? panel.params.space;
-        const fromIndex = SPACES.findIndex((space) => space.id === fromSpace);
-        const next = SPACES[(fromIndex + direction + SPACES.length) % SPACES.length];
+    const stepSpace = (step: 1 | -1): void => {
+        const next = neighbourByName(LISTED_SPACES, presetName, step);
         if (next) {
             void panel.selectSpace(next.id);
         }

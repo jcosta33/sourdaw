@@ -24,6 +24,10 @@ import { chamberStore } from '../../../stores/chamberStore';
 import { ProofChamberPanel } from '../ProofChamberPanel';
 
 const SPACE_NAMES = ['Hall', 'Room', 'Plate', 'Chamber', 'Cathedral', 'Shimmer', 'Infinite', 'Spring'];
+const ENTRIES_FROM_CUSTOM = [
+    ['Next preset', 'Hall'],
+    ['Previous preset', 'Spring'],
+] as const;
 
 /** The name in the preset slot, the one titled element of its group. */
 function shownName(): HTMLElement {
@@ -151,14 +155,23 @@ describe('the name in the Dutch Oven preset slot', () => {
         expect(shownName()).toHaveTextContent(/^Infinite$/);
     });
 
-    it('steps from the space last loaded once its settings have been edited', async () => {
+    it.each(ENTRIES_FROM_CUSTOM)('from Custom on a device never loaded, %s gives %s', async (key, name) => {
+        render(<ProofChamberPanel deviceId="a" />);
+        expect(shownName()).toHaveTextContent(/^Custom$/);
+
+        await stepPreset(key);
+
+        expect(shownName()).toHaveTextContent(new RegExp(`^${name}$`));
+    });
+
+    it.each(ENTRIES_FROM_CUSTOM)('from Custom after an edit to a loaded space, %s gives %s', async (key, name) => {
         render(<ProofChamberPanel deviceId="a" />);
         await chooseSpace('Cathedral');
         await shrinkSize();
         expect(shownName()).toHaveTextContent(/^Custom$/);
 
-        await stepPreset('Next preset');
+        await stepPreset(key);
 
-        expect(shownName()).toHaveTextContent(/^Shimmer$/);
+        expect(shownName()).toHaveTextContent(new RegExp(`^${name}$`));
     });
 });
