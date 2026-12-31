@@ -9,9 +9,9 @@ async function add_track(page: import('@playwright/test').Page, kind: string): P
     await page.getByRole('option', { name: `Add ${kind} Track` }).click();
 }
 
-// ProofChamber Pre (pre-delay) knob: the 4th Core knob, uncovered after
-// Size (#1641) and Decay+Mix (#1706). Same open path.
-test.describe('ProofChamber Pre knob — keyboard response', () => {
+// ProofChamber Pre-delay knob: uncovered after Size (#1641) and Decay+Mix
+// (#1706). Same open path.
+test.describe('ProofChamber Pre-delay knob — keyboard response', () => {
     test.beforeEach(async ({ page }) => {
         test.setTimeout(120000);
         await setupWorkspace(page);
@@ -27,8 +27,8 @@ test.describe('ProofChamber Pre knob — keyboard response', () => {
         await expect(page.getByRole('slider', { name: 'Size' })).toBeVisible({ timeout: 15_000 });
     });
 
-    test('Pre knob responds to keyboard', async ({ page }) => {
-        const pre = page.getByRole('slider', { name: 'Pre' }).first();
+    test('Pre-delay knob responds to keyboard', async ({ page }) => {
+        const pre = page.getByRole('slider', { name: 'Pre-delay' }).first();
         await expect(pre).toBeVisible({ timeout: 5000 });
         await pre.focus();
         const before = Number(await pre.getAttribute('aria-valuenow'));
