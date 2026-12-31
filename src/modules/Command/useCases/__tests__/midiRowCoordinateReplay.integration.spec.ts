@@ -35,6 +35,7 @@ import {
     tempoMapStore,
     transportStore,
 } from '#/modules/Transport/stores';
+import { resolveAudioUnwrappedOffsetSeconds } from '#/utils/audioSourceTime';
 import { type AppAction } from '#/utils/handlerContract';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -154,6 +155,16 @@ async function settleMirror(): Promise<void> {
         expect(mirror.witness).toBe(captureDurableDocumentWitness());
     });
 }
+async function settleEmptyTempoFixture(): Promise<void> {
+    await vi.waitFor(() => {
+        storage.flushAutomergeStorageWrites();
+        expect(storage.countPendingAutomergeStorageWrites()).toBe(0);
+        expect(getCrdtDoc('root')).toMatchObject({ tempoMap: tempoMapStore.value });
+    });
+}
+
+let settleAfterCase: () => Promise<void> = settleMirror;
+
 async function saveAndReload(): Promise<void> {
     await settleMirror();
     const before = readRows();
@@ -227,7 +238,8 @@ function tempoProduct() {
 }
 async function recordTempoMacro(kind: TempoMacroKind) {
     await executeAppAction({ type: 'startMacroRecording' });
-    await executeAppAction(tempoMacroRequest(kind));
+    const options = kind === 'add' ? { replaysRecordedAction: true } : undefined;
+    await executeAppAction(tempoMacroRequest(kind), options);
     await settleMirror();
     const id = actionHistoryStore.value?.entries.at(-1)?.id;
     if (!id) {
@@ -272,12 +284,14 @@ async function roundTripMacroHistory(
 }
 
 async function recordFirstTempoMacro() {
+    settleAfterCase = settleEmptyTempoFixture;
     seed(8, 'audio');
     transportStore.set({ ...defaultTransportState, tempo: 120 });
     tempoMapStore.set({ changes: [] });
-    await settleMirror();
+    await settleEmptyTempoFixture();
     await executeAppAction({ type: 'startMacroRecording' });
     await executeAppAction({ type: 'editTempoMap', payload: { edit: { type: 'add', beat: 8, tempo: 150 } } });
+    await settleMirror();
     const entry = actionHistoryStore.value?.entries.at(-1);
     if (!entry) {
         throw new Error('Expected tempo Add action history');
@@ -307,6 +321,7 @@ describe('exact row captures through real Command history and persistence (#5695
         sessionUndoWitnessStampPort.setProvider(stampSessionUndoWitness);
     });
     beforeEach(async () => {
+        settleAfterCase = settleMirror;
         vi.clearAllMocks();
         macroStore.set({ macros: [], recording: false, currentRecording: [] });
         clearUndoHistory();
@@ -324,7 +339,7 @@ describe('exact row captures through real Command history and persistence (#5695
     afterEach(async () => {
         registerCrdtStorageRuntime();
         macroStore.set({ macros: [], recording: false, currentRecording: [] });
-        await settleMirror();
+        await settleAfterCase();
         clearUndoHistory();
         clearHandlerRegistry();
         removeCrdtDoc('root');
@@ -347,7 +362,7 @@ describe('exact row captures through real Command history and persistence (#5695
     ])('replays paired Add and revert on $name destination', async ({ original }) => {
         const { macro, serialized } = await recordFirstTempoMacro();
         tempoMapStore.set({ changes: original });
-        await settleMirror();
+        await settleEmptyTempoFixture();
         clearUndoHistory();
 
         await executeAppAction({ type: 'playMacro', payload: { macroId: macro.id } });
@@ -375,7 +390,7 @@ describe('exact row captures through real Command history and persistence (#5695
         const { macro } = await recordFirstTempoMacro();
         const original = [{ id: 'occupied', beat: 8, tempo: 150, curve: 'instant' as const }];
         tempoMapStore.set({ changes: original });
-        await settleMirror();
+        await settleEmptyTempoFixture();
         clearUndoHistory();
 
         await executeAppAction({ type: 'playMacro', payload: { macroId: macro.id } });
@@ -385,10 +400,11 @@ describe('exact row captures through real Command history and persistence (#5695
     });
 
     it('retains the original inverse after later Adds reuse the target ID', async () => {
+        settleAfterCase = settleEmptyTempoFixture;
         seed(8, 'audio');
         transportStore.set({ ...defaultTransportState, tempo: 120 });
         tempoMapStore.set({ changes: [] });
-        await settleMirror();
+        await settleEmptyTempoFixture();
         await executeAppAction({ type: 'startMacroRecording' });
         await executeAppAction({ type: 'editTempoMap', payload: { edit: { type: 'add', beat: 8, tempo: 150 } } });
         const entry = actionHistoryStore.value?.entries.at(-1);
@@ -484,9 +500,10 @@ describe('exact row captures through real Command history and persistence (#5695
     });
 
     it('keeps a legacy raw macro Add as a single row', async () => {
+        settleAfterCase = settleEmptyTempoFixture;
         seed(8, 'audio');
         tempoMapStore.set({ changes: [] });
-        await settleMirror();
+        await settleEmptyTempoFixture();
         macroStore.set({
             macros: [
                 {
@@ -506,9 +523,10 @@ describe('exact row captures through real Command history and persistence (#5695
     });
 
     it('keeps a legacy captured single-row macro Add as a single row', async () => {
+        settleAfterCase = settleEmptyTempoFixture;
         seed(8, 'audio');
         tempoMapStore.set({ changes: [] });
-        await settleMirror();
+        await settleEmptyTempoFixture();
         macroStore.set({
             macros: [
                 {
@@ -549,11 +567,43 @@ describe('exact row captures through real Command history and persistence (#5695
         ]);
     });
 
+    it('restores the exact legacy source after paired macro replay and history round trip', async () => {
+        const { macro } = await recordFirstTempoMacro();
+        const before = tempoProduct();
+        const original = structuredClone(readClip());
+        const rawBefore = getCrdtDoc<{ tracks: TrackStoreState }>('root')?.tracks.tracks[0]?.clips[0];
+        if (!rawBefore) {
+            throw new Error('Expected raw source clip');
+        }
+        expect(Object.hasOwn(original, 'audioUnwrappedOffsetSeconds')).toBe(false);
+        expect(Object.hasOwn(rawBefore, 'audioUnwrappedOffsetSeconds')).toBe(false);
+        const sourceSeconds = resolveAudioUnwrappedOffsetSeconds(original, readTempoAtBeat({ beat: original.startBeat }));
+        const pastLength = undoStore.value?.past.length ?? 0;
+
+        await executeAppAction({ type: 'playMacro', payload: { macroId: macro.id } });
+        const after = tempoProduct();
+        const restored = readClip();
+        const rawAfter = getCrdtDoc<{ tracks: TrackStoreState }>('root')?.tracks.tracks[0]?.clips[0];
+        if (!rawAfter) {
+            throw new Error('Expected restored raw source clip');
+        }
+        expect(Object.hasOwn(restored, 'audioUnwrappedOffsetSeconds')).toBe(false);
+        expect(Object.hasOwn(rawAfter, 'audioUnwrappedOffsetSeconds')).toBe(false);
+        expect(restored.loopLength).toBe(original.loopLength);
+        expect(resolveAudioUnwrappedOffsetSeconds(restored, readTempoAtBeat({ beat: restored.startBeat }))).toBe(
+            sourceSeconds
+        );
+        expect(after.map).toEqual(before.map);
+        expect(undoStore.value?.past).toHaveLength(pastLength + 2);
+        await roundTripMacroHistory(before, after, pastLength);
+    });
+
     it('preserves the base tempo and source timing across Add, Undo and Redo', async () => {
+        settleAfterCase = settleEmptyTempoFixture;
         seed(8, 'audio');
         transportStore.set({ ...defaultTransportState, tempo: 132 });
         tempoMapStore.set({ changes: [] });
-        await settleMirror();
+        await settleEmptyTempoFixture();
         const prefixSeconds = readSecondsAtBeat({ beat: 8 });
         await executeAppAction({ type: 'editTempoMap', payload: { edit: { type: 'add', beat: 8, tempo: 150 } } });
         const rows = structuredClone(tempoMapStore.value?.changes);

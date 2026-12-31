@@ -128,8 +128,11 @@ describe('tempo map admission during Loop Station capture', () => {
         const document = getCrdtDoc('root');
         const sources = structuredClone(trackStore.value);
         const history = structuredClone(undoHistoryStore.value);
-        const seedId = tempoMapStore.value!.changes[0]!.id;
-        const actualEdit = edit.type === 'update' || edit.type === 'remove' ? { ...edit, id: seedId } : edit;
+        const seed = before?.changes.find((row) => row.beat === 4);
+        if (!seed) {
+            throw new Error('Expected the seeded beat-4 change');
+        }
+        const actualEdit = edit.type === 'update' || edit.type === 'remove' ? { ...edit, id: seed.id } : edit;
         const action = { type: 'editTempoMap', payload: { edit: actualEdit } } as const;
         await expect(executeAppAction(action)).rejects.toThrow(/Loop Station/u);
         expect(tempoMapStore.value).toEqual(before);
@@ -141,8 +144,8 @@ describe('tempo map admission during Loop Station capture', () => {
         const rows = tempoMapStore.value!.changes;
         const expectedRows = {
             add: [...before!.changes, expect.objectContaining({ beat: 8, tempo: 137, curve: 'instant' })],
-            update: [{ ...before!.changes[0], tempo: 137 }],
-            remove: [],
+            update: before!.changes.map((row) => (row.id === seed.id ? { ...row, tempo: 137 } : row)),
+            remove: before!.changes.filter((row) => row.id !== seed.id),
             replace: [expect.objectContaining({ beat: 8, tempo: 137, curve: 'instant' })],
         };
         expect(rows).toEqual(expectedRows[edit.type]);
@@ -209,9 +212,13 @@ describe('tempo map admission during Loop Station capture', () => {
     });
     it('allows true no-ops during capture', async () => {
         setSlotState('recording');
+        const seed = tempoMapStore.value?.changes.find((row) => row.beat === 4);
+        if (!seed) {
+            throw new Error('Expected the seeded beat-4 change');
+        }
         await executeAppAction({
             type: 'editTempoMap',
-            payload: { edit: { type: 'update', id: tempoMapStore.value!.changes[0]!.id, tempo: 112 } },
+            payload: { edit: { type: 'update', id: seed.id, tempo: 112 } },
         });
         expect(undoHistoryStore.value?.past).toHaveLength(0);
     });
