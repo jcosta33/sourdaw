@@ -23,7 +23,8 @@
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { setNoteVelocity } from '#/modules/MIDI/useCases';
+import { pushUndoEntry } from '#/modules/Command/useCases';
+import { setNoteVelocities, setNoteVelocity } from '#/modules/MIDI/useCases';
 
 import { PianoRoll } from '../PianoRoll';
 
@@ -343,6 +344,43 @@ describe('PianoRoll expression lane reachability (real NotePropertyLane)', () =>
         // And painting it addresses clip-2, not the primary clip.
         fireEvent.pointerDown(laneCanvas, { pointerId: 1, clientX: 90, clientY: 2 });
         expect(setNoteVelocity).toHaveBeenCalledWith('clip-2', 'n2', 127);
+    });
+
+    it('restores a ramp dragged back to its start in the velocity lane, with no undo step', () => {
+        const low = { id: 'n1', pitch: 60, startBeat: 0, duration: 1, velocity: 100 };
+        const fine = { id: 'n2', pitch: 65, startBeat: 2, duration: 1, velocity: 30.5 };
+        midiState.notesByClipId = { 'clip-1': [low, fine] };
+        const store = (clipId: string, noteId: string, velocity: number): void => {
+            for (const note of midiState.notesByClipId[clipId] ?? []) {
+                if (note.id === noteId) {
+                    note.velocity = velocity;
+                }
+            }
+        };
+        // As the app's setters do: one note at a time rounds, a batch keeps the number.
+        vi.mocked(setNoteVelocity).mockImplementation((clipId, noteId, velocity) => {
+            store(clipId, noteId, Math.round(velocity));
+        });
+        vi.mocked(setNoteVelocities).mockImplementation((clipId, updates) => {
+            for (const { noteId, velocity } of updates) {
+                store(clipId, noteId, velocity);
+            }
+        });
+        render(<PianoRoll {...defaultProps} selectedNoteIds={new Set(['n1', 'n2'])} />);
+        act(() => invokeToolbarHandler('onToggleExpressionView'));
+        const handle = screen.getByLabelText('velocity lane').querySelector('div.cursor-ns-resize');
+        if (!handle) {
+            throw new Error('Expected the left ramp handle');
+        }
+
+        fireEvent.pointerDown(handle, { pointerId: 3, clientX: 20, clientY: 47 });
+        fireEvent.pointerMove(handle, { pointerId: 3, clientX: 20, clientY: 87 });
+        expect(low.velocity).not.toBe(100);
+        fireEvent.pointerMove(handle, { pointerId: 3, clientX: 20, clientY: 47 });
+        fireEvent.pointerUp(handle, { pointerId: 3, clientX: 20, clientY: 47 });
+
+        expect([low.velocity, fine.velocity]).toEqual([100, 30.5]);
+        expect(pushUndoEntry).not.toHaveBeenCalled();
     });
 
     it('draws recorded pressure and slide curves through the direct PianoRoll expression selector', () => {
