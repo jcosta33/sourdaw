@@ -335,10 +335,12 @@ fn sustained_wet_rms(position_ms: f32, pitch: f32, freeze: bool, window: f32) ->
 
         let mut left = [0.0_f32; BLOCK];
         let mut right = [0.0_f32; BLOCK];
-        for frame in 0..BLOCK {
-            let time = (block * BLOCK + frame) as f32 / SAMPLE_RATE;
-            left[frame] = 0.25 * (std::f32::consts::TAU * 223.0 * time).sin();
-            right[frame] = 0.25 * (std::f32::consts::TAU * 811.0 * time).sin();
+        if !freeze || block < PREFILL_BLOCKS {
+            for frame in 0..BLOCK {
+                let time = (block * BLOCK + frame) as f32 / SAMPLE_RATE;
+                left[frame] = 0.25 * (std::f32::consts::TAU * 223.0 * time).sin();
+                right[frame] = 0.25 * (std::f32::consts::TAU * 811.0 * time).sin();
+            }
         }
         engine.process_block(&mut left, &mut right);
 
