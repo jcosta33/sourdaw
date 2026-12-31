@@ -250,6 +250,29 @@ describe('InstrumentsTab', () => {
         );
     });
 
+    it('continues the Standard Grain rows with the quiet actions, with no gap between them', () => {
+        renderWithTooltip(
+            <InstrumentsTab
+                selectedTrackId={mockTrack.id}
+                searchQuery=""
+                selectedTrack={mockTrack}
+                favorites={new Set()}
+                onToggleFavorite={vi.fn()}
+                preview={mockPreview}
+                currentRoute={mockRoute}
+                pushRoute={vi.fn()}
+            />
+        );
+
+        const list = screen.getByRole('group', { name: 'Standard Grain' });
+        const save = screen.getByRole('button', { name: 'Save as Preset: "Track 1"' });
+        const addBlank = screen.getByRole('button', { name: 'Add Blank MIDI Track' });
+
+        expect(save.previousElementSibling).toBe(list);
+        expect(addBlank.previousElementSibling).toBe(save);
+        expect(list.parentElement?.className).toBe('flex flex-col');
+    });
+
     it('returns keyboard focus to the My Presets row that opened the route', () => {
         const pushRoute = vi.fn();
         const myPresetsRoute = { id: 'instruments-user', title: 'My Presets' };

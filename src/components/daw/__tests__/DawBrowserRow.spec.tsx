@@ -10,6 +10,9 @@ import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 import { DawBrowserRow } from '../DawBrowserRow';
 import { FOCUS_ROW_CLASS_NAME } from '../rowState';
 
+// The shared setup stubs the tooltip out; these cases observe the real one.
+vi.unmock('#/components/ui/tooltip');
+
 type RowOverrides = Partial<ComponentProps<typeof DawBrowserRow>>;
 
 const renderRow = (overrides: RowOverrides = {}) => {
@@ -49,6 +52,13 @@ const nextFrame = (): Promise<void> =>
                 requestAnimationFrame(() => resolve());
             })
     );
+
+const CLOSING_ACTIONS = [
+    ['a blur', (row: HTMLElement) => act(() => row.blur())],
+    ['a pointer press', (row: HTMLElement) => fireEvent.pointerDown(row, { pointerType: 'mouse' })],
+    ['a click', (row: HTMLElement) => fireEvent.click(row)],
+    ['Escape', (row: HTMLElement) => fireEvent.keyDown(row, { key: 'Escape', code: 'Escape' })],
+] as const;
 
 describe('DawBrowserRow', () => {
     it('puts the name and the count on one 32px line and draws no description under them', () => {
@@ -92,6 +102,12 @@ describe('DawBrowserRow', () => {
         expect(row).toHaveAccessibleName('Test Row');
     });
 
+    it('takes a fuller accessible name over its visible label', () => {
+        const { row } = renderRow({ accessibleName: 'Test Row: "Track 1"' });
+
+        expect(row).toHaveAccessibleName('Test Row: "Track 1"');
+    });
+
     it('describes the row by its description', () => {
         const { row } = renderRow();
 
@@ -108,21 +124,41 @@ describe('DawBrowserRow', () => {
         expect(onClick).toHaveBeenCalledOnce();
     });
 
-    it('shows the description as a tooltip under the pointer', async () => {
+    it('keeps the list name bright on the label', () => {
+        const { row } = renderRow();
+
+        expect(screen.getByText('Test Row')).toHaveClass('text-foreground');
+        expect(row).not.toHaveClass('text-text-secondary');
+    });
+
+    it('draws a quiet row on the same line, with a quieter name that brightens on hover', () => {
+        const { row } = renderRow({ isQuiet: true, count: undefined });
+
+        expect(row).toHaveClass('h-8', 'gap-3', 'pl-3', 'rounded-[4px]');
+        expect(row).toHaveClass('text-text-secondary', 'hover:text-foreground');
+        expect(screen.getByText('Test Row')).not.toHaveClass('text-foreground');
+    });
+
+    it('shows the description as a tooltip under the pointer and still describes the row once', async () => {
         const { row } = renderRow();
         expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
 
         fireEvent.pointerMove(row, { pointerType: 'mouse' });
 
         expect(await screen.findByRole('tooltip')).toHaveTextContent('Test Description');
+        expect(row).toHaveAttribute('data-state', 'delayed-open');
+        expect(row).toHaveAccessibleDescription('Test Description');
     });
 
-    it('shows the tooltip on keyboard focus and still describes the row once', () => {
+    it('shows the tooltip on keyboard focus without adding it to the description', () => {
         const { row } = renderRow();
 
         focusRow(row, true);
 
-        expect(screen.getByRole('tooltip')).toHaveTextContent('Test Description');
+        const tooltip = screen.getByRole('tooltip');
+        expect(tooltip).toHaveTextContent('Test Description');
+        expect(tooltip.id).not.toBe('');
+        expect(row.getAttribute('aria-describedby')?.split(' ')).not.toContain(tooltip.id);
         expect(row).toHaveAccessibleDescription('Test Description');
     });
 
@@ -135,7 +171,8 @@ describe('DawBrowserRow', () => {
         expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
     });
 
-    it('keeps the tooltip through the scroll that brings a focused row into view, and no later one', async () => {
+    // With no IntersectionObserver here, the tooltip takes any scroll of an ancestor as one that moves the row.
+    it('keeps the tooltip through a scroll in the frame the row took focus, and no later one', async () => {
         const { row, scroller } = renderRow();
         focusRow(row, true);
 
@@ -147,16 +184,17 @@ describe('DawBrowserRow', () => {
         expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
     });
 
-    it('closes the tooltip on Escape, even in the frame the row took focus', () => {
+    it.each(CLOSING_ACTIONS)('closes the tooltip on %s, even in the frame the row took focus', (_name, close) => {
         const { row } = renderRow();
         focusRow(row, true);
+        expect(screen.getByRole('tooltip')).toBeInTheDocument();
 
-        fireEvent.keyDown(row, { key: 'Escape', code: 'Escape' });
+        close(row);
 
         expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
     });
 
-    it('raises no tooltip where the row already shows what its description says', async () => {
+    it('raises no tooltip where it is turned off, and keeps the description', async () => {
         const { row } = renderRow({ hasTooltip: false });
 
         fireEvent.pointerMove(row, { pointerType: 'mouse' });

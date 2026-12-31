@@ -150,23 +150,23 @@ export function InstrumentsRootView({ view }: { view: InstrumentsViewProps }): R
                 <RouteGroup heading="Play Dough" tone="play-dough" cardGapClassName="gap-[7px]">
                     <PremiumInstrumentCards ids={rootPremiumIds} actions={actions.addPremiumInstrument} />
                 </RouteGroup>
-                <RouteGroup heading="Standard Grain" tone="plain" className="pt-[11px]">
-                    {categoriesWithPresets.map((category) => (
-                        <GrainCategoryRow
-                            key={category}
-                            category={category}
-                            count={countCategoryPresets(catalog.soundPresets, category)}
-                            pushRoute={pushRoute}
-                        />
-                    ))}
-                    <MyPresetsRow count={catalog.filteredUser.length} pushRoute={pushRoute} />
-                </RouteGroup>
-                <div className="flex flex-col gap-[5px]">
+                <div className="flex flex-col">
+                    <RouteGroup heading="Standard Grain" tone="plain" className="pt-[11px]">
+                        {categoriesWithPresets.map((category) => (
+                            <GrainCategoryRow
+                                key={category}
+                                category={category}
+                                count={countCategoryPresets(catalog.soundPresets, category)}
+                                pushRoute={pushRoute}
+                            />
+                        ))}
+                        <MyPresetsRow count={catalog.filteredUser.length} pushRoute={pushRoute} />
+                    </RouteGroup>
                     <SavePresetForm selectedTrack={selectedTrack} saveForm={actions.saveForm} />
                     <QuietActionRow
                         icon={Plus}
                         label="Add Blank MIDI Track"
-                        title="Add a blank MIDI track with a default synthesizer"
+                        description="Add a blank MIDI track with a default synthesizer"
                         onClick={actions.addBlankMidiTrack}
                     />
                 </div>

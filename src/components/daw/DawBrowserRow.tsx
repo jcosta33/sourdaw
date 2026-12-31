@@ -1,4 +1,4 @@
-import { type ReactElement, useId, useState } from 'react';
+import { type ComponentProps, type ReactElement, useId, useState } from 'react';
 
 import { type LucideIcon } from 'lucide-react';
 
@@ -17,10 +17,31 @@ type DawBrowserRowProps = ClosedProps<{
     count?: number;
     /** The route this row opens; focus returns here when Back pops to the list. */
     routeId?: string;
-    /** False where the row already shows what its description says. */
+    /** False where the row shows no tooltip for its description. */
     hasTooltip?: boolean;
+    /** A quieter name, for an action under the list. */
+    isQuiet?: boolean;
+    /** Replaces the visible name and count as the accessible name, when the row needs more context. */
+    accessibleName?: string;
     onClick: () => void;
 }>;
+
+type RowButtonProps = ComponentProps<'button'> & { descriptionId: string };
+
+/**
+ * The row's button. It drops the description an open tooltip adds: the row already describes itself with the same
+ * text, which would be read twice.
+ */
+const RowButton = ({
+    descriptionId,
+    'aria-describedby': _tooltipDescription,
+    children,
+    ...props
+}: RowButtonProps): ReactElement => (
+    <button {...props} type="button" aria-describedby={descriptionId}>
+        {children}
+    </button>
+);
 
 const RowTooltip = ({ text, children }: { text: string; children: ReactElement }): ReactElement => {
     const [isOpen, setIsOpen] = useState(false);
@@ -65,21 +86,24 @@ export const DawBrowserRow = ({
     count,
     routeId,
     hasTooltip = true,
+    isQuiet,
+    accessibleName,
     onClick,
 }: DawBrowserRowProps): ReactElement => {
     const labelId = useId();
     const countId = useId();
     const descriptionId = useId();
-    const labelledBy = count === undefined ? labelId : `${labelId} ${countId}`;
+    const visibleNameIds = count === undefined ? labelId : `${labelId} ${countId}`;
 
     const row = (
-        <button
-            type="button"
+        <RowButton
+            descriptionId={descriptionId}
             data-route-id={routeId}
-            aria-labelledby={labelledBy}
-            aria-describedby={descriptionId}
+            aria-label={accessibleName}
+            aria-labelledby={accessibleName === undefined ? visibleNameIds : undefined}
             className={cn(
                 'flex h-8 w-full min-w-0 items-center gap-3 rounded-[4px] py-0 pr-2.5 pl-3 text-left hover:bg-[var(--color-browser-row-hover)] transition-colors',
+                isQuiet ? 'text-text-secondary hover:text-foreground' : undefined,
                 FOCUS_ROW_CLASS_NAME,
                 FORCED_EDGE_CLASS_NAME
             )}
@@ -90,7 +114,13 @@ export const DawBrowserRow = ({
                 strokeWidth={1.2}
                 aria-hidden="true"
             />
-            <span id={labelId} className="min-w-0 flex-1 truncate text-[13px] leading-[1.3] text-foreground">
+            <span
+                id={labelId}
+                className={cn(
+                    'min-w-0 flex-1 truncate text-[13px] leading-[1.3]',
+                    isQuiet ? undefined : 'text-foreground'
+                )}
+            >
                 {label}
             </span>
             {count === undefined ? null : (
@@ -99,7 +129,7 @@ export const DawBrowserRow = ({
                 </span>
             )}
             <span id={descriptionId} hidden>{description}</span>
-        </button>
+        </RowButton>
     );
 
     if (!hasTooltip) {

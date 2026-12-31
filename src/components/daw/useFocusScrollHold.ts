@@ -1,8 +1,8 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 
 /**
- * Covers the scroll that brings a focused row into view, which would close its tooltip. The browser sends that
- * scroll event ahead of the next frame's callbacks, so a hold ends with that frame.
+ * Covers the scroll that focusing something out of view causes, which would close its tooltip. The browser sends
+ * that scroll event in the next frame, ahead of the frame callbacks, so a hold ends with the next frame.
  */
 export const useFocusScrollHold = (): { start: () => void; release: () => void; isHeld: () => boolean } => {
     const frameRef = useRef(0);
@@ -18,6 +18,14 @@ export const useFocusScrollHold = (): { start: () => void; release: () => void; 
         });
     };
     const isHeld = (): boolean => frameRef.current !== 0;
+
+    useEffect(
+        () => () => {
+            cancelAnimationFrame(frameRef.current);
+            frameRef.current = 0;
+        },
+        []
+    );
 
     return { start, release, isHeld };
 };
