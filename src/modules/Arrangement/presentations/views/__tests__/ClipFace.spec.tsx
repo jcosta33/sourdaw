@@ -10,7 +10,9 @@ import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 import { SECTION_COLORS, TRACK_COLOR_PALETTE } from '../../../models/ColorPalette';
 import { forEachMidiPreviewShape } from '../../../models/MidiPreviewGeometry';
 import { type Clip, createTrack } from '../../../models/Track';
+import { defaultSoloModeState, soloModeStore } from '../../../stores/soloModeStore';
 import { trackStore } from '../../../stores/trackStore';
+import { readSilentTrackIds } from '../../../useCases/readSilentTrackIds';
 import { readTimelinePalette } from '../../renderers/timelinePalette';
 import { ClipFace } from '../ClipFace';
 
@@ -23,6 +25,11 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
 vi.mock('../../../models/MidiPreviewGeometry', async (importOriginal) => {
     const actual = await importOriginal<typeof import('../../../models/MidiPreviewGeometry')>();
     return { ...actual, forEachMidiPreviewShape: vi.fn(actual.forEachMidiPreviewShape) };
+});
+
+vi.mock('../../../useCases/readSilentTrackIds', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../../useCases/readSilentTrackIds')>();
+    return { readSilentTrackIds: vi.fn(actual.readSilentTrackIds) };
 });
 
 /** Every token the clip's inks are mixed from. */
@@ -155,6 +162,7 @@ describe('ClipFace', () => {
         }
         resetResolvedTokenCache();
         vi.mocked(getCachedAudioBufferWaveformPeaks).mockReset();
+        soloModeStore.set(defaultSoloModeState);
     });
 
     it('shows the clip name, whole in its tooltip', () => {
@@ -193,6 +201,16 @@ describe('ClipFace', () => {
         expect(parts(container).top).toBe(`color-mix(in srgb, ${ink.bodyTop.css} 38%, var(--color-bg-well))`);
         expect(parts(container).preview).toHaveAttribute('fill', ink.content.css);
         expect(alphaOf(screen.getByText('Intro').style.color)).toBeCloseTo(alphaOf(palette.clipNameInk(true).css), 2);
+    });
+
+    it('reads the silent tracks again when only the solo mode changes', () => {
+        render(face());
+
+        act(() => {
+            soloModeStore.set({ soloMode: 'pfl' });
+        });
+
+        expect(readSilentTrackIds).toHaveBeenLastCalledWith(expect.anything(), 'pfl');
     });
 
     it('draws the notes as one path', () => {

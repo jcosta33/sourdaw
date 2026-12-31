@@ -22,16 +22,18 @@ const silentCache: {
  * The tracks drawn as silent: muted themselves, or silenced by another track's
  * solo. The same set comes back until the track array or the solo mode changes.
  */
-export function readSilentTrackIds(trackState: TrackStoreState | null): ReadonlySet<string> {
+export function readSilentTrackIds(
+    trackState: TrackStoreState | null,
+    soloMode: SoloModeState['soloMode'] = soloModeStore.value?.soloMode ?? 'sip'
+): ReadonlySet<string> {
     const tracks = trackState?.tracks ?? NO_TRACKS;
-    const soloMode = soloModeStore.value?.soloMode ?? 'sip';
     if (tracks === silentCache.tracks && soloMode === silentCache.soloMode) {
         return silentCache.silentTrackIds;
     }
 
     const silentTrackIds = new Set(tracks.filter((track) => track.muted).map((track) => track.id));
     if (tracks.some((track) => track.soloed)) {
-        for (const [trackId, soloGated] of readLiveAudibility(tracks).soloGatedByTrackId) {
+        for (const [trackId, soloGated] of readLiveAudibility(tracks, soloMode).soloGatedByTrackId) {
             if (soloGated) {
                 silentTrackIds.add(trackId);
             }

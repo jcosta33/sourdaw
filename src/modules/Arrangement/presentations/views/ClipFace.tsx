@@ -5,6 +5,7 @@ import { defaultMidiStoreState, midiStore } from '#/modules/MIDI/stores';
 import { defaultTransportState, tempoMapStore, transportStore } from '#/modules/Transport/stores';
 import { cn } from '#/utils/Styles/cn';
 
+import { defaultSoloModeState, soloModeStore } from '../../stores/soloModeStore';
 import { defaultTrackState, trackStore } from '../../stores/trackStore';
 import { defaultWarpStateStoreState, warpStateStore } from '../../stores/warpStates';
 import { playsDrumNotes } from '../../useCases/playsDrumNotes';
@@ -54,6 +55,7 @@ export const ClipFace = ({ trackId, clipId, marker }: ClipFaceProps): ReactEleme
     const { tempo } = useStore(transportStore, defaultTransportState);
     const { changes } = useStore(tempoMapStore, EMPTY_TEMPO_MAP);
     const { states } = useStore(warpStateStore, defaultWarpStateStoreState);
+    const { soloMode } = useStore(soloModeStore, defaultSoloModeState);
 
     const track = trackState.tracks.find((candidate) => candidate.id === trackId);
     const clip = track?.clips.find((candidate) => candidate.id === clipId);
@@ -61,7 +63,7 @@ export const ClipFace = ({ trackId, clipId, marker }: ClipFaceProps): ReactEleme
         return null;
     }
 
-    const muted = clip.muted || readSilentTrackIds(trackState).has(track.id);
+    const muted = clip.muted || readSilentTrackIds(trackState, soloMode).has(track.id);
     const ink = palette.clipInk(clipColor(clip, track.color), muted ? 'muted' : 'rest');
     const path = readClipPreviewPath({
         clip,
