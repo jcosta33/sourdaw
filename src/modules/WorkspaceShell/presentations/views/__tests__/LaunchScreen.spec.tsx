@@ -327,6 +327,23 @@ describe('LaunchScreen', () => {
         expect(dialog.querySelector('[data-surface-theme]')).toBeNull();
     });
 
+    it('draws the strip that moves the window above the plates, and after them in the tab order', () => {
+        render(<LaunchScreen exiting={false} />);
+
+        const strip = screen.getByTestId('title-strip');
+        const plate = screen.getByTestId('launch-start-plate');
+        expect(plate.compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(strip.parentElement).toHaveClass('order-first');
+    });
+
+    it('draws the still mark, which inks its particles on a light ground', () => {
+        render(<LaunchScreen exiting={false} />);
+
+        const mark = screen.getByRole('img', { name: 'Sourdaw logo' });
+        expect(mark.querySelector('style')).toBeNull();
+        expect(mark.querySelectorAll('span[aria-hidden]').length).toBeGreaterThan(0);
+    });
+
     it('counts as an open modal surface until it starts to exit', () => {
         const { rerender } = render(<LaunchScreen exiting={false} />);
         expect(isModalSurfaceOpen()).toBe(true);

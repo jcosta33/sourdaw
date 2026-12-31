@@ -2,10 +2,9 @@ import { type ReactElement, useId } from 'react';
 
 import { Plus } from 'lucide-react';
 
+import { SourdawMark } from '#/components/daw/SourdawMark';
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
-
-import { SourdawLogo } from '../../components/SourdawLogo';
 
 import { LaunchDropField } from './LaunchDropField';
 import { formatRelativeTime, getRecentRowId, type RecentProject } from './launchShared';
@@ -24,10 +23,9 @@ const LaunchMark = ({ firstVisit }: { firstVisit: boolean }): ReactElement => (
                 '[@media(min-width:960px)_and_(min-height:780px)]:ml-0 [@media(min-width:960px)_and_(min-height:780px)]:flex-col [@media(min-width:960px)_and_(min-height:780px)]:items-start [@media(min-width:960px)_and_(min-height:780px)]:gap-0'
         )}
     >
-        <SourdawLogo
-            paused
+        <SourdawMark
             className={cn(
-                'size-[72px] shrink-0',
+                'size-[72px]',
                 firstVisit &&
                     '[@media(min-width:960px)_and_(min-height:780px)]:-mt-0.5 [@media(min-width:960px)_and_(min-height:780px)]:-ml-[18px] [@media(min-width:960px)_and_(min-height:780px)]:size-[132px]'
             )}
