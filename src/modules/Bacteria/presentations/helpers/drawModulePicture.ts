@@ -7,15 +7,7 @@ import { drawChorus, drawFreqShift, drawPhaser, drawSpectral } from './movementP
 import { type PictureInput, type PictureShape } from './picturePath';
 
 export type BacteriaModuleId =
-    | 'distortion'
-    | 'filter'
-    | 'chorus'
-    | 'phaser'
-    | 'granular'
-    | 'spectral'
-    | 'freqShift'
-    | 'lofi'
-    | 'convolution';
+    'distortion' | 'filter' | 'chorus' | 'phaser' | 'granular' | 'spectral' | 'freqShift' | 'lofi' | 'convolution';
 
 const PICTURES: Record<BacteriaModuleId, (input: PictureInput) => PictureShape[]> = {
     distortion: drawDrive,

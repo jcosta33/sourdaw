@@ -340,9 +340,7 @@ describe('drawModulePicture at the ends of every range', () => {
             EXTREMES.flatMap((settings) => {
                 const shapes = drawModulePicture(moduleId, { ...box, band: { ...DEFAULT_BAND, ...settings } });
                 return shapes.flatMap((shape) =>
-                    vertices(shape.d).filter(
-                        ({ x, y }) => !(x >= 0 && x <= box.width && y >= 0 && y <= box.height)
-                    )
+                    vertices(shape.d).filter(({ x, y }) => !(x >= 0 && x <= box.width && y >= 0 && y <= box.height))
                 );
             })
         );
