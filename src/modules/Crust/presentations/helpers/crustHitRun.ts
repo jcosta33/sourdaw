@@ -11,14 +11,14 @@ import {
 } from './crustBandResponses';
 import { crustSplitFrequencies, type CrustSplitSettings } from './crustCrossoverFrequencies';
 import {
-    CRUST_CHANNEL_AT_REST,
-    type CrustChannelGain,
     type CrustEnvelope,
     crustEnvelope,
     type CrustEnvelopeSettings,
     crustLinkShares,
     type CrustLinkShares,
+    crustNextAverage,
     crustNextGain,
+    crustReleaseCoefficient,
     crustSmoothingCoefficient,
 } from './crustEnvelope';
 
@@ -26,6 +26,8 @@ const HIT_MS = 100;
 /** 6 dB over the ceiling, taken as twice it, counting the ceiling as one. */
 const HIT_LEVEL = 2;
 const FINAL_RELEASE_MS = 20;
+/** After the hit every gain only comes back, so it is followed in steps this long rather than sample by sample. */
+const RELEASE_STEP_MS = 0.25;
 
 /** The times a run is read at, in milliseconds from the last sample of the hit. */
 export const CRUST_HIT_FIRST_MS = -50;
@@ -59,13 +61,20 @@ export type CrustHitRun = {
     frames: CrustGainFrame[];
 };
 
-type Band = {
-    /** The gain each channel needs on its own to stay under the ceiling. */
-    need: CrustChannelPair;
-    channels: readonly [CrustChannelGain, CrustChannelGain];
+/** One channel of one band. It is stepped in place, so that following a run makes nothing new for each sample. */
+type Channel = {
+    gain: number;
+    average: number;
+    /** What the channel adds to the hit's sum at a gain of one. */
+    re: number;
+    im: number;
+    /** While the hit lasts: the gain its pair links to, and its target on either side of that gain. */
+    linked: number;
+    fallingTarget: number;
+    risingTarget: number;
 };
 
-type Stage = { envelope: CrustEnvelope; links: CrustLinkShares };
+type Band = readonly [Channel, Channel];
 
 /** The louder of left and right is the hit's level, whichever pair the limiter works on. */
 function hitSource(pan: number, stereoMode: CrustStereoMode): CrustChannelPair {
@@ -90,81 +99,135 @@ function detectorShare(settings: CrustHitSettings, hit: CrustHit, sampleRate: nu
     return crustMagnitude(crustSectionResponse('highpass', cutoffHz, sampleRate, hit.frequencyHz));
 }
 
-function restingBands(responses: readonly CrustComplex[], source: CrustChannelPair, heard: number): Band[] {
-    return responses.map((response): Band => {
-        const passed = crustMagnitude(response) * heard;
-        const needed = (level: number): number => 1 / Math.max(1, Math.abs(level) * passed);
-        const need: CrustChannelPair = [needed(source[0]), needed(source[1])];
-
-        return { need, channels: [CRUST_CHANNEL_AT_REST, CRUST_CHANNEL_AT_REST] };
-    });
-}
-
-function steppedBand({ envelope, links }: Stage, band: Band, isHeld: boolean): Band {
-    const need: CrustChannelPair = isHeld ? band.need : [1, 1];
+function restingBand(
+    response: CrustComplex,
+    source: CrustChannelPair,
+    heard: number,
+    links: CrustLinkShares
+): Band {
+    const passed = crustMagnitude(response) * heard;
+    // The gain each channel needs on its own to stay under the ceiling.
+    const needed = (level: number): number => 1 / Math.max(1, Math.abs(level) * passed);
+    const need: CrustChannelPair = [needed(source[0]), needed(source[1])];
     const linked = Math.min(need[0], need[1]);
 
-    const stepped = (side: 0 | 1): CrustChannelGain => {
-        const channel = band.channels[side];
-        const link = linked < channel.gain ? links.transient : links.release;
+    const channel = (side: 0 | 1): Channel => ({
+        gain: 1,
+        average: 1,
+        re: response.re * source[side],
+        im: response.im * source[side],
+        linked,
+        fallingTarget: need[side] + (linked - need[side]) * links.transient,
+        risingTarget: need[side] + (linked - need[side]) * links.release,
+    });
 
-        return crustNextGain(envelope, channel, need[side] + (linked - need[side]) * link);
-    };
+    return [channel(0), channel(1)];
+}
 
-    return { need: band.need, channels: [stepped(0), stepped(1)] };
+/** One sample of a channel while the hit lasts. */
+function holdChannel(envelope: CrustEnvelope, channel: Channel): void {
+    const target = channel.linked < channel.gain ? channel.fallingTarget : channel.risingTarget;
+
+    channel.gain = crustNextGain(envelope, channel.gain, channel.average, target);
+    channel.average = crustNextAverage(envelope, channel.average, channel.gain);
+}
+
+/** Some samples of a channel coming back after the hit, at the release it has halfway through them. */
+function releaseChannel(envelope: CrustEnvelope, channel: Channel, samples: number): void {
+    const { gain, average } = channel;
+    const averageKept = envelope.averaging ** samples;
+
+    const halfKept = crustReleaseCoefficient(envelope, gain, average) ** (samples / 2);
+    const halfGain = 1 - halfKept * (1 - gain);
+    const halfAverageKept = Math.sqrt(averageKept);
+    const halfAverage = halfAverageKept * average + ((1 - halfAverageKept) * (gain + halfGain)) / 2;
+
+    const nextGain = 1 - crustReleaseCoefficient(envelope, halfGain, halfAverage) ** samples * (1 - gain);
+    channel.gain = nextGain;
+    channel.average = averageKept * average + ((1 - averageKept) * (gain + nextGain)) / 2;
 }
 
 /** The louder of left and right once the bands are summed, which is what the final stage has to catch. */
-function summedPeak(run: Omit<CrustHitRun, 'frames'>, bands: readonly Band[]): number {
-    const summed = (side: 0 | 1): CrustComplex => {
-        const gains = bands.map((band) => band.channels[side].gain * run.source[side]);
-        return crustBandSum(run.hitResponses, gains);
-    };
-    const channels = [summed(0), summed(1)];
+function summedPeak(bands: readonly Band[], stereoMode: CrustStereoMode): number {
+    let firstRe = 0;
+    let firstIm = 0;
+    let secondRe = 0;
+    let secondIm = 0;
+    for (const band of bands) {
+        firstRe += band[0].gain * band[0].re;
+        firstIm += band[0].gain * band[0].im;
+        secondRe += band[1].gain * band[1].re;
+        secondIm += band[1].gain * band[1].im;
+    }
 
     // Mid and side decode to their sum on the left and their difference on the right.
-    const outputs =
-        run.stereoMode === 'ms' ? [crustBandSum(channels, [1, 1]), crustBandSum(channels, [1, -1])] : channels;
-
-    return Math.max(...outputs.map((output) => crustMagnitude(output)));
+    if (stereoMode === 'ms') {
+        const left = (firstRe + secondRe) ** 2 + (firstIm + secondIm) ** 2;
+        const right = (firstRe - secondRe) ** 2 + (firstIm - secondIm) ** 2;
+        return Math.sqrt(Math.max(left, right));
+    }
+    return Math.sqrt(Math.max(firstRe ** 2 + firstIm ** 2, secondRe ** 2 + secondIm ** 2));
 }
 
 /** Every gain Crust applies while one 100 ms hit, 6 dB over the ceiling, goes through it and after it. */
 export function crustHitRun(settings: CrustHitSettings, hit: CrustHit, sampleRate: number): CrustHitRun {
-    const stage: Stage = { envelope: crustEnvelope(settings, sampleRate), links: crustLinkShares(settings) };
+    const envelope = crustEnvelope(settings, sampleRate);
+    const links = crustLinkShares(settings);
     const splitsHz = crustSplitFrequencies(settings, sampleRate);
-    const run = {
-        sampleRate,
-        stereoMode: settings.stereoMode,
-        splitsHz,
-        source: hitSource(hit.pan, settings.stereoMode),
-        hitResponses: crustBandResponses(splitsHz, sampleRate, hit.frequencyHz),
-    };
+    const source = hitSource(hit.pan, settings.stereoMode);
+    const hitResponses = crustBandResponses(splitsHz, sampleRate, hit.frequencyHz);
+
+    const heard = detectorShare(settings, hit, sampleRate);
+    const bands = hitResponses.map((response) => restingBand(response, source, heard, links));
+    // A band the hit never takes over the ceiling keeps a gain of one throughout.
+    const working = bands.filter((band) => band[0].linked < 1);
 
     const finalRelease = crustSmoothingCoefficient(FINAL_RELEASE_MS, sampleRate);
+    let finalGain = 1;
+
     const lastHitSample = Math.round((HIT_MS * sampleRate) / 1_000) - 1;
     const frameSample = (index: number): number =>
         lastHitSample + Math.round(((CRUST_HIT_FIRST_MS + index) * sampleRate) / 1_000);
     const frameCount = CRUST_HIT_LAST_MS - CRUST_HIT_FIRST_MS + 1;
-
-    let bands = restingBands(run.hitResponses, run.source, detectorShare(settings, hit, sampleRate));
-    let finalGain = 1;
     const frames: CrustGainFrame[] = [];
+    const readFrame = (): void => {
+        const bandGains = bands.map((band): CrustChannelPair => [band[0].gain, band[1].gain]);
+        frames.push({ bandGains, finalGain });
+    };
 
-    for (let sample = -stage.envelope.rampBudget; frames.length < frameCount; sample += 1) {
-        const isHeld = sample <= lastHitSample;
-        bands = bands.map((band) => steppedBand(stage, band, isHeld));
+    for (let sample = -envelope.rampBudget; sample <= lastHitSample; sample += 1) {
+        for (const band of working) {
+            holdChannel(envelope, band[0]);
+            holdChannel(envelope, band[1]);
+        }
 
-        const wanted = isHeld && sample >= 0 ? 1 / Math.max(1, summedPeak(run, bands)) : 1;
+        const wanted = sample >= 0 ? 1 / Math.max(1, summedPeak(bands, settings.stereoMode)) : 1;
         finalGain = wanted < finalGain ? wanted : finalRelease * finalGain + (1 - finalRelease) * wanted;
 
         if (sample === frameSample(frames.length)) {
-            const bandGains = bands.map((band): CrustChannelPair => [band.channels[0].gain, band.channels[1].gain]);
-            frames.push({ bandGains, finalGain });
+            readFrame();
         }
     }
 
-    return { ...run, frames };
+    const releaseStep = Math.round((RELEASE_STEP_MS * sampleRate) / 1_000);
+    let sample = lastHitSample;
+    while (frames.length < frameCount) {
+        const due = frameSample(frames.length);
+        const samples = Math.min(releaseStep, due - sample);
+
+        for (const band of working) {
+            releaseChannel(envelope, band[0], samples);
+            releaseChannel(envelope, band[1], samples);
+        }
+        finalGain = 1 - (1 - finalGain) * finalRelease ** samples;
+        sample += samples;
+
+        if (sample === due) {
+            readFrame();
+        }
+    }
+
+    return { sampleRate, stereoMode: settings.stereoMode, splitsHz, source, hitResponses, frames };
 }
 
 /** The gains at the whole millisecond nearest to a time after the hit, held to the times the run covers. */

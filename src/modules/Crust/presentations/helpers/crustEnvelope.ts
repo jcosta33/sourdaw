@@ -40,10 +40,6 @@ export type CrustEnvelope = {
     averaging: number;
 };
 
-export type CrustChannelGain = { gain: number; average: number };
-
-export const CRUST_CHANNEL_AT_REST: CrustChannelGain = { gain: 1, average: 1 };
-
 /** How much of itself a one-pole keeps from one sample to the next. */
 export function crustSmoothingCoefficient(ms: number, sampleRate: number): number {
     return Math.exp(-1 / (ms * 0.001 * sampleRate));
@@ -90,25 +86,30 @@ export function crustLinkShares({
 }
 
 /** How much of the fast release an isolated peak earns, from how far the gain sits below its own average. */
-function transientShare({ gain, average }: CrustChannelGain): number {
+function transientShare(gain: number, average: number): number {
     const gap = clamp((average - gain) / average, 0, 1);
 
     return Math.sqrt(clamp((gap - TRANSIENT_DEADBAND) / (1 - TRANSIENT_DEADBAND), 0, 1));
 }
 
-/** One sample of the gain: a linear ramp down to the target, or a release back up to it. */
-function steppedGain(envelope: CrustEnvelope, channel: CrustChannelGain, target: number): number {
-    if (target < channel.gain) {
-        return envelope.rampSamples > 0 ? Math.max(target, channel.gain - 1 / envelope.rampSamples) : target;
-    }
+/** How much of its distance to the target a releasing gain keeps from one sample to the next. */
+export function crustReleaseCoefficient(envelope: CrustEnvelope, gain: number, average: number): number {
+    const share = envelope.releaseAuto ? transientShare(gain, average) : 0;
 
-    const share = envelope.releaseAuto ? transientShare(channel) : 0;
-    const release = envelope.slowRelease + (envelope.fastRelease - envelope.slowRelease) * share;
-    return release * channel.gain + (1 - release) * target;
+    return envelope.slowRelease + (envelope.fastRelease - envelope.slowRelease) * share;
 }
 
-export function crustNextGain(envelope: CrustEnvelope, channel: CrustChannelGain, target: number): CrustChannelGain {
-    const gain = steppedGain(envelope, channel, target);
+/** One sample of the gain: a linear ramp down to the target, or a release back up to it. */
+export function crustNextGain(envelope: CrustEnvelope, gain: number, average: number, target: number): number {
+    if (target < gain) {
+        return envelope.rampSamples > 0 ? Math.max(target, gain - 1 / envelope.rampSamples) : target;
+    }
 
-    return { gain, average: envelope.averaging * channel.average + (1 - envelope.averaging) * gain };
+    const release = crustReleaseCoefficient(envelope, gain, average);
+    return release * gain + (1 - release) * target;
+}
+
+/** One sample of the slow average of the gain. */
+export function crustNextAverage(envelope: CrustEnvelope, average: number, gain: number): number {
+    return envelope.averaging * average + (1 - envelope.averaging) * gain;
 }

@@ -1,4 +1,4 @@
-import { CRUST_CHANNEL_AT_REST, crustEnvelope, type CrustEnvelopeSettings, crustNextGain } from './crustEnvelope';
+import { crustEnvelope, type CrustEnvelopeSettings, crustNextAverage, crustNextGain } from './crustEnvelope';
 
 const SAMPLE_RATE = 48_000;
 /** Half a second, read every 2.5 ms: 200 points. */
@@ -16,14 +16,16 @@ export function crustReleaseCurve(settings: CrustEnvelopeSettings): number[] {
     const firstLimitedSample = HIT_FIRST_SAMPLE - envelope.rampBudget;
 
     const curve: number[] = [];
-    let channel = CRUST_CHANNEL_AT_REST;
+    let gain = 1;
+    let average = 1;
 
     for (let sample = 0; sample < CURVE_SAMPLES; sample += 1) {
         const isLimited = sample >= firstLimitedSample && sample < HIT_END_SAMPLE;
-        channel = crustNextGain(envelope, channel, isLimited ? HIT_TARGET_GAIN : 1);
+        gain = crustNextGain(envelope, gain, average, isLimited ? HIT_TARGET_GAIN : 1);
+        average = crustNextAverage(envelope, average, gain);
 
         if (sample % SAMPLES_PER_POINT === 0) {
-            curve.push(20 * Math.log10(channel.gain));
+            curve.push(20 * Math.log10(gain));
         }
     }
 
