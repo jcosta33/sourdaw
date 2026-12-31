@@ -670,7 +670,7 @@ describe('RoutingMatrix', () => {
     it.each([
         ['neutrally for an empty colour', '', 'var(--color-text-tertiary)'],
         ['neutrally for a colour of only spaces', '   ', 'var(--color-text-tertiary)'],
-        ['in the colour of the track', 'rgb(10, 20, 30)', 'rgb(10, 20, 30)'],
+        ['in the colour of the track', 'rgb(10, 20, 30)', 'color(srgb 0.0392157 0.0784314 0.117647)'],
     ])('tints the selected column %s', (_, color, tint) => {
         vi.mocked(useTracks).mockReturnValue({
             tracks: [track({ id: 'src-1', name: 'Kick', kind: 'audio', color })],

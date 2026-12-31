@@ -1,22 +1,17 @@
-import { clampRgba, parseCssColor } from '#/utils/UI/signalInk';
+import { parseCssColor } from '#/utils/UI/signalInk';
 
 const NEUTRAL_COLOR = 'var(--color-text-tertiary)';
 
-/** A stored colour as the panel may draw it, `#rrggbb`; null for none, or one that cannot be read. */
+/** A stored colour as the panel may draw it, `color(srgb R G B)`; null for none, or one that cannot be read. */
 export function getDrawableColor(storedColor: string | null): string | null {
     const parsed = parseCssColor(storedColor ?? '');
     if (!parsed?.every((channel) => Number.isFinite(channel))) {
         return null;
     }
-    // The alpha is left behind: a see-through colour would fade into the floor.
-    const pairs = clampRgba(parsed)
-        .slice(0, 3)
-        .map((channel) =>
-            Math.round(channel * 255)
-                .toString(16)
-                .padStart(2, '0')
-        );
-    return `#${pairs.join('')}`;
+    // Unclamped, since clamping a colour outside sRGB before it is mixed greys it. The alpha is left behind,
+    // as a see-through colour would fade into the floor.
+    const [red, green, blue] = parsed;
+    return `color(srgb ${red} ${green} ${blue})`;
 }
 
 /** A track's own colour, or the neutral one for a track without a drawable one. */
