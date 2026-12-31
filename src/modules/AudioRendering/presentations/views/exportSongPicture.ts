@@ -27,6 +27,8 @@ export type SongPictureInput = {
     extentBeat: number;
     songSeconds: number;
     tailSeconds: number;
+    /** The width drawn into, in pixels. */
+    width: number;
 };
 
 /** The last beat the picture has to show: every clip and section, and the range being exported. */
@@ -160,8 +162,8 @@ const tailPath = (input: { x: number; width: number; height: number; seconds: nu
 };
 
 export const layoutSongPicture = (input: SongPictureInput) => {
-    const songWidth = (SONG_PICTURE_WIDTH * input.songSeconds) / (input.songSeconds + input.tailSeconds);
-    const tailWidth = SONG_PICTURE_WIDTH - songWidth;
+    const songWidth = (input.width * input.songSeconds) / (input.songSeconds + input.tailSeconds);
+    const tailWidth = input.width - songWidth;
     const pixelsPerBeat = songWidth / input.extentBeat;
     const lanes = layoutLanes(input, pixelsPerBeat);
     const startX = input.range.startBeat * pixelsPerBeat;
@@ -169,7 +171,7 @@ export const layoutSongPicture = (input: SongPictureInput) => {
     const tailHeight = Math.max(MIN_TAIL_HEIGHT, lanes.height);
     const endsWithSong = input.range.endBeat >= input.extentBeat;
     const labelX = endX + TAIL_LABEL_OFFSET;
-    const tailLabelFits = labelX + 'Tail'.length * LABEL_CHARACTER_WIDTH <= SONG_PICTURE_WIDTH;
+    const tailLabelFits = labelX + 'Tail'.length * LABEL_CHARACTER_WIDTH <= input.width;
 
     return {
         lanes: lanes.lanes,

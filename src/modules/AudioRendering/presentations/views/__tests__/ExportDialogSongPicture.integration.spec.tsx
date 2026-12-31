@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { defaultMarkerStoreState, defaultTrackState, markerStore, trackStore } from '#/modules/Arrangement/stores';
@@ -40,7 +40,33 @@ const openPicture = (): HTMLElement => {
     return screen.getByRole('img', { name: /^Song picture/ });
 };
 
-const linesIn = (picture: Element, layer: 'lit' | 'unlit'): string[] =>
+type Report = (entries: { contentRect: { width: number } }[]) => void;
+
+/** Reports `width` for the picture's ground, which jsdom never lays out. */
+const measurePictureAt = (width: number): void => {
+    vi.stubGlobal(
+        'ResizeObserver',
+        class {
+            report: Report;
+
+            constructor(report: Report) {
+                this.report = report;
+            }
+
+            observe(element: Element): void {
+                if (element.querySelector(':scope > svg[role="img"]')) {
+                    this.report([{ contentRect: { width } }]);
+                }
+            }
+
+            unobserve(): void {}
+
+            disconnect(): void {}
+        }
+    );
+};
+
+const linesIn =(picture: Element, layer: 'lit' | 'unlit'): string[] =>
     Array.from(picture.querySelectorAll(`[data-layer="${layer}"] path`), (line) => line.getAttribute('d') ?? '');
 
 const drawnLinesIn = (picture: Element, layer: 'lit' | 'unlit'): number =>
@@ -55,6 +81,7 @@ describe('the Export audio song picture', () => {
     });
 
     afterEach(() => {
+        vi.unstubAllGlobals();
         trackStore.set(defaultTrackState);
         markerStore.set(defaultMarkerStoreState);
         transportStore.set(defaultTransportState);
@@ -83,6 +110,25 @@ describe('the Export audio song picture', () => {
         expect(within(screen.getByRole('dialog')).getByText('Chorus')).toBeInTheDocument();
         expect(drawnLinesIn(picture, 'lit')).toBe(2);
         expect(picture.querySelectorAll('[data-edge]')).toHaveLength(0);
+    });
+
+    it('draws to its measured width and leaves out a name its part has no room for', () => {
+        measurePictureAt(200);
+        seedTracks([{ name: 'Keys', startBeat: 0, endBeat: 16 }]);
+        markerStore.set({
+            markers: [],
+            sections: [
+                { id: 'intro', name: 'Intro', startBeat: 0, endBeat: 8, color: '#446688' },
+                { id: 'rebuild', name: 'Breakdown and rebuild', startBeat: 8, endBeat: 16, color: '#884466' },
+            ],
+        });
+
+        const picture = openPicture();
+
+        expect(picture).toHaveAttribute('viewBox', '0 1 200 102');
+        expect(within(screen.getByRole('dialog')).getByText('Intro')).toBeInTheDocument();
+        expect(screen.queryByText('Breakdown and rebuild')).not.toBeInTheDocument();
+        expect(picture).toHaveAccessibleName(/Parts: Intro, Breakdown and rebuild\./);
     });
 
     it('follows the chosen render range', () => {

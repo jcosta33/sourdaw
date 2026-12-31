@@ -1,4 +1,4 @@
-import { type ReactElement } from 'react';
+import { type ReactElement, useRef } from 'react';
 
 import { useStore } from '#/infra/store/useStore';
 import { markerStore, type MarkerStoreState } from '#/modules/Arrangement/stores';
@@ -18,9 +18,10 @@ import {
 } from './exportDialogDraft';
 import { formatRangeLength } from './exportDialogText';
 import { type ExportDialogViewData } from './exportDialogViewData';
-import { layoutSongPicture, resolveSongExtentBeat, SONG_PICTURE_WIDTH } from './exportSongPicture';
+import { layoutSongPicture, resolveSongExtentBeat } from './exportSongPicture';
 import { type DetectedTail } from './useDetectedTail';
 import { type ExportDialogDraftModel } from './useExportDialogDraft';
+import { useSongPictureWidth } from './useSongPictureWidth';
 
 const emptyMarkers: MarkerStoreState = { markers: [], sections: [] };
 const emptyTempoMap: TempoMapStoreState = { changes: [] };
@@ -160,6 +161,8 @@ export const ExportDialogSongPicture = ({
     const transport = useStore(transportStore, defaultTransportState);
     const tempoMap = useStore(tempoMapStore, emptyTempoMap);
     const { sections, markers } = useStore(markerStore, emptyMarkers);
+    const groundRef = useRef<HTMLDivElement>(null);
+    const width = useSongPictureWidth(groundRef);
 
     // The same functions the run calls, so the picture cannot disagree with the files.
     const honorMuted = draft.mode !== 'stems';
@@ -193,6 +196,7 @@ export const ExportDialogSongPicture = ({
         extentBeat,
         songSeconds: secondsAt(extentBeat),
         tailSeconds,
+        width,
     });
     const label = describeSongPicture({
         layout,
@@ -202,18 +206,13 @@ export const ExportDialogSongPicture = ({
     });
 
     return (
-        <div className={`-mb-1.5 shrink-0 rounded-sm px-2.5 ${GROUND} ${THEME_SHARES}`}>
-            <svg
-                role="img"
-                aria-label={label}
-                viewBox={`0 1 ${SONG_PICTURE_WIDTH} 102`}
-                className="block h-[102px] w-full"
-            >
+        <div ref={groundRef} className={`-mb-1.5 shrink-0 rounded-sm px-2.5 ${GROUND} ${THEME_SHARES}`}>
+            <svg role="img" aria-label={label} viewBox={`0 1 ${width} 102`} className="block h-[102px] w-full">
                 <SongPictureBands bands={layout.bands} />
                 <SongPictureLines layout={layout} />
                 <SongPictureRangeMarks layout={layout} />
                 {layout.trackCount === 0 ? (
-                    <text x={SONG_PICTURE_WIDTH / 2} y={72} textAnchor="middle" className={TEXT}>
+                    <text x={width / 2} y={72} textAnchor="middle" className={TEXT}>
                         No clips yet
                     </text>
                 ) : null}
