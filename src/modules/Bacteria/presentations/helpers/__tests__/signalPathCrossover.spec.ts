@@ -103,17 +103,23 @@ describe('crossover order', () => {
     });
 });
 
-describe('frequencyLabelRows', () => {
-    it.each([
-        [[20, 20, 20, 20, 20]],
-        [[20_000, 20_000, 20_000, 20_000, 20_000]],
-        [[200, 201, 202, 19_000, 20_000]],
-    ])('keeps labels for %j at least 13px apart and inside the box', (corners) => {
-        const rows = frequencyLabelRows(corners);
-        const gaps = rows.slice(1).map((row, index) => row - (rows[index] ?? 0));
+/** Corners that stand on or next to one another, where their labels would collide. */
+const CLOSE_CORNERS = [
+    [20, 20, 20, 20, 20],
+    [20_000, 20_000, 20_000, 20_000, 20_000],
+    [200, 201, 202, 19_000, 20_000],
+];
 
-        expect(Math.min(...gaps)).toBeGreaterThanOrEqual(13);
-        expect(Math.min(...rows)).toBeGreaterThanOrEqual(55);
-        expect(Math.max(...rows)).toBeLessThanOrEqual(328);
-    });
+describe('frequencyLabelRows', () => {
+    it.each(CLOSE_CORNERS.map((corners) => ({ corners })))(
+        'keeps labels for $corners at least 13px apart and inside the box',
+        ({ corners }) => {
+            const rows = frequencyLabelRows(corners);
+            const gaps = rows.slice(1).map((row, index) => row - (rows[index] ?? 0));
+
+            expect(Math.min(...gaps)).toBeGreaterThanOrEqual(13);
+            expect(Math.min(...rows)).toBeGreaterThanOrEqual(55);
+            expect(Math.max(...rows)).toBeLessThanOrEqual(328);
+        }
+    );
 });
