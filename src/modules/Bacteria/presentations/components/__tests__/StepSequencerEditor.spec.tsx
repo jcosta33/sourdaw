@@ -105,6 +105,17 @@ describe('StepSequencerEditor', () => {
         expect(onStepsChange).toHaveBeenLastCalledWith([0.5, -0.5, 0.5, 0]);
     });
 
+    it('zero-fills a newly visible slot even if the input has a value there', () => {
+        const steps = [0.5, -0.5, 0.75];
+        const onStepsChange = vi.fn();
+        const { rerender } = render(<StepSequencerEditor steps={steps} numSteps={2} onStepsChange={onStepsChange} />);
+        const surface = mockScreen(400, 100);
+
+        rerender(<StepSequencerEditor steps={steps} numSteps={3} onStepsChange={onStepsChange} />);
+        const bars = surface.querySelectorAll('[data-slot="step-bar"]');
+        expect(Array.from(bars, (bar) => bar.getAttribute('height'))).toEqual(['25', '25', '0']);
+    });
+
     // Regression: an in-progress edit must survive a parent re-render that passes a
     // fresh-but-content-equal `steps` literal. The live mount passes `steps={[]}` —
     // a new array identity every render — so a re-sync keyed on array identity would

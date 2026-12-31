@@ -31,7 +31,12 @@ function useStepDrawing({ steps: initialSteps, numSteps, onStepsChange }: StepSe
     if (draft.inputSignature !== inputSignature) {
         setDraft(createControlledDraft());
     } else if (draft.numSteps !== numSteps) {
-        const resizedSteps = Array.from({ length: numSteps }, (_, index) => draft.steps[index] ?? 0);
+        const resizedSteps = Array.from({ length: numSteps }, (_, index) => {
+            if (index >= draft.numSteps) {
+                return 0;
+            }
+            return draft.steps[index] ?? 0;
+        });
         setDraft({ inputSignature, numSteps, steps: resizedSteps });
     }
 
