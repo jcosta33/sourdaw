@@ -4,6 +4,7 @@ import { handleRovingRowKeyDown } from '#/utils/UI/rovingRowKeyboard';
 
 import { type Track } from '../../../models/TrackViewTypes';
 import { useChannelStripActions } from '../../hooks/useChannelStripActions';
+import { useSilentWord } from '../../hooks/useSilentWord';
 import { useTracks } from '../../hooks/useTracks';
 import { useWorkspaceState } from '../../hooks/useWorkspaceState';
 
@@ -25,6 +26,27 @@ export type ExpandedChannelStripProps = {
     width: ChannelStripWidth;
 };
 
+type ShownSections = Pick<
+    ReturnType<typeof useWorkspaceState>,
+    'mixerInsertsShown' | 'mixerSendsShown' | 'mixerRoutingShown'
+>;
+
+/** The sections beside the fader, or nothing on a mixer that shows none. */
+function stripSections(track: Track, shown: ShownSections): ReactElement | undefined {
+    const { mixerInsertsShown, mixerSendsShown, mixerRoutingShown } = shown;
+    if (!mixerInsertsShown && !mixerSendsShown && !mixerRoutingShown) {
+        return undefined;
+    }
+    return (
+        <ChannelStripSections
+            track={track}
+            inserts={mixerInsertsShown}
+            sends={mixerSendsShown}
+            routing={mixerRoutingShown}
+        />
+    );
+}
+
 export const ExpandedChannelStrip = ({
     track,
     isSelected,
@@ -33,13 +55,14 @@ export const ExpandedChannelStrip = ({
 }: ExpandedChannelStripProps): ReactElement => {
     const actions = useChannelStripActions(track);
     const { tracks } = useTracks();
-    const { mixerInsertsShown, mixerSendsShown, mixerRoutingShown } = useWorkspaceState();
+    const workspace = useWorkspaceState();
     const stripMenu = useStripMenu();
     const [isRenaming, setIsRenaming] = useState(false);
     const valueMenus = useChannelValueMenus(track, actions, stripMenu.close);
+    const silent = useSilentWord(track.id);
 
     const kind = describeStripKind(track, tracks);
-    const hasSections = mixerInsertsShown || mixerSendsShown || mixerRoutingShown;
+    const sections = stripSections(track, workspace);
 
     const handleContextMenu = (event: MouseEvent<HTMLDivElement>): void => {
         valueMenus.gain.closeMenu();
@@ -62,31 +85,25 @@ export const ExpandedChannelStrip = ({
             selected={isSelected}
             trackColor={track.color}
             description={kind}
-            side={
-                hasSections ? (
-                    <ChannelStripSections
-                        track={track}
-                        inserts={mixerInsertsShown}
-                        sends={mixerSendsShown}
-                        routing={mixerRoutingShown}
-                    />
-                ) : undefined
-            }
+            side={sections}
             onClick={actions.select}
             onKeyDown={handleKeyDown}
             onContextMenu={handleContextMenu}
             tabIndex={isTabStop ? 0 : -1}
             aria-label={`${track.name} channel`}
+            aria-describedby={silent?.id}
+            data-silent={silent ? true : undefined}
             data-testid={`channel-${track.id}`}
         >
             <ChannelStripValueControls
                 track={track}
                 actions={actions}
+                silent={silent}
                 width={width}
                 gainMenu={valueMenus.gain}
                 panMenu={valueMenus.pan}
             />
-            <ChannelStripMuteSolo track={track} actions={actions} />
+            <ChannelStripMuteSolo track={track} actions={actions} width={width} />
             <ChannelStripName
                 name={track.name}
                 title={title}

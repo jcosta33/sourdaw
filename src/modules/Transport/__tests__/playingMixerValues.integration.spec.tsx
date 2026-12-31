@@ -134,7 +134,7 @@ describe('playing audio track mixer automation display', () => {
         expect(scheduleTrackPan).toHaveBeenLastCalledWith(TRACK_ID, -30, 10);
         await waitFor(() =>
             expect(readPlaying()).toEqual([
-                { gain: '-6.0', pan: 'L30' },
+                { gain: '−6.0', pan: 'L30' },
                 { gain: '-6.0 dB', pan: 'L30' },
             ])
         );
@@ -147,7 +147,7 @@ describe('playing audio track mixer automation display', () => {
         expect(scheduleTrackPan).toHaveBeenLastCalledWith(TRACK_ID, 30, 10);
         await waitFor(() =>
             expect(readPlaying()).toEqual([
-                { gain: '-3.0', pan: 'R30' },
+                { gain: '−3.0', pan: 'R30' },
                 { gain: '-3.0 dB', pan: 'R30' },
             ])
         );
@@ -175,7 +175,7 @@ describe('playing audio track mixer automation display', () => {
         expect(vi.mocked(scheduleTrackGain).mock.lastCall?.[1]).toBeCloseTo(10 ** (-12 / 20), 5);
         await waitFor(() =>
             expect(readPlaying()).toEqual([
-                { gain: '-12.0', pan: null },
+                { gain: '−12.0', pan: null },
                 { gain: '-12.0 dB', pan: null },
             ])
         );
@@ -187,7 +187,7 @@ describe('playing audio track mixer automation display', () => {
         expect(vi.mocked(scheduleTrackGain).mock.lastCall?.[1]).toBeCloseTo(0.5, 5);
         await waitFor(() =>
             expect(readPlaying()).toEqual([
-                { gain: '-6.0', pan: null },
+                { gain: '−6.0', pan: null },
                 { gain: '-6.0 dB', pan: null },
             ])
         );
@@ -245,7 +245,7 @@ describe('playing audio track mixer automation display', () => {
         const gainSlider = strip.getByRole('slider', { name: 'Playing audio gain' });
         const panSlider = strip.getByRole('slider', { name: 'Playing audio pan' });
 
-        expect(strip.getByText('-1.9')).toBeInTheDocument();
+        expect(strip.getByText('−1.9')).toBeInTheDocument();
         expect(strip.getByText('C')).toBeInTheDocument();
         expect(strip.queryByTitle(/^Base /)).toBeNull();
         expect(gainSlider).not.toHaveAccessibleDescription();
@@ -258,29 +258,29 @@ describe('playing audio track mixer automation display', () => {
             number.parentElement?.className,
             number.parentElement?.parentElement?.className,
         ];
-        const gainAtRest = placeOf(strip.getByText('-1.9'));
+        const gainAtRest = placeOf(strip.getByText('−1.9'));
         const panAtRest = placeOf(strip.getByText('C'));
 
         act(() => {
             transportStore.set({ ...defaultTransportState, isPlaying: true });
             applyAutomation(0);
         });
-        await waitFor(() => expect(strip.getByLabelText('Playing gain').textContent).toBe('-6.0'));
+        await waitFor(() => expect(strip.getByLabelText('Playing gain').textContent).toBe('−6.0'));
         await waitFor(() => expect(strip.getByLabelText('Playing pan').textContent).toBe('L30'));
 
-        expect(strip.queryByText('-1.9')).toBeNull();
+        expect(strip.queryByText('−1.9')).toBeNull();
         // The only text naming a base value is the one a screen reader gets.
         expect(strip.queryByText(/Base (gain|pan)/, { ignore: '.sr-only' })).toBeNull();
         expect(strip.getByLabelText('Playing gain')).toHaveAttribute(
             'title',
-            'Base gain -1.9 dB. The line on the fader shows the automated level.'
+            'Base gain −1.9 dB. The line on the fader shows the automated level.'
         );
         expect(strip.getByLabelText('Playing pan')).toHaveAttribute(
             'title',
             'Base pan C. The ring on the knob shows the automated pan.'
         );
         expect(gainSlider).toHaveAccessibleDescription(
-            'Automation drives this gain. Base gain -1.9 dB. The line on the fader shows the automated level.'
+            'Automation drives this gain. Base gain −1.9 dB. The line on the fader shows the automated level.'
         );
         expect(panSlider).toHaveAccessibleDescription(
             'Automation drives this pan. Base pan C. The ring on the knob shows the automated pan.'
@@ -305,14 +305,14 @@ describe('playing audio track mixer automation display', () => {
         vi.spyOn(faderTrack, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 40, 100));
         fireEvent.pointerDown(gainSlider, { button: 0, pointerId: 1, clientY: 100 });
 
-        expect(strip.getByText('-∞')).toHaveAttribute(
+        expect(strip.getByText('−∞')).toHaveAttribute(
             'title',
-            'Base gain -∞ dB. The line on the fader shows the automated level.'
+            'Base gain −∞ dB. The line on the fader shows the automated level.'
         );
         expect(strip.queryByLabelText('Playing gain')).toBeNull();
 
         fireEvent.pointerUp(gainSlider, { pointerId: 1 });
-        await waitFor(() => expect(strip.getByLabelText('Playing gain').textContent).toBe('-6.0'));
+        await waitFor(() => expect(strip.getByLabelText('Playing gain').textContent).toBe('−6.0'));
 
         fireEvent.pointerDown(panSlider, { button: 0, pointerId: 2, clientY: 100 });
         fireEvent.pointerMove(panSlider, { pointerId: 2, clientY: 70 });
@@ -331,7 +331,7 @@ describe('playing audio track mixer automation display', () => {
 
         expect(strip.queryByLabelText('Playing gain')).toBeNull();
         expect(gainSlider).toHaveAccessibleDescription(
-            'Automation drives this gain. Base gain -1.9 dB. The line on the fader shows the automated level.'
+            'Automation drives this gain. Base gain −1.9 dB. The line on the fader shows the automated level.'
         );
         expect(strip.getAllByTestId('automation-sign')).toHaveLength(2);
 
@@ -403,7 +403,7 @@ describe('playing audio track mixer automation display', () => {
         expect(panSlider).toHaveAttribute('aria-valuenow', '0');
 
         await act(() => applyAutomation(4));
-        await waitFor(() => expect(strip.getByLabelText('Playing gain').textContent).toBe('-3.0'));
+        await waitFor(() => expect(strip.getByLabelText('Playing gain').textContent).toBe('−3.0'));
         await waitFor(() => expect(strip.getByLabelText('Playing pan').textContent).toBe('R30'));
 
         expect(linePercent()).toBeCloseTo(faderPercent(appliedGain()), 3);
@@ -468,22 +468,22 @@ describe('playing audio track mixer automation display', () => {
         const panSlider = strip.getByRole('slider', { name: 'Playing audio pan' });
         const playing = (parameter: 'gain' | 'pan') =>
             strip.queryByLabelText(`Playing ${parameter}`)?.textContent ?? null;
-        await waitFor(() => expect(playing('gain')).toBe('-6.0'));
+        await waitFor(() => expect(playing('gain')).toBe('−6.0'));
         await waitFor(() => expect(playing('pan')).toBe('L30'));
 
         fireEvent.keyDown(gainSlider, { key: 'ArrowUp' });
         await commitLands(1);
-        expect(strip.getByText('-1.8')).toBeInTheDocument();
+        expect(strip.getByText('−1.8')).toBeInTheDocument();
         expect(playing('gain')).toBeNull();
 
         fireEvent.keyDown(gainSlider, { key: 'ArrowUp', repeat: true });
         await commitLands(2);
         fireEvent.keyUp(gainSlider, { key: 'Shift' });
-        expect(strip.getByText('-1.7')).toBeInTheDocument();
+        expect(strip.getByText('−1.7')).toBeInTheDocument();
         expect(playing('gain')).toBeNull();
 
         fireEvent.keyUp(gainSlider, { key: 'ArrowUp' });
-        expect(playing('gain')).toBe('-6.0');
+        expect(playing('gain')).toBe('−6.0');
 
         fireEvent.keyDown(panSlider, { key: 'End' });
         await commitLands(3);
@@ -529,7 +529,7 @@ describe('playing audio track mixer automation display', () => {
         expect(strip.getByRole('slider', { name: 'Playing audio pan' })).not.toHaveAccessibleDescription();
         expect(strip.queryByLabelText('Playing gain')).toBeNull();
         expect(strip.queryByLabelText('Playing pan')).toBeNull();
-        expect(strip.getByText('-1.9')).toBeInTheDocument();
+        expect(strip.getByText('−1.9')).toBeInTheDocument();
         expect(strip.getByText('C')).toBeInTheDocument();
     });
 
