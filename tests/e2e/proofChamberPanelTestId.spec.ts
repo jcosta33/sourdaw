@@ -77,7 +77,7 @@ test.describe('ProofChamber (Dutch Oven) panel — add device and drive a knob',
         await expect(presetList).toHaveCount(0);
         await expect(panel.getByText('12.0 kHz', { exact: true })).toHaveCount(1);
         await expect(panel.getByText('80 Hz', { exact: true })).toHaveCount(1);
-        const tail = panel.getByRole('region', { name: 'Tail view' }).locator('canvas').first();
+        const tail = panel.getByRole('region', { name: 'Tail view' });
         const highCut = panel.getByRole('slider', { name: 'High cut' });
         const sizeBox = await panel.getByRole('slider', { name: 'Size' }).boundingBox();
         const highCutBox = await highCut.boundingBox();
