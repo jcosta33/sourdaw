@@ -155,7 +155,7 @@ type ActivationFact = { status: 'loading' | 'active' | 'error'; message?: string
 
 /** Why a device's parameters can or cannot be listed, from the facts the inspector already holds. */
 export function resolveExternalPluginParameterStatus(input: {
-    device: Pick<Device, 'externalPluginId' | 'externalInstanceId'>;
+    device: Pick<Device, 'name' | 'externalPluginId' | 'externalInstanceId'>;
     pluginSupported: boolean;
     activation: ActivationFact;
     parameterCount: number | undefined;
@@ -171,19 +171,63 @@ export function resolveExternalPluginParameterStatus(input: {
     // A plugin that is not among the scanned ones still has a reason it did not load.
     if (activation?.status === 'error') {
         const reason = activation.message ? `: ${activation.message}` : '.';
-        return { kind: 'failed', message: `This plugin failed to load${reason}` };
+        return { kind: 'failed', message: `${device.name} could not be started${reason}` };
     }
     if (!pluginSupported || !activation) {
         return notLoaded;
     }
     if (activation.status === 'loading') {
-        return { kind: 'loading', message: 'Loading this plugin...' };
+        return { kind: 'loading', message: `Loading ${device.name}…` };
     }
     if (parameterCount === undefined) {
-        return { kind: 'unavailable', message: 'Reading this plugin’s parameters...' };
+        return { kind: 'unavailable', message: 'Reading this plugin’s parameters…' };
     }
     if (parameterCount === 0) {
-        return { kind: 'empty', message: 'This plugin reports no parameters.' };
+        return { kind: 'empty', message: 'This plugin has no parameters.' };
     }
     return { kind: 'list' };
+}
+
+export type ExternalPluginSliderBounds = Pick<ExternalPluginParameterRow, 'min' | 'max' | 'step'>;
+
+/** A slider needs finite ends and a step above zero; what the plugin leaves out reads as 0 to 100 in ones. */
+export function resolveExternalPluginSliderBounds(row: ExternalPluginSliderBounds): ExternalPluginSliderBounds {
+    return {
+        min: Number.isFinite(row.min) ? row.min : 0,
+        max: Number.isFinite(row.max) ? row.max : 100,
+        step: row.step > 0 ? row.step : 1,
+    };
+}
+
+/** A value that is no number rests the cap in the middle of the travel. */
+export function resolveExternalPluginSliderValue(value: number, { min, max }: ExternalPluginSliderBounds): number {
+    if (Number.isFinite(value)) {
+        return value;
+    }
+    return min + (max - min) / 2;
+}
+
+/** Seven digits keep what a plugin's 32-bit value holds and drop the noise of binary fractions. */
+export function printExternalPluginTypedValue(value: number): string {
+    return String(Number(value.toPrecision(7)));
+}
+
+/** The number typed for a parameter, on a step where it has steps; null for text that writes nothing. */
+export function readExternalPluginTypedValue(
+    text: string,
+    kind: ExternalPluginParameterControlKind,
+    { min, step }: ExternalPluginSliderBounds
+): number | null {
+    // `Number` reads blank text as 0.
+    if (text.trim() === '') {
+        return null;
+    }
+    const typed = Number(text.replaceAll('−', '-'));
+    if (Number.isNaN(typed)) {
+        return null;
+    }
+    if (kind !== 'stepped') {
+        return typed;
+    }
+    return min + Math.round((typed - min) / step) * step;
 }

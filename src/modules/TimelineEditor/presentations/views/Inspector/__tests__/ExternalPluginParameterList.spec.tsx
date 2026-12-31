@@ -193,6 +193,19 @@ const setPlaying = (isPlaying: boolean): void => {
     });
 };
 
+/** Opens the slider's typed-value box with a double click and returns it. */
+const openValueBox = (name: string): HTMLElement => {
+    fireEvent.doubleClick(screen.getByRole('slider', { name }));
+    return screen.getByRole('textbox', { name });
+};
+
+/** Sets a slider as a person does: double click, type the number, press Enter. */
+const typeValue = (name: string, text: string): void => {
+    const box = openValueBox(name);
+    fireEvent.change(box, { target: { value: text } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+};
+
 type FrameCallback = (timestamp: number) => void;
 let frameCallbacks = new Map<number, FrameCallback>();
 let nextFrameId = 1;
@@ -274,13 +287,13 @@ describe('ExternalPluginParameterList', () => {
 
     it('renders a slider with the parameter name and value text as its accessible name and value', () => {
         seed([parameter({ id: 7, name: 'Decay', value: 0.5, unit: 's' })]);
-        render(<ExternalPluginParameterList device={device} />);
+        render(<ExternalPluginParameterList trackId="track-1" device={device} />);
 
         const slider = screen.getByRole('slider', { name: 'Decay' });
         expect(slider).toHaveAttribute('aria-valuetext', '0.500 s');
-        expect(slider).toHaveAttribute('min', '0');
-        expect(slider).toHaveAttribute('max', '1');
-        expect(slider).toHaveValue('0.5');
+        expect(slider).toHaveAttribute('aria-valuemin', '0');
+        expect(slider).toHaveAttribute('aria-valuemax', '1');
+        expect(slider).toHaveAttribute('aria-valuenow', '0.5');
     });
 
     it('renders the parameters of a moved plugin that only its portable id finds', () => {
@@ -288,6 +301,7 @@ describe('ExternalPluginParameterList', () => {
 
         render(
             <ExternalPluginParameterList
+                trackId="track-1"
                 device={{ ...device, externalPluginId: 'old-path', externalPluginPortableId: 'clap:com.vendor.reverb' }}
             />
         );
@@ -301,7 +315,7 @@ describe('ExternalPluginParameterList', () => {
         { format: 'clap', expected: '0.004 Hz' },
     ])('shows the $format value as "$expected"', ({ format, expected }) => {
         seed([parameter({ id: 7, name: 'Band', value: 0.004, unit: 'Hz' })], { format });
-        render(<ExternalPluginParameterList device={device} />);
+        render(<ExternalPluginParameterList trackId="track-1" device={device} />);
 
         expect(screen.getByRole('slider', { name: 'Band' })).toHaveAttribute('aria-valuetext', expected);
         expect(screen.getByText(expected)).toBeInTheDocument();
@@ -315,7 +329,7 @@ describe('ExternalPluginParameterList', () => {
         seed(
             Array.from({ length: total }, (_unused, index) => parameter({ id: index, name: `Param ${String(index)}` }))
         );
-        render(<ExternalPluginParameterList device={device} />);
+        render(<ExternalPluginParameterList trackId="track-1" device={device} />);
         if (query !== '') {
             fireEvent.change(screen.getByRole('searchbox', { name: 'Filter parameters' }), {
                 target: { value: query },
@@ -323,6 +337,17 @@ describe('ExternalPluginParameterList', () => {
         }
 
         expect(screen.getByText(text)).toBeInTheDocument();
+    });
+
+    it('says which rows are on screen while more wait behind Show more', () => {
+        seed(Array.from({ length: 128 }, (_unused, index) => parameter({ id: index, name: `Param ${String(index)}` })));
+        render(<ExternalPluginParameterList trackId="track-1" device={device} />);
+
+        expect(screen.getByText('1 to 50 of 128')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Show 50 more' }));
+        expect(screen.getByText('1 to 100 of 128')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Show 28 more' }));
+        expect(screen.getByText('128 parameters')).toBeInTheDocument();
     });
 
     it('holds the requested value while the send is in flight and builds the next nudge on it', async () => {
@@ -336,15 +361,18 @@ describe('ExternalPluginParameterList', () => {
             return promise;
         });
         seed([parameter({ id: 7, name: 'Decay', value: 0.25 })]);
-        render(<ExternalPluginParameterList device={device} />);
+        render(<ExternalPluginParameterList trackId="track-1" device={device} />);
         const slider = screen.getByRole('slider', { name: 'Decay' });
 
-        fireEvent.change(slider, { target: { value: '0.5' } });
-        expect(slider).toHaveValue('0.5');
+        typeValue('Decay', '0.5');
+        expect(slider).toHaveAttribute('aria-valuenow', '0.5');
         expect(slider).toHaveAttribute('aria-valuetext', '0.500');
 
-        fireEvent.change(slider, { target: { value: '0.6' } });
-        expect(slider).toHaveValue('0.6');
+        // One step of an arrow key, taken from the value still in flight.
+        fireEvent.keyDown(slider, { key: 'ArrowRight' });
+        expect(slider).toHaveAttribute('aria-valuenow', '0.501');
+        expect(mockEdit).toHaveBeenCalledTimes(2);
+        expect(mockEdit).toHaveBeenLastCalledWith({ instanceId: INSTANCE_ID, parameterId: 7, value: 0.501 });
 
         // The superseded send settling (and refusing) must not disturb the newer pending value.
         // Awaiting the rejected promise runs after the row's own handlers, which were attached first.
@@ -352,7 +380,7 @@ describe('ExternalPluginParameterList', () => {
             settle[0]?.reject(new Error('refused'));
             await settle[0]?.promise.catch(() => {});
         });
-        expect(slider).toHaveValue('0.6');
+        expect(slider).toHaveAttribute('aria-valuenow', '0.501');
         expect(screen.queryByText('The plugin refused this change.')).not.toBeInTheDocument();
 
         // The latest send is refused: the row reverts to the store value and says so.
@@ -360,7 +388,7 @@ describe('ExternalPluginParameterList', () => {
             settle[1]?.reject(new Error('refused'));
             await settle[1]?.promise.catch(() => {});
         });
-        expect(slider).toHaveValue('0.25');
+        expect(slider).toHaveAttribute('aria-valuenow', '0.25');
         expect(screen.getByText('The plugin refused this change.')).toBeInTheDocument();
     });
 
@@ -375,17 +403,17 @@ describe('ExternalPluginParameterList', () => {
             return promise;
         });
         seed([parameter({ id: 7, name: 'Decay', value: 0.25 })]);
-        render(<ExternalPluginParameterList device={device} />);
+        render(<ExternalPluginParameterList trackId="track-1" device={device} />);
         const slider = screen.getByRole('slider', { name: 'Decay' });
-        fireEvent.change(slider, { target: { value: '0.5' } });
-        fireEvent.change(slider, { target: { value: '0.6' } });
+        typeValue('Decay', '0.5');
+        typeValue('Decay', '0.6');
 
         await act(async () => {
             sends[0]?.resolve();
             await sends[0]?.promise;
         });
 
-        expect(slider).toHaveValue('0.6');
+        expect(slider).toHaveAttribute('aria-valuenow', '0.6');
     });
 
     it('drops the pending value once the latest send is accepted and the store has moved', async () => {
@@ -398,43 +426,73 @@ describe('ExternalPluginParameterList', () => {
             return sent;
         });
         seed([parameter({ id: 7, name: 'Decay', value: 0.25 })]);
-        render(<ExternalPluginParameterList device={device} />);
+        render(<ExternalPluginParameterList trackId="track-1" device={device} />);
         const slider = screen.getByRole('slider', { name: 'Decay' });
 
-        fireEvent.change(slider, { target: { value: '0.5' } });
+        typeValue('Decay', '0.5');
         await act(async () => {
             moveStoreValue(7, 'Decay', 0.5);
             resolveSend();
             await sent;
         });
-        expect(slider).toHaveValue('0.5');
+        expect(slider).toHaveAttribute('aria-valuenow', '0.5');
         expect(screen.queryByText('The plugin refused this change.')).not.toBeInTheDocument();
 
         // With the pending value dropped, the row follows the store again.
         act(() => {
             moveStoreValue(7, 'Decay', 0.9);
         });
-        expect(slider).toHaveValue('0.9');
+        expect(slider).toHaveAttribute('aria-valuenow', '0.9');
     });
 
     it('sends the keyed value of a slider change to the plugin', async () => {
         seed([parameter({ id: 7, name: 'Decay' })]);
-        render(<ExternalPluginParameterList device={device} />);
+        render(<ExternalPluginParameterList trackId="track-1" device={device} />);
 
+        typeValue('Decay', '0.75');
         await act(async () => {
-            fireEvent.change(screen.getByRole('slider', { name: 'Decay' }), { target: { value: '0.75' } });
             await sentPromise(0);
         });
 
         expect(mockEdit).toHaveBeenCalledExactlyOnceWith({ instanceId: INSTANCE_ID, parameterId: 7, value: 0.75 });
     });
 
+    it('prints the typed-value box without the noise of binary fractions and writes nothing when left as it is', () => {
+        seed([parameter({ id: 7, name: 'Decay', value: 0.1 + 0.2 })]);
+        render(<ExternalPluginParameterList trackId="track-1" device={device} />);
+
+        const box = openValueBox('Decay');
+        expect(box).toHaveValue('0.3');
+
+        fireEvent.keyDown(box, { key: 'Enter' });
+        expect(mockEdit).not.toHaveBeenCalled();
+    });
+
+    it('takes a typed value of a stepped parameter to its nearest step', () => {
+        seed([parameter({ id: 4, name: 'Mode', value: 2, maxValue: 7, stepCount: 7, isList: true })]);
+        render(<ExternalPluginParameterList trackId="track-1" device={device} />);
+
+        typeValue('Mode', '4.6');
+
+        expect(mockEdit).toHaveBeenCalledExactlyOnceWith({ instanceId: INSTANCE_ID, parameterId: 4, value: 5 });
+    });
+
+    it('draws a range with no finite ends from 0 to 100', () => {
+        seed([parameter({ id: 7, name: 'Open', value: 0.5, minValue: Number.NaN, maxValue: Number.NaN })]);
+        render(<ExternalPluginParameterList trackId="track-1" device={device} />);
+
+        const slider = screen.getByRole('slider', { name: 'Open' });
+        expect(slider).toHaveAttribute('aria-valuemin', '0');
+        expect(slider).toHaveAttribute('aria-valuemax', '100');
+    });
+
     it('renders a stepped two-value parameter as a switch that sends its range ends', async () => {
         seed([parameter({ id: 3, name: 'Freeze', value: 0, stepCount: 1 })]);
-        render(<ExternalPluginParameterList device={device} />);
+        render(<ExternalPluginParameterList trackId="track-1" device={device} />);
 
         const toggle = screen.getByRole('switch', { name: 'Freeze' });
         expect(toggle).not.toBeChecked();
+        expect(screen.getByText('Off')).toBeInTheDocument();
         await act(async () => {
             fireEvent.click(toggle);
             await sentPromise(0);
@@ -446,7 +504,7 @@ describe('ExternalPluginParameterList', () => {
 
     it('shows a switch as checked at the range maximum and unchecked at the minimum', () => {
         seed([parameter({ id: 3, name: 'Freeze', value: 0, stepCount: 1 })]);
-        render(<ExternalPluginParameterList device={device} />);
+        render(<ExternalPluginParameterList trackId="track-1" device={device} />);
 
         act(() => {
             externalPluginParameterStore.set({
@@ -459,6 +517,7 @@ describe('ExternalPluginParameterList', () => {
             });
         });
         expect(screen.getByRole('switch', { name: 'Freeze' })).toBeChecked();
+        expect(screen.getByText('On')).toBeInTheDocument();
 
         act(() => {
             externalPluginParameterStore.set({
@@ -475,14 +534,16 @@ describe('ExternalPluginParameterList', () => {
 
     it('steps a stepped multi-value parameter by whole values', () => {
         seed([parameter({ id: 4, name: 'Mode', value: 2, maxValue: 7, stepCount: 7, isList: true })]);
-        render(<ExternalPluginParameterList device={device} />);
+        render(<ExternalPluginParameterList trackId="track-1" device={device} />);
 
-        expect(screen.getByRole('slider', { name: 'Mode' })).toHaveAttribute('step', '1');
+        fireEvent.keyDown(screen.getByRole('slider', { name: 'Mode' }), { key: 'ArrowRight' });
+
+        expect(mockEdit).toHaveBeenCalledExactlyOnceWith({ instanceId: INSTANCE_ID, parameterId: 4, value: 3 });
     });
 
     it('shows the plugin display text instead of the plain number', () => {
         seed([parameter({ id: 7, name: 'Cutoff', value: 0.43, displayText: '1.20 kHz' })]);
-        render(<ExternalPluginParameterList device={device} />);
+        render(<ExternalPluginParameterList trackId="track-1" device={device} />);
 
         expect(screen.getByText('1.20 kHz')).toBeInTheDocument();
         expect(screen.getByRole('slider', { name: 'Cutoff' })).toHaveAttribute('aria-valuetext', '1.20 kHz');
@@ -492,7 +553,7 @@ describe('ExternalPluginParameterList', () => {
     it('asks the plugin for the text of a value that mounts with none, as after an edit and a remount', async () => {
         mockFormat.mockResolvedValue('0.75 kHz');
         seed([parameter({ id: 7, name: 'Cutoff', value: 0.75, displayText: null })]);
-        render(<ExternalPluginParameterList device={device} />);
+        render(<ExternalPluginParameterList trackId="track-1" device={device} />);
 
         expect(await screen.findByText('0.75 kHz')).toBeInTheDocument();
         expect(mockFormat).toHaveBeenCalledWith(INSTANCE_ID, 7, 0.75);
@@ -501,7 +562,7 @@ describe('ExternalPluginParameterList', () => {
     it('asks once for a value the plugin has no text for', async () => {
         mockFormat.mockResolvedValue(null);
         seed([parameter({ id: 7, name: 'Cutoff', value: 0.75, displayText: null })]);
-        render(<ExternalPluginParameterList device={device} />);
+        render(<ExternalPluginParameterList trackId="track-1" device={device} />);
 
         await waitFor(() => expect(mockFormat).toHaveBeenCalledTimes(1));
         await act(async () => {
@@ -514,7 +575,7 @@ describe('ExternalPluginParameterList', () => {
     it('never asks the plugin for the text of a non-finite value', async () => {
         mockFormat.mockResolvedValue(null);
         seed([parameter({ id: 7, name: 'Cutoff', value: Number.NaN, displayText: null })]);
-        render(<ExternalPluginParameterList device={device} />);
+        render(<ExternalPluginParameterList trackId="track-1" device={device} />);
 
         for (let flush = 0; flush < 5; flush++) {
             await act(async () => {
@@ -530,12 +591,18 @@ describe('ExternalPluginParameterList', () => {
             parameter({ id: 8, name: 'Meter', isReadOnly: true }),
             parameter({ id: 9, name: 'Bypass', stepCount: 1, isReadOnly: true }),
         ]);
-        render(<ExternalPluginParameterList device={device} />);
+        render(<ExternalPluginParameterList trackId="track-1" device={device} />);
 
         const meter = screen.getByRole('slider', { name: 'Meter' });
-        expect(meter).toBeDisabled();
+        expect(meter).toHaveAttribute('data-disabled');
+        expect(meter).not.toHaveAttribute('tabindex');
         expect(meter).toHaveAccessibleDescription('Read-only');
         expect(screen.getByRole('switch', { name: 'Bypass' })).toBeDisabled();
+
+        fireEvent.keyDown(meter, { key: 'ArrowRight' });
+        fireEvent.doubleClick(meter);
+        expect(screen.queryByRole('textbox', { name: 'Meter' })).not.toBeInTheDocument();
+        expect(mockEdit).not.toHaveBeenCalled();
     });
 
     it('asks the plugin for the text of a value it edited to and shows it once it arrives', async () => {
@@ -546,9 +613,9 @@ describe('ExternalPluginParameterList', () => {
             return Promise.resolve();
         });
         seed([parameter({ id: 7, name: 'Cutoff', value: 0.25, displayText: '0.25 kHz' })]);
-        render(<ExternalPluginParameterList device={device} />);
+        render(<ExternalPluginParameterList trackId="track-1" device={device} />);
 
-        fireEvent.change(screen.getByRole('slider', { name: 'Cutoff' }), { target: { value: '0.75' } });
+        typeValue('Cutoff', '0.75');
 
         expect(await screen.findByText('0.75 kHz')).toBeInTheDocument();
         expect(mockFormat).toHaveBeenCalledWith(INSTANCE_ID, 7, 0.75);
@@ -564,9 +631,9 @@ describe('ExternalPluginParameterList', () => {
         );
         mockEdit.mockImplementation(() => new Promise<void>(() => {}));
         seed([parameter({ id: 7, name: 'Cutoff', value: 0.25, displayText: '0.25 kHz' })]);
-        render(<ExternalPluginParameterList device={device} />);
+        render(<ExternalPluginParameterList trackId="track-1" device={device} />);
 
-        fireEvent.change(screen.getByRole('slider', { name: 'Cutoff' }), { target: { value: '0.75' } });
+        typeValue('Cutoff', '0.75');
 
         expect(screen.getByRole('slider', { name: 'Cutoff' })).toHaveAttribute('aria-valuetext', '0.750');
         await act(async () => {
@@ -586,11 +653,11 @@ describe('ExternalPluginParameterList', () => {
         );
         mockEdit.mockImplementation(() => new Promise<void>(() => {}));
         seed([parameter({ id: 7, name: 'Cutoff', value: 0.25, displayText: '0.25 kHz' })]);
-        render(<ExternalPluginParameterList device={device} />);
+        render(<ExternalPluginParameterList trackId="track-1" device={device} />);
         const slider = screen.getByRole('slider', { name: 'Cutoff' });
 
-        fireEvent.change(slider, { target: { value: '0.5' } });
-        fireEvent.change(slider, { target: { value: '0.75' } });
+        typeValue('Cutoff', '0.5');
+        typeValue('Cutoff', '0.75');
         await act(async () => {
             answers.get(0.5)?.('half');
             await Promise.resolve();
@@ -608,7 +675,7 @@ describe('ExternalPluginParameterList', () => {
 
     it('shows a value patched into the store, as a vendor-editor edit would', () => {
         seed([parameter({ id: 7, name: 'Decay', value: 0.25 })]);
-        render(<ExternalPluginParameterList device={device} />);
+        render(<ExternalPluginParameterList trackId="track-1" device={device} />);
 
         act(() => {
             externalPluginParameterStore.set({
@@ -621,13 +688,13 @@ describe('ExternalPluginParameterList', () => {
             });
         });
 
-        expect(screen.getByRole('slider', { name: 'Decay' })).toHaveValue('0.9');
+        expect(screen.getByRole('slider', { name: 'Decay' })).toHaveAttribute('aria-valuenow', '0.9');
         expect(screen.getByRole('slider', { name: 'Decay' })).toHaveAttribute('aria-valuetext', '0.900');
     });
 
     it('follows a rescan that replaces the parameter list', () => {
         seed([parameter({ id: 1, name: 'Old' })]);
-        render(<ExternalPluginParameterList device={device} />);
+        render(<ExternalPluginParameterList trackId="track-1" device={device} />);
 
         act(() => {
             externalPluginParameterStore.set({
@@ -645,20 +712,20 @@ describe('ExternalPluginParameterList', () => {
         seed(
             Array.from({ length: 2000 }, (_unused, index) => parameter({ id: index, name: `Param ${String(index)}` }))
         );
-        render(<ExternalPluginParameterList device={device} />);
+        render(<ExternalPluginParameterList trackId="track-1" device={device} />);
 
         expect(screen.getAllByRole('slider')).toHaveLength(50);
-        expect(screen.getByText('2000 parameters')).toBeInTheDocument();
+        expect(screen.getByText('1 to 50 of 2000')).toBeInTheDocument();
 
-        fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Show 50 more' }));
 
         expect(screen.getAllByRole('slider')).toHaveLength(100);
     });
 
     it('narrows the list by name, reports the count, and returns to the first page when the filter changes', () => {
         seed(Array.from({ length: 200 }, (_unused, index) => parameter({ id: index, name: `Band ${String(index)}` })));
-        render(<ExternalPluginParameterList device={device} />);
-        fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+        render(<ExternalPluginParameterList trackId="track-1" device={device} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Show 50 more' }));
         expect(screen.getAllByRole('slider')).toHaveLength(100);
 
         fireEvent.change(screen.getByRole('searchbox', { name: 'Filter parameters' }), {
@@ -668,13 +735,13 @@ describe('ExternalPluginParameterList', () => {
         // "Band 19" and "Band 190".."Band 199"
         expect(screen.getAllByRole('slider')).toHaveLength(11);
         expect(screen.getByText('11 of 200 parameters')).toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: 'Show more' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /^Show \d+ more$/ })).not.toBeInTheDocument();
     });
 
     it('returns to one page when a filter that still matches many rows replaces a longer page', () => {
         seed(Array.from({ length: 200 }, (_unused, index) => parameter({ id: index, name: `Band ${String(index)}` })));
-        render(<ExternalPluginParameterList device={device} />);
-        fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+        render(<ExternalPluginParameterList trackId="track-1" device={device} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Show 50 more' }));
         expect(screen.getAllByRole('slider')).toHaveLength(100);
 
         fireEvent.change(screen.getByRole('searchbox', { name: 'Filter parameters' }), {
@@ -686,50 +753,64 @@ describe('ExternalPluginParameterList', () => {
 
     it('moves focus to the first revealed control when Show more is used', () => {
         seed(Array.from({ length: 60 }, (_unused, index) => parameter({ id: index, name: `Param ${String(index)}` })));
-        render(<ExternalPluginParameterList device={device} />);
-        const showMore = screen.getByRole('button', { name: 'Show more' });
+        render(<ExternalPluginParameterList trackId="track-1" device={device} />);
+        const showMore = screen.getByRole('button', { name: 'Show 10 more' });
         showMore.focus();
 
         fireEvent.click(showMore);
 
-        expect(screen.queryByRole('button', { name: 'Show more' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /^Show \d+ more$/ })).not.toBeInTheDocument();
         expect(document.activeElement).toBe(screen.getByRole('slider', { name: 'Param 50' }));
+    });
+
+    it('moves focus to a first revealed control that is a switch', () => {
+        seed(
+            Array.from({ length: 51 }, (_unused, index) =>
+                parameter({ id: index, name: `Param ${String(index)}`, stepCount: index === 50 ? 1 : 0 })
+            )
+        );
+        render(<ExternalPluginParameterList trackId="track-1" device={device} />);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Show 1 more' }));
+
+        expect(document.activeElement).toBe(screen.getByRole('switch', { name: 'Param 50' }));
     });
 
     it('shows an inline error on the row when the plugin refuses the change', async () => {
         mockEdit.mockRejectedValue(new Error('refused'));
         seed([parameter({ id: 7, name: 'Decay' }), parameter({ id: 8, name: 'Mix' })]);
-        render(<ExternalPluginParameterList device={device} />);
+        render(<ExternalPluginParameterList trackId="track-1" device={device} />);
 
+        typeValue('Decay', '0.75');
         await act(async () => {
-            fireEvent.change(screen.getByRole('slider', { name: 'Decay' }), { target: { value: '0.75' } });
             await sentPromise(0).catch(() => {});
         });
 
         const row = screen.getByTestId('external-parameter-7');
         expect(within(row).getByText('The plugin refused this change.')).toBeInTheDocument();
-        expect(within(screen.getByTestId('external-parameter-8')).queryByRole('status')).not.toBeInTheDocument();
-        expect(screen.getByRole('slider', { name: 'Decay' })).toHaveValue('0.25');
+        const otherRow = screen.getByTestId('external-parameter-8');
+        expect(within(otherRow).queryByText('The plugin refused this change.')).not.toBeInTheDocument();
+        expect(screen.getByRole('slider', { name: 'Decay' })).toHaveAttribute('aria-valuenow', '0.25');
     });
 
     it('announces a refusal in a live region that exists before any edit, and clears it on the next edit', async () => {
         mockEdit.mockRejectedValueOnce(new Error('refused'));
         seed([parameter({ id: 7, name: 'Decay' })]);
-        render(<ExternalPluginParameterList device={device} />);
+        render(<ExternalPluginParameterList trackId="track-1" device={device} />);
         const region = screen.getByTestId('parameter-announcements');
         expect(region).toHaveAttribute('role', 'status');
         expect(region).toHaveTextContent('');
 
+        typeValue('Decay', '0.75');
         await act(async () => {
-            fireEvent.change(screen.getByRole('slider', { name: 'Decay' }), { target: { value: '0.75' } });
             await sentPromise(0).catch(() => {});
         });
         expect(screen.getByTestId('parameter-announcements')).toBe(region);
         expect(region).toHaveTextContent('Decay: The plugin refused this change.');
         expect(screen.getByText('The plugin refused this change.')).toBeInTheDocument();
 
+        typeValue('Decay', '0.8');
         await act(async () => {
-            fireEvent.change(screen.getByRole('slider', { name: 'Decay' }), { target: { value: '0.8' } });
             await sentPromise(1);
         });
         expect(screen.queryByText('The plugin refused this change.')).not.toBeInTheDocument();
@@ -739,14 +820,16 @@ describe('ExternalPluginParameterList', () => {
     it('warns that edits will not be saved while the state restore failure stands', () => {
         mockHasRestoreFailure.mockReturnValue(true);
         seed([parameter({ id: 7, name: 'Decay' })]);
-        render(<ExternalPluginParameterList device={device} />);
+        render(<ExternalPluginParameterList trackId="track-1" device={device} />);
 
         expect(screen.getByText(/will not be saved with the project/)).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Replace saved state…' })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
     });
 
     it('shows the restore warning without remounting when the failure is marked while the list is open', () => {
         seed([parameter({ id: 7, name: 'Decay' })]);
-        render(<ExternalPluginParameterList device={device} />);
+        render(<ExternalPluginParameterList trackId="track-1" device={device} />);
         expect(screen.queryByText(/will not be saved with the project/)).not.toBeInTheDocument();
 
         // The marker set is plain memory; production announces a change by bumping the store's version.
@@ -762,7 +845,7 @@ describe('ExternalPluginParameterList', () => {
 
     it('shows no restore warning for a healthy instance', () => {
         seed([parameter({ id: 7, name: 'Decay' })]);
-        render(<ExternalPluginParameterList device={device} />);
+        render(<ExternalPluginParameterList trackId="track-1" device={device} />);
 
         expect(screen.queryByText(/will not be saved with the project/)).not.toBeInTheDocument();
     });
@@ -771,12 +854,22 @@ describe('ExternalPluginParameterList', () => {
         {
             name: 'loading',
             options: { status: 'loading' as const, snapshot: false },
-            text: 'Loading this plugin...',
+            text: 'Loading Reverb…',
         },
         {
             name: 'failed',
             options: { status: 'error' as const, message: 'bad binary', snapshot: false },
-            text: 'This plugin failed to load: bad binary',
+            text: 'Reverb could not be started: bad binary',
+        },
+        {
+            name: 'failed with no reason',
+            options: { status: 'error' as const, snapshot: false },
+            text: 'Reverb could not be started.',
+        },
+        {
+            name: 'unread',
+            options: { status: 'active' as const, snapshot: false },
+            text: 'Reading this plugin’s parameters…',
         },
         {
             name: 'not loaded',
@@ -786,11 +879,11 @@ describe('ExternalPluginParameterList', () => {
         {
             name: 'parameterless',
             options: { status: 'active' as const },
-            text: 'This plugin reports no parameters.',
+            text: 'This plugin has no parameters.',
         },
     ])('shows why nothing is listed for a $name plugin', ({ options, text }) => {
         seed([], options);
-        render(<ExternalPluginParameterList device={device} />);
+        render(<ExternalPluginParameterList trackId="track-1" device={device} />);
 
         expect(screen.getByText(text)).toBeInTheDocument();
         expect(screen.queryByRole('slider')).not.toBeInTheDocument();
@@ -803,15 +896,15 @@ describe('ExternalPluginParameterList', () => {
             'Install it and scan plugin folders. Plugin com.vendor.reverb is not in the plugin registry.';
         seed([], { status: 'error', message, snapshot: false });
         pluginScanStore.set(defaultPluginScanState);
-        render(<ExternalPluginParameterList device={device} />);
+        render(<ExternalPluginParameterList trackId="track-1" device={device} />);
 
-        expect(screen.getByText(`This plugin failed to load: ${message}`)).toBeVisible();
+        expect(screen.getByText(`Reverb could not be started: ${message}`)).toBeVisible();
     });
 
     it.each(['loading', 'active'] as const)('says an %s instance with no scanned plugin is not loaded', (status) => {
         seed([], { status, snapshot: false });
         pluginScanStore.set(defaultPluginScanState);
-        render(<ExternalPluginParameterList device={device} />);
+        render(<ExternalPluginParameterList trackId="track-1" device={device} />);
 
         expect(screen.getByText('This plugin is not loaded, so its parameters are not listed.')).toBeVisible();
     });
@@ -831,7 +924,7 @@ describe('ExternalPluginParameterList', () => {
             automationStore.set({
                 lanes: [automationLane(device.id, 7, 'clip-1'), automationLane('other-device', 8)],
             });
-            render(<ExternalPluginParameterList device={device} />);
+            render(<ExternalPluginParameterList trackId="track-1" device={device} />);
 
             expect(screen.getByTestId('external-parameter-7')).toHaveAttribute('data-automated', 'true');
             expect(screen.getByRole('slider', { name: 'Decay' })).toHaveAccessibleDescription('Automated');
@@ -847,7 +940,7 @@ describe('ExternalPluginParameterList', () => {
         it('describes an automated read-only parameter as both automated and read-only', () => {
             seed([parameter({ id: 7, name: 'Decay', value: 0.25, isReadOnly: true })]);
             automationStore.set({ lanes: [automationLane(device.id, 7)] });
-            render(<ExternalPluginParameterList device={device} />);
+            render(<ExternalPluginParameterList trackId="track-1" device={device} />);
 
             expect(screen.getByRole('slider', { name: 'Decay' })).toHaveAccessibleDescription(
                 expect.stringMatching(/^(?=.*\bAutomated\b)(?=.*\bRead-only\b)/)
@@ -858,21 +951,24 @@ describe('ExternalPluginParameterList', () => {
             seedAutomated();
             setPlaying(true);
             mockReadApplied.mockReturnValue(0.5);
-            render(<ExternalPluginParameterList device={device} />);
+            render(<ExternalPluginParameterList trackId="track-1" device={device} />);
             const slider = screen.getByRole('slider', { name: 'Decay' });
 
             runFrame(0);
-            expect(slider).toHaveValue('0.5');
+            expect(slider).toHaveAttribute('aria-valuenow', '0.5');
             expect(slider).toHaveAttribute('aria-valuetext', 'Following automation');
             expect(within(screen.getByTestId('external-parameter-7')).getByText('0.500')).toBeInTheDocument();
+            expect(
+                within(screen.getByTestId('external-parameter-7')).getByText('Following automation')
+            ).toBeInTheDocument();
             expect(mockReadApplied).toHaveBeenCalledWith(device.id, '7');
 
             mockReadApplied.mockReturnValue(0.75);
             runFrame(10);
-            expect(slider).toHaveValue('0.5');
+            expect(slider).toHaveAttribute('aria-valuenow', '0.5');
 
             runFrame(50);
-            expect(slider).toHaveValue('0.75');
+            expect(slider).toHaveAttribute('aria-valuenow', '0.75');
             expect(slider).toHaveAttribute('aria-valuetext', 'Following automation');
             expect(within(screen.getByTestId('external-parameter-7')).getByText('0.750')).toBeInTheDocument();
         });
@@ -881,7 +977,7 @@ describe('ExternalPluginParameterList', () => {
             mockFormat.mockImplementation((_instanceId, _paramId, value) => Promise.resolve(`${String(value)} dB`));
             seedAutomated();
             setPlaying(true);
-            render(<ExternalPluginParameterList device={device} />);
+            render(<ExternalPluginParameterList trackId="track-1" device={device} />);
             // Mounting asks for the snapshot's own value before any lane value is delivered.
             mockFormat.mockClear();
 
@@ -896,7 +992,7 @@ describe('ExternalPluginParameterList', () => {
                     await Promise.resolve();
                 });
             }
-            expect(screen.getByRole('slider', { name: 'Decay' })).toHaveValue('0.6');
+            expect(screen.getByRole('slider', { name: 'Decay' })).toHaveAttribute('aria-valuenow', '0.6');
             expect(mockFormat.mock.calls.filter(([, paramId]) => paramId === 7)).toEqual([]);
 
             setPlaying(false);
@@ -910,33 +1006,33 @@ describe('ExternalPluginParameterList', () => {
             setPlaying(true);
             intersecting = false;
             mockReadApplied.mockReturnValue(0.5);
-            render(<ExternalPluginParameterList device={device} />);
+            render(<ExternalPluginParameterList trackId="track-1" device={device} />);
 
             runFrame(0);
             runFrame(50);
 
             expect(mockReadApplied).not.toHaveBeenCalledWith(device.id, '7');
-            expect(screen.getByRole('slider', { name: 'Decay' })).toHaveValue('0.25');
+            expect(screen.getByRole('slider', { name: 'Decay' })).toHaveAttribute('aria-valuenow', '0.25');
         });
 
         it('never reads for an unautomated row', () => {
             seed([parameter({ id: 7, name: 'Decay', value: 0.25 })]);
             setPlaying(true);
             mockReadApplied.mockReturnValue(0.5);
-            render(<ExternalPluginParameterList device={device} />);
+            render(<ExternalPluginParameterList trackId="track-1" device={device} />);
 
             runFrame(0);
             runFrame(50);
 
             expect(mockReadApplied).not.toHaveBeenCalled();
-            expect(screen.getByRole('slider', { name: 'Decay' })).toHaveValue('0.25');
+            expect(screen.getByRole('slider', { name: 'Decay' })).toHaveAttribute('aria-valuenow', '0.25');
         });
 
         it('re-reads the plugin on stop and holds the last followed value until the parameters are replaced', () => {
             seedAutomated();
             setPlaying(true);
             mockReadApplied.mockReturnValue(0.5);
-            render(<ExternalPluginParameterList device={device} />);
+            render(<ExternalPluginParameterList trackId="track-1" device={device} />);
             runFrame(0);
             expect(mockRefresh).not.toHaveBeenCalled();
 
@@ -944,13 +1040,13 @@ describe('ExternalPluginParameterList', () => {
 
             expect(mockRefresh).toHaveBeenCalledExactlyOnceWith(INSTANCE_ID);
             const slider = screen.getByRole('slider', { name: 'Decay' });
-            expect(slider).toHaveValue('0.5');
+            expect(slider).toHaveAttribute('aria-valuenow', '0.5');
             expect(slider).toHaveAttribute('aria-valuetext', '0.500');
 
             act(() => {
                 moveStoreValue(7, 'Decay', 0.8);
             });
-            expect(slider).toHaveValue('0.8');
+            expect(slider).toHaveAttribute('aria-valuenow', '0.8');
             expect(slider).toHaveAttribute('aria-valuetext', '0.800');
         });
 
@@ -971,7 +1067,7 @@ describe('ExternalPluginParameterList', () => {
             seedAutomated();
             setPlaying(true);
             mockReadApplied.mockReturnValue(0.5);
-            render(<ExternalPluginParameterList device={device} />);
+            render(<ExternalPluginParameterList trackId="track-1" device={device} />);
             runFrame(0);
             setPlaying(false);
             expect(mockRefresh).toHaveBeenCalledTimes(1);
@@ -988,7 +1084,7 @@ describe('ExternalPluginParameterList', () => {
             runFrame(150);
 
             const slider = screen.getByRole('slider', { name: 'Decay' });
-            expect(slider).toHaveValue('0.5');
+            expect(slider).toHaveAttribute('aria-valuenow', '0.5');
             expect(slider).toHaveAttribute('aria-valuetext', 'Following automation');
         });
 
@@ -1009,7 +1105,7 @@ describe('ExternalPluginParameterList', () => {
             seedAutomated();
             setPlaying(true);
             mockReadApplied.mockReturnValue(0.5);
-            render(<ExternalPluginParameterList device={device} />);
+            render(<ExternalPluginParameterList trackId="track-1" device={device} />);
             runFrame(0);
             setPlaying(false);
             mockWriteSequence = 2;
@@ -1028,7 +1124,7 @@ describe('ExternalPluginParameterList', () => {
             runFrame(200);
 
             const slider = screen.getByRole('slider', { name: 'Decay' });
-            expect(slider).toHaveValue('0.3');
+            expect(slider).toHaveAttribute('aria-valuenow', '0.3');
             expect(slider).toHaveAttribute('aria-valuetext', '0.300');
         });
 
@@ -1036,7 +1132,7 @@ describe('ExternalPluginParameterList', () => {
             seedAutomated();
             setPlaying(true);
             mockReadApplied.mockReturnValue(0.5);
-            render(<ExternalPluginParameterList device={device} />);
+            render(<ExternalPluginParameterList trackId="track-1" device={device} />);
             runFrame(0);
             setPlaying(false);
 
@@ -1050,7 +1146,7 @@ describe('ExternalPluginParameterList', () => {
             runFrame(100);
 
             const slider = screen.getByRole('slider', { name: 'Decay' });
-            expect(slider).toHaveValue('0.9');
+            expect(slider).toHaveAttribute('aria-valuenow', '0.9');
             expect(slider).toHaveAttribute('aria-valuetext', '0.900');
         });
 
@@ -1058,7 +1154,7 @@ describe('ExternalPluginParameterList', () => {
             seedAutomated();
             setPlaying(true);
             mockReadApplied.mockReturnValue(0.5);
-            render(<ExternalPluginParameterList device={device} />);
+            render(<ExternalPluginParameterList trackId="track-1" device={device} />);
             runFrame(0);
             setPlaying(false);
             // Another surface (the automation panel, a rescan) issues its own re-read now.
@@ -1075,7 +1171,7 @@ describe('ExternalPluginParameterList', () => {
             runFrame(150);
 
             const slider = screen.getByRole('slider', { name: 'Decay' });
-            expect(slider).toHaveValue('0.5');
+            expect(slider).toHaveAttribute('aria-valuenow', '0.5');
             expect(slider).toHaveAttribute('aria-valuetext', 'Following automation');
         });
 
@@ -1083,14 +1179,14 @@ describe('ExternalPluginParameterList', () => {
             seedAutomated();
             setPlaying(true);
             mockReadApplied.mockReturnValue(0.5);
-            render(<ExternalPluginParameterList device={device} />);
+            render(<ExternalPluginParameterList trackId="track-1" device={device} />);
 
             runFrame(0);
             mockReadApplied.mockReturnValue(0.75);
             runFrame(50);
             setPlaying(false);
 
-            expect(screen.getByRole('slider', { name: 'Decay' })).toHaveValue('0.75');
+            expect(screen.getByRole('slider', { name: 'Decay' })).toHaveAttribute('aria-valuenow', '0.75');
             expect(mockEdit).not.toHaveBeenCalled();
         });
 
@@ -1106,21 +1202,21 @@ describe('ExternalPluginParameterList', () => {
             seedAutomated();
             setPlaying(true);
             mockReadApplied.mockReturnValue(0.5);
-            render(<ExternalPluginParameterList device={device} />);
+            render(<ExternalPluginParameterList trackId="track-1" device={device} />);
             runFrame(0);
             const slider = screen.getByRole('slider', { name: 'Decay' });
 
-            fireEvent.change(slider, { target: { value: '0.9' } });
+            typeValue('Decay', '0.9');
 
             expect(mockEdit).toHaveBeenCalledExactlyOnceWith({ instanceId: INSTANCE_ID, parameterId: 7, value: 0.9 });
-            expect(slider).toHaveValue('0.9');
+            expect(slider).toHaveAttribute('aria-valuenow', '0.9');
             expect(slider).toHaveAttribute('aria-valuetext', '0.900');
 
             await act(async () => {
                 resolveSend();
                 await sent;
             });
-            expect(slider).toHaveValue('0.5');
+            expect(slider).toHaveAttribute('aria-valuenow', '0.5');
             expect(slider).toHaveAttribute('aria-valuetext', 'Following automation');
         });
 
@@ -1128,7 +1224,7 @@ describe('ExternalPluginParameterList', () => {
             seedAutomated();
             setPlaying(true);
             mockReadApplied.mockReturnValue(0.5);
-            render(<ExternalPluginParameterList device={device} />);
+            render(<ExternalPluginParameterList trackId="track-1" device={device} />);
             runFrame(0);
             const slider = screen.getByRole('slider', { name: 'Decay' });
             expect(slider).toHaveAttribute('aria-valuetext', 'Following automation');
@@ -1136,7 +1232,7 @@ describe('ExternalPluginParameterList', () => {
             mockReadApplied.mockReturnValue(undefined);
             runFrame(50);
 
-            expect(slider).toHaveValue('0.5');
+            expect(slider).toHaveAttribute('aria-valuenow', '0.5');
             expect(slider).toHaveAttribute('aria-valuetext', '0.500');
         });
 
@@ -1144,7 +1240,7 @@ describe('ExternalPluginParameterList', () => {
             seedAutomated();
             setPlaying(true);
             mockReadApplied.mockReturnValue(0.5);
-            render(<ExternalPluginParameterList device={device} />);
+            render(<ExternalPluginParameterList trackId="track-1" device={device} />);
             runFrame(0);
             setPlaying(false);
 
@@ -1152,14 +1248,14 @@ describe('ExternalPluginParameterList', () => {
                 moveStoreValue(7, 'Decay', 0.9);
             });
             const slider = screen.getByRole('slider', { name: 'Decay' });
-            expect(slider).toHaveValue('0.9');
+            expect(slider).toHaveAttribute('aria-valuenow', '0.9');
 
             // Play start rewrites the flat lane's 0.5 into the plugin: same number, new write.
             mockWriteSequence = 2;
             setPlaying(true);
             runFrame(50);
 
-            expect(slider).toHaveValue('0.5');
+            expect(slider).toHaveAttribute('aria-valuenow', '0.5');
             expect(slider).toHaveAttribute('aria-valuetext', 'Following automation');
         });
 
@@ -1175,11 +1271,11 @@ describe('ExternalPluginParameterList', () => {
             seedAutomated();
             setPlaying(true);
             mockReadApplied.mockReturnValue(0.5);
-            render(<ExternalPluginParameterList device={device} />);
+            render(<ExternalPluginParameterList trackId="track-1" device={device} />);
             runFrame(0);
             const slider = screen.getByRole('slider', { name: 'Decay' });
 
-            fireEvent.change(slider, { target: { value: '0.9' } });
+            typeValue('Decay', '0.9');
             await act(async () => {
                 moveStoreValue(7, 'Decay', 0.9);
                 resolveSend();
@@ -1187,14 +1283,14 @@ describe('ExternalPluginParameterList', () => {
             });
             runFrame(50);
             runFrame(100);
-            expect(slider).toHaveValue('0.9');
+            expect(slider).toHaveAttribute('aria-valuenow', '0.9');
             expect(slider).toHaveAttribute('aria-valuetext', '0.900');
 
             mockReadApplied.mockReturnValue(0.6);
             mockWriteSequence = 2;
             runFrame(150);
             runFrame(200);
-            expect(slider).toHaveValue('0.6');
+            expect(slider).toHaveAttribute('aria-valuenow', '0.6');
             expect(slider).toHaveAttribute('aria-valuetext', 'Following automation');
         });
 
@@ -1205,7 +1301,7 @@ describe('ExternalPluginParameterList', () => {
             automationStore.set({ lanes: [automationLane(device.id, 7)] });
             setPlaying(true);
             mockReadApplied.mockReturnValue(0.5);
-            render(<ExternalPluginParameterList device={device} />);
+            render(<ExternalPluginParameterList trackId="track-1" device={device} />);
             runFrame(0);
 
             act(() => {
@@ -1218,16 +1314,16 @@ describe('ExternalPluginParameterList', () => {
             runFrame(50);
 
             const slider = screen.getByRole('slider', { name: 'Decay' });
-            expect(slider).toHaveValue('0.5');
+            expect(slider).toHaveAttribute('aria-valuenow', '0.5');
             expect(slider).toHaveAttribute('aria-valuetext', 'Following automation');
-            expect(screen.getByRole('slider', { name: 'Mix' })).toHaveValue('0.9');
+            expect(screen.getByRole('slider', { name: 'Mix' })).toHaveAttribute('aria-valuenow', '0.9');
         });
 
         it('holds the followed value and re-reads the plugin when the last lane is removed', () => {
             seedAutomated();
             setPlaying(true);
             mockReadApplied.mockReturnValue(0.8);
-            render(<ExternalPluginParameterList device={device} />);
+            render(<ExternalPluginParameterList trackId="track-1" device={device} />);
             runFrame(0);
             setPlaying(false);
             expect(mockRefresh).toHaveBeenCalledTimes(1);
@@ -1237,18 +1333,18 @@ describe('ExternalPluginParameterList', () => {
             });
 
             const slider = screen.getByRole('slider', { name: 'Decay' });
-            expect(slider).toHaveValue('0.8');
+            expect(slider).toHaveAttribute('aria-valuenow', '0.8');
             expect(mockRefresh).toHaveBeenCalledTimes(2);
 
             act(() => {
                 moveStoreValue(7, 'Decay', 0.3);
             });
-            expect(slider).toHaveValue('0.3');
+            expect(slider).toHaveAttribute('aria-valuenow', '0.3');
         });
 
         it('never re-reads a plugin that never had automation when playback starts and stops', () => {
             seed([parameter({ id: 7, name: 'Decay', value: 0.25 })]);
-            render(<ExternalPluginParameterList device={device} />);
+            render(<ExternalPluginParameterList trackId="track-1" device={device} />);
 
             setPlaying(true);
             setPlaying(false);
@@ -1263,7 +1359,7 @@ describe('ExternalPluginParameterList', () => {
                 parameter({ id: 9, name: 'Size' }),
             ]);
             automationStore.set({ lanes: [automationLane(device.id, 7)] });
-            render(<ExternalPluginParameterList device={device} />);
+            render(<ExternalPluginParameterList trackId="track-1" device={device} />);
 
             expect(observerCount).toBe(1);
         });

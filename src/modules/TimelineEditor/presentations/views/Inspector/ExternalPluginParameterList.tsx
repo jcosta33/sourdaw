@@ -1,7 +1,7 @@
-import { type ReactElement, useEffect, useId, useRef, useState } from 'react';
+import { type ReactElement, useEffect, useRef, useState } from 'react';
 
 import { DawSearchInput } from '#/components/daw/DawSearchInput';
-import { Stack } from '#/components/layout';
+import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { useStore } from '#/infra/store/useStore';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
@@ -18,29 +18,26 @@ import {
     pluginScanStore,
 } from '#/modules/PluginHost/stores';
 import {
-    editExternalPluginParameter,
-    formatExternalPluginParameterValue as askPluginForValueText,
     hasUnresolvedExternalPluginRestoreFailure,
     findScannedPluginForDevice,
     refreshExternalPluginParameters,
 } from '#/modules/PluginHost/useCases';
 import { transportStore } from '#/modules/Transport/stores';
 import { getDeviceAutomationOwnerId, getDeviceAutomationParameterId } from '#/utils/automationDeviceTarget';
+import { cn } from '#/utils/Styles/cn';
 
 import { type Device } from '../../../models/TrackViewTypes';
-import { MetaText } from '../../components/Inspector/MetaText';
 import {
     buildExternalPluginParameterRows,
-    type ExternalPluginParameterRow,
+    type ExternalPluginParameterStatus,
     filterExternalPluginParameterRows,
-    formatExternalPluginParameterValue,
     resolveExternalPluginParameterStatus,
 } from '../../helpers/externalPluginParameterRows';
-import { useFollowedAutomationValue } from '../../hooks/useFollowedAutomationValue';
+
+import { ExternalPluginRow } from './ExternalPluginRow';
+import { ExternalPluginWaysOut } from './ExternalPluginWaysOut';
 
 const PAGE_SIZE = 50;
-const REFUSED_MESSAGE = 'The plugin refused this change.';
-const FOLLOWING_VALUE_TEXT = 'Following automation';
 
 /** Sorted, comma-joined plugin parameter ids that any lane on this device, track-level or clip-level, drives. */
 function selectAutomatedIdsKey(state: AutomationStoreState | null, deviceId: string): string {
@@ -65,241 +62,146 @@ function pluralParameters(count: number): string {
     return count === 1 ? '1 parameter' : `${String(count)} parameters`;
 }
 
-function describeCount(shown: number, total: number): string {
-    if (shown === total) {
-        return pluralParameters(total);
-    }
-    return `${String(shown)} of ${pluralParameters(total)}`;
-}
-
-type ExternalPluginParameterListProps = {
-    device: Device;
+type ParameterCounts = {
+    shown: number;
+    matched: number;
+    total: number;
 };
 
-type ParameterRowProps = {
+function describeCount({ shown, matched, total }: ParameterCounts): string {
+    if (shown < matched) {
+        return `1 to ${String(shown)} of ${String(matched)}`;
+    }
+    if (matched === total) {
+        return pluralParameters(total);
+    }
+    return `${String(matched)} of ${pluralParameters(total)}`;
+}
+
+/** The filter, the number of rows shown, and where focus goes when Show more reveals the next ones. */
+const useParameterPages = () => {
+    const [query, setQuery] = useState('');
+    const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+    const listRef = useRef<HTMLUListElement>(null);
+    const focusIndexAfterRevealRef = useRef<number | null>(null);
+
+    // Revealing a page can unmount the focused Show more button; move focus to the first revealed control.
+    useEffect(() => {
+        const index = focusIndexAfterRevealRef.current;
+        if (index === null) {
+            return;
+        }
+        focusIndexAfterRevealRef.current = null;
+        const revealed = listRef.current?.children[index];
+        revealed?.querySelector<HTMLElement>('[role="slider"], [role="switch"]')?.focus();
+    }, [visibleCount]);
+
+    const changeQuery = (next: string): void => {
+        setQuery(next);
+        setVisibleCount(PAGE_SIZE);
+    };
+
+    const revealMore = (shownCount: number): void => {
+        focusIndexAfterRevealRef.current = shownCount;
+        setVisibleCount(visibleCount + PAGE_SIZE);
+    };
+
+    return { query, visibleCount, listRef, changeQuery, revealMore };
+};
+
+type ParameterTableProps = {
     instanceId: string;
     deviceId: string;
-    automated: boolean;
-    /** The parameter's own store object; a patch to this parameter replaces it. */
-    settledParameter: ExternalPluginParameter | undefined;
-    row: ExternalPluginParameterRow;
-    /** Writes to the list's live region, which is mounted before any edit so the text is announced. */
+    parameters: readonly ExternalPluginParameter[];
+    valuesAreNormalized: boolean;
+    automatedIds: ReadonlySet<number>;
+    pages: ReturnType<typeof useParameterPages>;
+    announcement: string;
     onAnnounce: (message: string) => void;
 };
 
-type AnsweredValueTextInput = {
-    instanceId: string;
-    parameterId: number;
-    value: number;
-    skip: boolean;
-};
-
-// The snapshot's text describes the snapshot's value. Any other shown value (a pending edit,
-// a followed lane, a value just patched in) asks the plugin, one question in flight at a time:
-// the answer for a value no longer shown is dropped by the check below and the next question
-// is for the value shown now. Only the latest answer is kept, so a null answer stops a repeat
-// question for the value still shown, while a value shown again after another is asked again.
-// A followed lane moves every frame, so it never asks; the explicit Number.isFinite check keeps a
-// non-finite value from being asked.
-const useAnsweredValueText = ({ instanceId, parameterId, value, skip }: AnsweredValueTextInput): string | null => {
-    const [answer, setAnswer] = useState<{ value: number; text: string | null } | null>(null);
-    const askingRef = useRef(false);
-    useEffect(() => {
-        if (skip || !Number.isFinite(value) || answer?.value === value || askingRef.current) {
-            return;
-        }
-        askingRef.current = true;
-        void (async () => {
-            const text = await askPluginForValueText(instanceId, parameterId, value);
-            askingRef.current = false;
-            setAnswer({ value, text });
-        })();
-    }, [skip, answer, value, instanceId, parameterId]);
-    return answer?.value === value ? answer.text : null;
-};
-
-type ParameterEditInput = Pick<ParameterRowProps, 'instanceId' | 'row' | 'onAnnounce'>;
-
-const useParameterEdit = ({ instanceId, row, onAnnounce }: ParameterEditInput) => {
-    const [refused, setRefused] = useState(false);
-    // The store moves only once the plugin accepts a change, so while the latest send is in flight the
-    // row holds the value it asked for; otherwise a second nudge would start from the stale store value.
-    const [pendingValue, setPendingValue] = useState<number | null>(null);
-    const latestSendRef = useRef(0);
-
-    const sendEdit = async (requested: number, send: number): Promise<void> => {
-        try {
-            await editExternalPluginParameter({ instanceId, parameterId: row.id, value: requested });
-        } catch {
-            if (latestSendRef.current === send) {
-                setPendingValue(null);
-                setRefused(true);
-                onAnnounce(`${row.name}: ${REFUSED_MESSAGE}`);
-            }
-            return;
-        }
-        if (latestSendRef.current === send) {
-            setPendingValue(null);
-        }
-    };
-
-    const edit = (requested: number): void => {
-        const send = ++latestSendRef.current;
-        setRefused(false);
-        onAnnounce('');
-        setPendingValue(requested);
-        void sendEdit(requested, send);
-    };
-
-    return { refused, pendingValue, edit };
-};
-
-const describeBy = (descriptions: readonly { present: boolean; id: string }[]): string | undefined =>
-    descriptions
-        .filter((description) => description.present)
-        .map((description) => description.id)
-        .join(' ') || undefined;
-
-const AutomatedMarker = ({
-    automated,
-    descriptionId,
-}: {
-    automated: boolean;
-    descriptionId: string;
-}): ReactElement | null => {
-    if (!automated) {
-        return null;
-    }
-    return (
-        <>
-            <span aria-hidden="true" className="mt-1 size-1.5 shrink-0 rounded-full bg-[var(--color-accent-peach)]" />
-            <span id={descriptionId} className="sr-only">
-                Automated
-            </span>
-        </>
-    );
-};
-
-type ParameterControlProps = {
-    row: ExternalPluginParameterRow;
-    value: number;
-    describedBy: string | undefined;
-    onEdit: (requested: number) => void;
-};
-
-const ToggleSwitch = ({ row, value, describedBy, onEdit }: ParameterControlProps): ReactElement | null => {
-    if (row.kind !== 'toggle') {
-        return null;
-    }
-    return (
-        <input
-            type="checkbox"
-            role="switch"
-            aria-label={row.name}
-            aria-describedby={describedBy}
-            disabled={row.readOnly}
-            checked={value - row.min >= 0.5}
-            aria-checked={value - row.min >= 0.5}
-            onChange={(event) => onEdit(event.target.checked ? row.max : row.min)}
-        />
-    );
-};
-
-const RangeSlider = ({
-    row,
-    value,
-    describedBy,
-    valueText,
-    onEdit,
-}: ParameterControlProps & { valueText: string }): ReactElement | null => {
-    if (row.kind === 'toggle') {
-        return null;
-    }
-    return (
-        <input
-            type="range"
-            aria-label={row.name}
-            aria-describedby={describedBy}
-            disabled={row.readOnly}
-            aria-valuetext={valueText}
-            className="w-full"
-            min={row.min}
-            max={row.max}
-            step={row.step}
-            value={value}
-            onChange={(event) => onEdit(Number(event.target.value))}
-        />
-    );
-};
-
-const ParameterRow = ({
+const ParameterTable = ({
     instanceId,
     deviceId,
-    automated,
-    settledParameter,
-    row,
+    parameters,
+    valuesAreNormalized,
+    automatedIds,
+    pages,
+    announcement,
     onAnnounce,
-}: ParameterRowProps): ReactElement => {
-    const rowRef = useRef<HTMLLIElement>(null);
-    const automatedDescriptionId = useId();
-    const followed = useFollowedAutomationValue({
-        deviceId,
-        parameterId: row.id,
-        automated,
-        element: rowRef,
-        settledToken: settledParameter,
-    });
-    const { refused, pendingValue, edit } = useParameterEdit({ instanceId, row, onAnnounce });
-
-    const shownValue = pendingValue ?? followed.value;
-    const value = shownValue ?? row.value;
-    const snapshotText = value === row.value ? row.displayText : null;
-    const snapshotTextIsCurrent = snapshotText !== null;
-    // The visible number moves with the lane; announcing every step would flood a screen reader.
-    const followingAnnounced = followed.following && pendingValue === null;
-    const answeredText = useAnsweredValueText({
-        instanceId,
-        parameterId: row.id,
-        value,
-        skip: snapshotTextIsCurrent || followingAnnounced,
-    });
-    const valueText = snapshotText ?? answeredText ?? formatExternalPluginParameterValue(row, value);
-
-    const readOnlyDescriptionId = useId();
-    const describedBy = describeBy([
-        { present: automated, id: automatedDescriptionId },
-        { present: row.readOnly, id: readOnlyDescriptionId },
-    ]);
+}: ParameterTableProps): ReactElement => {
+    const rows = filterExternalPluginParameterRows(
+        buildExternalPluginParameterRows(parameters, { valuesAreNormalized }),
+        pages.query
+    );
+    const shown = rows.slice(0, pages.visibleCount);
+    const settledById = new Map(parameters.map((parameter) => [parameter.id, parameter]));
+    const remaining = rows.length - shown.length;
 
     return (
-        <li
-            ref={rowRef}
-            className="flex flex-col gap-0.5"
-            data-testid={`external-parameter-${String(row.id)}`}
-            data-automated={automated ? 'true' : undefined}
-        >
-            <div className="flex items-start gap-2">
-                <span className="min-w-0 flex-1 break-words text-[10px] text-foreground">{row.name}</span>
-                <AutomatedMarker automated={automated} descriptionId={automatedDescriptionId} />
-                {row.readOnly && (
-                    <span id={readOnlyDescriptionId} className="sr-only">
-                        Read-only
+        <Stack gap={2.5} data-testid="external-plugin-parameters">
+            <Row gap={3}>
+                <DawSearchInput
+                    value={pages.query}
+                    onChange={pages.changeQuery}
+                    size="micro"
+                    placeholder="Filter parameters"
+                    aria-label="Filter parameters"
+                    containerClassName="h-[26px] flex-1 [&>svg]:size-[13px]"
+                />
+                <div role="status" className="shrink-0">
+                    <span className="text-xs leading-4 tabular-nums text-text-tertiary">
+                        {describeCount({ shown: shown.length, matched: rows.length, total: parameters.length })}
                     </span>
-                )}
-                <ToggleSwitch row={row} value={value} describedBy={describedBy} onEdit={edit} />
-                <MetaText className="shrink-0 text-right tabular-nums">{valueText}</MetaText>
+                </div>
+            </Row>
+            <div role="status" className="sr-only" data-testid="parameter-announcements">
+                {announcement}
             </div>
-            <RangeSlider
-                row={row}
-                value={value}
-                describedBy={describedBy}
-                valueText={followingAnnounced ? FOLLOWING_VALUE_TEXT : valueText}
-                onEdit={edit}
-            />
-            {refused && <span className="text-[10px] text-destructive">{REFUSED_MESSAGE}</span>}
-        </li>
+            <ul ref={pages.listRef} className="flex flex-col @max-[275px]:gap-1.5" aria-label="Plugin parameters">
+                {shown.map((row) => (
+                    <ExternalPluginRow
+                        key={row.id}
+                        instanceId={instanceId}
+                        deviceId={deviceId}
+                        automated={automatedIds.has(row.id)}
+                        settledParameter={settledById.get(row.id)}
+                        row={row}
+                        onAnnounce={onAnnounce}
+                    />
+                ))}
+            </ul>
+            {remaining > 0 && (
+                <Button
+                    type="button"
+                    size="bar"
+                    lamp={false}
+                    className="self-start"
+                    onClick={() => pages.revealMore(shown.length)}
+                >
+                    {`Show ${String(Math.min(PAGE_SIZE, remaining))} more`}
+                </Button>
+            )}
+        </Stack>
     );
 };
+
+type StatusSentenceProps = {
+    status: Exclude<ExternalPluginParameterStatus, { kind: 'list' }>;
+};
+
+const StatusSentence = ({ status }: StatusSentenceProps): ReactElement => (
+    <div role="status">
+        <span
+            className={cn(
+                'block break-words text-xs leading-4',
+                status.kind === 'failed' ? 'text-destructive' : 'text-text-tertiary'
+            )}
+        >
+            {status.message}
+        </span>
+    </div>
+);
 
 /**
  * The marker is read from plain module memory, which React's compiler cannot see change, so the
@@ -311,10 +213,10 @@ const RestoreFailureNotice = ({ instanceId }: { instanceId: string }): ReactElem
     }
     return (
         <div role="status">
-            <MetaText>
+            <span className="block text-xs leading-4 text-text-tertiary">
                 This plugin&apos;s saved state could not be restored. Changes made here will not be saved with the
                 project until its saved state is replaced.
-            </MetaText>
+            </span>
         </div>
     );
 };
@@ -345,7 +247,12 @@ const useRefreshAfterAutomatedPlayback = (
     }, [isPlaying, automatedIdsKey, instanceId]);
 };
 
-export const ExternalPluginParameterList = ({ device }: ExternalPluginParameterListProps): ReactElement => {
+type ExternalPluginParameterListProps = {
+    trackId: string;
+    device: Device;
+};
+
+export const ExternalPluginParameterList = ({ trackId, device }: ExternalPluginParameterListProps): ReactElement => {
     const scanState = useStore(pluginScanStore, defaultPluginScanState);
     const activationState = useStore(externalPluginActivationStore, defaultExternalPluginActivationState);
     const parameterState = useStore(externalPluginParameterStore, defaultExternalPluginParameterState);
@@ -353,26 +260,16 @@ export const ExternalPluginParameterList = ({ device }: ExternalPluginParameterL
     const restoreFailure = useStore(externalPluginRestoreFailureStore, defaultExternalPluginRestoreFailureState);
     const automatedIdsKey = useStoreSelector(automationStore, (state) => selectAutomatedIdsKey(state, device.id));
     const isPlaying = useStoreSelector(transportStore, (state) => state?.isPlaying ?? false);
-    const [query, setQuery] = useState('');
-    const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+    const pages = useParameterPages();
     const [announcement, setAnnouncement] = useState('');
-    const listRef = useRef<HTMLUListElement>(null);
-    const focusIndexAfterRevealRef = useRef<number | null>(null);
-
-    // Revealing a page can unmount the focused Show more button; move focus to the first revealed control.
-    useEffect(() => {
-        const index = focusIndexAfterRevealRef.current;
-        if (index === null) {
-            return;
-        }
-        focusIndexAfterRevealRef.current = null;
-        listRef.current?.children[index]?.querySelector<HTMLElement>('input')?.focus();
-    }, [visibleCount]);
 
     const instanceId = device.externalInstanceId;
     const scanned = findScannedPluginForDevice(device, scanState.scannedPlugins);
     const snapshot = instanceId ? parameterState.byInstanceId[instanceId] : undefined;
-    const automatedParameterIds = parseAutomatedIdsKey(automatedIdsKey);
+    const automatedIds = parseAutomatedIdsKey(automatedIdsKey);
+    // The host reports VST3 values normalized, so the unit does not describe the plain number a plugin with
+    // no display text falls back to.
+    const valuesAreNormalized = scanned?.format.toLowerCase() === 'vst3';
     useRefreshAfterAutomatedPlayback(instanceId, automatedIdsKey, isPlaying);
 
     const status = resolveExternalPluginParameterStatus({
@@ -382,73 +279,27 @@ export const ExternalPluginParameterList = ({ device }: ExternalPluginParameterL
         parameterCount: snapshot?.parameters.length,
     });
 
-    if (status.kind !== 'list' || !instanceId || !snapshot) {
-        return (
-            <div role="status">
-                <MetaText className="break-words">{status.kind === 'list' ? '' : status.message}</MetaText>
-            </div>
-        );
-    }
-
-    const rows = filterExternalPluginParameterRows(
-        buildExternalPluginParameterRows(snapshot.parameters, {
-            // The host reports VST3 values normalized, so the unit does not describe the plain number
-            // a plugin with no display text falls back to.
-            valuesAreNormalized: scanned?.format.toLowerCase() === 'vst3',
-        }),
-        query
-    );
-    const shown = rows.slice(0, visibleCount);
-    const settledById = new Map(snapshot.parameters.map((parameter) => [parameter.id, parameter]));
-
-    const changeQuery = (next: string): void => {
-        setQuery(next);
-        setVisibleCount(PAGE_SIZE);
-    };
-
     return (
-        <Stack gap={2} data-testid="external-plugin-parameters">
-            <RestoreFailureNotice key={restoreFailure.version} instanceId={instanceId} />
-            <DawSearchInput
-                value={query}
-                onChange={changeQuery}
-                size="micro"
-                placeholder="Filter parameters"
-                aria-label="Filter parameters"
-            />
-            <div role="status">
-                <MetaText>{describeCount(rows.length, snapshot.parameters.length)}</MetaText>
-            </div>
-            <div role="status" className="sr-only" data-testid="parameter-announcements">
-                {announcement}
-            </div>
-            <ul ref={listRef} className="flex flex-col gap-1.5" aria-label="Plugin parameters">
-                {shown.map((row) => (
-                    <ParameterRow
-                        key={row.id}
-                        instanceId={instanceId}
-                        deviceId={device.id}
-                        automated={automatedParameterIds.has(row.id)}
-                        settledParameter={settledById.get(row.id)}
-                        row={row}
-                        onAnnounce={setAnnouncement}
-                    />
-                ))}
-            </ul>
-            {shown.length < rows.length && (
-                <Button
-                    type="button"
-                    variant="default"
-                    size="xs"
-                    className="self-start"
-                    onClick={() => {
-                        focusIndexAfterRevealRef.current = shown.length;
-                        setVisibleCount(visibleCount + PAGE_SIZE);
-                    }}
-                >
-                    Show more
-                </Button>
-            )}
+        <Stack className="gap-4.5">
+            <Stack gap={2} className="empty:hidden">
+                {status.kind === 'list' ? null : <StatusSentence status={status} />}
+                {status.kind === 'list' && instanceId ? (
+                    <RestoreFailureNotice key={restoreFailure.version} instanceId={instanceId} />
+                ) : null}
+                <ExternalPluginWaysOut trackId={trackId} device={device} />
+            </Stack>
+            {status.kind === 'list' && instanceId && snapshot ? (
+                <ParameterTable
+                    instanceId={instanceId}
+                    deviceId={device.id}
+                    parameters={snapshot.parameters}
+                    valuesAreNormalized={valuesAreNormalized}
+                    automatedIds={automatedIds}
+                    pages={pages}
+                    announcement={announcement}
+                    onAnnounce={setAnnouncement}
+                />
+            ) : null}
         </Stack>
     );
 };
