@@ -678,7 +678,7 @@ describe('semantic light theme', () => {
         expect(sheetClass).toContain('daw-floating-surface');
         const bodyClass = /<DawDialogBody\b[^>]*className="([^"]*)"/u.exec(preferencesSource)?.[1] ?? '';
         expect(bodyClass, 'the Preferences body paints no fill of its own').not.toMatch(/\bbg-surface-/u);
-        const nameClass = /<span id=\{labelId\} className="([^"]*)">/u.exec(preferencesSharedSource)?.[1];
+        const nameClass = /<span className="([^"]*)">\{label\}<\/span>/u.exec(preferencesSharedSource)?.[1];
         const captionClass = /\{caption \? \(\s*<div className="([^"]*)">/u.exec(preferencesSharedSource)?.[1];
         expect(nameClass?.split(' '), 'a setting name is opaque and calm').toContain('text-text-secondary');
         expect(captionClass?.split(' '), 'a caption is opaque').toContain('text-text-tertiary');

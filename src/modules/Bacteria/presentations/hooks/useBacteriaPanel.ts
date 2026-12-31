@@ -6,7 +6,6 @@ import { trackStore } from '#/modules/Arrangement/stores';
 import {
     type BacteriaConvolutionIr,
     type BacteriaModAssignment,
-    type BacteriaPatch,
     type BacteriaRoutingMode,
 } from '../../models/BacteriaPatch';
 import {
@@ -23,6 +22,7 @@ import {
     type BacteriaChoice,
     chooseBacteriaValueWithAudio,
 } from '../../useCases/bacteriaParamBridge/chooseBacteriaValueWithAudio';
+import { createBacteriaCrossoverControl } from '../../useCases/bacteriaParamBridge/createBacteriaCrossoverControl';
 import { drawBacteriaDriveCurveWithAudio } from '../../useCases/bacteriaParamBridge/drawBacteriaDriveCurveWithAudio';
 import { resetBacteriaDriveCurveWithAudio } from '../../useCases/bacteriaParamBridge/resetBacteriaDriveCurveWithAudio';
 import { setBacteriaBandParamWithAudio } from '../../useCases/bacteriaParamBridge/setBacteriaBandParamWithAudio';
@@ -38,14 +38,6 @@ import {
 } from '../views/BacteriaPanelParts';
 
 const defaultTrackState = { tracks: [], selectedTrackId: null, ghostClips: [] };
-
-const CROSSOVER_FREQ_KEYS = [
-    'crossoverFreq1',
-    'crossoverFreq2',
-    'crossoverFreq3',
-    'crossoverFreq4',
-    'crossoverFreq5',
-] as const satisfies ReadonlyArray<NumericGlobalKey>;
 
 function useBacteriaPanelState(deviceId: string): BacteriaState {
     const allInstances = useStore(bacteriaStore, {});
@@ -70,16 +62,16 @@ function createBacteriaPanelParamActions(deviceId: string, state: BacteriaState)
         setBacteriaParamWithAudio(deviceId, key, value);
     };
 
-    const setParam = <TKey extends keyof BacteriaPatch>(key: TKey, value: BacteriaPatch[TKey]): void => {
-        setBacteriaParamWithAudio(deviceId, key, value);
-    };
-
+    // A drag calls the first as it moves, then one of the other two.
+    const crossover = createBacteriaCrossoverControl(deviceId);
     const setCrossoverFreq = (index: number, frequency: number): void => {
-        const key = CROSSOVER_FREQ_KEYS[index];
-        if (key === undefined) {
-            return;
-        }
-        setGlobalParam(key, frequency);
+        crossover.move(index, frequency);
+    };
+    const commitCrossoverFreq = (): void => {
+        void crossover.commit();
+    };
+    const cancelCrossoverFreq = (): void => {
+        crossover.cancel();
     };
 
     const choose = (choice: BacteriaChoice): void => {
@@ -122,8 +114,9 @@ function createBacteriaPanelParamActions(deviceId: string, state: BacteriaState)
         drawDriveCurve,
         resetDriveCurve,
         setGlobalParam,
-        setParam,
         setCrossoverFreq,
+        commitCrossoverFreq,
+        cancelCrossoverFreq,
         choose,
         setBandParamFromStrip,
         chooseBody,

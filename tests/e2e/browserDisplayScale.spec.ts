@@ -155,7 +155,7 @@ async function expectPreferencesUsable(app: FrameLocator, dialog: Locator, scale
     const dialogBox = requireBox(await dialog.boundingBox(), 'Preferences dialog');
     expectInsideViewport(dialogBox);
 
-    const lastContentControl = dialog.getByRole('button', { name: /Click to change — hold to activate voice input/i });
+    const lastContentControl = dialog.getByRole('button', { name: /Voice command key .+ — Click to change/i });
     await expectScrolledIntoDialog(lastContentControl, dialogBox, 'last Preferences control');
 
     const reset = dialog.getByRole('button', { name: 'Reset Defaults', exact: true });
