@@ -1,0 +1,260 @@
+import { type ComponentProps } from 'react';
+
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { type BacteriaBand, DEFAULT_BAND } from '../../../models/BacteriaPatch';
+import { crossoverCurve } from '../../helpers/signalPathCrossover';
+import { SignalPath } from '../SignalPath';
+
+vi.mock('../../helpers/signalPathCrossover', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../helpers/signalPathCrossover')>();
+    return { ...actual, crossoverCurve: vi.fn(actual.crossoverCurve) };
+});
+
+type Props = ComponentProps<typeof SignalPath>;
+
+const band = (values: Partial<BacteriaBand> = {}): BacteriaBand => ({ ...DEFAULT_BAND, ...values });
+
+const sixBands = (): BacteriaBand[] => [band(), band(), band(), band(), band(), band()];
+
+const props = (values: Partial<Props> = {}): Props => ({
+    width: 882,
+    bands: sixBands(),
+    levels: [-26, -39.3, -19.8, -17.6, -12, -54],
+    routing: 'parallel',
+    bandCount: 4,
+    crossoverFrequencies: [200, 1200, 5000, 9000, 14_000],
+    slope: 1,
+    crossoverType: 'lr4',
+    chosenBand: 1,
+    chosenModule: 'filter',
+    bypassed: false,
+    movedModules: [],
+    onChooseBand: vi.fn(),
+    onChooseStation: vi.fn(),
+    onCrossoverChange: vi.fn(),
+    onCrossoverGestureEnd: vi.fn(),
+    ...values,
+});
+
+const laneGroup = (container: HTMLElement, index: number) => container.querySelector(`g[data-lane="${index}"]`);
+
+const strandOf = (container: HTMLElement, index: number) => laneGroup(container, index)?.querySelector('[data-strand]');
+
+const station = (name: string) => screen.getByRole('button', { name });
+
+const tabStops = () => screen.getByRole('grid').querySelectorAll('button[tabindex="0"]');
+
+const press = (key: string) => fireEvent.keyDown(document.activeElement ?? document.body, { key });
+
+describe('SignalPath', () => {
+    beforeEach(() => {
+        vi.mocked(crossoverCurve).mockClear();
+    });
+
+    it('gives each of six bands its own part colour', () => {
+        const { container } = render(<SignalPath {...props({ bandCount: 6 })} />);
+
+        const colours = [0, 1, 2, 3, 4, 5].map((index) => laneGroup(container, index)?.getAttribute('class'));
+
+        expect(colours).toEqual([
+            '[--part-color:var(--color-part-yellow-green)]',
+            '[--part-color:var(--color-part-mint)]',
+            '[--part-color:var(--color-part-cyan)]',
+            '[--part-color:var(--color-part-steel)]',
+            '[--part-color:var(--color-part-lavender)]',
+            '[--part-color:var(--color-part-peach)]',
+        ]);
+    });
+
+    it('takes the colour from a muted band and says it is muted', () => {
+        const bands = sixBands();
+        bands[2] = band({ mute: true });
+        const { container } = render(<SignalPath {...props({ bands })} />);
+
+        expect(laneGroup(container, 2)).not.toHaveAttribute('class');
+        expect(strandOf(container, 2)).toHaveClass('stroke-choice-idle');
+        expect(strandOf(container, 2)).toHaveAttribute('stroke-width', '1.2');
+        expect(screen.getByRole('button', { name: 'Band 3' })).toHaveAccessibleDescription('Muted');
+    });
+
+    it('says the level of the soloed band and that the others are off', () => {
+        const bands = sixBands();
+        bands[1] = band({ solo: true });
+        render(<SignalPath {...props({ bands })} />);
+
+        expect(screen.getByRole('button', { name: 'Band 2' })).toHaveAccessibleDescription('−39.3 dB');
+        expect(screen.getByRole('button', { name: 'Band 1' })).toHaveAccessibleDescription('Off');
+    });
+
+    it('turns every band off while the device is bypassed', () => {
+        render(<SignalPath {...props({ bypassed: true })} />);
+
+        expect(screen.getByRole('button', { name: 'Band 4' })).toHaveAccessibleDescription('Off');
+    });
+
+    it('draws a louder band with a thicker strand, from 1.5px up to 12px', () => {
+        const { container } = render(<SignalPath {...props({ levels: [6, -27, -80, -100, 0, 0] })} />);
+
+        const widths = [0, 1, 2].map((index) => strandOf(container, index)?.getAttribute('stroke-width'));
+
+        expect(widths).toEqual(['12.0', '6.0', '1.5']);
+    });
+
+    it('names each station with its module state and marks the chosen one', () => {
+        const bands = sixBands();
+        bands[1] = band({ filterEnabled: true });
+        render(<SignalPath {...props({ bands, movedModules: [{ band: 1, module: 'filter' }] })} />);
+
+        expect(station('Band 2 Filter, on, moved')).toHaveAttribute('aria-current', 'true');
+        expect(station('Band 1 Filter, off')).not.toHaveAttribute('aria-current');
+    });
+
+    it('chooses a station, and a band by its name', () => {
+        const onChooseBand = vi.fn();
+        const onChooseStation = vi.fn();
+        render(<SignalPath {...props({ onChooseBand, onChooseStation })} />);
+
+        fireEvent.click(station('Band 3 Lo-Fi, off'));
+        fireEvent.click(screen.getByRole('button', { name: 'Band 4' }));
+
+        expect(onChooseStation.mock.calls).toEqual([[2, 'lofi']]);
+        expect(onChooseBand.mock.calls).toEqual([[3]]);
+    });
+
+    it('walks the grid with the arrows, Home and End, keeping one tab stop', () => {
+        render(<SignalPath {...props()} />);
+
+        expect(Array.from(tabStops())).toEqual([station('Band 2 Filter, off')]);
+
+        act(() => station('Band 2 Filter, off').focus());
+        press('ArrowRight');
+        expect(station('Band 2 Chorus, off')).toHaveFocus();
+        press('ArrowDown');
+        expect(station('Band 3 Chorus, off')).toHaveFocus();
+        press('ArrowUp');
+        press('ArrowLeft');
+        expect(station('Band 2 Filter, off')).toHaveFocus();
+        press('End');
+        expect(station('Band 2 Body, off')).toHaveFocus();
+        press('Home');
+        expect(screen.getByRole('button', { name: 'Band 2' })).toHaveFocus();
+        expect(Array.from(tabStops())).toEqual([screen.getByRole('button', { name: 'Band 2' })]);
+    });
+
+    it('leads the end of one strand to the next in serial, with no crossover', () => {
+        const { container } = render(<SignalPath {...props({ routing: 'serial' })} />);
+
+        expect(screen.queryAllByRole('slider')).toHaveLength(0);
+        expect(container.querySelectorAll('[data-curve]')).toHaveLength(0);
+        expect(container.querySelectorAll('[data-serial-return]')).toHaveLength(3);
+        expect(strandOf(container, 0)).toHaveAttribute('d', 'M16 70H868');
+        expect(strandOf(container, 3)).toHaveAttribute('d', 'M16 286H882');
+    });
+
+    it('splits into mid and side and leaves the other bands unused', () => {
+        const bands = sixBands();
+        bands[0] = band({ solo: true });
+        bands[2] = band({ filterEnabled: true });
+        const { container } = render(<SignalPath {...props({ bands, routing: 'mid-side' })} />);
+
+        expect(container.querySelector('[data-fork]')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Band 1, mid' })).toHaveAccessibleDescription('−26.0 dB');
+        expect(screen.getByRole('button', { name: 'Band 2, side' })).toHaveAccessibleDescription('−39.3 dB');
+        expect(screen.getByRole('button', { name: 'Band 3' })).toHaveAccessibleDescription('Not used');
+        expect(strandOf(container, 2)).not.toBeInTheDocument();
+        expect(station('Band 3 Filter, on')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Band 3 Drive, off' })).not.toBeInTheDocument();
+    });
+
+    it('moves a crossover by semitones, finely with Shift, to the ends with Home and End', () => {
+        const onCrossoverChange = vi.fn();
+        const onCrossoverGestureEnd = vi.fn();
+        render(<SignalPath {...props({ onCrossoverChange, onCrossoverGestureEnd })} />);
+        const slider = screen.getByRole('slider', { name: 'Crossover 1' });
+
+        fireEvent.keyDown(slider, { key: 'ArrowUp' });
+        fireEvent.keyDown(slider, { key: 'ArrowDown', shiftKey: true });
+        fireEvent.keyDown(slider, { key: 'Home' });
+        fireEvent.keyDown(slider, { key: 'End' });
+
+        expect(onCrossoverChange.mock.calls).toEqual([
+            [0, [212, 1200, 5000, 9000, 14_000]],
+            [0, [199, 1200, 5000, 9000, 14_000]],
+            [0, [20, 1200, 5000, 9000, 14_000]],
+            [0, [20_000, 20_000, 20_000, 20_000, 20_000]],
+        ]);
+        expect(onCrossoverGestureEnd).toHaveBeenCalledTimes(4);
+    });
+
+    it('speaks a crossover as a frequency', () => {
+        render(<SignalPath {...props()} />);
+
+        expect(screen.getByRole('slider', { name: 'Crossover 1' })).toHaveAttribute('aria-valuetext', '200 Hz');
+        expect(screen.getByRole('slider', { name: 'Crossover 2' })).toHaveAttribute('aria-valuetext', '1.2 kHz');
+    });
+
+    it('drags a crossover to the frequency under the pointer and ends the gesture once', () => {
+        const onCrossoverChange = vi.fn();
+        const onCrossoverGestureEnd = vi.fn();
+        render(<SignalPath {...props({ onCrossoverChange, onCrossoverGestureEnd })} />);
+        const slider = screen.getByRole('slider', { name: 'Crossover 2' });
+        slider.setPointerCapture = vi.fn();
+
+        fireEvent.pointerDown(slider, { pointerId: 1 });
+        fireEvent.pointerMove(slider, { pointerId: 1, clientY: 34 });
+        fireEvent.pointerUp(slider, { pointerId: 1 });
+        fireEvent.pointerMove(slider, { pointerId: 1, clientY: 322 });
+
+        expect(onCrossoverChange.mock.calls).toEqual([[1, [20, 20, 5000, 9000, 14_000]]]);
+        expect(onCrossoverGestureEnd).toHaveBeenCalledTimes(1);
+    });
+
+    it('redraws a strand on a new level without rebuilding the crossover curves', () => {
+        const first = props();
+        const { container, rerender } = render(<SignalPath {...first} />);
+        expect(crossoverCurve).toHaveBeenCalledTimes(4);
+        vi.mocked(crossoverCurve).mockClear();
+
+        rerender(<SignalPath {...first} levels={[0, -39.3, -19.8, -17.6, -12, -54]} />);
+
+        expect(strandOf(container, 0)).toHaveAttribute('stroke-width', '12.0');
+        expect(crossoverCurve).not.toHaveBeenCalled();
+
+        rerender(<SignalPath {...first} slope={3} />);
+
+        expect(crossoverCurve).toHaveBeenCalledTimes(4);
+    });
+
+    it.each([
+        { frequencies: [20, 20, 20, 20, 20], level: -100, slope: 0 },
+        { frequencies: [20_000, 20_000, 20_000, 20_000, 20_000], level: 24, slope: 3 },
+        { frequencies: [20, 200, 2000, 8000, 20_000], level: 0, slope: 3 },
+    ])('keeps every path finite and every curve inside the box at $frequencies', ({ frequencies, level, slope }) => {
+        const { container } = render(
+            <SignalPath
+                {...props({
+                    bandCount: 6,
+                    crossoverFrequencies: frequencies,
+                    levels: [level, level, level, level, level, level],
+                    slope,
+                    crossoverType: 'linear-phase',
+                })}
+            />
+        );
+
+        const paths = Array.from(container.querySelectorAll('path'), (path) => path.getAttribute('d') ?? '');
+        const points = Array.from(container.querySelectorAll('[data-curve]')).flatMap((path) =>
+            (path.getAttribute('d') ?? '').slice(1).split('L')
+        );
+        const outside = points.filter((point) => {
+            const [x = Number.NaN, y = Number.NaN] = point.split(' ').map(Number);
+            return !(x >= 0 && x <= 882 && y >= 0 && y <= 332);
+        });
+
+        expect(paths.join(' ')).not.toMatch(/NaN|Infinity/);
+        expect(points).toHaveLength(6 * 141);
+        expect(outside).toEqual([]);
+    });
+});

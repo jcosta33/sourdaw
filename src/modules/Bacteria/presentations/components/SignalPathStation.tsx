@@ -1,0 +1,89 @@
+import { type ReactElement } from 'react';
+
+import { cn } from '#/utils/Styles/cn';
+
+import { TILE_WIDTH } from '../helpers/signalPathLayout';
+import { type CellHandlers } from '../hooks/useSignalPathGrid';
+
+export const CELL_FOCUS_CLASS_NAME =
+    'outline-none focus-visible:outline-1 focus-visible:outline-solid focus-visible:outline-ring forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-[CanvasText]';
+
+type Look = {
+    on: boolean;
+    chosen: boolean;
+    moved: boolean;
+    live: boolean;
+    /** A band the routing doesn't play shows no rings. */
+    ring: boolean;
+};
+
+/** Inside the button: a tile's ground and dot, or the ring of a module that is off. */
+const StationMarks = ({ on, chosen, moved, live, ring }: Look): ReactElement => (
+    <>
+        {on || chosen ? (
+            <span
+                aria-hidden="true"
+                className={cn(
+                    'absolute inset-0 rounded-[2px]',
+                    chosen ? 'bg-choice-fill' : 'bg-choice-fill-hover',
+                    live ? null : 'opacity-50'
+                )}
+            />
+        ) : null}
+        {!on && ring ? (
+            <span
+                aria-hidden="true"
+                data-ring=""
+                className="relative size-[8px] rounded-full border border-choice-idle bg-screen forced-colors:border-[CanvasText]"
+            />
+        ) : null}
+        {on && moved ? (
+            <span
+                aria-hidden="true"
+                data-moved=""
+                className="absolute top-[2px] right-[2px] size-1 rounded-full bg-(--color-part-pink) forced-colors:bg-[CanvasText]"
+            />
+        ) : null}
+    </>
+);
+
+type SignalPathStationProps = Look & {
+    name: string;
+    x: number;
+    top: number;
+    height: number;
+    handlers: CellHandlers;
+};
+
+export const SignalPathStation = ({
+    name,
+    x,
+    top,
+    height,
+    handlers,
+    ...look
+}: SignalPathStationProps): ReactElement => {
+    const { on, chosen, moved } = look;
+    const state = on ? 'on' : 'off';
+
+    return (
+        <div role="gridcell">
+            <button
+                type="button"
+                aria-label={moved ? `${name}, ${state}, moved` : `${name}, ${state}`}
+                aria-current={chosen ? 'true' : undefined}
+                className={cn(
+                    'pointer-events-auto absolute flex cursor-pointer items-center justify-center rounded-[3px] border',
+                    on || chosen ? 'bg-screen' : null,
+                    on ? 'border-border-soft forced-colors:border-[ButtonBorder]' : 'border-transparent',
+                    chosen ? 'border-text-secondary forced-colors:border-2 forced-colors:border-[Highlight]' : null,
+                    CELL_FOCUS_CLASS_NAME
+                )}
+                style={{ left: x - TILE_WIDTH / 2, top, width: TILE_WIDTH, height }}
+                {...handlers}
+            >
+                <StationMarks {...look} />
+            </button>
+        </div>
+    );
+};

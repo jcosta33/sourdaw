@@ -1,0 +1,34 @@
+/** A cell of the grid: the band's name in column -1, the rest are stations. */
+export type GridCell = { band: number; column: number };
+
+export const NAME_COLUMN = -1;
+
+type Move = (rows: readonly (readonly number[])[], from: GridCell) => GridCell;
+
+function along(rows: readonly (readonly number[])[], { band, column }: GridCell, step: number): GridCell {
+    const row = rows[band] ?? [];
+    const next = row[row.indexOf(column) + step];
+    return { band, column: next ?? column };
+}
+
+/** The nearest row that way which has a station in this column. */
+function across(rows: readonly (readonly number[])[], { band, column }: GridCell, step: 1 | -1): GridCell {
+    for (let other = band + step; other >= 0 && other < rows.length; other += step) {
+        if (rows[other]?.includes(column)) {
+            return { band: other, column };
+        }
+    }
+    return { band, column };
+}
+
+const MOVES: ReadonlyMap<string, Move> = new Map<string, Move>([
+    ['ArrowLeft', (rows, from) => along(rows, from, -1)],
+    ['ArrowRight', (rows, from) => along(rows, from, 1)],
+    ['ArrowUp', (rows, from) => across(rows, from, -1)],
+    ['ArrowDown', (rows, from) => across(rows, from, 1)],
+    ['Home', (rows, { band }) => ({ band, column: rows[band]?.[0] ?? NAME_COLUMN })],
+    ['End', (rows, { band }) => ({ band, column: rows[band]?.at(-1) ?? NAME_COLUMN })],
+]);
+
+export const moveInGrid = (rows: readonly (readonly number[])[], from: GridCell, key: string): GridCell | undefined =>
+    MOVES.get(key)?.(rows, from);

@@ -1,0 +1,138 @@
+import { type ReactElement } from 'react';
+
+import { type BacteriaCrossoverMode, type BacteriaRoutingMode } from '../../models/BacteriaPatch';
+import { bandCentreY } from '../helpers/signalPathCrossover';
+import {
+    BAND_COLOUR_CLASS_NAMES,
+    BOX_HEIGHT,
+    type Lane,
+    laneOf,
+    type LaneState,
+    midSideFork,
+    serialReturn,
+    strandEnd,
+    strandStart,
+    strandWidth,
+} from '../helpers/signalPathLayout';
+
+import { SignalPathCurves } from './SignalPathCrossover';
+import { SignalPathStrand } from './SignalPathStrand';
+
+const RETURN_CLASS_NAME = 'fill-none stroke-choice-idle forced-colors:stroke-[CanvasText]';
+
+type Route = { routing: BacteriaRoutingMode; width: number; isLast: boolean; centre: number };
+
+/** The strand along its lane; in Parallel it first comes in from the crossover. */
+function strandPath(lane: Lane, { routing, width, isLast, centre }: Route): string {
+    const along = `M${strandStart(routing)} ${lane.middle}H${strandEnd(routing, width, isLast)}`;
+    if (routing !== 'parallel') {
+        return along;
+    }
+    const from = centre.toFixed(1);
+    return `M178 ${from}C212 ${from} 206 ${lane.middle} 240 ${lane.middle}${along}`;
+}
+
+type DrawnLaneProps = {
+    index: number;
+    lane: Lane;
+    route: Route;
+    state: LaneState;
+    level: number | undefined;
+    chosen: boolean;
+};
+
+const DrawnLane = ({ index, lane, route, state, level, chosen }: DrawnLaneProps): ReactElement => (
+    <g data-lane={index} className={state === 'live' ? BAND_COLOUR_CLASS_NAMES[index] : undefined}>
+        {state === 'unused' ? null : (
+            <SignalPathStrand
+                d={strandPath(lane, route)}
+                width={strandWidth(state, level)}
+                state={state}
+                chosen={chosen}
+            />
+        )}
+        {route.routing === 'serial' && !route.isLast ? (
+            <path
+                data-serial-return=""
+                d={serialReturn(lane, route.width)}
+                className={RETURN_CLASS_NAME}
+                strokeWidth={1.2}
+            />
+        ) : null}
+    </g>
+);
+
+type SignalPathDrawingProps = {
+    width: number;
+    routing: BacteriaRoutingMode;
+    states: readonly LaneState[];
+    levels: readonly number[];
+    corners: readonly number[];
+    slope: number;
+    crossoverType: BacteriaCrossoverMode;
+    chosenBand: number;
+};
+
+/** Everything behind the buttons: the chosen lane's ground, the crossover and the strands. */
+export const SignalPathDrawing = ({
+    width,
+    routing,
+    states,
+    levels,
+    corners,
+    slope,
+    crossoverType,
+    chosenBand,
+}: SignalPathDrawingProps): ReactElement => {
+    const laneCount = states.length;
+    const chosenLane = chosenBand < laneCount ? laneOf(laneCount, chosenBand) : null;
+    const playing = states.map((state) => state === 'live');
+    const start = strandStart(routing);
+
+    return (
+        <svg aria-hidden="true" focusable="false" width={width} height={BOX_HEIGHT} className="absolute inset-0">
+            {chosenLane ? (
+                <rect
+                    x={start - 6}
+                    y={chosenLane.top + 1}
+                    width={width - start + 6}
+                    height={chosenLane.height - 2}
+                    className="fill-choice-fill-hover"
+                />
+            ) : null}
+            {routing === 'parallel' ? (
+                <SignalPathCurves
+                    bandCount={laneCount}
+                    frequencies={corners}
+                    slope={slope}
+                    crossoverType={crossoverType}
+                    chosenBand={chosenBand}
+                    playing={playing}
+                />
+            ) : null}
+            {states.map((state, index) => {
+                const isLast = index === laneCount - 1;
+                const centre = bandCentreY(corners, laneCount, index);
+                return (
+                    <DrawnLane
+                        key={BAND_COLOUR_CLASS_NAMES[index]}
+                        index={index}
+                        lane={laneOf(laneCount, index)}
+                        route={{ routing, width, isLast, centre }}
+                        state={state}
+                        level={levels[index]}
+                        chosen={index === chosenBand}
+                    />
+                );
+            })}
+            {routing === 'mid-side' && laneCount > 1 ? (
+                <path
+                    data-fork=""
+                    d={midSideFork(laneOf(laneCount, 0), laneOf(laneCount, 1))}
+                    className={RETURN_CLASS_NAME}
+                    strokeWidth={1.2}
+                />
+            ) : null}
+        </svg>
+    );
+};
