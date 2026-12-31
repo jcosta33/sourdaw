@@ -14,7 +14,7 @@ import { getArrangementHandlers, normalizeTrack, resolveClipsWithComping } from 
 import { getAudioRenderingHandlers } from '#/modules/AudioRendering/useCases';
 import { getAutomationHandlers } from '#/modules/Automation/useCases';
 import { clearHandlerRegistry, undoHistoryStore } from '#/modules/Command/stores';
-import { clearUndoHistory, registerProductionCommandHandlers, undo } from '#/modules/Command/useCases';
+import { clearUndoHistory, registerProductionCommandHandlers, redo, undo } from '#/modules/Command/useCases';
 import {
     createCrdtDoc,
     getCrdtDoc,
@@ -138,6 +138,43 @@ describe('visible tempo-map command entry', () => {
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
         Container.clear();
+    });
+
+    it('uses public Undo and Redo for an explicit curve replacement from the occupied add row', async () => {
+        const changes = [
+            { id: 'ramp', beat: 0, tempo: 100, curve: 'linear' as const },
+            { id: 'end', beat: 16, tempo: 140, curve: 'instant' as const },
+        ];
+        tempoMapStore.set({ changes });
+        flushAutomergeStorageWrites();
+        render(
+            <TooltipProvider>
+                <TempoEditor />
+            </TooltipProvider>
+        );
+        fireEvent.click(screen.getByTestId('transport-tempo'));
+        fireEvent.change(screen.getByRole('combobox', { name: 'New tempo change curve type' }), {
+            target: { value: 'instant' },
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Add tempo change' }));
+        await waitFor(() => expect(undoHistoryStore.value?.past).toHaveLength(1));
+        flushAutomergeStorageWrites();
+        expect(tempoMapStore.value?.changes[0]).toMatchObject({ id: 'ramp', tempo: 100, curve: 'instant' });
+        expect(getCrdtDoc('root')).toMatchObject({
+            tempoMap: { changes: [{ ...changes[0], curve: 'instant' }, changes[1]] },
+        });
+
+        expect((await undo()).headConsumed).toBe(true);
+        flushAutomergeStorageWrites();
+        expect(tempoMapStore.value?.changes).toEqual(changes);
+        expect(getCrdtDoc('root')).toMatchObject({ tempoMap: { changes } });
+
+        await redo();
+        flushAutomergeStorageWrites();
+        expect(tempoMapStore.value?.changes[0]).toMatchObject({ id: 'ramp', curve: 'instant' });
+        expect(getCrdtDoc('root')).toMatchObject({
+            tempoMap: { changes: [{ ...changes[0], curve: 'instant' }, changes[1]] },
+        });
     });
 
     it('adds, edits and removes visible rows with one command per gesture while retaining the imported phrase', async () => {

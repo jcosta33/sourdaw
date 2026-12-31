@@ -13,6 +13,7 @@ import {
     captureInitialValues,
     collectUndoChanges,
     frozenOwnerOf,
+    laneYForValue,
     pushGestureUndo,
     rampAnchors,
     replayChanges,
@@ -29,6 +30,7 @@ type NotePropertyLaneGestureBase = {
     containerRef: RefObject<HTMLDivElement | null>;
     scrollRef: RefObject<HTMLElement | null>;
     laneNotes: LaneNoteEntry[];
+    selectedNoteIds: ReadonlySet<string>;
     selectedEntries: LaneNoteEntry[];
     sortedSelected: LaneNoteEntry[];
     beatWidth: number;
@@ -83,13 +85,13 @@ const createFrozenValueWriter = ({
         pendingFrozenValuesRef.current.clear();
     };
     /**
-     * Abandon a gesture without an undo entry. Frozen-take values were only buffered, so dropping
-     * the buffer reverts them; every stored value the gesture changed, the press's own write
-     * included, goes back to what it held at the press through the same setter its undo uses.
+     * Put the notes back as they were at the press, with no undo entry. Frozen-take values were only
+     * buffered, so dropping the buffer reverts them; every stored value the gesture changed, the
+     * press's own write included, goes back through the same setter its undo uses.
      */
     const revertGesture = (initialValues: GestureStartValues): void => {
         pendingFrozenValuesRef.current.clear();
-        replayChanges(collectUndoChanges(initialValues, property), 'oldVal', property);
+        replayChanges(collectUndoChanges(initialValues, property), 'oldVal', property, property.setValues);
     };
     return { writeValue, commitFrozenValues, revertGesture };
 };
@@ -173,7 +175,7 @@ const startPaintDrag = ({ context, event, canvas, valueAt, height, pressedEntry 
     const onMove = (position: LanePointerPosition): void => {
         const point = toLanePoint(context, position.clientX, position.clientY);
         // Paint the note currently under the cursor (horizontal movement)
-        const entryAtX = hitNoteAtX(context.laneNotes, point.x, context.beatWidth);
+        const entryAtX = hitNoteAtX(context.laneNotes, point.x, context.beatWidth, context.selectedNoteIds);
         if (entryAtX) {
             context.frozen.writeValue(entryAtX.clipId, entryAtX.note.id, valueFromLaneY(point.y, height));
         }
@@ -210,7 +212,8 @@ const onCanvasPointerDown = (base: GestureBaseContext, event: PointerEvent<HTMLC
     const hitNote = hitNoteAtX(
         context.laneNotes,
         toLanePoint(context, event.clientX, event.clientY).x,
-        context.beatWidth
+        context.beatWidth,
+        context.selectedNoteIds
     );
 
     // A paint drag can reach any lane note and a shift ramp every selected one.
@@ -265,9 +268,22 @@ const onRampPointerDown = (
     const startRightVal = context.getValue(lastNote);
     const initialValues = captureInitialValues(context.sortedSelected, context, context.takeProjections);
     const captureTarget = event.currentTarget;
+    const pressedValue = side === 'left' ? startLeftVal : startRightVal;
+    const pressY = event.clientY;
+    // Only a written ramp is taken back, so a sideways move leaves an edit from elsewhere alone.
+    let hasWrittenRamp = false;
 
     const onMove = (position: LanePointerPosition): void => {
-        const newVal = valueFromLaneY(toLanePoint(context, position.clientX, position.clientY).y, h);
+        // A ramp at its press height is the notes as they were: writing the line again would move
+        // the notes off it and round values finer than the lane shows.
+        if (position.clientY === pressY) {
+            if (hasWrittenRamp) {
+                context.frozen.revertGesture(initialValues);
+                hasWrittenRamp = false;
+            }
+            return;
+        }
+        const newVal = valueFromLaneY(laneYForValue(pressedValue, h) + position.clientY - pressY, h);
         let currentLeft = startLeftVal;
         let currentRight = startRightVal;
         if (side === 'left') {
@@ -283,6 +299,7 @@ const onRampPointerDown = (
             endValue: currentRight,
             writeValue: context.frozen.writeValue,
         });
+        hasWrittenRamp = true;
     };
 
     const onCommit = (): void => {

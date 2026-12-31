@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
+import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it, vi } from 'vitest';
 
 import { configureDeviceRuntimeSink } from '#/app/configureDeviceRuntimeSink';
@@ -12,7 +13,12 @@ import {
     grinderNeuralLibraryStore,
     grinderStore,
 } from '#/modules/Grinder/stores';
-import { GRINDER_PRESETS, importGrinderNeuralModels, loadGrinderPatchWithAudio } from '#/modules/Grinder/useCases';
+import {
+    GRINDER_PRESETS,
+    importGrinderNeuralModels,
+    loadGrinderPatchWithAudio,
+    restoreGrinderNeuralLibrary,
+} from '#/modules/Grinder/useCases';
 import { GRINDER_NEURAL_DIGEST_PARAM_KEYS } from '#/utils/grinderNeuralParameterLaw';
 
 import { GRINDER_AUDIO_PARAM_NAMES } from '../models/GrinderRuntimeControl';
@@ -26,7 +32,6 @@ import { GrinderInstance } from '../wasm/daw_dsp.js';
 
 const mocks = vi.hoisted(() => ({
     pickFiles: vi.fn(),
-    persist: vi.fn(),
     resolveContext: vi.fn(),
     scheduleClips: vi.fn(),
 }));
@@ -45,10 +50,6 @@ vi.mock('#/infra/audioWorklet/workletInitShared', async (importOriginal) => ({
 vi.mock('#/modules/Project/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Project/useCases')>()),
     pickFiles: mocks.pickFiles,
-}));
-
-vi.mock('#/modules/Grinder/repositories/neuralLibraryPersistence/persistGrinderNeuralLibrary', () => ({
-    persistGrinderNeuralLibrary: mocks.persist,
 }));
 
 const RATE = 48_000;
@@ -217,6 +218,7 @@ describe('Grinder imported capture offline PCM', () => {
             descriptor: Object.getOwnPropertyDescriptor(globalThis, key),
         }));
         try {
+            vi.stubGlobal('indexedDB', new IDBFactory());
             harness.installWorkletGlobals({ sampleRate: RATE });
             vi.stubGlobal('AudioBuffer', MockAudioBuffer);
             vi.stubGlobal('AudioWorkletNode', createWorkletNode);
@@ -226,10 +228,14 @@ describe('Grinder imported capture offline PCM', () => {
             configureDeviceRuntimeSink();
             grinderNeuralLibraryStore.set({ ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE, hydrated: true, entries: [] });
             mocks.pickFiles.mockResolvedValueOnce([captureFile('a.nam', false), captureFile('b.nam', true)]);
-            mocks.persist.mockResolvedValue({ ok: true });
             const entries = await importGrinderNeuralModels();
             expect(mocks.pickFiles).toHaveBeenCalledOnce();
             expect(entries).toHaveLength(2);
+            expect(grinderNeuralLibraryStore.value?.error).toBeNull();
+            grinderNeuralLibraryStore.set({ ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE, entries: [] });
+            await restoreGrinderNeuralLibrary();
+            expect(grinderNeuralLibraryStore.value?.entries).toHaveLength(entries.length);
+            expect(grinderNeuralLibraryStore.value?.entries).toEqual(expect.arrayContaining(entries));
             const [first, second] = entries;
             if (!first || !second) {
                 throw new Error('Synthetic captures were not imported');

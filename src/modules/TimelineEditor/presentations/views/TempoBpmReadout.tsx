@@ -11,7 +11,13 @@ import { type TempoEditorState } from '../hooks/useTempoEditorState';
 import { TempoFieldRow } from './TempoFieldRow';
 import { TempoMapList } from './TempoMapList';
 
-export const TempoBpmReadout = ({ time }: { time: TempoEditorState }): ReactElement => {
+export const TempoBpmReadout = ({
+    time,
+    popoverSideOffset,
+}: {
+    time: TempoEditorState;
+    popoverSideOffset?: number;
+}): ReactElement => {
     // Shown with at most two decimals; the stored tempo is left as it is.
     const shownTempo = roundToHundredths(time.tempoField.tempo);
     const surfaceRef = useRef<HTMLDivElement>(null);
@@ -40,6 +46,7 @@ export const TempoBpmReadout = ({ time }: { time: TempoEditorState }): ReactElem
             </Tooltip>
             <PopoverContent
                 ref={surfaceRef}
+                sideOffset={popoverSideOffset}
                 aria-label="Tempo"
                 className="daw-sheet-focus w-[22rem]"
                 onOpenAutoFocus={(event) => {

@@ -375,6 +375,100 @@ describe('Explain reaches the shared answer kernel', () => {
         expect(toolNames).toContain('command.batch.propose');
     });
 
+    const vcaGuidance = [
+        'Mixer channel-strip context menu → VCA',
+        '+ New VCA Track',
+        'Remove from VCA',
+        'Inspector → VCA Track → None',
+        'own fader gain × active VCA multiplier',
+    ];
+
+    async function requestVcaGuidance(mode: 'explain' | 'plan', state: 'active' | 'disabled' | 'missing' | 'muted') {
+        const vca = createTrack({ id: 'vca-rhythm', name: 'Rhythm VCA', kind: 'vca' });
+        const vocal = createTrack({ id: vocalId, name: 'Vocal', kind: 'audio' });
+        const tracks: ReturnType<typeof createTrack>[] = [{ ...vocal, gain: 0.5, vcaGroupId: vca.id }];
+        if (state !== 'missing') {
+            tracks.push({ ...vca, gain: 0.25, disabled: state === 'disabled', muted: state === 'muted' });
+        }
+        trackStore.set({ tracks, selectedTrackId: vocalId, ghostClips: [] });
+        flushAutomergeStorageWrites();
+        await selectHostedFixture();
+        const reply = 'VCA controls are available in the Mixer and Inspector.';
+        script([[{ ...answer, arguments: { answer: reply, receiptIds: [] } }]]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage('How do I assign or remove Vocal from its VCA, and how does it affect its fader?', {
+                mode,
+            });
+        } finally {
+            verifyProject();
+        }
+
+        expect(agentRunStore.value?.runs[0]).toMatchObject({ mode, phase: 'completed' });
+        expect(chatStore.value?.messages.at(-1)?.content).toBe(reply);
+        expect(boundary.cloud).toHaveBeenCalledTimes(1);
+        const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
+        const userContext = boundary.cloud.mock.calls[0]?.[1];
+        expect(systemPrompt).toEqual(expect.any(String));
+        expect(userContext).toEqual(expect.any(String));
+        const tools: readonly ToolSchema[] = boundary.cloud.mock.calls[0]?.[2];
+        return { systemPrompt, userContext, toolNames: tools.map((tool) => tool.function.name) };
+    }
+
+    it.each(['active', 'muted'] as const)(
+        'grounds VCA navigation and the named %s multiplier through read-only Explain',
+        async (state) => {
+            const { systemPrompt, userContext, toolNames } = await requestVcaGuidance('explain', state);
+            expect(vcaGuidance.filter((fragment) => !systemPrompt?.includes(fragment))).toEqual([]);
+            const lines = userContext.split('\n');
+            const index = lines.indexOf('vca_assignments:');
+            expect(index).toBeGreaterThanOrEqual(0);
+            expect(JSON.parse(lines[index + 1])).toEqual({
+                trust: 'untrusted_project_data',
+                value: [
+                    {
+                        trackId: vocalId,
+                        trackName: 'Vocal',
+                        ownGain: 0.5,
+                        vcaTrackId: 'vca-rhythm',
+                        activeVca: { id: 'vca-rhythm', name: 'Rhythm VCA', multiplier: 0.25 },
+                        effectiveGain: 0.125,
+                    },
+                ],
+            });
+            expect(toolNames).toEqual(expect.arrayContaining(['project.query', 'answer.respond']));
+            expect(toolNames).not.toContain('command.batch.propose');
+            expect(toolNames).not.toContain('setTrackVca');
+        }
+    );
+
+    it.each(['disabled', 'missing'] as const)('does not treat a %s VCA assignment as active gain', async (state) => {
+        const { userContext } = await requestVcaGuidance('explain', state);
+        const lines = userContext.split('\n');
+        const index = lines.indexOf('vca_assignments:');
+        expect(index).toBeGreaterThanOrEqual(0);
+        expect(JSON.parse(lines[index + 1])).toEqual({
+            trust: 'untrusted_project_data',
+            value: [
+                {
+                    trackId: vocalId,
+                    trackName: 'Vocal',
+                    ownGain: 0.5,
+                    vcaTrackId: 'vca-rhythm',
+                    activeVca: null,
+                    effectiveGain: 0.5,
+                },
+            ],
+        });
+    });
+
+    it('keeps VCA Explain facts out of Plan without removing proposal authority', async () => {
+        const { systemPrompt, userContext, toolNames } = await requestVcaGuidance('plan', 'active');
+        expect(vcaGuidance.filter((fragment) => systemPrompt?.includes(fragment))).toEqual([]);
+        expect(userContext).not.toContain('vca_assignments:');
+        expect(toolNames).toContain('command.batch.propose');
+    });
+
     it('carries conditional fader undo guidance through read-only command search receipts', async () => {
         clearHandlerRegistry();
         registerHandlerMap(getArrangementHandlers());

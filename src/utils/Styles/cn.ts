@@ -28,12 +28,26 @@ const mergeClasses = extendTailwindMerge<'token-font-size'>({
                 'fader-cap',
                 'slider-cap',
                 'knob-cap',
+                'picture',
             ],
             spacing: ['track-height', 'transport-height', 'dock-tab-row', 'sidebar-width', 'inspector-width'],
         },
         classGroups: {
             'token-font-size': [
-                { text: ['nano', 'micro', 'caption', 'dense', 'compact', 'metadata', 'label', 'value', 'body'] },
+                {
+                    text: [
+                        'nano',
+                        'micro',
+                        'caption',
+                        'dense',
+                        'compact',
+                        'metadata',
+                        'label',
+                        'value',
+                        'body',
+                        'heading',
+                    ],
+                },
             ],
         },
         conflictingClassGroups: {

@@ -27,14 +27,21 @@ function editBoxPlacement({ bar, value, min, max }: SliderEntryPlace): { classNa
 function SliderValueEntry({
     opening,
     place,
+    read,
     onAccept,
     onClose,
+    onEndByKey,
 }: {
     /** What the box opens on. A new object starts the text over in a box that is still open. */
     opening: { text: string };
     place: SliderEntryPlace;
+    /** The value the typed text stands for, or `null` for text that writes nothing. */
+    read: (text: string, openedText: string) => number | null;
     onAccept: (value: number) => void;
+    /** Typing was left for something else. */
     onClose: () => void;
+    /** Enter or Escape ended typing. */
+    onEndByKey: () => void;
 }) {
     const [typed, setTyped] = useState({ opening, text: opening.text });
     const text = typed.opening === opening ? typed.text : opening.text;
@@ -57,19 +64,20 @@ function SliderValueEntry({
             onPointerMove={(pointerEvent) => pointerEvent.stopPropagation()}
             onPointerUp={(pointerEvent) => pointerEvent.stopPropagation()}
             onBlur={onClose}
+            data-pending-edit=""
             onKeyDown={(keyEvent) => {
                 if (keyEvent.nativeEvent.isComposing) {
                     return;
                 }
                 if (keyEvent.key === 'Enter') {
-                    const num = Number(text);
-                    if (!isNaN(num)) {
-                        onAccept(num);
+                    const value = read(text, opening.text);
+                    if (value !== null) {
+                        onAccept(value);
                     }
-                    onClose();
+                    onEndByKey();
                 }
                 if (keyEvent.key === 'Escape') {
-                    onClose();
+                    onEndByKey();
                 }
                 keyEvent.stopPropagation();
             }}
