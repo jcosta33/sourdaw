@@ -1943,10 +1943,10 @@ describe('WaveformEditor', () => {
         // The file is trimmed by one second, two beats at 120 BPM, so file beat 0 sits at song beat 2.
         const trimmedClip = (): Clip => audioClip({ startBeat: 4, endBeat: 16, audioOffsetSeconds: 1 });
 
-        it('asks for an audio file in page text when there is no recording', () => {
+        it('asks for an audio file in the name tone when there is no recording', () => {
             render(<WaveformEditor {...defaultProps} />);
 
-            expect(screen.getByText('Drop an audio file here')).toHaveClass('text-foreground');
+            expect(screen.getByText('Drop an audio file here')).toHaveClass('text-text-name');
         });
 
         it('places the view on a recording that arrives after the editor opened', () => {

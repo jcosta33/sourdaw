@@ -237,7 +237,7 @@ function renderPreviousProposalDiff(diff: AgentApprovalView['previousProposalDif
     const unchanged = `${String(diff.unchangedCount)} unchanged command${diff.unchangedCount === 1 ? '' : 's'}`;
     return (
         <Stack as="section" gap={0.5} aria-label="Changes from the previous proposal">
-            <p className="text-foreground">Changes from the previous proposal</p>
+            <p className="text-text-name">Changes from the previous proposal</p>
             {diff.changes.length === 0 ? (
                 <p className="text-muted-foreground">No command changed</p>
             ) : (

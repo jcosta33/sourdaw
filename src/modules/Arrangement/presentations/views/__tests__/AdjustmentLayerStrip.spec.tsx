@@ -1059,6 +1059,7 @@ describe('AdjustmentLayerStrip', () => {
         renderStrip();
         fireEvent.click(screen.getByRole('button', { name: 'Affected tracks' }));
         expect(screen.getByRole('dialog', { name: 'Affected Tracks for EQ Layer' })).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: 'Affected Tracks for EQ Layer' })).toHaveClass('text-text-name');
     });
 
     it('describes the affected-tracks picker by its summary and closes it from its own close key', () => {
@@ -1128,6 +1129,7 @@ describe('AdjustmentLayerStrip', () => {
         renderStrip();
         fireEvent.doubleClick(findRegionElement());
         expect(screen.getByRole('dialog', { name: 'EQ Layer' })).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: 'EQ Layer' })).toHaveClass('text-text-name');
     });
 
     describe('layer parameter inspector', () => {

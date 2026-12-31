@@ -1408,6 +1408,7 @@ describe('AgentWorkspace', () => {
             'Removed: Pan Guitar -20',
         ]);
         expect(within(changes).getByText('2 unchanged commands')).toBeInTheDocument();
+        expect(within(changes).getByText('Changes from the previous proposal')).toHaveClass('text-text-name');
         const commands = screen.getByRole('list', { name: 'Proposed actions' });
         expect(changes.compareDocumentPosition(commands) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
