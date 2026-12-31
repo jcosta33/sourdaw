@@ -472,27 +472,7 @@ describe('SendsSection', () => {
             sends: [{ busId: 'bus-1', level: startLevel, preFader: false }],
         };
         const view = renderInProject(track);
-        const root = screen.getByRole('slider', { name: 'Send to Reverb' }).closest('[data-slot="slider"]');
-        if (!(root instanceof HTMLElement)) {
-            throw new TypeError('Missing Slider root');
-        }
-        let captured = false;
-        Object.defineProperties(root, {
-            setPointerCapture: { configurable: true, value: () => (captured = true) },
-            releasePointerCapture: { configurable: true, value: () => (captured = false) },
-            hasPointerCapture: { configurable: true, value: () => captured },
-        });
-        vi.spyOn(root, 'getBoundingClientRect').mockReturnValue({
-            x: 0,
-            y: 0,
-            top: 0,
-            bottom: 20,
-            left: 0,
-            right: 100,
-            width: 100,
-            height: 20,
-            toJSON: () => ({}),
-        });
+        const root = layOutSendBar('Reverb');
 
         fireEvent.pointerDown(root, { pointerId: 1, button: 0, clientX: 40, clientY: 10 });
         fireEvent.pointerMove(root, { pointerId: 1, clientX: 77, clientY: 10 });

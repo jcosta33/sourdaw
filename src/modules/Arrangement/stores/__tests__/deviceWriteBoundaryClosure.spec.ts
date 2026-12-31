@@ -1188,9 +1188,8 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // delegates to `executeAddDeviceAction`; no compiler named.
         // 'src/modules/ContentBrowser/presentations/views/Sidebar/effectsTabHelpers.tsx': removed (0),
         'src/modules/MixerConsole/presentations/views/Mixer/DeviceChainSection.tsx': 2,
-        // Count provenance: the strip's send row, moved from SendsSection.tsx,
-        // measured 2 — the `compileSendPreFaderAction` import and its call for
-        // the menu's Pre-fader entry; level commits go through
+        // Count provenance: the strip's send row, measured 2 — the `compileSendPreFaderAction`
+        // import and its call for the menu's Pre-fader entry; level commits go through
         // `commitSendLevel`. The compiled send action is committed through
         // executeAppAction; the strip writes no store or device.
         'src/modules/MixerConsole/presentations/views/Mixer/sends/SendRow.tsx': 2,
