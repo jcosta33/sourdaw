@@ -42,19 +42,35 @@ describe('QuietActionRow', () => {
         expect(action).not.toHaveAttribute('title');
     });
 
-    it('raises no tooltip under the pointer or on focus', async () => {
+    it('shows what it does as a tooltip under the pointer and still describes itself once', async () => {
         const action = renderAction();
+        expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
 
         fireEvent.pointerMove(action, { pointerType: 'mouse' });
-        act(() => action.focus());
-        await act(
-            () =>
-                new Promise<void>((resolve) => {
-                    requestAnimationFrame(() => resolve());
-                })
-        );
 
-        expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+        expect(await screen.findByRole('tooltip')).toHaveTextContent('Save "Track 1" as preset');
+        expect(action).toHaveAccessibleDescription('Save "Track 1" as preset');
+        expect(action).not.toHaveAttribute('title');
+    });
+
+    it('shows the same tooltip on keyboard focus without adding it to the description', () => {
+        const action = renderAction();
+        const matches = action.matches.bind(action);
+        // This environment does not work out `:focus-visible`, so the test says the focus came from the keyboard.
+        vi.spyOn(action, 'matches').mockImplementation((selectors: string) => {
+            if (selectors === ':focus-visible') {
+                return true;
+            }
+            return matches(selectors);
+        });
+
+        act(() => action.focus());
+
+        const tooltip = screen.getByRole('tooltip');
+        expect(tooltip).toHaveTextContent('Save "Track 1" as preset');
+        expect(tooltip.id).not.toBe('');
+        expect(action.getAttribute('aria-describedby')?.split(' ')).not.toContain(tooltip.id);
+        expect(action).toHaveAccessibleDescription('Save "Track 1" as preset');
     });
 
     it('runs its action on a press', () => {

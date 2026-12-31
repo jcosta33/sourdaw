@@ -271,6 +271,8 @@ describe('InstrumentsTab', () => {
         expect(save.previousElementSibling).toBe(list);
         expect(addBlank.previousElementSibling).toBe(save);
         expect(list.parentElement?.className).toBe('flex flex-col');
+        expect(save).toHaveAccessibleDescription('Save "Track 1" as preset');
+        expect(addBlank).toHaveAccessibleDescription('Add a blank MIDI track with a default synthesizer');
     });
 
     it('returns keyboard focus to the My Presets row that opened the route', () => {
