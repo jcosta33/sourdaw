@@ -7,8 +7,10 @@ import { expectedLatchKey, latchKeyPaint } from '#/helpers/__tests__/latchKeyPai
 import { trackStore, type Track as ProjectTrack } from '#/modules/Arrangement/stores';
 import { defaultWorkspaceState, workspaceStore } from '#/modules/WorkspaceShell/stores';
 import { stylesheetRules } from '#/styles/testing/mainStylesheetRules';
+import { readThemeToken } from '#/styles/testing/themeTokens';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
+import { stripNameColor, stripNameSize } from '../../../../__tests__/stripNamePaint';
 import { ExpandedChannelStrip } from '../ExpandedChannelStrip';
 
 import type { Track } from '../../../../models/TrackViewTypes';
@@ -440,6 +442,34 @@ describe('ExpandedChannelStrip', () => {
 
         fireEvent.keyUp(fader, { key: 'ArrowUp' });
         expect(mocks.releaseTouchAutomation).toHaveBeenCalledWith('track-1', 'gain');
+    });
+
+    it.each(['audio', 'bus'] as const)('draws the name of a resting %s strip small and below near-white', (kind) => {
+        renderWithTooltip(<ExpandedChannelStrip track={{ ...mockTrack, kind }} isSelected={false} width="normal" />);
+        const name = screen.getByText('Track 1');
+
+        expect(stripNameColor('dark', name)).toBe(readThemeToken('dark', '--color-text-secondary'));
+        expect(stripNameColor('light', name)).toBe(readThemeToken('light', '--color-text-primary'));
+        expect(stripNameSize(name)).toEqual(['text-[10px]', 'leading-3']);
+    });
+
+    it.each(['audio', 'bus'] as const)('draws the name of a selected %s strip near-white', (kind) => {
+        renderWithTooltip(<ExpandedChannelStrip track={{ ...mockTrack, kind }} isSelected width="normal" />);
+        const name = screen.getByText('Track 1');
+
+        expect(stripNameColor('dark', name)).toBe(readThemeToken('dark', '--color-text-primary'));
+        expect(stripNameColor('light', name)).toBe(readThemeToken('light', '--color-text-primary'));
+        expect(stripNameSize(name)).toEqual(['text-[10px]', 'leading-3']);
+    });
+
+    it('renames in a field of the same size as the name', () => {
+        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />);
+
+        fireEvent.doubleClick(screen.getByText('Track 1'));
+
+        const field = screen.getByRole('textbox');
+        expect(field).toHaveClass('text-[10px]');
+        expect(field).not.toHaveClass('text-xs');
     });
 
     // Closes #9447: selection paints the ground, so the focus outline is what a focused selected strip adds.
