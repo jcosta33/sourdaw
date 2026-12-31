@@ -4,7 +4,7 @@ import { DeviceControlReason } from '#/components/daw/DeviceControlReason';
 import { DeviceKnob } from '#/components/daw/DeviceKnob';
 import { cn } from '#/utils/Styles/cn';
 
-import { LEVAIN_PART_ARC_COLOR, LEVAIN_PART_CLASS_NAMES } from '../helpers/levainPartColours';
+import { LEVAIN_PART_CLASS_NAMES } from '../helpers/levainPartColours';
 import { percentText, timeScaleText, toneText, vibratoText } from '../helpers/levainReadouts';
 
 import { LevainStripGroup } from './LevainStripGroup';
@@ -37,7 +37,6 @@ function macroKnobProps({ macros, labels, onMacroChange }: LevainMacros, index: 
         max: 1,
         step: 0.01,
         defaultValue: 0.5,
-        arcColor: LEVAIN_PART_ARC_COLOR,
     };
 }
 

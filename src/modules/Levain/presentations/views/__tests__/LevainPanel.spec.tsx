@@ -342,6 +342,13 @@ describe('LevainPanel', () => {
             expect(within(section()).getByText('Off')).toBeInTheDocument();
             expect(within(section()).queryByText('30 to 80 ms')).not.toBeInTheDocument();
             expect(within(section()).queryByText('Recorded')).not.toBeInTheDocument();
+            for (const name of [
+                'Slow above, legato slow threshold',
+                'Fast below, legato fast threshold',
+                'Portamento velocity threshold',
+            ]) {
+                expect(knob(name).querySelector('[style*="conic-gradient"]'), name).toHaveClass('opacity-45');
+            }
         });
 
         it('names the glide and says why Portamento is dimmed when the bank has no recorded slurs', () => {

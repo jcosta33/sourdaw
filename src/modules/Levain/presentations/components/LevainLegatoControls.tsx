@@ -6,7 +6,7 @@ import { RotaryKnob, type RotaryKnobComponent } from '#/components/daw/RotaryKno
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
 
-import { LEVAIN_PART_ARC_COLOR, LEVAIN_PART_CLASS_NAMES } from '../helpers/levainPartColours';
+import { LEVAIN_PART_CLASS_NAMES } from '../helpers/levainPartColours';
 
 import type { LegatoConfig } from '../../models/LevainPatch';
 
@@ -69,8 +69,7 @@ function PortamentoKnob({ config, recordedSlurs, onChange }: LevainLegatoControl
                     max={127}
                     step={1}
                     defaultValue={64}
-                    arcColor={LEVAIN_PART_ARC_COLOR}
-                    dimmed={!recordedSlurs}
+                    dimmed={!recordedSlurs || !config.enabled}
                     aria-describedby={reasonId}
                 />
             )}
@@ -99,7 +98,7 @@ export function LevainLegatoControls(props: LevainLegatoControlsProps): ReactEle
                         max={500}
                         step={10}
                         defaultValue={300}
-                        arcColor={LEVAIN_PART_ARC_COLOR}
+                        dimmed={!config.enabled}
                     />
                 </div>
                 <div className="flex w-[78px] justify-center">
@@ -114,7 +113,7 @@ export function LevainLegatoControls(props: LevainLegatoControlsProps): ReactEle
                         max={200}
                         step={5}
                         defaultValue={100}
-                        arcColor={LEVAIN_PART_ARC_COLOR}
+                        dimmed={!config.enabled}
                     />
                 </div>
                 <div className="flex w-[78px] justify-center">

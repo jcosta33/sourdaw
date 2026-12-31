@@ -2,7 +2,6 @@ import { type ReactElement } from 'react';
 
 import { DeviceKnob } from '#/components/daw/DeviceKnob';
 
-import { LEVAIN_PART_ARC_COLOR } from '../helpers/levainPartColours';
 import { percentText } from '../helpers/levainReadouts';
 
 import { LevainStripGroup } from './LevainStripGroup';
@@ -33,7 +32,6 @@ export function LevainOutputGroup({
                     max={2}
                     step={0.01}
                     defaultValue={0.8}
-                    arcColor={LEVAIN_PART_ARC_COLOR}
                 />
             </div>
         </LevainStripGroup>

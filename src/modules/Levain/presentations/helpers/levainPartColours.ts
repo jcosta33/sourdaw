@@ -11,9 +11,6 @@ export const LEVAIN_PART_CLASS_NAMES = {
     shape: '[--part-color:var(--color-part-peach)]',
 } as const;
 
-/** The knob ring's colour: the part it stands in, or Levain's own. */
-export const LEVAIN_PART_ARC_COLOR = 'var(--part-color, var(--color-device-levain))';
-
 type Stroke = 'held' | 'short' | 'plucked';
 
 const STROKE_BY_ARTICULATION: Record<ArticulationType, Stroke> = {

@@ -59,9 +59,10 @@ The default instrument is **Solo Violin**, and the editor opens on **Stage**. A 
 
 ## The hall
 
-The hall on **Stage** pictures the loaded bank as a concert hall, where **Each seat is one
-recording**. Keys run from low on the left to high on the right. Each block of arcs is an
-articulation, and inside a block the softer layers sit in front of the louder ones.
+The hall on **Stage** pictures the loaded bank as a concert hall, where each seat is one recording,
+as the info icon in its top left corner says. Keys run from low on the left to high on the right.
+Each block of arcs is an articulation, and inside a block the softer layers sit in front of the
+louder ones.
 
 The lit block is what plays. While another instrument loads, the hall keeps picturing the bank that
 still sounds, under its own names, until the new one takes over. The light on the lit seats follows
@@ -132,7 +133,7 @@ crossfade time as `Nms xfade`.
 Recorded slurs are transition samples from one note to the next. The shipped banks carry none, so
 the engine glides between held notes on the **Long** recordings, and the panel reads **Glide 30 to
 80 ms**. A bank with recorded slurs reads **Slurs Recorded**. With the **Legato** key off, notes
-neither glide nor slur, and the reading is **Off**.
+neither glide nor slur, the reading is **Off**, and the three knobs are dimmed; they can still be set.
 
 | Control        | Range         | Default | What it does                                                |
 | -------------- | ------------- | ------- | ----------------------------------------------------------- |
@@ -164,8 +165,8 @@ Section **Humanize** on **Playing**.
 
 **Mics** in the strip on **Stage** shows only positions present in the loaded bank, and counts them
 under **Loaded**. The shipped banks provide **Close**. A mic has an on/off key, **Level** from silence
-to unity (0 dB), and **Pan** from left to right. A switched-off mic keeps its level: the knob is
-dimmed and can still be set. With one mic the key carries the mic's name. With more, a menu under
+to unity (0 dB), and **Pan** from left to right. A switched-off mic keeps both settings: the knobs
+are dimmed and can still be set. With one mic the key carries the mic's name. With more, a menu under
 **Mics** picks the mic whose **Level** and **Pan** are shown, and its **On** key stands beside the
 heading. **Space** is dimmed and reads **No Room mic** when the loaded bank has no Room position.
 

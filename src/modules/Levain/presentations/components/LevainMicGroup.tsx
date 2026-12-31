@@ -5,7 +5,6 @@ import { DeviceKnob } from '#/components/daw/DeviceKnob';
 import { RotaryKnob, type RotaryKnobComponent } from '#/components/daw/RotaryKnob';
 import { Button } from '#/components/ui/button';
 
-import { LEVAIN_PART_ARC_COLOR } from '../helpers/levainPartColours';
 import { levelText, panText, spokenPanText } from '../helpers/levainReadouts';
 
 import { LevainStripGroup } from './LevainStripGroup';
@@ -113,7 +112,6 @@ function MicLevel(props: ShownMic & MicWrites): ReactElement {
                 step={LEVEL_STEP}
                 fineStep={LEVEL_FINE_STEP}
                 defaultValue={64 / 76}
-                arcColor={LEVAIN_PART_ARC_COLOR}
                 dimmed={!props.mic.enabled}
             />
         </div>
@@ -136,7 +134,7 @@ function MicPan(props: ShownMic & MicWrites): ReactElement {
                 step={0.01}
                 defaultValue={0}
                 bipolar
-                arcColor={LEVAIN_PART_ARC_COLOR}
+                dimmed={!props.mic.enabled}
             />
         </div>
     );

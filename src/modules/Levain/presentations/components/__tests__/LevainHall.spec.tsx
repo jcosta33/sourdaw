@@ -53,7 +53,8 @@ describe('LevainHall', () => {
         ).toBeInTheDocument();
         expect(seats(container)).toHaveLength(3);
         expect(screen.getByText('2 of 3 recordings')).toBeInTheDocument();
-        expect(screen.getByText('Each seat is one recording')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'About the seats' })).toBeInTheDocument();
+        expect(screen.getByText('Each seat is one recording.')).toBeInTheDocument();
         expect(screen.getByText('Samples ready')).toBeInTheDocument();
     });
 
@@ -174,15 +175,15 @@ describe('LevainHall', () => {
         expect(screen.getByRole('img')).not.toHaveAttribute('aria-describedby');
     });
 
-    it('lays the caption and the readings in one row, where the caption gives way', () => {
+    it('lays the seats icon and the readings in one row, where both keep their width and take a pointer', () => {
         renderHall();
-        const caption = screen.getByText('Each seat is one recording');
+        const about = screen.getByRole('button', { name: 'About the seats' }).parentElement!;
         const readings = screen.getByText('Samples ready');
 
-        expect(readings.parentElement).toBe(caption.parentElement);
-        expect(caption.parentElement).toHaveClass('flex', 'gap-3');
-        expect(caption).toHaveClass('min-w-0', 'truncate');
-        expect(readings).toHaveClass('shrink-0');
+        expect(readings.parentElement).toBe(about.parentElement);
+        expect(about.parentElement).toHaveClass('flex', 'gap-3', 'pointer-events-none');
+        expect(about).toHaveClass('shrink-0', 'pointer-events-auto');
+        expect(readings).toHaveClass('shrink-0', 'pointer-events-auto');
     });
 
     it('names the seat under the pointer until the pointer leaves it', () => {
