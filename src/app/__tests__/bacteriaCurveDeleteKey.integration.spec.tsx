@@ -205,9 +205,9 @@ describe('a focused drive-curve handle under the app Delete shortcuts', () => {
         clearUndoHistory();
         resetActionReplayAuthority();
         stopProjectionBridge();
-        clipSelectionStore.set({ ...defaultClipSelectionState });
+        clipSelectionStore.set(defaultClipSelectionState);
         bacteriaStore.set({});
-        setTrackStoreState({ ...defaultTrackState });
+        setTrackStoreState(defaultTrackState);
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
     });

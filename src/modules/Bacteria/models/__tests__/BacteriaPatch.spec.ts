@@ -24,7 +24,10 @@ describe('BacteriaPatch — drive curve', () => {
     });
 
     it('starts from the handles the engine starts from', () => {
-        const handles = engine.match(/handles: \[([-0-9., ]+)\],/)?.[1]?.split(',').map(Number);
+        const handles = engine
+            .match(/handles: \[([-0-9., ]+)\],/)?.[1]
+            ?.split(',')
+            .map(Number);
 
         const { driveCurveX1, driveCurveY1, driveCurveX2, driveCurveY2 } = DEFAULT_BAND;
         expect(handles).toEqual([driveCurveX1, driveCurveY1, driveCurveX2, driveCurveY2]);

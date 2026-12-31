@@ -15,9 +15,7 @@ type EditorProps = ComponentProps<typeof WaveshaperEditor>;
 function renderEditor(overrides: Partial<EditorProps> = {}) {
     const onCurveChange = vi.fn<EditorProps['onCurveChange']>();
     const onReset = vi.fn<EditorProps['onReset']>();
-    render(
-        <WaveshaperEditor curve={START} drawn onCurveChange={onCurveChange} onReset={onReset} {...overrides} />
-    );
+    render(<WaveshaperEditor curve={START} drawn onCurveChange={onCurveChange} onReset={onReset} {...overrides} />);
     return { onCurveChange, onReset };
 }
 
