@@ -193,22 +193,31 @@ describe('renderOffline — cancelling during offline instrument setup (#4440)',
         setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     });
 
-    it.each([true, false])('reports a failed Levain setup without warning for a healthy one, failed=%s', async (failed) => {
+    it('reports a failed Levain setup through the export warning', async () => {
         const onWarning = vi.fn();
         setAudioDeviceRuntimeSink({
             ...createNoopAudioDeviceRuntimeSink(),
-            captureOfflineInstrument: () => () =>
-                failed ? Promise.reject(new Error('sample unavailable')) : Promise.resolve(),
+            captureOfflineInstrument: () => () => Promise.reject(new Error('sample unavailable')),
         });
 
-        await renderOffline({ durationBeats: 4, sampleRate: SAMPLE_RATE, onWarning });
+        const rendered = await renderOffline({ durationBeats: 4, sampleRate: SAMPLE_RATE, onWarning });
 
-        if (failed) {
-            expect(onWarning).toHaveBeenCalledTimes(1);
-            expect(onWarning).toHaveBeenCalledWith(expect.stringMatching(/Levain track.*levain.*sample unavailable/));
-        } else {
-            expect(onWarning).not.toHaveBeenCalled();
-        }
+        expect(rendered).toBeTypeOf('object');
+        expect(onWarning).toHaveBeenCalledTimes(1);
+        expect(onWarning).toHaveBeenCalledWith(expect.stringMatching(/Levain track.*levain.*sample unavailable/));
+    });
+
+    it('does not warn for a healthy Levain setup', async () => {
+        const onWarning = vi.fn();
+        setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
+            captureOfflineInstrument: () => () => Promise.resolve(),
+        });
+
+        const rendered = await renderOffline({ durationBeats: 4, sampleRate: SAMPLE_RATE, onWarning });
+
+        expect(rendered).toBeTypeOf('object');
+        expect(onWarning).not.toHaveBeenCalled();
     });
 
     it('aborts a pending instrument setup at cancellation, releases the lock, and never reports success', async () => {
