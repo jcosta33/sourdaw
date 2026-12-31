@@ -40,12 +40,21 @@ function isSameKey(a: KeyParts, b: KeyParts): boolean {
     return a.pitchClass === b.pitchClass && a.mode === b.mode;
 }
 
-function fitsSongKey(sampleKeyName: string | undefined, songKey: KeyParts | undefined): boolean {
+export type KeyRelation = 'same' | 'relative';
+
+/** How a sample's key meets the song's; undefined when they are unrelated or either is unknown. */
+export function readKeyRelation(
+    sampleKeyName: string | undefined,
+    songKey: KeyParts | undefined
+): KeyRelation | undefined {
     const sampleKey = sampleKeyName === undefined ? undefined : readKeyParts(sampleKeyName);
     if (sampleKey === undefined || songKey === undefined) {
-        return false;
+        return undefined;
     }
-    return isSameKey(sampleKey, songKey) || isSameKey(sampleKey, relativeKeyOf(songKey));
+    if (isSameKey(sampleKey, songKey)) {
+        return 'same';
+    }
+    return isSameKey(sampleKey, relativeKeyOf(songKey)) ? 'relative' : undefined;
 }
 
 export function readSampleSongFit({
@@ -60,7 +69,7 @@ export function readSampleSongFit({
     const sampleBpm = analysis?.bpm;
     return {
         tempoFits: sampleBpm !== undefined && Math.round(sampleBpm) === Math.round(songTempo),
-        keyFits: fitsSongKey(analysis?.key, songKey),
+        keyFits: readKeyRelation(analysis?.key, songKey) !== undefined,
     };
 }
 

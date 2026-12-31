@@ -4,6 +4,7 @@ import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, setTrackStoreState } from '#/modules/Arrangement/useCases';
 import { defaultExternalPluginParameterState, externalPluginParameterStore } from '#/modules/PluginHost/stores';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
+import { evaluateAutomationCurve } from '#/utils/automationCurve';
 
 import { type AutomationPoint } from '../../../models/AutomationViewTypes';
 import {
@@ -27,6 +28,39 @@ function pt(
     stairSteps?: number
 ): AutomationPoint {
     return stairSteps !== undefined ? { beat, value, curve, tension, stairSteps } : { beat, value, curve, tension };
+}
+
+const wideBeatToX = (beat: number): number => beat * 1000;
+
+type Vertex = [number, number];
+
+/** The end points of the `L x y` commands of a path. */
+function readVertices(path: string): Vertex[] {
+    return Array.from(path.matchAll(/L (\S+) (\S+)/g), (match) => [Number(match[1]), Number(match[2])]);
+}
+
+/** Even steps, plus ever finer ones at the start, where a strong exponential is steepest. */
+function probeBeats(): number[] {
+    const even = Array.from({ length: 2001 }, (_, index) => index / 2000);
+    const early = Array.from({ length: 20 }, (_, index) => 2 ** -(index + 11));
+    return [...even, ...early];
+}
+
+function distanceToLine([x, y]: Vertex, line: readonly Vertex[]): number {
+    let nearest = Number.POSITIVE_INFINITY;
+    let previous: Vertex | undefined;
+    for (const vertex of line) {
+        if (previous !== undefined) {
+            const [startX, startY] = previous;
+            const dx = vertex[0] - startX;
+            const dy = vertex[1] - startY;
+            const lengthSquared = dx * dx + dy * dy || 1;
+            const along = Math.max(0, Math.min(1, ((x - startX) * dx + (y - startY) * dy) / lengthSquared));
+            nearest = Math.min(nearest, Math.hypot(x - startX - along * dx, y - startY - along * dy));
+        }
+        previous = vertex;
+    }
+    return nearest;
 }
 
 describe('LANE_HEIGHT', () => {
@@ -269,16 +303,17 @@ describe('buildCurvePath', () => {
         expect(path.startsWith('L')).toBe(true);
     });
 
-    it('should interpolate a Catmull-Rom spline for smooth curves and honor neighbor context', () => {
-        const p1 = pt(0, 0, 'smooth');
-        const p2 = pt(1, 1, 'smooth');
-        const withoutNeighbors = buildCurvePath(p1, p2, beatToX, valueToY);
-        const withNeighbors = buildCurvePath(p1, p2, beatToX, valueToY, pt(-1, -1, 'smooth'), pt(2, 2, 'smooth'));
+    it('should draw as many stairs as play when the stored step count is out of range', () => {
+        const single = buildCurvePath(pt(0, 0, 'stairs', 0, 1), pt(1, 1, 'stairs'), beatToX, valueToY);
+        const lowest = buildCurvePath(pt(0, 0, 'stairs', 0, 2), pt(1, 1, 'stairs'), beatToX, valueToY);
 
-        expect(withoutNeighbors.match(/L /g)).toHaveLength(20);
-        expect(withoutNeighbors.endsWith('L 10 0')).toBe(true);
-        expect(withNeighbors.endsWith('L 10 0')).toBe(true);
-        expect(withNeighbors).not.toBe(withoutNeighbors);
+        expect(single).toBe(lowest);
+    });
+
+    it('should draw a jump of a sampled shape as one straight line', () => {
+        const path = buildCurvePath(pt(1, 0, 'exponential', 1), pt(1, 1, 'exponential'), beatToX, valueToY);
+
+        expect(path).toBe('L 10 0');
     });
 
     it('should build a default cubic bezier when no control points are given', () => {
@@ -302,20 +337,56 @@ describe('buildCurvePath', () => {
         expect(path).toBe('C 2 50, 8 50, 10 0');
     });
 
-    it('should ease in with a power curve for exponential segments once tension moves away from zero', () => {
-        const linear = buildCurvePath(pt(0, 0, 'exponential', 0), pt(1, 1, 'exponential', 0), beatToX, valueToY);
-        const bent = buildCurvePath(pt(0, 0, 'exponential', 0.5), pt(1, 1, 'exponential', 0.5), beatToX, valueToY);
+    it('should sample the played curve where bezier x controls leave the segment', () => {
+        const p1: AutomationPoint = { ...pt(0, 0, 'bezier'), cp1: { x: 1.2, y: 0.2 }, cp2: { x: 1, y: 0.9 } };
+        const p2 = pt(1, 1, 'bezier');
 
-        expect(linear.match(/L /g)).toHaveLength(16);
-        expect(linear.endsWith('L 10 0')).toBe(true);
-        expect(bent.endsWith('L 10 0')).toBe(true);
-        expect(bent).not.toBe(linear);
+        const vertices = readVertices(buildCurvePath(p1, p2, wideBeatToX, valueToY));
+
+        expect(vertices.length).toBeGreaterThan(1);
+        for (const [x, y] of vertices) {
+            const played = evaluateAutomationCurve({ firstPoint: p1, secondPoint: p2, beat: x / 1000 });
+            expect(y).toBeCloseTo(valueToY(played), 6);
+        }
     });
 
-    it('should draw a symmetric ease curve for s-curve segments using tension', () => {
-        const p1 = pt(0, 0, 's-curve', 0.3);
-        const p2 = pt(1, 1, 's-curve', 0.3);
-        const path = buildCurvePath(p1, p2, beatToX, valueToY);
-        expect(path).toBe('C 3 100, 7 0, 10 0');
+    describe.each([
+        ['exponential', -1],
+        ['exponential', -0.5],
+        ['exponential', 0.5],
+        ['exponential', 1],
+        ['s-curve', -1],
+        ['s-curve', -0.5],
+        ['s-curve', 0.5],
+        ['s-curve', 1],
+        ['smooth', 0],
+    ] as const)('a %s segment at tension %d, 1000 px wide and 100 px high', (curve, tension) => {
+        it.each([
+            { from: 0, to: 1 },
+            { from: 1, to: 0 },
+        ])('should stay within 1 px of the played curve from $from to $to', ({ from, to }) => {
+            const p1 = pt(0, from, curve, tension);
+            const p2 = pt(1, to, curve, tension);
+            const previousPoint = pt(-1, to, curve);
+            const nextPoint = pt(2, from, curve);
+            const sampled = readVertices(buildCurvePath(p1, p2, wideBeatToX, valueToY, previousPoint, nextPoint));
+            const drawn: Vertex[] = [[0, valueToY(from)], ...sampled];
+
+            let largestGap = 0;
+            for (const beat of probeBeats()) {
+                const played = evaluateAutomationCurve({
+                    firstPoint: p1,
+                    secondPoint: p2,
+                    beat,
+                    previousPoint,
+                    nextPoint,
+                });
+                largestGap = Math.max(largestGap, distanceToLine([beat * 1000, valueToY(played)], drawn));
+            }
+
+            expect(largestGap).toBeLessThanOrEqual(1);
+            expect(sampled.length).toBeLessThanOrEqual(64);
+            expect(sampled.at(-1)).toEqual([1000, valueToY(to)]);
+        });
     });
 });

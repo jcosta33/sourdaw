@@ -1,6 +1,7 @@
 import { inject } from '#/infra/di/inject';
 import { basename_from_path } from '#/utils/path-basename';
 
+import { joinNativeSamplePath } from '../models/NativeSamplePath';
 import { readNativeAudioFileBytes } from '../repositories/readNativeAudioFileBytes';
 
 type ReadNativeLibrarySampleFileInput = {
@@ -18,19 +19,7 @@ export const readNativeLibrarySampleFile = inject({ readNativeAudioFileBytes })(
             relativePath,
             fallbackName,
         }: ReadNativeLibrarySampleFileInput): ReadNativeLibrarySampleFileOutput {
-            const trimmedRootPath = rootPath.replace(/[\\/]+$/, '');
-            const pathSeparator = rootPath.includes('\\') && !rootPath.includes('/') ? '\\' : '/';
-            const normalizedRelativePath = relativePath.replace(/^[\\/]+/, '').replaceAll(/[\\/]+/g, pathSeparator);
-
-            let absolutePath = trimmedRootPath;
-            if (normalizedRelativePath.length > 0) {
-                if (trimmedRootPath.length > 0) {
-                    absolutePath = `${trimmedRootPath}${pathSeparator}${normalizedRelativePath}`;
-                } else {
-                    absolutePath = `${pathSeparator}${normalizedRelativePath}`;
-                }
-            }
-
+            const absolutePath = joinNativeSamplePath(rootPath, relativePath);
             const bytes = await readNativeAudioFileBytes({ path: absolutePath });
             const fileName = basename_from_path(relativePath) || fallbackName;
             const fileBuffer = new ArrayBuffer(bytes.byteLength);

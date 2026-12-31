@@ -71,7 +71,7 @@ export const KneadEditorOverlay = ({
                 className="absolute inset-0 z-30 bg-surface-base/80 backdrop-blur-sm"
             >
                 <Mic className="size-8 text-muted-foreground/50 mb-3" />
-                <p className="text-sm font-medium mb-1">Pitch Correction Disabled</p>
+                <p className="text-sm font-medium text-text-name mb-1">Pitch Correction Disabled</p>
                 <p className="text-xs text-muted-foreground mb-4 max-w-xs text-center">
                     Enable Knead on this track to analyze and edit the pitch of this audio clip in real-time.
                 </p>

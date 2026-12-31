@@ -178,6 +178,18 @@ describe('DevicePresetMenu', () => {
         expect(scroller.scrollTop).toBe(124);
     });
 
+    it('scrolls the current row without a description into view when the list opens', async () => {
+        const list = renderOpenList('Fold');
+        const current = row(list, 'Fold');
+        const scroller = scrollerOf(current);
+        Object.defineProperty(scroller, 'clientHeight', { value: 100 });
+        layOutRow(current, 200);
+
+        await nextFrame();
+
+        expect(scroller.scrollTop).toBe(124);
+    });
+
     it('marks no row for a name that is not listed and opens at the top', async () => {
         const list = renderOpenList('Custom');
         const rows = within(factoryPresets(list)).getAllByRole('button');

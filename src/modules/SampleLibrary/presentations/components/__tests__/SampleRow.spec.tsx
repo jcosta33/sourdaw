@@ -1,6 +1,7 @@
-import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi } from 'vitest';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 
+import { installVisibility } from '../../../__tests__/waveformPlatform';
 import { type SampleRecord, makeMusicalKey, toBpm } from '../../../models/LibraryTypes';
 import { SampleRow } from '../SampleRow';
 
@@ -34,6 +35,7 @@ function focusClassesOf(element: Element | null, ignored: readonly string[] = []
 
 const baseProps = {
     songFit: { tempoFits: false, keyFits: false },
+    isShownInPlayer: false,
     showBrowserDecodeWarnings: false,
     onPlay: vi.fn(),
     onStop: vi.fn(),
@@ -58,6 +60,87 @@ describe('SampleRow', () => {
             expect(screen.getByTitle(`${ext.toUpperCase()} may not preview in your browser`)).toBeTruthy();
         }
     );
+});
+
+describe('SampleRow — waveform under the name', () => {
+    afterEach(() => {
+        vi.unstubAllGlobals();
+        vi.clearAllMocks();
+    });
+
+    function nameColumn(): HTMLElement | null {
+        return screen.getByText('a').parentElement;
+    }
+
+    it('gives the name the column alone when the row will have no waveform', () => {
+        render(<SampleRow sample={createSample()} isPlaying={false} {...baseProps} />);
+
+        expect(nameColumn()?.children).toHaveLength(1);
+        expect(screen.getByRole('option')).toHaveClass('h-11', 'items-center');
+    });
+
+    it('holds the room a waveform takes while one is expected, so the name stays put', () => {
+        const row = (peaks: 'expected' | number[]) => (
+            <SampleRow sample={createSample()} isPlaying={false} {...baseProps} peaks={peaks} />
+        );
+        const { rerender } = render(row('expected'));
+
+        expect(nameColumn()?.children).toHaveLength(2);
+        expect(nameColumn()?.lastElementChild).toHaveClass('mt-[3px]', 'block', 'h-3.5');
+
+        rerender(row([0.5, 1]));
+        expect(nameColumn()?.children).toHaveLength(2);
+        expect(nameColumn()?.lastElementChild).toHaveClass('mt-[3px]', 'block', 'h-3.5');
+    });
+
+    it.each([
+        [false, 'text-text-tertiary'],
+        [true, 'text-lit'],
+    ])('draws the peaks under the name, hidden from screen readers (playing: %s)', (isPlaying, ink) => {
+        render(<SampleRow sample={createSample()} isPlaying={isPlaying} {...baseProps} peaks={[0.5, 1]} />);
+
+        const waveform = nameColumn()?.lastElementChild;
+        expect(waveform).toHaveClass('h-3.5', 'w-full', ink);
+        expect(waveform).toHaveAttribute('aria-hidden', 'true');
+        expect(screen.getByRole('option')).toHaveClass('h-11');
+    });
+
+    const ask = vi.fn<() => void>();
+    const withdraw = vi.fn<() => void>();
+
+    function requestingRow(isAsked: boolean) {
+        const peaksRequest = { key: 's1', isAsked, ask, withdraw };
+        return <SampleRow sample={createSample()} isPlaying={false} {...baseProps} peaksRequest={peaksRequest} />;
+    }
+
+    it('asks for the peaks while the row is in view, and withdraws once it leaves', async () => {
+        const visibility = installVisibility();
+        render(requestingRow(false));
+        // Lets the observer's first report, out of view, arrive.
+        await act(async () => {});
+        expect(ask).not.toHaveBeenCalled();
+        withdraw.mockClear();
+
+        visibility.show(true);
+        expect(ask).toHaveBeenCalledTimes(1);
+        expect(withdraw).not.toHaveBeenCalled();
+
+        visibility.show(false);
+        expect(withdraw).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks again for a row still in view when its request is taken back', async () => {
+        const visibility = installVisibility();
+        const { rerender } = render(requestingRow(false));
+        visibility.show(true);
+        rerender(requestingRow(true));
+        await act(async () => {});
+        ask.mockClear();
+
+        rerender(requestingRow(false));
+
+        await waitFor(() => expect(ask).toHaveBeenCalled());
+    });
 });
 
 describe('SampleRow — fit with the song', () => {
@@ -184,14 +267,14 @@ describe('SampleRow — metadata display', () => {
         expect(screen.getByText('Am')).toBeTruthy();
     });
 
-    it('formats duration under 1 second as m:ss', () => {
+    it('formats duration under 1 second with its tenths', () => {
         render(<SampleRow sample={createSample({ format: { durationSec: 0.4 } })} isPlaying={false} {...baseProps} />);
-        expect(screen.getByText('0:00')).toBeTruthy();
+        expect(screen.getByText('0:00.4')).toBeTruthy();
     });
 
     it('formats duration under a minute as m:ss with zero-padded seconds', () => {
-        render(<SampleRow sample={createSample({ format: { durationSec: 7 } })} isPlaying={false} {...baseProps} />);
-        expect(screen.getByText('0:07')).toBeTruthy();
+        render(<SampleRow sample={createSample({ format: { durationSec: 17 } })} isPlaying={false} {...baseProps} />);
+        expect(screen.getByText('0:17')).toBeTruthy();
     });
 
     it('formats duration over 60 seconds as m:ss', () => {

@@ -63,6 +63,9 @@ export type ChannelStripActions = {
      */
     displayGain: number;
     displayPan: number;
+    /** A gain or pan value is being set and has not landed yet. */
+    isSettingGain: boolean;
+    isSettingPan: boolean;
 };
 
 /**
@@ -548,5 +551,7 @@ export function useChannelStripActions(track: Track): ChannelStripActions {
         releasePanAutomation: () => releaseTouch('pan'),
         displayGain,
         displayPan,
+        isSettingGain: gestureGain !== null,
+        isSettingPan: gesturePan !== null,
     };
 }

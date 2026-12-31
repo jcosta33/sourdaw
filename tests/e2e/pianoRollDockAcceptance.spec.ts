@@ -5,6 +5,14 @@ import { stringify as superjsonStringify } from 'superjson';
 
 import { expect, test } from './e2eTest';
 import { choose_view_entry, LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS } from './e2eUtils';
+import {
+    choosePianoRollSnap,
+    choosePianoRollTool,
+    expectPianoRollOption,
+    foldedPianoRollTool,
+    togglePianoRollOption,
+    withPianoRollOptions,
+} from './helpers/pianoRollToolbar';
 
 const OUTER_VIEWPORT = { width: 1150, height: 1264 };
 const RULER_HEIGHT = 18;
@@ -15,27 +23,34 @@ const MIN_USABLE_VIEWPORT_HEIGHT = RULER_HEIGHT + 3 * ROW_HEIGHT;
 const DEFAULT_DOCK_REQUESTED_HEIGHT = '360px';
 const MIN_DOCK_HEIGHT = 280;
 const CONTROL_VISIBILITY_TOLERANCE = 0.5;
-// Snap pills are labeled by note value (#4801): grids 1, 0.5, 0.25, 0.125
-// beats render as the 1/4, 1/8, 1/16, 1/32 pills, in this order.
-const TOOLBAR_CONTROLS = [
-    '1/4',
-    '1/8',
-    '1/16',
-    '1/32',
-    'Scale root note',
-    'Scale type',
-    'Toggle fold to scale',
-    'Constrain notes to scale',
-    'Toggle step input mode',
-    'Toggle ghost notes',
-    'Toggle note hover preview',
-    'Toggle chord stamp mode',
-    'Toggle paint mode',
-    'Toggle magic lasso selection',
-    'Toggle Expression View (I4)',
-    'Horizontal zoom',
-    'Vertical zoom',
-] as const;
+type OptionsControl = {
+    kind: 'snap' | 'scale' | 'checkbox' | 'slider' | 'navigator';
+    role: 'button' | 'checkbox' | 'slider';
+    name: string | RegExp;
+};
+
+// The row's Tab stops after the tools. What a narrow row has no room for is listed in Options.
+const TOOLBAR_STOPS: readonly { name: RegExp; inOptions: OptionsControl | null }[] = [
+    { name: /^Snap /, inOptions: { kind: 'snap', role: 'button', name: /^Snap / } },
+    { name: /^Scale, /, inOptions: { kind: 'scale', role: 'button', name: /^Scale, / } },
+    { name: /^Toggle fold to scale$/, inOptions: { kind: 'checkbox', role: 'checkbox', name: 'Fold' } },
+    { name: /^Constrain notes to scale$/, inOptions: { kind: 'checkbox', role: 'checkbox', name: 'Constrain' } },
+    { name: /^Horizontal zoom$/, inOptions: { kind: 'slider', role: 'slider', name: 'Horizontal zoom' } },
+    { name: /^Vertical zoom$/, inOptions: { kind: 'slider', role: 'slider', name: 'Vertical zoom' } },
+    { name: /^Options$/, inOptions: null },
+];
+// The tools are one Tab stop; the arrows walk the others from Paint and come back to it.
+const TOOLS_FROM_PAINT = ['Chord', 'Lasso', 'Step input', 'Select', 'Paint'] as const;
+// What Options lists at every width, after what the row has no room for.
+const OPTIONS_ROWS: readonly OptionsControl[] = [
+    { kind: 'checkbox', role: 'checkbox', name: /^Ghost notes/ },
+    { kind: 'checkbox', role: 'checkbox', name: /^Preview on hover/ },
+    { kind: 'checkbox', role: 'checkbox', name: /^First lane/ },
+    { kind: 'checkbox', role: 'checkbox', name: /^Second lane/ },
+    { kind: 'navigator', role: 'button', name: 'Note navigator…' },
+];
+const FIRST_LANE = /^First lane/;
+const SECOND_LANE = /^Second lane/;
 
 type Rect = { x: number; y: number; width: number; height: number };
 type Note = { id: string; pitch: number; startBeat: number; duration: number };
@@ -114,7 +129,7 @@ async function setDisplayScale(frame: Frame, scale: number): Promise<void> {
     }
     await expect(slider).toHaveAttribute('aria-valuenow', String(scale * 100));
     await expect.poll(() => frame.evaluate(() => window.innerWidth)).toBe(Math.round(OUTER_VIEWPORT.width / scale));
-    await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
 }
 
 async function framePointToPage(
@@ -134,18 +149,6 @@ async function mouseClickInFrame(
 ): Promise<void> {
     const target = await framePointToPage(page, scale, point);
     await page.mouse.click(target.x, target.y, options);
-}
-
-async function mouseWheelInFrame(
-    page: Page,
-    scale: number,
-    point: { x: number; y: number },
-    deltaX: number,
-    deltaY: number
-): Promise<void> {
-    const target = await framePointToPage(page, scale, point);
-    await page.mouse.move(target.x, target.y);
-    await page.mouse.wheel(deltaX, deltaY);
 }
 
 async function mouseDragInFrame(
@@ -413,23 +416,13 @@ async function toolbarState(frame: Frame): Promise<ToolbarState> {
         if (grid === null) {
             throw new Error('Piano roll grid scroll viewport is unavailable');
         }
+        const toolbarSelector = '[role="toolbar"][aria-label="Clip editor tools"]';
         let root: HTMLElement | null = canvas.parentElement;
-        let toolbarViewport: HTMLElement | null = null;
-        while (root !== null) {
-            const candidate = Array.from(root.children).find((child) =>
-                child.querySelector(':scope > .daw-control-strip')
-            );
-            toolbarViewport = candidate instanceof HTMLElement ? candidate : null;
-            if (toolbarViewport !== null) {
-                break;
-            }
+        while (root !== null && root.querySelector(toolbarSelector) === null) {
             root = root.parentElement;
         }
-        if (root === null || toolbarViewport === null) {
-            throw new Error('Piano roll toolbar owner is unavailable');
-        }
-        const toolbar = toolbarViewport.querySelector<HTMLElement>(':scope > .daw-control-strip');
-        if (toolbar === null) {
+        const toolbar = root?.querySelector<HTMLElement>(toolbarSelector) ?? null;
+        if (root === null || toolbar === null) {
             throw new Error('Piano roll toolbar is unavailable');
         }
         const copy = (rect: DOMRect): Rect => ({ x: rect.x, y: rect.y, width: rect.width, height: rect.height });
@@ -440,8 +433,8 @@ async function toolbarState(frame: Frame): Promise<ToolbarState> {
             const bottom = Math.min(first.y + first.height, second.y + second.height);
             return { x: left, y: top, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
         };
-        let visibleViewport = copy(toolbarViewport.getBoundingClientRect());
-        for (let ancestor = toolbarViewport.parentElement; ancestor !== null; ancestor = ancestor.parentElement) {
+        let visibleViewport = copy(toolbar.getBoundingClientRect());
+        for (let ancestor = toolbar.parentElement; ancestor !== null; ancestor = ancestor.parentElement) {
             const style = window.getComputedStyle(ancestor);
             if (/(auto|scroll|hidden|clip)/.test(`${style.overflow} ${style.overflowX} ${style.overflowY}`)) {
                 visibleViewport = intersect(visibleViewport, copy(ancestor.getBoundingClientRect()));
@@ -465,14 +458,15 @@ async function toolbarState(frame: Frame): Promise<ToolbarState> {
         const active = document.activeElement;
         return {
             activeName: active instanceof HTMLElement ? nameOf(active) : null,
-            controls: Array.from(toolbar.querySelectorAll<HTMLElement>('button, select, [role="slider"]')).map(
-                (control) => ({ name: nameOf(control), rect: copy(control.getBoundingClientRect()) })
-            ),
+            controls: Array.from(toolbar.querySelectorAll<HTMLElement>('button, [role="slider"]')).map((control) => ({
+                name: nameOf(control),
+                rect: copy(control.getBoundingClientRect()),
+            })),
             gridScrollLeft: grid.scrollLeft,
             rootScrollLeft: root.scrollLeft,
-            toolbarScrollLeft: toolbarViewport.scrollLeft,
-            toolbarScrollWidth: toolbarViewport.scrollWidth,
-            toolbarClientWidth: toolbarViewport.clientWidth,
+            toolbarScrollLeft: toolbar.scrollLeft,
+            toolbarScrollWidth: toolbar.scrollWidth,
+            toolbarClientWidth: toolbar.clientWidth,
             visibleViewport,
         };
     });
@@ -487,7 +481,14 @@ function isFullyVisible(inner: Rect, outer: Rect): boolean {
     );
 }
 
+/** The row holds all it shows, so nothing in it can ever need scrolling. */
+function assertRowNeedsNoScroll(state: ToolbarState): void {
+    expect(state.toolbarScrollWidth).toBeLessThanOrEqual(state.toolbarClientWidth);
+    expect(state.toolbarScrollLeft).toBe(0);
+}
+
 function assertToolbarFocus(state: ToolbarState, expectedName: string): void {
+    assertRowNeedsNoScroll(state);
     expect(state.activeName).toBe(expectedName);
     const control = requireValue(
         state.controls.find((candidate) => candidate.name === expectedName),
@@ -504,65 +505,172 @@ async function pressFromActiveControl(frame: Frame, key: string): Promise<void> 
     await active.press(key);
 }
 
-async function assertToolbarKeyboardTraversal(page: Page, frame: Frame, scale: number): Promise<void> {
+async function assertToolArrows(frame: Frame): Promise<void> {
+    for (const name of TOOLS_FROM_PAINT) {
+        await pressFromActiveControl(frame, 'ArrowRight');
+        assertToolbarFocus(await toolbarState(frame), name);
+    }
+}
+
+/** The folded key's menu lists every tool, and leaving it gives the focus back to the key. */
+async function assertFoldedToolMenu(frame: Frame): Promise<void> {
+    await pressFromActiveControl(frame, 'Enter');
+    for (const name of TOOLS_FROM_PAINT) {
+        await expect(frame.getByRole('menuitemradio', { name, exact: true })).toBeVisible();
+    }
+    await expect(frame.getByRole('menuitemradio', { name: 'Paint', exact: true })).toHaveAttribute(
+        'aria-checked',
+        'true'
+    );
+    await pressFromActiveControl(frame, 'Escape');
+    await expect(frame.getByRole('menu')).toHaveCount(0);
+    await expect(foldedPianoRollTool(frame, 'Paint')).toBeFocused();
+    assertToolbarFocus(await toolbarState(frame), 'Tool: Paint');
+}
+
+/** Flips the row with Space and puts it back with Enter. */
+async function operateCheckbox(_frame: Frame, checkbox: Locator): Promise<void> {
+    const before = requireValue(await checkbox.getAttribute('aria-checked'), 'Checkbox state');
+    await checkbox.press('Space');
+    await expect(checkbox).toHaveAttribute('aria-checked', String(before !== 'true'));
+    await checkbox.press('Enter');
+    await expect(checkbox).toHaveAttribute('aria-checked', before);
+}
+
+/** One step up and one back, so the grid keeps the zoom the gestures are measured at. */
+async function operateSlider(_frame: Frame, slider: Locator): Promise<void> {
+    const before = requireValue(await slider.getAttribute('aria-valuenow'), 'Slider value');
+    await slider.press('ArrowRight');
+    await expect(slider).not.toHaveAttribute('aria-valuenow', before);
+    await slider.press('ArrowLeft');
+    await expect(slider).toHaveAttribute('aria-valuenow', before);
+}
+
+async function operateSnapRow(frame: Frame, row: Locator): Promise<void> {
+    await row.press('Enter');
+    await frame.getByRole('menuitemradio', { name: '1/4', exact: true }).press('Enter');
+    await expect(frame.getByRole('menu')).toHaveCount(0);
+    await expect(row).toHaveAccessibleName('Snap 1/4');
+}
+
+async function operateScaleRow(frame: Frame, row: Locator): Promise<void> {
+    await row.press('Enter');
+    const scale = frame.getByRole('dialog', { name: 'Scale', exact: true });
+    const roots = scale.getByRole('radiogroup', { name: 'Scale root note' });
+    for (const name of ['D', 'C']) {
+        const root = roots.getByRole('radio', { name, exact: true });
+        await root.press('Space');
+        await expect(root).toHaveAttribute('aria-checked', 'true');
+    }
+    await pressFromActiveControl(frame, 'Escape');
+    await expect(scale).toHaveCount(0);
+}
+
+const OPERATE_BY_KEYBOARD: Record<OptionsControl['kind'], (frame: Frame, control: Locator) => Promise<void>> = {
+    snap: operateSnapRow,
+    scale: operateScaleRow,
+    checkbox: operateCheckbox,
+    slider: operateSlider,
+    // Opening the note list closes Options, so here it is only reached.
+    navigator: () => Promise.resolve(),
+};
+
+/** Whether the whole control shows: inside the window and every ancestor that clips it. */
+async function isShownWhole(control: Locator): Promise<boolean> {
+    const { rect, visibleViewport } = await control.evaluate((element) => {
+        const copy = (box: DOMRect): Rect => ({ x: box.x, y: box.y, width: box.width, height: box.height });
+        let left = 0;
+        let top = 0;
+        let right = window.innerWidth;
+        let bottom = window.innerHeight;
+        for (let ancestor = element.parentElement; ancestor !== null; ancestor = ancestor.parentElement) {
+            const style = window.getComputedStyle(ancestor);
+            if (/(auto|scroll|hidden|clip)/.test(`${style.overflow} ${style.overflowX} ${style.overflowY}`)) {
+                const bounds = ancestor.getBoundingClientRect();
+                left = Math.max(left, bounds.left);
+                top = Math.max(top, bounds.top);
+                right = Math.min(right, bounds.right);
+                bottom = Math.min(bottom, bounds.bottom);
+            }
+        }
+        return {
+            rect: copy(element.getBoundingClientRect()),
+            visibleViewport: { x: left, y: top, width: right - left, height: bottom - top },
+        };
+    });
+    return isFullyVisible(rect, visibleViewport);
+}
+
+/** Opens Options by keyboard, then reaches each control with Tab, in order, and operates it from the keys. */
+async function assertOptionsKeyboard(frame: Frame, listed: readonly OptionsControl[]): Promise<void> {
+    const key = frame.getByTestId('toolbar-options');
+    await key.press('Enter');
+    const options = frame.getByRole('dialog', { name: 'Options', exact: true });
+    await expect(options).toBeVisible();
+
+    for (const [index, { kind, role, name }] of [...listed, ...OPTIONS_ROWS].entries()) {
+        if (index > 0) {
+            await pressFromActiveControl(frame, 'Tab');
+        }
+        const control = options.getByRole(role, { name, exact: true });
+        await expect(control).toBeFocused();
+        // Polled, because the list slides in as it opens.
+        await expect.poll(() => isShownWhole(control)).toBe(true);
+        await OPERATE_BY_KEYBOARD[kind](frame, control);
+        await expect(control).toBeFocused();
+    }
+    for (const { role, name } of [...listed, ...OPTIONS_ROWS].slice(0, -1).reverse()) {
+        await pressFromActiveControl(frame, 'Shift+Tab');
+        await expect(options.getByRole(role, { name, exact: true })).toBeFocused();
+    }
+
+    await pressFromActiveControl(frame, 'Escape');
+    await expect(options).toHaveCount(0);
+    await expect(key).toBeFocused();
+}
+
+async function assertToolbarKeyboardTraversal(frame: Frame): Promise<void> {
     let state = await toolbarState(frame);
-    if (state.toolbarScrollLeft > 0) {
-        await mouseWheelInFrame(
-            page,
-            scale,
-            {
-                x: state.visibleViewport.x + state.visibleViewport.width / 2,
-                y: state.visibleViewport.y + state.visibleViewport.height / 2,
-            },
-            -2_000,
-            0
-        );
-        await expect.poll(async () => (await toolbarState(frame)).toolbarScrollLeft).toBe(0);
-        state = await toolbarState(frame);
+    const rowNames = state.controls.map((control) => control.name);
+    const stops: string[] = [];
+    const listed: OptionsControl[] = [];
+    for (const stop of TOOLBAR_STOPS) {
+        const inRow = rowNames.find((name) => stop.name.test(name));
+        if (inRow !== undefined) {
+            stops.push(inRow);
+            continue;
+        }
+        listed.push(requireValue(stop.inOptions, `Row control ${String(stop.name)}`));
     }
-    const expected = [...TOOLBAR_CONTROLS];
-    for (const name of expected) {
-        expect(state.controls.map((control) => control.name)).toContain(name);
-    }
+    assertRowNeedsNoScroll(state);
     expect(state.rootScrollLeft).toBe(0);
     expect(state.gridScrollLeft).toBe(0);
 
-    const anchor = frame.getByRole('button', { name: 'Toggle automation lane' });
+    await assertOptionsKeyboard(frame, listed);
+
+    // The clip slot is the row's first control and stands before the tools.
+    const anchor = frame
+        .getByRole('toolbar', { name: 'Clip editor tools' })
+        .locator('button[aria-haspopup="menu"]')
+        .first();
     await anchor.focus();
     await expect(anchor).toBeFocused();
-    for (const name of expected) {
+    await pressFromActiveControl(frame, 'Tab');
+    const toolsFolded = rowNames.includes('Tool: Paint');
+    const toolStop = toolsFolded ? 'Tool: Paint' : 'Paint';
+    assertToolbarFocus(await toolbarState(frame), toolStop);
+    if (toolsFolded) {
+        await assertFoldedToolMenu(frame);
+    } else {
+        await assertToolArrows(frame);
+    }
+    for (const name of stops) {
         await pressFromActiveControl(frame, 'Tab');
-        state = await toolbarState(frame);
-        assertToolbarFocus(state, name);
+        assertToolbarFocus(await toolbarState(frame), name);
     }
-
-    if (state.toolbarScrollWidth > state.toolbarClientWidth) {
-        expect(state.toolbarScrollLeft).toBeGreaterThan(0);
-        await mouseWheelInFrame(
-            page,
-            scale,
-            {
-                x: state.visibleViewport.x + state.visibleViewport.width / 2,
-                y: state.visibleViewport.y + state.visibleViewport.height / 2,
-            },
-            -2_000,
-            0
-        );
-        await expect.poll(async () => (await toolbarState(frame)).toolbarScrollLeft).toBe(0);
-        state = await toolbarState(frame);
-        const firstControl = requireValue(
-            state.controls.find((control) => control.name === expected[0]),
-            'Snap control'
-        );
-        expect(isFullyVisible(firstControl.rect, state.visibleViewport)).toBe(true);
-        expect(state.rootScrollLeft).toBe(0);
-        expect(state.gridScrollLeft).toBe(0);
-    }
-
-    for (const name of expected.slice(0, -1).reverse()) {
+    for (const name of [...stops.slice(0, -1).reverse(), toolStop]) {
         await pressFromActiveControl(frame, 'Shift+Tab');
-        state = await toolbarState(frame);
-        assertToolbarFocus(state, name);
+        assertToolbarFocus(await toolbarState(frame), name);
     }
     await pressFromActiveControl(frame, 'Shift+Tab');
     await expect(anchor).toBeFocused();
@@ -570,10 +678,8 @@ async function assertToolbarKeyboardTraversal(page: Page, frame: Frame, scale: n
     expect(state.rootScrollLeft).toBe(0);
     expect(state.gridScrollLeft).toBe(0);
 
-    // The 1-beat grid (GRID_SNAP) is the 1/4-note pill.
-    const snap = frame.getByRole('button', { name: '1/4', exact: true });
-    await snap.click();
-    await expect(snap).toHaveAttribute('aria-pressed', 'true');
+    // The 1-beat grid (GRID_SNAP) is the 1/4 note.
+    await choosePianoRollSnap(frame, '1/4');
 }
 
 async function automationTrayState(frame: Frame): Promise<AutomationTrayState> {
@@ -780,11 +886,10 @@ async function assertAutomationLaneValueChange(frame: Frame, selector: Locator):
 }
 
 async function assertAutomationTray(page: Page, frame: Frame, scale: number): Promise<void> {
-    const toggle = frame.getByRole('button', { name: 'Toggle automation lane' });
     const selector = frame.getByRole('combobox', { name: 'Automation lane type' });
     const pianoRoll = frame.getByLabel('Piano roll editor');
     const playhead = frame.getByTestId('transport-playhead');
-    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    await expectPianoRollOption(frame, FIRST_LANE, true);
     await expect(selector).toBeVisible();
     const state = await automationTrayState(frame);
     expect(state.visibleTray.width).toBeGreaterThan(CONTROL_VISIBILITY_TOLERANCE);
@@ -872,25 +977,14 @@ async function openPianoRoll(page: Page, frame: Frame, scale: number): Promise<v
     await mouseClickInFrame(page, scale, timeline, { clickCount: 2 });
     await expect(frame.getByLabel('Piano roll editor')).toBeVisible();
     const beforePaint = await toolbarState(frame);
-    const paintControl = requireValue(
-        beforePaint.controls.find((control) => control.name === 'Toggle paint mode'),
-        'Paint control before activation'
-    );
-    const paintStartsOutsideToolbarViewport =
-        paintControl.rect.x < beforePaint.visibleViewport.x ||
-        paintControl.rect.x + paintControl.rect.width >
-            beforePaint.visibleViewport.x + beforePaint.visibleViewport.width;
-    await frame.getByRole('button', { name: 'Toggle paint mode' }).click();
+    // Asserts the tool is chosen: by the key's own state, or by the folded key's name.
+    await choosePianoRollTool(frame, 'Paint');
     const afterPaint = await toolbarState(frame);
     expect(beforePaint.rootScrollLeft).toBe(0);
     expect(afterPaint.rootScrollLeft).toBe(0);
-    if (paintStartsOutsideToolbarViewport) {
-        expect(afterPaint.toolbarScrollLeft).toBeGreaterThan(0);
-    } else {
-        expect(afterPaint.toolbarScrollLeft).toBe(0);
-    }
+    assertRowNeedsNoScroll(beforePaint);
+    assertRowNeedsNoScroll(afterPaint);
     expect((await pianoRollGeometry(frame)).scrollLeft).toBe(0);
-    await expect(frame.getByRole('button', { name: 'Toggle paint mode' })).toHaveAttribute('aria-pressed', 'true');
 }
 
 async function dragDockToMinimum(page: Page, frame: Frame, scale: number): Promise<void> {
@@ -918,25 +1012,23 @@ async function assertCondition(
     expectedDockAllocation: DockAllocation
 ): Promise<void> {
     const evidence: Record<string, unknown> = { condition, scale, expressionVisible, gestures: {} };
-    const expressionToggle = frame.getByRole('button', { name: /Toggle Expression View/i });
-    const expressionSelector = frame.getByRole('combobox', { name: 'Active expression lane' });
-    const expressionReadout = frame.getByText('Velocity only for this instrument', { exact: true });
     const expressionLane = frame.getByRole('group', { name: 'velocity lane', exact: true });
     try {
         if (expressionVisible) {
-            await expressionToggle.click();
-            await expect(expressionToggle).toHaveAttribute('aria-pressed', 'true');
-            await expect(expressionSelector).toHaveCount(0);
-            await expect(expressionReadout).toBeVisible();
+            await withPianoRollOptions(frame, async (options) => {
+                const second = options.getByRole('checkbox', { name: SECOND_LANE });
+                await second.click();
+                await expect(second).toHaveAttribute('aria-checked', 'true');
+                await expect(options.getByRole('radiogroup', { name: 'Second lane shows' })).toHaveCount(0);
+            });
             await expect(expressionLane).toBeVisible();
         } else {
-            await expect(expressionToggle).toHaveAttribute('aria-pressed', 'false');
-            await expect(expressionReadout).toHaveCount(0);
+            await expectPianoRollOption(frame, SECOND_LANE, false);
             await expect(expressionLane).toHaveCount(0);
         }
 
         await assertAutomationTray(page, frame, scale);
-        await assertToolbarKeyboardTraversal(page, frame, scale);
+        await assertToolbarKeyboardTraversal(frame);
 
         const geometry = await pianoRollGeometry(frame);
         evidence.geometry = geometry;
@@ -1007,9 +1099,8 @@ async function assertCondition(
         expectDockAllocation(afterResizeGeometry, expectedDockAllocation);
 
         if (expressionVisible) {
-            await expressionToggle.click();
-            await expect(expressionToggle).toHaveAttribute('aria-pressed', 'false');
-            await expect(expressionReadout).toHaveCount(0);
+            await togglePianoRollOption(frame, SECOND_LANE);
+            await expectPianoRollOption(frame, SECOND_LANE, false);
             await expect(expressionLane).toHaveCount(0);
         }
     } finally {

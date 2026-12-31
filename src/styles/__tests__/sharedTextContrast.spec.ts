@@ -11,6 +11,27 @@ const SURFACE_TOKENS = ['--surface-dialog', '--color-bg-panel', '--surface-base'
 // and the label of an unchosen choice (`--color-choice-idle`).
 const SHARED_TEXT_TOKENS = ['--color-text-tertiary', '--color-choice-idle'] as const;
 
+// The dark grounds a resting name stands on: a recessed row or card, an empty state, the plates and cards of the
+// side panel and arrangement, a floating device window and a dialog.
+const NAME_GROUND_TOKENS = [
+    '--color-recess-floor',
+    '--color-bg-recess',
+    '--surface-base',
+    '--color-surface-panel',
+    '--surface-plate-top',
+    '--surface-raised',
+    '--surface-overlay',
+    '--surface-dialog',
+] as const;
+
+describe('name tone contrast (dark theme)', () => {
+    it.each(NAME_GROUND_TOKENS)('keeps --color-text-name at 4.5:1 or more on %s', (groundToken) => {
+        const name = readThemeToken('dark', '--color-text-name');
+
+        expect(contrastRatio(name, readThemeToken('dark', groundToken))).toBeGreaterThanOrEqual(WCAG_TEXT_MINIMUM);
+    });
+});
+
 describe.each(THEMES)('shared text contrast (%s theme)', (theme) => {
     it.each(
         SHARED_TEXT_TOKENS.flatMap((labelToken) =>
