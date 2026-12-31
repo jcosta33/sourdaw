@@ -77,8 +77,10 @@ test.describe('Session view', () => {
 
     test('Adding a track adds a session column for that track', async ({ page }) => {
         await add_track(page, 'MIDI');
-        // The new track's disabled empty-slot buttons prove its session column rendered.
-        await expect(page.getByRole('button', { name: 'MIDI 1 scene 1 - empty' })).toBeVisible();
+        const heads = page.getByRole('list', { name: 'Session tracks' });
+        await expect(heads.getByRole('listitem').filter({ hasText: 'MIDI 1' })).toBeVisible();
+        // A track with no clips has no slot to press.
+        await expect(page.getByRole('button', { name: /^MIDI 1 scene \d/ })).toHaveCount(0);
     });
 });
 

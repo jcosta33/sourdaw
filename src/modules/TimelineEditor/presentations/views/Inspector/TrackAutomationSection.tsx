@@ -20,6 +20,7 @@ import { captureProjectTransitionAuthority } from '#/modules/Project/useCases';
 import { createDeviceAutomationTargetId, resolveDeviceAutomationTargetIndex } from '#/utils/automationDeviceTarget';
 import { cn } from '#/utils/Styles/cn';
 import { MENU_ENTRY_CLASS_NAME, MENU_PANEL_CLASS_NAME } from '#/utils/Styles/menuShape';
+import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 
 import { type Track } from '../../../models/TrackViewTypes';
 import { SurfaceCard } from '../../components/Inspector/SurfaceCard';
@@ -182,11 +183,16 @@ const TrackAutomation = ({ track }: TrackAutomationSectionProps): ReactElement =
                 <span className="min-w-0 whitespace-normal">
                     {label}
                     {reason ? (
-                        <span className="block text-[10px] text-muted-foreground">Unavailable: {reason}</span>
+                        <span className={cn('block text-[10px]', READABLE_WHEN_UNAVAILABLE_CLASS_NAME)}>
+                            Unavailable: {reason}
+                        </span>
                     ) : null}
                 </span>
                 {existing ? (
-                    <span className="ml-auto text-[9px] text-muted-foreground" title={existing.parameterName}>
+                    <span
+                        className={cn('ml-auto text-[9px]', READABLE_WHEN_UNAVAILABLE_CLASS_NAME)}
+                        title={existing.parameterName}
+                    >
                         Existing lane
                     </span>
                 ) : null}
