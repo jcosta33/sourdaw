@@ -237,6 +237,14 @@ describe('TimelineEmptyMenu', () => {
         expect(menu).toHaveStyle({ left: '150px', top: '200px' });
     });
 
+    it('keeps the panel wide enough for its marker chips near the window’s right edge', () => {
+        renderWithTooltip(
+            <TimelineEmptyMenu x={window.innerWidth - 5} y={200} trackId={null} beat={8} onClose={mockOnClose} />
+        );
+
+        expect(screen.getByRole('menu').style.left).toBe(`${String(window.innerWidth - 240)}px`);
+    });
+
     it('dispatches an audio clip on Add Clip Here for a non-midi track', () => {
         storeValues.track = { tracks: [{ id: 't1', kind: 'audio' }] };
         renderWithTooltip(<TimelineEmptyMenu x={0} y={0} trackId="t1" beat={4} onClose={mockOnClose} />);
