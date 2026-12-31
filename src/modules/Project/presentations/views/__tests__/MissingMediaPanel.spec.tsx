@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { type ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
@@ -19,6 +20,15 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
 }));
 vi.mock('../../../useCases/locateMissingMedia', () => ({ locateMissingMedia: vi.fn() }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
+// The popover's offset does not reach the DOM, so the drawn panel carries it.
+vi.mock('#/components/ui/popover', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/components/ui/popover')>();
+    const PopoverContent = (props: ComponentProps<typeof actual.PopoverContent>) => (
+        <actual.PopoverContent data-asked-offset={props.sideOffset} {...props} />
+    );
+
+    return { ...actual, PopoverContent };
+});
 
 function clipItem(overrides: Partial<Exclude<MissingMediaItem, { kind: 'loopStationSlot' }>> = {}): MissingMediaItem {
     return {
@@ -109,6 +119,15 @@ describe('MissingMediaPanel', () => {
 
         expect(screen.queryByRole('dialog')).toBeNull();
         expect(screen.getByRole('button').getAttribute('aria-expanded')).toBe('false');
+    });
+
+    it('opens 4px under the project bar, which its 26px key stops 6px short of', () => {
+        missingMediaStore.set({ items: [clipItem()] });
+        render(<MissingMediaPanel />);
+
+        fireEvent.click(screen.getByRole('button'));
+
+        expect(screen.getByRole('dialog', { name: 'Missing media' })).toHaveAttribute('data-asked-offset', '10');
     });
 
     it('lists each unresolved reference with its track and its repair route', () => {

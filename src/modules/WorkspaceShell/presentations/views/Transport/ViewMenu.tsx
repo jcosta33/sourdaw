@@ -23,6 +23,8 @@ import { toggleTrackList } from '../../../useCases/togglePanel/panelToggles/togg
 import { toggleVirtualKeyboard } from '../../../useCases/togglePanel/panelToggles/toggleVirtualKeyboard';
 import { useShortcutLabel } from '../../hooks/useShortcutLabel';
 
+const CLEARS_PROJECT_BAR_OFFSET = 10;
+
 /** One of the four panel keys, which the menu takes over where the bar has no room for them. */
 export type PanelKeyEntry = {
     label: string;
@@ -96,7 +98,14 @@ export const ViewMenu = ({
                     <SlidersHorizontal className="size-4" aria-hidden="true" />
                 </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" loop aria-label="View" aria-labelledby={undefined} className="w-[236px]">
+            <DropdownMenuContent
+                align="end"
+                sideOffset={CLEARS_PROJECT_BAR_OFFSET}
+                loop
+                aria-label="View"
+                aria-labelledby={undefined}
+                className="w-[236px]"
+            >
                 {panelKeys.map((entry) => (
                     <ViewToggle
                         key={entry.testId}

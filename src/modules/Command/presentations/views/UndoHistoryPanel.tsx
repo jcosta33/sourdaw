@@ -20,6 +20,8 @@ import { useUndoHistoryKeyboardFocus } from '../hooks/useUndoHistoryKeyboardFocu
 
 const defaultState: UndoStepStoreState = { pastSteps: [], futureSteps: [] };
 
+const CLEARS_PROJECT_BAR_CLASS_NAME = 'mt-[10px]';
+
 export const UndoHistoryPanel = (): ReactElement | null => {
     // Closed, the panel shows nothing, so it must not follow the undo history a committed
     // action extends; only the open flag decides whether the list below mounts and subscribes.
@@ -46,7 +48,10 @@ const UndoHistoryList = (): ReactElement => {
         <DawUtilityPanel
             ref={panelRef}
             // Under the Undo key; where 224px no longer fit from there, its right edge meets the Redo key's.
-            className="absolute top-full left-0 z-50 mt-[6px] w-56 @max-[460px]:right-0 @max-[460px]:left-auto"
+            className={cn(
+                'absolute top-full left-0 z-50 w-56 @max-[460px]:right-0 @max-[460px]:left-auto',
+                CLEARS_PROJECT_BAR_CLASS_NAME
+            )}
             data-titlebar-no-drag
             onFocus={handleFocus}
             onBlur={handleBlur}

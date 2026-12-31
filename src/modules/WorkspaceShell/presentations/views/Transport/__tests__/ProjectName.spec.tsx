@@ -1,4 +1,5 @@
 import { act, render, screen, fireEvent } from '@testing-library/react';
+import { type ComponentProps } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
@@ -15,6 +16,16 @@ vi.mock('#/modules/Project/useCases', async (importOriginal) => ({
     renameProject,
     saveProject,
 }));
+
+// The menu's offset does not reach the DOM, so the drawn menu carries it.
+vi.mock('#/components/ui/dropdown-menu', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/components/ui/dropdown-menu')>();
+    const DropdownMenuContent = (props: ComponentProps<typeof actual.DropdownMenuContent>) => (
+        <actual.DropdownMenuContent data-asked-offset={props.sideOffset} {...props} />
+    );
+
+    return { ...actual, DropdownMenuContent };
+});
 
 const renderWithTooltip = (ui: React.ReactElement) => {
     return render(<TooltipProvider>{ui}</TooltipProvider>);
@@ -42,6 +53,14 @@ describe('ProjectName', () => {
 
         expect(screen.getByText('My Song')).toBeInTheDocument();
         expect(screen.getByTestId('project-name')).toHaveClass('h-[30px]');
+    });
+
+    it('opens its menu 4px under the project bar, which the 30px key stops 4px short of', () => {
+        renderWithTooltip(<ProjectName name="My Song" dirty={false} />);
+
+        openProjectMenu();
+
+        expect(screen.getByRole('menu', { name: 'Project menu' })).toHaveAttribute('data-asked-offset', '8');
     });
 
     it('keeps the whole of a long name on the truncated text', () => {
