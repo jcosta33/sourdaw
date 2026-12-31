@@ -4,14 +4,34 @@ import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { DeviceControlReason } from '#/components/daw/DeviceControlReason';
 import { DeviceKnob } from '#/components/daw/DeviceKnob';
 import { Button } from '#/components/ui/button';
+import { cn } from '#/utils/Styles/cn';
 
 import { type ChamberControlRange } from './proofChamberPanelModel';
 
-export const ChamberGroup = ({ name, children }: { name: string; children: ReactNode }): ReactElement => {
+/** The group's colour, or the device's own outside a group. */
+const LIVE_RING_COLOUR = 'var(--c, var(--color-device-dutch-oven))';
+/** An arc in the track's colour leaves a dimmed knob a plain grey ring. */
+const DIMMED_RING_COLOUR = 'var(--color-knob-track)';
+
+/** Each group's colour, which its knobs read as `--c`. */
+const GROUP_COLOUR_CLASS_NAME = {
+    'First reflections': '[--c:var(--color-dutch-oven-reflections)]',
+    Tail: '[--c:var(--color-dutch-oven-tail)]',
+    Character: '[--c:var(--color-dutch-oven-character)]',
+    Output: '[--c:var(--color-dutch-oven-output)]',
+} as const;
+
+export const ChamberGroup = ({
+    name,
+    children,
+}: {
+    name: keyof typeof GROUP_COLOUR_CLASS_NAME;
+    children: ReactNode;
+}): ReactElement => {
     const headingId = useId();
 
     return (
-        <section aria-labelledby={headingId} className="min-w-0">
+        <section aria-labelledby={headingId} className={cn('min-w-0', GROUP_COLOUR_CLASS_NAME[name])}>
             <h3 id={headingId} className="text-xs font-medium leading-4 text-text-primary">
                 {name}
             </h3>
@@ -36,7 +56,7 @@ export const ChamberKnob = ({ reason, activeRange, min, max, ...knobProps }: Cha
         {(reasonId) => (
             <DeviceKnob
                 {...knobProps}
-                arcColor="var(--color-device-dutch-oven)"
+                arcColor={reason === null ? LIVE_RING_COLOUR : DIMMED_RING_COLOUR}
                 min={activeRange?.min ?? min}
                 max={activeRange?.max ?? max}
                 disabled={reason !== null}

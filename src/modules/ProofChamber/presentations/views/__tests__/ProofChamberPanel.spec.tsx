@@ -624,6 +624,31 @@ describe('ProofChamberPanel', () => {
     });
 
     it.each([
+        ['Pre-delay', 'reflections'],
+        ['Decay', 'tail'],
+        ['Mod rate', 'character'],
+        ['Mix', 'output'],
+    ])('rings the %s knob in the colour of its %s group', (name, part) => {
+        render(<ProofChamberPanel deviceId="test-device" />);
+
+        const knob = screen.getByRole('slider', { name });
+        const ring = knob.querySelector<HTMLElement>('[style*="conic-gradient"]');
+
+        expect(ring?.style.background).toContain('var(--c, var(--color-device-dutch-oven))');
+        expect(knob.closest('section')).toHaveClass(`[--c:var(--color-dutch-oven-${part})]`);
+    });
+
+    it('draws the ring of a dimmed knob with no coloured arc', () => {
+        render(<ProofChamberPanel deviceId="test-device" />);
+
+        const knob = screen.getByRole('slider', { name: 'Amount' });
+        const ring = knob.querySelector<HTMLElement>('[style*="conic-gradient"]');
+
+        expect(ring?.style.background).toContain('var(--color-knob-track)');
+        expect(ring?.style.background).not.toContain('--color-device-dutch-oven');
+    });
+
+    it.each([
         ['Vintage mode', {}, '80s', { paramId: 'vintage', value: 1 }],
         ['Shimmer pitch', { shimmer: true }, 'Fifth', { paramId: 'shimmer_pitch', value: 0 }],
     ])('writes the chosen %s key', (group, engineState, label, write) => {
