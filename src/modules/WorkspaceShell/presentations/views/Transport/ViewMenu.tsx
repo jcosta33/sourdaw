@@ -95,7 +95,7 @@ export const ViewMenu = ({
                     data-onboarding={onboardingAnchors}
                     data-testid="view-menu"
                 >
-                    <SlidersHorizontal className="size-3.5" aria-hidden="true" />
+                    <SlidersHorizontal className="size-4" aria-hidden="true" />
                 </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" loop aria-label="View" aria-labelledby={undefined} className="w-[236px]">

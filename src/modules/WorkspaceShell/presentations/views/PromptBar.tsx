@@ -138,7 +138,7 @@ const PromptFrame = ({
             <Row
                 as="form"
                 data-onboarding="command-field"
-                gap={reviewing ? 2 : 1.5}
+                gap={2}
                 className={
                     reviewing
                         ? 'transport-bar__prompt-preview min-w-0 max-w-full overflow-hidden'
