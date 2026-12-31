@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type LevainBankSummary, type LevainLoadProgress } from '../../../models/LevainBankSummary';
-import { createDefaultPatch, type MicPositionType } from '../../../models/LevainPatch';
+import { createDefaultPatch, type InstrumentId, type MicPositionType } from '../../../models/LevainPatch';
 import { defaultLevainState, levainStore } from '../../../stores/levainStore';
 import { createLevainBridge } from '../helpers';
 
@@ -10,7 +10,7 @@ type Load = {
     report: (progress: LevainLoadProgress) => void;
 };
 
-function summaryOf(instrumentId: string): LevainBankSummary {
+function summaryOf(instrumentId: InstrumentId): LevainBankSummary {
     return {
         instrumentId,
         recordings: [{ articulationId: 0, rootNote: 60, loKey: 60, hiKey: 61, loVel: 0, hiVel: 127, take: 0 }],

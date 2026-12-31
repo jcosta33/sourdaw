@@ -1,3 +1,5 @@
+import type { InstrumentId } from './LevainPatch';
+
 /** One recording of a sample bank, reduced to what the panel pictures. */
 export type LevainBankRecording = {
     articulationId: number;
@@ -12,7 +14,7 @@ export type LevainBankRecording = {
 
 /** The note-on recordings a bank loads at its first microphone position. */
 export type LevainBankSummary = {
-    instrumentId: string;
+    instrumentId: InstrumentId;
     recordings: readonly LevainBankRecording[];
 };
 

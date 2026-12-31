@@ -272,11 +272,11 @@ const LevainTails = ({
 };
 
 const LevainStageHall = ({ deviceId, state }: { deviceId: string; state: LevainState }): ReactElement => {
-    const { patch } = state;
+    const { patch, loadedBank } = state;
     return (
         <LevainHall
-            bank={state.loadedBank}
-            instrumentName={levainInstrumentName(patch.instrumentId)}
+            bank={loadedBank}
+            instrumentName={levainInstrumentName(loadedBank?.instrumentId ?? patch.instrumentId)}
             articulations={patch.articulations}
             currentArticulation={patch.currentArticulation}
             dynamics={patch.macros[0]}

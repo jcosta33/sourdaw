@@ -475,6 +475,14 @@ describe('LevainPanel', () => {
         expect(screen.queryByRole('img', { name: VIOLIN_HALL_NAME })).not.toBeInTheDocument();
     });
 
+    it('names the hall after the bank it pictures when the patch names another instrument', () => {
+        panelState = { ...stateFor('cello'), loadedBank: VIOLIN_BANK, sampleLoadError: 'Failed to fetch manifest' };
+        render(<LevainPanel deviceId="test-device" />);
+
+        expect(within(screen.getByRole('group', { name: 'Instrument' })).getByText('Cellos')).toBeInTheDocument();
+        expect(screen.getByRole('img', { name: VIOLIN_HALL_NAME })).toBeInTheDocument();
+    });
+
     it('chooses the articulation of a clicked hall block and writes nothing else', () => {
         panelState = { ...baseState(), loadedBank: VIOLIN_BANK };
         render(<LevainPanel deviceId="test-device" />);
