@@ -83,7 +83,7 @@ export const CrumbsScreen = ({
         </p>
         {slices && totalFrames !== null ? (
             <>
-                <p className="absolute top-[10px] left-3 text-[11px] leading-[14px] text-screen-label">
+                <p className="absolute top-[10px] left-3 right-[232px] text-[11px] leading-[14px] text-screen-label">
                     {describeSlices(slices.markers.length)}
                 </p>
                 <div className="absolute inset-x-0 top-[62px]" style={{ height: MARKER_HEIGHT }}>

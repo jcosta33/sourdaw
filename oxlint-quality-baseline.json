@@ -10100,11 +10100,6 @@
             "count": 1
         }
     },
-    "src/modules/Crumbs/presentations/components/SliceOverlay.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/Crumbs/presentations/components/WaveformDisplay.tsx": {
         "eslint/max-lines-per-function": {
             "count": 1
