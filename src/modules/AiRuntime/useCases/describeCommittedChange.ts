@@ -88,18 +88,17 @@ function readSendLevel({ inverseAction }: ActionEntry): { busId: string; level: 
     return { busId, level: expectedLevel };
 }
 
-function readSendValue(entry: ActionEntry, tracks: NamedTracks): string | null {
+function readSendValue(entry: ActionEntry, tracks: NamedTracks): Pick<ChangeText, 'lead' | 'detail'> | null {
     const send = readSendLevel(entry);
     const bus = tracks.find((track) => track.id === send?.busId);
     if (send === null || bus === undefined) {
         return null;
     }
-    return `Send to ${bus.name} ${formatLevel(send.level)}`;
+    return { lead: `Send to ${bus.name}`, detail: formatLevel(send.level) };
 }
 
-/** The value a mixer change left on its track. A level or pan is read from what its undo expects to find. */
-function readMixerValue(entry: ActionEntry, tracks: NamedTracks): string | null {
-    const { action, inverseAction } = entry;
+/** The value a mixer change left on the track itself. A level or pan is read from what its undo expects to find. */
+function readTrackValue({ action, inverseAction }: ActionEntry): string | null {
     if (action.type === 'muteTrack') {
         return action.payload.muted ? 'Muted' : 'Unmuted';
     }
@@ -112,7 +111,17 @@ function readMixerValue(entry: ActionEntry, tracks: NamedTracks): string | null 
     if (inverseAction?.type === 'setTrackPan') {
         return `Pan ${formatPan(inverseAction.payload.expectedPan)}`;
     }
-    return readSendValue(entry, tracks);
+    return null;
+}
+
+function readMixerValue(entry: ActionEntry, tracks: NamedTracks): Pick<ChangeText, 'lead' | 'detail'> | null {
+    const detail = readTrackValue(entry);
+    return detail === null ? readSendValue(entry, tracks) : { detail };
+}
+
+/** Whether the change left a value, whatever the song still holds to name it by. */
+function leavesValue(entry: ActionEntry): boolean {
+    return readTrackValue(entry) !== null || readSendLevel(entry) !== null;
 }
 
 function readTrackName(action: AppAction, tracks: NamedTracks): string | null {
@@ -139,12 +148,10 @@ export function describeCommittedChange(entry: HistoryEntry, tracks: NamedTracks
         return { name: 'Master', detail, statesValue: true };
     }
     const name = readTrackName(entry.action, tracks);
-    if (name === null) {
-        return described;
-    }
-    const value = readMixerValue(entry, tracks);
+    const value = name === null ? null : readMixerValue(entry, tracks);
     if (value !== null) {
-        return { name, detail: value, statesValue: true };
+        return { name, ...value, statesValue: true };
     }
-    return namesTrack(label, name) ? described : { name, detail: label, statesValue: false };
+    const words = name === null || namesTrack(label, name) ? described : { name, detail: label, statesValue: false };
+    return leavesValue(entry) ? { ...words, unnamed: true } : words;
 }

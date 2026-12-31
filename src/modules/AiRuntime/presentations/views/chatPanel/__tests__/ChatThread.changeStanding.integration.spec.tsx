@@ -15,6 +15,7 @@ import {
 import { actionHistoryStore } from '#/modules/CrdtDocument/stores';
 import { createCrdtDoc } from '#/modules/CrdtDocument/useCases';
 import { transportStore } from '#/modules/Transport/stores';
+import { type AppAction } from '#/utils/handlerContract';
 
 import { clearAiHistory } from '../../../../stores/aiActionHistoryStore';
 import { agentRunLifecycle } from '../../../../useCases/agentRunLifecycle';
@@ -36,6 +37,12 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     setTrackMute: vi.fn(),
     setTrackPan: vi.fn(),
     setTrackSoloGate: vi.fn(),
+    setTrackOutput: vi.fn(),
+    setTrackVcaMultiplier: vi.fn(),
+    getTrackStrip: vi.fn(),
+    removeTrackStrip: vi.fn(),
+    removeBusStrip: vi.fn(),
+    stopTrackInputMonitoring: vi.fn(),
     resolveToasterPadBinding: () => null,
 }));
 
@@ -65,6 +72,18 @@ function expectLineAfterReport(line: HTMLElement): void {
 
 const CHANGED_SINCE = "Changed since, so it can't be undone here.";
 const CANNOT_UNDO_HERE = "Can't be undone from here.";
+const LOWER_SEND: AppAction = {
+    type: 'setSend',
+    payload: { trackId: 'track-keys', busId: 'bus-verb', level: 0.5, expectedLevel: 0.8, expectedPreFader: false },
+};
+
+/** Takes a track or bus out as its delete command does. */
+async function deleteTrack(trackId: string): Promise<void> {
+    await act(async () => {
+        await executeUserAppAction({ type: 'removeTrack', payload: { trackId } });
+    });
+    expect(readTrack(trackId)).toBeUndefined();
+}
 
 /** The master fader let go at a new level, dispatched as the mixer's master strip dispatches it. */
 async function moveMasterByHand(gain: number): Promise<void> {
@@ -181,6 +200,25 @@ describe('chat change line after the change is applied', () => {
         expect(within(line).getByText('Undone')).toBeInTheDocument();
         expect(screen.queryByText(/Executed:/)).not.toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /^Undo/ })).not.toBeInTheDocument();
+    });
+
+    it.each<[string, AppAction, string]>([
+        ['its track', turnDownKeys, 'track-keys'],
+        ['the bus of its send', LOWER_SEND, 'bus-verb'],
+    ])('keeps the report off an undone change once %s is deleted', async (_target, action, deletedId) => {
+        sendKeysToBus(0.8);
+        await applyInChat([action]);
+        render(<ThreadHarness />);
+        await act(async () => {
+            await undo();
+        });
+        expect(screen.getByText('Undone')).toBeInTheDocument();
+
+        await deleteTrack(deletedId);
+
+        const line = screen.getByRole('group', { name: 'Change undone' });
+        expect(within(line).getByText('Undone')).toBeInTheDocument();
+        expect(screen.queryByText(/Executed:/)).not.toBeInTheDocument();
     });
 
     it('says Undone for a change undone and dropped while no thread was on screen', async () => {
@@ -377,18 +415,7 @@ describe('chat change line after the change is applied', () => {
 
     it('takes the Undo off an applied send level moved by hand, and gives it back with the value', async () => {
         sendKeysToBus(0.8);
-        await applyInChat([
-            {
-                type: 'setSend',
-                payload: {
-                    trackId: 'track-keys',
-                    busId: 'bus-verb',
-                    level: 0.5,
-                    expectedLevel: 0.8,
-                    expectedPreFader: false,
-                },
-            },
-        ]);
+        await applyInChat([LOWER_SEND]);
         render(<ThreadHarness />);
         const line = screen.getByRole('group', { name: 'Change applied' });
         expect(within(line).getByRole('button', { name: /^Undo/ })).toBeInTheDocument();

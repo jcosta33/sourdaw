@@ -35,10 +35,12 @@ function readLine(commit: ChatCommit, song: SongMix): ChatChangeLine {
         text: describeCommittedChange(entry, song.tracks),
     }));
     const listsEveryCommand = changes.length === commit.commandCount && changes.length <= MAX_LISTED_CHANGES;
-    const saysReport = listsEveryCommand && changes.every((change) => change.text.statesValue);
     if (commit.state === 'undone') {
-        return { state: 'undone', saysReport };
+        // An undone line states no value, so a track or bus gone since does not bring the report back.
+        const saidAll = changes.every(({ text }) => text.statesValue || text.unnamed === true);
+        return { state: 'undone', saysReport: listsEveryCommand && saidAll };
     }
+    const saysReport = listsEveryCommand && changes.every((change) => change.text.statesValue);
     return {
         state: 'applied',
         summary: summarizeCommittedChanges(

@@ -28,11 +28,12 @@ const FOOTNOTES = {
 const LINE_FOCUS_CLASS_NAME =
     'outline-none focus-visible:ring-1 focus-visible:ring-ring forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-solid forced-colors:focus-visible:outline-[CanvasText]';
 
-function readFullText({ name, detail }: ChangeText): string {
-    return name === null ? detail : `${name}, ${detail}`;
+function readFullText({ name, lead, detail }: ChangeText): string {
+    const change = lead === undefined ? detail : `${lead} ${detail}`;
+    return name === null ? change : `${name}, ${change}`;
 }
 
-/** Where the line is too narrow, a name is cut short and a value the change left never is. */
+/** Where the line is too narrow, a track or bus name is cut short and a value the change left never is. */
 function ChangeWords({ text }: { text: ChangeText }): ReactElement {
     return (
         <span title={readFullText(text)} className="flex min-w-0 flex-1">
@@ -42,7 +43,10 @@ function ChangeWords({ text }: { text: ChangeText }): ReactElement {
                     <span className="shrink-0 whitespace-pre">, </span>
                 </>
             )}
-            <span className={text.statesValue ? 'shrink-0' : 'truncate'}>{text.detail}</span>
+            {text.lead === undefined ? null : <span className="truncate">{text.lead}</span>}
+            <span className={text.statesValue ? 'shrink-0 whitespace-pre' : 'truncate'}>
+                {text.lead === undefined ? text.detail : ` ${text.detail}`}
+            </span>
         </span>
     );
 }
@@ -78,7 +82,7 @@ function UndoKey({ group, change }: { group: AppliedLine['group']; change: strin
             onClick={handleClick}
             aria-label={`Undo ${change}`}
             aria-disabled={isRunning}
-            className={`-mx-[3px] h-[26px] gap-[5px] rounded-sm px-[3px] text-xs leading-4 text-text-secondary hover:text-text-primary ${FORCED_EDGE_CLASS_NAME} forced-colors:focus-visible:outline-solid`}
+            className={`-mx-[3px] h-[26px] gap-[5px] rounded-sm px-[3px] text-xs leading-4 text-text-secondary hover:text-text-primary @max-[280px]:ml-auto ${FORCED_EDGE_CLASS_NAME} forced-colors:focus-visible:outline-solid`}
         >
             <svg
                 aria-hidden="true"
@@ -122,15 +126,16 @@ function LineNote({ words, className = '' }: { words: string; className?: string
 function AppliedChange({ line }: { line: AppliedLine }): ReactElement {
     return (
         <>
-            <div className="flex h-[26px] items-center gap-3">
-                <span className="inline-flex shrink-0 items-center gap-[7px] text-text-primary">
+            {/* Too narrow for one row, the words take a row of their own under the state and its key. */}
+            <div className="@container flex min-h-[26px] flex-wrap items-center gap-x-3">
+                <span className="inline-flex h-[26px] shrink-0 items-center gap-[7px] text-text-primary">
                     <span
                         aria-hidden="true"
                         className="size-[7px] rounded-full bg-(--color-lamp-line-play) forced-colors:bg-[CanvasText]"
                     />
                     Applied
                 </span>
-                <span className="flex min-w-0 flex-1 text-text-tertiary">
+                <span className="flex min-w-0 flex-1 text-text-tertiary @max-[280px]:order-last @max-[280px]:basis-full">
                     <ChangeWords text={line.summary} />
                 </span>
                 {line.changedSince ? null : <UndoKey group={line.group} change={readFullText(line.summary)} />}

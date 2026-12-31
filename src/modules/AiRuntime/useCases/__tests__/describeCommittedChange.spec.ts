@@ -100,6 +100,7 @@ describe('describeCommittedChange', () => {
             name: null,
             detail: 'Mute the vocal',
             statesValue: false,
+            unnamed: true,
         });
     });
 
@@ -159,7 +160,8 @@ describe('describeCommittedChange', () => {
 
         expect(describeCommittedChange(entry, tracks)).toEqual({
             name: 'Keys',
-            detail: 'Send to Reverb −6.0 dB',
+            lead: 'Send to Reverb',
+            detail: '−6.0 dB',
             statesValue: true,
         });
     });
