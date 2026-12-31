@@ -45,13 +45,20 @@ function failGainFollowUp(): void {
             ...handlers.setTrackGain,
             execute: (action, context) => {
                 const result = handlers.setTrackGain.execute(action, context);
-                if (result instanceof Promise || result?.status !== 'written') {
+                if (result instanceof Promise) {
+                    throw new TypeError('Expected the track gain handler to execute synchronously');
+                }
+                if (result?.status !== 'written') {
                     return result;
                 }
-                if (result.afterRuntimeExecution !== undefined) {
-                    return result;
-                }
-                return { ...result, afterCommit: failFollowUp, afterAmbiguousCommit: failFollowUp };
+                return {
+                    status: result.status,
+                    reason: result.reason,
+                    commitValidation: result.commitValidation,
+                    postCommitEffect: result.postCommitEffect,
+                    afterCommit: failFollowUp,
+                    afterAmbiguousCommit: failFollowUp,
+                };
             },
         },
     });
