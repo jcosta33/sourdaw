@@ -166,6 +166,13 @@ describe('levainStore mutators', () => {
             expect(levainStore.value?.[DEVICE]?.sampleLoadProgress).toBe(0.6);
         });
 
+        it("keeps an export's failure recorded when a live load then fails", () => {
+            seedDevice({ offlineLoadError: 'export bank rejected' });
+            setSampleLoadError(DEVICE, 'live load failed');
+            expect(levainStore.value?.[DEVICE]?.sampleLoadError).toBe('live load failed');
+            expect(levainStore.value?.[DEVICE]?.offlineLoadError).toBe('export bank rejected');
+        });
+
         it("keeps an export's failure through a live load's progress and its end", () => {
             seedDevice({ offlineLoadError: 'old export failure' });
 

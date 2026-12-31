@@ -158,8 +158,8 @@ type ErrorProps = { failure: LevainLoadFailure; picture: LevainHallPicture | nul
 function HallError({ failure, picture }: ErrorProps): ReactElement {
     if (failure.of === 'render') {
         return (
-            <p className="px-3 pb-2 text-center text-caption wrap-anywhere text-state-danger" role="alert">
-                {failure.message}
+            <p className="px-3 pb-2 text-center text-caption wrap-anywhere text-state-danger">
+                Last render: {failure.message}
             </p>
         );
     }

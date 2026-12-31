@@ -598,7 +598,10 @@ describe('LevainPanel', () => {
         expect(light('0:64:0:60')).toBeCloseTo(0.7);
     });
 
-    it.each(['Stage', 'Playing'] as const)('says on %s that the load which failed was a render', (tab) => {
+    it.each([
+        ['Stage', 'Last render: Export bank rejected'],
+        ['Playing', 'Export bank rejected'],
+    ] as const)('says on %s that the load which failed was a render', (tab, reason) => {
         panelState = { ...baseState(), loadedBank: VIOLIN_BANK, offlineLoadError: 'Export bank rejected' };
         render(<LevainPanel deviceId="test-device" />);
         openTab(tab);
@@ -606,7 +609,8 @@ describe('LevainPanel', () => {
         const samples = screen.getByRole('status', { name: 'Samples' });
         expect(samples).toHaveTextContent(/^Last render: samples failed$/);
         expect(samples).toHaveAttribute('title', 'Export bank rejected');
-        expect(screen.getByText('Export bank rejected')).toBeVisible();
+        expect(screen.getByText(reason)).toBeVisible();
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 
     it('keeps the chosen articulation and its count in the hall after a failed render', () => {
@@ -626,7 +630,7 @@ describe('LevainPanel', () => {
         render(<LevainPanel deviceId="test-device" />);
 
         expect(screen.getByRole('status', { name: 'Samples' })).toHaveTextContent(/^Samples 27%$/);
-        expect(screen.queryByText('Export bank rejected')).not.toBeInTheDocument();
+        expect(screen.queryByText(/Export bank rejected/)).not.toBeInTheDocument();
     });
 
     it('words a live load failure as before and shows it ahead of a failed render', () => {
@@ -635,7 +639,7 @@ describe('LevainPanel', () => {
 
         expect(screen.getByRole('status', { name: 'Samples' })).toHaveTextContent(/^Samples failed$/);
         expect(screen.getByText('Live failed')).toBeInTheDocument();
-        expect(screen.queryByText('Export failed')).not.toBeInTheDocument();
+        expect(screen.queryByText(/Export failed/)).not.toBeInTheDocument();
     });
 
     it.each(['Stage', 'Playing'] as const)('prints a load error once on %s', (tab) => {

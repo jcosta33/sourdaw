@@ -66,9 +66,24 @@ describe('LevainHall', () => {
     it("keeps the chosen articulation and its count beside a render's load error", () => {
         renderHall({ loadFailure: { of: 'render', message: 'Export bank rejected' } });
 
-        expect(screen.getByRole('alert')).toHaveTextContent('Export bank rejected');
         expect(screen.getByRole('img')).toHaveAccessibleDescription('2 of 3 recordings');
         expect(screen.getByText('2 of 3 recordings')).toBeInTheDocument();
+    });
+
+    it("puts a render's load error under the hall, named as the render's and raising no alert", () => {
+        renderHall({ loadFailure: { of: 'render', message: 'Export bank rejected' } });
+        const notice = screen.getByText('Last render: Export bank rejected');
+
+        expect(notice).not.toHaveClass('absolute');
+        expect(notice).not.toHaveAttribute('style');
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it("still says there is no bank beside a render's load error", () => {
+        renderHall({ bank: null, loadFailure: { of: 'render', message: 'Export bank rejected' } });
+
+        expect(screen.getByText('No recordings loaded')).toBeInTheDocument();
+        expect(screen.getByText('Last render: Export bank rejected')).toBeInTheDocument();
     });
 
     it('says there is no bank and keeps the status', () => {
