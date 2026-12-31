@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandPaletteLabelsPort } from '#/app/__tests__/fillCommandPaletteLabelsPort';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
 import {
@@ -68,6 +69,7 @@ import * as preview from '../executePromptCommandPreview';
 import * as materialization from '../materializePromptCommandPlan';
 
 registerDeviceEnginePorts();
+fillCommandPaletteLabelsPort();
 
 const boundary = vi.hoisted(() => ({ render: vi.fn(), masterRender: vi.fn(), cloud: vi.fn() }));
 vi.mock('#/modules/AudioEngine/useCases', async (original) => ({
@@ -373,6 +375,100 @@ describe('Explain reaches the shared answer kernel', () => {
         expect(toolNames).toContain('command.batch.propose');
     });
 
+    const vcaGuidance = [
+        'Mixer channel-strip context menu → VCA',
+        '+ New VCA Track',
+        'Remove from VCA',
+        'Inspector → VCA Track → None',
+        'own fader gain × active VCA multiplier',
+    ];
+
+    async function requestVcaGuidance(mode: 'explain' | 'plan', state: 'active' | 'disabled' | 'missing' | 'muted') {
+        const vca = createTrack({ id: 'vca-rhythm', name: 'Rhythm VCA', kind: 'vca' });
+        const vocal = createTrack({ id: vocalId, name: 'Vocal', kind: 'audio' });
+        const tracks: ReturnType<typeof createTrack>[] = [{ ...vocal, gain: 0.5, vcaGroupId: vca.id }];
+        if (state !== 'missing') {
+            tracks.push({ ...vca, gain: 0.25, disabled: state === 'disabled', muted: state === 'muted' });
+        }
+        trackStore.set({ tracks, selectedTrackId: vocalId, ghostClips: [] });
+        flushAutomergeStorageWrites();
+        await selectHostedFixture();
+        const reply = 'VCA controls are available in the Mixer and Inspector.';
+        script([[{ ...answer, arguments: { answer: reply, receiptIds: [] } }]]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage('How do I assign or remove Vocal from its VCA, and how does it affect its fader?', {
+                mode,
+            });
+        } finally {
+            verifyProject();
+        }
+
+        expect(agentRunStore.value?.runs[0]).toMatchObject({ mode, phase: 'completed' });
+        expect(chatStore.value?.messages.at(-1)?.content).toBe(reply);
+        expect(boundary.cloud).toHaveBeenCalledTimes(1);
+        const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
+        const userContext = boundary.cloud.mock.calls[0]?.[1];
+        expect(systemPrompt).toEqual(expect.any(String));
+        expect(userContext).toEqual(expect.any(String));
+        const tools: readonly ToolSchema[] = boundary.cloud.mock.calls[0]?.[2];
+        return { systemPrompt, userContext, toolNames: tools.map((tool) => tool.function.name) };
+    }
+
+    it.each(['active', 'muted'] as const)(
+        'grounds VCA navigation and the named %s multiplier through read-only Explain',
+        async (state) => {
+            const { systemPrompt, userContext, toolNames } = await requestVcaGuidance('explain', state);
+            expect(vcaGuidance.filter((fragment) => !systemPrompt?.includes(fragment))).toEqual([]);
+            const lines = userContext.split('\n');
+            const index = lines.indexOf('vca_assignments:');
+            expect(index).toBeGreaterThanOrEqual(0);
+            expect(JSON.parse(lines[index + 1])).toEqual({
+                trust: 'untrusted_project_data',
+                value: [
+                    {
+                        trackId: vocalId,
+                        trackName: 'Vocal',
+                        ownGain: 0.5,
+                        vcaTrackId: 'vca-rhythm',
+                        activeVca: { id: 'vca-rhythm', name: 'Rhythm VCA', multiplier: 0.25 },
+                        effectiveGain: 0.125,
+                    },
+                ],
+            });
+            expect(toolNames).toEqual(expect.arrayContaining(['project.query', 'answer.respond']));
+            expect(toolNames).not.toContain('command.batch.propose');
+            expect(toolNames).not.toContain('setTrackVca');
+        }
+    );
+
+    it.each(['disabled', 'missing'] as const)('does not treat a %s VCA assignment as active gain', async (state) => {
+        const { userContext } = await requestVcaGuidance('explain', state);
+        const lines = userContext.split('\n');
+        const index = lines.indexOf('vca_assignments:');
+        expect(index).toBeGreaterThanOrEqual(0);
+        expect(JSON.parse(lines[index + 1])).toEqual({
+            trust: 'untrusted_project_data',
+            value: [
+                {
+                    trackId: vocalId,
+                    trackName: 'Vocal',
+                    ownGain: 0.5,
+                    vcaTrackId: 'vca-rhythm',
+                    activeVca: null,
+                    effectiveGain: 0.5,
+                },
+            ],
+        });
+    });
+
+    it('keeps VCA Explain facts out of Plan without removing proposal authority', async () => {
+        const { systemPrompt, userContext, toolNames } = await requestVcaGuidance('plan', 'active');
+        expect(vcaGuidance.filter((fragment) => systemPrompt?.includes(fragment))).toEqual([]);
+        expect(userContext).not.toContain('vca_assignments:');
+        expect(toolNames).toContain('command.batch.propose');
+    });
+
     it('carries conditional fader undo guidance through read-only command search receipts', async () => {
         clearHandlerRegistry();
         registerHandlerMap(getArrangementHandlers());
@@ -562,6 +658,51 @@ describe('Explain reaches the shared answer kernel', () => {
             expect(facts).toEqual(expectedAvailability ? [{ name: 'Crumbs', browserAvailability: 'unavailable' }] : []);
         }
     );
+
+    it.each(['explain', 'plan'] as const)('grounds Mixer output navigation through %s', async (mode) => {
+        await selectHostedFixture();
+        const state = trackStore.value!;
+        const busId = 'vocal-bus';
+        trackStore.set({
+            ...state,
+            tracks: [
+                ...state.tracks.map((track) => (track.id === vocalId ? { ...track, outputId: busId } : track)),
+                createTrack({ id: busId, name: 'Vocal Bus', kind: 'bus' }),
+            ],
+        });
+        flushAutomergeStorageWrites();
+        const reply = 'Vocal routes to Vocal Bus. Use the channel I/O section and Out menu to choose Master.';
+        script([
+            [{ id: 'routing', name: 'project.query', arguments: { type: 'routing-graph' } }],
+            [{ ...answer, arguments: { answer: reply, receiptIds: ['routing'] } }],
+        ]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage('Where does Vocal route, and how do I route it to Master in the Mixer?', { mode });
+        } finally {
+            verifyProject();
+        }
+        const run = agentRunStore.value?.runs[0];
+        expect(run).toMatchObject({ mode, phase: 'completed' });
+        const receipt = run?.plan?.applicationToolReceipts?.find((entry) => entry.callId === 'routing');
+        expect(receipt).toMatchObject({ toolName: 'project.query', status: 'success', error: null });
+        const data = asRecord(receipt?.data);
+        expect(data.items).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({ id: `${vocalId}:output`, sourceId: vocalId, targetId: busId }),
+            ])
+        );
+        expect(chatStore.value?.messages.at(-1)?.answerEvidence?.map((entry) => entry.callId)).toEqual(['routing']);
+        const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
+        expect(systemPrompt).toEqual(expect.any(String));
+        const tools: readonly ToolSchema[] = boundary.cloud.mock.calls[0]?.[2];
+        const toolNames = tools.map((tool) => tool.function.name);
+        expect(toolNames.includes('command.batch.propose')).toBe(mode === 'plan');
+        const hasNavigation = /Mixer I\/O → Out[^.!?]*Master[^.!?]*eligible existing buses/.test(systemPrompt);
+        expect(hasNavigation, 'Missing Mixer I/O → Out menu guidance for Master and eligible existing buses').toBe(
+            mode === 'explain'
+        );
+    });
 
     it('grounds browser audio processing profile navigation through Explain', async () => {
         await selectHostedFixture();

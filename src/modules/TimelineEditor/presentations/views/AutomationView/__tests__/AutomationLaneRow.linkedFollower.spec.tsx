@@ -441,6 +441,56 @@ describe('AutomationLaneRow linked follower edits', () => {
         expect(getAutomationValueAtBeat(UNLINKED_LANE_ID, 4)).toBe(sampleBeforeReplay);
     });
 
+    it('refuses undo and redo of a curve edit after the lane becomes linked', async () => {
+        const rendered = renderLaneRow(findLane(UNLINKED_LANE_ID));
+        const pointCircle = rendered.container.querySelector('[data-auto-point] circle');
+        if (!pointCircle) {
+            throw new Error('Expected unlinked point hit target');
+        }
+        const pointsBeforeEdit = structuredClone(findLane(UNLINKED_LANE_ID).points);
+
+        fireEvent.contextMenu(pointCircle, { clientX: 80, clientY: 50 });
+        fireEvent.click(rendered.getByRole('button', { name: 'Exponential' }));
+        const pointsAfterEdit = structuredClone(findLane(UNLINKED_LANE_ID).points);
+        expect(pointsAfterEdit).toEqual([{ id: 'u1', beat: 4, value: 0.5, curve: 'exponential', tension: 0.5 }]);
+        expect(undoStore.value?.past).toHaveLength(1);
+
+        // Link the lane after the curve edit was recorded.
+        act(() => {
+            automationStore.set({
+                lanes: (automationStore.value?.lanes ?? []).map((lane) =>
+                    lane.id === UNLINKED_LANE_ID ? { ...lane, linkedLaneId: SOURCE_LANE_ID, linkScale: 1 } : lane
+                ),
+            });
+        });
+        const sourceBeforeReplay = structuredClone(findLane(SOURCE_LANE_ID).points);
+        vi.mocked(notifyUser).mockClear();
+
+        await undo();
+        expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining(SOURCE_LANE_ID), 'warning');
+        expect(findLane(UNLINKED_LANE_ID).points).toEqual(pointsAfterEdit);
+        // The refused step still moves through the history.
+        expect(undoStore.value?.past).toHaveLength(0);
+        expect(undoStore.value?.future).toHaveLength(1);
+
+        // With the earlier shape back in place, a redo that wrote anything would show.
+        act(() => {
+            automationStore.set({
+                lanes: (automationStore.value?.lanes ?? []).map((lane) =>
+                    lane.id === UNLINKED_LANE_ID ? { ...lane, points: pointsBeforeEdit } : lane
+                ),
+            });
+        });
+        vi.mocked(notifyUser).mockClear();
+
+        await redo();
+        expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining(SOURCE_LANE_ID), 'warning');
+        expect(findLane(UNLINKED_LANE_ID).points).toEqual(pointsBeforeEdit);
+        expect(findLane(SOURCE_LANE_ID).points).toEqual(sourceBeforeReplay);
+        expect(undoStore.value?.past).toHaveLength(1);
+        expect(undoStore.value?.future).toHaveLength(0);
+    });
+
     it('refuses pushing undo when a point drag lane becomes linked mid-drag', () => {
         const unlinked = findLane(UNLINKED_LANE_ID);
         const { container } = renderLaneRow(unlinked);

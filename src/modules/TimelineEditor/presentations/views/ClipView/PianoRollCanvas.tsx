@@ -1,4 +1,4 @@
-import { type ComponentPropsWithoutRef, type ReactElement, type RefObject } from 'react';
+import { type ComponentPropsWithoutRef, type ReactElement, type ReactNode, type RefObject } from 'react';
 
 import { PITCH_RAIL_WIDTH, RULER_HEIGHT } from '../../helpers/pianoRollConstants';
 
@@ -19,6 +19,8 @@ type PianoRollCanvasProps = Pick<
     contentWidth: number;
     contentHeight: number;
     cursor: string;
+    /** Laid over the ruler and the grid, positioned from beat 0. */
+    children: ReactNode;
 };
 
 export function PianoRollCanvas({
@@ -27,13 +29,14 @@ export function PianoRollCanvas({
     contentWidth,
     contentHeight,
     cursor,
+    children,
     ...events
 }: PianoRollCanvasProps): ReactElement {
     return (
         // The wrapper keeps all beats reachable, even when the backing store
         // only fits the visible canvas slice. Both canvases share its one cell.
         <div
-            className="grid flex-1 grid-cols-[minmax(0,1fr)]"
+            className="relative grid flex-1 grid-cols-[minmax(0,1fr)] overflow-x-clip"
             style={{ minWidth: contentWidth, height: contentHeight }}
         >
             {/*
@@ -58,6 +61,7 @@ export function PianoRollCanvas({
                 className="pointer-events-none sticky top-0 col-start-1 row-start-1 self-start justify-self-start"
                 style={{ left: PITCH_RAIL_WIDTH, height: RULER_HEIGHT }}
             />
+            {children}
         </div>
     );
 }

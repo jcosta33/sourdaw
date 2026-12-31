@@ -455,7 +455,21 @@ describe('TransportControls', () => {
             openPlaybackOptions();
             const slider = screen.getByLabelText('Metronome volume: 50%');
             fireEvent.keyDown(slider, { key: 'ArrowRight' });
-            expect(mocks.setMetronomeVolume).toHaveBeenCalled();
+            expect(mocks.setMetronomeVolume).toHaveBeenCalledWith(0.51);
+        });
+
+        it('opens with the displayed percentage and commits typed percentages as normalized volume', () => {
+            renderWithTooltip(<TransportControls {...defaultProps} />);
+            openPlaybackOptions();
+            const slider = screen.getByRole('slider', { name: 'Metronome volume: 80%' });
+
+            fireEvent.doubleClick(slider);
+            const entry = within(slider).getByRole('textbox');
+            expect(entry).toHaveValue('80');
+            fireEvent.change(entry, { target: { value: '30' } });
+            fireEvent.keyDown(entry, { key: 'Enter' });
+
+            expect(mocks.setMetronomeVolume).toHaveBeenCalledExactlyOnceWith(0.3);
         });
     });
 

@@ -4,6 +4,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { DawDialogSection } from '#/components/daw/DawDialogSection';
+import { DawPickButton } from '#/components/daw/DawPickButton';
 import { DawPickerRow } from '#/components/daw/DawPickerRow';
 import { DawPluginChip } from '#/components/daw/DawPluginChip';
 import { DawPluginLed } from '#/components/daw/DawPluginLed';
@@ -400,6 +401,53 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
             ),
         ]).toEqual([]);
         expect(labelColor(theme, selectedTab)).not.toEqual(labelColor(theme, idleTab));
+    });
+
+    it('keeps the title size tab labels at 4.5:1 on the pressed floor and on the sheet', () => {
+        render(
+            createElement(DawTabStrip<string>, {
+                label: 'Letters',
+                idPrefix: 'letters-tab',
+                size: 'title',
+                items: [
+                    { id: 'a', label: 'Alpha' },
+                    { id: 'b', label: 'Beta' },
+                ],
+                activeId: 'a',
+                onChange: () => undefined,
+            })
+        );
+        const selectedTab = screen.getByRole('tab', { name: 'Alpha', selected: true });
+        const idleTab = screen.getByRole('tab', { name: 'Beta', selected: false });
+
+        expect([
+            ...shortfalls(theme, labelColor(theme, selectedTab), [tokenColor(theme, '--color-recess-floor')], 4.5),
+            ...shortfalls(
+                theme,
+                labelColor(theme, idleTab),
+                [
+                    tokenColor(theme, '--surface-plate-top'),
+                    tokenColor(theme, '--surface-base'),
+                    tokenColor(theme, '--surface-default'),
+                ],
+                4.5
+            ),
+        ]).toEqual([]);
+    });
+
+    it('keeps a pick field value at 4.5:1 and its chevron at 3:1 on the pressed floor', () => {
+        render(createElement(DawPickButton, null, 'Sub bass'));
+        const field = screen.getByRole('button', { name: 'Sub bass' });
+        const chevron = field.querySelector('svg');
+        if (chevron === null) {
+            throw new TypeError('The pick field draws no chevron');
+        }
+        const floor = [tokenColor(theme, '--color-recess-floor')];
+
+        expect([
+            ...shortfalls(theme, labelColor(theme, field), floor, 4.5),
+            ...shortfalls(theme, labelColor(theme, chevron), floor, 3),
+        ]).toEqual([]);
     });
 
     it('keeps the chosen picker row label at 4.5:1 on its fill and the idle row label at 4.5:1 on the sheet', () => {
