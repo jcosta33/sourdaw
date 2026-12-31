@@ -122,7 +122,7 @@ export const SessionView = (): ReactElement => {
                 >
                     <span
                         aria-hidden="true"
-                        className="size-[9px] rounded-[1.5px] bg-current forced-colors:bg-[ButtonText]"
+                        className="size-[9px] rounded-[1.5px] bg-current forced-colors:bg-[ButtonText] forced-colors:[button:disabled_&]:bg-[GrayText]"
                     />
                     Stop all
                 </Button>

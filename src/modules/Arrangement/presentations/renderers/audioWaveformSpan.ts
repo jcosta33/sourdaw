@@ -17,11 +17,11 @@ import type { ClipRenderModel, TimelineRenderModel } from '../../models/Timeline
 
 type SourceTimeline = NonNullable<TimelineRenderModel['sourceTimeline']>;
 
-/** The part of the timeline a waveform's peaks are placed in. */
-type WaveformWindow = Pick<
-    TimelineRenderModel,
-    'viewportStartBeat' | 'viewportEndBeat' | 'pixelsPerBeat' | 'tempo' | 'sourceTimeline'
-> & { minBins?: number };
+/** A timeline model, or only the part of one a waveform's peaks are placed in. */
+type WaveformWindow = (
+    | TimelineRenderModel
+    | Pick<TimelineRenderModel, 'viewportStartBeat' | 'viewportEndBeat' | 'pixelsPerBeat' | 'tempo' | 'sourceTimeline'>
+) & { minBins?: number };
 
 function flatSourceTimeline(secondsPerBeat: number): SourceTimeline {
     return {
