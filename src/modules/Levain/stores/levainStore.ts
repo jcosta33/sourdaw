@@ -51,10 +51,12 @@ export type LevainState = {
      */
     loadedMicPositions: readonly (MicPositionType | null)[] | null;
     /**
-     * The recordings the panel pictures: those of the bank loading now, once its manifest is read, otherwise
-     * those of the bank the engine last committed. Null when neither is known.
+     * The recordings the panel pictures: those of the bank the engine last committed, or, with none committed,
+     * those of the bank loading now, once its manifest is read. Null when neither is known.
      */
     loadedBank: LevainBankSummary | null;
+    /** Whether the engine sounds `loadedBank`. If not, its picture fills as the bank loads. */
+    loadedBankSounds: boolean;
 };
 
 export const defaultLevainState: LevainState = {
@@ -70,6 +72,7 @@ export const defaultLevainState: LevainState = {
     currentArticulationDisplay: 'Long',
     loadedMicPositions: null,
     loadedBank: null,
+    loadedBankSounds: false,
 };
 
 type LevainInstances = Record<string, LevainState>;
@@ -236,13 +239,13 @@ export function setLoadedMicPositions(deviceId: string, positions: readonly (Mic
     levainStore.set({ ...instances, [deviceId]: { ...state, loadedMicPositions: positions } });
 }
 
-export function setLoadedBank(deviceId: string, loadedBank: LevainBankSummary | null): void {
+export function setLoadedBank(deviceId: string, loadedBank: LevainBankSummary | null, loadedBankSounds: boolean): void {
     const instances = levainStore.value ?? {};
     const state = instances[deviceId];
-    if (!state || state.loadedBank === loadedBank) {
+    if (!state || (state.loadedBank === loadedBank && state.loadedBankSounds === loadedBankSounds)) {
         return;
     }
-    levainStore.set({ ...instances, [deviceId]: { ...state, loadedBank } });
+    levainStore.set({ ...instances, [deviceId]: { ...state, loadedBank, loadedBankSounds } });
 }
 
 export function setEngineReady(deviceId: string, ready: boolean): void {

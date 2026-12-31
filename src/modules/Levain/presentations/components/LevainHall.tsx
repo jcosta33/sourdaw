@@ -85,10 +85,10 @@ function HallBlock({ block, nameId, loadProgress, onChoose, onPoint }: BlockProp
     );
 }
 
-type ScaleProps = { picture: LevainHallPicture; showChoice: boolean; detailId: string };
+type ScaleProps = { picture: LevainHallPicture; showChoice: boolean; idPrefix: string };
 
 /** The axis, the key and loudness labels, and the chosen articulation's name and count. */
-function HallScale({ picture, showChoice, detailId }: ScaleProps): ReactElement {
+function HallScale({ picture, showChoice, idPrefix }: ScaleProps): ReactElement {
     const { choice } = picture;
     return (
         <g className="pointer-events-none">
@@ -116,6 +116,7 @@ function HallScale({ picture, showChoice, detailId }: ScaleProps): ReactElement 
                 <g textAnchor="middle">
                     <text
                         className="fill-text-primary text-[26px] tracking-[-0.01em] [font-weight:var(--weight-large)] forced-colors:fill-[CanvasText]"
+                        id={`${idPrefix}-name`}
                         x={choice.x}
                         y={choice.nameY}
                     >
@@ -123,7 +124,7 @@ function HallScale({ picture, showChoice, detailId }: ScaleProps): ReactElement 
                     </text>
                     <text
                         className="fill-screen-label text-caption forced-colors:fill-[CanvasText]"
-                        id={detailId}
+                        id={`${idPrefix}-detail`}
                         x={choice.x}
                         y={choice.detailY}
                     >
@@ -218,7 +219,7 @@ export function LevainHall({
     onChooseArticulation,
 }: LevainHallProps): ReactElement {
     const id = useId();
-    const detailId = `${id}-detail`;
+    const choiceIds = `${id}-name ${id}-detail`;
     const { measureRef, width } = useMeasuredWidth();
     const [pointedId, setPointedId] = useState<string | null>(null);
 
@@ -249,7 +250,7 @@ export function LevainHall({
         >
             {picture && bank ? (
                 <svg
-                    aria-describedby={detailId}
+                    aria-describedby={bankFailed ? undefined : choiceIds}
                     aria-label={`${bank.recordings.length} recordings of ${instrumentName} by key, articulation and dynamic layer`}
                     className="block"
                     height={picture.height}
@@ -267,17 +268,17 @@ export function LevainHall({
                             onPoint={setPointedId}
                         />
                     ))}
-                    <HallScale detailId={detailId} picture={picture} showChoice={!bankFailed} />
+                    <HallScale idPrefix={id} picture={picture} showChoice={!bankFailed} />
                 </svg>
             ) : (
                 <div className="flex h-[400px] items-center justify-center text-caption text-screen-label">
                     {!bankFailed && loadProgress === null && 'No recordings loaded'}
                 </div>
             )}
-            <span className="pointer-events-none absolute top-2 left-3 text-caption text-screen-label">
-                Each seat is one recording
-            </span>
-            <div className="absolute top-2 right-3 text-caption text-screen-label">{status}</div>
+            <div className="pointer-events-none absolute inset-x-3 top-2 flex justify-between gap-3 text-caption text-screen-label">
+                <span className="min-w-0 truncate">Each seat is one recording</span>
+                <div className="pointer-events-auto shrink-0">{status}</div>
+            </div>
             {loadFailure !== null && <HallError failure={loadFailure} picture={picture} />}
             {pointed && <HallTooltip key={pointed.id} seat={pointed} onDismiss={() => setPointedId(null)} />}
         </div>

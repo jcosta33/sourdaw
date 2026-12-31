@@ -311,7 +311,7 @@ const LevainStageHall = ({ deviceId, state }: { deviceId: string; state: LevainS
             offered={offeredArticulations(patch.articulations)}
             currentArticulation={patch.currentArticulation}
             dynamics={patch.macros[0]}
-            loadProgress={state.sampleLoadProgress}
+            loadProgress={state.loadedBankSounds ? null : state.sampleLoadProgress}
             loadFailure={shownLoadFailure(state)}
             status={<LevainReadings state={state} />}
             onChooseArticulation={(type) => {
