@@ -1453,10 +1453,10 @@ describe('the timeline header items against the real shortcut listener and actio
     });
 
     it.each([
-        { from: 'row', opener: lift, item: 'Edit Parameters…', dialog: 'Adjustment Layer: Lift' },
-        { from: 'row', opener: lift, item: 'Affected Tracks…', dialog: 'Affected tracks for Lift' },
-        { from: 'region', opener: firstRegion, item: 'Edit Layer Parameters…', dialog: 'Adjustment Layer: Lift' },
-        { from: 'region', opener: firstRegion, item: 'Affected Tracks…', dialog: 'Affected tracks for Lift' },
+        { from: 'row', opener: lift, item: 'Edit Parameters…', dialog: 'Lift' },
+        { from: 'row', opener: lift, item: 'Affected Tracks…', dialog: 'Affected Tracks for Lift' },
+        { from: 'region', opener: firstRegion, item: 'Edit Layer Parameters…', dialog: 'Lift' },
+        { from: 'region', opener: firstRegion, item: 'Affected Tracks…', dialog: 'Affected Tracks for Lift' },
     ])('returns to the $from from the dialog that “$item” opened by key', async ({ opener, item, dialog }) => {
         renderColumn();
         await openMenuByKey(opener);
