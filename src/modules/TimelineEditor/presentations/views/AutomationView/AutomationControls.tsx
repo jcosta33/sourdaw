@@ -7,6 +7,7 @@ import { PICK_ONE_ROW_CLASS_NAMES } from '#/components/daw/rowState';
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
 import { MENU_ENTRY_CLASS_NAME, MENU_MARGIN_SLOT_CLASS_NAME, MENU_PANEL_CLASS_NAME } from '#/utils/Styles/menuShape';
+import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 
 import { type AutomationMode } from '../../../models/TrackViewTypes';
 import { AUTOMATION_MODE_CONFIG } from '../../helpers/automationViewHelpers';
@@ -243,7 +244,9 @@ export const AutomationAddLaneControl = ({
                                     <span className="min-w-0 whitespace-normal">
                                         {param.name}
                                         {param.unavailableReason ? (
-                                            <span className="block text-[10px] text-muted-foreground">
+                                            <span
+                                                className={cn('block text-[10px]', READABLE_WHEN_UNAVAILABLE_CLASS_NAME)}
+                                            >
                                                 Unavailable: {param.unavailableReason}
                                             </span>
                                         ) : null}

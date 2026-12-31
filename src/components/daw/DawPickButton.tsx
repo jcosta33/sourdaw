@@ -13,7 +13,7 @@ export const DawPickButton = ({ className, children, ...props }: ComponentProps<
     <button
         type="button"
         className={cn(
-            'group/pick inline-flex h-7max-w-full min-w-0 cursor-pointer items-center justify-between gap-1.5 rounded-sm pr-1.5 pl-2.5',
+            'group/pick inline-flex h-7 max-w-full min-w-0 cursor-pointer items-center justify-between gap-1.5 rounded-sm pr-1.5 pl-2.5',
             'daw-recess hover:bg-accent aria-expanded:bg-accent',
             'text-xs text-foreground outline-none transition-[background-color,border-color,box-shadow,color]',
             FORCED_EDGE_CLASS_NAME,

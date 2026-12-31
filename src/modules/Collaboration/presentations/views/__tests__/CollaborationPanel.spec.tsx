@@ -259,6 +259,16 @@ describe('CollaborationPanel', () => {
             expect(mocks.generateInvite).toHaveBeenCalledTimes(1);
         });
 
+        it('keeps the progress word readable while the invite is being gathered', () => {
+            mocks.generateInvite.mockReturnValueOnce(new Promise<never>(() => undefined));
+            setState({ isEnabled: true, isHost: true });
+            render(<CollaborationPanel />);
+
+            fireEvent.click(screen.getByRole('button', { name: /Copy Invite/i }));
+
+            expect(screen.getByText('Gathering...')).toHaveClass('text-text-secondary!');
+        });
+
         it('logs a warning when invite generation fails', async () => {
             mocks.generateInvite.mockRejectedValue(new Error('offer failed'));
             setState({ isEnabled: true, isHost: true });

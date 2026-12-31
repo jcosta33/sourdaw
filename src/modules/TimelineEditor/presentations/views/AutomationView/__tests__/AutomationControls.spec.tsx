@@ -157,6 +157,7 @@ describe('AutomationAddLaneControl', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Add Lane' }));
         const channel = screen.getByRole('button', { name: /Channel.*Unavailable: Latency changes/ });
         expect(channel).toBeDisabled();
+        expect(screen.getByText('Unavailable: Latency changes')).toHaveClass('text-text-secondary!');
         fireEvent.click(channel);
         expect(defaultProps.onAdd).not.toHaveBeenCalled();
     });
