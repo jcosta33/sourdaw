@@ -90,8 +90,9 @@ function setNotes(notes: typeof NOTES): void {
     midiStore.set({ notesByClipId: { 'clip-1': notes }, ccByClipId: {}, pitchBendByClipId: {} });
 }
 
-function twoSecondBuffer(level = 0.5): AudioBuffer {
+function twoSecondBuffer(level = 0.5, loudest = level): AudioBuffer {
     const samples = new Float32Array(96_000).fill(level);
+    samples.fill(loudest, 48_000, 60_000);
     return {
         sampleRate: 48_000,
         length: 96_000,
@@ -265,9 +266,9 @@ describe('ClipFace', () => {
     });
 
     it.each([
-        ['one bin wide', 256, '1.41'],
-        ['narrower than a bin', 512, '0.7'],
-    ])('draws every pass of a looped audio clip to its end, with passes %s', (_case, endBeat, firstPassEnd) => {
+        ['ending on a whole pass', 256, '1.41'],
+        ['ending on a part of a pass narrower than a bin', 357, '1.01'],
+    ])('draws every pass of a looped audio clip %s', (_case, endBeat, firstPassEnd) => {
         showClip({ type: 'audio', audioBufferId: `loop-${endBeat}`, endBeat, loopEnabled: true, loopLength: 4 });
         holdAudioBufferForSession({ bufferId: `loop-${endBeat}`, buffer: twoSecondBuffer() });
 
@@ -276,9 +277,21 @@ describe('ClipFace', () => {
         const { path } = parts(container);
         const firstPass = `M0 6L0 3L${firstPassEnd} 3L${firstPassEnd} 9L0 9z`;
         expect(path.slice(0, firstPass.length)).toBe(firstPass);
-        expect(path.match(/M/gu)).toHaveLength(endBeat / 4);
+        expect(path.match(/M/gu)).toHaveLength(Math.ceil(endBeat / 4));
         expect(path).toContain('L90 3L90 9');
     });
+
+    it.each([364, 512])(
+        'draws a loop with more passes than pixels as one band at its peak, %i beats long',
+        (endBeat) => {
+            showClip({ type: 'audio', audioBufferId: `band-${endBeat}`, endBeat, loopEnabled: true, loopLength: 4 });
+            holdAudioBufferForSession({ bufferId: `band-${endBeat}`, buffer: twoSecondBuffer(0.25, 0.75) });
+
+            const { container } = render(face());
+
+            expect(parts(container).path).toBe('M0 1.5h90v9h-90z');
+        }
+    );
 
     it('builds the path again only when the clip’s content changes', () => {
         const view = render(face());

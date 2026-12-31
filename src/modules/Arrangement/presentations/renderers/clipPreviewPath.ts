@@ -1,6 +1,7 @@
 /** A small picture of what a clip holds: its notes or its waveform, as one SVG path. */
 
 import { getCachedAudioBufferWaveformPeaks } from '#/modules/AudioEngine/useCases';
+import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 
 import { resolveMidiPitchWindow } from '../../models/InlineMidiGeometry';
 import { forEachMidiPreviewShape } from '../../models/MidiPreviewGeometry';
@@ -9,7 +10,11 @@ import { type Clip } from '../../models/Track';
 import { captureWaveformTimeline } from '../../useCases/captureWaveformTimeline';
 import { projectMidiNotes } from '../../useCases/projectMidiNotes';
 
-import { getAudioWaveformOccurrences, getAudioWaveformPeakBeats } from './audioWaveformSpan';
+import {
+    type AudioWaveformOccurrence,
+    getAudioWaveformOccurrences,
+    getAudioWaveformPeakBeats,
+} from './audioWaveformSpan';
 
 export const CLIP_PREVIEW_WIDTH = 90;
 export const CLIP_PREVIEW_HEIGHT = 12;
@@ -80,6 +85,22 @@ function outlinePath(binEdges: Float64Array, peaks: ArrayLike<number>, x: (beat:
     return `M${points[0]?.across ?? 0} ${middle}${top.join('')}${bottom.join('')}z`;
 }
 
+function readPeaks(bufferId: string, { numBins, span }: AudioWaveformOccurrence): Float32Array {
+    const { startSample, endSample } = span;
+    return getCachedAudioBufferWaveformPeaks({ bufferId, numBins, startSample, endSample });
+}
+
+/** One shape across the whole preview, as tall as the loudest of the peaks. */
+function bandPath(peaks: readonly number[]): string {
+    if (peaks.length === 0) {
+        return '';
+    }
+
+    const middle = CLIP_PREVIEW_HEIGHT / 2;
+    const reach = Math.max(...peaks) * middle;
+    return `M0 ${round(middle - reach)}h${CLIP_PREVIEW_WIDTH}v${round(reach * 2)}h${-CLIP_PREVIEW_WIDTH}z`;
+}
+
 function waveformPath(source: ClipPreviewSource): string {
     const bufferId = source.clip.audioBufferId;
     const { buffer } = source;
@@ -88,12 +109,28 @@ function waveformPath(source: ClipPreviewSource): string {
         return '';
     }
 
+    const loop = projectClipLoopExpansion({
+        clipDurationBeats: beatCount,
+        configuredLoopLengthBeats: source.clip.loopLength,
+        loopEnabled: source.clip.loopEnabled ?? false,
+    });
+    const isSolidLoop = loop.iterationCount > CLIP_PREVIEW_WIDTH;
+    // The passes of a solid loop repeat one another, so only the first is read.
+    let readBeats = beatCount;
+    if (isSolidLoop) {
+        readBeats = loop.loopLengthBeats;
+    }
+
     const timeline = captureWaveformTimeline(source.tempo, source.tempoChanges);
-    const clip = { ...renderClip(source), clipStartTempo: timeline.tempoAtBeat(source.clip.startBeat) };
+    const clip = {
+        ...renderClip(source),
+        endBeat: source.clip.startBeat + readBeats,
+        clipStartTempo: timeline.tempoAtBeat(source.clip.startBeat),
+    };
     const model = {
         viewportStartBeat: clip.startBeat,
         viewportEndBeat: clip.endBeat,
-        pixelsPerBeat: CLIP_PREVIEW_WIDTH / beatCount,
+        pixelsPerBeat: CLIP_PREVIEW_WIDTH / readBeats,
         minBins: 1,
         tempo: source.tempo,
         sourceTimeline: timeline,
@@ -105,15 +142,13 @@ function waveformPath(source: ClipPreviewSource): string {
         bufferLength: buffer.length,
         maxBins: CLIP_PREVIEW_WIDTH,
     });
+    if (isSolidLoop) {
+        return bandPath(occurrences.flatMap((occurrence) => Array.from(readPeaks(bufferId, occurrence))));
+    }
 
     return occurrences
         .map((occurrence) => {
-            const peaks = getCachedAudioBufferWaveformPeaks({
-                bufferId,
-                numBins: occurrence.numBins,
-                startSample: occurrence.span.startSample,
-                endSample: occurrence.span.endSample,
-            });
+            const peaks = readPeaks(bufferId, occurrence);
             if (peaks.length === 0) {
                 return '';
             }
