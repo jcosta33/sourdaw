@@ -130,7 +130,7 @@ describe.each(THEMES)('%s routing line colour', (theme) => {
 
     it.each([
         ['#3366cc40', '#3366cc'],
-        ['#ff000000', '#ff0000'],
+        ['#cc333300', '#cc3333'],
         ['rgba(51, 102, 204, 0.25)', '#3366cc'],
         ['rgb(51 102 204 / 25%)', '#3366cc'],
         ['oklch(0 0 0 / 0.5)', '#000000'],
@@ -156,6 +156,15 @@ describe('a stored track colour', () => {
         });
 
         expect(malformed).toEqual([]);
+    });
+
+    it.each(['#ff0000', '#0000ff', '#00ff00'])('tones %s down to the cap in its own hue', (color) => {
+        const stored = rgbaToOklab(readColor(color));
+        const drawn = rgbaToOklab(readColor(getDrawableColor(color) ?? ''));
+
+        expect(Math.hypot(drawn.a, drawn.b)).toBeCloseTo(0.2, 4);
+        expect(drawn.lightness).toBeCloseTo(stored.lightness, 4);
+        expect(Math.atan2(drawn.b, drawn.a)).toBeCloseTo(Math.atan2(stored.b, stored.a), 4);
     });
 
     it('keeps the channels of the colours Sourdaw gives tracks, those outside sRGB included', () => {

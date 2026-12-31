@@ -2,7 +2,7 @@ import { limitChroma, parseCssColor } from '#/utils/UI/signalInk';
 
 const NEUTRAL_COLOR = 'var(--color-text-tertiary)';
 
-// A stronger colour lies so far outside sRGB that, mixed and clipped, it can read under 3:1.
+// Stronger colours, once mixed and clipped to sRGB, can read under 3:1.
 const MAX_CHROMA = 0.2;
 
 /** A stored colour as the panel may draw it, `color(srgb R G B)`; null for none, or one that cannot be read. */
