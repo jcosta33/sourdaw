@@ -1,6 +1,7 @@
 import { resolveEligibleDeviceWriteTarget, trackStore } from '#/modules/Arrangement/stores';
 import { executeUserAppActionBatch } from '#/modules/Command/useCases';
 
+import { clampDriveCurveHandle } from '../../models/BacteriaPatch';
 import { getBacteriaState, setBacteriaBandParam } from '../../stores/bacteriaStore';
 
 import { paramBatcher } from './helpers';
@@ -28,10 +29,10 @@ export function drawBacteriaDriveCurveWithAudio(deviceId: string, bandIndex: num
         return;
     }
 
-    const x1 = clampHandle(curve.x1);
-    const y1 = clampHandle(curve.y1);
-    const x2 = clampHandle(curve.x2);
-    const y2 = clampHandle(curve.y2);
+    const x1 = clampDriveCurveHandle(curve.x1);
+    const y1 = clampDriveCurveHandle(curve.y1);
+    const x2 = clampDriveCurveHandle(curve.x2);
+    const y2 = clampDriveCurveHandle(curve.y2);
 
     setBacteriaBandParam(deviceId, bandIndex, 'driveCurveDrawn', true);
     setBacteriaBandParam(deviceId, bandIndex, 'driveCurveX1', x1);
@@ -65,10 +66,6 @@ export function drawBacteriaDriveCurveWithAudio(deviceId: string, bandIndex: num
         })),
         { groupLabel: 'Draw drive curve' }
     );
-}
-
-function clampHandle(value: number): number {
-    return Math.min(1, Math.max(-1, value));
 }
 
 function storedParameterValues(deviceId: string): Record<string, number> {

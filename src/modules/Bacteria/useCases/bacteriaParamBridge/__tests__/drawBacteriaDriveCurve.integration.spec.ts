@@ -136,14 +136,21 @@ describe('drawing a Bacteria drive curve', () => {
         await undo();
 
         expect(storedParameterValues()).toEqual({ band0_distortionMode: 8 });
-        expect(engineWrites).toContainEqual({ paramId: 'band0_driveCurveDrawn', value: 0 });
-        expect(engineWrites).toContainEqual({ paramId: 'band0_driveCurveY1', value: -0.33 });
+        expect(Object.fromEntries(engineWrites.map((write) => [write.paramId, write.value]))).toEqual({
+            band0_driveCurveDrawn: 0,
+            band0_driveCurveX1: -0.33,
+            band0_driveCurveY1: -0.33,
+            band0_driveCurveX2: 0.33,
+            band0_driveCurveY2: 0.33,
+        });
         hydrateBacteriaPatchFromProject(DEVICE_ID);
         expect(sessionBand()).toMatchObject(UNDRAWN);
 
+        engineWrites.length = 0;
         await redo();
 
         expect(storedParameterValues()).toEqual({ band0_distortionMode: 8, ...STORED_CURVE });
+        expect(Object.fromEntries(engineWrites.map((write) => [write.paramId, write.value]))).toEqual(STORED_CURVE);
         hydrateBacteriaPatchFromProject(DEVICE_ID);
         expect(sessionBand()).toMatchObject({ driveCurveDrawn: true, driveCurveX1: -0.5, driveCurveY2: 0.9 });
     });

@@ -147,6 +147,40 @@ describe('hydrateBacteriaPatchFromProject', () => {
         expect(getBacteriaState(DEVICE_ID).patch.bands[0]?.convolutionIr).toBe('wood');
     });
 
+    it('clamps a stored drive curve handle and reads a non-finite one as undrawn', () => {
+        seedProjectDevice({
+            band0_driveCurveDrawn: 1,
+            band0_driveCurveX1: -0.5,
+            band0_driveCurveY1: 0.8,
+            band0_driveCurveX2: 0.25,
+            band0_driveCurveY2: 0.9,
+        });
+        hydrateBacteriaPatchFromProject(DEVICE_ID);
+        expect(getBacteriaState(DEVICE_ID).patch.bands[0]).toMatchObject({
+            driveCurveDrawn: true,
+            driveCurveX1: -0.5,
+            driveCurveY1: 0.8,
+            driveCurveX2: 0.25,
+            driveCurveY2: 0.9,
+        });
+
+        seedProjectDevice({
+            band0_driveCurveDrawn: 1,
+            band0_driveCurveX1: 5,
+            band0_driveCurveY1: -5,
+            band0_driveCurveX2: Number.NaN,
+        });
+        hydrateBacteriaPatchFromProject(DEVICE_ID);
+
+        expect(getBacteriaState(DEVICE_ID).patch.bands[0]).toMatchObject({
+            driveCurveDrawn: true,
+            driveCurveX1: 1,
+            driveCurveY1: -1,
+            driveCurveX2: 0.33,
+            driveCurveY2: 0.33,
+        });
+    });
+
     it('leaves a field alone when the stored enum index is outside its table', () => {
         seedProjectDevice({ globalRouting: 99 });
 

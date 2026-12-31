@@ -192,6 +192,11 @@ describe('Bacteria factory preset history', () => {
             band0_driveCurveY1: 0.8,
             band0_driveCurveX2: 0.25,
             band0_driveCurveY2: 0.9,
+            band1_driveCurveDrawn: 1,
+            band1_driveCurveX1: 0.6,
+            band1_driveCurveY1: -0.7,
+            band1_driveCurveX2: -0.1,
+            band1_driveCurveY2: 0.4,
         });
         const initial = rawDevice();
         const cleared = {
@@ -200,6 +205,11 @@ describe('Bacteria factory preset history', () => {
             band0_driveCurveY1: -0.33,
             band0_driveCurveX2: 0.33,
             band0_driveCurveY2: 0.33,
+            band1_driveCurveDrawn: 0,
+            band1_driveCurveX1: -0.33,
+            band1_driveCurveY1: -0.33,
+            band1_driveCurveX2: 0.33,
+            band1_driveCurveY2: 0.33,
         };
         render(<BacteriaPanel deviceId={DEVICE} />);
 
@@ -211,6 +221,7 @@ describe('Bacteria factory preset history', () => {
         expect(rawDevice().parameterValues).toMatchObject(cleared);
         expect(patch).toHaveBeenCalledWith(TRACK, DEVICE, expect.objectContaining(cleared));
         expect(getBacteriaState(DEVICE).patch.bands[0]?.driveCurveDrawn).toBe(false);
+        expect(getBacteriaState(DEVICE).patch.bands[1]?.driveCurveDrawn).toBe(false);
 
         await act(async () => {
             await undo();
@@ -218,6 +229,7 @@ describe('Bacteria factory preset history', () => {
 
         expect(rawDevice().parameterValues).toEqual(initial.parameterValues);
         await waitFor(() => expect(getBacteriaState(DEVICE).patch.bands[0]?.driveCurveDrawn).toBe(true));
+        expect(getBacteriaState(DEVICE).patch.bands[1]?.driveCurveDrawn).toBe(true);
     });
 
     it('undos and redoes Bitcrush Cascade separately from the preceding Input edit', async () => {

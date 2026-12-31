@@ -1,3 +1,5 @@
+import { clamp } from '#/utils/Math/clamp';
+
 export type BacteriaDistortionMode =
     'soft-clip' | 'hard-clip' | 'foldback' | 'wavefold' | 'bitcrush' | 'tube' | 'breakdown' | 'smudge' | 'custom';
 
@@ -19,6 +21,10 @@ export const BACTERIA_BUILTIN_BODIES = ['ceramic', 'wood', 'metal', 'spring'] as
 
 /** The Body stage's impulse response; `''` is no body, which passes the band through. */
 export type BacteriaConvolutionIr = '' | (typeof BACTERIA_BUILTIN_BODIES)[number];
+
+export function clampDriveCurveHandle(value: number): number {
+    return clamp(value, -1, 1);
+}
 
 export type BacteriaBand = {
     enabled: boolean;

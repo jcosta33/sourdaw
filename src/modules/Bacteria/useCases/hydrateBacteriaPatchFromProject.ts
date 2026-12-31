@@ -11,6 +11,7 @@ import {
     type BacteriaModAssignment,
     type BacteriaPatch,
     type BacteriaRoutingMode,
+    clampDriveCurveHandle,
     DEFAULT_BAND,
     DEFAULT_PATCH,
 } from '../models/BacteriaPatch';
@@ -451,9 +452,10 @@ function hydrateDriveCurve(band: BacteriaBand, storedBandValue: (key: string) =>
     }
 
     for (const field of DRIVE_CURVE_HANDLE_FIELDS) {
-        const stored = storedBandValue(field) ?? DEFAULT_BAND[field];
-        if (isFiniteNumber(stored) && !Object.is(next[field], stored)) {
-            next = { ...next, [field]: stored };
+        const stored = storedBandValue(field);
+        const handle = isFiniteNumber(stored) ? clampDriveCurveHandle(stored) : DEFAULT_BAND[field];
+        if (!Object.is(next[field], handle)) {
+            next = { ...next, [field]: handle };
         }
     }
 
