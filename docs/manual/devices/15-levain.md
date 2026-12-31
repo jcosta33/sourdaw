@@ -163,10 +163,10 @@ Section **Humanize** on **Playing**.
 
 **Mics** in the strip on **Stage** shows only positions present in the loaded bank, and counts them
 under **Loaded**. The shipped banks provide **Close**. A mic has an on/off key, **Level** from silence
-to unity (0 dB), and **Pan** from left to right. With one mic the key carries the mic's name. With
-more, a menu under **Mics** picks the mic whose **Level** and **Pan** are shown, and its **On** key
-stands beside the heading. **Space** is dimmed and reads **No Room mic** when the loaded bank has no
-Room position.
+to unity (0 dB), and **Pan** from left to right. A switched-off mic keeps its level: the knob is
+dimmed and can still be set. With one mic the key carries the mic's name. With more, a menu under
+**Mics** picks the mic whose **Level** and **Pan** are shown, and its **On** key stands beside the
+heading. **Space** is dimmed and reads **No Room mic** when the loaded bank has no Room position.
 
 ## Performance knobs
 

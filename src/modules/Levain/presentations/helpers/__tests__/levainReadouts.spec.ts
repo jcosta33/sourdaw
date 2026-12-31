@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import { levelText, panText, percentText, timeScaleText, toneText, vibratoText } from '../levainReadouts';
+import {
+    levelText,
+    panText,
+    percentText,
+    spokenPanText,
+    timeScaleText,
+    toneText,
+    vibratoText,
+} from '../levainReadouts';
 
 describe('Levain knob readouts', () => {
     it.each([
@@ -46,5 +54,13 @@ describe('Levain knob readouts', () => {
         [-1, 'L100'],
     ])('prints a pan of %s as %s', (value, text) => {
         expect(panText(value)).toBe(text);
+    });
+
+    it.each([
+        [0, 'Centre'],
+        [0.5, 'Right 50%'],
+        [-1, 'Left 100%'],
+    ])('says a pan of %s as %s', (value, text) => {
+        expect(spokenPanText(value)).toBe(text);
     });
 });

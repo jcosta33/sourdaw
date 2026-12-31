@@ -37,3 +37,12 @@ export function panText(pan: number): string {
     }
     return percent > 0 ? `R${percent}` : `L${-percent}`;
 }
+
+/** The same pan in words, as a screen reader says it. */
+export function spokenPanText(pan: number): string {
+    const percent = Math.round(pan * 100);
+    if (percent === 0) {
+        return 'Centre';
+    }
+    return percent > 0 ? `Right ${percent}%` : `Left ${-percent}%`;
+}

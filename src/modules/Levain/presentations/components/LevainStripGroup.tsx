@@ -18,7 +18,7 @@ const GROUP_PARTS = {
  * so a group that starts a line shows none.
  */
 export const LevainStrip = ({ children }: { children: ReactNode }): ReactElement => (
-    <div className="-mx-0.5 overflow-hidden px-0.5 pt-3.5 pb-[9px]">
+    <div className="-mx-1 overflow-hidden px-1 pt-3.5 pb-[9px]">
         <div className="-ml-11 flex flex-wrap items-start">{children}</div>
     </div>
 );

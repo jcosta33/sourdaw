@@ -6,7 +6,7 @@ import { RotaryKnob, type RotaryKnobComponent } from '#/components/daw/RotaryKno
 import { Button } from '#/components/ui/button';
 
 import { LEVAIN_PART_ARC_COLOR } from '../helpers/levainPartColours';
-import { levelText, panText } from '../helpers/levainReadouts';
+import { levelText, panText, spokenPanText } from '../helpers/levainReadouts';
 
 import { LevainStripGroup } from './LevainStripGroup';
 
@@ -83,7 +83,8 @@ function setMicParam(target: ShownMic & MicWrites, param: 'volume' | 'pan', valu
 }
 
 function MicLevel(props: ShownMic & MicWrites): ReactElement {
-    const level = props.mic.enabled ? props.mic.volume : 0;
+    // A switched-off mic shows the level it keeps, so a move starts from that and not from silence.
+    const level = props.mic.volume;
     // The level keys are taken before the knob sees them: it snaps to other digits and has no Page keys.
     function handleKeyDown(event: KeyboardEvent): void {
         const next = keyedLevel(event.key, event.shiftKey, level);
@@ -113,6 +114,7 @@ function MicLevel(props: ShownMic & MicWrites): ReactElement {
                 fineStep={LEVEL_FINE_STEP}
                 defaultValue={64 / 76}
                 arcColor={LEVAIN_PART_ARC_COLOR}
+                dimmed={!props.mic.enabled}
             />
         </div>
     );
@@ -126,6 +128,7 @@ function MicPan(props: ShownMic & MicWrites): ReactElement {
                 name="Pan"
                 rotaryKnob={PanDial}
                 valueText={panText(props.mic.pan)}
+                spokenText={spokenPanText(props.mic.pan)}
                 value={props.mic.pan}
                 onChange={(pan) => setMicParam(props, 'pan', pan)}
                 min={-1}
@@ -185,7 +188,7 @@ function MicColumn({ shown, positions, loading, onSelectMic, ...writes }: MicCol
         control = (
             <DawCompactSelect
                 size="panel"
-                className="w-[88px] text-caption"
+                className="w-[88px] pl-[5px] text-caption"
                 aria-label="Selected mic"
                 value={shown.index}
                 onChange={(event) => onSelectMic(Number(event.target.value))}

@@ -862,10 +862,23 @@ describe('LevainPanel', () => {
             expect(sendMicParamToEngine).toHaveBeenLastCalledWith('test-device', 0, 'enabled', 0);
 
             const pan = within(mics()).getByRole('slider', { name: 'Close pan' });
-            expect(pan).toHaveAttribute('aria-valuetext', 'C');
+            expect(pan).toHaveAttribute('aria-valuetext', 'Centre');
+            expect(within(mics()).getByText('C', { exact: true })).toBeInTheDocument();
             fireEvent.keyDown(pan, { key: 'ArrowUp' });
             expect(updateMicPosition).toHaveBeenLastCalledWith('test-device', 0, { pan: 0.01 });
             expect(sendMicParamToEngine).toHaveBeenLastCalledWith('test-device', 0, 'pan', 0.01);
+        });
+
+        it('says which side a pan stands on and prints its letter', () => {
+            const patch = createDefaultPatch('violin-1');
+            const micPositions = patch.micPositions.map((mic) => ({ ...mic, pan: -0.2 }));
+            panelState = { ...baseState(), patch: { ...patch, micPositions }, loadedMicPositions: ['close'] };
+            render(<LevainPanel deviceId="test-device" />);
+
+            const pan = within(mics()).getByRole('slider', { name: 'Close pan' });
+
+            expect(pan).toHaveAttribute('aria-valuetext', 'Left 20%');
+            expect(within(mics()).getByText('L20', { exact: true })).toBeInTheDocument();
         });
 
         const onGrid = (steps: number, step: number): number => Number((steps * step).toPrecision(12));
@@ -926,14 +939,22 @@ describe('LevainPanel', () => {
             );
         });
 
-        it('shows a switched-off mic with its level at the bottom', () => {
+        it('shows the stored level of a switched-off mic, dimmed and still set from that level', () => {
             panelState = { ...baseState(), loadedMicPositions: [null, null, 'room'] };
             render(<LevainPanel deviceId="test-device" />);
 
             const level = within(mics()).getByRole('slider', { name: 'Room level' });
-            expect(level).toHaveAttribute('aria-valuenow', '0');
-            expect(level).toHaveAttribute('aria-valuetext', '−∞ dB');
+            expect(level).toHaveAttribute('aria-valuenow', '0.3');
+            expect(level).toHaveAttribute('aria-valuetext', '−10.5 dB');
+            expect(level.querySelector('[style*="conic-gradient"]')).toHaveClass('opacity-45');
+            expect(level).not.toHaveAttribute('aria-disabled');
             expect(within(mics()).getByRole('button', { name: 'Room mic' })).toHaveAttribute('aria-pressed', 'false');
+
+            fireEvent.keyDown(level, { key: 'ArrowUp' });
+
+            const volume = onGrid(47, 0.5 / 76);
+            expect(updateMicPosition).toHaveBeenCalledExactlyOnceWith('test-device', 2, { volume });
+            expect(sendMicParamToEngine).toHaveBeenCalledExactlyOnceWith('test-device', 2, 'volume', volume);
         });
 
         it('renders no mic controls while no bank is committed', () => {

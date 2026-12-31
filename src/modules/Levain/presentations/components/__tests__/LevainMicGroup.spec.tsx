@@ -72,11 +72,14 @@ describe('LevainMicGroup', () => {
         const stored = { ...loadedMic('close', 'Close'), volume: 0.3, enabled: false };
         render(<StoredMic stored={stored} onSendMicParam={onSendMicParam} />);
         const level = screen.getByRole('slider', { name: 'Close level' });
-        expect(level).toHaveAttribute('aria-valuenow', '0');
+        const dial = level.querySelector('[style*="conic-gradient"]');
+        expect(level).toHaveAttribute('aria-valuenow', '0.3');
+        expect(dial).toHaveClass('opacity-45');
 
         fireEvent.click(screen.getByRole('button', { name: 'Close mic' }));
 
         expect(level).toHaveAttribute('aria-valuenow', '0.3');
+        expect(dial).not.toHaveClass('opacity-45');
         expect(onSendMicParam).toHaveBeenCalledExactlyOnceWith(0, 'enabled', 1);
     });
 
