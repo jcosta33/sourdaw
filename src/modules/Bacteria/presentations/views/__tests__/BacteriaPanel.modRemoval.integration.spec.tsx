@@ -98,13 +98,14 @@ function open(routes: BacteriaModAssignment[]): void {
         },
     ];
     trackStore.set({ tracks: [{ ...track, devices }], selectedTrackId: TRACK_ID, ghostClips: [] });
+    flushAutomergeStorageWrites();
     render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
     fireEvent.click(screen.getByRole('tab', { name: 'Motion' }));
     engineTables.length = 0;
 }
 
+/** The routes in the document as committed: reading them does not push queued writes into it. */
 function savedRoutes(): BacteriaModAssignment[] | null {
-    flushAutomergeStorageWrites();
     const root = getCrdtDoc<{ tracks: { tracks: Track[] } }>('root');
     return fromBacteriaModAssignmentsState(root?.tracks.tracks[0]?.devices[0]?.deviceState);
 }
@@ -229,6 +230,8 @@ describe('Bacteria modulation routes', () => {
 
         await waitFor(() => expect(notices).toHaveBeenCalled());
         expect(getBacteriaState(DEVICE_ID).patch.modAssignments).toEqual([DRIVE, CUTOFF]);
+        // A write the refusal had left queued would reach the document here.
+        flushAutomergeStorageWrites();
         expect(savedRoutes()).toEqual([DRIVE, CUTOFF]);
         expect(engineTables).toEqual([]);
         expect(undoStore.value?.past.length ?? 0).toBe(0);
@@ -295,6 +298,7 @@ describe('Bacteria modulation routes', () => {
         await waitFor(() => expect(notices).toHaveBeenCalled());
         expect(getBacteriaState(DEVICE_ID).patch.modAssignments).toEqual([DRIVE]);
         expect(dockRemoveKeys()).toHaveLength(1);
+        flushAutomergeStorageWrites();
         expect(savedRoutes()).toEqual([DRIVE]);
         expect(engineTables).toEqual([]);
         expect(undoStore.value?.past.length ?? 0).toBe(0);
