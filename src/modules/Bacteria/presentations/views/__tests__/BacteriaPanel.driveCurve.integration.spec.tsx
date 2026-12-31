@@ -11,7 +11,7 @@ import {
 import { type Device, type Track, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, getArrangementHandlers, persistBridgedDeviceParameter } from '#/modules/Arrangement/useCases';
 import { initEngineDeviceCollaborators, readAudioEngine } from '#/modules/AudioEngine/useCases';
-import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
+import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
     redo,
@@ -97,7 +97,7 @@ function savedValues(id = DEVICE): Device['parameterValues'] {
 
 /** Undo takes back a group's actions together; a drawing that writes one value has no group. */
 function undoSteps(): number {
-    const past = undoStore.value?.past ?? [];
+    const past = undoHistoryStore.value?.past ?? [];
     return new Set(past.map((entry) => entry.groupId ?? entry.id)).size;
 }
 

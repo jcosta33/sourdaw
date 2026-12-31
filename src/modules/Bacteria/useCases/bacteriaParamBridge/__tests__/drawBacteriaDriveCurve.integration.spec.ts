@@ -5,7 +5,7 @@ import { createEventBus } from '#/infra/events/createEventBus';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, getArrangementHandlers } from '#/modules/Arrangement/useCases';
-import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
+import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
     redo,
@@ -68,7 +68,7 @@ function sessionBand(index = 0) {
 }
 
 function undoEntries() {
-    return undoStore.value?.past ?? [];
+    return undoHistoryStore.value?.past ?? [];
 }
 
 async function draw(curve = CURVE): Promise<void> {
@@ -86,7 +86,14 @@ function undoSteps(): number {
 
 type NotificationEvents = { 'ui.notify': NotifyPayload; 'ui.confirm': ConfirmPayload; 'ui.prompt': PromptPayload };
 
-let notifications = createEventBus<NotificationEvents>();
+// One bus for the whole file: `notifyUser` keeps the first bus it resolves, so a later one would hear nothing.
+const notifications = createEventBus<NotificationEvents>();
+const notified: NotifyPayload[] = [];
+let afterNotify = (): void => {};
+notifications.on('ui.notify', (payload) => {
+    notified.push(payload);
+    afterNotify();
+});
 
 /** The real gate that refuses every project write while the project needs repair. */
 function requireProjectRepair(): void {
@@ -104,8 +111,9 @@ function requireProjectRepair(): void {
 describe('drawing a Bacteria drive curve', () => {
     beforeEach(() => {
         fillCommandRegisteredPorts();
-        notifications = createEventBus<NotificationEvents>();
         setNotificationEventBus(notifications);
+        notified.length = 0;
+        afterNotify = () => {};
         engineWrites.length = 0;
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('bacteria drive curve');
@@ -191,10 +199,6 @@ describe('drawing a Bacteria drive curve', () => {
 
     it('shows the project’s curve again, and says so, when the drawing is refused', async () => {
         hydrateBacteriaPatchFromProject(DEVICE_ID);
-        const notified: NotifyPayload[] = [];
-        notifications.on('ui.notify', (payload) => {
-            notified.push(payload);
-        });
         requireProjectRepair();
 
         drawBacteriaDriveCurveWithAudio(DEVICE_ID, 0, CURVE);
@@ -212,12 +216,10 @@ describe('drawing a Bacteria drive curve', () => {
     it('keeps a waiting drawing on screen, and reads back a refused one once it is written', async () => {
         const accepted = { x1: 0.1, y1: 0.2, x2: 0.3, y2: 0.4 };
         hydrateBacteriaPatchFromProject(DEVICE_ID);
-        const notified: NotifyPayload[] = [];
         // The first drawing's refusal is announced before the second one's turn to be written.
-        notifications.on('ui.notify', (payload) => {
-            notified.push(payload);
+        afterNotify = () => {
             agentProjectRepairStateStore.set(null);
-        });
+        };
         requireProjectRepair();
 
         drawBacteriaDriveCurveWithAudio(DEVICE_ID, 0, CURVE);
@@ -352,10 +354,6 @@ describe('drawing a Bacteria drive curve', () => {
     });
 
     it('writes nothing, and says nothing, for a reset of a band with no drawn curve', async () => {
-        const notified: NotifyPayload[] = [];
-        notifications.on('ui.notify', (payload) => {
-            notified.push(payload);
-        });
         hydrateBacteriaPatchFromProject(DEVICE_ID);
 
         resetBacteriaDriveCurveWithAudio(DEVICE_ID, 0);
