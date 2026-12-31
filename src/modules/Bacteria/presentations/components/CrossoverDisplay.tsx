@@ -3,7 +3,7 @@
  *
  * Shows band regions with color coding and crossover frequency handles.
  */
-import { type ReactElement, useLayoutEffect, useRef, useState } from 'react';
+import { type ReactElement, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { MAX_AUDIBLE_FREQ_HZ, MIN_AUDIBLE_FREQ_HZ } from '#/utils/audioSpectrum';
 
@@ -16,7 +16,26 @@ type CrossoverDisplayProps = {
     activeBand: number;
     onBandSelect: (index: number) => void;
     onCrossoverChange: (index: number, freq: number) => void;
+    /** A drag was released. */
+    onCrossoverCommit: () => void;
+    /** A drag was given up: Escape, a lost pointer, or the display going away. */
+    onCrossoverCancel: () => void;
 };
+
+type CrossoverDrag = {
+    lowest: number;
+    highest: number;
+    index: number | null;
+    startX: number;
+    commit: () => void;
+    cancel: () => void;
+};
+
+function cancelDrag(drag: { current: CrossoverDrag | null }): void {
+    const held = drag.current;
+    drag.current = null;
+    held?.cancel();
+}
 
 const BAND_COLORS = [
     'rgba(244,63,94,0.15)', // rose
@@ -58,9 +77,11 @@ export const CrossoverDisplay = ({
     activeBand,
     onBandSelect,
     onCrossoverChange,
+    onCrossoverCommit,
+    onCrossoverCancel,
 }: CrossoverDisplayProps): ReactElement => {
     const containerRef = useRef<HTMLDivElement>(null);
-    const dragIndex = useRef<number | null>(null);
+    const drag = useRef<CrossoverDrag | null>(null);
     // Track the container width so layout x-positions are computed from the real
     // measured width instead of reading clientWidth during render (which is 0 on
     // first paint before layout, leaving every band/handle mispositioned).
@@ -82,39 +103,69 @@ export const CrossoverDisplay = ({
         return () => observer.disconnect();
     }, []);
 
+    useEffect(() => {
+        const cancelOnEscape = (e: KeyboardEvent): void => {
+            if (e.key === 'Escape' && drag.current) {
+                e.preventDefault();
+                e.stopPropagation();
+                cancelDrag(drag);
+            }
+        };
+        window.addEventListener('keydown', cancelOnEscape, true);
+        return () => {
+            window.removeEventListener('keydown', cancelOnEscape, true);
+            cancelDrag(drag);
+        };
+    }, []);
+
     // Until the container is measured, fall back to a nominal width so the first
     // render still produces finite positions.
     const layoutWidth = containerWidth > 0 ? containerWidth : 800;
 
     const handlePointerDown = (e: React.PointerEvent, index: number): void => {
         e.stopPropagation();
-        dragIndex.current = index;
+        const onScreen = crossoverFreqs.slice(0, Math.max(0, bandCount - 1));
+        // Only an on-screen corner has a handle to press.
+        const grabbed = onScreen[index] ?? MIN_AUDIBLE_FREQ_HZ;
+        const lowest = onScreen.indexOf(grabbed);
+        const highest = onScreen.lastIndexOf(grabbed);
+        drag.current = {
+            lowest,
+            highest,
+            // Corners on one value are told apart by which way the drag sets off.
+            index: lowest === highest ? index : null,
+            startX: e.clientX,
+            commit: onCrossoverCommit,
+            cancel: onCrossoverCancel,
+        };
         e.currentTarget.setPointerCapture(e.pointerId);
     };
 
     const handlePointerMove = (e: React.PointerEvent): void => {
-        if (dragIndex.current === null) {
+        const held = drag.current;
+        const rect = containerRef.current?.getBoundingClientRect();
+        if (!held || !rect) {
             return;
         }
-        const rect = containerRef.current?.getBoundingClientRect();
-        if (!rect) {
-            return;
+        if (held.index === null) {
+            if (e.clientX === held.startX) {
+                return;
+            }
+            held.index = e.clientX < held.startX ? held.lowest : held.highest;
         }
         const x = e.clientX - rect.left;
         const freq = Math.max(MIN_AUDIBLE_FREQ_HZ, Math.min(MAX_AUDIBLE_FREQ_HZ, xToFreq(x, rect.width)));
-        onCrossoverChange(dragIndex.current, freq);
+        onCrossoverChange(held.index, freq);
     };
 
     const handlePointerUp = (): void => {
-        dragIndex.current = null;
-    };
-
-    const handlePointerCancel = (): void => {
-        dragIndex.current = null;
+        const held = drag.current;
+        drag.current = null;
+        held?.commit();
     };
 
     const handleBandClick = (e: React.PointerEvent): void => {
-        if (dragIndex.current !== null) {
+        if (drag.current !== null) {
             return;
         }
         const rect = containerRef.current?.getBoundingClientRect();
@@ -146,7 +197,9 @@ export const CrossoverDisplay = ({
             }}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
-            onPointerCancel={handlePointerCancel}
+            onPointerCancel={() => cancelDrag(drag)}
+            // A release has already ended the drag, so only a capture taken away mid-drag cancels here.
+            onLostPointerCapture={() => cancelDrag(drag)}
             onPointerDown={handleBandClick}
         >
             {/* Frequency grid */}

@@ -54,6 +54,8 @@ const SplitTray = ({ panel }: StageSectionProps): ReactElement => {
                 activeBand={state.activeBand}
                 onBandSelect={panel.setActiveBand}
                 onCrossoverChange={panel.setCrossoverFreq}
+                onCrossoverCommit={panel.commitCrossoverFreq}
+                onCrossoverCancel={panel.cancelCrossoverFreq}
             />
         </Stack>
     );

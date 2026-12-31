@@ -2,6 +2,7 @@ import { type Device, trackStore } from '#/modules/Arrangement/stores';
 import { getValueWhenDeviceParameterIsAbsent } from '#/modules/Arrangement/useCases';
 
 import { decodeBacteriaBody, NO_BODY_INDEX } from '../models/BacteriaBodyIndex';
+import { keyCrossovers, readPlayedCrossovers } from '../models/BacteriaCrossovers';
 import { fromBacteriaModAssignmentsState, rowsEqual } from '../models/BacteriaModAssignmentsState';
 import {
     type BacteriaBand,
@@ -240,7 +241,9 @@ function hydrateGlobalModes(patch: BacteriaPatch, parameterValues: Record<string
 }
 
 function projectPatchParameters(patch: BacteriaPatch, parameterValues: Record<string, number>): BacteriaPatch {
-    let next = hydrateNumericGlobalFields(patch, parameterValues);
+    // Corners saved out of order are not what plays, and the panel shows what plays.
+    const corners = Object.fromEntries(keyCrossovers(readPlayedCrossovers(parameterValues)));
+    let next = hydrateNumericGlobalFields(patch, { ...parameterValues, ...corners });
     for (const field of BOOLEAN_GLOBAL_FIELDS) {
         let stored = parameterValues[field];
         if (field === 'bypass') {

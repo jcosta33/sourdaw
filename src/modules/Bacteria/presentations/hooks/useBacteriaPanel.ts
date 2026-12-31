@@ -23,6 +23,11 @@ import {
     type BacteriaChoice,
     chooseBacteriaValueWithAudio,
 } from '../../useCases/bacteriaParamBridge/chooseBacteriaValueWithAudio';
+import {
+    cancelBacteriaCrossoverMove,
+    commitBacteriaCrossoverMove,
+    moveBacteriaCrossover,
+} from '../../useCases/bacteriaParamBridge/moveBacteriaCrossover';
 import { setBacteriaBandParamWithAudio } from '../../useCases/bacteriaParamBridge/setBacteriaBandParamWithAudio';
 import { setBacteriaModAssignmentsWithAudio } from '../../useCases/bacteriaParamBridge/setBacteriaModAssignmentsWithAudio';
 import { setBacteriaParamWithAudio } from '../../useCases/bacteriaParamBridge/setBacteriaParamWithAudio';
@@ -36,14 +41,6 @@ import {
 } from '../views/BacteriaPanelParts';
 
 const defaultTrackState = { tracks: [], selectedTrackId: null, ghostClips: [] };
-
-const CROSSOVER_FREQ_KEYS = [
-    'crossoverFreq1',
-    'crossoverFreq2',
-    'crossoverFreq3',
-    'crossoverFreq4',
-    'crossoverFreq5',
-] as const satisfies ReadonlyArray<NumericGlobalKey>;
 
 function useBacteriaPanelState(deviceId: string): BacteriaState {
     const allInstances = useStore(bacteriaStore, {});
@@ -72,12 +69,15 @@ function createBacteriaPanelParamActions(deviceId: string, state: BacteriaState)
         setBacteriaParamWithAudio(deviceId, key, value);
     };
 
+    // A drag calls the first as it moves, then one of the other two.
     const setCrossoverFreq = (index: number, frequency: number): void => {
-        const key = CROSSOVER_FREQ_KEYS[index];
-        if (key === undefined) {
-            return;
-        }
-        setGlobalParam(key, frequency);
+        moveBacteriaCrossover(deviceId, index, frequency);
+    };
+    const commitCrossoverFreq = (): void => {
+        void commitBacteriaCrossoverMove(deviceId);
+    };
+    const cancelCrossoverFreq = (): void => {
+        cancelBacteriaCrossoverMove(deviceId);
     };
 
     const choose = (choice: BacteriaChoice): void => {
@@ -112,6 +112,8 @@ function createBacteriaPanelParamActions(deviceId: string, state: BacteriaState)
         setGlobalParam,
         setParam,
         setCrossoverFreq,
+        commitCrossoverFreq,
+        cancelCrossoverFreq,
         choose,
         setBandParamFromStrip,
         chooseBody,
