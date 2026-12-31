@@ -1,5 +1,6 @@
 import { expect, test } from './e2eTest';
 import { choose_view_entry, launch_new_project, setupWorkspace } from './e2eUtils';
+import { expectPianoRollScaleKey, togglePianoRollScaleKey } from './helpers/pianoRollToolbar';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -118,10 +119,9 @@ test.describe('MIDI editor note interactions', () => {
     });
 
     test('Fold-to-scale toggle flips aria-pressed', async ({ page }) => {
-        const fold = page.getByRole('button', { name: 'Toggle fold to scale' });
-        const before = await fold.getAttribute('aria-pressed');
-        await fold.click();
-        await expect(fold).not.toHaveAttribute('aria-pressed', before ?? '');
+        await expectPianoRollScaleKey(page, 'Fold', false);
+        await togglePianoRollScaleKey(page, 'Fold');
+        await expectPianoRollScaleKey(page, 'Fold', true);
     });
 
     test('Creating a note enables the Undo button', async ({ page }) => {
