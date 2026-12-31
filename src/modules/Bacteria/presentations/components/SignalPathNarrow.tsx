@@ -106,11 +106,12 @@ const NarrowLane = ({
     const chosenColumn = SIGNAL_MODULES.findIndex((station) => station.id === chosenModule);
     // Five and four, or three by three, so every row has the same columns.
     const perRow = width >= CELL_SHIFT + 5 * CELL_WIDTH ? 5 : 3;
-    const cellHandlers = useSignalPathGrid([columns], { band: 0, column: chosenColumn }, moveInWrappedRow(perRow));
+    const chosenCell = { band: 0, column: chosenColumn };
+    const { gridRef, cellHandlers } = useSignalPathGrid([columns], chosenCell, moveInWrappedRow(perRow));
     const wordsId = useId();
 
     return (
-        <div role="grid" aria-label="Signal path">
+        <div ref={gridRef} role="grid" aria-label="Signal path">
             <div
                 role="row"
                 data-lane={chosenBand}

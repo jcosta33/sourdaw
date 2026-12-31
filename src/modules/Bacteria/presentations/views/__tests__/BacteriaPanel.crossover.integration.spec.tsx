@@ -700,6 +700,35 @@ describe('Bacteria crossover controls', () => {
         expect(key).toHaveAttribute('aria-pressed', 'true');
     });
 
+    it('moves focus to the chosen station when an undo takes the focused band away', async () => {
+        open(device(3, 200, 800, 2500, 6000, 12000));
+        fireEvent.click(deviceKey('Bands', '4'));
+        await savedAs(device(4, 200, 800, 2500, 6000, 12000));
+        act(() => screen.getByRole('button', { name: /^Band 4 Drive/ }).focus());
+
+        await act(() => undo());
+
+        await waitFor(() => expect(screen.getByRole('button', { name: /^Band 1 Drive/ })).toHaveFocus());
+        expect(screen.queryByRole('button', { name: /^Band 4 Drive/ })).not.toBeInTheDocument();
+    });
+
+    it.each([
+        { where: 'on another key', leave: () => deviceKey('Slope', '24').focus() },
+        { where: 'nowhere', leave: () => screen.getByRole('button', { name: /^Band 4 Drive/ }).blur() },
+    ])('leaves focus $where when an undo takes away the band it had left', async ({ leave }) => {
+        open(device(3, 200, 800, 2500, 6000, 12000));
+        fireEvent.click(deviceKey('Bands', '4'));
+        await savedAs(device(4, 200, 800, 2500, 6000, 12000));
+        act(() => screen.getByRole('button', { name: /^Band 4 Drive/ }).focus());
+        act(leave);
+        const holder = document.activeElement;
+
+        await act(() => undo());
+
+        await waitFor(() => expect(screen.queryByRole('button', { name: /^Band 4 Drive/ })).not.toBeInTheDocument());
+        expect(document.activeElement).toBe(holder);
+    });
+
     it('switches from LR4 to Linear and back on the panel’s own track and device', async () => {
         const tracks = ['guitar', 'bass'].map((id) => {
             const devices = [
