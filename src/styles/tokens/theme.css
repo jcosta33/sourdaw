@@ -216,6 +216,10 @@
     --color-part-red: #eb7e63;
     --color-part-ivory: #f3dfca;
 
+    /* A part's quiet tone in Levain's picture, such as an unlit seat, is its colour at this share over the
+       screen. */
+    --levain-rest-mix: 68%;
+
     /* Browser device cards: floor and how far the device colour tints it. */
     --color-card-floor: #070606;
     --color-card-floor-hover: #090808;

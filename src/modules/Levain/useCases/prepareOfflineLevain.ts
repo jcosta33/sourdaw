@@ -30,9 +30,10 @@ export type PrepareOfflineLevainInput = {
  * thread, as `reserveZoneTables`, bounded `zoneTableChunk` messages and
  * `sealZoneTables`, then posts `commitSampleBank` and waits for
  * `sampleBankLoaded`; merely posting the commit is insufficient because offline
- * rendering outruns asynchronous setup. Progress and errors remain keyed to the
- * same device id so export failures reach the user instead of disappearing into
- * a log line.
+ * rendering outruns asynchronous setup. Errors remain keyed to the same device
+ * id so export failures reach the user instead of disappearing into a log line.
+ * No progress is written under that id: the live panel goes on showing the bank
+ * it is playing.
  *
  * **Where the patch comes from.** The live patch when the session holds one, then
  * project truth, then the module default. Instrument identity rides
@@ -53,5 +54,5 @@ export async function prepareOfflineLevain({
     for (const parameter of projectLevainPatchToEngineParameters(state.patch)) {
         port.postMessage({ type: 'param', ...parameter });
     }
-    await autoLoadLevainSamples(deviceId, port, instrumentId, signal);
+    await autoLoadLevainSamples(deviceId, port, instrumentId, signal, undefined, 'none');
 }

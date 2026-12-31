@@ -2,12 +2,15 @@ import { render, screen, within, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { createDefaultPatch, type ArticulationType } from '../../../models/LevainPatch';
+import { setCurrentArticulation, updateMicPosition } from '../../../stores/levainStore';
 import { sendMicParamToEngine } from '../../../useCases/levainParamBridge/sendMicParamToEngine';
 import { setLevainParamWithAudio } from '../../../useCases/levainParamBridge/setLevainParamWithAudio';
 import { setMacroWithAudio } from '../../../useCases/levainParamBridge/setMacroWithAudio';
 import { loadInstrument } from '../../../useCases/loadPreset';
 import { selectLevainArticulation } from '../../../useCases/selectLevainArticulation';
 import { LevainPanel } from '../LevainPanel';
+
+import type { LevainBankSummary } from '../../../models/LevainBankSummary';
 
 // Mutable state the mocked store returns, keyed by deviceId. Tests tweak it
 // before rendering. LevainPanel reads an instances map keyed by deviceId.
@@ -80,8 +83,22 @@ function baseState(): PanelState {
         peakR: 0,
         currentArticulationDisplay: 'Long',
         loadedMicPositions: null,
+        loadedBank: null,
+        loadedBankSounds: false,
     };
 }
+
+/** Three recordings of violin-1: two loudness layers of Long and one Pizzicato. */
+const VIOLIN_BANK: LevainBankSummary = {
+    instrumentId: 'violin-1',
+    recordings: [
+        { articulationId: 0, rootNote: 60, loKey: 60, hiKey: 61, loVel: 0, hiVel: 63, take: 0 },
+        { articulationId: 0, rootNote: 60, loKey: 60, hiKey: 61, loVel: 64, hiVel: 127, take: 0 },
+        { articulationId: 10, rootNote: 60, loKey: 60, hiKey: 61, loVel: 0, hiVel: 127, take: 0 },
+    ],
+};
+
+const VIOLIN_HALL_NAME = '3 recordings of Solo Violin by key, articulation and dynamic layer';
 
 vi.mock('#/infra/store/useStore', () => ({
     useStore: vi.fn(() => ({ 'test-device': panelState, 'other-device': panelState })),
@@ -247,7 +264,7 @@ describe('LevainPanel', () => {
         for (const name of ['Articulations', 'Legato', 'Mics', 'Output']) {
             expect(within(stage).getByRole('region', { name })).toBeInTheDocument();
         }
-        expect(screen.getByRole('status', { name: 'Samples' })).toBeInTheDocument();
+        expect(within(stage).getByRole('status', { name: 'Samples' })).toBeInTheDocument();
         expect(within(stage).getByRole('slider', { name: 'Dynamics' })).toBeInTheDocument();
         expect(within(stage).getByRole('slider', { name: 'Master' })).toBeInTheDocument();
         expect(screen.queryByRole('region', { name: 'Expression' })).not.toBeInTheDocument();
@@ -266,6 +283,23 @@ describe('LevainPanel', () => {
         expect(screen.queryByRole('slider', { name: 'Dynamics' })).not.toBeInTheDocument();
         expect(screen.queryByTestId('articulation-list')).not.toBeInTheDocument();
         expect(screen.queryByTestId('legato-tuning')).not.toBeInTheDocument();
+    });
+
+    it('colours the Legato group as a held note and sets no part colour on the other groups', () => {
+        render(<LevainPanel deviceId="test-device" />);
+        const coloured = '[class*="--part-color"]';
+
+        expect(screen.getByRole('region', { name: 'Legato' })).toHaveClass('[--part-color:var(--color-part-sage)]');
+        for (const name of ['Articulations', 'Mics', 'Output']) {
+            expect(screen.getByRole('region', { name }).closest(coloured), name).toBeNull();
+        }
+        expect(screen.getByRole('slider', { name: 'Dynamics' }).closest(coloured)).toBeNull();
+
+        openTab('Playing');
+
+        for (const name of ['Expression', 'Humanize']) {
+            expect(screen.getByRole('region', { name }).closest(coloured), name).toBeNull();
+        }
     });
 
     it("keeps each tab's scrollbar clear of the window's width handle", () => {
@@ -407,28 +441,32 @@ describe('LevainPanel', () => {
         panelState = { ...panelState, sampleLoadError: 'Failed to fetch manifest' };
         rerender(<LevainPanel deviceId="test-device" />);
 
-        expect(screen.getByRole('status', { name: 'Samples' })).toHaveTextContent('Samples: Error');
+        expect(screen.getByRole('status', { name: 'Samples' })).toHaveTextContent('Samples failed');
         expect(screen.getByRole('status', { name: 'Engine ready' })).toHaveTextContent('Ready');
         expect(screen.getByText('Failed to fetch manifest')).toBeVisible();
     });
 
-    it('keeps sample and engine status outside the scrolling tab body', () => {
-        panelState = { ...panelState, sampleLoadError: 'Failed to fetch manifest' };
+    it('shows the status once, in the hall on Stage and above the scrolling body on Playing', () => {
+        panelState = { ...baseState(), loadedBank: VIOLIN_BANK, sampleLoadError: 'Failed to fetch manifest' };
         render(<LevainPanel deviceId="test-device" />);
-        const expectStatusOutside = (panel: HTMLElement): void => {
-            expect(screen.getByRole('status', { name: 'Samples' })).toBeInTheDocument();
-            expect(screen.getByRole('status', { name: 'Engine ready' })).toBeInTheDocument();
-            expect(screen.getByText('Failed to fetch manifest')).toBeInTheDocument();
-            expect(panel).not.toContainElement(screen.getByRole('status', { name: 'Samples' }));
-            expect(panel).not.toContainElement(screen.getByRole('status', { name: 'Engine ready' }));
-            expect(panel).not.toContainElement(screen.getByText('Failed to fetch manifest'));
-        };
+        const shownStatus = (): HTMLElement[] => [
+            screen.getByRole('status', { name: 'Samples' }),
+            screen.getByRole('status', { name: 'Engine ready' }),
+            screen.getByText('Failed to fetch manifest'),
+        ];
+        const hall = screen.getByRole('img', { name: VIOLIN_HALL_NAME }).parentElement;
 
-        expectStatusOutside(screen.getByRole('tabpanel', { name: 'Stage' }));
+        for (const shown of shownStatus()) {
+            expect(hall).toContainElement(shown);
+        }
 
         openTab('Playing');
 
-        expectStatusOutside(screen.getByRole('tabpanel', { name: 'Playing' }));
+        const playing = screen.getByRole('tabpanel', { name: 'Playing' });
+        for (const shown of shownStatus()) {
+            expect(playing).not.toContainElement(shown);
+            expect(shown.compareDocumentPosition(playing)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+        }
     });
 
     it('keeps the title row, macros, list and search mounted across load and empty search', () => {
@@ -449,12 +487,12 @@ describe('LevainPanel', () => {
 
         panelState = { ...panelState, sampleLoadProgress: 0.27, loadedMicPositions: null };
         rerender(<LevainPanel deviceId="test-device" />);
-        expect(screen.getByRole('status', { name: 'Samples' })).toHaveTextContent('Samples: 27%');
+        expect(screen.getByRole('status', { name: 'Samples' })).toHaveTextContent('Samples 27%');
 
         panelState = { ...panelState, sampleLoadError: 'Failed to fetch manifest', sampleLoadProgress: null };
         rerender(<LevainPanel deviceId="test-device" />);
-        expect(screen.getByRole('status', { name: 'Samples' })).toHaveTextContent('Samples: Error');
-        expect(screen.getByText('Failed to fetch manifest')).toBeVisible();
+        expect(screen.getByRole('status', { name: 'Samples' })).toHaveTextContent('Samples failed');
+        expect(within(stage).getByText('Failed to fetch manifest')).toBeVisible();
 
         panelState = {
             ...panelState,
@@ -466,13 +504,203 @@ describe('LevainPanel', () => {
         rerender(<LevainPanel deviceId="test-device" />);
         expect(slot).toHaveTextContent('Cellos');
         expect(screen.getByTestId('articulation-list')).toHaveAttribute('data-current', 'staccato');
-        expect(screen.getByRole('status', { name: 'Samples' })).toHaveTextContent('Samples: Ready');
+        expect(screen.getByRole('status', { name: 'Samples' })).toHaveTextContent('Samples ready');
         expect(screen.queryByText('Failed to fetch manifest')).not.toBeInTheDocument();
         expect(screen.getByRole('group', { name: 'Instrument' })).toBe(slot);
         expect(screen.getByRole('tabpanel', { name: 'Stage' })).toBe(stage);
         expect(screen.getByRole('searchbox', { name: 'Search Levain instruments' })).toBe(search);
         expect(screen.getByRole('button', { name: 'Instruments' })).toBe(instruments);
         expect(screen.getByRole('slider', { name: 'Dynamics' })).toBe(dynamics);
+    });
+
+    it('pictures the loaded bank as a hall on Stage and not on Playing', () => {
+        panelState = { ...baseState(), loadedBank: VIOLIN_BANK };
+        render(<LevainPanel deviceId="test-device" />);
+        const stage = screen.getByRole('tabpanel', { name: 'Stage' });
+        expect(within(stage).getByRole('img', { name: VIOLIN_HALL_NAME })).toBeInTheDocument();
+
+        openTab('Playing');
+
+        expect(screen.queryByRole('img', { name: VIOLIN_HALL_NAME })).not.toBeInTheDocument();
+    });
+
+    it('names the hall after the bank it pictures when the patch names another instrument', () => {
+        panelState = { ...stateFor('cello'), loadedBank: VIOLIN_BANK, sampleLoadError: 'Failed to fetch manifest' };
+        render(<LevainPanel deviceId="test-device" />);
+
+        expect(within(screen.getByRole('group', { name: 'Instrument' })).getByText('Cellos')).toBeInTheDocument();
+        expect(screen.getByRole('img', { name: VIOLIN_HALL_NAME })).toBeInTheDocument();
+    });
+
+    it('names the blocks and the reading when the patch names an instrument without them', () => {
+        const patch = { ...createDefaultPatch('oboe'), currentArticulation: 'flutter-tongue' as const };
+        panelState = { ...baseState(), patch, loadedBank: VIOLIN_BANK };
+        render(<LevainPanel deviceId="test-device" />);
+        const hall = screen.getByRole('img', { name: VIOLIN_HALL_NAME });
+
+        expect(within(hall).getByText('Pizzicato')).toBeInTheDocument();
+        expect(within(hall).queryByText('pizzicato')).not.toBeInTheDocument();
+        expect(within(hall).getByText('Flutter')).toBeInTheDocument();
+    });
+
+    it('chooses the articulation of a clicked hall block and writes nothing else', () => {
+        panelState = { ...baseState(), loadedBank: VIOLIN_BANK };
+        render(<LevainPanel deviceId="test-device" />);
+        const hall = screen.getByRole('img', { name: VIOLIN_HALL_NAME });
+
+        fireEvent.click(within(hall).getByText('Pizzicato'));
+
+        expect(vi.mocked(selectLevainArticulation).mock.calls).toEqual([['test-device', 'pizzicato']]);
+        for (const write of [
+            setCurrentArticulation,
+            setLevainParamWithAudio,
+            setMacroWithAudio,
+            sendMicParamToEngine,
+            updateMicPosition,
+            loadInstrument,
+        ]) {
+            expect(write).not.toHaveBeenCalled();
+        }
+    });
+
+    it('lets only the blocks the patch instrument offers be chosen', () => {
+        const patch = { ...createDefaultPatch('oboe'), currentArticulation: 'flutter-tongue' as const };
+        panelState = { ...baseState(), patch, loadedBank: VIOLIN_BANK };
+        render(<LevainPanel deviceId="test-device" />);
+        const hall = screen.getByRole('img', { name: VIOLIN_HALL_NAME });
+
+        fireEvent.click(within(hall).getByText('Pizzicato'));
+        expect(selectLevainArticulation).not.toHaveBeenCalled();
+
+        fireEvent.click(within(hall).getByText('Long'));
+        expect(vi.mocked(selectLevainArticulation).mock.calls).toEqual([['test-device', 'sustain']]);
+    });
+
+    it('fills the hall as far as the bank load has come', () => {
+        const high = { articulationId: 0, rootNote: 90, loKey: 90, hiKey: 91, loVel: 0, hiVel: 127, take: 0 };
+        const loadedBank = { ...VIOLIN_BANK, recordings: [...VIOLIN_BANK.recordings, high] };
+        panelState = { ...baseState(), loadedBank, sampleLoadProgress: 0.5 };
+        const { rerender } = render(<LevainPanel deviceId="test-device" />);
+        const hall = screen.getByRole('img', { name: /^4 recordings of Solo Violin/ });
+        const seats = () => hall.querySelectorAll('[data-seat]');
+
+        expect(seats()).toHaveLength(3);
+
+        panelState = { ...panelState, sampleLoadProgress: null };
+        rerender(<LevainPanel deviceId="test-device" />);
+
+        expect(seats()).toHaveLength(4);
+    });
+
+    it('shows every seat of the sounding bank, under its own name, while another instrument loads', () => {
+        const high = { articulationId: 0, rootNote: 90, loKey: 90, hiKey: 91, loVel: 0, hiVel: 127, take: 0 };
+        const loadedBank = { ...VIOLIN_BANK, recordings: [...VIOLIN_BANK.recordings, high] };
+        panelState = { ...stateFor('cello'), loadedBank, loadedBankSounds: true, sampleLoadProgress: 0.5 };
+        render(<LevainPanel deviceId="test-device" />);
+
+        const hall = screen.getByRole('img', { name: /^4 recordings of Solo Violin/ });
+
+        expect(hall.querySelectorAll('[data-seat]')).toHaveLength(4);
+    });
+
+    it('lights the hall seats by the Dynamics macro', () => {
+        const patch = createDefaultPatch('violin-1');
+        const stateAt = (dynamics: number): PanelState => {
+            const macros = [dynamics, ...patch.macros.slice(1)];
+            return { ...baseState(), patch: { ...patch, macros }, loadedBank: VIOLIN_BANK };
+        };
+        panelState = stateAt(0);
+        const { rerender } = render(<LevainPanel deviceId="test-device" />);
+        const light = (seatId: string): number => {
+            const hall = screen.getByRole('img', { name: VIOLIN_HALL_NAME });
+            const seat = hall.querySelector(`[data-seat="${seatId}"] path`);
+            return Number(seat?.getAttribute('fill-opacity'));
+        };
+
+        expect(light('0:0:0:60')).toBeCloseTo(0.7);
+        expect(light('0:64:0:60')).toBeCloseTo(0);
+
+        panelState = stateAt(1);
+        rerender(<LevainPanel deviceId="test-device" />);
+
+        expect(light('0:0:0:60')).toBeCloseTo(0);
+        expect(light('0:64:0:60')).toBeCloseTo(0.7);
+    });
+
+    it.each([
+        ['Stage', 'Last render: Export bank rejected'],
+        ['Playing', 'Export bank rejected'],
+    ] as const)('says on %s that the load which failed was a render', (tab, reason) => {
+        panelState = { ...baseState(), loadedBank: VIOLIN_BANK, offlineLoadError: 'Export bank rejected' };
+        render(<LevainPanel deviceId="test-device" />);
+        openTab(tab);
+
+        const samples = screen.getByRole('status', { name: 'Samples' });
+        expect(samples).toHaveTextContent(/^Last render: samples failed$/);
+        expect(samples).toHaveAttribute('title', 'Export bank rejected');
+        expect(screen.getByText(reason)).toBeVisible();
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('keeps the chosen articulation and its count in the hall after a failed render', () => {
+        panelState = { ...baseState(), loadedBank: VIOLIN_BANK, offlineLoadError: 'Export bank rejected' };
+        render(<LevainPanel deviceId="test-device" />);
+
+        expect(screen.getByRole('img', { name: VIOLIN_HALL_NAME })).toHaveAccessibleDescription(
+            'Long 2 of 3 recordings'
+        );
+    });
+
+    it('shows how far a bank load has come instead of a failed render', () => {
+        panelState = {
+            ...baseState(),
+            loadedBank: VIOLIN_BANK,
+            sampleLoadProgress: 0.27,
+            offlineLoadError: 'Export bank rejected',
+        };
+        render(<LevainPanel deviceId="test-device" />);
+
+        expect(screen.getByRole('status', { name: 'Samples' })).toHaveTextContent(/^Samples 27%$/);
+        expect(screen.queryByText(/Export bank rejected/)).not.toBeInTheDocument();
+    });
+
+    it('words a live load failure as before and shows it ahead of a failed render', () => {
+        panelState = { ...baseState(), sampleLoadError: 'Live failed', offlineLoadError: 'Export failed' };
+        render(<LevainPanel deviceId="test-device" />);
+
+        expect(screen.getByRole('status', { name: 'Samples' })).toHaveTextContent(/^Samples failed$/);
+        expect(screen.getByText('Live failed')).toBeInTheDocument();
+        expect(screen.queryByText(/Export failed/)).not.toBeInTheDocument();
+    });
+
+    it.each(['Stage', 'Playing'] as const)('prints a load error once on %s', (tab) => {
+        panelState = { ...baseState(), loadedBank: VIOLIN_BANK, sampleLoadError: 'Failed to fetch manifest' };
+        render(<LevainPanel deviceId="test-device" />);
+        openTab(tab);
+
+        expect(screen.getAllByText('Failed to fetch manifest')).toHaveLength(1);
+    });
+
+    it.each(['Stage', 'Playing'] as const)('announces the samples and the engine on %s', (tab) => {
+        panelState = { ...baseState(), engineReady: false };
+        const { rerender } = render(<LevainPanel deviceId="test-device" />);
+        openTab(tab);
+
+        const samples = screen.getByRole('status', { name: 'Samples' });
+        expect(samples).toHaveAttribute('aria-live', 'polite');
+        expect(samples).toHaveTextContent('No bank');
+        const loading = screen.getByRole('status', { name: 'Engine loading' });
+        expect(loading).toHaveAttribute('aria-live', 'polite');
+        expect(loading).toHaveTextContent('Engine loading');
+        expect(loading).not.toHaveClass('sr-only');
+
+        panelState = { ...panelState, engineReady: true };
+        rerender(<LevainPanel deviceId="test-device" />);
+
+        const ready = screen.getByRole('status', { name: 'Engine ready' });
+        expect(ready).toHaveAttribute('aria-live', 'polite');
+        expect(ready).toHaveTextContent('Ready');
+        expect(ready).toHaveClass('sr-only');
     });
 
     describe('Mics shows only the microphone positions the loaded bank carries', () => {
