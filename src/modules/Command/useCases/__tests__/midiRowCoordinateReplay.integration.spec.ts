@@ -577,7 +577,8 @@ describe('exact row captures through real Command history and persistence (#5695
         }
         expect(Object.hasOwn(original, 'audioUnwrappedOffsetSeconds')).toBe(false);
         expect(Object.hasOwn(rawBefore, 'audioUnwrappedOffsetSeconds')).toBe(false);
-        const sourceSeconds = resolveAudioUnwrappedOffsetSeconds(original, readTempoAtBeat({ beat: original.startBeat }));
+        const sourceTempo = readTempoAtBeat({ beat: original.startBeat });
+        const sourceSeconds = resolveAudioUnwrappedOffsetSeconds(original, sourceTempo);
         const pastLength = undoStore.value?.past.length ?? 0;
 
         await executeAppAction({ type: 'playMacro', payload: { macroId: macro.id } });
