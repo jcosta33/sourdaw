@@ -263,6 +263,16 @@ describe('ExportDialog controls', () => {
         expect(tail).toHaveValue(5);
     });
 
+    it('marks the messages above the foot as part of it, so that a notice card is lifted clear of them', () => {
+        vi.stubGlobal('showSaveFilePicker', undefined);
+        render(<ExportDialog open onClose={() => {}} />);
+
+        const firstMarkedFoot = screen.getByRole('dialog').querySelector('[data-slot="dialog-footer"]');
+
+        expect(firstMarkedFoot).toContainElement(screen.getByText('Audio export unavailable in this browser'));
+        expect(firstMarkedFoot).toContainElement(screen.getByTestId('export-foot'));
+    });
+
     it('closes the rendered dialog when Cancel is clicked', async () => {
         const ControlledDialog = () => {
             const [open, setOpen] = useState(true);
