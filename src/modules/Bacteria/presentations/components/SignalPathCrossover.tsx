@@ -33,39 +33,61 @@ type CurvesProps = {
     chosenBand: number;
     /** Which bands play, one flag for each shown band. */
     playing: readonly boolean[];
+    /** How far right a band's passband stands. */
+    peakX?: number;
     onChooseBand: (band: number) => void;
 };
 
-export const SignalPathCurves = ({ chosenBand, playing, onChooseBand, ...split }: CurvesProps): ReactElement => (
-    <>
-        {playing.map((live, band) => {
-            const curve = crossoverCurve(split, band);
-            const chosen = band === chosenBand;
-            return (
-                <g key={BAND_COLOUR_CLASS_NAMES[band]} className={live ? BAND_COLOUR_CLASS_NAMES[band] : undefined}>
-                    <path
-                        aria-hidden="true"
-                        data-area={band}
-                        d={`${curve}L${CURVE_BASE_X} ${LANES_BOTTOM}L${CURVE_BASE_X} ${LANES_TOP}Z`}
-                        className={cn(
-                            'cursor-pointer [pointer-events:fill]',
-                            live ? 'fill-[color-mix(in_srgb,var(--part-color)_22%,transparent)]' : 'fill-choice-fill',
-                            chosen ? null : 'opacity-55',
-                            'forced-colors:fill-none'
-                        )}
-                        onClick={() => onChooseBand(band)}
-                    />
-                    <path
-                        data-curve=""
-                        d={curve}
-                        className={cn('pointer-events-none fill-none', strandClassName(live ? 'live' : 'off', chosen))}
-                        strokeWidth={1.2}
-                    />
-                </g>
-            );
-        })}
-    </>
-);
+export const SignalPathCurves = ({
+    chosenBand,
+    playing,
+    peakX = CURVE_PEAK_X,
+    onChooseBand,
+    ...split
+}: CurvesProps): ReactElement => {
+    // Stretched sideways from the base line; the frequency axis stays put.
+    const stretch = (peakX - CURVE_BASE_X) / (CURVE_PEAK_X - CURVE_BASE_X);
+
+    return (
+        <g transform={`matrix(${stretch} 0 0 1 ${CURVE_BASE_X * (1 - stretch)} 0)`}>
+            {playing.map((live, band) => {
+                const curve = crossoverCurve(split, band);
+                const chosen = band === chosenBand;
+                return (
+                    <g
+                        key={BAND_COLOUR_CLASS_NAMES[band]}
+                        className={live ? BAND_COLOUR_CLASS_NAMES[band] : undefined}
+                    >
+                        <path
+                            aria-hidden="true"
+                            data-area={band}
+                            d={`${curve}L${CURVE_BASE_X} ${LANES_BOTTOM}L${CURVE_BASE_X} ${LANES_TOP}Z`}
+                            className={cn(
+                                'cursor-pointer [pointer-events:fill]',
+                                live
+                                    ? 'fill-[color-mix(in_srgb,var(--part-color)_22%,transparent)]'
+                                    : 'fill-choice-fill',
+                                chosen ? null : 'opacity-55',
+                                'forced-colors:fill-none'
+                            )}
+                            onClick={() => onChooseBand(band)}
+                        />
+                        <path
+                            data-curve=""
+                            d={curve}
+                            className={cn(
+                                'pointer-events-none fill-none',
+                                strandClassName(live ? 'live' : 'off', chosen)
+                            )}
+                            strokeWidth={1.2}
+                            vectorEffect="non-scaling-stroke"
+                        />
+                    </g>
+                );
+            })}
+        </g>
+    );
+};
 
 /** Where a key takes a corner, or nothing for a key the slider leaves alone. */
 function keyTarget(event: KeyboardEvent, hz: number): number | undefined {
@@ -94,11 +116,12 @@ type HandleProps = {
     index: number;
     /** The corners on screen. */
     corners: readonly number[];
+    peakX: number;
     onChange: (index: number, frequency: number) => void;
     onGestureEnd: () => void;
 };
 
-const SignalPathHandle = ({ index, corners, onChange, onGestureEnd }: HandleProps): ReactElement => {
+const SignalPathHandle = ({ index, corners, peakX, onChange, onGestureEnd }: HandleProps): ReactElement => {
     const drag = useRef<Drag | null>(null);
     const hz = corners[index] ?? MIN_AUDIBLE_FREQ_HZ;
     const { lowest, highest } = crossoverStops(corners, index);
@@ -163,8 +186,9 @@ const SignalPathHandle = ({ index, corners, onChange, onGestureEnd }: HandleProp
             aria-valuemax={Math.round(highest)}
             aria-valuenow={Math.round(hz)}
             aria-valuetext={spokenFrequency(hz)}
-            className="group pointer-events-auto absolute h-[14px] w-[144px] cursor-ns-resize touch-none outline-none"
-            style={{ left: 50, top: frequencyY(hz) - 7 }}
+            className="group pointer-events-auto absolute h-[14px] cursor-ns-resize touch-none outline-none"
+            // From just left of the base line to just past the curves' peak.
+            style={{ left: CURVE_BASE_X - 10, width: peakX + 16 - CURVE_BASE_X, top: frequencyY(hz) - 7 }}
             onPointerDown={grab}
             onPointerMove={move}
             onPointerUp={(event) => release(event, 'keep')}
@@ -173,7 +197,7 @@ const SignalPathHandle = ({ index, corners, onChange, onGestureEnd }: HandleProp
             onKeyDown={step}
         >
             <span className="absolute inset-x-[10px] top-[6.5px] h-px bg-text-tertiary forced-colors:bg-[CanvasText]" />
-            <span className="absolute top-[3px] left-[130px] size-[8px] rounded-full border border-text-primary bg-screen group-focus-visible:outline-1 group-focus-visible:outline-offset-2 group-focus-visible:outline-ring group-focus-visible:outline-solid forced-colors:border-[CanvasText]" />
+            <span className="absolute top-[3px] right-[6px] size-[8px] rounded-full border border-text-primary bg-screen group-focus-visible:outline-1 group-focus-visible:outline-offset-2 group-focus-visible:outline-ring group-focus-visible:outline-solid forced-colors:border-[CanvasText]" />
         </div>
     );
 };
@@ -181,33 +205,46 @@ const SignalPathHandle = ({ index, corners, onChange, onGestureEnd }: HandleProp
 type HandlesProps = {
     frequencies: readonly number[];
     bandCount: number;
+    labelLeft?: number;
+    peakX?: number;
     onChange: (index: number, frequency: number) => void;
     onGestureEnd: () => void;
 };
 
-export const SignalPathHandles = ({ frequencies, bandCount, onChange, onGestureEnd }: HandlesProps): ReactElement => {
+export const SignalPathHandles = ({
+    frequencies,
+    bandCount,
+    labelLeft = 16,
+    peakX = CURVE_PEAK_X,
+    onChange,
+    onGestureEnd,
+}: HandlesProps): ReactElement => {
     const corners = frequencies.slice(0, bandCount - 1);
     const rows = frequencyLabelRows(corners);
     const lastRow = rows.at(-1) ?? LANES_TOP;
 
     return (
         <div className="pointer-events-none absolute inset-0 text-[11px] leading-[14px] tabular-nums">
-            <span className="absolute left-4 text-text-tertiary" style={{ top: LANES_TOP - 3 }}>
+            <span className="absolute text-text-tertiary" style={{ left: labelLeft, top: LANES_TOP - 3 }}>
                 20
             </span>
             {lastRow > LANES_BOTTOM - 13 ? null : (
-                <span className="absolute left-4 whitespace-nowrap text-text-tertiary" style={{ top: 311 }}>
+                <span className="absolute whitespace-nowrap text-text-tertiary" style={{ left: labelLeft, top: 311 }}>
                     20 kHz
                 </span>
             )}
             {corners.map((hz, index) => (
                 <div key={BAND_COLOUR_CLASS_NAMES[index]}>
-                    <span className="absolute left-4 text-text-primary" style={{ top: (rows[index] ?? 0) - 11 }}>
+                    <span
+                        className="absolute text-text-primary"
+                        style={{ left: labelLeft, top: (rows[index] ?? 0) - 11 }}
+                    >
                         {shortFrequency(hz)}
                     </span>
                     <SignalPathHandle
                         index={index}
                         corners={corners}
+                        peakX={peakX}
                         onChange={onChange}
                         onGestureEnd={onGestureEnd}
                     />

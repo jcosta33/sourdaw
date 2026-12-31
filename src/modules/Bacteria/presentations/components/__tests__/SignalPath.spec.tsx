@@ -204,6 +204,24 @@ describe('SignalPath', () => {
         expect(screen.queryByRole('slider')).not.toBeInTheDocument();
     });
 
+    it('runs the narrow crossover across the width, its labels on the name’s left edge', () => {
+        render(<SignalPath {...props({ width: 420 })} />);
+
+        // The curves peak 16px short of the right edge, and the handle reaches 16px past the peak.
+        expect(screen.getByRole('slider', { name: 'Crossover 1' })).toHaveStyle({ left: '50px', width: '360px' });
+        expect(screen.getByText('20 kHz')).toHaveStyle({ left: '10px' });
+    });
+
+    it.each([
+        { width: 420, columns: 5 },
+        { width: 288, columns: 5 },
+        { width: 270, columns: 3 },
+    ])('stands the narrow stations in $columns even columns at $width px', ({ width, columns }) => {
+        render(<SignalPath {...props({ width })} />);
+
+        expect(screen.getByRole('row')).toHaveStyle({ gridTemplateColumns: `repeat(${columns}, 55px)` });
+    });
+
     it('walks and chooses the narrow lane by keyboard and click, with one tab stop', () => {
         const onChooseStation = vi.fn();
         render(<SignalPath {...props({ width: 320, onChooseStation })} />);

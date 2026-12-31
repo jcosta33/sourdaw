@@ -278,6 +278,8 @@
     --color-label-unavailable: #88837d;
     /* The flat line round an empty checkbox or radio, so it can be found; only those two use it. */
     --color-choice-edge: #76716c;
+    /* The thin edge of a tile that is on but not the chosen one. */
+    --color-cell-edge: rgb(255 238 214 / 0.12);
     /* The ring of the chosen colour swatch: in each theme the faintest that keeps 3:1 on a menu. */
     --color-swatch-ring: #66615b;
     /* What lies flat under a chosen row, segment or card, and half of it under the one pointed at. */

@@ -79,6 +79,7 @@
     --color-choice-idle: #5f5750;
     --color-label-unavailable: #776d64;
     --color-choice-edge: #776e66;
+    --color-cell-edge: rgb(58 46 34 / 0.3);
     --color-swatch-ring: #8a8178;
     --color-choice-fill: rgb(60 40 20 / 0.08);
     --color-choice-fill-hover: rgb(60 40 20 / 0.04);

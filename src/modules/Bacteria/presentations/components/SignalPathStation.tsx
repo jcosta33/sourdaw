@@ -91,7 +91,7 @@ export const SignalPathStation = ({ name, x, top, handlers, ...look }: SignalPat
                 className={cn(
                     'pointer-events-auto absolute flex cursor-pointer items-center justify-center rounded-[3px] border',
                     on || chosen ? 'bg-screen' : null,
-                    on ? 'border-border-soft forced-colors:border-[ButtonBorder]' : 'border-transparent',
+                    on ? 'border-cell-edge forced-colors:border-[ButtonBorder]' : 'border-transparent',
                     chosen ? 'border-text-secondary forced-colors:border-2 forced-colors:border-[Highlight]' : null,
                     CELL_FOCUS_CLASS_NAME
                 )}

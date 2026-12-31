@@ -71,7 +71,7 @@ describe('Bacteria split row', () => {
     });
 
     it('prints what goes in and out, silence as an infinity, and the latency', () => {
-        renderPanel({}, { inputDb: -0.9, outputDb: -100, latency: 7 });
+        renderPanel({}, { inputDb: -0.9, outputDb: -99.99999, latency: 7 });
 
         expect(screen.getByText('In −0.9 dB')).toBeInTheDocument();
         expect(screen.getByText('Out −∞ dB')).toBeInTheDocument();

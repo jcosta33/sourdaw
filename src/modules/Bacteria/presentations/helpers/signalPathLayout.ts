@@ -98,7 +98,8 @@ export const strandWidth = (state: LaneState, level: number | undefined): number
 const SILENCE_DB = -100;
 
 export function formatLevel(level: number): string {
-    if (level <= SILENCE_DB) {
+    // Judged as printed, so a reading a hair above the floor is not spelled as the floor.
+    if (Number(level.toFixed(1)) <= SILENCE_DB) {
         return '−∞ dB';
     }
     const text = Math.abs(level).toFixed(1);

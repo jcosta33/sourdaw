@@ -10,7 +10,6 @@ import {
     laneName,
     laneWords,
     SIGNAL_MODULES,
-    strandStart,
     strandWidth,
 } from '../helpers/signalPathLayout';
 import { useSignalPathGrid } from '../hooks/useSignalPathGrid';
@@ -24,6 +23,12 @@ import { SignalPathStrand } from './SignalPathStrand';
 const HEADER_HEIGHT = 48;
 const CELL_WIDTH = 55;
 const TILE_HEIGHT = 34;
+/** Puts the first tile's edge under the band's name. */
+const CELL_SHIFT = 7;
+/** The band's name and the corner labels share this left edge. */
+const NAME_LEFT = 10;
+/** What stays clear right of the curves for the corners' dots. */
+const CURVE_MARGIN = 16;
 
 type NarrowLaneProps = Omit<SignalPathGridProps, 'positions'>;
 
@@ -46,6 +51,8 @@ const NarrowLane = ({
     const chosenColumn = SIGNAL_MODULES.findIndex((station) => station.id === chosenModule);
     const cellHandlers = useSignalPathGrid([columns], { band: 0, column: chosenColumn });
     const thickness = strandWidth(state, levels[chosenBand]);
+    // Five and four, or three by three, so every row has the same columns.
+    const perRow = width >= CELL_SHIFT + 5 * CELL_WIDTH ? 5 : 3;
 
     return (
         <div role="grid" aria-label="Signal path">
@@ -53,11 +60,12 @@ const NarrowLane = ({
                 role="row"
                 data-lane={chosenBand}
                 className={cn(
-                    'flex flex-wrap justify-center pb-2',
+                    'grid pb-2',
                     state === 'live' ? BAND_COLOUR_CLASS_NAMES[chosenBand] : null
                 )}
+                style={{ gridTemplateColumns: `repeat(${perRow}, ${CELL_WIDTH}px)` }}
             >
-                <div className="relative w-full" style={{ height: HEADER_HEIGHT }}>
+                <div className="relative col-span-full" style={{ height: HEADER_HEIGHT, width }}>
                     <svg aria-hidden="true" focusable="false" width={width} height={HEADER_HEIGHT}>
                         {state === 'unused' ? null : (
                             <SignalPathStrand
@@ -81,7 +89,7 @@ const NarrowLane = ({
                 </div>
                 {SIGNAL_MODULES.map((station, column) =>
                     band && columns.includes(column) ? (
-                        <div key={station.id} className="relative h-[52px]" style={{ width: CELL_WIDTH }}>
+                        <div key={station.id} className="relative h-[52px]" style={{ left: CELL_SHIFT }}>
                             <span
                                 aria-hidden="true"
                                 className="absolute inset-x-0 text-center text-[11px] leading-[14px] text-text-tertiary"
@@ -122,7 +130,7 @@ type SignalPathNarrowProps = NarrowLaneProps & {
     onCrossoverGestureEnd: () => void;
 };
 
-/** The crossover above the chosen band's lane. */
+/** The crossover above the chosen band's lane, its curves as wide as the screen. */
 export const SignalPathNarrow = ({
     corners,
     slope,
@@ -134,13 +142,14 @@ export const SignalPathNarrow = ({
     const { routing, bands, states, chosenBand, onChooseBand } = lane;
     const shownBand = chosenBand < bands.length ? chosenBand : 0;
     const playing = states.map((state) => state === 'live');
-    const crossoverWidth = strandStart('parallel');
+    const { width } = lane;
+    const peakX = width - CURVE_MARGIN;
 
     return (
         <>
             {routing === 'parallel' ? (
-                <div className="relative mx-auto" style={{ width: crossoverWidth, height: BOX_HEIGHT }}>
-                    <svg aria-hidden="true" focusable="false" width={crossoverWidth} height={BOX_HEIGHT}>
+                <div className="relative" style={{ width, height: BOX_HEIGHT }}>
+                    <svg aria-hidden="true" focusable="false" width={width} height={BOX_HEIGHT}>
                         <SignalPathCurves
                             bandCount={bands.length}
                             frequencies={corners}
@@ -148,12 +157,15 @@ export const SignalPathNarrow = ({
                             crossoverType={crossoverType}
                             chosenBand={shownBand}
                             playing={playing}
+                            peakX={peakX}
                             onChooseBand={onChooseBand}
                         />
                     </svg>
                     <SignalPathHandles
                         frequencies={corners}
                         bandCount={bands.length}
+                        labelLeft={NAME_LEFT}
+                        peakX={peakX}
                         onChange={onCrossoverChange}
                         onGestureEnd={onCrossoverGestureEnd}
                     />
