@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { type CrustPatch, DEFAULT_CRUST_PATCH } from '../../../models/CrustPatch';
+import { CRUST_HALO_CLASS_NAME } from '../../helpers/crustScreenInk';
 import { crustStyleRuns } from '../../helpers/crustStyleRuns';
 import { CrustStyleScreen } from '../CrustStyleScreen';
 
@@ -52,7 +53,7 @@ describe('Crust style screen', () => {
         expect(times()[0]).toHaveTextContent('over 1 s');
     });
 
-    it('paints the legend text after the running curve, so the curve never strikes it through', () => {
+    it('paints the haloed legend text after the running curve, so the curve never strikes it through', () => {
         // A release this slow runs the curve through the legend's rows.
         const { times, curves } = renderStyles({ releaseAuto: false, release: 1_000 });
 
@@ -61,6 +62,8 @@ describe('Crust style screen', () => {
         expect(times()).not.toHaveLength(0);
         for (const time of times()) {
             expect(chosen?.compareDocumentPosition(time)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+            // Each row's text inherits the halo from the group round the rows.
+            expect(time.parentElement).toHaveClass(...CRUST_HALO_CLASS_NAME.split(' '));
         }
     });
 });

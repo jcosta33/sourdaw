@@ -22,7 +22,7 @@ type CrustHitHandleProps = {
     onStep: (step: CrustHandleStep) => void;
 };
 
-/** The white point that says where the hit lies, as a slider the arrow keys move. */
+/** The point that says where the hit lies, as a slider the arrow keys move. */
 export const CrustHitHandle = ({ name, hint, slider, point, onStep }: CrustHitHandleProps): ReactElement => (
     <g
         role="slider"

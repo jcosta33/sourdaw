@@ -32,7 +32,7 @@ describe('Crust hit handle', () => {
         expect(handle).toHaveAttribute('aria-valuemax', '20000');
         expect(handle).toHaveAttribute('aria-valuenow', '200');
         expect(handle).toHaveAttribute('aria-valuetext', '200 Hz');
-        expect(screen.getByTitle('Drag to try the hit at another frequency')).toBeInTheDocument();
+        expect(handle.querySelector('title')?.textContent).toBe('Drag to try the hit at another frequency');
     });
 
     it.each<[string, CrustHandleStep]>([
