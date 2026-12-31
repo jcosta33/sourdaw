@@ -247,7 +247,7 @@ describe('LevainPanel', () => {
         for (const name of ['Articulations', 'Legato', 'Mics', 'Output']) {
             expect(within(stage).getByRole('region', { name })).toBeInTheDocument();
         }
-        expect(within(stage).getByRole('status', { name: 'Samples' })).toBeInTheDocument();
+        expect(screen.getByRole('status', { name: 'Samples' })).toBeInTheDocument();
         expect(within(stage).getByRole('slider', { name: 'Dynamics' })).toBeInTheDocument();
         expect(within(stage).getByRole('slider', { name: 'Master' })).toBeInTheDocument();
         expect(screen.queryByRole('region', { name: 'Expression' })).not.toBeInTheDocument();
@@ -407,10 +407,28 @@ describe('LevainPanel', () => {
         panelState = { ...panelState, sampleLoadError: 'Failed to fetch manifest' };
         rerender(<LevainPanel deviceId="test-device" />);
 
-        const playing = screen.getByRole('tabpanel', { name: 'Playing' });
-        expect(within(playing).getByRole('status', { name: 'Samples' })).toHaveTextContent('Samples: Error');
-        expect(within(playing).getByRole('status', { name: 'Engine ready' })).toHaveTextContent('Ready');
-        expect(within(playing).getByText('Failed to fetch manifest')).toBeVisible();
+        expect(screen.getByRole('status', { name: 'Samples' })).toHaveTextContent('Samples: Error');
+        expect(screen.getByRole('status', { name: 'Engine ready' })).toHaveTextContent('Ready');
+        expect(screen.getByText('Failed to fetch manifest')).toBeVisible();
+    });
+
+    it('keeps sample and engine status outside the scrolling tab body', () => {
+        panelState = { ...panelState, sampleLoadError: 'Failed to fetch manifest' };
+        render(<LevainPanel deviceId="test-device" />);
+        const expectStatusOutside = (panel: HTMLElement): void => {
+            expect(screen.getByRole('status', { name: 'Samples' })).toBeInTheDocument();
+            expect(screen.getByRole('status', { name: 'Engine ready' })).toBeInTheDocument();
+            expect(screen.getByText('Failed to fetch manifest')).toBeInTheDocument();
+            expect(panel).not.toContainElement(screen.getByRole('status', { name: 'Samples' }));
+            expect(panel).not.toContainElement(screen.getByRole('status', { name: 'Engine ready' }));
+            expect(panel).not.toContainElement(screen.getByText('Failed to fetch manifest'));
+        };
+
+        expectStatusOutside(screen.getByRole('tabpanel', { name: 'Stage' }));
+
+        openTab('Playing');
+
+        expectStatusOutside(screen.getByRole('tabpanel', { name: 'Playing' }));
     });
 
     it('keeps the title row, macros, list and search mounted across load and empty search', () => {
@@ -436,7 +454,7 @@ describe('LevainPanel', () => {
         panelState = { ...panelState, sampleLoadError: 'Failed to fetch manifest', sampleLoadProgress: null };
         rerender(<LevainPanel deviceId="test-device" />);
         expect(screen.getByRole('status', { name: 'Samples' })).toHaveTextContent('Samples: Error');
-        expect(within(stage).getByText('Failed to fetch manifest')).toBeVisible();
+        expect(screen.getByText('Failed to fetch manifest')).toBeVisible();
 
         panelState = {
             ...panelState,
