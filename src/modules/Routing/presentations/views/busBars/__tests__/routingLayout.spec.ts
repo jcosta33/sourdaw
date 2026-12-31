@@ -92,7 +92,6 @@ describe('layoutRouting', () => {
         expect(result.width).toBeGreaterThan(930);
     });
 
-
     it('shares the width between the columns and stands the bus lines 17 apart at the right', () => {
         const result = layout([...sources(3), ...buses(2)]);
 
