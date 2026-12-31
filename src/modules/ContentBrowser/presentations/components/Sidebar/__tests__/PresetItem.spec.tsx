@@ -47,4 +47,29 @@ describe('PresetItem', () => {
         fireEvent.click(screen.getByText('Warm Pad'));
         expect(onClick).toHaveBeenCalledTimes(1);
     });
+
+    it('draws its name in the name tone at rest and in the primary tone while the card is under the pointer', () => {
+        const preview: PreviewHandle = {
+            playingId: null,
+            play: vi.fn<PreviewHandle['play']>(),
+            playTone: vi.fn<PreviewHandle['playTone']>(),
+            playFile: vi.fn<PreviewHandle['playFile']>().mockResolvedValue(undefined),
+            stop: vi.fn<PreviewHandle['stop']>(),
+        };
+        render(
+            <PresetItem
+                preset={basePreset}
+                selectedTrackId="track-1"
+                favorites={new Set()}
+                onToggleFavorite={vi.fn()}
+                onClick={vi.fn()}
+                preview={preview}
+            />
+        );
+        const name = screen.getByText('Warm Pad');
+
+        expect(name.closest('.group')).not.toBeNull();
+        expect(name).toHaveClass('text-text-name', 'group-hover:text-text-primary');
+        expect(name).not.toHaveClass('text-foreground/90');
+    });
 });

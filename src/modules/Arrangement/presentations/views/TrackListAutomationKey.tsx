@@ -2,6 +2,7 @@
 
 import { type ReactElement, type Ref } from 'react';
 
+import { AutomationMark } from '#/components/daw/AutomationMark';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
 
 import { timelineEditingStore } from '../../stores/timelineEditingStore';
@@ -28,18 +29,7 @@ export const TrackListAutomationKey = ({ ref }: TrackListAutomationKeyProps): Re
             aria-pressed={isInlineAutomationVisible}
             onClick={toggleInlineAutomation}
         >
-            <svg
-                viewBox="0 0 24 24"
-                className="size-4"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={1.8}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-            >
-                <path d="M3 17l6-8 5 5 7-9" />
-            </svg>
+            <AutomationMark className="size-4" strokeWidth={1.8} />
         </TrackListBandKey>
     );
 };

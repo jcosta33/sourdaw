@@ -19,13 +19,13 @@ const ON_TEXT = 'active:text-text-primary';
 const KEY_LABEL =
     'text-(--key-text) [--key-text:var(--color-text-secondary)] hover:[--key-text:var(--color-text-primary)] active:[--key-text:var(--color-text-primary)] aria-pressed:[--key-text:var(--color-text-primary)] aria-checked:[--key-text:var(--color-text-primary)] aria-selected:[--key-text:var(--color-text-primary)]';
 const NEUTRAL_KEY = `${KEY_LABEL} ${KEY_SURFACE}`;
-/** A `default` key that has something open is pressed in too, with no lamp or line. */
+/** A `default` key that has something open is pressed in too, with no lamp and no tint. */
 const OPEN_KEY = 'aria-expanded:daw-key-on aria-expanded:[--key-text:var(--color-text-primary)]';
 const DANGER_KEY = `text-state-danger [--key-light:var(--color-state-danger)] daw-lamp-tone ${KEY_SURFACE}`;
 const FLAT = `text-text-secondary hover:bg-accent hover:text-text-primary ${ON_SURFACE} ${ON_TEXT}`;
-/** A key with no room for a lamp dot beside its icon carries the line while it is on. */
-const ON_LINE =
-    'aria-pressed:daw-lamp-line [&[role=switch][aria-checked=true]]:daw-lamp-line [&[role=checkbox][aria-checked=true]]:daw-lamp-line';
+/** A key with no room for a lamp dot beside its icon lights the icon while it is on. */
+const ON_ICON =
+    'aria-pressed:daw-lamp-icon [&[role=switch][aria-checked=true]]:daw-lamp-icon [&[role=checkbox][aria-checked=true]]:daw-lamp-icon';
 
 // The variants drawn as flat keys. A flat key has no border, so where its width comes from padding the
 // pixel a border used to take on each side is added to the padding.
@@ -62,6 +62,10 @@ const buttonVariants = cva(
                 inline: "gap-1 p-0 text-[11px] [&_svg:not([class*='size-'])]:size-3",
                 xs: "h-5 gap-1 rounded-micro px-1.5 text-[11px] [&_svg:not([class*='size-'])]:size-3",
                 sm: 'h-[26px] gap-1.5 rounded-sm px-2 text-[11px]',
+                /** A key in a dialog's foot, where the decision is taken. */
+                dialog: 'h-9 rounded-sm px-5 text-xs',
+                /** A key of a question that waits for an answer: a confirmation or a prompt. */
+                question: 'h-8 rounded-sm px-4 text-xs',
                 /** A named key of the transport and title bars: its lamp, then its word. */
                 bar: 'h-[26px] rounded-sm px-[9px] text-dense',
                 /** A device panel's key. */
@@ -97,6 +101,7 @@ const buttonVariants = cva(
             { variant: [...FLAT_VARIANTS], size: 'xs', class: 'px-[7px]' },
             { variant: [...FLAT_VARIANTS], size: 'sm', class: 'px-[9px]' },
             { variant: 'primary', size: 'lg', class: 'px-[18px] text-sm' },
+            { variant: 'primary', size: 'question', class: 'text-[13px]' },
             {
                 variant: [...LAMP_VARIANTS],
                 size: ['default', 'lg', 'xl', 'xs', 'sm', 'bar', 'panel', 'panel-sm'],
@@ -107,8 +112,10 @@ const buttonVariants = cva(
             {
                 variant: [...LAMP_VARIANTS],
                 size: ['icon-xs', 'icon-sm', 'icon-transport', 'icon-wide', 'icon-panel', 'icon-panel-sm'],
-                class: ON_LINE,
+                class: ON_ICON,
             },
+            // The main key of a dialog's foot has a larger label than the keys beside it.
+            { variant: 'primary', size: 'dialog', class: 'text-sm font-normal' },
             // A row's content can take two lines, so its sizes set a floor rather than a height.
             { variant: 'row', size: 'default', className: 'h-auto min-h-7 py-1' },
             { variant: 'row', size: 'lg', className: 'h-auto min-h-9 py-1' },

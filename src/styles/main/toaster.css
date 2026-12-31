@@ -168,6 +168,20 @@
         pointer-events: none;
     }
 
+    .toaster-ruler-step[data-current] {
+        position: relative;
+    }
+
+    .toaster-ruler-step[data-current]::after {
+        content: '';
+        position: absolute;
+        inset-inline: 0;
+        bottom: 0;
+        height: 3px;
+        background-color: Highlight;
+        pointer-events: none;
+    }
+
     .toaster-step[aria-checked='false']:focus-visible {
         outline: 2px solid CanvasText;
         outline-offset: -4px;

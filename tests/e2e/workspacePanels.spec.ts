@@ -65,15 +65,14 @@ test.describe('Workspace Panels', () => {
         await sessionTabButton.click();
 
         // The Session View panel should appear
-        // Depending on if the new project creates a default track, we see either the empty state or the grid
-        const emptyStateText = page.getByText('No session tracks yet');
-        const sceneHeader = page.getByText('Scene', { exact: true });
+        // Stop all stands in the view with and without tracks
+        const stopAll = page.getByRole('button', { name: 'Stop all clips' });
 
-        await expect(emptyStateText.or(sceneHeader)).toBeVisible();
+        await expect(stopAll).toBeVisible();
 
         // Close the bottom dock
         await bottomDockButton.click();
-        await expect(emptyStateText.or(sceneHeader)).not.toBeVisible();
+        await expect(stopAll).not.toBeVisible();
     });
 
     test('Can open Loop Station via bottom tab', async ({ page }) => {

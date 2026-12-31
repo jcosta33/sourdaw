@@ -15,32 +15,24 @@ import { type ExportDialogDraftModel } from './useExportDialogDraft';
 
 type ExportKind = {
     value: ExportMode;
-    accessibleName: string;
     name: string;
-    detail: string;
     testId?: string;
 };
 
 const EXPORT_KINDS: readonly ExportKind[] = [
     {
         value: 'mixdown',
-        accessibleName: `${AUDIO_EXPORT_LABELS.mixdown} ${AUDIO_EXPORT_LABELS.mixdownDetail}`,
         name: AUDIO_EXPORT_LABELS.mixdown,
-        detail: AUDIO_EXPORT_LABELS.mixdownNickname,
         testId: 'export-mode-mixdown',
     },
     {
         value: 'stems',
-        accessibleName: 'Stems (Slices)',
         name: 'Stems',
-        detail: 'Slices',
         testId: 'export-mode-stems',
     },
     {
         value: 'render-to-clip',
-        accessibleName: 'Render to clip (Inline)',
         name: 'Render to clip',
-        detail: 'Inline',
     },
 ];
 
@@ -63,12 +55,11 @@ export const ExportTypeSection = ({
             }
         }}
     >
-        <DawKeySlot fullWidth>
+        <DawKeySlot size="panel" columns={{ most: 3, minWidth: 100 }}>
             {EXPORT_KINDS.map((kind) => (
                 <RadioGroup.Item key={kind.value} value={kind.value} asChild>
-                    <Button variant="segment" size="sm" aria-label={kind.accessibleName} data-testid={kind.testId}>
+                    <Button variant="segment" size="sm" className="h-6" data-testid={kind.testId}>
                         {kind.name}
-                        <span className="text-caption">{kind.detail}</span>
                     </Button>
                 </RadioGroup.Item>
             ))}
@@ -84,22 +75,33 @@ export const TargetTrackSection = ({
     draft: ExportDialogDraftModel;
     view: ExportDialogViewData;
     exporting: boolean;
-}): ReactElement => (
-    <DawDialogSection title="Target Track" detail="Where to place the rendered audio clip.">
-        <DawCompactSelect
-            value={draft.renderTargetTrackId}
-            onChange={(e) => draft.setRenderTargetTrackId(e.target.value)}
-            disabled={exporting}
-            aria-label="Target track"
-            size="md"
-            className="w-full"
-        >
-            <option value="new">New audio track</option>
-            {view.audioTracks.map((t) => (
-                <option key={t.id} value={t.id}>
-                    {t.name || t.id}
-                </option>
-            ))}
-        </DawCompactSelect>
-    </DawDialogSection>
-);
+}): ReactElement => {
+    const targetId = draft.renderTargetTrackId;
+    const missing = targetId !== 'new' && !view.audioTracks.some((t) => t.id === targetId);
+
+    return (
+        <DawDialogSection title="Target Track" detail="Where to place the rendered audio clip.">
+            <DawCompactSelect
+                value={targetId}
+                onChange={(e) => draft.setRenderTargetTrackId(e.target.value)}
+                disabled={exporting}
+                aria-label="Target track"
+                size="md"
+                className="w-full"
+            >
+                <option value="new">New audio track</option>
+                {view.audioTracks.map((t) => (
+                    <option key={t.id} value={t.id}>
+                        {t.name || t.id}
+                    </option>
+                ))}
+                {/* Without an option of its own, a deleted target would be shown as the first choice. */}
+                {missing ? (
+                    <option value={targetId} disabled>
+                        Missing track
+                    </option>
+                ) : null}
+            </DawCompactSelect>
+        </DawDialogSection>
+    );
+};

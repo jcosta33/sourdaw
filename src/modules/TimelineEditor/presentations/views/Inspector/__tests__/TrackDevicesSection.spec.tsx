@@ -125,7 +125,6 @@ vi.mock('../../../helpers/externalPluginStateFile', () => ({
 
 const mockShowDevicePanelForType = vi.fn<(deviceType: string, deviceId: string) => void>();
 vi.mock('#/modules/WorkspaceShell/useCases', () => ({
-    getDevicePanelFocusFallback: (): HTMLElement | null => null,
     showDevicePanelForType: (deviceType: string, deviceId: string): void => {
         mockShowDevicePanelForType(deviceType, deviceId);
     },
@@ -493,7 +492,9 @@ describe('TrackDevicesSection', () => {
         render(<TrackDevicesSection track={mockTrack} onSelectDevice={mockOnSelectDevice} />);
         fireEvent.pointerDown(screen.getByLabelText('Add device'), { button: 0, ctrlKey: false });
 
-        const icon = screen.getByTestId('menu-disabled-row').querySelector('svg');
+        const row = screen.getByTestId('menu-disabled-row');
+        expect(within(row).getByText('Desktop app required')).toHaveClass('text-text-secondary!');
+        const icon = row.querySelector('svg');
         expect(icon).not.toHaveClass('text-muted-foreground');
         expect(icon).toHaveClass('text-label-unavailable');
     });

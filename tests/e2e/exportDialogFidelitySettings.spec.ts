@@ -13,11 +13,9 @@ const MINIMUM_DESKTOP_DIALOG_WIDTH = 600;
 /** Short enough that the settings cannot all be on screen, so keyboard focus has to scroll. */
 const SCROLLING_VIEWPORT_HEIGHT = 420;
 const DISABLE_MOTION = '*, *::before, *::after { transition: none !important; animation: none !important; }';
-const AS_MIXED_COPY =
-    'No loudness gain is applied in As mixed. The true peak ceiling applies only when loudness normalization is selected.';
 const R128_COPY =
     'Measures programme loudness and inter-sample peaks, then applies one gain to reach −14 LUFS without exceeding −1.0 dBTP.';
-const AS_MIXED_ROW_ORDER = ['Sample rate', 'Channels', 'Bit depth', 'Loudness', 'Dither', 'True peak ceiling'];
+const AS_MIXED_ROW_ORDER = ['Sample rate', 'Channels', 'Bit depth', 'Loudness', 'Dither'];
 const R128_ROW_ORDER = [
     'Sample rate',
     'Channels',
@@ -37,15 +35,7 @@ const MP3_ROW_ORDER = [
     'MP3 quality',
     'True peak ceiling',
 ];
-const MP3_AS_MIXED_ROW_ORDER = [
-    'Sample rate',
-    'Channels',
-    'Bit depth',
-    'Loudness',
-    'Dither',
-    'MP3 quality',
-    'True peak ceiling',
-];
+const MP3_AS_MIXED_ROW_ORDER = ['Sample rate', 'Channels', 'Bit depth', 'Loudness', 'Dither', 'MP3 quality'];
 const LEFT_COLUMN_NAMES = ['Sample rate', 'Bit depth', 'Dither', 'MP3 quality'];
 const DITHER_BUTTONS = ['Random', 'Repeatable', 'Off'];
 const MP3_BITRATE_BUTTONS = ['96k', '128k', '192k', '320k'];
@@ -78,9 +68,8 @@ type FieldMeasurement = {
     partsInsideRow: boolean;
     min: string | null;
     max: string | null;
-    step: string | null;
     value: string | null;
-    type: string | null;
+    inputMode: string | null;
 };
 type ControlMeasurement = { label: string; rect: Rectangle };
 type ClippingMeasurement = { text: string; property: 'width' | 'height'; scroll: number; client: number };
@@ -136,17 +125,14 @@ async function selectWav24AsMixed(dialog: Locator): Promise<void> {
     await expect(dialog.getByTestId('export-format-wav')).toBeChecked();
     await dialog.getByRole('radio', { name: '24-bit', exact: true }).click();
     await dialog.getByRole('radio', { name: 'As mixed', exact: true }).click();
-    await expect(dialog.getByRole('spinbutton', { name: 'True peak ceiling', exact: true })).toBeVisible();
+    await expect(dialog.getByRole('spinbutton', { name: 'True peak ceiling', exact: true })).toHaveCount(0);
     await expect(dialog.getByRole('spinbutton', { name: 'Target loudness', exact: true })).toHaveCount(0);
 }
 
 async function scrollFidelityIntoView(dialog: Locator): Promise<void> {
-    await dialog
-        .getByText('Ingredients', { exact: true })
-        .first()
-        .evaluate((element) => {
-            (element.closest('section') ?? element).scrollIntoView({ block: 'center' });
-        });
+    await dialog.getByRole('group', { name: 'Format', exact: true }).evaluate((element) => {
+        (element.closest('section') ?? element).scrollIntoView({ block: 'center' });
+    });
     await settle(dialog.page());
 }
 
@@ -206,10 +192,9 @@ async function measureFidelity(dialog: Locator): Promise<FidelityMeasurement> {
             Array.from(root.querySelectorAll('*')).find(
                 (element) => element.children.length === 0 && element.textContent.trim() === text
             );
-        const fidelityHeading = textLeaf(dialogElement, 'Ingredients');
-        const fidelity = fidelityHeading?.closest('section') ?? null;
+        const fidelity = dialogElement.querySelector('[role="group"][aria-label="Format"]')?.closest('section') ?? null;
         if (fidelity === null) {
-            throw new Error('Ingredients section not found');
+            throw new Error('Format section not found');
         }
         const fidelityGrid = textLeaf(fidelity, 'Sample rate')?.parentElement?.parentElement ?? null;
         if (fidelityGrid === null) {
@@ -256,8 +241,7 @@ async function measureFidelity(dialog: Locator): Promise<FidelityMeasurement> {
         }
         const scrollportRect = rectOf(scrollport);
         const scrollPaddingBottom = getComputedStyle(scrollport).scrollPaddingBottom;
-        const cancel = dialogElement.querySelector('[data-testid="export-cancel"]');
-        const footer = cancel?.parentElement ?? null;
+        const footer = dialogElement.querySelector('[data-testid="export-foot"]');
         if (footer === null) {
             throw new Error('Export dialog footer not found');
         }
@@ -301,7 +285,7 @@ async function measureFidelity(dialog: Locator): Promise<FidelityMeasurement> {
                 .map((element) => element.getBoundingClientRect().bottom)
         );
 
-        const fieldElements = Array.from(fidelity.querySelectorAll<HTMLInputElement>('input[type="number"]'));
+        const fieldElements = Array.from(fidelity.querySelectorAll<HTMLInputElement>('input[role="spinbutton"]'));
         const fields: FieldMeasurement[] = fieldElements.map((input) => {
             const describedIds = (input.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean);
             const describedElements = describedIds
@@ -362,11 +346,10 @@ async function measureFidelity(dialog: Locator): Promise<FidelityMeasurement> {
                 rect: inputRect,
                 rowTitle: ownRow ? titleOf(ownRow) : null,
                 partsInsideRow,
-                min: input.getAttribute('min'),
-                max: input.getAttribute('max'),
-                step: input.getAttribute('step'),
+                min: input.getAttribute('aria-valuemin'),
+                max: input.getAttribute('aria-valuemax'),
                 value: input.value,
-                type: input.getAttribute('type'),
+                inputMode: input.getAttribute('inputmode'),
             };
         });
 
@@ -613,7 +596,7 @@ function assertFieldParts(field: FieldMeasurement, context: string, unit: string
     expect.soft(field.unit?.visible, `${context}: the ${unit} unit is visible`).toBe(true);
     expect.soft(field.unitSharesFieldRow, `${context}: the ${unit} unit shares the field row`).toBe(true);
     expect.soft(field.unitInsideFieldAtRight, `${context}: the ${unit} unit stands inside the field`).toBe(true);
-    expect.soft(field.type, `${context}: is a number input`).toBe('number');
+    expect.soft(field.inputMode, `${context}: asks for a decimal keyboard`).toBe('decimal');
     expect.soft(field.rowTitle, `${context}: lives in its own named row`).toBe(context);
     expect.soft(field.partsInsideRow, `${context}: field, label and unit stay inside the row`).toBe(true);
 }
@@ -631,31 +614,15 @@ function assertFocusedFieldClear(field: FieldMeasurement, measurement: FidelityM
 }
 
 async function assertAsMixedState(dialog: Locator, measurement: FidelityMeasurement): Promise<void> {
-    await expect(dialog.getByRole('spinbutton', { name: 'True peak ceiling', exact: true })).toHaveRole('spinbutton');
-    await expect(dialog.getByRole('spinbutton', { name: 'True peak ceiling', exact: true })).toHaveAccessibleName(
-        'True peak ceiling'
-    );
+    await expect(dialog.getByRole('spinbutton', { name: 'True peak ceiling', exact: true })).toHaveCount(0);
     await expect(dialog.getByRole('spinbutton', { name: 'Target loudness', exact: true })).toHaveCount(0);
-    expect.soft(measurement.fields, 'As mixed shows only the true peak ceiling field').toHaveLength(1);
-
-    const ceiling = fieldNamed(measurement, 'True peak ceiling');
-    assertFieldParts(ceiling, 'True peak ceiling', 'dBTP');
-    expect.soft(ceiling.ariaLabel, 'As mixed: the visible label names the field without aria-label').toBeNull();
-    expect
-        .soft(ceiling.describedTexts.join(' '), 'As mixed: description includes the unit and applicability')
-        .toContain(AS_MIXED_COPY);
-    expect(ceiling.describedTexts.join(' ')).toContain('dBTP');
-    expect.soft(measurement.paragraphs, 'As mixed: shows the state-accurate copy').toContain(AS_MIXED_COPY);
+    expect.soft(measurement.fields, 'As mixed shows no loudness field').toHaveLength(0);
     expect
         .soft(
-            measurement.paragraphs.some((paragraph) => paragraph.includes('Measures programme loudness')),
-            'As mixed: does not claim to measure programme loudness'
+            measurement.paragraphs.filter((paragraph) => /loudness/iu.test(paragraph)),
+            'As mixed: says nothing about loudness'
         )
-        .toBe(false);
-    expect.soft(ceiling.min, 'True peak ceiling min').toBe('-20');
-    expect.soft(ceiling.max, 'True peak ceiling max').toBe('0');
-    expect.soft(ceiling.step, 'True peak ceiling step').toBe('0.1');
-    expect.soft(ceiling.value, 'True peak ceiling default').toBe('-1.0');
+        .toEqual([]);
 }
 
 async function assertR128State(dialog: Locator, measurement: FidelityMeasurement): Promise<void> {
@@ -681,13 +648,20 @@ async function assertR128State(dialog: Locator, measurement: FidelityMeasurement
     expect
         .soft(ceiling.describedTexts.join(' '), 'R128: ceiling description includes the unit and copy')
         .toContain(R128_COPY);
-    expect.soft(measurement.paragraphs, 'R128: shows the state-accurate copy').toContain(R128_COPY);
-    expect.soft(measurement.paragraphs.includes(AS_MIXED_COPY), 'R128: no longer shows the As mixed copy').toBe(false);
+    expect
+        .soft(
+            measurement.paragraphs.filter((paragraph) => /loudness/iu.test(paragraph)),
+            'R128: the copy takes no line of its own'
+        )
+        .toEqual([]);
+    await expect(dialog.getByRole('button', { name: 'About Loudness', exact: true })).toBeVisible();
     expect.soft(target.min, 'Target loudness min').toBe('-70');
     expect.soft(target.max, 'Target loudness max').toBe('-1');
-    expect.soft(target.step, 'Target loudness step').toBe('0.1');
-    expect.soft(target.value, 'Target loudness default').toBe('-14.0');
-    expect.soft(ceiling.value, 'True peak ceiling default').toBe('-1.0');
+    expect.soft(target.value, 'Target loudness default').toBe('−14.0');
+    expect.soft(ceiling.ariaLabel, 'R128: the visible label names the ceiling field without aria-label').toBeNull();
+    expect.soft(ceiling.min, 'True peak ceiling min').toBe('-20');
+    expect.soft(ceiling.max, 'True peak ceiling max').toBe('0');
+    expect.soft(ceiling.value, 'True peak ceiling default').toBe('−1.0');
 }
 
 for (const theme of THEMES) {
@@ -717,38 +691,39 @@ for (const theme of THEMES) {
                 )
                 .toBeLessThanOrEqual(1);
 
-            await page.setViewportSize({ width: viewport.width, height: SCROLLING_VIEWPORT_HEIGHT });
-            await scrollBodyTo(dialog, 'top');
             const ceiling = dialog.getByRole('spinbutton', { name: 'True peak ceiling', exact: true });
             const lufsButton = dialog.getByRole('radio', { name: '−14 LUFS', exact: true });
             const ditherChoice = dialog
                 .getByRole('radiogroup', { name: 'Dither', exact: true })
                 .getByRole('radio', { checked: true });
-            await scrollJustBelowBody(ceiling);
+
+            await lufsButton.click();
+            const targetLoudness = dialog.getByRole('spinbutton', { name: 'Target loudness', exact: true });
+            await expect(targetLoudness).toBeVisible();
+
+            await page.setViewportSize({ width: viewport.width, height: SCROLLING_VIEWPORT_HEIGHT });
+            await scrollBodyTo(dialog, 'top');
+            await scrollJustBelowBody(targetLoudness);
             await lufsButton.evaluate((element) => element.focus({ preventScroll: true }));
             await expect(lufsButton).toBeFocused();
             const beforeTab = await measureFidelity(dialog);
-            const belowScrollport = fieldNamed(beforeTab, 'True peak ceiling');
+            const belowScrollport = fieldNamed(beforeTab, 'Target loudness');
             expect
-                .soft(belowScrollport.rect.top, `${context}: the ceiling starts below the scrollport`)
+                .soft(belowScrollport.rect.top, `${context}: the target starts below the scrollport`)
                 .toBeGreaterThanOrEqual(beforeTab.scrollport.rect.bottom - 1);
 
             await page.keyboard.press('Tab');
             await expect(ditherChoice).toBeFocused();
             await page.keyboard.press('Tab');
             await settle(page);
-            await expect(ceiling).toBeFocused();
+            await expect(targetLoudness).toBeFocused();
             const focused = await measureFidelity(dialog);
             assertFocusedFieldClear(
-                fieldNamed(focused, 'True peak ceiling'),
+                fieldNamed(focused, 'Target loudness'),
                 focused,
-                `${context} As mixed True peak ceiling after Tab`
+                `${context} R128 Target loudness after Tab from below`
             );
             await page.setViewportSize(viewport);
-
-            await lufsButton.click();
-            const targetLoudness = dialog.getByRole('spinbutton', { name: 'Target loudness', exact: true });
-            await expect(targetLoudness).toBeVisible();
             await scrollFidelityIntoView(dialog);
             const r128 = await measureFidelity(dialog);
             assertGeometry(r128, `${context} R128`, viewport, R128_ROW_ORDER);

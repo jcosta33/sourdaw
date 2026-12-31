@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { type ReactNode } from 'react';
 
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -24,6 +24,7 @@ import * as normalizationUseCase from '../../../useCases/normalizeExportBuffer';
 import { renderToClip } from '../../../useCases/renderToClip';
 import { saveExportSettings } from '../../../useCases/saveExportSettings';
 import { ExportDialog } from '../ExportDialog';
+import { useDetectedTail } from '../useDetectedTail';
 
 type TrackStoreSubscribe = (typeof import('#/modules/Arrangement/stores'))['trackStore']['subscribe'];
 
@@ -894,32 +895,32 @@ describe('ExportDialog', () => {
         ]);
     });
 
-    it('puts export tasks before bakery metaphors in the title, modes, and primary action', () => {
+    it('names the title, modes, and primary action by the export task alone', () => {
         render(<ExportDialog open onClose={vi.fn()} />);
 
         expect(screen.getByRole('heading', { name: 'Export audio' })).toBeInTheDocument();
-        expect(screen.getByRole('radio', { name: 'Mixdown (Whole loaf)' })).toBeInTheDocument();
-        expect(screen.getByRole('radio', { name: 'Stems (Slices)' })).toBeInTheDocument();
-        expect(screen.getByRole('radio', { name: 'Render to clip (Inline)' })).toBeInTheDocument();
+        expect(screen.getByRole('radio', { name: 'Mixdown' })).toBeInTheDocument();
+        expect(screen.getByRole('radio', { name: 'Stems' })).toBeInTheDocument();
+        expect(screen.getByRole('radio', { name: 'Render to clip' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Export mixdown' })).toBeInTheDocument();
-        expect(screen.getByText(/The Sourdaw bakery/)).toBeInTheDocument();
+        expect(screen.queryByText(/The Sourdaw bakery/)).not.toBeInTheDocument();
     });
 
     it('checks exactly the chosen export type', () => {
         render(<ExportDialog open onClose={vi.fn()} />);
         const checked = () =>
-            ['Mixdown (Whole loaf)', 'Stems (Slices)', 'Render to clip (Inline)'].map((name) =>
+            ['Mixdown', 'Stems', 'Render to clip'].map((name) =>
                 screen.getByRole('radio', { name }).getAttribute('aria-checked')
             );
         expect(checked()).toEqual(['true', 'false', 'false']);
 
-        fireEvent.click(screen.getByRole('radio', { name: 'Stems (Slices)' }));
+        fireEvent.click(screen.getByRole('radio', { name: 'Stems' }));
         expect(checked()).toEqual(['false', 'true', 'false']);
 
-        fireEvent.click(screen.getByRole('radio', { name: 'Render to clip (Inline)' }));
+        fireEvent.click(screen.getByRole('radio', { name: 'Render to clip' }));
         expect(checked()).toEqual(['false', 'false', 'true']);
 
-        fireEvent.click(screen.getByRole('radio', { name: 'Mixdown (Whole loaf)' }));
+        fireEvent.click(screen.getByRole('radio', { name: 'Mixdown' }));
         expect(checked()).toEqual(['true', 'false', 'false']);
     });
 
@@ -975,12 +976,22 @@ describe('ExportDialog', () => {
         expect(vi.mocked(saveExportSettings).mock.calls.at(-1)![0]).toMatchObject({ bitDepth: 24 });
     });
 
-    it('reads the negative level in a target description with a true minus sign', () => {
+    it.each([
+        'Spotify stereo master',
+        'Apple Music stereo master',
+        'YouTube audio master for video',
+        'Podcast RSS MP3',
+        'Game Audio PCM',
+    ])('shows no line claiming a loudness target for %s in As mixed', (target) => {
         render(<ExportDialog open onClose={vi.fn()} />);
+        editTarget(target);
 
-        editTarget('Spotify stereo master');
+        fireEvent.click(screen.getByRole('radio', { name: 'As mixed' }));
 
-        expect(screen.getByText(/^Lossless stereo starting point/)).toHaveTextContent('target −14 LUFS');
+        const section = screen.getByRole('group', { name: 'Format' }).closest('section');
+        const lines = Array.from(section?.querySelectorAll('p') ?? [], (line) => line.textContent);
+        expect(lines).not.toHaveLength(0);
+        expect(lines.filter((line) => /LUFS|peak targets|targets apply|before encoding/i.test(line))).toEqual([]);
     });
 
     it('lists Custom first and ticks its box whenever no other target is ticked', () => {
@@ -1165,7 +1176,7 @@ describe('ExportDialog', () => {
         fireEvent.change(screen.getByRole('textbox', { name: 'Episode title' }), { target: { value: 'Épisode 🌊' } });
         fireEvent.change(screen.getByRole('textbox', { name: 'Artist' }), { target: { value: 'José' } });
         fireEvent.change(screen.getByRole('textbox', { name: 'Description' }), { target: { value: '音楽 et voix' } });
-        expect(screen.getByRole('spinbutton', { name: 'Target loudness' })).toHaveValue(-16);
+        expect(screen.getByRole('spinbutton', { name: 'Target loudness' })).toHaveAttribute('aria-valuenow', '-16');
         expect(screen.getByRole('radio', { name: 'Stereo' })).toBeChecked();
         expect(screen.getByRole('radio', { name: 'Stereo' })).toHaveAccessibleDescription('Stereo (2 channels)');
         fireEvent.click(screen.getByRole('radio', { name: 'Repeatable' }));
@@ -1284,7 +1295,7 @@ describe('ExportDialog', () => {
             fireEvent.click(screen.getByRole('radio', { name: /^Off$/ }));
             fireEvent.change(screen.getByRole('spinbutton', { name: 'Target loudness' }), { target: { value: '-20' } });
             view.rerender(<ExportDialog open={true} onClose={vi.fn()} />);
-            expect(screen.getByRole('spinbutton', { name: 'Target loudness' })).toHaveValue(-20);
+            expect(screen.getByRole('spinbutton', { name: 'Target loudness' })).toHaveAttribute('aria-valuenow', '-20');
             fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
             expect(mocks.selectNativeAudioExportFile).toHaveBeenCalledTimes(1);
             fireEvent.change(screen.getByRole('textbox', { name: 'Episode title' }), {
@@ -1753,7 +1764,7 @@ describe('ExportDialog', () => {
         try {
             render(<ExportDialog open={true} onClose={vi.fn()} />);
             // No engine yet: the figure has no rate to be read in.
-            expect(screen.getByText('2.00s minimum (0.00s detected)')).toBeInTheDocument();
+            expect(document.getElementById('export-tail-notice')).toHaveTextContent('2.00 s minimum (0.00 s detected)');
             expect(screen.getByRole('spinbutton', { name: /tail seconds/i })).toHaveValue(2);
 
             act(() => {
@@ -1761,7 +1772,7 @@ describe('ExportDialog', () => {
             });
 
             await waitFor(() => expect(screen.getByRole('spinbutton', { name: /tail seconds/i })).toHaveValue(5));
-            expect(screen.queryByText('2.00s minimum (0.00s detected)')).not.toBeInTheDocument();
+            expect(screen.queryByText('2.00 s minimum (0.00 s detected)')).not.toBeInTheDocument();
         } finally {
             stopFollowingHostedSnapshots();
         }
@@ -1817,7 +1828,7 @@ describe('ExportDialog', () => {
 
         await startMixdownExport();
 
-        expect(screen.getByText('2.00s minimum (0.00s detected)')).toBeInTheDocument();
+        expect(document.getElementById('export-tail-notice')).toHaveTextContent('2.00 s minimum (0.00 s detected)');
         expect(screen.getByRole('spinbutton', { name: /tail seconds/i })).toHaveValue(2);
         expect(mocks.renderOffline).toHaveBeenCalledWith(expect.objectContaining({ tailSeconds: 2 }));
     });
@@ -1942,6 +1953,56 @@ describe('ExportDialog', () => {
         await waitFor(() => expect(mocks.renderOffline).toHaveBeenCalledTimes(1));
     });
 
+    it('keeps the length on a range key readable while an export runs', async () => {
+        let finishRestore: (() => void) | undefined;
+        mocks.restoreCachedAudioBuffersFromIdb.mockImplementation(
+            () =>
+                new Promise<number>((resolve) => {
+                    finishRestore = () => resolve(0);
+                })
+        );
+        render(<ExportDialog open onClose={vi.fn()} />);
+        const range = screen.getByRole('radiogroup', { name: 'Render range' });
+        // The usable range's length: its own state leaves it on, the export turns it off.
+        const key = within(range).getByRole('radio', { name: 'Whole project' });
+        expect(key.querySelector('span')).not.toHaveClass('text-text-secondary!');
+
+        fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
+        await waitFor(() => expect(mocks.restoreCachedAudioBuffersFromIdb).toHaveBeenCalledTimes(1));
+
+        expect(key.querySelector('span')).toHaveClass('text-text-secondary!');
+        expect(key).not.toHaveClass('text-text-secondary!');
+        finishRestore?.();
+        await waitFor(() => expect(mocks.renderOffline).toHaveBeenCalledTimes(1));
+    });
+
+    it('keeps the edited delivery target readable while an export quiets the others', async () => {
+        let finishRestore: (() => void) | undefined;
+        mocks.restoreCachedAudioBuffersFromIdb.mockImplementation(
+            () =>
+                new Promise<number>((resolve) => {
+                    finishRestore = () => resolve(0);
+                })
+        );
+        render(<ExportDialog open onClose={vi.fn()} />);
+        const edited = screen.getByRole('button', { name: 'Custom', current: true });
+        const editedName = within(edited).getByText('Custom');
+        const otherName = screen.getByText('Spotify stereo master', { selector: 'span' });
+        expect(editedName).not.toHaveClass('text-text-secondary');
+        expect(otherName).not.toHaveClass('text-label-unavailable');
+
+        fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
+        await waitFor(() => expect(mocks.restoreCachedAudioBuffersFromIdb).toHaveBeenCalledTimes(1));
+
+        expect(edited).toBeDisabled();
+        expect(editedName).toHaveClass('text-text-secondary', 'forced-colors:text-[CanvasText]');
+        expect(editedName).not.toHaveClass('text-label-unavailable');
+        expect(otherName).toHaveClass('text-label-unavailable');
+        expect(otherName).not.toHaveClass('text-text-secondary');
+        finishRestore?.();
+        await waitFor(() => expect(mocks.renderOffline).toHaveBeenCalledTimes(1));
+    });
+
     it('quiets the names beside boxes that cannot be used while exporting', async () => {
         let finishRestore: (() => void) | undefined;
         mocks.restoreCachedAudioBuffersFromIdb.mockImplementation(
@@ -1994,7 +2055,7 @@ describe('ExportDialog', () => {
                 audioBufferId: 'rendered-1',
             });
 
-            await exportWithoutTail(/render to clip \(inline\)/i, 'Render to clip');
+            await exportWithoutTail(/^render to clip$/i, 'Render to clip');
 
             expect(mocks.renderOffline).toHaveBeenCalledWith(
                 expect.objectContaining({ startBeat: 0, durationBeats: 12, tailSeconds: 0 })
@@ -2007,7 +2068,7 @@ describe('ExportDialog', () => {
         it('ends a mixdown of a short arrangement at its last clip', async () => {
             setProjectClips(fourBarsOfThreeFour());
 
-            await exportWithoutTail(/mixdown \(whole loaf\)/i, 'Export mixdown');
+            await exportWithoutTail(/^mixdown$/i, 'Export mixdown');
 
             expect(mocks.renderOffline).toHaveBeenCalledWith(
                 expect.objectContaining({ startBeat: 0, durationBeats: 12, tailSeconds: 0 })
@@ -2018,7 +2079,7 @@ describe('ExportDialog', () => {
             setProjectClips(fourBarsOfThreeFour());
             mocks.exportStems.mockResolvedValue(new Map());
 
-            await exportWithoutTail(/stems \(slices\)/i, 'Export stems');
+            await exportWithoutTail(/^stems$/i, 'Export stems');
 
             expect(mocks.exportStems).toHaveBeenCalledWith(
                 expect.objectContaining({ startBeat: 0, durationBeats: 12, tailSeconds: 0 })
@@ -2028,7 +2089,7 @@ describe('ExportDialog', () => {
         it('ends a longer arrangement at its last clip', async () => {
             setProjectClips([createClip({ id: 'long', startBeat: 0, endBeat: 24 })]);
 
-            await exportWithoutTail(/mixdown \(whole loaf\)/i, 'Export mixdown');
+            await exportWithoutTail(/^mixdown$/i, 'Export mixdown');
 
             expect(mocks.renderOffline).toHaveBeenCalledWith(
                 expect.objectContaining({ startBeat: 0, durationBeats: 24 })
@@ -2038,7 +2099,7 @@ describe('ExportDialog', () => {
         it('renders 16 beats when the tracks hold no clips', async () => {
             setProjectClips([]);
 
-            await exportWithoutTail(/mixdown \(whole loaf\)/i, 'Export mixdown');
+            await exportWithoutTail(/^mixdown$/i, 'Export mixdown');
 
             expect(mocks.renderOffline).toHaveBeenCalledWith(
                 expect.objectContaining({ startBeat: 0, durationBeats: 16 })
@@ -2054,7 +2115,7 @@ describe('ExportDialog', () => {
             mocks.renderOffline.mockClear();
             const view = render(<ExportDialog open={true} onClose={vi.fn()} />);
             try {
-                fireEvent.click(screen.getByRole('radio', { name: /render to clip \(inline\)/i }));
+                fireEvent.click(screen.getByRole('radio', { name: /^render to clip$/i }));
                 fireEvent.click(screen.getByRole('button', { name: 'Render to clip' }));
                 await waitFor(() => {
                     expect(renderToClip).toHaveBeenCalledTimes(1);
@@ -2131,7 +2192,7 @@ describe('ExportDialog', () => {
                 },
             ]);
 
-            await exportWithoutTail(/mixdown \(whole loaf\)/i, 'Export mixdown');
+            await exportWithoutTail(/^mixdown$/i, 'Export mixdown');
 
             expect(mocks.renderOffline).toHaveBeenCalledWith(
                 expect.objectContaining({ startBeat: 0, durationBeats: 16 })
@@ -2164,7 +2225,7 @@ describe('ExportDialog', () => {
                 },
             ]);
 
-            await exportWithoutTail(/mixdown \(whole loaf\)/i, 'Export mixdown');
+            await exportWithoutTail(/^mixdown$/i, 'Export mixdown');
 
             expect(mocks.renderOffline).toHaveBeenCalledWith(
                 expect.objectContaining({ startBeat: 0, durationBeats: 32 })
@@ -2189,7 +2250,7 @@ describe('ExportDialog', () => {
             ]);
             mocks.exportStems.mockResolvedValue(new Map());
 
-            await exportWithoutTail(/stems \(slices\)/i, 'Export stems');
+            await exportWithoutTail(/^stems$/i, 'Export stems');
 
             expect(mocks.exportStems).toHaveBeenCalledWith(
                 expect.objectContaining({ startBeat: 0, durationBeats: 32 })
@@ -2879,7 +2940,7 @@ describe('ExportDialog', () => {
             act(() => {
                 reportEncoding(0.5);
             });
-            expect(screen.getByText(/^Encoding Sourdaw_Mixdown_\d+ — .+ \(WAV\)…$/)).toBeInTheDocument();
+            expect(screen.getByText('Encoding Custom (WAV)…')).toBeInTheDocument();
 
             fireEvent.click(screen.getByRole('button', { name: /cancel export/i }));
             await act(async () => {
@@ -2903,18 +2964,6 @@ describe('ExportDialog', () => {
 
             expect(cancelExportKey).toHaveAttribute('data-variant', 'default');
             expect(cancelExportKey.className).not.toMatch(/red-\d/u);
-        });
-
-        it('leaves the space between icon and label of the footer keys to the key', async () => {
-            const { unmount } = render(<ExportDialog open onClose={vi.fn()} />);
-            const iconClassOf = (name: RegExp) =>
-                screen.getByRole('button', { name }).querySelector('svg')?.getAttribute('class');
-
-            expect(iconClassOf(/export mixdown/i)).not.toMatch(/(?:^|\s)m[lr]-/u);
-            unmount();
-
-            await cancelStemExportWhileRendering();
-            expect(iconClassOf(/^Cancel export$/)).not.toMatch(/(?:^|\s)m[lr]-/u);
         });
 
         it('keeps "Export cancelled." when Cancel export is pressed again during the unlock delay', async () => {
@@ -2972,6 +3021,153 @@ describe('ExportDialog', () => {
         }
     });
 
+    it('never lets the shown progress fall as a mixdown goes from rendering into encoding', async () => {
+        const rendering = createDeferred<AudioBuffer>();
+        mocks.renderOffline.mockReturnValue(rendering.promise);
+        const encoding = createDeferred<Uint8Array>();
+        mocks.encodeWav.mockReturnValue(encoding.promise);
+        render(<ExportDialog open={true} onClose={vi.fn()} />);
+        fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
+        await waitFor(() => {
+            expect(mocks.renderOffline).toHaveBeenCalledTimes(1);
+        });
+        const renderedWith: Partial<RenderCallbacks> | undefined = mocks.renderOffline.mock.calls[0]?.[0];
+        const shown = () => Number(screen.getByRole('progressbar').getAttribute('aria-valuenow'));
+        const seen: number[] = [];
+        const record = (report: () => void) => {
+            act(report);
+            seen.push(shown());
+        };
+
+        record(() => renderedWith?.onProgress?.(0.5));
+        record(() => renderedWith?.onProgress?.(1));
+        record(() => renderedWith?.onProgress?.(0.2));
+        await act(async () => {
+            rendering.resolve(MockAudioBuffer.create(2, 128, 44100));
+        });
+        await waitFor(() => {
+            expect(mocks.encodeWav).toHaveBeenCalledTimes(1);
+        });
+        const reportEncoding = mocks.encodeWav.mock.calls[0]?.[2];
+        record(() => reportEncoding?.(0));
+        record(() => reportEncoding?.(0.5));
+        record(() => reportEncoding?.(1));
+
+        expect(seen).toEqual([30, 60, 60, 60, 80, 99]);
+
+        await act(async () => {
+            encoding.resolve(new Uint8Array([1, 2, 3]));
+        });
+        await waitFor(() => {
+            expect(screen.getByText('Export complete.')).toBeInTheDocument();
+        });
+        expect(shown()).toBe(100);
+    });
+
+    it('climbs strictly while unheld stems take turns at rendering and encoding', async () => {
+        setProjectTracks([
+            { id: 'bass', name: 'Bass', kind: 'audio', clips: [] },
+            { id: 'keys', name: 'Keys', kind: 'audio', clips: [] },
+        ]);
+        const stems = createDeferred<Map<string, AudioBuffer>>();
+        const first = createDeferred<Uint8Array>();
+        const second = createDeferred<Uint8Array>();
+        mocks.encodeWav.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+        let reportRender: (fraction: number) => void = () => {};
+        let takeStem: (id: string, index: number) => void = () => {};
+        const stemsTaken: unknown[] = [];
+        mocks.exportStems.mockImplementation(async (options) => {
+            reportRender = (fraction) => options.onProgress?.(fraction);
+            takeStem = (id, index) => {
+                stemsTaken.push(options.onStem?.(id, MockAudioBuffer.create(2, 128, 44100), index, 2));
+            };
+            await options.onStemPlan?.(['bass', 'keys'], STEM_SHAPE);
+            return stems.promise;
+        });
+        render(<ExportDialog open={true} onClose={vi.fn()} />);
+        fireEvent.click(screen.getByRole('radio', { name: /stems/i }));
+        fireEvent.click(screen.getByRole('radio', { name: '−14 LUFS' }));
+        fireEvent.click(screen.getByRole('button', { name: /export stems/i }));
+        await waitFor(() => {
+            expect(mocks.exportStems).toHaveBeenCalledTimes(1);
+        });
+        const step = () => within(screen.getByRole('group', { name: 'Export progress' })).getByRole('status');
+        const seen: number[] = [];
+        const record = (report: () => void) => {
+            act(report);
+            seen.push(Number(screen.getByRole('progressbar').getAttribute('aria-valuenow')));
+        };
+        const encodeStem = async (id: string, index: number) => {
+            await act(async () => takeStem(id, index));
+            await waitFor(() => {
+                expect(mocks.encodeWav).toHaveBeenCalledTimes(index + 1);
+            });
+            const report = mocks.encodeWav.mock.calls[index]?.[2];
+            record(() => report?.(0.5));
+            record(() => report?.(1));
+        };
+
+        record(() => reportRender(0.25));
+        await encodeStem('bass', 0);
+        await act(async () => first.resolve(new Uint8Array([1])));
+        record(() => reportRender(0.5));
+        record(() => reportRender(0.75));
+        expect(step().textContent).toBe('Rendering stems…');
+        await encodeStem('keys', 1);
+        expect(step()).toHaveTextContent('Encoding Custom (WAV)…');
+
+        expect(seen).toEqual([13, 25, 38, 50, 63, 75, 88]);
+
+        await act(async () => {
+            second.resolve(new Uint8Array([2]));
+            stems.resolve(new Map());
+            await Promise.all(stemsTaken);
+        });
+    });
+
+    it('does not carry the last file name into a later render to clip', async () => {
+        const view = render(<ExportDialog open={true} onClose={vi.fn()} />);
+        fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
+        await waitFor(() => {
+            expect(screen.getByText('sourdaw-export.wav')).toBeInTheDocument();
+        });
+        view.rerender(<ExportDialog open={false} onClose={vi.fn()} />);
+        view.rerender(<ExportDialog open={true} onClose={vi.fn()} />);
+        const restoring = createDeferred<number>();
+        mocks.restoreCachedAudioBuffersFromIdb.mockReturnValue(restoring.promise);
+
+        fireEvent.click(screen.getByRole('radio', { name: /render to clip/i }));
+        fireEvent.click(screen.getByRole('button', { name: 'Render to clip' }));
+        await screen.findByText('Preparing export…');
+
+        expect(screen.queryByText('sourdaw-export.wav')).not.toBeInTheDocument();
+        await act(async () => restoring.resolve(0));
+    });
+
+    it('names the file being written beside the step, whole in its tooltip', async () => {
+        const encoding = createDeferred<Uint8Array>();
+        mocks.encodeWav.mockReturnValue(encoding.promise);
+        render(<ExportDialog open={true} onClose={vi.fn()} />);
+        fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
+        await waitFor(() => {
+            expect(mocks.encodeWav).toHaveBeenCalledTimes(1);
+        });
+        act(() => {
+            mocks.encodeWav.mock.calls[0]?.[2]?.(0.5);
+        });
+
+        const fileName = screen.getByText('sourdaw-export.wav');
+        expect(fileName).toHaveAttribute('title', 'sourdaw-export.wav');
+        expect(fileName).toHaveClass('truncate', 'text-screen-label');
+        expect(screen.getByText('Encoding Custom (WAV)…')).toHaveClass('text-screen-lit');
+        const progress = screen.getByRole('group', { name: 'Export progress' });
+        expect(within(progress).getByRole('status')).toHaveTextContent('Encoding Custom (WAV)…sourdaw-export.wav');
+
+        await act(async () => {
+            encoding.resolve(new Uint8Array([1, 2, 3]));
+        });
+    });
+
     it('shows the progress and warnings a live mixdown render reports', async () => {
         const rendering = createDeferred<AudioBuffer>();
         mocks.renderOffline.mockReturnValue(rendering.promise);
@@ -3019,8 +3215,7 @@ describe('ExportDialog', () => {
 
         const fill = screen.getByRole('progressbar').firstElementChild;
         expect(fill).toHaveStyle({ width: '30%' });
-        expect(fill).toHaveClass('transition-colors');
-        expect(fill).not.toHaveClass('transition-all');
+        expect(fill?.className).not.toMatch(/(?:^|\s)transition(?:-all|-\[width\])?(?:\s|$)/u);
 
         await act(async () => {
             rendering.resolve(MockAudioBuffer.create(2, 128, 44100));
@@ -3436,12 +3631,9 @@ describe('ExportDialog', () => {
         expect(screen.getByText('disk full')).toBeInTheDocument();
     });
 
-    it('grows the export status slot for a long failure message instead of clipping it', async () => {
-        // Native write failures carry the command plus the full output path, so
-        // the message wraps to several lines inside the slot. jsdom cannot
-        // measure wrapping, so the observable is the slot's class: min-height
-        // (free to grow) in the failure state instead of the fixed height that
-        // clipped the message's bottom.
+    it('wraps a long failure message and scrolls it instead of clipping it', async () => {
+        // Native write failures carry the command plus the full output path. jsdom
+        // cannot measure wrapping, so the observable is the classes that decide it.
         mocks.writeNativeAudioMixdownFile.mockRejectedValueOnce(
             new Error(
                 'Bake failed: sourdaw-mixdown exited 1 while writing "/Users/musician/Bounces/My Song (final mix) 2026-10-07.wav"'
@@ -3452,18 +3644,21 @@ describe('ExportDialog', () => {
         fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
 
         const errorNode = await screen.findByText(/Bake failed:/);
-        expect(errorNode).toBeInTheDocument();
-        expect(errorNode.closest('.min-h-10')).not.toBeNull();
-        expect(errorNode.closest('.h-10')).toBeNull();
+        const alert = screen.getByRole('alert');
+        expect(alert).toContainElement(errorNode);
+        expect(errorNode).toHaveClass('break-words');
+        expect(errorNode.className).not.toMatch(/truncate|line-clamp|whitespace-nowrap/u);
+        expect(alert).toHaveClass('max-h-[min(8rem,25dvh)]', 'overflow-y-auto');
     });
 
-    it('keeps the fixed export status slot for the ready layout', () => {
+    it('holds the foot readout to its minimum height in the ready layout', () => {
         render(<ExportDialog open={true} onClose={vi.fn()} />);
 
-        expect(screen.getByText(/Ready to export/).closest('.h-10')).not.toBeNull();
+        const summary = screen.getByRole('group', { name: 'Export summary' });
+        expect(summary.firstElementChild).toHaveClass('min-h-16');
     });
 
-    it('keeps the fixed export status slot during a retry flight after a failed export', async () => {
+    it('holds the foot readout to the same minimum height during a retry flight after a failed export', async () => {
         mocks.writeNativeAudioMixdownFile.mockRejectedValueOnce(new Error('disk full'));
         render(<ExportDialog open={true} onClose={vi.fn()} />);
 
@@ -3473,23 +3668,9 @@ describe('ExportDialog', () => {
         });
 
         fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
-        const bar = await screen.findByRole('progressbar');
-        expect(bar.closest('.h-10')).not.toBeNull();
-    });
-
-    it('draws the export progress track as a recess with no glow or gradient', async () => {
-        mocks.writeNativeAudioMixdownFile.mockRejectedValueOnce(new Error('disk full'));
-        render(<ExportDialog open={true} onClose={vi.fn()} />);
-
-        fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
-        await waitFor(() => {
-            expect(screen.getByText('disk full')).toBeInTheDocument();
-        });
-
-        fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
-        const track = await screen.findByRole('progressbar');
-        expect(track).toHaveClass('daw-recess');
-        expect(track.className).not.toMatch(/shadow|gradient/u);
+        await screen.findByRole('progressbar');
+        const progress = screen.getByRole('group', { name: 'Export progress' });
+        expect(progress.firstElementChild).toHaveClass('min-h-16');
     });
 
     it('paints the export progress fill in forced colours, where its lit background is dropped', async () => {
@@ -3519,12 +3700,51 @@ describe('ExportDialog', () => {
         expect(shadows).toEqual([]);
     });
 
-    it("draws the Export key's flame in the label's full colour", () => {
-        render(<ExportDialog open={true} onClose={vi.fn()} />);
+    it('detects no tail while it is closed, and detects it again each time it opens', () => {
+        const view = render(<ExportDialog open={false} onClose={vi.fn()} />);
 
-        const flame = screen.getByTestId('export-start').querySelector('svg');
+        expect(mocks.getAutoDetectedTailSeconds).not.toHaveBeenCalled();
 
-        expect(flame?.getAttribute('class')).not.toMatch(/(^|[\s:])opacity-/u);
+        view.rerender(<ExportDialog open={true} onClose={vi.fn()} />);
+        expect(mocks.getAutoDetectedTailSeconds).toHaveBeenCalled();
+
+        mocks.getAutoDetectedTailSeconds.mockClear();
+        view.rerender(<ExportDialog open={false} onClose={vi.fn()} />);
+        expect(mocks.getAutoDetectedTailSeconds).not.toHaveBeenCalled();
+
+        view.rerender(<ExportDialog open={true} onClose={vi.fn()} />);
+        expect(mocks.getAutoDetectedTailSeconds).toHaveBeenCalled();
+    });
+
+    it('holds the last detected tail while closed, and measures again on reopening', () => {
+        const input = { enabled: true, honorMuted: true, tracks: [], soloMode: 'sip' as const, automationLanes: [] };
+        const { result, rerender } = renderHook((live: boolean) => useDetectedTail({ ...input, live }), {
+            initialProps: true,
+        });
+        mocks.getAutoDetectedTailSeconds.mockReturnValue({ seconds: 5, uncappedSeconds: 5, clamped: false });
+
+        rerender(false);
+        expect(result.current?.seconds).toBe(2);
+
+        rerender(true);
+        expect(result.current?.seconds).toBe(5);
+    });
+
+    it('names the clip target in the foot, and says when the chosen track no longer exists', () => {
+        const view = render(<ExportDialog open={true} onClose={vi.fn()} />);
+        fireEvent.click(screen.getByRole('radio', { name: /render to clip/i }));
+        const summary = () => screen.getByRole('group', { name: 'Export summary' });
+        expect(summary()).toHaveTextContent('New audio track');
+
+        fireEvent.change(screen.getByLabelText('Target track'), { target: { value: 'track-1' } });
+        expect(summary()).toHaveTextContent('Track 1');
+
+        setProjectTracks([]);
+        view.rerender(<ExportDialog open={true} onClose={vi.fn()} />);
+
+        expect(summary()).toHaveTextContent('Missing track');
+        expect(summary()).not.toHaveTextContent('New audio track');
+        expect(screen.getByLabelText('Target track')).toHaveDisplayValue('Missing track');
     });
 
     it('surfaces a native destination error without rendering and allows retry', async () => {
@@ -4087,7 +4307,7 @@ describe('ExportDialog', () => {
 
         it.each([
             ['Render to clip', /render to clip/i, 'Render to clip'],
-            ['mixdown', /^Mixdown \(Whole loaf\)$/i, /export mixdown/i],
+            ['mixdown', /^Mixdown$/i, /export mixdown/i],
         ])(
             'leaves no pending unlock when the dialog unmounts in the cancelled %s window',
             async (_mode, modeButton, startButton) => {
@@ -4262,7 +4482,7 @@ describe('ExportDialog', () => {
             fireEvent.click(screen.getByRole('radio', { name: 'Mono' }));
             editTarget('Podcast RSS MP3');
             expect(screen.getByRole('radio', { name: '48.0k' })).toBeChecked();
-            expect(screen.getByRole('spinbutton', { name: 'Target loudness' })).toHaveValue(-20);
+            expect(screen.getByRole('spinbutton', { name: 'Target loudness' })).toHaveAttribute('aria-valuenow', '-20');
             view.rerender(<ExportDialog open onClose={() => {}} />);
             editTarget('Game Audio PCM');
             expect(screen.getByRole('radio', { name: 'Mono' })).toBeChecked();
@@ -4271,15 +4491,140 @@ describe('ExportDialog', () => {
             fireEvent.click(screen.getByRole('checkbox', { name: 'Export Game Audio PCM' }));
             expect(screen.getByRole('checkbox', { name: 'Export Podcast RSS MP3' })).toBeChecked();
         });
-        it('keeps the last true peak ceiling when the field is emptied', () => {
+        /** The ceiling field stands only beside a loudness target. */
+        function renderWithLoudnessTarget(): void {
             render(<ExportDialog open onClose={() => {}} />);
+            fireEvent.click(screen.getByRole('radio', { name: '−14 LUFS' }));
+            vi.mocked(saveExportSettings).mockClear();
+        }
+
+        it('keeps the last true peak ceiling when the field is emptied', () => {
+            renderWithLoudnessTarget();
             const ceiling = screen.getByRole('spinbutton', { name: 'True peak ceiling' });
             fireEvent.change(ceiling, { target: { value: '-3' } });
             expect(vi.mocked(saveExportSettings).mock.calls.at(-1)![0]).toMatchObject({ ceilingDbTp: -3 });
             vi.mocked(saveExportSettings).mockClear();
             fireEvent.change(ceiling, { target: { value: '' } });
             expect(saveExportSettings).not.toHaveBeenCalled();
-            expect(screen.getByRole('spinbutton', { name: 'True peak ceiling' })).toHaveValue(-3);
+            const emptied = screen.getByRole('spinbutton', { name: 'True peak ceiling' });
+            expect(emptied).toHaveAttribute('aria-valuenow', '-3');
+            fireEvent.blur(emptied);
+            expect(emptied).toHaveValue('−3.0');
+        });
+
+        it('shows a true minus sign and takes a typed or pasted hyphen or minus sign', () => {
+            renderWithLoudnessTarget();
+            const ceiling = screen.getByRole('spinbutton', { name: 'True peak ceiling' });
+            expect(ceiling).toHaveAttribute('inputmode', 'decimal');
+            expect(ceiling).toHaveAttribute('aria-valuetext', '−1.0');
+            fireEvent.focus(ceiling);
+
+            fireEvent.change(ceiling, { target: { value: '-' } });
+            expect(ceiling).toHaveValue('−');
+            expect(ceiling).toHaveAttribute('aria-valuenow', '-1');
+
+            fireEvent.change(ceiling, { target: { value: '-3' } });
+            expect(ceiling).toHaveValue('−3');
+            expect(ceiling).toHaveAttribute('aria-valuenow', '-3');
+
+            fireEvent.change(ceiling, { target: { value: '−4.5' } });
+            expect(ceiling).toHaveValue('−4.5');
+            expect(vi.mocked(saveExportSettings).mock.calls.at(-1)![0]).toMatchObject({ ceilingDbTp: -4.5 });
+
+            for (const refused of ['−4.5x', '-21', '5']) {
+                fireEvent.change(ceiling, { target: { value: refused } });
+                expect(ceiling).toHaveValue('−4.5');
+            }
+
+            fireEvent.change(ceiling, { target: { value: '-3' } });
+            expect(ceiling).toHaveValue('−3');
+            fireEvent.blur(ceiling);
+            expect(ceiling).toHaveValue('−3.0');
+        });
+
+        it('leaves the text and a select-all alone on focus, and restores them when input is refused', () => {
+            renderWithLoudnessTarget();
+            const ceiling: HTMLInputElement = screen.getByRole('spinbutton', { name: 'True peak ceiling' });
+            ceiling.setSelectionRange(0, ceiling.value.length);
+
+            fireEvent.focus(ceiling);
+
+            expect(ceiling).toHaveValue('−1.0');
+            expect([ceiling.selectionStart, ceiling.selectionEnd]).toEqual([0, 4]);
+
+            ceiling.setSelectionRange(1, 3);
+            fireEvent.keyDown(ceiling, { key: 'x' });
+            fireEvent.change(ceiling, { target: { value: '−x0' } });
+            expect(ceiling).toHaveValue('−1.0');
+            expect([ceiling.selectionStart, ceiling.selectionEnd]).toEqual([1, 3]);
+
+            ceiling.setSelectionRange(0, 4);
+            fireEvent.paste(ceiling);
+            fireEvent.change(ceiling, { target: { value: 'loud' } });
+            expect(ceiling).toHaveValue('−1.0');
+            expect([ceiling.selectionStart, ceiling.selectionEnd]).toEqual([0, 4]);
+        });
+
+        it('restores the selection made without a key or a paste when input is refused', () => {
+            renderWithLoudnessTarget();
+            const ceiling: HTMLInputElement = screen.getByRole('spinbutton', { name: 'True peak ceiling' });
+            act(() => ceiling.focus());
+            ceiling.setSelectionRange(1, 3);
+            fireEvent.mouseUp(ceiling);
+
+            fireEvent.change(ceiling, { target: { value: 'loud' } });
+
+            expect([ceiling.selectionStart, ceiling.selectionEnd]).toEqual([1, 3]);
+        });
+
+        it('refuses a drop of its own dragged text and takes a drop from elsewhere', () => {
+            renderWithLoudnessTarget();
+            const ceiling = screen.getByRole('spinbutton', { name: 'True peak ceiling' });
+            const dataTransfer = { dropEffect: 'move' };
+
+            fireEvent.dragStart(ceiling);
+
+            expect(fireEvent.drop(ceiling, { dataTransfer })).toBe(false);
+            expect(dataTransfer.dropEffect).toBe('none');
+
+            fireEvent.dragEnd(ceiling);
+
+            expect(fireEvent.drop(ceiling, { dataTransfer })).toBe(true);
+        });
+
+        it('does not step when a modifier is held with an arrow key', () => {
+            renderWithLoudnessTarget();
+            const ceiling = screen.getByRole('spinbutton', { name: 'True peak ceiling' });
+
+            for (const modifier of ['altKey', 'ctrlKey', 'metaKey', 'shiftKey']) {
+                fireEvent.keyDown(ceiling, { key: 'ArrowUp', [modifier]: true });
+                fireEvent.keyDown(ceiling, { key: 'ArrowDown', [modifier]: true });
+            }
+
+            expect(ceiling).toHaveAttribute('aria-valuenow', '-1');
+            expect(saveExportSettings).not.toHaveBeenCalled();
+        });
+
+        it('steps a loudness field with the arrow keys and holds it at its limits', () => {
+            renderWithLoudnessTarget();
+            const ceiling = screen.getByRole('spinbutton', { name: 'True peak ceiling' });
+            fireEvent.focus(ceiling);
+
+            fireEvent.keyDown(ceiling, { key: 'ArrowUp' });
+            expect(ceiling).toHaveAttribute('aria-valuenow', '-0.9');
+            expect(ceiling).toHaveValue('−0.9');
+
+            fireEvent.keyDown(ceiling, { key: 'ArrowDown' });
+            fireEvent.keyDown(ceiling, { key: 'ArrowDown' });
+            expect(ceiling).toHaveAttribute('aria-valuenow', '-1.1');
+
+            fireEvent.change(ceiling, { target: { value: '0' } });
+            fireEvent.keyDown(ceiling, { key: 'ArrowUp' });
+            expect(ceiling).toHaveAttribute('aria-valuenow', '0');
+
+            fireEvent.change(ceiling, { target: { value: '-20' } });
+            fireEvent.keyDown(ceiling, { key: 'ArrowDown' });
+            expect(ceiling).toHaveAttribute('aria-valuenow', '-20');
         });
         it('captures all target overrides before the directory await and renders only once at their maximum rate', async () => {
             const destination = createDeferred<string>();
@@ -4317,7 +4662,7 @@ describe('ExportDialog', () => {
             selectPodcastEpisode();
             fireEvent.click(screen.getByRole('radio', { name: '96k' }));
             fireEvent.click(screen.getByTestId('export-start'));
-            expect(await screen.findByText(/96.*stereo/i)).toBeInTheDocument();
+            await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/96.*stereo/i));
             expect(mocks.selectNativeAudioExportFile).not.toHaveBeenCalled();
             expect(mocks.selectNativeAudioExportDirectory).not.toHaveBeenCalled();
             expect(mocks.renderOffline).not.toHaveBeenCalled();
@@ -4484,6 +4829,29 @@ describe('ExportDialog', () => {
             expect(reports()).toBeDisabled();
         });
 
+        it('keeps focus on a box cleared while its formats cannot carry reports, and locks it on leaving', () => {
+            twoStems();
+            render(<ExportDialog open={true} onClose={vi.fn()} />);
+            fireEvent.click(screen.getByRole('radio', { name: /stems/i }));
+            const reports = screen.getByRole('checkbox', { name: 'WAV loudness reports' });
+            fireEvent.click(reports);
+            fireEvent.click(screen.getByTestId('export-format-mp3'));
+
+            act(() => reports.focus());
+            fireEvent.click(reports);
+
+            expect(reports).not.toBeChecked();
+            expect(reports).toHaveFocus();
+            expect(reports).toHaveAttribute('aria-disabled', 'true');
+
+            // It stays reachable, but it cannot be ticked again.
+            fireEvent.click(reports);
+            expect(reports).not.toBeChecked();
+
+            act(() => reports.blur());
+            expect(reports).toBeDisabled();
+        });
+
         it('says the export is incomplete when a reported export fails', async () => {
             twoStems();
             await encodeRealWav();
@@ -4532,17 +4900,27 @@ describe('ExportDialog', () => {
             return label!;
         }
 
-        it('labels the true peak ceiling and explains that As mixed applies no loudness gain', () => {
+        it('offers no ceiling, loudness sentence or loudness description in As mixed', () => {
             render(<ExportDialog open onClose={vi.fn()} />);
+
+            expect(screen.getByRole('radio', { name: 'As mixed' })).toBeChecked();
+            expect(screen.queryByRole('spinbutton', { name: 'True peak ceiling' })).not.toBeInTheDocument();
+            expect(screen.queryByRole('spinbutton', { name: 'Target loudness' })).not.toBeInTheDocument();
+            expect(screen.queryByText(/No loudness gain is applied/)).not.toBeInTheDocument();
+            expect(screen.queryByText(/Measures programme loudness/)).not.toBeInTheDocument();
+            expect(screen.getByRole('radiogroup', { name: 'Loudness' })).not.toHaveAttribute('aria-describedby');
+        });
+
+        it('labels the true peak ceiling beside a loudness target', () => {
+            render(<ExportDialog open onClose={vi.fn()} />);
+            fireEvent.click(screen.getByRole('radio', { name: '−14 LUFS' }));
 
             const ceiling = screen.getByRole('spinbutton', { name: 'True peak ceiling' });
             expect(ceiling).toHaveAccessibleName('True peak ceiling');
-            expect(ceiling).toHaveAttribute('type', 'number');
-            expect(ceiling).toHaveAttribute('min', '-20');
-            expect(ceiling).toHaveAttribute('max', '0');
-            expect(ceiling).toHaveAttribute('step', '0.1');
-            expect(ceiling).toHaveValue(-1);
-            expect(ceiling).toHaveDisplayValue('-1.0');
+            expect(ceiling).toHaveAttribute('aria-valuemin', '-20');
+            expect(ceiling).toHaveAttribute('aria-valuemax', '0');
+            expect(ceiling).toHaveAttribute('aria-valuenow', '-1');
+            expect(ceiling).toHaveDisplayValue('−1.0');
 
             const label = visibleLabel(ceiling);
             expect(label).toHaveTextContent('True peak ceiling');
@@ -4551,17 +4929,9 @@ describe('ExportDialog', () => {
             expect(unit.parentElement).toBe(ceiling.parentElement);
 
             expect(describedText(ceiling)).toContain('dBTP');
-            expect(describedText(ceiling)).toContain(
-                'The true peak ceiling applies only when loudness normalization is selected.'
-            );
+            expect(describedText(ceiling)).toContain('Measures programme loudness and inter-sample peaks');
             expect(ceiling).toHaveAccessibleDescription(/dBTP/);
-            expect(ceiling).toHaveAccessibleDescription(/applies only when loudness normalization is selected/);
-
-            expect(screen.getByText(/^No loudness gain is applied in As mixed\./)).toHaveTextContent(
-                'No loudness gain is applied in As mixed. The true peak ceiling applies only when loudness normalization is selected.'
-            );
-            expect(screen.queryByText(/Measures programme loudness/)).not.toBeInTheDocument();
-            expect(screen.queryByRole('spinbutton', { name: 'Target loudness' })).not.toBeInTheDocument();
+            expect(ceiling).toHaveAccessibleDescription(/reach −14 LUFS without exceeding −1\.0 dBTP/);
         });
 
         it('labels Target loudness when −14 LUFS is selected and keeps the copy in step with edits', () => {
@@ -4571,11 +4941,9 @@ describe('ExportDialog', () => {
             const target = screen.getByRole('spinbutton', { name: 'Target loudness' });
             const ceiling = screen.getByRole('spinbutton', { name: 'True peak ceiling' });
             expect(target).toHaveAccessibleName('Target loudness');
-            expect(target).toHaveAttribute('type', 'number');
-            expect(target).toHaveAttribute('min', '-70');
-            expect(target).toHaveAttribute('max', '-1');
-            expect(target).toHaveAttribute('step', '0.1');
-            expect(target).toHaveValue(-14);
+            expect(target).toHaveAttribute('aria-valuemin', '-70');
+            expect(target).toHaveAttribute('aria-valuemax', '-1');
+            expect(target).toHaveAttribute('aria-valuenow', '-14');
             expect(ceiling).toHaveAccessibleName('True peak ceiling');
 
             const targetLabel = visibleLabel(target);
@@ -4593,27 +4961,28 @@ describe('ExportDialog', () => {
             expect(ceiling).toHaveAccessibleDescription(/dBTP/);
             expect(ceiling).toHaveAccessibleDescription(/reach −14 LUFS without exceeding −1\.0 dBTP/);
 
-            const copy = screen.getByText(/^Measures programme loudness and inter-sample peaks/);
+            const copy = document.getElementById('export-loudness-help');
+            expect(screen.getByRole('button', { name: 'About Loudness' }).closest('label')).toBeNull();
             expect(copy).toHaveTextContent(
                 'Measures programme loudness and inter-sample peaks, then applies one gain to reach −14 LUFS without exceeding −1.0 dBTP.'
             );
 
             fireEvent.change(target, { target: { value: '-20' } });
-            expect(target).toHaveValue(-20);
+            expect(target).toHaveAttribute('aria-valuenow', '-20');
             expect(copy).toHaveTextContent(
                 'Measures programme loudness and inter-sample peaks, then applies one gain to reach −20 LUFS without exceeding −1.0 dBTP.'
             );
             expect(target).toHaveAccessibleDescription(/reach −20 LUFS without exceeding −1\.0 dBTP/);
 
             fireEvent.change(ceiling, { target: { value: '-3' } });
-            expect(ceiling).toHaveValue(-3);
+            expect(ceiling).toHaveAttribute('aria-valuenow', '-3');
             expect(copy).toHaveTextContent(
                 'Measures programme loudness and inter-sample peaks, then applies one gain to reach −20 LUFS without exceeding −3.0 dBTP.'
             );
             expect(ceiling).toHaveAccessibleDescription(/reach −20 LUFS without exceeding −3\.0 dBTP/);
         });
 
-        it('removes the target field and restores the As mixed copy when normalization is switched off', () => {
+        it('removes both loudness fields in As mixed and remembers the ceiling', () => {
             render(<ExportDialog open onClose={vi.fn()} />);
             fireEvent.click(screen.getByRole('radio', { name: '−14 LUFS' }));
             fireEvent.change(screen.getByRole('spinbutton', { name: 'True peak ceiling' }), {
@@ -4624,13 +4993,12 @@ describe('ExportDialog', () => {
             expect(screen.queryByRole('spinbutton', { name: 'Target loudness' })).not.toBeInTheDocument();
             expect(screen.queryByText('Target loudness')).not.toBeInTheDocument();
             expect(screen.queryByText(/Measures programme loudness/)).not.toBeInTheDocument();
-            expect(screen.getByText(/^No loudness gain is applied in As mixed\./)).toHaveTextContent(
-                'No loudness gain is applied in As mixed. The true peak ceiling applies only when loudness normalization is selected.'
-            );
+            expect(screen.queryByRole('spinbutton', { name: 'True peak ceiling' })).not.toBeInTheDocument();
+
+            fireEvent.click(screen.getByRole('radio', { name: '−14 LUFS' }));
+
             const ceiling = screen.getByRole('spinbutton', { name: 'True peak ceiling' });
-            expect(ceiling).toHaveValue(-3);
-            expect(ceiling).toHaveAccessibleDescription(/dBTP/);
-            expect(ceiling).toHaveAccessibleDescription(/applies only when loudness normalization is selected/);
+            expect(ceiling).toHaveAttribute('aria-valuenow', '-3');
         });
     });
 

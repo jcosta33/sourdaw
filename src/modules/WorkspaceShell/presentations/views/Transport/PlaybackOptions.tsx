@@ -12,6 +12,8 @@ import { MENU_PANEL_CLASS_NAME } from '#/utils/Styles/menuShape';
 
 import { PlaybackOptionRows, type PlaybackOptionRowsProps } from './PlaybackOptionRows';
 
+const OPTIONS_CLEARS_TRANSPORT_BAR_OFFSET = 15;
+
 /**
  * `returned` is the options again after the clip browser, so its row takes the focus back.
  * `withdrawn` is the options after the Timeline left from under the browser, so they take it.
@@ -93,8 +95,7 @@ export const PlaybackOptions = ({ hasTimelineSurface, ...rows }: PlaybackOptions
 
     // Radix hears Escape first, so what is open inside claims it here.
     const claimEscape = (event: globalThis.KeyboardEvent): void => {
-        const editing = event.target instanceof HTMLElement && event.target.dataset.pendingEdit !== undefined;
-        if (event.isComposing || editing) {
+        if (event.isComposing) {
             event.preventDefault();
             return;
         }
@@ -111,6 +112,7 @@ export const PlaybackOptions = ({ hasTimelineSurface, ...rows }: PlaybackOptions
             <PopoverContent
                 ref={surfaceRef}
                 align="end"
+                sideOffset={OPTIONS_CLEARS_TRANSPORT_BAR_OFFSET}
                 aria-label="Playback options"
                 className={cn(MENU_PANEL_CLASS_NAME, 'daw-sheet-focus w-[280px]')}
                 // A first control's tooltip would open with focus and take the first Escape.

@@ -108,9 +108,11 @@ describe('LegatoTuning — knob onChange wiring', () => {
     });
 });
 
-describe('LegatoTuning — section header', () => {
-    it('renders the Legato section title', () => {
+describe('LegatoTuning — switches', () => {
+    it('leaves the section title to its host and shows both switches', () => {
         renderTuning(makeConfig());
-        expect(screen.getByText('Legato')).toBeInTheDocument();
+        expect(screen.queryByText('Legato')).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /^Legato (On|Off)$/ })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /^Adaptive (On|Off)$/ })).toBeInTheDocument();
     });
 });

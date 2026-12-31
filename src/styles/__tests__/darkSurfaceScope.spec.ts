@@ -45,6 +45,7 @@ const REQUIRED_TOKENS = [
     '--color-muted-foreground',
     '--color-text-primary',
     '--color-text-secondary',
+    '--color-text-name',
     '--color-choice',
     '--color-choice-idle',
     '--color-choice-fill',
@@ -58,6 +59,13 @@ const REQUIRED_TOKENS = [
     '--color-border-focus',
     '--color-ring',
     '--color-border',
+    '--color-recess-floor',
+    '--shadow-recess',
+    '--color-picture-ground',
+    '--color-picture-mix',
+    '--color-picture-beat',
+    '--picture-tint',
+    '--shadow-picture',
 ] as const;
 
 const TEXT_CONTRAST_TOKENS = [
@@ -87,6 +95,15 @@ describe('dark surface scope', () => {
         }
     });
 
+    it('draws names in the secondary tone in Dark and in a dark scope, and in the primary tone in Light', () => {
+        const darkSecondary = readThemeToken('dark', '--color-text-secondary');
+
+        expect(readThemeToken('dark', '--color-text-name')).toBe(darkSecondary);
+        expect(resolveScopedToken('--color-text-name')).toBe(darkSecondary);
+        expect(darkSecondary).not.toBe(readThemeToken('dark', '--color-text-primary'));
+        expect(readThemeToken('light', '--color-text-name')).toBe(readThemeToken('light', '--color-text-primary'));
+    });
+
     it('keeps text, choice, and accent tokens at 4.5:1 or higher on the launch canvas', () => {
         for (const token of TEXT_CONTRAST_TOKENS) {
             const color = resolveScopedToken(token);
@@ -103,7 +120,7 @@ describe('dark surface scope', () => {
         }
     });
 
-    it('is applied to LaunchScreen root dialog', () => {
+    it('is applied to the LaunchScreen canvas', () => {
         expect(launchScreenSource).toContain('data-surface-theme="dark"');
     });
 });

@@ -12,6 +12,7 @@ import { type selectRetainedSectionRenderManualReviews } from '../../../useCases
 import { RetainedSectionRenderManualReview } from '../RetainedSectionRenderManualReview';
 
 import { ChatMessageItem } from './ChatMessageItem';
+import { useChatChangeLines } from './useChatChangeLines';
 import { type ChatPanelController } from './useChatPanelController';
 
 type RetainedReview = ReturnType<typeof selectRetainedSectionRenderManualReviews>[number];
@@ -216,6 +217,7 @@ export function ChatThread({
     retainedPreviewCoordinator,
     messagesEndRef,
 }: ChatThreadProps): ReactElement {
+    const changeLines = useChatChangeLines(chatState.messages);
     if (
         chatState.messages.length === 0 &&
         pendingEffectContinuations.length === 0 &&
@@ -231,6 +233,7 @@ export function ChatThread({
                     {msg.role === 'user' && index > 0 ? <TurnDivider /> : null}
                     <ChatMessageItem
                         msg={msg}
+                        change={changeLines.get(msg.id)}
                         followsAnswer={msg.role === 'assistant' && chatState.messages[index - 1]?.role === 'assistant'}
                         isGenerating={chatState.isGenerating}
                         onConfirmPendingActions={handleConfirmPendingActions}

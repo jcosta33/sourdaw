@@ -49,6 +49,7 @@ import {
 } from '../../../stores/crustStore';
 import { paramBatcher } from '../../../useCases/crustParamBridge/helpers';
 import { crustParameterPersistencePort } from '../../../useCases/crustParameterPersistencePort';
+import { getCrustHandlers } from '../../../useCases/getCrustHandlers';
 import { CrustPanel } from '../CrustPanel';
 
 beforeEach(() => {
@@ -145,6 +146,7 @@ describe('Crust rendered project controls', () => {
         registerCrdtStorageRuntime();
         clearHandlerRegistry();
         registerHandlerMap(getArrangementHandlers());
+        registerHandlerMap(getCrustHandlers());
         clearUndoHistory();
         resetActionReplayAuthority();
         setActionHistoryMetadataPort({

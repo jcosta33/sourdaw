@@ -2432,6 +2432,34 @@ describe('lane-removal fetch race', () => {
 });
 
 describe('lane-removal shell boundary', () => {
+    it.each(['ps', 'lsof'])('identifies successful %s diagnostics without relaying stderr', (command) => {
+        const program = `
+            import cp from 'node:child_process';
+            import {syncBuiltinESMExports} from 'node:module';
+            let diagnostic = true;
+            cp.spawnSync = () => {
+                let stderr = '';
+                if (diagnostic) stderr = 'private-path pid-data';
+                return {pid:process.pid,stdout:'catalog',stderr,status:0,signal:null};
+            };
+            syncBuiltinESMExports();
+            const {capture} = await import(${JSON.stringify(resolve('scripts/removeLane.ts'))});
+            let message;
+            try { capture(${JSON.stringify(command)}, []); } catch (error) { message = error.message; }
+            diagnostic = false;
+            console.log(JSON.stringify({message,control:capture(${JSON.stringify(command)}, [])}));
+        `;
+        const observed = JSON.parse(
+            execFileSync(process.execPath, ['--input-type=module', '-e', program], { encoding: 'utf8' })
+        );
+        expect(observed.message).toBe(
+            `open-file inspection was incomplete: ${command} emitted diagnostics; preserve the lane until inspection completes without diagnostics`
+        );
+        expect(observed.message).not.toContain('private-path');
+        expect(observed.message).not.toContain('pid-data');
+        expect(observed.control).toBe('catalog');
+    });
+
     it.skipIf(process.platform !== 'darwin')(
         'admits an unmatched lsof process selection only when the caller allows it',
         () => {

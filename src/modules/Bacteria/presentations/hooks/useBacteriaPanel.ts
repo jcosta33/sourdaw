@@ -19,6 +19,12 @@ import {
 import { applyBacteriaMorphWithAudio } from '../../useCases/bacteriaParamBridge/applyBacteriaMorph';
 import { captureBacteriaSnapshot } from '../../useCases/bacteriaParamBridge/captureBacteriaSnapshot';
 import { chooseBacteriaBodyWithAudio } from '../../useCases/bacteriaParamBridge/chooseBacteriaBodyWithAudio';
+import {
+    type BacteriaChoice,
+    chooseBacteriaValueWithAudio,
+} from '../../useCases/bacteriaParamBridge/chooseBacteriaValueWithAudio';
+import { drawBacteriaDriveCurveWithAudio } from '../../useCases/bacteriaParamBridge/drawBacteriaDriveCurveWithAudio';
+import { resetBacteriaDriveCurveWithAudio } from '../../useCases/bacteriaParamBridge/resetBacteriaDriveCurveWithAudio';
 import { setBacteriaBandParamWithAudio } from '../../useCases/bacteriaParamBridge/setBacteriaBandParamWithAudio';
 import { setBacteriaModAssignmentsWithAudio } from '../../useCases/bacteriaParamBridge/setBacteriaModAssignmentsWithAudio';
 import { setBacteriaParamWithAudio } from '../../useCases/bacteriaParamBridge/setBacteriaParamWithAudio';
@@ -76,8 +82,8 @@ function createBacteriaPanelParamActions(deviceId: string, state: BacteriaState)
         setGlobalParam(key, frequency);
     };
 
-    const setBandParam = <TKey extends keyof BacteriaBand>(key: TKey, value: BacteriaBand[TKey]): void => {
-        setBacteriaBandParamWithAudio(deviceId, state.activeBand, key, value);
+    const choose = (choice: BacteriaChoice): void => {
+        void chooseBacteriaValueWithAudio(deviceId, choice);
     };
 
     /**
@@ -104,11 +110,21 @@ function createBacteriaPanelParamActions(deviceId: string, state: BacteriaState)
         setBacteriaBandParamWithAudio(deviceId, bandIndex, 'routingMode', mode);
     };
 
+    const drawDriveCurve = (curve: { x1: number; y1: number; x2: number; y2: number }): void => {
+        drawBacteriaDriveCurveWithAudio(deviceId, state.activeBand, curve);
+    };
+
+    const resetDriveCurve = (): void => {
+        resetBacteriaDriveCurveWithAudio(deviceId, state.activeBand);
+    };
+
     return {
+        drawDriveCurve,
+        resetDriveCurve,
         setGlobalParam,
         setParam,
         setCrossoverFreq,
-        setBandParam,
+        choose,
         setBandParamFromStrip,
         chooseBody,
         setBandRoutingMode,
