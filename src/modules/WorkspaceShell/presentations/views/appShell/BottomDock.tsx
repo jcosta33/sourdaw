@@ -11,7 +11,8 @@ import {
 
 import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
 import { DawPanelSurface } from '#/components/daw/DawPanelSurface';
-import { DawTabStrip, getDawTabId, type DawTabStripItem } from '#/components/daw/DawTabStrip';
+import { DawMoreTabStrip } from '#/components/daw/DawMoreTabStrip';
+import { getDawTabId, type DawTabStripItem } from '#/components/daw/DawTabStrip';
 import { DragResizeHandle } from '#/components/ui/DragResizeHandle';
 import { TakeLanesView } from '#/modules/Arrangement/presentations/views';
 import { trackStore } from '#/modules/Arrangement/stores';
@@ -310,7 +311,7 @@ export const BottomDock = ({
                     className="flex h-(--spacing-dock-tab-row) items-center gap-2 px-1.5 py-0"
                     data-onboarding="dock-tabs"
                 >
-                    <DawTabStrip
+                    <DawMoreTabStrip
                         label="Bottom dock"
                         idPrefix={BOTTOM_TAB_ID_PREFIX}
                         items={visibleBottomTabs}
@@ -318,7 +319,6 @@ export const BottomDock = ({
                         panelId={BOTTOM_TABPANEL_ID}
                         onChange={setBottomTab}
                         className="flex-1"
-                        scrollerClassName="gap-0"
                     />
 
                     {activeBottomTab === 'mixer' ? <MixerDockActions /> : null}

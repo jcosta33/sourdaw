@@ -368,7 +368,7 @@ describe('OnboardingTour', () => {
                 step: 4,
                 lit: 'dock-tabs',
                 beside: ['mixer-button'],
-                words: 'Scroll these dock tabs with their arrows to reach Mixer, then press it. It shows every track strip with faders and meters.',
+                words: 'Open the "more" list beside the dock tabs and choose Mixer. It shows every track strip with faders and meters.',
             },
             {
                 step: 4,
@@ -411,7 +411,7 @@ describe('OnboardingTour', () => {
                 step: 6,
                 lit: 'dock-tabs',
                 beside: ['mixer-button'],
-                words: 'Scroll these dock tabs with their arrows to reach Loop Station, then press it. Record loops into clip slots and fire them live with the QWERTY grid.',
+                words: 'Open the "more" list beside the dock tabs and choose Loop Station. Record loops into clip slots and fire them live with the QWERTY grid.',
             },
             {
                 step: 6,
@@ -430,7 +430,7 @@ describe('OnboardingTour', () => {
                 step: 7,
                 lit: 'dock-tabs',
                 beside: ['mixer-button'],
-                words: 'Scroll these dock tabs with their arrows to reach Setlist, then press it. A cue list of sections and songs to reorder and trigger on stage.',
+                words: 'Open the "more" list beside the dock tabs and choose Setlist. A cue list of sections and songs to reorder and trigger on stage.',
             },
             {
                 step: 7,
@@ -449,7 +449,7 @@ describe('OnboardingTour', () => {
                 step: 8,
                 lit: 'dock-tabs',
                 beside: ['mixer-button'],
-                words: 'Scroll these dock tabs with their arrows to reach Modulation, then press it. Route LFO and Step modulators to any device parameter.',
+                words: 'Open the "more" list beside the dock tabs and choose Modulation. Route LFO and Step modulators to any device parameter.',
             },
             {
                 step: 8,
@@ -497,7 +497,7 @@ describe('OnboardingTour', () => {
             render(<OnboardingTour />);
 
             expect(getRing()).toHaveAttribute('x', '94.5');
-            expect(screen.getByText(/^Scroll these dock tabs/)).toHaveTextContent('to reach Setlist');
+            expect(screen.getByText(/^Open the "more" list beside the dock tabs/)).toHaveTextContent('choose Setlist');
             expect(screen.queryByText(/Press Mixer/)).toBeNull();
         });
 

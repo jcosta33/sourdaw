@@ -1,0 +1,182 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { DawMoreTabStrip } from '../DawMoreTabStrip';
+
+import type { DawTabStripItem } from '../DawTabStrip';
+
+const ITEMS: DawTabStripItem<string>[] = [
+    { id: 'a', label: 'Alpha' },
+    { id: 'b', label: 'Beta' },
+    { id: 'c', label: 'Gamma', attributes: { 'data-onboarding': 'gamma' } },
+    { id: 'd', label: 'Delta' },
+];
+
+// Every tab measures 100px and the "N more" key 60px; the row's width is the one the test sets.
+const TAB_WIDTH = 100;
+const KEY_WIDTH = 60;
+const layoutState = { width: 500 };
+const resizeCallbacks: (() => void)[] = [];
+
+const restorers: (() => void)[] = [];
+
+const mockLayout = () => {
+    const offsetWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth');
+    const clientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
+    Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
+        configurable: true,
+        get(this: HTMLElement) {
+            if (this.getAttribute('role') === 'tab') {
+                return TAB_WIDTH;
+            }
+            return /^\d+ more$/.test(this.textContent ?? '') ? KEY_WIDTH : 0;
+        },
+    });
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+        configurable: true,
+        get: () => layoutState.width,
+    });
+    restorers.push(() => {
+        if (offsetWidth) {
+            Object.defineProperty(HTMLElement.prototype, 'offsetWidth', offsetWidth);
+        }
+        if (clientWidth) {
+            Object.defineProperty(HTMLElement.prototype, 'clientWidth', clientWidth);
+        }
+    });
+};
+
+class TestResizeObserver {
+    constructor(callback: () => void) {
+        resizeCallbacks.push(callback);
+    }
+    observe(): void {}
+    unobserve(): void {}
+    disconnect(): void {}
+}
+
+const renderStrip = (activeId = 'a') => {
+    const onChange = vi.fn();
+    const view = render(
+        <DawMoreTabStrip
+            label="Bottom dock"
+            idPrefix="dock-tab"
+            items={ITEMS}
+            activeId={activeId}
+            onChange={onChange}
+        />
+    );
+    return {
+        onChange,
+        rerender: (nextActiveId: string) =>
+            view.rerender(
+                <DawMoreTabStrip
+                    label="Bottom dock"
+                    idPrefix="dock-tab"
+                    items={ITEMS}
+                    activeId={nextActiveId}
+                    onChange={onChange}
+                />
+            ),
+    };
+};
+
+// Hidden tabs are asked for too, because the tests check that they are hidden.
+const tab = (name: string): HTMLElement => screen.getByRole('tab', { name, hidden: true });
+const moreKey = (): HTMLElement => screen.getByRole('button', { name: /more tabs$/ });
+const openMenu = (): void => {
+    fireEvent.pointerDown(moreKey(), { pointerId: 1 });
+};
+
+// Narrows the row, then runs the resize observers the way a browser would.
+const resizeRow = (width: number): void => {
+    layoutState.width = width;
+    act(() => {
+        for (const callback of resizeCallbacks) {
+            callback();
+        }
+    });
+};
+
+beforeEach(() => {
+    layoutState.width = 500;
+    vi.stubGlobal('ResizeObserver', TestResizeObserver);
+    mockLayout();
+});
+
+afterEach(() => {
+    vi.unstubAllGlobals();
+    resizeCallbacks.length = 0;
+    for (const restore of restorers.splice(0)) {
+        restore();
+    }
+});
+
+describe('DawMoreTabStrip', () => {
+    it('shows every tab and no more key when the tabs fit', () => {
+        renderStrip();
+
+        expect(screen.getByRole('tablist', { name: 'Bottom dock' })).toBeInTheDocument();
+        expect(screen.getAllByRole('tab')).toHaveLength(4);
+        expect(screen.queryByRole('button', { name: /more tabs$/ })).toBeNull();
+    });
+
+    it('takes the tabs that do not fit out of the row and counts them on the more key', () => {
+        layoutState.width = 260;
+        renderStrip();
+
+        expect(tab('Alpha')).not.toHaveAttribute('hidden');
+        expect(tab('Beta')).not.toHaveAttribute('hidden');
+        expect(tab('Gamma')).toHaveAttribute('hidden');
+        expect(tab('Delta')).toHaveAttribute('hidden');
+        expect(moreKey()).toHaveAttribute('aria-haspopup', 'menu');
+        expect(moreKey()).toHaveTextContent('2 more');
+    });
+
+    it('lists the hidden tabs in their normal order and chooses one', () => {
+        layoutState.width = 260;
+        const { onChange, rerender } = renderStrip();
+
+        openMenu();
+        const names = screen.getAllByRole('menuitem').map((item) => item.textContent);
+        expect(names).toEqual(['Gamma', 'Delta']);
+
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Delta' }));
+        expect(onChange).toHaveBeenCalledWith('d');
+
+        rerender('d');
+        expect(tab('Delta')).toHaveAttribute('aria-selected', 'true');
+        expect(tab('Delta')).not.toHaveAttribute('hidden');
+        expect(tab('Delta')).toHaveFocus();
+    });
+
+    it('moves focus with the arrows across the shown tabs only', () => {
+        layoutState.width = 260;
+        renderStrip();
+
+        act(() => tab('Alpha').focus());
+        fireEvent.keyDown(tab('Alpha'), { key: 'ArrowRight' });
+        expect(tab('Beta')).toHaveFocus();
+
+        fireEvent.keyDown(tab('Beta'), { key: 'ArrowRight' });
+        expect(tab('Alpha')).toHaveFocus();
+    });
+
+    it('moves focus to the selected tab when a resize hides the focused tab', () => {
+        renderStrip();
+        act(() => tab('Gamma').focus());
+
+        resizeRow(260);
+
+        expect(tab('Gamma')).toHaveAttribute('hidden');
+        expect(tab('Alpha')).toHaveFocus();
+    });
+
+    it('keeps the selected tab shown even when it would otherwise be hidden', () => {
+        layoutState.width = 260;
+        renderStrip('d');
+
+        expect(tab('Delta')).not.toHaveAttribute('hidden');
+        expect(tab('Gamma')).toHaveAttribute('hidden');
+    });
+});
