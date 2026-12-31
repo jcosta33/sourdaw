@@ -150,7 +150,7 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     { name: '--color-automation-point-chosen', darkValue: '#ffeed6', lightValue: '#1d1208' },
     { name: '--color-automation-label', darkValue: '#1a1817', lightValue: '#dfdbd6' },
     { name: '--color-automation-label-edge', darkValue: '#000000', lightValue: 'rgba(58, 46, 34, 0.34)' },
-    { name: '--color-automation-value', darkValue: '#c4bfb9', lightValue: '#423b36' },
+    { name: '--color-automation-value', darkValue: '#c4bfb9', lightValue: '#3d3631' },
     { name: '--automation-fill-alpha', darkValue: '0.15', lightValue: '0.2' },
     { name: '--automation-line-min-lightness', darkValue: '0.53', lightValue: '0.32' },
     { name: '--automation-line-max-lightness', darkValue: '1', lightValue: '0.46' },

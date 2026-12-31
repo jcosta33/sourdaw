@@ -147,7 +147,7 @@ describe('AutomationLaneRow lifted label', () => {
         expect(liftedLabel(container).style.top).toBe('91px');
     });
 
-    it('reads the tension of the ring being dragged on a jump', () => {
+    it('reads the tension of the ring being pressed on a jump', () => {
         const container = renderLane(jumpPoints());
 
         fireEvent.mouseDown(hitTarget(container, '[data-tension-handle]', 1), { button: 0, clientX: 80, clientY: 50 });

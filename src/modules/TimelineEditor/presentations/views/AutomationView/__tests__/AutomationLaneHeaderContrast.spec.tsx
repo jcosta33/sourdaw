@@ -6,31 +6,42 @@ import { contrastRatio, mix, readThemeToken, THEMES } from '#/styles/testing/the
 
 import { AutomationLaneHeader } from '../AutomationLaneHeader';
 
-/** Each heading text with its ink, and the wash its badge lays over the lane. */
+/**
+ * Each heading text with its ink and the opaque ground of its badge: the base surface, under a wash of
+ * `washShare` of `washToken` where the badge has a tone.
+ */
 const HEADING_TEXTS = [
+    {
+        text: 'Volume',
+        ink: 'text-muted-foreground',
+        inkToken: '--color-muted-foreground',
+        ground: 'bg-surface-base',
+        washToken: '--color-surface-base',
+        washShare: 0,
+    },
     {
         text: '75%',
         ink: 'text-muted-foreground',
         inkToken: '--color-muted-foreground',
-        wash: 'bg-surface-base/80',
+        ground: 'bg-surface-base',
         washToken: '--color-surface-base',
-        washAlpha: 0.8,
+        washShare: 0,
     },
     {
         text: 'DRAW',
         ink: 'text-[var(--color-accent-peach)]',
         inkToken: '--color-accent-peach',
-        wash: 'bg-[var(--color-accent-peach)]/12',
+        ground: 'bg-[color-mix(in_srgb,var(--color-accent-peach)_12%,var(--color-surface-base))]',
         washToken: '--color-accent-peach',
-        washAlpha: 0.12,
+        washShare: 0.12,
     },
     {
         text: 'Y:20–80%',
         ink: 'text-[var(--color-accent-cyan)]',
         inkToken: '--color-accent-cyan',
-        wash: 'bg-[var(--color-accent-cyan)]/12',
+        ground: 'bg-[color-mix(in_srgb,var(--color-accent-cyan)_12%,var(--color-surface-base))]',
         washToken: '--color-accent-cyan',
-        washAlpha: 0.12,
+        washShare: 0.12,
     },
 ];
 
@@ -52,10 +63,10 @@ describe.each(THEMES)('%s automation lane heading', (theme) => {
         const colouring = Array.from(badge.classList).filter((name) => /^(?:text-(?!caption)|opacity-)/u.test(name));
 
         expect(colouring).toEqual([heading.ink]);
-        expect(backgroundPaint(badge)).toEqual([heading.wash]);
+        expect(backgroundPaint(badge)).toEqual([heading.ground]);
 
-        const lane = readThemeToken(theme, '--color-automation-lane');
-        const ground = mix(readThemeToken(theme, heading.washToken), lane, heading.washAlpha);
+        const base = readThemeToken(theme, '--color-surface-base');
+        const ground = mix(readThemeToken(theme, heading.washToken), base, heading.washShare);
         expect(contrastRatio(readThemeToken(theme, heading.inkToken), ground)).toBeGreaterThanOrEqual(4.5);
     });
 });

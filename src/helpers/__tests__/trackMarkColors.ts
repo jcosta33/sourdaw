@@ -4,7 +4,8 @@
  */
 
 import { readStylesheet } from '#/styles/testing/readStylesheet';
-import { readThemeToken, type Theme } from '#/styles/testing/themeTokens';
+import { mix, readThemeToken, type Theme } from '#/styles/testing/themeTokens';
+import { TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
 import { clampRgba, mixOklab, parseCssColor, rgbaToOklab, type Rgba, scaleLightness } from '#/utils/UI/signalInk';
 
 const TRACK_MARK = /^oklch\(from (.+) clamp\(var\((--[\w-]+)\), l, var\((--[\w-]+)\)\) c h\)$/u;
@@ -87,4 +88,22 @@ export function paintedTrackMark(theme: Theme, mark: string): { mixed: string; l
     const floored = Math.max(lightness, Number(readThemeToken(theme, minimum)));
     const bounded = Math.min(floored, Number(readThemeToken(theme, maximum)));
     return { mixed: toHex(mixed), line: toHex(scaleLightness(mixed, bounded / lightness)) };
+}
+
+const EXTREMES = ['#ffff00', '#000000', '#ffffff', 'oklch(0.75 0.07 190)'];
+
+/** Every colour a track or lane can be asked to draw: the shipped ones, the extremes and the sweep. */
+export function everyTrackColor(): string[] {
+    return newTrackColors().concat(demoTrackColors(), TRACK_COLOR_PRESETS, EXTREMES, OKLCH_SWEEP);
+}
+
+/** What a text on an open automation lane can lie over: the lane, a curve's fill, and an object over that fill. */
+export function automationGrounds(
+    theme: Theme,
+    mark: string
+): { line: string; lane: string; fill: string; object: string } {
+    const lane = readThemeToken(theme, '--color-automation-lane');
+    const { line } = paintedTrackMark(theme, mark);
+    const fill = mix(line, lane, Number(readThemeToken(theme, '--automation-fill-alpha')));
+    return { line, lane, fill, object: mix(line, fill, 8 / 255) };
 }

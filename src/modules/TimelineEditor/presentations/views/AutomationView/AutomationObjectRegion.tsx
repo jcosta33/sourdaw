@@ -38,13 +38,13 @@ export const AutomationObjectRegion = ({ object, x, width, lineColor }: Automati
                     y={5}
                     width={12}
                     height={12}
-                    className="pointer-events-none text-[var(--color-text-secondary)]"
+                    className="pointer-events-none text-[var(--color-text-primary)]"
                 />
             ) : null}
             <text
                 x={x + labelOffset}
                 y={15}
-                className="pointer-events-none fill-[var(--color-text-secondary)] text-caption"
+                className="pointer-events-none fill-[var(--color-text-primary)] text-caption"
             >
                 {object.name}
             </text>
