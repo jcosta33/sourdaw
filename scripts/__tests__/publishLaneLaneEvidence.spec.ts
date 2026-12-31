@@ -523,7 +523,8 @@ describe('existing pull-request size advice', () => {
                     baseRefName: 'main',
                     headRefOid: pullRequestHead,
                 }),
-                push: () => {
+                push: (_lane, _branch, pushedHead) => {
+                    expect(pushedHead).toBe(head);
                     events.push('push');
                 },
                 updatePullRequest: () => {

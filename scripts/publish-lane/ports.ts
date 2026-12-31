@@ -3,11 +3,6 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import {
-    FORMAT_DIAGNOSTIC_BYTE_LIMIT,
-    formattingGrowthWarnings,
-    isFormattingAdvisoryRow,
-} from '../formattingSizeAdvisory.ts';
-import {
     AUTHOR_BOT_NODE_ID,
     GITHUB_HTTPS_REMOTE,
     REQUIRED_BASE_BRANCH,
@@ -29,7 +24,6 @@ import {
     readLaneAdoptionRecord,
     saveLaneAdoptionRecord,
 } from '../prContract.ts';
-import { measure, SIZE_POLICY } from '../prSizeMeasurement.ts';
 import {
     branchPullRequestsArgs,
     markPullRequestReadyArgs,
@@ -65,6 +59,7 @@ import {
     updatePullRequestArgs,
 } from './github-queries.ts';
 import { parsePublishWorktrees } from './lane-selection.ts';
+import { reportOpeningSize, reportUpdatingSize } from './sizeAdvice.ts';
 import {
     addPullRequestProjectsArgs,
     applyPullRequestMetadataArgs,
@@ -246,66 +241,9 @@ function createGitWritePort(
             }
             console.log(formatReviewDiffSummary(summarizeReviewDiff(lane, result.stdout)));
         },
-        reportOpeningSize: (lane, base, head) => {
-            try {
-                const result = measure(base, head, lane, shell.executables.git);
-                const { files, added, deleted } = result.categories.production;
-                if (!result.productionLines.complete) {
-                    console.log('Production line evidence is incomplete; binary changes have unknown line counts.');
-                }
-                if (result.advisory.warn === true) {
-                    console.log(`PR size warning: ${files} production files, +${added}/-${deleted} lines.`);
-                    console.log('Consider splitting independent changes.');
-                }
-                const formattingRows = result.rows;
-                const candidateRows = formattingRows.filter(isFormattingAdvisoryRow);
-                const objectCandidates = candidateRows.flatMap((row) => [row.old?.oid, row.next?.oid]);
-                const objects = objectCandidates.filter((oid): oid is string => oid !== undefined);
-                const sizes = readBlobSizes(lane, objects, shell.executables.git);
-                const warnings = formattingGrowthWarnings(formattingRows, sizes);
-                if (warnings.length > 0) {
-                    console.log(
-                        `Formatting diagnostic advisory: ${warnings.join(', ')} exceed the ${FORMAT_DIAGNOSTIC_BYTE_LIMIT} byte suggestion limit.`
-                    );
-                }
-            } catch {
-                console.log('PR size advisory unavailable. Publication will continue.');
-            }
-        },
-        reportUpdatingSize: (lane, base, previousHead, proposedHead) => {
-            try {
-                const previous = measure(base, previousHead, lane, shell.executables.git);
-                const proposed = measure(base, proposedHead, lane, shell.executables.git);
-                if (previous.mergeBase !== proposed.mergeBase) {
-                    console.log('PR size advisory unavailable. Publication will continue.');
-                    return;
-                }
-
-                const previousLines = previous.productionLines;
-                const proposedLines = proposed.productionLines;
-                const lineGrowth =
-                    previousLines.complete && proposedLines.complete && proposedLines.known > previousLines.known;
-                const fileGrowth = proposed.categories.production.files > previous.categories.production.files;
-                if (!fileGrowth && (!previousLines.complete || !proposedLines.complete)) {
-                    console.log('PR size advisory unavailable. Publication will continue.');
-                    return;
-                }
-
-                const reachedWarning =
-                    proposed.advisory.warn === true || proposed.categories.production.files >= SIZE_POLICY.warnFiles;
-                if ((fileGrowth || lineGrowth) && reachedWarning) {
-                    const counts = proposedLines.complete
-                        ? `+${proposed.categories.production.added}/-${proposed.categories.production.deleted} lines.`
-                        : 'line counts incomplete.';
-                    console.log(
-                        `PR size warning: existing PR grew to ${proposed.categories.production.files} production files, ${counts}`
-                    );
-                    console.log('Consider splitting independent changes.');
-                }
-            } catch {
-                console.log('PR size advisory unavailable. Publication will continue.');
-            }
-        },
+        reportOpeningSize: (lane, base, head) => reportOpeningSize(lane, base, head, shell.executables.git),
+        reportUpdatingSize: (lane, base, previousHead, proposedHead) =>
+            reportUpdatingSize(lane, base, previousHead, proposedHead, shell.executables.git),
         // Merge-base range, like reportDiff above: a two-dot range would diff against main's moving
         // tip, so unrelated origin/main movement past the merge base would fabricate product scope
         // for a lane that never touched it. Classified from the lane root like reportDiff, so the
@@ -333,34 +271,6 @@ function createGitWritePort(
             return result.status === 1 ? conflictingPathsFromMergeTree(result.stdout) : [];
         },
     };
-}
-
-function readBlobSizes(cwd: string, objects: string[], git: string): Map<string, number | undefined> {
-    const sizes = new Map<string, number | undefined>();
-    const uniqueObjects = [...new Set(objects)];
-    if (uniqueObjects.length === 0) {
-        return sizes;
-    }
-    for (let index = 0; index < uniqueObjects.length; index += 256) {
-        const batch = uniqueObjects.slice(index, index + 256);
-        const result = spawnSync(git, ['cat-file', '--batch-check=%(objectname) %(objecttype) %(objectsize)'], {
-            cwd,
-            env: tokenFreeGitEnv(process.env),
-            encoding: 'utf8',
-            input: `${batch.join('\n')}\n`,
-        });
-        if (result.status !== 0) {
-            continue;
-        }
-        for (const line of result.stdout.trim().split(/\r?\n/u)) {
-            const [oid, type, rawSize] = line.split(/\s+/u);
-            if (oid && type === 'blob') {
-                const size = Number(rawSize);
-                sizes.set(oid, Number.isSafeInteger(size) && size >= 0 ? size : undefined);
-            }
-        }
-    }
-    return sizes;
 }
 
 function createGitHubReadPort(
