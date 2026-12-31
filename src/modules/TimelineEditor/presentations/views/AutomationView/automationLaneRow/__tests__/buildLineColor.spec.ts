@@ -51,21 +51,19 @@ describe.each(THEMES)('%s automation curve colour', (theme) => {
         expect(faint).toEqual([]);
     });
 
-    it('holds the neutral theme colour of a lane without one, too', () => {
-        expect(curveContrast(theme, 'var(--color-text-tertiary)')).toBeGreaterThanOrEqual(3);
-    });
-});
-
-describe('dark automation curve lightness', () => {
-    it('is left as mixed for the colours Sourdaw gives new tracks and the presets', () => {
+    it('leaves the lightness of the colours Sourdaw gives new tracks and the presets as it is', () => {
         const newColors = newTrackColors();
         expect(newColors.length).toBeGreaterThan(0);
 
         for (const color of newColors.concat(TRACK_COLOR_PRESETS)) {
-            const { mixed, line } = paintedTrackMark('dark', buildLineColor(color));
+            const { mixed, line } = paintedTrackMark(theme, buildLineColor(color));
 
             expect(line, color).toBe(mixed);
         }
+    });
+
+    it('holds the neutral theme colour of a lane without one, too', () => {
+        expect(curveContrast(theme, 'var(--color-text-tertiary)')).toBeGreaterThanOrEqual(3);
     });
 });
 
