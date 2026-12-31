@@ -7,7 +7,7 @@ const STEPS = 80;
 /** How near a side the marked value's text may come before it would cover "Soft" or "Loud". */
 const VALUE_ROOM = 44;
 
-export type LevainBlendLayer = {
+type LevainBlendLayer = {
     line: string;
     area: string;
     /** Height of the layer where the marked value crosses it. */

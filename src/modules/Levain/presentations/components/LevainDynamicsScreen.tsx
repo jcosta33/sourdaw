@@ -8,6 +8,7 @@ import {
     REST_FILL_CLASS_NAME,
     REST_STROKE_CLASS_NAME,
     SCREEN_AXIS_CLASS_NAME,
+    SCREEN_DOT_CLASS_NAME,
     SCREEN_GRID_CLASS_NAME,
     SCREEN_LABEL_CLASS_NAME,
     SCREEN_VALUE_CLASS_NAME,
@@ -34,15 +35,8 @@ function BlendPicture({ width, dynamics }: { width: number; dynamics: number }):
                 d={`M ${markX} ${top - 6} V ${bottom}`}
                 strokeWidth={1.5}
             />
-            {[soft.mark, loud.mark].map((mark, index) => (
-                <circle
-                    key={index === 0 ? 'soft' : 'loud'}
-                    className="fill-text-primary forced-colors:fill-[CanvasText]"
-                    cx={markX}
-                    cy={mark}
-                    r={4}
-                />
-            ))}
+            <circle className={SCREEN_DOT_CLASS_NAME} cx={markX} cy={soft.mark} r={4} />
+            <circle className={SCREEN_DOT_CLASS_NAME} cx={markX} cy={loud.mark} r={4} />
             <text className={SCREEN_LABEL_CLASS_NAME} x={left} y={wordY}>
                 Soft
             </text>

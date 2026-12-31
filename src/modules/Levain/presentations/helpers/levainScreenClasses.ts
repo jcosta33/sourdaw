@@ -6,6 +6,7 @@ const FORCED_FILL = 'forced-colors:fill-[CanvasText]';
 
 export const SCREEN_LABEL_CLASS_NAME = `fill-screen-label text-caption ${FORCED_FILL}`;
 export const SCREEN_VALUE_CLASS_NAME = `fill-text-primary text-caption ${FORCED_FILL}`;
+export const SCREEN_DOT_CLASS_NAME = `fill-text-primary ${FORCED_FILL}`;
 export const SCREEN_GRID_CLASS_NAME = `stroke-screen-grid ${FORCED_STROKE}`;
 export const SCREEN_AXIS_CLASS_NAME = `stroke-screen-grid-strong ${FORCED_STROKE}`;
 export const PART_FILL_CLASS_NAME = 'fill-(--part-color) forced-colors:fill-[Highlight]';

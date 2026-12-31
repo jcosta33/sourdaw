@@ -1145,7 +1145,8 @@ it.each([1, 6])('reaches every section and keeps the original macro routes at le
         ['Vibrato', 'Vibrato depth'],
         ['Humanize', 'Humanize amount'],
     ] as const) {
-        expect(within(screen.getByRole('region', { name: section })).getByRole('slider', { name: slider })).toBeVisible();
+        const row = screen.getByRole('region', { name: section });
+        expect(within(row).getByRole('slider', { name: slider })).toBeVisible();
     }
     openTab('Stage');
     expect(within(articulationSection()).getByRole('button', { name: 'Long' })).toBeVisible();
