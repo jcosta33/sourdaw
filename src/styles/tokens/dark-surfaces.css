@@ -83,6 +83,7 @@
     --label-tint-hover-share: 25%;
     --card-label-tint-share: 4%;
     --label-soft-share: 80%;
+    --automation-mode-text-share: 70%;
 
     /* Semantic aliases re-declared so var() re-evaluates inside this dark scope. */
     --color-background: var(--surface-deep);

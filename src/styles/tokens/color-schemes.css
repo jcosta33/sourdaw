@@ -350,6 +350,7 @@
     --key-label-tone: 80%;
     /* A faded accent does not read on silver, so soft labels keep all of it. */
     --label-soft-share: 100%;
+    --automation-mode-text-share: 100%;
     --pad-line-ink: #2a1a0e;
     --pad-edge-share: 93%;
     --pad-text-share: 75%;

@@ -487,6 +487,8 @@
     --key-label-tone: 90%;
     /* How much of its accent or state colour a soft label keeps. */
     --label-soft-share: 80%;
+    /* How much of its mode colour an automation mode label keeps; the rest is white. */
+    --automation-mode-text-share: 70%;
     /* A pad's colour is mixed before it is drawn: how much of it the line keeps, and toward what. */
     --pad-line-share: 62%;
     --pad-line-ink: #fff0d6;
