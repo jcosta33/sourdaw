@@ -25,6 +25,9 @@ import {
 } from '#/modules/AiRuntime/useCases';
 import { capabilityStore } from '#/modules/BrowserAi/stores';
 
+import { pickedLocalModelStore } from '../../../stores/pickedLocalModelStore';
+import { pickLocalModel } from '../../../useCases/pickLocalModel';
+
 import { describeNoFittingModel, ModelMenu, type ModelMenuSource } from './ModelMenu';
 
 type LlmStatusBadgeProps = {
@@ -76,7 +79,7 @@ function getAnsweringName(status: Extract<LlmEngineStatus, { state: 'generating'
 
 export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactElement | null => {
     const [showPanel, setShowPanel] = useState(false);
-    const [pickedModelId, setPickedModelId] = useState<string | null>(null);
+    const { modelId: pickedModelId } = useStore(pickedLocalModelStore, { modelId: null });
     // The engine keeps the last model it loaded through an unload, so it is read again on each status change.
     const lastLoadedModelId = useStoreSelector(llmStatusStore, () => getActiveModelId());
     let unpickedModelId = lastLoadedModelId;
@@ -136,7 +139,7 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
     if (backend === 'cloud') {
         menuSource = { backend, hostedName: describeHostedModel(hostedProviderStatus) };
     } else {
-        menuSource = { backend, offeredModels, machineMemory, selectedModelId, onSelectModel: setPickedModelId };
+        menuSource = { backend, offeredModels, machineMemory, selectedModelId, onSelectModel: pickLocalModel };
     }
     const menuProps = {
         source: menuSource,

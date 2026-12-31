@@ -13,6 +13,7 @@ import {
 import { configureCloudProvider, removeCloudProvider } from '#/modules/AiRuntime/useCases';
 import { capabilityStore } from '#/modules/BrowserAi/stores';
 
+import { pickedLocalModelStore } from '../../../../stores/pickedLocalModelStore';
 import { LlmStatusBadge } from '../LlmStatusBadge';
 
 import type { listOfferedLocalModels } from '#/modules/AiRuntime/useCases';
@@ -61,6 +62,7 @@ describe('LlmStatusBadge', () => {
         // Settled, so the badge's mount-time read is a no-op for cases that are not about the reading.
         machineMemoryStore.set({ state: 'unavailable' });
         engine.lastLoadedModelId = null;
+        pickedLocalModelStore.set({ modelId: null });
     });
 
     it('reports that availability is still being checked while detection is pending', () => {
