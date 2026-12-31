@@ -68,7 +68,7 @@ const GAIN = route('macro1', 'band0_gain', -0.3);
 const ADDED = route('lorenz', 'band0_drive', 0.75);
 const SECOND = route('lfo2', 'band0_drive', -0.5);
 
-const DRIVE_KEY ='Remove LFO 1 from Band 1 Drive';
+const DRIVE_KEY = 'Remove LFO 1 from Band 1 Drive';
 const CUTOFF_KEY = 'Remove Envelope from Band 1 Cutoff';
 const GAIN_KEY = 'Remove Macro 1 from Band 1 Gain';
 
