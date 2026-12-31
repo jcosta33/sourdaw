@@ -18,8 +18,9 @@ const partTokensIn = (declarations: ReadonlyMap<string, string>): string[] =>
         .sort();
 
 const partTokens = partTokensIn(darkDeclarations);
+const textPairs = partTokens.flatMap((token) => SURFACES.map((surface) => [token, surface] as const));
 
-describe('part colour contrast on the knob track and screen (WCAG 1.4.11)', () => {
+describe('part colour contrast', () => {
     it('should give every part a colour in both themes', () => {
         expect(partTokens).not.toEqual([]);
         expect(partTokensIn(lightDeclarations)).toEqual(partTokens);
@@ -43,9 +44,7 @@ describe('part colour contrast on the knob track and screen (WCAG 1.4.11)', () =
             expect(ratio).toBeGreaterThanOrEqual(3);
         });
 
-        it.each(
-            partTokens.flatMap((token) => SURFACES.map((surface) => [token, surface] as const))
-        )('should keep %s at 4.5:1 or more against %s', (token, surface) => {
+        it.each(textPairs)('should keep %s at 4.5:1 or more against %s', (token, surface) => {
             const ratio = contrastRatio(readThemeToken(theme, token), readThemeToken(theme, surface));
 
             expect(ratio).toBeGreaterThanOrEqual(4.5);
