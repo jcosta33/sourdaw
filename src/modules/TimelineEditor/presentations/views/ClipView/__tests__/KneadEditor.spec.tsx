@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } fr
 
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { useStore } from '#/infra/store/useStore';
+import { __resetWarpStatesForTest, getWarpState, setWarpState } from '#/modules/Arrangement/stores';
 import { executeAddDeviceAction } from '#/modules/Arrangement/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { type KneadClipState, type NoteBlob } from '#/modules/Knead/stores';
@@ -15,6 +16,7 @@ import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 
 import { buildWaveformTimeline } from '../../../helpers/waveformTimeline';
 import { useTracks } from '../../../hooks/useTracks';
+import { readKneadTokens } from '../../../renderers/knead/kneadPalette';
 import { KneadEditor } from '../KneadEditor';
 
 const actionMocks = vi.hoisted(() => ({
@@ -411,6 +413,33 @@ describe('KneadEditor', () => {
             const proto: { getContext: GetContext2d } = HTMLCanvasElement.prototype;
             vi.spyOn(proto, 'getContext').mockReturnValue(ctx);
             return ctx;
+        };
+
+        // The time lines run the display's whole height; their colour tells a beat's line from a snap line.
+        const recordTimeLines = (ctx: CanvasRenderingContext2D) => {
+            const tokens = readKneadTokens();
+            const beatXs = new Set<number>();
+            const snapXs = new Set<number>();
+            vi.spyOn(ctx, 'fillRect').mockImplementation((x, _y, _width, height) => {
+                if (height !== 329) {
+                    return;
+                }
+                if (ctx.fillStyle === tokens.lineSnap) {
+                    snapXs.add(x);
+                }
+                if (ctx.fillStyle === tokens.lineBeat || ctx.fillStyle === tokens.lineBar) {
+                    beatXs.add(x);
+                }
+            });
+
+            return {
+                beats: (): number[] => [...beatXs],
+                snaps: (): number[] => [...snapXs],
+                clear: (): void => {
+                    beatXs.clear();
+                    snapXs.clear();
+                },
+            };
         };
 
         beforeEach(() => {
@@ -996,15 +1025,16 @@ describe('KneadEditor', () => {
                 expect(lastUpdater()(makeClipState([makeBlob()])).blobs[0]?.startTime).toBeCloseTo(0.45);
             });
 
-            it('dragging the right edge extends the end time', () => {
+            it('dragging the right edge moves the end time with a minimum span', () => {
                 render(<KneadEditor {...defaultProps} />);
                 const canvas = getCanvas();
 
                 fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 145, clientY: 152 });
                 fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 175, clientY: 152 });
+                expect(lastUpdater()(makeClipState([makeBlob()])).blobs[0]?.endTime).toBeCloseTo(0.6);
 
-                const next = lastUpdater()(makeClipState([makeBlob()]));
-                expect(next.blobs[0]?.endTime).toBeCloseTo(0.6);
+                fireEvent.pointerMove(canvas, { pointerId: 1, clientX: -455, clientY: 152 });
+                expect(lastUpdater()(makeClipState([makeBlob()])).blobs[0]?.endTime).toBeCloseTo(0.15);
             });
 
             it.each(['pointerUp', 'pointerCancel', 'lostPointerCapture'] as const)('%s ends the drag', (release) => {
@@ -1370,6 +1400,26 @@ describe('KneadEditor', () => {
                 expect(fillRectSpy).toHaveBeenCalledWith(0, 125, 800, 1);
             });
 
+            it('rules the ruler and the snap lines at the new distances after a zoom', () => {
+                const ctx = captureCanvasContext();
+                const fillTextSpy = vi.spyOn(ctx, 'fillText');
+                const lines = recordTimeLines(ctx);
+                render(<KneadEditor {...defaultProps} />);
+                // At 100% a beat is 150 px.
+                expect(fillTextSpy).toHaveBeenCalledWith('1.2', 154, 13);
+                expect(lines.snaps().slice(0, 3)).toEqual([38, 75, 113]);
+                fillTextSpy.mockClear();
+                lines.clear();
+
+                zoomTo(200);
+
+                expect(fillTextSpy).toHaveBeenCalledWith('1.2', 304, 13);
+                expect(fillTextSpy).toHaveBeenCalledWith('1.3', 604, 13);
+                expect(fillTextSpy).not.toHaveBeenCalledWith('1.2', 154, 13);
+                expect(lines.beats()).toEqual([0, 300, 600]);
+                expect(lines.snaps()).toEqual([75, 150, 225, 375, 450, 525, 675, 750, 825]);
+            });
+
             it('takes the new size of a resized display and paints it', () => {
                 const measures: (() => void)[] = [];
                 vi.stubGlobal(
@@ -1454,13 +1504,14 @@ describe('KneadEditor', () => {
                     },
                     tempo: { changes: tempoChanges },
                     project: { keyRoot: 0, scaleName: 'major' },
+                    projectTempo,
                 };
                 vi.mocked(useStore).mockImplementation((_store: unknown, fallback: unknown) => {
                     if (fallback && typeof fallback === 'object' && 'isAnalyzing' in fallback) {
                         return state.knead;
                     }
                     if (fallback && typeof fallback === 'object' && 'isPlaying' in fallback) {
-                        return { ...fallback, tempo: projectTempo };
+                        return { ...fallback, tempo: state.projectTempo };
                     }
                     if (fallback && typeof fallback === 'object' && 'changes' in fallback) {
                         return state.tempo;
@@ -1495,6 +1546,7 @@ describe('KneadEditor', () => {
 
             afterEach(() => {
                 transportStore.set(defaultTransportState);
+                __resetWarpStatesForTest();
             });
 
             it('scrolls over the whole clip window on a canvas no wider than the view', () => {
@@ -1731,17 +1783,84 @@ describe('KneadEditor', () => {
 
             it('does not draw the playhead outside the clip', () => {
                 // One beat is 150 px of an 800 px view, so there is room beside the clip for a playhead to show.
-                vi.mocked(useTracks).mockReturnValue(trackWith({ id: 'clip-1', startBeat: 0, endBeat: 1 }));
+                vi.mocked(useTracks).mockReturnValue(trackWith({ id: 'clip-1', startBeat: 4, endBeat: 5 }));
                 installStores();
-                parkPlayhead(0.5);
+                parkPlayhead(4.5);
                 render(<KneadEditor {...defaultProps} />);
                 expect(playheadX()).toBe(75);
 
                 act(() => {
                     parkPlayhead(2);
                 });
-
                 expect(playheadX()).toBeNull();
+
+                act(() => {
+                    parkPlayhead(6);
+                });
+                expect(playheadX()).toBeNull();
+            });
+
+            // Each of the next three changes leaves the clip's source window as it was, so nothing but the
+            // change itself can ask for the repaint.
+            it('moves the beat lines when the project tempo changes under warp markers', () => {
+                vi.mocked(useTracks).mockReturnValue(trackWith({ id: 'clip-1', startBeat: 0, endBeat: 16 }));
+                setWarpState('clip-1', {
+                    ...getWarpState('clip-1'),
+                    enabled: true,
+                    originalTempo: null,
+                    markers: [
+                        { id: 'first', originalBeat: 0, warpedBeat: 0 },
+                        { id: 'last', originalBeat: 16, warpedBeat: 32 },
+                    ],
+                });
+                const state = installStores({
+                    blobs: [noteAt(1, 2)],
+                    tempoChanges: [{ id: 'tempo-0', beat: 0, tempo: 120, curve: 'instant' }],
+                    projectTempo: 120,
+                });
+                const lines = recordTimeLines(captureCanvasContext());
+                const { rerender } = render(<KneadEditor {...defaultProps} />);
+                expect(lines.beats()).toEqual([0, 75, 150, 225, 300, 375, 450, 525, 600, 675, 750]);
+                lines.clear();
+
+                state.projectTempo = 60;
+                rerender(<KneadEditor {...defaultProps} />);
+
+                expect(lines.beats()).toEqual([0, 150, 300, 450, 600, 750]);
+            });
+
+            it('moves the beat lines when the tempo map changes inside the clip', () => {
+                vi.mocked(useTracks).mockReturnValue(trackWith({ id: 'clip-1', startBeat: 0, endBeat: 16 }));
+                const state = installStores({ blobs: [noteAt(1, 2)] });
+                const lines = recordTimeLines(captureCanvasContext());
+                const { rerender } = render(<KneadEditor {...defaultProps} />);
+                expect(lines.beats()).toEqual([0, 150, 300, 450, 600, 750]);
+                lines.clear();
+
+                // Eight beats in 5 s and eight in 3 s: as long as sixteen at 120 BPM.
+                state.tempo = {
+                    changes: [
+                        { id: 'tempo-0', beat: 0, tempo: 96, curve: 'instant' },
+                        { id: 'tempo-1', beat: 8, tempo: 160, curve: 'instant' },
+                    ],
+                };
+                rerender(<KneadEditor {...defaultProps} />);
+
+                expect(lines.beats()).toEqual([0, 188, 375, 563, 750]);
+            });
+
+            it('moves the beat lines when the clip moves on the timeline', () => {
+                vi.mocked(useTracks).mockReturnValue(trackWith({ id: 'clip-1', startBeat: 0, endBeat: 16 }));
+                installStores({ blobs: [noteAt(1, 2)] });
+                const lines = recordTimeLines(captureCanvasContext());
+                const { rerender } = render(<KneadEditor {...defaultProps} />);
+                expect(lines.beats()).toEqual([0, 150, 300, 450, 600, 750]);
+                lines.clear();
+
+                vi.mocked(useTracks).mockReturnValue(trackWith({ id: 'clip-1', startBeat: 0.5, endBeat: 16.5 }));
+                rerender(<KneadEditor {...defaultProps} />);
+
+                expect(lines.beats()).toEqual([75, 225, 375, 525, 675]);
             });
 
             it('widens the window and moves the playhead with the tempo map', () => {
