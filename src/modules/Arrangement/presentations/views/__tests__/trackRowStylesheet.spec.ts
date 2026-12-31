@@ -333,13 +333,27 @@ describe('track row rules in main.css', () => {
         );
 
         expect(clipsNameParts.map((rule) => rule.selector.replaceAll(/\s+/gu, ' '))).toContainEqual(
-            expect.stringContaining(':not([data-track-name], input, button, :focus-visible)')
+            expect.stringContaining(':not([data-track-name], input, button, [data-disabled-mark], :focus-visible)')
         );
         expect(
             rulesNaming('.track-row-name').flatMap((rule) =>
                 rule.declarations.filter(({ property }) => property === 'overflow-clip-margin')
             )
         ).toEqual([]);
+    });
+
+    it('lowers a narrow row’s name floor beside the disabled mark, and keeps the floor’s override', () => {
+        const besideMark = stylesheetRules()
+            .filter((rule) => rule.selector.includes('.track-row-name:has(> [data-disabled-mark])'))
+            .map((rule) => [rule.selector, rule.conditional, rule.declarations]);
+
+        expect(besideMark).toEqual([
+            [
+                '.track-row-channel .track-row-name:has(> [data-disabled-mark]) > :is([data-track-name], input)',
+                ['@container track-header (max-width: 196px)'],
+                [{ property: 'min-width', value: 'var(--track-name-min, min(20px, calc(100% - 1rem)))' }],
+            ],
+        ]);
     });
 
     it('styles no channel row from inside its own size query, which an element cannot ask', () => {

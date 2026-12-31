@@ -16,12 +16,12 @@ type TempoFieldText = {
 const LOCKS = {
     'tempo-ramp': {
         hint: 'The playhead is inside a tempo ramp. Edit its end points in the tempo map.',
-        lockBadge: 'ramp',
+        lockBadge: 'Ramp',
         status: 'Tempo field locked: the playhead is inside a tempo ramp.',
     },
     'no-transport-state': {
         hint: 'The transport state has not loaded yet.',
-        lockBadge: 'loading',
+        lockBadge: 'Loading',
         status: 'Tempo field locked: the transport state has not loaded yet.',
     },
 };

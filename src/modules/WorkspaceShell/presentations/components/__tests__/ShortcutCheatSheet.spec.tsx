@@ -1,6 +1,8 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
 
+import { isModalSurfaceOpen } from '#/utils/UI/modalSurfaces';
+
 import { getToolShortcutKeys } from '../../../models/EditingTool';
 import { ShortcutCheatSheet } from '../ShortcutCheatSheet';
 
@@ -64,6 +66,17 @@ describe('ShortcutCheatSheet — open/close lifecycle', () => {
         fireEvent.keyDown(window, { key: '?' });
         fireEvent.click(screen.getByRole('button', { name: 'Close' }));
         expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('counts as an open modal surface only while it is open', () => {
+        render(<ShortcutCheatSheet />);
+        expect(isModalSurfaceOpen()).toBe(false);
+
+        fireEvent.keyDown(window, { key: '?' });
+        expect(isModalSurfaceOpen()).toBe(true);
+
+        fireEvent.keyDown(window, { key: 'Escape' });
+        expect(isModalSurfaceOpen()).toBe(false);
     });
 });
 

@@ -1,9 +1,26 @@
+import { type Locator } from '@playwright/test';
+
 import { expect, test } from './e2eTest';
 import { close_view_menu, hover_track_row, launch_new_project, open_view_menu, setupWorkspace } from './e2eUtils';
 
 const effectiveWidths = [1440, 1320, 1319, 1200, 1024, 819, 683, 640, 512, 480, 410, 341, 320, 256];
 const modifier = process.platform === 'darwin' ? 'Meta' : 'Control';
 const longProjectName = 'A maximum length dirty project name that must never cover the command prompt';
+
+const expectBelowBar = async (surface: Locator, bar: Locator): Promise<void> => {
+    // A popover waits outside the viewport until it is placed, and only then starts to grow into its size.
+    await expect(surface).toBeInViewport();
+    await surface.evaluate(async (element) => {
+        await Promise.all(element.getAnimations().map((animation) => animation.finished));
+    });
+
+    const surfaceBounds = await surface.boundingBox();
+    const barBounds = await bar.boundingBox();
+    if (surfaceBounds === null || barBounds === null) {
+        throw new Error('The surface or its bar has no bounds');
+    }
+    expect(surfaceBounds.y).toBeGreaterThanOrEqual(barBounds.y + barBounds.height);
+};
 
 test.describe('Responsive transport bar', () => {
     test('keeps topbar controls visible and non-overlapping at every supported effective width', async ({ page }) => {
@@ -118,7 +135,7 @@ test.describe('Responsive transport bar', () => {
                 return { headerHeight: headerBounds.height, intersections, escaped, verticallyEscaped, outsidePlate };
             });
 
-            expect(geometry.headerHeight).toBe(72);
+            expect(geometry.headerHeight).toBe(102);
             expect(geometry.intersections, `${width}px overlaps`).toEqual([]);
             expect(geometry.escaped, `${width}px escape`).toEqual([]);
             expect(geometry.verticallyEscaped, `${width}px vertical escape`).toEqual([]);
@@ -148,6 +165,49 @@ test.describe('Responsive transport bar', () => {
             await expect(page.getByRole('menu', { name: 'Project menu' })).toBeVisible();
             await page.keyboard.press('Escape');
         }
+    });
+
+    test('opens each surface below the bar that holds its trigger', async ({ page }) => {
+        test.setTimeout(120_000);
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await setupWorkspace(page);
+        await launch_new_project(page);
+        const projectBar = page.locator('.transport-bar__project-plate');
+        const actionBar = page.locator('.transport-bar__action-row');
+        const commandField = page.locator('.transport-bar__prompt-field input');
+        const commandWindow = page.locator('.transport-bar__prompt-window');
+
+        const actionSurfaces = [
+            { trigger: page.getByRole('button', { name: /^Tempo: .+ BPM\. Click to edit\.$/ }), name: 'Tempo' },
+            {
+                trigger: page.getByRole('button', { name: 'Time signature: 4/4. Click to edit.', exact: true }),
+                name: 'Time signature',
+            },
+            { trigger: page.getByRole('button', { name: 'Playback options' }), name: 'Playback options' },
+        ];
+        for (const { trigger, name } of actionSurfaces) {
+            await trigger.click();
+            const surface = page.getByRole('dialog', { name, exact: true });
+            await expectBelowBar(surface, actionBar);
+            await page.keyboard.press('Escape');
+            await expect(surface).toHaveCount(0);
+        }
+
+        await commandField.click();
+        await expectBelowBar(commandWindow, projectBar);
+        await page.keyboard.press('Escape');
+        await expect(commandWindow).toHaveCount(0);
+
+        await page.setViewportSize({ width: 683, height: 900 });
+        await page.getByRole('button', { name: 'More transport controls' }).click();
+        const moreSurface = page.getByRole('dialog', { name: 'More transport controls' });
+        await expectBelowBar(moreSurface, actionBar);
+        await page.keyboard.press('Escape');
+        await expect(moreSurface).toHaveCount(0);
+
+        // At this width the command window hangs from the project plate instead of from its field.
+        await commandField.click();
+        await expectBelowBar(commandWindow, projectBar);
     });
 
     test('does not duplicate compact actions when More is open', async ({ page }) => {

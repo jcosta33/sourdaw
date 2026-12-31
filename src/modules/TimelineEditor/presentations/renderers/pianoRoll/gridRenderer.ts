@@ -38,17 +38,7 @@ export function resolveSnapStepsPerBeat({ beatWidth, gridSnap }: SnapStepsInput)
     return steps;
 }
 
-/** The row and snap lines' width: the theme's, but never under one device pixel. */
-function resolveFineLineWidth(dpr: number): number {
-    const token = parseFloat(resolveToken('--piano-roll-fine-line-width', '1px'));
-    let width = 1;
-    if (Number.isFinite(token)) {
-        width = token;
-    }
-    return Math.max(1, Math.round(width * dpr)) / dpr;
-}
-
-/** A bar, beat or ruler line's width: a CSS pixel in whole device pixels. */
+/** A grid or ruler line's width: a CSS pixel in whole device pixels. */
 export function resolveTimeLineWidth(dpr: number): number {
     return Math.max(1, Math.round(dpr)) / dpr;
 }
@@ -69,7 +59,7 @@ export type DrawNoteGridInput = {
     scaleType: string;
     scaleRoot: number;
     rowHeight: number;
-    /** Device pixels per CSS pixel, for the lines that are thinner than a CSS pixel. */
+    /** Device pixels per CSS pixel, for lines that fall on whole device pixels. */
     dpr: number;
 };
 
@@ -78,7 +68,7 @@ function drawRows(input: DrawNoteGridInput): void {
     const scaleIntervals = getScaleIntervals(scaleType);
     const shaded = resolveRowColors().shaded;
     const rowLine = resolveToken('--color-piano-roll-line-row', 'rgba(255, 240, 218, 0.05)');
-    const lineWidth = resolveFineLineWidth(dpr);
+    const lineWidth = resolveTimeLineWidth(dpr);
     // The rows start under the ruler, which counts when finding a whole device pixel.
     const rowsTop = getPianoRollRowTop(0);
 
@@ -100,15 +90,14 @@ function drawTimeLines(input: DrawNoteGridInput): void {
     const snapLine = resolveToken('--color-piano-roll-line-snap', 'rgba(255, 240, 218, 0.03)');
     const height = visiblePitches.length * rowHeight;
     const stepsPerBeat = resolveSnapStepsPerBeat({ beatWidth, gridSnap });
-    const lineWidth = resolveFineLineWidth(dpr);
-    const timeLineWidth = resolveTimeLineWidth(dpr);
+    const lineWidth = resolveTimeLineWidth(dpr);
 
     const firstBeat = Math.max(0, Math.floor(startPx / beatWidth));
     const lastBeat = Math.ceil((startPx + widthPx) / beatWidth);
     for (let beat = firstBeat; beat <= lastBeat; beat++) {
         const x = beat * beatWidth;
         ctx.fillStyle = beat % BEATS_PER_BAR === 0 ? barLine : beatLine;
-        ctx.fillRect(toDevicePixel(x, dpr), 0, timeLineWidth, height);
+        ctx.fillRect(toDevicePixel(x, dpr), 0, lineWidth, height);
 
         ctx.fillStyle = snapLine;
         for (let step = 1; step < stepsPerBeat; step++) {

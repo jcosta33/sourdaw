@@ -1,7 +1,7 @@
 import { type ReactNode } from 'react';
 
-import { render, screen } from '@testing-library/react';
-import { describe, it, expect, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 
 import { RootLayout, RootError } from '../__root';
 
@@ -14,6 +14,7 @@ vi.mock('@tanstack/react-router', () => ({
 // Mock AppShell
 vi.mock('#/modules/WorkspaceShell/presentations/views', () => ({
     AppShell: ({ children }: { children: ReactNode }) => <div data-testid="app-shell">{children}</div>,
+    UnlitTitleStrip: () => <div data-testid="title-strip" />,
     WorkspaceMobileGate: ({ children }: { children: ReactNode }) => <div data-testid="mobile-gate">{children}</div>,
 }));
 
@@ -29,16 +30,36 @@ describe('RootLayout', () => {
 
         // The gate has to own the shell's mount: hooks cannot be conditional, so a
         // viewport check inside AppShell still runs engine init, project load, MIDI
-        // start and autosave behind the "Desktop DAW" notice. Only being a descendant
+        // start and autosave behind the small-screen notice. Only being a descendant
         // of the gate stops that.
         expect(screen.getByTestId('app-shell').closest('[data-testid="mobile-gate"]')).not.toBeNull();
     });
 });
 
 describe('RootError', () => {
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
+
     it('should render error message', () => {
         render(<RootError />);
         expect(screen.getByText('Something went wrong')).toBeInTheDocument();
         expect(screen.getByText(/An unexpected error occurred/)).toBeInTheDocument();
+    });
+
+    it('should carry the strip that moves the window', () => {
+        render(<RootError />);
+
+        expect(screen.getByTestId('title-strip')).toBeInTheDocument();
+    });
+
+    it('should reload the app from its Reload App key', () => {
+        const reload = vi.fn();
+        vi.stubGlobal('location', { reload });
+        render(<RootError />);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Reload App' }));
+
+        expect(reload).toHaveBeenCalledOnce();
     });
 });

@@ -109,7 +109,6 @@ export const ProofImagerSection = ({
                         aria-label="Imager auto mono bass"
                         tone="mint"
                         size="xs"
-                        caps={false}
                         onClick={() => {
                             const value = !patch.imgAutoMonoBass;
                             onPatchChange({

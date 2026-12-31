@@ -6,41 +6,35 @@ import { bacteriaStore, type BacteriaState } from '../../../stores/bacteriaStore
 import { BacteriaPanel } from '../BacteriaPanel';
 
 /**
- * Guard for the K-knob write-routing fix (Bacteria inventory #6).
- *
- * Before the fix, the K knob took a stringly-typed key and, when no band
- * change handler was supplied, fell back to `setGlobalParam` with the value
- * cast to `never` — so a band parameter key had no compile-time barrier
- * keeping it out of the global write path. After splitting K into a
- * discriminated global/band union, a band key can only be driven through the
- * supplied band handler and a global key only through `setGlobalParam`.
- *
- * The type system now makes the misroute a compile error (see the band knobs
- * that no longer accept a global `deviceId` write path). These tests pin the
- * runtime half of the contract: a band knob's change reaches the *band* write
- * use-case (and never the global one), and a global knob's change reaches the
- * *global* write use-case (and never the band one).
+ * Which write a knob's change reaches: a band knob writes its own band's saved
+ * value and never a device-wide one, and a device-wide knob never writes a band.
  */
 
 const setBacteriaParamWithAudio = vi.fn();
 const setBacteriaBandParamWithAudio = vi.fn();
+const changeControlValue = vi.fn<(deviceId: string, id: string, value: number) => void>();
 
-// Mock the two param-bridge use-cases so we can observe which write path a
-// knob's onChange reaches.
 vi.mock('../../../useCases/bacteriaParamBridge/setBacteriaParamWithAudio', () => ({
     setBacteriaParamWithAudio: (...args: unknown[]) => setBacteriaParamWithAudio(...args),
 }));
 vi.mock('../../../useCases/bacteriaParamBridge/setBacteriaBandParamWithAudio', () => ({
     setBacteriaBandParamWithAudio: (...args: unknown[]) => setBacteriaBandParamWithAudio(...args),
 }));
+vi.mock('../../../useCases/bacteriaParamBridge/createBacteriaParameterControl', () => ({
+    createBacteriaParameterControl: (deviceId: string, { id }: { id: string }) => ({
+        connect: () => () => undefined,
+        gestureAuthority: { acquire: () => 1, isCurrent: () => true },
+        change: (value: number) => changeControlValue(deviceId, id, value),
+        cancel: () => undefined,
+    }),
+}));
 
 // Mock RotaryKnob: render a button that fires the knob's onChange with a
-// sentinel value when clicked, and expose min/max as data attributes so we
-// can find a specific knob by its range.
+// sentinel value when clicked.
 const SENTINEL_VALUE = 0.4242;
 vi.mock('#/components/daw/RotaryKnob', () => ({
-    RotaryKnob: ({ onChange, min, max }: { onChange: (v: number) => void; min: number; max: number }) => (
-        <button type="button" data-knob data-min={min} data-max={max} onClick={() => onChange(SENTINEL_VALUE)}>
+    RotaryKnob: ({ onChange }: { onChange: (v: number) => void }) => (
+        <button type="button" data-knob onClick={() => onChange(SENTINEL_VALUE)}>
             knob
         </button>
     ),
@@ -69,63 +63,48 @@ function makeState(overrides: Partial<BacteriaState>): BacteriaState {
     };
 }
 
-/**
- * Find the knob button rendered next to a K knob whose label matches `label`.
- *
- * K renders its label in a span carrying the distinctive `leading-none`
- * knob-label class, so we match on that span specifically — this avoids the
- * module chip buttons and metric-cell readouts that reuse the same words.
- */
-function clickKnobByLabel(label: string): void {
-    // The routing graph draws some of the same words as SVG text, whose `className` is not a string.
-    const labelNodes = screen
-        .getAllByText(label)
-        .filter((node) => node.getAttribute('class')?.includes('leading-none'));
+/** Click the knob drawn beside a printed name, among the names that `isKnobName` picks out. */
+function clickKnobByLabel(label: string, isKnobName: (node: HTMLElement) => boolean): void {
+    const labelNodes = screen.getAllByText(label).filter(isKnobName);
     expect(labelNodes).toHaveLength(1);
-    const stack = labelNodes[0]?.parentElement;
-    expect(stack).not.toBeNull();
-    const knob = stack?.querySelector('[data-knob]');
+    const knob = labelNodes[0]?.parentElement?.querySelector('[data-knob]');
     expect(knob).not.toBeNull();
     fireEvent.click(knob as HTMLElement);
 }
 
-describe('BacteriaPanel K-knob write routing', () => {
+// The routing graph draws some of the same words as SVG text, whose `className` is not a string.
+const isStripKnobName = (node: HTMLElement): boolean => Boolean(node.getAttribute('class')?.includes('leading-none'));
+const isDeviceKnobName = (node: HTMLElement): boolean => node.parentElement?.dataset.slot === 'device-knob';
+
+describe('BacteriaPanel knob write routing', () => {
     beforeEach(() => {
         setBacteriaParamWithAudio.mockClear();
         setBacteriaBandParamWithAudio.mockClear();
+        changeControlValue.mockClear();
     });
 
     afterEach(() => {
         vi.clearAllMocks();
     });
 
-    it('routes a global knob (Play-mode Output) to the global write and never the band write', () => {
+    it('routes a global knob (Output) to the global write and never a band write', () => {
         bacteriaStore.set({ 'dev-1': makeState({ uiLevel: 1 }) });
         render(<BacteriaPanel deviceId="dev-1" />);
 
-        clickKnobByLabel('Output');
+        clickKnobByLabel('Output', isStripKnobName);
 
         expect(setBacteriaParamWithAudio).toHaveBeenCalledWith('dev-1', 'outputGain', SENTINEL_VALUE);
         expect(setBacteriaBandParamWithAudio).not.toHaveBeenCalled();
+        expect(changeControlValue).not.toHaveBeenCalled();
     });
 
-    it('routes a band knob (Shape-mode Drive) to the band write and never the global write', () => {
-        bacteriaStore.set({ 'dev-1': makeState({ uiLevel: 2, activeBand: 0, activeModule: 'distortion' }) });
+    it.each([0, 2])('routes band %i’s Drive knob to that band’s value and never a global write', (activeBand) => {
+        bacteriaStore.set({ 'dev-1': makeState({ activeBand, activeModule: 'distortion' }) });
         render(<BacteriaPanel deviceId="dev-1" />);
 
-        clickKnobByLabel('Drive');
+        clickKnobByLabel('Drive', isDeviceKnobName);
 
-        expect(setBacteriaBandParamWithAudio).toHaveBeenCalledWith('dev-1', 0, 'drive', SENTINEL_VALUE);
-        expect(setBacteriaParamWithAudio).not.toHaveBeenCalled();
-    });
-
-    it('routes the band knob to the currently active band index', () => {
-        bacteriaStore.set({ 'dev-1': makeState({ uiLevel: 2, activeBand: 2, activeModule: 'distortion' }) });
-        render(<BacteriaPanel deviceId="dev-1" />);
-
-        clickKnobByLabel('Drive');
-
-        expect(setBacteriaBandParamWithAudio).toHaveBeenCalledWith('dev-1', 2, 'drive', SENTINEL_VALUE);
+        expect(changeControlValue.mock.calls).toEqual([['dev-1', `band${activeBand}_drive`, SENTINEL_VALUE]]);
         expect(setBacteriaParamWithAudio).not.toHaveBeenCalled();
     });
 });

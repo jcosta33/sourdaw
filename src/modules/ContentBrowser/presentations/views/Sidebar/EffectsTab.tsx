@@ -2,6 +2,7 @@ import { Fragment, type ReactElement } from 'react';
 
 import { Sparkles } from 'lucide-react';
 
+import { DawBrowserRow } from '#/components/daw/DawBrowserRow';
 import { logger } from '#/infra/logger/appLogger';
 import { compileLoadPresetActions, getFactoryPresets } from '#/modules/Arrangement/useCases';
 import { PluginBrowser } from '#/modules/AudioEngine/presentations/views';
@@ -18,14 +19,7 @@ import { RouteGroup } from '../../components/Sidebar/RouteGroup';
 import { SearchSummary } from '../../components/Sidebar/SearchSummary';
 import { type PreviewHandle } from '../../hooks/usePreviewAudio';
 
-import {
-    NavCard,
-    EffectItem,
-    EFFECT_GROUPS,
-    addDeviceThroughAction,
-    type EffectPlugin,
-    Music2,
-} from './effectsTabHelpers';
+import { EffectItem, EFFECT_GROUPS, addDeviceThroughAction, type EffectPlugin, Music2 } from './effectsTabHelpers';
 import { SearchPremiumEffectCard } from './searchInstrumentCards';
 import { type SidebarRoute, type SidebarPanelActions } from './SidebarTypes';
 import { useRouteReturnFocus } from './useRouteReturnFocus';
@@ -407,23 +401,15 @@ export const EffectsTab = ({
     return (
         <BrowserRouteBody>
             {playDoughCards.length > 0 ? (
-                <RouteGroup
-                    heading="Play Dough"
-                    headingClassName="text-[var(--color-browser-heading-play-dough)]"
-                    cardGapClassName="gap-[7px]"
-                >
+                <RouteGroup heading="Play Dough" tone="play-dough" cardGapClassName="gap-[7px]">
                     {playDoughCards}
                 </RouteGroup>
             ) : null}
-            <RouteGroup
-                heading="Standard Grain"
-                headingClassName="pt-[13px] text-[var(--color-browser-row-meta)]"
-                cardGapClassName="gap-[5px]"
-            >
+            <RouteGroup heading="Standard Grain" tone="plain" className="pt-[11px]">
                 {visibleEffectGroups.map((group) => {
                     const route = { id: `effects-audiofx-${group.id}`, title: group.label };
                     return (
-                        <NavCard
+                        <DawBrowserRow
                             key={group.id}
                             icon={group.icon}
                             label={group.label}
@@ -434,7 +420,7 @@ export const EffectsTab = ({
                     );
                 })}
                 {uncategorized.length > 0 ? (
-                    <NavCard
+                    <DawBrowserRow
                         icon={EFFECT_GROUPS[4]!.icon}
                         label="Other"
                         description="Miscellaneous"
@@ -443,7 +429,7 @@ export const EffectsTab = ({
                     />
                 ) : null}
                 {fxPresets.length > 0 ? (
-                    <NavCard
+                    <DawBrowserRow
                         icon={Sparkles}
                         label="Effect Chains"
                         description="Vocals & mastering"
@@ -451,7 +437,7 @@ export const EffectsTab = ({
                         onClick={() => openRoute({ id: 'effects-fxpresets', title: 'Effect Chains' })}
                     />
                 ) : null}
-                <NavCard
+                <DawBrowserRow
                     icon={Music2}
                     label="MIDI Effects"
                     description="Arps, chords & scales"

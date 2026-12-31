@@ -1,14 +1,15 @@
-import { type KeyboardEvent as ReactKeyboardEvent, type ReactElement, useEffect, useRef } from 'react';
+import { type KeyboardEvent as ReactKeyboardEvent, type ReactElement, type ReactNode, useEffect, useRef } from 'react';
 
+import { DawFailureScreen } from '#/components/daw/DawFailureScreen';
 import { Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
-
-import { SourdawLogo } from './SourdawLogo';
+import { useModalSurface } from '#/components/ui/useModalSurface';
 
 type ProjectLoadFailureOverlayProps = {
     message: string;
     projectName: string;
     onReload: () => void;
+    titleStrip?: ReactNode;
 };
 
 /**
@@ -26,8 +27,10 @@ export const ProjectLoadFailureOverlay = ({
     message,
     projectName,
     onReload,
+    titleStrip,
 }: ProjectLoadFailureOverlayProps): ReactElement => {
     const reloadRef = useRef<HTMLButtonElement>(null);
+    useModalSurface(true);
 
     // `aria-modal="true"` tells assistive tech to ignore everything outside this
     // node. Without moving focus in, a screen-reader user is left parked in the
@@ -37,53 +40,41 @@ export const ProjectLoadFailureOverlay = ({
         reloadRef.current?.focus();
     }, []);
 
-    // There is exactly one focusable element here, so the trap is Tab and
-    // Shift+Tab both landing back on it. Escape is deliberately not wired: the
-    // surface has nothing to return to.
+    // Tab goes round the keys on this surface, which are Reload and, on a frameless window, its window buttons.
+    // Escape is deliberately not wired: the surface has nothing to return to.
     const keepFocusInside = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
         if (event.key !== 'Tab') {
             return;
         }
         event.preventDefault();
-        reloadRef.current?.focus();
+        const keys = Array.from(event.currentTarget.querySelectorAll('button'));
+        const current = keys.findIndex((key) => key === document.activeElement);
+        const step = event.shiftKey ? -1 : 1;
+        keys.at((current + step) % keys.length)?.focus();
     };
 
     return (
         <Stack
-            align="center"
-            justify="center"
-            className="fixed inset-0 z-[10000] px-6 text-center"
+            className="fixed inset-0 z-[10000]"
             role="alertdialog"
             aria-modal="true"
             aria-labelledby="project-load-failure-title"
             aria-describedby="project-load-failure-message"
             onKeyDown={keepFocusInside}
-            style={{ background: 'hsl(220,14%,8%)' }}
         >
-            <SourdawLogo className="mb-6 h-20 opacity-80" />
-
-            <h1 id="project-load-failure-title" className="mb-3 text-xl font-bold tracking-tight text-white/90">
-                Could not open “{projectName}”
-            </h1>
-
-            <p id="project-load-failure-message" className="mb-2 max-w-md text-sm text-white/60">
-                {message}
-            </p>
-
-            <p className="mb-6 max-w-md text-sm text-white/60">
-                Your saved projects were not modified. Reload to get back to them.
-            </p>
-
-            <Button
-                variant="bare"
-                size="bare"
-                ref={reloadRef}
-                type="button"
-                onClick={onReload}
-                className="rounded-md px-4 py-2 text-sm font-medium text-white/90 ring-1 ring-white/20 hover:ring-white/40"
-            >
-                Reload
-            </Button>
+            <DawFailureScreen
+                title={`Could not open “${projectName}”`}
+                titleId="project-load-failure-title"
+                detail={message}
+                detailId="project-load-failure-message"
+                note="Your saved projects were not modified. Reload to get back to them."
+                titleStrip={titleStrip}
+                actions={
+                    <Button variant="primary" ref={reloadRef} type="button" onClick={onReload}>
+                        Reload
+                    </Button>
+                }
+            />
         </Stack>
     );
 };

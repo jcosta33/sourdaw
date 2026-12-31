@@ -15,6 +15,7 @@ import {
     wait_for_workspace_ready,
 } from './e2eUtils';
 import { attach_first_paint_console, first_paint_boot_progress } from './firstPaintDiagnostics';
+import { pianoRollTool } from './helpers/pianoRollToolbar';
 
 import type { FirstPaintBootProgress } from './firstPaintDiagnostics';
 
@@ -258,10 +259,7 @@ async function createPlayableMidiClip(page: Page): Promise<Locator> {
     await expect(pianoRoll).toBeVisible();
     await openBottomTab(page, 'Editor');
 
-    const paint = page.getByRole('button', { name: 'Toggle paint mode' });
-    if ((await paint.getAttribute('aria-pressed')) !== 'true') {
-        await paint.click();
-    }
+    await pianoRollTool(page, 'Paint').click();
     await pianoRoll.click({ position: { x: 40, y: 130 } });
     await expect(page.getByTestId('selected-clip-note-count')).toHaveText('1 note');
     return pianoRoll;

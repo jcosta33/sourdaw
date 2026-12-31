@@ -101,12 +101,15 @@ const AiActionHistoryList = (): ReactElement => {
     };
 
     return (
-        <DawUtilityPanel className="fixed right-4 bottom-16 z-50 flex max-h-[60vh] w-80 flex-col animate-in slide-in-from-right-5">
+        <DawUtilityPanel
+            className="fixed right-4 bottom-16 z-50 flex max-h-[60vh] w-80 flex-col animate-in slide-in-from-right-5"
+            data-bottom-right-window=""
+        >
             <DawHeaderBand
                 className="rounded-t-lg px-3 py-2"
                 startSlot={<History className="size-3.5 text-[var(--color-accent-lavender)]" />}
                 title="Action History"
-                titleClassName="text-xs font-medium normal-case tracking-normal text-foreground"
+                titleClassName="text-xs font-medium normal-case tracking-normal text-text-name"
                 actions={
                     <Row gap={1}>
                         {visibleItems.length > 0 ? (
