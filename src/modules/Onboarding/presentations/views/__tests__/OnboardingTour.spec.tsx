@@ -6,6 +6,7 @@ import { OFFERED_MODULATOR_KINDS } from '#/modules/Automation/presentations/view
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { useGlobalKeyboardShortcuts } from '#/modules/CommandInterface/presentations/views';
 import { defaultProjectStoreState, projectLoadFailureStore, projectStore } from '#/modules/Project/stores';
+import { isModalSurfaceOpen } from '#/utils/UI/modalSurfaces';
 
 import { OnboardingTour } from '../OnboardingTour';
 
@@ -62,6 +63,16 @@ describe('OnboardingTour', () => {
         const dialog = screen.getByRole('dialog', { name: /onboarding tour/i });
         expect(dialog).toBeInTheDocument();
         expect(dialog).toHaveAttribute('aria-modal', 'true');
+    });
+
+    it('counts as an open modal surface only while the tour is active', () => {
+        const { rerender } = render(<OnboardingTour />);
+        expect(isModalSurfaceOpen()).toBe(true);
+
+        storeState.active = false;
+        rerender(<OnboardingTour />);
+
+        expect(isModalSurfaceOpen()).toBe(false);
     });
 
     it('should preserve the header and footer DOM, classes, order, and initial controls', () => {

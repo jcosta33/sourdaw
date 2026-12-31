@@ -223,7 +223,7 @@ export const BranchManagerDialog = ({ onClose }: BranchManagerDialogProps): Reac
                             })}
                         </Stack>
 
-                        <Row align="stretch" gap={1.5}>
+                        <Row data-slot="dialog-footer" align="stretch" gap={1.5}>
                             <Input
                                 aria-label="New branch name"
                                 value={newBranchName}
