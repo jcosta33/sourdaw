@@ -39,6 +39,27 @@ async function tabToControl(page: Page, anchor: Locator, control: Locator): Prom
     await expect(control).toBeFocused();
 }
 
+async function pressAndObserveKeydown(page: Page, key: string) {
+    const captured = await page.evaluateHandle(() => {
+        const state: { event?: KeyboardEvent } = {};
+        window.addEventListener(
+            'keydown',
+            (event) => {
+                state.event = event;
+            },
+            { capture: true, once: true }
+        );
+        return state;
+    });
+
+    try {
+        await page.keyboard.press(key);
+        return await captured.evaluate(({ event }) => ({ key: event?.key, defaultPrevented: event?.defaultPrevented }));
+    } finally {
+        await captured.dispose();
+    }
+}
+
 test.describe('Clip delete', () => {
     test.beforeEach(async ({ page }) => {
         test.setTimeout(120000);
@@ -80,18 +101,18 @@ test.describe('Clip delete', () => {
 
             const category = browser.getByRole('button', { name: 'EQ & Filter' });
             await tabToControl(page, effects, category);
-            await page.keyboard.press(key);
+            expect(await pressAndObserveKeydown(page, key)).toEqual({ key, defaultPrevented: false });
             await expect(clip).toBeVisible();
 
             await browser.getByRole('button', { name: 'Effect Chains', exact: true }).click();
             const back = browser.getByRole('button', { name: 'Effect Chains, back' });
             const chain = browser.getByRole('button', { name: /^Vocal Presence EQ/ });
             await tabToControl(page, back, chain);
-            await page.keyboard.press(key);
+            expect(await pressAndObserveKeydown(page, key)).toEqual({ key, defaultPrevented: false });
             await expect(clip).toBeVisible();
 
             await canvas.click({ position: { x: 300, y: 30 } });
-            await page.keyboard.press(key);
+            expect(await pressAndObserveKeydown(page, key)).toEqual({ key, defaultPrevented: true });
             await expect(clip).toHaveCount(0);
             await page.keyboard.press(`${MOD}+z`);
             await expect(clip).toBeVisible();
