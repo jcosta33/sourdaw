@@ -11,10 +11,12 @@ The window's title row shows the instrument between **Previous instrument** and
 **Next instrument**, the **Instruments** key, and the **Stage** and **Playing** tabs. The two step
 keys walk the instruments with samples in list order and wrap at both ends.
 
-Sample and engine status stay above both tabs' content. **Stage** shows the eight performance knobs,
-**Articulations**, **Legato**, **Mics**, and **Output**. **Playing** shows **Expression**,
-**Humanize**, **Release tails**, and **Dynamic tails**. The pressed articulation is the patch
-selection. It does not indicate which articulation is currently sounding.
+Both tabs report sample and engine status: in the hall's top right corner on **Stage**, and in a row
+above **Playing** that stays put while the tab scrolls. **Stage** shows the hall with
+**Articulations** and **Legato** beside it (under it in a narrow window), then the eight performance
+knobs, **Mics**, and **Output**. **Playing** shows **Expression**, **Humanize**, **Release tails**,
+and **Dynamic tails**. The pressed articulation is the patch selection. It does not indicate which
+articulation is currently sounding.
 
 Each Levain on a track keeps its own instrument, knobs, and sound. A second Levain is not a second
 view of the first.
@@ -34,7 +36,7 @@ view of the first.
 ## First moves
 
 1. Add Levain from the Instruments sidebar. It opens on **Solo Violin**.
-2. Wait until **Engine** reads **Ready** and **Samples** reads **Ready**.
+2. Wait until the status reads **Samples ready**, with no **Engine loading** beside it.
 3. Play MIDI on that track.
 4. Open **Instruments** and choose **Cellos** (or another instrument), then play again.
 
@@ -53,7 +55,35 @@ The **Instruments** key opens the list, which stays open after a choice. Search 
 | **Woodwinds**  | **Flutes**, **Piccolo**, **Oboes**, **Clarinets**, **Bassoons**     |
 | **Percussion** | **Timpani**, **Glockenspiel**, **Marimba**                          |
 
-The default instrument is **Solo Violin**, and the editor opens on **Stage**. A fresh Levain has not loaded samples yet. **Samples** shows **No bank** before loading, a percentage while loading, **Ready** when loaded, or **Error** and the failure text. **Engine** reads **Ready** or **Loading**.
+The default instrument is **Solo Violin**, and the editor opens on **Stage**. A fresh Levain has not loaded samples yet. The status reads **No bank** before loading, **Samples** with a percentage while loading, **Samples ready** when loaded, or **Samples failed** with the failure text. **Engine loading** shows until the engine is ready.
+
+## The hall
+
+The hall on **Stage** pictures the loaded bank as a concert hall, where **Each seat is one
+recording**. Keys run from low on the left to high on the right. Each block of arcs is an
+articulation, and inside a block the softer layers sit in front of the louder ones.
+
+The lit block is what plays. While another instrument loads, the hall keeps picturing the bank that
+still sounds, under its own names, until the new one takes over. The light on the lit seats follows
+**Dynamics**. The middle names the chosen articulation and counts its recordings. When the bank has
+none for it, the **Long** block is lit and the middle reads **Plays the Long recordings**. Point at a
+seat to read its keys, loudness, and take.
+
+The lit block is coral. A resting block is coloured by how it is played: held notes (**Long**,
+**Tremolo**, trills, **Legato** and the other sustained ones) sage, short strokes coral, and
+**Pizzicato** amber. The knobs under **Legato** light their arcs in the sage of held notes.
+
+Click a block to choose its articulation, the same choice as in **Articulations**. With the
+keyboard, choose from **Articulations**.
+
+With no bank sounding yet, seats fill from the lowest key as one loads. A failed load shows its
+text in the middle of the hall, and with no bank the hall reads **No recordings loaded**. A narrow
+hall names only the lit block.
+
+An export or a freeze loads its own copy of the bank. If that fails, the status reads **Last
+render: samples failed**, the failure text follows **Last render:** under the hall, and the middle
+still names the chosen articulation, because the bank you hear is fine. The notice waits while a
+bank loads, gives way to a failed load, and stays until a later export or freeze loads its samples.
 
 ## Articulations
 
@@ -188,8 +218,9 @@ control again.
 
 ## Status and articulation
 
-The title row reports the instrument. Sample and engine loading status stays above both tabs. **Stage**
-reports the selected patch articulation in **Articulations**.
+The title row reports the instrument. Sample and engine loading status is in the hall on **Stage** and
+above the scrolling content on **Playing**. **Stage** reports the selected patch articulation in
+**Articulations**.
 
 ## Presets
 

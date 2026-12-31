@@ -1,4 +1,4 @@
-import { type ReactElement } from 'react';
+import { type ReactElement, type ReactNode } from 'react';
 
 import { type ClosedProps } from '#/components/closedProps';
 import { cn } from '#/utils/Styles/cn';
@@ -16,6 +16,8 @@ type DeviceKnobProps = ClosedProps<
     valueText: string;
     /** Said in place of `valueText` when the printed value is rounded more coarsely than the knob steps. */
     spokenText?: string;
+    /** A control that takes the printed value's place, for a value that can be typed. It takes the line's look. */
+    valueControl?: ReactNode;
     /** Draws the knob. A caller passes one that adds behaviour, such as MIDI learn. */
     rotaryKnob?: RotaryKnobComponent;
 };
@@ -26,12 +28,13 @@ const CARD_LINES = { name: 'mt-[5px] leading-[14px]', value: 'mt-px leading-[14p
 
 /**
  * A device panel's knob with its name and value under it. The knob says both to a screen reader, so the
- * printed copies are hidden from it.
+ * printed copies are hidden from it. A value control is not a copy, and stays in reach.
  */
 export const DeviceKnob = ({
     name,
     valueText,
     spokenText,
+    valueControl,
     rotaryKnob: Knob = RotaryKnob,
     ...knobProps
 }: DeviceKnobProps): ReactElement => {
@@ -45,8 +48,11 @@ export const DeviceKnob = ({
             <span aria-hidden="true" className={cn('text-text-tertiary', LINE_CLASS_NAME, lines.name)}>
                 {name}
             </span>
-            <span aria-hidden="true" className={cn('font-mono tabular-nums', valueColor, LINE_CLASS_NAME, lines.value)}>
-                {valueText}
+            <span
+                aria-hidden={valueControl === undefined ? true : undefined}
+                className={cn('font-mono tabular-nums', valueColor, LINE_CLASS_NAME, lines.value)}
+            >
+                {valueControl ?? valueText}
             </span>
         </div>
     );

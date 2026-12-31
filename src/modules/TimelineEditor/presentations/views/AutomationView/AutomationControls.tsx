@@ -6,7 +6,12 @@ import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
 import { PICK_ONE_ROW_CLASS_NAMES } from '#/components/daw/rowState';
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
-import { MENU_ENTRY_CLASS_NAME, MENU_MARGIN_SLOT_CLASS_NAME, MENU_PANEL_CLASS_NAME } from '#/utils/Styles/menuShape';
+import {
+    MENU_ENTRY_CLASS_NAME,
+    MENU_ENTRY_TONE_CLASS_NAME,
+    MENU_MARGIN_SLOT_CLASS_NAME,
+    MENU_PANEL_CLASS_NAME,
+} from '#/utils/Styles/menuShape';
 import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 
 import { type AutomationMode } from '../../../models/TrackViewTypes';
@@ -78,7 +83,7 @@ const AutomationModeOption = ({
             className={cn(
                 MENU_ENTRY_CLASS_NAME,
                 'flex w-full items-center text-left transition-colors hover:bg-accent/50',
-                selected ? cn('font-medium', PICK_ONE_ROW_CLASS_NAMES.selected) : ''
+                selected ? cn('font-medium', PICK_ONE_ROW_CLASS_NAMES.selected) : MENU_ENTRY_TONE_CLASS_NAME
             )}
             onClick={(event) => {
                 event.stopPropagation();
@@ -233,7 +238,8 @@ export const AutomationAddLaneControl = ({
                                     }
                                     className={cn(
                                         MENU_ENTRY_CLASS_NAME,
-                                        'flex w-full items-center text-left text-foreground transition-colors hover:bg-accent/50'
+                                        MENU_ENTRY_TONE_CLASS_NAME,
+                                        'flex w-full items-center text-left transition-colors hover:bg-accent/50'
                                     )}
                                     onClick={() => {
                                         onAdd(param.id, param.name);

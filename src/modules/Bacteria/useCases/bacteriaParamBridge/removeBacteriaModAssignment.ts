@@ -4,7 +4,9 @@ import { getBacteriaState } from '../../stores/bacteriaStore';
 
 import { writeBacteriaModRoutes } from './writeBacteriaModRoutes';
 
-const isSameRoute = (a: BacteriaModAssignment, b: BacteriaModAssignment): boolean => rowsEqual([a], [b]);
+function isSameRoute(a: BacteriaModAssignment, b: BacteriaModAssignment): boolean {
+    return rowsEqual([a], [b]);
+}
 
 /** Remove the route shown at `index` from the saved table, as one undo step. */
 export function removeBacteriaModAssignment(deviceId: string, index: number): Promise<void> {

@@ -64,7 +64,7 @@ const DRIVE = route('lfo1', 'band0_drive', 0.5);
 const CUTOFF = route('env', 'band0_filterCutoff', 0.25);
 const GAIN = route('macro1', 'band0_gain', -0.3);
 
-/** What the dock writes for these choices on the band it opens on. */
+/** What the dock writes for these choices. */
 const ADDED = route('lorenz', 'band0_drive', 0.75);
 const SECOND = route('lfo2', 'band0_drive', -0.5);
 
@@ -106,24 +106,30 @@ function open(routes: BacteriaModAssignment[]): void {
         },
     ];
     trackStore.set({ tracks: [{ ...track, devices }], selectedTrackId: TRACK_ID, ghostClips: [] });
+    flushAutomergeStorageWrites();
     render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
     engineTables.length = 0;
 }
 
+/** The routes in the document as committed: reading them does not push queued writes into it. */
 function savedRoutes(): BacteriaModAssignment[] | null {
-    flushAutomergeStorageWrites();
     const root = getCrdtDoc<{ tracks: { tracks: Track[] } }>('root');
     return fromBacteriaModAssignmentsState(root?.tracks.tracks[0]?.devices[0]?.deviceState);
 }
 
-/** Panel, project and engine all hold these routes, after this many undo steps. */
-async function expectRoutes(routes: BacteriaModAssignment[], steps: number): Promise<void> {
-    await waitFor(() => {
-        expect(undoStore.value?.past.length ?? 0).toBe(steps);
-        expect(getBacteriaState(DEVICE_ID).patch.modAssignments).toEqual(routes);
-        expect(savedRoutes()).toEqual(routes);
-        expect(engineTables.at(-1)).toEqual(mapBacteriaModAssignments(routes));
-    });
+/** What the panel, the saved project and the engine hold, and how many undo steps stand. */
+function held() {
+    return {
+        steps: undoStore.value?.past.length ?? 0,
+        panel: getBacteriaState(DEVICE_ID).patch.modAssignments,
+        saved: savedRoutes(),
+        engine: engineTables.at(-1),
+    };
+}
+
+/** All three hold these routes, after this many undo steps. */
+function holding(routes: BacteriaModAssignment[], steps: number): ReturnType<typeof held> {
+    return { steps, panel: routes, saved: routes, engine: mapBacteriaModAssignments(routes) };
 }
 
 const removeKey = (name: string) => screen.getByRole('button', { name });
@@ -133,8 +139,9 @@ const dockRemoveKeys = () => screen.getAllByRole('button', { name: '×' });
 /** Signal's Add opens the dock in Motion, aimed at the chosen band. */
 const openDock = () => fireEvent.click(addKey());
 
-function addFromDock({ sourceId, amount }: BacteriaModAssignment): void {
+function addFromDock({ sourceId, targetParam, amount }: BacteriaModAssignment): void {
     fireEvent.change(screen.getByLabelText('Modulation source'), { target: { value: sourceId } });
+    fireEvent.change(screen.getByLabelText('Modulation target'), { target: { value: targetParam } });
     fireEvent.change(screen.getByLabelText('Modulation depth'), { target: { value: String(amount) } });
     fireEvent.click(addKey());
 }
@@ -205,13 +212,13 @@ describe('Bacteria modulation routes', () => {
         open([DRIVE, CUTOFF, GAIN]);
 
         fireEvent.click(removeKey(CUTOFF_KEY));
-        await expectRoutes([DRIVE, GAIN], 1);
+        await waitFor(() => expect(held()).toEqual(holding([DRIVE, GAIN], 1)));
 
         await act(() => undo());
-        await expectRoutes([DRIVE, CUTOFF, GAIN], 0);
+        await waitFor(() => expect(held()).toEqual(holding([DRIVE, CUTOFF, GAIN], 0)));
 
         await act(() => redo());
-        await expectRoutes([DRIVE, GAIN], 1);
+        await waitFor(() => expect(held()).toEqual(holding([DRIVE, GAIN], 1)));
     });
 
     it('removes the pressed route where its row stands apart from its place in the table', async () => {
@@ -219,7 +226,7 @@ describe('Bacteria modulation routes', () => {
 
         fireEvent.click(removeKey(CUTOFF_KEY));
 
-        await expectRoutes([MIX, DRIVE, OTHER_BAND, GAIN], 1);
+        await waitFor(() => expect(held()).toEqual(holding([MIX, DRIVE, OTHER_BAND, GAIN], 1)));
     });
 
     it('removes the second of two equal routes when its key is pressed', async () => {
@@ -227,14 +234,14 @@ describe('Bacteria modulation routes', () => {
 
         fireEvent.click(screen.getAllByRole('button', { name: DRIVE_KEY })[1]!);
 
-        await expectRoutes([DRIVE, CUTOFF], 1);
+        await waitFor(() => expect(held()).toEqual(holding([DRIVE, CUTOFF], 1)));
     });
 
     it('keeps focus in the list when an undo takes the focused row away', async () => {
         open([DRIVE]);
         openDock();
         addFromDock(ADDED);
-        await expectRoutes([DRIVE, ADDED], 1);
+        await waitFor(() => expect(held()).toEqual(holding([DRIVE, ADDED], 1)));
         fireEvent.click(screen.getByRole('tab', { name: 'Signal' }));
 
         const added = removeKey('Remove Lorenz from Band 1 Drive, +75%');
@@ -249,10 +256,10 @@ describe('Bacteria modulation routes', () => {
 
         fireEvent.click(removeKey(DRIVE_KEY));
         fireEvent.click(removeKey(CUTOFF_KEY));
-        await expectRoutes([GAIN], 2);
+        await waitFor(() => expect(held()).toEqual(holding([GAIN], 2)));
 
         await act(() => undo());
-        await expectRoutes([CUTOFF, GAIN], 1);
+        await waitFor(() => expect(held()).toEqual(holding([CUTOFF, GAIN], 1)));
     });
 
     it('keeps the saved routes and says so when the write is refused', async () => {
@@ -263,6 +270,8 @@ describe('Bacteria modulation routes', () => {
 
         await waitFor(() => expect(notices).toHaveBeenCalled());
         expect(getBacteriaState(DEVICE_ID).patch.modAssignments).toEqual([DRIVE, CUTOFF]);
+        // A write the refusal had left queued would reach the document here.
+        flushAutomergeStorageWrites();
         expect(savedRoutes()).toEqual([DRIVE, CUTOFF]);
         expect(engineTables).toEqual([]);
         expect(undoStore.value?.past.length ?? 0).toBe(0);
@@ -289,11 +298,11 @@ describe('Bacteria modulation routes', () => {
         removeKey(CUTOFF_KEY).focus();
         fireEvent.click(removeKey(CUTOFF_KEY));
         act(() => addKey().focus());
-        await expectRoutes([DRIVE], 1);
+        await waitFor(() => expect(held()).toEqual(holding([DRIVE], 1)));
         act(() => addKey().blur());
 
         await act(() => undo());
-        await expectRoutes([DRIVE, CUTOFF], 0);
+        await waitFor(() => expect(held()).toEqual(holding([DRIVE, CUTOFF], 0)));
 
         expect(document.body).toHaveFocus();
     });
@@ -302,22 +311,22 @@ describe('Bacteria modulation routes', () => {
         open([DRIVE, CUTOFF]);
 
         fireEvent.click(removeKey(DRIVE_KEY));
-        await expectRoutes([CUTOFF], 1);
+        await waitFor(() => expect(held()).toEqual(holding([CUTOFF], 1)));
         openDock();
         addFromDock(ADDED);
-        await expectRoutes([CUTOFF, ADDED], 2);
+        await waitFor(() => expect(held()).toEqual(holding([CUTOFF, ADDED], 2)));
         fireEvent.click(dockRemoveKeys()[0]!);
-        await expectRoutes([ADDED], 3);
+        await waitFor(() => expect(held()).toEqual(holding([ADDED], 3)));
 
         const history = [[DRIVE, CUTOFF], [CUTOFF], [CUTOFF, ADDED], [ADDED]];
         for (const steps of [2, 1, 0]) {
             await act(() => undo());
-            await expectRoutes(history[steps]!, steps);
+            await waitFor(() => expect(held()).toEqual(holding(history[steps]!, steps)));
             expect(dockRemoveKeys()).toHaveLength(history[steps]!.length);
         }
         for (const steps of [1, 2, 3]) {
             await act(() => redo());
-            await expectRoutes(history[steps]!, steps);
+            await waitFor(() => expect(held()).toEqual(holding(history[steps]!, steps)));
             expect(dockRemoveKeys()).toHaveLength(history[steps]!.length);
         }
     });
@@ -328,10 +337,10 @@ describe('Bacteria modulation routes', () => {
 
         addFromDock(ADDED);
         addFromDock(SECOND);
-        await expectRoutes([DRIVE, ADDED, SECOND], 2);
+        await waitFor(() => expect(held()).toEqual(holding([DRIVE, ADDED, SECOND], 2)));
 
         await act(() => undo());
-        await expectRoutes([DRIVE, ADDED], 1);
+        await waitFor(() => expect(held()).toEqual(holding([DRIVE, ADDED], 1)));
     });
 
     it.each([
@@ -347,10 +356,10 @@ describe('Bacteria modulation routes', () => {
         for (const press of presses) {
             press();
         }
-        await expectRoutes([ADDED], 2);
+        await waitFor(() => expect(held()).toEqual(holding([ADDED], 2)));
 
         await act(() => undo());
-        await expectRoutes(between, 1);
+        await waitFor(() => expect(held()).toEqual(holding(between, 1)));
     });
 
     it('shows nothing unsaved and says so when an add is refused', async () => {
@@ -363,6 +372,7 @@ describe('Bacteria modulation routes', () => {
         await waitFor(() => expect(notices).toHaveBeenCalled());
         expect(getBacteriaState(DEVICE_ID).patch.modAssignments).toEqual([DRIVE]);
         expect(dockRemoveKeys()).toHaveLength(1);
+        flushAutomergeStorageWrites();
         expect(savedRoutes()).toEqual([DRIVE]);
         expect(engineTables).toEqual([]);
         expect(undoStore.value?.past.length ?? 0).toBe(0);
@@ -381,6 +391,6 @@ describe('Bacteria modulation routes', () => {
                 expect.objectContaining({ message: 'Bacteria takes at most 64 modulation routes.' })
             )
         );
-        await expectRoutes([...nearlyFull, ADDED], 1);
+        await waitFor(() => expect(held()).toEqual(holding([...nearlyFull, ADDED], 1)));
     });
 });

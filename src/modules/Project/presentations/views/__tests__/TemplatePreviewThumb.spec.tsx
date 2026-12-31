@@ -20,6 +20,26 @@ describe('TemplatePreviewThumb', () => {
         expect(container.querySelector('svg')).toHaveAttribute('viewBox', '0 0 254 176');
     });
 
+    it.each([
+        [
+            'template',
+            'pop-song',
+            'h-[calc(152px-var(--summary-third-line,0px)+var(--picture-growth,clamp(0px,(100dvh-900px)/3,72px)))]',
+        ],
+        [
+            'demo',
+            'demo-glass-canopy',
+            'h-[calc(176px-var(--summary-third-line,0px)+var(--picture-growth,clamp(0px,(100dvh-900px)/3,72px)))]',
+        ],
+    ] as const)(
+        'stands a %s picture at its drawn height, less a third summary line, plus the growth its screen gives',
+        (format, templateId, height) => {
+            const { container } = render(<TemplatePreviewThumb templateId={templateId} format={format} />);
+
+            expect(container.firstElementChild).toHaveClass(height);
+        }
+    );
+
     it('draws only beat lines when the template has no picture', () => {
         const { container } = render(<TemplatePreviewThumb templateId="does-not-exist" format="template" />);
 

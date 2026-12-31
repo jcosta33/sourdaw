@@ -77,6 +77,7 @@ const DEVICE_EDITORS = {
     proofChamber: {
         label: 'Dutch Oven',
         accent: DEVICE_ACCENTS.cyan,
+        deviceColor: 'var(--color-device-dutch-oven)',
         render: (id: string) => <ProofChamberPanel deviceId={id} />,
     },
     gluten: {

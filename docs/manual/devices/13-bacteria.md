@@ -459,6 +459,7 @@ The top row of **Signal** ends with three readings.
 | **Latency** | Device latency in samples |
 
 Silence reads **−∞ dB**. Each band's level is the thickness of its strand and the words in its lane.
+When nothing feeds Bacteria, **In**, **Out** and the bands fall to silence.
 
 ## Presets
 

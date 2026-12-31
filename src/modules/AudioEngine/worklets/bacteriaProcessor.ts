@@ -108,8 +108,8 @@ class BacteriaProcessor extends AudioWorkletProcessor {
     _faulted = false;
     _processFault = createProcessFault();
     _meterCounter = 0;
-    /** Input has been heard since the last silent reading, so the meters still have to fall. */
-    _owesSilentReading = false;
+    /** Set from the start: a slot nothing has written yet would read as 0 dB, which is full level. */
+    _owesSilentReading = true;
     _sabView: Float32Array | null = null;
     /** Int32 view over the same slot bytes — carries the seqlock counter (RT-2). */
     _sabSeqView: Int32Array | null = null;
@@ -335,6 +335,7 @@ class BacteriaProcessor extends AudioWorkletProcessor {
         applyBacteriaParam(this._instance, parameterId, value);
         const nextLatency = this._instance.get_latency_samples();
         if (reportLatency && nextLatency !== oldLatency) {
+            this._owesSilentReading = true;
             this.port.postMessage({ type: LATENCY_CHANGED_MESSAGE_TYPE, latency: nextLatency });
         }
     }
@@ -414,9 +415,13 @@ class BacteriaProcessor extends AudioWorkletProcessor {
         // The next reading starts over, so a returning signal cannot overwrite this one after a block.
         this._meterCounter = 0;
         beginTelemetryPublish(this._sabSeqView);
-        // Input and output are in dB, the six band peaks are linear; the latency between them still holds.
+        // Input and output are in dB, the six band peaks are linear.
         this._sabView.fill(-100, 0, 2);
         this._sabView.fill(0, 3, 9);
+        // A faulted engine must not be called into, so its last latency stays.
+        if (this._instance && !this._faulted) {
+            this._sabView[2] = this._instance.get_latency_samples();
+        }
         endTelemetryPublish(this._sabSeqView);
     }
 
