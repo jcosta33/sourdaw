@@ -99,12 +99,7 @@ function detectorShare(settings: CrustHitSettings, hit: CrustHit, sampleRate: nu
     return crustMagnitude(crustSectionResponse('highpass', cutoffHz, sampleRate, hit.frequencyHz));
 }
 
-function restingBand(
-    response: CrustComplex,
-    source: CrustChannelPair,
-    heard: number,
-    links: CrustLinkShares
-): Band {
+function restingBand(response: CrustComplex, source: CrustChannelPair, heard: number, links: CrustLinkShares): Band {
     const passed = crustMagnitude(response) * heard;
     // The gain each channel needs on its own to stay under the ceiling.
     const needed = (level: number): number => 1 / Math.max(1, Math.abs(level) * passed);

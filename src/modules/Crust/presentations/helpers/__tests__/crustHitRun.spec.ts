@@ -19,7 +19,7 @@ const punchyBus: CrustHitSettings = {
     multiBand: '5band',
     stereoMode: 'ms',
 };
-const wideband: CrustHitSettings = { ...DEFAULT_CRUST_PATCH };
+const wideband: CrustHitSettings = DEFAULT_CRUST_PATCH;
 const centre = { frequencyHz: 200, pan: 0 };
 const hardLeft = { frequencyHz: 200, pan: -45 };
 

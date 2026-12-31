@@ -109,11 +109,16 @@ const LandRows = ({
                 const line = crustLinePath(row.points);
                 const behind = rows[index - 1];
 
+                let band: string | null = null;
+                if (behind !== undefined) {
+                    band = `${line}L${crustLinePath(behind.points.toReversed()).slice(1)}Z`;
+                }
+
                 return (
                     <g key={row.id}>
-                        {behind === undefined ? null : (
+                        {band === null ? null : (
                             <path
-                                d={`${line}L${crustLinePath(behind.points.toReversed()).slice(1)}Z`}
+                                d={band}
                                 fill={`url(#${row.id}-tint)`}
                                 opacity={0.24 * row.strength}
                                 className="forced-colors:fill-none"
