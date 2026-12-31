@@ -38,8 +38,7 @@ export const DELIVERY_PRESETS = [
     {
         id: 'youtube-audio-master',
         name: 'YouTube audio master for video',
-        description:
-            '48 kHz audio to combine with video, as a Sourdaw starting point; this exports audio only.',
+        description: '48 kHz audio to combine with video, as a Sourdaw starting point; this exports audio only.',
         metadataFields: [],
         settings: {
             formats: ['wav'],
