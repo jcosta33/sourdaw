@@ -50,7 +50,7 @@ const LOOK_CLASS_NAMES: Record<SliderLook, { root: string; track: string; thumb:
     bar: { root: BAR_ROOT_CLASS_NAME, track: BAR_TRACK_CLASS_NAME, thumb: 'h-6 w-4 data-[disabled]:cursor-default' },
 };
 
-const FILL_CLASS_NAME = 'bg-control-fill-patina forced-colors:bg-[Highlight]';
+const FILL_CLASS_NAME = 'bg-(--part-color,var(--color-control-fill-patina)) forced-colors:bg-[Highlight]';
 
 // A bar quiets by the state the primitive marks on it, which a disabled fieldset sets as well as the prop.
 const BAR_DISABLED_FILL_CLASS_NAME = 'data-[disabled]:bg-choice-idle forced-colors:data-[disabled]:bg-[GrayText]';

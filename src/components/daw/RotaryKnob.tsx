@@ -137,7 +137,8 @@ function rootStateClassName({ disabled, dimmed }: { disabled: boolean; dimmed: b
     return cn('cursor-not-allowed', !dimmed && 'opacity-45');
 }
 
-const resolveArcColor = (arcColor: string | undefined, tone: Tone): string => arcColor ?? TONE_COLORS[tone];
+const resolveArcColor = (arcColor: string | undefined, tone: Tone): string =>
+    arcColor ?? `var(--part-color, ${TONE_COLORS[tone]})`;
 
 /**
  * RotaryKnob
