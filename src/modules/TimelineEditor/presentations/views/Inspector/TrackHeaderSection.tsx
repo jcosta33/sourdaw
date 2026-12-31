@@ -95,7 +95,7 @@ export const TrackHeaderSection = ({ track }: TrackHeaderSectionProps): ReactEle
                         <TooltipTrigger asChild>
                             <Row
                                 gap={1}
-                                className="px-1.5 py-0.5 rounded bg-state-warning/20 border border-state-warning/30 text-state-warning cursor-help"
+                                className="px-1.5 py-0.5 rounded bg-state-warning/(--label-tint-share) border border-state-warning/30 text-state-warning cursor-help"
                             >
                                 <AlertCircle className="size-3" />
                                 <span className="text-[10px] font-bold uppercase tracking-tight">Stale</span>

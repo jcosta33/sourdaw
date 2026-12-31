@@ -17,6 +17,7 @@ import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Button } from '#/components/ui/button';
 import { Slider } from '#/components/ui/slider';
 import { Switch } from '#/components/ui/switch';
+import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 
 import { backgroundPaint } from '../testing/backgroundPaint';
 import {
@@ -35,7 +36,7 @@ import {
     utilityBody,
     type Painted,
 } from '../testing/controlSurfaces';
-import { faderCapLine } from '../testing/faderCapLine';
+import { faderCapLine, lyingFaderCapLine } from '../testing/faderCapLine';
 import { stylesheetRules } from '../testing/mainStylesheetRules';
 import { readStylesheet } from '../testing/readStylesheet';
 import { readColour, surfaceBackdrops } from '../testing/surfaceBackdrops';
@@ -752,6 +753,34 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
 
         expect(shortfalls(theme, line, surfaces, 3)).toEqual([]);
     });
+
+    it("keeps the lying fader cap's line at 3:1 or better against the cap's middle", () => {
+        const { container } = render(createElement(Slider, { look: 'fader', value: [50], 'aria-label': 'Level' }));
+        const face = container.querySelector('[data-slot="slider-thumb"] > span');
+        if (face === null) {
+            throw new Error('The Slider draws no lying cap');
+        }
+        const { line, surfaces } = lyingFaderCapLine(theme, face);
+
+        expect(shortfalls(theme, line, surfaces, 3)).toEqual([]);
+    });
+
+    it("keeps a disabled lying fader's line at 2:1 or better against the cap's middle", () => {
+        const { container } = render(
+            createElement(Slider, { look: 'fader', disabled: true, value: [50], 'aria-label': 'Level' })
+        );
+        const face = container.querySelector('[data-slot="slider-thumb"] > span');
+        if (face === null) {
+            throw new Error('The Slider draws no lying cap');
+        }
+        const token = /\[--fader-line:var\((--[\w-]+)\)\]/u.exec(face.getAttribute('class') ?? '')?.[1];
+        if (token === undefined) {
+            throw new Error('A disabled lying cap sets no line of its own');
+        }
+        const { surfaces } = lyingFaderCapLine(theme, face);
+
+        expect(shortfalls(theme, tokenColor(theme, token), surfaces, 2)).toEqual([]);
+    });
 });
 
 /** Where a list row lies: a panel, a popover or dialog sheet, or a raised header. */
@@ -760,6 +789,33 @@ const rowGrounds = (theme: Theme): Painted[] => [
     ...gradientSurfaces(theme, 'daw-floating-surface'),
     tokenColor(theme, '--surface-raised'),
 ];
+
+// The accent highlight is not one of the unavailable colour's grounds: in dark it falls short of 3:1 there.
+describe.each(THEMES)('unavailable label contrast in %s', (theme) => {
+    it('is quieter than the idle choice and still 3:1 on the grounds of segments, menus and raised keys', () => {
+        const unavailable = tokenColor(theme, '--color-label-unavailable');
+        const idle = tokenColor(theme, '--color-choice-idle');
+        const grounds = [
+            ...rowGrounds(theme),
+            tokenColor(theme, '--color-popover'),
+            ...gradientSurfaces(theme, 'daw-key'),
+            ...gradientSurfaces(theme, 'daw-key-hover'),
+        ];
+        const asLoud = grounds.filter(
+            ({ color }) => contrastRatio(unavailable.color, color) >= contrastRatio(idle.color, color)
+        );
+
+        expect(asLoud).toEqual([]);
+        expect(shortfalls(theme, unavailable, grounds, 3)).toEqual([]);
+    });
+
+    it('keeps what stays readable in an unavailable menu entry at 4.5:1 or better on the menu', () => {
+        expect(READABLE_WHEN_UNAVAILABLE_CLASS_NAME.split(' ')).toContain('text-text-secondary!');
+        const readable = tokenColor(theme, '--color-text-secondary');
+
+        expect(shortfalls(theme, readable, choiceGrounds(theme), 4.5)).toEqual([]);
+    });
+});
 
 describe.each(THEMES)('list row lamp contrast in %s', (theme) => {
     // Dark reads the lamp itself against the row; light reads its dark socket, and the lamp inside that.

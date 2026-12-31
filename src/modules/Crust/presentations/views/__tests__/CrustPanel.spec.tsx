@@ -359,7 +359,7 @@ describe('CrustPanel', () => {
         const panel = render(<CrustPanel deviceId="crust-1" />);
 
         fireEvent.click(screen.getByRole('tab', { name: 'Routing' }));
-        crustInstancesForTest = { 'crust-1': instanceWith({ style: 'loud', uiLevel: 1 }) };
+        crustInstancesForTest = { 'crust-1': instanceWith({ style: 'loud', algorithm: 'wall', uiLevel: 1 }) };
         useCaseMocks.useCrustMeters.mockReturnValue({ ...INITIAL_METERS, lufsShortTerm: -9 });
         panel.rerender(<CrustPanel deviceId="crust-1" />);
 

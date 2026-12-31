@@ -12,6 +12,7 @@ import {
     MENU_MARGIN_SLOT_CLASS_NAME,
     MENU_PANEL_CLASS_NAME,
 } from '#/utils/Styles/menuShape';
+import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 
 import { type AutomationMode } from '../../../models/TrackViewTypes';
 import { AUTOMATION_MODE_CONFIG } from '../../helpers/automationViewHelpers';
@@ -245,11 +246,22 @@ export const AutomationAddLaneControl = ({
                                         setOpen(false);
                                     }}
                                 >
-                                    <Plus className={cn(MENU_MARGIN_SLOT_CLASS_NAME, 'text-muted-foreground')} />
+                                    <Plus
+                                        className={cn(
+                                            MENU_MARGIN_SLOT_CLASS_NAME,
+                                            'text-muted-foreground',
+                                            param.unavailableReason && 'text-label-unavailable'
+                                        )}
+                                    />
                                     <span className="min-w-0 whitespace-normal">
                                         {param.name}
                                         {param.unavailableReason ? (
-                                            <span className="block text-[10px] text-muted-foreground">
+                                            <span
+                                                className={cn(
+                                                    'block text-[10px]',
+                                                    READABLE_WHEN_UNAVAILABLE_CLASS_NAME
+                                                )}
+                                            >
                                                 Unavailable: {param.unavailableReason}
                                             </span>
                                         ) : null}

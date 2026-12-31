@@ -804,7 +804,7 @@ describe('layer region gestures against the real action path', () => {
             return screen.getByRole('menu');
         };
 
-        const getMixSlider = (menu: HTMLElement): HTMLElement => within(menu).getByRole('slider');
+        const getMixSlider = (menu: HTMLElement): HTMLElement => within(menu).getByRole('slider', { name: 'Mix' });
 
         const currentMix = (): number | undefined => adjustmentLayerStore.value?.layers[0]?.mix;
 

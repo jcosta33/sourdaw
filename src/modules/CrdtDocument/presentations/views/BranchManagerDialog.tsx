@@ -139,8 +139,11 @@ export const BranchManagerDialog = ({ onClose }: BranchManagerDialogProps): Reac
     const handleDelete = async (branchId: string) => {
         const branchName = findBranchName(branchId);
         const confirmed = await confirmUser({
-            title: `Delete branch "${branchName}"?`,
-            message: `The changes on "${branchName}" will be lost. Undo cannot bring them back.`,
+            title: `Delete the branch “${branchName}”?`,
+            fate: {
+                removes: { what: 'This version of the song', detail: 'The other branches stay as they are' },
+                undo: 'Not possible',
+            },
             confirmLabel: 'Delete branch',
             cancelLabel: 'Cancel',
             variant: 'danger',
@@ -177,7 +180,7 @@ export const BranchManagerDialog = ({ onClose }: BranchManagerDialogProps): Reac
                         className="px-4 py-3"
                         startSlot={<GitBranch className="size-3.5 text-muted-foreground" />}
                         title="Branches"
-                        titleClassName="text-[11px] text-foreground"
+                        titleClassName="text-[11px] text-text-name"
                         actions={
                             <Button variant="ghost" size="icon-xs" onClick={onClose} aria-label="Close branch manager">
                                 <X className="size-3" />

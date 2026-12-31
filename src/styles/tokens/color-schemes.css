@@ -28,6 +28,7 @@
     --color-device-glyph: #5b4a33;
 
     --color-text-primary: #292521;
+    --color-text-name: var(--color-text-primary);
     --color-text-secondary: #4c4540;
     --color-text-tertiary: #5f5750;
     --color-text-disabled: #8a8076;
@@ -154,6 +155,8 @@
     --card-tint: 11%;
     --card-tint-hover: 18%;
     --card-kind-share: 90%;
+    --label-tint-share: 10%;
+    --label-tint-hover-share: 15%;
 
     --color-state-record: #af1d24;
     --color-state-clip: #8c2a6c;
@@ -244,6 +247,9 @@
     --color-piano-roll-rail: #c5c0b8;
     --color-piano-roll-gap: rgba(58, 46, 34, 0.34);
     --waveform-rest-share: 32%;
+    --knead-soft-share: 88%;
+    --knead-note-edge-share: 100%;
+    --color-knead-curve-on-fill: #f1ede8;
 
     --color-control-rail-edge: #6b625a;
     /* The global scrollbar thumb: the light theme's grey, just over 3:1 against the hardest surface (deep). */
@@ -296,6 +302,14 @@
     --color-fader-cap-chamfer: #895436;
     --color-fader-cap-heel: #5d3822;
     --color-fader-cap-foot: #492a19;
+    --color-fader-cap-lying-edge-light: rgba(255, 224, 196, 0.3);
+    --color-fader-cap-lying-edge-shade: rgba(48, 24, 10, 0.4);
+    --color-fader-cap-lying-start: #643c25;
+    --color-fader-cap-lying-bevel: #a5673f;
+    --color-fader-cap-lying-shoulder: #835033;
+    --color-fader-cap-lying-mid: #9c6240;
+    --color-fader-cap-lying-chamfer: #8f5838;
+    --color-fader-cap-lying-foot: #4d2d1b;
     --shadow-fader-slot:
         inset 0 1.5px 0.5px rgba(38, 28, 20, 0.7), 0 -0.5px 0 rgba(58, 46, 34, 0.2), 0 0.5px 0 rgba(255, 254, 250, 0.4);
     --shadow-fader-cap: 0 2px 2px -0.5px rgba(48, 30, 16, 0.55);

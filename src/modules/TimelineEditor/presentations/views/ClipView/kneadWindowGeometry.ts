@@ -4,12 +4,15 @@ import { resolveAudioSourceOffsetSeconds } from '#/utils/audioSourceTime';
 
 import { type Track } from '../../../models/TrackViewTypes';
 
-export type KneadHotspot = 'BODY' | 'TOP' | 'BOTTOM' | 'LEFT' | 'RIGHT' | 'CENTER_UPPER' | 'CENTER_LOWER';
+export type KneadHotspot = 'LEFT' | 'RIGHT' | 'CENTER_UPPER' | 'CENTER_LOWER';
 
 export type KneadDragState = {
     x: number;
     y: number;
     blobId: string;
+    /** The clip and pointer the drag began with; nothing else may move or end it. */
+    clipId: string;
+    pointerId: number;
     hotspot: KneadHotspot;
     startCents: number;
     startTime: number;
@@ -24,32 +27,25 @@ export type SourceWindow = {
     endSeconds: number;
 };
 
-const MAX_CANVAS_DIMENSION = 32_767;
-const MAX_CANVAS_AREA = 268_435_456;
+/** How wide one second of the clip is at 100% zoom. */
+export const KNEAD_PIXELS_PER_SECOND = 300;
 
+/** How wide the whole clip is at a zoom. */
 export const getLogicalCanvasWidth = (windowDurationSeconds: number, zoom: number): number =>
-    Math.max(1, Math.floor(windowDurationSeconds * 300 * zoom));
-
-export const getBackingCanvasWidth = (logicalWidth: number, height: number): number =>
-    Math.max(1, Math.min(logicalWidth, MAX_CANVAS_DIMENSION, Math.floor(MAX_CANVAS_AREA / Math.max(1, height))));
+    Math.max(1, Math.floor(windowDurationSeconds * KNEAD_PIXELS_PER_SECOND * zoom));
 
 export type KneadHandleVisibility = {
     left: boolean;
     right: boolean;
-    pitch: boolean;
 };
 
 export const getBlobHandleVisibility = (
     blob: { startTime: number; endTime: number },
     window: SourceWindow
-): KneadHandleVisibility => {
-    const centerSeconds = (blob.startTime + blob.endTime) / 2;
-    return {
-        left: blob.startTime >= window.startSeconds,
-        right: blob.endTime <= window.endSeconds,
-        pitch: centerSeconds >= window.startSeconds && centerSeconds <= window.endSeconds,
-    };
-};
+): KneadHandleVisibility => ({
+    left: blob.startTime >= window.startSeconds,
+    right: blob.endTime <= window.endSeconds,
+});
 
 export const getVisibleBlobSpan = (
     blob: { startTime: number; endTime: number },
@@ -68,9 +64,7 @@ export const getVisibleBlobSpan = (
 };
 
 export type ClipWindow = {
-    clipStartBeat: number;
     windowStartSeconds: number;
-    windowDurationSeconds: number;
     windowEndSeconds: number;
 };
 
@@ -82,7 +76,7 @@ export const resolveClipWindow = (
 ): ClipWindow => {
     const clip = track?.clips.find((candidate) => candidate.id === clipId);
     if (!clip) {
-        return { clipStartBeat: 0, windowStartSeconds: 0, windowDurationSeconds: 0, windowEndSeconds: 0 };
+        return { windowStartSeconds: 0, windowEndSeconds: 0 };
     }
     const clipStartBeat = Number.isFinite(clip.startBeat) ? clip.startBeat : 0;
     const clipEndBeat = Number.isFinite(clip.endBeat) ? clip.endBeat : clipStartBeat;
@@ -96,9 +90,7 @@ export const resolveClipWindow = (
         secondsBetweenBeats(tempoChanges, clipStartBeat, clipEndBeat, transportTempo)
     );
     return {
-        clipStartBeat,
         windowStartSeconds,
-        windowDurationSeconds,
         windowEndSeconds: windowStartSeconds + windowDurationSeconds,
     };
 };

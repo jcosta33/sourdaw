@@ -1,8 +1,13 @@
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { createRef } from 'react';
+
+import { render, screen, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { isDesktopRuntime } from '#/utils/desktopRuntime';
 
 import { WaveformContextMenu } from '../WaveformContextMenu';
 
+vi.mock('#/utils/desktopRuntime', () => ({ isDesktopRuntime: vi.fn() }));
 vi.mock('#/modules/AiGeneration/useCases', () => ({ handleAiDenoiseClip: vi.fn() }));
 vi.mock('#/modules/Arrangement/useCases', () => ({ disableWarp: vi.fn(), enableWarp: vi.fn() }));
 vi.mock('#/modules/AudioAnalysis/useCases', () => ({ audioToMidi: vi.fn() }));
@@ -11,15 +16,20 @@ vi.mock('#/modules/Command/useCases', () => ({ executeUserAppAction: vi.fn() }))
 const renderMenu = () =>
     render(
         <WaveformContextMenu
-            menu={{ x: 10, y: 10 }}
-            menuRef={{ current: null }}
+            menu={{ x: 0, y: 0 }}
+            menuRef={createRef<HTMLDivElement>()}
             clipId="clip-1"
-            audioBufferId="audio-1"
+            audioBufferId="buffer-1"
             warpEnabled={false}
             tracks={[]}
-            onClose={vi.fn()}
+            onClose={() => undefined}
         />
     );
+
+const denoiseEntry = (): HTMLElement => {
+    renderMenu();
+    return screen.getByRole('menuitem', { name: /AI Denoise/ });
+};
 
 describe('WaveformContextMenu row tones', () => {
     it('writes the clip rows quietly until they are acted on', () => {
@@ -32,13 +42,6 @@ describe('WaveformContextMenu row tones', () => {
                 'focus-visible:text-text-primary'
             );
         }
-    });
-
-    it('turns an unavailable AI row quiet by colour only, its tag included', () => {
-        renderMenu();
-
-        expect(screen.getByRole('menuitem', { name: /AI Denoise/ })).toBeDisabled();
-        expect(screen.getByText('Web')).not.toHaveClass('opacity-60');
     });
 
     it('keeps an AI row in its own tone at rest, under the pointer and on focus', () => {
@@ -55,5 +58,31 @@ describe('WaveformContextMenu row tones', () => {
             'hover:text-text-primary',
             'focus-visible:text-text-primary'
         );
+    });
+});
+
+describe('WaveformContextMenu AI Denoise badge', () => {
+    beforeEach(() => {
+        vi.mocked(isDesktopRuntime).mockReset();
+    });
+
+    it('stays readable and at full strength while the entry cannot be used', () => {
+        vi.mocked(isDesktopRuntime).mockReturnValue(false);
+        const entry = denoiseEntry();
+        const badge = within(entry).getByText('Web');
+
+        expect(entry).toBeDisabled();
+        expect(badge).toHaveClass('text-text-secondary!', 'forced-colors:text-[CanvasText]!', 'text-[9px]');
+        expect(badge).not.toHaveClass('opacity-60');
+    });
+
+    it('is dimmed and takes the colour of the entry while it can be used', () => {
+        vi.mocked(isDesktopRuntime).mockReturnValue(true);
+        const entry = denoiseEntry();
+        const badge = within(entry).getByText('Desktop');
+
+        expect(entry).toBeEnabled();
+        expect(badge).toHaveClass('opacity-60');
+        expect(badge).not.toHaveClass('text-text-secondary!');
     });
 });

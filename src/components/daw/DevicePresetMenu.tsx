@@ -224,8 +224,35 @@ const PresetGroup = ({ category, ...rows }: PresetRowsProps & { category: string
     );
 };
 
+/** What the key, the search, the count and the list call the things they offer. */
+type DevicePresetMenuWords = {
+    openKey: string;
+    searchPlaceholder: string;
+    searchLabel: string;
+    one: string;
+    many: string;
+    empty: string;
+    popoverLabel: string;
+    categoriesLabel: string;
+    rowsLabel: string;
+    /** For words whose count does not fit the width the presets' count takes. */
+    countWidth?: string;
+};
+
+const presetWords = (deviceName: string): DevicePresetMenuWords => ({
+    openKey: 'Presets',
+    searchPlaceholder: 'Search presets',
+    searchLabel: `Search ${deviceName} presets`,
+    one: 'preset',
+    many: 'presets',
+    empty: 'No presets match your search.',
+    popoverLabel: `${deviceName} presets`,
+    categoriesLabel: 'Preset categories',
+    rowsLabel: 'Factory presets',
+});
+
 type PresetSearchProps = {
-    deviceName: string;
+    words: DevicePresetMenuWords;
     search: string;
     onSearchChange: (search: string) => void;
     presetCount: number;
@@ -235,18 +262,23 @@ type PresetSearchProps = {
  * The search field and how many presets it leaves. It reaches and reserves like the list below, so both end
  * together beside either kind of scrollbar. The one-pixel padding keeps the field's focus ring from being clipped.
  */
-const PresetSearch = ({ deviceName, search, onSearchChange, presetCount }: PresetSearchProps): ReactElement => (
+const PresetSearch = ({ words, search, onSearchChange, presetCount }: PresetSearchProps): ReactElement => (
     <div className="-my-px -mr-2 -ml-px shrink-0 overflow-hidden py-px pl-px [scrollbar-gutter:stable]">
         <Row align="center" gap={2} className="w-[min(100%,100cqi)]">
             <DawSearchInput
                 value={search}
                 onChange={onSearchChange}
-                placeholder="Search presets"
-                aria-label={`Search ${deviceName} presets`}
+                placeholder={words.searchPlaceholder}
+                aria-label={words.searchLabel}
                 className="flex-1"
             />
-            <span className="w-[4.5rem] shrink-0 text-right text-compact tabular-nums text-muted-foreground">
-                {presetCount} {presetCount === 1 ? 'preset' : 'presets'}
+            <span
+                className={cn(
+                    'w-[4.5rem] shrink-0 whitespace-nowrap text-right text-compact tabular-nums text-muted-foreground',
+                    words.countWidth
+                )}
+            >
+                {presetCount} {presetCount === 1 ? words.one : words.many}
             </span>
         </Row>
     </div>
@@ -257,6 +289,8 @@ type DevicePresetMenuProps = {
     groups: readonly DevicePresetCategory[];
     currentName: string;
     onChoose: (id: string) => void;
+    /** For a device whose list is not of presets. */
+    words?: DevicePresetMenuWords;
 };
 
 /** The Presets key and the factory list it opens. The search and category outlast the list being closed. */
@@ -265,6 +299,7 @@ export const DevicePresetMenu = ({
     groups,
     currentName,
     onChoose,
+    words = presetWords(deviceName),
 }: DevicePresetMenuProps): ReactElement => {
     const [isOpen, setIsOpen] = useState(false);
     const [search, setSearch] = useState('');
@@ -279,12 +314,12 @@ export const DevicePresetMenu = ({
         <Popover open={isOpen} onOpenChange={setIsOpen}>
             <PopoverTrigger asChild>
                 <Button type="button" size="panel">
-                    Presets
+                    {words.openKey}
                 </Button>
             </PopoverTrigger>
             {/* The list scrolls inside, so the popover itself never does. */}
             <PopoverContent
-                aria-label={`${deviceName} presets`}
+                aria-label={words.popoverLabel}
                 align="start"
                 className="@container flex max-h-[min(30rem,var(--radix-popover-content-available-height))] w-[21.5rem] flex-col gap-2 overflow-hidden"
                 onEscapeKeyDown={(event) => {
@@ -293,13 +328,8 @@ export const DevicePresetMenu = ({
                     }
                 }}
             >
-                <PresetSearch
-                    deviceName={deviceName}
-                    search={search}
-                    onSearchChange={setSearch}
-                    presetCount={presetCount}
-                />
-                <DawKeySlot size="panel" keepKeyWidths role="group" aria-label="Preset categories">
+                <PresetSearch words={words} search={search} onSearchChange={setSearch} presetCount={presetCount} />
+                <DawKeySlot size="panel" keepKeyWidths role="group" aria-label={words.categoriesLabel}>
                     {categories.map((entry) => (
                         <Button
                             key={entry}
@@ -319,7 +349,7 @@ export const DevicePresetMenu = ({
                     // where a scrollbar reserves nothing.
                     <div
                         role="group"
-                        aria-label="Factory presets"
+                        aria-label={words.rowsLabel}
                         data-preset-list
                         className="relative -mr-2 min-h-0 overflow-y-auto [scrollbar-gutter:stable]"
                     >
@@ -339,7 +369,9 @@ export const DevicePresetMenu = ({
                         </div>
                     </div>
                 ) : (
-                    <p className="text-compact text-muted-foreground">No presets match your search.</p>
+                    <p role="status" className="text-compact text-muted-foreground">
+                        {words.empty}
+                    </p>
                 )}
             </PopoverContent>
         </Popover>

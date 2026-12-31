@@ -14,7 +14,7 @@ import {
 type DawMenuSectionLabelProps = HTMLAttributes<HTMLParagraphElement>;
 
 export const DawMenuSectionLabel = ({ className, children, ...props }: DawMenuSectionLabelProps): ReactElement => (
-    <p className={cn('py-1 pl-[26px] pr-2 text-caption font-medium text-text-tertiary', className)} {...props}>
+    <p className={cn('py-1 pl-[26px] pr-2 text-caption text-text-tertiary', className)} {...props}>
         {children}
     </p>
 );
@@ -31,7 +31,7 @@ type DawMenuMutedRowProps = HTMLAttributes<HTMLDivElement> & {
 
 const MUTED_ROW_TONE_CLASS_NAMES: Record<NonNullable<DawMenuMutedRowProps['tone']>, string> = {
     muted: 'text-text-tertiary',
-    strong: 'flex items-center gap-1 font-medium text-text-tertiary',
+    strong: 'flex items-center gap-1 text-text-tertiary',
 };
 
 export const DawMenuMutedRow = ({

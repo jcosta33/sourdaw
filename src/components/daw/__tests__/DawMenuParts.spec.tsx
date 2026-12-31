@@ -1,6 +1,8 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
+import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
+
 import {
     DawMenuSectionLabel,
     DawMenuSeparator,
@@ -141,6 +143,24 @@ describe('DawMenuParts', () => {
             'forced-colors:[&_*]:text-[GrayText]'
         );
         expect(shortcut).not.toHaveClass('text-text-tertiary');
+    });
+
+    it('keeps a reason inside a disabled entry out of the unavailable colour, which the label takes', () => {
+        render(
+            <DawMenuButton
+                disabled
+                trailingContent={<span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>Arm a track first</span>}
+            >
+                Overdub
+            </DawMenuButton>
+        );
+        const reason = screen.getByText('Arm a track first');
+
+        expect(screen.getByRole('button', { name: /Overdub/ })).toHaveClass('disabled:text-label-unavailable');
+        // Important, so that the wrapper's colour for every descendant cannot repaint it.
+        expect(reason).toHaveClass('text-text-secondary!', 'forced-colors:text-[CanvasText]!');
+        expect(reason).not.toHaveClass('text-label-unavailable');
+        expect(reason.parentElement).toHaveClass('[&_*]:text-label-unavailable');
     });
 
     it('turns a disabled menu row quiet by its label colour, never by opacity', () => {

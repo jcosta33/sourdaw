@@ -57,18 +57,17 @@ function DropdownMenuSubTrigger({ className, children, ref, ...props }: Dropdown
                 'flex cursor-default select-none items-center gap-2 outline-none transition-[background,color,box-shadow] [&_svg]:pointer-events-none',
                 MENU_ENTRY_TONE_CLASS_NAME,
                 'focus:bg-accent focus:text-text-primary data-[state=open]:bg-accent',
-                'data-[disabled]:pointer-events-none data-[disabled]:text-label-unavailable',
+                'data-[disabled]:pointer-events-none',
                 // Icons take the margin slot. The chevron is the last child and stays at the right edge.
                 '[&>svg:not(:last-child)]:absolute [&>svg:not(:last-child)]:left-[7px] [&>svg:not(:last-child)]:top-1/2 [&>svg:not(:last-child)]:size-3 [&>svg:not(:last-child)]:-translate-y-1/2 [&>svg:not(:last-child)]:shrink-0',
+                'data-[disabled]:text-label-unavailable',
                 MENU_ENTRY_CLASS_NAME,
                 className
             )}
             {...props}
         >
             {children}
-            <ChevronRight
-                className={cn('ml-auto size-3', props.disabled ? 'text-label-unavailable' : 'text-text-tertiary')}
-            />
+            <ChevronRight className="ml-auto size-3 text-text-tertiary in-data-[disabled]:text-label-unavailable" />
         </DropdownMenuPrimitive.SubTrigger>
     );
 }
@@ -85,9 +84,6 @@ function DropdownMenuSubContent({ className, ref, ...props }: DropdownMenuSubCon
             className={cn(
                 'daw-floating-surface z-50 min-w-[10rem] overflow-hidden text-popover-foreground',
                 MENU_PANEL_CLASS_NAME,
-                'data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
-                'data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2',
-                'data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 origin-[--radix-dropdown-menu-content-transform-origin]',
                 className
             )}
             {...props}
@@ -109,9 +105,6 @@ function DropdownMenuContent({ className, sideOffset = 6, ref, ...props }: Dropd
                 className={cn(
                     'daw-floating-surface z-50 max-h-[min(28rem,var(--radix-dropdown-menu-content-available-height))] min-w-[10rem] overflow-y-auto overflow-x-hidden text-popover-foreground',
                     MENU_PANEL_CLASS_NAME,
-                    'data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
-                    'data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2',
-                    'data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 origin-[--radix-dropdown-menu-content-transform-origin]',
                     className
                 )}
                 {...props}
@@ -149,17 +142,13 @@ type DropdownMenuCheckboxItemProps = ComponentPropsWithoutRef<typeof DropdownMen
 };
 
 function DropdownMenuCheckboxItem({ className, children, checked, ref, ...props }: DropdownMenuCheckboxItemProps) {
-    const chosen = checked === true;
-
     return (
         <DropdownMenuPrimitive.CheckboxItem
             ref={ref}
             className={cn(
                 'flex cursor-default select-none items-center outline-none transition-[background,color]',
-                'focus:bg-accent focus:text-text-primary data-[disabled]:pointer-events-none',
-                chosen
-                    ? 'daw-quiet-chosen text-text-primary data-[disabled]:text-(--quiet-label)'
-                    : cn(MENU_ENTRY_TONE_CLASS_NAME, 'data-[disabled]:text-label-unavailable'),
+                checked === true ? 'text-text-primary' : MENU_ENTRY_TONE_CLASS_NAME,
+                'focus:bg-accent focus:text-text-primary data-[disabled]:pointer-events-none data-[disabled]:text-label-unavailable',
                 MENU_ENTRY_CLASS_NAME,
                 className
             )}
@@ -237,7 +226,16 @@ function DropdownMenuSeparator({ className, ref, ...props }: DropdownMenuSeparat
 DropdownMenuSeparator.displayName = DropdownMenuPrimitive.Separator.displayName;
 
 const DropdownMenuShortcut = ({ className, ...props }: HTMLAttributes<HTMLSpanElement>) => {
-    return <span className={cn('ml-auto pl-4 text-caption text-text-tertiary', className)} {...props} />;
+    // A shortcut belongs to its entry's name, so it turns quiet with the entry.
+    return (
+        <span
+            className={cn(
+                'ml-auto pl-4 text-caption text-text-tertiary in-data-[disabled]:text-label-unavailable',
+                className
+            )}
+            {...props}
+        />
+    );
 };
 DropdownMenuShortcut.displayName = 'DropdownMenuShortcut';
 

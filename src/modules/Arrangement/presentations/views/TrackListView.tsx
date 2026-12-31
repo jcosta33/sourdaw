@@ -22,6 +22,7 @@ import { confirmUser } from '#/utils/Notification/confirmUser';
 import { getInlineAutomationRows } from '../../models/InlineAutomationRows';
 import { timelineEditingStore } from '../../stores/timelineEditingStore';
 import { timelineViewStore, setScrollY } from '../../stores/timelineViewStore';
+import { describeTrackRemoval } from '../../useCases/describeTrackRemoval';
 import { getTimelineRowTracks } from '../../useCases/getTimelineRowTracks';
 import { selectTrack } from '../../useCases/toggleTrackState/selectTrack';
 import { getTabStopTrackId } from '../helpers/getTabStopTrackId';
@@ -325,12 +326,7 @@ export const TrackListView = ({
                 const track = visibleTracks.find((time) => time.id === selectedTrackId);
                 if (track) {
                     void (async () => {
-                        const ok = await confirmUser({
-                            title: `Delete "${track.name}"?`,
-                            message: 'The track, its clips and its devices are removed. Undo restores them.',
-                            confirmLabel: 'Delete',
-                            variant: 'danger',
-                        });
+                        const ok = await confirmUser(describeTrackRemoval(track));
                         if (ok) {
                             // Same gesture as the context menu's Delete Track,
                             // so it takes the same undoable route: the bare
