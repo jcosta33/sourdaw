@@ -47,12 +47,13 @@ describe('the lead-in of a point lane', () => {
             clips.push(readClip(scroller));
         }
 
+        // The style declaration serializes the value: no inset at all reads back as one zero.
         expect(clips).toEqual([
-            'inset(0 0 0 0px)',
-            'inset(0 0 0 3px)',
-            'inset(0 0 0 5px)',
-            'inset(0 0 0 5px)',
-            'inset(0 0 0 0px)',
+            'inset(0px)',
+            'inset(0px 0px 0px 3px)',
+            'inset(0px 0px 0px 5px)',
+            'inset(0px 0px 0px 5px)',
+            'inset(0px)',
         ]);
     });
 
@@ -62,14 +63,14 @@ describe('the lead-in of a point lane', () => {
 
         chooseLane('cc1');
 
-        expect(readClip(scroller)).toBe('inset(0 0 0 5px)');
+        expect(readClip(scroller)).toBe('inset(0px 0px 0px 5px)');
     });
 
     it('leaves no clip behind for the velocity lane', () => {
         const { scroller } = renderLanes();
         scroller.scrollLeft = 400;
         chooseLane('cc1');
-        expect(readClip(scroller)).toBe('inset(0 0 0 5px)');
+        expect(readClip(scroller)).toBe('inset(0px 0px 0px 5px)');
 
         chooseLane('velocity');
 
