@@ -773,9 +773,27 @@ describe('Explain reaches the shared answer kernel', () => {
         expect(systemPrompt).toContain('Takes effect after reloading Sourdaw');
     });
 
-    it.each(['explain', 'plan'] as const)(
+    it.each([
+        {
+            mode: 'explain',
+            expectedPresence: [true, true, true, true],
+            expectedTools: [
+                'agent.command-index.search',
+                'analysis.measure',
+                'answer.respond',
+                'command.batch.decline',
+                'project.query',
+                'recipe.discover',
+            ],
+        },
+        {
+            mode: 'plan',
+            expectedPresence: [false, false, false, false],
+            expectedTools: expect.arrayContaining(['command.batch.propose']),
+        },
+    ] as const)(
         'grounds Mix Health navigation and model requirements in $mode',
-        async (mode) => {
+        async ({ mode, expectedPresence, expectedTools }) => {
             await selectHostedFixture();
             const reply = 'Mix Health is available from the Mixer options menu.';
             script([[{ ...answer, arguments: { answer: reply, receiptIds: [] } }]]);
@@ -797,28 +815,11 @@ describe('Explain reaches the shared answer kernel', () => {
                 'With tracks, Mix Health analysis needs an AI model.',
                 'Automatic uses an already-loaded local model without hosted fallback or a model download.',
             ];
-            for (const fact of guidance) {
-                if (mode === 'explain') {
-                    expect(systemPrompt).toContain(fact);
-                } else {
-                    expect(systemPrompt).not.toContain(fact);
-                }
-            }
+            expect(guidance.map((fact) => systemPrompt?.includes(fact))).toEqual(expectedPresence);
 
             const tools: readonly ToolSchema[] = boundary.cloud.mock.calls[0]?.[2];
             const toolNames = tools.map((tool) => tool.function.name).sort();
-            if (mode === 'explain') {
-                expect(toolNames).toEqual([
-                    'agent.command-index.search',
-                    'analysis.measure',
-                    'answer.respond',
-                    'command.batch.decline',
-                    'project.query',
-                    'recipe.discover',
-                ]);
-            } else {
-                expect(toolNames).toContain('command.batch.propose');
-            }
+            expect(toolNames).toEqual(expectedTools);
         }
     );
 
