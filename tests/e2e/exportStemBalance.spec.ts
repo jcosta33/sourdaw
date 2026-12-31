@@ -116,8 +116,9 @@ async function addAudio(page: Page, voice: Voice, count: number): Promise<void> 
 async function setGain(page: Page, slider: Locator, title: 'Track' | 'Master', db: number): Promise<void> {
     await slider.locator('[data-role="fader-cap"]').click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Enter Value', exact: true }).click();
-    const prompt = page.getByRole('dialog', { name: `Enter ${title} Gain` });
-    await prompt.getByRole('textbox', { name: `Enter ${title} Gain` }).fill(`${db} dB`);
+    const promptName = `Enter ${title.toLowerCase()} gain`;
+    const prompt = page.getByRole('dialog', { name: promptName });
+    await prompt.getByRole('textbox', { name: promptName }).fill(`${db} dB`);
     await prompt.getByRole('button', { name: 'Set gain', exact: true }).click();
     await expect.poll(async () => Number(await slider.getAttribute('aria-valuenow'))).toBeCloseTo(10 ** (db / 20), 5);
 }

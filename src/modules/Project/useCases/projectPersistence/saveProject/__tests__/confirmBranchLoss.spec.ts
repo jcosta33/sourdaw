@@ -39,11 +39,11 @@ describe('confirmBranchLoss', () => {
         await expect(confirmBranchLoss()).resolves.toBe('leave');
 
         expect(confirmUser).toHaveBeenCalledExactlyOnceWith({
-            title: 'Leave "Night Session" and delete 1 branch?',
+            title: 'Leave “Night Session” and delete 1 branch?',
             message:
                 '"Idea" will be deleted. ' +
                 "This can't be undone. To keep it, cancel, switch to it and use Export Project File.",
-            confirmLabel: 'Delete Branch',
+            confirmLabel: 'Delete branch',
             cancelLabel: 'Cancel',
             variant: 'danger',
         });
@@ -56,11 +56,11 @@ describe('confirmBranchLoss', () => {
 
         expect(confirmUser).toHaveBeenCalledExactlyOnceWith(
             expect.objectContaining({
-                title: 'Leave "Night Session" and delete 2 branches?',
+                title: 'Leave “Night Session” and delete 2 branches?',
                 message:
                     '"Idea" and "Mix B" will be deleted. ' +
                     "This can't be undone. To keep one, cancel, switch to it and use Export Project File.",
-                confirmLabel: 'Delete Branches',
+                confirmLabel: 'Delete branches',
             })
         );
     });
@@ -157,7 +157,7 @@ describe('confirmBranchLoss', () => {
 
         expect(confirmUser).toHaveBeenCalledTimes(2);
         expect(confirmUser).toHaveBeenLastCalledWith(
-            expect.objectContaining({ title: 'Leave "Night Session" and delete 2 branches?' })
+            expect.objectContaining({ title: 'Leave “Night Session” and delete 2 branches?' })
         );
     });
 

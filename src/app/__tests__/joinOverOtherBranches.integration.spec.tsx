@@ -311,8 +311,8 @@ describe('joining a session over a project with other branches', () => {
 
             expect(mocks.confirmUser).toHaveBeenCalledOnce();
             expect(mocks.confirmUser.mock.calls[0]?.[0]).toMatchObject({
-                title: 'Leave "Own" and delete 1 branch?',
-                confirmLabel: 'Delete Branch',
+                title: 'Leave “Own” and delete 1 branch?',
+                confirmLabel: 'Delete branch',
             });
             expect(mocks.confirmUser.mock.calls[0]?.[0]?.message).toContain('"Main" will be deleted.');
             expect(mocks.notifyUser).not.toHaveBeenCalled();
@@ -364,7 +364,7 @@ describe('joining a session over a project with other branches', () => {
             expect(await runtime.project.openSharedProject({ document, shouldContinue: () => true })).toBe('opened');
 
             expect(mocks.confirmUser).toHaveBeenCalledOnce();
-            expect(mocks.confirmUser.mock.calls[0]?.[0]?.title).toBe('Leave "Own" and delete 1 branch?');
+            expect(mocks.confirmUser.mock.calls[0]?.[0]?.title).toBe('Leave “Own” and delete 1 branch?');
             expect(runtime.projectStores.projectStore.value?.name).toBe('Host');
             expect(trackNames()).toContain('Host track');
             expect(trackNames()).not.toContain('Fork track');

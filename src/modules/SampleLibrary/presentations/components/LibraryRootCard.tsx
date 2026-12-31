@@ -76,7 +76,7 @@ export const LibraryRootCard = ({
     const handleDisconnect = (): void => {
         void (async () => {
             const confirmed = await confirmUser({
-                title: `Disconnect "${root.name}"?`,
+                title: `Disconnect “${root.name}”?`,
                 message:
                     "Its favorites, tags and analysis are deleted, and reconnecting doesn't bring them back. The files stay on your disk.",
                 confirmLabel: 'Disconnect',

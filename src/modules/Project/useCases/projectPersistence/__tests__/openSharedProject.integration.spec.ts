@@ -1232,10 +1232,10 @@ describe('openSharedProject', () => {
         expect(await join(document)).toBe('stayed');
 
         expect(mocks.confirmUser).toHaveBeenCalledTimes(2);
-        expect(mocks.confirmUser.mock.calls[0]?.[0].title).toBe('Leave "Own" and delete 1 branch?');
+        expect(mocks.confirmUser.mock.calls[0]?.[0].title).toBe('Leave “Own” and delete 1 branch?');
         expect(mocks.confirmUser.mock.calls[1]?.[0]).toMatchObject({
-            title: 'Leave "Own" and delete 2 branches?',
-            confirmLabel: 'Delete Branches',
+            title: 'Leave “Own” and delete 2 branches?',
+            confirmLabel: 'Delete branches',
         });
         expect(mocks.confirmUser.mock.calls[1]?.[0].message).toContain('"Idea" and "Late" will be deleted.');
         expect(openName()).toBe('Own');

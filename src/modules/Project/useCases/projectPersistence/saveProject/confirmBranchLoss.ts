@@ -41,9 +41,9 @@ function describeBranchLoss(
         message = `${message} ${describeUnsavedWorkLoss(kept.name)}`;
     }
     return {
-        title: `Leave "${projectName}" and delete ${count}?`,
+        title: `Leave “${projectName}” and delete ${count}?`,
         message,
-        confirmLabel: single ? 'Delete Branch' : 'Delete Branches',
+        confirmLabel: single ? 'Delete branch' : 'Delete branches',
         cancelLabel: 'Cancel',
         variant: 'danger',
     };

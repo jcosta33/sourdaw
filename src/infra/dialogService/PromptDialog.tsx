@@ -85,7 +85,7 @@ export const PromptDialog = (): ReactElement => {
                     className={cn(QUESTION_WINDOW, DIALOG_SERVICE_LAYER)}
                 >
                     {pending.title ? <DialogTitle className={QUESTION_TITLE}>{pending.title}</DialogTitle> : null}
-                    <DialogDescription className="mt-3 mb-[5px] text-xs leading-[15px] text-text-tertiary first:mt-0">
+                    <DialogDescription className="mt-3 mb-[5px] text-[11px] leading-[15px] text-text-tertiary first:mt-0">
                         {pending.message}
                     </DialogDescription>
                     {/* The field belongs to the foot, so that a notice does not cover it. */}

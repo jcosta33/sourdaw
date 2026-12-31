@@ -77,7 +77,7 @@ const VALUE_MENU_SPECS: Record<ValueMenuKind, ValueMenuSpec> = {
         parseEntry: parseMasterGainEntry,
         isInRange: (value) => value >= 0 && value <= FADER_MAX_GAIN,
         prompt: {
-            title: 'Enter Track Gain',
+            title: 'Enter track gain',
             message: `Enter track gain from ${TRACK_FADER_LAW.floorDb} to +${TRACK_FADER_LAW.ceilingDb} dB; -∞ for silence.`,
             confirmLabel: 'Set gain',
         },
@@ -94,9 +94,9 @@ const VALUE_MENU_SPECS: Record<ValueMenuKind, ValueMenuSpec> = {
         parseEntry: parsePanEntry,
         isInRange: (value) => value >= -50 && value <= 50,
         prompt: {
-            title: 'Enter Track Pan',
+            title: 'Enter track pan',
             message: 'Enter track pan from -50 (hard left) to 50 (hard right), with 0 at center.',
-            confirmLabel: 'Set Pan',
+            confirmLabel: 'Set pan',
         },
         entryErrorMessage: 'Enter a finite track pan value from -50 to 50.',
         copyErrorMessage: 'Could not copy track pan to the clipboard.',

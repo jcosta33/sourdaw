@@ -334,9 +334,10 @@ test.describe('repeatable offline mixdown PCM', () => {
         ] as const) {
             await slider.locator('[data-role="fader-cap"]').click({ button: 'right', timeout: 15_000 });
             await page.getByRole('menuitem', { name: 'Enter Value' }).click();
-            const prompt = page.getByRole('dialog', { name: `Enter ${title} Gain` });
-            await prompt.getByRole('textbox', { name: `Enter ${title} Gain` }).fill('0 dB');
-            await prompt.getByRole('button', { name: 'Set Gain' }).click();
+            const promptName = `Enter ${title.toLowerCase()} gain`;
+            const prompt = page.getByRole('dialog', { name: promptName });
+            await prompt.getByRole('textbox', { name: promptName }).fill('0 dB');
+            await prompt.getByRole('button', { name: 'Set gain' }).click();
             await expect(slider).toHaveAttribute('aria-valuenow', '1');
         }
         await page.getByRole('button', { name: 'Track options', exact: true }).click();
