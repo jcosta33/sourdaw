@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { type ReactElement, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -15,7 +15,7 @@ const Routing = ({ patch, setParam }: { patch: Partial<CrustPatch>; setParam: Se
     const [hit, setHit] = useState(CRUST_HIT_AT_REST);
 
     return (
-        <div role="dialog" aria-modal="false" data-device-editor="">
+        <div role="dialog" aria-modal="false" data-device-editor="" tabIndex={-1}>
             <CrustRoutingView
                 patch={{ ...DEFAULT_CRUST_PATCH, ...patch }}
                 setParam={setParam}
@@ -206,6 +206,19 @@ describe('Crust Routing view', () => {
 
         expect(screen.getByRole('button', { name: 'About these pictures' })).toBeInTheDocument();
         expect(screen.getByText(fact)).toBeInTheDocument();
+    });
+
+    it('hands the focus to the device window when Saturation goes off under its note', () => {
+        const { rerenderPatch } = renderRouting({ satEnabled: true });
+        const note = screen.getByRole('button', { name: 'About these pictures' });
+        act(() => {
+            note.focus();
+        });
+        expect(note).toHaveFocus();
+
+        rerenderPatch({ satEnabled: false });
+
+        expect(screen.getByRole('dialog')).toHaveFocus();
     });
 
     it('moves the hit without writing to the device', () => {

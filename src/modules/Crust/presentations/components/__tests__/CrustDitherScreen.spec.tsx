@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { type CrustPatch } from '../../../models/CrustPatch';
 import { CrustDitherScreen } from '../CrustDitherScreen';
 
+const EVERY_NOISE = 'Dither noise: 16-bit −93 dB, 24-bit −141 dB, 32-bit −190 dB';
+
 function renderDither(dither: CrustPatch['dither'], outputBitDepth: CrustPatch['outputBitDepth'] = 24) {
     const { container } = render(
         <CrustDitherScreen dither={dither} outputBitDepth={outputBitDepth} sampleRate={48_000} />
@@ -28,21 +30,23 @@ describe('Crust dither screen', () => {
     it('fades to silence with no noise and no word length lit when dither is off', () => {
         const { picture, chosen, noise } = renderDither('off');
 
-        expect(picture).toHaveAccessibleName('A tone fading to silence with no dither, which adds no noise');
+        expect(picture).toHaveAccessibleName(
+            `A tone fading to silence with no dither, which adds no noise. ${EVERY_NOISE}`
+        );
         expect(chosen()).toHaveLength(0);
         expect(noise()).toBe('');
     });
 
     it.each<[CrustPatch['dither'], CrustPatch['outputBitDepth'], string]>([
-        ['tpdf16', 24, '16-bit output, −93 dB'],
-        ['tpdf24', 16, '24-bit output, −141 dB'],
-        ['powr2', 32, '32-bit output, −190 dB'],
-    ])('ends %s with %i stored in the noise of the depth it runs', (dither, stored, ending) => {
+        ['tpdf16', 24, '16-bit'],
+        ['tpdf24', 16, '24-bit'],
+        ['powr2', 32, '32-bit'],
+    ])('ends %s with %i stored in the noise of the depth it runs', (dither, stored, depth) => {
         const { picture, chosen } = renderDither(dither, stored);
 
-        expect(picture).toHaveAccessibleName(`A tone fading into the noise of a ${ending}`);
+        expect(picture).toHaveAccessibleName(`A tone fading into the noise of a ${depth} output. ${EVERY_NOISE}`);
         expect(chosen()).toHaveLength(1);
-        expect(chosen()[0]).toHaveTextContent(ending.slice(0, 6));
+        expect(chosen()[0]).toHaveTextContent(depth);
     });
 
     it('draws the noise the dither adds around the fading tone', () => {

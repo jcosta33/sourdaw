@@ -4,6 +4,7 @@ import { DawInfoTip } from '#/components/daw/DawInfoTip';
 import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { DeviceControlReason } from '#/components/daw/DeviceControlReason';
 import { Button } from '#/components/ui/button';
+import { keepFocusInDeviceWindow } from '#/utils/UI/keepFocusInDeviceWindow';
 
 import { CRUST_PARAM_IDS } from '../../models/CrustParamIds';
 import {
@@ -205,7 +206,9 @@ const BandsSection = ({
             <div className="flex items-center gap-1.5">
                 <p className="text-[11px] leading-7 text-text-tertiary">After one 100 ms hit, 6 dB over the ceiling</p>
                 {patch.satEnabled ? (
-                    <DawInfoTip about="these pictures">These pictures leave Saturation out.</DawInfoTip>
+                    <div ref={keepFocusInDeviceWindow} className="contents">
+                        <DawInfoTip about="these pictures">These pictures leave Saturation out.</DawInfoTip>
+                    </div>
                 ) : null}
             </div>
         </div>
@@ -230,7 +233,7 @@ const StyleSection = ({ patch, setParam, runs }: HitSectionProps): ReactElement 
                     options={STYLE_OPTIONS}
                     chosen={styleFromAlgorithm(patch.algorithm)}
                     onChoose={(value) => setParam(CRUST_PARAM_IDS.style, value)}
-                    columns={{ most: 3, minWidth: 88 }}
+                    columns={{ most: 3, minWidth: 72 }}
                 />
             </div>
         </div>

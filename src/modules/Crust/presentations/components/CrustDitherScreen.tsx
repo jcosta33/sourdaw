@@ -107,14 +107,13 @@ export const CrustDitherScreen = ({
     const figures = CRUST_BIT_DEPTHS.map((depth) => ({ depth, db: crustDitherNoiseDb(depth, sampleRate) }));
 
     const chosen = dither === 'off' ? null : effectiveCrustOutputBitDepth(dither, outputBitDepth);
-    const floor = figures.find((figure) => figure.depth === chosen);
     const ending =
-        floor === undefined
-            ? 'to silence with no dither, which adds no noise'
-            : `into the noise of a ${floor.depth}-bit output, ${noiseFigure(floor.db)}`;
+        chosen === null ? 'to silence with no dither, which adds no noise' : `into the noise of a ${chosen}-bit output`;
+    const floors = figures.map(({ depth, db }) => `${depth}-bit ${noiseFigure(db)}`);
+    const label = `A tone fading ${ending}. Dither noise: ${floors.join(', ')}`;
 
     return (
-        <CrustScreen label={`A tone fading ${ending}`} role="img" fallback={DITHER_SCREEN_SIZE} className="h-[110px]">
+        <CrustScreen label={label} role="img" fallback={DITHER_SCREEN_SIZE} className="h-[110px]">
             {({ width }) => {
                 const paths = fadePaths(width, bars);
 
