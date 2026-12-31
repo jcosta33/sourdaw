@@ -136,6 +136,45 @@ test.describe('Bottom Dock — Setlist & Loop Station', () => {
             expect(await middleOf(addKey)).toBeCloseTo(secondLine, 0);
         });
 
+        test('The bar keys sit right on one line and start at the left edge once wrapped', async ({ page }) => {
+            const toolbar = page.getByRole('toolbar', { name: 'Setlist' });
+            const add = page.getByTestId('setlist-add-item');
+            await add.click();
+            await add.click();
+
+            const boxOf = async (target: Locator) => {
+                const box = await target.boundingBox();
+                if (box === null) {
+                    throw new Error('A toolbar part is not drawn');
+                }
+                return box;
+            };
+            const setWidth = async (width: string): Promise<void> => {
+                await toolbar.evaluate(
+                    (element, value) => element.parentElement?.style.setProperty('width', value),
+                    width
+                );
+                await expect(toolbar).toHaveCSS('width', width);
+            };
+            const nameKey = toolbar.getByRole('button', { name: 'Untitled Setlist' });
+            const autoAdvance = toolbar.getByRole('button', { name: /^Auto-advance: / });
+            const addKey = toolbar.getByRole('button', { name: 'Add setlist item' });
+
+            await setWidth('1000px');
+            const bar = await boxOf(toolbar);
+            const name = await boxOf(nameKey);
+            const last = await boxOf(addKey);
+            expect(last.y + last.height / 2).toBeCloseTo(name.y + name.height / 2, 0);
+            // 6px is the bar's own side padding.
+            expect(last.x + last.width).toBeCloseTo(bar.x + bar.width - 6, 0);
+
+            // The panel of an 1100px window: too narrow for one line, too wide for the narrow shape.
+            await setWidth('595px');
+            const wrapped = await boxOf(autoAdvance);
+            expect(wrapped.y).toBeGreaterThan((await boxOf(nameKey)).y + 20);
+            expect(wrapped.x).toBeCloseTo((await boxOf(nameKey)).x, 0);
+        });
+
         test('A narrow panel keeps one left edge and shows the whole not-saved warning', async ({ page }) => {
             const toolbar = page.getByRole('toolbar', { name: 'Setlist' });
             const add = page.getByTestId('setlist-add-item');

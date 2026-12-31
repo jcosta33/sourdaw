@@ -15,6 +15,7 @@ import { updateSetlistItem } from '../../useCases/setlist/updateSetlistItem';
 import { navigateSetlist } from '../helpers/navigateSetlist';
 import { type useSetlistDragReorder, type SetlistDropEdge } from '../hooks/useSetlistDragReorder';
 import { type useSetlistDurationEdit } from '../hooks/useSetlistDurationEdit';
+import { useSetlistFieldFocus } from '../hooks/useSetlistFieldFocus';
 import { useSetlistRowFocus } from '../hooks/useSetlistRowFocus';
 
 import { SetlistSongActions } from './SetlistSongActions';
@@ -101,6 +102,8 @@ type SongNameProps = {
 };
 
 const SongName = ({ itemId, name, isEditing, onEdit, onClose, className }: SongNameProps): ReactElement => {
+    const { openerRef, noteOpening, returnFocusAfter } = useSetlistFieldFocus();
+
     const commit = (next: string): void => {
         const trimmed = next.trim();
         if (trimmed.length > 0) {
@@ -123,9 +126,12 @@ const SongName = ({ itemId, name, isEditing, onEdit, onClose, className }: SongN
                         return;
                     }
                     if (event.key === 'Enter') {
-                        commit(event.currentTarget.value);
+                        event.preventDefault();
+                        const next = event.currentTarget.value;
+                        returnFocusAfter(() => commit(next));
                     } else if (event.key === 'Escape') {
-                        onClose();
+                        event.preventDefault();
+                        returnFocusAfter(onClose);
                     }
                 }}
             />
@@ -134,6 +140,7 @@ const SongName = ({ itemId, name, isEditing, onEdit, onClose, className }: SongN
 
     return (
         <Button
+            ref={openerRef}
             variant="bare"
             size="bare"
             type="button"
@@ -141,6 +148,7 @@ const SongName = ({ itemId, name, isEditing, onEdit, onClose, className }: SongN
             title={name}
             onClick={(event) => {
                 event.stopPropagation();
+                noteOpening(event);
                 onEdit();
             }}
         >

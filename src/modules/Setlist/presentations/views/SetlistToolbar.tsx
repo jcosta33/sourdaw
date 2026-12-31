@@ -11,6 +11,7 @@ import { formatSetlistDuration } from '../../useCases/setlist/formatSetlistDurat
 import { renameSetlist } from '../../useCases/setlist/renameSetlist';
 import { toggleAutoAdvance } from '../../useCases/setlist/toggleAutoAdvance';
 import { SetlistCountInControl } from '../components/SetlistCountInControl';
+import { useSetlistFieldFocus } from '../hooks/useSetlistFieldFocus';
 
 type SetlistProgressDisplay = {
     currentLabel: string;
@@ -36,6 +37,7 @@ const buildProgressDisplay = (state: SetlistState): SetlistProgressDisplay => {
 
 const SetlistName = ({ name }: { name: string }): ReactElement => {
     const [isEditing, setIsEditing] = useState(false);
+    const { openerRef, noteOpening, returnFocusAfter } = useSetlistFieldFocus();
 
     const commit = (next: string): void => {
         const trimmed = next.trim();
@@ -59,9 +61,12 @@ const SetlistName = ({ name }: { name: string }): ReactElement => {
                         return;
                     }
                     if (event.key === 'Enter') {
-                        commit(event.currentTarget.value);
+                        event.preventDefault();
+                        const next = event.currentTarget.value;
+                        returnFocusAfter(() => commit(next));
                     } else if (event.key === 'Escape') {
-                        setIsEditing(false);
+                        event.preventDefault();
+                        returnFocusAfter(() => setIsEditing(false));
                     }
                 }}
             />
@@ -70,12 +75,16 @@ const SetlistName = ({ name }: { name: string }): ReactElement => {
 
     return (
         <Button
+            ref={openerRef}
             variant="bare"
             size="bare"
             type="button"
-            className="h-[26px] min-w-0 shrink px-1.5 text-[15px] leading-5 [font-weight:var(--weight-medium)] text-text-primary @max-[560px]/setlist:max-w-max @max-[560px]/setlist:flex-1"
+            className="h-[26px] min-w-0 shrink px-1.5 text-[15px] leading-5 [font-weight:var(--weight-medium)] text-text-primary"
             title={name}
-            onClick={() => setIsEditing(true)}
+            onClick={(event) => {
+                noteOpening(event);
+                setIsEditing(true);
+            }}
         >
             <span className="truncate">{name}</span>
         </Button>
@@ -97,17 +106,19 @@ export const SetlistToolbar = ({ state, onAdd, addFocusHandlers }: SetlistToolba
         <div
             role="toolbar"
             aria-label="Setlist"
-            className="flex min-h-[38px] shrink-0 flex-wrap items-center gap-y-1 px-1.5 py-1.5"
+            className="flex min-h-[38px] shrink-0 flex-wrap items-center gap-x-3.5 gap-y-1 px-1.5 py-1.5"
         >
-            <SetlistName name={state.name} />
-            <span className="ml-2.5 shrink-0 text-xs leading-4 whitespace-nowrap text-text-secondary">
-                {progress.currentLabel}
-            </span>
-            <span className="ml-3.5 shrink-0 text-xs leading-4 whitespace-nowrap text-text-tertiary">
-                {progress.remainingLabel}
-            </span>
+            <div className="mr-auto flex min-w-0 items-center">
+                <SetlistName name={state.name} />
+                <span className="ml-2.5 shrink-0 text-xs leading-4 whitespace-nowrap text-text-secondary">
+                    {progress.currentLabel}
+                </span>
+                <span className="ml-3.5 shrink-0 text-xs leading-4 whitespace-nowrap text-text-tertiary">
+                    {progress.remainingLabel}
+                </span>
+            </div>
 
-            <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-3.5 gap-y-1 pl-3.5 @max-[560px]/setlist:ml-0 @max-[560px]/setlist:w-full @max-[560px]/setlist:justify-start @max-[560px]/setlist:gap-x-2 @max-[560px]/setlist:pl-0">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-3.5 gap-y-1 @max-[560px]/setlist:w-full @max-[560px]/setlist:gap-x-2">
                 <Tooltip>
                     <TooltipTrigger asChild>
                         <Button

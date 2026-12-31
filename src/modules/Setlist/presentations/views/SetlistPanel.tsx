@@ -12,6 +12,7 @@ import { useStore } from '#/infra/store/useStore';
 import { setlistStore, type SetlistState } from '../../stores/setlistStore';
 import { addSetlistItem } from '../../useCases/setlist/addSetlistItem';
 import { focusSetlistRow } from '../helpers/focusSetlistRow';
+import { nextSongName } from '../helpers/nextSongName';
 import { useLastInputWasPointer } from '../hooks/useSetlistRowFocus';
 
 import { SETLIST_SESSION_ONLY_NOTICE, SetlistNowDisplay } from './SetlistNowDisplay';
@@ -54,7 +55,7 @@ export const SetlistPanel = (): ReactElement => {
     };
 
     const handleAdd = (): void => {
-        addSetlistItem(`Song ${state.items.length + 1}`);
+        addSetlistItem(nextSongName(state.items));
     };
 
     const handleAddFirst = (byKeyboard: boolean): void => {

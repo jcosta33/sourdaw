@@ -43,10 +43,10 @@ test.describe('Setlist per-item controls — Stop after and Remove', () => {
         const items = list.getByRole('row');
         await expect(items).toHaveCount(1);
 
-        // The single item is named "Song 1" (addSetlistItem uses
-        // `Song ${items.length + 1}`), so the Remove control is labeled
-        // "Remove Song 1" — scope to the row to prove the label binds to the
-        // item, not just to any Remove button in the panel.
+        // The single item is named "Song 1", the lowest number not yet taken,
+        // so the Remove control is labeled "Remove Song 1" — scope to the row
+        // to prove the label binds to the item, not just to any Remove button
+        // in the panel.
         const row = items.filter({ hasText: 'Song 1' });
         await expect(row).toHaveCount(1);
 

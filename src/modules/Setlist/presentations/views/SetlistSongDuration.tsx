@@ -7,6 +7,7 @@ import { cn } from '#/utils/Styles/cn';
 
 import { formatSetlistDuration } from '../../useCases/setlist/formatSetlistDuration';
 import { type useSetlistDurationEdit } from '../hooks/useSetlistDurationEdit';
+import { useSetlistFieldFocus } from '../hooks/useSetlistFieldFocus';
 
 type SetlistSongDurationProps = {
     itemId: string;
@@ -26,6 +27,7 @@ export const SetlistSongDuration = ({
 }: SetlistSongDurationProps): ReactElement => {
     const label = formatSetlistDuration(seconds);
     const session = edit.session;
+    const { openerRef, noteOpening, returnFocusAfter } = useSetlistFieldFocus();
 
     if (session !== null && session.itemId === itemId) {
         return (
@@ -43,7 +45,7 @@ export const SetlistSongDuration = ({
                 onFocus={(event) => event.currentTarget.select()}
                 onChange={(event) => edit.change(session.sessionId, event.target.value)}
                 onBlur={(event) => edit.blur(session, event.target.value)}
-                onKeyDown={(event) => edit.keyDown(event, session)}
+                onKeyDown={(event) => returnFocusAfter(() => edit.keyDown(event, session))}
             />
         );
     }
@@ -52,6 +54,7 @@ export const SetlistSongDuration = ({
         <Tooltip>
             <TooltipTrigger asChild>
                 <Button
+                    ref={openerRef}
                     variant="bare"
                     size="bare"
                     type="button"
@@ -62,6 +65,7 @@ export const SetlistSongDuration = ({
                     aria-label={`Duration for ${name}: ${label}`}
                     onClick={(event) => {
                         event.stopPropagation();
+                        noteOpening(event);
                         edit.start(itemId, seconds);
                     }}
                     onDoubleClick={(event) => event.stopPropagation()}

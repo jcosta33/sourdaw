@@ -797,23 +797,101 @@ describe('SetlistPanel', () => {
             expect(document.activeElement).toBe(document.body);
         });
 
-        it.each([
+        const rowFieldCloses = [
             { field: 'name', opener: 'Middle', key: 'Enter' },
             { field: 'name', opener: 'Middle', key: 'Escape' },
             { field: 'duration', opener: 'Duration for Middle: 0:00', key: 'Enter' },
             { field: 'duration', opener: 'Duration for Middle: 0:00', key: 'Escape' },
-        ])('does not follow a song once $key has closed its $field field', ({ opener, key }) => {
-            seed({ items: threeSongs });
+        ];
+
+        it.each(rowFieldCloses)(
+            'does not follow a song once $key has closed a $field field the pointer opened',
+            ({ opener, key }) => {
+                seed({ items: threeSongs });
+                render(<SetlistPanel />);
+                const open = screen.getByRole('button', { name: opener });
+                fireEvent.pointerDown(open);
+                act(() => open.focus());
+                fireEvent.click(open, { detail: 1 });
+                const field = screen.getByRole('textbox');
+                expect(document.activeElement).toBe(field);
+                fireEvent.keyDown(field, { key });
+                expect(screen.queryByRole('textbox')).toBeNull();
+                undoTo([threeSongs[0]!, threeSongs[2]!]);
+                expect(document.activeElement).toBe(document.body);
+            }
+        );
+
+        it.each(rowFieldCloses)(
+            'follows a song again once $key has closed a $field field a key opened',
+            ({ opener, key }) => {
+                seed({ items: threeSongs });
+                render(<SetlistPanel />);
+                const open = screen.getByRole('button', { name: opener });
+                act(() => open.focus());
+                fireEvent.click(open);
+                fireEvent.keyDown(screen.getByRole('textbox'), { key });
+                undoTo([threeSongs[0]!, threeSongs[2]!]);
+                expect(document.activeElement).toBe(screen.getAllByRole('row')[1]);
+                expect(document.activeElement).toHaveTextContent('Closer');
+            }
+        );
+    });
+
+    describe('focus after closing a field', () => {
+        const songs = [makeItem({ id: 'a', name: 'Opener', estimatedDuration: 180 })];
+        const fields = [
+            { field: 'set name', opener: 'Tour 2026' },
+            { field: 'song name', opener: 'Opener' },
+            { field: 'duration', opener: 'Duration for Opener: 3:00' },
+        ];
+        const closes = fields.flatMap((field) => ['Enter', 'Escape'].map((key) => ({ ...field, key })));
+
+        const openField = (opener: string, by: 'key' | 'pointer'): HTMLElement => {
+            seed({ name: 'Tour 2026', items: songs });
             render(<SetlistPanel />);
             const open = screen.getByRole('button', { name: opener });
+            if (by === 'pointer') {
+                fireEvent.pointerDown(open);
+            }
             act(() => open.focus());
-            fireEvent.click(open);
+            fireEvent.click(open, { detail: by === 'pointer' ? 1 : 0 });
             const field = screen.getByRole('textbox');
             expect(document.activeElement).toBe(field);
-            fireEvent.keyDown(field, { key });
+            return field;
+        };
+
+        it.each(closes)('returns to what opened the $field field when $key closes it', ({ opener, key }) => {
+            const field = openField(opener, 'key');
+            // Unclaimed, an Enter would press the button the focus lands on and open the field again.
+            const claimed = !fireEvent.keyDown(field, { key });
+            expect(claimed).toBe(true);
             expect(screen.queryByRole('textbox')).toBeNull();
-            undoTo([threeSongs[0]!, threeSongs[2]!]);
-            expect(document.activeElement).toBe(document.body);
+            expect(document.activeElement).toBe(screen.getByRole('button', { name: opener }));
+        });
+
+        it.each(closes)(
+            'moves nowhere when $key closes a $field field the pointer opened, so Space stays with the transport',
+            ({ opener, key }) => {
+                fireEvent.keyDown(openField(opener, 'pointer'), { key });
+                expect(screen.queryByRole('textbox')).toBeNull();
+                expect(document.activeElement).toBe(document.body);
+            }
+        );
+
+        it.each(fields)('leaves the focus where it went when leaving closes the $field field', ({ opener }) => {
+            openField(opener, 'key');
+            const elsewhere = screen.getByRole('button', { name: 'Auto-advance: off' });
+            act(() => elsewhere.focus());
+            expect(screen.queryByRole('textbox')).toBeNull();
+            expect(document.activeElement).toBe(elsewhere);
+        });
+
+        it('stays in a duration field that Enter cannot close', () => {
+            const field = openField('Duration for Opener: 3:00', 'key');
+            fireEvent.change(field, { target: { value: '1:99' } });
+            fireEvent.keyDown(field, { key: 'Enter' });
+            expect(document.activeElement).toBe(field);
         });
     });
 
@@ -1314,11 +1392,17 @@ describe('SetlistPanel', () => {
     });
 
     describe('add item from header', () => {
-        it('names the new item using the 1-based next index', () => {
-            seed({ items: [makeItem({ id: 'a', name: 'Opener' })] });
+        it.each([
+            { songs: ['Opener'], next: 'Song 1' },
+            { songs: ['Song 1'], next: 'Song 2' },
+            // Song 1 removed from two: counting the songs would make a second Song 2.
+            { songs: ['Song 2'], next: 'Song 1' },
+            { songs: ['Song 3', 'Song 1'], next: 'Song 2' },
+        ])('names the new song $next, the lowest number not taken, beside $songs', ({ songs, next }) => {
+            seed({ items: songs.map((name) => makeItem({ name })) });
             render(<SetlistPanel />);
             fireEvent.click(screen.getByRole('button', { name: 'Add setlist item' }));
-            expect(addSetlistItem).toHaveBeenCalledWith('Song 2');
+            expect(addSetlistItem).toHaveBeenCalledExactlyOnceWith(next);
         });
     });
 
