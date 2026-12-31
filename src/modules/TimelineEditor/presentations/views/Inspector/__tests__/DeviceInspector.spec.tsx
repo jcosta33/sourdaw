@@ -154,7 +154,8 @@ const makeDevice = (overrides: Partial<Device> = {}): Device => ({
     ...overrides,
 });
 
-const EXTERNAL_NO_EDITOR = 'This plugin has no editor window of its own. Its parameters are listed below.';
+const EXTERNAL_NO_EDITOR_ALONE = 'This plugin has no editor window of its own.';
+const EXTERNAL_NO_EDITOR = `${EXTERNAL_NO_EDITOR_ALONE} Its parameters are listed below.`;
 const EXTERNAL_NOT_LOADED = 'This plugin is not loaded, so its parameters are not listed.';
 
 describe('DeviceInspector', () => {
@@ -619,10 +620,17 @@ describe('DeviceInspector external plugin', () => {
 
     it('says the plugin has no editor window, and offers no editor key, when the scan reports none', () => {
         seedPlugin(scannedReverb({ has_custom_ui: false }), 'active');
+        seedParameters();
         renderPlugin();
         expect(screen.getByText(EXTERNAL_NO_EDITOR)).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /editor for/ })).not.toBeInTheDocument();
         expect(screen.queryByTestId('generic-layout')).not.toBeInTheDocument();
+    });
+
+    it('points at no list when a plugin with no editor window has no parameters listed', () => {
+        seedPlugin(scannedReverb({ has_custom_ui: false }), 'active');
+        renderPlugin();
+        expect(screen.getByText(EXTERNAL_NO_EDITOR_ALONE)).toBeInTheDocument();
     });
 
     it.each([
@@ -708,8 +716,22 @@ describe('DeviceInspector external plugin', () => {
 
         expect(fireEvent.keyDown(screen.getByRole('searchbox', { name: 'Filter parameters' }), { key })).toBe(true);
         expect(appKeys).toHaveBeenCalledTimes(1);
-        fireEvent.doubleClick(screen.getByRole('slider', { name: 'Pre Gain' }));
-        expect(fireEvent.keyDown(screen.getByRole('textbox', { name: 'Pre Gain' }), { key })).toBe(true);
+        window.removeEventListener('keydown', appKeys);
+    });
+
+    it.each(['Delete', 'Backspace'])('takes focus itself and keeps %s pressed there from the app', (key) => {
+        seedPlugin(scannedReverb({ has_custom_ui: true }), 'active');
+        seedParameters();
+        renderPlugin();
+        const appKeys = vi.fn();
+        window.addEventListener('keydown', appKeys);
+        const view = screen.getByRole('group', { name: 'Reverb plugin' });
+
+        view.focus();
+
+        expect(view).toHaveFocus();
+        expect(fireEvent.keyDown(view, { key })).toBe(false);
+        expect(appKeys).not.toHaveBeenCalled();
         window.removeEventListener('keydown', appKeys);
     });
 
@@ -744,10 +766,7 @@ describe('DeviceInspector external plugin', () => {
             <DeviceInspector device={addedPluginDevice()} trackId="track-1" onBack={mockOnBack} />
         );
         fireEvent.change(screen.getByRole('searchbox', { name: 'Filter parameters' }), { target: { value: 'pre' } });
-        fireEvent.doubleClick(screen.getByRole('slider', { name: 'Pre Gain' }));
-        const box = screen.getByRole('textbox', { name: 'Pre Gain' });
-        fireEvent.change(box, { target: { value: '0.5' } });
-        fireEvent.keyDown(box, { key: 'Enter' });
+        fireEvent.keyDown(screen.getByRole('slider', { name: 'Pre Gain' }), { key: 'PageUp' });
         expect(await screen.findByText('The plugin refused this change.')).toBeInTheDocument();
 
         rerender(

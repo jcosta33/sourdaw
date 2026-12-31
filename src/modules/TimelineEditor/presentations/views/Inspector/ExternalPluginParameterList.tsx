@@ -1,4 +1,4 @@
-import { type ReactElement, useEffect, useRef, useState } from 'react';
+import { type ReactElement, type RefObject, useEffect, useRef, useState } from 'react';
 
 import { DawSearchInput } from '#/components/daw/DawSearchInput';
 import { Row, Stack } from '#/components/layout';
@@ -38,6 +38,7 @@ import { ExternalPluginRow } from './ExternalPluginRow';
 import { ExternalPluginWaysOut } from './ExternalPluginWaysOut';
 
 const PAGE_SIZE = 50;
+const ENABLED_CONTROL = '[role="slider"]:not([data-disabled]), [role="switch"]:not(:disabled)';
 
 /** Sorted, comma-joined plugin parameter ids that any lane on this device, track-level or clip-level, drives. */
 function selectAutomatedIdsKey(state: AutomationStoreState | null, deviceId: string): string {
@@ -78,6 +79,18 @@ function describeCount({ shown, matched, total }: ParameterCounts): string {
     return `${String(matched)} of ${pluralParameters(total)}`;
 }
 
+/** Focuses the first control that can take focus, in the row at `index` or a later one. */
+function focusEnabledControlFrom(list: HTMLUListElement | null, index: number): void {
+    const rows = Array.from(list?.children ?? []).slice(index);
+    for (const row of rows) {
+        const control = row.querySelector<HTMLElement>(ENABLED_CONTROL);
+        if (control) {
+            control.focus();
+            return;
+        }
+    }
+}
+
 /** The filter, the number of rows shown, and where focus goes when Show more reveals the next ones. */
 const useParameterPages = () => {
     const [query, setQuery] = useState('');
@@ -86,14 +99,15 @@ const useParameterPages = () => {
     const focusIndexAfterRevealRef = useRef<number | null>(null);
 
     // Revealing a page can unmount the focused Show more button; move focus to the first revealed control.
+    // A slider thumb is not displayed on its first commit, where it cannot take focus, so wait a frame.
     useEffect(() => {
         const index = focusIndexAfterRevealRef.current;
         if (index === null) {
-            return;
+            return undefined;
         }
         focusIndexAfterRevealRef.current = null;
-        const revealed = listRef.current?.children[index];
-        revealed?.querySelector<HTMLElement>('[role="slider"], [role="switch"]')?.focus();
+        const frame = requestAnimationFrame(() => focusEnabledControlFrom(listRef.current, index));
+        return () => cancelAnimationFrame(frame);
     }, [visibleCount]);
 
     const changeQuery = (next: string): void => {
@@ -115,7 +129,11 @@ type ParameterTableProps = {
     parameters: readonly ExternalPluginParameter[];
     valuesAreNormalized: boolean;
     automatedIds: ReadonlySet<number>;
-    pages: ReturnType<typeof useParameterPages>;
+    query: string;
+    visibleCount: number;
+    listRef: RefObject<HTMLUListElement | null>;
+    onQueryChange: (next: string) => void;
+    onRevealMore: (shownCount: number) => void;
     announcement: string;
     onAnnounce: (message: string) => void;
 };
@@ -126,15 +144,19 @@ const ParameterTable = ({
     parameters,
     valuesAreNormalized,
     automatedIds,
-    pages,
+    query,
+    visibleCount,
+    listRef,
+    onQueryChange,
+    onRevealMore,
     announcement,
     onAnnounce,
 }: ParameterTableProps): ReactElement => {
     const rows = filterExternalPluginParameterRows(
         buildExternalPluginParameterRows(parameters, { valuesAreNormalized }),
-        pages.query
+        query
     );
-    const shown = rows.slice(0, pages.visibleCount);
+    const shown = rows.slice(0, visibleCount);
     const settledById = new Map(parameters.map((parameter) => [parameter.id, parameter]));
     const remaining = rows.length - shown.length;
 
@@ -142,8 +164,8 @@ const ParameterTable = ({
         <Stack gap={2.5} data-testid="external-plugin-parameters">
             <Row gap={3}>
                 <DawSearchInput
-                    value={pages.query}
-                    onChange={pages.changeQuery}
+                    value={query}
+                    onChange={onQueryChange}
                     size="micro"
                     placeholder="Filter parameters"
                     aria-label="Filter parameters"
@@ -158,7 +180,7 @@ const ParameterTable = ({
             <div role="status" className="sr-only" data-testid="parameter-announcements">
                 {announcement}
             </div>
-            <ul ref={pages.listRef} className="flex flex-col @max-[275px]:gap-1.5" aria-label="Plugin parameters">
+            <ul ref={listRef} className="flex flex-col @max-[275px]:gap-1.5" aria-label="Plugin parameters">
                 {shown.map((row) => (
                     <ExternalPluginRow
                         key={row.id}
@@ -177,7 +199,7 @@ const ParameterTable = ({
                     size="bar"
                     lamp={false}
                     className="self-start"
-                    onClick={() => pages.revealMore(shown.length)}
+                    onClick={() => onRevealMore(shown.length)}
                 >
                     {`Show ${String(Math.min(PAGE_SIZE, remaining))} more`}
                 </Button>
@@ -260,7 +282,7 @@ export const ExternalPluginParameterList = ({ trackId, device }: ExternalPluginP
     const restoreFailure = useStore(externalPluginRestoreFailureStore, defaultExternalPluginRestoreFailureState);
     const automatedIdsKey = useStoreSelector(automationStore, (state) => selectAutomatedIdsKey(state, device.id));
     const isPlaying = useStoreSelector(transportStore, (state) => state?.isPlaying ?? false);
-    const pages = useParameterPages();
+    const { query, visibleCount, listRef, changeQuery, revealMore } = useParameterPages();
     const [announcement, setAnnouncement] = useState('');
 
     const instanceId = device.externalInstanceId;
@@ -295,7 +317,11 @@ export const ExternalPluginParameterList = ({ trackId, device }: ExternalPluginP
                     parameters={snapshot.parameters}
                     valuesAreNormalized={valuesAreNormalized}
                     automatedIds={automatedIds}
-                    pages={pages}
+                    query={query}
+                    visibleCount={visibleCount}
+                    listRef={listRef}
+                    onQueryChange={changeQuery}
+                    onRevealMore={revealMore}
                     announcement={announcement}
                     onAnnounce={setAnnouncement}
                 />

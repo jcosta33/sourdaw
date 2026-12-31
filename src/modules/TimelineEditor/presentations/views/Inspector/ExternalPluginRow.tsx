@@ -13,8 +13,6 @@ import { cn } from '#/utils/Styles/cn';
 import {
     type ExternalPluginParameterRow,
     formatExternalPluginParameterValue,
-    printExternalPluginTypedValue,
-    readExternalPluginTypedValue,
     resolveExternalPluginSliderBounds,
     resolveExternalPluginSliderValue,
 } from '../../helpers/externalPluginParameterRows';
@@ -200,10 +198,8 @@ const ParameterSlider = ({ row, value, describedBy, valueText, onEdit }: Paramet
                     onEdit(requested);
                 }
             }}
-            typedText={{
-                print: printExternalPluginTypedValue,
-                read: (text) => readExternalPluginTypedValue(text, row.kind, bounds),
-            }}
+            // A typed-value box would read the raw value, not the figure the row shows, so typing is refused.
+            onDoubleClickCapture={(event) => event.stopPropagation()}
         />
     );
 };

@@ -206,28 +206,3 @@ export function resolveExternalPluginSliderValue(value: number, { min, max }: Ex
     }
     return min + (max - min) / 2;
 }
-
-/** Seven digits keep what a plugin's 32-bit value holds and drop the noise of binary fractions. */
-export function printExternalPluginTypedValue(value: number): string {
-    return String(Number(value.toPrecision(7)));
-}
-
-/** The number typed for a parameter, on a step where it has steps; null for text that writes nothing. */
-export function readExternalPluginTypedValue(
-    text: string,
-    kind: ExternalPluginParameterControlKind,
-    { min, step }: ExternalPluginSliderBounds
-): number | null {
-    // `Number` reads blank text as 0.
-    if (text.trim() === '') {
-        return null;
-    }
-    const typed = Number(text.replaceAll('−', '-'));
-    if (Number.isNaN(typed)) {
-        return null;
-    }
-    if (kind !== 'stepped') {
-        return typed;
-    }
-    return min + Math.round((typed - min) / step) * step;
-}

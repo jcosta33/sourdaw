@@ -5,8 +5,6 @@ import { type ExternalPluginParameter } from '#/modules/PluginHost/stores';
 import {
     buildExternalPluginParameterRows,
     filterExternalPluginParameterRows,
-    printExternalPluginTypedValue,
-    readExternalPluginTypedValue,
     resolveExternalPluginParameterStatus,
     resolveExternalPluginSliderBounds,
     resolveExternalPluginSliderValue,
@@ -252,23 +250,5 @@ describe('external plugin slider values', () => {
 
         expect(resolveExternalPluginSliderValue(12, bounds)).toBe(12);
         expect(resolveExternalPluginSliderValue(Number.NaN, bounds)).toBe(15);
-    });
-
-    it.each([
-        { value: 0.1 + 0.2, expected: '0.3' },
-        { value: 440, expected: '440' },
-        { value: -0.5, expected: '-0.5' },
-    ])('prints $value as "$expected"', ({ value, expected }) => {
-        expect(printExternalPluginTypedValue(value)).toBe(expected);
-    });
-
-    it.each([
-        { text: '0.6', kind: 'continuous' as const, expected: 0.6 },
-        { text: '−0.6', kind: 'continuous' as const, expected: -0.6 },
-        { text: '0.6', kind: 'stepped' as const, expected: 0.5 },
-        { text: '   ', kind: 'continuous' as const, expected: null },
-        { text: 'loud', kind: 'stepped' as const, expected: null },
-    ])('reads "$text" for a $kind parameter as $expected', ({ text, kind, expected }) => {
-        expect(readExternalPluginTypedValue(text, kind, { min: 0, max: 1, step: 0.25 })).toBe(expected);
     });
 });

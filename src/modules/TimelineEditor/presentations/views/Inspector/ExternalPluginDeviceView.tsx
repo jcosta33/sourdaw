@@ -7,7 +7,12 @@ import { Button } from '#/components/ui/button';
 import { Switch } from '#/components/ui/switch';
 import { useStore } from '#/infra/store/useStore';
 import { bypassDevice } from '#/modules/Arrangement/useCases';
-import { defaultPluginScanState, pluginScanStore } from '#/modules/PluginHost/stores';
+import {
+    defaultExternalPluginParameterState,
+    defaultPluginScanState,
+    externalPluginParameterStore,
+    pluginScanStore,
+} from '#/modules/PluginHost/stores';
 import { findScannedPluginForDevice } from '#/modules/PluginHost/useCases';
 
 import { type Device, type Track } from '../../../models/TrackViewTypes';
@@ -72,6 +77,7 @@ type PluginNotesProps = {
 
 /** A loaded plugin's warning, and that it has no editor window where that is so. */
 const PluginNotes = ({ device, hostState, slot }: PluginNotesProps): ReactElement | null => {
+    const parameterState = useStore(externalPluginParameterStore, defaultExternalPluginParameterState);
     const instanceId = device.externalInstanceId;
     const isLoaded = instanceId !== undefined && hostState.activations[instanceId]?.status === 'active';
     const warning = isLoaded ? slot.activationMessage : undefined;
@@ -80,6 +86,9 @@ const PluginNotes = ({ device, hostState, slot }: PluginNotesProps): ReactElemen
         return null;
     }
 
+    const snapshot = instanceId ? parameterState.byInstanceId[instanceId] : undefined;
+    const listsParameters = snapshot !== undefined && snapshot.parameters.length > 0;
+
     return (
         <Stack gap={2}>
             {warning !== undefined && (
@@ -87,7 +96,8 @@ const PluginNotes = ({ device, hostState, slot }: PluginNotesProps): ReactElemen
             )}
             {access === 'no-editor' && (
                 <span className="block text-xs leading-4 text-text-tertiary">
-                    This plugin has no editor window of its own. Its parameters are listed below.
+                    This plugin has no editor window of its own.
+                    {listsParameters && ' Its parameters are listed below.'}
                 </span>
             )}
         </Stack>
@@ -115,7 +125,14 @@ export const ExternalPluginDeviceView = ({
     const format = findScannedPluginForDevice(device, scanState.scannedPlugins)?.format.toUpperCase();
 
     return (
-        <div role="group" aria-label={`${device.name} plugin`} onKeyDown={keepRemoveKeysFromApp}>
+        // Focusable, so that a click on a name, a value or blank space leaves focus, and Delete, in here.
+        <div
+            role="group"
+            aria-label={`${device.name} plugin`}
+            tabIndex={-1}
+            className="outline-hidden"
+            onKeyDown={keepRemoveKeysFromApp}
+        >
             <InspectorBody className="@container">
                 <DeviceViewHeader deviceName={device.name} track={track} kind={format} onBack={onBack}>
                     <BypassAndEditorRow device={device} slot={slot} />

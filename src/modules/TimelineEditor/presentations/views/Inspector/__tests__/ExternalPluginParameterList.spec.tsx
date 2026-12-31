@@ -193,17 +193,9 @@ const setPlaying = (isPlaying: boolean): void => {
     });
 };
 
-/** Opens the slider's typed-value box with a double click and returns it. */
-const openValueBox = (name: string): HTMLElement => {
-    fireEvent.doubleClick(screen.getByRole('slider', { name }));
-    return screen.getByRole('textbox', { name });
-};
-
-/** Sets a slider as a person does: double click, type the number, press Enter. */
-const typeValue = (name: string, text: string): void => {
-    const box = openValueBox(name);
-    fireEvent.change(box, { target: { value: text } });
-    fireEvent.keyDown(box, { key: 'Enter' });
+/** Presses a key on a slider; on a 0 to 1 continuous parameter PageUp adds 0.01 and ArrowRight 0.001. */
+const pressKey = (name: string, key: 'ArrowRight' | 'PageUp'): void => {
+    fireEvent.keyDown(screen.getByRole('slider', { name }), { key });
 };
 
 type FrameCallback = (timestamp: number) => void;
@@ -364,15 +356,15 @@ describe('ExternalPluginParameterList', () => {
         render(<ExternalPluginParameterList trackId="track-1" device={device} />);
         const slider = screen.getByRole('slider', { name: 'Decay' });
 
-        typeValue('Decay', '0.5');
-        expect(slider).toHaveAttribute('aria-valuenow', '0.5');
-        expect(slider).toHaveAttribute('aria-valuetext', '0.500');
+        pressKey('Decay', 'PageUp');
+        expect(slider).toHaveAttribute('aria-valuenow', '0.26');
+        expect(slider).toHaveAttribute('aria-valuetext', '0.260');
 
         // One step of an arrow key, taken from the value still in flight.
-        fireEvent.keyDown(slider, { key: 'ArrowRight' });
-        expect(slider).toHaveAttribute('aria-valuenow', '0.501');
+        pressKey('Decay', 'ArrowRight');
+        expect(slider).toHaveAttribute('aria-valuenow', '0.261');
         expect(mockEdit).toHaveBeenCalledTimes(2);
-        expect(mockEdit).toHaveBeenLastCalledWith({ instanceId: INSTANCE_ID, parameterId: 7, value: 0.501 });
+        expect(mockEdit).toHaveBeenLastCalledWith({ instanceId: INSTANCE_ID, parameterId: 7, value: 0.261 });
 
         // The superseded send settling (and refusing) must not disturb the newer pending value.
         // Awaiting the rejected promise runs after the row's own handlers, which were attached first.
@@ -380,7 +372,7 @@ describe('ExternalPluginParameterList', () => {
             settle[0]?.reject(new Error('refused'));
             await settle[0]?.promise.catch(() => {});
         });
-        expect(slider).toHaveAttribute('aria-valuenow', '0.501');
+        expect(slider).toHaveAttribute('aria-valuenow', '0.261');
         expect(screen.queryByText('The plugin refused this change.')).not.toBeInTheDocument();
 
         // The latest send is refused: the row reverts to the store value and says so.
@@ -405,15 +397,15 @@ describe('ExternalPluginParameterList', () => {
         seed([parameter({ id: 7, name: 'Decay', value: 0.25 })]);
         render(<ExternalPluginParameterList trackId="track-1" device={device} />);
         const slider = screen.getByRole('slider', { name: 'Decay' });
-        typeValue('Decay', '0.5');
-        typeValue('Decay', '0.6');
+        pressKey('Decay', 'PageUp');
+        pressKey('Decay', 'PageUp');
 
         await act(async () => {
             sends[0]?.resolve();
             await sends[0]?.promise;
         });
 
-        expect(slider).toHaveAttribute('aria-valuenow', '0.6');
+        expect(slider).toHaveAttribute('aria-valuenow', '0.27');
     });
 
     it('drops the pending value once the latest send is accepted and the store has moved', async () => {
@@ -429,13 +421,13 @@ describe('ExternalPluginParameterList', () => {
         render(<ExternalPluginParameterList trackId="track-1" device={device} />);
         const slider = screen.getByRole('slider', { name: 'Decay' });
 
-        typeValue('Decay', '0.5');
+        pressKey('Decay', 'PageUp');
         await act(async () => {
-            moveStoreValue(7, 'Decay', 0.5);
+            moveStoreValue(7, 'Decay', 0.26);
             resolveSend();
             await sent;
         });
-        expect(slider).toHaveAttribute('aria-valuenow', '0.5');
+        expect(slider).toHaveAttribute('aria-valuenow', '0.26');
         expect(screen.queryByText('The plugin refused this change.')).not.toBeInTheDocument();
 
         // With the pending value dropped, the row follows the store again.
@@ -449,32 +441,22 @@ describe('ExternalPluginParameterList', () => {
         seed([parameter({ id: 7, name: 'Decay' })]);
         render(<ExternalPluginParameterList trackId="track-1" device={device} />);
 
-        typeValue('Decay', '0.75');
+        pressKey('Decay', 'PageUp');
         await act(async () => {
             await sentPromise(0);
         });
 
-        expect(mockEdit).toHaveBeenCalledExactlyOnceWith({ instanceId: INSTANCE_ID, parameterId: 7, value: 0.75 });
+        expect(mockEdit).toHaveBeenCalledExactlyOnceWith({ instanceId: INSTANCE_ID, parameterId: 7, value: 0.26 });
     });
 
-    it('prints the typed-value box without the noise of binary fractions and writes nothing when left as it is', () => {
-        seed([parameter({ id: 7, name: 'Decay', value: 0.1 + 0.2 })]);
+    it('opens no text box on a double click and sends nothing', () => {
+        seed([parameter({ id: 7, name: 'Decay' })]);
         render(<ExternalPluginParameterList trackId="track-1" device={device} />);
 
-        const box = openValueBox('Decay');
-        expect(box).toHaveValue('0.3');
+        fireEvent.doubleClick(screen.getByRole('slider', { name: 'Decay' }));
 
-        fireEvent.keyDown(box, { key: 'Enter' });
+        expect(screen.queryByRole('textbox', { name: 'Decay' })).not.toBeInTheDocument();
         expect(mockEdit).not.toHaveBeenCalled();
-    });
-
-    it('takes a typed value of a stepped parameter to its nearest step', () => {
-        seed([parameter({ id: 4, name: 'Mode', value: 2, maxValue: 7, stepCount: 7, isList: true })]);
-        render(<ExternalPluginParameterList trackId="track-1" device={device} />);
-
-        typeValue('Mode', '4.6');
-
-        expect(mockEdit).toHaveBeenCalledExactlyOnceWith({ instanceId: INSTANCE_ID, parameterId: 4, value: 5 });
     });
 
     it('draws a range with no finite ends from 0 to 100', () => {
@@ -601,8 +583,6 @@ describe('ExternalPluginParameterList', () => {
         expect(screen.getByRole('switch', { name: 'Bypass' })).toBeDisabled();
 
         fireEvent.keyDown(meter, { key: 'ArrowRight' });
-        fireEvent.doubleClick(meter);
-        expect(screen.queryByRole('textbox', { name: 'Meter' })).not.toBeInTheDocument();
         expect(mockEdit).not.toHaveBeenCalled();
     });
 
@@ -616,10 +596,10 @@ describe('ExternalPluginParameterList', () => {
         seed([parameter({ id: 7, name: 'Cutoff', value: 0.25, displayText: '0.25 kHz' })]);
         render(<ExternalPluginParameterList trackId="track-1" device={device} />);
 
-        typeValue('Cutoff', '0.75');
+        pressKey('Cutoff', 'PageUp');
 
-        expect(await screen.findByText('0.75 kHz')).toBeInTheDocument();
-        expect(mockFormat).toHaveBeenCalledWith(INSTANCE_ID, 7, 0.75);
+        expect(await screen.findByText('0.26 kHz')).toBeInTheDocument();
+        expect(mockFormat).toHaveBeenCalledWith(INSTANCE_ID, 7, 0.26);
     });
 
     it('falls back to the plain number until the text arrives', async () => {
@@ -634,14 +614,14 @@ describe('ExternalPluginParameterList', () => {
         seed([parameter({ id: 7, name: 'Cutoff', value: 0.25, displayText: '0.25 kHz' })]);
         render(<ExternalPluginParameterList trackId="track-1" device={device} />);
 
-        typeValue('Cutoff', '0.75');
+        pressKey('Cutoff', 'PageUp');
 
-        expect(screen.getByRole('slider', { name: 'Cutoff' })).toHaveAttribute('aria-valuetext', '0.750');
+        expect(screen.getByRole('slider', { name: 'Cutoff' })).toHaveAttribute('aria-valuetext', '0.260');
         await act(async () => {
-            answer('three quarters');
+            answer('the plugin text');
             await Promise.resolve();
         });
-        expect(screen.getByRole('slider', { name: 'Cutoff' })).toHaveAttribute('aria-valuetext', 'three quarters');
+        expect(screen.getByRole('slider', { name: 'Cutoff' })).toHaveAttribute('aria-valuetext', 'the plugin text');
     });
 
     it('drops an answer for a value the row no longer shows and asks for the one it shows now', async () => {
@@ -657,21 +637,21 @@ describe('ExternalPluginParameterList', () => {
         render(<ExternalPluginParameterList trackId="track-1" device={device} />);
         const slider = screen.getByRole('slider', { name: 'Cutoff' });
 
-        typeValue('Cutoff', '0.5');
-        typeValue('Cutoff', '0.75');
+        pressKey('Cutoff', 'PageUp');
+        pressKey('Cutoff', 'PageUp');
         await act(async () => {
-            answers.get(0.5)?.('half');
+            answers.get(0.26)?.('the older text');
             await Promise.resolve();
         });
 
-        expect(slider).toHaveAttribute('aria-valuetext', '0.750');
-        expect(screen.queryByText('half')).not.toBeInTheDocument();
-        await waitFor(() => expect(mockFormat).toHaveBeenCalledWith(INSTANCE_ID, 7, 0.75));
+        expect(slider).toHaveAttribute('aria-valuetext', '0.270');
+        expect(screen.queryByText('the older text')).not.toBeInTheDocument();
+        await waitFor(() => expect(mockFormat).toHaveBeenCalledWith(INSTANCE_ID, 7, 0.27));
         await act(async () => {
-            answers.get(0.75)?.('three quarters');
+            answers.get(0.27)?.('the newer text');
             await Promise.resolve();
         });
-        expect(slider).toHaveAttribute('aria-valuetext', 'three quarters');
+        expect(slider).toHaveAttribute('aria-valuetext', 'the newer text');
     });
 
     it('shows a value patched into the store, as a vendor-editor edit would', () => {
@@ -759,6 +739,7 @@ describe('ExternalPluginParameterList', () => {
         showMore.focus();
 
         fireEvent.click(showMore);
+        runFrame(0);
 
         expect(screen.queryByRole('button', { name: /^Show \d+ more$/ })).not.toBeInTheDocument();
         expect(document.activeElement).toBe(screen.getByRole('slider', { name: 'Param 50' }));
@@ -773,8 +754,26 @@ describe('ExternalPluginParameterList', () => {
         render(<ExternalPluginParameterList trackId="track-1" device={device} />);
 
         fireEvent.click(screen.getByRole('button', { name: 'Show 1 more' }));
+        runFrame(0);
 
         expect(document.activeElement).toBe(screen.getByRole('switch', { name: 'Param 50' }));
+    });
+
+    it.each([
+        { control: 'slider', stepCount: 0 },
+        { control: 'switch', stepCount: 1 },
+    ])('moves focus past a read-only first revealed $control to the next one', ({ control, stepCount }) => {
+        seed(
+            Array.from({ length: 52 }, (_unused, index) =>
+                parameter({ id: index, name: `Param ${String(index)}`, stepCount, isReadOnly: index === 50 })
+            )
+        );
+        render(<ExternalPluginParameterList trackId="track-1" device={device} />);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Show 2 more' }));
+        runFrame(0);
+
+        expect(document.activeElement).toBe(screen.getByRole(control, { name: 'Param 51' }));
     });
 
     it('shows an inline error on the row when the plugin refuses the change', async () => {
@@ -782,7 +781,7 @@ describe('ExternalPluginParameterList', () => {
         seed([parameter({ id: 7, name: 'Decay' }), parameter({ id: 8, name: 'Mix' })]);
         render(<ExternalPluginParameterList trackId="track-1" device={device} />);
 
-        typeValue('Decay', '0.75');
+        pressKey('Decay', 'PageUp');
         await act(async () => {
             await sentPromise(0).catch(() => {});
         });
@@ -802,7 +801,7 @@ describe('ExternalPluginParameterList', () => {
         expect(region).toHaveAttribute('role', 'status');
         expect(region).toHaveTextContent('');
 
-        typeValue('Decay', '0.75');
+        pressKey('Decay', 'PageUp');
         await act(async () => {
             await sentPromise(0).catch(() => {});
         });
@@ -810,7 +809,7 @@ describe('ExternalPluginParameterList', () => {
         expect(region).toHaveTextContent('Decay: The plugin refused this change.');
         expect(screen.getByText('The plugin refused this change.')).toBeInTheDocument();
 
-        typeValue('Decay', '0.8');
+        pressKey('Decay', 'PageUp');
         await act(async () => {
             await sentPromise(1);
         });
@@ -1207,11 +1206,11 @@ describe('ExternalPluginParameterList', () => {
             runFrame(0);
             const slider = screen.getByRole('slider', { name: 'Decay' });
 
-            typeValue('Decay', '0.9');
+            pressKey('Decay', 'PageUp');
 
-            expect(mockEdit).toHaveBeenCalledExactlyOnceWith({ instanceId: INSTANCE_ID, parameterId: 7, value: 0.9 });
-            expect(slider).toHaveAttribute('aria-valuenow', '0.9');
-            expect(slider).toHaveAttribute('aria-valuetext', '0.900');
+            expect(mockEdit).toHaveBeenCalledExactlyOnceWith({ instanceId: INSTANCE_ID, parameterId: 7, value: 0.51 });
+            expect(slider).toHaveAttribute('aria-valuenow', '0.51');
+            expect(slider).toHaveAttribute('aria-valuetext', '0.510');
 
             await act(async () => {
                 resolveSend();
@@ -1276,16 +1275,16 @@ describe('ExternalPluginParameterList', () => {
             runFrame(0);
             const slider = screen.getByRole('slider', { name: 'Decay' });
 
-            typeValue('Decay', '0.9');
+            pressKey('Decay', 'PageUp');
             await act(async () => {
-                moveStoreValue(7, 'Decay', 0.9);
+                moveStoreValue(7, 'Decay', 0.51);
                 resolveSend();
                 await sent;
             });
             runFrame(50);
             runFrame(100);
-            expect(slider).toHaveAttribute('aria-valuenow', '0.9');
-            expect(slider).toHaveAttribute('aria-valuetext', '0.900');
+            expect(slider).toHaveAttribute('aria-valuenow', '0.51');
+            expect(slider).toHaveAttribute('aria-valuetext', '0.510');
 
             mockReadApplied.mockReturnValue(0.6);
             mockWriteSequence = 2;
