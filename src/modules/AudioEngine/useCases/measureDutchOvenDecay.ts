@@ -7,12 +7,18 @@ import type { DutchOvenDecay } from '../models/DutchOvenDecay';
 
 /**
  * How long a Dutch Oven with these device parameters rings at each third-octave
- * band, measured from its engine at the session's sample rate. A newer request
- * cancels this one, which rejects with an `AbortError`.
+ * band, measured from its engine at the session's sample rate. Aborting the
+ * signal cancels this measurement and no other.
  */
-export function measureDutchOvenDecay(parameterValues: Readonly<Record<string, number>>): Promise<DutchOvenDecay> {
-    return measureDutchOvenDecayInWorker({
-        parameterValues: engineParameterAdmissionRegistry.resolve({ type: 'dutch-oven', parameterValues }),
-        sampleRate: getAudioSampleRate(),
-    });
+export function measureDutchOvenDecay(
+    parameterValues: Readonly<Record<string, number>>,
+    signal: AbortSignal
+): Promise<DutchOvenDecay> {
+    return measureDutchOvenDecayInWorker(
+        {
+            parameterValues: engineParameterAdmissionRegistry.resolve({ type: 'dutch-oven', parameterValues }),
+            sampleRate: getAudioSampleRate(),
+        },
+        signal
+    );
 }

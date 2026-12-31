@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type AudioEngine } from '../../models/AudioEngineState';
+import { registerAudioEngine } from '../engineAccess/audioEngineToken';
+import { measureDutchOvenDecay } from '../measureDutchOvenDecay';
 
 import type { DutchOvenDecay, DutchOvenDecayWorkerReply } from '../../models/DutchOvenDecay';
 
@@ -45,13 +47,9 @@ class FakeWorker {
 const REVERSE: DutchOvenDecay = { state: 'no-decay-time', cause: 'reverse' };
 const FREEZE: DutchOvenDecay = { state: 'no-decay-time', cause: 'freeze' };
 
-/** The newest request lives in module state, so each case loads it afresh. */
-async function loadMeasure() {
-    vi.resetModules();
-    const { registerAudioEngine } = await import('../engineAccess/audioEngineToken');
-    registerAudioEngine({ context: { sampleRate: 96_000 } } as unknown as AudioEngine);
-    const { measureDutchOvenDecay } = await import('../measureDutchOvenDecay');
-    return measureDutchOvenDecay;
+/** A signal nothing aborts. */
+function uncancelled(): AbortSignal {
+    return new AbortController().signal;
 }
 
 async function startedWorker(index: number): Promise<FakeWorker> {
@@ -74,6 +72,7 @@ describe('measureDutchOvenDecay', () => {
         FakeWorker.created = [];
         compiled.fetch.mockReset().mockResolvedValue(compiled.module);
         vi.stubGlobal('Worker', FakeWorker);
+        registerAudioEngine({ context: { sampleRate: 96_000 } } as unknown as AudioEngine);
     });
 
     afterEach(() => {
@@ -81,9 +80,7 @@ describe('measureDutchOvenDecay', () => {
     });
 
     it('measures in a Worker of its own at the session sample rate and terminates it on the answer', async () => {
-        const measure = await loadMeasure();
-
-        const measurement = measure({ decay: 0.1 });
+        const measurement = measureDutchOvenDecay({ decay: 0.1 }, uncancelled());
         const worker = await startedWorker(0);
         expect(worker.posted).toEqual([
             { parameterValues: { decay: 0.1 }, sampleRate: 96_000, wasmModule: compiled.module },
@@ -94,57 +91,34 @@ describe('measureDutchOvenDecay', () => {
         expect(FakeWorker.alive()).toEqual([]);
     });
 
-    it('cancels the running measurement for a newer one', async () => {
-        const measure = await loadMeasure();
-
-        const replaced = rejectionName(measure({ decay: 0.1 }));
+    it('terminates the Worker of a cancelled measurement and leaves every other running', async () => {
+        const controller = new AbortController();
+        const cancelled = rejectionName(measureDutchOvenDecay({ decay: 0.1 }, controller.signal));
         const running = await startedWorker(0);
-        const newest = measure({ decay: 0.2 });
-
-        expect(running.terminated).toBe(true);
-        await expect(replaced).resolves.toBe('AbortError');
+        const other = measureDutchOvenDecay({ decay: 0.2 }, uncancelled());
         const worker = await startedWorker(1);
-        running.answer({ type: 'measured', decay: REVERSE });
-        worker.answer({ type: 'measured', decay: FREEZE });
-        await expect(newest).resolves.toEqual(FREEZE);
-    });
 
-    it('keeps no more than one Worker alive through a run of requests', async () => {
-        const measure = await loadMeasure();
+        expect(FakeWorker.alive()).toEqual([running, worker]);
+        controller.abort();
 
-        const replaced: Promise<unknown>[] = [];
-        for (let index = 0; index < 3; index++) {
-            replaced.push(rejectionName(measure({ decay: index })));
-            await startedWorker(index);
-            expect(FakeWorker.alive()).toHaveLength(1);
-        }
-        const newest = measure({ decay: 3 });
-        const worker = await startedWorker(3);
-
+        await expect(cancelled).resolves.toBe('AbortError');
         expect(FakeWorker.alive()).toEqual([worker]);
-        await expect(Promise.all(replaced)).resolves.toEqual(['AbortError', 'AbortError', 'AbortError']);
-        worker.answer({ type: 'measured', decay: REVERSE });
-        await expect(newest).resolves.toEqual(REVERSE);
-        expect(FakeWorker.alive()).toEqual([]);
+        worker.answer({ type: 'measured', decay: FREEZE });
+        await expect(other).resolves.toEqual(FREEZE);
     });
 
-    it('starts no Worker for a request replaced before its module arrived', async () => {
-        const measure = await loadMeasure();
+    it('starts no Worker for a measurement cancelled before its module arrived', async () => {
+        const controller = new AbortController();
+        const cancelled = rejectionName(measureDutchOvenDecay({ decay: 0.1 }, controller.signal));
 
-        const replaced = rejectionName(measure({ decay: 0.1 }));
-        const newest = measure({ decay: 0.2 });
+        controller.abort();
 
-        await expect(replaced).resolves.toBe('AbortError');
-        const worker = await startedWorker(0);
-        worker.answer({ type: 'measured', decay: REVERSE });
-        await expect(newest).resolves.toEqual(REVERSE);
-        expect(FakeWorker.created).toHaveLength(1);
+        await expect(cancelled).resolves.toBe('AbortError');
+        expect(FakeWorker.created).toHaveLength(0);
     });
 
     it('rejects what the Worker fails on and terminates it', async () => {
-        const measure = await loadMeasure();
-
-        const failing = measure({ decay: 0.1 });
+        const failing = measureDutchOvenDecay({ decay: 0.1 }, uncancelled());
         const worker = await startedWorker(0);
         worker.answer({ type: 'failed', message: 'unreachable executed' });
 
@@ -153,15 +127,13 @@ describe('measureDutchOvenDecay', () => {
     });
 
     it('rejects when the Worker crashes or its answer cannot be read', async () => {
-        const measure = await loadMeasure();
-
-        const crashed = measure({ decay: 0.1 });
+        const crashed = measureDutchOvenDecay({ decay: 0.1 }, uncancelled());
         const crashing = await startedWorker(0);
         crashing.onerror?.({ message: 'out of memory' } as ErrorEvent);
         await expect(crashed).rejects.toThrow('Dutch Oven decay worker failed: out of memory');
         expect(crashing.terminated).toBe(true);
 
-        const garbled = measure({ decay: 0.2 });
+        const garbled = measureDutchOvenDecay({ decay: 0.2 }, uncancelled());
         const garbling = await startedWorker(1);
         garbling.onmessageerror?.();
         await expect(garbled).rejects.toThrow('Dutch Oven decay worker failed: it sent an unreadable message');
@@ -169,11 +141,10 @@ describe('measureDutchOvenDecay', () => {
     });
 
     it('rejects with the module failure and starts no Worker for it', async () => {
-        const measure = await loadMeasure();
         const failure = new Error('wasm unavailable');
         compiled.fetch.mockRejectedValueOnce(failure);
 
-        await expect(measure({ decay: 0.1 })).rejects.toBe(failure);
+        await expect(measureDutchOvenDecay({ decay: 0.1 }, uncancelled())).rejects.toBe(failure);
         expect(FakeWorker.created).toHaveLength(0);
     });
 });
