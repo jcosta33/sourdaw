@@ -2226,3 +2226,28 @@ describe('buildTimelineRenderModel — solo dimming', () => {
         expect(readLiveAudibility).toHaveBeenCalledTimes(1);
     });
 });
+
+describe('frozen clip status projection', () => {
+    it.each([
+        { kind: 'audio' as const, status: 'frozen' as const, expected: 'frozen' },
+        { kind: 'midi' as const, status: 'stale' as const, expected: 'stale' },
+        { kind: 'audio' as const, status: 'unfrozen' as const, expected: undefined },
+    ])('projects $status from the $kind track onto its actual clip', ({ kind, status, expected }) => {
+        const freezeState =
+            status === 'unfrozen'
+                ? { status }
+                : { status, freezeId: 'freeze', frozenBufferId: 'buffer' };
+        seedStores({
+            tracks: [{
+                ...createTrack({ id: 'freeze-track', name: 'Track', kind }),
+                freezeState,
+                clips: [clip({ id: 'actual' })],
+            }],
+        });
+
+        expect(buildTimelineRenderModel().tracks[0]!.clips[0]).toMatchObject({
+            id: 'actual',
+            freezeStatus: expected,
+        });
+    });
+});
