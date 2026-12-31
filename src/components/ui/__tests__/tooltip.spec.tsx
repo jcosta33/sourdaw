@@ -1,5 +1,6 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
 import { type ComponentProps } from 'react';
+
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { createPortal } from 'react-dom';
 import { describe, it, expect, vi } from 'vitest';
 
