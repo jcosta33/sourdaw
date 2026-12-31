@@ -134,12 +134,13 @@
     /* Loop cells: the record ring and dot, and how much of the track colour a playing cell carries. */
     --color-loop-record: var(--color-lamp-record);
     --loop-play-tint: 9%;
-    /* The sound on a loop's disc: how much of the cell's track mark it keeps while heard and while not, what
-       the heard sound is mixed with, and the lightness that holds it at 3:1 on the disc's floor. */
-    --loop-sound-playing-weight: 100%;
+    /* The sound on a loop's disc: how much of the cell's track mark it keeps while not heard, and the lightness
+       each look is held between, which keeps it at 3:1 on the disc's floor. */
     --loop-sound-stopped-weight: 67%;
-    --color-loop-sound-playing-shade: #1a0f06;
-    --loop-sound-min-lightness: 0.5;
+    --loop-sound-playing-min-lightness: 0.5;
+    --loop-sound-playing-max-lightness: 1;
+    --loop-sound-stopped-min-lightness: 0.5;
+    --loop-sound-stopped-max-lightness: 1;
 
     /* Mixer strips: the hairline between them, the light edge beside it, the selected strip's wash, and
        what the pan ring and name line mix the track colour with. */

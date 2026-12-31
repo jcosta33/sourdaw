@@ -140,23 +140,37 @@ const SOUND_SELECTORS: Record<Sound, string> = {
     stopped: '.loop-sound',
 };
 
-/** The sound's stroke as the stylesheet writes it: its mix, then held within the lightness bounds. */
-function soundColor(theme: Theme, sound: Sound, trackColor: string | null): Rgba {
+/** `--loop-sound-mix`: a playing sound takes the cell's mark as it is, a stopped one mixes it toward a base. */
+function soundMix(theme: Theme, sound: Sound, trackColor: string | null): Rgba {
+    const mark = cellColor(theme, trackColor);
+    if (sound === 'playing') {
+        read(SOUND_SELECTORS.playing, '--loop-sound-mix', /^var\((?<mark>--loop-cell-color)\)$/u);
+        return mark;
+    }
     const written = read(
-        SOUND_SELECTORS[sound],
+        SOUND_SELECTORS.stopped,
         '--loop-sound-mix',
         /^color-mix\( ?in oklab, var\(--loop-cell-color\) var\((?<share>--[\w-]+)\), var\((?<base>--[\w-]+)\) ?\)$/u
     );
-    const bounds = read(
+    const share = percent(readThemeToken(theme, written.share ?? ''));
+    return mixOklab(mark, share, parse(readThemeToken(theme, written.base ?? '')));
+}
+
+/** The sound's stroke as the stylesheet writes it: its mix, then held within that look's lightness bounds. */
+function soundColor(theme: Theme, sound: Sound, trackColor: string | null): Rgba {
+    read(
         '.loop-sound',
         'stroke',
-        /^oklch\( ?from var\(--loop-sound-mix\) clamp\(var\((?<min>--[\w-]+)\), l, var\((?<max>--[\w-]+)\)\) c h ?\)$/u
+        /^oklch\( ?from var\((?<mix>--loop-sound-mix)\) clamp\(var\(--loop-sound-min\), l, var\(--loop-sound-max\)\) c h ?\)$/u
     );
-    const token = (name = ''): string => readThemeToken(theme, name);
+    const bound = (property: string): number => {
+        const written = read(SOUND_SELECTORS[sound], property, /^var\((?<token>--[\w-]+)\)$/u);
+        return Number(readThemeToken(theme, written.token ?? ''));
+    };
 
-    const mixed = mixOklab(cellColor(theme, trackColor), percent(token(written.share)), parse(token(written.base)));
+    const mixed = soundMix(theme, sound, trackColor);
     const lightness = oklabLightness(mixed);
-    const held = Math.min(Math.max(lightness, Number(token(bounds.min))), Number(token(bounds.max)));
+    const held = Math.min(Math.max(lightness, bound('--loop-sound-min')), bound('--loop-sound-max'));
     return scaleLightness(mixed, held / lightness);
 }
 
@@ -195,4 +209,35 @@ describe.each(THEMES)('loop sound contrast in the %s theme', (theme) => {
             expect(worst).toBeGreaterThanOrEqual(3);
         }
     );
+
+    it('keeps the playing sound at 3:1 or better on its own cell’s tint for every track colour', () => {
+        const worst = Math.min(
+            ...[...TRACK_COLORS, NO_COLOR].map((color) =>
+                contrastRatio(toHex(soundColor(theme, 'playing', color)), playingGround(theme, color))
+            )
+        );
+
+        expect(worst).toBeGreaterThanOrEqual(3);
+    });
+});
+
+const lightFloorContrast = (sound: Sound, trackColor: string | null): number =>
+    contrastRatio(toHex(soundColor('light', sound, trackColor)), readThemeToken('light', '--color-recess-floor'));
+
+describe('loop sound strength in the light theme', () => {
+    it('keeps the playing sound of every new track colour within 6:1 of the disc’s floor, so its hue shows', () => {
+        const strongest = Math.max(...Array.from(NEW_TRACK_COLORS, (color) => lightFloorContrast('playing', color)));
+
+        expect(strongest).toBeLessThanOrEqual(6);
+    });
+
+    it('draws the playing sound clearly stronger than the stopped one for every track colour', () => {
+        const weakest = Math.min(
+            ...[...TRACK_COLORS, NO_COLOR].map(
+                (color) => lightFloorContrast('playing', color) / lightFloorContrast('stopped', color)
+            )
+        );
+
+        expect(weakest).toBeGreaterThanOrEqual(1.3);
+    });
 });

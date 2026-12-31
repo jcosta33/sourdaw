@@ -34,16 +34,14 @@
             var(--loop-cell-color) var(--loop-sound-stopped-weight),
             var(--color-recess-floor)
         );
-        stroke: oklch(
-            from var(--loop-sound-mix) clamp(var(--loop-sound-min-lightness), l, var(--track-strip-max-lightness)) c h
-        );
+        --loop-sound-min: var(--loop-sound-stopped-min-lightness);
+        --loop-sound-max: var(--loop-sound-stopped-max-lightness);
+        stroke: oklch(from var(--loop-sound-mix) clamp(var(--loop-sound-min), l, var(--loop-sound-max)) c h);
     }
 
     .loop-sound[data-sound='playing'] {
-        --loop-sound-mix: color-mix(
-            in oklab,
-            var(--loop-cell-color) var(--loop-sound-playing-weight),
-            var(--color-loop-sound-playing-shade)
-        );
+        --loop-sound-mix: var(--loop-cell-color);
+        --loop-sound-min: var(--loop-sound-playing-min-lightness);
+        --loop-sound-max: var(--loop-sound-playing-max-lightness);
     }
 }
