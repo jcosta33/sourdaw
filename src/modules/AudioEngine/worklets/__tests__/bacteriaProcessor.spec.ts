@@ -562,7 +562,7 @@ describe('BacteriaProcessor process & telemetry', () => {
         unfed();
         unfed();
         expect(sequence()).toBe(2);
-        expect(reading()).toEqual([-100, -100, 0, 0, 0, 0, 0, 0, 0]);
+        expect(reading()).toEqual([-100, -100, 64, 0, 0, 0, 0, 0, 0]);
 
         // A part-filled reading window before the silence.
         feed(12);
@@ -584,6 +584,25 @@ describe('BacteriaProcessor process & telemetry', () => {
 
         unfed();
         expect(reading()).toEqual([-100, -100, 64, 0, 0, 0, 0, 0, 0]);
+    });
+
+    it('publishes the new latency when a control moves it while nothing feeds the device', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+        initializeControl(proc);
+        const sab = new SharedArrayBuffer(Float32Array.BYTES_PER_ELEMENT * 32);
+        const view = new Float32Array(sab);
+        send(proc, { type: 'init-sab', sab, byteOffset: 0 });
+        resetRecording();
+        const unfed = (): boolean => proc.process([[]], [stereo(FRAMES, 0)]);
+        const reading = (): number[] => Array.from(view.subarray(0, 3));
+        unfed();
+        expect(reading()).toEqual([-100, -100, 0]);
+
+        send(proc, control('oversampling', 1, 1));
+        unfed();
+
+        expect(reading()).toEqual([-100, -100, 256]);
     });
 
     it('upmixes a mono right channel (input[1] absent) to the right input view', async () => {
