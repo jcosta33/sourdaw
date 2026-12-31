@@ -43,6 +43,7 @@ const prefixesWithoutMerging = [
 // Tailwind builds no utility from it.
 const tokensWithoutMerging = [
     '--screen-dim-alpha',
+    '--loop-play-tint',
     '--virtual-key-held-min-lightness',
     '--virtual-key-held-max-lightness',
     '--inset-tint-top',

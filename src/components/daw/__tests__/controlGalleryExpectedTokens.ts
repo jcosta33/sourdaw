@@ -720,6 +720,8 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
         lightValue: 'var(--color-surface-panel)',
     },
     { name: '--color-track-strip-mix', darkValue: '#131211', lightValue: '#2a1a0e' },
+    { name: '--color-loop-record', darkValue: 'var(--color-lamp-record)', lightValue: 'var(--color-record-outline)' },
+    { name: '--loop-play-tint', darkValue: '9%', lightValue: '16%' },
     { name: '--color-mixer-strip-line', darkValue: '#000000', lightValue: 'rgba(58, 46, 34, 0.3)' },
     {
         name: '--mixer-strip-light',
