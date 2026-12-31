@@ -1,33 +1,37 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
 import { type CrumbsPersistedParamId } from '../../../models/CrumbsParameterMap';
-import { type CrumbsMode, type VoiceStackParams } from '../../../models/CrumbsTypes';
-import { CrumbsControls, CrumbsModeStrip } from '../CrumbsControls';
+import { type EnvelopeParams, type VoiceStackParams } from '../../../models/CrumbsTypes';
+import { CrumbsControls } from '../CrumbsControls';
 
 type Props = React.ComponentProps<typeof CrumbsControls>;
 
+const ENVELOPE: EnvelopeParams = { attack: 0.01, hold: 0, decay: 0.3, sustain: 1, release: 0.1 };
+const STACKED: VoiceStackParams = { stackCount: 3, detuneSpread: 12, stackSpread: 0.4 };
+const SINGLE: VoiceStackParams = { stackCount: 1, detuneSpread: 0, stackSpread: 0 };
+const STACK_REASON = 'Detune and Spread need at least two voices.';
+const RELEASE_REASON = 'Slices play to the end, so Release has no effect here.';
+
 function defaultProps(overrides: Partial<Props> = {}): Props {
     return {
-        envelope: { attack: 0.01, hold: 0, decay: 0.3, sustain: 1, release: 0.1 },
+        mode: 'quick',
+        envelope: ENVELOPE,
         filterCutoff: 8000,
         filterResonance: 1,
-        filterType: 'lowpass',
         masterGain: 1,
         tune: 0,
         pan: 0,
+        voiceStack: STACKED,
         onParamChange: vi.fn(),
+        onStackChange: vi.fn(),
         ...overrides,
     };
 }
 
-const MODE_INTERACTIONS = [
-    { label: 'Quick', mode: 'quick' },
-    { label: 'Drum', mode: 'drum' },
-    { label: 'Slice', mode: 'slice' },
-    { label: 'Warp', mode: 'warp' },
-    { label: 'Record', mode: 'record' },
-] as const satisfies ReadonlyArray<{ label: string; mode: CrumbsMode }>;
+function knob(name: string): HTMLElement {
+    return screen.getByRole('slider', { name });
+}
 
 type ParameterInteraction = {
     label: string;
@@ -38,44 +42,32 @@ type ParameterInteraction = {
 };
 
 const PARAMETER_INTERACTIONS = [
-    {
-        label: 'Atk',
-        paramId: 'attack',
-        value: 0.01,
-        nextValue: 0.011,
-        overrides: { envelope: { attack: 0.01, hold: 0, decay: 0.3, sustain: 1, release: 0.1 } },
-    },
+    { label: 'Attack', paramId: 'attack', value: 0.01, nextValue: 0.011, overrides: {} },
     {
         label: 'Hold',
         paramId: 'hold',
         value: 0.2,
         nextValue: 0.201,
-        overrides: { envelope: { attack: 0.01, hold: 0.2, decay: 0.3, sustain: 1, release: 0.1 } },
+        overrides: { envelope: { ...ENVELOPE, hold: 0.2 } },
     },
+    { label: 'Decay', paramId: 'decay', value: 0.3, nextValue: 0.301, overrides: {} },
     {
-        label: 'Dec',
-        paramId: 'decay',
-        value: 0.3,
-        nextValue: 0.301,
-        overrides: { envelope: { attack: 0.01, hold: 0, decay: 0.3, sustain: 1, release: 0.1 } },
-    },
-    {
-        label: 'Sus',
+        label: 'Sustain',
         paramId: 'sustain',
         value: 0.5,
         nextValue: 0.51,
-        overrides: { envelope: { attack: 0.01, hold: 0, decay: 0.3, sustain: 0.5, release: 0.1 } },
+        overrides: { envelope: { ...ENVELOPE, sustain: 0.5 } },
     },
     {
-        label: 'Rel',
+        label: 'Release',
         paramId: 'release',
         value: 0.2,
         nextValue: 0.201,
-        overrides: { envelope: { attack: 0.01, hold: 0, decay: 0.3, sustain: 1, release: 0.2 } },
+        overrides: { envelope: { ...ENVELOPE, release: 0.2 } },
     },
     { label: 'Cutoff', paramId: 'filterCutoff', value: 8000, nextValue: 8010, overrides: { filterCutoff: 8000 } },
     {
-        label: 'Reso',
+        label: 'Resonance',
         paramId: 'filterResonance',
         value: 5,
         nextValue: 5.1,
@@ -86,139 +78,104 @@ const PARAMETER_INTERACTIONS = [
     { label: 'Pan', paramId: 'pan', value: 0.2, nextValue: 0.21, overrides: { pan: 0.2 } },
 ] as const satisfies ReadonlyArray<ParameterInteraction>;
 
-describe('CrumbsModeStrip', () => {
-    it('exposes all five mode buttons and marks only the selected mode as pressed', () => {
-        render(<CrumbsModeStrip mode="drum" onModeChange={vi.fn()} />);
+const STACK_INTERACTIONS = [
+    { label: 'Voices', value: 3, update: { stackCount: 4 } },
+    { label: 'Detune', value: 12, update: { detuneSpread: 12.5 } },
+    { label: 'Spread', value: 0.4, update: { stackSpread: 0.41 } },
+] as const;
 
-        expect(screen.getByRole('group', { name: 'Sampler mode' })).toBeInTheDocument();
-        for (const { label, mode } of MODE_INTERACTIONS) {
-            expect(screen.getByRole('button', { name: label, pressed: mode === 'drum' })).toBeInTheDocument();
-        }
-    });
+const VALUE_TEXTS = [
+    { name: 'Tune', text: '−2.0 st', overrides: { tune: -2 } },
+    { name: 'Tune', text: '0.0 st', overrides: { tune: 0 } },
+    { name: 'Tune', text: '+2.0 st', overrides: { tune: 2 } },
+    { name: 'Voices', text: '3', overrides: {} },
+    { name: 'Detune', text: '12.0 ct', overrides: {} },
+    { name: 'Spread', text: '40%', overrides: {} },
+    { name: 'Attack', text: '1 ms', overrides: { envelope: { ...ENVELOPE, attack: 0.001 } } },
+    { name: 'Hold', text: '30 ms', overrides: { envelope: { ...ENVELOPE, hold: 0.03 } } },
+    { name: 'Hold', text: '0 ms', overrides: {} },
+    { name: 'Decay', text: '0.15 s', overrides: { envelope: { ...ENVELOPE, decay: 0.15 } } },
+    { name: 'Sustain', text: '25%', overrides: { envelope: { ...ENVELOPE, sustain: 0.25 } } },
+    { name: 'Release', text: '0.10 s', overrides: {} },
+    { name: 'Cutoff', text: '9.4 kHz', overrides: { filterCutoff: 9400 } },
+    { name: 'Cutoff', text: '850 Hz', overrides: { filterCutoff: 850 } },
+    { name: 'Resonance', text: '1.4', overrides: { filterResonance: 1.4 } },
+    { name: 'Gain', text: '80%', overrides: { masterGain: 0.8 } },
+    { name: 'Pan', text: 'C', overrides: { pan: 0 } },
+    { name: 'Pan', text: 'L12', overrides: { pan: -0.12 } },
+    { name: 'Pan', text: 'R12', overrides: { pan: 0.12 } },
+] as const;
 
-    it.each(MODE_INTERACTIONS)('reports a $label mode selection', ({ label, mode }) => {
-        const onModeChange = vi.fn();
-        render(<CrumbsModeStrip mode="quick" onModeChange={onModeChange} />);
+/** Half of the knob's 150px sweep, up from the bottom of each range. */
+const HALF_SWEEP_DRAGS = [
+    { name: 'Attack', paramId: 'attack', halfway: 0.045 },
+    { name: 'Decay', paramId: 'decay', halfway: 0.071 },
+    { name: 'Release', paramId: 'release', halfway: 0.1 },
+    { name: 'Cutoff', paramId: 'filterCutoff', halfway: 630 },
+    // Hold is linear: the same travel reaches the middle of its range.
+    { name: 'Hold', paramId: 'hold', halfway: 1 },
+] as const;
 
-        fireEvent.click(screen.getByRole('button', { name: label }));
-
-        expect(onModeChange).toHaveBeenCalledExactlyOnceWith(mode);
-    });
-});
-
-describe('CrumbsControls — envelope readouts', () => {
-    it('formats attack below 10ms in milliseconds', () => {
-        render(
-            <CrumbsControls
-                {...defaultProps({ envelope: { attack: 0.005, hold: 0, decay: 0.3, sustain: 1, release: 0.1 } })}
-            />
-        );
-        expect(screen.getByText('5ms')).toBeInTheDocument();
-    });
-
-    it('formats attack at or above 10ms in seconds', () => {
-        render(
-            <CrumbsControls
-                {...defaultProps({ envelope: { attack: 0.5, hold: 0, decay: 0.3, sustain: 1, release: 0.1 } })}
-            />
-        );
-        expect(screen.getByText('0.50s')).toBeInTheDocument();
-    });
-
-    it('formats sustain as a percentage', () => {
-        render(
-            <CrumbsControls
-                {...defaultProps({ envelope: { attack: 0.01, hold: 0, decay: 0.3, sustain: 0.75, release: 0.1 } })}
-            />
-        );
-        expect(screen.getByText('75%')).toBeInTheDocument();
-    });
-
-    it('formats hold in milliseconds', () => {
-        render(
-            <CrumbsControls
-                {...defaultProps({ envelope: { attack: 0.01, hold: 0.02, decay: 0.3, sustain: 1, release: 0.1 } })}
-            />
-        );
-        expect(screen.getByText('20ms')).toBeInTheDocument();
-    });
-});
-
-describe('CrumbsControls — filter and output readouts', () => {
-    it('formats cutoff above 1000Hz in kHz', () => {
-        render(<CrumbsControls {...defaultProps({ filterCutoff: 8000 })} />);
-        expect(screen.getByText('8.0k')).toBeInTheDocument();
-    });
-
-    it('formats cutoff below 1000Hz in Hz', () => {
-        render(<CrumbsControls {...defaultProps({ filterCutoff: 500 })} />);
-        expect(screen.getByText('500')).toBeInTheDocument();
-    });
-
-    it('formats gain as a percentage', () => {
-        render(<CrumbsControls {...defaultProps({ masterGain: 0.8 })} />);
-        expect(screen.getByText('80%')).toBeInTheDocument();
-    });
-
-    it('formats positive tune with a + sign', () => {
-        render(<CrumbsControls {...defaultProps({ tune: 7 })} />);
-        expect(screen.getByText('+7.0st')).toBeInTheDocument();
-    });
-
-    it('formats negative tune without a + sign', () => {
-        render(<CrumbsControls {...defaultProps({ tune: -3 })} />);
-        expect(screen.getByText('-3.0st')).toBeInTheDocument();
-    });
-
-    it('formats zero tune without a + sign', () => {
-        render(<CrumbsControls {...defaultProps({ tune: 0 })} />);
-        expect(screen.getByText('0.0st')).toBeInTheDocument();
-    });
-});
-
-describe('CrumbsControls — pan readout direction', () => {
-    it('shows "C" for centered pan', () => {
-        render(<CrumbsControls {...defaultProps({ pan: 0 })} />);
-        expect(screen.getByText('C')).toBeInTheDocument();
-    });
-
-    it('shows "L<n>" for left pan', () => {
-        render(<CrumbsControls {...defaultProps({ pan: -0.5 })} />);
-        expect(screen.getByText('L50')).toBeInTheDocument();
-    });
-
-    it('shows "R<n>" for right pan', () => {
-        render(<CrumbsControls {...defaultProps({ pan: 0.75 })} />);
-        expect(screen.getByText('R75')).toBeInTheDocument();
-    });
-});
-
-describe('CrumbsControls — voice stack', () => {
-    it('does not render the voice stack section when voiceStack is absent', () => {
+describe('CrumbsControls — strip', () => {
+    it.each([
+        { group: 'Pitch and stack', knobs: ['Tune', 'Voices', 'Detune', 'Spread'] },
+        { group: 'Envelope', knobs: ['Attack', 'Hold', 'Decay', 'Sustain', 'Release'] },
+        { group: 'Filter', knobs: ['Cutoff', 'Resonance'] },
+        { group: 'Output', knobs: ['Gain', 'Pan'] },
+    ])('names the $group group and its knobs in order', ({ group, knobs }) => {
         render(<CrumbsControls {...defaultProps()} />);
-        expect(screen.queryByText('Voice Stack')).not.toBeInTheDocument();
+
+        const region = screen.getByRole('region', { name: group });
+        expect(within(region).getByRole('heading', { name: group })).toBeVisible();
+        const names = within(region)
+            .getAllByRole('slider')
+            .map((slider) => slider.getAttribute('aria-label'));
+        expect(names).toEqual(knobs);
     });
 
-    it('renders the voice stack knobs when voiceStack + onStackChange are provided', () => {
-        const voiceStack: VoiceStackParams = { stackCount: 3, detuneSpread: 12, stackSpread: 0.5 };
-        render(<CrumbsControls {...defaultProps({ voiceStack, onStackChange: vi.fn() })} />);
-        expect(screen.getByText('Voice Stack')).toBeInTheDocument();
-        expect(screen.getByText('3')).toBeInTheDocument();
-        expect(screen.getByText('12.0¢')).toBeInTheDocument();
-        expect(screen.getByText('50%')).toBeInTheDocument();
+    it.each(VALUE_TEXTS)('prints and speaks $name as $text', ({ name, text, overrides }) => {
+        render(<CrumbsControls {...defaultProps(overrides)} />);
+
+        expect(knob(name)).toHaveAttribute('aria-valuetext', text);
+        expect(knob(name).parentElement).toHaveTextContent(`${name}${text}`);
     });
 });
 
-describe('CrumbsControls — knob accessible names', () => {
-    it('exposes each parameter knob under its visible label as an accessible name', () => {
-        // The local Knob wrapper renders the label as a sibling text node; the
-        // knob itself must carry the name too (not fall back to the generic
-        // "Parameter control"), so each is addressable by role+name.
-        render(<CrumbsControls {...defaultProps()} />);
-        // A representative envelope + filter + output knob:
-        expect(screen.getByRole('slider', { name: 'Atk' })).toBeInTheDocument();
-        expect(screen.getByRole('slider', { name: 'Cutoff' })).toBeInTheDocument();
-        expect(screen.getByRole('slider', { name: 'Gain' })).toBeInTheDocument();
+describe('CrumbsControls — knobs with no effect', () => {
+    it.each(['Detune', 'Spread'])('fades %s with its reason while there is one voice, and still sets it', (name) => {
+        const onStackChange = vi.fn();
+        render(<CrumbsControls {...defaultProps({ voiceStack: SINGLE, onStackChange })} />);
+
+        expect(knob(name)).toHaveAccessibleDescription(STACK_REASON);
+        expect(knob(name).querySelector('.opacity-45')).not.toBeNull();
+        expect(knob(name)).not.toHaveAttribute('aria-disabled');
+        fireEvent.keyDown(knob(name), { key: 'ArrowUp' });
+        expect(onStackChange).toHaveBeenCalledOnce();
+    });
+
+    it.each(['Detune', 'Spread'])('draws %s at full strength with two voices', (name) => {
+        render(<CrumbsControls {...defaultProps({ voiceStack: { ...STACKED, stackCount: 2 } })} />);
+
+        expect(knob(name)).not.toHaveAttribute('title');
+        expect(knob(name).querySelector('.opacity-45')).toBeNull();
+    });
+
+    it('fades Release with its reason in Slice mode, and still sets it', () => {
+        const onParamChange = vi.fn();
+        render(<CrumbsControls {...defaultProps({ mode: 'slice', onParamChange })} />);
+
+        expect(knob('Release')).toHaveAccessibleDescription(RELEASE_REASON);
+        expect(knob('Release').querySelector('.opacity-45')).not.toBeNull();
+        expect(knob('Release')).not.toHaveAttribute('aria-disabled');
+        fireEvent.keyDown(knob('Release'), { key: 'ArrowUp' });
+        expect(onParamChange).toHaveBeenCalledExactlyOnceWith('release', 0.101, false);
+    });
+
+    it.each(['quick', 'drum', 'warp', 'record'] as const)('draws Release at full strength in %s mode', (mode) => {
+        render(<CrumbsControls {...defaultProps({ mode })} />);
+
+        expect(knob('Release')).not.toHaveAttribute('title');
+        expect(knob('Release').querySelector('.opacity-45')).toBeNull();
     });
 });
 
@@ -229,11 +186,42 @@ describe('CrumbsControls — knob interactions', () => {
             const onParamChange = vi.fn();
             render(<CrumbsControls {...defaultProps({ ...overrides, onParamChange })} />);
 
-            const knob = screen.getByRole('slider', { name: label });
-            expect(knob).toHaveAttribute('aria-valuenow', String(value));
-            fireEvent.keyDown(knob, { key: 'ArrowUp' });
+            expect(knob(label)).toHaveAttribute('aria-valuenow', String(value));
+            fireEvent.keyDown(knob(label), { key: 'ArrowUp' });
 
             expect(onParamChange).toHaveBeenCalledExactlyOnceWith(paramId, nextValue, false);
+        }
+    );
+
+    it.each(STACK_INTERACTIONS)(
+        'reports the $label ArrowUp edit as a committed stack update',
+        ({ label, value, update }) => {
+            const onStackChange = vi.fn();
+            render(<CrumbsControls {...defaultProps({ onStackChange })} />);
+
+            expect(knob(label)).toHaveAttribute('aria-valuenow', String(value));
+            fireEvent.keyDown(knob(label), { key: 'ArrowUp' });
+
+            expect(onStackChange).toHaveBeenCalledExactlyOnceWith(update, false);
+        }
+    );
+
+    it.each(HALF_SWEEP_DRAGS)(
+        'previews $halfway for $name half way up its travel, then commits it',
+        ({ name, paramId, halfway }) => {
+            const onParamChange = vi.fn();
+            const envelope = { ...ENVELOPE, attack: 0.001, hold: 0, decay: 0.001, release: 0.001 };
+            render(<CrumbsControls {...defaultProps({ envelope, filterCutoff: 20, onParamChange })} />);
+            Object.assign(knob(name), { setPointerCapture: vi.fn(), releasePointerCapture: vi.fn() });
+
+            fireEvent.pointerDown(knob(name), { button: 0, pointerId: 1, clientY: 100 });
+            fireEvent.pointerMove(knob(name), { pointerId: 1, clientY: 25 });
+            fireEvent.pointerUp(knob(name), { pointerId: 1 });
+
+            expect(onParamChange.mock.calls).toEqual([
+                [paramId, halfway, true],
+                [paramId, halfway, false],
+            ]);
         }
     );
 });

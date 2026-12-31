@@ -13,6 +13,14 @@ export function devicesNamed(inspector: Locator, name: string): Locator {
     return inspector.getByTestId(ID).filter({ has: inspector.page().getByText(name, { exact: true }) });
 }
 
+/** A device's card shows the device's own name, which for Crumbs is not its window's. */
+function cardName(row: DeviceObservation): string {
+    if (row.device === 'Crumbs') {
+        return 'Sampler';
+    }
+    return row.dialog;
+}
+
 export async function newInstance(cards: Locator, before: string[]): Promise<string> {
     const exclude = before.map((testId) => `:not([data-testid="${testId}"])`).join('');
     let added = cards;
@@ -150,7 +158,7 @@ async function openFromBrowser(
 
 export async function observeDevice(browser: Locator, inspector: Locator, row: DeviceObservation): Promise<void> {
     const page = browser.page();
-    const cards = devicesNamed(inspector, row.dialog);
+    const cards = devicesNamed(inspector, cardName(row));
     const dialog = deviceEditor(page, row.dialog);
     const { opener, instanceId } = await openFromBrowser(browser, cards, row);
     row.failure = 'dialog-missing-or-incorrect';

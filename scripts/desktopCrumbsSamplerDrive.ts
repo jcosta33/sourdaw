@@ -118,7 +118,8 @@ async function dropSample(page: Page, panel: Locator, file: string, bytes: numbe
     }
     const observed: unknown = JSON.parse((await panel.getAttribute('data-crumbs-drop')) ?? 'null');
     assert.deepEqual(observed, { trusted: true, name: FILE, size: bytes });
-    await panel.getByText(FILE, { exact: true }).waitFor();
+    // The window shows the loaded file's name in its title row, outside the panel.
+    await deviceEditor(page, 'Crumbs').getByText(FILE, { exact: true }).waitFor();
     return true;
 }
 
@@ -267,7 +268,7 @@ async function trial(
     observations: CrumbsSamplerObservations,
     kind: CrumbsTrial['kind']
 ): Promise<CrumbsTrial> {
-    const panel = deviceEditor(page, 'Sampler').getByRole('region', { name: 'Crumbs controls', exact: true });
+    const panel = deviceEditor(page, 'Crumbs').getByRole('region', { name: 'Crumbs controls', exact: true });
     const pad = panel.getByRole('button', { name: /^Pad 1(?: \(empty\))?$/u });
     await pad.scrollIntoViewIfNeeded();
     const box = await pad.boundingBox();
@@ -523,7 +524,7 @@ async function drivePhase(
         }
         const trackList = page.getByRole('grid', { name: 'Track list', exact: true });
         const inspector = page.getByRole('complementary', { name: 'Inspector panel', exact: true });
-        const editor = deviceEditor(page, 'Sampler');
+        const editor = deviceEditor(page, 'Crumbs');
         let track: Locator;
         if (phase === 'fresh') {
             await browser.getByRole('tab', { name: 'Instruments', exact: true }).click();
@@ -539,8 +540,8 @@ async function drivePhase(
             observations.deviceId = cardDeviceId(await devicesNamed(inspector, 'Sampler').getAttribute('data-testid'));
             const panel = editor.getByRole('region', { name: 'Crumbs controls', exact: true });
             observations.trustedDrop = await dropSample(page, panel, file, sample.length);
-            await panel.getByText('Drum', { exact: true }).click();
-            await editor.getByRole('button', { name: 'Close Sampler', exact: true }).press('Enter');
+            await editor.getByRole('tab', { name: 'Drum', exact: true }).click();
+            await editor.getByRole('button', { name: 'Close Crumbs', exact: true }).press('Enter');
             await importControl(page, track, observer, observations);
             await seedFirstPlay(page, track, observations);
         } else {

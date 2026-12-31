@@ -2088,7 +2088,7 @@ describe('AppShell', () => {
         ['scoring', 'Scoring', 'TunerPanel'],
         ['yeast', 'Yeast', 'YeastPanel'],
         ['crust', 'Crust', 'CrustPanel'],
-        ['sampler', 'Sampler', 'CrumbsPanel'],
+        ['sampler', 'Crumbs', 'CrumbsPanel'],
         ['grandBoule', 'Grand Boule', 'GrandBoulePanel'],
     ] as const)('routes %s to the correct view and device instance', (kind, label, view) => {
         const deviceId = `bound-${kind}`;
