@@ -811,7 +811,7 @@ describe('semantic light theme', () => {
             expect(contrast(secondary, background), `Gain labels on ${surface}`).toBeGreaterThanOrEqual(4.5);
             for (const { stateToken, colorToken } of [
                 { stateToken: '--color-text-primary', colorToken: '--color-text-primary' },
-                { stateToken: '--color-state-warning', colorToken: '--color-accent-amber' },
+                { stateToken: '--color-state-warning', colorToken: '--color-state-warning' },
                 { stateToken: '--color-state-danger', colorToken: '--color-accent-red' },
             ]) {
                 expect(

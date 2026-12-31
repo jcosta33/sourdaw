@@ -65,7 +65,7 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     { name: '--color-surface-overlay', darkValue: 'var(--surface-overlay)', lightValue: null },
     { name: '--color-surface-dialog', darkValue: 'var(--surface-dialog)', lightValue: null },
     { name: '--color-state-success', darkValue: 'var(--color-accent-mint)', lightValue: null },
-    { name: '--color-state-warning', darkValue: 'var(--color-accent-amber)', lightValue: null },
+    { name: '--color-state-warning', darkValue: 'var(--color-accent-amber)', lightValue: '#5e4402' },
     { name: '--color-state-danger', darkValue: 'var(--color-accent-red)', lightValue: null },
     { name: '--color-state-record', darkValue: '#de4a40', lightValue: '#9c1024' },
     { name: '--color-state-clip', darkValue: '#de4b82', lightValue: '#8a2160' },

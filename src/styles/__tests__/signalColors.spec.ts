@@ -50,6 +50,13 @@ describe.each(THEMES)('%s signal colours', (theme) => {
         expect(contrastRatio(token(signal), token('--surface-default'))).toBeGreaterThanOrEqual(4.5);
     });
 
+    it('keeps warning text readable on the deep backdrop and apart from recording', () => {
+        const warning = token('--color-state-warning');
+
+        expect(contrastRatio(warning, token('--surface-deep'))).toBeGreaterThanOrEqual(4.5);
+        expect(colorDistance(warning, token('--color-state-record'))).toBeGreaterThanOrEqual(8);
+    });
+
     it('keeps primary-foreground at 4.5:1 or better on --color-primary', () => {
         expect(contrastRatio(token('--color-primary-foreground'), token('--color-primary'))).toBeGreaterThanOrEqual(
             4.5
