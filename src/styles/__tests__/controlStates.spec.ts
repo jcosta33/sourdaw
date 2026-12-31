@@ -297,8 +297,8 @@ function usesOnlySystemColours(gradient: string): boolean {
 function gradientsAtFault(block: string): string[] {
     // The declarations written directly in the block are those of `&`, the element the block belongs to.
     const bare = block.replaceAll(/[^{};]*\{[^{}]*\}/gu, '');
-    const rules = [...parseStylesheet(`& {${bare}}`), ...parseStylesheet(block)].flatMap(
-        ({ selector, declarations }) => cssList(selector).map((single) => ({ selector: single, declarations }))
+    const rules = [...parseStylesheet(`& {${bare}}`), ...parseStylesheet(block)].flatMap(({ selector, declarations }) =>
+        cssList(selector).map((single) => ({ selector: single, declarations }))
     );
     const optedOut = new Set(
         rules
@@ -311,7 +311,7 @@ function gradientsAtFault(block: string): string[] {
     return rules
         .filter(({ selector, declarations }) => {
             const gradients = declarations.flatMap(({ value }) => gradientArguments(value));
-            const kept = optedOut.has(selector.replace(PSEUDO_ELEMENT, ''));
+            const kept = optedOut.has(selector.replaceAll(PSEUDO_ELEMENT, ''));
             return gradients.length > 0 && !(kept && gradients.every(usesOnlySystemColours));
         })
         .map(({ selector }) => selector);
