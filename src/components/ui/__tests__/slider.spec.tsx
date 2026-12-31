@@ -1,18 +1,44 @@
-import { type ComponentProps, useState } from 'react';
+import { type ComponentProps, type ReactNode, useState } from 'react';
 
-import { fireEvent, render, screen, type RenderResult } from '@testing-library/react';
+import { act, fireEvent, render, screen, type RenderResult } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { utilityBody } from '#/styles/testing/controlSurfaces';
 
+import { Dialog, DialogContent, DialogTitle } from '../dialog';
+import { Popover, PopoverContent, PopoverTrigger } from '../popover';
 import { Slider } from '../slider';
 
 type SliderHandler = (value: number[]) => void;
+
+type SurfaceProps = { children: ReactNode; onEscapeKeyDown: () => void };
+
+const PopoverSurface = ({ children, onEscapeKeyDown }: SurfaceProps) => (
+    <Popover defaultOpen>
+        <PopoverTrigger>Open</PopoverTrigger>
+        <PopoverContent onEscapeKeyDown={onEscapeKeyDown}>{children}</PopoverContent>
+    </Popover>
+);
+
+const DialogSurface = ({ children, onEscapeKeyDown }: SurfaceProps) => (
+    <Dialog defaultOpen>
+        <DialogContent aria-describedby={undefined} onEscapeKeyDown={onEscapeKeyDown}>
+            <DialogTitle>Surface</DialogTitle>
+            {children}
+        </DialogContent>
+    </Dialog>
+);
 
 describe('Slider', () => {
     it('should render a slider with one thumb by default', () => {
         render(<Slider min={0} max={100} aria-label="Level" />);
         expect(screen.getByRole('slider', { name: 'Level' })).toBeInTheDocument();
+    });
+
+    it('reads the value text on the element that has the slider role', () => {
+        render(<Slider min={0} max={100} value={[0]} aria-label="Level" aria-valuetext="Silent" />);
+
+        expect(screen.getByRole('slider', { name: 'Level' })).toHaveAttribute('aria-valuetext', 'Silent');
     });
 
     it('rings the cap under the pointer, and outlines it 1px off the cap under keyboard focus', () => {
@@ -152,6 +178,19 @@ describe('Slider', () => {
 
         expect(onValueChange).toHaveBeenCalledWith([150]);
         expect(onValueCommit).toHaveBeenCalledWith([150]);
+    });
+
+    it.each(['', '   ', 'loud'])('writes nothing when %j is typed for a plain number', (text) => {
+        const onValueChange = vi.fn();
+        const onValueCommit = vi.fn();
+        render(<Slider value={[40]} onValueChange={onValueChange} onValueCommit={onValueCommit} aria-label="Level" />);
+        fireEvent.doubleClick(screen.getByRole('slider', { name: 'Level' }));
+
+        fireEvent.change(screen.getByRole('textbox'), { target: { value: text } });
+        fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+
+        expect(onValueChange).not.toHaveBeenCalled();
+        expect(onValueCommit).not.toHaveBeenCalled();
     });
 
     describe('the bar form', () => {
@@ -506,6 +545,79 @@ describe('Slider', () => {
 
         expect(moved).not.toHaveBeenCalled();
         expect(released).not.toHaveBeenCalled();
+    });
+
+    it('opens typing on the text its caller prints and commits the value its caller reads', () => {
+        const onValueCommit = vi.fn();
+        render(
+            <Slider
+                value={[40]}
+                onValueChange={vi.fn()}
+                onValueCommit={onValueCommit}
+                typedText={{ print: (value) => `${value / 10} st`, read: (text) => Number.parseFloat(text) * 10 }}
+                aria-label="Tune"
+            />
+        );
+        fireEvent.doubleClick(screen.getByRole('slider', { name: 'Tune' }));
+        expect(screen.getByRole('textbox')).toHaveValue('4 st');
+
+        fireEvent.change(screen.getByRole('textbox'), { target: { value: '7 st' } });
+        fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+
+        expect(onValueCommit.mock.calls).toEqual([[[70]]]);
+    });
+
+    it.each(['Enter', 'Escape'])('hands focus back to the thumb when %s ends typing', (key) => {
+        render(<Slider defaultValue={[20]} onValueChange={vi.fn()} aria-label="Level" />);
+        const thumb = screen.getByRole('slider', { name: 'Level' });
+        fireEvent.doubleClick(thumb);
+        expect(screen.getByRole('textbox')).toHaveFocus();
+
+        fireEvent.keyDown(screen.getByRole('textbox'), { key });
+
+        expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+        expect(thumb).toHaveFocus();
+    });
+
+    it.each([
+        ['popover', PopoverSurface],
+        ['dialog', DialogSurface],
+    ])('keeps a %s open when Escape ends typing in it, and closes it on the next press', (_, Surface) => {
+        const surfaceEscape = vi.fn();
+        render(
+            <Surface onEscapeKeyDown={surfaceEscape}>
+                <Slider defaultValue={[20]} onValueChange={vi.fn()} aria-label="Level" />
+            </Surface>
+        );
+        const thumb = screen.getByRole('slider', { name: 'Level' });
+        fireEvent.doubleClick(thumb);
+
+        fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape' });
+
+        expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+        expect(screen.getByRole('dialog')).toBeInTheDocument();
+        expect(thumb).toHaveFocus();
+        expect(surfaceEscape).not.toHaveBeenCalled();
+
+        fireEvent.keyDown(thumb, { key: 'Escape' });
+
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(surfaceEscape).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves focus where it went when typing is left for another control', () => {
+        render(
+            <>
+                <button type="button">Elsewhere</button>
+                <Slider defaultValue={[20]} onValueChange={vi.fn()} aria-label="Level" />
+            </>
+        );
+        fireEvent.doubleClick(screen.getByRole('slider', { name: 'Level' }));
+
+        act(() => screen.getByRole('button', { name: 'Elsewhere' }).focus());
+
+        expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Elsewhere' })).toHaveFocus();
     });
 
     describe('gesture completion', () => {
