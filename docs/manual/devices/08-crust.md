@@ -164,36 +164,36 @@ saturation.
 
 ## Automation and control
 
-These panel controls have automation lanes for live playback. The lane uses the longer name where
-the two differ:
+These panel controls have automation lanes for live playback. A lane's name can differ from the one
+on the panel:
 
-| On the panel       | In automation lanes |
-| ------------------ | ------------------- |
-| **Gain**           | Gain                |
-| **Ceiling**        | Ceiling             |
-| **Attack**         | Attack              |
-| **Attack Auto**    | Attack Auto         |
-| **Release**        | Release             |
-| **Release Auto**   | Release Auto        |
-| **Link Trans**     | Link Trans          |
-| **Link Rel**       | Link Rel            |
-| Oversampling chips | Oversampling        |
-| Saturation switch  | Sat On              |
-| **Drive**          | Sat Drive           |
-| **Mix**            | Sat Mix             |
-| **Delta**          | Delta               |
-| **HPF**            | SC HPF              |
+| On the panel                    | In automation lanes |
+| ------------------------------- | ------------------- |
+| **Gain**                        | Gain                |
+| **Ceiling**                     | Ceiling             |
+| **Attack**                      | Attack              |
+| **Auto** key above **Attack**   | Attack Auto         |
+| **Release**                     | Release             |
+| **Auto** key above **Release**  | Release Auto        |
+| **Link transients**             | Link Trans          |
+| **Link release**                | Link Rel            |
+| **Oversampling**                | Oversampling        |
+| **Saturation**                  | Sat On              |
+| **Drive**                       | Sat Drive           |
+| **Mix**                         | Sat Mix             |
+| **Delta**                       | Delta               |
+| **Frequency** (under Detector)  | SC HPF              |
 
 Web Audio offline export does not apply Crust parameter automation from these lanes. Check the
 rendered result.
 
 **Lookahead** and **True peak** are available manually but do not have automation lanes because they
 can change processing latency. **Target**, **Style**, **Algorithm**, saturation type, **A=B**,
-**Wide / 3band / 5band**,
-**STEREO / MS**, **SC HPF** on/off, **Dithering**, and bit depth do not appear as lanes.
+**Wideband / 3 bands / 5 bands**,
+**Stereo / Mid/Side**, **High-pass** on/off, **Dither**, and bit depth do not appear as lanes.
 
 Numeric control gestures create one undo entry when the settled value changes, including Gain,
-Ceiling, timing, links, Drive, Mix, HPF, oversampling and bit depth. Immediate choices and switches,
+Ceiling, timing, links, Drive, Mix, Frequency, oversampling and bit depth. Immediate choices and switches,
 including Auto, True peak, Style, Algorithm, routing and dither choices, are not individually
 undoable. A factory preset load is a grouped undo/redo step that restores numeric settings and
 preset name, and loudness target. A named Target sets Ceiling. When it changes Ceiling, only that
