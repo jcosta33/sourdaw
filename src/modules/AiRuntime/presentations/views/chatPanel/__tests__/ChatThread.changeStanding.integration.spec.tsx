@@ -198,6 +198,35 @@ describe('chat change line after the change is applied', () => {
         expect(screen.queryByText(/Executed:/)).not.toBeInTheDocument();
     });
 
+    it('does not say Undone once the undo history is reset under an undone change', async () => {
+        await applyInChat([turnDownKeys]);
+        render(<ThreadHarness />);
+        await act(async () => {
+            await undo();
+        });
+        expect(screen.getByText('Undone')).toBeInTheDocument();
+
+        act(() => clearUndoHistory());
+
+        expect(screen.getByRole('group', { name: 'Change no longer listed' })).toBeInTheDocument();
+        expect(screen.queryByText('Undone')).not.toBeInTheDocument();
+    });
+
+    it('takes Undone back when the undo history is reset after a later edit dropped the change', async () => {
+        await applyInChat([turnDownKeys]);
+        render(<ThreadHarness />);
+        await act(async () => {
+            await undo();
+        });
+        await moveMasterByHand(0.6);
+        expect(screen.getByText('Undone')).toBeInTheDocument();
+
+        act(() => clearUndoHistory());
+
+        expect(screen.getByRole('group', { name: 'Change no longer listed' })).toBeInTheDocument();
+        expect(screen.queryByText('Undone')).not.toBeInTheDocument();
+    });
+
     it('stays applied through an undo, a redo and a later edit', async () => {
         await applyInChat([turnDownKeys]);
         render(<ThreadHarness />);

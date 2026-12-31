@@ -27,6 +27,13 @@ function isRequestGroup(groupId: string): boolean {
  * speaks for itself.
  */
 function recordDiscardedUndos(before: UndoHistoryStoreState, after: UndoHistoryStoreState): void {
+    // A reset, as a switch of branch or arrangement makes, empties both sides and may leave the song
+    // holding a change that was undone, so nothing recorded can still be trusted.
+    if (after.past.length === 0 && after.future.length === 0) {
+        discardedUndoStore.set({ entriesByGroupId: new Map() });
+        return;
+    }
+
     const applied = readGroupIds(before.past);
     const held = readGroupIds([...after.past, ...after.future]);
     const entriesByGroupId = new Map(discardedUndoStore.value?.entriesByGroupId);
