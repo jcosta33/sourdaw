@@ -239,7 +239,8 @@ function execute(payload: Payload, context?: HandlerValidationContext): HandlerE
         ) {
             return { status: 'conflict' };
         }
-        const sync = () => syncCommittedTarget(payload, admission, mutationOwner, { runtime, isCurrent: runtimeCurrent });
+        const sync = () =>
+            syncCommittedTarget(payload, admission, mutationOwner, { runtime, isCurrent: runtimeCurrent });
         const validation = proof.validation;
         transferred = true;
         return {
