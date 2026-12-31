@@ -1,6 +1,8 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
+import { stylesheetRules } from '#/styles/testing/mainStylesheetRules';
+
 import {
     DropdownMenu,
     DropdownMenuTrigger,
@@ -158,5 +160,39 @@ describe('DropdownMenu', () => {
         expect(locked).toHaveClass('data-[disabled]:text-label-unavailable');
         expect(locked).not.toHaveClass('daw-quiet-chosen', 'data-[disabled]:text-(--quiet-label)');
         expect(locked.className).not.toMatch(/opacity-(?!100)/u);
+    });
+
+    it('keeps a chosen disabled radio in the text colour under forced colours', async () => {
+        render(
+            <DropdownMenu open>
+                <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+                <DropdownMenuContent>
+                    <DropdownMenuRadioGroup value="one">
+                        <DropdownMenuRadioItem value="one" disabled>
+                            <span>Chosen</span>
+                        </DropdownMenuRadioItem>
+                        <DropdownMenuRadioItem value="two" disabled>
+                            <span>Locked</span>
+                        </DropdownMenuRadioItem>
+                    </DropdownMenuRadioGroup>
+                </DropdownMenuContent>
+            </DropdownMenu>
+        );
+        // A stylesheet rule outside every layer outranks the menu entry's GrayText utilities.
+        const repainted = stylesheetRules().filter(
+            (rule) =>
+                rule.conditional.includes('@media (forced-colors: active)') &&
+                !rule.selector.includes('::') &&
+                rule.declarations.some(({ property, value }) => property === 'color' && value === 'CanvasText')
+        );
+        const isRepainted = (element: Element): boolean => repainted.some((rule) => element.matches(rule.selector));
+
+        const chosen = await screen.findByRole('menuitemradio', { name: 'Chosen' });
+        const locked = screen.getByRole('menuitemradio', { name: 'Locked' });
+
+        expect(isRepainted(chosen)).toBe(true);
+        expect(isRepainted(screen.getByText('Chosen'))).toBe(true);
+        expect(isRepainted(locked)).toBe(false);
+        expect(isRepainted(screen.getByText('Locked'))).toBe(false);
     });
 });
