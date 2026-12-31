@@ -116,14 +116,16 @@ test('project replacement keeps Crumbs sample state with its owner', async ({ pa
     }
 
     const panel = page.getByRole('region', { name: 'Crumbs controls' });
+    // The sample's name and the mode tabs stand in the window's title row, outside the panel's region.
+    const editor = page.getByRole('dialog', { name: 'Crumbs', exact: true });
     await open(0);
-    await expect(panel.getByText('crumbs-a.wav', { exact: true })).toBeVisible();
+    await expect(editor.getByText('crumbs-a.wav', { exact: true })).toBeVisible();
     expect((await observe()).path).toBe('/crumbs-a.wav');
     await open(1);
     await expect(panel.getByText('Drop a sample to begin', { exact: true })).toBeVisible();
     expect((await observe()).path).toBeNull();
-    await panel.getByRole('button', { name: 'Slice', exact: true }).click();
-    await expect(panel.getByRole('button', { name: 'Slice', exact: true, pressed: true })).toBeVisible();
+    await editor.getByRole('tab', { name: 'Slice', exact: true }).click();
+    await expect(editor.getByRole('tab', { name: 'Slice', exact: true, selected: true })).toBeVisible();
     const savedKey = await page.evaluate(async () => {
         const [{ saveProject }, { projectStore }, { getProjectSnapshotKey }] = await Promise.all([
             import('/src/modules/Project/useCases/index.ts'),
@@ -153,10 +155,10 @@ test('project replacement keeps Crumbs sample state with its owner', async ({ pa
         { savedKey, deviceId: DEVICE, trackId: TRACK }
     );
     await expect(panel.getByText('Drop a sample to begin', { exact: true })).toBeVisible();
-    await expect(panel.getByRole('button', { name: 'Slice', exact: true, pressed: true })).toBeVisible();
+    await expect(editor.getByRole('tab', { name: 'Slice', exact: true, selected: true })).toBeVisible();
     expect(await observe()).toMatchObject({ path: null, state: { data: { mode: 'slice', activeSample: null } } });
     await open(2);
-    await expect(panel.getByText('crumbs-b.wav', { exact: true })).toBeVisible();
+    await expect(editor.getByText('crumbs-b.wav', { exact: true })).toBeVisible();
     expect(await observe()).toMatchObject({
         path: '/crumbs-b.wav',
         state: { data: { activeSample: { filePath: '/crumbs-b.wav' } } },

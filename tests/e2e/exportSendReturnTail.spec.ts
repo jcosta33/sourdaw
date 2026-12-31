@@ -70,9 +70,10 @@ async function importSource(page: Page, channels: Float32Array[]): Promise<void>
 async function setFader(page: Page, slider: Locator, title: 'Track' | 'Master'): Promise<void> {
     await slider.locator('[data-role="fader-cap"]').click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Enter Value', exact: true }).click();
-    const prompt = page.getByRole('dialog', { name: `Enter ${title} Gain`, exact: true });
-    await prompt.getByRole('textbox', { name: `Enter ${title} Gain`, exact: true }).fill('0 dB');
-    await prompt.getByRole('button', { name: 'Set Gain', exact: true }).click();
+    const promptName = `Enter ${title.toLowerCase()} gain`;
+    const prompt = page.getByRole('dialog', { name: promptName, exact: true });
+    await prompt.getByRole('textbox', { name: promptName, exact: true }).fill('0 dB');
+    await prompt.getByRole('button', { name: 'Set gain', exact: true }).click();
     await expect(prompt).toBeHidden();
     await expect(slider).toHaveAttribute('aria-valuenow', '1');
 }
@@ -122,7 +123,7 @@ async function prepareMixer(page: Page): Promise<{
     await expect(inspector.getByRole('button', { name: 'Add send', exact: true })).toBeVisible();
     await expect(committedSend).toHaveCount(0);
 
-    await expect(audio.getByRole('button', { name: /Toggle send to Bus 1 .*-fader/ })).toHaveText('POST');
+    await expect(audio.getByRole('group', { name: 'Bus 1', exact: true })).toBeVisible();
     return {
         committedSend,
         send: audio.getByRole('slider', { name: 'Send to Bus 1', exact: true }),

@@ -154,10 +154,11 @@ function setLevainParamWithAudio<TKey extends keyof LevainPatch>(
     }
 }
 
-// Macros are fire-and-forget performance gestures. The authoritative,
-// persisted state is the macro *position* itself (`patch.macros[index]`,
-// written by `setMacro` below and rendered by the panel's macro strip). The
-// per-engine effects a macro fans out to (CC gestures via `handleCc`; the
+// Macros are fire-and-forget performance gestures. A macro *position*
+// (`patch.macros[index]`, written by `setMacro` below and rendered by the
+// panel's macro strip) lives in the session only and is never saved: a reopened
+// project shows every knob at its default. The per-engine effects a macro fans
+// out to (CC gestures via `handleCc`; the
 // 'humanize'/'mic_*_volume'/'tone'/'attack'/'release' slots via
 // `setRuntimeParam`) are deliberately NOT mirrored back into the individual
 // `patch.micPositions` / `patch.humanize` store fields, and are not routed
@@ -202,6 +203,28 @@ function sendSpaceMacro(
     setRuntimeParam(state, target, `mic_${roomIndex}_volume`, value);
 }
 
+/** Send a macro that has its own engine control. Tightness and Space have none: they write patch values. */
+function sendEngineHeldMacro(
+    state: LevainParamWriteState,
+    target: LevainWriteTarget,
+    label: string,
+    value: number
+): void {
+    // The three gestures every carrier reads as a controller rather than as
+    // a parameter: dynamics, expression and vibrato are the instrument's own
+    // continuous controllers, so they travel the controller door on both
+    // carriers while the other slots travel the parameter one.
+    const controller = Object.hasOwn(MACRO_CONTROLLERS, label) ? MACRO_CONTROLLERS[label] : undefined;
+    if (controller !== undefined) {
+        sendCc(state, target, controller, Math.round(value * 127));
+        return;
+    }
+    const parameter = Object.hasOwn(MACRO_PARAMETERS, label) ? MACRO_PARAMETERS[label] : undefined;
+    if (parameter !== undefined) {
+        setRuntimeParam(state, target, parameter, value);
+    }
+}
+
 function setMacroWithAudio(state: LevainParamWriteState, deviceId: string, index: number, value: number): void {
     const target = state.deps.resolveEligibleDeviceWriteTarget(deviceId);
     if (target.status !== 'eligible') {
@@ -219,15 +242,6 @@ function setMacroWithAudio(state: LevainParamWriteState, deviceId: string, index
     if (label === undefined) {
         return;
     }
-    // The three gestures every carrier reads as a controller rather than as
-    // a parameter: dynamics, expression and vibrato are the instrument's own
-    // continuous controllers, so they travel the controller door on both
-    // carriers while the slots below travel the parameter one.
-    const controller = Object.hasOwn(MACRO_CONTROLLERS, label) ? MACRO_CONTROLLERS[label] : undefined;
-    if (controller !== undefined) {
-        sendCc(state, target, controller, Math.round(value * 127));
-        return;
-    }
     if (label === 'Tightness') {
         setRuntimeParam(state, target, 'humanize', 1.0 - value);
         return;
@@ -236,14 +250,16 @@ function setMacroWithAudio(state: LevainParamWriteState, deviceId: string, index
         sendSpaceMacro(state, target, storeState.loadedMicPositions, value);
         return;
     }
-    const parameter = Object.hasOwn(MACRO_PARAMETERS, label) ? MACRO_PARAMETERS[label] : undefined;
-    if (parameter !== undefined) {
-        setRuntimeParam(state, target, parameter, value);
-    }
+    sendEngineHeldMacro(state, target, label, value);
 }
 
 /** Reflect an accepted patch without writing it back or discarding unrelated queued edits. */
-function applyPatchToEngine(state: LevainParamWriteState, deviceId: string, patch: LevainPatch): void {
+function applyPatchToEngine(
+    state: LevainParamWriteState,
+    deviceId: string,
+    patch: LevainPatch,
+    savedParameters: Readonly<Record<string, number>>
+): void {
     const target = state.deps.resolveEligibleDeviceWriteTarget(deviceId);
     if (target.status !== 'eligible') {
         return;
@@ -254,6 +270,18 @@ function applyPatchToEngine(state: LevainParamWriteState, deviceId: string, patc
         state.paramBatcher.cancel(key);
         state.pendingKeysByDevice.get(deviceId)?.delete(key);
         setRuntimeParam(state, target, name, value);
+    }
+
+    // The engine keeps these across instruments, so the positions the panel shows have to be sent.
+    // A saved vibrato depth drives the same engine control as the Vibrato knob and outranks it.
+    const savedVibratoDepth = savedParameters.vibratoDepth;
+    for (const [index, value] of patch.macros.entries()) {
+        const label = patch.macroLabels[index];
+        if (label === 'Vibrato' && savedVibratoDepth !== undefined) {
+            setRuntimeParam(state, target, 'vibrato_depth', savedVibratoDepth);
+        } else if (label !== undefined) {
+            sendEngineHeldMacro(state, target, label, value);
+        }
     }
 }
 
@@ -307,7 +335,8 @@ export function createLevainParamWrites(
         ) => setLevainParamWithAudio(state, deviceId, key, value),
         setMacroWithAudio: (deviceId: string, index: number, value: number) =>
             setMacroWithAudio(state, deviceId, index, value),
-        applyPatchToEngine: (deviceId: string, patch: LevainPatch) => applyPatchToEngine(state, deviceId, patch),
+        applyPatchToEngine: (deviceId: string, patch: LevainPatch, savedParameters: Readonly<Record<string, number>>) =>
+            applyPatchToEngine(state, deviceId, patch, savedParameters),
         sendMicParamToEngine: (deviceId: string, micIndex: number, param: string, value: number) =>
             sendMicParamToEngine(state, { deviceId, micIndex, param, value }),
         readRegistrySizes: () =>

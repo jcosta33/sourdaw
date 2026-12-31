@@ -62,6 +62,20 @@ describe('LegatoTuning', () => {
         expect(container.querySelector('canvas')).toBeTruthy();
     });
 
+    it.each([
+        [true, 'Legato On'],
+        [false, 'Legato Off'],
+    ])('flips legato.enabled %s through onChange from the key reading %s', (enabled, name) => {
+        const patch = createDefaultPatch('violin-1');
+        const onChange = vi.fn();
+
+        render(<LegatoTuning config={{ ...patch.legato, enabled }} onChange={onChange} />);
+
+        fireEvent.click(screen.getByRole('button', { name }));
+
+        expect(onChange.mock.calls).toEqual([[{ enabled: !enabled }]]);
+    });
+
     it('toggles adaptiveSpeed through onChange', () => {
         const patch = createDefaultPatch('violin-1');
         const onChange = vi.fn();
