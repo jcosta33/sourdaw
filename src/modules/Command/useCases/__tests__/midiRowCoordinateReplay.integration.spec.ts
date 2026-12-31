@@ -569,6 +569,7 @@ describe('exact row captures through real Command history and persistence (#5695
 
     it('restores the exact legacy source after paired macro replay and history round trip', async () => {
         const { macro } = await recordFirstTempoMacro();
+        reconcileSessionUndoForProject({ projectId: PROJECT_ID, captureWitness: captureDurableDocumentWitness });
         const before = tempoProduct();
         const original = structuredClone(readClip());
         const rawBefore = getCrdtDoc<{ tracks: TrackStoreState }>('root')?.tracks.tracks[0]?.clips[0];
