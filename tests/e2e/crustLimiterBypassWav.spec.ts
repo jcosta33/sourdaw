@@ -189,7 +189,10 @@ async function prepareCrust(page: Page): Promise<string> {
         'aria-checked',
         'false'
     );
-    await section.selectOption('Dither');
+    await page
+        .getByRole('dialog', { name: 'Crust', exact: true })
+        .getByRole('tab', { name: 'Routing', exact: true })
+        .click();
     await controls.getByRole('combobox', { name: 'Dither mode', exact: true }).selectOption('off');
     await expect(controls.getByRole('combobox', { name: 'Dither mode', exact: true })).toHaveValue('off');
     await expect
