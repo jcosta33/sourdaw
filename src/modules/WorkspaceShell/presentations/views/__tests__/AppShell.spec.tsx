@@ -1221,9 +1221,17 @@ describe('AppShell', () => {
         it('keeps the onboarding hooks on the tabs the tour targets', () => {
             const { container } = render(<AppShell>Content</AppShell>);
 
-            for (const hook of ['setlist-tab', 'loop-station-tab', 'modulation-tab']) {
+            for (const hook of ['mixer-tab', 'setlist-tab', 'loop-station-tab', 'modulation-tab']) {
                 expect(container.querySelector(`[role="tab"][data-onboarding="${hook}"]`)).not.toBeNull();
             }
+        });
+
+        it('keeps the onboarding hook on the row that holds the dock tabs', () => {
+            const { container } = render(<AppShell>Content</AppShell>);
+
+            const tabRow = container.querySelector('[data-onboarding="dock-tabs"]');
+
+            expect(tabRow).toContainElement(screen.getByRole('tablist', { name: 'Bottom dock' }));
         });
     });
 

@@ -113,14 +113,14 @@ export const SessionView = (): ReactElement => {
                                             return 'hover:bg-white/[0.03]';
                                         }
                                         if (isActive) {
-                                            return 'bg-[var(--color-state-play)]/20 shadow-[inset_0_0_8px_color-mix(in_oklch,var(--color-state-play)_10%,transparent)]';
+                                            return 'bg-[var(--color-state-play)]/(--label-tint-share) shadow-[inset_0_0_8px_color-mix(in_oklch,var(--color-state-play)_10%,transparent)]';
                                         }
                                         return 'bg-surface-inset shadow-[inset_0_1px_2px_rgba(0,0,0,0.3)] hover:bg-surface-raised';
                                     };
 
-                                    // The active badge takes its background from the
-                                    // play-state class; only a loaded inactive clip on a
-                                    // colored track gets an inline tint.
+                                    // The active badge has no fill of its own, since its
+                                    // slot already carries the play tint; only a loaded
+                                    // inactive clip on a colored track gets an inline tint.
                                     const badgeBackgroundColor = (): string | undefined => {
                                         if (isActive) {
                                             return undefined;
@@ -141,7 +141,7 @@ export const SessionView = (): ReactElement => {
                                                     className={cn(
                                                         'rounded px-1 py-0.5 text-[10px]',
                                                         isActive
-                                                            ? 'bg-[var(--color-state-play)]/30 text-[var(--color-state-play)]'
+                                                            ? 'text-[var(--color-state-play)]'
                                                             : 'bg-muted/30 text-muted-foreground'
                                                     )}
                                                     style={{

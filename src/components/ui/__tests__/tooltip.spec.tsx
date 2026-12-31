@@ -75,6 +75,20 @@ describe('Tooltip', () => {
         expect(document.querySelector('[data-slot="tooltip-content"]')).toHaveClass('max-w-60');
     });
 
+    it('lets its text fill a box that is only as wide as it needs, up to the cap', () => {
+        render(
+            <TooltipProvider delayDuration={0}>
+                <Tooltip open>
+                    <TooltipTrigger>Target</TooltipTrigger>
+                    <TooltipContent>Tooltip copy</TooltipContent>
+                </Tooltip>
+            </TooltipProvider>
+        );
+        const content = document.querySelector('[data-slot="tooltip-content"]');
+        expect(content).not.toHaveClass('text-balance');
+        expect(content).toHaveClass('w-fit', 'max-w-60');
+    });
+
     it.each([
         { keyHeight: 36, offset: '15' },
         { keyHeight: 26, offset: '20' },
@@ -133,5 +147,33 @@ describe('Tooltip', () => {
 
         expect(drawnContent()).not.toHaveAttribute('data-asked-side');
         expect(drawnContent()).toHaveAttribute('data-asked-offset', '6');
+    });
+
+    it("leaves a caller's side, offset and trigger handlers alone outside such a bar", () => {
+        const onPointerEnter = vi.fn<() => void>();
+        const onFocus = vi.fn<() => void>();
+        render(
+            <TooltipProvider delayDuration={0}>
+                <Tooltip>
+                    <TooltipTrigger onPointerEnter={onPointerEnter} onFocus={onFocus}>
+                        Tap
+                    </TooltipTrigger>
+                    <TooltipContent side="right" sideOffset={9}>
+                        Tap hint
+                    </TooltipContent>
+                </Tooltip>
+            </TooltipProvider>
+        );
+        const key = screen.getByRole('button', { name: 'Tap' });
+
+        fireEvent.pointerEnter(key);
+        act(() => {
+            key.focus();
+        });
+
+        expect(onPointerEnter).toHaveBeenCalledOnce();
+        expect(onFocus).toHaveBeenCalledOnce();
+        expect(drawnContent()).toHaveAttribute('data-asked-side', 'right');
+        expect(drawnContent()).toHaveAttribute('data-asked-offset', '9');
     });
 });

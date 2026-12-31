@@ -77,7 +77,7 @@ function TooltipContent({
                 side={barOffset === null ? side : 'bottom'}
                 sideOffset={barOffset ?? sideOffset}
                 {...props}
-                className="daw-floating-surface z-50 w-fit max-w-60 origin-(--radix-tooltip-content-transform-origin) animate-in rounded-[5px] [--sheet-edge:var(--color-edge-sheet)] [--sheet-shadow:var(--shadow-sheet-tooltip)] px-[7px] py-1 text-caption leading-[14px] text-balance wrap-anywhere text-text-primary fade-in-0 zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95"
+                className="daw-floating-surface z-50 w-fit max-w-60 rounded-[5px] [--sheet-edge:var(--color-edge-sheet)] [--sheet-shadow:var(--shadow-sheet-tooltip)] px-[7px] py-1 text-caption leading-[14px] wrap-anywhere text-text-primary"
             />
         </TooltipPrimitive.Portal>
     );

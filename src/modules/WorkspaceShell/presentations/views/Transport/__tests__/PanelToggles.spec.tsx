@@ -138,11 +138,12 @@ describe('PanelToggles', () => {
         expect(screen.getByRole('button', { name })).toHaveAttribute('aria-pressed', 'true');
     });
 
-    it('keeps the tour anchor on the Mixer key', () => {
+    it('keeps the tour anchors on the Mixer and Inspector keys', () => {
         renderToggles();
 
         expect(screen.getByTestId('toggle-bottom-dock')).toHaveAttribute('data-onboarding', 'mixer-button');
-        expect(screen.getByRole('button', { name: 'View' })).not.toHaveAttribute('data-onboarding');
+        expect(screen.getByTestId('toggle-inspector')).toHaveAttribute('data-onboarding', 'inspector-button');
+        expect(screen.getByRole('button', { name: 'View' })).toHaveAttribute('data-onboarding', 'view-menu');
     });
 
     it('opens the View menu 4px under the project bar, which its 26px key stops 6px short of', () => {
@@ -213,7 +214,7 @@ describe('PanelToggles', () => {
         const viewKey = screen.getByRole('button', { name: 'View' });
 
         expect(screen.queryByTestId('toggle-browser')).not.toBeInTheDocument();
-        expect(viewKey).toHaveAttribute('data-onboarding', 'mixer-button');
+        expect(viewKey).toHaveAttribute('data-onboarding', 'view-menu view-menu-keys mixer-button inspector-button');
 
         const ticks = openViewMenu().getAllByRole('menuitemcheckbox');
 

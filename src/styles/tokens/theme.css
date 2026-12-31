@@ -209,12 +209,19 @@
     --card-tint-hover: 34%;
     /* A kind word's share of its device colour, the rest being black: all of it in dark. */
     --card-kind-share: 100%;
+    /* The fill under a label written in the fill's own colour, at rest and pointed at. */
+    --label-tint-share: 20%;
+    --label-tint-hover-share: 25%;
+    /* Fainter on a card whose ground is already tinted with the label's colour. */
+    --card-label-tint-share: 4%;
 
     /* == Layer 5: Borders, Text and Seams == */
     --color-border-hairline: rgba(255, 238, 214, 0.035);
     --color-border-soft: rgba(255, 238, 214, 0.055);
     --color-border-focus: #4a7f80;
     --color-border-active: rgba(255, 238, 214, 0.25);
+    /* The line round what the welcome tour lights. It stands against the dim as well as the lit control. */
+    --color-tour-ring: var(--color-border-focus);
 
     --color-text-primary: #f0ece7;
     --color-text-secondary: #c4bfb9;
@@ -255,6 +262,11 @@
     --shadow-seam: inset 0 0 0 1px #060505, 0 0.5px 0 rgb(255 238 214 / 0.016);
     /* A device's screen: its near-black bed is told from the sheet by a dark line all round the recess. */
     --shadow-screen: inset 0 0 0 1px var(--color-shadow-edge), var(--shadow-recess);
+
+    /* A window lifted off the sheet (the tour's card, the alpha notice). */
+    --color-lift-top: #1d1b1a;
+    --color-lift-bottom: #171615;
+    --shadow-lifted: 0 0 0 1px #000000, 0 12px 32px rgb(0 0 0 / 0.8), inset 0 0 0 1px rgb(255 238 214 / 0.055);
 
     /* A template picture: the ground it is drawn on, what its colour is mixed with, its beat lines and the
      * recess it sits in. */
@@ -421,6 +433,15 @@
     --color-fader-cap-chamfer: #6b4128;
     --color-fader-cap-heel: #442717;
     --color-fader-cap-foot: #341d10;
+    /* The same cap lying down, shaded from side to side, with a lit upper edge and a dark lower one. */
+    --color-fader-cap-lying-edge-light: rgba(255, 214, 180, 0.22);
+    --color-fader-cap-lying-edge-shade: rgba(0, 0, 0, 0.5);
+    --color-fader-cap-lying-start: #3f2415;
+    --color-fader-cap-lying-bevel: #7a4a2e;
+    --color-fader-cap-lying-shoulder: #5e3822;
+    --color-fader-cap-lying-mid: #754730;
+    --color-fader-cap-lying-chamfer: #6b4128;
+    --color-fader-cap-lying-foot: #341d10;
     --shadow-fader-slot: var(--shadow-recess);
     --shadow-fader-cap: 0 2px 2px -1px #000000;
     /* The floor of the recess a switch's cap slides in. */
