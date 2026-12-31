@@ -358,9 +358,10 @@ curve that the selected band's **Drive** plays when its type is **Custom**, and 
 the heading says so.
 
 The curve runs between two fixed end points and is bent by two handles. Its width is the level after
-**Drive**, up to 2.5 times full scale either way, and its height is the level that comes out. Louder
-input stays at the end points. **Drive**, asymmetry and **Mix** aren't part of the picture. The
-dashed line marks where the level that comes out equals the level after **Drive**.
+**Drive**, up to 2.5 times full scale either way, and its height is the level the curve gives it.
+The curve's level at silence is taken off what comes out, so silence stays silent. Louder input stays
+at the end points. **Drive**, asymmetry and **Mix** aren't part of the picture. The dashed line marks
+where the curve's height equals the level after **Drive**.
 
 Before you draw a curve, the line is **Soft clip**, which is what **Custom** plays then. The handles
 stand where the curve comes closest to it, so a first small move changes the sound only a little.

@@ -132,6 +132,38 @@ describe('WaveshaperEditor — reset', () => {
         expect(onCurveChange).not.toHaveBeenCalled();
     });
 
+    it('takes presses that wobble by 2px as a double-click, which resets and saves nothing', () => {
+        const { onCurveChange, onReset } = renderEditor();
+        const surface = mockScreen();
+        const wobble = () => {
+            fireEvent.pointerDown(surface, ON_FIRST_HANDLE);
+            fireEvent.pointerMove(surface, { ...ON_FIRST_HANDLE, clientX: 67.5 });
+            fireEvent.pointerUp(surface, { ...ON_FIRST_HANDLE, clientX: 67.5 });
+        };
+
+        wobble();
+        wobble();
+        fireEvent.doubleClick(surface);
+
+        expect(onReset).toHaveBeenCalledOnce();
+        expect(onCurveChange).not.toHaveBeenCalled();
+    });
+
+    it('saves a drag that comes back to within the threshold where it was released', () => {
+        const { onCurveChange } = renderEditor();
+        const surface = mockScreen();
+        const nearPress = { ...ON_FIRST_HANDLE, clientX: 66.5 };
+
+        fireEvent.pointerDown(surface, ON_FIRST_HANDLE);
+        fireEvent.pointerMove(surface, CENTRE);
+        fireEvent.pointerMove(surface, nearPress);
+        fireEvent.pointerUp(surface, nearPress);
+
+        expect(onCurveChange).toHaveBeenCalledOnce();
+        expect(onCurveChange.mock.calls[0]?.[0].x1).toBeCloseTo(0.23);
+        expect(onCurveChange.mock.calls[0]?.[0].y1).toBeCloseTo(-1);
+    });
+
     it.each([
         ['first', drag, press],
         ['second', press, drag],

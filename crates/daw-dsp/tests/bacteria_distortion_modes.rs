@@ -662,8 +662,11 @@ fn render_levels(mode: u32, handles: Option<[f32; 4]>) -> Vec<f32> {
     render_signal(&mut instance, LEVEL_SAMPLES, level)
 }
 
+/// Holds from -60 dBFS, the quietest level rendered. Far below it, 32-bit
+/// rounding in the table lookup makes the difference larger.
 #[test]
-fn a_first_drawing_at_the_start_handles_is_within_a_fifth_of_a_decibel_of_soft_clip() {
+fn a_first_drawing_at_the_start_handles_is_within_a_fifth_of_a_decibel_of_soft_clip_from_minus_60_dbfs()
+{
     let reference = render_levels(SOFT_CLIP, None);
     let drawn = render_levels(CUSTOM, Some(START_CURVE));
 

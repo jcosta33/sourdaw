@@ -1,6 +1,7 @@
 import { type KeyboardEvent, type PointerEvent, type RefObject, useRef, useState } from 'react';
 
 import { isPlainEscapePress } from '#/utils/UI/activeDragGesture';
+import { DRAG_THRESHOLD_PX } from '#/utils/UI/dragThreshold';
 
 import { POINT_INSET_PX, readScreenPointer } from '../helpers/readScreenPointer';
 
@@ -163,8 +164,9 @@ function movePointer(editing: Editing, event: PointerEvent<HTMLDivElement>): voi
     if (!drag) {
         return;
     }
-    // A move event at the place of the press is no movement: the handle must not jump under the pointer.
-    if (!drag.point && event.clientX === drag.startX && event.clientY === drag.startY) {
+    // Until then it is still a press, which may be one of a double-click's two.
+    const fromPress = Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY);
+    if (!drag.point && fromPress < DRAG_THRESHOLD_PX) {
         return;
     }
     const pointer = readScreenPointer(event, POINT_INSET_PX);
