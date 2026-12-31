@@ -1,7 +1,7 @@
 import { type AutomationPoint } from '../../models/Automation';
 import { automationStore } from '../../stores/automationStore';
 
-type PointTarget = Pick<AutomationPoint, 'id' | 'beat' | 'value'>;
+type PointTarget = Pick<AutomationPoint, 'id' | 'beat' | 'value' | 'curve'>;
 
 export function setAutomationPointTension(
     laneId: string,
@@ -28,6 +28,7 @@ export function setAutomationPointTension(
         point.id !== target.id ||
         point.beat !== target.beat ||
         point.value !== target.value ||
+        point.curve !== target.curve ||
         point.tension !== expectedTension
     ) {
         return false;

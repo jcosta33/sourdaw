@@ -50,13 +50,12 @@ beforeEach(() => {
 });
 
 describe('setAutomationPointTension', () => {
-    it('changes only the identified point tension and preserves its live curve', () => {
-        const live = { ...high, curve: 'smooth' as const };
-        mocks.state.value = { lanes: [lane([near, low, live]), { ...lane([high]), id: 'other' }] };
+    it('changes only the identified point tension and preserves its curve', () => {
+        mocks.state.value = { lanes: [lane([near, low, high]), { ...lane([high]), id: 'other' }] };
 
         expect(setAutomationPointTension('lane', high, { expectedTension: -0.6, tension: -0.3 })).toBe(true);
 
-        expect(read()).toEqual([near, low, { ...live, tension: -0.3 }]);
+        expect(read()).toEqual([near, low, { ...high, tension: -0.3 }]);
         expect(mocks.state.value?.lanes[1]?.points).toEqual([high]);
     });
 
@@ -95,6 +94,17 @@ describe('setAutomationPointTension', () => {
 
     it('refuses a changed live tension on admission, movement and replay', () => {
         const live = { ...high, tension: 0.1 };
+        mocks.state.value = { lanes: [lane([live])] };
+
+        for (const tension of [-0.6, -0.3, 0.3]) {
+            expect(setAutomationPointTension('lane', high, { expectedTension: -0.6, tension })).toBe(false);
+        }
+        expect(read()).toEqual([live]);
+        expect(mocks.set).not.toHaveBeenCalled();
+    });
+
+    it('refuses a changed curve on admission, movement, cancellation and replay', () => {
+        const live: AutomationPoint = { ...high, curve: 'linear' };
         mocks.state.value = { lanes: [lane([live])] };
 
         for (const tension of [-0.6, -0.3, 0.3]) {
