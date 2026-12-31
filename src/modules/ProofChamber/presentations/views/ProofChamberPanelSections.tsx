@@ -53,8 +53,7 @@ function switchedReason(gate: ChamberControlGate, isOn: boolean, switchName: 'Sh
 
 const ProofChamberFirstReflections = ({ panel }: SectionProps): ReactElement => (
     <ChamberGroup name="First reflections">
-        <div className="mt-2.5 h-[113px]" />
-        <div className="mt-[18px] grid grid-cols-3">
+        <div className="mt-2.5 grid flex-1 grid-cols-3 content-center">
             <ChamberKnob
                 size="panel"
                 name="Pre-delay"
@@ -324,13 +323,17 @@ const ProofChamberOutput = ({ panel }: SectionProps): ReactElement => (
 );
 
 const GroupDivider = (): ReactElement => (
-    <div aria-hidden="true" className="daw-groove-y hidden w-0.5 justify-self-center @[1168px]:block" />
+    <div aria-hidden="true" className="daw-groove-y hidden w-0.5 justify-self-center @[1120px]:block" />
 );
 
-/** The four groups in one line at the window's full width, and in two or one column below it. */
+/**
+ * The four groups in one line at the window's full width, and in two or one column below it. Both thresholds
+ * are in px because the styles are ordered by unit before value, so a rem rule would override a px one. The
+ * full width allows for a scrollbar, and the gutters shrink before any group does.
+ */
 export const ProofChamberControlGroups = ({ panel }: SectionProps): ReactElement => (
     <div className="@container mt-[18px]">
-        <div className="grid grid-cols-[minmax(0,326px)] justify-center gap-x-6 gap-y-[18px] @[38rem]:grid-cols-[repeat(2,minmax(0,326px))] @[1168px]:grid-cols-[264px_38px_282px_38px_326px_38px_182px] @[1168px]:gap-x-0">
+        <div className="grid grid-cols-[minmax(0,326px)] justify-center gap-x-6 gap-y-[18px] @[608px]:grid-cols-[repeat(2,minmax(0,326px))] @[1120px]:grid-cols-[264px_minmax(0,38px)_282px_minmax(0,38px)_326px_minmax(0,38px)_182px] @[1120px]:gap-x-0">
             <ProofChamberFirstReflections panel={panel} />
             <GroupDivider />
             <ProofChamberTail panel={panel} />

@@ -31,7 +31,7 @@ export const ChamberGroup = ({
     const headingId = useId();
 
     return (
-        <section aria-labelledby={headingId} className={cn('min-w-0', GROUP_COLOUR_CLASS_NAME[name])}>
+        <section aria-labelledby={headingId} className={cn('flex min-w-0 flex-col', GROUP_COLOUR_CLASS_NAME[name])}>
             <h3 id={headingId} className="text-xs font-medium leading-4 text-text-primary">
                 {name}
             </h3>

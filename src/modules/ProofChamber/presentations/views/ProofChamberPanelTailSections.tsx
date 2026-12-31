@@ -20,8 +20,8 @@ const ProofChamberDecayEqBands = ({ panel }: SectionProps): ReactElement => (
                 return null;
             }
             return (
-                <label key={band} className="flex min-w-0 flex-col gap-1 text-xs text-text-secondary">
-                    <span>
+                <label key={band} className="flex min-w-0 items-center gap-1.5 text-xs text-text-secondary">
+                    <span className="shrink-0 tabular-nums">
                         {label}: {panel.params[band].toFixed(2)}×
                     </span>
                     <input
@@ -33,7 +33,7 @@ const ProofChamberDecayEqBands = ({ panel }: SectionProps): ReactElement => (
                         step={0.01}
                         value={panel.params[band]}
                         disabled={panel.decayEqGate.isInert}
-                        className="w-full accent-[var(--color-accent-cyan)] disabled:opacity-45"
+                        className="min-w-0 flex-1 accent-[var(--color-accent-cyan)] disabled:opacity-45"
                         onChange={(event) => panel.changeDecayEqBand(index, event.currentTarget.valueAsNumber)}
                     />
                 </label>
