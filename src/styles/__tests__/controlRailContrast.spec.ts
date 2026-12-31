@@ -133,7 +133,7 @@ const railOwner = (name: string, source: string, fill: string): RailOwner => ({
 });
 
 const railOwners: RailOwner[] = [
-    railOwner('shared slider', '', 'control-fill-patina'),
+    railOwner('shared slider', '', '(--part-color,var(--color-control-fill-patina))'),
     railOwner('Hammond drawbar', hammondSource, 'control-fill-peach'),
     railOwner('virtual keyboard velocity', keyboardSource, 'virtual-key-velocity-fill'),
 ];

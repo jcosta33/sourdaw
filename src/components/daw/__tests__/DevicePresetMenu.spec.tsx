@@ -26,8 +26,8 @@ const Tooltips = ({ children }: { children: ReactNode }): ReactElement => (
     <TooltipProvider delayDuration={0}>{children}</TooltipProvider>
 );
 
-function renderOpenList(currentName = 'Tape', onChoose: (id: string) => void = () => {}): HTMLElement {
-    render(<DevicePresetMenu deviceName="Sample" groups={GROUPS} currentName={currentName} onChoose={onChoose} />, {
+function renderOpenList(currentName = 'Tape', onChoose: (id: string) => void = () => {}, groups = GROUPS): HTMLElement {
+    render(<DevicePresetMenu deviceName="Sample" groups={groups} currentName={currentName} onChoose={onChoose} />, {
         wrapper: Tooltips,
     });
     fireEvent.click(screen.getByRole('button', { name: 'Presets' }));
@@ -123,6 +123,16 @@ describe('DevicePresetMenu', () => {
         fireEvent(plain, escape);
 
         expect(escape.defaultPrevented).toBe(true);
+    });
+
+    it('draws no category keys for one group, so the first row is next after the search field', () => {
+        const list = renderOpenList('Tape', () => {}, GROUPS.slice(0, 1));
+        const field = within(list).getByRole('searchbox', { name: 'Search Sample presets' });
+        const focusable = list.querySelectorAll('input, button, [tabindex]:not([tabindex="-1"])');
+
+        expect(within(list).queryByRole('group', { name: 'Preset categories' })).not.toBeInTheDocument();
+        expect(rowNames(list)).toEqual(['Tape', 'Tube']);
+        expect(Array.from(focusable)).toEqual([field, row(list, 'Tape'), row(list, 'Tube')]);
     });
 
     it('searches by category as well as by name, and counts what is left', () => {

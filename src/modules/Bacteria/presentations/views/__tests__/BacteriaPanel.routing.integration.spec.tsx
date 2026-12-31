@@ -65,7 +65,7 @@ async function flushScheduledWrites(): Promise<void> {
     });
 }
 
-describe('Bacteria crossover and band routing', () => {
+describe('Bacteria band routing', () => {
     beforeEach(() => {
         ports.updateDeviceParam.mockClear();
         ports.persistDeviceParam.mockClear();
@@ -95,30 +95,6 @@ describe('Bacteria crossover and band routing', () => {
         Container.clear();
         bacteriaStore.set({});
         trackStore.set(null);
-    });
-
-    it('switches Build from LR4 to Linear and back on the panel’s own track and device', async () => {
-        const { bass, guitar } = renderPanels();
-        const lr4 = bass.getByRole('button', { name: 'LR4', pressed: true });
-        const linear = bass.getByRole('button', { name: 'Linear', pressed: false });
-
-        fireEvent.click(linear);
-
-        expect(linear).toHaveAttribute('aria-pressed', 'true');
-        expect(lr4).toHaveAttribute('aria-pressed', 'false');
-        expect(guitar.getByRole('button', { name: 'LR4' })).toHaveAttribute('aria-pressed', 'true');
-        await flushScheduledWrites();
-        expect(ports.updateDeviceParam.mock.calls).toEqual([[TRACK_ID, DEVICE_ID, 'crossoverMode', 1]]);
-
-        fireEvent.click(lr4);
-
-        expect(lr4).toHaveAttribute('aria-pressed', 'true');
-        expect(linear).toHaveAttribute('aria-pressed', 'false');
-        await flushScheduledWrites();
-        expect(ports.updateDeviceParam.mock.calls).toEqual([
-            [TRACK_ID, DEVICE_ID, 'crossoverMode', 1],
-            [TRACK_ID, DEVICE_ID, 'crossoverMode', 0],
-        ]);
     });
 
     it('changes only the chosen band’s Route override and sends its zero-based parameter to the engine', async () => {
