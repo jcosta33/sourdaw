@@ -81,8 +81,7 @@ async function restoreIncomingAudioGraph(
     if (!directory || !explicit || directory.audioArrivesFromSession) {
         return;
     }
-    const stillOwnsProject = () =>
-        isTransactionCurrent() && captureProjectRootIdentity() === incomingRootIdentity;
+    const stillOwnsProject = () => isTransactionCurrent() && captureProjectRootIdentity() === incomingRootIdentity;
 
     try {
         await ensureAudioEngineInitialized();
