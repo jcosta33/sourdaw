@@ -162,11 +162,7 @@ export const ValueField = ({
 
     return (
         <div className="flex flex-col items-center gap-0.5 group">
-            {label ? (
-                <span className="mb-0.5 text-[11px] leading-[13.5px] font-semibold uppercase text-text-disabled">
-                    {label}
-                </span>
-            ) : null}
+            {label ? <span className="mb-0.5 text-caption leading-tight text-text-tertiary">{label}</span> : null}
             <div
                 role="spinbutton"
                 tabIndex={0}

@@ -2,6 +2,7 @@ import { type ReactElement, useState, useRef, useEffect } from 'react';
 
 import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { executeUserAppAction } from '#/modules/Command/useCases';
+import { cn } from '#/utils/Styles/cn';
 
 import { type Track } from '../../../models/Track';
 
@@ -10,6 +11,11 @@ import { focusTrackRow } from './openTrackMenu';
 type InlineTrackNameProps = {
     track: Track;
 };
+
+const ROW_BRIGHTEN_CLASS_NAMES = [
+    'not-in-data-touch-pointer:group-hover/track-row:text-text-primary',
+    'group-data-selected/track-row:text-text-primary',
+];
 
 export const InlineTrackName = ({ track }: InlineTrackNameProps): ReactElement => {
     const [editing, setEditing] = useState(false);
@@ -78,7 +84,12 @@ export const InlineTrackName = ({ track }: InlineTrackNameProps): ReactElement =
 
     return (
         <span
-            className="min-w-0 flex-1 truncate text-[13px] font-[450] text-text-primary"
+            className={cn(
+                'min-w-0 flex-1 truncate text-[13px] font-[450] text-text-name',
+                !track.disabled && ROW_BRIGHTEN_CLASS_NAMES,
+                track.hidden && 'text-text-primary',
+                track.disabled && 'text-label-unavailable'
+            )}
             onDoubleClick={(event) => {
                 event.stopPropagation();
                 skipBlurCommitRef.current = false;

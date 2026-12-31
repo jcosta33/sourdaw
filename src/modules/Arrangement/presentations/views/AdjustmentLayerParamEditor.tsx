@@ -85,7 +85,7 @@ export const AdjustmentLayerParamEditor = ({
                 }}
             >
                 <DialogHeader>
-                    <DialogTitle className="pr-6 text-base wrap-anywhere">{layer.name}</DialogTitle>
+                    <DialogTitle className="pr-6 text-base text-text-name wrap-anywhere">{layer.name}</DialogTitle>
                     <DialogDescription className="text-xs">
                         {getAdjustmentEffectLabel(layer.effectType)}
                     </DialogDescription>

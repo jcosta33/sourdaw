@@ -64,7 +64,7 @@ type BottomTabState = {
 
 // The dock tabs in display order. Elastic and Takes are conditional; see `isBottomTabVisible`.
 const BOTTOM_TABS: readonly DawTabStripItem<BottomTabValue>[] = [
-    { id: 'mixer', label: 'Mixer' },
+    { id: 'mixer', label: 'Mixer', attributes: { 'data-onboarding': 'mixer-tab' } },
     { id: 'editor', label: 'Editor' },
     { id: 'automation', label: 'Automation' },
     { id: 'session', label: 'Session' },
@@ -305,7 +305,11 @@ export const BottomDock = ({
                 style={bottomDock.style}
             >
                 {/* Bottom panel tab bar */}
-                <DawHeaderBand compact className="flex h-(--spacing-dock-tab-row) items-center gap-2 px-1.5 py-0">
+                <DawHeaderBand
+                    compact
+                    className="flex h-(--spacing-dock-tab-row) items-center gap-2 px-1.5 py-0"
+                    data-onboarding="dock-tabs"
+                >
                     <DawTabStrip
                         label="Bottom dock"
                         idPrefix={BOTTOM_TAB_ID_PREFIX}

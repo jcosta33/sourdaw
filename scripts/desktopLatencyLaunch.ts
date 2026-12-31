@@ -18,7 +18,7 @@ const SKIP_TOUR_BUTTON_NAME = 'Skip tour';
 /** The browser panel's own tab bar, scoped inside `[aria-label="Browser panel"]`. */
 const BROWSER_PANEL_SELECTOR = '[aria-label="Browser panel"]';
 const EFFECTS_TAB_NAME = 'Effects';
-/** The alpha notice dialog carries no accessible name (see `dismissAlphaNotice`), so its dismiss control is what this polls for. */
+/** The alpha notice's own dismiss control, which is what `dismissAlphaNotice` polls for. */
 const ALPHA_NOTICE_DISMISS_NAME = 'Let me cook';
 /** Long enough for `AlphaNoticeDialog` to have mounted after the project is ready, if it was going to at all. */
 const ALPHA_NOTICE_GRACE_MS = 3_000;
@@ -112,12 +112,9 @@ export async function openNewProjectFromLaunchScreen(page: Page, timeoutMs: numb
 /**
  * `AppShell` opens `AlphaNoticeDialog` as soon as `project.initialized &&
  * !alphaDismissed` — right after a fresh profile's first project is created —
- * and does not start the onboarding tour until it closes. `AlphaNoticeDialog`
- * renders a plain `<h2>`, not Radix's own `DialogTitle`, so `DialogContent`
- * never gets a `titlePresent` context value and never sets `aria-labelledby`:
- * the dialog carries no accessible name to poll `[role="dialog"]` by. Its
+ * and does not start the onboarding tour until it closes. The dialog's
  * "Let me cook" dismiss control is unique in the app and exists only while
- * the dialog is mounted, so that is what this polls for instead. A profile
+ * the dialog is mounted, so that is what this polls for. A profile
  * that already dismissed the notice (persisted `alphaNoticeStore` state)
  * never shows it again — `ALPHA_NOTICE_GRACE_MS` after this step starts is
  * long enough for the dialog to have mounted if it was going to, so once

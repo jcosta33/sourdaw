@@ -11,6 +11,7 @@ import {
     type LinkedParameterReplay,
     planLinkedParameterWrites,
 } from '../../../models/LinkedParameterWrites';
+import { valueWhenParameterIsAbsent } from '../../../models/ValueWhenParameterIsAbsent';
 import { getTrackState } from '../../../repositories/track/getTrackState';
 import { updateTrack } from '../../../repositories/track/updateTrack';
 import { resolveEligibleDeviceWriteTarget } from '../../../stores/resolveEligibleDeviceWriteTarget';
@@ -75,8 +76,13 @@ function engineValueForWrite({
     if (!options.deleteParameter) {
         return value;
     }
-    // A removed value that another parameter sets goes back to what that one derives.
-    return derivedDeviceParameterValue(device.type, paramId, device.parameterValues) ?? value;
+    // A removed value leaves what the device plays without it now, which may have moved since
+    // the removal was recorded.
+    return (
+        derivedDeviceParameterValue(device.type, paramId, device.parameterValues) ??
+        valueWhenParameterIsAbsent(device, paramId) ??
+        value
+    );
 }
 
 function writeToEngine({

@@ -2,6 +2,8 @@ import { type ReactElement, useId, useState } from 'react';
 
 import { type BacteriaBand, type BacteriaRoutingMode } from '../../models/BacteriaPatch';
 
+import { ROUTING_MODE_LABELS } from './routingModeLabels';
+
 type Node = {
     id: string;
     label: string;
@@ -397,7 +399,7 @@ export const NodeGraphEditor = ({
                 className="rounded-lg border border-border/30 bg-surface-inset"
             >
                 <desc id={descriptionId}>
-                    {`${globalRouting} routing. ${connectionsDescription}. ${nodesDescription}${soloIgnored ? '. Solo ignored in M/S' : ''}`}
+                    {`${ROUTING_MODE_LABELS[globalRouting]} routing. ${connectionsDescription}. ${nodesDescription}${soloIgnored ? '. Solo ignored in M/S' : ''}`}
                 </desc>
                 <defs>
                     <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse">
@@ -435,7 +437,7 @@ export const NodeGraphEditor = ({
                     style={{ fontWeight: 'var(--weight-small)' }}
                     className="font-mono"
                 >
-                    {globalRouting}
+                    {ROUTING_MODE_LABELS[globalRouting]}
                 </text>
                 {soloIgnored ? (
                     <text x={8} y={12} fill="currentColor" fontSize={8}>

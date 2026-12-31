@@ -26,6 +26,18 @@ describe('DawHeaderBand', () => {
         expect(screen.getByRole('button', { name: '+' })).toBeInTheDocument();
     });
 
+    it('draws a strong title in the name tone and leaves a muted title muted', () => {
+        const { rerender } = render(<DawHeaderBand tone="strong" title="Mixer" />);
+
+        expect(screen.getByText('Mixer')).toHaveClass('text-text-name');
+        expect(screen.getByText('Mixer')).not.toHaveClass('text-foreground');
+
+        rerender(<DawHeaderBand title="Mixer" />);
+
+        expect(screen.getByText('Mixer')).toHaveClass('text-muted-foreground');
+        expect(screen.getByText('Mixer')).not.toHaveClass('text-text-name');
+    });
+
     it('should draw the dark bottom line by default for a bar across its panel', () => {
         render(<DawHeaderBand data-testid="band" title="Mixer" />);
         expect(screen.getByTestId('band')).toHaveClass('border-b', 'border-shadow-edge');
