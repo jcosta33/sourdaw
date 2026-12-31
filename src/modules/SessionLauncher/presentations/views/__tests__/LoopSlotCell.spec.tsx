@@ -216,6 +216,15 @@ describe('LoopSlotCell', () => {
         expect(group()).toHaveFocus();
     });
 
+    it('moves focus to the cell when Finish turns disabled under it', () => {
+        const view = render(cell(slotWith({ state: 'recording', layers: [], lengthBeats: 0 })));
+        focus(screen.getByRole('button', { name: 'Finish slot 1 on Drums' }));
+
+        view.rerender(cell(slotWith({ state: 'finishing', layers: [], lengthBeats: 0 })));
+
+        expect(group()).toHaveFocus();
+    });
+
     it('says why a first capture cannot start, and stops saying it once the track is armed', () => {
         const slot = slotWith({ state: 'empty', layers: [], lengthBeats: 0 });
         const view = render(cell(slot, false));

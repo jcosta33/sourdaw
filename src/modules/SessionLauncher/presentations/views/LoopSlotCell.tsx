@@ -93,7 +93,6 @@ type LoopSlotContentProps = LoopSlotTextProps & {
     slotNumber: number;
     trackName: string;
     feedback: number;
-    discRef: RefObject<HTMLButtonElement | null>;
     moreRef: RefObject<HTMLButtonElement | null>;
     focusTargetRef: RefObject<CellFocusTarget | null>;
     onFeedbackChange: (feedback: number) => void;
@@ -104,7 +103,6 @@ function LoopSlotContent({
     slotNumber,
     trackName,
     feedback,
-    discRef,
     moreRef,
     focusTargetRef,
     onFeedbackChange,
@@ -133,7 +131,6 @@ function LoopSlotContent({
     return (
         <>
             <LoopSlotDisc
-                ref={discRef}
                 disc={disc}
                 lit={description.tint !== 'none'}
                 label={`${discVerb} slot ${slotNumber} on ${trackName}`}
@@ -208,12 +205,10 @@ export const LoopSlotCell = ({
 }: LoopSlotCellProps): ReactElement => {
     const [draft, setDraft] = useState<{ slotId: string; feedback: number }>();
     const cellRef = useRef<HTMLDivElement>(null);
-    const discRef = useRef<HTMLButtonElement>(null);
     const moreRef = useRef<HTMLButtonElement>(null);
     const focusTargetRef = useRef<CellFocusTarget | null>(null);
     const slotNumber = row + 1;
     const description = slot ? describeLoopSlotCell(slot, canStartCapture) : null;
-    const isDiscDisabled = description?.disc.disabled === true;
     const feedback = slot && draft?.slotId === slot.id ? draft.feedback : 100;
 
     useLayoutEffect(() => {
@@ -223,9 +218,10 @@ export const LoopSlotCell = ({
             const more = focusTarget === 'more' ? moreRef.current : null;
             (more ?? cellRef.current)?.focus();
         }
-        // Stopping a slot with nothing recorded disables the key that was pressed.
-        if (isDiscDisabled && document.activeElement === discRef.current) {
-            cellRef.current?.focus();
+        // A key that turns disabled under the focus would drop it to the page.
+        const focused = document.activeElement;
+        if (focused instanceof HTMLButtonElement && focused.disabled && cellRef.current?.contains(focused)) {
+            cellRef.current.focus();
         }
     });
 
@@ -264,7 +260,6 @@ export const LoopSlotCell = ({
                     slotNumber={slotNumber}
                     trackName={trackName}
                     feedback={feedback}
-                    discRef={discRef}
                     moreRef={moreRef}
                     focusTargetRef={focusTargetRef}
                     onFeedbackChange={(value) => setDraft({ slotId: slot.id, feedback: value })}

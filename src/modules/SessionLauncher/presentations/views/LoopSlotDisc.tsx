@@ -1,4 +1,4 @@
-import { type ReactElement, type Ref } from 'react';
+import { type ReactElement } from 'react';
 
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
@@ -6,7 +6,6 @@ import { cn } from '#/utils/Styles/cn';
 import { type LoopSlotCellDescription } from '../helpers/describeLoopSlotCell';
 
 type LoopSlotDiscProps = {
-    ref: Ref<HTMLButtonElement>;
     disc: LoopSlotCellDescription['disc'];
     /** The slot is sounding or recording, so its glyph is drawn at full strength. */
     lit: boolean;
@@ -44,12 +43,11 @@ function DiscRing({ disc }: { disc: LoopSlotCellDescription['disc'] }): ReactEle
 }
 
 /** A slot's round transport key: it stops what is running and plays what is not. */
-export const LoopSlotDisc = ({ ref, disc, lit, label, onPress }: LoopSlotDiscProps): ReactElement => {
+export const LoopSlotDisc = ({ disc, lit, label, onPress }: LoopSlotDiscProps): ReactElement => {
     const playClassName = cn('fill-current', disc.disabled && 'opacity-35');
 
     return (
         <Button
-            ref={ref}
             variant="bare"
             size="bare"
             className={cn(
