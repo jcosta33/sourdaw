@@ -40,7 +40,7 @@ type WaveformSource = {
 // The buffer cache announces nothing, so there is nothing to subscribe to: each render reads the snapshot.
 const subscribeToNothing = (): (() => void) => () => undefined;
 
-const useCachedBuffer = (bufferId: string): AudioBuffer | null =>
+export const useCachedBuffer = (bufferId: string): AudioBuffer | null =>
     useSyncExternalStore(subscribeToNothing, () => getCachedAudioBuffer({ bufferId }));
 
 export const useWaveformSource = ({ clipId, bufferId }: UseWaveformSourceOptions): WaveformSource => {

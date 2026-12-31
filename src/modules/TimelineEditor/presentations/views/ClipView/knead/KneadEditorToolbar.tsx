@@ -222,7 +222,7 @@ export const KneadEditorToolbar = ({
 }: KneadEditorToolbarProps): ReactElement => (
     <Row
         gap={6}
-        className="absolute top-0 left-0 right-0 h-10 bg-surface-base/90 backdrop-blur-md border-b px-4 z-20 shadow-sm"
+        className="h-[38px] shrink-0 border-b bg-surface-base px-4"
     >
         {hasKnead && kneadState && kneadState.blobs.length > 0 ? (
             <KneadEditorBlobControls clipId={clipId} kneadState={kneadState} keyRoot={keyRoot} scaleName={scaleName} />

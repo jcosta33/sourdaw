@@ -113,6 +113,29 @@ export function quantizeCentsToScale(cents: number, root: number, scaleName: str
     return cents + actualDiff;
 }
 
+/** The semitone of the scale nearest to a pitch, in cents; the lower one when two are as near. */
+export function nearestScaleSemitoneCents(cents: number, root: number, scaleName: string): number {
+    if (!Number.isFinite(cents) || !Number.isFinite(root)) {
+        return cents;
+    }
+    const pattern = getScalePattern(scaleName) ?? CHROMATIC_PATTERN;
+    const isInScale = (semitone: number): boolean => pattern.includes((((semitone - root) % 12) + 12) % 12);
+
+    let below = Math.floor(cents / 100);
+    while (!isInScale(below)) {
+        below -= 1;
+    }
+    let above = Math.ceil(cents / 100);
+    while (!isInScale(above)) {
+        above += 1;
+    }
+
+    if (above * 100 - cents < cents - below * 100) {
+        return above * 100;
+    }
+    return below * 100;
+}
+
 export function quantizeMidiNoteToScale(note: number, root: number, scaleName: string): number {
     const pattern = getScalePattern(scaleName) ?? CHROMATIC_PATTERN;
     const pc = (((note - root) % 12) + 12) % 12;

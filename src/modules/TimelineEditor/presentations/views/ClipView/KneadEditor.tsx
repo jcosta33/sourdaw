@@ -1,51 +1,39 @@
 import { type ReactElement, useRef, useState } from 'react';
 
 import { Stack } from '#/components/layout';
-import { useStore } from '#/infra/store/useStore';
-import { kneadStore } from '#/modules/Knead/stores';
-import { hostsKnead } from '#/modules/Knead/useCases';
-import { projectStore } from '#/modules/Project/stores';
-import { defaultTransportState, tempoMapStore, transportStore } from '#/modules/Transport/stores';
-
-import { useTracks } from '../../hooks/useTracks';
+import { type NoteBlob } from '#/modules/Knead/stores';
 
 import { KneadEditorToolbar } from './knead/KneadEditorToolbar';
 import { KneadEditorViewport } from './knead/KneadEditorViewport';
+import { useKneadClipSources } from './knead/useKneadClipSources';
 import { useKneadEditorController } from './knead/useKneadEditorController';
+import { useKneadViewport } from './knead/useKneadViewport';
 import { KneadEditorOverlay } from './KneadEditorOverlay';
-import { resolveClipWindow, type KneadDragState } from './kneadWindowGeometry';
+import { type KneadDragState } from './kneadWindowGeometry';
 
-const defaultTempoMapState = { changes: [] };
+const NO_BLOBS: readonly NoteBlob[] = [];
 
 export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: string }): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
-    const containerRef = useRef<HTMLDivElement>(null);
-    const { tracks } = useTracks();
+    const scrollerRef = useRef<HTMLDivElement>(null);
     const [zoom, setZoom] = useState(1.0);
     const [isDragging, setIsDragging] = useState(false);
     const [hoveredBlobId, setHoveredBlobId] = useState<string | null>(null);
     const dragStartRef = useRef<KneadDragState | null>(null);
+    const sources = useKneadClipSources(trackId, clipId);
+    const { clip, hasKnead, kneadState, contour, keyRoot, scaleName } = sources;
 
-    const track = tracks.find((time) => time.id === trackId);
-    const hasKnead = hostsKnead(track?.devices ?? []);
-    const kneadStoreState = useStore(kneadStore, {
-        activeClipId: null,
-        clips: {},
-        contours: {},
-        isAnalyzing: false,
-        analysisProgress: 0,
+    let editableBlobs = NO_BLOBS;
+    if (hasKnead && kneadState) {
+        editableBlobs = kneadState.blobs;
+    }
+    const viewport = useKneadViewport({
+        clipId,
+        scrollerRef,
+        blobs: editableBlobs,
+        zoom,
+        window: sources.window,
     });
-    const transportState = useStore(transportStore, defaultTransportState);
-    const tempoMapState = useStore(tempoMapStore, defaultTempoMapState);
-    const { keyRoot, scaleName } = useStore(projectStore);
-    const kneadState = kneadStoreState.clips[clipId];
-    const contour = kneadStoreState.contours[clipId];
-    const tempoChanges = tempoMapState.changes;
-    // Stored blob times are source time. The editable window is the source
-    // entry offset at the clip-start tempo and the clip's span integrated over
-    // the tempo map; every Knead x coordinate is mapped relative to it.
-    const clipWindow = resolveClipWindow(track, clipId, tempoChanges, transportState.tempo);
-    const clip = track?.clips.find((candidate) => candidate.id === clipId);
     const controller = useKneadEditorController({
         canvasRef,
         dragStartRef,
@@ -55,12 +43,8 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
         hasKnead,
         kneadState,
         contour,
-        zoom,
-        transportState,
-        tempoChanges,
-        clipStartBeat: clipWindow.clipStartBeat,
-        windowStartSeconds: clipWindow.windowStartSeconds,
-        windowDurationSeconds: clipWindow.windowDurationSeconds,
+        view: viewport.view,
+        revealBlob: viewport.revealBlob,
         hoveredBlobId,
         isDragging,
         setIsDragging,
@@ -68,7 +52,7 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
     });
 
     return (
-        <Stack grow className="w-full relative bg-surface-sunken overflow-hidden" ref={containerRef}>
+        <Stack grow className="w-full relative bg-surface-sunken overflow-hidden">
             <KneadEditorToolbar
                 clipId={clipId}
                 hasKnead={hasKnead}
@@ -81,20 +65,25 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
             />
             <KneadEditorViewport
                 canvasRef={canvasRef}
-                kneadState={kneadState}
-                durationSeconds={clipWindow.windowDurationSeconds}
-                zoom={zoom}
+                scrollerRef={scrollerRef}
+                viewport={viewport}
+                blobs={editableBlobs}
+                color={sources.color}
+                keyRoot={keyRoot}
+                scaleName={scaleName}
+                beatSource={sources.beatSource}
                 controller={controller}
-            />
-            <KneadEditorOverlay
-                hasKnead={hasKnead}
-                trackId={trackId}
-                kneadState={kneadState}
-                contour={contour}
-                analysisProgress={kneadStoreState.analysisProgress}
-                analysisStatus={controller.analysisStatus}
-                onRetryAnalysis={controller.retryAnalysis}
-            />
+            >
+                <KneadEditorOverlay
+                    hasKnead={hasKnead}
+                    trackId={trackId}
+                    kneadState={kneadState}
+                    contour={contour}
+                    analysisProgress={sources.analysisProgress}
+                    analysisStatus={controller.analysisStatus}
+                    onRetryAnalysis={controller.retryAnalysis}
+                />
+            </KneadEditorViewport>
         </Stack>
     );
 };

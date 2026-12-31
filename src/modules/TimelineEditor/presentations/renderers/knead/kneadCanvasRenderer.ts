@@ -1,218 +1,159 @@
-import { type KneadClipState, type NoteBlob, type PitchContour, type PitchPoint } from '#/modules/Knead/stores';
-import { canvasFont } from '#/utils/UI/canvasFont';
+import { type NoteBlob } from '#/modules/Knead/stores';
 
-import {
-    KNEAD_ROW_HEIGHT,
-    averageKneadPitchCents,
-    getKneadPitchLanes,
-    resolveKneadContourAverageCents,
-} from '../../views/ClipView/knead/kneadEditorModel';
-import {
-    type SourceWindow,
-    getBlobHandleVisibility,
-    getVisibleBlobSpan,
-    sourceSecondsToX,
-} from '../../views/ClipView/kneadWindowGeometry';
+import { RULER_HEIGHT, TOTAL_ROWS } from '../../helpers/pianoRollConstants';
+import { type KneadBeatAxis, type KneadBeatCell, resolveKneadBeatCells } from '../../views/ClipView/knead/kneadBeatAxis';
+import { type KneadView } from '../../views/ClipView/knead/kneadEditorModel';
+import { BEATS_PER_BAR, resolveTimeLineWidth, toDevicePixel } from '../pianoRoll/gridRenderer';
+import { drawBeatRuler } from '../pianoRoll/rulerRenderer';
+import { prepareCanvas } from '../waveform/waveformRenderer';
 
-export type KneadCanvasFrame = {
-    width: number;
-    height: number;
-    backingWidth: number;
-    pixelsPerSecond: number;
-    window: SourceWindow;
-    kneadState: KneadClipState | undefined;
-    contour: PitchContour | undefined;
-    hoveredBlobId: string | null;
-    draggedBlobId: string | null;
-    backgroundColor: string;
-    accentColor: string;
-    playheadX: number | null;
+import { type KneadScale, drawKneadNote, isShadedKneadPitch } from './kneadNotePaint';
+import { type KneadPalette, getKneadPalette } from './kneadPalette';
+import { drawKneadStrip } from './kneadStripPaint';
+
+export type KneadScene = {
+    view: KneadView;
+    blobs: readonly NoteBlob[];
+    color: string;
+    scale: KneadScale;
+    beatAxis: KneadBeatAxis | null;
+    devicePixelRatio: number;
 };
 
-type KneadBlobLayout = {
-    blobX: number;
-    blobWidth: number;
-    y: number;
-    highlighted: boolean;
-    accentColor: string;
+type ScenePaint = {
+    ctx: CanvasRenderingContext2D;
+    scene: KneadScene;
+    palette: KneadPalette;
+    beatCells: readonly KneadBeatCell[];
 };
 
-const isContourPointHidden = (point: PitchPoint, sourceSeconds: number, window: SourceWindow): boolean =>
-    !point.voiced || point.confidence < 0.3 || sourceSeconds < window.startSeconds || sourceSeconds > window.endSeconds;
+/** The row lines' width: the theme's, but never under one device pixel. */
+function resolveRowLineWidth(token: string, devicePixelRatio: number): number {
+    const parsed = parseFloat(token);
+    const width = Number.isFinite(parsed) ? parsed : 1;
+    return Math.max(1, Math.round(width * devicePixelRatio)) / devicePixelRatio;
+}
 
-const drawKneadBackground = (ctx: CanvasRenderingContext2D, frame: KneadCanvasFrame): void => {
-    ctx.fillStyle = frame.backgroundColor;
-    ctx.fillRect(0, 0, frame.width, frame.height);
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
-    ctx.lineWidth = 1;
-    const avgCents = resolveKneadContourAverageCents(frame.kneadState);
-    for (const lane of getKneadPitchLanes(frame.height, avgCents)) {
-        const y = lane.centerY + KNEAD_ROW_HEIGHT / 2;
-        if (y < 0 || y > frame.height) {
-            continue;
+function drawRows({ ctx, scene, palette }: ScenePaint): void {
+    const { view, scale, devicePixelRatio } = scene;
+    const { tokens } = palette;
+    const lineWidth = resolveRowLineWidth(tokens.fineLineWidth, devicePixelRatio);
+    ctx.fillStyle = tokens.row;
+    ctx.fillRect(0, 0, view.width, view.height);
+
+    const firstRow = Math.max(0, Math.floor(view.scrollTop / view.rowHeight));
+    for (let row = firstRow; row < TOTAL_ROWS; row++) {
+        const y = RULER_HEIGHT + row * view.rowHeight - view.scrollTop;
+        if (y > view.height) {
+            break;
         }
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(frame.width, y);
-        ctx.stroke();
-    }
-};
-
-const drawKneadContour = (ctx: CanvasRenderingContext2D, frame: KneadCanvasFrame): void => {
-    const { contour, window, kneadState } = frame;
-    if (!contour || contour.points.length === 0) {
-        return;
-    }
-    const avgCents = resolveKneadContourAverageCents(kneadState);
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    let first = true;
-    for (const point of contour.points) {
-        const sourceSeconds = point.time_ms / 1000;
-        if (isContourPointHidden(point, sourceSeconds, window)) {
-            first = true;
-            continue;
+        if (isShadedKneadPitch(TOTAL_ROWS - 1 - row, scale)) {
+            ctx.fillStyle = tokens.rowShaded;
+            ctx.fillRect(0, y, view.width, view.rowHeight);
         }
-        const px = sourceSecondsToX(sourceSeconds, window.startSeconds, frame.pixelsPerSecond);
-        const midiNote = 69 + 12 * Math.log2(point.frequency_hz / 440);
-        const cents = midiNote * 100;
-        const py = frame.height / 2 - ((cents - avgCents) / 100) * KNEAD_ROW_HEIGHT;
-        if (first) {
-            ctx.moveTo(px, py);
-            first = false;
-        } else {
-            ctx.lineTo(px, py);
+        ctx.fillStyle = tokens.lineRow;
+        ctx.fillRect(0, toDevicePixel(y + view.rowHeight - lineWidth, devicePixelRatio), view.width, lineWidth);
+    }
+}
+
+function drawTimeLines({ ctx, scene, palette, beatCells }: ScenePaint): void {
+    const { view, devicePixelRatio } = scene;
+    const { tokens } = palette;
+    const snapWidth = resolveRowLineWidth(tokens.fineLineWidth, devicePixelRatio);
+    const lineWidth = resolveTimeLineWidth(devicePixelRatio);
+
+    for (const cell of beatCells) {
+        ctx.fillStyle = tokens.lineSnap;
+        for (const x of cell.snapXs) {
+            ctx.fillRect(toDevicePixel(x, devicePixelRatio), 0, snapWidth, view.height);
+        }
+        if (cell.lowBeat === cell.beat) {
+            ctx.fillStyle = cell.beat % BEATS_PER_BAR === 0 ? tokens.lineBar : tokens.lineBeat;
+            ctx.fillRect(toDevicePixel(cell.fromX, devicePixelRatio), 0, lineWidth, view.height);
         }
     }
-    ctx.stroke();
+}
+
+type RulerStretch = {
+    /** Where beat zero would fall if every beat were as wide as these. */
+    originX: number;
+    beatWidth: number;
+    fromX: number;
+    toX: number;
+    startBeat: number;
+    beats: number;
 };
 
-const drawKneadEmptyMessage = (ctx: CanvasRenderingContext2D, frame: KneadCanvasFrame): void => {
-    ctx.fillStyle = 'rgba(255,255,255,0.4)';
-    ctx.font = canvasFont({ family: 'sans', sizePx: 12 });
-    ctx.textAlign = 'center';
-    ctx.fillText('No pitch data analyzed.', frame.width / 2, frame.height / 2);
-};
-
-const drawKneadBlobCurve = (ctx: CanvasRenderingContext2D, blob: NoteBlob, layout: KneadBlobLayout): void => {
-    ctx.strokeStyle = layout.highlighted ? layout.accentColor : '#ffffff';
-    ctx.lineWidth = 1.5;
-    ctx.globalAlpha = 1.0;
+function drawRulerStretch({ ctx, scene }: ScenePaint, stretch: RulerStretch): void {
+    const { devicePixelRatio } = scene;
+    const origin = toDevicePixel(stretch.originX, devicePixelRatio);
+    ctx.save();
     ctx.beginPath();
-    const step = layout.blobWidth / blob.pitchCurveCents.length;
-    for (let index = 0; index < blob.pitchCurveCents.length; index++) {
-        const px = layout.blobX + index * step;
-        const py = layout.y - ((blob.pitchCurveCents[index] || 0) / 100) * KNEAD_ROW_HEIGHT;
-        if (index === 0) {
-            ctx.moveTo(px, py);
-        } else {
-            ctx.lineTo(px, py);
-        }
-    }
-    ctx.stroke();
-};
+    ctx.rect(stretch.fromX, 0, stretch.toX - stretch.fromX, RULER_HEIGHT);
+    ctx.clip();
+    ctx.translate(origin, 0);
+    drawBeatRuler({
+        ctx,
+        startPx: stretch.startBeat * stretch.beatWidth,
+        widthPx: stretch.beats * stretch.beatWidth,
+        beatWidth: stretch.beatWidth,
+        dpr: devicePixelRatio,
+    });
+    ctx.restore();
+}
 
-const drawKneadBlobHandles = (
-    ctx: CanvasRenderingContext2D,
-    frame: KneadCanvasFrame,
-    blob: NoteBlob,
-    layout: KneadBlobLayout
-): void => {
-    ctx.globalAlpha = 1.0;
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 1;
-    const handles = getBlobHandleVisibility(blob, frame.window);
-    if (handles.pitch) {
-        const centerX = layout.blobX + layout.blobWidth / 2;
-        ctx.beginPath();
-        ctx.arc(centerX, layout.y - KNEAD_ROW_HEIGHT / 2 + 2, 3, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(centerX, layout.y + KNEAD_ROW_HEIGHT / 2 - 2, 3, 0, Math.PI * 2);
-        ctx.stroke();
+/** Even beats take one ruler; beats of different widths take one each. */
+function resolveRulerStretches(cells: readonly KneadBeatCell[]): RulerStretch[] {
+    const stretches = cells
+        .filter((cell) => cell.toX > cell.fromX)
+        .map((cell) => ({
+            originX: cell.fromX - cell.lowBeat * cell.beatWidth,
+            beatWidth: cell.beatWidth,
+            fromX: cell.fromX,
+            toX: cell.toX,
+            startBeat: cell.beat,
+            beats: 1,
+        }));
+    const first = stretches[0];
+    const last = stretches.at(-1);
+    if (!first || !last) {
+        return [];
     }
-    if (handles.left) {
-        ctx.beginPath();
-        ctx.moveTo(layout.blobX + 2, layout.y - 4);
-        ctx.lineTo(layout.blobX + 2, layout.y + 4);
-        ctx.stroke();
+    const isEven = stretches.every(
+        (stretch) =>
+            Math.abs(stretch.beatWidth - first.beatWidth) < 0.01 && Math.abs(stretch.originX - first.originX) < 0.5
+    );
+    if (!isEven) {
+        return stretches;
     }
-    if (handles.right) {
-        ctx.beginPath();
-        ctx.moveTo(layout.blobX + layout.blobWidth - 2, layout.y - 4);
-        ctx.lineTo(layout.blobX + layout.blobWidth - 2, layout.y + 4);
-        ctx.stroke();
-    }
-};
+    return [{ ...first, toX: last.toX, beats: last.startBeat - first.startBeat + 1 }];
+}
 
-const drawKneadBlob = (
-    ctx: CanvasRenderingContext2D,
-    frame: KneadCanvasFrame,
-    blob: NoteBlob,
-    avgCents: number
-): void => {
-    if (!blob.pitchCenterCents) {
+function drawRuler(paint: ScenePaint): void {
+    const { ctx, scene, palette, beatCells } = paint;
+    ctx.fillStyle = palette.tokens.ruler;
+    ctx.fillRect(0, 0, scene.view.width, toDevicePixel(RULER_HEIGHT, scene.devicePixelRatio));
+    ctx.textAlign = 'left';
+    for (const stretch of resolveRulerStretches(beatCells)) {
+        drawRulerStretch(paint, stretch);
+    }
+}
+
+export function drawKneadCanvas(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D, scene: KneadScene): void {
+    const { view, blobs, scale, devicePixelRatio } = scene;
+    if (view.width <= 0 || view.height <= 0) {
         return;
     }
-    const visibleSpan = getVisibleBlobSpan(blob, frame.window, frame.pixelsPerSecond);
-    if (!visibleSpan) {
-        return;
-    }
-    const blobX = sourceSecondsToX(blob.startTime, frame.window.startSeconds, frame.pixelsPerSecond);
-    const blobWidth = (blob.endTime - blob.startTime) * frame.pixelsPerSecond;
-    const y = frame.height / 2 - ((blob.pitchCenterCents - avgCents) / 100) * KNEAD_ROW_HEIGHT;
-    const isHovered = frame.hoveredBlobId === blob.id;
-    const isDragged = frame.draggedBlobId === blob.id;
-    const highlighted = isDragged || isHovered;
-    const layout: KneadBlobLayout = {
-        blobX,
-        blobWidth,
-        y,
-        highlighted,
-        accentColor: frame.accentColor,
-    };
-    ctx.fillStyle = highlighted ? '#ffffff' : frame.accentColor;
-    ctx.globalAlpha = blob.voicedConfidence > 0.5 ? 0.8 : 0.3;
-    ctx.beginPath();
-    ctx.roundRect(visibleSpan.x, y - KNEAD_ROW_HEIGHT / 2 + 2, visibleSpan.width, KNEAD_ROW_HEIGHT - 4, 6);
-    ctx.fill();
-    if (blob.pitchCurveCents.length > 0) {
-        drawKneadBlobCurve(ctx, blob, layout);
-    }
-    if (highlighted) {
-        drawKneadBlobHandles(ctx, frame, blob, layout);
-    }
-};
+    prepareCanvas(canvas, ctx, { frame: { width: view.width, height: view.height, devicePixelRatio } });
+    const palette = getKneadPalette(scene.color);
+    const beatCells = resolveKneadBeatCells(scene.beatAxis, view);
+    const paint: ScenePaint = { ctx, scene, palette, beatCells };
 
-const drawKneadBlobs = (ctx: CanvasRenderingContext2D, frame: KneadCanvasFrame): void => {
-    const { kneadState } = frame;
-    if (!kneadState || kneadState.blobs.length === 0) {
-        drawKneadEmptyMessage(ctx, frame);
-        return;
+    drawRows(paint);
+    drawTimeLines(paint);
+    for (const blob of blobs) {
+        drawKneadNote({ ctx, view, palette, scale }, blob);
     }
-    const avgCents = averageKneadPitchCents(kneadState.blobs);
-    for (const blob of kneadState.blobs) {
-        drawKneadBlob(ctx, frame, blob, avgCents);
-    }
-};
-
-const drawKneadPlayhead = (ctx: CanvasRenderingContext2D, frame: KneadCanvasFrame): void => {
-    if (frame.playheadX === null) {
-        return;
-    }
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(frame.playheadX, 0);
-    ctx.lineTo(frame.playheadX, frame.height);
-    ctx.stroke();
-};
-
-export const drawKneadCanvas = (ctx: CanvasRenderingContext2D, frame: KneadCanvasFrame): void => {
-    ctx.setTransform(frame.backingWidth / frame.width, 0, 0, 1, 0, 0);
-    drawKneadBackground(ctx, frame);
-    drawKneadContour(ctx, frame);
-    drawKneadBlobs(ctx, frame);
-    drawKneadPlayhead(ctx, frame);
-};
+    drawKneadStrip({ ctx, view, palette, scale, beatCells, devicePixelRatio }, blobs);
+    drawRuler(paint);
+}

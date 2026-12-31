@@ -4,7 +4,7 @@ import { resolveAudioSourceOffsetSeconds } from '#/utils/audioSourceTime';
 
 import { type Track } from '../../../models/TrackViewTypes';
 
-export type KneadHotspot = 'BODY' | 'TOP' | 'BOTTOM' | 'LEFT' | 'RIGHT' | 'CENTER_UPPER' | 'CENTER_LOWER';
+export type KneadHotspot = 'LEFT' | 'RIGHT' | 'CENTER_UPPER' | 'CENTER_LOWER';
 
 export type KneadDragState = {
     x: number;
@@ -24,32 +24,22 @@ export type SourceWindow = {
     endSeconds: number;
 };
 
-const MAX_CANVAS_DIMENSION = 32_767;
-const MAX_CANVAS_AREA = 268_435_456;
-
+/** How wide the whole clip is at a zoom. */
 export const getLogicalCanvasWidth = (windowDurationSeconds: number, zoom: number): number =>
     Math.max(1, Math.floor(windowDurationSeconds * 300 * zoom));
-
-export const getBackingCanvasWidth = (logicalWidth: number, height: number): number =>
-    Math.max(1, Math.min(logicalWidth, MAX_CANVAS_DIMENSION, Math.floor(MAX_CANVAS_AREA / Math.max(1, height))));
 
 export type KneadHandleVisibility = {
     left: boolean;
     right: boolean;
-    pitch: boolean;
 };
 
 export const getBlobHandleVisibility = (
     blob: { startTime: number; endTime: number },
     window: SourceWindow
-): KneadHandleVisibility => {
-    const centerSeconds = (blob.startTime + blob.endTime) / 2;
-    return {
-        left: blob.startTime >= window.startSeconds,
-        right: blob.endTime <= window.endSeconds,
-        pitch: centerSeconds >= window.startSeconds && centerSeconds <= window.endSeconds,
-    };
-};
+): KneadHandleVisibility => ({
+    left: blob.startTime >= window.startSeconds,
+    right: blob.endTime <= window.endSeconds,
+});
 
 export const getVisibleBlobSpan = (
     blob: { startTime: number; endTime: number },

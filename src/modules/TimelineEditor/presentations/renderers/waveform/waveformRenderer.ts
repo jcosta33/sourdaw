@@ -115,10 +115,10 @@ function drawRuler({ ctx, frame }: PaintInput): void {
 }
 
 // Assigning either dimension reallocates the backing store, so a scroll repaint leaves them alone.
-function prepareCanvas(
+export function prepareCanvas(
     canvas: HTMLCanvasElement,
     ctx: CanvasRenderingContext2D,
-    { frame }: WaveformRendererInput
+    { frame }: { frame: Pick<WaveformFrame, 'width' | 'height' | 'devicePixelRatio'> }
 ): void {
     const { devicePixelRatio } = frame;
     const width = Math.round(frame.width * devicePixelRatio);

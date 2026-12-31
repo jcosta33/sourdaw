@@ -1,51 +1,23 @@
-import { afterEach, describe, expect, it, vi, type MockInstance } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { type KneadClipState, type NoteBlob } from '#/modules/Knead/stores';
+import { TRACK_COLOR_PRESETS } from '#/components/daw/colorPresets';
+import { type NoteBlob } from '#/modules/Knead/stores';
+import { contrastRatio, readThemeToken, type Theme, THEMES } from '#/styles/testing/themeTokens';
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
+import { parseCssColor } from '#/utils/UI/signalInk';
 
-import { drawKneadCanvas, type KneadCanvasFrame } from '../kneadCanvasRenderer';
+import { drawKneadCanvas, type KneadScene } from '../kneadCanvasRenderer';
+import { buildKneadPalette, getKneadPalette, type KneadTokens, readKneadTokens } from '../kneadPalette';
 
 const SANS_LIST = "'Made Up Sans', sans-serif";
+const NOTE_COLOR = '#5a9673';
 
-describe('drawKneadCanvas fonts', () => {
-    afterEach(() => {
-        document.documentElement.style.removeProperty('--font-sans');
-        resetResolvedTokenCache();
-    });
-
-    it('draws the empty message in the resolved app sans font, not a CSS variable', () => {
-        document.documentElement.style.setProperty('--font-sans', SANS_LIST);
-        resetResolvedTokenCache();
-        const ctx = document.createElement('canvas').getContext('2d');
-        if (!ctx) {
-            throw new Error('expected the 2d canvas stub');
-        }
-
-        drawKneadCanvas(ctx, {
-            width: 200,
-            height: 80,
-            backingWidth: 200,
-            pixelsPerSecond: 100,
-            window: { startSeconds: 0, endSeconds: 2 },
-            kneadState: undefined,
-            contour: undefined,
-            hoveredBlobId: null,
-            draggedBlobId: null,
-            backgroundColor: '#000',
-            accentColor: '#f80',
-            playheadX: null,
-        });
-
-        expect(ctx.font).toBe(`500 12px ${SANS_LIST}`);
-    });
-});
-
-const makeBlob = (pitchCenterCents: number, originalPitchCenterCents: number): NoteBlob => ({
+const makeBlob = (overrides: Partial<NoteBlob> = {}): NoteBlob => ({
     id: 'blob-1',
-    startTime: 0.1,
-    endTime: 0.5,
-    pitchCenterCents,
-    originalPitchCenterCents,
+    startTime: 1,
+    endTime: 2,
+    pitchCenterCents: 6000,
+    originalPitchCenterCents: 6000,
     pitchCurveCents: [],
     voicedConfidence: 0.9,
     driftPercent: 0,
@@ -54,74 +26,187 @@ const makeBlob = (pitchCenterCents: number, originalPitchCenterCents: number): N
     formantShiftCents: 0,
     gainDb: 0,
     muted: false,
+    ...overrides,
 });
 
-const makeKneadState = (pitchCenterCents: number, originalPitchCenterCents: number): KneadClipState => ({
-    clipId: 'clip-1',
-    blobs: [makeBlob(pitchCenterCents, originalPitchCenterCents)],
-    retuneSpeedMs: 25,
-    toleranceCents: 0,
-    toleranceTimeMs: 0,
-    humanizePercent: 40,
-    formantPreserve: true,
+const pitched = (cents: number, overrides: Partial<NoteBlob> = {}): NoteBlob =>
+    makeBlob({ pitchCenterCents: cents, originalPitchCenterCents: cents, ...overrides });
+
+// Rows of 24 scrolled so that middle C is centred at y = 150.
+const makeScene = (blobs: NoteBlob[]): KneadScene => ({
+    view: {
+        width: 800,
+        height: 329,
+        rowHeight: 24,
+        scrollLeft: 0,
+        scrollTop: 1488,
+        pixelsPerSecond: 300,
+        window: { startSeconds: 0, endSeconds: 8 },
+    },
+    blobs,
+    color: NOTE_COLOR,
+    scale: { keyRoot: 0, scaleName: 'major' },
+    beatAxis: null,
+    devicePixelRatio: 1,
 });
 
-const makeAnalyzedFrame = (
-    pixelsPerSecond: number,
-    pitchCenterCents = 6900,
-    originalPitchCenterCents = pitchCenterCents
-): KneadCanvasFrame => {
+const paint = (blobs: NoteBlob[]) => {
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+        throw new Error('expected the 2d canvas stub');
+    }
+    const boxes = vi.spyOn(ctx, 'roundRect');
+    const texts = vi.spyOn(ctx, 'fillText');
+    const dashes = vi.spyOn(ctx, 'setLineDash');
+    const rects: { color: string; box: number[] }[] = [];
+    vi.spyOn(ctx, 'fillRect').mockImplementation((x, y, width, height) => {
+        rects.push({ color: String(ctx.fillStyle), box: [x, y, width, height] });
+    });
+    const strokes: string[] = [];
+    vi.spyOn(ctx, 'stroke').mockImplementation(() => {
+        strokes.push(String(ctx.strokeStyle));
+    });
+
+    drawKneadCanvas(canvas, ctx, makeScene(blobs));
+
     return {
-        width: pixelsPerSecond,
-        height: 240,
-        backingWidth: pixelsPerSecond,
-        pixelsPerSecond,
-        window: { startSeconds: 0, endSeconds: 1 },
-        kneadState: makeKneadState(pitchCenterCents, originalPitchCenterCents),
-        contour: undefined,
-        hoveredBlobId: null,
-        draggedBlobId: null,
-        backgroundColor: '#000',
-        accentColor: '#f80',
-        playheadX: null,
+        canvas,
+        ctx,
+        boxes,
+        rects,
+        strokes,
+        texts: () => texts.mock.calls.map(([text]) => text),
+        dashedCalls: () => dashes.mock.calls.filter(([dash]) => Array.from(dash).length > 0).length,
     };
 };
 
-const hasHorizontalLine = (
-    moveTo: MockInstance<CanvasRenderingContext2D['moveTo']>,
-    lineTo: MockInstance<CanvasRenderingContext2D['lineTo']>,
-    y: number,
-    width: number
-): boolean => {
-    const starts = moveTo.mock.calls.map(([x, lineY]) => ({ x: Number(x), y: Number(lineY) }));
-    const ends = lineTo.mock.calls.map(([x, lineY]) => ({ x: Number(x), y: Number(lineY) }));
-    return starts.some(
-        (start) =>
-            start.x === 0 &&
-            Math.abs(start.y - y) < 1e-9 &&
-            ends.some((end) => end.x === width && Math.abs(end.y - y) < 1e-9)
-    );
-};
-
-describe('drawKneadCanvas pitch lane grid', () => {
+describe('drawKneadCanvas', () => {
     afterEach(() => {
         vi.restoreAllMocks();
+        document.documentElement.style.removeProperty('--font-sans');
+        resetResolvedTokenCache();
     });
 
-    it('anchors horizontal lane boundaries to semitones rather than the canvas top', () => {
-        const ctx = document.createElement('canvas').getContext('2d');
-        if (!ctx) {
-            throw new Error('expected the 2d canvas stub');
-        }
-        const moveTo = vi.spyOn(ctx, 'moveTo');
-        const lineTo = vi.spyOn(ctx, 'lineTo');
-        const frame = makeAnalyzedFrame(300, 6910, 6910);
+    it('is as large as the visible area', () => {
+        const { canvas } = paint([]);
 
-        drawKneadCanvas(ctx, frame);
+        expect(canvas.width).toBe(800);
+        expect(canvas.height).toBe(329);
+        expect(canvas.style.width).toBe('800px');
+    });
 
-        // 6910 cents is 10 cents above A4. A4 sits 2.4 px below the centre row
-        // and its lane ends 12 px below that: 120 + 2.4 + 12 = 134.4.
-        expect(hasHorizontalLine(moveTo, lineTo, 134.4, frame.width)).toBe(true);
-        expect(hasHorizontalLine(moveTo, lineTo, 24, frame.width)).toBe(false);
+    it('puts each note on its own semitone row, whatever the other notes are', () => {
+        const { boxes } = paint([pitched(6000), pitched(6100, { id: 'blob-2', startTime: 3, endTime: 4 })]);
+
+        expect(boxes).toHaveBeenCalledWith(300.5, 142, 299, 16, 2);
+        expect(boxes).toHaveBeenCalledWith(900.5, 118, 299, 16, 2);
+    });
+
+    it('shades the rows outside the scale', () => {
+        const { rects } = paint([]);
+        const shaded = getKneadPalette(NOTE_COLOR).tokens.rowShaded;
+        const shadedTops = rects.filter((rect) => rect.color === shaded).map((rect) => rect.box[1]);
+
+        // C#4 lies one row above middle C's, which runs from 138.
+        expect(shadedTops).toContain(114);
+        expect(shadedTops).not.toContain(138);
+    });
+
+    it('numbers a note only from 25 cents off', () => {
+        expect(paint([pitched(6024)]).texts()).toEqual([]);
+        expect(paint([pitched(6033)]).texts()).toEqual(['+33']);
+        expect(paint([pitched(6162)]).texts()).toEqual(['−38']);
+    });
+
+    it('leaves out a number that would touch the one before it', () => {
+        // The stub measures every text as empty, so only the gap between numbers keeps them apart.
+        const { texts } = paint([pitched(6033), pitched(6033, { id: 'blob-2' })]);
+
+        expect(texts()).toEqual(['+33']);
+    });
+
+    it('marks the target pitch of a note that is far off', () => {
+        const ink = getKneadPalette(NOTE_COLOR).tokens.ink;
+
+        expect(paint([pitched(6033)]).rects).toContainEqual({ color: ink, box: [300.5, 150, 299, 1] });
+    });
+
+    it('sets the numbers in the app sans font', () => {
+        document.documentElement.style.setProperty('--font-sans', SANS_LIST);
+        resetResolvedTokenCache();
+
+        expect(paint([pitched(6033)]).ctx.font).toBe(`500 11px ${SANS_LIST}`);
+    });
+
+    it('outlines a note quietly when the analysis is unsure of it', () => {
+        const palette = getKneadPalette(NOTE_COLOR);
+
+        const unsure = paint([pitched(6000, { voicedConfidence: 0.5 })]).strokes;
+        expect(unsure).toContain(palette.quietEdge);
+        expect(unsure).not.toContain(palette.edge);
+
+        vi.restoreAllMocks();
+        const sure = paint([pitched(6000, { voicedConfidence: 0.51 })]).strokes;
+        expect(sure).toContain(palette.edge);
+        expect(sure).not.toContain(palette.quietEdge);
+    });
+
+    it('leaves a dashed outline where a moved note was sung, on the rows and in the strip', () => {
+        const moved = paint([makeBlob({ originalPitchCenterCents: 6000, pitchCenterCents: 6200 })]);
+
+        expect(moved.dashedCalls()).toBe(2);
+        expect(moved.boxes).toHaveBeenCalledWith(301, 142.5, 298, 15, 2);
+    });
+
+    it('draws no outline for a note that was not moved or has no sung pitch', () => {
+        expect(paint([pitched(6200)]).dashedCalls()).toBe(0);
+        vi.restoreAllMocks();
+
+        expect(paint([makeBlob({ originalPitchCenterCents: Number.NaN })]).dashedCalls()).toBe(0);
+    });
+});
+
+const hexOf = (color: string): string => {
+    const parsed = parseCssColor(color);
+    if (!parsed) {
+        throw new Error(`unreadable colour ${color}`);
+    }
+    const channels = parsed
+        .slice(0, 3)
+        .map((channel) =>
+            Math.round(channel * 255)
+                .toString(16)
+                .padStart(2, '0')
+        );
+    return `#${channels.join('')}`;
+};
+
+const tokensOf = (theme: Theme): KneadTokens => ({
+    ...readKneadTokens(),
+    row: readThemeToken(theme, '--color-piano-roll-row'),
+    rowShaded: readThemeToken(theme, '--color-piano-roll-row-shaded'),
+    lane: readThemeToken(theme, '--color-piano-roll-lane'),
+    ink: readThemeToken(theme, '--color-piano-roll-ink'),
+    ruler: readThemeToken(theme, '--color-piano-roll-ruler'),
+    noteInk: readThemeToken(theme, '--color-piano-roll-note-ink'),
+    noteGround: readThemeToken(theme, '--color-piano-roll-note-ground'),
+    softShare: readThemeToken(theme, '--knead-soft-share'),
+    edgeShare: readThemeToken(theme, '--knead-note-edge-share'),
+});
+
+describe.each(THEMES)('Knead colours in the %s theme', (theme) => {
+    const tokens = tokensOf(theme);
+
+    it.each(TRACK_COLOR_PRESETS)('keeps the outline of a note of %s clear of its row', (color) => {
+        const edge = hexOf(buildKneadPalette(color, tokens).edge);
+
+        expect(contrastRatio(edge, tokens.row)).toBeGreaterThanOrEqual(3);
+        expect(contrastRatio(edge, tokens.rowShaded)).toBeGreaterThanOrEqual(3);
+    });
+
+    it('keeps the numbers and the tip readable', () => {
+        expect(contrastRatio(tokens.ink, tokens.lane)).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(tokens.ink, tokens.ruler)).toBeGreaterThanOrEqual(4.5);
     });
 });

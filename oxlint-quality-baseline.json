@@ -13280,11 +13280,6 @@
             "count": 1
         }
     },
-    "src/modules/TimelineEditor/presentations/views/ClipView/__tests__/KneadEditor.spec.tsx": {
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
-        }
-    },
     "src/modules/TimelineEditor/presentations/views/ClipView/__tests__/PianoRoll.spec.tsx": {
         "typescript/no-unnecessary-type-parameters": {
             "count": 1

@@ -1,14 +1,13 @@
 import { type Dispatch, type RefObject, type SetStateAction } from 'react';
 
-import { type KneadClipState, type PitchContour } from '#/modules/Knead/stores';
-import { type TempoMapStoreState, type TransportState } from '#/modules/Transport/stores';
+import { type KneadClipState, type NoteBlob, type PitchContour } from '#/modules/Knead/stores';
 
 import { type KneadDragState } from '../kneadWindowGeometry';
 
 import { createKneadEditorGestures } from './kneadEditorGestures';
+import { type KneadView } from './kneadEditorModel';
 import { createKneadEditorNavigation, type KneadEditorNavigation } from './kneadEditorNavigation';
 import { useKneadEditorAnalysis, type UseKneadEditorAnalysisResult } from './useKneadEditorAnalysis';
-import { useKneadEditorRenderer, useKneadEditorStateRef } from './useKneadEditorRenderer';
 
 type KneadEditorControllerOptions = {
     canvasRef: RefObject<HTMLCanvasElement | null>;
@@ -19,12 +18,8 @@ type KneadEditorControllerOptions = {
     hasKnead: boolean;
     kneadState: KneadClipState | undefined;
     contour: PitchContour | undefined;
-    zoom: number;
-    transportState: TransportState;
-    tempoChanges: TempoMapStoreState['changes'];
-    clipStartBeat: number;
-    windowStartSeconds: number;
-    windowDurationSeconds: number;
+    view: KneadView;
+    revealBlob: (blob: NoteBlob) => void;
     hoveredBlobId: string | null;
     isDragging: boolean;
     setIsDragging: Dispatch<SetStateAction<boolean>>;
@@ -36,22 +31,6 @@ export type UseKneadEditorControllerResult = ReturnType<typeof createKneadEditor
     KneadEditorNavigation;
 
 export const useKneadEditorController = (options: KneadEditorControllerOptions): UseKneadEditorControllerResult => {
-    const stateRef = useKneadEditorStateRef({
-        kneadState: options.kneadState,
-        zoom: options.zoom,
-        transportState: options.transportState,
-        contour: options.contour,
-        hoveredBlobId: options.hoveredBlobId,
-        tempoChanges: options.tempoChanges,
-        clipStartBeat: options.clipStartBeat,
-        windowStartSeconds: options.windowStartSeconds,
-        windowDurationSeconds: options.windowDurationSeconds,
-    });
-    const visibleSourceWindow = {
-        startSeconds: options.windowStartSeconds,
-        endSeconds: options.windowStartSeconds + options.windowDurationSeconds,
-    };
-    const pixelsPerSecond = 300 * options.zoom;
     const { analysisStatus, retryAnalysis } = useKneadEditorAnalysis({
         hasKnead: options.hasKnead,
         kneadState: options.kneadState,
@@ -60,21 +39,15 @@ export const useKneadEditorController = (options: KneadEditorControllerOptions):
         audioBufferId: options.audioBufferId,
         fileId: options.fileId,
     });
-    useKneadEditorRenderer({
-        canvasRef: options.canvasRef,
-        hasKnead: options.hasKnead,
-        stateRef,
-        dragStartRef: options.dragStartRef,
-        zoom: options.zoom,
-        windowDurationSeconds: options.windowDurationSeconds,
-    });
+    // With Knead off the notes are not on the display, so there is nothing to point at or drag.
+    const editableState = options.hasKnead ? options.kneadState : undefined;
+
     return {
         ...createKneadEditorGestures({
             canvasRef: options.canvasRef,
             clipId: options.clipId,
-            kneadState: options.kneadState,
-            visibleSourceWindow,
-            pixelsPerSecond,
+            kneadState: editableState,
+            view: options.view,
             dragStartRef: options.dragStartRef,
             isDragging: options.isDragging,
             setIsDragging: options.setIsDragging,
@@ -82,12 +55,13 @@ export const useKneadEditorController = (options: KneadEditorControllerOptions):
         }),
         ...createKneadEditorNavigation({
             canvasRef: options.canvasRef,
-            kneadState: options.kneadState,
-            visibleSourceWindow,
-            pixelsPerSecond,
+            kneadState: editableState,
+            visibleSourceWindow: options.view.window,
+            pixelsPerSecond: options.view.pixelsPerSecond,
             hoveredBlobId: options.hoveredBlobId,
             isDragging: options.isDragging,
             setHoveredBlobId: options.setHoveredBlobId,
+            revealBlob: options.revealBlob,
         }),
         analysisStatus,
         retryAnalysis,

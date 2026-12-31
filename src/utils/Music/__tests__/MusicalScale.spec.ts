@@ -10,7 +10,30 @@ import {
     KEY_NAMES,
     quantizeCentsToScale,
     quantizeMidiNoteToScale,
+    nearestScaleSemitoneCents,
 } from '../MusicalScale';
+
+describe('nearestScaleSemitoneCents', () => {
+    it('takes the nearest semitone on the chromatic scale', () => {
+        expect(nearestScaleSemitoneCents(6033, 0, 'chromatic')).toBe(6000);
+        expect(nearestScaleSemitoneCents(6062, 0, 'chromatic')).toBe(6100);
+    });
+
+    it('takes the lower of two semitones that are as near', () => {
+        expect(nearestScaleSemitoneCents(6050, 0, 'chromatic')).toBe(6000);
+        expect(nearestScaleSemitoneCents(6100, 0, 'major')).toBe(6000);
+    });
+
+    it('reaches across the gaps of a narrow scale, from the root given', () => {
+        expect(nearestScaleSemitoneCents(6560, 0, 'pentatonicMajor')).toBe(6700);
+        expect(nearestScaleSemitoneCents(6540, 0, 'pentatonicMajor')).toBe(6400);
+        expect(nearestScaleSemitoneCents(6000, 2, 'major')).toBe(5900);
+    });
+
+    it('returns a pitch that is not a number as it is', () => {
+        expect(nearestScaleSemitoneCents(Number.NaN, 0, 'major')).toBeNaN();
+    });
+});
 
 describe('scale labels', () => {
     it('labels every pattern with words, never its identifier', () => {

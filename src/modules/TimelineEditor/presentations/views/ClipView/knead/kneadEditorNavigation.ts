@@ -12,6 +12,8 @@ type CreateKneadEditorNavigationOptions = {
     hoveredBlobId: string | null;
     isDragging: boolean;
     setHoveredBlobId: Dispatch<SetStateAction<string | null>>;
+    /** Scrolls a note into view when the keyboard walks to it. */
+    revealBlob: (blob: NoteBlob) => void;
 };
 
 export type KneadEditorNavigation = {
@@ -64,6 +66,7 @@ export const createKneadEditorNavigation = ({
     hoveredBlobId,
     isDragging,
     setHoveredBlobId,
+    revealBlob,
 }: CreateKneadEditorNavigationOptions): KneadEditorNavigation => {
     const visibleBlobs = getVisibleKneadBlobs(kneadState, visibleSourceWindow, pixelsPerSecond);
     const firstVisibleBlobId = visibleBlobs[0]?.id ?? null;
@@ -102,7 +105,12 @@ export const createKneadEditorNavigation = ({
         }
         event.preventDefault();
         const direction: 1 | -1 = event.key === 'ArrowDown' ? 1 : -1;
-        setHoveredBlobId((current) => getNextKneadBlobId(visibleBlobs, current, direction));
+        const nextBlobId = getNextKneadBlobId(visibleBlobs, hoveredBlobId, direction);
+        setHoveredBlobId(nextBlobId);
+        const nextBlob = visibleBlobs.find((blob) => blob.id === nextBlobId);
+        if (nextBlob) {
+            revealBlob(nextBlob);
+        }
     };
 
     return {

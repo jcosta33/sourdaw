@@ -1,62 +1,116 @@
-import { type ReactElement, type RefObject } from 'react';
+import { type ReactElement, type ReactNode, type RefObject } from 'react';
 
-import { Row, Stack } from '#/components/layout';
-import { type KneadClipState } from '#/modules/Knead/stores';
+import { Row } from '#/components/layout';
+import { type NoteBlob } from '#/modules/Knead/stores';
+import { SongPlayhead } from '#/modules/Transport/presentations/views';
 
-import { getLogicalCanvasWidth } from '../kneadWindowGeometry';
+import { PITCH_RAIL_WIDTH } from '../../../../helpers/pianoRollConstants';
 
-import { KneadPitchRail, KneadTimeRuler } from './KneadEditorAxes';
-import { KNEAD_PITCH_RAIL_WIDTH } from './kneadEditorModel';
+import { buildKneadBeatAxis, type KneadBeatAxisSource } from './kneadBeatAxis';
+import { KneadDisplayCanvas } from './KneadDisplayCanvas';
+import { KneadKeyColumn, KneadStripLabel } from './KneadDisplayMargins';
+import { KNEAD_STRIP_HEIGHT, type KneadView, kneadSecondsToX } from './kneadEditorModel';
+import { KneadNoteOverlay } from './KneadNoteOverlay';
 import { KneadPitchReadout } from './KneadPitchReadout';
 import { type UseKneadEditorControllerResult } from './useKneadEditorController';
+import { useKneadEditorRenderer } from './useKneadEditorRenderer';
+import { type KneadViewport } from './useKneadViewport';
+
+function resolvePlayheadX(beatSource: KneadBeatAxisSource, view: KneadView, songBeat: number): number | null {
+    const seconds = buildKneadBeatAxis(beatSource)?.heardSourceSecondsAt(songBeat) ?? null;
+    if (seconds === null) {
+        return null;
+    }
+    const x = kneadSecondsToX(view, seconds);
+    if (x < 0 || x > view.width) {
+        return null;
+    }
+    return x;
+}
+
+type KneadCanvasElementsProps = { view: KneadView; beatSource: KneadBeatAxisSource; children: ReactNode };
+
+/** What lies over the canvas as elements, so that moving it repaints nothing. */
+function KneadCanvasElements({ view, beatSource, children }: KneadCanvasElementsProps): ReactElement {
+    return (
+        <div
+            className="pointer-events-none absolute top-0 z-20 overflow-hidden"
+            style={{ left: PITCH_RAIL_WIDTH, width: view.width, height: view.height }}
+        >
+            <SongPlayhead resolveX={(songBeat) => resolvePlayheadX(beatSource, view, songBeat)} />
+            {children}
+        </div>
+    );
+}
 
 type KneadEditorViewportProps = {
     canvasRef: RefObject<HTMLCanvasElement | null>;
-    kneadState: KneadClipState | undefined;
-    durationSeconds: number;
-    zoom: number;
+    scrollerRef: RefObject<HTMLDivElement | null>;
+    viewport: KneadViewport;
+    /** The notes on the display; none while there is nothing to edit. */
+    blobs: readonly NoteBlob[];
+    color: string;
+    keyRoot: number;
+    scaleName: string;
+    beatSource: KneadBeatAxisSource;
     controller: UseKneadEditorControllerResult;
+    /** What the display says in place of notes. */
+    children: ReactNode;
 };
 
 export const KneadEditorViewport = ({
     canvasRef,
-    kneadState,
-    durationSeconds,
-    zoom,
+    scrollerRef,
+    viewport,
+    blobs,
+    color,
+    keyRoot,
+    scaleName,
+    beatSource,
     controller,
+    children,
 }: KneadEditorViewportProps): ReactElement => {
-    const pixelsPerSecond = 300 * zoom;
-    const logicalCanvasWidth = getLogicalCanvasWidth(durationSeconds, zoom);
+    const { view, contentHeight, timeWidth } = viewport;
+    const hasNotes = blobs.length > 0;
+
+    useKneadEditorRenderer({ canvasRef, view, blobs, color, keyRoot, scaleName, beatSource });
 
     return (
         <>
-            <div className="min-h-0 w-full flex-1 overflow-auto pt-10">
-                <Row align="stretch" className="h-full" style={{ width: KNEAD_PITCH_RAIL_WIDTH + logicalCanvasWidth }}>
-                    <KneadPitchRail kneadState={kneadState} />
-                    <Stack shrink={false} className="min-h-0" style={{ width: logicalCanvasWidth }}>
-                        <KneadTimeRuler
-                            durationSeconds={durationSeconds}
-                            pixelsPerSecond={pixelsPerSecond}
-                            width={logicalCanvasWidth}
+            <div className="relative min-h-0 w-full flex-1">
+                <div
+                    ref={scrollerRef}
+                    data-knead-scroller=""
+                    className="absolute inset-0 overflow-auto"
+                    onScroll={viewport.handleScroll}
+                >
+                    <Row
+                        align="stretch"
+                        className="min-w-full"
+                        style={{ width: PITCH_RAIL_WIDTH + timeWidth, height: contentHeight }}
+                    >
+                        <KneadKeyColumn
+                            hasNotes={hasNotes}
+                            rowHeight={view.rowHeight}
+                            contentHeight={contentHeight}
+                            keyRoot={keyRoot}
+                            scaleName={scaleName}
                         />
-                        <div className="relative min-h-0 flex-1">
-                            <canvas
-                                ref={canvasRef}
-                                tabIndex={0}
-                                aria-label="Knead pitch editor. Shows note lanes against clip time in seconds. Use Arrow Up and Arrow Down to move between notes."
-                                aria-describedby="knead-pitch-readout"
-                                className="block cursor-crosshair outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden"
-                                onPointerDown={controller.handlePointerDown}
-                                onPointerMove={controller.handlePointerMove}
-                                onPointerUp={controller.handlePointerUp}
-                                onPointerLeave={controller.handleCanvasPointerLeave}
-                                onFocus={controller.handleCanvasFocus}
-                                onBlur={controller.handleCanvasBlur}
-                                onKeyDown={controller.handleCanvasKeyDown}
-                            />
+                        <div className="relative shrink-0" style={{ width: timeWidth }}>
+                            <KneadDisplayCanvas canvasRef={canvasRef} controller={controller} />
                         </div>
-                    </Stack>
-                </Row>
+                    </Row>
+                </div>
+                <KneadCanvasElements view={view} beatSource={beatSource}>
+                    <KneadNoteOverlay
+                        blob={controller.activeBlob}
+                        view={view}
+                        keyRoot={keyRoot}
+                        scaleName={scaleName}
+                    />
+                </KneadCanvasElements>
+                {hasNotes ? <KneadStripLabel top={view.height - KNEAD_STRIP_HEIGHT} /> : null}
+                {children}
             </div>
             <KneadPitchReadout blob={controller.activeBlob} />
         </>
