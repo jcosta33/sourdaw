@@ -1,0 +1,1 @@
+export { commandPaletteLabelsPort } from './commandPaletteLabelsPort';

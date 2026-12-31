@@ -18,13 +18,14 @@ test.describe('Workspace Panels', () => {
         }
 
         // The AI chat panel empty state should appear
-        const chatPanelEmptyState = page.getByText('The kitchen is quiet');
+        const chatPanelEmptyState = page.getByText(
+            'Ask about music production, finding your way around, or your project.',
+            { exact: true }
+        );
         await expect(chatPanelEmptyState).toBeVisible();
 
-        // Check for basic chat UI element (ChatComposer placeholder usually says 'Message...' or similar)
-        // ChatComposer uses a standard textarea
-        const input = page.getByPlaceholder(/message/i).or(page.getByRole('textbox'));
-        await expect(input.first()).toBeVisible();
+        const input = page.getByRole('textbox', { name: 'Chat message input' });
+        await expect(input).toBeVisible();
 
         // Close it
         await toggleButton.click();

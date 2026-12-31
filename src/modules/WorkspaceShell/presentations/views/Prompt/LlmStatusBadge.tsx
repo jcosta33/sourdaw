@@ -157,7 +157,7 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
                 : 'No browser language model is admitted in this release';
         }
         return (
-            <span className="text-[11px] text-text-tertiary whitespace-nowrap" title={unavailableTitle}>
+            <span className="truncate text-[11px] text-text-tertiary" title={unavailableTitle}>
                 {unavailableLabel}
             </span>
         );
@@ -176,7 +176,7 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
                         title="Load AI model"
                     >
                         <Sparkles className="size-2.5" aria-hidden="true" />
-                        {backend === 'cloud' ? 'Hosted AI' : 'Load AI'}
+                        <span className="truncate">{backend === 'cloud' ? 'Hosted AI' : 'Load AI'}</span>
                     </Button>
                 </PopoverTrigger>
                 <PopoverContent
@@ -208,11 +208,9 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
     // ── Loading: progress indicator ─────────────────────────────────────────
     if (status.state === 'loading') {
         return (
-            <Row gap={1.5} title={status.text}>
-                <Loader2 className="size-3 animate-spin text-lit" aria-hidden="true" />
-                <span className="text-[11px] text-lit whitespace-nowrap tabular-nums">
-                    {Math.round(status.progress * 100)}%
-                </span>
+            <Row gap={1.5} shrink={false} title={status.text}>
+                <Loader2 className="size-3 shrink-0 animate-spin text-lit" aria-hidden="true" />
+                <span className="truncate text-[11px] text-lit tabular-nums">{Math.round(status.progress * 100)}%</span>
             </Row>
         );
     }
@@ -241,7 +239,7 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
                         title="AI model loaded — click to manage"
                     >
                         <Sparkles className="size-2.5" aria-hidden="true" />
-                        AI Ready
+                        <span className="truncate">AI Ready</span>
                     </Button>
                 </PopoverTrigger>
                 <PopoverContent
@@ -289,8 +287,8 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
         const answering = `Answering with ${getAnsweringName(status)}`;
         return (
             <Row gap={1.5} role="status" title={answering}>
-                <Loader2 className="size-3 animate-spin text-lit" aria-hidden="true" />
-                <span className="max-w-[220px] truncate text-[11px] text-lit whitespace-nowrap">{answering}</span>
+                <Loader2 className="size-3 shrink-0 animate-spin text-lit" aria-hidden="true" />
+                <span className="max-w-[220px] truncate text-[11px] text-lit">{answering}</span>
             </Row>
         );
     }
@@ -307,7 +305,7 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
                         className="h-6 gap-1 px-2 font-medium text-destructive hover:bg-destructive/10"
                         title={status.message}
                     >
-                        {REFUSAL_LABELS[status.refusal.reason]}
+                        <span className="truncate">{REFUSAL_LABELS[status.refusal.reason]}</span>
                     </Button>
                 </PopoverTrigger>
                 <PopoverContent
@@ -340,10 +338,7 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
     // ── Error ───────────────────────────────────────────────────────────────
     if (backend === 'webllm' && offeredModels.length === 0) {
         return (
-            <span
-                className="text-[11px] text-text-tertiary whitespace-nowrap"
-                title={describeNoFittingModel(machineMemory)}
-            >
+            <span className="truncate text-[11px] text-text-tertiary" title={describeNoFittingModel(machineMemory)}>
                 No local model fits
             </span>
         );
@@ -363,7 +358,7 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
                         className="h-6 gap-1 px-2 font-medium text-destructive hover:bg-destructive/10"
                         title={status.message}
                     >
-                        Retry Model Download
+                        <span className="truncate">Retry Model Download</span>
                     </Button>
                 </PopoverTrigger>
                 <PopoverContent
@@ -407,7 +402,7 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
             className="h-6 gap-1 px-2 font-medium text-destructive hover:bg-destructive/10"
             title={status.message}
         >
-            {backend === 'webllm' ? 'Retry Model Download' : 'AI Error — retry'}
+            <span className="truncate">{backend === 'webllm' ? 'Retry Model Download' : 'AI Error — retry'}</span>
         </Button>
     );
 };

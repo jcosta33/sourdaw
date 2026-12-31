@@ -6,20 +6,6 @@ import {
     type FermenterTelemetry,
 } from '../../stores/fermenterTelemetryStore';
 
-export function useFermenterBuffer(deviceId: string) {
-    return useStoreSelector(
-        fermenterTelemetry,
-        (state: Readonly<Record<string, FermenterTelemetry>> | null) => {
-            if (!state) {
-                return null;
-            }
-            const s = state[deviceId];
-            return s ? s.scopeBuffer : null;
-        },
-        (a, b) => a === b
-    );
-}
-
 export function useFermenterPeaks(deviceId: string) {
     return useStoreSelector(
         fermenterTelemetry,
