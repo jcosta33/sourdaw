@@ -1,18 +1,14 @@
 import { type ReactElement } from 'react';
 
 import { DawPluginLed } from '#/components/daw/DawPluginLed';
-import { Grid, Row, Stack } from '#/components/layout';
+import { Row, Stack } from '#/components/layout';
 
-import { BezierLfoEditor } from '../components/BezierLfoEditor';
 import { CrossoverDisplay } from '../components/CrossoverDisplay';
 import { FitRendererWidth } from '../components/FitRendererWidth';
 import { ModulationDock } from '../components/ModulationDock';
 import { NodeGraphEditor } from '../components/NodeGraphEditor';
 import { ROUTING_MODE_LABELS } from '../components/routingModeLabels';
-import { SpectralBinEditor } from '../components/SpectralBinEditor';
 import { SpectrumAnalyzer } from '../components/SpectrumAnalyzer';
-import { StepSequencerEditor } from '../components/StepSequencerEditor';
-import { WaveshaperEditor } from '../components/WaveshaperEditor';
 import { type BacteriaPanelModel } from '../hooks/useBacteriaPanel';
 
 import { BandStrips, BChip, K, ROUTING_MODES, SectionHeader } from './BacteriaPanelParts';
@@ -242,100 +238,6 @@ export const RouteDeck = ({ panel }: StageSectionProps): ReactElement => {
         </Stack>
     );
 };
-
-const ShaperBenchSection = (): ReactElement => (
-    <Stack gap={2} className="bacteria-window min-h-0 gap-2.5 p-3">
-        <SectionHeader
-            eyebrow="Curve"
-            title="Shaper bench"
-            description="For when the default clipping law is too polite."
-        />
-        <Stack grow align="center" justify="center">
-            <FitRendererWidth maxWidth={300}>
-                {(width) => <WaveshaperEditor width={width} height={176} segments={[]} onSegmentsChange={() => {}} />}
-            </FitRendererWidth>
-        </Stack>
-    </Stack>
-);
-
-const BezierDriftSection = (): ReactElement => (
-    <Stack gap={2} className="bacteria-window min-h-0 gap-2.5 p-3">
-        <SectionHeader
-            eyebrow="Motion"
-            title="Bezier drift"
-            description="Draw a wobble instead of babysitting a rate knob."
-        />
-        <Stack grow align="center" justify="center">
-            <FitRendererWidth maxWidth={300}>
-                {(width) => (
-                    <BezierLfoEditor
-                        width={width}
-                        height={176}
-                        points={[]}
-                        onPointsChange={() => {}}
-                        gridDivisions={8}
-                    />
-                )}
-            </FitRendererWidth>
-        </Stack>
-    </Stack>
-);
-
-const SequencerSection = ({ panel }: StageSectionProps): ReactElement => (
-    <Stack gap={2} className="bacteria-window min-h-0 gap-2.5 p-3">
-        <SectionHeader
-            eyebrow="Steps"
-            title="Sequencer"
-            description="Fast lane for rhythmic stabs and gated mutations."
-            detail={`${panel.state.patch.stepSeqSteps} steps`}
-        />
-        <Stack grow align="center" justify="center">
-            <FitRendererWidth maxWidth={300}>
-                {(width) => (
-                    <StepSequencerEditor
-                        width={width}
-                        height={96}
-                        steps={[]}
-                        numSteps={panel.state.patch.stepSeqSteps}
-                        onStepsChange={() => {}}
-                    />
-                )}
-            </FitRendererWidth>
-        </Stack>
-    </Stack>
-);
-
-const SpectralGateSection = (): ReactElement => (
-    <Stack gap={2} className="bacteria-window min-h-0 gap-2.5 p-3">
-        <SectionHeader
-            eyebrow="Bins"
-            title="Spectral gate"
-            description="Carve holes in the top end without leaving the panel."
-        />
-        <Stack grow align="center" justify="center">
-            <FitRendererWidth maxWidth={300}>
-                {(width) => (
-                    <SpectralBinEditor
-                        width={width}
-                        height={96}
-                        binValues={[]}
-                        onBinValuesChange={() => {}}
-                        mode="gate"
-                    />
-                )}
-            </FitRendererWidth>
-        </Stack>
-    </Stack>
-);
-
-export const ModHero = ({ panel }: StageSectionProps): ReactElement => (
-    <Grid gap={2.5} className="grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] p-2.5">
-        <ShaperBenchSection />
-        <BezierDriftSection />
-        <SequencerSection panel={panel} />
-        <SpectralGateSection />
-    </Grid>
-);
 
 const ModLfoKnobs = ({ panel }: StageSectionProps): ReactElement => (
     <Row wrap gap={4}>

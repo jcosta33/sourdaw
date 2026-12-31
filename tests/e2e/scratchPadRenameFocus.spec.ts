@@ -64,7 +64,7 @@ for (const theme of ['light', 'dark']) {
             await page.getByPlaceholder('Type a command...', { exact: true }).fill('Toggle Scratch Pad');
             await page.getByRole('option', { name: 'Toggle Scratch Pad' }).click();
             await page.getByRole('button', { name: 'Capture', exact: true }).click();
-            const pad = page.getByText('Scratch Pad', { exact: true }).locator('../..');
+            const pad = page.getByText('Scratch Pad', { exact: true }).locator('../../..');
             await expect(pad).toBeVisible();
             const section = pad.getByText(/\d+ beats/).locator('..');
             await expect(section).toContainText(/\d+ beats/);

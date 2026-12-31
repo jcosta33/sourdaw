@@ -38,7 +38,7 @@ function SavePresetFields({
     return (
         <Stack
             gap={1.5}
-            className="px-2 py-2 rounded-md bg-gradient-to-br from-surface-raised to-surface-base border border-border/40 shadow-sm animate-in fade-in duration-100"
+            className="mt-[7px] mb-[5px] px-2 py-2 rounded-md bg-gradient-to-br from-surface-raised to-surface-base border border-border/40 shadow-sm animate-in fade-in duration-100"
         >
             <Row gap={1}>
                 <Input
@@ -102,8 +102,8 @@ export function SavePresetForm({ selectedTrack, saveForm }: SavePresetFormProps)
                 <QuietActionRow
                     icon={Save}
                     label="Save as Preset"
-                    title={`Save "${selectedTrack.name}" as preset`}
-                    ariaLabel={`Save as Preset: "${selectedTrack.name}"`}
+                    description={`Save "${selectedTrack.name}" as preset`}
+                    accessibleName={`Save as Preset: "${selectedTrack.name}"`}
                     onClick={saveForm.open}
                 />
             ) : null}

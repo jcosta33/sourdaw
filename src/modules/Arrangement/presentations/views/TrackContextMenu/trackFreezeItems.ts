@@ -58,7 +58,7 @@ export function getFreezeAndBounceItems(
         });
     }
     items.push({
-        label: 'Bounce...',
+        label: 'Bounce…',
         action: () => {
             onOpenBounce();
             close();

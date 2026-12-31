@@ -1,11 +1,33 @@
 import { useLayoutEffect, useRef } from 'react';
 
+/** A bus this person has just made from a Sends section, until that bus's own section appears. */
+let createdBusAwaitingFocus: string | null = null;
+
+/** Called before the bus is made: the Sends section it appears with takes focus. */
+export const awaitCreatedBus = (busId: string): void => {
+    createdBusAwaitingFocus = busId;
+};
+
+/** Gives up on one bus only, so a later one keeps its own claim. */
+export const stopAwaitingCreatedBus = (busId: string): void => {
+    if (createdBusAwaitingFocus === busId) {
+        createdBusAwaitingFocus = null;
+    }
+};
+
+// Stays outside the hook: compiled with it, the read moves after the clear and no claim is ever seen.
+const takeCreatedBus = (): string | null => {
+    const busId = createdBusAwaitingFocus;
+    createdBusAwaitingFocus = null;
+    return busId;
+};
+
 /**
  * Moves focus with the sends: to a send chosen from the add menu once its row
- * exists, and to the add key when the row holding focus goes. Rows carry their
- * key in `data-send-row`.
+ * exists, to the add key when the row holding focus goes, and to the add key of
+ * a bus made from here. Rows carry their key in `data-send-row`.
  */
-export const useSendRowFocus = (rowKeys: readonly string[]) => {
+export const useSendRowFocus = (trackId: string, rowKeys: readonly string[]) => {
     const addKeyRef = useRef<HTMLButtonElement>(null);
     const rowsRef = useRef<HTMLDivElement>(null);
     const awaitedRowRef = useRef<string | null>(null);
@@ -28,11 +50,21 @@ export const useSendRowFocus = (rowKeys: readonly string[]) => {
         return false;
     };
 
+    // Making a bus selects it, which replaces the section focus was in. The first section to appear
+    // afterwards takes the claim, and drops it when it belongs to another track.
+    useLayoutEffect(() => {
+        const createdBus = takeCreatedBus();
+        // Focus that went down with the old section is restored, never focus moved somewhere else.
+        if (createdBus === trackId && document.activeElement === document.body) {
+            addKeyRef.current?.focus();
+        }
+    }, [trackId]);
+
     useLayoutEffect(() => {
         const focused = focusedRowRef.current;
         if (focused !== null && !rowKeys.includes(focused)) {
             focusedRowRef.current = null;
-            // A field that closes sends no blur, so the noted row can be one focus has since left.
+            // A removed element sends no blur, so the noted row can be one focus has since left.
             if (document.activeElement === document.body) {
                 addKeyRef.current?.focus();
             }

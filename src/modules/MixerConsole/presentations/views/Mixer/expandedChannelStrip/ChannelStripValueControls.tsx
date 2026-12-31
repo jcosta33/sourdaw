@@ -1,10 +1,10 @@
-import { type ReactElement } from 'react';
+import { type ReactElement, useId, useRef } from 'react';
 
+import { type DrivenValueHandle } from '#/components/daw/drivenValueHandle';
 import { Fader } from '#/components/daw/Fader';
 import { MixerStripValue } from '#/components/daw/MixerStripValue';
 import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Row } from '#/components/layout';
-import { PlayingMixerValue } from '#/modules/Transport/presentations/views';
 import { FADER_MAX_GAIN, formatGainDb } from '#/utils/audioLevelLaw';
 import { cn } from '#/utils/Styles/cn';
 
@@ -13,8 +13,10 @@ import { type ChannelStripActions } from '../../../hooks/useChannelStripActions'
 import { MixerLevelReadout } from '../MixerLevelReadout';
 import { type ChannelStripWidth } from '../MixerStripFrame';
 
+import { AutomatedStripValue } from './AutomatedStripValue';
 import { ChannelStripMarks, hasStripMarks, visibleStripMarks } from './ChannelStripToggles';
 import { type ChannelValueMenuController } from './useChannelValueMenu';
+import { useKeyStepping } from './useKeyStepping';
 
 type ValueControlProps = {
     track: Track;
@@ -28,13 +30,14 @@ type ChannelStripValueControlsProps = ValueControlProps & {
 };
 
 function formatPanReadout(pan: number): string {
-    if (pan === 0) {
+    const rounded = Math.round(pan);
+    if (rounded === 0) {
         return 'C';
     }
-    if (pan > 0) {
-        return `R${Math.round(pan)}`;
+    if (rounded > 0) {
+        return `R${rounded}`;
     }
-    return `L${Math.abs(Math.round(pan))}`;
+    return `L${Math.abs(rounded)}`;
 }
 
 function GainControl({
@@ -44,6 +47,11 @@ function GainControl({
     menu,
 }: ValueControlProps & { width: ChannelStripWidth; menu: ChannelValueMenuController }): ReactElement {
     const { controlRef, onControlContextMenu, onControlKeyDown, invalidate } = menu;
+    const descriptionId = useId();
+    const stepping = useKeyStepping();
+    const drivenFaderRef = useRef<DrivenValueHandle>(null);
+    // Beside the armed key a narrow line has no room for the automation sign unless it is closed up.
+    const armedOnNarrow = track.armed && width === 'narrow';
     return (
         <MixerLevelReadout
             trackId={track.id}
@@ -65,9 +73,17 @@ function GainControl({
                     className="flex flex-1 flex-col"
                     data-testid={`channel-gain-${track.id}`}
                     onPointerUp={actions.releaseGainAutomation}
-                    onKeyUp={actions.releaseGainAutomation}
+                    onKeyUp={(event) => {
+                        stepping.onKeyUp(event);
+                        actions.releaseGainAutomation();
+                    }}
+                    onBlur={stepping.onBlur}
                     onContextMenu={onControlContextMenu}
-                    onKeyDown={onControlKeyDown}
+                    onKeyDown={(event) => {
+                        // Read first: the menu's own keys are claimed by the line after.
+                        stepping.onKeyDown(event);
+                        onControlKeyDown(event);
+                    }}
                 >
                     <Fader
                         // Mid-drag the strip draws the gesture, not project truth: the
@@ -91,14 +107,29 @@ function GainControl({
                         defaultValue={1}
                         height="fill"
                         aria-label={`${track.name} gain`}
+                        aria-describedby={descriptionId}
+                        drivenValueRef={drivenFaderRef}
                     />
                 </div>
             }
             value={formatGainDb(actions.displayGain)}
+            wrapValue={(shown, clipped) => (
+                <AutomatedStripValue
+                    trackId={track.id}
+                    automationMode={track.automationMode}
+                    parameter="gain"
+                    value={shown}
+                    baseValue={`${formatGainDb(actions.displayGain)} dB`}
+                    followsPlaying={!clipped && !actions.isSettingGain && !stepping.isStepping}
+                    descriptionId={descriptionId}
+                    drivenValueRef={drivenFaderRef}
+                    signPlace={armedOnNarrow ? 'besideArmedKey' : 'open'}
+                />
+            )}
             marks={
                 hasStripMarks(track) ? <ChannelStripMarks track={track} actions={actions} width={width} /> : undefined
             }
-            tightMarks={visibleStripMarks(track, width).length > 0}
+            tightMarks={armedOnNarrow || visibleStripMarks(track, width).length > 0}
         />
     );
 }
@@ -110,6 +141,10 @@ function PanControl({
     menu,
 }: ValueControlProps & { width: ChannelStripWidth; menu: ChannelValueMenuController }): ReactElement {
     const { controlRef, onControlContextMenu, onControlKeyDown, invalidate } = menu;
+    const descriptionId = useId();
+    const panReadout = formatPanReadout(actions.displayPan);
+    const stepping = useKeyStepping();
+    const drivenKnobRef = useRef<DrivenValueHandle>(null);
     return (
         <Row justify="center" className={cn('h-[25px] w-full shrink-0', width === 'narrow' ? 'gap-1' : 'gap-1.5')}>
             <div
@@ -118,9 +153,16 @@ function PanControl({
                 className="shrink-0"
                 data-testid={`channel-pan-${track.id}`}
                 onPointerUp={actions.releasePanAutomation}
-                onKeyUp={actions.releasePanAutomation}
+                onKeyUp={(event) => {
+                    stepping.onKeyUp(event);
+                    actions.releasePanAutomation();
+                }}
+                onBlur={stepping.onBlur}
                 onContextMenu={onControlContextMenu}
-                onKeyDown={onControlKeyDown}
+                onKeyDown={(event) => {
+                    stepping.onKeyDown(event);
+                    onControlKeyDown(event);
+                }}
             >
                 <RotaryKnob
                     value={actions.displayPan}
@@ -134,12 +176,26 @@ function PanControl({
                     size="strip"
                     arcColor="var(--mixer-track-mark)"
                     aria-label={`${track.name} pan`}
+                    aria-describedby={descriptionId}
+                    drivenValueRef={drivenKnobRef}
                     bipolar
                 />
             </div>
             {/* A fixed width keeps the knob still while the text under it changes. */}
             <span className="flex w-[22px] justify-center">
-                <MixerStripValue>{formatPanReadout(actions.displayPan)}</MixerStripValue>
+                <MixerStripValue>
+                    <AutomatedStripValue
+                        trackId={track.id}
+                        automationMode={track.automationMode}
+                        parameter="pan"
+                        value={panReadout}
+                        baseValue={panReadout}
+                        followsPlaying={!actions.isSettingPan && !stepping.isStepping}
+                        descriptionId={descriptionId}
+                        drivenValueRef={drivenKnobRef}
+                        signPlace={width === 'narrow' ? 'besidePanKnob' : 'open'}
+                    />
+                </MixerStripValue>
             </span>
         </Row>
     );
@@ -154,18 +210,6 @@ export const ChannelStripValueControls = ({
 }: ChannelStripValueControlsProps): ReactElement => (
     <>
         <PanControl track={track} actions={actions} width={width} menu={panMenu} />
-        <PlayingMixerValue
-            trackId={track.id}
-            automationMode={track.automationMode}
-            parameter="pan"
-            baseValue={formatPanReadout(actions.displayPan)}
-        />
         <GainControl track={track} actions={actions} width={width} menu={gainMenu} />
-        <PlayingMixerValue
-            trackId={track.id}
-            automationMode={track.automationMode}
-            parameter="gain"
-            baseValue={`${formatGainDb(actions.displayGain)} dB`}
-        />
     </>
 );

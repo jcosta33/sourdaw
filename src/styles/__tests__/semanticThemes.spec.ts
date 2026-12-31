@@ -45,6 +45,8 @@ const bacteriaSources = [
     'src/modules/Bacteria/presentations/components/BezierLfoEditor.tsx',
     'src/modules/Bacteria/presentations/components/WaveshaperEditor.tsx',
     'src/modules/Bacteria/presentations/components/SpectralBinEditor.tsx',
+    'src/modules/Bacteria/presentations/components/ShapeEditorFrame.tsx',
+    'src/modules/Bacteria/presentations/views/BacteriaShapesSections.tsx',
     'src/modules/Bacteria/presentations/components/XYMorphPad.tsx',
 ].map((path) => ({ path, source: readFileSync(resolve(process.cwd(), path), 'utf8') }));
 const gainSource = readFileSync(
