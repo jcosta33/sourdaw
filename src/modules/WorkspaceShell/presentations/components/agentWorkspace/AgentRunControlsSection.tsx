@@ -31,7 +31,7 @@ export const AgentRunControlsSection = ({
 
     return (
         <Stack as="section" gap={2} aria-label="Run controls">
-            <h4 className="text-xs font-semibold text-foreground">Run controls</h4>
+            <h4 className="text-xs font-semibold text-text-name">Run controls</h4>
             <Row gap={1}>
                 <Button
                     type="button"
@@ -48,7 +48,7 @@ export const AgentRunControlsSection = ({
             {controls.manualResumeReason === null ? null : (
                 <p className="text-xs text-muted-foreground">{controls.manualResumeReason}</p>
             )}
-            <h5 className="text-xs font-semibold text-foreground">Eligible retries</h5>
+            <h5 className="text-xs font-semibold text-text-name">Eligible retries</h5>
             {controls.allowedActions.retryWorkIds.length === 0 ? (
                 <p className="text-xs text-muted-foreground">None</p>
             ) : (
@@ -58,7 +58,7 @@ export const AgentRunControlsSection = ({
                     ))}
                 </ul>
             )}
-            <h5 className="text-xs font-semibold text-foreground">Committed receipts</h5>
+            <h5 className="text-xs font-semibold text-text-name">Committed receipts</h5>
             {controls.committedReceipts.length === 0 ? (
                 <p className="text-xs text-muted-foreground">None</p>
             ) : (

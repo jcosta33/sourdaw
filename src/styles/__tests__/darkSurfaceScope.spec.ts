@@ -46,6 +46,7 @@ const REQUIRED_TOKENS = [
     '--color-name-idle',
     '--color-text-primary',
     '--color-text-secondary',
+    '--color-text-name',
     '--color-choice',
     '--color-choice-idle',
     '--color-choice-fill',
@@ -94,6 +95,15 @@ describe('dark surface scope', () => {
         for (const token of REQUIRED_TOKENS) {
             expect(darkSurfaceDeclarations.has(token), token).toBe(true);
         }
+    });
+
+    it('draws names in the secondary tone in Dark and in a dark scope, and in the primary tone in Light', () => {
+        const darkSecondary = readThemeToken('dark', '--color-text-secondary');
+
+        expect(readThemeToken('dark', '--color-text-name')).toBe(darkSecondary);
+        expect(resolveScopedToken('--color-text-name')).toBe(darkSecondary);
+        expect(darkSecondary).not.toBe(readThemeToken('dark', '--color-text-primary'));
+        expect(readThemeToken('light', '--color-text-name')).toBe(readThemeToken('light', '--color-text-primary'));
     });
 
     it('keeps text, choice, and accent tokens at 4.5:1 or higher on the scoped sheets', () => {

@@ -450,7 +450,7 @@ describe('packaged editor family proof', () => {
         expect(record.observations.devices.find((row) => row.device === 'Crumbs')).toEqual({
             device: 'Crumbs',
             navigation: 'instrument',
-            dialog: 'Sampler',
+            dialog: 'Crumbs',
             editorControl: 'Ready',
             instanceId: 'device-3',
             phase: 'focus-returned',

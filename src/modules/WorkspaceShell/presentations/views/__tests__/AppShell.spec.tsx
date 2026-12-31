@@ -2096,7 +2096,7 @@ describe('AppShell', () => {
         ['scoring', 'Scoring', 'TunerPanel'],
         ['yeast', 'Yeast', 'YeastPanel'],
         ['crust', 'Crust', 'CrustPanel'],
-        ['sampler', 'Sampler', 'CrumbsPanel'],
+        ['sampler', 'Crumbs', 'CrumbsPanel'],
         ['grandBoule', 'Grand Boule', 'GrandBoulePanel'],
     ] as const)('routes %s to the correct view and device instance', (kind, label, view) => {
         const deviceId = `bound-${kind}`;
@@ -2136,14 +2136,6 @@ describe('AppShell', () => {
             deprecatedLabelColor: string;
             deprecatedBorderColor: string;
         }> = [
-            {
-                label: 'Levain',
-                kind: 'levain',
-                expectedLabelColor: 'text-[var(--color-accent-amber)]',
-                removedBorderColor: 'border-[var(--color-accent-amber)]/20',
-                deprecatedLabelColor: 'text-amber-400',
-                deprecatedBorderColor: 'border-amber-500/20',
-            },
             {
                 label: 'Grinder',
                 kind: 'grinder',
@@ -2186,15 +2178,18 @@ describe('AppShell', () => {
             }
         );
 
-        it('gives the Bacteria window its device colour on the title mark and no accent border', () => {
-            activeDevicePanelStateMock.activePanel = { kind: 'bacteria', deviceId: 'device-bacteria', trackId: null };
+        it.each([
+            ['Bacteria', 'bacteria'],
+            ['Levain', 'levain'],
+        ] as const)('gives the %s window its device colour on the title mark and no accent border', (label, kind) => {
+            activeDevicePanelStateMock.activePanel = { kind, deviceId: `device-${kind}`, trackId: null };
 
             render(<AppShell>Content</AppShell>);
 
-            const panelContainer = screen.getByRole('dialog', { name: 'Bacteria' });
+            const panelContainer = screen.getByRole('dialog', { name: label });
             expect(panelContainer).toHaveAttribute('aria-modal', 'false');
             expect(screen.getByTestId('floating-device-panel-mark').style.backgroundColor).toBe(
-                'var(--color-device-bacteria)'
+                `var(--color-device-${kind})`
             );
             expect(panelContainer.className).not.toMatch(/border(?:-[trblxy])?-\[var\(--color-accent/u);
         });
