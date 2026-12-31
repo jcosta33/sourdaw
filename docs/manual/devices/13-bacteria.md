@@ -423,7 +423,8 @@ Footer tiles:
 | **Band energy** | Per-band meters              |
 
 The band-chip row names the active module. The tiles and band meters sit at the foot of
-**Signal**.
+**Signal**. When nothing feeds Bacteria, **Input**, **Output** and the band meters read −100 dB,
+their reading for silence.
 
 ## Presets
 

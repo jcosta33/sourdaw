@@ -108,6 +108,8 @@ class BacteriaProcessor extends AudioWorkletProcessor {
     _faulted = false;
     _processFault = createProcessFault();
     _meterCounter = 0;
+    /** Input has been heard since the last silent reading, so the meters still have to fall. */
+    _owesSilentReading = false;
     _sabView: Float32Array | null = null;
     /** Int32 view over the same slot bytes — carries the seqlock counter (RT-2). */
     _sabSeqView: Int32Array | null = null;
@@ -403,6 +405,21 @@ class BacteriaProcessor extends AudioWorkletProcessor {
         }
     }
 
+    /** Nothing feeds the device, so without this the panel would keep the last block's levels. */
+    _publishSilentReading(): void {
+        if (!this._owesSilentReading || !this._sabView) {
+            return;
+        }
+        this._owesSilentReading = false;
+        // The next reading starts over, so a returning signal cannot overwrite this one after a block.
+        this._meterCounter = 0;
+        beginTelemetryPublish(this._sabSeqView);
+        // Input and output are in dB, the six band peaks are linear; the latency between them still holds.
+        this._sabView.fill(-100, 0, 2);
+        this._sabView.fill(0, 3, 9);
+        endTelemetryPublish(this._sabSeqView);
+    }
+
     process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
         advanceWorkletFrameClock(this._clock, currentFrame, WORKLET_RENDER_QUANTUM_FRAMES);
         if (!this._ready) {
@@ -419,9 +436,14 @@ class BacteriaProcessor extends AudioWorkletProcessor {
         const in1 = input[1] ?? in0;
         const out0 = output[0];
         const out1 = output[1];
-        if (!in0 || !out0) {
+        if (!in0) {
+            this._publishSilentReading();
             return true;
         }
+        if (!out0) {
+            return true;
+        }
+        this._owesSilentReading = true;
         if (this._faulted) {
             this._passthrough(input, output);
             return true;
