@@ -717,7 +717,7 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
         });
 
         // A dialog that takes focus on a button of its own, as a question does.
-        function openDialog(attribute = 'role', value = 'dialog'): HTMLElement {
+        function openDialog(attribute = 'aria-modal', value = 'true'): HTMLElement {
             const dialog = mount(document.createElement('div'));
             dialog.setAttribute(attribute, value);
             dialog.appendChild(document.createElement('button')).focus();
@@ -725,7 +725,6 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
         }
 
         it.each([
-            ['role', 'dialog'],
             ['role', 'alertdialog'],
             ['aria-modal', 'true'],
         ])('routes Space from a button focused after a [%s="%s"] the pointer owner opened', (attribute, value) => {
@@ -739,6 +738,43 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
             openDialog(attribute, value).remove();
             neighbour.focus();
             const event = dispatchKey(neighbour, { key: ' ' });
+
+            expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: ' ' }));
+            expect(event.defaultPrevented).toBe(true);
+        });
+
+        it.each([
+            ['role', 'dialog'],
+            ['aria-modal', 'false'],
+        ])('claims no button focused after a non-modal [%s="%s"]', (attribute, value) => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(<Host />);
+            const opener = mount(document.createElement('button'));
+            const neighbour = mount(document.createElement('button'));
+
+            focusByPointer(opener);
+            openDialog(attribute, value).remove();
+            neighbour.focus();
+            const event = dispatchKey(neighbour, { key: ' ' });
+
+            expect(mocks.handleKeydown).not.toHaveBeenCalled();
+            expect(event.defaultPrevented).toBe(false);
+        });
+
+        it('keeps the pointer as owner through a press on the backdrop of its open dialog', () => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(<Host />);
+            const opener = mount(document.createElement('button'));
+            const backdrop = mount(document.createElement('div'));
+
+            focusByPointer(opener);
+            const dialog = openDialog();
+            backdrop.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+            dialog.remove();
+            opener.focus();
+            const event = dispatchKey(opener, { key: ' ' });
 
             expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: ' ' }));
             expect(event.defaultPrevented).toBe(true);
@@ -768,7 +804,7 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
         it.each([
             ['pointer press', new MouseEvent('pointerdown', { bubbles: true })],
             ['key', new KeyboardEvent('keydown', { key: 'a', bubbles: true })],
-        ])('forgets the dialog owner on a later %s outside the dialog', (_label, outsideEvent) => {
+        ])('forgets the dialog owner on a later %s once the dialog is gone', (_label, outsideEvent) => {
             openSessionWithCommandHandlers();
             mocks.handleKeydown.mockReturnValue(true);
             render(<Host />);

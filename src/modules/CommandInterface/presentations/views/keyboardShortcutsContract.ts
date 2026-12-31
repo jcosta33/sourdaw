@@ -213,7 +213,7 @@ type PointerFocusState = {
     pointerOwnedDialog: boolean;
 };
 
-const MODAL_DIALOG_SELECTOR = '[role="dialog"]:not([aria-modal="false"]), [role="alertdialog"], [aria-modal="true"]';
+const MODAL_DIALOG_SELECTOR = '[aria-modal="true"], [role="alertdialog"]';
 
 function isWithinModalDialog(target: EventTarget | null): boolean {
     return target instanceof Element && target.closest(MODAL_DIALOG_SELECTOR) !== null;
@@ -226,14 +226,11 @@ function isPointerOwned(state: PointerFocusState, target: EventTarget | null): b
     return state.popup !== null && isPopupOrTrigger(state.popup, target);
 }
 
-function forgetDialogOnOutsideInput(state: PointerFocusState, target: EventTarget | null): void {
-    if (!isWithinModalDialog(target)) {
+function pointerdownHandler(state: PointerFocusState, event: PointerEvent): void {
+    // While a modal dialog is open, a press lands on it or on its backdrop.
+    if (document.querySelector(MODAL_DIALOG_SELECTOR) === null) {
         state.pointerOwnedDialog = false;
     }
-}
-
-function pointerdownHandler(state: PointerFocusState, event: PointerEvent): void {
-    forgetDialogOnOutsideInput(state, event.target);
     state.pointerPressedButton = closestButton(event.target);
     state.pendingTrigger = state.pointerPressedButton;
     if (state.pointerPressedButton === state.restoredPointerOwner) {
@@ -340,7 +337,9 @@ function claimMenuKeyTrigger(state: PointerFocusState, event: KeyboardEvent): vo
 }
 
 function keydownCaptureHandler(state: PointerFocusState, event: KeyboardEvent): void {
-    forgetDialogOnOutsideInput(state, event.target);
+    if (!isWithinModalDialog(event.target)) {
+        state.pointerOwnedDialog = false;
+    }
     captureRestoredActivation(state, event);
     claimMenuKeyTrigger(state, event);
 }

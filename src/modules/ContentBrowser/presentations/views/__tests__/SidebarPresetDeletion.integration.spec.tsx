@@ -148,6 +148,20 @@ const clickInDeleteQuestion = async (name: string, answer: 'Delete' | 'Cancel'):
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 };
 
+// The dialog dismisses a primary press on its backdrop at the click, so the whole press is sent. jsdom moves no focus
+// for it, so the drop to the body that a browser makes is done by hand.
+const clickBackdropOfDeleteQuestion = async (name: string): Promise<void> => {
+    const dialog = await findDeleteQuestion(name);
+    const backdrop = document.querySelector<HTMLElement>('[data-slot="dialog-overlay"]')!;
+    fireEvent.pointerDown(backdrop, { button: 0 });
+    fireEvent.mouseDown(backdrop, { button: 0 });
+    act(() => within(dialog).getByRole('button', { name: 'Cancel' }).blur());
+    fireEvent.pointerUp(backdrop, { button: 0 });
+    fireEvent.mouseUp(backdrop, { button: 0 });
+    fireEvent.click(backdrop, { detail: 1 });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+};
+
 // jsdom performs no default action for a key, so this presses Space as a browser would: the focused button
 // activates on keyup unless something claimed the key.
 const pressSpace = (button: HTMLElement): void => {
@@ -338,6 +352,15 @@ describe('saved presets in the Instruments tab', () => {
                 rightClick(presetRow('Warm Keys'));
                 clickMenuEntry('Delete');
                 await clickInDeleteQuestion('Warm Keys', 'Cancel');
+            },
+        },
+        {
+            route: 'a right click, Delete and a press on the backdrop',
+            focused: 'Warm Keys',
+            openAndClose: async () => {
+                rightClick(presetRow('Warm Keys'));
+                clickMenuEntry('Delete');
+                await clickBackdropOfDeleteQuestion('Warm Keys');
             },
         },
         {
