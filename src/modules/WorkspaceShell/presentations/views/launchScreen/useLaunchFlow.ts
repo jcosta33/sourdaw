@@ -1,7 +1,5 @@
 import { type Dispatch, type DragEvent, type SetStateAction, useEffect, useRef, useState } from 'react';
 
-import { flushSync } from 'react-dom';
-
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { getBranchesLostOnReplacement } from '#/modules/CrdtDocument/useCases';
 import { pickAndImportDawProject } from '#/modules/DawInterchange/useCases';
@@ -76,24 +74,41 @@ type LoadLaunchProjectInput = {
     isMounted: () => boolean;
     setRecentProjects: Dispatch<SetStateAction<RecentProject[]>>;
     setView: Dispatch<SetStateAction<LaunchView>>;
+    onFailed: (key: string) => void;
     onSettled: () => void;
 };
 
-/** A failed open returns to the row it was chosen from, or to New Project when there is no such row. */
+/**
+ * Gives the focus back after a failed open: to the row it was chosen from, or to New Project when there is no
+ * such row. It moves once the home view has drawn them again.
+ */
+const useFocusAfterFailedOpen = (): ((key: string) => void) => {
+    // Held in an object, so that the same project failing twice moves the focus twice.
+    const [failed, setFailed] = useState<{ key: string } | null>(null);
+
+    useEffect(() => {
+        if (failed === null) {
+            return;
+        }
+        const row =
+            document.getElementById(getRecentRowId(failed.key)) ?? document.getElementById('launch-new-project');
+        row?.focus();
+    }, [failed]);
+
+    return (key) => setFailed({ key });
+};
+
 const returnAfterFailedOpen = ({
     key,
     name,
     setRecentProjects,
     setView,
-}: Pick<LoadLaunchProjectInput, 'key' | 'name' | 'setRecentProjects' | 'setView'>): void => {
+    onFailed,
+}: Pick<LoadLaunchProjectInput, 'key' | 'name' | 'setRecentProjects' | 'setView' | 'onFailed'>): void => {
     notifyUser(`Failed to open "${name}"`, 'error');
-    // The row has to be back on screen before it can take the focus.
-    flushSync(() => {
-        refreshRecentProjects(setRecentProjects);
-        setView('home');
-    });
-    const row = document.getElementById(getRecentRowId(key)) ?? document.getElementById('launch-new-project');
-    row?.focus();
+    refreshRecentProjects(setRecentProjects);
+    setView('home');
+    onFailed(key);
 };
 
 async function runLaunchProjectLoad({
@@ -102,6 +117,7 @@ async function runLaunchProjectLoad({
     isMounted,
     setRecentProjects,
     setView,
+    onFailed,
     onSettled,
 }: LoadLaunchProjectInput): Promise<void> {
     try {
@@ -111,11 +127,11 @@ async function runLaunchProjectLoad({
             return;
         }
         if (outcome !== 'committed') {
-            returnAfterFailedOpen({ key, name, setRecentProjects, setView });
+            returnAfterFailedOpen({ key, name, setRecentProjects, setView, onFailed });
         }
     } catch {
         if (isMounted()) {
-            returnAfterFailedOpen({ key, name, setRecentProjects, setView });
+            returnAfterFailedOpen({ key, name, setRecentProjects, setView, onFailed });
         }
     } finally {
         onSettled();
@@ -131,6 +147,7 @@ const useLaunchProjectActions = ({
 }: LaunchProjectActionsInput): LaunchProjectActions => {
     const openingRef = useRef(false);
     const mountedRef = useRef(true);
+    const focusAfterFailedOpen = useFocusAfterFailedOpen();
 
     useEffect(() => {
         mountedRef.current = true;
@@ -164,6 +181,7 @@ const useLaunchProjectActions = ({
             isMounted: () => mountedRef.current,
             setRecentProjects,
             setView,
+            onFailed: focusAfterFailedOpen,
             onSettled: () => {
                 openingRef.current = false;
                 if (mountedRef.current) {
