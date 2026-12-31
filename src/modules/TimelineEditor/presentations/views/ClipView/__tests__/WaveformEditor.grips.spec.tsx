@@ -429,6 +429,29 @@ describe('WaveformEditor grips', () => {
         expect(onRender).not.toHaveBeenCalled();
     });
 
+    it('renders a grip drag again only once it reaches the next step', () => {
+        storeClip(audioClip());
+        const onRender = vi.fn();
+        render(
+            <Profiler id="waveform" onRender={onRender}>
+                <WaveformEditor clipId="clip-a" audioBufferId="buf-a" />
+            </Profiler>
+        );
+        const element = grip('Clip start');
+        fireEvent.pointerDown(element, { clientX: 4 * BEAT, clientY: EDGE_Y, pointerId: POINTER });
+        const moveTo = (clientX: number): void => {
+            fireEvent.pointerMove(element, { clientX, clientY: EDGE_Y, pointerId: POINTER });
+        };
+        onRender.mockClear();
+
+        moveTo(5 * BEAT);
+        moveTo(5 * BEAT + 1);
+        expect(onRender).toHaveBeenCalledTimes(1);
+
+        moveTo(5.25 * BEAT);
+        expect(onRender).toHaveBeenCalledTimes(2);
+    });
+
     it('leaves a warp marker draggable beside a clip edge', () => {
         setWarpState('clip-a', {
             enabled: true,
