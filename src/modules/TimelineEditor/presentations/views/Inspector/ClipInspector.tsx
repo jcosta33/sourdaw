@@ -22,6 +22,7 @@ import { InspectorBody } from '../../components/Inspector/InspectorBody';
 import { InspectorDetailHeader } from '../../components/Inspector/InspectorDetailHeader';
 import { TITLE_BUTTON_CLASS_NAME, TITLE_FIELD_CLASS_NAME } from '../../components/Inspector/titleControlClassNames';
 import { useMeterInput } from '../../hooks/useMeterInput';
+import { useTitleRenameFocus } from '../../hooks/useTitleRenameFocus';
 
 import { ClipAudioAiSection } from './ClipAudioAiSection';
 import { ClipGainEnvelopeSection } from './ClipGainEnvelopeSection';
@@ -69,6 +70,7 @@ export const ClipInspector = ({ clip, trackId, trackName, trackColor, onBack }: 
     const meter = useMeterInput();
     const [editingName, setEditingName] = useState(false);
     const [nameValue, setNameValue] = useState(clip.name);
+    const titleFocus = useTitleRenameFocus();
 
     const commitClipName = (): void => {
         const trimmed = nameValue.trim();
@@ -218,11 +220,15 @@ export const ClipInspector = ({ clip, trackId, trackName, trackColor, onBack }: 
                                     return;
                                 }
                                 if (event.key === 'Enter') {
-                                    commitClipName();
+                                    // The same press would otherwise click the title that takes focus.
+                                    event.preventDefault();
+                                    titleFocus.closeFromKey(commitClipName);
                                 }
                                 if (event.key === 'Escape') {
-                                    setNameValue(clip.name);
-                                    setEditingName(false);
+                                    titleFocus.closeFromKey(() => {
+                                        setNameValue(clip.name);
+                                        setEditingName(false);
+                                    });
                                 }
                             }}
                             size="micro"
@@ -232,13 +238,18 @@ export const ClipInspector = ({ clip, trackId, trackName, trackColor, onBack }: 
                         />
                     ) : (
                         <Button
+                            ref={titleFocus.titleRef}
                             variant="bare"
                             size="bare"
                             className={TITLE_BUTTON_CLASS_NAME}
-                            onDoubleClick={startRename}
+                            onDoubleClick={(event) => {
+                                titleFocus.noteOpening(event);
+                                startRename();
+                            }}
                             onClick={(event) => {
                                 // Enter and Space click with no pointer detail; a mouse renames on double-click.
                                 if (event.detail === 0) {
+                                    titleFocus.noteOpening(event);
                                     startRename();
                                 }
                             }}

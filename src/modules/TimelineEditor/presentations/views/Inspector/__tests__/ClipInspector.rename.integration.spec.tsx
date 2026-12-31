@@ -186,6 +186,26 @@ describe('ClipInspector clip name and colour through the real actions and histor
         expect(undoStore.value?.past).toEqual([]);
     });
 
+    it.each(['Enter', 'Escape'])('leaves a keyboard rename on the title after %s', (key) => {
+        render(<Inspector />);
+        fireEvent.click(screen.getByRole('button', { name: 'Verse' }));
+
+        // An unprevented Enter would click the title it lands on and open the field again.
+        const unprevented = fireEvent.keyDown(screen.getByRole('textbox', { name: 'Rename clip Verse' }), { key });
+
+        expect(screen.getByRole('button', { name: 'Verse' })).toHaveFocus();
+        expect(unprevented).toBe(key !== 'Enter');
+    });
+
+    it('leaves focus on the page after a rename opened with the mouse', () => {
+        render(<Inspector />);
+        fireEvent.doubleClick(screen.getByText('Verse'), { detail: 2 });
+
+        fireEvent.keyDown(screen.getByRole('textbox', { name: 'Rename clip Verse' }), { key: 'Enter' });
+
+        expect(document.body).toHaveFocus();
+    });
+
     it('records one named undo step for a new colour, which Undo and Redo reverse', async () => {
         render(<Inspector />);
         fireEvent.click(screen.getByRole('button', { name: SWATCH_COLOR }));

@@ -340,6 +340,37 @@ describe('TrackHeaderSection', () => {
         expect(screen.queryByTestId('compact-input')).not.toBeInTheDocument();
     });
 
+    it.each(['Enter', 'Escape'])('leaves a keyboard rename on the title after %s', (key) => {
+        render(<TrackHeaderSection track={mockTrack} />);
+        const titleName = `Rename track: ${mockTrack.name}`;
+        fireEvent.click(screen.getByRole('button', { name: titleName }));
+
+        const unprevented = fireEvent.keyDown(screen.getByRole('textbox'), { key });
+
+        expect(screen.getByRole('button', { name: titleName })).toHaveFocus();
+        expect(unprevented).toBe(key !== 'Enter');
+    });
+
+    it('leaves focus on the page after a rename opened with the mouse', () => {
+        render(<TrackHeaderSection track={mockTrack} />);
+        fireEvent.click(screen.getByRole('button', { name: `Rename track: ${mockTrack.name}` }), { detail: 1 });
+
+        fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+
+        expect(document.body).toHaveFocus();
+    });
+
+    it('closes the name field on Escape without renaming', () => {
+        render(<TrackHeaderSection track={mockTrack} />);
+        fireEvent.click(screen.getByRole('button', { name: `Rename track: ${mockTrack.name}` }));
+        fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Discarded' } });
+
+        fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape' });
+
+        expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+    });
+
     it('dispatches freezeTrack through executeUserAppAction when freeze button is clicked on unfrozen track', () => {
         render(<TrackHeaderSection track={mockTrack} />);
         fireEvent.click(screen.getByText(/Freeze/i));
