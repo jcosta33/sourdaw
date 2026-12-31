@@ -54,7 +54,8 @@ function switchedReason(gate: ChamberControlGate, isOn: boolean, switchName: 'Sh
 
 const ProofChamberFirstReflections = ({ panel }: SectionProps): ReactElement => (
     <ChamberGroup name="First reflections">
-        <div className="mt-2.5 grid flex-1 grid-cols-3 content-center">
+        <div aria-hidden="true" className="mt-2.5 hidden h-[113px] @[1120px]:block" />
+        <div className="mt-2.5 grid grid-cols-3 @[1120px]:mt-[18px]">
             <ChamberKnob
                 size="panel"
                 name="Pre-delay"

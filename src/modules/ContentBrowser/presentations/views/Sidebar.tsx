@@ -1,11 +1,8 @@
 import { type AriaAttributes, type CSSProperties, type ReactElement, useState, useRef, useEffect } from 'react';
 
-import { X } from 'lucide-react';
-
 import { DawSearchInput } from '#/components/daw/DawSearchInput';
 import { DawTabStrip, getDawTabId } from '#/components/daw/DawTabStrip';
-import { Row, Stack } from '#/components/layout';
-import { Button } from '#/components/ui/button';
+import { Stack } from '#/components/layout';
 import { ScrollArea } from '#/components/ui/scroll-area';
 import { useStore } from '#/infra/store/useStore';
 import { getPlatformPlugins } from '#/modules/Arrangement/useCases';
@@ -45,8 +42,6 @@ type UserSample = {
 
 type SidebarProps = {
     style?: CSSProperties;
-    /** Close the browser panel. Owned by Workspace; injected by the composition shell. */
-    onClose?: () => void;
     /** Device-panel emitters injected by the Workspace composition shell. */
     panelActions?: SidebarPanelActions;
     /** A view the shell was asked to show, reported back once it is. */
@@ -233,13 +228,7 @@ const useRequestedTab = (
     }
 };
 
-const SidebarContent = ({
-    style,
-    onClose,
-    panelActions,
-    requestedTab,
-    onRequestedTabShown,
-}: SidebarProps): ReactElement => {
+const SidebarContent = ({ style, panelActions, requestedTab, onRequestedTabShown }: SidebarProps): ReactElement => {
     const [activeTab, setActiveTab] = useState<SidebarTabId>('instruments');
     const [shownView, setShownView] = useState<SidebarShownView | null>(null);
     const [libSubTab, setLibSubTab] = useState<LibrarySubTab>('folders');
@@ -507,21 +496,16 @@ const SidebarContent = ({
                 tabClassName="mx-0 my-0 px-0"
                 equalWidth
             />
-            <Row gap={1.5} className="shrink-0">
-                <DawSearchInput
-                    value={fieldQuery}
-                    onChange={handleSearchChange}
-                    placeholder="Search"
-                    aria-label="Search browser"
-                    data-testid="browser-search"
-                    data-browser-search=""
-                    containerClassName="h-[30px] min-w-0 flex-1 gap-2 px-2.5 py-0 [&_svg]:[stroke-width:1.8px]"
-                    inputClassName="px-0.5 text-[13px]"
-                />
-                <Button variant="ghost" size="icon-xs" onClick={onClose} aria-label="Close browser">
-                    <X className="size-3.5" aria-hidden="true" />
-                </Button>
-            </Row>
+            <DawSearchInput
+                value={fieldQuery}
+                onChange={handleSearchChange}
+                placeholder="Search"
+                aria-label="Search browser"
+                data-testid="browser-search"
+                data-browser-search=""
+                containerClassName="h-[30px] shrink-0 gap-2 px-2.5 py-0 [&_svg]:[stroke-width:1.8px]"
+                inputClassName="px-0.5 text-[13px]"
+            />
             {shownView || currentStack.length > 1 ? (
                 <RailBackBar
                     title={currentRoute.title}
