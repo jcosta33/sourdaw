@@ -168,8 +168,9 @@ function collectHeardWhileGated({
     canAutomationOpenSend,
 }: HeardWhileGatedInput): ReadonlySet<string> {
     const strips = tracks.filter((track) => stripTrackIds.has(track.id));
-    const isSendOpen: IsSendOpen = (track, send) =>
-        send.level > 0 || canAutomationOpenSend?.(track, send.busId) === true;
+    function isSendOpen(track: Track, send: Track['sends'][number]): boolean {
+        return send.level > 0 || canAutomationOpenSend?.(track, send.busId) === true;
+    }
     const idle = collectStripsWithNothingToPlay(strips, plan.withheldPadTrackIds, isSendOpen);
     const feeders = [...collectFeedersWithAWayIn(strips, plan.sendAudition, isSendOpen)];
     const heard = new Set(feeders.filter((trackId) => !idle.has(trackId)));

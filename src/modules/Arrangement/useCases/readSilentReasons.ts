@@ -32,16 +32,18 @@ const reasonCache: {
 /** Whether a send lane of the track can raise its send to a bus off zero. */
 function createSendAutomationReader(lanes: readonly AutomationLane[]): (track: Track, busId: string) => boolean {
     const lanesById = new Map(lanes.map((lane) => [lane.id, lane]));
-    const findLane = (id: string): AutomationLane | undefined => lanesById.get(id);
+    function findLane(id: string): AutomationLane | undefined {
+        return lanesById.get(id);
+    }
 
-    const rises = (lane: AutomationLane): boolean => {
+    function rises(lane: AutomationLane): boolean {
         const link = resolveLinkedLane(lane.id, findLane);
         if (!link) {
             return false;
         }
         const points = findLane(link.sourceLaneId)?.points ?? [];
         return points.some((point) => point.value * link.scale > 0);
-    };
+    }
 
     return (track, busId) => {
         if (track.automationMode === 'off') {
