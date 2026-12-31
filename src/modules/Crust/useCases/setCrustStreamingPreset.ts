@@ -13,6 +13,7 @@ import { type CrustStreamingPresetAction } from '../events/crustAppActions';
 import { DEFAULT_CRUST_PATCH, type CrustStreamingPreset, isCrustStreamingPreset } from '../models/CrustPatch';
 import { getCrustStreamingPresetCeiling } from '../models/CrustStreamingPresets';
 
+import { crustPresetPreviewAuthority } from './createCrustParameterGesture';
 import { readCrustFactoryPresetTarget } from './readCrustFactoryPresetTarget';
 
 type CrustTargetOwner = NonNullable<ReturnType<typeof readCrustFactoryPresetTarget>>;
@@ -94,14 +95,18 @@ async function commitStreamingPreset(
         targetId: presetId,
         ...selection,
     };
-    const runtime = captureDeviceParameterRuntimeWriteAuthority(owner.trackId, deviceId, 'ceiling');
-    const recording = captureTouchAutomationRecordingAuthority(
-        owner.trackId,
-        createDeviceAutomationTargetId(deviceId, 'ceiling')
-    );
+    const changesCeiling = selection.before.ceiling !== selection.after.ceiling;
+    const writesCeiling =
+        presetId !== 'custom' && (changesCeiling || !crustPresetPreviewAuthority.hasPreview(deviceId, 'ceiling'));
+    const runtime = writesCeiling
+        ? captureDeviceParameterRuntimeWriteAuthority(owner.trackId, deviceId, 'ceiling')
+        : null;
+    const recording = writesCeiling
+        ? captureTouchAutomationRecordingAuthority(owner.trackId, createDeviceAutomationTargetId(deviceId, 'ceiling'))
+        : null;
     const status = { committed: false, observed: false, sampled: false };
     const sampleForward = (): void => {
-        if (presetId === 'custom') {
+        if (!runtime || !recording) {
             return;
         }
         const current = currentOwner(deviceId, origin);
@@ -124,18 +129,24 @@ async function commitStreamingPreset(
         }
         status.sampled = true;
     };
+    const runtimeOptions =
+        runtime === null
+            ? {}
+            : {
+                  deviceParameterRuntimeAuthority: {
+                      trackId: owner.trackId,
+                      deviceId,
+                      paramId: 'ceiling',
+                      owner: runtime.owner,
+                      isCurrent: () => !status.sampled && runtime.canCommit(),
+                  },
+              };
     try {
         await executeUserAppAction(
             { type: 'setCrustFactoryPreset', payload },
             {
                 skipMacroRecording: true,
-                deviceParameterRuntimeAuthority: {
-                    trackId: owner.trackId,
-                    deviceId,
-                    paramId: 'ceiling',
-                    owner: runtime.owner,
-                    isCurrent: runtime.canCommit,
-                },
+                ...runtimeOptions,
                 observeMaterializedAction: () => {
                     status.observed = true;
                 },
@@ -154,7 +165,7 @@ async function commitStreamingPreset(
                         );
                         return false;
                     }
-                    return presetId === 'custom' || runtime.canCommit();
+                    return runtime === null || runtime.canCommit();
                 },
             }
         );
@@ -176,13 +187,15 @@ async function commitStreamingPreset(
         return false;
     } finally {
         try {
-            if (status.sampled) {
-                recording.release();
-            } else {
-                recording.discard();
+            if (recording) {
+                if (status.sampled) {
+                    recording.release();
+                } else {
+                    recording.discard();
+                }
             }
         } finally {
-            runtime.release();
+            runtime?.release();
         }
     }
     return status.committed && latestChoiceByDevice.get(deviceId) === choice;

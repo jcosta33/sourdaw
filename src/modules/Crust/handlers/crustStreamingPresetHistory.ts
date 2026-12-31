@@ -1,7 +1,11 @@
 import { getObjectId } from '@automerge/automerge';
 
 import { getCurrentAutomergeStorageMutationOwner } from '#/infra/store/storage/createAutomergeStorage';
-import { applyDevicePatchState, captureDevicePatchCommitValidation } from '#/modules/Arrangement/useCases';
+import {
+    applyDevicePatchState,
+    captureDevicePatchCommitValidation,
+    clampDeviceParameterValue,
+} from '#/modules/Arrangement/useCases';
 import { updateDeviceParam } from '#/modules/AudioEngine/useCases';
 import { getCrdtDoc, readOwnedProjectPublications } from '#/modules/CrdtDocument/useCases';
 import {
@@ -34,15 +38,17 @@ function validState(value: unknown): value is State {
         (value.ceiling === null ||
             (typeof value.ceiling === 'number' &&
                 Number.isFinite(value.ceiling) &&
-                value.ceiling >= -6 &&
-                value.ceiling <= 0)) &&
+                clampDeviceParameterValue({ deviceType: 'crust', paramId: 'ceiling', value: value.ceiling }) ===
+                    value.ceiling)) &&
         (value.streamingPreset === null || isCrustStreamingPreset(value.streamingPreset))
     );
 }
 
 function matchesSelection(targetId: Payload['targetId'], before: State, after: State): boolean {
-    return after.streamingPreset === targetId &&
-        after.ceiling === getCrustStreamingPresetCeiling(targetId, before.ceiling);
+    return (
+        after.streamingPreset === targetId &&
+        after.ceiling === getCrustStreamingPresetCeiling(targetId, before.ceiling)
+    );
 }
 
 function validCapture(payload: unknown): payload is Payload {
@@ -128,15 +134,25 @@ function execute(payload: Payload, context?: HandlerValidationContext): HandlerE
         if (!runtime) {
             return true;
         }
-        return runtime.trackId === payload.trackId && runtime.deviceId === payload.deviceId &&
-            runtime.paramId === 'ceiling' && runtime.isCurrent();
+        return (
+            runtime.trackId === payload.trackId &&
+            runtime.deviceId === payload.deviceId &&
+            runtime.paramId === 'ceiling' &&
+            runtime.isCurrent()
+        );
     };
     const admission = admissions.get(payload);
     admissions.delete(payload);
     const owner = readOwner(payload);
     const mutationOwner = getCurrentAutomergeStorageMutationOwner();
-    if (!admission || !owner || !mutationOwner || !validCapture(payload) || !matchesState(payload, payload.before) ||
-        !runtimeCurrent()) {
+    if (
+        !admission ||
+        !owner ||
+        !mutationOwner ||
+        !validCapture(payload) ||
+        !matchesState(payload, payload.before) ||
+        !runtimeCurrent()
+    ) {
         return { status: 'conflict' };
     }
     const proof = admission.start();
@@ -174,8 +190,7 @@ function execute(payload: Payload, context?: HandlerValidationContext): HandlerE
             if (
                 !readOwnedProjectPublications(mutationOwner).some((publication) => publication.docId === 'root') ||
                 !admission.matchesCommittedParameters(next.parameterValues) ||
-                !matchesState(payload, payload.after) ||
-                !runtimeCurrent()
+                !matchesState(payload, payload.after)
             ) {
                 return;
             }
@@ -184,15 +199,19 @@ function execute(payload: Payload, context?: HandlerValidationContext): HandlerE
                 'streamingPreset',
                 payload.after.streamingPreset ?? DEFAULT_CRUST_PATCH.streamingPreset
             );
-            setCrustParam(payload.deviceId, 'ceiling', payload.after.ceiling ?? DEFAULT_CRUST_PATCH.ceiling);
             if (payload.before.ceiling !== payload.after.ceiling) {
+                setCrustParam(payload.deviceId, 'ceiling', payload.after.ceiling ?? DEFAULT_CRUST_PATCH.ceiling);
                 paramBatcher.cancel(`${payload.deviceId}:ceiling`);
-                updateDeviceParam(
-                    payload.trackId,
-                    payload.deviceId,
-                    'ceiling',
-                    payload.after.ceiling ?? DEFAULT_CRUST_PATCH.ceiling
-                );
+                if (runtimeCurrent()) {
+                    const runtimeOwner: [] | [symbol] = runtime ? [runtime.owner] : [];
+                    updateDeviceParam(
+                        payload.trackId,
+                        payload.deviceId,
+                        'ceiling',
+                        payload.after.ceiling ?? DEFAULT_CRUST_PATCH.ceiling,
+                        ...runtimeOwner
+                    );
+                }
             }
         };
         const validation = proof.validation;

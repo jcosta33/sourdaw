@@ -1184,6 +1184,77 @@ describe('Crust numeric controller with real Command and CRDT', () => {
             expect(recording).toHaveBeenCalledTimes(3);
         }
     );
+    it.each(['custom', 'club_dance'] as const)(
+        'preserves an active ceiling preview through an unchanged %s Target edit and its replay',
+        async (target) => {
+            registerHandlerMap(getCrustHandlers());
+            const edit = controller();
+            await edit.change('ceiling', -2, true);
+            expect(getCrustState(DEVICE).patch.ceiling).toBe(-2);
+            expect(rawDevice().parameterValues.ceiling).toBe(-0.3);
+            audio.updateDeviceParam.mockClear();
+            const runtimeCapture = vi.spyOn(engineApi, 'captureDeviceParameterRuntimeWriteAuthority');
+            expect(await setCrustStreamingPreset(DEVICE, target)).toBe(true);
+            expect(rawDevice().deviceState?.data.streamingPreset).toBe(target);
+            expect(rawDevice().parameterValues.ceiling).toBe(-0.3);
+            expect(getCrustState(DEVICE).patch.ceiling).toBe(-2);
+            expect(runtimeCapture).not.toHaveBeenCalled();
+            expect(audio.updateDeviceParam).not.toHaveBeenCalled();
+            await undo();
+            await redo();
+            expect(getCrustState(DEVICE).patch.ceiling).toBe(-2);
+            expect(audio.updateDeviceParam).not.toHaveBeenCalled();
+            await edit.settle('ceiling');
+            expect(rawDevice().parameterValues.ceiling).toBe(-2);
+            expect(captureUndoHistory().past).toHaveLength(2);
+        }
+    );
+    it('reconciles a published Target once without recording when publication notification fails', async () => {
+        const handler = getCrustHandlers().setCrustFactoryPreset;
+        registerHandlerMap({
+            setCrustFactoryPreset: {
+                ...handler,
+                execute: async (action, context) => {
+                    const result = await handler.execute(action, context);
+                    if (!result?.commitValidation) {
+                        throw new Error('Expected real Target commit validation');
+                    }
+                    return {
+                        ...result,
+                        commitValidation: {
+                            ...result.commitValidation,
+                            afterPublication: () => {
+                                throw new Error('Publication notification unavailable');
+                            },
+                        },
+                    };
+                },
+            },
+        });
+        const recording = vi.spyOn(automationApi, 'recordAutomationValue');
+        expect(await setCrustStreamingPreset(DEVICE, 'youtube')).toBe(false);
+        expect(rawDevice().parameterValues).toEqual({ gain: 0, ceiling: -1 });
+        expect(rawDevice().deviceState).toEqual({ version: 1, data: { streamingPreset: 'youtube' } });
+        expect(audio.updateDeviceParam.mock.calls).toEqual([[TRACK, DEVICE, 'ceiling', -1, expect.any(Symbol)]]);
+        expect(recording).not.toHaveBeenCalled();
+        expect(notices).toMatchObject([{ level: 'warning', message: 'The loudness target was saved, but Crust could not finish applying it.' }]);
+    });
+    it('sends one forward ceiling write and one suppressed write for each Target replay', async () => {
+        registerHandlerMap(getCrustHandlers());
+        expect(await setCrustStreamingPreset(DEVICE, 'youtube')).toBe(true);
+        expect(audio.updateDeviceParam.mock.calls).toEqual([[TRACK, DEVICE, 'ceiling', -1, expect.any(Symbol)]]);
+        await undo();
+        expect(audio.updateDeviceParam.mock.calls).toEqual([
+            [TRACK, DEVICE, 'ceiling', -1, expect.any(Symbol)],
+            [TRACK, DEVICE, 'ceiling', -0.3],
+        ]);
+        await redo();
+        expect(audio.updateDeviceParam.mock.calls).toEqual([
+            [TRACK, DEVICE, 'ceiling', -1, expect.any(Symbol)],
+            [TRACK, DEVICE, 'ceiling', -0.3],
+            [TRACK, DEVICE, 'ceiling', -1],
+        ]);
+    });
     it.each(['write', 'touch', 'latch'] as const)(
         'records one forward Target ceiling sample in %s without sampling Undo or Redo',
         async (automationMode) => {
