@@ -822,7 +822,7 @@ describe('semantic light theme', () => {
                 /\btext-(?:muted-foreground|foreground|text-[a-z]+|\[var\(--color-[a-z-]+\)\])\/\d+/u
             );
         }
-        // Headings are primary ink and the quiet notes tertiary; the view sets no other text colour.
+        // Headings are primary ink and the quiet notes tertiary; the view uses no other ink step.
         const viewSource = crustLimiterViewSources.join('\n');
         const colours = viewSource.match(/\btext-(?:muted-foreground|foreground|text-[a-z]+)\b/gu);
         expect([...new Set(colours)].toSorted()).toEqual(['text-text-primary', 'text-text-tertiary']);
