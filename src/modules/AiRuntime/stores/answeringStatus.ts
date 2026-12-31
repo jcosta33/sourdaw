@@ -9,8 +9,8 @@ type AnsweringAttempt = {
     turn: AnsweringTurn;
     status: GeneratingStatus;
     // The engine revision when the attempt published, so settling can tell whether a load recorded a
-    // status since.
-    engineRevision: number;
+    // status since. None once the attempt is disowned, which no revision matches.
+    engineRevision: number | null;
 };
 
 /**
@@ -64,6 +64,18 @@ export const answeringStatus = {
         }
         engineRevision += 1;
         settledStatus = status;
+    },
+
+    /**
+     * Leaves the hosted attempts still answering shown, but keeps what they settle to from reaching
+     * the engine's status, for a preference that no longer routes to a hosted provider.
+     */
+    disownHostedAttempts(): void {
+        for (const attempt of answeringAttempts) {
+            if (attempt.status.backend === 'cloud') {
+                attempt.engineRevision = null;
+            }
+        }
     },
 
     /** The engine's own status: what the store shows, except while a turn answers, then the status it settles to. */

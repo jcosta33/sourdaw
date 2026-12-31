@@ -22,6 +22,12 @@ export function setAiBackendPreference(preference: unknown): void {
     const activeBackendWithheld =
         status?.state === 'ready' && status.backend === 'webllm' && !MODEL_RELEASE_ADMISSION.webLlm;
     const preferenceChanged = aiBackendPreferenceStore.value !== normalizedPreference;
+    // Only the hosted preference routes to a hosted provider, so under any other its readiness is stale.
+    const routesHosted = normalizedPreference === 'cloud';
+    const hostedReadinessStale = status?.state === 'ready' && status.backend === 'cloud' && !routesHosted;
+    if (!routesHosted) {
+        answeringStatus.disownHostedAttempts();
+    }
     if (answering) {
         stopGenerating();
     }
@@ -31,6 +37,7 @@ export function setAiBackendPreference(preference: unknown): void {
     aiBackendPreferenceStore.set(normalizedPreference);
     if (
         activeBackendWithheld ||
+        hostedReadinessStale ||
         (preferenceChanged && status?.state === 'loading') ||
         (status?.state === 'ready' && normalizedPreference !== 'auto' && status.backend !== normalizedPreference)
     ) {
