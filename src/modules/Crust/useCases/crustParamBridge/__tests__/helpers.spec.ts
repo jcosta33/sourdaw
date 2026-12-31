@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest';
 
 import { type Device, type Track } from '#/modules/Arrangement/stores';
 
-import { createFindDeviceRef, encodeCrustValue, STYLE_TO_ALGORITHM } from '../helpers';
+import { STYLE_TO_ALGORITHM } from '../../../models/CrustStyle';
+import { createFindDeviceRef, encodeCrustValue } from '../helpers';
 
 function createDevice(id: string): Device {
     return {

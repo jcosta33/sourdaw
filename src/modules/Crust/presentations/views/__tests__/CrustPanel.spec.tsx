@@ -167,7 +167,8 @@ describe('CrustPanel', () => {
         useCaseMocks.setCrustStreamingPreset.mockResolvedValue(false);
         render(<CrustPanel deviceId="crust-1" />);
 
-        await act(async () => chooseTarget(/Amazon Music/));
+        chooseTarget(/Amazon Music/);
+        await act(async () => Promise.resolve());
 
         expect(useCaseMocks.setCrustStreamingPreset).toHaveBeenCalledExactlyOnceWith('crust-1', 'amazon');
         expect(change).not.toHaveBeenCalled();
@@ -197,7 +198,8 @@ describe('CrustPanel', () => {
         useCaseMocks.setCrustStreamingPreset.mockResolvedValue(true);
         render(<CrustPanel deviceId="crust-1" />);
 
-        await act(async () => chooseTarget(/Custom/));
+        chooseTarget(/Custom/);
+        await act(async () => Promise.resolve());
 
         expect(useCaseMocks.setCrustStreamingPreset).toHaveBeenCalledExactlyOnceWith('crust-1', 'custom');
         expect(change).not.toHaveBeenCalled();
@@ -319,16 +321,6 @@ describe('CrustPanel', () => {
         expect(useCaseMocks.setCrustParamWithAudio).not.toHaveBeenCalled();
     });
 
-    it('names the Routing tab as changed from default only while its settings differ', () => {
-        crustInstancesForTest = { 'crust-1': instanceWith({ multiBand: '3band' }) };
-        const panel = render(<CrustPanel deviceId="crust-1" />);
-        expect(screen.getByRole('tab', { name: 'Routing, changed from default' })).toBeVisible();
-
-        crustInstancesForTest = { 'crust-1': instanceWith({}) };
-        panel.rerender(<CrustPanel deviceId="crust-1" />);
-        expect(screen.getByRole('tab', { name: 'Routing' })).toBeVisible();
-    });
-
     it('keeps the Routing view through patch and meter updates', () => {
         const panel = render(<CrustPanel deviceId="crust-1" />);
 
@@ -337,9 +329,8 @@ describe('CrustPanel', () => {
         act(() => updateCrustMeters('crust-1', { lufsShortTerm: -9 }));
         panel.rerender(<CrustPanel deviceId="crust-1" />);
 
-        const routingTab = screen.getByRole('tab', { name: 'Routing, changed from default' });
-        expect(routingTab).toHaveAttribute('aria-selected', 'true');
-        const view = within(screen.getByRole('tabpanel', { name: 'Routing, changed from default' }));
+        expect(screen.getByRole('tab', { name: 'Routing' })).toHaveAttribute('aria-selected', 'true');
+        const view = within(screen.getByRole('tabpanel', { name: 'Routing' }));
         expect(view.getByRole('button', { name: 'Loud' })).toHaveAttribute('aria-pressed', 'true');
         expect(view.getByRole('group', { name: 'Bands' })).toBeVisible();
         expect(screen.queryByRole('slider', { name: 'Push, input gain' })).toBeNull();
@@ -385,7 +376,6 @@ describe('CrustPanel', () => {
             cancel: () => undefined,
             dispose: () => undefined,
         });
-        crustInstancesForTest = { 'crust-1': instanceWith({ satEnabled: true, satMix: 50 }) };
         render(<CrustPanel deviceId="crust-1" />);
 
         fireEvent.click(screen.getByRole('button', { name: '2×' }));

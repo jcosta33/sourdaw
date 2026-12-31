@@ -26,12 +26,15 @@ function editBoxPlacement({ bar, value, min, max }: SliderEntryPlace): { classNa
 
 function SliderValueEntry({
     opening,
+    label,
     place,
     onAccept,
     onClose,
 }: {
     /** What the box opens on. A new object starts the text over in a box that is still open. */
     opening: { text: string };
+    /** The box's accessible name. */
+    label?: string;
     place: SliderEntryPlace;
     onAccept: (value: number) => void;
     onClose: () => void;
@@ -43,6 +46,7 @@ function SliderValueEntry({
     return (
         <input
             autoFocus
+            aria-label={label}
             className={cn(
                 'daw-floating-surface absolute z-50 w-12 rounded-[5px] px-1 py-0.5 text-center text-[11px] leading-[15px] text-foreground outline-none ring-1 ring-ring',
                 editBox.className
@@ -63,7 +67,8 @@ function SliderValueEntry({
                 }
                 if (keyEvent.key === 'Enter') {
                     const num = Number(text);
-                    if (!isNaN(num)) {
+                    // Blank text converts to 0, which nobody typed.
+                    if (text.trim() !== '' && !isNaN(num)) {
                         onAccept(num);
                     }
                     onClose();

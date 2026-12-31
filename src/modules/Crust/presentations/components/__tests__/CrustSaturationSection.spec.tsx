@@ -107,32 +107,65 @@ describe('Crust saturation', () => {
         expect(setParam.mock.calls[0]?.[1]).toBeCloseTo(next, 6);
     });
 
-    it('holds every control dead while the stage is off, with the reason, and writes nothing', () => {
+    it('holds its knobs and keys in a group named Saturation', () => {
+        renderSaturation(ON);
+        const saturation = within(screen.getByRole('group', { name: 'Saturation' }));
+
+        for (const name of ['Drive', 'Mix']) {
+            expect(saturation.getByRole('slider', { name })).toBeInTheDocument();
+        }
+        for (const name of ['Saturation type', 'Oversampling']) {
+            expect(saturation.getByRole('group', { name })).toBeInTheDocument();
+        }
+    });
+
+    it('holds the knobs and type keys dead while the stage is off, with the reason, and writes nothing', () => {
         const { setParam } = renderSaturation({ satEnabled: false, satMix: 50 });
 
-        for (const control of [knob('Drive'), knob('Mix'), ...keys('Saturation type'), ...keys('Oversampling')]) {
+        for (const control of [knob('Drive'), knob('Mix'), ...keys('Saturation type')]) {
             expect(control).toHaveAttribute('aria-disabled', 'true');
             expect(control).toHaveAccessibleDescription(SATURATION_OFF);
         }
         for (const name of ['Drive', 'Mix']) {
             fireEvent.keyDown(knob(name), { key: 'ArrowUp' });
         }
-        for (const key of [...keys('Saturation type'), ...keys('Oversampling')]) {
+        for (const key of keys('Saturation type')) {
             fireEvent.click(key);
         }
 
         expect(setParam).not.toHaveBeenCalled();
     });
 
-    it('holds only Oversampling dead at 0% Mix, so that Mix can be raised', () => {
-        const { setParam } = renderSaturation({ satEnabled: true, satMix: 0 });
+    it.each([
+        [false, 50, 'No effect while Saturation is off.'],
+        [true, 0, 'No effect while Mix is 0%.'],
+    ])(
+        'dims Oversampling with Saturation %s and Mix %s, says why and still takes a choice',
+        (satEnabled, satMix, reason) => {
+            const { setParam } = renderSaturation({ satEnabled, satMix, oversampling: 1 });
+
+            for (const key of keys('Oversampling')) {
+                expect(key).not.toHaveAttribute('aria-disabled');
+                expect(key).toHaveAccessibleDescription(reason);
+                expect(key).toHaveClass('opacity-45');
+            }
+            fireEvent.click(choice('Oversampling', '4×'));
+
+            expect(setParam).toHaveBeenCalledExactlyOnceWith('oversampling', 4);
+        }
+    );
+
+    it('leaves Oversampling undimmed while the stage is on and mixed in', () => {
+        renderSaturation(ON);
 
         for (const key of keys('Oversampling')) {
-            expect(key).toHaveAttribute('aria-disabled', 'true');
-            expect(key).toHaveAccessibleDescription('No effect while Mix is 0%');
-            fireEvent.click(key);
+            expect(key).not.toHaveClass('opacity-45');
+            expect(key).not.toHaveAttribute('aria-describedby');
         }
-        expect(setParam).not.toHaveBeenCalled();
+    });
+
+    it('keeps the knobs and type keys live at 0% Mix, so that Mix can be raised', () => {
+        renderSaturation({ satEnabled: true, satMix: 0 });
 
         for (const control of [knob('Drive'), knob('Mix'), ...keys('Saturation type')]) {
             expect(control).not.toHaveAttribute('aria-disabled', 'true');

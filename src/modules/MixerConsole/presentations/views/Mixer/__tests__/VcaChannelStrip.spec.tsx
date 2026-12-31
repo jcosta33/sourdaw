@@ -4,7 +4,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { expectedLatchKey, latchKeyPaint } from '#/helpers/__tests__/latchKeyPaint';
 import { trackStore, type Track as ProjectTrack } from '#/modules/Arrangement/stores';
+import { readThemeToken } from '#/styles/testing/themeTokens';
 
+import { stripNameColor, stripNameSize } from '../../../../__tests__/stripNamePaint';
 import { VcaChannelStrip } from '../VcaChannelStrip';
 
 import type { Track } from '../../../../models/TrackViewTypes';
@@ -143,6 +145,21 @@ describe('VcaChannelStrip', () => {
         const strip = screen.getByRole('row', { name: 'Drums VCA VCA channel' });
         expect(strip.matches('.mixer-strip')).toBe(true);
         expect(strip.matches('.mixer-strip-ground[data-selected]')).toBe(true);
+    });
+
+    it.each([
+        { state: 'resting', selected: false, dark: '--color-text-secondary' },
+        { state: 'selected', selected: true, dark: '--color-text-primary' },
+    ])('draws the name of a $state strip small, in its tone', ({ selected, dark }) => {
+        const vca = makeTrack();
+        trackStore.set({ tracks: [vca], selectedTrackId: selected ? vca.id : null, ghostClips: [] });
+
+        renderWithTooltip(<VcaChannelStrip track={vca} isSelected={selected} width="normal" />);
+        const name = screen.getByText('Drums VCA');
+
+        expect(stripNameColor('dark', name)).toBe(readThemeToken('dark', dark));
+        expect(stripNameColor('light', name)).toBe(readThemeToken('light', '--color-text-primary'));
+        expect(stripNameSize(name)).toEqual(['text-[10px]', 'leading-3']);
     });
 
     it.each([true, false])('draws mute and solo as latch keys lit by their meaning (on: %s)', (on) => {

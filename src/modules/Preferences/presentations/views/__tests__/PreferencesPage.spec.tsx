@@ -6,7 +6,7 @@ import { PreferencesPage } from '../PreferencesPage';
 describe('PreferencesPage', () => {
     it('keeps the title and actions outside the part that scrolls', () => {
         render(
-            <PreferencesPage icon={<span />} title="Keyboard Shortcuts" actions={<button type="button">Reset</button>}>
+            <PreferencesPage title="Keyboard Shortcuts" actions={<button type="button">Reset</button>}>
                 <p>Bindings</p>
             </PreferencesPage>
         );

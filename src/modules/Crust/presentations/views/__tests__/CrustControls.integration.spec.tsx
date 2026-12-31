@@ -110,7 +110,7 @@ function rawParameter(deviceId: string, parameter: string): number | undefined {
     return rawDevice(deviceId)?.parameterValues[parameter];
 }
 
-function selectView(name: 'Limiter' | 'Routing' | 'Routing, changed from default'): void {
+function selectView(name: 'Limiter' | 'Routing'): void {
     const tab = screen.getByRole('tab', { name });
     fireEvent.click(tab);
     expect(tab).toHaveAttribute('aria-selected', 'true');
@@ -495,10 +495,7 @@ describe('Crust rendered project controls', () => {
         const fourTimes = choice('Oversampling', '4×');
         const off = choice('Oversampling', 'Off');
         expect(fourTimes).toHaveAttribute('aria-pressed', 'true');
-        fireEvent.click(screen.getByRole('button', { name: 'Saturation' }));
-        await waitFor(() => expect(getCrustState('crust-a').patch.satEnabled).toBe(true));
-        fireEvent.keyDown(screen.getByRole('slider', { name: 'Mix' }), { key: 'ArrowUp' });
-        await waitFor(() => expect(off).not.toHaveAttribute('aria-disabled', 'true'));
+        expect(getCrustState('crust-a').patch.satEnabled).toBe(false);
 
         fireEvent.click(off);
         await waitFor(() => {
@@ -804,7 +801,7 @@ describe('Crust rendered project controls', () => {
             )
         );
 
-        selectView('Routing, changed from default');
+        selectView('Routing');
         const dither = screen.getByRole('combobox', { name: 'Dither mode' });
         expect(dither).toHaveValue('off');
         fireEvent.change(dither, { target: { value: 'powr2' } });

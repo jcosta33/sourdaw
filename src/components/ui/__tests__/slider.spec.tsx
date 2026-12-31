@@ -160,6 +160,28 @@ describe('Slider', () => {
         expect(onValueCommit).toHaveBeenCalledWith([150]);
     });
 
+    it.each(['', '   '])('writes nothing on Enter in a typed-value box holding "%s"', (typed) => {
+        const onValueChange = vi.fn();
+        const onValueCommit = vi.fn();
+        render(<Slider value={[100]} onValueChange={onValueChange} onValueCommit={onValueCommit} aria-label="Level" />);
+
+        fireEvent.doubleClick(screen.getByRole('slider', { name: 'Level' }));
+        fireEvent.change(screen.getByRole('textbox'), { target: { value: typed } });
+        fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+
+        expect(onValueChange).not.toHaveBeenCalled();
+        expect(onValueCommit).not.toHaveBeenCalled();
+        expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    });
+
+    it('names the typed-value box after the slider', () => {
+        render(<Slider defaultValue={[20]} aria-label="Send" />);
+
+        fireEvent.doubleClick(screen.getByRole('slider', { name: 'Send' }));
+
+        expect(screen.getByRole('textbox')).toHaveAccessibleName('Send');
+    });
+
     describe('the bar form', () => {
         const partOf = (container: HTMLElement, slot: string): HTMLElement => {
             const part = container.querySelector(`[data-slot="${slot}"]`);

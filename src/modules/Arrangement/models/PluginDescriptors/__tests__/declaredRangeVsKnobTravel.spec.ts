@@ -2907,15 +2907,7 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             // the descriptor now declares nothing and the empty list is the
             // honest pin rather than a cleared debt.
             yeast: [],
-            crust: [
-                'attackAuto',
-                'ceiling',
-                'deltaListen',
-                'gain',
-                'releaseAuto',
-                'satEnabled',
-                'truePeak',
-            ],
+            crust: ['attackAuto', 'ceiling', 'deltaListen', 'gain', 'releaseAuto', 'satEnabled', 'truePeak'],
             // Including a `masterGain` on a shipped `max={2}` knob — #1474's
             // exact shape, uncovered, because the id is only in the action name.
             'grand-boule': ['masterGain', 'micPosition', 'soundboardSend', 'sympatheticSend'],

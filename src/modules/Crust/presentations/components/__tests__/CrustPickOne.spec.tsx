@@ -44,4 +44,25 @@ describe('a Crust pick-one group', () => {
 
         expect(onChoose).not.toHaveBeenCalled();
     });
+
+    it('dims keys with no effect, says why and still reports the key clicked', () => {
+        const onChoose = vi.fn<(value: 1 | 2) => void>();
+        render(
+            <CrustPickOne
+                name="Factor"
+                options={OPTIONS}
+                chosen={2}
+                onChoose={onChoose}
+                noEffectReason="No effect while Mix is 0%."
+            />
+        );
+        const off = screen.getByRole('button', { name: 'Off' });
+
+        expect(off).not.toHaveAttribute('aria-disabled');
+        expect(off).toHaveAccessibleDescription('No effect while Mix is 0%.');
+        expect(off).toHaveClass('opacity-45');
+        fireEvent.click(off);
+
+        expect(onChoose).toHaveBeenCalledExactlyOnceWith(1);
+    });
 });

@@ -1,6 +1,6 @@
 import { type ReactElement } from 'react';
 
-import { DawTabStrip, type DawTabStripItem } from '#/components/daw/DawTabStrip';
+import { DawTabStrip } from '#/components/daw/DawTabStrip';
 import { DevicePanelHeaderSlots } from '#/components/daw/DevicePanelHeader';
 import { DevicePresetSlot } from '#/components/daw/DevicePresetSlot';
 import { Button } from '#/components/ui/button';
@@ -10,20 +10,15 @@ import { type CrustPatch } from '../../models/CrustPatch';
 import { stepCrustFactoryPreset } from '../../useCases/stepCrustFactoryPreset';
 import { CrustTargetMenu } from '../components/CrustTargetMenu';
 import { crustPresetDisplayName } from '../helpers/crustPresetDisplayName';
-import { crustRoutingDiffersFromDefault } from '../helpers/crustRoutingDiffersFromDefault';
 import { type StreamingPreset } from '../helpers/crustStreamingTargets';
 
 import { CrustPresetMenu } from './CrustPresetMenu';
 
 export type CrustView = 'limiter' | 'routing';
 
-const viewTabs = (patch: CrustPatch): readonly DawTabStripItem<CrustView>[] => [
+const VIEW_TABS: readonly { id: CrustView; label: string }[] = [
     { id: 'limiter', label: 'Limiter' },
-    {
-        id: 'routing',
-        label: 'Routing',
-        lamp: { on: crustRoutingDiffersFromDefault(patch), label: 'changed from default' },
-    },
+    { id: 'routing', label: 'Routing' },
 ];
 
 type Setter = (key: 'deltaListen' | 'unityGain', value: boolean) => void;
@@ -105,7 +100,7 @@ export const CrustPanelHeader = ({
                 <DawTabStrip
                     label="Crust sections"
                     idPrefix={tabsId}
-                    items={viewTabs(patch)}
+                    items={VIEW_TABS}
                     activeId={view}
                     onChange={onSelectView}
                     panelId={panelId}
