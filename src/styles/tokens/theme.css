@@ -428,6 +428,15 @@
     --color-fader-cap-chamfer: #6b4128;
     --color-fader-cap-heel: #442717;
     --color-fader-cap-foot: #341d10;
+    /* The same cap lying down, shaded from side to side, with a lit upper edge and a dark lower one. */
+    --color-fader-cap-lying-edge-light: rgba(255, 214, 180, 0.22);
+    --color-fader-cap-lying-edge-shade: rgba(0, 0, 0, 0.5);
+    --color-fader-cap-lying-start: #3f2415;
+    --color-fader-cap-lying-bevel: #7a4a2e;
+    --color-fader-cap-lying-shoulder: #5e3822;
+    --color-fader-cap-lying-mid: #754730;
+    --color-fader-cap-lying-chamfer: #6b4128;
+    --color-fader-cap-lying-foot: #341d10;
     --shadow-fader-slot: var(--shadow-recess);
     --shadow-fader-cap: 0 2px 2px -1px #000000;
     /* The floor of the recess a switch's cap slides in. */
