@@ -804,12 +804,26 @@ describe('WaveformEditor grips', () => {
         renderClip();
         openMenuOnGrip('Fade in length');
 
-        release(dragTo('Clip start', 4 * BEAT, 4 * BEAT, EDGE_Y));
+        const element = dragTo('Clip start', 4 * BEAT, 4 * BEAT, EDGE_Y);
+        expect(grip('Clip start')).toHaveFocus();
+        release(element);
         expect(executeUserAppAction).not.toHaveBeenCalled();
         expect(grip('Clip start')).toHaveFocus();
         fireEvent.keyDown(document.activeElement ?? document.body, { key: 'ArrowRight' });
 
         expect(sentPayloads()).toEqual([{ clipId: 'clip-a', newStartBeat: 4.25 }]);
+    });
+
+    it("keeps focus on a grip whose press Escape ends while another grip's menu closes", () => {
+        renderClip();
+        openMenuOnGrip('Fade in length');
+
+        const element = dragTo('Clip start', 4 * BEAT, 4 * BEAT, EDGE_Y);
+        fireEvent.keyDown(element, { key: 'Escape' });
+        release(element);
+
+        expect(grip('Clip start')).toHaveFocus();
+        expect(executeUserAppAction).not.toHaveBeenCalled();
     });
 
     it.each([

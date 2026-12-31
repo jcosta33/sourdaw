@@ -105,8 +105,8 @@ const commit = (kind: GripKind, clip: Clip, value: number): boolean => {
     return true;
 };
 
-const focusGrip = (context: GripDragContext, kind: GripKind): void => {
-    context.trackRef.current?.querySelector<HTMLElement>(`[data-grip="${kind}"]`)?.focus({ preventScroll: true });
+const focusGrip = (trackRef: GripDragContext['trackRef'], kind: GripKind): void => {
+    trackRef.current?.querySelector<HTMLElement>(`[data-grip="${kind}"]`)?.focus({ preventScroll: true });
 };
 
 const handlePointerDown = (
@@ -130,7 +130,7 @@ const handlePointerDown = (
     const point = readPoint(context, event);
     const kind = nearestGrip(point, { clip, beatWidth, layout }, viewSpan(context));
 
-    focusGrip(context, kind);
+    focusGrip(trackRef, kind);
     event.currentTarget.setPointerCapture(event.pointerId);
     const from = gripValue(kind, clip);
     showDrag(context, {
@@ -148,7 +148,7 @@ const handlePointerDown = (
 };
 
 /** Where both fades' squares stand on one spot, the first movement says which was meant. */
-const meantDrag = (drag: GripDrag, clip: Clip, travel: number): GripDrag => {
+const meantDrag = (context: GripDragContext, drag: GripDrag, clip: Clip, travel: number): GripDrag => {
     if (drag.moved || !isFadeGrip(drag.kind) || !drag.onSharedSpot) {
         return drag;
     }
@@ -157,6 +157,7 @@ const meantDrag = (drag: GripDrag, clip: Clip, travel: number): GripDrag => {
         kind = 'fadeIn';
     }
     const from = gripValue(kind, clip);
+    focusGrip(context.trackRef, kind);
     return { ...drag, kind, from, value: from };
 };
 
@@ -170,11 +171,7 @@ const handlePointerMove = (context: GripDragContext, event: PointerEvent<HTMLEle
     if (!pressed.moved && Math.abs(travel) < DRAG_THRESHOLD) {
         return;
     }
-    const drag = meantDrag(pressed, clip, travel);
-    // A menu closing since the press hands focus back to the grip it was opened on.
-    if (!pressed.moved) {
-        focusGrip(context, drag.kind);
-    }
+    const drag = meantDrag(context, pressed, clip, travel);
     let travelled = readPoint(context, event).x / context.beatWidth - drag.startPointerBeat;
     // The fade out grows as its square is drawn back from the end.
     if (drag.kind === 'fadeOut') {
@@ -195,12 +192,7 @@ const handlePointerUp = (context: GripDragContext, event: PointerEvent<HTMLEleme
         return;
     }
     showDrag(context, null);
-    if (!drag.moved) {
-        // The keys go to the grip pressed, also where a closing menu took the focus from it.
-        focusGrip(context, drag.kind);
-        return;
-    }
-    if (isLive(drag, context.clip)) {
+    if (drag.moved && isLive(drag, context.clip)) {
         // The range may have closed in since the last movement.
         const { min, max } = readGripRange(drag.kind, context.clip);
         commit(drag.kind, context.clip, Math.max(min, Math.min(max, drag.value)));
@@ -254,7 +246,7 @@ export type WaveformGripDrag = {
 };
 
 export const useWaveformGripDrag = (options: UseWaveformGripDragOptions): WaveformGripDrag => {
-    const { clip } = options;
+    const { clip, trackRef } = options;
     const dragRef = useRef<GripDrag | null>(null);
     const [drag, setDrag] = useState<GripDrag | null>(null);
 
@@ -278,14 +270,18 @@ export const useWaveformGripDrag = (options: UseWaveformGripDragOptions): Wavefo
             setDrag(null);
         };
         const stopWatching = watchDragEscape(end);
-        // The pressed grip may not hold the focus yet, so only the window can tell that it lost it.
+        // A menu closing with this press has just handed the focus back to its own grip; take it again.
+        if (dragRef.current) {
+            focusGrip(trackRef, dragRef.current.kind);
+        }
+        // An unmoved drag ignores its grip's blur, so only the window can tell that it lost the focus.
         window.addEventListener('blur', end);
         return () => {
             window.removeEventListener('blur', end);
             stopWatching();
             end();
         };
-    }, [isDragging]);
+    }, [isDragging, trackRef]);
 
     const context: GripDragContext = { ...options, dragRef, setDrag };
     return {
