@@ -283,7 +283,7 @@
     /* The global scrollbar thumb: the light theme's grey, just over 3:1 against the hardest surface (deep). */
     --color-scrollbar-thumb: #6a6259;
     --slider-line-edge: 0px;
-    --color-slider-slot: #8f877d;
+    --color-slider-slot: #a59d94;
     --color-slider-line: var(--color-choice-edge);
     --color-control-fill-patina: #085457;
     --color-control-fill-peach: #642d08;

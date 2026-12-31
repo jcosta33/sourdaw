@@ -76,6 +76,12 @@
     --color-lit: #f4c480;
     --color-red-500: #984848;
 
+    /* Label strengths */
+    --label-tint-share: 20%;
+    --label-tint-hover-share: 25%;
+    --card-label-tint-share: 4%;
+    --label-soft-share: 80%;
+
     /* Semantic aliases re-declared so var() re-evaluates inside this dark scope. */
     --color-background: var(--surface-deep);
     --color-foreground: var(--color-text-primary);
