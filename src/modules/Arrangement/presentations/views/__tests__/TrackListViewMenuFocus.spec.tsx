@@ -858,8 +858,11 @@ describe('TrackListView pointer use of what a row opens outside the list', () =>
         async (keyName) => {
             renderList([makeTrack('a'), makeTrack('b', { inputMonitoring: 'auto' })]);
             const key = within(getRow('b')).getByRole('button', { name: keyName });
-            act(() => key.focus());
+            // Hovered, not focused: a dialog closed by an earlier case hands focus on a task later, and a
+            // tooltip opened by focus closes with it.
+            fireEvent.pointerMove(key, { pointerType: 'mouse' });
             const tooltip = await screen.findByRole('tooltip');
+            expect(key).toHaveAttribute('aria-describedby', tooltip.id);
             const event = createEvent.contextMenu(tooltip);
 
             fireEvent(tooltip, event);
