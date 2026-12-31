@@ -12,7 +12,7 @@ import {
 import { type Track, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, getArrangementHandlers, persistBridgedDeviceParameter } from '#/modules/Arrangement/useCases';
 import { initEngineDeviceCollaborators, readAudioEngine } from '#/modules/AudioEngine/useCases';
-import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
+import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
     redo,
@@ -169,7 +169,7 @@ function shownCorners(): number[] {
 
 /** The steps undo takes one at a time: a run of entries under one group is a single step. */
 function undoDepth(): number {
-    const past = undoStore.value?.past ?? [];
+    const past = undoHistoryStore.value?.past ?? [];
     return past.filter((entry, index) => !entry.groupId || entry.groupId !== past[index - 1]?.groupId).length;
 }
 
