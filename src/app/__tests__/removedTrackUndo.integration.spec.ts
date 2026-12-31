@@ -77,7 +77,7 @@ async function seedEqualizers() {
     return seeded;
 }
 
-describe('undo of a removal that takes a sidechain target with it', () => {
+describe('undo of track and device removals', () => {
     beforeEach(() => {
         bootWalkProject();
         // The walk boot answers device versions with a neutral stand-in. The subject is the shipped lookup.

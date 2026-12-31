@@ -48,6 +48,9 @@ function visit(value: unknown, key: string | null, deviceIds: Set<string>): void
             collectDeviceSnapshotId(value, deviceIds);
         }
         for (const [childKey, childValue] of Object.entries(value)) {
+            if (key === null && childKey === 'batchRestoreDevices') {
+                continue;
+            }
             visit(childValue, childKey, deviceIds);
         }
         return;
