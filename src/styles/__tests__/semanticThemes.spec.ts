@@ -45,6 +45,8 @@ const bacteriaSources = [
     'src/modules/Bacteria/presentations/components/BezierLfoEditor.tsx',
     'src/modules/Bacteria/presentations/components/WaveshaperEditor.tsx',
     'src/modules/Bacteria/presentations/components/SpectralBinEditor.tsx',
+    'src/modules/Bacteria/presentations/components/ShapeEditorFrame.tsx',
+    'src/modules/Bacteria/presentations/views/BacteriaShapesSections.tsx',
     'src/modules/Bacteria/presentations/components/XYMorphPad.tsx',
 ].map((path) => ({ path, source: readFileSync(resolve(process.cwd(), path), 'utf8') }));
 const gainSource = readFileSync(
@@ -648,7 +650,7 @@ describe('semantic light theme', () => {
         }
     });
 
-    it('keeps Preferences grid group labels readable on the dialog’s actual composite surface', () => {
+    it('keeps Preferences setting names and captions readable on the dialog’s actual composite surface', () => {
         const preferencesSource = readFileSync(
             resolve(process.cwd(), 'src/modules/Preferences/presentations/views/PreferencesDialog.tsx'),
             'utf8'
@@ -658,25 +660,25 @@ describe('semantic light theme', () => {
             resolve(process.cwd(), 'src/modules/Preferences/presentations/views/preferencesShared.tsx'),
             'utf8'
         );
-        expect(preferencesSource).toContain('<DialogContent size="workspace">');
+        expect(preferencesSource).toMatch(/<DialogContent\b[^>]*\bsize="workspace"/u);
         const workspaceClass = /workspace:\s*'([^']*)'/u.exec(dialogSource)?.[1] ?? '';
         expect(workspaceClass).not.toContain('bg-surface-raised');
         const sheetClass = /\bsheet:\s*'([^']*)'/u.exec(dialogSource)?.[1] ?? '';
         expect(sheetClass).toContain('daw-floating-surface');
         const bodyClass = /<DawDialogBody\b[^>]*className="([^"]*)"/u.exec(preferencesSource)?.[1] ?? '';
         expect(bodyClass, 'the Preferences body paints no fill of its own').not.toMatch(/\bbg-surface-/u);
-        const labelClass = /<span className="([^"]*)">\{group\.label\}<\/span>/u.exec(preferencesSharedSource)?.[1];
-        const mutedClass = /\btext-muted-foreground(?:\/(\d+))?\b/u.exec(labelClass ?? '');
-        if (mutedClass === null) {
-            throw new Error('Missing Preferences grid group muted foreground');
-        }
+        const nameClass = /<span id=\{labelId\} className="([^"]*)">/u.exec(preferencesSharedSource)?.[1];
+        const captionClass = /\{caption \? \(\s*<div className="([^"]*)">/u.exec(preferencesSharedSource)?.[1];
+        expect(nameClass?.split(' '), 'a setting name is opaque and calm').toContain('text-text-secondary');
+        expect(captionClass?.split(' '), 'a caption is opaque').toContain('text-text-tertiary');
 
-        const muted = readLightColor('--color-muted-foreground');
-        for (const sheet of surfaceBackdrops('light', 'daw-floating-surface')) {
-            const background = sheet;
-            const foreground =
-                mutedClass[1] === undefined ? muted : composite(muted, background, Number(mutedClass[1]) / 100);
-            expect(contrast(foreground, background), `group label on ${sheet}`).toBeGreaterThanOrEqual(4.5);
+        for (const theme of ['dark', 'light'] as const) {
+            const readColor = theme === 'dark' ? readDarkColor : readLightColor;
+            for (const token of ['--color-text-secondary', '--color-text-tertiary']) {
+                for (const sheet of surfaceBackdrops(theme, 'daw-floating-surface')) {
+                    expect(contrast(readColor(token), sheet), `${token} on ${sheet}`).toBeGreaterThanOrEqual(4.5);
+                }
+            }
         }
     });
 
@@ -753,13 +755,16 @@ describe('semantic light theme', () => {
         for (const { role, className } of [...rows, ...captions]) {
             const foregroundClass = className
                 .split(/\s+/u)
-                .findLast((name) => /^text-(?:muted-foreground|text-secondary)(?:\/\d+)?$/u.test(name));
+                .findLast((name) => /^text-(?:muted-foreground|text-secondary|text-tertiary)(?:\/\d+)?$/u.test(name));
             if (foregroundClass === undefined) {
                 throw new Error(`Missing ${role} foreground class`);
             }
-            const token = foregroundClass.startsWith('text-muted-foreground')
-                ? '--color-muted-foreground'
-                : '--color-text-secondary';
+            let token = '--color-text-secondary';
+            if (foregroundClass.startsWith('text-muted-foreground')) {
+                token = '--color-muted-foreground';
+            } else if (foregroundClass.startsWith('text-text-tertiary')) {
+                token = '--color-text-tertiary';
+            }
             const alphaSource = /\/(\d+)$/u.exec(foregroundClass)?.[1];
             const baseForeground = readLightColor(token);
             for (const [stop, background] of Object.entries(crustWindowStops())) {
@@ -878,7 +883,7 @@ describe('semantic light theme', () => {
             resolve(process.cwd(), 'src/components/daw/DawPluginChoiceRow.tsx'),
             'utf8'
         );
-        const detailClass = /<span className="([^"]*tracking-\[0\.2em\][^"]*)">/u.exec(choiceRowSource)?.[1] ?? '';
+        const detailClass = /<span className="([^"]*)">\{detail\}<\/span>/u.exec(choiceRowSource)?.[1] ?? '';
         expect(detailClass).toContain('text-muted-foreground');
         expect(detailClass).not.toMatch(/text-muted-foreground\//u);
     });

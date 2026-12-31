@@ -96,7 +96,7 @@ async function prepareMixer(page: Page): Promise<Locator> {
     const masterGain = page.getByTestId('master-gain').getByRole('slider', { name: 'Master gain', exact: true });
     await setFader(page, masterGain, 'Master', 0);
     await page.getByRole('button', { name: 'Track options', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Select master track', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Select Master Track', exact: true }).click();
     const masterTrim = page.getByTestId('inspector-track-gain').getByRole('slider');
     await masterTrim.dblclick();
     await masterTrim.getByRole('textbox').fill('100');
@@ -124,7 +124,7 @@ async function exportWav(page: Page, path: string, bitDepth: BitDepth, lowered: 
         const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
         await expect(dialog).toBeVisible();
         await expect(dialog.getByTestId('export-format-wav')).toBeChecked();
-        await expect(dialog.getByRole('checkbox', { name: 'MP3 Lossy crust', exact: true })).not.toBeChecked();
+        await expect(dialog.getByRole('checkbox', { name: 'MP3', exact: true })).not.toBeChecked();
         await expect(dialog.getByRole('checkbox', { name: /FLAC/i })).not.toBeChecked();
         await dialog.getByRole('radio', { name: 'Whole project', exact: true }).check();
         await dialog.getByRole('radio', { name: '48.0k', exact: true }).click();

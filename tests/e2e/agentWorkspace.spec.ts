@@ -324,7 +324,7 @@ test.describe('Prompt Bar provider route reporting', () => {
         const backend = dialog.getByRole('combobox', { name: 'AI execution backend' });
         await backend.selectOption('auto');
         await expect(backend).toHaveValue('auto');
-        await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+        await dialog.getByRole('button', { name: 'Close', exact: true }).click();
         await expect(dialog).toHaveCount(0);
 
         await page.getByTestId('prompt-input').fill(question);

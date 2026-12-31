@@ -769,7 +769,7 @@ describe('the timeline header items against the real shortcut listener and actio
     const openPickerFromAddTrack = async (): Promise<void> => {
         fireEvent.pointerDown(screen.getByRole('button', { name: 'Add track' }), { pointerId: 1, button: 0 });
         await act(async () => {
-            fireEvent.click(screen.getByRole('menuitem', { name: 'Add chord' }));
+            fireEvent.click(screen.getByRole('menuitem', { name: 'Add Chord…' }));
         });
         await expect.poll(() => document.activeElement?.closest('[data-chord-picker]')).toBeTruthy();
     };
@@ -1453,10 +1453,10 @@ describe('the timeline header items against the real shortcut listener and actio
     });
 
     it.each([
-        { from: 'row', opener: lift, item: 'Edit Parameters…', dialog: 'Adjustment Layer: Lift' },
-        { from: 'row', opener: lift, item: 'Affected Tracks…', dialog: 'Affected tracks for Lift' },
-        { from: 'region', opener: firstRegion, item: 'Edit Layer Parameters…', dialog: 'Adjustment Layer: Lift' },
-        { from: 'region', opener: firstRegion, item: 'Affected Tracks…', dialog: 'Affected tracks for Lift' },
+        { from: 'row', opener: lift, item: 'Edit Parameters…', dialog: 'Lift' },
+        { from: 'row', opener: lift, item: 'Affected Tracks…', dialog: 'Affected Tracks for Lift' },
+        { from: 'region', opener: firstRegion, item: 'Edit Layer Parameters…', dialog: 'Lift' },
+        { from: 'region', opener: firstRegion, item: 'Affected Tracks…', dialog: 'Affected Tracks for Lift' },
     ])('returns to the $from from the dialog that “$item” opened by key', async ({ opener, item, dialog }) => {
         renderColumn();
         await openMenuByKey(opener);
@@ -1620,7 +1620,7 @@ describe('the timeline header items against the real shortcut listener and actio
             hold: async () => {
                 focusOn(optionsKey);
                 await pressKey('Enter');
-                await activate(() => screen.getByRole('menuitem', { name: 'Add Chord' }));
+                await activate(() => screen.getByRole('menuitem', { name: 'Add Chord…' }));
                 await expect
                     .poll(() => document.activeElement?.closest('[role="menu"]')?.getAttribute('aria-label'))
                     .toBe('Choose a chord');
@@ -1692,7 +1692,7 @@ describe('the timeline header items against the real shortcut listener and actio
         renderChordRow(false);
         focusOn(optionsKey);
         await pressKey('Enter');
-        await activate(() => screen.getByRole('menuitem', { name: 'Add Chord' }));
+        await activate(() => screen.getByRole('menuitem', { name: 'Add Chord…' }));
         await expect
             .poll(() => document.activeElement?.closest('[role="menu"]')?.getAttribute('aria-label'))
             .toBe('Choose a chord');

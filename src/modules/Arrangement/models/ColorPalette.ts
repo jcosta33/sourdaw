@@ -52,3 +52,16 @@ export const CLIP_COLOR_OPTIONS = [
     'oklch(0.40 0.07 200)',
     'oklch(0.39 0.08 45)',
 ] as const;
+
+/** What each clip colour option is called. Keyed by the option, so none can go without a name. */
+export const CLIP_COLOR_NAMES: Record<(typeof CLIP_COLOR_OPTIONS)[number], string> = {
+    '': 'Default color',
+    'oklch(0.40 0.08 250)': 'steel blue',
+    'oklch(0.38 0.09 20)': 'muted coral',
+    'oklch(0.40 0.08 150)': 'sage green',
+    'oklch(0.40 0.08 70)': 'dusty amber',
+    'oklch(0.38 0.08 300)': 'muted plum',
+    'oklch(0.38 0.08 340)': 'dusty rose',
+    'oklch(0.40 0.07 200)': 'slate teal',
+    'oklch(0.39 0.08 45)': 'warm terracotta',
+};

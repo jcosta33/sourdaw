@@ -125,7 +125,6 @@ vi.mock('../../../helpers/externalPluginStateFile', () => ({
 
 const mockShowDevicePanelForType = vi.fn<(deviceType: string, deviceId: string) => void>();
 vi.mock('#/modules/WorkspaceShell/useCases', () => ({
-    getDevicePanelFocusFallback: (): HTMLElement | null => null,
     showDevicePanelForType: (deviceType: string, deviceId: string): void => {
         mockShowDevicePanelForType(deviceType, deviceId);
     },

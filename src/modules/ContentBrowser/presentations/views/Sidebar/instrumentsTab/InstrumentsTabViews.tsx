@@ -2,13 +2,14 @@ import { type ReactElement } from 'react';
 
 import { Plus, Star } from 'lucide-react';
 
+import { DawBrowserRow } from '#/components/daw/DawBrowserRow';
+
 import { type SoundPresetCategory } from '../../../../models/SoundPresetViewTypes';
 import { BrowserRouteBody } from '../../../components/Sidebar/BrowserRouteBody';
 import { EmptyState } from '../../../components/Sidebar/EmptyState';
 import { RouteGroup } from '../../../components/Sidebar/RouteGroup';
 import { SearchSummary } from '../../../components/Sidebar/SearchSummary';
 import { type PreviewHandle } from '../../../hooks/usePreviewAudio';
-import { NavCard } from '../effectsTabHelpers';
 import { SearchPremiumInstrumentCards } from '../searchInstrumentCards';
 import { type SidebarRoute } from '../SidebarTypes';
 
@@ -74,7 +75,7 @@ export function InstrumentsCategoryView({ view, slug }: { view: InstrumentsViewP
     );
 }
 
-function GrainCategoryCard({
+function GrainCategoryRow({
     category,
     count,
     pushRoute,
@@ -86,7 +87,7 @@ function GrainCategoryCard({
     const meta = getInstrumentCategoryMeta(category);
     const route = buildInstrumentCategoryRoute(category);
     return (
-        <NavCard
+        <DawBrowserRow
             icon={meta.icon}
             label={meta.label}
             description={meta.subtitle}
@@ -99,12 +100,13 @@ function GrainCategoryCard({
 
 function MyPresetsRow({ count, pushRoute }: { count: number; pushRoute: (route: SidebarRoute) => void }): ReactElement {
     return (
-        <NavCard
+        <DawBrowserRow
             icon={Star}
             label="My Presets"
             description={`${count} saved`}
             count={count}
             routeId="instruments-user"
+            hasTooltip={false}
             onClick={() => pushRoute({ id: 'instruments-user', title: 'My Presets' })}
         />
     );
@@ -117,34 +119,26 @@ export function InstrumentsRootView({ view }: { view: InstrumentsViewProps }): R
     return (
         <BrowserRouteBody variant={catalog.query ? 'search' : 'default'}>
             <div className="flex flex-col gap-[7px]">
-                <RouteGroup
-                    heading="Play Dough"
-                    headingClassName="text-[var(--color-browser-heading-play-dough)]"
-                    cardGapClassName="gap-[7px]"
-                >
+                <RouteGroup heading="Play Dough" tone="play-dough" cardGapClassName="gap-[7px]">
                     <PremiumInstrumentCards ids={rootPremiumIds} actions={actions.addPremiumInstrument} />
                 </RouteGroup>
-                <RouteGroup
-                    heading="Standard Grain"
-                    headingClassName="pt-[13px] text-[var(--color-browser-row-meta)]"
-                    cardGapClassName="gap-[5px]"
-                >
-                    {categoriesWithPresets.map((category) => (
-                        <GrainCategoryCard
-                            key={category}
-                            category={category}
-                            count={countCategoryPresets(catalog.soundPresets, category)}
-                            pushRoute={pushRoute}
-                        />
-                    ))}
-                    <MyPresetsRow count={catalog.filteredUser.length} pushRoute={pushRoute} />
-                </RouteGroup>
-                <div className="flex flex-col gap-[5px]">
+                <div className="flex flex-col">
+                    <RouteGroup heading="Standard Grain" tone="plain" className="pt-[11px]">
+                        {categoriesWithPresets.map((category) => (
+                            <GrainCategoryRow
+                                key={category}
+                                category={category}
+                                count={countCategoryPresets(catalog.soundPresets, category)}
+                                pushRoute={pushRoute}
+                            />
+                        ))}
+                        <MyPresetsRow count={catalog.filteredUser.length} pushRoute={pushRoute} />
+                    </RouteGroup>
                     <SavePresetForm selectedTrack={selectedTrack} saveForm={actions.saveForm} />
                     <QuietActionRow
                         icon={Plus}
                         label="Add Blank MIDI Track"
-                        title="Add a blank MIDI track with a default synthesizer"
+                        description="Add a blank MIDI track with a default synthesizer"
                         onClick={actions.addBlankMidiTrack}
                     />
                 </div>

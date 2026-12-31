@@ -20,4 +20,10 @@ describe('DawBlockedState', () => {
         expect(screen.getByTestId('sum')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'OK' })).toBeInTheDocument();
     });
+
+    it('draws its title in the name tone', () => {
+        render(<DawBlockedState title="No access" description="Reason" />);
+
+        expect(screen.getByText('No access')).toHaveClass('text-text-name');
+    });
 });

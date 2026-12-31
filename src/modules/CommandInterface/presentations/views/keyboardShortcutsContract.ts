@@ -154,8 +154,6 @@ function dispatchShortcut(event: KeyboardEvent, pointerButton: Element | null): 
     //     canvas is not focusable, so no React handler can claim it.
     //     Its double-fire with the global clip-delete needs a
     //     different mechanism.
-    //   • Mixer — has no keyboard Delete of its own, so claiming
-    //     would disable delete with no replacement.
     if (event.defaultPrevented) {
         return;
     }
@@ -184,11 +182,16 @@ function isWithinControlledPopup(id: string, target: EventTarget | null): boolea
     return target instanceof Node && document.getElementById(id)?.contains(target) === true;
 }
 
+// A button whose role cannot say it is expanded marks its open popup instead.
+function isPopupOpen(trigger: HTMLButtonElement): boolean {
+    return trigger.getAttribute('aria-expanded') === 'true' || trigger.hasAttribute('data-popup-open');
+}
+
 function getPointerOpenedPopup(
     trigger: HTMLButtonElement | null,
     target: EventTarget | null
 ): { trigger: HTMLButtonElement; id: string } | null {
-    if (!trigger || trigger.getAttribute('aria-expanded') !== 'true' || !(target instanceof Node)) {
+    if (!trigger || !isPopupOpen(trigger) || !(target instanceof Node)) {
         return null;
     }
     const id = trigger.getAttribute('aria-controls');
@@ -235,7 +238,7 @@ function focusinHandler(state: PointerFocusState, event: FocusEvent): void {
         state.restoredPointerOwner = null;
         return;
     }
-    if (state.popup && target === state.popup.trigger && state.popup.trigger.getAttribute('aria-expanded') !== 'true') {
+    if (state.popup && target === state.popup.trigger && !isPopupOpen(state.popup.trigger)) {
         state.restoredPointerOwner = state.popup.trigger;
         state.popup = null;
         // A press on another button may be what closed this popup, so that press still awaits its own focus.

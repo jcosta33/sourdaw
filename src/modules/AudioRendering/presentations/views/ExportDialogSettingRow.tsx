@@ -6,7 +6,7 @@ import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
 
-/** One setting: its name left of its control. The right column of names is the wider one. */
+/** One setting: its name left of its control. Side by side, the right column of names is the wider one. */
 export const ExportSettingRow = ({
     name,
     column,
@@ -19,7 +19,8 @@ export const ExportSettingRow = ({
     <div
         className={cn(
             'grid items-center',
-            column === 'left' && 'grid-cols-[88px_minmax(0,1fr)] @min-[560px]:col-start-1',
+            column === 'left' &&
+                'grid-cols-[112px_minmax(0,1fr)] @min-[560px]:col-start-1 @min-[560px]:grid-cols-[88px_minmax(0,1fr)]',
             column === 'right' && 'grid-cols-[112px_minmax(0,1fr)] @min-[560px]:col-start-2'
         )}
     >

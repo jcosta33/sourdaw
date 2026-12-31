@@ -4,7 +4,8 @@ import { cn } from '#/utils/Styles/cn';
 
 import { type TemplateCategory } from '../../models/ProjectTemplateTypes';
 
-import { TEMPLATE_CATEGORY_PRESENTATION } from './templateCategories';
+import { TEMPLATE_CATEGORY_WORDS } from './templateCategories';
+import { getTemplatePicture } from './templatePictures/templatePictures';
 
 export type TemplateCardTemplate = {
     id: string;
@@ -20,40 +21,54 @@ type TemplateCardProps = {
     disabled?: boolean;
 };
 
-// A native button on purpose: the shared Button primitive sets whitespace-nowrap, which keeps a
-// long description from wrapping and pushes it past the card edge.
+// A native button on purpose: the shared Button primitive sets whitespace-nowrap, which keeps the
+// short text from wrapping and pushes it past the card edge.
 export const TemplateCard = ({ template, preview, onSelect, disabled = false }: TemplateCardProps): ReactElement => {
-    const tint = TEMPLATE_CATEGORY_PRESENTATION[template.category];
-    const { Icon } = tint;
+    const summary = getTemplatePicture(template.id)?.summary ?? template.description;
+    const categoryWord = TEMPLATE_CATEGORY_WORDS[template.category];
 
     return (
         <button
             type="button"
             aria-label={template.name}
+            title={template.description}
             disabled={disabled}
             onClick={() => onSelect(template.id)}
             className={cn(
-                'group flex min-w-0 cursor-pointer items-start gap-3 rounded-xl border bg-white/[0.03] p-4 text-left outline-none transition-all duration-150',
-                'hover:bg-white/[0.06] hover:shadow-[0_4px_16px_rgba(0,0,0,0.4)] hover:brightness-110',
-                'focus-visible:ring-1 focus-visible:ring-border-focus disabled:pointer-events-none disabled:opacity-50',
-                tint.border
+                'group relative flex w-full min-w-0 cursor-pointer flex-col text-left disabled:cursor-default',
+                'before:absolute before:-inset-2 before:rounded-[6px] enabled:hover:before:bg-choice-fill-hover',
+                'focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-border-focus'
             )}
         >
-            <div
-                className={cn('mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg', tint.bg, tint.text)}
+            <span className="relative block">{preview}</span>
+            <span className="relative mt-[9px] flex items-baseline justify-between gap-2.5">
+                <span
+                    className={cn(
+                        'min-w-0 truncate text-[13px] leading-[18px] text-foreground',
+                        'group-disabled:text-label-unavailable'
+                    )}
+                >
+                    {template.name}
+                </span>
+                {categoryWord ? (
+                    <span
+                        className={cn(
+                            'shrink-0 text-[11px] leading-[15px] text-text-tertiary',
+                            'group-disabled:text-label-unavailable'
+                        )}
+                    >
+                        {categoryWord}
+                    </span>
+                ) : null}
+            </span>
+            <span
+                className={cn(
+                    'relative line-clamp-2 text-[11px] leading-[15px] text-pretty text-text-tertiary',
+                    'group-disabled:text-label-unavailable'
+                )}
             >
-                <Icon className="size-4" aria-hidden="true" />
-            </div>
-            <div className="min-w-0 flex-1">
-                <p className="truncate text-xs font-semibold text-foreground">{template.name}</p>
-                <p className={cn('mt-0.5 text-[10px] capitalize', tint.text)}>
-                    {template.category === 'empty' ? 'Blank' : template.category}
-                </p>
-                <p className="mt-1 line-clamp-2 text-[10px] leading-relaxed text-muted-foreground">
-                    {template.description}
-                </p>
-                <div className="mt-2 overflow-hidden rounded-md border border-white/[0.06]">{preview}</div>
-            </div>
+                {summary}
+            </span>
         </button>
     );
 };
