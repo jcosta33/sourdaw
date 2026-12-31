@@ -1,31 +1,32 @@
-import { type RefObject, useRef } from 'react';
-import { flushSync } from 'react-dom';
+import { useRef } from 'react';
 
 type TitleRenameFocus = {
-    titleRef: RefObject<HTMLButtonElement | null>;
+    titleRef: (title: HTMLButtonElement | null) => void;
     /** Takes the click that opened the field; a key press clicks with no pointer detail. */
     noteOpening: (click: { detail: number }) => void;
-    /** Closes the field from a key, and puts a keyboard user back on the title. */
-    closeFromKey: (close: () => void) => void;
+    /** Called when a key closes the field, before the title takes its place again. */
+    noteKeyClose: () => void;
 };
 
 /**
  * A rename opened with the mouse leaves focus on the page, so Space stays with the transport.
  */
 export const useTitleRenameFocus = (): TitleRenameFocus => {
-    const titleRef = useRef<HTMLButtonElement>(null);
     const openedByKeyboard = useRef(false);
+    const titleTakesFocus = useRef(false);
 
     return {
-        titleRef,
+        titleRef: (title) => {
+            if (title !== null && titleTakesFocus.current) {
+                titleTakesFocus.current = false;
+                title.focus();
+            }
+        },
         noteOpening: (click) => {
             openedByKeyboard.current = click.detail === 0;
         },
-        closeFromKey: (close) => {
-            flushSync(close);
-            if (openedByKeyboard.current) {
-                titleRef.current?.focus();
-            }
+        noteKeyClose: () => {
+            titleTakesFocus.current = openedByKeyboard.current;
         },
     };
 };

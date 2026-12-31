@@ -173,10 +173,12 @@ export const TrackHeaderSection = ({ track }: TrackHeaderSectionProps): ReactEle
                         if (event.key === 'Enter') {
                             // The same press would otherwise click the title that takes focus.
                             event.preventDefault();
-                            titleFocus.closeFromKey(commitName);
+                            titleFocus.noteKeyClose();
+                            commitName();
                         }
                         if (event.key === 'Escape') {
-                            titleFocus.closeFromKey(() => setEditingName(false));
+                            titleFocus.noteKeyClose();
+                            setEditingName(false);
                         }
                     }}
                     size="micro"

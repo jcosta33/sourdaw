@@ -222,13 +222,13 @@ export const ClipInspector = ({ clip, trackId, trackName, trackColor, onBack }: 
                                 if (event.key === 'Enter') {
                                     // The same press would otherwise click the title that takes focus.
                                     event.preventDefault();
-                                    titleFocus.closeFromKey(commitClipName);
+                                    titleFocus.noteKeyClose();
+                                    commitClipName();
                                 }
                                 if (event.key === 'Escape') {
-                                    titleFocus.closeFromKey(() => {
-                                        setNameValue(clip.name);
-                                        setEditingName(false);
-                                    });
+                                    titleFocus.noteKeyClose();
+                                    setNameValue(clip.name);
+                                    setEditingName(false);
                                 }
                             }}
                             size="micro"
