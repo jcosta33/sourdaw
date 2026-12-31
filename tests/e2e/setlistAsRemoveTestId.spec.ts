@@ -59,10 +59,13 @@ test.describe('Setlist per-item controls — Stop after and Remove', () => {
         await remove.click();
 
         // With the last item gone the list unmounts and the DawEmptyState
-        // ("No setlist items") takes its place.
+        // ("No songs yet") takes its place, with the only Add key.
         await expect(list).toBeHidden();
-        await expect(page.getByText('No setlist items')).toBeVisible();
-        await expect(page.getByRole('button', { name: 'Add first item' })).toBeVisible();
+        await expect(page.getByText('No songs yet')).toBeVisible();
+        const add = page.getByRole('button', { name: 'Add setlist item' });
+        await expect(add).toHaveCount(1);
+        await expect(add).toBeVisible();
+        await expect(add).toHaveText('Add');
     });
 
     test('Stop after toggle flips aria-pressed and keeps its name', async ({ page }) => {

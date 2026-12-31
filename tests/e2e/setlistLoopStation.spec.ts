@@ -110,6 +110,9 @@ test.describe('Bottom Dock — Setlist & Loop Station', () => {
 
         test('Auto-advance, Count-in and Add share a second line in a narrow panel', async ({ page }) => {
             const toolbar = page.getByRole('toolbar', { name: 'Setlist' });
+            const add = page.getByTestId('setlist-add-item');
+            await add.click();
+            await add.click();
             // A little narrower than the panel in a 900px window.
             await toolbar.evaluate((element) => element.parentElement?.style.setProperty('width', '380px'));
             await expect(toolbar).toHaveCSS('width', '380px');
@@ -122,8 +125,8 @@ test.describe('Bottom Dock — Setlist & Loop Station', () => {
                 return box.y + box.height / 2;
             };
             const firstLine = await middleOf(toolbar.getByRole('button', { name: 'Untitled Setlist' }));
-            expect(await middleOf(toolbar.getByText('0 of 0'))).toBeCloseTo(firstLine, 0);
-            expect(await middleOf(toolbar.getByText('0:00 remaining'))).toBeCloseTo(firstLine, 0);
+            expect(await middleOf(toolbar.getByText('1 of 2'))).toBeCloseTo(firstLine, 0);
+            expect(await middleOf(toolbar.getByText(/ remaining$/))).toBeCloseTo(firstLine, 0);
 
             const secondLine = await middleOf(toolbar.getByRole('button', { name: /^Auto-advance: / }));
             expect(secondLine).toBeGreaterThan(firstLine + 20);
@@ -131,6 +134,55 @@ test.describe('Bottom Dock — Setlist & Loop Station', () => {
             expect(await middleOf(countIn)).toBeCloseTo(secondLine, 0);
             const addKey = toolbar.getByRole('button', { name: 'Add setlist item' });
             expect(await middleOf(addKey)).toBeCloseTo(secondLine, 0);
+        });
+
+        test('A narrow panel keeps one left edge and shows the whole not-saved warning', async ({ page }) => {
+            const toolbar = page.getByRole('toolbar', { name: 'Setlist' });
+            const add = page.getByTestId('setlist-add-item');
+            await add.click();
+            await add.click();
+
+            const boxOf = async (target: Locator) => {
+                const box = await target.boundingBox();
+                if (box === null) {
+                    throw new Error('A panel part is not drawn');
+                }
+                return box;
+            };
+            const leftOf = async (target: Locator): Promise<number> => (await boxOf(target)).x;
+            const middleOf = async (target: Locator): Promise<number> => {
+                const box = await boxOf(target);
+                return box.y + box.height / 2;
+            };
+            const nameKey = toolbar.getByRole('button', { name: 'Untitled Setlist' });
+            const now = page.getByTestId('setlist-now');
+            const firstRow = page.getByRole('grid', { name: 'Setlist items' }).getByRole('row').first();
+            const notice = now.getByTitle(/^Setlist setup is session-only\./);
+            const words = notice.locator('[aria-hidden="true"]');
+
+            for (const width of ['380px', '260px']) {
+                await toolbar.evaluate(
+                    (element, value) => element.parentElement?.style.setProperty('width', value),
+                    width
+                );
+                await expect(toolbar).toHaveCSS('width', width);
+
+                // The name gives way, so the time left never drops to a line of its own.
+                expect(await middleOf(toolbar.getByText(/ remaining$/))).toBeCloseTo(await middleOf(nameKey), 0);
+
+                // The boxes stand on one edge, and what is written or drawn inside them on another.
+                const boxEdge = await leftOf(nameKey);
+                expect(await leftOf(toolbar.getByRole('button', { name: /^Auto-advance: / }))).toBeCloseTo(boxEdge, 0);
+                expect(await leftOf(now)).toBeCloseTo(boxEdge, 0);
+                expect(await leftOf(firstRow)).toBeCloseTo(boxEdge, 0);
+                const textEdge = await leftOf(nameKey.getByText('Untitled Setlist'));
+                expect(await leftOf(now.getByTitle('Song 1'))).toBeCloseTo(textEdge, 0);
+                expect(await leftOf(firstRow.locator('[data-setlist-strip]'))).toBeCloseTo(textEdge, 0);
+
+                await expect(words).toHaveText('Not saved', { useInnerText: true });
+                await expect(words).toBeInViewport({ ratio: 0.99 });
+                expect(await notice.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+            }
         });
 
         // midiModSetlistDeep owns the auto-advance pressed-state change.

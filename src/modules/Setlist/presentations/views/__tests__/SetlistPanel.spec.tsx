@@ -115,16 +115,22 @@ describe('SetlistPanel', () => {
         render(<SetlistPanel />);
         const disclosure =
             'Setlist setup is session-only. It is not saved with the project and is lost when the browser reloads.';
-        expect(screen.getByText(disclosure)).toBeVisible();
-        expect(screen.getByText(disclosure)).not.toHaveClass('sr-only');
-        expect(screen.getByText('No setlist items')).toBeVisible();
+        // Empty or not, the words are short on screen, and whole for a screen reader and on hover.
+        const emptyForm = screen.getByText('Not saved with the project: lost on reload');
+        expect(emptyForm).toBeVisible();
+        expect(emptyForm).toHaveAttribute('aria-hidden', 'true');
+        expect(screen.getByText(disclosure)).toHaveClass('sr-only');
+        expect(screen.getByTitle(disclosure)).toContainElement(emptyForm);
+        expect(screen.getByText('No songs yet')).toBeVisible();
 
         act(() => seed({ items: [makeItem({ id: 'a', name: 'Opener' })] }));
         expect(screen.getByRole('grid', { name: 'Setlist items' })).toBeVisible();
-        // With songs listed the words are short on screen, and whole for a screen reader and on hover.
-        const shortForm = screen.getByText('Not saved: lost on reload');
+        const shortForm = screen.getByText('Not saved');
         expect(shortForm).toBeVisible();
         expect(shortForm).toHaveAttribute('aria-hidden', 'true');
+        expect(shortForm).toHaveTextContent('Not saved: lost on reload');
+        // A narrow panel drops the reason and keeps the warning.
+        expect(screen.getByText(': lost on reload')).toHaveClass('@max-[560px]/setlist:hidden');
         expect(screen.getByText(disclosure)).toHaveClass('sr-only');
         expect(screen.getByTitle(disclosure)).toContainElement(shortForm);
     });
@@ -136,16 +142,28 @@ describe('SetlistPanel', () => {
             expect(screen.getByText('0:00 remaining')).toBeTruthy();
         });
 
-        it('renders the DawEmptyState with an Add-first-item action and no item list', () => {
+        it('shows its title, exactly one Add button on the whole panel and no item list', () => {
             render(<SetlistPanel />);
-            expect(screen.getByText('No setlist items')).toBeTruthy();
-            expect(screen.getByRole('button', { name: 'Add first item' })).toBeTruthy();
+            expect(screen.getByText('No songs yet')).toBeTruthy();
+            const addKeys = screen.getAllByRole('button', { name: /^Add/ });
+            expect(addKeys).toHaveLength(1);
+            expect(addKeys[0]).toHaveAccessibleName('Add setlist item');
+            expect(addKeys[0]).toHaveTextContent(/^Add$/);
+            expect(screen.getByRole('toolbar', { name: 'Setlist' })).not.toContainElement(addKeys[0]!);
             expect(screen.queryByRole('grid')).toBeNull();
+        });
+
+        it('keeps exactly one Add button, in the header, once the set has a song', () => {
+            seed({ items: [makeItem({ id: 'a', name: 'Opener' })] });
+            render(<SetlistPanel />);
+            const addKeys = screen.getAllByRole('button', { name: /^Add/ });
+            expect(addKeys).toHaveLength(1);
+            expect(screen.getByRole('toolbar', { name: 'Setlist' })).toContainElement(addKeys[0]!);
         });
 
         it('calls addSetlistItem with a "Song N" name based on current item count from the empty-state action', () => {
             render(<SetlistPanel />);
-            fireEvent.click(screen.getByRole('button', { name: 'Add first item' }));
+            fireEvent.click(screen.getByRole('button', { name: 'Add setlist item' }));
             expect(addSetlistItem).toHaveBeenCalledWith('Song 1');
             expect(addSetlistItem).toHaveBeenCalledTimes(1);
         });
@@ -153,7 +171,7 @@ describe('SetlistPanel', () => {
         it('moves focus to the new row after a key press, since the action leaves with the empty state', () => {
             vi.mocked(addSetlistItem).mockImplementationOnce((name) => seed({ items: [makeItem({ id: 'a', name })] }));
             render(<SetlistPanel />);
-            const addFirst = screen.getByRole('button', { name: 'Add first item' });
+            const addFirst = screen.getByRole('button', { name: 'Add setlist item' });
             act(() => addFirst.focus());
             fireEvent.click(addFirst);
             expect(document.activeElement).toBe(screen.getByRole('row'));
@@ -162,7 +180,7 @@ describe('SetlistPanel', () => {
         it('moves no focus after a pointer press, so Space stays with the transport', () => {
             vi.mocked(addSetlistItem).mockImplementationOnce((name) => seed({ items: [makeItem({ id: 'a', name })] }));
             render(<SetlistPanel />);
-            const addFirst = screen.getByRole('button', { name: 'Add first item' });
+            const addFirst = screen.getByRole('button', { name: 'Add setlist item' });
             act(() => addFirst.focus());
             fireEvent.click(addFirst, { detail: 1 });
             expect(screen.getByRole('row')).toBeTruthy();
@@ -612,11 +630,11 @@ describe('SetlistPanel', () => {
             expect(document.activeElement).toBe(document.body);
         });
 
-        it('does not move to "Add first item" when the pointer removes the last song', () => {
+        it('does not move to the empty state’s Add when the pointer removes the last song', () => {
             seed({ items: [threeSongs[0]!] });
             render(<SetlistPanel />);
             removeByPressing('Opener', [], 1);
-            expect(screen.getByRole('button', { name: 'Add first item' })).toBeTruthy();
+            expect(screen.getByRole('button', { name: 'Add setlist item' })).toBeTruthy();
             expect(document.activeElement).toBe(document.body);
         });
 
@@ -636,11 +654,13 @@ describe('SetlistPanel', () => {
             expect(document.activeElement).toHaveTextContent('Middle');
         });
 
-        it('moves to "Add first item" when no song is left', () => {
+        it('moves to the empty state’s Add when no song is left', () => {
             seed({ items: [threeSongs[0]!] });
             render(<SetlistPanel />);
             removeByPressing('Opener', []);
-            expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add first item' }));
+            const add = screen.getByRole('button', { name: 'Add setlist item' });
+            expect(screen.getByRole('toolbar', { name: 'Setlist' })).not.toContainElement(add);
+            expect(document.activeElement).toBe(add);
         });
 
         it('does not move when the pointer presses a Remove key that a key had focused', () => {
@@ -713,14 +733,48 @@ describe('SetlistPanel', () => {
             expect(document.activeElement).toBe(document.body);
         });
 
-        it('does not move to "Add first item" when the pointer focused the only song', () => {
+        it('does not move to the empty state’s Add when the pointer focused the only song', () => {
             seed({ items: [threeSongs[0]!] });
             render(<SetlistPanel />);
             const row = screen.getByRole('row');
             fireEvent.pointerDown(row);
             act(() => row.focus());
             undoTo([]);
-            expect(screen.getByRole('button', { name: 'Add first item' })).toBeTruthy();
+            expect(screen.getByRole('button', { name: 'Add setlist item' })).toBeTruthy();
+            expect(document.activeElement).toBe(document.body);
+        });
+
+        it('moves from the header’s Add to the empty state’s when an undo empties the set under a key’s focus', () => {
+            seed({ items: [threeSongs[0]!] });
+            render(<SetlistPanel />);
+            const headerAdd = screen.getByRole('button', { name: 'Add setlist item' });
+            act(() => headerAdd.focus());
+            undoTo([]);
+            const emptyAdd = screen.getByRole('button', { name: 'Add setlist item' });
+            expect(emptyAdd).not.toBe(headerAdd);
+            expect(document.activeElement).toBe(emptyAdd);
+        });
+
+        it.each([
+            {
+                how: 'focused it',
+                reach: (control: HTMLElement) => {
+                    fireEvent.pointerDown(control);
+                    act(() => control.focus());
+                },
+            },
+            {
+                how: 'pressed it after a key had focused it',
+                reach: (control: HTMLElement) => {
+                    act(() => control.focus());
+                    fireEvent.pointerDown(control);
+                },
+            },
+        ])('does not follow the header’s Add once the pointer $how', ({ reach }) => {
+            seed({ items: [threeSongs[0]!] });
+            render(<SetlistPanel />);
+            reach(screen.getByRole('button', { name: 'Add setlist item' }));
+            undoTo([]);
             expect(document.activeElement).toBe(document.body);
         });
 

@@ -122,7 +122,8 @@ test.describe('Setlist — list mutations', () => {
 
     test('Add setlist item creates a list, removes the empty state, names items sequentially', async ({ page }) => {
         // Before: empty state, no list.
-        await expect(page.getByText('No setlist items')).toBeVisible();
+        await expect(page.getByText('No songs yet')).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Add setlist item' })).toHaveCount(1);
         await expect(page.getByRole('grid', { name: 'Setlist items' })).toHaveCount(0);
 
         await page.getByRole('button', { name: 'Add setlist item' }).click();
@@ -155,7 +156,7 @@ test.describe('Setlist — list mutations', () => {
         // Remove the last one → empty state returns.
         await items.getByRole('row').first().hover();
         await page.getByLabel('Remove Song 2').click();
-        await expect(page.getByText('No setlist items')).toBeVisible();
+        await expect(page.getByText('No songs yet')).toBeVisible();
         await expect(items).toHaveCount(0);
     });
 

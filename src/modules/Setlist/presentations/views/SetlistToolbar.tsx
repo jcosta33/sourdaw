@@ -1,4 +1,4 @@
-import { type ReactElement, useState } from 'react';
+import { type ComponentProps, type ReactElement, useState } from 'react';
 
 import { Plus } from 'lucide-react';
 
@@ -73,7 +73,7 @@ const SetlistName = ({ name }: { name: string }): ReactElement => {
             variant="bare"
             size="bare"
             type="button"
-            className="h-[26px] min-w-0 shrink px-1.5 text-[15px] leading-5 [font-weight:var(--weight-medium)] text-text-primary"
+            className="h-[26px] min-w-0 shrink px-1.5 text-[15px] leading-5 [font-weight:var(--weight-medium)] text-text-primary @max-[560px]/setlist:max-w-max @max-[560px]/setlist:flex-1"
             title={name}
             onClick={() => setIsEditing(true)}
         >
@@ -85,9 +85,10 @@ const SetlistName = ({ name }: { name: string }): ReactElement => {
 type SetlistToolbarProps = {
     state: SetlistState;
     onAdd: () => void;
+    addFocusHandlers: Pick<ComponentProps<'button'>, 'onFocus' | 'onBlur' | 'onPointerDown'>;
 };
 
-export const SetlistToolbar = ({ state, onAdd }: SetlistToolbarProps): ReactElement => {
+export const SetlistToolbar = ({ state, onAdd, addFocusHandlers }: SetlistToolbarProps): ReactElement => {
     const progress = buildProgressDisplay(state);
     const autoAdvanceLabel = `Auto-advance: ${state.autoAdvance ? 'on' : 'off'}`;
 
@@ -106,7 +107,7 @@ export const SetlistToolbar = ({ state, onAdd }: SetlistToolbarProps): ReactElem
                 {progress.remainingLabel}
             </span>
 
-            <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-3.5 gap-y-1 pl-3.5 @max-[560px]/setlist:gap-x-2 @max-[560px]/setlist:pl-0">
+            <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-3.5 gap-y-1 pl-3.5 @max-[560px]/setlist:ml-0 @max-[560px]/setlist:w-full @max-[560px]/setlist:justify-start @max-[560px]/setlist:gap-x-2 @max-[560px]/setlist:pl-0">
                 <Tooltip>
                     <TooltipTrigger asChild>
                         <Button
@@ -123,21 +124,24 @@ export const SetlistToolbar = ({ state, onAdd }: SetlistToolbarProps): ReactElem
 
                 <SetlistCountInControl countInBars={state.countInBars} />
 
-                <Tooltip>
-                    <TooltipTrigger asChild>
-                        <Button
-                            size="bar"
-                            className="w-[84px]"
-                            aria-label="Add setlist item"
-                            data-testid="setlist-add-item"
-                            onClick={onAdd}
-                        >
-                            <Plus className="size-3" aria-hidden="true" />
-                            Add
-                        </Button>
-                    </TooltipTrigger>
-                    <TooltipContent>Add item to setlist</TooltipContent>
-                </Tooltip>
+                {state.items.length > 0 ? (
+                    <Tooltip>
+                        <TooltipTrigger asChild>
+                            <Button
+                                size="bar"
+                                className="w-[84px]"
+                                aria-label="Add setlist item"
+                                data-testid="setlist-add-item"
+                                onClick={onAdd}
+                                {...addFocusHandlers}
+                            >
+                                <Plus className="size-3" aria-hidden="true" />
+                                Add
+                            </Button>
+                        </TooltipTrigger>
+                        <TooltipContent>Add item to setlist</TooltipContent>
+                    </Tooltip>
+                ) : null}
             </div>
         </div>
     );

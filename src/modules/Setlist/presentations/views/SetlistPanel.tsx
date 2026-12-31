@@ -26,6 +26,9 @@ const DEFAULT_STATE: SetlistState = {
     countInBars: 1,
 };
 
+// The header's Add leaves with the last song, so a key's focus on it is recovered as a song's is.
+const HEADER_ADD_ID = 'setlist-header-add';
+
 export const SetlistPanel = (): ReactElement => {
     const state = useStore(setlistStore, DEFAULT_STATE);
     const listRef = useRef<HTMLDivElement>(null);
@@ -34,11 +37,21 @@ export const SetlistPanel = (): ReactElement => {
     // A removed song takes its focused control with it. Where a key gave that focus, the next or previous row
     // takes over; a pointer's focus is followed nowhere, so that Space stays with the transport.
     const { ownFocus, releaseFocusOf, releaseFocusOnBlur } = useItemFocusRecovery({
-        orderedIds: itemIds,
+        orderedIds: state.items.length > 0 ? [HEADER_ADD_ID, ...itemIds] : [],
         focusItem: (itemId) => focusSetlistRow(listRef.current, itemIds.indexOf(itemId)),
         focusAfterLast: () => addFirstRef.current?.focus(),
     });
     const lastInputWasPointer = useLastInputWasPointer();
+
+    const headerAddFocusHandlers = {
+        onFocus: (): void => {
+            if (!lastInputWasPointer()) {
+                ownFocus(HEADER_ADD_ID);
+            }
+        },
+        onBlur: releaseFocusOnBlur,
+        onPointerDown: (): void => releaseFocusOf(HEADER_ADD_ID),
+    };
 
     const handleAdd = (): void => {
         addSetlistItem(`Song ${state.items.length + 1}`);
@@ -74,17 +87,23 @@ export const SetlistPanel = (): ReactElement => {
                 <div className="m-auto">
                     <DawEmptyState
                         plain
-                        title="No setlist items"
+                        title="No songs yet"
                         description={
-                            <>
-                                Click &quot;Add&quot; to queue a song or cue for live performance.
-                                <span className="mt-2 block">{SETLIST_SESSION_ONLY_NOTICE}</span>
-                            </>
+                            <span title={SETLIST_SESSION_ONLY_NOTICE}>
+                                <span aria-hidden="true">Not saved with the project: lost on reload</span>
+                                <span className="sr-only">{SETLIST_SESSION_ONLY_NOTICE}</span>
+                            </span>
                         }
                         action={
-                            <Button ref={addFirstRef} size="xs" onClick={(event) => handleAddFirst(event.detail === 0)}>
+                            <Button
+                                ref={addFirstRef}
+                                size="xs"
+                                aria-label="Add setlist item"
+                                data-testid="setlist-add-item"
+                                onClick={(event) => handleAddFirst(event.detail === 0)}
+                            >
                                 <Plus className="size-3" aria-hidden="true" />
-                                Add first item
+                                Add
                             </Button>
                         }
                     />
@@ -94,7 +113,7 @@ export const SetlistPanel = (): ReactElement => {
 
     return (
         <Stack className="@container/setlist h-full w-full">
-            <SetlistToolbar state={state} onAdd={handleAdd} />
+            <SetlistToolbar state={state} onAdd={handleAdd} addFocusHandlers={headerAddFocusHandlers} />
             {body}
         </Stack>
     );

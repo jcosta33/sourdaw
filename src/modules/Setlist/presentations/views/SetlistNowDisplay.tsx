@@ -31,13 +31,13 @@ const CARD_CLASS_NAME = cn(
     'px-5 py-[15px]',
     '@max-[560px]/setlist:min-h-0 @max-[560px]/setlist:flex-1 @max-[560px]/setlist:flex-row',
     '@max-[560px]/setlist:flex-wrap @max-[560px]/setlist:items-baseline @max-[560px]/setlist:gap-x-2',
-    '@max-[560px]/setlist:px-2 @max-[560px]/setlist:py-1'
+    '@max-[560px]/setlist:px-1.5 @max-[560px]/setlist:py-1'
 );
 
+// The one line nobody may miss, so it never shrinks: what stands beside it gives way.
 const NOTICE_CLASS_NAME = cn(
-    'min-w-0 truncate text-xs leading-4 text-text-tertiary',
-    '@max-[560px]/setlist:order-4 @max-[560px]/setlist:grow @max-[560px]/setlist:basis-0',
-    '@max-[560px]/setlist:text-right'
+    'shrink-0 text-xs leading-4 whitespace-nowrap text-text-tertiary',
+    '@max-[560px]/setlist:order-4 @max-[560px]/setlist:ml-auto'
 );
 
 // The size follows the column's width up to the drawn 46px; the line stays 58px, so nothing under it moves.
@@ -74,10 +74,12 @@ const readSongNow = (items: SetlistItem[], currentIndex: number, autoAdvance: bo
 const NowReadout = ({ name, durationLabel, ending }: SongNow): ReactElement => (
     // Named, because a card that scrolls in a short dock becomes a Tab stop.
     <div className={CARD_CLASS_NAME} role="group" aria-label="Now" data-testid="setlist-now">
-        <div className="flex items-start justify-between gap-3 @max-[560px]/setlist:contents">
+        <div className="flex flex-wrap items-start justify-between gap-x-3 @max-[560px]/setlist:contents">
             <p className="text-[13px] leading-[18px] text-text-tertiary @max-[560px]/setlist:hidden">Now</p>
             <p className={NOTICE_CLASS_NAME} title={SETLIST_SESSION_ONLY_NOTICE}>
-                <span aria-hidden="true">Not saved: lost on reload</span>
+                <span aria-hidden="true">
+                    Not saved<span className="@max-[560px]/setlist:hidden">: lost on reload</span>
+                </span>
                 <span className="sr-only">{SETLIST_SESSION_ONLY_NOTICE}</span>
             </p>
         </div>
@@ -86,7 +88,12 @@ const NowReadout = ({ name, durationLabel, ending }: SongNow): ReactElement => (
         </p>
         <div className={TIMING_CLASS_NAME}>
             <span className="tabular-nums @max-[560px]/setlist:order-3">{durationLabel}</span>
-            <span className="min-w-0 truncate @max-[560px]/setlist:order-2">{ending}</span>
+            <span
+                className="min-w-0 truncate @max-[560px]/setlist:order-2 @max-[560px]/setlist:max-w-max @max-[560px]/setlist:flex-1"
+                title={ending}
+            >
+                {ending}
+            </span>
         </div>
     </div>
 );
