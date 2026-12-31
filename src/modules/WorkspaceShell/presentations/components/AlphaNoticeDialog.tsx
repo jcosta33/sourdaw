@@ -36,6 +36,7 @@ export const AlphaNoticeDialog = ({ open, onOpenChange }: AlphaNoticeDialogProps
 
                 <Button
                     variant="primary"
+                    size="xl"
                     type="button"
                     fullWidth
                     className="mt-6"

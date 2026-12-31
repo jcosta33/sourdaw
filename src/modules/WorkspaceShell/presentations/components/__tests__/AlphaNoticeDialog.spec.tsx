@@ -56,6 +56,7 @@ describe('AlphaNoticeDialog', () => {
         }
 
         expect(screen.getByRole('button', { name: /Let me cook/ })).toHaveAttribute('data-variant', 'primary');
+        expect(screen.getByRole('button', { name: /Let me cook/ })).toHaveAttribute('data-size', 'xl');
         expect(screen.getByText(/Alpha Version/)).toHaveClass('text-text-tertiary');
         expect(screen.getByText(/This app is in early alpha/)).toHaveClass('text-text-secondary');
     });
