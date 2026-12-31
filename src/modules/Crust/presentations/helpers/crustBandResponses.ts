@@ -1,5 +1,3 @@
-import { crustSplitFrequencies, type CrustSplitSettings } from './crustCrossoverFrequencies';
-
 /** A filter's answer at one frequency: how much it passes, and how far round it turns it. */
 export type CrustComplex = { re: number; im: number };
 
@@ -89,12 +87,4 @@ export function crustBandSum(responses: readonly CrustComplex[], gains: readonly
         }
         return added(total, { re: response.re * gain, im: response.im * gain });
     }, NOTHING);
-}
-
-/** How loud each band hears one frequency, lowest band first, in dB under what goes in. */
-export function crustBandLevelsDb(settings: CrustSplitSettings, sampleRate: number, frequencyHz: number): number[] {
-    const splitsHz = crustSplitFrequencies(settings, sampleRate);
-    const responses = crustBandResponses(splitsHz, sampleRate, frequencyHz);
-
-    return responses.map((response) => 20 * Math.log10(crustMagnitude(response)));
 }
