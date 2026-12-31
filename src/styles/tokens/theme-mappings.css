@@ -145,12 +145,13 @@
     /* Laid over a level meter's lit scale above the level, so the dark steps stay faintly visible. */
     --color-meter-unlit: rgba(6, 5, 5, 0.88);
 
-    /* Browser rows: the category glyph, its lit state, the row's hover fill, and the Play Dough heading. */
-    --color-browser-row-glyph: #cbb594;
-    --color-browser-row-glyph-hover: #f0d7ae;
-    --color-browser-row-hover: #171513;
+    /* Browser rows: the category glyph, the row's hover fill, the quiet text, and the Play Dough heading. */
+    --color-browser-row-glyph: #a39e98;
+    --color-browser-row-hover: rgb(255 246 235 / 0.055);
     --color-browser-row-meta: #a39e98;
     --color-browser-heading-play-dough: #dc9558;
+    /* The glyph of a device in the inspector's list. */
+    --color-device-glyph: #cbb594;
 
     /* Instrument screens: dark bed in Dark, light well in Light; each theme meets the screen contrast limits */
     --color-screen: #040303;
