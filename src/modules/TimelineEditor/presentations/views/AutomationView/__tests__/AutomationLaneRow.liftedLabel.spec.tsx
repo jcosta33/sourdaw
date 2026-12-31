@@ -137,8 +137,8 @@ describe('AutomationLaneRow lifted label', () => {
     });
 
     it('reads the tension of a jump ring that lies apart at the edge of a zoomed lane', () => {
-        // From 0.4 to 1 the low point is off range, so the ring of the jump itself is held at the lower edge.
-        const container = renderLane(jumpPoints(), { viewMinValue: 0.4, viewMaxValue: 1 });
+        // From 0.6 to 1 the value halfway up the jump is off range, so the ring of the jump is held at the lower edge.
+        const container = renderLane(jumpPoints(), { viewMinValue: 0.6, viewMaxValue: 1 });
 
         fireEvent.mouseDown(hitTarget(container, '[data-tension-handle]', 0), { button: 0, clientX: 80, clientY: 91 });
 

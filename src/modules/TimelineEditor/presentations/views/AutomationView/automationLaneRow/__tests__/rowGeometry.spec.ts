@@ -4,7 +4,7 @@ import { automationStore } from '#/modules/Automation/stores';
 import { getAutomationValueAtBeat } from '#/modules/Automation/useCases';
 
 import { type AutomationLane, type AutomationPoint } from '../../../../../models/AutomationViewTypes';
-import { buildLaneGeometry, buildRowCurve, keyPoints } from '../rowGeometry';
+import { buildLaneGeometry, buildRowCurve, buildTensionHandles, keyPoints } from '../rowGeometry';
 
 const PIXELS_PER_BEAT = 1000;
 const PROBES_PER_BEAT = 200;
@@ -84,4 +84,35 @@ describe('buildRowCurve', () => {
             expect(largestGap).toBeLessThanOrEqual(1);
         }
     );
+});
+
+describe('buildTensionHandles on a jump', () => {
+    const jump: AutomationPoint[] = [
+        { beat: 4, value: 0.25, curve: 'exponential', tension: 0.4 },
+        { beat: 4, value: 0.75, curve: 'linear', tension: 0 },
+    ];
+
+    const ringOfJump = (view: Partial<AutomationLane>) => {
+        const zoomed: AutomationLane = { ...lane, points: jump, ...view };
+        const geometry = buildLaneGeometry({ lane: zoomed, pixelsPerBeat: 20, scrollX: 0, containerWidth: 200 });
+        const [ring] = buildTensionHandles({ lane: zoomed, keyedPoints: keyPoints(jump), geometry });
+        return { ring, pointHeights: jump.map((point) => geometry.valueToY(point.value)) };
+    };
+
+    it('sits the ring halfway between the two points, on neither of them', () => {
+        const { ring, pointHeights } = ringOfJump({});
+
+        expect(pointHeights).toEqual([70.5, 29.5]);
+        expect(ring?.cx).toBe(80);
+        expect(ring?.cy).toBe(50);
+    });
+
+    it.each([
+        { side: 'below', viewMinValue: 0.6, viewMaxValue: 1, edge: 91 },
+        { side: 'above', viewMinValue: 0, viewMaxValue: 0.4, edge: 9 },
+    ])('keeps the ring at the edge when its halfway value is zoomed out $side the lane', (view) => {
+        const { ring } = ringOfJump({ viewMinValue: view.viewMinValue, viewMaxValue: view.viewMaxValue });
+
+        expect(ring?.cy).toBe(view.edge);
+    });
 });

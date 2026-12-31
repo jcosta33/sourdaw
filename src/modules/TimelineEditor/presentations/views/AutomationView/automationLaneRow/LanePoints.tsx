@@ -53,6 +53,18 @@ export const LanePoints = ({
                             strokeWidth={1.5}
                             pointerEvents="none"
                         />
+                        {isChosen ? (
+                            <circle
+                                cx={cx}
+                                cy={cy}
+                                r={7}
+                                fill="none"
+                                stroke="var(--color-automation-point-chosen)"
+                                strokeWidth={1.25}
+                                pointerEvents="none"
+                                data-chosen-ring="true"
+                            />
+                        ) : null}
                     </g>
                 );
             })}
