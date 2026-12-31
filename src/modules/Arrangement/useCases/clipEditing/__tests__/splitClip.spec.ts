@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
+    preferences: { snapToZeroCrossing: true },
     getTrackState: vi.fn<(typeof trackStateRepo)['getTrackState']>(),
     setTrackState: vi.fn<(typeof trackSetRepo)['setTrackState']>(),
     getNextClipId: vi.fn(() => 'new-clip-right'),
@@ -9,6 +10,8 @@ const mocks = vi.hoisted(() => ({
     splitMidiNotesAtBeat: vi.fn(),
     resolveEligibleClipWriteTarget: vi.fn<(typeof resolverModule)['resolveEligibleClipWriteTarget']>(),
 }));
+
+vi.mock('#/modules/Preferences/stores', () => ({ preferencesStore: { value: mocks.preferences } }));
 
 vi.mock('../../../repositories/track/getTrackState', () => ({ getTrackState: mocks.getTrackState }));
 vi.mock('../../../repositories/track/setTrackState', () => ({ setTrackState: mocks.setTrackState }));
@@ -72,6 +75,7 @@ function newTrackState(): TrackState {
 describe('splitClip', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.preferences.snapToZeroCrossing = true;
         warpStates.clear();
         __resetGainEnvelopesForTest();
         mocks.getNextClipId.mockReturnValue('new-clip-right');
@@ -317,6 +321,18 @@ describe('splitClip', () => {
         const clips = newTrackState().tracks[0]?.clips ?? [];
         expect(clips.find((context) => context.id === 'c1')?.endBeat).toBe(2.5);
         expect(clips.find((context) => context.id === 'new-clip-right')?.startBeat).toBe(2.5);
+    });
+
+    it('keeps the requested split when zero-crossing snapping is disabled', () => {
+        mocks.preferences.snapToZeroCrossing = false;
+        mocks.getTrackState.mockReturnValue(makeState([makeClip('c1', 0, 4, 'audio')]));
+
+        splitClip('c1', 2);
+
+        expect(mocks.snapToZeroCrossing).not.toHaveBeenCalled();
+        const clips = newTrackState().tracks[0]?.clips ?? [];
+        expect(clips.find((clip) => clip.id === 'c1')?.endBeat).toBe(2);
+        expect(clips.find((clip) => clip.id === 'new-clip-right')?.startBeat).toBe(2);
     });
 
     it('does not call splitMidiNotesAtBeat for audio clips', () => {
