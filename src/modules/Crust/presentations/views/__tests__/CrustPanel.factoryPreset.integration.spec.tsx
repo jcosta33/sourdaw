@@ -48,6 +48,7 @@ const updateDeviceParameters = vi.hoisted(() =>
 );
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
+    getAudioSampleRate: () => 48_000,
     updateDeviceParameters,
 }));
 
