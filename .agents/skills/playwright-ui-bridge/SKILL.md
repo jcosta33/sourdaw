@@ -69,7 +69,7 @@ Use `page.getByRole`, `page.getByTestId`, and `page.getByLabel` over CSS-path se
 ```typescript
 import type { Page } from 'playwright';
 
-import { setupAgentBrowser } from '/absolute/path/to/lane/ui-scripts/utils.ts';
+import { setupAgentBrowser } from '<absolute path of the shared utils launcher in the lane under test>';
 
 async function inspect(page: Page) {
     return { title: await page.title() };

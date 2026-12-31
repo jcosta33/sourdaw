@@ -11,8 +11,8 @@ Lanes predating the launcher or trailing `main` can publish and deliver without 
 - Manual `gh` writes are limited to operator corrections of an issue's state, labels, milestone,
   project membership or sub-issue links and backfilling a PR's labels or milestone when it
   predates the publisher's metadata assertion.
-- Only the designated script role loads its own gitignored author or reviewer credential file from
-  the primary root, the parent of `git rev-parse --git-common-dir`.
+- Only the designated script role loads its gitignored `.env.sourdaw-author` or
+  `.env.sourdaw-reviewer` from the primary root, the parent of `git rev-parse --git-common-dir`.
   Authenticate App roles by immutable actor node IDs in the GitHub App identity module.
   Mutable slugs and logins are display only. Never load the other role's credentials or commit
   credentials. `deliver` never mints the reviewer.

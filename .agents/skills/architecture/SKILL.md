@@ -27,7 +27,7 @@ to reduce counts.
 
 ### 1. Cross-module imports only through contract-folder barrels
 
-A module exposes only these surfaces, and only the ones it needs:
+A module exposes only these surfaces, and only the ones it needs, each imported as `#/modules/<Module>/<barrel>`:
 
 - the module's `useCases` barrel — operations (functions/constants only; no type re-exports)
 - the module's `stores` barrel — **read** contract for domain/UI working state

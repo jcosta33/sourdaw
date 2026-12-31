@@ -301,7 +301,7 @@ no claim comment, no In progress, and no label change, and refuses the whole bat
 on a malformed list or any wrong class. Replaying the same list treats already-cleared rows as
 done. `--retire-labels` deletes exactly the four retired labels only when every open issue is
 `no-change` with a recognized native workflow status, then verifies they are gone. The dry run is
-read-only and can run directly from the lane through the native-status migration helper with `--json`;
+read-only and can run directly from the lane as `node scripts/migrateTrackerStatus.ts --json`;
 `--apply` and `--retire-labels` require the trusted launcher and run under the shared tracker
 mutation lease `withRepositoryTrackerMutationLease`.
 `pnpm issue:reconcile` applies digest-guarded body edits and closures at delivery. Limit manual

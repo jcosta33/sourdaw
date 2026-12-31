@@ -17,8 +17,8 @@ server belongs to this checkout through warmup and the UI scripts.
 
 ## Checkpoint receipts
 
-For owned staging and checkpoint commits, run the checkpoint helper's `add -- <paths>` or `commit <git arguments>`
-subcommand from the lane. The command runs Git once
+For owned staging and checkpoint commits, run `node scripts/gitCheckpoint.ts add -- <paths>` or
+`node scripts/gitCheckpoint.ts commit <git arguments>` from the lane. The command runs Git once
 with its ordinary environment and hooks, streams stderr, and prints a private receipt location and
 writer PID. The initial private receipt must be created before Git starts; failure to create it
 refuses the checkpoint. Once Git starts, a diagnostic storage failure does not change its result.

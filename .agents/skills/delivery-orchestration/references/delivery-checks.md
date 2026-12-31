@@ -16,9 +16,9 @@
 
 ## Publication pacing
 
-Run the publication queue helper for a one-shot, read-only snapshot of one recent page of
+Run `node scripts/ciPublicationQueue.ts` for a one-shot, read-only snapshot of one recent page of
 pull-request Health gates runs and one page of open pull requests. To inspect reported jobs for a
-run in that sample, use the helper's `--jobs <run-id>` option. The optional job
+run in that sample, use `node scripts/ciPublicationQueue.ts --jobs <run-id>`. The optional job
 sample is for that run's recorded attempt only. Workflow statuses and job statuses are separate:
 a queued or pending workflow does not establish a queued runner job. Check job evidence before
 attributing pending workflow pressure to runners. Jobs report only what GitHub
