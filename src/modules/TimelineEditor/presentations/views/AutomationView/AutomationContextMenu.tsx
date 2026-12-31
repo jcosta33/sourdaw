@@ -56,7 +56,7 @@ export const AutomationContextMenu = ({
                         <DawMenuButton
                             key={opt.value}
                             className={cn(
-                                'justify-start text-foreground hover:bg-accent/50 hover:text-foreground',
+                                'justify-start hover:bg-accent/50',
                                 points.find((param) => Math.abs(param.beat - beat) < 0.05)?.curve === opt.value &&
                                     'bg-lit/10 daw-forced-on text-lit'
                             )}
@@ -72,7 +72,7 @@ export const AutomationContextMenu = ({
             {SHAPE_OPTIONS.map((opt) => (
                 <DawMenuButton
                     key={opt.value}
-                    className="justify-start text-foreground hover:bg-accent/50 hover:text-foreground"
+                    className="justify-start hover:bg-accent/50"
                     leadingContent={
                         <span aria-hidden="true" className="shrink-0 text-center">
                             {opt.glyph}

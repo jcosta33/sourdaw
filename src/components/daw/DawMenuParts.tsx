@@ -6,6 +6,7 @@ import { cn } from '#/utils/Styles/cn';
 import {
     MENU_CONTROL_ROW_CLASS_NAME,
     MENU_ENTRY_CLASS_NAME,
+    MENU_ENTRY_TONE_CLASS_NAME,
     MENU_MARGIN_SLOT_CLASS_NAME,
     MENU_SEPARATOR_CLASS_NAME,
 } from '#/utils/Styles/menuShape';
@@ -97,7 +98,7 @@ export const DawMenuButton = ({
                 MENU_ENTRY_CLASS_NAME,
                 tone === 'danger'
                     ? 'text-destructive hover:bg-destructive/10'
-                    : 'text-popover-foreground hover:bg-accent hover:text-accent-foreground',
+                    : cn(MENU_ENTRY_TONE_CLASS_NAME, 'hover:bg-accent'),
                 active ? 'bg-lit/10 daw-forced-on text-lit' : '',
                 className
             )}

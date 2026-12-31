@@ -16,7 +16,7 @@ The interface is one sheet of deep black, slightly warm metal. Every element is 
 | Inlay    | A screen, field, main tab list, device tile, meter or key that is on, pressed in | True black to `--color-bg-well`, dark along the top inside edge, with one fine light line along the bottom edge.                                                                                   | `daw-inset-surface`, `daw-readout-well`, `daw-control-strip`, `daw-display-surface`, `daw-empty-state-surface`, `daw-analysis-card`, `channel-inset`, `daw-key`, `daw-key-hover`, `daw-key-on` |
 | Detached | A knob, fader, slider or switch cap, and nothing else                            | Its own metal, lit from above, casting a short dark shadow.                                                                                                                                        | `daw-cap` (slider thumbs and both switches), `daw-fader-cap`, `daw-knob-cap`                                                                                                                   |
 
-Menus and dialogs are the same metal as every other sheet. The dark around them separates them, not a lighter tone.
+Menus and dialogs are the same metal as every other sheet. The dark around them separates them, not a lighter tone. A menu row rests in the secondary text colour and takes the primary one while it is under the pointer, focused, chosen or holding its submenu open; destructive and unavailable rows keep their own tones.
 
 An idle key is one flat tone level with its sheet, inside a seam, with no gradient, light line or border of its own; under forced colours it has a real border. A key that is pressed or on sits in the recess. The primary action is the one exception: a key filled with matte brass.
 

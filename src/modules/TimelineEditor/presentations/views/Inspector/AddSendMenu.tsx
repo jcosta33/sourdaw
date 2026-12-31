@@ -69,7 +69,7 @@ export const AddSendMenu = ({
             {buses.map((bus) => (
                 <DropdownMenuItem
                     key={bus.id}
-                    className={cn(menuBtnClass, 'text-foreground')}
+                    className={menuBtnClass}
                     title={bus.name}
                     onSelect={() => onAddSend(bus.id)}
                 >
@@ -77,7 +77,7 @@ export const AddSendMenu = ({
                 </DropdownMenuItem>
             ))}
             {buses.length > 0 ? <DawMenuSeparator /> : null}
-            <DropdownMenuItem className={cn(menuBtnClass, 'text-foreground')} onSelect={onCreateBus}>
+            <DropdownMenuItem className={menuBtnClass} onSelect={onCreateBus}>
                 Create Bus
             </DropdownMenuItem>
         </DropdownMenuContent>

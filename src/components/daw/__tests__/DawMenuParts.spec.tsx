@@ -55,6 +55,29 @@ describe('DawMenuParts', () => {
         expect(screen.getByRole('button', { name: 'Other' })).not.toHaveClass('daw-forced-on');
     });
 
+    it('writes a DawMenuButton at rest in the secondary colour and in the primary one while it is acted on', () => {
+        render(<DawMenuButton>Save</DawMenuButton>);
+        const row = screen.getByRole('button', { name: 'Save' });
+        expect(row).toHaveClass(
+            'text-text-secondary',
+            'hover:text-text-primary',
+            'focus-visible:text-text-primary',
+            'data-[state=open]:text-text-primary'
+        );
+        expect(row).not.toHaveClass('text-text-primary');
+    });
+
+    it('keeps a destructive DawMenuButton in its own tone at rest and when acted on', () => {
+        render(<DawMenuButton tone="danger">Delete</DawMenuButton>);
+        const row = screen.getByRole('button', { name: 'Delete' });
+        expect(row).toHaveClass('text-destructive');
+        expect(row).not.toHaveClass(
+            'text-text-secondary',
+            'hover:text-text-primary',
+            'focus-visible:text-text-primary'
+        );
+    });
+
     it('turns a disabled DawMenuButton quiet by its label colour, never by opacity', () => {
         render(<DawMenuButton disabled>Save</DawMenuButton>);
         const button = screen.getByRole('button', { name: /Save/ });

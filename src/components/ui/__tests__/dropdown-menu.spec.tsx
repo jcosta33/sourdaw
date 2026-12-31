@@ -11,9 +11,94 @@ import {
     DropdownMenuSeparator,
     DropdownMenuRadioGroup,
     DropdownMenuRadioItem,
+    DropdownMenuSub,
+    DropdownMenuSubTrigger,
 } from '../dropdown-menu';
 
 describe('DropdownMenu', () => {
+    it('writes a row at rest in the secondary colour and in the primary one while it is acted on', async () => {
+        render(
+            <DropdownMenu open>
+                <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+                <DropdownMenuContent>
+                    <DropdownMenuItem>Plain</DropdownMenuItem>
+                    <DropdownMenuCheckboxItem>Unchecked</DropdownMenuCheckboxItem>
+                    <DropdownMenuRadioGroup value="one">
+                        <DropdownMenuRadioItem value="two">Unchosen</DropdownMenuRadioItem>
+                    </DropdownMenuRadioGroup>
+                    <DropdownMenuSub>
+                        <DropdownMenuSubTrigger>More</DropdownMenuSubTrigger>
+                    </DropdownMenuSub>
+                </DropdownMenuContent>
+            </DropdownMenu>
+        );
+
+        const rows = [
+            await screen.findByRole('menuitem', { name: 'Plain' }),
+            screen.getByRole('menuitemcheckbox', { name: 'Unchecked' }),
+            screen.getByRole('menuitemradio', { name: 'Unchosen' }),
+            screen.getByRole('menuitem', { name: 'More' }),
+        ];
+
+        for (const row of rows) {
+            expect(row).toHaveClass(
+                'text-text-secondary',
+                'focus:text-text-primary',
+                'hover:text-text-primary',
+                'data-[state=open]:text-text-primary'
+            );
+            expect(row).not.toHaveClass('text-text-primary');
+        }
+    });
+
+    it('writes a chosen row in the primary colour', async () => {
+        render(
+            <DropdownMenu open>
+                <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+                <DropdownMenuContent>
+                    <DropdownMenuCheckboxItem checked>Checked</DropdownMenuCheckboxItem>
+                    <DropdownMenuRadioGroup value="one">
+                        <DropdownMenuRadioItem value="one">Chosen</DropdownMenuRadioItem>
+                    </DropdownMenuRadioGroup>
+                </DropdownMenuContent>
+            </DropdownMenu>
+        );
+
+        const rows = [
+            await screen.findByRole('menuitemcheckbox', { name: 'Checked' }),
+            screen.getByRole('menuitemradio', { name: 'Chosen' }),
+        ];
+
+        for (const row of rows) {
+            expect(row).toHaveClass('text-text-primary');
+            expect(row).not.toHaveClass('text-text-secondary');
+        }
+    });
+
+    it('keeps the unavailable colour on a disabled row and sub-trigger', async () => {
+        render(
+            <DropdownMenu open>
+                <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+                <DropdownMenuContent>
+                    <DropdownMenuItem disabled>Locked</DropdownMenuItem>
+                    <DropdownMenuSub>
+                        <DropdownMenuSubTrigger disabled>More</DropdownMenuSubTrigger>
+                    </DropdownMenuSub>
+                </DropdownMenuContent>
+            </DropdownMenu>
+        );
+
+        const rows = [
+            await screen.findByRole('menuitem', { name: 'Locked' }),
+            screen.getByRole('menuitem', { name: 'More' }),
+        ];
+
+        for (const row of rows) {
+            expect(row).toHaveAttribute('data-disabled');
+            expect(row).toHaveClass('data-[disabled]:text-label-unavailable');
+        }
+    });
+
     it('should open and invoke item select', async () => {
         const onSelect = vi.fn();
         render(
