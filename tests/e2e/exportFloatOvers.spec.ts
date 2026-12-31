@@ -96,7 +96,7 @@ async function prepareMixer(page: Page): Promise<Locator> {
     const masterGain = page.getByTestId('master-gain').getByRole('slider', { name: 'Master gain', exact: true });
     await setFader(page, masterGain, 'Master', 0);
     await page.getByRole('button', { name: 'Track options', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Select master track', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Select Master Track', exact: true }).click();
     const masterTrim = page.getByTestId('inspector-track-gain').getByRole('slider');
     await masterTrim.dblclick();
     await masterTrim.getByRole('textbox').fill('100');

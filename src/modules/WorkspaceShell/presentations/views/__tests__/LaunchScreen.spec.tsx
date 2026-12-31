@@ -311,7 +311,7 @@ describe('LaunchScreen', () => {
 
         render(<LaunchScreen exiting={false} />);
         fireEvent.click(screen.getByRole('button', { name: /Templates/ }));
-        fireEvent.click(screen.getByRole('radio', { name: /^Podcast$/ }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Podcast' }));
         fireEvent.click(screen.getByRole('button', { name: /Podcast One/ }));
 
         await waitFor(() => expect(mocks.createFromTemplate).toHaveBeenCalledWith('podcast-1'));
@@ -639,7 +639,7 @@ describe('LaunchScreen', () => {
         expect(screen.getByRole('button', { name: /Podcast One/ })).toBeInTheDocument();
 
         // Switch to Podcast category
-        fireEvent.click(screen.getByRole('radio', { name: /^Podcast$/ }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Podcast' }));
         expect(screen.queryByRole('button', { name: /Basic Band/ })).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: /Podcast One/ })).toBeInTheDocument();
     });

@@ -340,7 +340,7 @@ test.describe('repeatable offline mixdown PCM', () => {
             await expect(slider).toHaveAttribute('aria-valuenow', '1');
         }
         await page.getByRole('button', { name: 'Track options', exact: true }).click();
-        await page.getByRole('menuitem', { name: 'Select master track' }).click();
+        await page.getByRole('menuitem', { name: 'Select Master Track' }).click();
         const inspectorGain = page.getByTestId('inspector-track-gain').getByRole('slider');
         await inspectorGain.dblclick();
         await inspectorGain.getByRole('textbox').fill('100');
