@@ -118,6 +118,7 @@ export const ProofChamberCoreSection = ({ panel }: SectionProps): ReactElement =
                 readoutClassName="text-[var(--color-accent-lavender)]"
             />
             <KnobCell
+                compact
                 label="E/L"
                 gate={panel.gateFor('earlyLateBalance', 'E/L')}
                 value={panel.params.earlyLateBalance}
