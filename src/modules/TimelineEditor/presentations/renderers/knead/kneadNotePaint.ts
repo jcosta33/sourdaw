@@ -115,8 +115,29 @@ function drawVoice(paint: KneadNotePaint, blob: NoteBlob, box: KneadNoteBox, str
     ctx.restore();
 }
 
+/** The narrowest a note is drawn, with room for its outline. */
+const LEAST_DRAWN_WIDTH = 5;
+
+/** Whether any of a note, where it stands, where it was sung, its curves or its target, is on the display. */
+function isNoteInView({ view, scale }: KneadNotePaint, blob: NoteBlob): boolean {
+    const startX = kneadSecondsToX(view, blob.startTime);
+    const endX = Math.max(kneadSecondsToX(view, blob.endTime), startX + LEAST_DRAWN_WIDTH);
+    if (endX < 0 || startX > view.width) {
+        return false;
+    }
+    const target = nearestScaleSemitoneCents(blob.pitchCenterCents, scale.keyRoot, scale.scaleName);
+    const pitches = [blob.pitchCenterCents, sungCentsOf(blob), target];
+    const swing = blob.pitchCurveCents.reduce((most, offset) => Math.max(most, Math.abs(offset)), 0);
+    const top = kneadCentsToY(view, Math.max(...pitches) + swing) - view.rowHeight;
+    const bottom = kneadCentsToY(view, Math.min(...pitches) - swing) + view.rowHeight;
+    return bottom >= 0 && top <= view.height;
+}
+
 export function drawKneadNote(paint: KneadNotePaint, blob: NoteBlob): void {
     const { ctx, view, palette, scale } = paint;
+    if (!isNoteInView(paint, blob)) {
+        return;
+    }
     const box = getKneadNoteBox(blob, blob.pitchCenterCents, view);
     if (isMovedKneadBlob(blob)) {
         drawSungNote(paint, blob);

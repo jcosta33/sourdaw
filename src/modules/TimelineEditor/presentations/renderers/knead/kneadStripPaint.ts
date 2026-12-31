@@ -74,8 +74,12 @@ function drawStripGrid(paint: StripPaint, layout: StripLayout): void {
 
 type StripNumber = { off: number; middle: number };
 
+/**
+ * Numbers are placed along the whole clip, so which ones make way does not change with the scroll; only those on
+ * the display are painted.
+ */
 function drawNumber(paint: StripPaint, layout: StripLayout, { off, middle }: StripNumber, ends: NumberEnds): void {
-    const { ctx, palette } = paint;
+    const { ctx, view, palette } = paint;
     const text = formatKneadCents(off);
     const half = ctx.measureText(text).width / 2;
     // The number stands on the other side of the zero line from its bar.
@@ -89,6 +93,9 @@ function drawNumber(paint: StripPaint, layout: StripLayout, { off, middle }: Str
         return;
     }
     ends[side] = middle + half;
+    if (middle + half < 0 || middle - half > view.width) {
+        return;
+    }
     ctx.fillStyle = palette.tokens.ink;
     ctx.fillText(text, middle, baseline);
 }
@@ -118,17 +125,21 @@ function drawBar(paint: StripPaint, layout: StripLayout, blob: NoteBlob, ends: N
     const isOut = Math.abs(off) >= KNEAD_OUT_OF_TUNE_CENTS;
     const barHeight = Math.max(1, Math.min(Math.abs(off), STRIP_REACH_CENTS) * layout.pixelsPerCent);
 
-    if (isMovedKneadBlob(blob)) {
+    const isBarInView = box.x + box.width >= 0 && box.x <= view.width;
+    if (isBarInView && isMovedKneadBlob(blob)) {
         const target = blob.pitchCenterCents - off;
         drawSungBar(paint, layout, box, sungCentsOf(blob) - target);
     }
 
-    let barTop = layout.zero - barHeight;
-    if (off < 0) {
-        barTop = layout.zero + 1;
+    if (isBarInView) {
+        // A sharp note's bar rises from the zero line and a flat one's hangs under it.
+        let barTop = layout.zero - barHeight;
+        if (off < 0) {
+            barTop = layout.zero + 1;
+        }
+        ctx.fillStyle = isOut ? palette.line : palette.softOnLane;
+        ctx.fillRect(box.x, barTop, box.width, barHeight);
     }
-    ctx.fillStyle = isOut ? palette.line : palette.softOnLane;
-    ctx.fillRect(box.x, barTop, box.width, barHeight);
     if (isOut) {
         drawNumber(paint, layout, { off, middle: box.x + box.width / 2 }, ends);
     }

@@ -33,6 +33,10 @@ describe('nearestScaleSemitoneCents', () => {
     it('returns a pitch that is not a number as it is', () => {
         expect(nearestScaleSemitoneCents(Number.NaN, 0, 'major')).toBeNaN();
     });
+
+    it('returns the pitch as it is for a root between two semitones', () => {
+        expect(nearestScaleSemitoneCents(6033, 0.5, 'major')).toBe(6033);
+    });
 });
 
 describe('scale labels', () => {

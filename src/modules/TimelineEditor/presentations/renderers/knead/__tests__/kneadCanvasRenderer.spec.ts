@@ -33,12 +33,12 @@ const pitched = (cents: number, overrides: Partial<NoteBlob> = {}): NoteBlob =>
     makeBlob({ pitchCenterCents: cents, originalPitchCenterCents: cents, ...overrides });
 
 // Rows of 24 scrolled so that middle C is centred at y = 150.
-const makeScene = (blobs: NoteBlob[]): KneadScene => ({
+const makeScene = (blobs: NoteBlob[], scrollLeft = 0): KneadScene => ({
     view: {
         width: 800,
         height: 329,
         rowHeight: 24,
-        scrollLeft: 0,
+        scrollLeft,
         scrollTop: 1488,
         pixelsPerSecond: 300,
         window: { startSeconds: 0, endSeconds: 8 },
@@ -51,7 +51,7 @@ const makeScene = (blobs: NoteBlob[]): KneadScene => ({
     devicePixelRatio: 1,
 });
 
-const paint = (blobs: NoteBlob[]) => {
+const paint = (blobs: NoteBlob[], scrollLeft = 0) => {
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d');
     if (!ctx) {
@@ -69,7 +69,7 @@ const paint = (blobs: NoteBlob[]) => {
         strokes.push(String(ctx.strokeStyle));
     });
 
-    drawKneadCanvas(canvas, ctx, makeScene(blobs));
+    drawKneadCanvas(canvas, ctx, makeScene(blobs, scrollLeft));
 
     return {
         canvas,
@@ -98,10 +98,10 @@ describe('drawKneadCanvas', () => {
     });
 
     it('puts each note on its own semitone row, whatever the other notes are', () => {
-        const { boxes } = paint([pitched(6000), pitched(6100, { id: 'blob-2', startTime: 3, endTime: 4 })]);
+        const { boxes } = paint([pitched(6000), pitched(6100, { id: 'blob-2', startTime: 2, endTime: 2.5 })]);
 
         expect(boxes).toHaveBeenCalledWith(300.5, 142, 299, 16, 2);
-        expect(boxes).toHaveBeenCalledWith(900.5, 118, 299, 16, 2);
+        expect(boxes).toHaveBeenCalledWith(600.5, 118, 149, 16, 2);
     });
 
     it('shades the rows outside the scale', () => {
@@ -125,6 +125,27 @@ describe('drawKneadCanvas', () => {
         const { texts } = paint([pitched(6033), pitched(6033, { id: 'blob-2' })]);
 
         expect(texts()).toEqual(['+33']);
+    });
+
+    it('paints neither a note nor its bar outside the view', () => {
+        const beside = paint([pitched(6033, { startTime: 5, endTime: 6 })]);
+        const above = paint([pitched(9600)]);
+
+        expect(beside.boxes).not.toHaveBeenCalled();
+        expect(beside.texts()).toEqual([]);
+        expect(beside.rects.filter((rect) => rect.box[0] === 1500.5)).toEqual([]);
+        expect(above.boxes).not.toHaveBeenCalled();
+    });
+
+    it('leaves out the same numbers wherever the view is scrolled', () => {
+        const near = [
+            pitched(6033, { startTime: 1, endTime: 1.008 }),
+            pitched(6033, { id: 'blob-2', startTime: 1.004, endTime: 1.012 }),
+        ];
+
+        expect(paint(near).texts()).toEqual(['+33']);
+        // The first number is now off the left edge; it still keeps the second one out.
+        expect(paint(near, 303).texts()).toEqual([]);
     });
 
     it('marks the target pitch of a note that is far off', () => {

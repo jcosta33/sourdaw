@@ -39,6 +39,23 @@ function useRestoredRevision(canvasRef: RefObject<HTMLCanvasElement | null>): nu
     return revision;
 }
 
+/** The display's pixel ratio, which changes when the window moves to another screen. */
+function useDevicePixelRatio(): number {
+    const [ratio, setRatio] = useState(readDevicePixelRatio);
+
+    useEffect(() => {
+        // A query matches one ratio only, so each new ratio is watched with a new one.
+        const query = window.matchMedia(`(resolution: ${String(ratio)}dppx)`);
+        const handleChange = (): void => {
+            setRatio(readDevicePixelRatio());
+        };
+        query.addEventListener('change', handleChange);
+        return () => query.removeEventListener('change', handleChange);
+    }, [ratio]);
+
+    return ratio;
+}
+
 /** Paints when something it draws changes; nothing runs in between. */
 export const useKneadEditorRenderer = (options: KneadRenderOptions): void => {
     const { canvasRef, view, blobs, color, keyRoot, scaleName, beatSource } = options;
@@ -49,6 +66,7 @@ export const useKneadEditorRenderer = (options: KneadRenderOptions): void => {
     const themeRevision = useThemeRevision();
     const fontRevision = useFontRevision();
     const restoredRevision = useRestoredRevision(canvasRef);
+    const devicePixelRatio = useDevicePixelRatio();
 
     useLayoutEffect(() => {
         const canvas = canvasRef.current;
@@ -72,7 +90,7 @@ export const useKneadEditorRenderer = (options: KneadRenderOptions): void => {
             color,
             scale: { keyRoot, scaleName },
             beatAxis: buildKneadBeatAxis({ clip, warpState, sourceDurationSeconds, clock: { tempo, changes } }),
-            devicePixelRatio: readDevicePixelRatio(),
+            devicePixelRatio,
         });
     }, [
         canvasRef,
@@ -96,5 +114,6 @@ export const useKneadEditorRenderer = (options: KneadRenderOptions): void => {
         themeRevision,
         fontRevision,
         restoredRevision,
+        devicePixelRatio,
     ]);
 };

@@ -8,7 +8,7 @@ import { resolveSnapStepsPerBeat } from '../../../renderers/pianoRoll/gridRender
 
 import { kneadSecondsToX, type KneadView } from './kneadEditorModel';
 
-/** A beat read this far before an end still belongs to the pass that ends there. */
+/** A beat read this far before an end still belongs to the stretch that ends there. */
 const END_EPSILON_BEATS = 1e-6;
 
 /** Where the clip's beats are heard in its source, for the first pass of a loop. */
@@ -16,6 +16,11 @@ export type KneadBeatAxis = {
     fromBeat: number;
     toBeat: number;
     heardSourceSecondsAt: (beat: number) => number | null;
+    /** The same read, also where it falls outside the recording. */
+    sourceSecondsAt: (beat: number) => number | null;
+    sourceDurationSeconds: number;
+    /** The beats at which the source is taken up anew, where the read jumps. */
+    restartBeats: readonly number[];
 };
 
 export type KneadBeatAxisSource = {
@@ -28,9 +33,10 @@ export type KneadBeatAxisSource = {
 /** The part of one beat that is on the display. */
 export type KneadBeatCell = {
     beat: number;
-    /** The first beat of the cell: the beat itself, or a clip's start inside it. */
+    /** Where the cell begins: the beat itself, a clip's start inside it, or a restart of the source. */
     lowBeat: number;
     fromX: number;
+    /** Where the cell ends, or where the recording ends inside it. */
     toX: number;
     /** Zero where the beat has no width to show. */
     beatWidth: number;
@@ -58,29 +64,61 @@ export function buildKneadBeatAxis(source: KneadBeatAxisSource): KneadBeatAxis |
         fromBeat: clip.startBeat,
         toBeat: Math.min(clip.endBeat, clip.startBeat + loopLengthBeats),
         heardSourceSecondsAt: timeline.heardSourceSecondsAt,
+        sourceSecondsAt: timeline.passSourceSecondsAt,
+        sourceDurationSeconds,
+        restartBeats: timeline.firstPassBeats,
     };
 }
 
-function kneadBeatX(axis: KneadBeatAxis, view: KneadView, beat: number): number | null {
-    const readBeat = Math.min(beat, axis.toBeat - END_EPSILON_BEATS);
-    const seconds = axis.heardSourceSecondsAt(readBeat);
-    if (seconds === null) {
-        return null;
+/** One run of beats that reads the source on without a jump, inside a single beat. */
+type BeatStretch = { beat: number; lowBeat: number; highBeat: number };
+
+function resolveStretches(axis: KneadBeatAxis): BeatStretch[] {
+    const stretches: BeatStretch[] = [];
+    for (let beat = Math.floor(axis.fromBeat); beat <= axis.toBeat; beat++) {
+        const lowBeat = Math.max(beat, axis.fromBeat);
+        const highBeat = Math.min(beat + 1, axis.toBeat);
+        const restarts = axis.restartBeats.filter(
+            (restart) => restart > lowBeat + END_EPSILON_BEATS && restart < highBeat - END_EPSILON_BEATS
+        );
+        const edges = [lowBeat, ...restarts, highBeat];
+        for (let index = 1; index < edges.length; index++) {
+            stretches.push({ beat, lowBeat: edges[index - 1]!, highBeat: edges[index]! });
+        }
     }
-    return kneadSecondsToX(view, seconds);
+    return stretches;
 }
 
-function snapXs(axis: KneadBeatAxis, view: KneadView, beat: number, beatWidth: number): number[] {
+/** A stretch's two ends, each read from the stretch's own side, with whether any of it is heard. */
+type StretchRead = { lowRead: number; highRead: number; fromX: number; endX: number; isHeard: boolean };
+
+function readStretch(axis: KneadBeatAxis, view: KneadView, { lowBeat, highBeat }: BeatStretch): StretchRead | null {
+    const lowRead = Math.min(lowBeat, axis.toBeat - END_EPSILON_BEATS);
+    const highRead = Math.max(lowRead, highBeat - END_EPSILON_BEATS);
+    const startSeconds = axis.sourceSecondsAt(lowRead);
+    const endSeconds = axis.sourceSecondsAt(highRead);
+    if (startSeconds === null || endSeconds === null) {
+        return null;
+    }
+    let isHeard = endSeconds > 0 && startSeconds < axis.sourceDurationSeconds;
+    if (highBeat <= lowBeat) {
+        isHeard = startSeconds >= 0 && startSeconds <= axis.sourceDurationSeconds;
+    }
+    const fromX = kneadSecondsToX(view, startSeconds);
+    return { lowRead, highRead, fromX, endX: kneadSecondsToX(view, endSeconds), isHeard };
+}
+
+function snapXs(axis: KneadBeatAxis, view: KneadView, stretch: BeatStretch, beatWidth: number): number[] {
     const steps = resolveSnapStepsPerBeat({ beatWidth, gridSnap: 0.25 });
     const xs: number[] = [];
     for (let step = 1; step < steps; step++) {
-        const snapBeat = beat + step / steps;
-        if (snapBeat < axis.fromBeat || snapBeat > axis.toBeat) {
+        const snapBeat = stretch.beat + step / steps;
+        if (snapBeat < stretch.lowBeat || snapBeat >= stretch.highBeat) {
             continue;
         }
-        const x = kneadBeatX(axis, view, snapBeat);
-        if (x !== null) {
-            xs.push(x);
+        const seconds = axis.heardSourceSecondsAt(snapBeat);
+        if (seconds !== null) {
+            xs.push(kneadSecondsToX(view, seconds));
         }
     }
     return xs;
@@ -90,25 +128,25 @@ export function resolveKneadBeatCells(axis: KneadBeatAxis | null, view: KneadVie
     if (!axis) {
         return [];
     }
+    const soundEndX = kneadSecondsToX(view, axis.sourceDurationSeconds);
     const cells: KneadBeatCell[] = [];
     let beatWidth = 0;
-    for (let beat = Math.floor(axis.fromBeat); beat <= axis.toBeat; beat++) {
-        const lowBeat = Math.max(beat, axis.fromBeat);
-        const highBeat = Math.min(beat + 1, axis.toBeat);
-        const fromX = kneadBeatX(axis, view, lowBeat);
-        if (fromX === null) {
+    for (const stretch of resolveStretches(axis)) {
+        const read = readStretch(axis, view, stretch);
+        if (!read?.isHeard) {
             continue;
         }
-        const endX = kneadBeatX(axis, view, highBeat);
+        const { beat, lowBeat, highBeat } = stretch;
+        const { fromX } = read;
         let toX = fromX;
-        if (highBeat > lowBeat && endX !== null) {
-            beatWidth = (endX - fromX) / (highBeat - lowBeat);
-            toX = endX;
+        if (read.highRead > read.lowRead) {
+            beatWidth = (read.endX - fromX) / (read.highRead - read.lowRead);
+            toX = Math.min(soundEndX, fromX + beatWidth * (highBeat - lowBeat));
         }
         if (toX < 0 || fromX > view.width) {
             continue;
         }
-        cells.push({ beat, lowBeat, fromX, toX, beatWidth, snapXs: snapXs(axis, view, beat, beatWidth) });
+        cells.push({ beat, lowBeat, fromX, toX, beatWidth, snapXs: snapXs(axis, view, stretch, beatWidth) });
     }
     return cells;
 }

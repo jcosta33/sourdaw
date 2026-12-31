@@ -37,10 +37,46 @@ const audioClip = (overrides: Partial<Clip> = {}): Clip => ({
     ...overrides,
 });
 
-type CellsInput = { clip?: Clip; warpState?: WarpStateLike; clock?: TempoSourceClock };
+type CellsInput = {
+    clip?: Clip;
+    warpState?: WarpStateLike;
+    clock?: TempoSourceClock;
+    sourceDurationSeconds?: number;
+    view?: KneadView;
+};
 
-const cellsOf = ({ clip = audioClip(), warpState = UNWARPED, clock = AT_120 }: CellsInput): KneadBeatCell[] =>
-    resolveKneadBeatCells(buildKneadBeatAxis({ clip, warpState, sourceDurationSeconds: 60, clock }), VIEW);
+const cellsOf = ({
+    clip = audioClip(),
+    warpState = UNWARPED,
+    clock = AT_120,
+    sourceDurationSeconds = 60,
+    view = VIEW,
+}: CellsInput): KneadBeatCell[] =>
+    resolveKneadBeatCells(buildKneadBeatAxis({ clip, warpState, sourceDurationSeconds, clock }), view);
+
+/** The display's own scale, so that a beat at 120 BPM is 150 px, from the source second at its left edge. */
+const viewFrom = (startSeconds: number): KneadView => ({
+    ...VIEW,
+    pixelsPerSecond: 300,
+    window: { startSeconds, endSeconds: startSeconds + 8 },
+});
+
+// A looped clip whose first pass starts its source over partway through.
+const startTrimmedLoop = (loopOriginBeat: number): Clip =>
+    audioClip({
+        startBeat: 2,
+        endBeat: 10,
+        loopEnabled: true,
+        loopLength: 4,
+        loopOriginBeat,
+        audioOffsetSeconds: 1,
+        audioLoopStartSeconds: 0,
+        audioLoopPassEntrySeconds: 1,
+        audioLoopPassOriginBeat: 2,
+    });
+
+const extentOf = (cell: KneadBeatCell | undefined): number[] =>
+    [cell?.lowBeat, cell?.fromX, cell?.toX].map((value) => Math.round((value ?? Number.NaN) * 10) / 10);
 
 const lineXs = (cells: KneadBeatCell[]): number[] => cells.map((cell) => Math.round(cell.fromX));
 
@@ -92,6 +128,35 @@ describe('resolveKneadBeatCells', () => {
 
         expect(cells.map((cell) => cell.beat)).toEqual([0, 1, 2, 3, 4]);
         expect(lineXs(cells)).toEqual([0, 50, 100, 150, 200]);
+    });
+
+    it('reads the end of the beat before a loop seam from its own side', () => {
+        const cells = cellsOf({ clip: startTrimmedLoop(0), view: viewFrom(1) });
+
+        expect(extentOf(cells.find((cell) => cell.beat === 3))).toEqual([3, 150, 300]);
+    });
+
+    it('splits a beat inside which the source starts over', () => {
+        const cells = cellsOf({ clip: startTrimmedLoop(0.5), view: viewFrom(0) });
+
+        expect(cells.filter((cell) => cell.beat === 4).map(extentOf)).toEqual([
+            [4, 600, 675],
+            [4.5, 0, 75],
+        ]);
+    });
+
+    it('keeps the beat in which the recording ends, at its true width', () => {
+        const cells = cellsOf({ clip: audioClip({ endBeat: 8 }), sourceDurationSeconds: 3.8, view: viewFrom(0) });
+
+        expect(cells.map((cell) => cell.beat)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+        expect(extentOf(cells.at(-1))).toEqual([7, 1050, 1140]);
+        expect(cells.at(-1)?.beatWidth).toBeCloseTo(150);
+    });
+
+    it('keeps a first beat that begins before the recording', () => {
+        const cells = cellsOf({ clip: audioClip({ audioOffsetSeconds: -0.1 }), view: viewFrom(-0.1) });
+
+        expect(extentOf(cells[0])).toEqual([0, 0, 150]);
     });
 
     it('has no lines without a clip', () => {

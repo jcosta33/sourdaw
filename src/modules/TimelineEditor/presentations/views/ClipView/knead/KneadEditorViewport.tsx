@@ -6,7 +6,7 @@ import { SongPlayhead } from '#/modules/Transport/presentations/views';
 
 import { PITCH_RAIL_WIDTH } from '../../../helpers/pianoRollConstants';
 
-import { buildKneadBeatAxis, type KneadBeatAxisSource } from './kneadBeatAxis';
+import { buildKneadBeatAxis, type KneadBeatAxis, type KneadBeatAxisSource } from './kneadBeatAxis';
 import { KneadDisplayCanvas } from './KneadDisplayCanvas';
 import { KneadKeyColumn, KneadStripLabel } from './KneadDisplayMargins';
 import { KNEAD_STRIP_HEIGHT, type KneadView, kneadSecondsToX } from './kneadEditorModel';
@@ -16,8 +16,8 @@ import { type UseKneadEditorControllerResult } from './useKneadEditorController'
 import { useKneadEditorRenderer } from './useKneadEditorRenderer';
 import { type KneadViewport } from './useKneadViewport';
 
-function resolvePlayheadX(beatSource: KneadBeatAxisSource, view: KneadView, songBeat: number): number | null {
-    const seconds = buildKneadBeatAxis(beatSource)?.heardSourceSecondsAt(songBeat) ?? null;
+function resolvePlayheadX(axis: KneadBeatAxis | null, view: KneadView, songBeat: number): number | null {
+    const seconds = axis?.heardSourceSecondsAt(songBeat) ?? null;
     if (seconds === null) {
         return null;
     }
@@ -32,12 +32,15 @@ type KneadCanvasElementsProps = { view: KneadView; beatSource: KneadBeatAxisSour
 
 /** What lies over the canvas as elements, so that moving it repaints nothing. */
 function KneadCanvasElements({ view, beatSource, children }: KneadCanvasElementsProps): ReactElement {
+    // Built here, not in the playhead's read, which runs on every frame of playback.
+    const axis = buildKneadBeatAxis(beatSource);
+
     return (
         <div
             className="pointer-events-none absolute top-0 z-20 overflow-hidden"
             style={{ left: PITCH_RAIL_WIDTH, width: view.width, height: view.height }}
         >
-            <SongPlayhead resolveX={(songBeat) => resolvePlayheadX(beatSource, view, songBeat)} />
+            <SongPlayhead resolveX={(songBeat) => resolvePlayheadX(axis, view, songBeat)} />
             {children}
         </div>
     );

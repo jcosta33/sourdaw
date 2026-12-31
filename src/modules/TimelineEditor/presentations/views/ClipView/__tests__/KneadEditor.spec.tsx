@@ -13,6 +13,7 @@ import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 
+import { buildWaveformTimeline } from '../../../helpers/waveformTimeline';
 import { useTracks } from '../../../hooks/useTracks';
 import { KneadEditor } from '../KneadEditor';
 
@@ -115,6 +116,11 @@ vi.mock('#/infra/store/useStore', () => ({
 vi.mock('../../../hooks/useTracks', () => ({
     useTracks: vi.fn(() => ({ tracks: [] })),
 }));
+
+vi.mock('../../../helpers/waveformTimeline', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../../helpers/waveformTimeline')>();
+    return { ...actual, buildWaveformTimeline: vi.fn(actual.buildWaveformTimeline) };
+});
 
 vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Arrangement/useCases')>()),
@@ -1218,6 +1224,24 @@ describe('KneadEditor', () => {
                 expect(roundRectSpy).toHaveBeenCalledWith(50.5, 142, 149, 16, 2);
             });
 
+            it("repaints for the screen's pixel ratio when the window moves to another one", () => {
+                const query = new EventTarget();
+                vi.stubGlobal(
+                    'matchMedia',
+                    vi.fn(() => query)
+                );
+                render(<KneadEditor {...defaultProps} />);
+                expect(getCanvas().width).toBe(800);
+
+                vi.stubGlobal('devicePixelRatio', 2);
+                act(() => {
+                    query.dispatchEvent(new Event('change'));
+                });
+
+                expect(getCanvas().width).toBe(1600);
+                vi.unstubAllGlobals();
+            });
+
             it('repaints in the app sans font once fonts finish loading', () => {
                 const fonts = Object.assign(new EventTarget(), { status: 'loaded', ready: Promise.resolve() });
                 Object.defineProperty(document, 'fonts', { configurable: true, value: fonts });
@@ -1557,10 +1581,24 @@ describe('KneadEditor', () => {
                 const roundRectSpy = vi.spyOn(captureCanvasContext(), 'roundRect');
                 const { rerender } = render(<KneadEditor {...defaultProps} />);
 
-                vi.mocked(useTracks).mockReturnValue(trackWith({ ...trimmedClip, audioOffsetSeconds: 6 }));
+                vi.mocked(useTracks).mockReturnValue(trackWith({ ...trimmedClip, audioOffsetSeconds: 7 }));
                 rerender(<KneadEditor {...defaultProps} />);
 
-                expect(roundRectSpy).toHaveBeenCalledWith(900.5, 142, 899, 16, 2);
+                expect(roundRectSpy).toHaveBeenCalledWith(600.5, 142, 899, 16, 2);
+            });
+
+            it('reads the playhead without rebuilding the time axis', () => {
+                installStores();
+                parkPlayhead(66);
+                render(<KneadEditor {...defaultProps} />);
+                const builds = vi.mocked(buildWaveformTimeline).mock.calls.length;
+
+                act(() => {
+                    parkPlayhead(68);
+                });
+
+                expect(playheadX()).not.toBeNull();
+                expect(vi.mocked(buildWaveformTimeline).mock.calls.length).toBe(builds);
             });
 
             it('moves the playhead when the clip starts at a different beat', () => {
