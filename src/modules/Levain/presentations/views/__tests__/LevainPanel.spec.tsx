@@ -598,19 +598,42 @@ describe('LevainPanel', () => {
         expect(light('0:64:0:60')).toBeCloseTo(0.7);
     });
 
-    it.each(['Stage', 'Playing'] as const)('reports an export load failure on %s', (tab) => {
+    it.each(['Stage', 'Playing'] as const)('says on %s that the load which failed was a render', (tab) => {
         panelState = { ...baseState(), loadedBank: VIOLIN_BANK, offlineLoadError: 'Export bank rejected' };
         render(<LevainPanel deviceId="test-device" />);
         openTab(tab);
 
-        expect(screen.getByRole('status', { name: 'Samples' })).toHaveTextContent('Samples failed');
+        const samples = screen.getByRole('status', { name: 'Samples' });
+        expect(samples).toHaveTextContent(/^Last render: samples failed$/);
+        expect(samples).toHaveAttribute('title', 'Export bank rejected');
         expect(screen.getByText('Export bank rejected')).toBeVisible();
     });
 
-    it('shows the live load failure ahead of an export load failure', () => {
+    it('keeps the chosen articulation and its count in the hall after a failed render', () => {
+        panelState = { ...baseState(), loadedBank: VIOLIN_BANK, offlineLoadError: 'Export bank rejected' };
+        render(<LevainPanel deviceId="test-device" />);
+
+        expect(screen.getByRole('img', { name: VIOLIN_HALL_NAME })).toHaveAccessibleDescription('2 of 3 recordings');
+    });
+
+    it('shows how far a bank load has come instead of a failed render', () => {
+        panelState = {
+            ...baseState(),
+            loadedBank: VIOLIN_BANK,
+            sampleLoadProgress: 0.27,
+            offlineLoadError: 'Export bank rejected',
+        };
+        render(<LevainPanel deviceId="test-device" />);
+
+        expect(screen.getByRole('status', { name: 'Samples' })).toHaveTextContent(/^Samples 27%$/);
+        expect(screen.queryByText('Export bank rejected')).not.toBeInTheDocument();
+    });
+
+    it('words a live load failure as before and shows it ahead of a failed render', () => {
         panelState = { ...baseState(), sampleLoadError: 'Live failed', offlineLoadError: 'Export failed' };
         render(<LevainPanel deviceId="test-device" />);
 
+        expect(screen.getByRole('status', { name: 'Samples' })).toHaveTextContent(/^Samples failed$/);
         expect(screen.getByText('Live failed')).toBeInTheDocument();
         expect(screen.queryByText('Export failed')).not.toBeInTheDocument();
     });

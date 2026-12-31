@@ -11,7 +11,7 @@ import {
     type LevainHallSeat,
 } from '../helpers/levainHallGeometry';
 
-import type { LevainBankSummary } from '../../models/LevainBankSummary';
+import type { LevainBankSummary, LevainLoadFailure } from '../../models/LevainBankSummary';
 import type { ArticulationEntry, ArticulationType } from '../../models/LevainPatch';
 
 /** The width drawn until the screen has been measured. */
@@ -30,7 +30,7 @@ export type LevainHallProps = {
     dynamics: number;
     /** 0 to 1 while a bank loads, otherwise null. */
     loadProgress: number | null;
-    loadError: string | null;
+    loadFailure: LevainLoadFailure | null;
     /** The load and engine state, shown in the top right corner. */
     status: ReactNode;
     onChooseArticulation: (articulation: ArticulationType) => void;
@@ -152,8 +152,18 @@ function HallTooltip({ seat, onDismiss }: { seat: LevainHallSeat; onDismiss: () 
     );
 }
 
-/** The load error, in the middle of the hall. */
-function HallError({ error, picture }: { error: string; picture: LevainHallPicture | null }): ReactElement {
+type ErrorProps = { failure: LevainLoadFailure; picture: LevainHallPicture | null };
+
+/** The load error: in the middle of the hall when the playing bank failed, under it when only a render's did. */
+function HallError({ failure, picture }: ErrorProps): ReactElement {
+    if (failure.of === 'render') {
+        return (
+            <p className="px-3 pb-2 text-center text-caption wrap-anywhere text-state-danger" role="alert">
+                {failure.message}
+            </p>
+        );
+    }
+
     let top: number | string = '50%';
     if (picture) {
         top = picture.choice.nameY - 18;
@@ -165,7 +175,7 @@ function HallError({ error, picture }: { error: string; picture: LevainHallPictu
             role="alert"
             style={{ top }}
         >
-            {error}
+            {failure.message}
         </p>
     );
 }
@@ -200,7 +210,7 @@ export function LevainHall({
     currentArticulation,
     dynamics,
     loadProgress,
-    loadError,
+    loadFailure,
     status,
     onChooseArticulation,
 }: LevainHallProps): ReactElement {
@@ -220,6 +230,7 @@ export function LevainHall({
         });
     }
     const pointed = picture?.blocks.flatMap((block) => block.seats).find((seat) => seat.id === pointedId);
+    const bankFailed = loadFailure?.of === 'live-bank';
 
     function chooserFor(type: ArticulationType): (() => void) | undefined {
         if (!offered.some((articulation) => articulation.type === type)) {
@@ -253,18 +264,18 @@ export function LevainHall({
                             onPoint={setPointedId}
                         />
                     ))}
-                    <HallScale detailId={detailId} picture={picture} showChoice={loadError === null} />
+                    <HallScale detailId={detailId} picture={picture} showChoice={!bankFailed} />
                 </svg>
             ) : (
                 <div className="flex h-[400px] items-center justify-center text-caption text-screen-label">
-                    {loadError === null && loadProgress === null && 'No recordings loaded'}
+                    {!bankFailed && loadProgress === null && 'No recordings loaded'}
                 </div>
             )}
             <span className="pointer-events-none absolute top-2 left-3 text-caption text-screen-label">
                 Each seat is one recording
             </span>
             <div className="absolute top-2 right-3 text-caption text-screen-label">{status}</div>
-            {loadError !== null && <HallError error={loadError} picture={picture} />}
+            {loadFailure !== null && <HallError failure={loadFailure} picture={picture} />}
             {pointed && <HallTooltip key={pointed.id} seat={pointed} onDismiss={() => setPointedId(null)} />}
         </div>
     );

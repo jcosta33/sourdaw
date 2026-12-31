@@ -76,6 +76,11 @@ Seats fill from the lowest key as a bank loads. A failed load shows its text in 
 hall, and with no bank the hall reads **No recordings loaded**. A narrow hall names only the lit
 block.
 
+An export or a freeze loads its own copy of the bank. If that fails, the status reads **Last
+render: samples failed**, the failure text sits under the hall, and the middle still names the
+chosen articulation, because the bank you hear is fine. The notice waits while a bank loads, gives
+way to a failed load, and stays until a later export or freeze loads its samples.
+
 ## Articulations
 
 Choose a technique in **Articulations** on **Stage**. It shows the enabled patch choices, and a

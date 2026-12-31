@@ -166,13 +166,13 @@ describe('levainStore mutators', () => {
             expect(levainStore.value?.[DEVICE]?.sampleLoadProgress).toBe(0.6);
         });
 
-        it("clears an export's failure when a fresh load starts and keeps it once that load is idle", () => {
+        it("keeps an export's failure through a live load's progress and its end", () => {
             seedDevice({ offlineLoadError: 'old export failure' });
-            setSampleLoadProgress(DEVICE, null);
-            expect(levainStore.value?.[DEVICE]?.offlineLoadError).toBe('old export failure');
 
-            setSampleLoadProgress(DEVICE, 0.01);
-            expect(levainStore.value?.[DEVICE]?.offlineLoadError).toBeNull();
+            for (const progress of [0.01, 0.5, 1, null]) {
+                setSampleLoadProgress(DEVICE, progress);
+                expect(levainStore.value?.[DEVICE]?.offlineLoadError).toBe('old export failure');
+            }
         });
     });
 });

@@ -29,7 +29,7 @@ function renderHall(overrides: Partial<LevainHallProps> = {}) {
             currentArticulation="sustain"
             dynamics={0.5}
             instrumentName="Solo Violin"
-            loadError={null}
+            loadFailure={null}
             loadProgress={null}
             status="Samples ready"
             onChooseArticulation={onChooseArticulation}
@@ -57,10 +57,18 @@ describe('LevainHall', () => {
     });
 
     it('shows a load error in place of the chosen articulation', () => {
-        renderHall({ loadError: 'Sample load failed' });
+        renderHall({ loadFailure: { of: 'live-bank', message: 'Sample load failed' } });
 
         expect(screen.getByRole('alert')).toHaveTextContent('Sample load failed');
         expect(screen.queryByText('2 of 3 recordings')).not.toBeInTheDocument();
+    });
+
+    it("keeps the chosen articulation and its count beside a render's load error", () => {
+        renderHall({ loadFailure: { of: 'render', message: 'Export bank rejected' } });
+
+        expect(screen.getByRole('alert')).toHaveTextContent('Export bank rejected');
+        expect(screen.getByRole('img')).toHaveAccessibleDescription('2 of 3 recordings');
+        expect(screen.getByText('2 of 3 recordings')).toBeInTheDocument();
     });
 
     it('says there is no bank and keeps the status', () => {

@@ -7,6 +7,7 @@ import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Row, Stack } from '#/components/layout';
 import { useStore } from '#/infra/store/useStore';
 
+import { type LevainLoadFailure } from '../../models/LevainBankSummary';
 import {
     createDefaultPatch,
     MIC_POSITION_DISPLAY_NAMES,
@@ -21,7 +22,7 @@ import {
     defaultLevainState,
     type LevainState,
     levainStore,
-    shownLoadError,
+    shownLoadFailure,
     updateMicPosition,
 } from '../../stores/levainStore';
 import { sendMicParamToEngine } from '../../useCases/levainParamBridge/sendMicParamToEngine';
@@ -40,13 +41,18 @@ import { useLevainMasterGesture } from '../hooks/useLevainMasterGesture';
 
 import { levainInstrumentName, LevainPanelHeader, type LevainTab } from './LevainPanelHeader';
 
+const FAILURE_READINGS: Record<LevainLoadFailure['of'], string> = {
+    'live-bank': 'Samples failed',
+    render: 'Last render: samples failed',
+};
+
 /** What the samples and the engine are doing, in the text colour of whatever holds them. */
 const LevainReadings = ({ state }: { state: LevainState }): ReactElement => {
     const { engineReady, sampleLoadProgress, loadedMicPositions } = state;
-    const loadError = shownLoadError(state);
+    const failure = shownLoadFailure(state);
     let samples = 'Samples ready';
-    if (loadError !== null) {
-        samples = 'Samples failed';
+    if (failure !== null) {
+        samples = FAILURE_READINGS[failure.of];
     } else if (sampleLoadProgress !== null) {
         samples = `Samples ${Math.round(sampleLoadProgress * 100)}%`;
     } else if (loadedMicPositions === null) {
@@ -59,8 +65,8 @@ const LevainReadings = ({ state }: { state: LevainState }): ReactElement => {
                 role="status"
                 aria-live="polite"
                 aria-label="Samples"
-                title={loadError ?? undefined}
-                className={loadError === null ? undefined : 'text-state-danger'}
+                title={failure?.message}
+                className={failure === null ? undefined : 'text-state-danger'}
             >
                 {samples}
             </span>
@@ -79,13 +85,15 @@ const LevainReadings = ({ state }: { state: LevainState }): ReactElement => {
 
 /** The readings, and why the samples failed when they did. */
 const LevainStatus = ({ state }: { state: LevainState }): ReactElement => {
-    const loadError = shownLoadError(state);
+    const failure = shownLoadFailure(state);
     return (
         <Stack gap={1}>
             <div className="text-caption text-muted-foreground">
                 <LevainReadings state={state} />
             </div>
-            {loadError === null ? null : <p className="text-compact wrap-anywhere text-state-danger">{loadError}</p>}
+            {failure === null ? null : (
+                <p className="text-compact wrap-anywhere text-state-danger">{failure.message}</p>
+            )}
         </Stack>
     );
 };
@@ -304,7 +312,7 @@ const LevainStageHall = ({ deviceId, state }: { deviceId: string; state: LevainS
             currentArticulation={patch.currentArticulation}
             dynamics={patch.macros[0]}
             loadProgress={state.sampleLoadProgress}
-            loadError={shownLoadError(state)}
+            loadFailure={shownLoadFailure(state)}
             status={<LevainReadings state={state} />}
             onChooseArticulation={(type) => {
                 void selectLevainArticulation(deviceId, type);
