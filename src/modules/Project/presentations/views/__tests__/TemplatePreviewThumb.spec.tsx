@@ -21,10 +21,18 @@ describe('TemplatePreviewThumb', () => {
     });
 
     it.each([
-        ['template', 'pop-song', 'h-[calc(152px+var(--picture-growth,clamp(0px,(100dvh-900px)/3,72px)))]'],
-        ['demo', 'demo-glass-canopy', 'h-[calc(176px+var(--picture-growth,clamp(0px,(100dvh-900px)/3,72px)))]'],
+        [
+            'template',
+            'pop-song',
+            'h-[calc(152px-var(--summary-third-line,0px)+var(--picture-growth,clamp(0px,(100dvh-900px)/3,72px)))]',
+        ],
+        [
+            'demo',
+            'demo-glass-canopy',
+            'h-[calc(176px-var(--summary-third-line,0px)+var(--picture-growth,clamp(0px,(100dvh-900px)/3,72px)))]',
+        ],
     ] as const)(
-        'stands a %s picture at its drawn height plus the growth its screen gives',
+        'stands a %s picture at its drawn height, less a third summary line, plus the growth its screen gives',
         (format, templateId, height) => {
             const { container } = render(<TemplatePreviewThumb templateId={templateId} format={format} />);
 

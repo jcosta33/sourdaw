@@ -37,12 +37,14 @@ export const TemplateCard = ({ template, preview, onSelect, disabled = false }: 
             disabled={disabled}
             onClick={() => onSelect(template.id)}
             className={cn(
-                'group relative flex w-full min-w-0 cursor-pointer flex-col text-left disabled:cursor-default',
+                'group @container relative flex w-full min-w-0 cursor-pointer flex-col text-left disabled:cursor-default',
                 'before:absolute before:-inset-2 before:rounded-[6px] enabled:hover:before:bg-choice-fill-hover',
                 'focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-border-focus'
             )}
         >
-            <span className="relative block">{preview}</span>
+            {/* A narrow card has no room for its text in two lines. The third one comes out of its picture, so that
+                every card keeps its height. */}
+            <span className="relative block @max-[180px]:[--summary-third-line:15px]">{preview}</span>
             <span
                 className={cn(
                     'relative mt-[9px] truncate text-[13px] leading-[18px] text-name-idle',
@@ -62,7 +64,8 @@ export const TemplateCard = ({ template, preview, onSelect, disabled = false }: 
                 className={cn(
                     // The measure of the narrowest card that has room to spare: a wider one still breaks the text
                     // over two lines, so that the last row of a gallery ends where it is sized to end.
-                    'relative line-clamp-2 max-w-[260px] text-[11px] leading-[15px] text-pretty text-text-tertiary',
+                    'relative line-clamp-2 h-[30px] max-w-[260px] text-[11px] leading-[15px] text-pretty text-text-tertiary',
+                    '@max-[180px]:line-clamp-3 @max-[180px]:h-[45px]',
                     'group-disabled:text-label-unavailable'
                 )}
             >

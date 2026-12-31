@@ -169,6 +169,20 @@ describe('TemplateGallery', () => {
         expect(screen.getByText(/Drones, plucks/)).toHaveClass('line-clamp-2', 'max-w-[260px]');
     });
 
+    // The text box has one height at each card width, so that no card's height follows the length of its text.
+    it('gives a narrow card a third summary line out of its picture', () => {
+        render(<TemplateGallery templates={TEMPLATES} onSelect={vi.fn()} />);
+
+        const demo = card('Nebula Drift');
+        expect(demo).toHaveClass('@container');
+        expect(screen.getByText(/Drones, plucks/)).toHaveClass(
+            'h-[30px]',
+            '@max-[180px]:h-[45px]',
+            '@max-[180px]:line-clamp-3'
+        );
+        expect(demo.firstElementChild).toHaveClass('@max-[180px]:[--summary-third-line:15px]');
+    });
+
     it.each(['Pop Song', 'Nebula Drift'])(
         'writes the %s card name in the resting tone, and in full when pointed at or focused',
         (title) => {

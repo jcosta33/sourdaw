@@ -5,16 +5,18 @@ import { cn } from '#/utils/Styles/cn';
 import { drawBeatLines, drawTemplatePicture } from '../components/templatePictures/drawTemplatePicture';
 import { getTemplatePicture } from '../components/templatePictures/templatePictures';
 
-// A picture is never shorter than it is drawn. A screen that knows how much room it has to give says so in
-// `--picture-growth`; elsewhere the pictures grow a little with a tall window.
+// A screen that knows how much room it has to give says so in `--picture-growth`; elsewhere the pictures grow a
+// little with a tall window. A card too narrow for its text takes `--summary-third-line` out of its picture.
 const FORMATS = {
     template: {
         size: { width: 200, height: 152 },
-        className: 'h-[calc(152px+var(--picture-growth,clamp(0px,(100dvh-900px)/3,72px)))]',
+        className:
+            'h-[calc(152px-var(--summary-third-line,0px)+var(--picture-growth,clamp(0px,(100dvh-900px)/3,72px)))]',
     },
     demo: {
         size: { width: 254, height: 176 },
-        className: 'h-[calc(176px+var(--picture-growth,clamp(0px,(100dvh-900px)/3,72px)))]',
+        className:
+            'h-[calc(176px-var(--summary-third-line,0px)+var(--picture-growth,clamp(0px,(100dvh-900px)/3,72px)))]',
     },
 } as const;
 
