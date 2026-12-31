@@ -185,18 +185,23 @@ vi.mock('#/components/daw/DawSideRail', () => ({
 // Whole-module mock: same fake constants the roll's geometry specs use, so the
 // panel gets a large, deterministic content width (256 beats * 40px =
 // 10,240px) far past any initial viewport.
-vi.mock('../../../helpers/pianoRollConstants', () => ({
-    NOTE_NAMES: ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'],
-    GRID_BEATS: 256,
-    ROW_HEIGHT: 24,
-    RULER_HEIGHT: 28,
-    PITCH_RAIL_WIDTH: 40,
-    EMPTY_NOTES: [],
-    getVisiblePitches: vi.fn(() => [60, 61, 62, 63, 64]),
-    getPianoRollExtentBeats: vi.fn(() => 256),
-    getPianoRollContentHeight: (rowCount: number) => 28 + rowCount * 24,
-    getPianoRollRowTop: (row: number) => 28 + row * 24,
-}));
+vi.mock('../../../helpers/pianoRollConstants', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../../helpers/pianoRollConstants')>();
+    return {
+        getPaintedNoteLeft: actual.getPaintedNoteLeft,
+        getPaintedNoteWidth: actual.getPaintedNoteWidth,
+        NOTE_NAMES: ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'],
+        GRID_BEATS: 256,
+        ROW_HEIGHT: 24,
+        RULER_HEIGHT: 28,
+        PITCH_RAIL_WIDTH: 40,
+        EMPTY_NOTES: [],
+        getVisiblePitches: vi.fn(() => [60, 61, 62, 63, 64]),
+        getPianoRollExtentBeats: vi.fn(() => 256),
+        getPianoRollContentHeight: (rowCount: number) => 28 + rowCount * 24,
+        getPianoRollRowTop: (row: number) => 28 + row * 24,
+    };
+});
 
 describe('PianoRoll expression lane reachability (real NotePropertyLane)', () => {
     const defaultProps = {

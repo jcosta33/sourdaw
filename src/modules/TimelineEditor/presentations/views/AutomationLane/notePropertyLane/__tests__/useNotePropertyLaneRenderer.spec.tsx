@@ -88,9 +88,9 @@ describe('useNotePropertyLaneRenderer fonts', () => {
         if (!ctx) {
             throw new TypeError('expected the 2d canvas stub');
         }
-        const fills: string[] = [];
+        const fills: CanvasRenderingContext2D['fillStyle'][] = [];
         vi.spyOn(ctx, 'fillRect').mockImplementation(() => {
-            fills.push(String(ctx.fillStyle));
+            fills.push(ctx.fillStyle);
         });
         const proto: { getContext: GetContext2d } = HTMLCanvasElement.prototype;
         vi.spyOn(proto, 'getContext').mockReturnValue(ctx);
