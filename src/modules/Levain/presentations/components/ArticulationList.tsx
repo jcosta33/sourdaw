@@ -38,7 +38,6 @@ export const ArticulationList = ({ articulations, current, grid, onSelect }: Art
                             active={isActive}
                             aria-pressed={isActive}
                             tone="amber"
-                            caps={false}
                             shape="soft"
                             className="flex flex-col gap-0.5 px-2 py-2"
                             onClick={() => onSelect(art.type)}
@@ -71,7 +70,6 @@ export const ArticulationList = ({ articulations, current, grid, onSelect }: Art
                         active={isActive}
                         aria-pressed={isActive}
                         tone="amber"
-                        caps={false}
                         className="flex w-full items-center justify-between px-2 py-1 text-dense"
                         onClick={() => onSelect(art.type)}
                     >

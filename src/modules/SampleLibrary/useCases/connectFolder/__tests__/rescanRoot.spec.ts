@@ -8,6 +8,8 @@ const mocks = vi.hoisted(() => {
         updateLibraryRootStatus: vi.fn(),
         rescanFactoryLibrary: vi.fn(async (): Promise<void> => undefined),
         loggerError: vi.fn(),
+        forgetFactoryWaveforms: vi.fn(),
+        scanAndRetakeWaveforms: vi.fn((_rootId: string, scan: () => Promise<void>) => scan()),
         audioContext: {},
         storeValue,
     };
@@ -25,6 +27,12 @@ vi.mock('../../../stores/libraryStore', () => ({
 
 vi.mock('../../factoryLibrary/rescanFactoryLibrary', () => ({
     rescanFactoryLibrary: mocks.rescanFactoryLibrary,
+}));
+vi.mock('../../waveforms/forgetFactoryWaveforms', () => ({
+    forgetFactoryWaveforms: mocks.forgetFactoryWaveforms,
+}));
+vi.mock('../../waveforms/scanAndRetakeWaveforms', () => ({
+    scanAndRetakeWaveforms: mocks.scanAndRetakeWaveforms,
 }));
 vi.mock('#/modules/AudioEngine/useCases', () => ({ getAudioContext: () => mocks.audioContext }));
 vi.mock('#/infra/logger/appLogger', () => ({ logger: { error: mocks.loggerError } }));
@@ -79,6 +87,7 @@ describe('rescanRoot', () => {
         expect(mocks.updateLibraryRootStatus).toHaveBeenCalledWith('r1', 'scanning');
         expect(mocks.scanBrowserDirectory).toHaveBeenCalledTimes(1);
         expect(mocks.scanNativeDirectory).not.toHaveBeenCalled();
+        expect(mocks.scanAndRetakeWaveforms).toHaveBeenCalledExactlyOnceWith('r1', expect.any(Function));
     });
 
     it('re-renders the handle-less factory root instead of leaving it untouched', async () => {
@@ -89,6 +98,7 @@ describe('rescanRoot', () => {
         await rescanRoot('factory');
 
         expect(mocks.rescanFactoryLibrary).toHaveBeenCalledExactlyOnceWith(mocks.audioContext);
+        expect(mocks.forgetFactoryWaveforms).toHaveBeenCalledTimes(1);
         expect(mocks.scanBrowserDirectory).not.toHaveBeenCalled();
         expect(mocks.scanNativeDirectory).not.toHaveBeenCalled();
     });
@@ -103,6 +113,7 @@ describe('rescanRoot', () => {
         expect(mocks.loggerError).toHaveBeenCalledExactlyOnceWith(
             expect.objectContaining({ message: 'Factory library reload failed', cause: renderError })
         );
+        expect(mocks.forgetFactoryWaveforms).toHaveBeenCalledTimes(1);
     });
 
     it('scans a native root and marks it scanning', async () => {
@@ -113,5 +124,6 @@ describe('rescanRoot', () => {
         expect(mocks.updateLibraryRootStatus).toHaveBeenCalledWith('r1', 'scanning');
         expect(mocks.scanNativeDirectory).toHaveBeenCalledTimes(1);
         expect(mocks.scanBrowserDirectory).not.toHaveBeenCalled();
+        expect(mocks.scanAndRetakeWaveforms).toHaveBeenCalledExactlyOnceWith('r1', expect.any(Function));
     });
 });

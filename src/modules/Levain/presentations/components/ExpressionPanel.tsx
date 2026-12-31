@@ -66,7 +66,6 @@ export const ExpressionPanel = ({ expression, onChangeExp }: ExpressionPanelProp
                         active={expression.cc1Curve === c}
                         tone="amber"
                         size="xs"
-                        caps={false}
                         className="whitespace-nowrap"
                         onClick={() => onChangeExp({ cc1Curve: c })}
                     >

@@ -15,6 +15,7 @@
 import { act, cleanup, render, fireEvent, screen, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
+import { bareClipEditor } from '../../../../__tests__/pianoRollEditor';
 import {
     ROW_HEIGHT,
     RULER_HEIGHT,
@@ -114,6 +115,7 @@ vi.mock('../../AutomationLane/NotePropertyLane', () => ({
 }));
 
 const props = {
+    editor: bareClipEditor,
     clipId: 'clip-1',
     trackId: 'track-1',
     selectedNoteIds: new Set<string>(),

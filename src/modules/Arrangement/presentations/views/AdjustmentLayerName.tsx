@@ -26,7 +26,7 @@ export const AdjustmentLayerName = ({ name, color, span }: AdjustmentLayerNamePr
             aria-hidden="true"
             className={cn(
                 // Inset by the width of the widest grip at the region's end, on both sides.
-                'pointer-events-none absolute top-0 truncate px-2 text-[11px] font-[450] leading-5',
+                'pointer-events-none absolute top-0 truncate px-2 text-[11px] font-medium leading-5',
                 SIGNAL_SECTION_INK_CLASS
             )}
             style={{ ...signalColorStyle(color), left: span.left, width: span.width }}

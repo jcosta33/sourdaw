@@ -102,7 +102,7 @@ const LevainSection = ({ title, children }: { title: string; children: ReactNode
     const headingId = useId();
     return (
         <Stack as="section" gap={2} aria-labelledby={headingId}>
-            <h3 id={headingId} className="text-[13px] font-medium text-text-secondary">
+            <h3 id={headingId} className="text-xs text-text-secondary">
                 {title}
             </h3>
             {children}
@@ -261,7 +261,6 @@ const LevainTails = ({
                 active={releaseTriggers.enabled}
                 tone="amber"
                 size="sm"
-                caps={false}
                 onClick={() =>
                     setLevainParamWithAudio(deviceId, 'releaseTriggers', {
                         ...releaseTriggers,
@@ -275,7 +274,6 @@ const LevainTails = ({
                 active={releaseTriggers.dynamicScale}
                 tone="amber"
                 size="sm"
-                caps={false}
                 onClick={() =>
                     setLevainParamWithAudio(deviceId, 'releaseTriggers', {
                         ...releaseTriggers,
@@ -368,8 +366,7 @@ const LevainStage = ({
     );
 };
 
-const LevainPlaying = ({ deviceId, state }: { deviceId: string; state: LevainState }): ReactElement => {
-    const { patch } = state;
+const LevainPlaying = ({ deviceId, patch }: { deviceId: string; patch: LevainPatch }): ReactElement => {
     return (
         <>
             <LevainSection title="Expression">
@@ -432,7 +429,7 @@ export const LevainPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                     {tab === 'Stage' ? (
                         <LevainStage deviceId={deviceId} state={state} mics={mics} master={master} />
                     ) : (
-                        <LevainPlaying deviceId={deviceId} state={state} />
+                        <LevainPlaying deviceId={deviceId} patch={patch} />
                     )}
                 </Stack>
             </div>

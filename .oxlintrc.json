@@ -1360,7 +1360,6 @@
                 "src/modules/Levain/repositories/sampleLoader/__tests__/loadInstrumentFromManifest.spec.ts",
                 "src/modules/MIDI/useCases/recordedControllerTake/__tests__/waitForOverdubLanding.spec.ts",
                 "src/modules/MixerConsole/presentations/hooks/useChannelStripActions.ts",
-                "src/modules/MixerConsole/presentations/views/Mixer/SendsSection.tsx",
                 "src/modules/PluginHost/useCases/pluginLifecycle/__tests__/lifecycle.spec.ts",
                 "src/modules/PluginHost/useCases/pluginLifecycle/__tests__/resetExternalPluginRuntimeForGraphRebuild.spec.ts",
                 "src/modules/Project/useCases/projectPersistence/__tests__/loadProject.spec.ts",

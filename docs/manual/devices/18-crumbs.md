@@ -6,20 +6,23 @@ Crumbs is a MIDI sampler. Drop a file on the panel, pick a mode, and play the tr
 
 The Instruments card reads **Quick · Drum · Slice · Warp — drag & drop any audio**.
 
-The left rail headings are **Sample**, **Pad bay** (Drum), **Recorder** (Record), and **Status**.
-The centre headings are **Waveform**, **Slices** (Slice), and **Loop**. The right rail heading is
-**Controls**.
+The window's title row reads **Crumbs** and holds the loaded file's name, or **No sample**, and
+the mode tabs **Quick**, **Drum**, **Slice**, **Warp**, and **Record**. The panel is labelled
+**Crumbs controls**. Under the title row, the knobs stand in four groups: **Pitch and stack**,
+**Envelope**, **Filter**, and **Output**. Below them are the status, then **Waveform**, **Sample**,
+and, by mode, **Pad bay** (Drum), **Recorder** (Record), or **Slices** (Slice). **Loop** appears
+once a sample is loaded.
 
 Each Crumbs on a track keeps its own sample, mode, and knobs. A second Crumbs is not a second view
 of the first.
 
 ## At a glance
 
-- Drop an audio file on the faceplate. Empty **Sample** reads **No sample loaded** / **Drop a
-  sample to begin**. While you drag, the overlay reads **Drop sample here**.
+- Drop an audio file on the panel. Before that, the name box reads **No sample** and the **Sample**
+  card reads **Drop a sample to begin**. While you drag, the overlay reads **Drop sample here**.
 - Modes: **Quick**, **Drum**, **Slice**, **Warp**, **Record**. A fresh Crumbs is **Quick**.
-- Play MIDI on the track. **Quick** maps the sample chromatically. **Status** shows voice count and
-  **Ready**, **Loading...**, or **Engine unavailable**.
+- Play MIDI on the track. **Quick** maps the sample chromatically. **Status** shows **Ready**,
+  **Loading...**, or **Engine unavailable**, and the voice count while voices are counted.
 
 <!-- ac: SPEC-slicer/AC-001, SPEC-unified-sampler-suite/AC-005 -->
 
@@ -28,13 +31,14 @@ of the first.
 1. Add Crumbs from the Instruments sidebar.
 2. Drop a WAV (or another audio file) onto the panel.
 3. Play a MIDI note on that track.
-4. Drag **Cutoff** or **Gain** on **Controls**.
+4. Drag **Cutoff** or **Gain**.
 
 Drop is a desktop path. The panel has no other load control.
 
 ## Sample
 
-Heading **Sample**. The LED is the file name, or **No sample loaded**.
+Heading **Sample**. The file's name is in the window's title row; a long name is cut short there,
+and its tooltip holds the whole name.
 
 Tiles, after a drop:
 
@@ -56,46 +60,50 @@ The loaded file path and the mode save with the project. Reload needs that path 
 
 Heading **Waveform**. The loaded sample is drawn here. In **Slice**, markers sit on top of it.
 
-## Controls
+## Mode
 
-Heading **Controls**. Mode chips, then **Envelope**, **Filter & Output**, **Voice Stack**.
-
-### Mode
-
-**Quick**, **Drum**, **Slice**, **Warp**, **Record**. Init **Quick**. The chip saves with the
-project.
+**Quick**, **Drum**, **Slice**, **Warp**, **Record**, as tabs in the title row. Init **Quick**. The
+mode saves with the project.
 
 **Warp** has no extra knobs on this panel. It still switches the engine into warp playback.
 
-### Envelope
+## Knobs
 
-| Control  | Range         | Default | Readout                       |
-| -------- | ------------- | ------- | ----------------------------- |
-| **Atk**  | 0.001 to 2 s  | 0.001 s | ms below 0.01 s, else seconds |
-| **Hold** | 0 to 2 s      | 0 s     | milliseconds                  |
-| **Dec**  | 0.001 to 5 s  | 0.3 s   | seconds                       |
-| **Sus**  | 0 to 1        | 1       | percent                       |
-| **Rel**  | 0.001 to 10 s | 0.1 s   | seconds                       |
-
-### Filter & Output
-
-| Control    | Range           | Default | What it does          |
-| ---------- | --------------- | ------- | --------------------- |
-| **Cutoff** | 20 Hz to 20 kHz | 20.0k   | Filter cutoff         |
-| **Reso**   | 0.5 to 20       | 1.0     | Resonance             |
-| **Gain**   | 0 to 2          | 0.8     | Output. Readout 80%   |
-| **Tune**   | −24 to +24      | 0       | Semitones             |
-| **Pan**    | −1 to +1        | 0       | **C**, **L**n, **R**n |
-
-### Voice Stack
+### Pitch and stack
 
 <!-- ac: SPEC-unified-sampler-suite/AC-026 -->
 
-| Control    | Range    | Default | What it does   |
-| ---------- | -------- | ------- | -------------- |
-| **Voices** | 1 to 8   | 1       | Stacked voices |
-| **Detune** | 0 to 100 | 0       | Cents          |
-| **Spread** | 0 to 1   | 0       | Stereo spread  |
+| Control    | Range         | Default | Readout       |
+| ---------- | ------------- | ------- | ------------- |
+| **Tune**   | −24 to +24 st | 0       | semitones     |
+| **Voices** | 1 to 8        | 1       | stacked count |
+| **Detune** | 0 to 100 ct   | 0       | cents         |
+| **Spread** | 0 to 1        | 0       | percent       |
+
+While **Voices** is 1, **Detune** and **Spread** are faded. They can still be set.
+
+### Envelope
+
+| Control     | Range         | Default | Readout                                 |
+| ----------- | ------------- | ------- | --------------------------------------- |
+| **Attack**  | 0.001 to 2 s  | 0.001 s | milliseconds below 0.1 s, else seconds  |
+| **Hold**    | 0 to 2 s      | 0 s     | milliseconds below 0.1 s, else seconds  |
+| **Decay**   | 0.001 to 5 s  | 0.3 s   | milliseconds below 0.1 s, else seconds  |
+| **Sustain** | 0 to 1        | 1       | percent                                 |
+| **Release** | 0.001 to 10 s | 0.1 s   | milliseconds below 0.1 s, else seconds  |
+
+In **Slice** mode **Release** is faded: it has no effect on slices.
+
+### Filter and Output
+
+| Control       | Range           | Default  | Readout               |
+| ------------- | --------------- | -------- | --------------------- |
+| **Cutoff**    | 20 Hz to 20 kHz | 20.0 kHz | Hz, or kHz from 1 kHz |
+| **Resonance** | 0.5 to 20       | 1.0      | the value             |
+| **Gain**      | 0 to 2          | 0.8      | percent               |
+| **Pan**       | −1 to +1        | 0        | **C**, **L**n, **R**n |
+
+**Attack**, **Decay**, **Release**, and **Cutoff** turn on a logarithmic scale.
 
 These knobs save with the project and appear as automation lanes.
 
@@ -129,8 +137,8 @@ Visible in **Record**. Heading **Recorder**. LED **Idle** or **Recording...**. *
 <!-- ac: SPEC-unified-sampler-suite/AC-019 -->
 
 > [!NOTE]
-> **Alpha.** Arm and Stop talk to the desktop recorder. The take does not appear as a named file on
-> **Sample**. Drop remains the way to load audio onto that card.
+> **Alpha.** Arm and Stop talk to the desktop recorder. The take does not appear as a named file in
+> the title row or on **Sample**. Drop remains the way to load audio.
 
 ## Presets
 
@@ -141,8 +149,9 @@ drop overlay stay with this session.
 
 ## Automation and control
 
-**Gain**, **Atk**, **Hold**, **Dec**, **Sus**, **Rel**, **Cutoff**, **Reso**, **Tune**, **Pan**,
-**Voices**, **Detune**, and **Spread** appear as automation lanes.
+**Gain**, **Attack**, **Hold**, **Decay**, **Sustain**, **Release**, **Filter Cutoff**, **Filter
+Resonance**, **Tune**, **Pan**, **Voices**, **Detune Spread**, and **Stereo Spread** appear as
+automation lanes.
 
 ## See also
 

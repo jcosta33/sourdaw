@@ -11,6 +11,8 @@ export type StripMenu = {
     openAtPointer: (event: MouseEvent<HTMLElement>) => void;
     /** Opens for a context menu key pressed on the strip, and says whether it did. */
     openFromKey: (event: KeyboardEvent<HTMLElement>) => boolean;
+    /** Opens at a place the caller worked out, for a key pressed on a control inside the strip. */
+    openAt: (anchor: StripMenuAnchor) => void;
 };
 
 /** Where a strip's own menu stands, opened by the pointer or the keyboard. */
@@ -35,5 +37,5 @@ export function useStripMenu(): StripMenu {
         return true;
     };
 
-    return { position, menuRef, close, openAtPointer, openFromKey };
+    return { position, menuRef, close, openAtPointer, openFromKey, openAt: setPosition };
 }

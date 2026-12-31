@@ -28,7 +28,7 @@ export const DawMicroBadge = ({
 }: DawMicroBadgeProps): ReactElement => (
     <span
         className={cn(
-            'inline-flex shrink-0 items-center gap-1 border px-1.5 py-0.5 text-caption font-medium leading-none',
+            'inline-flex shrink-0 items-center gap-1 border px-1.5 py-0.5 text-caption leading-none',
             rounded === 'full' ? 'rounded-full' : 'rounded',
             TONE_CLASS_NAMES[tone],
             className

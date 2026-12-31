@@ -228,6 +228,7 @@
     --color-tour-ring: var(--color-border-focus);
 
     --color-text-primary: #f0ece7;
+    --color-text-name: var(--color-text-secondary);
     --color-text-secondary: #c4bfb9;
     --color-text-tertiary: #a39e98;
     --color-text-disabled: #5f5a55;
@@ -353,6 +354,11 @@
     --color-piano-roll-gap: #000000;
     /* How much of its colour the recorded wave keeps over its row. */
     --waveform-rest-share: 30%;
+    /* How much of its colour a pitch note's quiet line keeps over what it lies on. */
+    --knead-soft-share: 58%;
+    --knead-note-edge-share: 82%;
+    /* The voice's line where it crosses a filled pitch note. */
+    --color-knead-curve-on-fill: #0b0908;
 
     /* Control rail: the edge that identifies Crust's meters and the nodes of Fermenter's signal view (WCAG 1.4.11).
        controlRailContrast.spec.ts holds it at 3:1 on the base, default, raised, overlay and dialog surfaces and on the floating-surface composite. */
