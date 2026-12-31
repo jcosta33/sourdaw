@@ -62,6 +62,14 @@
     --shadow-seam: inset 0 0 0 1px rgba(58, 46, 34, 0.34), 0 0.5px 0 rgba(255, 254, 250, 0.35);
     --shadow-screen: var(--shadow-recess);
 
+    --color-picture-ground: #c9c4bd;
+    --color-picture-mix: #2a1a0e;
+    --color-picture-beat: rgb(48 42 36 / 0.16);
+    --picture-tint: 9%;
+    --shadow-picture:
+        inset 0 1.55px 0.5px rgba(58, 44, 30, 0.38), inset 0 1.2px 0 rgba(58, 44, 30, 0.32),
+        0 -0.5px 0 rgba(58, 44, 30, 0.16), 0 0.5px 0 rgba(255, 253, 249, 0.27);
+
     --color-choice: #14110f;
     --color-choice-idle: #5f5750;
     --color-label-unavailable: #776d64;
@@ -119,6 +127,22 @@
     --color-device-proof: #1e546c;
     --color-device-yeast: #72303f;
     --color-device-scoring: #36437b;
+
+    --color-part-yellow-green: #4d5203;
+    --color-part-mint: #025a33;
+    --color-part-cyan: #085457;
+    --color-part-steel: #32506d;
+    --color-part-lavender: #57466f;
+    --color-part-peach: #6e4514;
+    --color-part-pink: #743c54;
+    --color-part-coral: #8c2d27;
+    --color-part-indigo: #474882;
+    --color-part-sage: #365537;
+    --color-part-amber: #654904;
+    --color-part-rose: #84313f;
+    --color-part-orange: #733d18;
+    --color-part-red: #942301;
+    --color-part-ivory: #3b2d22;
 
     --color-card-floor: #c9c4bd;
     --color-card-floor-hover: #cdc8c2;
@@ -255,6 +279,8 @@
     --color-fader-slot: #6d655c;
     --color-fader-mark: #3a3029;
     --color-fader-tick: rgba(48, 42, 36, 0.38);
+    --color-fader-driven: #1a1714;
+    --color-automation-sign-selected: #68605a;
     --color-fader-cap-line: #a4dcdc;
     --color-fader-cap-side: rgba(48, 24, 10, 0.5);
     --color-fader-cap-crown: #643c25;

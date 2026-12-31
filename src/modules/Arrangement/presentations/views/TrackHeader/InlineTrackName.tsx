@@ -2,6 +2,7 @@ import { type ReactElement, useState, useRef, useEffect } from 'react';
 
 import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { executeUserAppAction } from '#/modules/Command/useCases';
+import { cn } from '#/utils/Styles/cn';
 
 import { type Track } from '../../../models/Track';
 
@@ -78,7 +79,10 @@ export const InlineTrackName = ({ track }: InlineTrackNameProps): ReactElement =
 
     return (
         <span
-            className="min-w-0 flex-1 truncate text-[13px] font-[450] text-text-primary"
+            className={cn(
+                'min-w-0 flex-1 truncate text-[13px] font-[450] text-text-primary',
+                track.disabled && 'text-label-unavailable'
+            )}
             onDoubleClick={(event) => {
                 event.stopPropagation();
                 skipBlurCommitRef.current = false;
