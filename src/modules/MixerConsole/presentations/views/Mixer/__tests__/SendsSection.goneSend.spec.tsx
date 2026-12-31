@@ -3,11 +3,10 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { createTrack } from '#/modules/Arrangement/useCases';
 
+import { type Track } from '../../../../models/TrackViewTypes';
 import { SendsSection } from '../SendsSection';
 
-import type { Track } from '../../../../models/TrackViewTypes';
-
-const mocks = vi.hoisted(() => ({ tracks: [] as Track[] }));
+const mocks = vi.hoisted((): { tracks: Track[] } => ({ tracks: [] }));
 
 vi.mock('../../../hooks/useTracks', () => ({
     useTracks: () => ({ tracks: mocks.tracks, selectedTrackId: null }),

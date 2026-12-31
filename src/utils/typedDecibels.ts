@@ -7,7 +7,7 @@ export function readTypedDecibels(text: string): number | null {
     const figure = text
         .trim()
         .replace(/\s*db$/i, '')
-        .replace(',', '.')
+        .replaceAll(',', '.')
         .replace(/^\u2212/, '-');
     if (/^-\s*(?:∞|inf)$/i.test(figure)) {
         return Number.NEGATIVE_INFINITY;

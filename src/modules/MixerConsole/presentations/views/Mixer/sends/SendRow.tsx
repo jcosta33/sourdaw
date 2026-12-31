@@ -60,7 +60,12 @@ type SendRowTextProps = {
  * and the rest of the row presses and drags the bar beneath.
  */
 const SendRowText = ({ busName, isPreFader, isOff, levelText, onLevelDoubleClick }: SendRowTextProps): ReactElement => (
-    <span className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-between gap-1 text-[11px] leading-[14px] select-none">
+    <span
+        className={cn(
+            'pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-between gap-1',
+            'text-[11px] leading-[14px] select-none'
+        )}
+    >
         <span
             className={cn(
                 'pointer-events-auto flex min-w-0 gap-[3px] group-hover/send:text-text-primary',
