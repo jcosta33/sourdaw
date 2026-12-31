@@ -20,7 +20,9 @@ type LoopStationPadKeyName = {
 const ARIA_KEY_NAMES: Record<string, string> = { ' ': 'Space', '+': 'Plus' };
 
 function spellForAria({ key, mod, shift, alt }: ShortcutCombo): string {
-    const name = ARIA_KEY_NAMES[key] ?? (key.length === 1 ? key.toUpperCase() : key);
+    const capital = key.toUpperCase();
+    const typed = key.length === 1 ? capital : key;
+    const name = ARIA_KEY_NAMES[key] ?? typed;
     const held: string[] = [];
     if (alt) {
         held.push('Alt');
