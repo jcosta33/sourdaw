@@ -20,6 +20,8 @@ export type DawTabStripItem<TId extends string> = {
     id: TId;
     label: string;
     icon?: ComponentType<{ className?: string }>;
+    /** A small lamp before the label. While it is on, `label` is read with the tab. */
+    lamp?: { on: boolean; label: string };
     /** Classes applied to this tab in every state. */
     className?: string;
     /** Classes applied while this tab is the selected one. */
@@ -43,7 +45,8 @@ type DawTabStripProps<TId extends string> = {
     tabClassName?: string;
     /**
      * `browser` makes the tabs 26px tall. `panel` is a device panel's row: 36px with its foot line, each tab's
-     * 35px box holding a 26px pressed shape. Every other strip keeps 25px.
+     * 35px box holding a 26px pressed shape. `title` stands in a window's title row: 28px tabs that are the
+     * whole row, with no foot line. Every other strip keeps 25px.
      */
     size?: DawTabStripSize;
     /** Tabs share the strip's width but never shrink below their label; otherwise each keeps its natural width. */
@@ -52,7 +55,7 @@ type DawTabStripProps<TId extends string> = {
     placement?: DawTabStripPlacement;
 };
 
-type DawTabStripSize = 'regular' | 'browser' | 'panel';
+type DawTabStripSize = 'regular' | 'browser' | 'panel' | 'title';
 
 type DawTabStripPlacement = 'main' | 'nested';
 
@@ -60,6 +63,7 @@ const TAB_HEIGHT_CLASS_NAMES: Record<DawTabStripSize, string> = {
     regular: 'h-[25px]',
     browser: 'h-[26px]',
     panel: 'h-[35px]',
+    title: 'h-[28px]',
 };
 
 // The regular and browser tabs are 25px or 26px tall, but their hit area still reaches 28px or 29px: the
@@ -72,6 +76,8 @@ const TAB_BOX_CLASS_NAMES: Record<DawTabStripSize, string> = {
     browser: COMPACT_TAB_BOX,
     // The pressed shape covers the box's sides, so the focus ring is drawn over it, and the box draws none itself.
     panel: 'relative flex items-center rounded-md text-[12.5px] leading-[1.3] focus-visible:ring-0 focus-visible:after:absolute focus-visible:after:inset-0 focus-visible:after:rounded-md focus-visible:after:ring-1 focus-visible:after:ring-inset focus-visible:after:ring-ring',
+    // The box is the face, so the ring goes on it, inside the edge where the scroller cannot clip it.
+    title: 'relative flex items-center gap-1 rounded-sm px-3 text-[12.5px] leading-[1.3] focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
 };
 
 const tabWidthClassName = (equalWidth: boolean): string => (equalWidth ? 'flex-1 min-w-max' : 'shrink-0');
@@ -93,23 +99,37 @@ const tabStateClassName = (selected: boolean, size: DawTabStripSize, placement: 
     return size === 'panel' ? 'text-choice' : cn(chosenFaceClassName(placement), 'text-choice');
 };
 
+// Forced colours repaint the two fills alike, so there a lamp that is off is a ring and one that is on is filled.
+const TabLamp = ({ on }: { on: boolean }): ReactElement => (
+    <span
+        data-slot="tab-lamp"
+        aria-hidden="true"
+        className={cn(
+            'mr-[3px] size-1 shrink-0 rounded-full',
+            on
+                ? 'daw-led [--lamp:var(--color-lamp)]'
+                : 'bg-(--color-lamp-off) forced-colors:border forced-colors:border-[CanvasText] forced-colors:bg-[Canvas]'
+        )}
+    />
+);
+
 const TabContent = ({
     size,
     placement,
     selected,
-    icon: Icon,
-    label,
+    item: { icon: Icon, label, lamp },
 }: {
     size: DawTabStripSize;
     placement: DawTabStripPlacement;
     selected: boolean;
-    icon: DawTabStripItem<string>['icon'];
-    label: string;
+    item: DawTabStripItem<string>;
 }): ReactElement => {
     const content = (
         <>
+            {lamp ? <TabLamp on={lamp.on} /> : null}
             {Icon ? <Icon className="size-3" /> : null}
             {label}
+            {lamp?.on ? <span className="sr-only">{`, ${lamp.label}`}</span> : null}
         </>
     );
     if (size !== 'panel') {
@@ -436,6 +456,15 @@ const useTabHandlers = (scrollRef: RefObject<HTMLDivElement | null>, itemKey: st
     return { handleTabFocus, handleTabBlur: recovery.handleTabBlur, handleTabKeyDown };
 };
 
+// A supplied `aria-label` replaces the tab's content as its name, so a lit lamp's label has to be added to it.
+const tabAttributes = ({ attributes, lamp }: DawTabStripItem<string>): DawTabStripItem<string>['attributes'] => {
+    const suppliedName = attributes?.['aria-label'];
+    if (!lamp?.on || suppliedName === undefined) {
+        return attributes;
+    }
+    return { ...attributes, 'aria-label': `${suppliedName}, ${lamp.label}` };
+};
+
 type DawTabButtonProps = TabHandlers & {
     item: DawTabStripItem<string>;
     id: string;
@@ -487,9 +516,9 @@ const DawTabButton = ({
         onFocus={handleTabFocus}
         onBlur={handleTabBlur}
         onKeyDown={handleTabKeyDown}
-        {...item.attributes}
+        {...tabAttributes(item)}
     >
-        <TabContent size={size} placement={placement} selected={selected} icon={item.icon} label={item.label} />
+        <TabContent size={size} placement={placement} selected={selected} item={item} />
     </Button>
 );
 

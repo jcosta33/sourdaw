@@ -8,7 +8,7 @@ import {
     fermenterTelemetry,
     resetFermenterTelemetry,
 } from '../../../stores/fermenterTelemetryStore';
-import { useFermenterActiveVoiceCount, useFermenterBuffer, useFermenterPeaks } from '../useFermenterTelemetry';
+import { useFermenterActiveVoiceCount, useFermenterPeaks } from '../useFermenterTelemetry';
 
 async function frame() {
     await act(async () => {
@@ -66,42 +66,31 @@ describe('Fermenter telemetry hooks', () => {
             };
         });
         const peaks = renderHook(({ id }) => useFermenterPeaks(id), { initialProps: { id: 'hook-a' } });
-        const scope = renderHook(({ id }) => useFermenterBuffer(id), { initialProps: { id: 'hook-a' } });
         expect(peaks.result.current).toEqual({ peakL: 0, peakR: 0 });
-        expect(scope.result.current).toBeNull();
-        const first = new Float32Array([1]);
-        setFermenterTelemetry('hook-a', 0.2, 0.7, first);
+        setFermenterTelemetry('hook-a', 0.2, 0.7, new Float32Array([1]));
         setFermenterTelemetry('hook-b', 0.8, 0.1, new Float32Array([2]));
         await frame();
         expect(notified).toHaveBeenCalled();
         expect(peaks.result.current).toEqual({ peakL: 0.2, peakR: 0.7 });
-        expect(scope.result.current).toBe(first);
         const selectedPeaks = peaks.result.current;
         act(() => setFermenterParam('hook-a', 'filterCutoff', 1234));
         setFermenterTelemetry('hook-b', 0.9, 0.3, new Float32Array([3]));
         await frame();
         expect(peaks.result.current).toBe(selectedPeaks);
-        expect(scope.result.current).toBe(first);
         const next = new Float32Array([4]);
         setFermenterTelemetry('hook-a', 0.2, 0.7, next);
         await frame();
         expect(peaks.result.current).toBe(selectedPeaks);
-        expect(scope.result.current).toBe(next);
         setFermenterTelemetry('hook-a', 0.3, 0.7, next);
         await frame();
         expect(peaks.result.current).toEqual({ peakL: 0.3, peakR: 0.7 });
-        expect(scope.result.current).toBe(next);
         setFermenterTelemetry('hook-a', 0.3, 0.4, next);
         await frame();
         expect(peaks.result.current).toEqual({ peakL: 0.3, peakR: 0.4 });
-        expect(scope.result.current).toBe(next);
         peaks.rerender({ id: 'hook-b' });
-        scope.rerender({ id: 'hook-b' });
         expect(peaks.result.current).toEqual({ peakL: 0.9, peakR: 0.3 });
-        expect(scope.result.current).toEqual(new Float32Array([3]));
         peaks.unmount();
-        scope.unmount();
-        expect(dispose).toHaveBeenCalledTimes(2);
+        expect(dispose).toHaveBeenCalledTimes(1);
         notified.mockClear();
         setFermenterTelemetry('hook-b', 0.6, 0.5, new Float32Array([5]));
         await frame();

@@ -44,7 +44,7 @@ describe('ControlGallery', () => {
         expect(names).toEqual(
             expect.arrayContaining(['--text-metadata', '--text-label', '--text-value', '--text-body'])
         );
-        expect(rows).toHaveLength(488);
+        expect(rows).toHaveLength(508);
     });
 
     it('shows every state of the checkbox and the radio', () => {
@@ -182,9 +182,10 @@ describe('ControlGallery', () => {
         expect(columns.style.gridTemplateColumns).toBe(
             'repeat(auto-fill, minmax(max(min(48px, 100%), 25% - 1.52px), 1fr))'
         );
-        for (const size of ['regular', 'browser', 'panel']) {
+        for (const size of ['regular', 'browser', 'panel', 'title']) {
             expect(region('Tab strip').getByRole('tablist', { name: `${size} tabs` })).toBeInTheDocument();
         }
+        expect(region('Select').getByRole('button', { name: /^Gallery patch: /u })).toBeEnabled();
         const select = (name: string) => region('Select').getByRole('combobox', { name });
         expect(select('size panel select')).toBeEnabled();
         expect(select('Disabled panel select')).toBeDisabled();

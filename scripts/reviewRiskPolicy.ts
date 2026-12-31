@@ -250,6 +250,7 @@ export const GOVERNANCE_TRANSITION_PATHS = [
     'scripts/publish-lane/github-queries.ts',
     'scripts/publish-lane/adoption.ts',
     'scripts/publish-lane/ports.ts',
+    'scripts/formattingSizeAdvisory.ts',
     'scripts/pullRequestReadiness.ts',
     'scripts/publishReview.ts',
     'scripts/reviewAfterApproval.ts',

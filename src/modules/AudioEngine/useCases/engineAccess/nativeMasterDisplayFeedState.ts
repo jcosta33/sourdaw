@@ -13,6 +13,7 @@ type MasterFeedState = {
     observedFeedEpoch: number;
     observedRearmEpoch: number;
     lastConsumerAt: number;
+    lastPcmWriteAt: number | null;
     lastResetWarnAt: number | null;
     leftBuffer: Float32Array | null;
     rightBuffer: Float32Array | null;
@@ -29,6 +30,7 @@ export const nativeMasterDisplayFeed: MasterFeedState = {
     observedFeedEpoch: -1,
     observedRearmEpoch: -1,
     lastConsumerAt: 0,
+    lastPcmWriteAt: null,
     lastResetWarnAt: null,
     leftBuffer: null,
     rightBuffer: null,

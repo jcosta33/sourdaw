@@ -1,7 +1,12 @@
 import { act, render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-import { SIGNAL_TOP_LINE_CLASS, signalColorStyle } from '#/components/daw/signalTintStyle';
+import {
+    SIGNAL_SECTION_INK_CLASS,
+    SIGNAL_SECTION_TINT_CLASS,
+    SIGNAL_SHEER_BASE_CLASS,
+    signalColorStyle,
+} from '#/components/daw/signalTintStyle';
 import { LONG_PRESS_MS } from '#/components/daw/useLongPress';
 import { playheadPositionRef } from '#/modules/Transport/stores';
 
@@ -497,6 +502,13 @@ describe('AdjustmentLayerStrip', () => {
             expect(name()).toHaveStyle({ left: '0px', width: '500px' });
         });
 
+        it('is written in a section name’s ink and weight on a band', () => {
+            mocks.layers = [layerSpanning(regionFrom(2, 8))];
+            renderStrip();
+
+            expect(name()).toHaveClass(SIGNAL_SECTION_INK_CLASS, 'font-[450]', 'px-2', 'truncate');
+        });
+
         it('stands quietly at the row’s left end with no band in view', () => {
             mocks.layers = [layerSpanning(regionFrom(2, 8))];
             render(<AdjustmentLayerStrip pixelsPerBeat={20} scrollX={10000} />);
@@ -559,6 +571,15 @@ describe('AdjustmentLayerStrip', () => {
 
             expect(fullBand()).toHaveStyle({ left, width });
             expect(screen.getByText('EQ Layer')).toHaveStyle({ left: '0px', width: '500px' });
+        });
+
+        it('is a square section box on an opaque ground, at half strength', () => {
+            renderStrip();
+
+            expect(fullBand()).toHaveClass(SIGNAL_SECTION_TINT_CLASS);
+            expect(fullBand()).not.toHaveClass(SIGNAL_SHEER_BASE_CLASS);
+            expect(fullBand().className).not.toMatch(/\brounded/u);
+            expect(fullBand()).toHaveStyle({ opacity: '0.5' });
         });
     });
 
@@ -818,7 +839,7 @@ describe('AdjustmentLayerStrip', () => {
 
             fireEvent.click(menu().getByText('Affected Tracks…'));
 
-            expect(screen.getByRole('dialog', { name: /affected tracks for eq layer/i })).toBeInTheDocument();
+            expect(screen.getByRole('dialog', { name: 'Affected Tracks for EQ Layer' })).toBeInTheDocument();
         });
 
         it('remove the layer', () => {
@@ -1049,7 +1070,38 @@ describe('AdjustmentLayerStrip', () => {
         mocks.layers = [layerWithRegion()];
         renderStrip();
         fireEvent.click(screen.getByRole('button', { name: 'Affected tracks' }));
-        expect(screen.getByRole('dialog', { name: /affected tracks for eq layer/i })).toBeInTheDocument();
+        expect(screen.getByRole('dialog', { name: 'Affected Tracks for EQ Layer' })).toBeInTheDocument();
+    });
+
+    it('describes the affected-tracks picker by its summary and closes it from its own close key', () => {
+        mocks.layers = [layerWithRegion()];
+        mocks.tracks = [{ id: 't1', name: 'Guitar' }];
+        renderStrip();
+        fireEvent.click(screen.getByRole('button', { name: 'Affected tracks' }));
+        const dialog = screen.getByRole('dialog');
+
+        expect(dialog).toHaveAccessibleDescription('1 track selected.');
+        expect(within(dialog).queryByText('Affected Tracks')).not.toBeInTheDocument();
+        expect(within(dialog).getByText('Guitar').closest('label')).toHaveClass('text-[13px]');
+        const actions = within(dialog).getAllByRole('button', { name: /^(Clear \(= all below\)|Done)$/ });
+        expect(actions.map((action) => action.textContent)).toEqual(['Clear (= all below)', 'Done']);
+
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    it('opens the affected-tracks picker on its sheet, and Escape closes it', () => {
+        mocks.layers = [layerWithRegion()];
+        mocks.tracks = [{ id: 't1', name: 'Guitar' }];
+        renderStrip();
+        fireEvent.click(screen.getByRole('button', { name: 'Affected tracks' }));
+        const dialog = screen.getByRole('dialog');
+
+        expect(dialog).toHaveFocus();
+        expect(dialog).toHaveClass('daw-sheet-focus');
+        expect(fireEvent.keyDown(dialog, { key: 'Tab' })).toBe(true);
+        fireEvent.keyDown(dialog, { key: 'Escape' });
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
 
     it('toggles track membership in the affected-tracks picker', () => {
@@ -1087,7 +1139,7 @@ describe('AdjustmentLayerStrip', () => {
         mocks.layers = [layerWithRegion()];
         renderStrip();
         fireEvent.doubleClick(findRegionElement());
-        expect(screen.getByRole('dialog', { name: /adjustment layer: eq layer/i })).toBeInTheDocument();
+        expect(screen.getByRole('dialog', { name: 'EQ Layer' })).toBeInTheDocument();
     });
 
     describe('layer parameter inspector', () => {
@@ -1107,19 +1159,15 @@ describe('AdjustmentLayerStrip', () => {
 
         const openInspector = (regionRange: string, layerName: string) => {
             fireEvent.doubleClick(screen.getByRole('button', { name: `Adjustment region, beats ${regionRange}` }));
-            return within(screen.getByRole('dialog', { name: `Adjustment Layer: ${layerName}` }));
+            return within(screen.getByRole('dialog', { name: layerName }));
         };
 
-        const mixSlider = (inspector: ReturnType<typeof within>) => {
-            const control = inspector.getByText('Mix').parentElement;
-            if (!control) {
-                throw new Error('Missing Mix control');
-            }
-            return within(control).getByRole('slider');
-        };
+        const mixSlider = (inspector: ReturnType<typeof within>) =>
+            parameterControl(inspector, 'Mix').getByRole('slider');
 
         const parameterControl = (inspector: ReturnType<typeof within>, label: string) => {
-            const control = inspector.getByText(label).parentElement?.parentElement;
+            // The effect's description can read the same as a parameter's name.
+            const control = inspector.getByText(label, { selector: 'span' }).parentElement?.parentElement;
             if (!control) {
                 throw new Error(`Missing ${label} parameter control`);
             }
@@ -1147,11 +1195,7 @@ describe('AdjustmentLayerStrip', () => {
                 const view = renderStrip();
                 const inspector = openInspector('2.00 to 8.00', `${effectType} inspector`);
 
-                const mixControl = inspector.getByText('Mix').parentElement;
-                if (!mixControl) {
-                    throw new Error('Missing Mix control');
-                }
-                expectSliderNameToMatchLabel(within(mixControl), 'Mix');
+                expectSliderNameToMatchLabel(parameterControl(inspector, 'Mix'), 'Mix');
                 expect(inspector.getAllByRole('slider')).toHaveLength(parameters.length + 1);
                 for (const preset of parameters) {
                     expectSliderNameToMatchLabel(parameterControl(inspector, preset.name), preset.name);
@@ -1159,6 +1203,29 @@ describe('AdjustmentLayerStrip', () => {
 
                 view.unmount();
             }
+        });
+
+        it('is headed by the layer’s name, described by its effect and reads Mix as a whole percent', () => {
+            renderStrip();
+            const inspector = openInspector('12.00 to 16.00', 'Outro EQ');
+
+            expect(inspector.getByRole('heading', { name: 'Outro EQ' })).toBeInTheDocument();
+            expect(screen.getByRole('dialog')).toHaveAccessibleDescription('Eq');
+            expect(parameterControl(inspector, 'Mix').getByText('25%')).toBeInTheDocument();
+        });
+
+        it('opens on its sheet, where an arrow changes nothing and Escape closes it', () => {
+            renderStrip();
+            openInspector('2.00 to 8.00', 'EQ Layer');
+            const dialog = screen.getByRole('dialog');
+
+            expect(dialog).toHaveFocus();
+            expect(dialog).toHaveClass('daw-sheet-focus');
+            fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' });
+            expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
+            expect(fireEvent.keyDown(dialog, { key: 'Tab' })).toBe(true);
+            fireEvent.keyDown(dialog, { key: 'Escape' });
+            expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
         });
 
         it('shows saved values and preset defaults for the region opened after dismissal', () => {
@@ -1173,7 +1240,7 @@ describe('AdjustmentLayerStrip', () => {
             expect(lowCut.getByRole('slider')).toHaveAttribute('aria-valuenow', '80');
             expect(lowCut.getByText('80.00Hz')).toBeInTheDocument();
 
-            fireEvent.keyDown(first.getByRole('button', { name: 'Close inspector' }), { key: 'Escape' });
+            fireEvent.keyDown(first.getByRole('button', { name: 'Close' }), { key: 'Escape' });
             expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
             const second = openInspector('12.00 to 16.00', 'Outro EQ');
@@ -1190,7 +1257,7 @@ describe('AdjustmentLayerStrip', () => {
             fireEvent.keyDown(mixSlider(first), { key: 'End' });
             fireEvent.keyDown(parameterControl(first, 'Low Gain').getByRole('slider'), { key: 'Home' });
 
-            fireEvent.click(first.getByRole('button', { name: 'Close inspector' }));
+            fireEvent.click(first.getByRole('button', { name: 'Close' }));
             expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
             const second = openInspector('12.00 to 16.00', 'Outro EQ');
@@ -1225,7 +1292,7 @@ describe('AdjustmentLayerStrip', () => {
         renderStrip();
         fireEvent.contextMenu(findRegionElement(), { clientX: 100, clientY: 100 });
         fireEvent.click(screen.getByText('Edit Layer Parameters…'));
-        expect(screen.getByRole('dialog', { name: /adjustment layer: eq layer/i })).toBeInTheDocument();
+        expect(screen.getByRole('dialog', { name: 'EQ Layer' })).toBeInTheDocument();
     });
 
     it('ignores a non-primary-button lane click for region creation', () => {
@@ -1542,7 +1609,7 @@ describe('AdjustmentLayerStrip', () => {
 
             expect(fireEvent.keyDown(findRegionElement(), { key: ' ' })).toBe(false);
 
-            expect(screen.getByRole('dialog', { name: /adjustment layer: eq layer/i })).toBeInTheDocument();
+            expect(screen.getByRole('dialog', { name: 'EQ Layer' })).toBeInTheDocument();
         });
 
         it('opens the layer menu from the keyboard with focus inside it, and Escape closes it', () => {
@@ -1571,7 +1638,7 @@ describe('AdjustmentLayerStrip', () => {
 
             fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
             expect(fireEvent.keyDown(findRegionElement(), { key: 'Enter' })).toBe(false);
-            expect(screen.getByRole('dialog', { name: /adjustment layer: eq layer/i })).toBeInTheDocument();
+            expect(screen.getByRole('dialog', { name: 'EQ Layer' })).toBeInTheDocument();
         });
 
         it.each([
@@ -1610,14 +1677,15 @@ describe('AdjustmentLayerStrip', () => {
             expect(cell).not.toHaveFocus();
         });
 
-        it('draws the region’s top line on the handler-carrying band, never on the handler-free cell', () => {
+        it('draws the region’s tint and top line on the handler-carrying band, never on the handler-free cell', () => {
             mocks.layers = [layerWithRegion()];
             renderStrip();
             const band = findRegionElement();
             const cell = band.closest('[role="gridcell"]');
 
-            expect(cell).not.toHaveClass(SIGNAL_TOP_LINE_CLASS);
-            expect(band).toHaveClass(SIGNAL_TOP_LINE_CLASS);
+            expect(cell?.className).not.toMatch(/\bshadow-|\bbg-/u);
+            expect(band).toHaveClass(SIGNAL_SECTION_TINT_CLASS, SIGNAL_SHEER_BASE_CLASS);
+            expect(`${cell?.className ?? ''} ${band.className}`).not.toMatch(/\brounded/u);
             expect(band).not.toHaveClass('border');
             // The band covers the cell's whole box, so no drawn pixel of the region lacks the handlers.
             expect(band).toHaveClass('inset-0');
@@ -1668,7 +1736,7 @@ describe('AdjustmentLayerStrip', () => {
 
             fireEvent.doubleClick(screen.getByRole('slider', { name: 'Fade in' }));
 
-            expect(screen.getByRole('dialog', { name: /adjustment layer: eq layer/i })).toBeInTheDocument();
+            expect(screen.getByRole('dialog', { name: 'EQ Layer' })).toBeInTheDocument();
         });
 
         it('removes the focused region on Delete', () => {
