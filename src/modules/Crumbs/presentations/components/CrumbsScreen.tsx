@@ -9,7 +9,7 @@ import { WaveformDisplay } from './WaveformDisplay';
 import type { SliceMarker } from '../../models/CrumbsTypes';
 
 const WAVEFORM_HEIGHT = 224;
-const MARKER_HEIGHT = 229;
+const MARKER_HEIGHT = 246;
 const EMPTY_MESSAGE_CLASS_NAME =
     'absolute inset-x-0 top-[157px] text-center text-[18px] leading-6 font-light text-text-primary';
 const MISSING_WAVEFORM_MESSAGE = "The waveform can't be shown";
@@ -83,7 +83,7 @@ export const CrumbsScreen = ({
         </p>
         {slices && totalFrames !== null ? (
             <>
-                <p className="absolute top-[10px] left-3 right-[232px] text-[11px] leading-[14px] text-screen-label">
+                <p className="absolute top-[10px] left-3 right-[232px] bg-screen text-[11px] leading-[14px] text-screen-label">
                     {describeSlices(slices.markers.length)}
                 </p>
                 <div className="absolute inset-x-0 top-[62px]" style={{ height: MARKER_HEIGHT }}>
@@ -103,7 +103,7 @@ export const CrumbsScreen = ({
             <p
                 role="alert"
                 className={cn(
-                    'absolute top-[10px] left-3 right-[232px] break-words',
+                    'absolute top-[10px] left-3 right-[232px] break-words bg-screen',
                     'text-[11px] leading-[14px] text-state-record'
                 )}
             >

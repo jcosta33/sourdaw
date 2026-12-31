@@ -23,7 +23,8 @@ of the first.
 - Modes: **Quick**, **Drum**, **Slice**, **Warp**, **Record**. A fresh Crumbs is **Quick**.
 - Play MIDI on the track. **Quick** maps the sample chromatically. The top right of the screen
   shows **Ready**, **Loading...**, or **Engine unavailable**, and the voice count while voices are
-  counted.
+  counted. If the only word would be **Ready** and the screen reads **The waveform can't be
+  shown**, no word shows there.
 
 <!-- ac: SPEC-slicer/AC-001, SPEC-unified-sampler-suite/AC-005 -->
 
