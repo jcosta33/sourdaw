@@ -291,6 +291,26 @@ describe('ClipAudioAiSection', () => {
         expect(handleAiDenoiseClip).toHaveBeenCalledWith('clip-1', 0.7);
     });
 
+    it('keeps the progress of a running denoise readable on its disabled key', () => {
+        vi.mocked(handleAiDenoiseClip).mockReturnValueOnce(new Promise(() => {}));
+        render(<ClipAudioAiSection {...defaultProps} />);
+
+        fireEvent.click(screen.getByRole('button', { name: /Apply Denoise/ }));
+
+        expect(screen.getByRole('button', { name: /Denoising…/ })).toBeDisabled();
+        expect(screen.getByText('Denoising…')).toHaveClass('text-text-secondary!');
+    });
+
+    it('keeps the progress of a running conversion readable on its disabled key', () => {
+        vi.mocked(polyphonicAudioToMidi).mockReturnValueOnce(new Promise(() => {}));
+        render(<ClipAudioAiSection {...defaultProps} />);
+
+        fireEvent.click(screen.getByRole('button', { name: /Audio → MIDI \(Poly\)/ }));
+
+        expect(screen.getByRole('button', { name: /Converting…/ })).toBeDisabled();
+        expect(screen.getByText('Converting…')).toHaveClass('text-text-secondary!');
+    });
+
     it('does not advertise unavailable stem separation', () => {
         render(<ClipAudioAiSection {...defaultProps} />);
         expect(screen.queryByText('Separate Stems')).not.toBeInTheDocument();

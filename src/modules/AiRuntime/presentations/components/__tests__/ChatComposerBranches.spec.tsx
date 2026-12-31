@@ -31,6 +31,24 @@ function defaultProps(overrides: Record<string, unknown> = {}) {
     };
 }
 
+describe('ChatComposer — Mode slot while generating', () => {
+    it('draws the value, the word and the arrow as unavailable', () => {
+        render(<ChatComposer {...defaultProps({ isGenerating: true })} />);
+        const select = screen.getByRole('combobox', { name: 'Agent execution mode' });
+
+        expect(select).toBeDisabled();
+        expect(select).toHaveClass(
+            'disabled:text-label-unavailable',
+            'disabled:[--select-chevron-ink:var(--color-label-unavailable)]',
+            'forced-colors:disabled:text-[GrayText]'
+        );
+        expect(screen.getByText('Mode')).toHaveClass(
+            'group-has-[select:disabled]/mode:text-label-unavailable',
+            'forced-colors:group-has-[select:disabled]/mode:text-[GrayText]'
+        );
+    });
+});
+
 describe('ChatComposer — placeholder text', () => {
     it('shows default placeholder when not generating and in chat mode', () => {
         render(<ChatComposer {...defaultProps()} />);

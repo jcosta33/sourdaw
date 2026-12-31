@@ -82,6 +82,9 @@ function SlotFields(): ReactElement {
                 <option value="repitch">Repitch</option>
                 <option value="stretch">Stretch</option>
             </DawCompactSelect>
+            <DawCompactSelect size="slot" aria-label="Disabled slot dropdown" disabled>
+                <option>Unavailable</option>
+            </DawCompactSelect>
             <DawCompactSelect size="slot" inlineLabel="Mode" defaultValue="repitch">
                 <option value="repitch">Repitch</option>
                 <option value="stretch">Stretch</option>

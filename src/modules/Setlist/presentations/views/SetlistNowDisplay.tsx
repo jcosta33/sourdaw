@@ -5,6 +5,7 @@ import { SkipBack, SkipForward } from 'lucide-react';
 import { Button } from '#/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import { cn } from '#/utils/Styles/cn';
+import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 
 import { type SetlistItem } from '../../stores/setlistStore';
 import { formatSetlistDuration } from '../../useCases/setlist/formatSetlistDuration';
@@ -172,7 +173,14 @@ const StepKeys = ({ items, currentIndex, focusHandlers }: StepKeysProps): ReactE
                     >
                         <span className="min-w-0 flex-1 @max-[520px]/setlist:hidden">
                             <span className="block text-xs leading-4 text-text-tertiary">Next</span>
-                            <span className="block truncate text-[22px] leading-7 [font-weight:var(--weight-large)] @max-[720px]/setlist:text-sm @max-[720px]/setlist:leading-5">
+                            <span
+                                className={cn(
+                                    'block truncate text-[22px] leading-7 [font-weight:var(--weight-large)]',
+                                    '@max-[720px]/setlist:text-sm @max-[720px]/setlist:leading-5',
+                                    // Said by a key that can't be used, the end of the set is a status, not its name.
+                                    nextName === undefined && READABLE_WHEN_UNAVAILABLE_CLASS_NAME
+                                )}
+                            >
                                 {upcoming}
                             </span>
                         </span>

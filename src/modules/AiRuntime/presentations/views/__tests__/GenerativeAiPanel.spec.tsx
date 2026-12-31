@@ -211,6 +211,7 @@ describe('GenerativeAiPanel — option grid semantics', () => {
         const generating = screen.getByRole('button', { name: /Generating/ });
         expect(generating).toBeDisabled();
         expect(generating).toHaveAttribute('data-variant', 'default');
+        expect(screen.getByText('Generating…')).toHaveClass('text-text-secondary!');
     });
 
     it('Chill and Drum Kit flip their own pressed states independently', () => {

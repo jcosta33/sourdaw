@@ -1953,6 +1953,56 @@ describe('ExportDialog', () => {
         await waitFor(() => expect(mocks.renderOffline).toHaveBeenCalledTimes(1));
     });
 
+    it('keeps the length on a range key readable while an export runs', async () => {
+        let finishRestore: (() => void) | undefined;
+        mocks.restoreCachedAudioBuffersFromIdb.mockImplementation(
+            () =>
+                new Promise<number>((resolve) => {
+                    finishRestore = () => resolve(0);
+                })
+        );
+        render(<ExportDialog open onClose={vi.fn()} />);
+        const range = screen.getByRole('radiogroup', { name: 'Render range' });
+        // The usable range's length: its own state leaves it on, the export turns it off.
+        const key = within(range).getByRole('radio', { name: 'Whole project' });
+        expect(key.querySelector('span')).not.toHaveClass('text-text-secondary!');
+
+        fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
+        await waitFor(() => expect(mocks.restoreCachedAudioBuffersFromIdb).toHaveBeenCalledTimes(1));
+
+        expect(key.querySelector('span')).toHaveClass('text-text-secondary!');
+        expect(key).not.toHaveClass('text-text-secondary!');
+        finishRestore?.();
+        await waitFor(() => expect(mocks.renderOffline).toHaveBeenCalledTimes(1));
+    });
+
+    it('keeps the edited delivery target readable while an export quiets the others', async () => {
+        let finishRestore: (() => void) | undefined;
+        mocks.restoreCachedAudioBuffersFromIdb.mockImplementation(
+            () =>
+                new Promise<number>((resolve) => {
+                    finishRestore = () => resolve(0);
+                })
+        );
+        render(<ExportDialog open onClose={vi.fn()} />);
+        const edited = screen.getByRole('button', { name: 'Custom', current: true });
+        const editedName = within(edited).getByText('Custom');
+        const otherName = screen.getByText('Spotify stereo master', { selector: 'span' });
+        expect(editedName).not.toHaveClass('text-text-secondary');
+        expect(otherName).not.toHaveClass('text-label-unavailable');
+
+        fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
+        await waitFor(() => expect(mocks.restoreCachedAudioBuffersFromIdb).toHaveBeenCalledTimes(1));
+
+        expect(edited).toBeDisabled();
+        expect(editedName).toHaveClass('text-text-secondary', 'forced-colors:text-[CanvasText]');
+        expect(editedName).not.toHaveClass('text-label-unavailable');
+        expect(otherName).toHaveClass('text-label-unavailable');
+        expect(otherName).not.toHaveClass('text-text-secondary');
+        finishRestore?.();
+        await waitFor(() => expect(mocks.renderOffline).toHaveBeenCalledTimes(1));
+    });
+
     it('quiets the names beside boxes that cannot be used while exporting', async () => {
         let finishRestore: (() => void) | undefined;
         mocks.restoreCachedAudioBuffersFromIdb.mockImplementation(
