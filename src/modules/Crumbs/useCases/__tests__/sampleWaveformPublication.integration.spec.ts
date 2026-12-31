@@ -292,7 +292,7 @@ describe('sample waveform publication ownership', () => {
         }
 
         expect(bridge.telemetry).toHaveBeenCalledTimes(1);
-        expect(bridge.peaks).toHaveBeenCalledExactlyOnceWith(DEVICE, 2, 0);
+        expect(bridge.peaks).toHaveBeenCalledExactlyOnceWith(DEVICE, 2, 0, 0);
         expect(state().activeSample?.filePath).toBe('/b.wav');
         expect(state().waveformPeaks).toEqual(SECOND_PEAKS);
     });

@@ -5,6 +5,8 @@
 
 import { type ReactElement, useRef } from 'react';
 
+import { cn } from '#/utils/Styles/cn';
+
 import type { SliceMarker } from '../../models/CrumbsTypes';
 
 type SliceOverlayProps = {
@@ -120,18 +122,17 @@ export const SliceOverlay = ({
                         onKeyDown={(e) => handleKeyDown(index, marker, e)}
                     >
                         <div
-                            className="absolute left-1/2 top-0 w-px"
-                            style={{
-                                height,
-                                backgroundColor: isActive ? 'rgba(96, 200, 224, 0.9)' : 'rgba(96, 200, 224, 0.4)',
-                            }}
+                            className={cn(
+                                'absolute top-0 left-1/2 border-l',
+                                isActive ? 'border-text-primary' : 'border-screen-label'
+                            )}
+                            style={{ height }}
                         />
                         <div
-                            className="absolute left-1/2 top-0 -translate-x-1/2 rounded-b px-1 text-[7px] font-bold"
-                            style={{
-                                backgroundColor: isActive ? 'rgba(96, 200, 224, 0.6)' : 'rgba(96, 200, 224, 0.25)',
-                                color: 'white',
-                            }}
+                            className={cn(
+                                'absolute -bottom-px left-[calc(50%+4px)] text-[11px] leading-[14px]',
+                                isActive ? 'text-text-primary' : 'text-screen-label'
+                            )}
                         >
                             {marker.label}
                         </div>

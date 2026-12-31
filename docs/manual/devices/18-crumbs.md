@@ -9,20 +9,20 @@ The Instruments card reads **Quick · Drum · Slice · Warp — drag & drop any 
 The window's title row reads **Crumbs** and holds the loaded file's name, or **No sample**, and
 the mode tabs **Quick**, **Drum**, **Slice**, **Warp**, and **Record**. The panel is labelled
 **Crumbs controls**. Under the title row, the knobs stand in four groups: **Pitch and stack**,
-**Envelope**, **Filter**, and **Output**. Below them are the status, then **Waveform**, **Sample**,
-and, by mode, **Pad bay** (Drum), **Recorder** (Record), or **Slices** (Slice). **Loop** appears
-once a sample is loaded.
+**Envelope**, **Filter**, and **Output**. Below them are the key row, with the sample's facts at its
+right end, and the screen. In **Drum** the pads stand under the screen.
 
 Each Crumbs on a track keeps its own sample, mode, and knobs. A second Crumbs is not a second view
 of the first.
 
 ## At a glance
 
-- Drop an audio file on the panel. Before that, the name box reads **No sample** and the **Sample**
-  card reads **Drop a sample to begin**. While you drag, the overlay reads **Drop sample here**.
+- Drop an audio file on the panel. Before that, the name box reads **No sample** and the screen
+  reads **Drop a sample to begin**. While you drag, the overlay reads **Drop sample here**.
 - Modes: **Quick**, **Drum**, **Slice**, **Warp**, **Record**. A fresh Crumbs is **Quick**.
-- Play MIDI on the track. **Quick** maps the sample chromatically. **Status** shows **Ready**,
-  **Loading...**, or **Engine unavailable**, and the voice count while voices are counted.
+- Play MIDI on the track. **Quick** maps the sample chromatically. The top right of the screen
+  shows **Ready**, **Loading...**, or **Engine unavailable**, and the voice count while voices are
+  counted.
 
 <!-- ac: SPEC-slicer/AC-001, SPEC-unified-sampler-suite/AC-005 -->
 
@@ -35,20 +35,30 @@ of the first.
 
 Drop is a desktop path. The panel has no other load control.
 
+## Key row
+
+The keys stand on the left of the row above the screen:
+
+| Key                    | When it shows                  |
+| ---------------------- | ------------------------------ |
+| **Detect slices**      | In **Slice**. Needs a sample.  |
+| **Arm**, **Stop**      | In **Record**.                 |
+| **Detect loop points** | In every mode. Needs a sample. |
+
 ## Sample
 
-Heading **Sample**. The file's name is in the window's title row; a long name is cut short there,
-and its tooltip holds the whole name.
+The file's name is in the window's title row; a long name is cut short there, and its tooltip holds
+the whole name.
 
-Tiles, after a drop:
+The facts stand at the right end of the key row. Each reads **—** until a sample is loaded.
 
-| Tile         | What it shows                                       |
-| ------------ | --------------------------------------------------- |
-| **Rate**     | Sample rate as `Nk`                                 |
-| **Duration** | Length in seconds                                   |
-| **Root**     | Detected pitch, or **—**. MIDI 60 is **C4**.        |
-| **BPM**      | Estimated tempo, or **—**.                          |
-| **Type**     | **percussive**, **tonal**, **loop**, or **unknown** |
+| Fact       | What it shows                                 |
+| ---------- | --------------------------------------------- |
+| **Length** | Length in seconds                             |
+| **Rate**   | Sample rate in kHz                            |
+| **Root**   | Detected pitch, or **—**. MIDI 60 is **C4**.  |
+| **Tempo**  | Estimated tempo in BPM, or **—**.             |
+| **Type**   | **Percussive**, **Tonal**, **Loop**, or **—** |
 
 <!-- ac: SPEC-unified-sampler-suite/AC-006, SPEC-unified-sampler-suite/AC-038 -->
 
@@ -56,9 +66,10 @@ A drop also picks a mode: **percussive** → **Drum**, **loop** → **Slice**, o
 
 The loaded file path and the mode save with the project. Reload needs that path still on disk.
 
-## Waveform
+## Screen
 
-Heading **Waveform**. The loaded sample is drawn here. In **Slice**, markers sit on top of it.
+The loaded sample is drawn across the screen. A stereo file is drawn from both channels. In
+**Slice**, markers sit on top of it.
 
 ## Mode
 
@@ -107,45 +118,48 @@ In **Slice** mode **Release** is faded: slices play to the end.
 
 These knobs save with the project and appear as automation lanes.
 
-## Pad bay
+## Pads
 
-Visible in **Drum**. Heading **Pad bay**. Sixteen pads, **Pad 1** … **Pad 16**. Pad 1 is MIDI
+Visible in **Drum**, under the screen. Sixteen pads, **Pad 1** … **Pad 16**. Pad 1 is MIDI
 **C2**; each next pad is one semitone up. Drag a pad onto another to reorder. Reorder stays with
 this session. Clicking a pad selects and auditions it. It does not record a MIDI note into the
 arrangement.
 
 ## Slices
 
-Visible in **Slice**. Heading **Slices**, LED `N markers`. **Auto-detect slices** draws markers on
-**Waveform**. Drag a marker to move it. Labels are **S1**, **S2**, … Markers stay with this
-session.
+Visible in **Slice**. **Detect slices** draws markers on the screen, and the top left of the screen
+says how many there are. Drag a marker to move it, or move the focused marker with the left and
+right arrow keys. Labels are **S1**, **S2**, … Markers stay with this session.
 
 > [!WARNING]
-> **Not yet active.** The markers are a picture. They do not change which region a MIDI note plays.
+> **Not yet active.** The markers are a picture. They do not change which region a MIDI note plays:
+> the keys play 16 equal slices.
 
-## Loop
+## Loop points
 
-Visible when a sample is loaded. Heading **Loop**. **Detect loop points** sets the loop region used
-by Quick playback. The detected loop stays with this session and does not save with the project.
+**Detect loop points** sets the loop region used by Quick playback. The detected loop stays with
+this session and does not save with the project.
 
 <!-- ac: SPEC-unified-sampler-suite/AC-020 -->
 
 ## Recorder
 
-Visible in **Record**. Heading **Recorder**. LED **Idle** or **Recording...**. **Arm** / **Stop**.
+Visible in **Record**, as **Arm** and **Stop** in the key row. The top right of the screen follows
+the take: **Ready**, **Preparing...**, **Waiting...**, **Recording...**, **Finishing...**,
+**Completed**, **Cancelled**, or **Failed**. A failure's reason shows at the top left.
 
 <!-- ac: SPEC-unified-sampler-suite/AC-019 -->
 
 > [!NOTE]
 > **Alpha.** Arm and Stop talk to the desktop recorder. The take does not appear as a named file in
-> the title row or on **Sample**. Drop remains the way to load audio.
+> the title row or in the sample's facts. Drop remains the way to load audio.
 
 ## Presets
 
 Mode, the dropped file reference, and the knobs in the tables save with the project, per Crumbs.
 
-**Pad bay** order, **Slices** markers, **Loop** detection, **Recorder** Idle/Recording, and the
-drop overlay stay with this session.
+Pad order, slice markers, detected loop points, the recorder's state, and the drop overlay stay
+with this session.
 
 ## Automation and control
 

@@ -185,6 +185,9 @@
     --color-device-yeast: #e09aa6;
     --color-device-scoring: #a9b8ec;
 
+    /* A device's colour for fills and lines on its screen, where light keeps it brighter than its ink. */
+    --color-screen-crumbs: #cfb568;
+
     /* The colours the parts of a device panel are told apart by: a stage, a band, a source. */
     --color-part-yellow-green: #a9b073;
     --color-part-mint: #7cc497;

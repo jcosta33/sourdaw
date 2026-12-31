@@ -10113,17 +10113,6 @@
             "count": 1
         }
     },
-    "src/modules/Crumbs/presentations/views/CrumbsPanel.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-complex-ternary-branch": {
-            "count": 1
-        }
-    },
     "src/modules/Crumbs/repositories/crumbsBridge/onCrumbsRecordingState.ts": {
         "sourdaw-craft/no-silent-catch": {
             "count": 1

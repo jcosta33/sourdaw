@@ -1,0 +1,33 @@
+import { type ReactElement } from 'react';
+
+import { Row } from '#/components/layout';
+
+export type CrumbsStatus = {
+    label: string;
+    tone: 'plain' | 'danger' | 'record';
+};
+
+const TONE_CLASS_NAMES: Record<CrumbsStatus['tone'], string> = {
+    plain: '',
+    danger: 'text-state-danger',
+    record: 'text-state-record',
+};
+
+type CrumbsScreenStatusProps = {
+    status: CrumbsStatus;
+    activeVoices: number;
+};
+
+export const CrumbsScreenStatus = ({ status, activeVoices }: CrumbsScreenStatusProps): ReactElement => (
+    <Row
+        role="group"
+        aria-label="Status"
+        gap={3}
+        className="absolute top-[10px] right-3 text-[11px] leading-[14px] text-screen-label"
+    >
+        {activeVoices > 0 ? <span>{activeVoices} voices</span> : null}
+        <span role="status" className={TONE_CLASS_NAMES[status.tone]}>
+            {status.label}
+        </span>
+    </Row>
+);
