@@ -89,22 +89,28 @@ describe('registered elastic marker operations', () => {
     it.each([
         {
             route: 'registered action',
-            add: () => executeAppAction({ type: 'elasticAddMarker', payload: { clipId, localBeat: 1 } }),
+            add: () => executeAppAction({ type: 'elasticAddMarker', payload: { clipId, localBeat: 5.5 } }),
         },
         {
             route: 'editor owner operation',
-            add: () => addManualWarpMarker({ clipId, beat: 1 }),
+            add: () => addManualWarpMarker({ clipId, beat: 5.5 }),
         },
-    ])('preserves bent markers and warp metadata through the $route', async ({ add }) => {
+    ])('inserts on the existing warp segment through the $route', async ({ add }) => {
         const bent = {
             id: 'existing-bent-marker',
             originalBeat: 2,
-            warpedBeat: 2.5,
+            warpedBeat: 3,
             origin: 'transient-auto' as const,
             confidence: 0.83,
             locked: true,
         };
-        const before = { enabled: true, markers: [bent], stretchMode: 'phase-vocoder' as const, originalTempo: 117 };
+        const right = { id: 'right-bent-marker', originalBeat: 6, warpedBeat: 8, origin: 'user' as const, locked: false };
+        const before = {
+            enabled: true,
+            markers: [bent, right],
+            stretchMode: 'phase-vocoder' as const,
+            originalTempo: 120,
+        };
         setWarpState(clipId, before);
         flushAutomergeStorageWrites();
         expect(getCrdtDoc<Root>('root')?.warpStates?.states[clipId]).toEqual(before);
@@ -112,18 +118,24 @@ describe('registered elastic marker operations', () => {
         await add();
         flushAutomergeStorageWrites();
         const actual = getWarpState(clipId);
-        const added = actual.markers[0];
+        const added = actual.markers[1];
         expect(added).toEqual({
             id: expect.any(String),
-            originalBeat: 1,
-            warpedBeat: 1,
+            originalBeat: 4,
+            warpedBeat: 5.5,
             origin: 'user',
             locked: false,
         });
         expect(added?.id).not.toBe(bent.id);
-        const expected = { ...before, markers: [added, bent] };
+        const expected = { ...before, markers: [bent, added, right] };
         expect(actual).toEqual(expected);
         expect(getCrdtDoc<Root>('root')?.warpStates?.states[clipId]).toEqual(expected);
+
+        await undo();
+        expect(getWarpState(clipId)).toEqual(before);
+
+        await redo();
+        expect(getWarpState(clipId)).toEqual(expected);
     });
     it('keeps legacy forward macro input while undo and redo carry the created identity', async () => {
         macroStore.set({ macros: [], recording: true, currentRecording: [] });
