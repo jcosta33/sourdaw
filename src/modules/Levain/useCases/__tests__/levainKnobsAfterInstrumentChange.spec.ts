@@ -29,7 +29,7 @@ import {
 import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
-import { type MicPositionType } from '../../models/LevainPatch';
+import { type InstrumentId, type MicPositionType } from '../../models/LevainPatch';
 import { levainStore, setLoadedMicPositions } from '../../stores/levainStore';
 import { getLevainHandlers } from '../getLevainHandlers';
 import { type LevainDevice } from '../levainParamBridge/helpers';
@@ -39,6 +39,8 @@ import { setMacroWithAudio } from '../levainParamBridge/setMacroWithAudio';
 import { unregisterLevainDevice } from '../levainParamBridge/unregisterLevainDevice';
 import { loadInstrument } from '../loadPreset';
 import { prepareOfflineLevain } from '../prepareOfflineLevain';
+import { reconcileLevainDeviceStatesFromProject } from '../reconcileLevainDeviceStatesFromProject';
+import { selectLevainArticulation } from '../selectLevainArticulation';
 
 type BankMics = readonly MicPositionType[];
 
@@ -53,24 +55,37 @@ vi.mock('../autoLoadSamples', () => ({
 const DEVICE_ID = 'levain-1';
 const BANK_MICS: BankMics = ['close', 'decca-tree', 'room'];
 
-/** Dynamics, Expression, Vibrato, Tightness, Space, Tone, Attack, Release — none at its default. */
+/** Dynamics, Expression, Vibrato, Tightness, Space, Tone, Attack, Release. */
+const DEFAULT_KNOBS = [0.5, 1, 0, 0.5, 0.5, 0.5, 0.5, 0.5];
 const MOVED_KNOBS = [0.2, 0.2, 0.7, 0.9, 0.8, 0.9, 0.8, 0.1];
 
+/** What the six knobs with their own engine control send at their defaults. */
+const DEFAULT_SENDS: [string, number][] = [
+    ['cc1', 64],
+    ['cc11', 127],
+    ['cc2', 0],
+    ['tone', 0.5],
+    ['attack', 0.5],
+    ['release', 0.5],
+];
+
 type Engine = Record<string, number>;
+type Carrier = { engine: Engine; received: [string, number][] };
 
-/** What an instance holds, before anything is sent to it, for the controls a patch does not carry. */
-function freshEngine(): Engine {
-    return { cc1: 64, cc2: 0, cc11: 127, tone: 0.5, attack: 0.5, release: 0.5 };
+/** An instance nothing was sent to already holds the six knob defaults. */
+function freshCarrier(): Carrier {
+    return { engine: Object.fromEntries(DEFAULT_SENDS), received: [] };
 }
 
-function write(engine: Engine, name: string, value: number): void {
-    engine[name === 'humanize_amount' ? 'humanize' : name] = value;
+function receive(carrier: Carrier, name: string, value: number): void {
+    carrier.received.push([name, value]);
+    carrier.engine[name === 'humanize_amount' ? 'humanize' : name] = value;
 }
 
-function workletDevice(engine: Engine): LevainDevice {
+function workletDevice(carrier: Carrier): LevainDevice {
     return {
-        setParam: (name, value) => write(engine, name, value),
-        handleCc: (controller, value) => write(engine, `cc${controller}`, value),
+        setParam: (name, value) => receive(carrier, name, value),
+        handleCc: (controller, value) => receive(carrier, `cc${controller}`, value),
     };
 }
 
@@ -78,9 +93,18 @@ function port(): MessagePort {
     return { postMessage: vi.fn() } as unknown as MessagePort;
 }
 
-let worklet: Engine;
-let native: Engine;
+let worklet: Carrier;
+let native: Carrier;
 let workletPort: MessagePort;
+
+function clearReceived(): void {
+    worklet.received = [];
+    native.received = [];
+}
+
+function valuesReceived(carrier: Carrier, name: string): number[] {
+    return carrier.received.filter(([received]) => received === name).map(([, value]) => value);
+}
 
 function readState() {
     const state = levainStore.value?.[DEVICE_ID];
@@ -90,18 +114,18 @@ function readState() {
     return state;
 }
 
-function expectKnobsToSound(): void {
-    const [dynamics, expression, vibrato, , , tone, attack, release] = readState().patch.macros;
-    const shown = {
-        cc1: Math.round(dynamics * 127),
-        cc11: Math.round(expression * 127),
-        cc2: Math.round(vibrato * 127),
-        tone,
-        attack,
-        release,
-    };
-    expect(worklet).toMatchObject(shown);
-    expect(native).toMatchObject(shown);
+/** Every knob reads its default, both carriers were sent the six, and only stored levels reached the rest. */
+function expectDefaultKnobsToSound(): void {
+    const { patch } = readState();
+    expect(patch.macros).toEqual(DEFAULT_KNOBS);
+    for (const carrier of [worklet, native]) {
+        expect(carrier.received).toEqual(expect.arrayContaining(DEFAULT_SENDS));
+        expect(carrier.engine).toMatchObject(Object.fromEntries(DEFAULT_SENDS));
+        expect(carrier.engine.humanize).toBe(patch.humanize.amount);
+        expect(valuesReceived(carrier, 'humanize')).toEqual([]);
+        expect(new Set(valuesReceived(carrier, 'mic_0_volume'))).toEqual(new Set([patch.micPositions[0]?.volume]));
+        expect(new Set(valuesReceived(carrier, 'mic_2_volume'))).toEqual(new Set([patch.micPositions[2]?.volume]));
+    }
 }
 
 async function waitForBank(): Promise<void> {
@@ -116,25 +140,25 @@ function turnEveryKnob(): void {
 
 /** The engine an export builds: a fresh instance plus what offline preparation posts to it. */
 async function exportedEngine(): Promise<Engine> {
-    const engine = freshEngine();
+    const carrier = freshCarrier();
     const offlinePort = {
         postMessage: ({ name, value }: { name?: string; value?: number }) => {
             if (name !== undefined && value !== undefined) {
-                write(engine, name, value);
+                receive(carrier, name, value);
             }
         },
     } as unknown as MessagePort;
     await prepareOfflineLevain({ deviceId: DEVICE_ID, port: offlinePort });
-    return engine;
+    return carrier.engine;
 }
 
-/** The engine a reopened project builds: no session state, a fresh instance, registration. */
-async function reopenedEngine(): Promise<Engine> {
+/** Fresh instances registered from the project, as opening it or loading a preset builds them. */
+async function openDeviceFromProject(): Promise<void> {
     unregisterLevainDevice(DEVICE_ID, workletPort);
-    const engine = freshEngine();
+    worklet = freshCarrier();
+    native = freshCarrier();
     workletPort = port();
-    await registerLevainDevice(DEVICE_ID, workletDevice(engine), workletPort);
-    return engine;
+    await registerLevainDevice(DEVICE_ID, workletDevice(worklet), workletPort);
 }
 
 function seedViolins(): void {
@@ -162,6 +186,22 @@ function seedViolins(): void {
     flushAutomergeStorageWrites();
 }
 
+/** An instrument change that reaches the project without any local action, as a collaborator's does. */
+function receiveFromCollaborator(instrumentId: InstrumentId, { frozen = false } = {}): void {
+    const state = trackStore.value ?? defaultTrackState;
+    const deviceState = { version: 1, data: { instrumentId, currentArticulation: 'sustain' } };
+    trackStore.set({
+        ...state,
+        tracks: state.tracks.map((track) => ({
+            ...track,
+            frozen,
+            devices: track.devices.map((device) => ({ ...device, deviceState })),
+        })),
+    });
+    flushAutomergeStorageWrites();
+    reconcileLevainDeviceStatesFromProject();
+}
+
 function injectCarriers(): void {
     injectDependencies(levainBridge, {
         persistDeviceParam,
@@ -170,11 +210,11 @@ function injectCarriers(): void {
         setLoadedMicPositions,
         writeNativeBuiltinParameters: (_trackId: string, _deviceId: string, values: Engine) => {
             for (const [name, value] of Object.entries(values)) {
-                write(native, name, value);
+                receive(native, name, value);
             }
         },
         sendNativeLiveMidiControl: ({ controller, value }: { controller: number; value: number }) => {
-            write(native, `cc${controller}`, value);
+            receive(native, `cc${controller}`, value);
             return Promise.resolve(true);
         },
     });
@@ -201,8 +241,8 @@ describe('Levain knobs across an instrument change', () => {
         setNotificationEventBus({ emit: vi.fn(() => Promise.resolve()), on: vi.fn() });
         mocks.autoLoadLevainSamples.mockReset();
         mocks.autoLoadLevainSamples.mockResolvedValue(BANK_MICS);
-        worklet = freshEngine();
-        native = freshEngine();
+        worklet = freshCarrier();
+        native = freshCarrier();
         workletPort = port();
         injectCarriers();
         seedViolins();
@@ -219,45 +259,58 @@ describe('Levain knobs across an instrument change', () => {
         configureAutomergeStoragePort(null);
     });
 
-    it('sounds what every knob shows, live, exported and reopened', async () => {
+    it('puts every knob at its default and sends it when another instrument is chosen', async () => {
         turnEveryKnob();
-        expect(worklet.cc11).toBe(25);
+        expect(worklet.engine.cc11).toBe(25);
+        clearReceived();
 
         await loadInstrument(DEVICE_ID, 'violin-2');
 
-        const { patch } = readState();
-        expect(patch.instrumentId).toBe('violin-2');
-        expectKnobsToSound();
-        expect(worklet).toMatchObject({
-            humanize: patch.humanize.amount,
-            mic_0_volume: patch.micPositions[0]?.volume,
-            mic_2_volume: patch.micPositions[2]?.volume,
-        });
-        expect(await exportedEngine()).toEqual(worklet);
-        expect(await reopenedEngine()).toEqual(worklet);
+        expect(readState().patch.instrumentId).toBe('violin-2');
+        expectDefaultKnobsToSound();
+        expect(await exportedEngine()).toEqual(worklet.engine);
     });
 
-    it('sounds what every knob shows after Undo and Redo of the change', async () => {
+    it('does the same when the same instrument is chosen again to reset its settings', async () => {
+        turnEveryKnob();
+        clearReceived();
+
+        await loadInstrument(DEVICE_ID, 'violin-1');
+
+        expectDefaultKnobsToSound();
+    });
+
+    it('does the same on Undo and on Redo of the change', async () => {
         await loadInstrument(DEVICE_ID, 'violin-2');
         await waitForBank();
         turnEveryKnob();
+        clearReceived();
 
         await undo();
 
         expect(readState().patch.instrumentId).toBe('violin-1');
-        expectKnobsToSound();
-        expect(await exportedEngine()).toEqual(worklet);
+        expectDefaultKnobsToSound();
         await waitForBank();
         turnEveryKnob();
+        clearReceived();
 
         await redo();
 
         expect(readState().patch.instrumentId).toBe('violin-2');
-        expectKnobsToSound();
-        expect(await exportedEngine()).toEqual(worklet);
+        expectDefaultKnobsToSound();
     });
 
-    it('holds through two quick changes whose banks finish loading afterwards', async () => {
+    it('does the same when a collaborator changes the instrument', () => {
+        turnEveryKnob();
+        clearReceived();
+
+        receiveFromCollaborator('cello');
+
+        expect(readState().patch.instrumentId).toBe('cello');
+        expectDefaultKnobsToSound();
+    });
+
+    it('resets a knob turned between two changes while the first bank is still loading', async () => {
         const finishLoads: (() => void)[] = [];
         mocks.autoLoadLevainSamples.mockImplementation(
             () =>
@@ -265,27 +318,67 @@ describe('Levain knobs across an instrument change', () => {
                     finishLoads.push(() => resolve(BANK_MICS));
                 })
         );
-        turnEveryKnob();
-
         await loadInstrument(DEVICE_ID, 'violin-2');
+        turnEveryKnob();
+        expect(worklet.engine.cc11).toBe(25);
+        clearReceived();
+
         await loadInstrument(DEVICE_ID, 'viola');
-        for (const finish of finishLoads) {
+
+        expect(readState().patch.instrumentId).toBe('viola');
+        expectDefaultKnobsToSound();
+        clearReceived();
+        for (const finish of [...finishLoads].reverse()) {
             finish();
         }
         await waitForBank();
-
-        expect(readState().patch.instrumentId).toBe('viola');
-        expectKnobsToSound();
-        expect(await exportedEngine()).toEqual(worklet);
+        expect(worklet.received).toEqual([]);
+        expect(native.received).toEqual([]);
     });
 
-    it('leaves a controller the panel never moved where the player put it', async () => {
-        workletDevice(worklet).handleCc(1, 100);
-        write(native, 'cc1', 100);
+    it('sends an untouched knob its default over a controller that moved it', async () => {
+        receive(worklet, 'cc1', 100);
+        receive(native, 'cc1', 100);
+        clearReceived();
 
         await loadInstrument(DEVICE_ID, 'violin-2');
 
-        expect(worklet.cc1).toBe(100);
-        expect(native.cc1).toBe(100);
+        expectDefaultKnobsToSound();
+    });
+
+    it('opens a device from the project with knobs the fresh instance already sounds', async () => {
+        await loadInstrument(DEVICE_ID, 'violin-2');
+        await waitForBank();
+        turnEveryKnob();
+
+        await openDeviceFromProject();
+
+        expect(readState().patch.instrumentId).toBe('violin-2');
+        expect(readState().patch.macros).toEqual(DEFAULT_KNOBS);
+        expect(worklet.engine).toEqual(await exportedEngine());
+        expect(native.engine).toEqual(worklet.engine);
+        expect(worklet.engine).toMatchObject(Object.fromEntries(DEFAULT_SENDS));
+    });
+
+    it('leaves all eight knobs alone when only the articulation is chosen', async () => {
+        turnEveryKnob();
+        clearReceived();
+
+        await selectLevainArticulation(DEVICE_ID, 'spiccato');
+
+        expect(readState().patch.macros).toEqual(MOVED_KNOBS);
+        expect(worklet.received).toEqual([['current_articulation', 7]]);
+        expect(native.received).toEqual([['current_articulation', 7]]);
+    });
+
+    it('sends a frozen track nothing', () => {
+        turnEveryKnob();
+        clearReceived();
+
+        receiveFromCollaborator('cello', { frozen: true });
+
+        expect(readState().patch.macros).toEqual(MOVED_KNOBS);
+        expect(worklet.received).toEqual([]);
+        expect(native.received).toEqual([]);
     });
 });

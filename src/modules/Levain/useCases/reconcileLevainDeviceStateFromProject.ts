@@ -1,7 +1,6 @@
 import { trackStore, type Device } from '#/modules/Arrangement/stores';
 
 import { fromLevainDeviceState } from '../models/LevainDeviceState';
-import { type LevainPatch } from '../models/LevainPatch';
 import { defaultLevainState, levainStore, setLevainParam, type LevainState } from '../stores/levainStore';
 
 import { hydrateLevainStateFromDevice } from './hydrateLevainStateFromDevice';
@@ -9,17 +8,7 @@ import { applyPatchToEngine } from './levainParamBridge/applyPatchToEngine';
 import { levainBridge } from './levainParamBridge/levainBridge';
 import { loadSamplesForInstrument } from './levainParamBridge/loadSamplesForInstrument';
 import { setLevainParamWithAudio } from './levainParamBridge/setLevainParamWithAudio';
-import { setMacroWithAudio } from './levainParamBridge/setMacroWithAudio';
 import { readLevainMasterGain } from './readLevainMasterGain';
-
-/** The engine keeps a knob's value across banks, so every knob the panel puts back has to be sent. */
-function sendResetMacros(deviceId: string, shown: LevainPatch['macros'], reset: LevainPatch['macros']): void {
-    for (const [index, value] of reset.entries()) {
-        if (shown[index] !== value) {
-            setMacroWithAudio(deviceId, index, value);
-        }
-    }
-}
 
 function projectInstrumentPatch(device: Device, state: LevainState, bankChanged: boolean): void {
     const projected = hydrateLevainStateFromDevice(device);
@@ -33,8 +22,6 @@ function projectInstrumentPatch(device: Device, state: LevainState, bankChanged:
             currentArticulationDisplay: projected.currentArticulationDisplay,
         },
     });
-    // Macros go first: the stored settings pushed after them must win over Tightness and Space.
-    sendResetMacros(device.id, state.patch.macros, projected.patch.macros);
     applyPatchToEngine(device.id, projected.patch);
     if (bankChanged) {
         loadSamplesForInstrument(device.id, projected.patch.instrumentId);
