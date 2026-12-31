@@ -99,6 +99,7 @@ const ReadableStoredProjectRow = ({
                 variant="row"
                 size="sm"
                 type="button"
+                className="group"
                 disabled={isWaiting}
                 // The opening row keeps focus: a focused button that becomes `disabled` drops it to the page.
                 aria-disabled={isOpening}
@@ -109,7 +110,16 @@ const ReadableStoredProjectRow = ({
                 {/* The mark, the spinner and the time stay on the first line of a name that wraps. */}
                 <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
                     <span className="flex min-w-0 flex-1 items-baseline gap-2">
-                        <span className="min-w-0 py-[5px] text-[13px] leading-[18px] break-words">{entry.name}</span>
+                        {/* The open project is the chosen row, and a row that waits keeps the key's own tone. */}
+                        <span
+                            className={cn(
+                                'min-w-0 py-[5px] text-[13px] leading-[18px] break-words',
+                                !isOpen &&
+                                    'group-enabled:text-text-name group-enabled:group-hover:text-foreground group-focus-visible:text-foreground'
+                            )}
+                        >
+                            {entry.name}
+                        </span>
                         {isOpen ? <span className="shrink-0 text-caption">Open</span> : null}
                     </span>
                     {isOpening ? (
