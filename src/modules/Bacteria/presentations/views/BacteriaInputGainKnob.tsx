@@ -9,20 +9,14 @@ import { formatLevel } from '../helpers/signalPathLayout';
 
 type TrimKnobProps = { deviceId: string; committedValue: number };
 
-const TRIMS = {
-    inputGain: { label: 'Input', name: 'Input gain' },
-    outputGain: { label: 'Output', name: 'Output gain' },
-} as const;
-
-function BacteriaTrimKnob({
-    deviceId,
-    committedValue,
-    id,
-}: TrimKnobProps & { id: keyof typeof TRIMS }): ReactElement {
-    const { label, name } = TRIMS[id];
+export function BacteriaInputGainKnob({ deviceId, committedValue }: TrimKnobProps): ReactElement {
     const [preview, setPreview] = useState<number>();
     const [control] = useState(() =>
-        createBacteriaParameterControl(deviceId, { id, defaultValue: DEFAULT_PATCH[id], name }, setPreview)
+        createBacteriaParameterControl(
+            deviceId,
+            { id: 'inputGain', defaultValue: DEFAULT_PATCH.inputGain, name: 'Input gain' },
+            setPreview
+        )
     );
     useLayoutEffect(() => control.connect(), [control]);
     const value = preview ?? committedValue;
@@ -30,7 +24,7 @@ function BacteriaTrimKnob({
         <div onPointerCancelCapture={control.cancel} onLostPointerCaptureCapture={control.cancel}>
             <DeviceKnob
                 size="panel"
-                name={label}
+                name="Input"
                 value={value}
                 valueText={formatLevel(value)}
                 onChange={control.change}
@@ -38,19 +32,43 @@ function BacteriaTrimKnob({
                 min={GAIN_TRIM_DB.min}
                 max={GAIN_TRIM_DB.max}
                 step={0.5}
-                defaultValue={DEFAULT_PATCH[id]}
+                defaultValue={DEFAULT_PATCH.inputGain}
                 bipolar
                 arcColor="var(--color-part-ivory)"
-                paramId={id}
+                paramId="inputGain"
             />
         </div>
     );
 }
 
-export function BacteriaInputGainKnob(props: TrimKnobProps): ReactElement {
-    return <BacteriaTrimKnob {...props} id="inputGain" />;
-}
-
-export function BacteriaOutputGainKnob(props: TrimKnobProps): ReactElement {
-    return <BacteriaTrimKnob {...props} id="outputGain" />;
+export function BacteriaOutputGainKnob({ deviceId, committedValue }: TrimKnobProps): ReactElement {
+    const [preview, setPreview] = useState<number>();
+    const [control] = useState(() =>
+        createBacteriaParameterControl(
+            deviceId,
+            { id: 'outputGain', defaultValue: DEFAULT_PATCH.outputGain, name: 'Output gain' },
+            setPreview
+        )
+    );
+    useLayoutEffect(() => control.connect(), [control]);
+    const value = preview ?? committedValue;
+    return (
+        <div onPointerCancelCapture={control.cancel} onLostPointerCaptureCapture={control.cancel}>
+            <DeviceKnob
+                size="panel"
+                name="Output"
+                value={value}
+                valueText={formatLevel(value)}
+                onChange={control.change}
+                gestureAuthority={control.gestureAuthority}
+                min={GAIN_TRIM_DB.min}
+                max={GAIN_TRIM_DB.max}
+                step={0.5}
+                defaultValue={DEFAULT_PATCH.outputGain}
+                bipolar
+                arcColor="var(--color-part-ivory)"
+                paramId="outputGain"
+            />
+        </div>
+    );
 }

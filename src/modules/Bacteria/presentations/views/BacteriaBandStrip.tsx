@@ -90,6 +90,7 @@ function BandGain({ deviceId, bandIndex, committedValue, reason }: BandGainProps
                         defaultValue={0}
                         bipolar
                         dimmed={reason !== null}
+                        paramId="gain"
                     />
                 )}
             </DeviceControlReason>
