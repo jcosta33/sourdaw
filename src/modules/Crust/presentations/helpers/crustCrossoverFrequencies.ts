@@ -26,10 +26,7 @@ export function crustSplitFrequencies(
     return splits[multiBand];
 }
 
-/** The splits below the top of the scale. A caller that names no sample rate gets the top split unlimited by one. */
-export function crustCrossoverFrequencies(
-    settings: CrustSplitSettings,
-    sampleRate = Number.POSITIVE_INFINITY
-): number[] {
+/** The splits below the top of the scale. */
+export function crustCrossoverFrequencies(settings: CrustSplitSettings, sampleRate: number): number[] {
     return crustSplitFrequencies(settings, sampleRate).filter((hz) => hz < TOP_OF_SCALE_HZ);
 }

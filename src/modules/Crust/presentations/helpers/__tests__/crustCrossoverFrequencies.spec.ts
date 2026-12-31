@@ -4,7 +4,7 @@ import { type CrustMultiBand } from '../../../models/CrustPatch';
 import { crustCrossoverFrequencies, crustSplitFrequencies } from '../crustCrossoverFrequencies';
 
 const splits = (multiBand: CrustMultiBand, crossover1: number, crossover2: number): number[] =>
-    crustCrossoverFrequencies({ multiBand, crossover1, crossover2 });
+    crustCrossoverFrequencies({ multiBand, crossover1, crossover2 }, 48_000);
 
 const hertz = (values: readonly number[]): unknown[] => values.map((value) => expect.closeTo(value, 6));
 
