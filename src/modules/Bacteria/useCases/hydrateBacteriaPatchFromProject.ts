@@ -1,4 +1,5 @@
 import { type Device, trackStore } from '#/modules/Arrangement/stores';
+import { getValueWhenDeviceParameterIsAbsent } from '#/modules/Arrangement/useCases';
 
 import { decodeBacteriaBody, NO_BODY_INDEX } from '../models/BacteriaBodyIndex';
 import { fromBacteriaModAssignmentsState, rowsEqual } from '../models/BacteriaModAssignmentsState';
@@ -11,6 +12,7 @@ import {
     type BacteriaModAssignment,
     type BacteriaPatch,
     type BacteriaRoutingMode,
+    DEFAULT_BAND,
     DEFAULT_PATCH,
 } from '../models/BacteriaPatch';
 import { fromBacteriaSnapshotsState, snapshotsEqual } from '../models/BacteriaSnapshotsState';
@@ -145,6 +147,20 @@ const BOOLEAN_BAND_FIELDS = [
     'spectralFreeze',
 ] as const satisfies readonly (keyof BacteriaBand)[];
 
+/**
+ * Band fields that keep their session value while the device stores none. Every
+ * other one is a control whose undo removes the value it first saved.
+ */
+const KEPT_WHEN_ABSENT = new Set<keyof BacteriaBand>([
+    'gain',
+    'oversampling',
+    'breakdownDepth',
+    'enabled',
+    'solo',
+    'mute',
+    'modulationEnabled',
+]);
+
 function isFiniteNumber(value: unknown): value is number {
     return typeof value === 'number' && Number.isFinite(value);
 }
@@ -226,7 +242,10 @@ function hydrateGlobalModes(patch: BacteriaPatch, parameterValues: Record<string
 function projectPatchParameters(patch: BacteriaPatch, parameterValues: Record<string, number>): BacteriaPatch {
     let next = hydrateNumericGlobalFields(patch, parameterValues);
     for (const field of BOOLEAN_GLOBAL_FIELDS) {
-        const stored = parameterValues[field];
+        let stored = parameterValues[field];
+        if (field === 'bypass') {
+            stored ??= Number(DEFAULT_PATCH.bypass);
+        }
         if (isFiniteNumber(stored) && !Object.is(next[field], isStoredTrue(stored))) {
             next = { ...next, [field]: isStoredTrue(stored) };
         }
@@ -412,33 +431,55 @@ function hydrateBandFromProject(
 ): BacteriaBand {
     let next = band;
     const storedBandValue = (key: string): number | undefined => parameterValues[`band${bandIndex}_${key}`];
+    const playedBandValue = (key: keyof BacteriaBand, defaultValue: number): number | undefined => {
+        const stored = storedBandValue(key);
+        if (stored !== undefined || KEPT_WHEN_ABSENT.has(key)) {
+            return stored;
+        }
+        const absent = getValueWhenDeviceParameterIsAbsent({
+            deviceType: 'bacteria',
+            paramId: `band${bandIndex}_${key}`,
+            savedValues: parameterValues,
+        });
+        return absent ?? defaultValue;
+    };
 
     for (const field of NUMERIC_BAND_FIELDS) {
-        const stored = storedBandValue(field);
+        const stored = playedBandValue(field, DEFAULT_BAND[field]);
         if (isFiniteNumber(stored) && !Object.is(next[field], stored)) {
             next = { ...next, [field]: stored };
         }
     }
 
     for (const field of BOOLEAN_BAND_FIELDS) {
-        const stored = storedBandValue(field);
+        const stored = playedBandValue(field, Number(DEFAULT_BAND[field]));
         if (isFiniteNumber(stored) && !Object.is(next[field], isStoredTrue(stored))) {
             next = { ...next, [field]: isStoredTrue(stored) };
         }
     }
 
-    return hydrateBandModes(next, storedBandValue);
+    return hydrateBandModes(next, storedBandValue, playedBandValue);
 }
 
-function hydrateBandModes(band: BacteriaBand, storedBandValue: (key: string) => number | undefined): BacteriaBand {
+function hydrateBandModes(
+    band: BacteriaBand,
+    storedBandValue: (key: string) => number | undefined,
+    playedBandValue: (key: keyof BacteriaBand, defaultValue: number) => number | undefined
+): BacteriaBand {
     let next = band;
 
-    const distortionMode = nameAt(DISTORTION_MODE_NAMES, storedBandValue('distortionMode'));
+    const distortionMode = nameAt(
+        DISTORTION_MODE_NAMES,
+        playedBandValue('distortionMode', DISTORTION_MODE_INDEX[DEFAULT_BAND.distortionMode])
+    );
     if (distortionMode !== null && next.distortionMode !== distortionMode) {
         next = { ...next, distortionMode: distortionMode as BacteriaDistortionMode };
     }
 
-    const filterMode = nameAt(FILTER_MODE_NAMES, storedBandValue('filterMode'));
+    const filterMode = nameAt(
+        FILTER_MODE_NAMES,
+        playedBandValue('filterMode', FILTER_MODE_INDEX[DEFAULT_BAND.filterMode])
+    );
     if (filterMode !== null && next.filterMode !== filterMode) {
         next = { ...next, filterMode: filterMode as BacteriaFilterMode };
     }
