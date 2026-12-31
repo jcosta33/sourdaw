@@ -121,7 +121,9 @@ const KneadScaleControls = ({ clipId, keyRoot, scaleName }: KneadScaleControlsPr
 const KneadHumanizeControls = ({ clipId, kneadState }: KneadStateControlProps): ReactElement => (
     <>
         <Row gap={2} className="min-w-26">
-            <span className="text-[10px] uppercase font-bold text-muted-foreground w-12 shrink-0 text-right">Human</span>
+            <span className="text-[10px] uppercase font-bold text-muted-foreground w-12 shrink-0 text-right">
+                Human
+            </span>
             <Slider
                 className="w-24 min-w-12"
                 aria-label="Humanize"
