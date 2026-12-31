@@ -382,7 +382,7 @@ export const ScratchPadView = ({
                     ref={menuRef}
                     x={contextMenu.x}
                     y={contextMenu.y}
-                    xClampOffset={140}
+                    xClampOffset={180}
                     yClampOffset={240}
                     onClose={() => setContextMenu({ kind: 'none' })}
                     onContextMenu={(event) => {
