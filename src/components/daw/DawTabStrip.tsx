@@ -180,6 +180,26 @@ const revealTab = (scroller: HTMLElement, tab: HTMLElement, fadePx: number): voi
 
 type ScrollEdges = { canScrollLeft: boolean; canScrollRight: boolean };
 
+const readScrollEdges = (scroller: Element): ScrollEdges => {
+    const overflow = scroller.scrollWidth - scroller.clientWidth;
+    return {
+        canScrollLeft: scroller.scrollLeft > EDGE_EPSILON_PX,
+        canScrollRight: overflow > EDGE_EPSILON_PX && scroller.scrollLeft < overflow - EDGE_EPSILON_PX,
+    };
+};
+
+/** The part of a strip's scroller where a tab shows: its box, less each end that a scroll arrow lies over. */
+export const getDawTabStripShownBounds = (scroller: Element): Pick<DOMRect, 'top' | 'right' | 'bottom' | 'left'> => {
+    const { top, right, bottom, left } = scroller.getBoundingClientRect();
+    const { canScrollLeft, canScrollRight } = readScrollEdges(scroller);
+    return {
+        top,
+        bottom,
+        left: canScrollLeft ? left + ARROW_WIDTH_PX : left,
+        right: canScrollRight ? right - ARROW_WIDTH_PX : right,
+    };
+};
+
 // Fades only the sides that have hidden tabs. Each fade is transparent under its arrow and opaque by fadePx.
 const edgeMaskStyle = ({ canScrollLeft, canScrollRight }: ScrollEdges, fadePx: number): CSSProperties | undefined => {
     if (!canScrollLeft && !canScrollRight) {
@@ -206,11 +226,7 @@ const useScrollEdges = (scrollRef: RefObject<HTMLDivElement | null>, itemKey: st
 
         let frame = 0;
         const updateScrollState = () => {
-            const overflow = element.scrollWidth - element.clientWidth;
-            setEdges({
-                canScrollLeft: element.scrollLeft > EDGE_EPSILON_PX,
-                canScrollRight: overflow > EDGE_EPSILON_PX && element.scrollLeft < overflow - EDGE_EPSILON_PX,
-            });
+            setEdges(readScrollEdges(element));
         };
         const scheduleUpdate = () => {
             cancelAnimationFrame(frame);

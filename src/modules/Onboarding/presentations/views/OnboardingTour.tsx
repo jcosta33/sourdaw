@@ -1,5 +1,6 @@
 import { type ReactElement, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import { getDawTabStripShownBounds } from '#/components/daw/DawTabStrip';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { useStore } from '#/infra/store/useStore';
@@ -188,14 +189,14 @@ const isOnScreen = (rect: DOMRect): boolean =>
     rect.left < window.innerWidth &&
     rect.top < window.innerHeight;
 
-/** A tab scrolled out of its strip still has a box, somewhere the strip does not show. */
+/** A tab scrolled out of its strip, or under one of its arrows, still has a box where the strip does not show it. */
 const isInsideItsTabStrip = (element: Element): boolean => {
     const strip = element.closest('[role="tablist"]');
     if (strip === null) {
         return true;
     }
     const rect = element.getBoundingClientRect();
-    const bounds = strip.getBoundingClientRect();
+    const bounds = getDawTabStripShownBounds(strip);
     const centreX = rect.left + rect.width / 2;
     const centreY = rect.top + rect.height / 2;
     return centreX >= bounds.left && centreX <= bounds.right && centreY >= bounds.top && centreY <= bounds.bottom;

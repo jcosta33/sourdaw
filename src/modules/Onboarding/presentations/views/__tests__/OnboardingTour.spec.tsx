@@ -204,10 +204,15 @@ describe('OnboardingTour', () => {
         });
 
         /** A 400px dock tab strip along the bottom, holding one tab the tour looks for. */
-        const placeInTabStrip = (name: string, rect: DOMRect): void => {
+        const placeInTabStrip = (name: string, rect: DOMRect, scroll = { left: 0, width: 400 }): void => {
             const strip = document.createElement('div');
             strip.setAttribute('role', 'tablist');
             strip.getBoundingClientRect = () => new DOMRect(0, 700, 400, 30);
+            Object.defineProperties(strip, {
+                scrollLeft: { value: scroll.left },
+                scrollWidth: { value: scroll.width },
+                clientWidth: { value: 400 },
+            });
             document.body.append(strip);
             anchors.push(strip);
             const tab = addAnchor(name, rect);
@@ -233,6 +238,25 @@ describe('OnboardingTour', () => {
 
             expect(getRing()).toHaveAttribute('x', '494.5');
         });
+
+        // Tabs 40px wide at either end of the strip, so each centre is 20px in: inside an arrow's 24px.
+        it.each([
+            { end: 'left', x: 0, scrollLeft: 200, shown: false },
+            { end: 'right', x: 360, scrollLeft: 200, shown: false },
+            { end: 'left', x: 0, scrollLeft: 0, shown: true },
+            { end: 'right', x: 360, scrollLeft: 400, shown: true },
+        ])(
+            'counts a tab at the $end end of a strip scrolled to $scrollLeft as shown: $shown',
+            ({ x, scrollLeft, shown }) => {
+                storeState.stepIndex = 5;
+                place('mixer-button', otherPlace);
+                placeInTabStrip('loop-station-tab', new DOMRect(x, 700, 40, 30), { left: scrollLeft, width: 800 });
+
+                render(<OnboardingTour />);
+
+                expect(getRing()).toHaveAttribute('x', shown ? String(x - 5.5) : '494.5');
+            }
+        );
 
         it('asks for no track that does not exist while the inspector is open', () => {
             storeState.stepIndex = 2;
