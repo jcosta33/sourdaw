@@ -2,8 +2,8 @@ import { type ReactElement, useEffect, useRef } from 'react';
 
 import { Headphones, Piano, Upload } from 'lucide-react';
 
-import { DawChooserCard } from '#/components/daw/DawChooserCard';
-import { Grid, Row } from '#/components/layout';
+import { Row } from '#/components/layout';
+import { Button } from '#/components/ui/button';
 import { focusLandmarkIfUnfocused } from '#/components/ui/dialog';
 import { logger } from '#/infra/logger/appLogger';
 import { trackStore } from '#/modules/Arrangement/stores';
@@ -54,31 +54,44 @@ export const EmptyArrangeOverlay = (): ReactElement => {
     return (
         <Row
             justify="center"
-            className="absolute inset-0 z-10 pointer-events-auto bg-bg-well"
+            className={cn(
+                'absolute inset-0 z-10 pointer-events-auto rounded-md bg-bg-well',
+                isDragOver && 'border-2 border-dashed border-lit bg-lit/10'
+            )}
             onDragOver={handleDragOver}
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
         >
-            <ArrangeEmptyStateShell active={isDragOver}>
+            <ArrangeEmptyStateShell data-onboarding="empty-arrange">
                 <p className="text-xs font-medium text-text-secondary">Add your first track</p>
-                <Grid cols={2} gap={2} className="w-full">
-                    <DawChooserCard
-                        startSlot={<Headphones className="size-4 text-text-secondary" aria-hidden="true" />}
-                        title="Audio"
-                        description="Record or import"
+                <Row wrap justify="center" gap={2} className="w-full *:flex-auto">
+                    <Button
+                        variant="ghost"
+                        size="xl"
+                        className="group"
                         onClick={() => {
                             void requestAddTrack('audio');
                         }}
-                    />
-                    <DawChooserCard
-                        startSlot={<Piano className="size-4 text-text-secondary" aria-hidden="true" />}
-                        title="MIDI"
-                        description="Keys & synths"
+                    >
+                        <span className="inline-flex items-center gap-2 group-focus-visible:text-text-primary">
+                            <Headphones className="size-4" aria-hidden="true" />
+                            Audio <span className="sr-only">Record or import</span>
+                        </span>
+                    </Button>
+                    <Button
+                        variant="ghost"
+                        size="xl"
+                        className="group"
                         onClick={() => {
                             void requestAddTrack('midi');
                         }}
-                    />
-                </Grid>
+                    >
+                        <span className="inline-flex items-center gap-2 group-focus-visible:text-text-primary">
+                            <Piano className="size-4" aria-hidden="true" />
+                            MIDI <span className="sr-only">Keys & synths</span>
+                        </span>
+                    </Button>
+                </Row>
                 <Row
                     justify="center"
                     gap={1.5}
