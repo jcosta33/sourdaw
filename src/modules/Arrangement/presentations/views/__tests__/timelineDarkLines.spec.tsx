@@ -190,6 +190,9 @@ const EDGE_SIDES = ['1px_0', '-1px_0', '0_1px', '0_-1px'];
 /** The token a filter throws 1px to all four sides of a shape, or nothing when a side is missing. */
 const filterToken = (classes: string): string | undefined => {
     const token = /drop-shadow\(1px_0_0_var\((--color-[\w-]+)\)\)/.exec(classes)?.[1];
+    if (token === undefined) {
+        return undefined;
+    }
     const surrounds = EDGE_SIDES.every((side) => classes.includes(`drop-shadow(${side}_0_var(${token}))`));
     if (!surrounds) {
         return undefined;
