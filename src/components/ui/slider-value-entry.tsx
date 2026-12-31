@@ -1,4 +1,4 @@
-import { type CSSProperties, useState } from 'react';
+import { type CSSProperties, type Ref, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 
 import { cn } from '#/utils/Styles/cn';
 
@@ -10,6 +10,14 @@ type SliderEntryPlace = {
     value: number;
     min: number;
     max: number;
+};
+
+/** How a press on the slider outside the box ends typing. */
+type SliderEntryHandle = {
+    /** Takes the typed value, as leaving the box does. */
+    take: () => void;
+    /** Drops the typed text and hands focus back, as Escape does. */
+    drop: () => void;
 };
 
 /** How far along the slider the value lies, from 0 to 1, whatever the value or the bounds. */
@@ -36,13 +44,17 @@ function editBoxPlacement({ rowThumbWidth, value, min, max }: SliderEntryPlace):
 }
 
 function SliderValueEntry({
+    handleRef,
     opening,
     place,
     read,
     onAccept,
     onClose,
-    onEndByKey,
+    onHandBack,
+    'aria-label': ariaLabel,
+    'aria-labelledby': ariaLabelledBy,
 }: {
+    handleRef: Ref<SliderEntryHandle>;
     /** What the box opens on. A new object starts the text over in a box that is still open. */
     opening: { text: string };
     place: SliderEntryPlace;
@@ -51,16 +63,52 @@ function SliderValueEntry({
     onAccept: (value: number) => void;
     /** Typing was left for something else. */
     onClose: () => void;
-    /** Enter or Escape ended typing. */
-    onEndByKey: () => void;
+    /** Typing ended with focus due back on the thumb. */
+    onHandBack: () => void;
+    'aria-label'?: string;
+    'aria-labelledby'?: string;
 }) {
     const [typed, setTyped] = useState({ opening, text: opening.text });
     const text = typed.opening === opening ? typed.text : opening.text;
     const editBox = editBoxPlacement(place);
+    const inputRef = useRef<HTMLInputElement>(null);
+    // Handing focus back blurs the box before it goes, and that blur must not end the same typing again.
+    const endedRef = useRef<{ text: string } | null>(null);
+
+    useLayoutEffect(() => {
+        inputRef.current?.select();
+    }, [opening]);
+
+    const end = ({ accept }: { accept: boolean }): void => {
+        if (endedRef.current === opening) {
+            return;
+        }
+        endedRef.current = opening;
+        // The opened text may be rounded, so left as it is it must not be written back.
+        if (!accept || text === opening.text) {
+            return;
+        }
+        const value = read(text, opening.text);
+        if (value !== null) {
+            onAccept(value);
+        }
+    };
+    const take = (): void => {
+        end({ accept: true });
+        onClose();
+    };
+    const drop = (): void => {
+        end({ accept: false });
+        onHandBack();
+    };
+    useImperativeHandle(handleRef, () => ({ take, drop }));
 
     return (
         <input
+            ref={inputRef}
             autoFocus
+            aria-label={ariaLabel}
+            aria-labelledby={ariaLabelledBy}
             className={cn(
                 'daw-floating-surface absolute z-50 w-12 rounded-[5px] px-1 py-0.5 text-center text-[11px] leading-[15px] text-foreground outline-none ring-1 ring-ring',
                 editBox.className
@@ -74,21 +122,23 @@ function SliderValueEntry({
             // A touch stays with the input it began on, so its drag and release would reach the slider.
             onPointerMove={(pointerEvent) => pointerEvent.stopPropagation()}
             onPointerUp={(pointerEvent) => pointerEvent.stopPropagation()}
-            onBlur={onClose}
+            onBlur={(focusEvent) => {
+                // A window or tab that loses focus leaves the box as the focused element: typing goes on.
+                if (document.activeElement !== focusEvent.currentTarget) {
+                    take();
+                }
+            }}
             data-pending-edit=""
             onKeyDown={(keyEvent) => {
                 if (keyEvent.nativeEvent.isComposing) {
                     return;
                 }
                 if (keyEvent.key === 'Enter') {
-                    const value = read(text, opening.text);
-                    if (value !== null) {
-                        onAccept(value);
-                    }
-                    onEndByKey();
+                    end({ accept: true });
+                    onHandBack();
                 }
                 if (keyEvent.key === 'Escape') {
-                    onEndByKey();
+                    drop();
                 }
                 keyEvent.stopPropagation();
             }}
@@ -96,4 +146,4 @@ function SliderValueEntry({
     );
 }
 
-export { SliderValueEntry };
+export { SliderValueEntry, type SliderEntryHandle };

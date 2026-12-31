@@ -1,8 +1,8 @@
-import { type ReactElement, type PointerEvent } from 'react';
+import { type ReactElement, type PointerEvent, useRef } from 'react';
 
 import { type ClosedProps } from '#/components/closedProps';
 import { Row } from '#/components/layout';
-import { Slider } from '#/components/ui/slider';
+import { Slider, type SliderEntryHandle } from '#/components/ui/slider';
 
 type BipolarSliderProps = ClosedProps<{
     value: number;
@@ -51,6 +51,7 @@ export const BipolarSlider = ({
             onValueCommit?.(toDomain(position));
         }
     };
+    const entryRef = useRef<SliderEntryHandle>(null);
     // A modifier click resets to the default as one complete edit.
     const handleResetPointerDown = (event: PointerEvent<HTMLDivElement>): void => {
         // A press inside the typed-value box belongs to the text there.
@@ -59,6 +60,8 @@ export const BipolarSlider = ({
         }
         event.preventDefault();
         event.stopPropagation();
+        // Text still typed would undo the reset when the box is left.
+        entryRef.current?.drop();
         onValueChange(defaultValue);
         onValueCommit?.(defaultValue);
     };
@@ -83,6 +86,7 @@ export const BipolarSlider = ({
                 />
 
                 <Slider
+                    entryRef={entryRef}
                     aria-label={ariaLabel ?? label ?? 'Bipolar value'}
                     value={[normalized]}
                     onValueChange={handleChange}

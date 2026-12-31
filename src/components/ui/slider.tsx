@@ -1,13 +1,14 @@
 'use client';
 
-import { type ComponentProps, type PointerEvent, useRef, useState } from 'react';
+import { type ComponentProps, type PointerEvent, type RefObject, useRef, useState } from 'react';
 
 import { Slider as SliderPrimitive } from 'radix-ui';
+import { flushSync } from 'react-dom';
 
 import { cn } from '#/utils/Styles/cn';
 
 import { useSliderGesture } from './slider-gesture';
-import { SliderValueEntry } from './slider-value-entry';
+import { type SliderEntryHandle, SliderValueEntry } from './slider-value-entry';
 
 type SliderLookProps =
     | { look?: 'cap'; off?: never }
@@ -128,6 +129,43 @@ function takesRowResetPress(look: SliderLook, event: PointerEvent<HTMLElement>):
     return !refusesEdits(look, event.currentTarget);
 }
 
+/** Whether a Cmd or Ctrl press landed on a thumb, which resets every look. */
+function pressesThumbToReset(event: PointerEvent<HTMLElement>): boolean {
+    const modified = event.metaKey || event.ctrlKey;
+    const { target } = event;
+    return modified && target instanceof Element && target.closest('[data-slot="slider-thumb"]') !== null;
+}
+
+/** A Cmd or Ctrl press on the thumb resets, and reaches neither the drag nor the rest of the slider. */
+function resetOnThumbPress(event: PointerEvent<HTMLElement>, reset: () => void): void {
+    if (event.metaKey || event.ctrlKey) {
+        event.preventDefault();
+        event.stopPropagation();
+        reset();
+    }
+}
+
+/**
+ * A press outside the typed-value box ends typing before it does anything else, and renders the result at once, so
+ * that the slider takes the press from the value just typed. A reset drops the text instead.
+ */
+function endTypingForPress(
+    entry: SliderEntryHandle | null,
+    event: PointerEvent<HTMLElement>,
+    { resets }: { resets: boolean }
+): void {
+    if (entry === null || event.target instanceof HTMLInputElement) {
+        return;
+    }
+    flushSync(() => {
+        if (resets) {
+            entry.drop();
+        } else {
+            entry.take();
+        }
+    });
+}
+
 type SliderValues = { value?: number[]; defaultValue?: number[]; min: number; max: number };
 
 function computeValues({ value, defaultValue, min, max }: SliderValues): number[] {
@@ -182,6 +220,7 @@ function Slider({
     look = 'cap',
     off,
     typedText = PLAIN_NUMBER_TEXT,
+    entryRef,
     ...props
 }: ComponentProps<typeof SliderPrimitive.Root> & {
     trackClassName?: string;
@@ -189,6 +228,8 @@ function Slider({
     thumbClassName?: string;
     /** For a slider whose value is not the figure a person would type. */
     typedText?: SliderTypedText;
+    /** For a caller that takes a press before the slider sees it, and so ends typing itself. */
+    entryRef?: RefObject<SliderEntryHandle | null>;
 } & SliderLookProps) {
     const canEdit = onValueChange !== undefined;
     const _values = computeValues({ value, defaultValue, min, max });
@@ -201,6 +242,9 @@ function Slider({
         onBlur,
         onKeyDownCapture,
     });
+    // The one box open on this slider, on whichever thumb.
+    const ownEntryRef = useRef<SliderEntryHandle>(null);
+    const openEntryRef = entryRef ?? ownEntryRef;
     const resetToDefault = (): void => {
         if (defaultValue && canEdit) {
             gesture.commitValue(Array.isArray(defaultValue) ? defaultValue : [defaultValue]);
@@ -226,7 +270,12 @@ function Slider({
             {...gesture.rootProps}
             onPointerDownCapture={(event) => {
                 props.onPointerDownCapture?.(event);
-                if (takesRowResetPress(look, event)) {
+                const takesRowReset = takesRowResetPress(look, event);
+                const onResetTarget = takesRowReset || pressesThumbToReset(event);
+                endTypingForPress(openEntryRef.current, event, {
+                    resets: onResetTarget && canEdit && defaultValue !== undefined,
+                });
+                if (takesRowReset) {
                     resetToDefault();
                 }
             }}
@@ -250,6 +299,7 @@ function Slider({
                     ariaLabelledBy={ariaLabelledBy}
                     typedText={typedText}
                     ariaValueText={ariaValueText}
+                    entryRef={openEntryRef}
                 />
             ))}
         </SliderPrimitive.Root>
@@ -304,6 +354,7 @@ type SliderThumbNodeProps = {
     ariaLabelledBy?: string;
     typedText: SliderTypedText;
     ariaValueText?: string;
+    entryRef: RefObject<SliderEntryHandle | null>;
 };
 
 function SliderThumbNode({
@@ -322,6 +373,7 @@ function SliderThumbNode({
     ariaLabelledBy,
     typedText,
     ariaValueText,
+    entryRef,
 }: SliderThumbNodeProps) {
     const thumbRef = useRef<HTMLSpanElement>(null);
     // An uncontrolled slider's `values` stay at their default, so the thumb is asked when typing opens.
@@ -329,7 +381,7 @@ function SliderThumbNode({
 
     const acceptTyped = (typed: number): void => {
         // The box can outlive the state it was opened in, so the thumb is asked again.
-        if (!canEdit || refusesEdits(look, thumbRef.current)) {
+        if (!canEdit || thumbRef.current?.hasAttribute('data-disabled') === true) {
             return;
         }
         const newVals = [...values];
@@ -337,8 +389,8 @@ function SliderThumbNode({
         commitValue(newVals);
     };
 
-    // A key that ends typing removes the box, so focus goes back to the value it was typing.
-    const endTypingByKey = (): void => {
+    // Ending typing in place removes the box, so focus goes back to the value it was typing.
+    const handBackFocus = (): void => {
         setOpening(null);
         thumbRef.current?.focus();
     };
@@ -355,15 +407,10 @@ function SliderThumbNode({
                 LOOKS[look].thumb,
                 thumbClassName
             )}
-            onPointerDown={(event) => {
-                if (event.metaKey || event.ctrlKey) {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    onReset();
-                }
-            }}
+            onPointerDown={(event) => resetOnThumbPress(event, onReset)}
             onDoubleClick={(event) => {
-                if (refusesEdits(look, event.currentTarget)) {
+                // A modified double click has already reset on its presses.
+                if (event.metaKey || event.ctrlKey || refusesEdits(look, event.currentTarget)) {
                     return;
                 }
                 const live = Number(event.currentTarget.getAttribute('aria-valuenow'));
@@ -374,6 +421,9 @@ function SliderThumbNode({
             {look === 'fader' ? <LyingFaderCap /> : null}
             {opening === null ? null : (
                 <SliderValueEntry
+                    handleRef={entryRef}
+                    aria-label={ariaLabel}
+                    aria-labelledby={ariaLabelledBy}
                     opening={opening}
                     place={{
                         rowThumbWidth: LOOKS[look].rowThumbWidth,
@@ -384,7 +434,7 @@ function SliderThumbNode({
                     read={typedText.read}
                     onAccept={acceptTyped}
                     onClose={() => setOpening(null)}
-                    onEndByKey={endTypingByKey}
+                    onHandBack={handBackFocus}
                 />
             )}
         </SliderPrimitive.Thumb>
@@ -419,6 +469,8 @@ function LyingFaderCap() {
                 'daw-fader-cap-lying pointer-events-none relative block size-full rounded-micro',
                 // The thumb carries the state, which a disabled fieldset sets as well as the prop.
                 'group-data-[disabled]/thumb:[--fader-line:var(--color-fader-mark)]',
+                // A veil of the panel's ground fades the cap without letting the groove show through it.
+                'group-data-[disabled]/thumb:[--fader-veil:color-mix(in_srgb,var(--color-bg-panel)_50%,transparent)]',
                 // Forced colours drop the gradients, so the line is drawn again as a fill, inside the border.
                 'forced-colors:bg-[Canvas] forced-colors:after:absolute forced-colors:after:inset-y-0 forced-colors:after:left-[12.5px] forced-colors:after:w-px forced-colors:after:bg-[CanvasText]',
                 'forced-colors:group-data-[disabled]/thumb:border-[GrayText] forced-colors:group-data-[disabled]/thumb:after:bg-[GrayText]'
@@ -427,4 +479,4 @@ function LyingFaderCap() {
     );
 }
 
-export { Slider };
+export { Slider, type SliderEntryHandle };
