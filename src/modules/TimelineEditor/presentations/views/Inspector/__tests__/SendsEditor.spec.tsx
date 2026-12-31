@@ -77,15 +77,18 @@ vi.mock('#/components/ui/slider', () => ({
         onValueChange,
         onValueCommit,
         'aria-label': ariaLabel,
+        'aria-valuetext': ariaValueText,
     }: {
         value: number[];
         onValueChange: (values: number[]) => void;
         onValueCommit: (values: number[]) => void;
         'aria-label'?: string;
+        'aria-valuetext'?: string;
     }) => (
         <input
             type="range"
             aria-label={ariaLabel}
+            aria-valuetext={ariaValueText}
             data-testid="slider"
             value={value[0]}
             onChange={(event) => onValueChange([Number(event.target.value)])}
