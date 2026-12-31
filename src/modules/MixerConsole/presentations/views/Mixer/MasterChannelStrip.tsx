@@ -433,6 +433,9 @@ const MasterMuteButton = ({ track }: { track: Track }): ReactElement => {
     );
 };
 
+/** Master takes no recording. Beside narrow strips it keeps their empty row, so its fader matches theirs. */
+const MasterArmRow = ({ narrow = false }: { narrow?: boolean }): ReactElement | null => (narrow ? <ArmRow /> : null);
+
 const MasterChannelSurface = ({
     track,
     isSelected = false,
@@ -460,6 +463,7 @@ const MasterChannelSurface = ({
         event.currentTarget.focus();
         stripMenu.openAtPointer(event);
     };
+    const level = withMinusSign(formatGainDb(displayGain));
 
     return (
         <div
@@ -489,9 +493,9 @@ const MasterChannelSurface = ({
                         onInvalidatePendingValue={onInvalidatePendingValue}
                     />
                 }
-                value={withMinusSign(formatGainDb(displayGain))}
+                value={level}
                 narrow={narrow}
-                keyRow={narrow ? <ArmRow /> : undefined}
+                keyRow={<MasterArmRow narrow={narrow} />}
             />
             {/* As high as M, S and the name of another strip, so the fader does not move when the key shows. */}
             <div className="flex h-[55px] w-full shrink-0 flex-col items-center gap-2">

@@ -26,6 +26,27 @@ export type ExpandedChannelStripProps = {
     width: ChannelStripWidth;
 };
 
+type ShownSections = Pick<
+    ReturnType<typeof useWorkspaceState>,
+    'mixerInsertsShown' | 'mixerSendsShown' | 'mixerRoutingShown'
+>;
+
+/** The sections beside the fader, or nothing on a mixer that shows none. */
+function stripSections(track: Track, shown: ShownSections): ReactElement | undefined {
+    const { mixerInsertsShown, mixerSendsShown, mixerRoutingShown } = shown;
+    if (!mixerInsertsShown && !mixerSendsShown && !mixerRoutingShown) {
+        return undefined;
+    }
+    return (
+        <ChannelStripSections
+            track={track}
+            inserts={mixerInsertsShown}
+            sends={mixerSendsShown}
+            routing={mixerRoutingShown}
+        />
+    );
+}
+
 export const ExpandedChannelStrip = ({
     track,
     isSelected,
@@ -34,14 +55,14 @@ export const ExpandedChannelStrip = ({
 }: ExpandedChannelStripProps): ReactElement => {
     const actions = useChannelStripActions(track);
     const { tracks } = useTracks();
-    const { mixerInsertsShown, mixerSendsShown, mixerRoutingShown } = useWorkspaceState();
+    const workspace = useWorkspaceState();
     const stripMenu = useStripMenu();
     const [isRenaming, setIsRenaming] = useState(false);
     const valueMenus = useChannelValueMenus(track, actions, stripMenu.close);
     const silent = useSilentWord(track.id);
 
     const kind = describeStripKind(track, tracks);
-    const hasSections = mixerInsertsShown || mixerSendsShown || mixerRoutingShown;
+    const sections = stripSections(track, workspace);
 
     const handleContextMenu = (event: MouseEvent<HTMLDivElement>): void => {
         valueMenus.gain.closeMenu();
@@ -64,16 +85,7 @@ export const ExpandedChannelStrip = ({
             selected={isSelected}
             trackColor={track.color}
             description={kind}
-            side={
-                hasSections ? (
-                    <ChannelStripSections
-                        track={track}
-                        inserts={mixerInsertsShown}
-                        sends={mixerSendsShown}
-                        routing={mixerRoutingShown}
-                    />
-                ) : undefined
-            }
+            side={sections}
             onClick={actions.select}
             onKeyDown={handleKeyDown}
             onContextMenu={handleContextMenu}
