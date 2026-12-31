@@ -274,6 +274,17 @@ describe('ValueField', () => {
         expect(onChange).toHaveBeenLastCalledWith(10);
     });
 
+    it.each(['metaKey', 'ctrlKey', 'altKey'])('leaves the adjustment keys to the app while %s is held', (modifier) => {
+        const onChange = vi.fn();
+        render(<ValueField value={5} onChange={onChange} ariaLabel="Amount" min={0} max={10} step={1} />);
+        const field = screen.getByRole('spinbutton', { name: 'Amount' });
+
+        for (const key of ['ArrowUp', 'ArrowDown', 'Home', 'End']) {
+            expect(fireEvent.keyDown(field, { key, [modifier]: true }), key).toBe(true);
+        }
+        expect(onChange).not.toHaveBeenCalled();
+    });
+
     it('should ignore keyboard adjustment when read-only', () => {
         const onChange = vi.fn();
         render(<ValueField value={5} onChange={onChange} ariaLabel="Amount" min={0} max={10} step={1} readOnly />);
