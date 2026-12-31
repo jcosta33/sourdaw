@@ -1,6 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { contrastRatio, mix, readThemeToken, THEMES } from '#/styles/testing/themeTokens';
+
 import { type CrustPatch, DEFAULT_CRUST_PATCH } from '../../../models/CrustPatch';
 import { crustCrossoverFrequencies } from '../../helpers/crustCrossoverFrequencies';
 import { crustHitRun } from '../../helpers/crustHitRun';
@@ -36,6 +38,10 @@ function renderLand(patch: Partial<CrustPatch> = PUNCHY_BUS, hitHz = 200) {
 }
 
 const textsOf = (elements: readonly Element[]): (string | null)[] => elements.map((element) => element.textContent);
+
+/** The theme tokens that gradient stops are painted in, each once. */
+const stopTokens = (stops: NodeListOf<Element>): string[] =>
+    Array.from(new Set(Array.from(stops, (stop) => stop.getAttribute('stop-color')?.slice(4, -1) ?? '')));
 
 describe('Crust land screen', () => {
     it('says the most each band takes from the hit, and what the final stage takes', () => {
@@ -90,6 +96,43 @@ describe('Crust land screen', () => {
         // Each row starts further out than the one behind it, so they are drawn back to front.
         expect(starts).toEqual(starts.toSorted((first, second) => second - first));
         expect(starts.at(-1)).toBe(60);
+    });
+
+    describe.each(THEMES)('in the %s theme', (theme) => {
+        it.each([
+            ['5band', 5],
+            ['wideband', 1],
+        ] as const)('draws every %s row line at 3:1 or better, fainter the later it is', (multiBand, colourCount) => {
+            const { slot, picture } = renderLand({ ...PUNCHY_BUS, multiBand });
+            const rows = slot('land-row');
+            const bed = readThemeToken(theme, '--color-screen');
+            const colours = stopTokens(picture.querySelectorAll('[id$="-wash"] stop'));
+            // A row's line lies on the screen's bed and on the tint under it, which shades between two colours.
+            const tints = stopTokens(picture.querySelectorAll('[id$="-tint"] stop'));
+            const opacities = rows.map((row) => Number(row.getAttribute('opacity')));
+
+            expect(rows).toHaveLength(41);
+            expect(colours).toHaveLength(colourCount);
+            expect(tints).toEqual(['--color-device-crust', '--color-screen-reduction']);
+            expect(picture.querySelectorAll('[data-slot="land-rows"] path[fill^="url("]')).toHaveLength(40);
+            for (const [index, row] of rows.entries()) {
+                // The back row has no tint under it, so it lies on the bed alone.
+                const tint = row.parentElement?.querySelector('path[fill^="url("]');
+                const alpha = Number(tint?.getAttribute('opacity') ?? 0);
+                const grounds = [bed, ...tints.map((token) => mix(readThemeToken(theme, token), bed, alpha))];
+                const opacity = opacities[index] ?? 0;
+
+                for (const token of colours) {
+                    const colour = readThemeToken(theme, token);
+                    for (const ground of grounds) {
+                        const ratio = contrastRatio(mix(colour, ground, opacity), ground);
+                        expect(ratio, `${token} at ${opacity} on ${ground}`).toBeGreaterThanOrEqual(3);
+                    }
+                }
+            }
+            // The rows run from the latest to the earliest.
+            expect(opacities).toEqual([...new Set(opacities)].sort((first, second) => first - second));
+        });
     });
 
     it('says where the hit lies', () => {

@@ -15,6 +15,8 @@ const COLUMN_STEP = 4;
 const DEPTH = 1.15;
 /** How close two frequency figures may stand. */
 const FIGURE_GAP = 44;
+/** How strong the last row's line is, which keeps every row's line at 3:1 on the screen in both themes. */
+const FAINTEST_LINE = 0.7;
 
 const nearness = (ms: number): number => 1 / (1 + (DEPTH * ms) / CRUST_LAND_SPAN_MS);
 
@@ -62,7 +64,7 @@ export function crustLandPoint(layout: CrustLandLayout, x: number, dropDb: numbe
     ];
 }
 
-export type CrustLandRow = { ms: number; near: number; strength: number };
+export type CrustLandRow = { ms: number; near: number; lineStrength: number; tintStrength: number };
 
 /**
  * The rows from the back to the front. They stand evenly on the screen, so the first moments after the hit get the
@@ -74,11 +76,13 @@ export function crustLandRows(): CrustLandRow[] {
     return Array.from({ length: ROW_COUNT + 1 }, (_, index) => {
         const depth = (ROW_COUNT - index) / ROW_COUNT;
         const near = 1 - (1 - far) * depth;
+        const fade = (1 - depth) ** 0.8;
 
         return {
             ms: ((1 / near - 1) * CRUST_LAND_SPAN_MS) / DEPTH,
             near,
-            strength: 0.2 + 0.8 * (1 - depth) ** 0.8,
+            lineStrength: FAINTEST_LINE + (1 - FAINTEST_LINE) * fade,
+            tintStrength: 0.2 + 0.8 * fade,
         };
     });
 }

@@ -148,7 +148,7 @@ The first three follow one 100 ms hit, 6 dB over the ceiling:
 The **Dither** picture is separate from the hit. It shows a tone fading from full scale through the
 chosen dither, and the noise left at 16, 24, and 32 bits.
 
-Drag the white point on the large picture to try the hit at another frequency, or the one on the
+Drag the point on the large picture to try the hit at another frequency, or the one on the
 **Stereo** picture to move it between left and right. Each point also takes the keyboard: arrow keys
 move it in small steps, Page Up and Page Down in large ones, and Home and End go to the ends. Moving
 a point changes only the pictures, not the sound or the project.

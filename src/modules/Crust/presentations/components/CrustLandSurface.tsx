@@ -120,7 +120,7 @@ const LandRows = ({
                             <path
                                 d={band}
                                 fill={`url(#${row.id}-tint)`}
-                                opacity={0.24 * row.strength}
+                                opacity={0.24 * row.tintStrength}
                                 className="forced-colors:fill-none"
                             />
                         )}
@@ -130,7 +130,7 @@ const LandRows = ({
                             fill="none"
                             stroke={`url(#${row.id}-wash)`}
                             strokeWidth={0.7 + 0.7 * row.near ** 2}
-                            opacity={row.strength}
+                            opacity={row.lineStrength}
                             className={CRUST_LINE_CLASS_NAME}
                         />
                     </g>
