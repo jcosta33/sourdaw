@@ -1368,6 +1368,48 @@ describe('semantic light theme', () => {
         }
     });
 
+    it('keeps the Grinder microphone numbers readable on their handles in Light', () => {
+        const speakerSource = readFileSync(
+            resolve(process.cwd(), 'src/modules/Grinder/presentations/views/SpeakerField.tsx'),
+            'utf8'
+        );
+        const handles = Array.from(
+            speakerSource.matchAll(
+                /bg-\[var\((--[a-z-]+)\)\]\/(\d+)\b[^"]*"\s+style=\{[^\n]*\}(?:\s+data-mic="2")?\s*>\s*<span className="[^"]*\btext-\[var\((--[a-z-]+)\)\]">([12])<\/span>/gu
+            ),
+            ([, tintToken = '', strength = '', inkToken = '', digit = '']) => ({ tintToken, strength, inkToken, digit })
+        );
+        expect(handles.map((handle) => handle.digit)).toEqual(['1', '2']);
+
+        const field = /bg-\[(radial-gradient[^"\]]*)\]"\s+aria-label="Speaker field preview"/u.exec(speakerSource)?.[1];
+        const [cyanGlow, amberGlow, topWash, bottomWash] = Array.from(
+            (field ?? '').matchAll(/rgba\([\d.,]+\)/gu),
+            (match) => parseCssColor(match[0])
+        );
+        if (cyanGlow === undefined || amberGlow === undefined || topWash === undefined || bottomWash === undefined) {
+            throw new Error('Missing Grinder speaker field layers');
+        }
+
+        const over = (layer: CssColor, under: string): string => composite(layer.color, under, layer.alpha);
+        const backdrops = Object.entries(grinderWindowStops()).flatMap(([stop, windowBackground]) =>
+            [topWash, bottomWash].flatMap((wash) => {
+                const washed = over(wash, windowBackground);
+                return [
+                    { name: stop, background: washed },
+                    { name: `${stop} under both glows`, background: over(cyanGlow, over(amberGlow, washed)) },
+                ];
+            })
+        );
+
+        for (const { tintToken, strength, inkToken, digit } of handles) {
+            const ink = readLightColor(inkToken);
+            for (const { name, background } of backdrops) {
+                const handle = composite(readLightColor(tintToken), background, Number(strength) / 100);
+                expect(contrast(ink, handle), `digit ${digit} over ${name}`).toBeGreaterThanOrEqual(4.5);
+            }
+        }
+    });
+
     it('keeps every Grinder chip and toggle tone readable on the lit key in Light', () => {
         const grinderSource = grinderPanelSource;
         const toggleSource = readFileSync(resolve(process.cwd(), 'src/components/daw/DawPluginToggle.tsx'), 'utf8');
