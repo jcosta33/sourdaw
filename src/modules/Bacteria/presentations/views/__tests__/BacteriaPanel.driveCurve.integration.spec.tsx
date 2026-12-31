@@ -204,6 +204,25 @@ describe('Bacteria Drive curve in the project', () => {
         expect(savedValues()).toMatchObject(DRAGGED);
     });
 
+    it('saves one held key as one undo step', async () => {
+        seedDevices({ bandCount: 1 });
+        render(<BacteriaPanel deviceId={DEVICE} />);
+        openSection('Shapes');
+        const undrawn = shownPath();
+        const first = within(driveCurve()).getByRole('slider', { name: 'First handle' });
+
+        fireEvent.keyDown(first, { key: 'ArrowUp', shiftKey: true });
+        fireEvent.keyDown(first, { key: 'ArrowUp', shiftKey: true, repeat: true });
+        fireEvent.keyUp(first, { key: 'ArrowUp' });
+
+        await waitFor(() => expect(undoSteps()).toBe(1));
+        expect(savedValues()).toMatchObject({ band0_driveCurveDrawn: 1, band0_driveCurveY1: -0.13 });
+
+        await act(undo);
+        await waitFor(() => expect(shownPath()).toBe(undrawn));
+        expect(savedValues()).toEqual({ bandCount: 1 });
+    });
+
     it('shows and draws each band its own curve', async () => {
         seedDevices({ bandCount: 2 });
         render(<BacteriaPanel deviceId={DEVICE} />);

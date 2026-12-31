@@ -1,12 +1,11 @@
 /**
  * WaveshaperEditor — custom transfer function editor using a cubic Bezier curve.
  *
- * Users draw a transfer function f(x) by dragging the two control points of a
- * curve that runs from (-1, -1) to (1, 1).
+ * Users draw a transfer function f(x) by moving the two control points of a
+ * curve that runs from (-1, -1) to (1, 1), with the pointer or the arrow keys.
  */
-import { type PointerEvent, type ReactElement, useRef, useState } from 'react';
+import { type ReactElement } from 'react';
 
-import { POINT_INSET_PX, readScreenPointer } from '../helpers/readScreenPointer';
 import {
     ANCHOR_CLASS_NAME,
     GRID_CLASS_NAME,
@@ -14,16 +13,17 @@ import {
     MARK_CLASS_NAME,
     REFERENCE_CLASS_NAME,
 } from '../helpers/shapePaint';
+import {
+    type DriveCurve,
+    DRIVE_CURVE_HANDLES,
+    type DriveCurveHandle,
+    handlePoints,
+    toScreen,
+    useDriveCurveEditing,
+} from '../hooks/useDriveCurveEditing';
 
 import { PointPlot } from './PointPlot';
 import { ShapeEditorFrame } from './ShapeEditorFrame';
-
-type Point = { x: number; y: number };
-
-/** The two control points; the end points are fixed. */
-type DriveCurve = { x1: number; y1: number; x2: number; y2: number };
-
-type Handle = 'first' | 'second';
 
 type WaveshaperEditorProps = {
     curve: DriveCurve;
@@ -32,146 +32,22 @@ type WaveshaperEditorProps = {
     onCurveChange: (curve: DriveCurve) => void;
 };
 
-type Drag = { handle: Handle; pointerId: number; startX: number; startY: number };
+const START = { x: -1, y: -1 };
+const END = { x: 1, y: 1 };
 
-type Draft = { handle: Handle; point: Point };
+const HANDLE_NAMES: Record<DriveCurveHandle, string> = { first: 'First handle', second: 'Second handle' };
 
-const HANDLES = ['first', 'second'] as const;
-const START: Point = { x: -1, y: -1 };
-const END: Point = { x: 1, y: 1 };
-
-const GRAB_DISTANCE_PX = 10;
 // The lines start and end outside the plot, so they reach the screen's own edges.
 const GRID_PATH = 'M25 -100V200M50 -100V200M75 -100V200M-100 25H200M-100 50H200M-100 75H200';
 
-/** A point's place on the screen, in percent from its top left. */
-function toScreen(point: Point): Point {
-    return { x: (point.x + 1) * 50, y: (1 - point.y) * 50 };
-}
-
-function screenText(point: Point): string {
+function screenText(point: { x: number; y: number }): string {
     const { x, y } = toScreen(point);
     return `${x} ${y}`;
-}
-
-function handlePoints(curve: DriveCurve): Record<Handle, Point> {
-    return { first: { x: curve.x1, y: curve.y1 }, second: { x: curve.x2, y: curve.y2 } };
 }
 
 function curvePath(curve: DriveCurve): string {
     const { first, second } = handlePoints(curve);
     return `M${screenText(START)}C${screenText(first)} ${screenText(second)} ${screenText(END)}`;
-}
-
-function moveHandle(curve: DriveCurve, { handle, point }: Draft): DriveCurve {
-    if (handle === 'first') {
-        return { ...curve, x1: point.x, y1: point.y };
-    }
-    return { ...curve, x2: point.x, y2: point.y };
-}
-
-/** The nearer handle within reach of the pointer, the first of two on top of each other. */
-function nearestHandle(curve: DriveCurve, pointer: { x: number; y: number; width: number; height: number }) {
-    const points = handlePoints(curve);
-    let nearest: Handle | null = null;
-    let nearestDistance = GRAB_DISTANCE_PX;
-
-    for (const handle of HANDLES) {
-        const { x, y } = toScreen(points[handle]);
-        const distance = Math.hypot(pointer.x - (x / 100) * pointer.width, pointer.y - (y / 100) * pointer.height);
-        if (distance < nearestDistance) {
-            nearest = handle;
-            nearestDistance = distance;
-        }
-    }
-
-    return nearest;
-}
-
-function useControlPointDrag({ curve, onCurveChange }: WaveshaperEditorProps) {
-    const [draft, setDraft] = useState<Draft | null>(null);
-    const dragRef = useRef<Drag | null>(null);
-
-    let shown = curve;
-    if (draft) {
-        shown = moveHandle(curve, draft);
-    }
-
-    const ownDrag = (event: PointerEvent<HTMLDivElement>): Drag | null => {
-        if (dragRef.current?.pointerId !== event.pointerId) {
-            return null;
-        }
-        return dragRef.current;
-    };
-
-    const endDrag = (): void => {
-        dragRef.current = null;
-        setDraft(null);
-    };
-
-    const onPointerDown = (event: PointerEvent<HTMLDivElement>): void => {
-        if (dragRef.current) {
-            return;
-        }
-        const pointer = readScreenPointer(event, POINT_INSET_PX);
-        if (!pointer) {
-            return;
-        }
-        const handle = nearestHandle(curve, pointer);
-        if (!handle) {
-            return;
-        }
-        dragRef.current = { handle, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY };
-        event.currentTarget.setPointerCapture(event.pointerId);
-    };
-
-    const onPointerMove = (event: PointerEvent<HTMLDivElement>): void => {
-        const drag = ownDrag(event);
-        if (!drag) {
-            return;
-        }
-        // A move event at the place of the press is no movement: the handle must not jump under the pointer.
-        if (!draft && event.clientX === drag.startX && event.clientY === drag.startY) {
-            return;
-        }
-        const pointer = readScreenPointer(event, POINT_INSET_PX);
-        if (!pointer) {
-            return;
-        }
-        const point = {
-            x: Math.max(-1, Math.min(1, (pointer.x / pointer.width) * 2 - 1)),
-            y: Math.max(-1, Math.min(1, 1 - (pointer.y / pointer.height) * 2)),
-        };
-        setDraft({ handle: drag.handle, point });
-    };
-
-    const onPointerUp = (event: PointerEvent<HTMLDivElement>): void => {
-        if (!ownDrag(event)) {
-            return;
-        }
-        if (draft) {
-            onCurveChange(shown);
-        }
-        endDrag();
-    };
-
-    // A release ends the drag before its capture is lost, so this only ends a drag that was not released.
-    const abandon = (event: PointerEvent<HTMLDivElement>): void => {
-        if (ownDrag(event)) {
-            endDrag();
-        }
-    };
-
-    return {
-        shown,
-        pointer: {
-            onPointerDown,
-            onPointerMove,
-            onPointerUp,
-            onPointerCancel: abandon,
-            onLostPointerCapture: abandon,
-        },
-    };
 }
 
 /** The handle lines, control points and end points. They stay their CSS-pixel size on a screen of any shape. */
@@ -206,14 +82,55 @@ const ControlPoints = ({ curve }: { curve: DriveCurve }): ReactElement => {
     );
 };
 
-export const WaveshaperEditor = (props: WaveshaperEditorProps): ReactElement => {
-    const { shown, pointer } = useControlPointDrag(props);
+type HandleSlidersProps = {
+    curve: DriveCurve;
+    /** The handle that keys hold, whose Escape is then its own. */
+    keyHandle: DriveCurveHandle | null;
+    keys: ReturnType<typeof useDriveCurveEditing>['keys'];
+};
+
+/** What the keyboard and a screen reader reach: one slider over each handle, which the pointer passes through. */
+const HandleSliders = ({ curve, keyHandle, keys }: HandleSlidersProps): ReactElement => {
+    const points = handlePoints(curve);
+
+    return (
+        <>
+            {DRIVE_CURVE_HANDLES.map((handle) => {
+                const at = toScreen(points[handle]);
+                const input = Math.round(points[handle].x * 100);
+                const output = Math.round(points[handle].y * 100);
+                const ownsEscape = keyHandle === handle;
+                return (
+                    <div
+                        key={handle}
+                        role="slider"
+                        tabIndex={0}
+                        aria-label={HANDLE_NAMES[handle]}
+                        aria-valuemin={-100}
+                        aria-valuemax={100}
+                        aria-valuenow={input}
+                        aria-valuetext={`Input ${input}%, output ${output}%`}
+                        data-owns-escape={ownsEscape ? '' : undefined}
+                        className="pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring forced-colors:focus-visible:outline-[CanvasText]"
+                        style={{ left: `${at.x}%`, top: `${at.y}%` }}
+                        onKeyDown={(event) => keys.onKeyDown(handle, event)}
+                        onKeyUp={keys.onKeyUp}
+                        onBlur={keys.onBlur}
+                    />
+                );
+            })}
+        </>
+    );
+};
+
+export const WaveshaperEditor = ({ curve, detail, onCurveChange }: WaveshaperEditorProps): ReactElement => {
+    const { shown, keyHandle, pointer, keys } = useDriveCurveEditing({ curve, onCurveChange });
 
     return (
         <ShapeEditorFrame
             title="Drive curve"
             tip="Shapes this band's Drive when its type is Custom."
-            detail={props.detail}
+            detail={detail}
             pointer={pointer}
         >
             <PointPlot>
@@ -245,6 +162,7 @@ export const WaveshaperEditor = (props: WaveshaperEditorProps): ReactElement => 
                     </svg>
                     <ControlPoints curve={shown} />
                 </svg>
+                <HandleSliders curve={shown} keyHandle={keyHandle} keys={keys} />
             </PointPlot>
         </ShapeEditorFrame>
     );

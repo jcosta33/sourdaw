@@ -359,9 +359,11 @@ the heading says so.
 
 The curve runs between two fixed end points and is bent by two handles. Drag a handle with the
 mouse; the change is made when you let go. Where the handles lie on top of each other, the drag takes
-one of them, and the other is free once it has moved away. The Drive curve has no keyboard editing.
+one of them, and the other is free once it has moved away. From the keyboard, **Tab** to a handle and use
+the arrows: left and right move its input level, up and down its output level, by 2% (10% with **Shift**). The
+change is made when you let go of the key or leave the handle, and **Escape** before that drops it.
 
-Each band has its own curve. It saves with the project, and one drag is one undo step.
+Each band has its own curve. It saves with the project, and one drag or one held key is one undo step.
 
 ### Drawn LFO, Step pattern, Spectral gate
 

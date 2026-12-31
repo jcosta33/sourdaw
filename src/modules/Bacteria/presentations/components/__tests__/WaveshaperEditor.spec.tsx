@@ -1,6 +1,6 @@
 import { type ReactElement, useState } from 'react';
 
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
 import { WaveshaperEditor } from '../WaveshaperEditor';
@@ -194,6 +194,21 @@ describe('WaveshaperEditor — drag interaction', () => {
         expect(onCurveChange).toHaveBeenCalledExactlyOnceWith(DRAGGED);
     });
 
+    it('sends the moved value when move and release arrive before a render', () => {
+        const onCurveChange = vi.fn();
+        render(<WaveshaperEditor curve={GIVEN} onCurveChange={onCurveChange} />);
+        const surface = mockScreen(110, 110);
+        fireEvent.pointerDown(surface, { clientX: 30, clientY: 80, pointerId: 1 });
+
+        // One act holds every render back until both events have been handled.
+        act(() => {
+            fireEvent.pointerMove(surface, { clientX: 55, clientY: 55, pointerId: 1 });
+            fireEvent.pointerUp(surface, { pointerId: 1 });
+        });
+
+        expect(onCurveChange).toHaveBeenCalledExactlyOnceWith(DRAGGED);
+    });
+
     it('gives the same values from a screen of another size', () => {
         const onCurveChange = vi.fn();
         render(<WaveshaperEditor curve={GIVEN} onCurveChange={onCurveChange} />);
@@ -279,5 +294,175 @@ describe('WaveshaperEditor — drag interaction', () => {
         fireEvent.pointerUp(surface, { pointerId: 1 });
 
         expect(onCurveChange).not.toHaveBeenCalled();
+    });
+});
+
+function handle(name: 'First handle' | 'Second handle'): HTMLElement {
+    return within(screen.getByRole('group', { name: 'Drive curve' })).getByRole('slider', { name });
+}
+
+/** A key pressed and let go. */
+function tapKey(element: HTMLElement, key: string, shiftKey = false): void {
+    fireEvent.keyDown(element, { key, shiftKey });
+    fireEvent.keyUp(element, { key, shiftKey });
+}
+
+describe('WaveshaperEditor — keyboard', () => {
+    it('offers each handle as a focusable slider that says both levels', () => {
+        render(<WaveshaperEditor curve={{ x1: -0.33, y1: -0.33, x2: 0.5, y2: 1 }} onCurveChange={vi.fn()} />);
+
+        const first = handle('First handle');
+        const second = handle('Second handle');
+
+        expect(first).toHaveAttribute('tabindex', '0');
+        expect(first).toHaveAttribute('aria-valuemin', '-100');
+        expect(first).toHaveAttribute('aria-valuemax', '100');
+        expect(first).toHaveAttribute('aria-valuenow', '-33');
+        expect(first).toHaveAttribute('aria-valuetext', 'Input -33%, output -33%');
+        expect(second).toHaveAttribute('tabindex', '0');
+        expect(second).toHaveAttribute('aria-valuetext', 'Input 50%, output 100%');
+        expect(first).toHaveClass('pointer-events-none', 'forced-colors:focus-visible:outline-[CanvasText]');
+    });
+
+    it.each([
+        { key: 'ArrowLeft', shiftKey: false, expected: { ...GIVEN, x1: -0.52 } },
+        { key: 'ArrowRight', shiftKey: false, expected: { ...GIVEN, x1: -0.48 } },
+        { key: 'ArrowUp', shiftKey: false, expected: { ...GIVEN, y1: -0.48 } },
+        { key: 'ArrowDown', shiftKey: false, expected: { ...GIVEN, y1: -0.52 } },
+        { key: 'ArrowRight', shiftKey: true, expected: { ...GIVEN, x1: -0.4 } },
+        { key: 'ArrowDown', shiftKey: true, expected: { ...GIVEN, y1: -0.6 } },
+    ])('moves the first handle by $key, Shift $shiftKey', ({ key, shiftKey, expected }) => {
+        const onCurveChange = vi.fn();
+        render(<WaveshaperEditor curve={GIVEN} onCurveChange={onCurveChange} />);
+
+        tapKey(handle('First handle'), key, shiftKey);
+
+        expect(onCurveChange).toHaveBeenCalledExactlyOnceWith(expected);
+    });
+
+    it('moves the second handle without touching the first', () => {
+        const onCurveChange = vi.fn();
+        render(<WaveshaperEditor curve={GIVEN} onCurveChange={onCurveChange} />);
+
+        tapKey(handle('Second handle'), 'ArrowUp');
+
+        expect(onCurveChange).toHaveBeenCalledExactlyOnceWith({ ...GIVEN, y2: 0.52 });
+    });
+
+    it('stops at the edge, and sends nothing when already there', () => {
+        const onCurveChange = vi.fn();
+        render(<WaveshaperEditor curve={{ x1: -0.99, y1: 1, x2: 0.5, y2: 0.5 }} onCurveChange={onCurveChange} />);
+
+        tapKey(handle('First handle'), 'ArrowUp');
+        expect(onCurveChange).not.toHaveBeenCalled();
+        tapKey(handle('First handle'), 'ArrowLeft');
+
+        expect(onCurveChange).toHaveBeenCalledExactlyOnceWith({ x1: -1, y1: 1, x2: 0.5, y2: 0.5 });
+    });
+
+    it('sends a held key and its repeats as one change, when the key is let go', () => {
+        const onCurveChange = vi.fn();
+        render(<WaveshaperEditor curve={GIVEN} onCurveChange={onCurveChange} />);
+        const first = handle('First handle');
+
+        fireEvent.keyDown(first, { key: 'ArrowRight' });
+        fireEvent.keyDown(first, { key: 'ArrowRight', repeat: true });
+        fireEvent.keyDown(first, { key: 'ArrowRight', repeat: true });
+        expect(first).toHaveAttribute('aria-valuenow', '-44');
+        expect(onCurveChange).not.toHaveBeenCalled();
+        fireEvent.keyUp(first, { key: 'ArrowRight' });
+
+        expect(onCurveChange).toHaveBeenCalledExactlyOnceWith({ ...GIVEN, x1: -0.44 });
+    });
+
+    it('sends every step when the keys arrive before a render', () => {
+        const onCurveChange = vi.fn();
+        render(<WaveshaperEditor curve={GIVEN} onCurveChange={onCurveChange} />);
+        const first = handle('First handle');
+
+        act(() => {
+            fireEvent.keyDown(first, { key: 'ArrowRight' });
+            fireEvent.keyDown(first, { key: 'ArrowRight', repeat: true });
+            fireEvent.keyUp(first, { key: 'ArrowRight' });
+        });
+
+        expect(onCurveChange).toHaveBeenCalledExactlyOnceWith({ ...GIVEN, x1: -0.46 });
+    });
+
+    it('sends the draft once when the handle loses focus', () => {
+        const onCurveChange = vi.fn();
+        render(<WaveshaperEditor curve={GIVEN} onCurveChange={onCurveChange} />);
+        const first = handle('First handle');
+
+        fireEvent.keyDown(first, { key: 'ArrowRight' });
+        fireEvent.blur(first);
+        fireEvent.keyUp(first, { key: 'ArrowRight' });
+
+        expect(onCurveChange).toHaveBeenCalledExactlyOnceWith({ ...GIVEN, x1: -0.48 });
+    });
+
+    it('drops the draft on Escape, which it takes only while there is one', () => {
+        const onCurveChange = vi.fn();
+        render(<WaveshaperEditor curve={GIVEN} onCurveChange={onCurveChange} />);
+        const first = handle('First handle');
+        // False means the event was marked as taken.
+        expect(fireEvent.keyDown(first, { key: 'Escape' })).toBe(true);
+
+        fireEvent.keyDown(first, { key: 'ArrowRight' });
+        expect(first).toHaveAttribute('data-owns-escape');
+        expect(fireEvent.keyDown(first, { key: 'Escape' })).toBe(false);
+        expect(first).not.toHaveAttribute('data-owns-escape');
+        expect(shownPath()).toBe(GIVEN_PATH);
+        fireEvent.keyUp(first, { key: 'ArrowRight' });
+        fireEvent.blur(first);
+
+        expect(onCurveChange).not.toHaveBeenCalled();
+    });
+
+    it('takes its arrows, even at the edge, and leaves other keys alone', () => {
+        const onCurveChange = vi.fn();
+        render(<WaveshaperEditor curve={{ x1: -1, y1: 0, x2: 0.5, y2: 0.5 }} onCurveChange={onCurveChange} />);
+        const first = handle('First handle');
+
+        expect(fireEvent.keyDown(first, { key: 'ArrowLeft' })).toBe(false);
+        expect(fireEvent.keyDown(first, { key: 'Home' })).toBe(true);
+        expect(fireEvent.keyDown(first, { key: 'a' })).toBe(true);
+        expect(fireEvent.keyDown(first, { key: 'ArrowRight', ctrlKey: true })).toBe(true);
+        expect(fireEvent.keyDown(first, { key: 'ArrowRight', metaKey: true })).toBe(true);
+        expect(fireEvent.keyDown(first, { key: 'ArrowRight', altKey: true })).toBe(true);
+        fireEvent.blur(first);
+
+        expect(onCurveChange).not.toHaveBeenCalled();
+    });
+
+    it('does nothing with keys while a pointer drags', () => {
+        const onCurveChange = vi.fn();
+        render(<WaveshaperEditor curve={GIVEN} onCurveChange={onCurveChange} />);
+        const surface = mockScreen(110, 110);
+        fireEvent.pointerDown(surface, { clientX: 30, clientY: 80, pointerId: 1 });
+        fireEvent.pointerMove(surface, { clientX: 55, clientY: 55, pointerId: 1 });
+
+        tapKey(handle('Second handle'), 'ArrowUp');
+        fireEvent.blur(handle('Second handle'));
+        expect(onCurveChange).not.toHaveBeenCalled();
+        fireEvent.pointerUp(surface, { pointerId: 1 });
+
+        expect(onCurveChange).toHaveBeenCalledExactlyOnceWith(DRAGGED);
+    });
+
+    it('takes no press on the screen while keys hold a draft', () => {
+        const onCurveChange = vi.fn();
+        render(<WaveshaperEditor curve={GIVEN} onCurveChange={onCurveChange} />);
+        const surface = mockScreen(110, 110);
+        const first = handle('First handle');
+        fireEvent.keyDown(first, { key: 'ArrowRight' });
+
+        fireEvent.pointerDown(surface, { clientX: 80, clientY: 30, pointerId: 1 });
+        fireEvent.pointerMove(surface, { clientX: 55, clientY: 55, pointerId: 1 });
+        fireEvent.pointerUp(surface, { pointerId: 1 });
+        expect(onCurveChange).not.toHaveBeenCalled();
+        fireEvent.keyUp(first, { key: 'ArrowRight' });
+
+        expect(onCurveChange).toHaveBeenCalledExactlyOnceWith({ ...GIVEN, x1: -0.48 });
     });
 });
