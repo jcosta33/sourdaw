@@ -15,6 +15,12 @@ describe('Slider', () => {
         expect(screen.getByRole('slider', { name: 'Level' })).toBeInTheDocument();
     });
 
+    it('reads out its value text on the thumb, where a screen reader reads the value', () => {
+        render(<Slider value={[6]} min={0} max={18} aria-label="Push" aria-valuetext="+6.0 dB" />);
+
+        expect(screen.getByRole('slider', { name: 'Push' })).toHaveAttribute('aria-valuetext', '+6.0 dB');
+    });
+
     it('rings the cap under the pointer, and outlines it 1px off the cap under keyboard focus', () => {
         render(<Slider min={0} max={100} aria-label="Level" />);
         const cap = screen.getByRole('slider', { name: 'Level' }).querySelector('span');

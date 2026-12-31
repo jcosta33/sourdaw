@@ -187,7 +187,7 @@ async function prepareCrust(page: Page): Promise<string> {
     }
     await inspector.getByTestId(`device-card-${deviceId}`).click();
     const controls = page.getByRole('region', { name: 'Crust controls', exact: true });
-    await expect(controls.getByRole('slider', { name: 'Input gain', exact: true })).toHaveAttribute(
+    await expect(controls.getByRole('slider', { name: 'Push, input gain', exact: true })).toHaveAttribute(
         'aria-valuenow',
         '0'
     );
