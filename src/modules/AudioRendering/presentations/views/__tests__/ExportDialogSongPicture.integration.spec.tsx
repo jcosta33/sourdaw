@@ -66,7 +66,7 @@ const measurePictureAt = (width: number): void => {
     );
 };
 
-const linesIn =(picture: Element, layer: 'lit' | 'unlit'): string[] =>
+const linesIn = (picture: Element, layer: 'lit' | 'unlit'): string[] =>
     Array.from(picture.querySelectorAll(`[data-layer="${layer}"] path`), (line) => line.getAttribute('d') ?? '');
 
 const drawnLinesIn = (picture: Element, layer: 'lit' | 'unlit'): number =>
