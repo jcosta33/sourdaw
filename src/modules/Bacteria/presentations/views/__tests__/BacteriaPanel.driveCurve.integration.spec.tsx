@@ -188,6 +188,23 @@ describe('Bacteria Drive curve in the project', () => {
         removeCrdtDoc('root');
     });
 
+    it('opens a song saved without a curve as undrawn, and leaves its saved values alone', () => {
+        const saved = { bandCount: 1, band0_distortionMode: 8 };
+        seedDevices(saved);
+
+        render(<BacteriaPanel deviceId={DEVICE} />);
+        openSection('Shapes');
+
+        const first = within(driveCurve()).getByRole('slider', { name: 'First handle' });
+        expect(first).toHaveAttribute('aria-valuetext', 'Input -33%, output -33%');
+        expect(getBacteriaState(DEVICE).patch.bands[0]).toMatchObject({
+            distortionMode: 'custom',
+            driveCurveDrawn: false,
+        });
+        expect(savedValues()).toEqual(saved);
+        expect(undoSteps()).toBe(0);
+    });
+
     it('saves a drawn curve, keeps it across tabs, and follows undo and redo', async () => {
         seedDevices({ bandCount: 1 });
         render(<BacteriaPanel deviceId={DEVICE} />);

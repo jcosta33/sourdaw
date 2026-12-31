@@ -37,41 +37,52 @@ export function commitBacteriaParameterDrawing({
     const drawings = pendingDrawingsByDevice.get(deviceId) ?? { latest: Promise.resolve(), hasUncommitted: false };
     pendingDrawingsByDevice.set(deviceId, drawings);
 
-    const commit = drawings.latest.then(async () => {
-        const stored = storedParameterValues(deviceId);
-        const actions = values
-            .filter(({ paramId, value }) => stored[paramId] !== value)
-            .map(({ paramId, value }) => ({
-                type: 'setDeviceParameter' as const,
-                payload: { deviceId, paramId, value, automationRecordingPolicy: 'suppressed' as const },
-            }));
-        if (actions.length === 0) {
-            return;
-        }
-
-        let committed = false;
-        const onCommitted = () => {
-            committed = true;
-        };
-        try {
-            await executeUserAppActionBatch(actions, { groupLabel, onCommitted });
-        } catch (error) {
-            notifyUser(error instanceof Error ? error.message : `${groupLabel} failed`, 'error');
-        }
-        drawings.hasUncommitted ||= !committed;
-    });
+    const commit = commitAfter(drawings.latest, drawings, { deviceId, groupLabel, values });
     drawings.latest = commit;
+    void readBackAfterLast(deviceId, drawings, commit);
+}
 
-    void commit.then(() => {
-        if (drawings.latest !== commit) {
-            return;
-        }
-        pendingDrawingsByDevice.delete(deviceId);
-        // Read back only once nothing is waiting, so a later drawing is not overwritten.
-        if (drawings.hasUncommitted) {
-            hydrateBacteriaPatchFromProject(deviceId);
-        }
-    });
+/** Never rejects, so a failed write does not block the drawing queued behind it. */
+async function commitAfter(
+    previous: Promise<void>,
+    drawings: PendingDrawings,
+    { deviceId, groupLabel, values }: CommitBacteriaParameterDrawingInput
+): Promise<void> {
+    await previous;
+
+    const stored = storedParameterValues(deviceId);
+    const actions = values
+        .filter(({ paramId, value }) => stored[paramId] !== value)
+        .map(({ paramId, value }) => ({
+            type: 'setDeviceParameter' as const,
+            payload: { deviceId, paramId, value, automationRecordingPolicy: 'suppressed' as const },
+        }));
+    if (actions.length === 0) {
+        return;
+    }
+
+    let committed = false;
+    function onCommitted(): void {
+        committed = true;
+    }
+    try {
+        await executeUserAppActionBatch(actions, { groupLabel, onCommitted });
+    } catch (error) {
+        notifyUser(error instanceof Error ? error.message : `${groupLabel} failed`, 'error');
+    }
+    drawings.hasUncommitted ||= !committed;
+}
+
+async function readBackAfterLast(deviceId: string, drawings: PendingDrawings, commit: Promise<void>): Promise<void> {
+    await commit;
+    if (drawings.latest !== commit) {
+        return;
+    }
+    pendingDrawingsByDevice.delete(deviceId);
+    // Read back only once nothing is waiting, so a later drawing is not overwritten.
+    if (drawings.hasUncommitted) {
+        hydrateBacteriaPatchFromProject(deviceId);
+    }
 }
 
 function storedParameterValues(deviceId: string): Record<string, number> {

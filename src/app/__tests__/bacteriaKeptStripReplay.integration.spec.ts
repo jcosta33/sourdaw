@@ -72,6 +72,13 @@ describe('replaying a Bacteria device onto a kept strip', () => {
         });
     });
 
+    it('plays a song saved without a curve as undrawn, and leaves its saved values alone', () => {
+        const replayed = replayStoredParameters({ band0_distortionMode: 8 });
+
+        expect(replayed).toMatchObject({ band0_distortionMode: 8, band0_driveCurveDrawn: 0 });
+        expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues).toEqual({ band0_distortionMode: 8 });
+    });
+
     it('leaves every band to a stored unprefixed value', () => {
         const replayed = replayStoredParameters({ convolutionIr: 2 });
 
