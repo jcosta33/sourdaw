@@ -78,7 +78,7 @@ const VALUE_MENU_SPECS: Record<ValueMenuKind, ValueMenuSpec> = {
         isInRange: (value) => value >= 0 && value <= FADER_MAX_GAIN,
         prompt: {
             title: 'Enter track gain',
-            message: `Enter track gain from ${TRACK_FADER_LAW.floorDb} to +${TRACK_FADER_LAW.ceilingDb} dB; -∞ for silence.`,
+            message: `From ${TRACK_FADER_LAW.floorDb} to +${TRACK_FADER_LAW.ceilingDb} dB; -∞ for silence.`,
             confirmLabel: 'Set gain',
         },
         entryErrorMessage: 'Enter a valid track gain in dB, or -∞ for silence.',
@@ -95,7 +95,7 @@ const VALUE_MENU_SPECS: Record<ValueMenuKind, ValueMenuSpec> = {
         isInRange: (value) => value >= -50 && value <= 50,
         prompt: {
             title: 'Enter track pan',
-            message: 'Enter track pan from -50 (hard left) to 50 (hard right), with 0 at center.',
+            message: 'From -50 (hard left) to 50 (hard right), with 0 at center.',
             confirmLabel: 'Set pan',
         },
         entryErrorMessage: 'Enter a finite track pan value from -50 to 50.',

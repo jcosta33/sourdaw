@@ -215,7 +215,7 @@ function useMasterGainActions(
         closeMenu();
         const input = await promptUser({
             title: 'Enter master gain',
-            message: `Enter master gain from ${TRACK_FADER_LAW.floorDb} to +${TRACK_FADER_LAW.ceilingDb} dB; -∞ for silence.`,
+            message: `From ${TRACK_FADER_LAW.floorDb} to +${TRACK_FADER_LAW.ceilingDb} dB; -∞ for silence.`,
             initialValue,
             confirmLabel: 'Set gain',
         });
