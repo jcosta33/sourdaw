@@ -81,7 +81,7 @@ const RoutingPickOne = <Value extends string>({
     options: readonly { value: Value; label: string; title?: string }[];
     chosen: Value | null;
     onChoose: (value: Value) => void;
-    /** Equal columns. Without them each key keeps its own width and grows. */
+    /** Equal columns. Without them each key keeps its own width, with narrow sides, and grows. */
     columns?: { most: number; minWidth: number };
 }): ReactElement => {
     const keys = options.map((option) => (
@@ -100,7 +100,7 @@ const RoutingPickOne = <Value extends string>({
 
     if (columns === undefined) {
         return (
-            <DawKeySlot size="panel" role="group" aria-label={name}>
+            <DawKeySlot size="panel" role="group" aria-label={name} narrowKeys>
                 {keys}
             </DawKeySlot>
         );
