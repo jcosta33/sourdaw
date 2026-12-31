@@ -164,6 +164,7 @@ describe('Crust rendered project controls', () => {
 
     afterEach(() => {
         cleanup();
+        vi.useRealTimers();
         paramBatcher.cancelAll();
         clearHandlerRegistry();
         crustStore.set({});
@@ -946,6 +947,7 @@ describe('Crust rendered project controls', () => {
     });
 
     it('shows no readings and moves the wall on empty while the device is bypassed', async () => {
+        vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
         const clock = vi.spyOn(performance, 'now').mockReturnValue(1010);
         const panel = render(<CrustPanel deviceId="crust-a" />);
         const cap = () => panel.container.querySelector('[data-slot="wall-cap"]');
@@ -964,13 +966,20 @@ describe('Crust rendered project controls', () => {
         expect(peakMeter).toHaveAttribute('aria-valuetext', 'Below meter floor');
         expect(screen.queryByText('7.5 LU')).not.toBeInTheDocument();
 
-        clock.mockReturnValue(1280);
+        // With no meter tick at all, the passing time alone carries the last reading down.
+        clock.mockReturnValue(1410);
+        act(() => {
+            vi.advanceTimersByTime(100);
+        });
+        expect(cap()).toHaveAttribute('d', 'M511 38v3');
+
+        clock.mockReturnValue(1480);
         await act(() =>
             executeUserAppAction({ type: 'bypassDevice', payload: { deviceId: 'crust-a', bypassed: false } })
         );
         act(() => updateCrustMeters('crust-a', { outputDb: -9 }));
 
-        expect(cap()).toHaveAttribute('d', 'M457 14v3M511 30v3');
+        expect(cap()).toHaveAttribute('d', 'M457 14v3M511 42v3');
         expect(peakMeter).toHaveAttribute('aria-valuetext', '−9.0 dBFS');
         clock.mockRestore();
     });

@@ -122,6 +122,33 @@ describe('createCrustFaderDrag', () => {
         expect(to.set).not.toHaveBeenCalled();
     });
 
+    it.each([
+        ['the pointer is lost', (drag: ReturnType<typeof createCrustFaderDrag>) => drag.loseSliding(1)],
+        ['the window loses focus', (drag: ReturnType<typeof createCrustFaderDrag>) => drag.cancel()],
+    ])('ends a press that had not moved when %s', (_, end) => {
+        const drag = createCrustFaderDrag();
+        const to = writer();
+        drag.press(1, dragFromSix(PLAIN_DRAG_SHARE));
+
+        end(drag);
+        // A mouse keeps its pointer id, so a later hover arrives as this pointer.
+        drag.moveRelative(1, 200, RANGE, to);
+        drag.release(1, to);
+
+        expect(to.set).not.toHaveBeenCalled();
+    });
+
+    it('leaves a stored level between steps alone for a pointer that has not travelled', () => {
+        const drag = createCrustFaderDrag();
+        const to = writer();
+        drag.press(1, relativeDrag({ x: 100, value: 6.25 }, 180, RANGE, PLAIN_DRAG_SHARE));
+
+        drag.moveRelative(1, 100, RANGE, to);
+        drag.release(1, to);
+
+        expect(to.set).not.toHaveBeenCalled();
+    });
+
     it('cancels for a pointer lost before its release, and not after', () => {
         const lost = createCrustFaderDrag();
         const released = createCrustFaderDrag();

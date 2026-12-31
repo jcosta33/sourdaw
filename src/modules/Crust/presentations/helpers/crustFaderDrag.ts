@@ -17,7 +17,7 @@ export type CrustFaderWriter = {
 /** Where a drag that moves the level from where it stood started, and how far a pixel of it moves it. */
 export type CrustRelativeDrag = { startX: number; startValue: number; dbPerPx: number };
 
-type Press = { pointerId: number; released: boolean; relative: CrustRelativeDrag | null };
+type Press = { pointerId: number; ended: boolean; relative: CrustRelativeDrag | null };
 type Gesture = { token: string | number; value: number; cancel: () => void };
 
 export function relativeDrag(
@@ -50,6 +50,10 @@ export function createCrustFaderDrag() {
     }
 
     function cancel(): void {
+        // The press ends even with nothing written yet, or its pointer would go on dragging with no button held.
+        if (press !== null) {
+            press.ended = true;
+        }
         const gesture = live;
         if (gesture === null) {
             return;
@@ -94,15 +98,16 @@ export function createCrustFaderDrag() {
         commit,
         cancel,
         press(pointerId: number, relative: CrustRelativeDrag | null): void {
-            press = { pointerId, released: false, relative };
+            press = { pointerId, ended: false, relative };
         },
         moveRelative(pointerId: number, clientX: number, range: CrustFaderRange, writer: CrustFaderWriter): void {
-            if (!press?.relative || press.released || press.pointerId !== pointerId) {
+            if (!press?.relative || press.ended || press.pointerId !== pointerId) {
                 return;
             }
             const { startX, startValue, dbPerPx } = press.relative;
             const value = steppedValue(startValue + (clientX - startX) * dbPerPx, range);
-            if (value !== (live?.value ?? startValue)) {
+            // A stored level can lie between steps, and a pointer that has not travelled must not move it onto one.
+            if (value !== (live?.value ?? steppedValue(startValue, range))) {
                 preview(value, writer);
             }
         },
@@ -110,7 +115,7 @@ export function createCrustFaderDrag() {
             if (press?.pointerId !== pointerId) {
                 return;
             }
-            press.released = true;
+            press.ended = true;
             // The slider commits its own drags. A relative drag is committed here.
             if (press.relative && live !== null) {
                 commit(live.value, writer);
@@ -118,7 +123,7 @@ export function createCrustFaderDrag() {
         },
         /** A pointer cancelled, or its capture lost, with no release before it. */
         loseSliding(pointerId: number): void {
-            if (press?.pointerId === pointerId && !press.released) {
+            if (press?.pointerId === pointerId && !press.ended) {
                 cancel();
             }
         },

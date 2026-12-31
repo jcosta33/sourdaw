@@ -59,7 +59,7 @@ function takeRelativePress(event: PointerEvent<HTMLDivElement>, options: FaderOp
     if (travel <= 0) {
         return null;
     }
-    surface.querySelector<HTMLElement>('[role="slider"]')?.focus();
+    surface.querySelector<HTMLElement>('[role="slider"]')?.focus({ preventScroll: true, focusVisible: false });
     surface.setPointerCapture(event.pointerId);
     const share = isFine ? FINE_DRAG_SHARE : PLAIN_DRAG_SHARE;
     return relativeDrag({ x: event.clientX, value: options.value }, travel, options, share);

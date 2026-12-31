@@ -126,6 +126,18 @@ describe('CrustFaderRow', () => {
         ]);
     });
 
+    it('focuses the cap for a press off it, without scrolling to it or ringing it', () => {
+        renderRow();
+        const thumb = push();
+        const focus = vi.spyOn(thumb, 'focus');
+        const { slider } = boxesOf(thumb);
+
+        fireEvent.pointerDown(slider, { button: 0, pointerId: 1, clientX: 90 });
+
+        expect(thumb).toHaveFocus();
+        expect(focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true, focusVisible: false });
+    });
+
     it('moves a tenth as far for a Ctrl drag', () => {
         const { setParam } = renderRow();
         const { fader } = boxesOf(push());

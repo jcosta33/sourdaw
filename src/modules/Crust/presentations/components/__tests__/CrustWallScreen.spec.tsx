@@ -107,8 +107,11 @@ describe('CrustWallScreen', () => {
     it('shows the no-reading marks while there is nothing metered', () => {
         const { feed, part, figure } = renderScreen();
         act(() => feed.record(LOUD, { outputDb: -6, reductionDb: 4 }, 1010));
+        expect(screen.getByText('over the ceiling')).not.toHaveAttribute('hidden');
 
         act(() => feed.idle(1210));
+
+        expect(screen.getByText('over the ceiling')).toHaveAttribute('hidden');
 
         for (const label of ['Momentary', 'Short-term', 'Integrated', 'Over target', 'Loudness range', 'Shaved off']) {
             expect(figure(label), label).toHaveTextContent('—');
