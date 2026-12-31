@@ -2,7 +2,6 @@ import { type ReactElement, type ChangeEvent, useState } from 'react';
 
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { DawDisplaySurface } from '#/components/daw/DawDisplaySurface';
-import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
 import {
     Goniometer,
     LUFSMeter,
@@ -11,6 +10,8 @@ import {
     Spectrogram,
     SpectrumAnalyzer,
 } from '#/modules/Metering/presentations/views';
+
+import { InspectorFoldRow } from './InspectorFoldRow';
 
 type AnalyzerId = 'lufs' | 'goniometer' | 'oscilloscope' | 'spectrum' | 'spectrogram' | 'phase';
 
@@ -57,8 +58,7 @@ export const MasterVisualizationsSection = (): ReactElement => {
     const selectedAnalyzers = secondary === 'off' ? [primary] : [primary, secondary];
 
     return (
-        <div>
-            <DawHeaderBand compact placement="inPanel" title="Analysis & Metering" />
+        <InspectorFoldRow name="Analysis & Metering">
             <div className="mb-2 grid min-w-0 grid-cols-2 gap-1">
                 <label className="flex min-w-0 flex-col gap-0.5 text-[9px] text-muted-foreground">
                     <span>Primary</span>
@@ -105,6 +105,6 @@ export const MasterVisualizationsSection = (): ReactElement => {
                     </DawDisplaySurface>
                 ))}
             </div>
-        </div>
+        </InspectorFoldRow>
     );
 };

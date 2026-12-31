@@ -6,6 +6,7 @@ import { trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, getPluginById } from '#/modules/Arrangement/useCases';
 import * as audioEngineUseCases from '#/modules/AudioEngine/useCases';
 
+import { openFoldRows } from '../../../../__tests__/foldRows';
 import { DeviceParameterControl } from '../DeviceParameterControl';
 import { TrackAutomationSection } from '../TrackAutomationSection';
 
@@ -1045,6 +1046,7 @@ describe('DeviceParameterControl', () => {
             followChordTrack: false,
         };
         render(<TrackAutomationSection track={track} />);
+        openFoldRows();
 
         fireEvent.click(screen.getByLabelText('Add automation lane'));
         await act(async () => {

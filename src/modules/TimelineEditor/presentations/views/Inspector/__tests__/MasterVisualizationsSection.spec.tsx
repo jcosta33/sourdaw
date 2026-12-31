@@ -1,8 +1,9 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
 
+import { renderWithOpenRows as render } from '../../../../__tests__/foldRows';
 import { MasterVisualizationsSection } from '../MasterVisualizationsSection';
 
 const lifecycle = vi.hoisted(() => ({
@@ -23,15 +24,6 @@ vi.mock('#/components/daw/DawDisplaySurface', () => ({
     }) => (
         <div data-testid="display-surface" data-accent-top={accentTop} className={className}>
             {children}
-        </div>
-    ),
-}));
-
-vi.mock('#/components/daw/DawHeaderBand', () => ({
-    DawHeaderBand: ({ title, compact, actions }: { title?: string; compact?: boolean; actions?: React.ReactNode }) => (
-        <div data-testid="header-band" data-compact={compact}>
-            {title}
-            {actions}
         </div>
     ),
 }));
@@ -84,11 +76,10 @@ describe('MasterVisualizationsSection', () => {
         expect(screen.getByText('Analysis & Metering')).toBeInTheDocument();
     });
 
-    it('should render header band with title', () => {
+    it('should render as a row named for its analyzers', () => {
         renderWithTooltip(<MasterVisualizationsSection />);
-        const headerBand = screen.getByTestId('header-band');
-        expect(headerBand).toHaveAttribute('data-compact', 'true');
-        expect(screen.getByText('Analysis & Metering')).toBeInTheDocument();
+        const header = screen.getByRole('button', { name: 'Analysis & Metering' });
+        expect(header).toHaveAttribute('aria-expanded', 'true');
     });
 
     it('mounts only the LUFS meter by default', () => {

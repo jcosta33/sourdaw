@@ -1,6 +1,7 @@
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { renderWithOpenRows as render } from '../../../../__tests__/foldRows';
 import { TrackLatencySection } from '../TrackLatencySection';
 
 // Mock external dependencies

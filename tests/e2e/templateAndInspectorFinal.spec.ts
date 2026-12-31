@@ -1,5 +1,6 @@
 import { expect, test } from './e2eTest';
 import { launch_new_project, open_view_menu, setupWorkspace } from './e2eUtils';
+import { open_inspector_row } from './helpers/inspectorRows';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -123,6 +124,7 @@ test.describe('Track Color Picker', () => {
         await add_track(page, 'MIDI');
 
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
+        await open_inspector_row(page, 'Role and Color');
         const colors = inspector.getByRole('button', { name: /Set color/i });
         const count = await colors.count();
         expect(count).toBeGreaterThan(0);
@@ -136,8 +138,9 @@ test.describe('Inspector — MIDI FX Slots', () => {
         await add_track(page, 'MIDI');
 
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
-        // A MIDI track inspector always renders the MIDI FX section.
-        await expect(inspector.getByText('MIDI FX')).toBeVisible({ timeout: 5000 });
+        // A MIDI track inspector always renders the MIDI Effects row.
+        await open_inspector_row(page, 'MIDI Effects');
+        await expect(inspector.getByRole('button', { name: '+ ARP' })).toBeVisible({ timeout: 5000 });
     });
 });
 
@@ -148,6 +151,7 @@ test.describe('Inspector — VCA Track', () => {
         await add_track(page, 'MIDI');
 
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
+        await open_inspector_row(page, 'VCA group');
         await inspector.getByRole('button', { name: /Create VCA track/i }).click();
 
         const vca_select = inspector.getByRole('combobox', { name: 'VCA track' });
@@ -163,6 +167,7 @@ test.describe('Inspector — Follow Chord Track', () => {
         await add_track(page, 'MIDI');
 
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
+        await open_inspector_row(page, 'MIDI Output');
         const follow = inspector.getByRole('checkbox', { name: /Follow chord track/i });
         await expect(follow).not.toBeChecked();
         await follow.click();

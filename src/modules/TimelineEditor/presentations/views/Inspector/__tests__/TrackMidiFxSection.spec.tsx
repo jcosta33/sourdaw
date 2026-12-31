@@ -1,6 +1,6 @@
 import { type ReactElement } from 'react';
 
-import { act, render as renderWithTestingLibrary, screen, fireEvent } from '@testing-library/react';
+import { act, screen, fireEvent } from '@testing-library/react';
 import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
@@ -8,6 +8,7 @@ import { logger } from '#/infra/logger/appLogger';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { TRACK_MIDI_FX_PARAMETERS } from '#/utils/trackMidiFx/trackMidiFxDevice';
 
+import { renderWithOpenRows as renderWithTestingLibrary } from '../../../../__tests__/foldRows';
 import { TrackMidiFxSection } from '../TrackMidiFxSection';
 
 import type { Track, MidiFx } from '../../../../models/TrackViewTypes';
@@ -40,6 +41,8 @@ vi.mock('lucide-react', () => ({
     Power: (props: { className?: string }) => <span data-testid="icon-power" className={props.className} />,
     Trash2: () => <span data-testid="icon-trash" />,
     Settings2: () => <span data-testid="icon-settings" />,
+    ChevronDown: () => <span />,
+    ChevronRight: () => <span />,
 }));
 
 const makeTrack = (midiFx: MidiFx[], kind: Track['kind'] = 'midi', id = 'track-1'): Track => ({
@@ -108,7 +111,7 @@ describe('TrackMidiFxSection', () => {
 
     it('should render the MIDI FX header for a midi track', () => {
         render(<TrackMidiFxSection track={makeTrack([])} />);
-        expect(screen.getByText('MIDI FX')).toBeInTheDocument();
+        expect(screen.getByText('MIDI Effects')).toBeInTheDocument();
     });
 
     it('should dispatch addMidiFx for an arpeggiator when + ARP is clicked', () => {

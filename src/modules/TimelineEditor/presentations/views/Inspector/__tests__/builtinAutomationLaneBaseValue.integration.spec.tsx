@@ -1,5 +1,5 @@
 import * as Automerge from '@automerge/automerge';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
@@ -34,6 +34,7 @@ import { midiStore } from '#/modules/MIDI/stores';
 import { defaultExternalPluginParameterState, externalPluginParameterStore } from '#/modules/PluginHost/stores';
 import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
 
+import { renderWithOpenRows as render } from '../../../../__tests__/foldRows';
 import { addAutomationLaneWithBaseValue } from '../../../helpers/addBuiltinAutomationLane';
 import { getAutomationParameterOptions } from '../../../helpers/automationViewHelpers';
 import { TrackAutomationSection } from '../TrackAutomationSection';

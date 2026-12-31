@@ -1,8 +1,9 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { executeUserAppAction } from '#/modules/Command/useCases';
 
+import { renderWithOpenRows as render } from '../../../../__tests__/foldRows';
 import { TrackNotesSection } from '../TrackNotesSection';
 
 import type { Track } from '../../../../models/TrackViewTypes';

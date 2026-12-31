@@ -1,8 +1,9 @@
-import { act, render, screen, fireEvent } from '@testing-library/react';
+import { act, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { defaultTransportState, timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
 
+import { renderWithOpenRows as render } from '../../../../__tests__/foldRows';
 import { TrackClipsSection } from '../TrackClipsSection';
 
 import type { Track } from '../../../../models/TrackViewTypes';
@@ -160,7 +161,7 @@ describe('TrackClipsSection', () => {
 
     it('should show clip count in header', () => {
         render(<TrackClipsSection track={mockTrack} onSelectClip={mockOnSelectClip} />);
-        expect(screen.getByText('Clips (2)')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Clips 2' })).toBeInTheDocument();
     });
 
     it('should show empty state when no clips exist', () => {

@@ -1,6 +1,7 @@
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { renderWithOpenRows as render } from '../../../../__tests__/foldRows';
 import { TrackRoutingSection } from '../TrackRoutingSection';
 
 import type { Track } from '../../../../models/TrackViewTypes';
@@ -75,7 +76,7 @@ describe('TrackRoutingSection', () => {
 
     it('keeps the Routing heading', () => {
         render(<TrackRoutingSection track={baseTrack} />);
-        expect(screen.getByText('Routing')).toBeInTheDocument();
+        expect(screen.getByText('Inputs and Output')).toBeInTheDocument();
     });
 
     it('shows Master as the output of a track routed to master and no inputs', () => {
@@ -83,7 +84,8 @@ describe('TrackRoutingSection', () => {
         render(<TrackRoutingSection track={baseTrack} />);
         expect(screen.getAllByTestId('readout-row')).toHaveLength(1);
         expect(screen.getByText('Output')).toBeInTheDocument();
-        expect(screen.getByText('Master')).toBeInTheDocument();
+        // Once at the row's edge and once in its content.
+        expect(screen.getAllByText('Master')).toHaveLength(2);
         expect(screen.queryByText(/^Inputs?$/)).not.toBeInTheDocument();
     });
 
@@ -91,7 +93,7 @@ describe('TrackRoutingSection', () => {
         const routed = makeTrack({ outputId: 'bus-1' });
         mockUseTracks.mockReturnValue({ tracks: [routed, bus] });
         render(<TrackRoutingSection track={routed} />);
-        expect(screen.getByText('Drum Bus')).toBeInTheDocument();
+        expect(screen.getAllByText('Drum Bus')).toHaveLength(2);
     });
 
     it('lists the tracks routed into a bus as its inputs', () => {
@@ -124,7 +126,7 @@ describe('TrackRoutingSection', () => {
         const orphan = makeTrack({ outputId: 'bus-gone' });
         mockUseTracks.mockReturnValue({ tracks: [orphan] });
         render(<TrackRoutingSection track={orphan} />);
-        expect(screen.getByText('Unknown destination')).toBeInTheDocument();
+        expect(screen.getAllByText('Unknown destination')).toHaveLength(2);
         expect(screen.queryByText('bus-gone')).not.toBeInTheDocument();
     });
 });

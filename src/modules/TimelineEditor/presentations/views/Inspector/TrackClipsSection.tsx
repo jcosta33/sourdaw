@@ -3,7 +3,6 @@ import { type ReactElement } from 'react';
 import { Check, GripVertical, X, Sparkles } from 'lucide-react';
 
 import { DawEmptyState } from '#/components/daw/DawEmptyState';
-import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
 import { DawMicroBadge } from '#/components/daw/DawMicroBadge';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
@@ -16,6 +15,8 @@ import { ChoiceCard } from '../../components/Inspector/ChoiceCard';
 import { MetaText } from '../../components/Inspector/MetaText';
 import { useMeterInput } from '../../hooks/useMeterInput';
 
+import { InspectorFoldRow } from './InspectorFoldRow';
+
 type TrackClipsSectionProps = {
     track: Track;
     onSelectClip: (id: string) => void;
@@ -25,8 +26,11 @@ export const TrackClipsSection = ({ track, onSelectClip }: TrackClipsSectionProp
     const meter = useMeterInput();
 
     return (
-        <div>
-            <DawHeaderBand compact placement="inPanel" title={`Clips (${track.clips.length})`} />
+        <InspectorFoldRow
+            name="Clips"
+            value={String(track.clips.length)}
+            needsAttention={track.clips.some((clip) => clip.isGhost)}
+        >
             {track.clips.length > 0 ? (
                 <div className="grid grid-cols-1 @md:grid-cols-2 gap-2">
                     {track.clips.map((clip) => (
@@ -110,6 +114,6 @@ export const TrackClipsSection = ({ track, onSelectClip }: TrackClipsSectionProp
                     />
                 </div>
             )}
-        </div>
+        </InspectorFoldRow>
     );
 };

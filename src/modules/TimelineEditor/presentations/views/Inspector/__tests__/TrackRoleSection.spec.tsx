@@ -1,10 +1,11 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createTrack } from '#/modules/Arrangement/useCases';
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import { setTrackCanonicalRole } from '#/modules/Project/useCases';
 
+import { renderWithOpenRows as render } from '../../../../__tests__/foldRows';
 import { TrackRoleSection } from '../TrackRoleSection';
 
 vi.mock('#/modules/Project/useCases', async (original) => ({

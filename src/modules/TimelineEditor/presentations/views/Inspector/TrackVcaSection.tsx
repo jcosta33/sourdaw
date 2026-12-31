@@ -15,6 +15,8 @@ import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
 import { type Track } from '../../../models/TrackViewTypes';
 import { SurfaceCard } from '../../components/Inspector/SurfaceCard';
 
+import { InspectorFoldRow } from './InspectorFoldRow';
+
 type TrackVcaSectionProps = {
     track: Track;
 };
@@ -23,7 +25,7 @@ const EMPTY_TRACKS: readonly Track[] = [];
 
 const VcaMembersSection = ({ assignedTracks }: { assignedTracks: readonly Track[] }): ReactElement => (
     <div data-testid="vca-members-section">
-        <DawHeaderBand compact placement="inPanel" title="Assigned Tracks" />
+        <DawHeaderBand compact placement="inPanel" title="Moves together" />
         <SurfaceCard>
             {assignedTracks.length === 0 ? (
                 <span className="text-[10px] text-muted-foreground">No tracks assigned to this VCA.</span>
@@ -103,27 +105,25 @@ export const TrackVcaSection = ({ track }: TrackVcaSectionProps): ReactElement |
     const vcaTracks = tracks.filter((candidate) => candidate.kind === 'vca');
 
     return (
-        <div>
-            <DawHeaderBand
-                compact
-                placement="inPanel"
-                title="VCA Track"
-                actions={
-                    <Tooltip>
-                        <TooltipTrigger asChild>
-                            <Button
-                                variant="ghost"
-                                size="icon-xs"
-                                onClick={() => createAndAssignVcaTrack(track, vcaTracks.length)}
-                                aria-label="Create VCA track"
-                            >
-                                <Plus className="size-3" />
-                            </Button>
-                        </TooltipTrigger>
-                        <TooltipContent side="top">Create new VCA track with this track</TooltipContent>
-                    </Tooltip>
-                }
-            />
+        <InspectorFoldRow
+            name="VCA group"
+            value={vcaTracks.find((vca) => vca.id === track.vcaGroupId)?.name ?? 'None'}
+            actions={
+                <Tooltip>
+                    <TooltipTrigger asChild>
+                        <Button
+                            variant="ghost"
+                            size="icon-xs"
+                            onClick={() => createAndAssignVcaTrack(track, vcaTracks.length)}
+                            aria-label="Create VCA track"
+                        >
+                            <Plus className="size-3" />
+                        </Button>
+                    </TooltipTrigger>
+                    <TooltipContent side="top">Create new VCA track with this track</TooltipContent>
+                </Tooltip>
+            }
+        >
             <div className="grid grid-cols-1 @md:grid-cols-2 gap-2">
                 <SurfaceCard>
                     <Row gap={2}>
@@ -143,6 +143,6 @@ export const TrackVcaSection = ({ track }: TrackVcaSectionProps): ReactElement |
                     </Row>
                 </SurfaceCard>
             </div>
-        </div>
+        </InspectorFoldRow>
     );
 };

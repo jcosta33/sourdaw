@@ -1,8 +1,9 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { trackStore } from '#/modules/Arrangement/stores';
 
+import { renderWithOpenRows as render } from '../../../../__tests__/foldRows';
 import { TrackVcaSection } from '../TrackVcaSection';
 
 import type { Track } from '../../../../models/TrackViewTypes';
@@ -45,14 +46,11 @@ vi.mock('#/components/daw/DawHeaderBand', () => ({
 vi.mock('#/components/ui/button', () => ({
     Button: ({
         children,
-        onClick,
-        'aria-label': ariaLabel,
-    }: {
-        children: React.ReactNode;
-        onClick?: () => void;
-        'aria-label'?: string;
-    }) => (
-        <button data-testid="button" aria-label={ariaLabel} onClick={onClick}>
+        variant: _variant,
+        size: _size,
+        ...props
+    }: React.ComponentProps<'button'> & { variant?: string; size?: string }) => (
+        <button data-testid="button" {...props}>
             {children}
         </button>
     ),
@@ -122,9 +120,10 @@ describe('TrackVcaSection', () => {
 
     it('renders the VCA track header, select with None option, and create button for member tracks', () => {
         render(<TrackVcaSection track={mockTrack} />);
-        expect(screen.getByText('VCA Track')).toBeInTheDocument();
+        expect(screen.getByText('VCA group')).toBeInTheDocument();
         expect(screen.getByLabelText('VCA track')).toBeInTheDocument();
-        expect(screen.getByText('None')).toBeInTheDocument();
+        // Once at the row's edge and once as the select's option.
+        expect(screen.getAllByText('None')).toHaveLength(2);
         expect(screen.getByLabelText('Create VCA track')).toBeInTheDocument();
         expect(screen.getByTestId('surface-card')).toBeInTheDocument();
     });
@@ -205,7 +204,7 @@ describe('TrackVcaSection', () => {
         render(<TrackVcaSection track={vcaTrack} />);
 
         expect(screen.getByTestId('vca-members-section')).toBeInTheDocument();
-        expect(screen.getByText('Assigned Tracks')).toBeInTheDocument();
+        expect(screen.getByText('Moves together')).toBeInTheDocument();
         expect(screen.getByText('No tracks assigned to this VCA.')).toBeInTheDocument();
         expect(screen.queryByTestId('select')).not.toBeInTheDocument();
         expect(screen.queryByRole('button')).not.toBeInTheDocument();
