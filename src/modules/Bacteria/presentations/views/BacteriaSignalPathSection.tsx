@@ -5,7 +5,7 @@ import { type BacteriaModAssignment, type BacteriaRoutingMode } from '../../mode
 import { BacteriaPickOne } from '../components/BacteriaPickOne';
 import { FitRendererWidth } from '../components/FitRendererWidth';
 import { SignalPath } from '../components/SignalPath';
-import { BOX_HEIGHT, laneName, laneOf, narrowBelow } from '../helpers/signalPathLayout';
+import { BAND_COLOUR_CLASS_NAMES, BOX_HEIGHT, laneName, laneOf, narrowBelow } from '../helpers/signalPathLayout';
 import { type BacteriaPanelModel } from '../hooks/useBacteriaPanel';
 
 import { BacteriaBandStrip } from './BacteriaBandStrip';
@@ -90,7 +90,7 @@ const WideStage = ({ panel, width }: PathProps): ReactElement => {
             <div className="relative ml-4 w-[152px] shrink-0" style={{ height: BOX_HEIGHT }}>
                 {shown.map((band, index) => (
                     <div
-                        key={`${panel.deviceId}:${index}`}
+                        key={BAND_COLOUR_CLASS_NAMES[index]}
                         className="absolute left-0"
                         style={{ top: laneOf(shown.length, index).middle - STRIP_HEIGHT / 2 }}
                     >

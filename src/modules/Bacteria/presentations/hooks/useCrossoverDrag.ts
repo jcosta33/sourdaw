@@ -46,12 +46,12 @@ export function useHeldHandle(): HandleHold {
 }
 
 /** Gives a drag up. One that has not moved a corner has nothing to take back. */
-function cancelDrag(drag: { current: Drag | null }, hold: HandleHold): void {
-    const held = drag.current;
+function cancelDrag(dragRef: { current: Drag | null }, hold: HandleHold): void {
+    const held = dragRef.current;
     if (!held) {
         return;
     }
-    drag.current = null;
+    dragRef.current = null;
     hold.release();
     if (held.taken !== null) {
         held.cancel();
@@ -76,20 +76,20 @@ type CrossoverDragOptions = CrossoverMoveActions & {
 
 /** The pointer handlers of one upright crossover handle. */
 export function useCrossoverDrag({ index, corners, hold, onChange, onCommit, onCancel }: CrossoverDragOptions) {
-    const drag = useRef<Drag | null>(null);
+    const dragRef = useRef<Drag | null>(null);
 
     useEffect(() => {
         const cancelOnEscape = (event: KeyboardEvent): void => {
-            if (event.key === 'Escape' && drag.current) {
+            if (event.key === 'Escape' && dragRef.current) {
                 event.preventDefault();
                 event.stopPropagation();
-                cancelDrag(drag, hold);
+                cancelDrag(dragRef, hold);
             }
         };
         window.addEventListener('keydown', cancelOnEscape, true);
         return () => {
             window.removeEventListener('keydown', cancelOnEscape, true);
-            cancelDrag(drag, hold);
+            cancelDrag(dragRef, hold);
         };
     }, [hold]);
 
@@ -97,7 +97,7 @@ export function useCrossoverDrag({ index, corners, hold, onChange, onCommit, onC
         if (event.button !== 0 || !hold.take(event.pointerId)) {
             return;
         }
-        drag.current = {
+        dragRef.current = {
             pointerId: event.pointerId,
             pressY: event.clientY,
             start: corners,
@@ -108,7 +108,7 @@ export function useCrossoverDrag({ index, corners, hold, onChange, onCommit, onC
     };
 
     const move = (event: PointerEvent<HTMLDivElement>): void => {
-        const held = drag.current;
+        const held = dragRef.current;
         if (held?.pointerId !== event.pointerId) {
             return;
         }
@@ -128,11 +128,11 @@ export function useCrossoverDrag({ index, corners, hold, onChange, onCommit, onC
     };
 
     const release = (event: PointerEvent<HTMLDivElement>): void => {
-        const held = drag.current;
+        const held = dragRef.current;
         if (held?.pointerId !== event.pointerId) {
             return;
         }
-        drag.current = null;
+        dragRef.current = null;
         hold.release();
         if (held.taken !== null) {
             onCommit();
@@ -140,8 +140,8 @@ export function useCrossoverDrag({ index, corners, hold, onChange, onCommit, onC
     };
 
     const abandon = (event: PointerEvent<HTMLDivElement>): void => {
-        if (drag.current?.pointerId === event.pointerId) {
-            cancelDrag(drag, hold);
+        if (dragRef.current?.pointerId === event.pointerId) {
+            cancelDrag(dragRef, hold);
         }
     };
 
