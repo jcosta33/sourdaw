@@ -149,7 +149,7 @@ describe('saveProjectBeforeReplacement', () => {
         expect(confirmUser).toHaveBeenCalledWith(
             expect.objectContaining({
                 title: expect.stringContaining('Night Session'),
-                fate: { removes: { what: 'The changes that could not be saved' }, undo: 'Not possible' },
+                fate: { removes: { what: 'Your unsaved changes' }, undo: 'Not possible' },
                 confirmLabel: 'Don’t save',
                 cancelLabel: 'Cancel',
                 variant: 'danger',

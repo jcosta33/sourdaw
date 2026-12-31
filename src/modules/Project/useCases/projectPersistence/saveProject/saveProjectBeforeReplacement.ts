@@ -58,7 +58,7 @@ async function confirmLeavingUnsavedProject(
     const projectName = project?.name ?? 'this project';
     const leave = await confirmUser({
         title: `Leave “${projectName}” without saving?`,
-        fate: { removes: { what: 'The changes that could not be saved' }, undo: 'Not possible' },
+        fate: { removes: { what: 'Your unsaved changes' }, undo: 'Not possible' },
         confirmLabel: 'Don’t save',
         cancelLabel: 'Cancel',
         variant: 'danger',
