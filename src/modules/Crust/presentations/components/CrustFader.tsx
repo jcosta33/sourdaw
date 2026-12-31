@@ -1,6 +1,7 @@
 import { type ReactElement } from 'react';
 
 import { Slider } from '#/components/ui/slider';
+import { cn } from '#/utils/Styles/cn';
 
 import { useCrustFaderGesture } from '../hooks/useCrustFaderGesture';
 
@@ -32,7 +33,8 @@ export const CrustFader = ({
     const { slider, surface } = useCrustFaderGesture({ param, value, min, max, step: 0.1, setParam, gestures });
 
     return (
-        <div className={className} {...surface}>
+        // The groove stays unfilled: the cap alone stands for the level.
+        <div className={cn('[--part-color:transparent]', className)} {...surface}>
             <Slider
                 aria-label={name}
                 aria-valuetext={valueText}

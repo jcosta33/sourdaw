@@ -1,5 +1,7 @@
 import { type ReactElement, useRef } from 'react';
 
+import { cn } from '#/utils/Styles/cn';
+
 import { formatLoudness, formatTarget } from '../helpers/crustReadouts';
 import { type CrustWallFeed } from '../helpers/crustWallFeed';
 import { LOUDNESS_FIRST_Y, LOUDNESS_STEP, loudnessPaths, targetPath } from '../helpers/crustWallPaths';
@@ -10,15 +12,16 @@ import { useCrustFeedDrawing } from '../hooks/useCrustFeedDrawing';
 const VALUE_LIMIT_DB = -2;
 
 const BARS = [
-    { name: 'Momentary', field: 'lufsMomentary' },
-    { name: 'Short-term', field: 'lufsShortTerm' },
-    { name: 'Integrated', field: 'lufsIntegrated' },
+    { name: 'Momentary', field: 'lufsMomentary', underClassName: 'stroke-(--color-part-lavender)' },
+    { name: 'Short-term', field: 'lufsShortTerm', underClassName: 'stroke-(--color-part-indigo)' },
+    { name: 'Integrated', field: 'lufsIntegrated', underClassName: 'stroke-(--color-part-steel)' },
 ] as const;
 
 const LoudnessBar = ({
     feed,
     name,
     field,
+    underClassName,
     targetLufs,
     y,
 }: {
@@ -50,7 +53,10 @@ const LoudnessBar = ({
                     data-slot="loudness-under"
                     strokeWidth={4}
                     vectorEffect="non-scaling-stroke"
-                    className="stroke-(--color-device-crust) [stroke-opacity:0.6] forced-colors:stroke-[CanvasText] forced-colors:[stroke-opacity:1] [:root.light_&]:[stroke-opacity:0.78]"
+                    className={cn(
+                        underClassName,
+                        '[stroke-opacity:0.8] forced-colors:stroke-[CanvasText] forced-colors:[stroke-opacity:1]'
+                    )}
                 />
                 <path
                     ref={overRef}
