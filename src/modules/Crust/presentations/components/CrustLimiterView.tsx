@@ -57,7 +57,7 @@ export const CrustLimiterView = ({
         <CrustAlgorithmList patch={patch} setParam={setParam} />
         <CrustTimingSection patch={patch} setParam={setParam} gestures={gestures} />
         {/* A container of its own, so that the readings lay themselves out to this column and not the panel. */}
-        <div className="@container flex min-w-0 flex-col gap-2 @[720px]:col-start-3 @[720px]:row-span-3 @[720px]:row-start-1">
+        <div className="@container flex min-w-0 flex-col gap-3 @[720px]:col-start-3 @[720px]:row-span-3 @[720px]:row-start-1">
             {children}
         </div>
         <LowerRight patch={patch} setParam={setParam} gestures={gestures} />

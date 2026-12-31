@@ -12,6 +12,7 @@ import {
 } from '#/components/ui/dropdown-menu';
 
 import { type CrustStreamingPreset } from '../../models/CrustPatch';
+import { formatSignedDb, formatTarget } from '../helpers/crustReadouts';
 import {
     getLufsTarget,
     getStreamingPresetLabel,
@@ -59,7 +60,8 @@ export const CrustTargetMenu = ({
                                         {/* Choosing Custom sets neither figure, so it shows neither. */}
                                         {preset.id === 'custom' ? null : (
                                             <span className="ml-auto text-[11px] tabular-nums text-text-tertiary">
-                                                {preset.lufsTarget} LUFS · TP {preset.tpCeiling.toFixed(1)}
+                                                {formatTarget(preset.lufsTarget)} · TP{' '}
+                                                {formatSignedDb(preset.tpCeiling)}
                                             </span>
                                         )}
                                     </DropdownMenuRadioItem>
