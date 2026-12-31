@@ -48,7 +48,7 @@ export const MixerViewMenuItems = ({ itemPointerProps }: MixerViewMenuItemsProps
             ))}
             <DropdownMenuSeparator />
             <Row justify="between" gap={2} className="py-0.5 pl-8 pr-1" data-testid="mixer-channel-width">
-                <span id={stripsLabelId} className="text-caption text-text-primary">
+                <span id={stripsLabelId} className="text-caption text-text-tertiary">
                     Strips
                 </span>
                 <DropdownMenuRadioGroup

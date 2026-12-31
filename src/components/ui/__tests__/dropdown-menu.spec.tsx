@@ -107,6 +107,27 @@ describe('DropdownMenu', () => {
         }
     });
 
+    it('draws a disabled sub-trigger and its chevron in the unavailable colour, never by opacity', async () => {
+        render(
+            <DropdownMenu open>
+                <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+                <DropdownMenuContent>
+                    <DropdownMenuSub>
+                        <DropdownMenuSubTrigger disabled>More</DropdownMenuSubTrigger>
+                    </DropdownMenuSub>
+                </DropdownMenuContent>
+            </DropdownMenu>
+        );
+
+        const row = await screen.findByRole('menuitem', { name: 'More' });
+        const chevron = row.querySelector('svg');
+
+        expect(row).toHaveClass('data-[disabled]:text-label-unavailable', 'data-[disabled]:pointer-events-none');
+        expect(row.className).not.toMatch(/opacity-(?!100)/u);
+        expect(chevron).toHaveClass('text-label-unavailable');
+        expect(chevron).not.toHaveClass('text-text-tertiary');
+    });
+
     it('should open and invoke item select', async () => {
         const onSelect = vi.fn();
         render(

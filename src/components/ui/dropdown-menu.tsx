@@ -56,7 +56,8 @@ function DropdownMenuSubTrigger({ className, children, ref, ...props }: Dropdown
             className={cn(
                 'flex cursor-default select-none items-center gap-2 outline-none transition-[background,color,box-shadow] [&_svg]:pointer-events-none',
                 MENU_ENTRY_TONE_CLASS_NAME,
-                'focus:bg-accent focus:text-text-primary data-[state=open]:bg-accent data-[disabled]:text-label-unavailable',
+                'focus:bg-accent focus:text-text-primary data-[state=open]:bg-accent',
+                'data-[disabled]:pointer-events-none data-[disabled]:text-label-unavailable',
                 // Icons take the margin slot. The chevron is the last child and stays at the right edge.
                 '[&>svg:not(:last-child)]:absolute [&>svg:not(:last-child)]:left-[7px] [&>svg:not(:last-child)]:top-1/2 [&>svg:not(:last-child)]:size-3 [&>svg:not(:last-child)]:-translate-y-1/2 [&>svg:not(:last-child)]:shrink-0',
                 MENU_ENTRY_CLASS_NAME,
@@ -65,7 +66,9 @@ function DropdownMenuSubTrigger({ className, children, ref, ...props }: Dropdown
             {...props}
         >
             {children}
-            <ChevronRight className="ml-auto size-3 text-text-tertiary" />
+            <ChevronRight
+                className={cn('ml-auto size-3', props.disabled ? 'text-label-unavailable' : 'text-text-tertiary')}
+            />
         </DropdownMenuPrimitive.SubTrigger>
     );
 }

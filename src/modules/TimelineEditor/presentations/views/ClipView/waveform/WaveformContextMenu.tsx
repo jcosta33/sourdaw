@@ -153,7 +153,9 @@ const WaveformAiMenuActions = ({
                     })}
                 >
                     <span>AI Denoise</span>
-                    <span className="text-[9px] opacity-60 border border-current rounded px-1 ml-2">
+                    <span
+                        className={cn('text-[9px] border border-current rounded px-1 ml-2', !disabled && 'opacity-60')}
+                    >
                         {isDesktopRuntime() ? 'Desktop' : 'Web'}
                     </span>
                 </Button>

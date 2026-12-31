@@ -34,6 +34,13 @@ describe('WaveformContextMenu row tones', () => {
         }
     });
 
+    it('turns an unavailable AI row quiet by colour only, its tag included', () => {
+        renderMenu();
+
+        expect(screen.getByRole('menuitem', { name: /AI Denoise/ })).toBeDisabled();
+        expect(screen.getByText('Web')).not.toHaveClass('opacity-60');
+    });
+
     it('keeps an AI row in its own tone at rest, under the pointer and on focus', () => {
         renderMenu();
 
