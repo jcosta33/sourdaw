@@ -67,6 +67,7 @@ const INSTRUMENT_LIST_WORDS = {
     popoverLabel: 'Levain instruments',
     categoriesLabel: 'Filter instruments by family',
     rowsLabel: 'Instruments',
+    countWidth: 'w-24',
 };
 
 const TABS: readonly { id: LevainTab; label: string }[] = [

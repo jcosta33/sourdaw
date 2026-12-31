@@ -191,6 +191,38 @@ describe('DevicePresetMenu', () => {
         expect(within(list).getByRole('status')).toHaveTextContent('No voices match.');
     });
 
+    it("holds the count at the width the caller's words ask for", () => {
+        const words = {
+            openKey: 'Voices',
+            searchPlaceholder: 'Find a voice',
+            searchLabel: 'Search Sample voices',
+            one: 'voice',
+            many: 'voices',
+            empty: 'No voices match.',
+            popoverLabel: 'Sample voices',
+            categoriesLabel: 'Voice families',
+            rowsLabel: 'Voices',
+            countWidth: 'w-24',
+        };
+        render(
+            <DevicePresetMenu
+                deviceName="Sample"
+                groups={GROUPS}
+                currentName="Tape"
+                onChoose={() => {}}
+                words={words}
+            />,
+            { wrapper: Tooltips }
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'Voices' }));
+        const list = screen.getByRole('dialog', { name: 'Sample voices' });
+        const count = within(list).getByText('4 voices');
+
+        expect(count).toHaveClass('w-24');
+        expect(count).not.toHaveClass('w-[4.5rem]');
+    });
+
     it('reports the chosen row by its id and stays open', () => {
         const onChoose = vi.fn();
         const list = renderOpenList('Tape', onChoose);
