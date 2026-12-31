@@ -316,7 +316,10 @@ describe('TrackContextMenu', () => {
         );
         fireEvent.contextMenu(screen.getByTestId('track'));
         fireEvent.click(screen.getByText('Unfreeze'));
-        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({ type: 'unfreezeTrack', payload: { trackId: 'bus1' } });
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'unfreezeTrack',
+            payload: { trackId: 'bus1' },
+        });
     });
 
     it('omits audio-path actions and Solo Safe for VCA tracks', () => {
