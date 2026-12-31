@@ -55,8 +55,8 @@ type GroundBoxCategories = { boxes: readonly GroundBox[] };
 type LineGrounds = Grounds | GroundBoxCategories;
 
 const TOKEN_PROPERTIES = {
-    lane: '--color-bg-well',
-    folderRow: '--color-bg-tray',
+    lane: '--color-timeline-lane',
+    folderRow: '--color-timeline-folder-row',
     folderLane: '--color-timeline-folder-lane',
     gridBar: '--color-timeline-grid-bar',
     gridBeat: '--color-timeline-grid-beat',

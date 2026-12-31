@@ -255,31 +255,17 @@ function markShortfalls(theme: Theme): string[] {
 }
 
 // Each of these draws its mark in its own accent on a tint of that accent, which narrows the gap between the two.
-// They fall short until the accents or their tints change; the figure is the lowest over the card's gradient.
+// In dark these fall short until the accents or their tints change; the figure is the lowest over the card's
+// gradient.
 const ACCENT_ON_ITS_OWN_TINT: Record<Theme, readonly string[]> = {
     dark: [
-        'FERMENTER_THEME badge 3.82',
-        'TOASTER_THEME badge 4.04',
-        'LEVAIN_THEME badge 3.63',
-        'PROOF_THEME badge 4.22',
-        'KNEAD_THEME badge 3.73',
         'SCORING_THEME icon 2.22',
-        'SCORING_THEME badge 2.22',
-        'DUTCH_OVEN_THEME badge 4.18',
-        'GLUTEN_THEME badge 3.83',
-        'GRINDER_THEME badge 4.45',
+        'SCORING_THEME badge 2.55',
         'YEAST_THEME icon 2.93',
-        'YEAST_THEME badge 2.93',
-        'CRUMBS_THEME badge 3.83',
-        'CRUST_THEME badge 3.48',
+        'YEAST_THEME badge 3.58',
+        'CRUST_THEME badge 4.45',
     ],
-    light: [
-        'TOASTER_THEME badge 4.49',
-        'LEVAIN_THEME badge 3.30',
-        'KNEAD_THEME badge 3.69',
-        'BACTERIA_THEME badge 3.12',
-        'GRINDER_THEME badge 3.68',
-    ],
+    light: [],
 };
 
 describe('SearchInstrumentCard marks', () => {

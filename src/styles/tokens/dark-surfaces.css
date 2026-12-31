@@ -18,6 +18,8 @@
     --color-accent: #24221f;
     --color-strip-top: var(--color-bg-panelInset);
     --color-strip-bottom: var(--color-bg-well);
+    --color-timeline-lane: var(--color-bg-well);
+    --color-timeline-folder-row: var(--color-bg-tray);
 
     /* Text */
     --color-text-primary: #f0ece7;

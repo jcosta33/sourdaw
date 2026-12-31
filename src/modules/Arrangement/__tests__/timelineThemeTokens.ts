@@ -4,8 +4,8 @@ import { readStylesheet } from '#/styles/testing/readStylesheet';
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 
 export const TIMELINE_TEST_TOKENS = {
-    '--color-bg-well': '#101112',
-    '--color-bg-tray': '#202122',
+    '--color-timeline-lane': '#101112',
+    '--color-timeline-folder-row': '#202122',
     '--color-timeline-grid-bar': '#303132',
     '--color-timeline-grid-beat': '#404142',
     '--color-timeline-row-line': '#505152',

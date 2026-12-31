@@ -394,7 +394,7 @@ export const TakeLanePanel = ({ trackId, trackName, trackColor }: TakeLanePanelP
     };
 
     return (
-        <div className="border-l-2 border-[var(--color-accent-mint)]/40 bg-surface-well/60 pb-1">
+        <div className="border-l-2 border-[var(--color-accent-mint)]/40 bg-timeline-lane/60 pb-1">
             <Row gap={2} className="px-2 py-1 text-[10px]">
                 <Layers className="size-3 shrink-0 text-[var(--color-accent-mint)]" aria-hidden="true" />
                 <span

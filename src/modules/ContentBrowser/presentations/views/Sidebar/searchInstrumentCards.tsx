@@ -35,7 +35,7 @@ export const FERMENTER_THEME: SearchInstrumentCardTheme = {
     iconBox:
         'bg-[var(--color-accent-sage)]/20 border-[var(--color-accent-sage)]/20 shadow-[0_0_12px_rgba(138,168,138,0.15)]',
     iconColor: 'text-[var(--color-accent-sage)]',
-    badgeColor: 'bg-[var(--color-accent-sage)]/20 text-[var(--color-accent-sage)]',
+    badgeColor: 'bg-[var(--color-accent-sage)]/4 text-[var(--color-accent-sage)]',
     glow: 'bg-[var(--color-accent-sage)]/8',
 };
 
@@ -44,7 +44,7 @@ export const TOASTER_THEME: SearchInstrumentCardTheme = {
     iconBox:
         'bg-[var(--color-accent-peach)]/20 border-[var(--color-accent-peach)]/20 shadow-[0_0_12px_rgba(201,160,122,0.15)]',
     iconColor: 'text-[var(--color-accent-peach)]',
-    badgeColor: 'bg-[var(--color-accent-peach)]/20 text-[var(--color-accent-peach)]',
+    badgeColor: 'bg-[var(--color-accent-peach)]/4 text-[var(--color-accent-peach)]',
     glow: 'bg-[var(--color-accent-peach)]/8',
 };
 
@@ -53,7 +53,7 @@ export const LEVAIN_THEME: SearchInstrumentCardTheme = {
     iconBox:
         'bg-[var(--color-accent-coral)]/20 border-[var(--color-accent-coral)]/20 shadow-[0_0_12px_rgba(224,122,110,0.15)]',
     iconColor: 'text-[var(--color-accent-coral)]',
-    badgeColor: 'bg-[var(--color-accent-coral)]/20 text-[var(--color-accent-coral)]',
+    badgeColor: 'bg-[var(--color-accent-coral)]/4 text-[var(--color-accent-coral)]',
     glow: 'bg-[var(--color-accent-coral)]/8',
 };
 
@@ -62,7 +62,7 @@ export const PROOF_THEME: SearchInstrumentCardTheme = {
     iconBox:
         'bg-[var(--color-accent-cyan)]/20 border-[var(--color-accent-cyan)]/20 shadow-[0_0_12px_rgba(127,184,196,0.15)]',
     iconColor: 'text-[var(--color-accent-cyan)]',
-    badgeColor: 'bg-[var(--color-accent-cyan)]/20 text-[var(--color-accent-cyan)]',
+    badgeColor: 'bg-[var(--color-accent-cyan)]/4 text-[var(--color-accent-cyan)]',
     glow: 'bg-[var(--color-accent-cyan)]/8',
 };
 
@@ -71,7 +71,7 @@ export const KNEAD_THEME: SearchInstrumentCardTheme = {
     iconBox:
         'bg-[var(--color-accent-pink)]/20 border-[var(--color-accent-pink)]/20 shadow-[0_0_12px_rgba(193,143,163,0.15)]',
     iconColor: 'text-[var(--color-accent-pink)]',
-    badgeColor: 'bg-[var(--color-accent-pink)]/20 text-[var(--color-accent-pink)]',
+    badgeColor: 'bg-[var(--color-accent-pink)]/4 text-[var(--color-accent-pink)]',
     glow: 'bg-[var(--color-accent-pink)]/8',
 };
 
@@ -80,7 +80,7 @@ export const SCORING_THEME: SearchInstrumentCardTheme = {
     iconBox:
         'bg-[var(--color-accent-indigo)]/20 border-[var(--color-accent-indigo)]/20 shadow-[0_0_12px_rgba(74,96,160,0.15)]',
     iconColor: 'text-[var(--color-accent-indigo)]',
-    badgeColor: 'bg-[var(--color-accent-indigo)]/20 text-[var(--color-accent-indigo)]',
+    badgeColor: 'bg-[var(--color-accent-indigo)]/4 text-[var(--color-accent-indigo)]',
     glow: 'bg-[var(--color-accent-indigo)]/8',
 };
 
@@ -89,7 +89,7 @@ export const DUTCH_OVEN_THEME: SearchInstrumentCardTheme = {
     iconBox:
         'bg-[var(--color-accent-amber)]/20 border-[var(--color-accent-amber)]/20 shadow-[0_0_12px_rgba(196,170,95,0.15)]',
     iconColor: 'text-[var(--color-accent-amber)]',
-    badgeColor: 'bg-[var(--color-accent-amber)]/20 text-[var(--color-accent-amber)]',
+    badgeColor: 'bg-[var(--color-accent-amber)]/4 text-[var(--color-accent-amber)]',
     glow: 'bg-[var(--color-accent-amber)]/8',
 };
 
@@ -98,7 +98,7 @@ export const GLUTEN_THEME: SearchInstrumentCardTheme = {
     iconBox:
         'bg-[var(--color-accent-lavender)]/20 border-[var(--color-accent-lavender)]/20 shadow-[0_0_12px_rgba(168,155,196,0.15)]',
     iconColor: 'text-[var(--color-accent-lavender)]',
-    badgeColor: 'bg-[var(--color-accent-lavender)]/20 text-[var(--color-accent-lavender)]',
+    badgeColor: 'bg-[var(--color-accent-lavender)]/4 text-[var(--color-accent-lavender)]',
     glow: 'bg-[var(--color-accent-lavender)]/8',
 };
 
@@ -107,7 +107,7 @@ export const BACTERIA_THEME: SearchInstrumentCardTheme = {
     iconBox:
         'bg-[var(--color-accent-mint-bright)]/20 border-[var(--color-accent-mint-bright)]/20 shadow-[0_0_12px_rgba(102,210,165,0.15)]',
     iconColor: 'text-[var(--color-accent-mint-bright)]',
-    badgeColor: 'bg-[var(--color-accent-mint-bright)]/20 text-[var(--color-accent-mint-bright)]',
+    badgeColor: 'bg-[var(--color-accent-mint-bright)]/4 text-[var(--color-accent-mint-bright)]',
     glow: 'bg-[var(--color-accent-mint-bright)]/8',
 };
 
@@ -116,7 +116,7 @@ export const GRINDER_THEME: SearchInstrumentCardTheme = {
     iconBox:
         'bg-[var(--color-accent-orange)]/20 border-[var(--color-accent-orange)]/20 shadow-[0_0_12px_rgba(241,165,75,0.15)]',
     iconColor: 'text-[var(--color-accent-orange)]',
-    badgeColor: 'bg-[var(--color-accent-orange)]/20 text-[var(--color-accent-orange)]',
+    badgeColor: 'bg-[var(--color-accent-orange)]/4 text-[var(--color-accent-orange)]',
     glow: 'bg-[var(--color-accent-orange)]/8',
 };
 
@@ -125,7 +125,7 @@ export const YEAST_THEME: SearchInstrumentCardTheme = {
     iconBox:
         'bg-[var(--color-accent-rose)]/20 border-[var(--color-accent-rose)]/20 shadow-[0_0_12px_rgba(192,96,112,0.15)]',
     iconColor: 'text-[var(--color-accent-rose)]',
-    badgeColor: 'bg-[var(--color-accent-rose)]/20 text-[var(--color-accent-rose)]',
+    badgeColor: 'bg-[var(--color-accent-rose)]/4 text-[var(--color-accent-rose)]',
     glow: 'bg-[var(--color-accent-rose)]/8',
 };
 
@@ -134,7 +134,7 @@ export const CRUMBS_THEME: SearchInstrumentCardTheme = {
     iconBox:
         'bg-[var(--color-accent-lavender)]/20 border-[var(--color-accent-lavender)]/20 shadow-[0_0_12px_rgba(168,155,196,0.15)]',
     iconColor: 'text-[var(--color-accent-lavender)]',
-    badgeColor: 'bg-[var(--color-accent-lavender)]/20 text-[var(--color-accent-lavender)]',
+    badgeColor: 'bg-[var(--color-accent-lavender)]/4 text-[var(--color-accent-lavender)]',
     glow: 'bg-[var(--color-accent-lavender)]/8',
 };
 
@@ -151,7 +151,7 @@ export const CRUST_THEME: SearchInstrumentCardTheme = {
     iconBox:
         'bg-[var(--color-accent-copper)]/20 border-[var(--color-accent-copper)]/20 shadow-[0_0_12px_rgba(184,136,104,0.15)]',
     iconColor: 'text-[var(--color-accent-copper)]',
-    badgeColor: 'bg-[var(--color-accent-copper)]/20 text-[var(--color-accent-copper)]',
+    badgeColor: 'bg-[var(--color-accent-copper)]/4 text-[var(--color-accent-copper)]',
     glow: 'bg-[var(--color-accent-copper)]/8',
 };
 

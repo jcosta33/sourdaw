@@ -1688,9 +1688,9 @@ describe('take names over multiple deep stacks beyond the accumulated cap in the
 });
 
 const LIGHT_TOKENS = {
-    lane: '#c9c4bd',
-    folderRow: '#cbc6bf',
-    folderLane: '#cdc8c2',
+    lane: '#ded8cf',
+    folderRow: '#e3ddd4',
+    folderLane: '#e3ddd4',
     gridBar: 'rgba(61, 50, 42, 0.16)',
     gridBeat: 'rgba(61, 50, 42, 0.07)',
     rowLine: 'rgba(61, 50, 42, 0.12)',
@@ -1706,7 +1706,7 @@ const LIGHT_TOKENS = {
     textSecondary: '#423c37',
     textTertiary: '#4d4640',
     selection: '#1f4c86',
-    ghost: '#57466f',
+    ghost: '#4d3c65',
     linked: '#085457',
     comp: '#025a33',
 };
