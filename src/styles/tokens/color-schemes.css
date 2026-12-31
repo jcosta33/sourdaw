@@ -85,18 +85,12 @@
     --color-lamp-record: #e8352c;
     --color-record-rest: #b0453c;
     --color-record-outline: #9c1024;
-    --color-lamp-mute: #e4607c;
-    --color-lamp-solo: #f6e043;
     --color-lamp-play: #3fcf86;
     --color-letter-mute: #6b3a3c;
     --color-letter-solo: #5a4c0c;
-    /* The line has no socket, so each is deep enough to read at 3:1 on the pressed floor itself. */
-    --color-lamp-line: #a46300;
-    --color-lamp-line-record: #e9010c;
-    --color-lamp-line-mute: #d6246e;
-    --color-lamp-line-solo: #8a7300;
-    --color-lamp-line-play: #00854e;
-    --lamp-line-lightness: 0.57;
+    /* An icon has no socket, so its tone is deep enough to read at 3:1 on the pressed floor itself. */
+    --color-lamp-icon: #a46300;
+    --lamp-icon-lightness: 0.54;
     --color-lamp-seat: #2a231e;
     --color-lamp-seat-lip: rgba(255, 254, 250, 0.35);
     --lamp-lightness: 0.74;
