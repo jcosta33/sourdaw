@@ -935,7 +935,7 @@ describe('mixer strip writes reach the project through the recorded path', () =>
             title: 'Delete “Lead Vocal”?',
             fate: {
                 removes: { what: 'The track', detail: 'and what is on it: 1 clip and 1 device' },
-                undo: 'Brings it all back',
+                undo: 'Brings it all back, until you leave this arrangement, branch or project',
             },
             confirmLabel: 'Delete track',
             variant: 'danger',

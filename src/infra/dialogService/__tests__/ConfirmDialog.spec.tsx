@@ -94,7 +94,7 @@ describe('ConfirmDialog', () => {
                 title: 'Delete “Bass”?',
                 fate: {
                     removes: { what: 'The track', detail: 'and what is on it: 2 clips' },
-                    undo: 'Brings it all back',
+                    undo: 'Brings it all back, until you leave this arrangement, branch or project',
                 },
                 resolve: vi.fn(),
             });
@@ -104,9 +104,9 @@ describe('ConfirmDialog', () => {
         expect([...dialog.querySelectorAll('dt')].map((term) => term.textContent)).toEqual(['Removes', 'Undo']);
         expect([...dialog.querySelectorAll('dd')].map((definition) => definition.textContent)).toEqual([
             'The trackand what is on it: 2 clips',
-            'Brings it all back',
+            'Brings it all back, until you leave this arrangement, branch or project',
         ]);
-        expect(dialog).toHaveAccessibleDescription(/Removes.*The track.*2 clips.*Undo.*Brings it all back/);
+        expect(dialog).toHaveAccessibleDescription(/Removes.*The track.*2 clips.*Undo.*Brings it all back, until/);
     });
 
     it('renders default OK/Cancel labels when none are provided', async () => {

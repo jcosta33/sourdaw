@@ -23,14 +23,14 @@ function detailFor(track: Parameters<typeof describeTrackRemoval>[0]): string | 
 }
 
 describe('describeTrackRemoval', () => {
-    it('asks by name, says what goes and that undo brings it all back', () => {
+    it('asks by name, says what goes and how long undo can bring it all back', () => {
         const track = makeTrack([{ id: 'clip-1' }, { id: 'clip-2' }], [{ id: 'device-1' }, { id: 'device-2' }]);
 
         expect(describeTrackRemoval(track)).toEqual({
             title: 'Delete “Rolling Bass”?',
             fate: {
                 removes: { what: 'The track', detail: 'and what is on it: 2 clips and 2 devices' },
-                undo: 'Brings it all back',
+                undo: 'Brings it all back, until you leave this arrangement, branch or project',
             },
             confirmLabel: 'Delete track',
             variant: 'danger',

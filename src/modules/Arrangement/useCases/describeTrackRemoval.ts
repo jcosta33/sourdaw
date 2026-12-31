@@ -35,7 +35,10 @@ function describeContents(track: RemovableTrack): string | undefined {
 export function describeTrackRemoval(track: RemovableTrack): ConfirmUserOptions {
     return {
         title: `Delete “${track.name}”?`,
-        fate: { removes: { what: 'The track', detail: describeContents(track) }, undo: 'Brings it all back' },
+        fate: {
+            removes: { what: 'The track', detail: describeContents(track) },
+            undo: 'Brings it all back, until you leave this arrangement, branch or project',
+        },
         confirmLabel: 'Delete track',
         variant: 'danger',
     };
