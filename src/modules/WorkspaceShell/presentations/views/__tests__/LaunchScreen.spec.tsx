@@ -1,6 +1,9 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { type ReactElement } from 'react';
+
+import { act, fireEvent, render as renderBare, screen, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { TooltipProvider } from '#/components/ui/tooltip';
 import { Container } from '#/infra/di/Container';
 import { branchStore } from '#/modules/CrdtDocument/stores';
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
@@ -101,6 +104,9 @@ const branchListFixture = (...names: string[]) => ({
 });
 
 const scrollIntoView = vi.fn<HTMLElement['scrollIntoView']>();
+
+// The app stands its tooltips under one provider, which the tip beside the Import key needs.
+const render = (screenUnderTest: ReactElement) => renderBare(screenUnderTest, { wrapper: TooltipProvider });
 
 describe('LaunchScreen', () => {
     let eventBus: ReturnType<typeof createFakeWorkspaceEventBus>;
@@ -275,7 +281,23 @@ describe('LaunchScreen', () => {
         }
         expect(screen.getByRole('heading', { level: 3, name: 'Templates' })).toHaveClass('sr-only');
         expect(screen.getByText('Drop audio or MIDI to start instantly')).toBeInTheDocument();
-        expect(screen.getByText('Import from Ableton, Bitwig, Studio One…')).toBeInTheDocument();
+        expect(screen.getByText('Import from Ableton, Bitwig, Studio One…')).not.toBeVisible();
+    });
+
+    it('keeps the .dawproject sources in a tip beside the Import key and in its description', async () => {
+        const sources = 'Import from Ableton, Bitwig, Studio One…';
+        render(<LaunchScreen exiting={false} />);
+
+        const importKey = screen.getByRole('button', { name: 'Import .dawproject' });
+        expect(importKey).toHaveAccessibleDescription(sources);
+        expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+
+        act(() => {
+            screen.getByRole('button', { name: 'About importing .dawproject' }).focus();
+        });
+
+        expect(await screen.findByRole('tooltip')).toHaveTextContent(sources);
+        expect(importKey).toHaveAccessibleDescription(sources);
     });
 
     it('sizes the pictures from the rows of the whole shelf, so that choosing a category resizes no card', () => {
@@ -339,6 +361,7 @@ describe('LaunchScreen', () => {
             'All projects…',
             'Open recent project Recent Mix',
             'Import .dawproject',
+            'About importing .dawproject',
             'All',
             'Basic Band',
             'Demo Session',

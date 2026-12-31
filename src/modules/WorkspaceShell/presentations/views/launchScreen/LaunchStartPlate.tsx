@@ -2,6 +2,7 @@ import { type ReactElement, useId } from 'react';
 
 import { Plus } from 'lucide-react';
 
+import { DawInfoTip } from '#/components/daw/DawInfoTip';
 import { SourdawMark } from '#/components/daw/SourdawMark';
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
@@ -111,27 +112,33 @@ const LaunchRecents = ({ flow }: FlowProps): ReactElement | null => {
     );
 };
 
+const IMPORT_SOURCES = 'Import from Ableton, Bitwig, Studio One…';
+
 const LaunchDawImport = ({ flow }: FlowProps): ReactElement => {
-    const captionId = useId();
+    const descriptionId = useId();
 
     return (
-        <div className="mt-5">
-            <Button
-                type="button"
-                fullWidth
-                id="launch-import-dawproject"
-                aria-describedby={captionId}
-                // Kept focusable while busy: a focused key that becomes `disabled` blurs to
-                // <body>, so a keyboard user would lose their place behind a slow picker.
-                aria-busy={flow.importingDawProject}
-                unavailable={flow.importingDawProject}
-                onClick={flow.handleImportDawProject}
-            >
-                {flow.importingDawProject ? 'Importing .dawproject…' : 'Import .dawproject'}
-            </Button>
-            <p id={captionId} className="mt-2 text-[11px] leading-[15px] text-text-tertiary">
-                Import from Ableton, Bitwig, Studio One…
-            </p>
+        <div className="mt-5 flex items-center gap-2">
+            <div className="min-w-0 flex-1">
+                <Button
+                    type="button"
+                    fullWidth
+                    id="launch-import-dawproject"
+                    aria-describedby={descriptionId}
+                    // Kept focusable while busy: a focused key that becomes `disabled` blurs to
+                    // <body>, so a keyboard user would lose their place behind a slow picker.
+                    aria-busy={flow.importingDawProject}
+                    unavailable={flow.importingDawProject}
+                    onClick={flow.handleImportDawProject}
+                >
+                    {flow.importingDawProject ? 'Importing .dawproject…' : 'Import .dawproject'}
+                </Button>
+            </div>
+            <DawInfoTip about="importing .dawproject">{IMPORT_SOURCES}</DawInfoTip>
+            {/* The tip's text is only on the page while it shows, and the key is described by it all the time. */}
+            <span id={descriptionId} hidden>
+                {IMPORT_SOURCES}
+            </span>
         </div>
     );
 };
