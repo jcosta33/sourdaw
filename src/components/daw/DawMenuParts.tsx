@@ -72,6 +72,31 @@ type DawMenuButtonProps = ComponentPropsWithRef<'button'> & {
     shortcut?: ReactNode;
 };
 
+type MenuButtonState = {
+    tone: 'default' | 'danger';
+    active: boolean;
+    chosen: boolean;
+};
+
+// A row takes the shared tone or a colour of its own, never both, so keyboard focus can't repaint its own colour.
+const menuButtonToneClassName = ({ tone, active, chosen }: MenuButtonState): string => {
+    const hoverClassName = tone === 'danger' ? 'hover:bg-destructive/10' : 'hover:bg-accent hover:text-text-primary';
+
+    if (active) {
+        return cn('bg-lit/10 daw-forced-on text-lit', hoverClassName);
+    }
+
+    if (tone === 'danger') {
+        return cn('text-destructive', hoverClassName);
+    }
+
+    if (chosen) {
+        return cn('text-text-primary', hoverClassName);
+    }
+
+    return cn(MENU_ENTRY_TONE_CLASS_NAME, 'hover:bg-accent');
+};
+
 export const DawMenuButton = ({
     tone = 'default',
     active = false,
@@ -88,6 +113,10 @@ export const DawMenuButton = ({
         ? 'text-label-unavailable [&_*]:text-label-unavailable forced-colors:text-[GrayText] forced-colors:[&_*]:text-[GrayText]'
         : '';
 
+    const checked = props['aria-checked'];
+    const pressed = props['aria-pressed'];
+    const chosen = checked === true || checked === 'true' || pressed === true || pressed === 'true';
+
     return (
         <Row
             as="button"
@@ -96,10 +125,7 @@ export const DawMenuButton = ({
             className={cn(
                 'w-full text-left transition-colors disabled:pointer-events-none',
                 MENU_ENTRY_CLASS_NAME,
-                tone === 'danger'
-                    ? 'text-destructive hover:bg-destructive/10'
-                    : cn(MENU_ENTRY_TONE_CLASS_NAME, 'hover:bg-accent'),
-                active ? 'bg-lit/10 daw-forced-on text-lit' : '',
+                menuButtonToneClassName({ tone, active, chosen }),
                 className
             )}
             {...props}

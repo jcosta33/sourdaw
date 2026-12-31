@@ -123,7 +123,7 @@ function StripVcaOptions({ track, actions, act }: MenuOptionsProps): ReactElemen
             {track.vcaGroupId ? (
                 <MixerPopupOption
                     role="menuitem"
-                    className="text-muted-foreground"
+                    className="text-muted-foreground focus-visible:text-muted-foreground"
                     onClick={act(actions.removeFromVca)}
                 >
                     Remove from VCA

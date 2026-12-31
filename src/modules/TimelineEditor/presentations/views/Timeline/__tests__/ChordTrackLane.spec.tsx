@@ -899,6 +899,39 @@ describe('ChordTrackLane', () => {
         }
     });
 
+    it.each([
+        [true, 'text-text-primary', 'text-text-secondary'],
+        [false, 'text-text-secondary', 'text-text-primary'],
+    ])('writes the track rows quietly and Harmonic following when %s in %s', (enabled, tone, otherTone) => {
+        mockChordState = { enabled, events: [] };
+        render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
+        const region = screen.getByRole('region', { name: 'Chord track' });
+        region.getBoundingClientRect = vi.fn(() => ({ left: 0, top: 0, width: 1000, height: 26 }) as DOMRect);
+
+        fireEvent.contextMenu(region, { clientX: 100, clientY: 10 });
+
+        const following = screen.getByRole('menuitemcheckbox', { name: 'Harmonic Following' });
+        expect(following).toHaveClass(tone);
+        expect(following).not.toHaveClass(otherTone);
+        expect(screen.getByRole('menuitem', { name: 'Add C' })).toHaveClass(
+            'text-text-secondary',
+            'focus-visible:text-text-primary'
+        );
+    });
+
+    it('keeps the Delete Chord row destructive', () => {
+        mockChordState = { enabled: false, events: [oneEvent] };
+        render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
+        const region = screen.getByRole('region', { name: 'Chord track' });
+        region.getBoundingClientRect = vi.fn(() => ({ left: 0, top: 0, width: 1000, height: 26 }) as DOMRect);
+
+        fireEvent.contextMenu(region, { clientX: 100, clientY: 10 });
+
+        const remove = screen.getByRole('menuitem', { name: 'Delete Chord' });
+        expect(remove).toHaveClass('text-destructive');
+        expect(remove).not.toHaveClass('text-text-secondary', 'focus-visible:text-text-primary');
+    });
+
     it('keeps a chosen Harmonic following quiet while pending and an unchosen disabled entry unavailable', () => {
         mockChordState = { enabled: true, events: [] };
         chordTrackStore.set({ enabled: true, events: [] });

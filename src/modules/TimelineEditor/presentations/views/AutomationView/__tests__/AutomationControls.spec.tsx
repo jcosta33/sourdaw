@@ -98,6 +98,19 @@ describe('AutomationModeControl', () => {
         expect(chosen?.className).toContain('bg-choice-fill daw-forced-on');
         expect(screen.getByText('Touch').closest('button')?.className).not.toContain('bg-choice-fill');
     });
+
+    it('writes the other modes quietly and leaves the current one its chosen colour', () => {
+        render(<AutomationModeControl {...defaultProps} />);
+        fireEvent.click(screen.getByLabelText('Automation mode: read'));
+
+        const chosen = screen.getByText('Touch').closest('[role="menu"]')?.firstElementChild;
+        expect(chosen).toHaveClass('text-choice');
+        expect(chosen).not.toHaveClass('text-text-secondary', 'focus-visible:text-text-primary');
+        expect(screen.getByText('Touch').closest('button')).toHaveClass(
+            'text-text-secondary',
+            'focus-visible:text-text-primary'
+        );
+    });
 });
 
 describe('AutomationAddLaneControl', () => {
@@ -130,6 +143,17 @@ describe('AutomationAddLaneControl', () => {
         fireEvent.click(screen.getByText('Add Lane'));
 
         expect(screen.getByText('Parameter 1').closest('[role="menu"]')).not.toBeNull();
+    });
+
+    it('writes an add-lane row quietly until it is acted on', () => {
+        render(<AutomationAddLaneControl {...defaultProps} />);
+        fireEvent.click(screen.getByText('Add Lane'));
+
+        expect(screen.getByRole('button', { name: 'Parameter 1' })).toHaveClass(
+            'text-text-secondary',
+            'hover:text-text-primary',
+            'focus-visible:text-text-primary'
+        );
     });
 
     it('should show available count when showAvailableCount is true', () => {

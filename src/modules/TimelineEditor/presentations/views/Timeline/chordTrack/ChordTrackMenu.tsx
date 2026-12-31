@@ -138,7 +138,9 @@ const ChordEventMenu = ({
     </>
 );
 
-const TRACK_ACTION_CLASS = `${MENU_ENTRY_CLASS_NAME} ${MENU_ENTRY_TONE_CLASS_NAME} flex w-full items-center hover:bg-accent`;
+const TRACK_ROW_CLASS = `${MENU_ENTRY_CLASS_NAME} flex w-full items-center hover:bg-accent`;
+const TRACK_ACTION_CLASS = `${TRACK_ROW_CLASS} ${MENU_ENTRY_TONE_CLASS_NAME}`;
+const TRACK_CHECKED_CLASS = 'daw-key-quiet daw-quiet-chosen text-text-primary';
 
 type ChordEmptyMenuProps = {
     contextMenu: Extract<ChordContextMenu, { kind: 'empty' }>;
@@ -186,7 +188,7 @@ const ChordEmptyMenu = ({
                 variant="bare"
                 size="bare"
                 type="button"
-                className={cn(TRACK_ACTION_CLASS, enabled ? 'daw-key-quiet daw-quiet-chosen text-text-primary' : '')}
+                className={cn(TRACK_ROW_CLASS, enabled ? TRACK_CHECKED_CLASS : MENU_ENTRY_TONE_CLASS_NAME)}
                 disabled={pending}
                 onClick={(event) => onToggleEnabled(event.detail === 0)}
                 role="menuitemcheckbox"

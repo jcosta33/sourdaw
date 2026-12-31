@@ -29,4 +29,12 @@ describe.each(THEMES)('menu row contrast (%s theme)', (theme) => {
         expect(contrastRatio(primary, halfAccent)).toBeGreaterThanOrEqual(WCAG_TEXT_MINIMUM);
         expect(contrastRatio(primary, faintWhite)).toBeGreaterThanOrEqual(WCAG_TEXT_MINIMUM);
     });
+
+    it.each(SHEET_TOKENS)('keeps a destructive row at 4.5:1 or more on %s and on its hover fill', (sheetToken) => {
+        const sheet = readThemeToken(theme, sheetToken);
+        const destructive = readThemeToken(theme, '--color-destructive');
+
+        expect(contrastRatio(destructive, sheet)).toBeGreaterThanOrEqual(WCAG_TEXT_MINIMUM);
+        expect(contrastRatio(destructive, mix(destructive, sheet, 0.1))).toBeGreaterThanOrEqual(WCAG_TEXT_MINIMUM);
+    });
 });

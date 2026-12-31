@@ -5,7 +5,6 @@ import { type ReactElement, useRef } from 'react';
 
 import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
 import { DawMenuButton, DawMenuSectionLabel, DawMenuSeparator } from '#/components/daw/DawMenuParts';
-import { cn } from '#/utils/Styles/cn';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
 import { type AutomationPoint, type AutomationCurveType } from '../../../models/AutomationViewTypes';
@@ -55,11 +54,8 @@ export const AutomationContextMenu = ({
                     {CURVE_OPTIONS.map((opt) => (
                         <DawMenuButton
                             key={opt.value}
-                            className={cn(
-                                'justify-start hover:bg-accent/50',
-                                points.find((param) => Math.abs(param.beat - beat) < 0.05)?.curve === opt.value &&
-                                    'bg-lit/10 daw-forced-on text-lit'
-                            )}
+                            active={points.find((param) => Math.abs(param.beat - beat) < 0.05)?.curve === opt.value}
+                            className="justify-start hover:bg-accent/50"
                             onClick={() => onCurveSelect(opt.value)}
                         >
                             {opt.label}

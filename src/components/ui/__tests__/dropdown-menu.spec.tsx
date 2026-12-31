@@ -81,6 +81,12 @@ describe('DropdownMenu', () => {
                 <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
                 <DropdownMenuContent>
                     <DropdownMenuItem disabled>Locked</DropdownMenuItem>
+                    <DropdownMenuCheckboxItem disabled>Unchecked</DropdownMenuCheckboxItem>
+                    <DropdownMenuRadioGroup value="one">
+                        <DropdownMenuRadioItem value="two" disabled>
+                            Unchosen
+                        </DropdownMenuRadioItem>
+                    </DropdownMenuRadioGroup>
                     <DropdownMenuSub>
                         <DropdownMenuSubTrigger disabled>More</DropdownMenuSubTrigger>
                     </DropdownMenuSub>
@@ -90,6 +96,8 @@ describe('DropdownMenu', () => {
 
         const rows = [
             await screen.findByRole('menuitem', { name: 'Locked' }),
+            screen.getByRole('menuitemcheckbox', { name: 'Unchecked' }),
+            screen.getByRole('menuitemradio', { name: 'Unchosen' }),
             screen.getByRole('menuitem', { name: 'More' }),
         ];
 
