@@ -3,10 +3,10 @@ import { type ReactElement } from 'react';
 import { Button } from '#/components/ui/button';
 import { selectTrackRevealingHidden } from '#/modules/Arrangement/useCases';
 import { cn } from '#/utils/Styles/cn';
+import { getDrawableColor } from '#/utils/UI/trackMarkColor';
 
 import { type Track } from '../../../models/TrackViewTypes';
 
-import { getDrawableColor } from './getLineColor';
 import { FOLDER_ROW_HEIGHT, getFolderRowTop, LABEL_WIDTH, MASTER_HEIGHT, type RoutingLayout } from './routingLayout';
 import { type RoutingLine, type RoutingModel } from './routingModel';
 
