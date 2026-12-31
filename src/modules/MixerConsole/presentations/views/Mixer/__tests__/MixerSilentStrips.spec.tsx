@@ -41,12 +41,15 @@ const vca = (id: string, extra: Partial<TrackInput> = {}): TrackInput => ({ id, 
 
 const sendsTo = (busId: string) => [{ busId, level: 0.5, preFader: false }];
 
+const PRINTED_FREEZE = { status: 'frozen' as const, frozenBufferId: 'printed' };
+
 /** A folder that hosts its pads' outputs, so it owns a strip that solo can open. */
-const kit = (id: string): TrackInput => ({
+const kit = (id: string, extra: Partial<TrackInput> = {}): TrackInput => ({
     id,
     name: id,
     kind: 'folder',
     devices: [{ id: `${id}-toaster`, name: 'Toaster', type: 'toaster', bypassed: false, parameterValues: {} }],
+    ...extra,
 });
 
 const pad = (id: string, extra: Partial<TrackInput> = {}): TrackInput => ({
@@ -167,6 +170,64 @@ describe('mixer strips that are not heard', () => {
         showMixer(tracks.map((track) => ({ ...track, soloed: track.id === scenario.soloed })));
 
         expect(strip('past-pad')).toHaveAccessibleDescription(scenario.description);
+    });
+
+    it('reads a pad whose notes solo withholds as "Not soloed" though it sends into the soloed bus', () => {
+        showMixer([
+            bus('verb', { soloed: true }),
+            kit('kit'),
+            pad('snare', { outputId: 'kit', sends: sendsTo('verb') }),
+        ]);
+
+        expect(strip('snare')).toHaveAccessibleDescription('MIDI Not soloed');
+        expect(meters('snare')).toHaveLength(0);
+    });
+
+    it('reads the pads as "Not soloed" when only their kit sends into the soloed bus', () => {
+        showMixer([
+            bus('verb', { soloed: true }),
+            kit('kit', { sends: sendsTo('verb') }),
+            pad('kick', { outputId: 'kit' }),
+            pad('snare', { outputId: 'kit' }),
+        ]);
+
+        expect(strip('kick')).toHaveAccessibleDescription('MIDI Not soloed');
+        expect(strip('snare')).toHaveAccessibleDescription('MIDI Not soloed');
+    });
+
+    it('reads a bus that only withheld pads feed as "Not soloed", and keeps the meter of one that more feeds', () => {
+        showMixer([
+            bus('verb', { soloed: true }),
+            bus('pads-only', { soloSafe: false, sends: sendsTo('verb') }),
+            bus('mixed', { soloSafe: false, sends: sendsTo('verb') }),
+            kit('kit'),
+            pad('kick', { outputId: 'pads-only' }),
+            pad('snare', { outputId: 'mixed' }),
+            audio('loop', { outputId: 'mixed' }),
+        ]);
+
+        expect(strip('pads-only')).toHaveAccessibleDescription('Bus Not soloed');
+        expect(strip('mixed')).toHaveAccessibleDescription('Bus');
+        expect(meters('mixed')).toHaveLength(1);
+    });
+
+    it('keeps the meter on a frozen pad, whose printed audio solo does not withhold', () => {
+        showMixer([
+            bus('verb', { soloed: true }),
+            kit('kit'),
+            pad('snare', { outputId: 'kit', sends: sendsTo('verb'), freezeState: PRINTED_FREEZE }),
+        ]);
+
+        expect(strip('snare')).toHaveAccessibleDescription('MIDI');
+        expect(meters('snare')).toHaveLength(1);
+    });
+
+    it('reads a frozen pad that outputs past its soloed kit as "Not soloed"', () => {
+        const pastPad = pad('past-pad', { outputId: 'master', freezeState: PRINTED_FREEZE });
+
+        showMixer([kit('kit', { soloed: true }), pastPad]);
+
+        expect(strip('past-pad')).toHaveAccessibleDescription('MIDI Not soloed');
     });
 
     it('keeps a latched clip clearable while a word stands in the meter place', async () => {

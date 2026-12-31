@@ -49,10 +49,11 @@ export type EffectiveAudibility = {
      */
     soloGatedByTrackId: ReadonlyMap<string, boolean>;
     /**
-     * Tracks solo gates, yet some of whose sound still reaches the mix in live
-     * monitoring: the send feeders of what is soloed, and kit pads whose effects
-     * leave through their kit's folder. For what a strip shows; an export reads
-     * `audibleByTrackId`, which leaves their dry sound out.
+     * Tracks solo gates, yet some of whose sound can still reach the mix in live
+     * monitoring: the send feeders of what is soloed that have something to play,
+     * and kit pads whose effects leave through their kit's folder. For what a
+     * strip shows; an export reads `audibleByTrackId`, which leaves their dry
+     * sound out.
      */
     heardWhileGatedTrackIds: ReadonlySet<string>;
     /** The kit pads whose notes solo withholds (the planner's rule). */
@@ -78,17 +79,58 @@ type HeardWhileGatedInput = {
     audibleByTrackId: ReadonlyMap<string, boolean>;
 };
 
+/** A frozen track plays its printed audio, which needs neither its notes nor its kit. */
+function playsFrozenAudio(track: Track): boolean {
+    return track.freezeState.status === 'frozen' && Boolean(track.freezeState.frozenBufferId);
+}
+
+function feeds(source: Track, target: Track): boolean {
+    if (source.outputId === target.id || source.sends.some((send) => send.busId === target.id)) {
+        return true;
+    }
+    // A pad plays through its kit's effects wherever its own output goes.
+    return target.kind === 'folder' && source.parentId === target.id;
+}
+
+/** The pads solo withholds, and every bus or kit folder that only such strips feed. */
+function collectStripsWithNothingToPlay(
+    strips: readonly Track[],
+    withheldPadTrackIds: ReadonlySet<string>
+): ReadonlySet<string> {
+    const withheld = strips.filter((track) => withheldPadTrackIds.has(track.id) && !playsFrozenAudio(track));
+    const idle = new Set(withheld.map((track) => track.id));
+    const conduits = strips.filter((track) => track.kind === 'bus' || track.kind === 'folder');
+
+    let found = idle.size > 0;
+    while (found) {
+        found = false;
+        for (const conduit of conduits) {
+            const sources = strips.filter((source) => feeds(source, conduit));
+            const starved = sources.length > 0 && sources.every((source) => idle.has(source.id));
+            if (starved && !idle.has(conduit.id)) {
+                idle.add(conduit.id);
+                found = true;
+            }
+        }
+    }
+
+    return idle;
+}
+
 function collectHeardWhileGated({
     tracks,
     stripTrackIds,
     plan,
     audibleByTrackId,
 }: HeardWhileGatedInput): ReadonlySet<string> {
-    const heard = new Set(plan.sendAudition.ungatedFeederTrackIds);
+    const strips = tracks.filter((track) => stripTrackIds.has(track.id));
+    const idle = collectStripsWithNothingToPlay(strips, plan.withheldPadTrackIds);
+    const feeders = [...plan.sendAudition.ungatedFeederTrackIds];
+    const heard = new Set(feeders.filter((trackId) => !idle.has(trackId)));
 
-    // A gated pad the planner does not withhold still plays, into an open kit folder.
-    for (const track of tracks) {
-        if (!plan.soloGatedTrackIds.has(track.id) || plan.withheldPadTrackIds.has(track.id)) {
+    // A gated pad that still takes its notes plays into an open kit folder.
+    for (const track of strips) {
+        if (!plan.soloGatedTrackIds.has(track.id) || idle.has(track.id) || playsFrozenAudio(track)) {
             continue;
         }
         const kitFolder = findKitFolder(track, tracks, stripTrackIds);
