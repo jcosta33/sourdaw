@@ -78,8 +78,9 @@ async function draw(curve = CURVE): Promise<void> {
     });
 }
 
+/** A drawing that writes one value has no group, and is a step of its own. */
 function undoSteps(): number {
-    return new Set(undoEntries().map((entry) => entry.groupId)).size;
+    return new Set(undoEntries().map((entry) => entry.groupId ?? entry.id)).size;
 }
 
 type NotificationEvents = { 'ui.notify': NotifyPayload; 'ui.confirm': ConfirmPayload; 'ui.prompt': PromptPayload };
@@ -161,7 +162,7 @@ describe('drawing a Bacteria drive curve', () => {
         expect(engineWrites.at(-1)?.paramId).toBe('band0_driveCurveDrawn');
         expect(sessionBand()).toMatchObject({ driveCurveDrawn: true, driveCurveY1: 0.8 });
         expect(undoEntries()).toHaveLength(5);
-        expect(new Set(undoEntries().map((entry) => entry.groupId)).size).toBe(1);
+        expect(undoSteps()).toBe(1);
         expect(undoEntries()[0]?.groupLabel).toBe('Draw drive curve');
 
         engineWrites.length = 0;
@@ -204,6 +205,41 @@ describe('drawing a Bacteria drive curve', () => {
         expect(storedParameterValues()).toEqual({ band0_distortionMode: 8 });
         expect(engineWrites).toEqual([]);
         expect(undoEntries()).toEqual([]);
+        expect(notified).toHaveLength(1);
+    });
+
+    it('keeps a waiting drawing on screen, and reads back a refused one once it is written', async () => {
+        const accepted = { x1: 0.1, y1: 0.2, x2: 0.3, y2: 0.4 };
+        hydrateBacteriaPatchFromProject(DEVICE_ID);
+        const notified: NotifyPayload[] = [];
+        // The first drawing's refusal is announced before the second one's turn to be written.
+        notifications.on('ui.notify', (payload) => {
+            notified.push(payload);
+            agentProjectRepairStateStore.set(null);
+        });
+        requireProjectRepair();
+
+        drawBacteriaDriveCurveWithAudio(DEVICE_ID, 0, CURVE);
+        drawBacteriaDriveCurveWithAudio(DEVICE_ID, 1, accepted);
+        const secondBandShownDrawn: (boolean | undefined)[] = [];
+        const stopWatching = bacteriaStore.subscribe(() => {
+            secondBandShownDrawn.push(sessionBand(1)?.driveCurveDrawn);
+        });
+        await vi.waitFor(() => {
+            expect(sessionBand(0)).toMatchObject(UNDRAWN);
+        });
+        stopWatching();
+
+        expect(secondBandShownDrawn).not.toContain(false);
+        expect(sessionBand(1)).toMatchObject({ driveCurveDrawn: true, driveCurveX1: 0.1, driveCurveY2: 0.4 });
+        expect(storedParameterValues()).toEqual({
+            band0_distortionMode: 8,
+            band1_driveCurveDrawn: 1,
+            band1_driveCurveX1: 0.1,
+            band1_driveCurveY1: 0.2,
+            band1_driveCurveX2: 0.3,
+            band1_driveCurveY2: 0.4,
+        });
         expect(notified).toHaveLength(1);
     });
 

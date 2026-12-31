@@ -88,10 +88,10 @@ function savedValues(id = DEVICE): Device['parameterValues'] {
     return structuredClone(saved.parameterValues);
 }
 
-/** One drag writes several actions, which undo takes back together when they share a group. */
+/** Undo takes back a group's actions together; a drawing that writes one value has no group. */
 function undoSteps(): number {
     const past = undoStore.value?.past ?? [];
-    return new Set(past.map((entry) => entry.groupId)).size;
+    return new Set(past.map((entry) => entry.groupId ?? entry.id)).size;
 }
 
 function watchAudioEngine(): void {

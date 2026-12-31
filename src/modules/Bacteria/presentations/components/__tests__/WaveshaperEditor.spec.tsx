@@ -442,6 +442,8 @@ describe('WaveshaperEditor — keyboard', () => {
         fireEvent.keyDown(first, { key: 'ArrowRight' });
 
         expect(fireEvent.keyDown(first, { key: 'Meta', metaKey: true })).toBe(true);
+        expect(onCurveChange).toHaveBeenCalledTimes(1);
+        fireEvent.blur(first);
 
         expect(onCurveChange).toHaveBeenCalledExactlyOnceWith({ ...GIVEN, x1: -0.48 });
     });
