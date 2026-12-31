@@ -79,6 +79,11 @@ function freshCarrier(): Carrier {
 
 function receive(carrier: Carrier, name: string, value: number): void {
     carrier.received.push([name, value]);
+    if (name === 'vibrato_depth') {
+        // The engine holds one vibrato control, which this parameter and CC2 both set.
+        carrier.engine.cc2 = Math.trunc(value * 127);
+        return;
+    }
     carrier.engine[name === 'humanize_amount' ? 'humanize' : name] = value;
 }
 
@@ -161,7 +166,7 @@ async function openDeviceFromProject(): Promise<void> {
     await registerLevainDevice(DEVICE_ID, workletDevice(worklet), workletPort);
 }
 
-function seedViolins(): void {
+function seedViolins(parameterValues: Record<string, number> = {}): void {
     const { tracks } = sanitizeTrackSnapshot({
         tracks: [
             {
@@ -174,7 +179,7 @@ function seedViolins(): void {
                         name: 'Levain',
                         type: 'levain',
                         bypassed: false,
-                        parameterValues: {},
+                        parameterValues,
                         deviceState: { version: 1, data: { instrumentId: 'violin-1', currentArticulation: 'sustain' } },
                     },
                 ],
@@ -344,6 +349,23 @@ describe('Levain knobs across an instrument change', () => {
         await loadInstrument(DEVICE_ID, 'violin-2');
 
         expectDefaultKnobsToSound();
+    });
+
+    it('keeps a saved vibrato depth sounding when the instrument change resets the Vibrato knob', async () => {
+        seedViolins({ vibratoDepth: 0.4 });
+        turnEveryKnob();
+        expect(worklet.engine.cc2).toBe(89);
+        clearReceived();
+
+        await loadInstrument(DEVICE_ID, 'violin-2');
+
+        expect(readState().patch.macros).toEqual(DEFAULT_KNOBS);
+        expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues.vibratoDepth).toBe(0.4);
+        for (const carrier of [worklet, native]) {
+            expect(valuesReceived(carrier, 'vibrato_depth')).toEqual([0.4]);
+            expect(valuesReceived(carrier, 'cc2')).toEqual([]);
+            expect(carrier.engine.cc2).toBe(50);
+        }
     });
 
     it('opens a device from the project with knobs the fresh instance already sounds', async () => {

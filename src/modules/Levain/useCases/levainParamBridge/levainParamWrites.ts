@@ -254,7 +254,12 @@ function setMacroWithAudio(state: LevainParamWriteState, deviceId: string, index
 }
 
 /** Reflect an accepted patch without writing it back or discarding unrelated queued edits. */
-function applyPatchToEngine(state: LevainParamWriteState, deviceId: string, patch: LevainPatch): void {
+function applyPatchToEngine(
+    state: LevainParamWriteState,
+    deviceId: string,
+    patch: LevainPatch,
+    savedParameters: Readonly<Record<string, number>>
+): void {
     const target = state.deps.resolveEligibleDeviceWriteTarget(deviceId);
     if (target.status !== 'eligible') {
         return;
@@ -268,9 +273,13 @@ function applyPatchToEngine(state: LevainParamWriteState, deviceId: string, patc
     }
 
     // The engine keeps these across instruments, so the positions the panel shows have to be sent.
+    // A saved vibrato depth drives the same engine control as the Vibrato knob and outranks it.
+    const savedVibratoDepth = savedParameters.vibratoDepth;
     for (const [index, value] of patch.macros.entries()) {
         const label = patch.macroLabels[index];
-        if (label !== undefined) {
+        if (label === 'Vibrato' && savedVibratoDepth !== undefined) {
+            setRuntimeParam(state, target, 'vibrato_depth', savedVibratoDepth);
+        } else if (label !== undefined) {
             sendEngineHeldMacro(state, target, label, value);
         }
     }
@@ -326,7 +335,8 @@ export function createLevainParamWrites(
         ) => setLevainParamWithAudio(state, deviceId, key, value),
         setMacroWithAudio: (deviceId: string, index: number, value: number) =>
             setMacroWithAudio(state, deviceId, index, value),
-        applyPatchToEngine: (deviceId: string, patch: LevainPatch) => applyPatchToEngine(state, deviceId, patch),
+        applyPatchToEngine: (deviceId: string, patch: LevainPatch, savedParameters: Readonly<Record<string, number>>) =>
+            applyPatchToEngine(state, deviceId, patch, savedParameters),
         sendMicParamToEngine: (deviceId: string, micIndex: number, param: string, value: number) =>
             sendMicParamToEngine(state, { deviceId, micIndex, param, value }),
         readRegistrySizes: () =>
