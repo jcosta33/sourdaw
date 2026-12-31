@@ -1,6 +1,19 @@
-import { canInsertWarpMarker, resolveWarpMap, sourceAtWarpedBeat } from '#/utils/audioWarpMap';
+import { canInsertWarpMarker, resolveWarpMap, sourceAtWarpedBeat, type WarpMap } from '#/utils/audioWarpMap';
 
 import { createWarpMarker, type WarpState } from './WarpMarker';
+
+function isInteriorWarpBeat(map: WarpMap | null, warpedBeat: number): map is WarpMap {
+    const firstKnot = map?.knotBeats[0];
+    const lastKnot = map?.knotBeats.at(-1);
+    return (
+        map !== null &&
+        !map.isIdentity &&
+        firstKnot !== undefined &&
+        lastKnot !== undefined &&
+        warpedBeat > firstKnot &&
+        warpedBeat < lastKnot
+    );
+}
 
 export function addManualMarkerToState(
     state: WarpState,
@@ -9,15 +22,7 @@ export function addManualMarkerToState(
     clipStartTempo: number | undefined
 ): WarpState {
     const map = resolveWarpMap(state, projectBaseTempo);
-    const firstKnot = map?.knotBeats[0];
-    const lastKnot = map?.knotBeats.at(-1);
-    const insideWarpMap =
-        map !== null &&
-        !map.isIdentity &&
-        firstKnot !== undefined &&
-        lastKnot !== undefined &&
-        warpedBeat > firstKnot &&
-        warpedBeat < lastKnot;
+    const insideWarpMap = isInteriorWarpBeat(map, warpedBeat);
     let originalBeat = warpedBeat;
     if (insideWarpMap) {
         originalBeat = (sourceAtWarpedBeat(map, warpedBeat) * map.referenceTempo) / 60;
