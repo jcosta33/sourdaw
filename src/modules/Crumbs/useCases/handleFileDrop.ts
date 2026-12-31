@@ -36,11 +36,11 @@ function categoryToMode(category: SampleCategory): CrumbsMode {
 async function loadDroppedCrumbsSample(instanceId: string, file: File): Promise<CrumbsDropFeedback | undefined> {
     const captureOwner = crumbsSampleProjectAccess.current;
     if (!captureOwner) {
-        return;
+        return undefined;
     }
     const owner = captureOwner(instanceId);
     if (owner === null) {
-        return;
+        return undefined;
     }
     function isCurrentOwner(): boolean {
         return crumbsSampleProjectAccess.current === captureOwner && captureOwner?.(instanceId) === owner;
@@ -55,7 +55,7 @@ async function loadDroppedCrumbsSample(instanceId: string, file: File): Promise<
     try {
         const filePath = await getDroppedCrumbsFilePath({ file });
         if (!isCurrentOwner()) {
-            return;
+            return undefined;
         }
         if (!filePath) {
             return isCurrentDrop() ? 'load-failed' : undefined;
@@ -66,19 +66,20 @@ async function loadDroppedCrumbsSample(instanceId: string, file: File): Promise<
         readAcceptedCategory = await load;
     } catch (error) {
         if (!isCurrentDrop()) {
-            return;
+            return undefined;
         }
         logger.warn('[Crumbs] Could not load the dropped sample:', error);
         return 'load-failed';
     }
 
     if (!isCurrentOwner()) {
-        return;
+        return undefined;
     }
     const category = readAcceptedCategory?.();
     if (category !== undefined) {
         await switchCrumbsMode(instanceId, categoryToMode(category));
     }
+    return undefined;
 }
 
 export async function handleCrumbsFileDrop(
@@ -90,12 +91,12 @@ export async function handleCrumbsFileDrop(
 
     const files = event.dataTransfer?.files;
     if (!files || files.length === 0) {
-        return;
+        return undefined;
     }
 
     const file = files[0];
     if (!file || !isAudioFile(file.name)) {
-        return;
+        return undefined;
     }
 
     if (!isCrumbsNativeAvailable()) {

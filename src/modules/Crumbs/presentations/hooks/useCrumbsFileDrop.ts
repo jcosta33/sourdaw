@@ -20,7 +20,7 @@ type CrumbsFileDrop = {
 export function useCrumbsFileDrop(deviceId: string): CrumbsFileDrop {
     const [isDragOver, setIsDragOver] = useState(false);
     const [dropFeedback, setDropFeedback] = useState<DropFeedback>();
-    const latestDrop = useRef(0);
+    const latestDropRef = useRef(0);
 
     return {
         isDragOver,
@@ -35,10 +35,10 @@ export function useCrumbsFileDrop(deviceId: string): CrumbsFileDrop {
             onDrop: (event) => {
                 setIsDragOver(false);
                 setDropFeedback(undefined);
-                const request = ++latestDrop.current;
+                const request = ++latestDropRef.current;
                 void handleCrumbsFileDrop(deviceId, event.nativeEvent)
                     .then((feedback) => {
-                        if (request === latestDrop.current) {
+                        if (request === latestDropRef.current) {
                             setDropFeedback(feedback);
                         }
                         return undefined;
