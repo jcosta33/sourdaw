@@ -20,6 +20,7 @@ import {
     type FaderValueScale,
 } from '#/utils/audioLevelLaw';
 import { cn } from '#/utils/Styles/cn';
+import { withMinusSign } from '#/utils/withMinusSign';
 
 import { type DrivenValueHandle } from './drivenValueHandle';
 import { type Tone, TONE_CLASS_NAMES } from './faderTones';
@@ -437,11 +438,11 @@ export const Fader = ({
     const reportedValue = Number.isNaN(value) ? min : Math.max(min, Math.min(max, value));
     let valueText: string | undefined;
     if (valueScale === 'gain') {
-        valueText = `${formatGainDb(reportedValue)} dB`;
+        valueText = `${withMinusSign(formatGainDb(reportedValue))} dB`;
     } else if (valueScale === 'decibels') {
-        valueText = `${formatDecibels(reportedValue)} dB`;
+        valueText = `${withMinusSign(formatDecibels(reportedValue))} dB`;
     } else if (unit) {
-        valueText = `${Math.round(reportedValue * 100) / 100} ${unit}`;
+        valueText = `${withMinusSign(Math.round(reportedValue * 100) / 100)} ${unit}`;
     }
 
     const scalePosition = (db: number): number =>

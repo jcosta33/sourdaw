@@ -384,7 +384,7 @@ describe('ExpandedChannelStrip', () => {
         const fader = screen.getByRole('slider', { name: 'Track 1 gain' });
         expect(Number(fader.getAttribute('aria-valuemax'))).toBeCloseTo(FADER_MAX_GAIN, 5);
         expect(fader).toHaveAttribute('aria-valuenow', '0.8');
-        expect(fader).toHaveAttribute('aria-valuetext', '-1.9 dB');
+        expect(fader).toHaveAttribute('aria-valuetext', '−1.9 dB');
     });
 
     /**
