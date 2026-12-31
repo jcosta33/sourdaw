@@ -1,6 +1,6 @@
 import { type ReactElement, useState } from 'react';
 
-import { Sun, Moon, Palette, Monitor } from 'lucide-react';
+import { Sun, Moon, Monitor } from 'lucide-react';
 
 import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { Row } from '#/components/layout';
@@ -35,7 +35,7 @@ export const AppearanceSection = ({ prefs, update }: SectionProps): ReactElement
     }
 
     return (
-        <PreferencesPage icon={<Palette className="size-4" />} title="Appearance">
+        <PreferencesPage title="Appearance">
             <FieldGroup label="Theme">
                 <DawKeySlot>
                     {(['system', 'light', 'dark'] as const).map((theme) => (
