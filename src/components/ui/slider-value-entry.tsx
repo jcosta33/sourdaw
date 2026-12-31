@@ -2,10 +2,18 @@ import { type CSSProperties, useState } from 'react';
 
 import { cn } from '#/utils/Styles/cn';
 
-type SliderEntryPlace = { bar: boolean; value: number; min: number; max: number };
+const BOX_WIDTH = 48;
+
+type SliderEntryPlace = {
+    /** The thumb's width where the box lies over the row and stays inside its ends; absent where it floats above. */
+    rowThumbWidth?: number;
+    value: number;
+    min: number;
+    max: number;
+};
 
 /** How far along the slider the value lies, from 0 to 1, whatever the value or the bounds. */
-function shareOfRange({ value, min, max }: Omit<SliderEntryPlace, 'bar'>): number {
+function shareOfRange({ value, min, max }: Omit<SliderEntryPlace, 'rowThumbWidth'>): number {
     if (max === min) {
         return 0;
     }
@@ -13,28 +21,38 @@ function shareOfRange({ value, min, max }: Omit<SliderEntryPlace, 'bar'>): numbe
 }
 
 /**
- * Where the typed-value box sits on the thumb. A bar covers itself with it: the 16px thumb stops half its width
- * short of each end, so a 48px box shifted left by up to 32px stays inside the row.
+ * Where the typed-value box sits on the thumb. In a row, the thumb's left edge runs from the row's start to one
+ * thumb width short of its end, so a box wider than the thumb, shifted left by up to the difference, stays inside.
  */
-function editBoxPlacement({ bar, value, min, max }: SliderEntryPlace): { className: string; style?: CSSProperties } {
-    if (!bar) {
+function editBoxPlacement({ rowThumbWidth, value, min, max }: SliderEntryPlace): {
+    className: string;
+    style?: CSSProperties;
+} {
+    if (rowThumbWidth === undefined) {
         return { className: '-top-6 left-1/2 -translate-x-1/2' };
     }
     const share = shareOfRange({ value, min, max });
-    return { className: 'top-1/2 -translate-y-1/2', style: { left: `${share * -32}px` } };
+    return { className: 'top-1/2 -translate-y-1/2', style: { left: `${share * (rowThumbWidth - BOX_WIDTH)}px` } };
 }
 
 function SliderValueEntry({
     opening,
     place,
+    read,
     onAccept,
     onClose,
+    onEndByKey,
 }: {
     /** What the box opens on. A new object starts the text over in a box that is still open. */
     opening: { text: string };
     place: SliderEntryPlace;
+    /** The value the typed text stands for, or `null` for text that writes nothing. */
+    read: (text: string, openedText: string) => number | null;
     onAccept: (value: number) => void;
+    /** Typing was left for something else. */
     onClose: () => void;
+    /** Enter or Escape ended typing. */
+    onEndByKey: () => void;
 }) {
     const [typed, setTyped] = useState({ opening, text: opening.text });
     const text = typed.opening === opening ? typed.text : opening.text;
@@ -57,19 +75,20 @@ function SliderValueEntry({
             onPointerMove={(pointerEvent) => pointerEvent.stopPropagation()}
             onPointerUp={(pointerEvent) => pointerEvent.stopPropagation()}
             onBlur={onClose}
+            data-pending-edit=""
             onKeyDown={(keyEvent) => {
                 if (keyEvent.nativeEvent.isComposing) {
                     return;
                 }
                 if (keyEvent.key === 'Enter') {
-                    const num = Number(text);
-                    if (!isNaN(num)) {
-                        onAccept(num);
+                    const value = read(text, opening.text);
+                    if (value !== null) {
+                        onAccept(value);
                     }
-                    onClose();
+                    onEndByKey();
                 }
                 if (keyEvent.key === 'Escape') {
-                    onClose();
+                    onEndByKey();
                 }
                 keyEvent.stopPropagation();
             }}

@@ -27,7 +27,7 @@ test.describe('Chord track content', () => {
         // Adding is offered by the track's options key.
         await chord_track.hover();
         await page.getByRole('button', { name: 'Chord track options' }).click();
-        await expect(page.getByRole('menuitem', { name: 'Add Chord', exact: true })).toBeVisible();
+        await expect(page.getByRole('menuitem', { name: 'Add Chord…', exact: true })).toBeVisible();
     });
 });
 

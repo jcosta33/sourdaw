@@ -45,7 +45,7 @@ import {
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
 import { useTracks } from '../../../hooks/useTracks';
-import { MidiFxSection } from '../MidiFxSection';
+import { DeviceChainSection } from '../DeviceChainSection';
 
 const TRACK_ID = 'midi-fx-track';
 const PROJECT_ID = 'midi-fx-session-undo-project';
@@ -58,7 +58,24 @@ const stubArrangementEventBus: Parameters<typeof setArrangementEventBus>[0] = {
 const MidiFxHarness = (): ReactElement => {
     const { tracks } = useTracks();
     const track = tracks.find((candidate) => candidate.id === TRACK_ID);
-    return track ? <MidiFxSection track={track} /> : <div />;
+    return track ? <DeviceChainSection track={track} /> : <div />;
+};
+
+const midiFxRow = (): HTMLElement => screen.getByRole('button', { name: 'Arpeggiator' });
+
+const queryMidiFxRow = (): HTMLElement | null => screen.queryByRole('button', { name: 'Arpeggiator' });
+
+const addArpeggiatorFromUi = (): void => {
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Add effect to Synth Lead' }), {
+        button: 0,
+        ctrlKey: false,
+    });
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Arpeggiator' }));
+};
+
+const chooseInRowMenu = (entry: string): void => {
+    fireEvent.contextMenu(midiFxRow());
+    fireEvent.click(screen.getByRole('menuitem', { name: entry }));
 };
 
 function currentMidiFx() {
@@ -127,8 +144,7 @@ describe('Mixer MIDI FX undo & session replay integration', () => {
         render(<MidiFxHarness />);
 
         // 1. Add Arpeggiator from the UI
-        fireEvent.click(screen.getByText('+ add fx'));
-        fireEvent.click(screen.getByText('+ Arpeggiator'));
+        addArpeggiatorFromUi();
 
         await vi.waitFor(() => {
             expect(currentMidiFx()).toHaveLength(1);
@@ -138,7 +154,7 @@ describe('Mixer MIDI FX undo & session replay integration', () => {
         expect(added.id).toMatch(/^midi-fx-command-/);
         expect(crdtMidiFx()).toEqual(currentMidiFx());
         expect(addMidiFxSpy).toHaveBeenCalledWith(TRACK_ID, added.id, 'arp');
-        expect(screen.getByText('♪ Arpeggiator')).toBeInTheDocument();
+        expect(midiFxRow()).toBeInTheDocument();
 
         // 2. Transient drag preview updates AudioEngine without recording undo or CRDT truth, then commits once on release
         fireEvent.click(screen.getByRole('button', { name: 'Arpeggiator' }));
@@ -159,23 +175,23 @@ describe('Mixer MIDI FX undo & session replay integration', () => {
         expect(crdtMidiFx()[0]?.parameterValues).toEqual({ rate: 0.375 });
         expect(undoHistoryStore.value?.past).toHaveLength(pastCountBeforeDrag + 1);
 
-        // 3. Toggle bypass from the UI row button
-        fireEvent.click(screen.getByRole('button', { name: 'Bypass Arpeggiator' }));
+        // 3. Toggle bypass from the UI row menu
+        chooseInRowMenu('Bypass');
         await vi.waitFor(() => {
             expect(currentMidiFx()[0]?.bypassed).toBe(true);
         });
         expect(crdtMidiFx()[0]?.bypassed).toBe(true);
         expect(updateMidiFxBypassSpy).toHaveBeenCalledWith(TRACK_ID, added.id, true);
-        expect(screen.getByRole('button', { name: 'Enable Arpeggiator' })).toHaveAttribute('aria-pressed', 'true');
+        expect(midiFxRow()).toHaveAccessibleDescription('MIDI effect Bypassed');
 
-        // 4. Remove from the UI row button
-        fireEvent.click(screen.getByRole('button', { name: 'Remove Arpeggiator' }));
+        // 4. Remove from the UI row menu
+        chooseInRowMenu('Remove');
         await vi.waitFor(() => {
             expect(currentMidiFx()).toHaveLength(0);
         });
         expect(crdtMidiFx()).toEqual([]);
         expect(removeMidiFxSpy).toHaveBeenCalledWith(TRACK_ID, added.id);
-        expect(screen.queryByText('♪ Arpeggiator')).not.toBeInTheDocument();
+        expect(queryMidiFxRow()).not.toBeInTheDocument();
         expect(undoHistoryStore.value?.past).toHaveLength(4);
 
         // 5. Undo remove -> restores Arpeggiator with bypassed: true and rate: 0.375 and syncs AudioEngine
@@ -193,7 +209,7 @@ describe('Mixer MIDI FX undo & session replay integration', () => {
         expect(updateMidiFxBypassSpy).toHaveBeenCalledWith(TRACK_ID, added.id, true);
         expect(updateMidiFxParamSpy).toHaveBeenCalledWith(TRACK_ID, added.id, 'rate', 0.375);
         await vi.waitFor(() => {
-            expect(screen.getByText('♪ Arpeggiator')).toBeInTheDocument();
+            expect(midiFxRow()).toBeInTheDocument();
         });
 
         // 6. Undo bypass -> restores bypassed: false
@@ -218,7 +234,7 @@ describe('Mixer MIDI FX undo & session replay integration', () => {
         expect(currentMidiFx()).toEqual([]);
         expect(crdtMidiFx()).toEqual([]);
         await vi.waitFor(() => {
-            expect(screen.queryByText('♪ Arpeggiator')).not.toBeInTheDocument();
+            expect(queryMidiFxRow()).not.toBeInTheDocument();
         });
 
         // 9. Redo all 4 steps back to removed state
@@ -397,8 +413,7 @@ describe('Mixer MIDI FX undo & session replay integration', () => {
 
     it('restores AudioEngine when a transient knob drag commit in MidiFxSection is refused by admission', async () => {
         render(<MidiFxHarness />);
-        fireEvent.click(screen.getByText('+ add fx'));
-        fireEvent.click(screen.getByText('+ Arpeggiator'));
+        addArpeggiatorFromUi();
         await vi.waitFor(() => {
             expect(currentMidiFx()).toHaveLength(1);
         });

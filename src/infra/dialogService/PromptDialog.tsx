@@ -91,7 +91,7 @@ export const PromptDialog = (): ReactElement => {
                         aria-label={pending.title ?? pending.message}
                         className="mt-3"
                     />
-                    <Row align="stretch" justify="end" gap={2} className="mt-4">
+                    <Row data-slot="dialog-footer" align="stretch" justify="end" gap={2} className="mt-4">
                         <Button variant="ghost" size="sm" onClick={cancel}>
                             {pending.cancelLabel ?? 'Cancel'}
                         </Button>

@@ -6,6 +6,7 @@ import { Piano } from 'lucide-react';
 import { describe, it, expect, vi } from 'vitest';
 
 import {
+    alphaOf,
     contrastRatio,
     mix,
     readThemeToken,
@@ -184,16 +185,17 @@ function classMatch(element: Element, pattern: RegExp): RegExpExecArray {
     throw new Error(`No class matching ${pattern.source} on ${element.outerHTML}`);
 }
 
-function tintOf(element: Element, utility: 'bg' | 'from' | 'to'): Tint {
-    const [, colour = '', percent = ''] = classMatch(element, new RegExp(`^${utility}-${COLOUR}/(\\d+)$`, 'u'));
-    return { colour, alpha: Number(percent) / 100 };
+function tintOf(theme: Theme, element: Element, utility: 'bg' | 'from' | 'to'): Tint {
+    const pattern = new RegExp(`^${utility}-${COLOUR}/(\\d+|\\(--[\\w-]+\\))$`, 'u');
+    const [, colour = '', strength = ''] = classMatch(element, pattern);
+    return { colour, alpha: alphaOf(theme, strength) };
 }
 
 /** The three stops of the card's gradient as painted, at rest and pointed at. */
 function cardGrounds(theme: Theme, card: Element, ground: string): string[] {
     const classNames = card.className.split(' ');
     expect(classNames).toContain('via-surface-raised');
-    const end = tintOf(card, 'to');
+    const end = tintOf(theme, card, 'to');
 
     return [false, true].flatMap((hovered) => {
         const start = startTint(classNames, { focused: false, hovered });
@@ -209,7 +211,7 @@ function cardGrounds(theme: Theme, card: Element, ground: string): string[] {
 /** The lowest contrast of a mark's colour on its own fill, over every stop the card can put under it. */
 function lowestRatio(theme: Theme, mark: Element, filled: Element, grounds: string[]): number {
     const [, colour = ''] = classMatch(mark, new RegExp(`^text-${COLOUR}$`, 'u'));
-    const fill = tintOf(filled, 'bg');
+    const fill = tintOf(theme, filled, 'bg');
     return Math.min(
         ...grounds.map((ground) =>
             contrastRatio(paintHex(theme, colour), mix(paintHex(theme, fill.colour), ground, fill.alpha))
@@ -258,28 +260,13 @@ function markShortfalls(theme: Theme): string[] {
 // They fall short until the accents or their tints change; the figure is the lowest over the card's gradient.
 const ACCENT_ON_ITS_OWN_TINT: Record<Theme, readonly string[]> = {
     dark: [
-        'FERMENTER_THEME badge 3.82',
-        'TOASTER_THEME badge 4.04',
-        'LEVAIN_THEME badge 3.63',
-        'PROOF_THEME badge 4.22',
-        'KNEAD_THEME badge 3.73',
         'SCORING_THEME icon 2.22',
-        'SCORING_THEME badge 2.22',
-        'DUTCH_OVEN_THEME badge 4.18',
-        'GLUTEN_THEME badge 3.83',
-        'GRINDER_THEME badge 4.45',
+        'SCORING_THEME badge 2.55',
         'YEAST_THEME icon 2.93',
-        'YEAST_THEME badge 2.93',
-        'CRUMBS_THEME badge 3.83',
-        'CRUST_THEME badge 3.48',
+        'YEAST_THEME badge 3.58',
+        'CRUST_THEME badge 4.45',
     ],
-    light: [
-        'TOASTER_THEME badge 4.49',
-        'LEVAIN_THEME badge 3.30',
-        'KNEAD_THEME badge 3.69',
-        'BACTERIA_THEME badge 3.12',
-        'GRINDER_THEME badge 3.68',
-    ],
+    light: ['LEVAIN_THEME badge 4.03', 'BACTERIA_THEME badge 3.79'],
 };
 
 describe('SearchInstrumentCard marks', () => {
