@@ -63,13 +63,10 @@ function isFootnote(change: ChangeLine | undefined): boolean {
 
 /** The line stands in for a plain apply report only while nothing the report says would be lost. */
 function isSaidByChangeLine(msg: ChatMessage, change: ChangeLine | undefined): boolean {
-    if (change === undefined || isFootnote(change)) {
+    if (change?.state !== 'applied' && change?.state !== 'undone') {
         return false;
     }
-    if (change.state === 'applied' && !change.saysReport) {
-        return false;
-    }
-    return msg.content === msg.plainApplyReport;
+    return change.saysReport && msg.content === msg.plainApplyReport;
 }
 
 function ChatMessageBody({ msg, change }: { msg: ChatMessage; change: ChangeLine | undefined }): ReactElement | null {

@@ -2,8 +2,16 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { trackStore } from '#/modules/Arrangement/stores';
+import { soloTrackExclusive } from '#/modules/Arrangement/useCases';
 import { undoHistoryStore } from '#/modules/Command/stores';
-import { clearActionHistory, clearUndoHistory, redo, revertAction, undo } from '#/modules/Command/useCases';
+import {
+    clearActionHistory,
+    clearUndoHistory,
+    executeUserAppAction,
+    redo,
+    revertAction,
+    undo,
+} from '#/modules/Command/useCases';
 import { actionHistoryStore } from '#/modules/CrdtDocument/stores';
 import { createCrdtDoc } from '#/modules/CrdtDocument/useCases';
 
@@ -52,6 +60,20 @@ async function revertHistoryRow(index: number): Promise<void> {
 function expectLineAfterReport(line: HTMLElement): void {
     const report = screen.getByText(/Executed:/);
     expect(report.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+}
+
+const CHANGED_SINCE = "Changed since, so it can't be undone here.";
+
+/** The mute key of a mixer strip pressed by hand: it writes the track and leaves the undo history alone. */
+async function pressMuteByHand(trackId: string): Promise<void> {
+    const muted = readTrack(trackId)?.muted === true;
+    await act(async () => {
+        await executeUserAppAction(
+            { type: 'muteTrack', payload: { trackId, muted: !muted, expectedMuted: muted } },
+            { skipUndo: true }
+        );
+    });
+    expect(readTrack(trackId)?.muted).toBe(!muted);
 }
 
 describe('chat change line after the change is applied', () => {
@@ -129,6 +151,86 @@ describe('chat change line after the change is applied', () => {
         });
 
         expect(await screen.findByRole('button', { name: 'Undo Strings, Volume −4.2 dB' })).toBeInTheDocument();
+    });
+
+    it('takes the Undo off a fader change a later request moved, until that request is undone', async () => {
+        const gain = 10 ** (-4.2 / 20);
+        await applyInChat([turnDownKeys]);
+        await applyInChat([
+            { type: 'setTrackGain', payload: { trackId: 'track-keys', gain: 10 ** (-8 / 20), expectedGain: gain } },
+        ]);
+        render(<ThreadHarness />);
+
+        const first = screen.getAllByRole('group', { name: 'Change applied' })[0]!;
+        expect(within(first).getByText('Applied')).toBeInTheDocument();
+        expect(within(first).getByText(CHANGED_SINCE)).toBeInTheDocument();
+        expect(within(first).queryByRole('button', { name: /^Undo/ })).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Undo Keys, Volume −8.0 dB' }));
+
+        expect(await screen.findByRole('button', { name: 'Undo Keys, Volume −4.2 dB' })).toBeInTheDocument();
+        expect(screen.queryByText(CHANGED_SINCE)).not.toBeInTheDocument();
+        expect(readTrack('track-keys')?.gain).toBe(gain);
+    });
+
+    it('takes the Undo off an applied mute pressed again by hand, and gives it back with the value', async () => {
+        await applyInChat([muteBass]);
+        render(<ThreadHarness />);
+        const line = screen.getByRole('group', { name: 'Change applied' });
+
+        await pressMuteByHand('track-bass');
+
+        expect(within(line).getByText(CHANGED_SINCE)).toBeInTheDocument();
+        expect(within(line).queryByRole('button', { name: /^Undo/ })).not.toBeInTheDocument();
+
+        await pressMuteByHand('track-bass');
+
+        expect(within(line).getByRole('button', { name: 'Undo Bass, Muted' })).toBeInTheDocument();
+        expect(within(line).queryByText(CHANGED_SINCE)).not.toBeInTheDocument();
+    });
+
+    it('takes the Undo off an applied solo while an exclusive solo sits on another track', async () => {
+        await applyInChat([
+            { type: 'soloTrack', payload: { trackId: 'track-bass', soloed: true, expectedSoloed: false } },
+        ]);
+        render(<ThreadHarness />);
+        const line = screen.getByRole('group', { name: 'Change applied' });
+
+        act(() => soloTrackExclusive('track-lead'));
+
+        expect(within(line).getByText(CHANGED_SINCE)).toBeInTheDocument();
+        expect(within(line).queryByRole('button', { name: /^Undo/ })).not.toBeInTheDocument();
+
+        act(() => soloTrackExclusive('track-bass'));
+
+        expect(within(line).getByRole('button', { name: 'Undo Bass, Soloed' })).toBeInTheDocument();
+    });
+
+    it('no longer says the song is as it was once a mute is pressed again after the Undo', async () => {
+        await applyInChat([muteBass]);
+        render(<ThreadHarness />);
+        fireEvent.click(screen.getByRole('button', { name: 'Undo Bass, Muted' }));
+        expect(await screen.findByText('Undone, your song is as it was')).toBeInTheDocument();
+
+        await pressMuteByHand('track-bass');
+
+        const line = screen.getByRole('group', { name: 'Change undone' });
+        expect(within(line).getByText('Undone. Changed again since.')).toBeInTheDocument();
+        expect(screen.queryByText('Undone, your song is as it was')).not.toBeInTheDocument();
+
+        await pressMuteByHand('track-bass');
+
+        expect(within(line).getByText('Undone, your song is as it was')).toBeInTheDocument();
+    });
+
+    it('keeps the report of an undone change the line never stated', async () => {
+        await applyInChat([{ type: 'setTempo', payload: { bpm: 128 } }]);
+        render(<ThreadHarness />);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Undo Set tempo to 128 BPM' }));
+
+        expect(await screen.findByRole('group', { name: 'Change undone' })).toBeInTheDocument();
+        expect(screen.getByText(/Executed:/)).toBeInTheDocument();
     });
 
     it('takes the Undo off the line when the AI history is cleared', async () => {
@@ -221,7 +323,7 @@ describe('chat change line after the change is applied', () => {
         act(() => clearActionHistory());
 
         const line = await screen.findByRole('group', { name: 'Change no longer listed' });
-        expect(within(line).getByText('Can no longer be undone here.')).toBeInTheDocument();
+        expect(within(line).getByText('No longer in the undo history.')).toBeInTheDocument();
         expect(screen.queryByText('Applied')).not.toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /^Undo/ })).not.toBeInTheDocument();
         expectLineAfterReport(line);
@@ -242,7 +344,7 @@ describe('chat change line after the change is applied', () => {
         expectLineAfterReport(line);
     });
 
-    it('keeps the report once the undo history lists fewer changes than the request made', async () => {
+    it('offers no Undo once the undo history lists fewer changes than the request made', async () => {
         await applyInChat([turnDownKeys, muteBass]);
         render(<ThreadHarness />);
         expect(screen.queryByText(/Executed:/)).not.toBeInTheDocument();
@@ -252,19 +354,20 @@ describe('chat change line after the change is applied', () => {
             undoHistoryStore.set({ past: past.slice(1), future: [] });
         });
 
-        expect(await screen.findByText(/Executed:/)).toBeInTheDocument();
-        const line = screen.getByRole('group', { name: 'Change applied' });
-        expect(within(line).getByTitle('Bass, Muted')).toBeInTheDocument();
+        const line = await screen.findByRole('group', { name: 'Change no longer listed' });
+        expect(screen.queryByText('Applied')).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /^Undo/ })).not.toBeInTheDocument();
+        expectLineAfterReport(line);
     });
 
-    it('keeps the report, then says the change can no longer be undone here', async () => {
+    it('keeps the report, then says the change is no longer in the undo history', async () => {
         await applyInChat([turnDownKeys]);
         render(<ThreadHarness />);
 
         act(() => clearUndoHistory());
 
         const line = await screen.findByRole('group', { name: 'Change no longer listed' });
-        expect(within(line).getByText('Can no longer be undone here.')).toBeInTheDocument();
+        expect(within(line).getByText('No longer in the undo history.')).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /^Undo/ })).not.toBeInTheDocument();
         expectLineAfterReport(line);
     });

@@ -20,7 +20,7 @@ const LINE_NAMES = {
 /** What a line says when it can claim neither that the change is in the song nor that it is not. */
 const FOOTNOTES = {
     altered: 'Changed from the action history.',
-    unlisted: 'Can no longer be undone here.',
+    unlisted: 'No longer in the undo history.',
 } satisfies Partial<Record<ChangeLine['state'], string>>;
 
 const LINE_FOCUS_CLASS_NAME =
@@ -108,6 +108,11 @@ function ChangeList({ changes }: { changes: AppliedLine['changes'] }): ReactElem
     );
 }
 
+/** One sentence on one row, cut short where the panel is narrow with the whole of it in its title. */
+function LineNote({ words, className = '' }: { words: string; className?: string }): ReactElement {
+    return <p title={words} className={`truncate text-text-tertiary ${className}`}>{words}</p>;
+}
+
 function AppliedChange({ line }: { line: AppliedLine }): ReactElement {
     return (
         <>
@@ -122,8 +127,11 @@ function AppliedChange({ line }: { line: AppliedLine }): ReactElement {
                 <span className="flex min-w-0 flex-1 text-text-tertiary">
                     <ChangeWords text={line.summary} />
                 </span>
-                {line.group === null ? null : <UndoKey group={line.group} change={readFullText(line.summary)} />}
+                {line.group === null || line.changedSince ? null : (
+                    <UndoKey group={line.group} change={readFullText(line.summary)} />
+                )}
             </div>
+            {line.changedSince ? <LineNote words="Changed since, so it can't be undone here." /> : null}
             {line.changes.length > 1 ? <ChangeList changes={line.changes} /> : null}
         </>
     );
@@ -134,17 +142,21 @@ function ChangeState({ line }: { line: ChangeLine }): ReactElement {
         return <AppliedChange line={line} />;
     }
     if (line.state === 'undone') {
+        let words = 'Undone, your song is as it was';
+        if (line.changedSince) {
+            words = 'Undone. Changed again since.';
+        }
         return (
             <p className="mt-[3px] flex items-center gap-[7px] text-text-tertiary">
                 <span
                     aria-hidden="true"
                     className="size-[7px] shrink-0 rounded-full border border-(--color-choice-idle)"
                 />
-                Undone, your song is as it was
+                <span title={words} className="truncate">{words}</span>
             </p>
         );
     }
-    return <p className="mt-[3px] text-text-tertiary">{FOOTNOTES[line.state]}</p>;
+    return <LineNote words={FOOTNOTES[line.state]} className="mt-[3px]" />;
 }
 
 /** The window shortcuts delete the selection on these keys unless the focused element claims them. */

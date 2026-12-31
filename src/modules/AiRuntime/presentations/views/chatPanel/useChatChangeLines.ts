@@ -13,7 +13,7 @@ import { type ChatMessage } from '../../../models/Chat';
 import { agentRunStore } from '../../../stores/agentRunStore';
 import { aiActionHistoryStore } from '../../../stores/aiActionHistoryStore';
 import { pendingActionConfirmationStore } from '../../../stores/pendingActionConfirmationStore';
-import { selectChatChangeLines } from '../../../useCases/selectChatChangeLines';
+import { selectChatChangeLines, selectChatCommits } from '../../../useCases/selectChatChangeLines';
 
 // A store can boot without a value. Each stand-in is one object, so its snapshot stays stable.
 const NO_CONFIRMATIONS: NonNullable<typeof pendingActionConfirmationStore.value> = { confirmations: [] };
@@ -22,15 +22,18 @@ const NO_AI_HISTORY: NonNullable<typeof aiActionHistoryStore.value> = { groups: 
 const NO_UNDO_HISTORY: NonNullable<typeof undoHistoryStore.value> = { past: [], future: [] };
 const NO_ACTION_HISTORY: NonNullable<typeof actionHistoryStore.value> = { entries: [] };
 
-export function useChatChangeLines(messages: readonly ChatMessage[]): ReturnType<typeof selectChatChangeLines> {
+/**
+ * What the histories say about each reply's change. A hook of its own, so that a change to a track
+ * alone, such as a moving fader, does not read every confirmation and run again.
+ */
+function useChatCommits(messages: readonly ChatMessage[]): ReturnType<typeof selectChatCommits> {
     const { confirmations } = useStore(pendingActionConfirmationStore, NO_CONFIRMATIONS);
     const { runs } = useStore(agentRunStore, NO_RUNS);
     const { groups } = useStore(aiActionHistoryStore, NO_AI_HISTORY);
     const history = useStore(undoHistoryStore, NO_UNDO_HISTORY);
     const { entries } = useStore(actionHistoryStore, NO_ACTION_HISTORY);
-    const { tracks } = useStore(trackStore, defaultTrackState);
     const projectId = useSyncExternalStore(subscribeToProjectIdentityChanges, captureProjectIdentity);
-    return selectChatChangeLines({
+    return selectChatCommits({
         messages,
         confirmations,
         runs,
@@ -38,6 +41,11 @@ export function useChatChangeLines(messages: readonly ChatMessage[]): ReturnType
         history,
         actionHistory: entries,
         projectId,
-        tracks,
     });
+}
+
+export function useChatChangeLines(messages: readonly ChatMessage[]): ReturnType<typeof selectChatChangeLines> {
+    const commits = useChatCommits(messages);
+    const { tracks } = useStore(trackStore, defaultTrackState);
+    return selectChatChangeLines(commits, tracks);
 }
