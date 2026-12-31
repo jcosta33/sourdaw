@@ -2005,7 +2005,7 @@ describe('ExportDialog', () => {
                 audioBufferId: 'rendered-1',
             });
 
-            await exportWithoutTail(/render to clip \(inline\)/i, 'Render to clip');
+            await exportWithoutTail(/^render to clip$/i, 'Render to clip');
 
             expect(mocks.renderOffline).toHaveBeenCalledWith(
                 expect.objectContaining({ startBeat: 0, durationBeats: 12, tailSeconds: 0 })
@@ -2029,7 +2029,7 @@ describe('ExportDialog', () => {
             setProjectClips(fourBarsOfThreeFour());
             mocks.exportStems.mockResolvedValue(new Map());
 
-            await exportWithoutTail(/stems \(slices\)/i, 'Export stems');
+            await exportWithoutTail(/^stems$/i, 'Export stems');
 
             expect(mocks.exportStems).toHaveBeenCalledWith(
                 expect.objectContaining({ startBeat: 0, durationBeats: 12, tailSeconds: 0 })
@@ -2065,7 +2065,7 @@ describe('ExportDialog', () => {
             mocks.renderOffline.mockClear();
             const view = render(<ExportDialog open={true} onClose={vi.fn()} />);
             try {
-                fireEvent.click(screen.getByRole('radio', { name: /render to clip \(inline\)/i }));
+                fireEvent.click(screen.getByRole('radio', { name: /^render to clip$/i }));
                 fireEvent.click(screen.getByRole('button', { name: 'Render to clip' }));
                 await waitFor(() => {
                     expect(renderToClip).toHaveBeenCalledTimes(1);
@@ -2200,7 +2200,7 @@ describe('ExportDialog', () => {
             ]);
             mocks.exportStems.mockResolvedValue(new Map());
 
-            await exportWithoutTail(/stems \(slices\)/i, 'Export stems');
+            await exportWithoutTail(/^stems$/i, 'Export stems');
 
             expect(mocks.exportStems).toHaveBeenCalledWith(
                 expect.objectContaining({ startBeat: 0, durationBeats: 32 })
