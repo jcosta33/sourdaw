@@ -28,7 +28,7 @@ export const DawDialogSection = ({
             <Row justify="between" gap={3} className="py-2">
                 <div className="min-w-0">
                     {title ? (
-                        <DawEyebrowLabel size="sm" className="text-foreground">
+                        <DawEyebrowLabel size="sm" className="text-text-name">
                             {title}
                         </DawEyebrowLabel>
                     ) : null}

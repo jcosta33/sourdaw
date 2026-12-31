@@ -44,13 +44,13 @@ export const MergeResultDialog = ({ result, onClose }: MergeResultDialogProps): 
                             className="px-4 py-3"
                             startSlot={<AlertTriangle className="size-3.5 text-[var(--color-state-warning)]" />}
                             title="Merge Failed"
-                            titleClassName="text-[11px] text-foreground"
+                            titleClassName="text-[11px] text-text-name"
                         />
                         <Stack gap={4} className="px-4 py-4">
                             <p className="text-sm leading-relaxed text-muted-foreground">
                                 {result.error ?? 'An unknown error occurred during merge.'}
                             </p>
-                            <Row align="stretch" justify="end">
+                            <Row data-slot="dialog-footer" align="stretch" justify="end">
                                 <Button variant="default" size="sm" onClick={onClose}>
                                     Close
                                 </Button>
@@ -83,7 +83,7 @@ export const MergeResultDialog = ({ result, onClose }: MergeResultDialogProps): 
                         className="px-4 py-3"
                         startSlot={<CheckCircle2 className="size-3.5 text-[var(--color-state-success)]" />}
                         title="Merge Complete"
-                        titleClassName="text-[11px] text-foreground"
+                        titleClassName="text-[11px] text-text-name"
                     />
                     <Stack gap={4} className="px-4 py-4">
                         <Stack gap={2} className="text-sm text-foreground/88">
@@ -108,7 +108,7 @@ export const MergeResultDialog = ({ result, onClose }: MergeResultDialogProps): 
                                 </p>
                             ) : null}
                         </Stack>
-                        <Row align="stretch" justify="end">
+                        <Row data-slot="dialog-footer" align="stretch" justify="end">
                             <Button size="sm" onClick={onClose}>
                                 Done
                             </Button>

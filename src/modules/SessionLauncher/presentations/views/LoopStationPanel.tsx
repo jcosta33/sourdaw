@@ -120,7 +120,7 @@ function LoopStationColumn({
                 title={track.name}
             >
                 <span aria-hidden="true" className="track-row-strip h-3 w-0.5 shrink-0" />
-                <span className="truncate text-dense leading-4 text-text-primary">{track.name}</span>
+                <span className="truncate text-dense leading-4 text-text-name">{track.name}</span>
             </Row>
             {Array.from({ length: rowCount }, (_, row) => (
                 <LoopSlotCell

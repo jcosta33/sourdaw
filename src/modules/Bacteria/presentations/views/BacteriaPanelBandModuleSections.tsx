@@ -1,12 +1,15 @@
 import { type ReactElement } from 'react';
 
+import { DawInfoTip } from '#/components/daw/DawInfoTip';
 import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { Button } from '#/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 
 import { type BacteriaBandSwitchKey } from '../../useCases/bacteriaParamBridge/chooseBacteriaValueWithAudio';
+import { ModuleScreen } from '../components/ModuleScreen';
 import { type BacteriaBandKnobKey, getBacteriaBandKnobReason } from '../helpers/bacteriaBandKnobs';
 import { type BacteriaPanelModel } from '../hooks/useBacteriaPanel';
+import { useShownBand } from '../hooks/useShownBand';
 
 import { BacteriaBandKnob } from './BacteriaBandKnob';
 import { type BacteriaBand, BODY_CHOICES, DISTORTION_CHOICES, FILTER_CHOICES } from './BacteriaPanelParts';
@@ -141,27 +144,63 @@ export const BandModuleControls = ({ panel, band }: BandModuleProps): ReactEleme
     const { id, label } = panel.moduleMeta;
     const { switchKey, freezeKey, knobs } = BAND_MODULES[id];
     const bandIndex = panel.state.activeBand;
+    const { shownBand, showPreview } = useShownBand(band, `${panel.deviceId}:band${bandIndex}_${id}`);
+    const needsRecordedAudio =
+        id === 'granular' &&
+        band.granularEnabled &&
+        band.grainPosOffset === 0 &&
+        (band.grainPitch > 0 || band.grainFreeze);
+
     return (
-        <div role="group" aria-label={`Band ${bandIndex + 1} ${label}`} className="flex flex-col gap-3 px-1 py-2">
-            <div className="flex max-w-[566px] items-center gap-2.5">
-                <SwitchKey panel={panel} band={band} switchKey={switchKey} label={label} className="min-w-24" />
-                <span className="text-xs text-text-tertiary">Band {bandIndex + 1}</span>
-                {freezeKey === undefined ? null : (
-                    <SwitchKey panel={panel} band={band} switchKey={freezeKey} label="Freeze" className="ml-auto" />
-                )}
-            </div>
-            <ModuleTypeRow panel={panel} band={band} />
-            <div className="flex flex-wrap gap-x-7 gap-y-3 pt-2 @xl/bacteria-controls:gap-x-[46px] @xl/bacteria-controls:pt-[23px]">
-                {knobs.map((knobKey) => (
-                    <BacteriaBandKnob
-                        key={`${panel.deviceId}:band${bandIndex}_${knobKey}`}
-                        deviceId={panel.deviceId}
-                        bandIndex={bandIndex}
-                        knobKey={knobKey}
-                        committedValue={band[knobKey]}
-                        reason={getBacteriaBandKnobReason(id, knobKey, band)}
-                    />
-                ))}
+        <div
+            role="group"
+            aria-label={`Band ${bandIndex + 1} ${label}`}
+            className="flex flex-col gap-3 px-1 py-2 @[39rem]/bacteria-controls:flex-row @[39rem]/bacteria-controls:items-start @[39rem]/bacteria-controls:gap-6"
+        >
+            <ModuleScreen moduleId={id} band={shownBand} enabled={band[switchKey] && !panel.state.patch.bypass} />
+            <div className="flex min-w-0 flex-col gap-3 @[39rem]/bacteria-controls:flex-1">
+                <div className="flex max-w-[566px] items-center gap-2.5">
+                    <SwitchKey panel={panel} band={band} switchKey={switchKey} label={label} className="min-w-24" />
+                    <span className="text-xs text-text-tertiary">Band {bandIndex + 1}</span>
+                    {freezeKey === undefined ? null : (
+                        <SwitchKey panel={panel} band={band} switchKey={freezeKey} label="Freeze" className="ml-auto" />
+                    )}
+                </div>
+                <ModuleTypeRow panel={panel} band={band} />
+                <div className="flex flex-wrap gap-x-7 gap-y-3 pt-2 @xl/bacteria-controls:gap-x-[46px] @xl/bacteria-controls:pt-[23px]">
+                    {knobs.map((knobKey) => {
+                        const mountKey = `${panel.deviceId}:band${bandIndex}_${knobKey}`;
+                        const knob = (
+                            <BacteriaBandKnob
+                                key={mountKey}
+                                deviceId={panel.deviceId}
+                                bandIndex={bandIndex}
+                                knobKey={knobKey}
+                                committedValue={band[knobKey]}
+                                reason={getBacteriaBandKnobReason(id, knobKey, band)}
+                                onPreview={(value) => showPreview(knobKey, value)}
+                            />
+                        );
+                        if (knobKey !== 'grainPosOffset') {
+                            return knob;
+                        }
+                        // The wrapper stays with or without the note, so the knob keeps its drag and focus.
+                        return (
+                            <div key={mountKey} className="relative">
+                                {knob}
+                                {needsRecordedAudio ? (
+                                    // Level with the ring, in the gap to the next knob, so no knob moves.
+                                    <span className="absolute top-[21px] left-[59px] flex">
+                                        <DawInfoTip about="Offset">
+                                            At 0 ms, positive Pitch or Freeze can leave too little recorded audio for
+                                            wet grains. Increase Offset.
+                                        </DawInfoTip>
+                                    </span>
+                                ) : null}
+                            </div>
+                        );
+                    })}
+                </div>
             </div>
         </div>
     );

@@ -17,6 +17,7 @@ const CACHE_LIMIT = 256;
 const BLACK_INK_LUMINANCE = 0.179;
 const EDGE_MIN_CONTRAST = 3;
 const EDGE_INK_STEPS = 20;
+const BAR_BODY_SHARE = 0.32;
 
 export type NotePalette = {
     fills: readonly string[];
@@ -27,9 +28,15 @@ export type NotePalette = {
     otherClipEdge: string;
     selectedEdge: string;
     ghost: string;
+    /** A velocity lane bar, mixed with the lane's ground. */
+    barBody: string;
+    selectedBarBody: string;
+    /** The bar's top edge: the line colour, readable on the lane. */
+    barCap: string;
 };
 
 type PaletteTokens = {
+    laneGround: string;
     noteInk: string;
     noteSelected: string;
     noteGround: string;
@@ -41,6 +48,7 @@ type PaletteTokens = {
 const cache = new Map<string, NotePalette>();
 
 const readPaletteTokens = (): PaletteTokens => ({
+    laneGround: resolveToken('--color-piano-roll-lane', '#0a0908'),
     noteInk: resolveToken('--color-piano-roll-note-ink', '#fff0d6'),
     noteSelected: resolveToken('--color-piano-roll-note-selected', '#ffeed6'),
     noteGround: resolveToken('--color-piano-roll-note-ground', '#0b0908'),
@@ -125,6 +133,7 @@ function buildNotePalette(clipColor: string, tokens: PaletteTokens): NotePalette
 
     const own = velocityRamp(line, ground);
     const chosen = velocityRamp(selected, ground);
+    const lane = parseOpaque(tokens.laneGround, '#0a0908');
 
     return {
         fills: own.fills,
@@ -135,6 +144,9 @@ function buildNotePalette(clipColor: string, tokens: PaletteTokens): NotePalette
         otherClipEdge: toCss(mixOklab(line, OTHER_CLIP_EDGE_SHARE, ground)),
         selectedEdge: toCss(selected),
         ghost: toCss(mixOklab(line, parseShare(tokens.ghostShare, 0.42), ground)),
+        barBody: toCss(mixOklab(line, BAR_BODY_SHARE, lane)),
+        selectedBarBody: toCss(mixOklab(selected, BAR_BODY_SHARE, lane)),
+        barCap: toCss(readableEdge(line, ink, [lane])),
     };
 }
 
@@ -149,6 +161,7 @@ export function getNotePalette(clipColor: string): NotePalette {
         tokens.ghostShare,
         tokens.rows.plain,
         tokens.rows.shaded,
+        tokens.laneGround,
     ].join('|');
 
     const cached = cache.get(key);

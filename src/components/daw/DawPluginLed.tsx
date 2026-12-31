@@ -26,7 +26,7 @@ const TONE_CLASS_NAMES: Record<NonNullable<DawPluginLedProps['tone']>, string> =
 export const DawPluginLed = ({ tone = 'amber', className, children, ...props }: DawPluginLedProps): ReactElement => (
     <div
         className={cn(
-            'inline-flex items-center gap-1 rounded-sm border border-shadow-edge bg-surface-inset px-[0.5rem] py-[0.24rem] text-[11px] leading-[0.84rem] uppercase',
+            'inline-flex items-center gap-1 rounded-sm border border-shadow-edge bg-surface-inset px-[0.5rem] py-[0.24rem] text-[11px] leading-[0.84rem]',
             'shadow-[inset_0_-1px_0_currentColor,inset_0_1px_3px_var(--color-recess-cut),0_1px_0_var(--color-light-edge)]',
             TONE_CLASS_NAMES[tone],
             className

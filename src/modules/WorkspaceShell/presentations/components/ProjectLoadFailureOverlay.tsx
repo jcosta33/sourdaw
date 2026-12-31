@@ -3,6 +3,7 @@ import { type KeyboardEvent as ReactKeyboardEvent, type ReactElement, type React
 import { DawFailureScreen } from '#/components/daw/DawFailureScreen';
 import { Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
+import { useModalSurface } from '#/components/ui/useModalSurface';
 
 type ProjectLoadFailureOverlayProps = {
     message: string;
@@ -29,6 +30,7 @@ export const ProjectLoadFailureOverlay = ({
     titleStrip,
 }: ProjectLoadFailureOverlayProps): ReactElement => {
     const reloadRef = useRef<HTMLButtonElement>(null);
+    useModalSurface(true);
 
     // `aria-modal="true"` tells assistive tech to ignore everything outside this
     // node. Without moving focus in, a screen-reader user is left parked in the
