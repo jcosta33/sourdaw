@@ -774,6 +774,56 @@ describe('Explain reaches the shared answer kernel', () => {
     });
 
     it.each([
+        {
+            mode: 'explain',
+            expectedPresence: [true, true, true, true],
+            expectedTools: [
+                'agent.command-index.search',
+                'analysis.measure',
+                'answer.respond',
+                'command.batch.decline',
+                'project.query',
+                'recipe.discover',
+            ],
+        },
+        {
+            mode: 'plan',
+            expectedPresence: [false, false, false, false],
+            expectedTools: expect.arrayContaining(['command.batch.propose']),
+        },
+    ] as const)(
+        'grounds Mix Health navigation and model requirements in $mode',
+        async ({ mode, expectedPresence, expectedTools }) => {
+            await selectHostedFixture();
+            const reply = 'Mix Health is available from the Mixer options menu.';
+            script([[{ ...answer, arguments: { answer: reply, receiptIds: [] } }]]);
+            const verifyProject = observeProject();
+            try {
+                await sendChatMessage('Where is Mix Health, and does it need an AI model?', { mode });
+            } finally {
+                verifyProject();
+            }
+
+            expect(agentRunStore.value?.runs[0]).toMatchObject({ mode, phase: 'completed' });
+            expect(chatStore.value?.messages.at(-1)?.content).toBe(reply);
+            expect(boundary.cloud).toHaveBeenCalledTimes(1);
+            const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
+            expect(systemPrompt).toEqual(expect.any(String));
+            const guidance = [
+                'In the bottom dock, open Mixer, then Mixer options (ellipsis), then Mix Health.',
+                'If there are no tracks in the session data, Mix Health reports no tracks to analyze.',
+                'With tracks, Mix Health analysis needs an AI model.',
+                'Automatic uses an already-loaded local model without hosted fallback or a model download.',
+            ];
+            expect(guidance.map((fact) => systemPrompt?.includes(fact))).toEqual(expectedPresence);
+
+            const tools: readonly ToolSchema[] = boundary.cloud.mock.calls[0]?.[2];
+            const toolNames = tools.map((tool) => tool.function.name).sort();
+            expect(toolNames).toEqual(expectedTools);
+        }
+    );
+
+    it.each([
         { mode: 'explain', fragments: ['The Prompt Bar is in the center of the top transport bar.'] },
         { mode: 'plan', fragments: ['command.batch.propose', 'When a supplied specialized workflow'] },
     ] as const)('grounds Prompt Bar navigation through $mode', async ({ mode, fragments }) => {
