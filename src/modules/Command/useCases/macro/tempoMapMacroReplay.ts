@@ -73,18 +73,40 @@ function bindRow(ids: Map<string, string>, recorded: string, actual: string): vo
 }
 
 function planKey(plan: TempoMapRowPlan): string {
-    const rows = (items: readonly TempoMapRow[]) => items.map((row) => [row.id, row.beat, row.tempo, row.curve]);
+    const exactNumber = (value: number) => (Object.is(value, -0) ? '-0' : value);
+    const rows = (items: readonly TempoMapRow[]) =>
+        items.map((row) => [row.id, exactNumber(row.beat), exactNumber(row.tempo), row.curve]);
     return JSON.stringify([
         plan.operation,
         rows(plan.before),
         rows(plan.after),
-        plan.order.map((group) => [group.beat, group.before, group.after]),
-        plan.collision ? [plan.collision.beat, plan.collision.targetId] : null,
+        plan.order.map((group) => [exactNumber(group.beat), group.before, group.after]),
+        plan.collision ? [exactNumber(plan.collision.beat), plan.collision.targetId] : null,
     ]);
 }
 
 function isMapAction(action: AppAction): action is MapAction {
     return action.type === 'editTempoMap' || action.type === 'restoreTempoMapEdit';
+}
+
+function classifyRecordedAdd(action: MapAction) {
+    const plan = action.payload.rowPlan;
+    if (!plan) {
+        return null;
+    }
+    const paired = getTempoMapInitialAddAnchor(plan) !== null;
+    const capturedAdd = action.type === 'editTempoMap' && plan.operation === 'add';
+    if (!paired && !capturedAdd) {
+        return null;
+    }
+    const target = plan.after.at(-1);
+    if (!target) {
+        return null;
+    }
+    const reverse =
+        (action.type === 'restoreTempoMapEdit' && action.payload.rowDirection === 'restore') ||
+        (action.type === 'editTempoMap' && action.payload.edit.type === 'remove' && plan.operation === 'add');
+    return { plan, paired, target, reverse };
 }
 
 async function replayCapturedReverse(
@@ -122,31 +144,16 @@ async function replayCapturedReverse(
     if (committed) {
         captures.pop();
     }
-    return;
 }
 
-export async function replayTempoMapMacroAction(
-    action: AppAction,
+async function replayForward(
+    action: MapAction,
+    intent: Intent,
+    recorded: ReturnType<typeof classifyRecordedAdd>,
     ids: Map<string, string>,
-    options: ExecuteAppActionOptions,
-    pairedAdds: PairedAdds = new Map()
+    pairedAdds: PairedAdds,
+    options: ExecuteAppActionOptions
 ): Promise<void> {
-    if (!isMapAction(action)) {
-        throw new AppActionConflictError(action.type, 'Not a tempo map macro action');
-    }
-    const intent = readIntent(action, ids);
-    const recordedPlan = action.payload.rowPlan;
-    const paired = recordedPlan && getTempoMapInitialAddAnchor(recordedPlan);
-    const reverse =
-        (action.type === 'restoreTempoMapEdit' && action.payload.rowDirection === 'restore') ||
-        (action.type === 'editTempoMap' && action.payload.edit.type === 'remove' && recordedPlan?.operation === 'add');
-    const capturedAdd = action.type === 'editTempoMap' && recordedPlan?.operation === 'add';
-    const recordedTarget = paired || capturedAdd ? recordedPlan?.after.at(-1) : undefined;
-    if (recordedTarget && reverse && recordedPlan) {
-        await replayCapturedReverse(action, recordedPlan, pairedAdds, options);
-        return;
-    }
-
     const observation: {
         rows?: readonly TempoMapRow[] | null;
         action?: Extract<AppAction, { type: 'editTempoMap' }>;
@@ -154,7 +161,7 @@ export async function replayTempoMapMacroAction(
         committed?: boolean;
     } = {};
     await executeAppAction(
-        paired && recordedTarget
+        recorded?.paired
             ? {
                   type: 'editTempoMap',
                   payload: {
@@ -163,11 +170,11 @@ export async function replayTempoMapMacroAction(
                               ? action.payload.edit
                               : {
                                     type: 'add',
-                                    beat: recordedTarget.beat,
-                                    tempo: recordedTarget.tempo,
-                                    curve: recordedTarget.curve,
+                                    beat: recorded.target.beat,
+                                    tempo: recorded.target.tempo,
+                                    curve: recorded.target.curve,
                                 },
-                      rowPlan: recordedPlan,
+                      rowPlan: recorded.plan,
                       audioSourcePromotion: action.payload.audioSourcePromotion,
                   },
               }
@@ -196,19 +203,21 @@ export async function replayTempoMapMacroAction(
             },
         }
     );
-    // Cancellation has no observation. Failure throws before aliases can change.
-    if (recordedTarget && recordedPlan && (observation.committed || observation.noop)) {
-        const key = planKey(recordedPlan);
+    if (recorded && observation.committed && !observation.action) {
+        throw new AppActionConflictError(action.type, 'Committed tempo Add has no captured owner');
+    }
+    if (recorded && (observation.committed || observation.noop)) {
+        const key = planKey(recorded.plan);
         const captures = pairedAdds.get(key) ?? [];
-        captures.push(observation.committed ? observation.action ?? null : null);
+        captures.push(observation.action ?? null);
         pairedAdds.set(key, captures);
     }
     if (!observation.committed && !observation.noop) {
         return;
     }
     const actual = observation.rows;
-    if (recordedTarget && actual?.length === 1) {
-        bindRow(ids, recordedTarget.id, actual[0]!.id);
+    if (recorded && actual?.length === 1) {
+        bindRow(ids, recorded.target.id, actual[0]!.id);
         return;
     }
     if (!actual || actual.length !== intent.destination.length) {
@@ -220,4 +229,23 @@ export async function replayTempoMapMacroAction(
             bindRow(ids, recorded.id, row.id);
         }
     }
+}
+
+export async function replayTempoMapMacroAction(
+    action: AppAction,
+    ids: Map<string, string>,
+    options: ExecuteAppActionOptions,
+    pairedAdds: PairedAdds = new Map()
+): Promise<void> {
+    if (!isMapAction(action)) {
+        throw new AppActionConflictError(action.type, 'Not a tempo map macro action');
+    }
+    const intent = readIntent(action, ids);
+    const recorded = classifyRecordedAdd(action);
+    if (recorded?.reverse) {
+        await replayCapturedReverse(action, recorded.plan, pairedAdds, options);
+        return;
+    }
+
+    await replayForward(action, intent, recorded, ids, pairedAdds, options);
 }
