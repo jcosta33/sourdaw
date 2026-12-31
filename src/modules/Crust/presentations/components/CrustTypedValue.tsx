@@ -21,10 +21,12 @@ export const CrustTypedValue = ({
     const [opening, setOpening] = useState<{ text: string } | null>(null);
     const buttonRef = useRef<HTMLButtonElement>(null);
     const boxRef = useRef<HTMLSpanElement>(null);
+    const isEditedRef = useRef(false);
 
     const accept = (typed: number): void => {
         const next = Math.round(Math.max(min, Math.min(max, typed)));
-        if (next !== value) {
+        // Unedited text may be older than the value, which another source can change while the box is open.
+        if (isEditedRef.current && next !== value) {
             onType(next);
         }
     };
@@ -32,6 +34,7 @@ export const CrustTypedValue = ({
         if (boxRef.current?.contains(document.activeElement)) {
             buttonRef.current?.focus();
         }
+        isEditedRef.current = false;
         setOpening(null);
     };
 
@@ -41,7 +44,7 @@ export const CrustTypedValue = ({
                 ref={buttonRef}
                 type="button"
                 aria-label={`Type ${name}`}
-                className="block cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-border-focus"
+                className="block cursor-pointer focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-border-focus"
                 onClick={() => setOpening({ text: String(Math.round(value)) })}
             >
                 {valueText}
@@ -63,9 +66,13 @@ export const CrustTypedValue = ({
                             event.preventDefault();
                         }
                     }}
+                    onChange={() => {
+                        isEditedRef.current = true;
+                    }}
                 >
                     <SliderValueEntry
                         opening={opening}
+                        label={name}
                         place={{ bar: true, value: min, min, max }}
                         onAccept={accept}
                         onClose={close}

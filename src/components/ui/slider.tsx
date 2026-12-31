@@ -292,6 +292,7 @@ function SliderThumbNode({
             {opening === null ? null : (
                 <SliderValueEntry
                     opening={opening}
+                    label={ariaLabel}
                     place={{ bar: look === 'bar', value: controlledValue ?? opening.value, min, max }}
                     onAccept={acceptTyped}
                     onClose={() => setOpening(null)}

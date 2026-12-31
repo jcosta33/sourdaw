@@ -114,7 +114,9 @@ describe('Crust saturation', () => {
         for (const name of ['Drive', 'Mix']) {
             expect(saturation.getByRole('slider', { name })).toBeInTheDocument();
         }
-        expect(saturation.getByRole('group', { name: 'Oversampling' })).toBeInTheDocument();
+        for (const name of ['Saturation type', 'Oversampling']) {
+            expect(saturation.getByRole('group', { name })).toBeInTheDocument();
+        }
     });
 
     it('holds the knobs and type keys dead while the stage is off, with the reason, and writes nothing', () => {

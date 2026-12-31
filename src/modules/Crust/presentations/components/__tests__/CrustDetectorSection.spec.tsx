@@ -7,15 +7,13 @@ import { CrustDetectorSection } from '../CrustDetectorSection';
 
 function renderDetector(patch: Partial<CrustPatch> = {}) {
     const setParam = vi.fn<(key: keyof CrustPatch, value: unknown, transient?: boolean) => void>();
-    render(
-        <CrustDetectorSection
-            patch={{ ...DEFAULT_CRUST_PATCH, ...patch }}
-            setParam={setParam}
-            gestures={openKnobGestures()}
-        />
+    const gestures = openKnobGestures();
+    const section = (shown: Partial<CrustPatch>) => (
+        <CrustDetectorSection patch={{ ...DEFAULT_CRUST_PATCH, ...shown }} setParam={setParam} gestures={gestures} />
     );
+    const view = render(section(patch));
 
-    return { setParam };
+    return { setParam, rerender: (next: Partial<CrustPatch>) => view.rerender(section(next)) };
 }
 
 const knob = (name: string): HTMLElement => screen.getByRole('slider', { name });
@@ -48,6 +46,7 @@ describe('Crust detector', () => {
         expect(typeButton(name)).toHaveTextContent('80%');
         const box = openTypedValue(name, '42.6');
         expect(box).toHaveValue('42.6');
+        expect(box).toHaveAccessibleName(name);
 
         // False says Enter's default action was prevented, so it cannot press the button that takes focus.
         expect(fireEvent.keyDown(box, { key: 'Enter' })).toBe(false);
@@ -66,6 +65,20 @@ describe('Crust detector', () => {
         fireEvent.keyDown(openTypedValue('Link transients', typed), { key: 'Enter' });
 
         expect(setParam.mock.calls).toEqual([['channelLinkTransient', written]]);
+    });
+
+    it('writes nothing on Enter in an untouched box, so a value changed meanwhile stands', () => {
+        const { setParam, rerender } = renderDetector({ channelLinkTransient: 80 });
+        // An edit in an earlier opening must not count for the next one.
+        fireEvent.keyDown(openTypedValue('Link transients', '20'), { key: 'Escape' });
+        fireEvent.click(typeButton('Link transients'));
+        rerender({ channelLinkTransient: 30 });
+
+        fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+
+        expect(setParam).not.toHaveBeenCalled();
+        expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+        expect(typeButton('Link transients')).toHaveTextContent('30%');
     });
 
     it('writes nothing on Escape and gives focus back', () => {
