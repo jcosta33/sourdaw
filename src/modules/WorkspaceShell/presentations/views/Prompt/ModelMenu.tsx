@@ -27,8 +27,7 @@ type LocalModelSource = {
 
 export type ModelMenuSource = LocalModelSource | { backend: 'cloud'; hostedName: string };
 
-/** `modelId` names the model whose load was refused; a failure that names none leaves it out. */
-type LoadFailure = { message: string; modelId?: string };
+type LoadFailure = { message: string; retryModelId?: string };
 
 type ModelMenuEngine = { state: 'loaded'; modelId: string } | { state: 'unloaded'; failure?: LoadFailure };
 
@@ -212,7 +211,7 @@ const DownloadOffer = ({ source, failure, onLoad }: DownloadOfferProps): ReactEl
     }
     const selectedModel = offeredModels.find((model) => model.id === selectedModelId);
     let keyLabel = `Download and load ${selectedModel?.displayName ?? 'Model'}`;
-    if (failure?.modelId === selectedModelId) {
+    if (failure?.retryModelId === selectedModelId) {
         keyLabel = 'Retry';
     }
 

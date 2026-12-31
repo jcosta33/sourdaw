@@ -37,6 +37,16 @@ const REFUSAL_LABELS = {
     'gpu-memory': 'Not enough GPU memory',
 } as const;
 
+type RefusedStatus = Extract<LlmEngineStatus, { state: 'error' }>;
+
+/** A retry cannot supply a GPU feature this machine lacks, so that refusal names no model to retry. */
+function getRetryModelId(refusal: NonNullable<RefusedStatus['refusal']>): string | undefined {
+    if (refusal.reason === 'shader-f16-unavailable') {
+        return undefined;
+    }
+    return refusal.modelId;
+}
+
 function getHostedProviderLabel(provider: 'anthropic' | 'openai' | 'openai-compatible'): string {
     if (provider === 'anthropic') {
         return 'Anthropic';
@@ -215,7 +225,7 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
                     label="AI Model Refused"
                     engine={{
                         state: 'unloaded',
-                        failure: { message: status.message, modelId: status.refusal.modelId },
+                        failure: { message: status.message, retryModelId: getRetryModelId(status.refusal) },
                     }}
                     {...menuProps}
                 />

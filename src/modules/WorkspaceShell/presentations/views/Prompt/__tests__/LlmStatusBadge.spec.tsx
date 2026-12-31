@@ -618,7 +618,13 @@ describe('LlmStatusBadge', () => {
         }
 
         it.each([
-            { label: 'storage', status: storageRefusal, trigger: 'Not enough storage', sentence: /4\.63 GB.*1\.20 GB/ },
+            {
+                label: 'storage',
+                status: storageRefusal,
+                trigger: 'Not enough storage',
+                sentence: /4\.63 GB.*1\.20 GB/,
+                keyName: 'Retry',
+            },
             {
                 label: 'shader-f16',
                 status: {
@@ -629,6 +635,7 @@ describe('LlmStatusBadge', () => {
                 },
                 trigger: 'Needs shader-f16',
                 sentence: /lacks the WebGPU shader-f16 feature/,
+                keyName: 'Download and load Pro',
             },
             {
                 label: 'gpu memory',
@@ -640,14 +647,16 @@ describe('LlmStatusBadge', () => {
                 },
                 trigger: 'Not enough GPU memory',
                 sentence: /needs ~10\.3 GB of GPU memory/,
+                keyName: 'Retry',
             },
-        ])('labels a $label refusal and explains it in full once opened', ({ status, trigger, sentence }) => {
+        ])('labels a $label refusal and explains it in full once opened', ({ status, trigger, sentence, keyName }) => {
             renderRefused(status);
 
             expect(screen.queryByRole('button', { name: 'Retry Model Download' })).not.toBeInTheDocument();
             fireEvent.click(screen.getByRole('button', { name: trigger }));
 
             expect(screen.getByRole('alert')).toHaveTextContent(sentence);
+            expect(screen.getByRole('button', { name: keyName })).toBeInTheDocument();
         });
 
         it('offers the model rows and the download key beside the refusal, loading the chosen model', () => {
