@@ -11,9 +11,10 @@ import { TemplatePreviewThumb } from './TemplatePreviewThumb';
 // Three cards of 180px and their two 16px gaps: any narrower and the summaries clip.
 const DIALOG_COLUMNS = 'grid-cols-2 @min-[572px]:grid-cols-3 @min-[880px]:grid-cols-4';
 
-// The launch shelf stands beside its start plate from 960px of window and takes the whole width below that,
-// so the window says which of the two it is and the shelf's own width says how many fit.
-const LAUNCH_COLUMNS = 'grid-cols-2 max-[960px]:@min-[568px]:grid-cols-3 min-[960px]:@min-[556px]:grid-cols-4';
+// The launch shelf stands beside its start plate from 960px of window and takes the whole width below that. Stacked,
+// its own width says how many fit; beside the plate the window does, because the start screen counts the rows from
+// the same widths to size the pictures.
+const LAUNCH_COLUMNS = 'grid-cols-2 max-[960px]:@min-[568px]:grid-cols-3 min-[960px]:grid-cols-4';
 
 /** How the gallery is laid out in each place it stands. */
 const LAYOUTS = {
@@ -32,7 +33,7 @@ const LAYOUTS = {
         panel: '',
         tabs: '',
         tabsBesideHeading: '',
-        templates: cn(LAUNCH_COLUMNS, 'min-[960px]:@min-[802px]:grid-cols-5'),
+        templates: cn(LAUNCH_COLUMNS, 'min-[1180px]:grid-cols-5'),
         demos: LAUNCH_COLUMNS,
     },
 } as const;

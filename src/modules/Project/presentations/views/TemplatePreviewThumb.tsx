@@ -5,14 +5,16 @@ import { cn } from '#/utils/Styles/cn';
 import { drawBeatLines, drawTemplatePicture } from '../components/templatePictures/drawTemplatePicture';
 import { getTemplatePicture } from '../components/templatePictures/templatePictures';
 
+// A picture is never shorter than it is drawn. A screen that knows how much room it has to give says so in
+// `--picture-growth`; elsewhere the pictures grow a little with a tall window.
 const FORMATS = {
     template: {
         size: { width: 200, height: 152 },
-        className: 'h-[calc(152px+clamp(0px,(100dvh-900px)/3,72px))]',
+        className: 'h-[calc(152px+var(--picture-growth,clamp(0px,(100dvh-900px)/3,72px)))]',
     },
     demo: {
         size: { width: 254, height: 176 },
-        className: 'h-[calc(176px+clamp(0px,(100dvh-900px)/3,72px))]',
+        className: 'h-[calc(176px+var(--picture-growth,clamp(0px,(100dvh-900px)/3,72px)))]',
     },
 } as const;
 

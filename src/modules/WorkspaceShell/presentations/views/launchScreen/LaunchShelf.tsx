@@ -4,6 +4,7 @@ import { Button } from '#/components/ui/button';
 import { StoredProjectsList, TemplateGallery } from '#/modules/Project/presentations/views';
 import { cn } from '#/utils/Styles/cn';
 
+import { getShelfTemplates } from './launchShared';
 import { type LaunchFlow } from './useLaunchFlow';
 
 type FlowProps = {
@@ -15,8 +16,6 @@ const SHELF_CLASS = 'daw-panel-surface flex min-h-0 min-w-0 flex-col rounded-[6p
 /** The right plate: start from something made. */
 export const LaunchShelf = ({ flow }: FlowProps): ReactElement => {
     const headingId = useId();
-    // The New Project key starts the empty project, so it has no card here.
-    const recipes = flow.templates.filter((template) => template.category !== 'empty');
 
     return (
         // With two columns the whole plate scrolls, tabs with the cards. The gallery pads 8px below its last
@@ -35,7 +34,7 @@ export const LaunchShelf = ({ flow }: FlowProps): ReactElement => {
             </h2>
             <TemplateGallery
                 layout="launch"
-                templates={recipes}
+                templates={getShelfTemplates(flow.templates)}
                 onSelect={flow.handleTemplateSelect}
                 className="shrink-0"
             />

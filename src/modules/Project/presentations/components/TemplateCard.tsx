@@ -60,7 +60,9 @@ export const TemplateCard = ({ template, preview, onSelect, disabled = false }: 
             ) : null}
             <span
                 className={cn(
-                    'relative line-clamp-2 text-[11px] leading-[15px] text-pretty text-text-tertiary',
+                    // The measure of the narrowest card that has room to spare: a wider one still breaks the text
+                    // over two lines, so that the last row of a gallery ends where it is sized to end.
+                    'relative line-clamp-2 max-w-[260px] text-[11px] leading-[15px] text-pretty text-text-tertiary',
                     'group-disabled:text-label-unavailable'
                 )}
             >

@@ -278,6 +278,41 @@ describe('LaunchScreen', () => {
         expect(screen.getByText('Import from Ableton, Bitwig, Studio One…')).toBeInTheDocument();
     });
 
+    it('sizes the pictures from the rows of the whole shelf, so that choosing a category resizes no card', () => {
+        const templates = (category: string, count: number): TemplateFixture[] =>
+            Array.from({ length: count }, (_, index) => ({
+                id: `${category}-${String(index)}`,
+                name: `${category} ${String(index)}`,
+                description: 'A template',
+                category,
+            }));
+        mocks.getTemplates.mockReturnValue([
+            ...templates('empty', 1),
+            ...templates('music', 7),
+            ...templates('film', 3),
+            ...templates('demo', 4),
+        ]);
+
+        render(<LaunchScreen exiting={false} />);
+
+        const board = screen.getByTestId('launch-board');
+        const rows = () =>
+            ['--template-rows-of-four', '--template-rows-of-five', '--demo-rows'].map((name) =>
+                board.style.getPropertyValue(name)
+            );
+        expect(rows()).toEqual(['3', '2', '1']);
+        expect(board).toHaveClass(
+            'min-[960px]:[container-type:size]',
+            'min-[960px]:[--template-rows:var(--template-rows-of-four)]',
+            'min-[1180px]:[--template-rows:var(--template-rows-of-five)]',
+            'min-[960px]:[--picture-growth:max(0px,(100cqh_-_106px_-_var(--template-rows)_*_227px_-_var(--demo-rows)_*_251px)_/_(var(--template-rows)_+_var(--demo-rows)))]'
+        );
+
+        fireEvent.click(screen.getByRole('tab', { name: 'Film' }));
+
+        expect(rows()).toEqual(['3', '2', '1']);
+    });
+
     it('starts with the focus on New Project', () => {
         mocks.getRecentProjects.mockReturnValue([{ key: 'recent-1', name: 'Recent Mix', updatedAt: Date.now() }]);
 

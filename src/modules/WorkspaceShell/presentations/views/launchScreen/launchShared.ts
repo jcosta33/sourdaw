@@ -9,6 +9,10 @@ export const RECENT_PROJECTS_LIMIT = 10;
 export const PROJECT_ACTIVATION_FAILURE_MESSAGE = 'Failed to create a new project.';
 export const UNSUPPORTED_DROP_MESSAGE = 'No supported audio or MIDI files were dropped.';
 
+/** The New Project key starts the empty project, so the shelf has no card for it. */
+export const getShelfTemplates = <Template extends { category: string }>(templates: readonly Template[]): Template[] =>
+    templates.filter((template) => template.category !== 'empty');
+
 export const getRecentRowId = (key: string): string => `launch-recent-${key}`;
 
 export const formatRelativeTime = (timestamp: number): string => {

@@ -166,7 +166,7 @@ describe('TemplateGallery', () => {
         expect(demo).toHaveAttribute('type', 'button');
         expect(demo).toHaveClass('min-w-0');
         expect(demo).not.toHaveClass('whitespace-nowrap');
-        expect(screen.getByText(/Drones, plucks/)).toHaveClass('line-clamp-2');
+        expect(screen.getByText(/Drones, plucks/)).toHaveClass('line-clamp-2', 'max-w-[260px]');
     });
 
     it.each(['Pop Song', 'Nebula Drift'])(
@@ -245,9 +245,9 @@ describe('TemplateGallery', () => {
         const { rerender } = render(<TemplateGallery templates={TEMPLATES} onSelect={vi.fn()} layout="launch" />);
         const gridOf = (name: string) => card(name).parentElement;
 
-        expect(gridOf('Pop Song')).toHaveClass('min-[960px]:@min-[802px]:grid-cols-5');
-        expect(gridOf('Nebula Drift')).toHaveClass('min-[960px]:@min-[556px]:grid-cols-4');
-        expect(gridOf('Nebula Drift')).not.toHaveClass('min-[960px]:@min-[802px]:grid-cols-5');
+        expect(gridOf('Pop Song')).toHaveClass('min-[960px]:grid-cols-4', 'min-[1180px]:grid-cols-5');
+        expect(gridOf('Nebula Drift')).toHaveClass('min-[960px]:grid-cols-4');
+        expect(gridOf('Nebula Drift')).not.toHaveClass('min-[1180px]:grid-cols-5');
 
         rerender(<TemplateGallery templates={TEMPLATES} onSelect={vi.fn()} />);
 
