@@ -80,16 +80,6 @@ describe('effectsTabHelpers components', () => {
             );
         });
 
-        it('reads Effect for a device whose category is empty', () => {
-            const mockPlugin = createPlugin({ category: '' as PluginDescriptor['category'] });
-
-            render(<EffectItem plugin={mockPlugin} selectedTrackId="t1" />);
-
-            expect(screen.getByRole('button')).toHaveAccessibleDescription(
-                'Effect · 0 params. Add "Reverb" to selected track'
-            );
-        });
-
         // The application compiler carries the catalog id, the key a device is
         // stored under; catalog names are unique but the id stays the rule.
         it('adds the clicked effect by id', () => {

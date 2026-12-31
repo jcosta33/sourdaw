@@ -157,9 +157,8 @@ export const MODULATOR_SOURCE_META: Record<string, { icon: LucideIcon; color: st
 // ── EffectItem ───────────────────────────────────────────────────────────────
 
 function describeDevice(plugin: EffectPlugin, selectedTrackId: string | null): string {
-    const category = plugin.category || 'Effect';
-    const categoryName = `${category.charAt(0).toUpperCase()}${category.slice(1)}`;
-    const facts = `${categoryName} · ${plugin.parameters.length} params`;
+    const category = `${plugin.category.charAt(0).toUpperCase()}${plugin.category.slice(1)}`;
+    const facts = `${category} · ${plugin.parameters.length} params`;
     if (selectedTrackId) {
         return `${facts}. Add "${plugin.name}" to selected track`;
     }
