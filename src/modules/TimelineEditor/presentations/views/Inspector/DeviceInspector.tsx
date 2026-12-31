@@ -86,17 +86,6 @@ function deriveParamsFromValues(device: Device): DeviceParameter[] {
     });
 }
 
-/**
- * Where a third-party plugin's parameters are edited, per the state of its editor. The plugin's own
- * parameters are listed beneath the hint, so no builtin's controls can stand in for them.
- */
-const EXTERNAL_PLUGIN_EDITOR_HINTS: Record<ExternalPluginEditorAccess, string> = {
-    openable:
-        "Parameters are listed below and can also be edited in the plugin's own window: use Open editor on its device in the track's device list.",
-    'no-editor': 'This plugin has no editor window of its own; its parameters are listed below.',
-    'not-loaded': "Its editor can be opened from its device in the track's device list once the plugin is loaded.",
-};
-
 export const DeviceInspector = ({ device, trackId, onBack }: DeviceInspectorProps): ReactElement => {
     const plugin = resolveDevicePlugin(getBuiltinPlugins(), device);
     const { tracks } = useTracks();
@@ -120,6 +109,7 @@ export const DeviceInspector = ({ device, trackId, onBack }: DeviceInspectorProp
         );
     };
 
+    // A builtin's controls cannot stand in for a third-party plugin's own parameters.
     if (isExternalPluginDeviceType(device.type)) {
         return <ExternalPluginDeviceView device={device} trackId={trackId} track={track} onBack={onBack} />;
     }
