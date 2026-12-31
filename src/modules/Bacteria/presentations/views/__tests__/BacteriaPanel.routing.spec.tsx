@@ -72,8 +72,7 @@ function clickKnobByLabel(label: string, isKnobName: (node: HTMLElement) => bool
     fireEvent.click(knob as HTMLElement);
 }
 
-// The routing graph draws some of the same words as SVG text, whose `className` is not a string.
-const isStripKnobName = (node: HTMLElement): boolean => Boolean(node.getAttribute('class')?.includes('leading-none'));
+// The signal path prints some of the same words over its stations.
 const isDeviceKnobName = (node: HTMLElement): boolean => node.parentElement?.dataset.slot === 'device-knob';
 
 describe('BacteriaPanel knob write routing', () => {
@@ -91,11 +90,10 @@ describe('BacteriaPanel knob write routing', () => {
         bacteriaStore.set({ 'dev-1': makeState({ uiLevel: 1 }) });
         render(<BacteriaPanel deviceId="dev-1" />);
 
-        clickKnobByLabel('Output', isStripKnobName);
+        clickKnobByLabel('Output', isDeviceKnobName);
 
-        expect(setBacteriaParamWithAudio).toHaveBeenCalledWith('dev-1', 'outputGain', SENTINEL_VALUE);
+        expect(changeControlValue.mock.calls).toEqual([['dev-1', 'outputGain', SENTINEL_VALUE]]);
         expect(setBacteriaBandParamWithAudio).not.toHaveBeenCalled();
-        expect(changeControlValue).not.toHaveBeenCalled();
     });
 
     it.each([0, 2])('routes band %i’s Drive knob to that band’s value and never a global write', (activeBand) => {
@@ -106,5 +104,31 @@ describe('BacteriaPanel knob write routing', () => {
 
         expect(changeControlValue.mock.calls).toEqual([['dev-1', `band${activeBand}_drive`, SENTINEL_VALUE]]);
         expect(setBacteriaParamWithAudio).not.toHaveBeenCalled();
+    });
+});
+
+describe('BacteriaPanel signal path', () => {
+    const { patch } = makeState({});
+
+    it('chooses the band and module of a pressed station', () => {
+        bacteriaStore.set({ 'dev-1': makeState({ patch: { ...patch, bandCount: 2 } }) });
+        render(<BacteriaPanel deviceId="dev-1" />);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Band 2 Chorus, off' }));
+
+        expect(bacteriaStore.value?.['dev-1']).toMatchObject({ activeBand: 1, activeModule: 'chorus' });
+    });
+
+    it('marks the stations a modulation route moves, and none for a route with no depth', () => {
+        const bands = patch.bands.map((band) => ({ ...band, distortionEnabled: true, filterEnabled: true }));
+        const modAssignments = [
+            { sourceId: 'lfo1', targetParam: 'band0_drive', amount: 0.5, bipolar: true },
+            { sourceId: 'lfo2', targetParam: 'band0_filterCutoff', amount: 0, bipolar: true },
+        ];
+        bacteriaStore.set({ 'dev-1': makeState({ patch: { ...patch, bands, modAssignments } }) });
+        render(<BacteriaPanel deviceId="dev-1" />);
+
+        expect(screen.getByRole('button', { name: 'Band 1 Drive, on, moved' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Band 1 Filter, on' })).toBeInTheDocument();
     });
 });

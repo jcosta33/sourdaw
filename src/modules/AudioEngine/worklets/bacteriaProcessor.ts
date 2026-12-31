@@ -108,6 +108,8 @@ class BacteriaProcessor extends AudioWorkletProcessor {
     _faulted = false;
     _processFault = createProcessFault();
     _meterCounter = 0;
+    /** Set from the start: a slot nothing has written yet would read as 0 dB, which is full level. */
+    _owesSilentReading = true;
     _sabView: Float32Array | null = null;
     /** Int32 view over the same slot bytes — carries the seqlock counter (RT-2). */
     _sabSeqView: Int32Array | null = null;
@@ -333,6 +335,7 @@ class BacteriaProcessor extends AudioWorkletProcessor {
         applyBacteriaParam(this._instance, parameterId, value);
         const nextLatency = this._instance.get_latency_samples();
         if (reportLatency && nextLatency !== oldLatency) {
+            this._owesSilentReading = true;
             this.port.postMessage({ type: LATENCY_CHANGED_MESSAGE_TYPE, latency: nextLatency });
         }
     }
@@ -403,6 +406,25 @@ class BacteriaProcessor extends AudioWorkletProcessor {
         }
     }
 
+    /** Nothing feeds the device, so without this the panel would keep the last block's levels. */
+    _publishSilentReading(): void {
+        if (!this._owesSilentReading || !this._sabView) {
+            return;
+        }
+        this._owesSilentReading = false;
+        // The next reading starts over, so a returning signal cannot overwrite this one after a block.
+        this._meterCounter = 0;
+        beginTelemetryPublish(this._sabSeqView);
+        // Input and output are in dB, the six band peaks are linear.
+        this._sabView.fill(-100, 0, 2);
+        this._sabView.fill(0, 3, 9);
+        // A faulted engine must not be called into, so its last latency stays.
+        if (this._instance && !this._faulted) {
+            this._sabView[2] = this._instance.get_latency_samples();
+        }
+        endTelemetryPublish(this._sabSeqView);
+    }
+
     process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
         advanceWorkletFrameClock(this._clock, currentFrame, WORKLET_RENDER_QUANTUM_FRAMES);
         if (!this._ready) {
@@ -419,9 +441,14 @@ class BacteriaProcessor extends AudioWorkletProcessor {
         const in1 = input[1] ?? in0;
         const out0 = output[0];
         const out1 = output[1];
-        if (!in0 || !out0) {
+        if (!in0) {
+            this._publishSilentReading();
             return true;
         }
+        if (!out0) {
+            return true;
+        }
+        this._owesSilentReading = true;
         if (this._faulted) {
             this._passthrough(input, output);
             return true;

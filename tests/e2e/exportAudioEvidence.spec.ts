@@ -80,7 +80,6 @@ test('exports a 30 s loop region of the Nebula Drift mix as a stereo WAV', async
 
         const launchScreen = page.getByLabel('Sourdaw — start a project');
         await expect(launchScreen).toBeVisible({ timeout: LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS });
-        await page.locator('#launch-demo-project').click();
         const card = page.getByRole('button', { name: /Nebula Drift/i });
         await expect(card).toBeVisible();
         await card.click();

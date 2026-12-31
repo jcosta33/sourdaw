@@ -11,6 +11,7 @@ import { INIT_SAB_MESSAGE_TYPE, LATENCY_CHANGED_MESSAGE_TYPE } from '#/infra/aud
 import { logger } from '#/infra/logger/appLogger';
 import { BACTERIA_LINEAR_CROSSOVER_REVISION_KEY } from '#/utils/bacteriaParameterReplay';
 
+import { BACTERIA_SILENCE_DB } from '../models/BacteriaMeter';
 import { BACTERIA_OFFLINE_CONTROL_TARGET, createBacteriaRuntimeParameterIds } from '../models/BacteriaRuntimeControl';
 import { STEREO_CHANNEL_COUNT } from '../models/ChannelLaw';
 import { SET_FALLBACK_PARAM_COMMAND, type RuntimeDeviceControlTarget } from '../models/RuntimeDeviceControl';
@@ -21,16 +22,16 @@ import { requireSharedArrayBuffer } from './pluginHostingErrors';
 import { requestLatencyReport } from './requestLatencyReport';
 import {
     telemetryAllocator,
-    createTelemetryReader,
+    createSettledTelemetryReader,
     BACTERIA_IDX,
     BACTERIA_BAND_COUNT,
     type TelemetrySlot,
 } from './telemetryAllocator';
 
-/** Linear amplitude → dB with a -100 dB floor (matches input/output dB range). */
+/** Linear amplitude → dB, floored at the silent reading (matches input/output dB range). */
 function linearToDb(linear: number): number {
     if (linear <= 1e-5) {
-        return -100;
+        return BACTERIA_SILENCE_DB;
     }
     return 20 * Math.log10(linear);
 }
@@ -325,11 +326,13 @@ export async function createBacteriaNode(
             // `.set()`, but a raw poll could still straddle the blit and show bands
             // from two different blocks side by side. Built once, outside the poll,
             // since it retains the last consistent snapshot.
-            const readMeter = createTelemetryReader({ slot, project: projectBacteriaMeter });
+            const readMeter = createSettledTelemetryReader({ slot, project: projectBacteriaMeter });
             const poll = () => {
                 const data = readMeter();
-                reportLatencyChange(data.latency);
-                cb(data);
+                if (data) {
+                    reportLatencyChange(data.latency);
+                    cb(data);
+                }
                 meterRafId = requestAnimationFrame(poll);
             };
             meterRafId = requestAnimationFrame(poll);

@@ -157,6 +157,17 @@ describe('Slider', () => {
         expect(screen.getByRole('slider', { name: 'Gain' })).toHaveAttribute('aria-valuenow', '20');
     });
 
+    it('puts a description on the thumb, which takes focus', () => {
+        render(
+            <>
+                <span id="gain-fact">Applies at once.</span>
+                <Slider value={[10]} aria-label="Gain" aria-describedby="gain-fact" />
+            </>
+        );
+
+        expect(screen.getByRole('slider', { name: 'Gain' })).toHaveAccessibleDescription('Applies at once.');
+    });
+
     it('should reset to default when meta+pointer down on thumb with handlers', () => {
         const onValueChange = vi.fn();
         render(
@@ -187,6 +198,28 @@ describe('Slider', () => {
 
         expect(onValueChange).toHaveBeenCalledWith([150]);
         expect(onValueCommit).toHaveBeenCalledWith([150]);
+    });
+
+    it('commits a true minus sign in a typed value as the minus', () => {
+        const onValueChange = vi.fn();
+        const onValueCommit = vi.fn();
+        render(
+            <Slider
+                value={[0]}
+                onValueChange={onValueChange}
+                onValueCommit={onValueCommit}
+                min={-200}
+                max={200}
+                aria-label="Balance"
+            />
+        );
+
+        fireEvent.doubleClick(screen.getByRole('slider', { name: 'Balance' }));
+        fireEvent.change(screen.getByRole('textbox'), { target: { value: '−150' } });
+        fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+
+        expect(onValueChange).toHaveBeenCalledWith([-150]);
+        expect(onValueCommit).toHaveBeenCalledWith([-150]);
     });
 
     it.each(['', '   ', 'loud'])('writes nothing when %j is typed for a plain number', (text) => {
@@ -921,7 +954,7 @@ describe('Slider', () => {
         );
         const accepts = [
             (box: HTMLElement) => fireEvent.keyDown(box, { key: 'Enter' }),
-            (box: HTMLElement) => fireEvent.blur(box),
+            (box: HTMLElement) => act(() => box.blur()),
         ];
 
         for (const text of ['', '   ']) {

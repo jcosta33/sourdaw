@@ -46,7 +46,7 @@ type Host = {
 /** Both panels stand, and a panel shows a voice count only while it is above zero. */
 function expectNoVoiceCounted(): void {
     expect(screen.getAllByRole('group', { name: 'Status' })).toHaveLength(2);
-    expect(screen.queryAllByText(/^\d+ voices$/)).toHaveLength(0);
+    expect(screen.queryAllByText(/^\d+ voices?$/)).toHaveLength(0);
 }
 
 afterEach(() => {
@@ -189,7 +189,7 @@ describe('live Crumbs voice telemetry', () => {
         expect(renderBlock(a)).toBeGreaterThan(0.05);
         expect(renderBlock(b)).toBeGreaterThan(0.05);
         poll();
-        expect(screen.getByText('1 voices')).toBeTruthy();
+        expect(screen.getByText('1 voice')).toBeTruthy();
         expect(screen.getByText('2 voices')).toBeTruthy();
 
         send(a, { type: 'noteOff', note: 60 });
@@ -202,7 +202,7 @@ describe('live Crumbs voice telemetry', () => {
         send(a, { type: 'noteOn', note: 60, velocity: 100 });
         renderBlock(a);
         poll();
-        expect(screen.getByText('1 voices')).toBeTruthy();
+        expect(screen.getByText('1 voice')).toBeTruthy();
         native.add('a');
         poll();
         expectNoVoiceCounted();
@@ -212,7 +212,7 @@ describe('live Crumbs voice telemetry', () => {
         expectNoVoiceCounted();
         renderBlock(a);
         poll();
-        expect(screen.getByText('1 voices')).toBeTruthy();
+        expect(screen.getByText('1 voice')).toBeTruthy();
 
         const offline = await createCrumbsNode(context);
         const offlineHost = hosts[2];
@@ -240,10 +240,10 @@ describe('live Crumbs voice telemetry', () => {
         send(replacement, { type: 'noteOn', note: 60, velocity: 100 });
         renderBlock(replacement);
         poll();
-        expect(screen.getByText('1 voices')).toBeTruthy();
+        expect(screen.getByText('1 voice')).toBeTruthy();
         send(a, { type: 'noteOn', note: 64, velocity: 100 });
         renderBlock(a);
         poll();
-        expect(screen.getByText('1 voices')).toBeTruthy();
+        expect(screen.getByText('1 voice')).toBeTruthy();
     });
 });

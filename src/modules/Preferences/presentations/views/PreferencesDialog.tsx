@@ -5,26 +5,22 @@ import { XIcon } from 'lucide-react';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Dialog, DialogClose, DialogContent } from '#/components/ui/dialog';
-import { Separator } from '#/components/ui/separator';
 import { useStore } from '#/infra/store/useStore';
 import { AudioDevicePicker, PluginScanSettings } from '#/modules/AudioEngine/presentations/views';
 
 import { type PreferencesSection } from '../../events/PreferencesEvents';
 import { defaultPreferences, type Preferences } from '../../models/Preferences';
 import { preferencesStore } from '../../stores/preferencesStore';
-import { AUDIO_PROCESSING_PROFILE_GUIDANCE } from '../../useCases/audioProcessingProfileGuidance';
 import { SHORTCUT_PREFERENCES_LABELS } from '../../useCases/shortcutPreferencesLabels';
 import { updatePreferences } from '../../useCases/updatePreferences';
 
 import { AiSection } from './preferences/AiSection';
 import { AppearanceSection } from './preferences/AppearanceSection';
 import { GeneralSection } from './preferences/GeneralSection';
-import { LayoutSection } from './preferences/LayoutSection';
 import { MidiSection } from './preferences/MidiSection';
 import { PerformanceSection } from './preferences/PerformanceSection';
 import { PreferencesIndex } from './PreferencesIndex';
 import { PreferencesPage } from './PreferencesPage';
-import { FieldGroup } from './preferencesShared';
 import { ShortcutsSection } from './ShortcutsSection';
 
 // ── Types ─────────────────────────────────────────────────────────────
@@ -39,13 +35,22 @@ type PreferencesDialogProps = {
 const NAV_ITEMS: { id: PreferencesSection; label: string }[] = [
     { id: 'general', label: 'General' },
     { id: 'appearance', label: 'Appearance' },
-    { id: 'layout', label: 'Layout' },
     { id: 'audio', label: 'Audio' },
     { id: 'midi', label: 'MIDI' },
-    { id: 'performance', label: AUDIO_PROCESSING_PROFILE_GUIDANCE.section },
     { id: 'ai', label: 'AI' },
     { id: 'shortcuts', label: SHORTCUT_PREFERENCES_LABELS.section },
 ];
+
+/**
+ * Panel placement is part of Appearance and the processing profile is part of Audio. Requests for `layout` and
+ * `performance` still have to reach them.
+ */
+function pageFor(section: PreferencesSection): PreferencesSection {
+    if (section === 'layout') {
+        return 'appearance';
+    }
+    return section === 'performance' ? 'audio' : section;
+}
 
 /** The dialog opens on the chosen page's row, or on the select that stands in for the rows when they are hidden. */
 function focusCurrentSection(event: Event): void {
@@ -77,7 +82,7 @@ export const PreferencesDialog = ({ open, onClose, requestedSection }: Preferenc
     if (open !== wasOpen) {
         setWasOpen(open);
         if (open && requestedSection !== undefined) {
-            setSection(requestedSection);
+            setSection(pageFor(requestedSection));
         }
     }
 
@@ -105,10 +110,8 @@ export const PreferencesDialog = ({ open, onClose, requestedSection }: Preferenc
 
                     {section === 'general' ? <GeneralSection prefs={prefs} update={update} /> : null}
                     {section === 'appearance' ? <AppearanceSection prefs={prefs} update={update} /> : null}
-                    {section === 'layout' ? <LayoutSection prefs={prefs} update={update} /> : null}
                     {section === 'audio' ? <AudioSection prefs={prefs} update={update} /> : null}
                     {section === 'midi' ? <MidiSection prefs={prefs} update={update} /> : null}
-                    {section === 'performance' ? <PerformanceSection prefs={prefs} update={update} /> : null}
                     {section === 'ai' ? <AiSection /> : null}
                     {section === 'shortcuts' ? <ShortcutsSection /> : null}
                 </Row>
@@ -122,16 +125,15 @@ export const PreferencesDialog = ({ open, onClose, requestedSection }: Preferenc
     );
 };
 
-// ── Audio (kept inline — only 13 lines) ──────────────────────────────
+// ── Audio ────────────────────────────────────────────────────────────
 
-const AudioSection = (_props: SectionProps): ReactElement => (
+const AudioSection = ({ prefs, update }: SectionProps): ReactElement => (
     <PreferencesPage title="Audio">
-        <FieldGroup label="Audio Devices">
+        {/* One wrapper, so that the groups are siblings and draw their own spacing. */}
+        <div>
             <AudioDevicePicker />
-        </FieldGroup>
-
-        <Separator />
-
-        <PluginScanSettings />
+            <PerformanceSection prefs={prefs} update={update} />
+            <PluginScanSettings />
+        </div>
     </PreferencesPage>
 );

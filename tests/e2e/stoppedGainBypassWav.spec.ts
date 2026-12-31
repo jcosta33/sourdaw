@@ -168,11 +168,11 @@ async function prepareGain(page: Page): Promise<string> {
     await inspector.getByTestId(`device-card-${deviceId}`).click();
     const gain = inspector.getByRole('slider', { name: 'Gain', exact: true });
     await gain.dblclick();
-    await gain.getByRole('textbox').fill('50');
+    await gain.getByRole('textbox').fill(String(GAIN_DB));
     await gain.getByRole('textbox').press('Enter');
     await expect(gain).toHaveAttribute('aria-valuenow', '50');
     await expect.poll(async () => (await readFixture(page)).tracks[0]?.devices[0]?.gain).toBe(GAIN_DB);
-    await inspector.getByRole('button', { name: 'Back to track', exact: true }).click();
+    await inspector.getByRole('button', { name: 'Back to track Audio 1', exact: true }).click();
     await expect(inspector.getByTestId(`device-bypass-${deviceId}`)).toHaveAttribute('aria-pressed', 'false');
 
     const fixture = await readFixture(page);

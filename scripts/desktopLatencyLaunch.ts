@@ -10,7 +10,7 @@ const LAUNCH_NEW_PROJECT_SELECTOR = '#launch-new-project';
 const STATUS_BAR_SELECTOR = 'footer[aria-label="Application status"]';
 /** The overlay that covers the workspace until a project is ready. */
 const LAUNCH_OVERLAY_SELECTOR = '[role="dialog"][aria-label="Sourdaw — start a project"]';
-/** The overlay's own exit transition is 700 ms; two polls this far apart tell a real unmount from a render gap. */
+/** Two polls this far apart, longer than the overlay's 200 ms exit fade, tell a real unmount from a render gap. */
 const OVERLAY_ABSENCE_POLL_MS = 500;
 /** The first-run tour overlay and its own dismiss control. */
 const ONBOARDING_TOUR_SELECTOR = '[role="dialog"][aria-label="Onboarding tour"]';
@@ -32,8 +32,8 @@ function effectsTab(page: Page): Locator {
 /**
  * The workspace renders beneath the launch overlay, so the status bar can
  * exist in the DOM while the overlay still covers the whole app. Returning
- * "gone" on a single absent reading would race the overlay's own 700 ms exit
- * transition (opacity, then unmount); two consecutive absent polls 500 ms
+ * "gone" on a single absent reading would race the overlay's own 200 ms exit
+ * fade (opacity, then unmount); two consecutive absent polls 500 ms
  * apart is what tells a genuine unmount from a transient gap between two
  * renders that both still have it mounted.
  */

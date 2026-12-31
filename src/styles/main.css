@@ -22,6 +22,8 @@
 
 @import './main/track-rows.css';
 
+@import './main/mixer-states.css';
+
 @import './main/loop-station.css';
 
 @import './main/session.css';

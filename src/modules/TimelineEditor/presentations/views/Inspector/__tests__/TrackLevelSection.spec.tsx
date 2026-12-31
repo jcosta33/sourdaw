@@ -236,6 +236,13 @@ describe('TrackLevelSection', () => {
         expect(midiLearnBtns[1]).toHaveAttribute('data-target', 'trackPan');
     });
 
+    it('puts each learn key letter on the inner edge of its box', () => {
+        render(<TrackLevelSection track={mockTrack} />);
+        const [gainKey, panKey] = screen.getAllByTestId('midi-learn-btn');
+        expect(gainKey?.parentElement).toHaveClass('-mr-[7.5px]');
+        expect(panKey?.parentElement).toHaveClass('-ml-[7.5px]');
+    });
+
     it('should call setTrackGain when slider value changes', () => {
         render(<TrackLevelSection track={mockTrack} />);
         const slider = screen.getByTestId('slider');

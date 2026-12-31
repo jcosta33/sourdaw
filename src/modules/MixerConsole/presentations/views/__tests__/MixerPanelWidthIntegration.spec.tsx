@@ -36,6 +36,9 @@ describe('Mixer width control', () => {
         expect(screen.getByTestId('mixer-channel-width')).toContainElement(
             screen.getByRole('menuitemradio', { name: 'Normal', checked: true })
         );
+        expect(screen.getByRole('group', { name: 'Strips' })).toContainElement(
+            screen.getByRole('menuitemradio', { name: 'Narrow', checked: false })
+        );
 
         fireEvent.click(screen.getByRole('menuitemradio', { name: 'Wide' }));
 

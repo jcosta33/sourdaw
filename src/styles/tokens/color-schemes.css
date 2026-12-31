@@ -37,6 +37,7 @@
     --color-border-soft: rgba(61, 50, 42, 0.16);
     --color-border-focus: #0f6478;
     --color-border-active: rgba(61, 50, 42, 0.35);
+    --color-border-tile: rgba(58, 46, 34, 0.3);
     --color-tour-ring: var(--color-accent-cyan);
     --color-light-edge: rgba(255, 255, 255, 0.65);
     --color-shadow-edge: rgba(70, 55, 40, 0.24);
@@ -134,6 +135,8 @@
     --color-device-yeast: #72303f;
     --color-device-scoring: #36437b;
 
+    --color-screen-crumbs: #825a00;
+
     --color-part-yellow-green: #4d5203;
     --color-part-mint: #025a33;
     --color-part-cyan: #085457;
@@ -149,6 +152,8 @@
     --color-part-orange: #733d18;
     --color-part-red: #942301;
     --color-part-ivory: #3b2d22;
+
+    --levain-rest-mix: 76%;
 
     --color-card-floor: #c9c4bd;
     --color-card-floor-hover: #cdc8c2;
@@ -199,6 +204,17 @@
     --timeline-flag-pole-share: 40%;
     --color-timeline-flag-pole-ground: transparent;
     --shadow-timeline-header: 0 2px 4px rgba(48, 40, 32, 0.25);
+    --color-automation-lane: #cec9c2;
+    --color-automation-grid: rgba(48, 42, 36, 0.08);
+    --color-automation-grid-strong: rgba(48, 42, 36, 0.17);
+    --color-automation-zero: rgba(48, 42, 36, 0.24);
+    --color-automation-point-chosen: #1d1208;
+    --color-automation-label: #dfdbd6;
+    --color-automation-label-edge: rgba(58, 46, 34, 0.34);
+    --color-automation-value: #3d3631;
+    --automation-fill-alpha: 0.2;
+    --automation-line-min-lightness: 0.32;
+    --automation-line-max-lightness: 0.46;
     --color-master-corner-wash: color-mix(in oklab, #a8622a 14%, #d7d3cd);
     --color-master-corner-end: #d9d5cf;
     --color-master-bar-top: #5e3608;
