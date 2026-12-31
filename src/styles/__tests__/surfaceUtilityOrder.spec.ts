@@ -91,7 +91,7 @@ const layerDefinitions = ['daw-lamp-tone', 'daw-lamp-icon', 'daw-cap-line-lying'
 // These draw only under forced colours, where no colour class of a theme applies.
 const forcedColourMarks = ['daw-forced-on'];
 
-const drawnOverAnalysisCard = ['daw-header-band', 'daw-control-strip', 'crumbs-faceplate'];
+const drawnOverAnalysisCard = ['daw-header-band', 'daw-control-strip'];
 
 const probes = {
     background: 'bg-[var(--probe)]',
