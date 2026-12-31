@@ -25,6 +25,7 @@ const engine = vi.hoisted(() => {
     return {
         getCachedAudioBuffer: vi.fn<(input: { bufferId: string }) => AudioBuffer | null>(),
         executeUserAppAction: vi.fn(),
+        notifyUser: vi.fn<(message: string, level: string) => void>(),
         readCueAvailability: () => availability,
         subscribeCueAvailability: (listener: () => void) => {
             listeners.add(listener);
@@ -54,6 +55,8 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     executeUserAppAction: engine.executeUserAppAction,
 }));
+
+vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: engine.notifyUser }));
 
 // The map is drawn on a canvas; buttons stand in for the dots of a listed sample and of one in a folder.
 vi.mock('../SpatialMapRenderer', () => ({
@@ -150,8 +153,12 @@ function openOutputMenu(): void {
 }
 
 describe('Library sample player', () => {
+    /** Every notice a case should raise, as `notifyUser` receives it; none unless the case says so. */
+    let expectedNotices: [message: string, level: string][] = [];
+
     beforeEach(() => {
         vi.clearAllMocks();
+        expectedNotices = [];
         engine.setCueAvailability('stereo');
         engine.getCachedAudioBuffer.mockReturnValue(null);
         auditionOutputStore.set('main');
@@ -188,6 +195,7 @@ describe('Library sample player', () => {
         transportStore.set(structuredClone(defaultTransportState));
         tempoMapStore.set({ changes: [] });
         auditionOutputStore.set('main');
+        expect(engine.notifyUser.mock.calls).toEqual(expectedNotices);
     });
 
     it('takes the place of the audition form for the sample at the cursor', () => {
@@ -546,11 +554,13 @@ describe('Library sample player', () => {
 
     it('moves the cursor to a sample played from the sound map', () => {
         engine.getCachedAudioBuffer.mockReturnValue(createBuffer());
-        renderLibrary(createPreview().preview);
+        const { preview, play } = createPreview();
+        renderLibrary(preview);
         fireEvent.click(screen.getByRole('button', { name: 'Timbral spatial map' }));
 
         fireEvent.click(screen.getByRole('button', { name: 'Map dot' }));
 
+        expect(play).toHaveBeenCalledWith('sample2', expect.anything());
         expect(screen.getByRole('group', { name: 'Player, Shot' })).toBeInTheDocument();
         expect(row('Shot')).toHaveAttribute('aria-selected', 'true');
     });
@@ -584,8 +594,10 @@ describe('Library sample player', () => {
 
     it('keeps the sample picked last while the list shows another folder or another search', () => {
         engine.getCachedAudioBuffer.mockReturnValue(createBuffer());
-        renderLibrary(createPreview().preview);
+        const { preview, play } = createPreview();
+        renderLibrary(preview);
         fireEvent.click(screen.getByRole('button', { name: 'Play Shot' }));
+        expect(play).toHaveBeenCalledWith('sample2', expect.anything());
 
         act(() => setCurrentFolder('Kits'));
         expect(row('Tail')).not.toHaveClass('bg-choice-fill');
@@ -700,8 +712,11 @@ describe('Library sample player', () => {
 
     it('keeps the picked sample, with its figures and its source BPM, while another connected folder is open', () => {
         connectSecondFolder();
-        renderLibrary(createPreview().preview);
+        engine.getCachedAudioBuffer.mockReturnValue(createBuffer());
+        const { preview, play } = createPreview();
+        renderLibrary(preview);
         fireEvent.click(screen.getByRole('button', { name: 'Play Loop' }));
+        expect(play).toHaveBeenCalledWith('sample1', expect.anything());
 
         act(() => setActiveRoot(null));
         act(() => setActiveRoot('root2'));
@@ -717,8 +732,11 @@ describe('Library sample player', () => {
 
     it('shows the sample at the cursor once the folder of the picked one is disconnected', () => {
         connectSecondFolder();
-        renderLibrary(createPreview().preview);
+        engine.getCachedAudioBuffer.mockReturnValue(createBuffer());
+        const { preview, play } = createPreview();
+        renderLibrary(preview);
         fireEvent.click(screen.getByRole('button', { name: 'Play Loop' }));
+        expect(play).toHaveBeenCalledWith('sample1', expect.anything());
         act(() => setActiveRoot('root2'));
 
         act(() => removeLibraryRoot('root1'));
@@ -734,6 +752,50 @@ describe('Library sample player', () => {
 
         enterSourceBpm('401', 'Enter');
         expect(within(fitLine()!).getByText(SHORT_PROMPT)).toHaveAttribute('title', SHORT_PROMPT);
+    });
+
+    it('warns that the folder is not accessible when a press cannot reach the sample', async () => {
+        const { preview, play } = createPreview();
+        renderLibrary(preview);
+        expectedNotices = [[`"Loop" can't be previewed — its folder is not accessible.`, 'warning']];
+
+        fireEvent.click(screen.getByRole('button', { name: 'Play Loop' }));
+
+        await vi.waitFor(() => expect(engine.notifyUser.mock.calls).toEqual(expectedNotices));
+        expect(play).not.toHaveBeenCalled();
+    });
+
+    it('raises no warning for a press stopped while access to its folder is being checked', async () => {
+        const { preview, play } = createPreview();
+        renderLibrary(preview);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Play Loop' }));
+        // Changing Sync stops the preview.
+        fireEvent.click(screen.getByRole('button', { name: SYNC_NAME }));
+        // Lets the access check finish.
+        await act(async () => {});
+
+        expect(engine.notifyUser).not.toHaveBeenCalled();
+        expect(play).not.toHaveBeenCalled();
+    });
+
+    it('raises no warning for a press superseded while access to its folder is being checked', async () => {
+        engine.getCachedAudioBuffer.mockImplementation(({ bufferId }) => {
+            if (bufferId === 'sample2') {
+                return createBuffer();
+            }
+            return null;
+        });
+        const { preview, play } = createPreview();
+        renderLibrary(preview);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Play Loop' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Play Shot' }));
+        // Lets the first press's access check finish.
+        await act(async () => {});
+
+        expect(play).toHaveBeenCalledExactlyOnceWith('sample2', expect.anything());
+        expect(engine.notifyUser).not.toHaveBeenCalled();
     });
 
     it('draws no waveform until the sample has audio', () => {

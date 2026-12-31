@@ -174,15 +174,12 @@ async function playFileSample(input: OpenPreviewFileInput): Promise<void> {
         } else {
             acquisition = await acquireFallbackPreviewFile(input);
         }
-        if (acquisition.status === 'stale') {
+        if (acquisition.status === 'stale' || !isPreviewRequestCurrent(context, requestId, request)) {
             return;
         }
         if (acquisition.status === 'inaccessible') {
             notifyUser(`"${sample.displayName}" can't be previewed — its folder is not accessible.`, 'warning');
             request.stop();
-            return;
-        }
-        if (!isPreviewRequestCurrent(context, requestId, request)) {
             return;
         }
         if (schedule) {
