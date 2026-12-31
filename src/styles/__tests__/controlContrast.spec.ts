@@ -17,6 +17,7 @@ import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Button } from '#/components/ui/button';
 import { Slider } from '#/components/ui/slider';
 import { Switch } from '#/components/ui/switch';
+import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 
 import { backgroundPaint } from '../testing/backgroundPaint';
 import {
@@ -788,6 +789,33 @@ const rowGrounds = (theme: Theme): Painted[] => [
     ...gradientSurfaces(theme, 'daw-floating-surface'),
     tokenColor(theme, '--surface-raised'),
 ];
+
+// The accent highlight is not one of the unavailable colour's grounds: in dark it falls short of 3:1 there.
+describe.each(THEMES)('unavailable label contrast in %s', (theme) => {
+    it('is quieter than the idle choice and still 3:1 on the grounds of segments, menus and raised keys', () => {
+        const unavailable = tokenColor(theme, '--color-label-unavailable');
+        const idle = tokenColor(theme, '--color-choice-idle');
+        const grounds = [
+            ...rowGrounds(theme),
+            tokenColor(theme, '--color-popover'),
+            ...gradientSurfaces(theme, 'daw-key'),
+            ...gradientSurfaces(theme, 'daw-key-hover'),
+        ];
+        const asLoud = grounds.filter(
+            ({ color }) => contrastRatio(unavailable.color, color) >= contrastRatio(idle.color, color)
+        );
+
+        expect(asLoud).toEqual([]);
+        expect(shortfalls(theme, unavailable, grounds, 3)).toEqual([]);
+    });
+
+    it('keeps what stays readable in an unavailable menu entry at 4.5:1 or better on the menu', () => {
+        expect(READABLE_WHEN_UNAVAILABLE_CLASS_NAME.split(' ')).toContain('text-text-secondary!');
+        const readable = tokenColor(theme, '--color-text-secondary');
+
+        expect(shortfalls(theme, readable, choiceGrounds(theme), 4.5)).toEqual([]);
+    });
+});
 
 describe.each(THEMES)('list row lamp contrast in %s', (theme) => {
     // Dark reads the lamp itself against the row; light reads its dark socket, and the lamp inside that.
