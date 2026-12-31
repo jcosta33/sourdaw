@@ -815,20 +815,26 @@ describe('Slider', () => {
             expect(box).toHaveClass('w-12', 'top-1/2', '-translate-y-1/2');
         });
 
+        // A typed value moves only a slider whose caller holds the value.
+        const HeldFader = ({ onCommit }: { onCommit: SliderHandler }) => {
+            const [value, setValue] = useState([20]);
+            return (
+                <Slider
+                    look="fader"
+                    value={value}
+                    onValueChange={setValue}
+                    onValueCommit={onCommit}
+                    aria-label="Level"
+                />
+            );
+        };
+
         it.each([
             { key: 'Enter', commits: [[[60]]], value: '60' },
             { key: 'Escape', commits: [], value: '20' },
         ])('hands focus back to the cap when $key ends typing', ({ key, commits, value }) => {
             const onValueCommit = vi.fn();
-            render(
-                <Slider
-                    look="fader"
-                    defaultValue={[20]}
-                    onValueChange={vi.fn()}
-                    onValueCommit={onValueCommit}
-                    aria-label="Level"
-                />
-            );
+            render(<HeldFader onCommit={onValueCommit} />);
             const thumb = screen.getByRole('slider', { name: 'Level' });
             fireEvent.doubleClick(thumb);
             fireEvent.change(screen.getByRole('textbox'), { target: { value: '60' } });
