@@ -377,13 +377,13 @@ describe('DawBrowserLinkRow', () => {
         expect(link).not.toHaveAttribute('title');
     });
 
-    it('shows the description as a tooltip and still describes the link once', async () => {
+    it('shows a tooltip carrying the full name and the description, and still describes the link once', async () => {
         renderLinkRow();
         const link = screen.getByRole('link');
 
         fireEvent.pointerMove(link, { pointerType: 'mouse' });
 
-        expect(await screen.findByRole('tooltip')).toHaveTextContent('Test Description');
+        expect(await screen.findByRole('tooltip')).toHaveTextContent('Test Source: Test Description');
         expect(link).toHaveAccessibleDescription('Test Description');
     });
 

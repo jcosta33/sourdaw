@@ -356,7 +356,7 @@ export const DawBrowserRow = ({
 
 type DawBrowserLinkRowProps = ClosedProps<{
     label: string;
-    /** The accessible description and the tooltip. */
+    /** The accessible description. The tooltip shows it after the label, since the name may truncate. */
     description: string;
     href: string;
 }>;
@@ -367,7 +367,7 @@ export const DawBrowserLinkRow = ({ label, description, href }: DawBrowserLinkRo
     const descriptionId = useId();
 
     return (
-        <RowTooltip text={description}>
+        <RowTooltip text={`${label}: ${description}`}>
             <RowLink href={href} descriptionId={descriptionId} aria-labelledby={labelId} className={rowClassName({})}>
                 <RowContent
                     label={label}
