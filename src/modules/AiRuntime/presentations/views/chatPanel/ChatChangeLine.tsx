@@ -141,32 +141,18 @@ function AppliedChange({ line }: { line: AppliedLine }): ReactElement {
     );
 }
 
-/** The line speaks for the song only while nothing has moved or been added since the request. */
-function readUndoneWords(line: Extract<ChangeLine, { state: 'undone' }>): string {
-    if (line.changedSince) {
-        return 'Undone. Changed again since.';
-    }
-    if (line.laterChangeStands) {
-        return 'Undone.';
-    }
-    return 'Undone, your song is as it was';
-}
-
 function ChangeState({ line }: { line: ChangeLine }): ReactElement {
     if (line.state === 'applied') {
         return <AppliedChange line={line} />;
     }
     if (line.state === 'undone') {
-        const words = readUndoneWords(line);
         return (
             <p className="mt-[3px] flex items-center gap-[7px] text-text-tertiary">
                 <span
                     aria-hidden="true"
                     className="size-[7px] shrink-0 rounded-full border border-(--color-choice-idle)"
                 />
-                <span title={words} className="truncate">
-                    {words}
-                </span>
+                Undone
             </p>
         );
     }

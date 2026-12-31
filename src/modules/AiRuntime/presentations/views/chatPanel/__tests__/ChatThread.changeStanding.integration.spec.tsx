@@ -123,7 +123,7 @@ describe('chat change line after the change is applied', () => {
         expect(undoKey).toHaveAttribute('aria-disabled', 'true');
         fireEvent.click(undoKey);
 
-        expect(await screen.findByText('Undone, your song is as it was')).toBeInTheDocument();
+        expect(await screen.findByText('Undone')).toBeInTheDocument();
         const undone = screen.getByRole('group', { name: 'Change undone' });
         expect(document.activeElement).toBe(undone);
         expect(fireEvent.keyDown(undone, { key: 'Backspace' })).toBe(false);
@@ -238,23 +238,6 @@ describe('chat change line after the change is applied', () => {
         expect(within(line).getByRole('button', { name: 'Undo Bass, Soloed' })).toBeInTheDocument();
     });
 
-    it('no longer says the song is as it was once a mute is pressed again after the Undo', async () => {
-        await applyInChat([muteBass]);
-        render(<ThreadHarness />);
-        fireEvent.click(screen.getByRole('button', { name: 'Undo Bass, Muted' }));
-        expect(await screen.findByText('Undone, your song is as it was')).toBeInTheDocument();
-
-        await pressMuteByHand('track-bass');
-
-        const line = screen.getByRole('group', { name: 'Change undone' });
-        expect(within(line).getByText('Undone. Changed again since.')).toBeInTheDocument();
-        expect(screen.queryByText('Undone, your song is as it was')).not.toBeInTheDocument();
-
-        await pressMuteByHand('track-bass');
-
-        expect(within(line).getByText('Undone, your song is as it was')).toBeInTheDocument();
-    });
-
     it('states the level a master change left, and leaves out the report that says no more', async () => {
         await applyInChat([{ type: 'setMasterGain', payload: { gain: 0.5 } }]);
         render(<ThreadHarness />);
@@ -281,17 +264,21 @@ describe('chat change line after the change is applied', () => {
         expect(within(line).queryByText(CHANGED_SINCE)).not.toBeInTheDocument();
     });
 
-    it('no longer says the song is as it was once a solo is pressed after cleared solos come back', async () => {
+    it('takes the Undo off cleared solos while one is pressed again, and brings the solo back after', async () => {
         await applyInChat([{ type: 'clearSolos' }]);
         render(<ThreadHarness />);
-        fireEvent.click(screen.getByRole('button', { name: /^Undo/ }));
-        expect(await screen.findByText('Undone, your song is as it was')).toBeInTheDocument();
+        const line = screen.getByRole('group', { name: 'Change applied' });
+
+        act(() => soloTrackExclusive('track-drums'));
+
+        expect(within(line).getByText(CHANGED_SINCE)).toBeInTheDocument();
+        expect(within(line).queryByRole('button', { name: /^Undo/ })).not.toBeInTheDocument();
+
+        act(() => soloTrackExclusive('track-drums'));
+        fireEvent.click(within(line).getByRole('button', { name: /^Undo/ }));
+
+        expect(await screen.findByText('Undone')).toBeInTheDocument();
         expect(readTrack('track-drums')?.soloed).toBe(true);
-
-        act(() => soloTrackExclusive('track-lead'));
-
-        expect(screen.getByText('Undone. Changed again since.')).toBeInTheDocument();
-        expect(screen.queryByText('Undone, your song is as it was')).not.toBeInTheDocument();
     });
 
     it('takes the Undo off an applied send level moved by hand, and gives it back with the value', async () => {
@@ -321,28 +308,6 @@ describe('chat change line after the change is applied', () => {
 
         expect(within(line).getByRole('button', { name: /^Undo/ })).toBeInTheDocument();
         expect(within(line).queryByText(CHANGED_SINCE)).not.toBeInTheDocument();
-    });
-
-    it('says only Undone while a change made after the request is still applied', async () => {
-        await applyInChat([turnDownKeys]);
-        render(<ThreadHarness />);
-        await act(async () => {
-            await executeUserAppAction(muteBass);
-        });
-
-        fireEvent.click(screen.getByRole('button', { name: 'Undo Keys, Volume −4.2 dB' }));
-
-        expect(await screen.findByText('Undone.')).toBeInTheDocument();
-        expect(screen.queryByText('Undone, your song is as it was')).not.toBeInTheDocument();
-        expect(readTrack('track-keys')?.gain).toBe(1);
-        expect(readTrack('track-bass')?.muted).toBe(true);
-
-        await act(async () => {
-            await undo();
-        });
-
-        expect(screen.getByText('Undone, your song is as it was')).toBeInTheDocument();
-        expect(readTrack('track-bass')?.muted).toBe(false);
     });
 
     it('draws no line under a reply whose one command the history records without a group', async () => {

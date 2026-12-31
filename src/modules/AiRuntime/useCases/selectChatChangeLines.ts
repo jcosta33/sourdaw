@@ -20,14 +20,7 @@ type ChatChangeLine =
           /** Whether the line says everything a plain apply report says. */
           saysReport: boolean;
       }
-    | {
-          state: 'undone';
-          /** Whether a level, pan, mute, solo or send no longer holds what the undo put back. */
-          changedSince: boolean;
-          /** Whether a change recorded after this one is still applied. */
-          laterChangeStands: boolean;
-          saysReport: boolean;
-      }
+    | { state: 'undone'; saysReport: boolean }
     /** A row of the change was reverted from the action history. */
     | { state: 'altered' }
     | { state: 'unpaired' }
@@ -44,8 +37,7 @@ function readLine(commit: ChatCommit, song: SongMix): ChatChangeLine {
     const listsEveryCommand = changes.length === commit.commandCount && changes.length <= MAX_LISTED_CHANGES;
     const saysReport = listsEveryCommand && changes.every((change) => change.text.statesValue);
     if (commit.state === 'undone') {
-        const changedSince = isMixChangedSince(commit.entries, 'restored', song);
-        return { state: 'undone', changedSince, laterChangeStands: commit.laterChangeStands, saysReport };
+        return { state: 'undone', saysReport };
     }
     return {
         state: 'applied',
@@ -55,7 +47,7 @@ function readLine(commit: ChatCommit, song: SongMix): ChatChangeLine {
         ),
         changes,
         group: commit.group,
-        changedSince: isMixChangedSince(commit.entries, 'left', song),
+        changedSince: isMixChangedSince(commit.entries, song),
         saysReport,
     };
 }
