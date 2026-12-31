@@ -132,7 +132,7 @@ const MixHealthDialogContent = ({ onOpenChange }: MixHealthDialogContentProps): 
                 className="px-4 py-3"
                 startSlot={<Sparkles className="size-3.5 text-[var(--color-accent-lavender)]" />}
                 title="AI Music Mentor: Mix Health"
-                titleClassName="text-[11px] text-foreground normal-case tracking-normal"
+                titleClassName="text-[11px] text-text-name normal-case tracking-normal"
             />
 
             <DawDialogBody scrollable className="min-h-[200px] max-h-[500px] px-4 py-4 text-sm leading-relaxed">

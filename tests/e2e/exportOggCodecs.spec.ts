@@ -301,7 +301,7 @@ for (const codec of ['ogg', 'opus']) {
     });
 }
 
-test('Slices saves actual codec stems with the selected-rate WAV reference', async ({ page }, info) => {
+test('Stems saves actual codec stems with the selected-rate WAV reference', async ({ page }, info) => {
     test.setTimeout(180000);
     const capture = await installFilePickerCapture(page, info.outputPath('actual-codec-stems.zip'));
     try {

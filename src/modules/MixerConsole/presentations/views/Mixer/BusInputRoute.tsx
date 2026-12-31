@@ -20,6 +20,7 @@ import {
     readClapAuxReturnWitness,
 } from '#/modules/Routing/stores';
 import { defaultTransportState, recordingStartStore, transportStore } from '#/modules/Transport/stores';
+import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 
 import { type Track } from '../../../models/TrackViewTypes';
 import { commitClapAuxReturnChoice, stoppedClapAuxReturnReason } from '../../../useCases/commitClapAuxReturnChoice';
@@ -30,15 +31,32 @@ type Choice = Awaited<ReturnType<typeof listClapAuxReturnChoices>>[number];
 
 function outputMenuItems(choices: Choice[] | null, select: (choice: Choice) => void) {
     if (choices === null) {
-        return <DropdownMenuItem disabled>Reading loaded outputs…</DropdownMenuItem>;
+        return (
+            <DropdownMenuItem disabled className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>
+                Reading loaded outputs…
+            </DropdownMenuItem>
+        );
     }
     if (choices.length === 0) {
-        return <DropdownMenuItem disabled>No loaded CLAP auxiliary outputs</DropdownMenuItem>;
+        return (
+            <DropdownMenuItem disabled className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>
+                No loaded CLAP auxiliary outputs
+            </DropdownMenuItem>
+        );
     }
     return choices.map((choice) => (
         <DropdownMenuItem key={choice.key} disabled={choice.reason !== null} onSelect={() => select(choice)}>
-            {choice.label}
-            {choice.reason && ` · ${choice.reason}`}
+            {/* One flex item, so that the space before the dot is kept. It stays outside the reason's span, whose
+                ends an accessible name trims. */}
+            <span>
+                {choice.label}
+                {choice.reason && (
+                    <>
+                        {' '}
+                        <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>· {choice.reason}</span>
+                    </>
+                )}
+            </span>
         </DropdownMenuItem>
     ));
 }
@@ -142,7 +160,12 @@ function BusInputMenu({
             <DropdownMenuContent aria-label={inputAriaLabel} align="end">
                 {stopped ? (
                     <>
-                        <DropdownMenuItem onSelect={() => onSelect(null)} disabled={!hasReturn}>
+                        <DropdownMenuItem
+                            onSelect={() => onSelect(null)}
+                            disabled={!hasReturn}
+                            // Unavailable here, "Default" is the input the bus is on.
+                            className={hasReturn ? undefined : READABLE_WHEN_UNAVAILABLE_CLASS_NAME}
+                        >
                             {hasReturn ? 'Disconnect CLAP return' : 'Default'}
                         </DropdownMenuItem>
                         {outputMenuItems(choices, onSelect)}
@@ -152,7 +175,7 @@ function BusInputMenu({
                         {canDisconnectWhilePlaying && (
                             <DropdownMenuItem onSelect={() => onSelect(null)}>Disconnect CLAP return</DropdownMenuItem>
                         )}
-                        <DropdownMenuItem disabled>
+                        <DropdownMenuItem disabled className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>
                             {canDisconnectWhilePlaying
                                 ? 'Stop playback to select a different Bus input.'
                                 : stoppedClapAuxReturnReason}

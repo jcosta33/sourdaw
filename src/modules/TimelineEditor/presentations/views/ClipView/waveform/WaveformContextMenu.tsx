@@ -10,6 +10,7 @@ import { executeUserAppAction } from '#/modules/Command/useCases';
 import { isDesktopRuntime } from '#/utils/desktopRuntime';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 import { cn } from '#/utils/Styles/cn';
+import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 import { menuBtnClass, menuSepClass } from '#/utils/UI/contextMenuStyles';
 
 import { type WaveformMenu, type WaveformMenuPosition } from './waveformModel';
@@ -150,7 +151,13 @@ const WaveformAiMenuActions = ({
                     })}
                 >
                     <span>AI Denoise</span>
-                    <span className="text-[9px] opacity-60 border border-current rounded px-1 ml-2">
+                    {/* While the entry can't be used, the badge is what says why. */}
+                    <span
+                        className={cn(
+                            'text-[9px] border border-current rounded px-1 ml-2',
+                            disabled ? READABLE_WHEN_UNAVAILABLE_CLASS_NAME : 'opacity-60'
+                        )}
+                    >
                         {isDesktopRuntime() ? 'Desktop' : 'Web'}
                     </span>
                 </Button>

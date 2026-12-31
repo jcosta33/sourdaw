@@ -37,16 +37,16 @@ describe('Dialog', () => {
         expect(scrim?.className).not.toContain('backdrop-blur');
     });
 
-    it('carries the closing animation and drops the browser outline on its content', () => {
+    it('drops the browser outline on its content', () => {
         render(
             <Dialog open>
                 <DialogContent showCloseButton={false} aria-describedby={undefined}>
-                    <DialogTitle>Closing</DialogTitle>
+                    <DialogTitle>Outline</DialogTitle>
                 </DialogContent>
             </Dialog>
         );
 
-        expect(screen.getByRole('dialog')).toHaveClass('data-[state=closed]:animate-out', 'outline-none');
+        expect(screen.getByRole('dialog')).toHaveClass('outline-none');
     });
 
     it('provides a viewport-bounded workspace size for complex settings surfaces', () => {

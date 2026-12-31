@@ -7,6 +7,7 @@ import { CrossoverDisplay } from '../components/CrossoverDisplay';
 import { FitRendererWidth } from '../components/FitRendererWidth';
 import { ModulationDock } from '../components/ModulationDock';
 import { NodeGraphEditor } from '../components/NodeGraphEditor';
+import { ROUTING_MODE_LABELS } from '../components/routingModeLabels';
 import { SpectrumAnalyzer } from '../components/SpectrumAnalyzer';
 import { type BacteriaPanelModel } from '../hooks/useBacteriaPanel';
 
@@ -54,6 +55,8 @@ const SplitTray = ({ panel }: StageSectionProps): ReactElement => {
                 activeBand={state.activeBand}
                 onBandSelect={panel.setActiveBand}
                 onCrossoverChange={panel.setCrossoverFreq}
+                onCrossoverCommit={panel.commitCrossoverFreq}
+                onCrossoverCancel={panel.cancelCrossoverFreq}
             />
         </Stack>
     );
@@ -68,7 +71,7 @@ const SplitBandCards = ({ panel }: StageSectionProps): ReactElement => {
                     <div className="text-micro uppercase tracking-[0.24em] text-muted-foreground">Band cards</div>
                     <div className="text-[12px] font-medium text-foreground">The organism split open</div>
                 </Stack>
-                <DawPluginLed tone="mint">{state.patch.crossoverMode}</DawPluginLed>
+                <DawPluginLed tone="mint">{state.patch.crossoverMode === 'lr4' ? 'LR4' : 'Linear phase'}</DawPluginLed>
             </Row>
             <BandStrips state={state} onSelectBand={panel.setActiveBand} onParamChange={panel.setBandParamFromStrip} />
         </Stack>
@@ -98,7 +101,7 @@ export const SplitCrossoverControls = ({ panel }: StageSectionProps): ReactEleme
                         choice
                         active={state.patch.bandCount === count}
                         onClick={() => {
-                            panel.setGlobalParam('bandCount', count);
+                            panel.choose({ key: 'bandCount', value: count });
                             if (state.activeBand >= count) {
                                 panel.setActiveBand(count - 1);
                             }
@@ -114,7 +117,7 @@ export const SplitCrossoverControls = ({ panel }: StageSectionProps): ReactEleme
                         key={slope}
                         choice
                         active={state.patch.crossoverSlope === index}
-                        onClick={() => panel.setGlobalParam('crossoverSlope', index)}
+                        onClick={() => panel.choose({ key: 'crossoverSlope', value: index })}
                     >
                         {slope} dB
                     </BChip>
@@ -126,7 +129,7 @@ export const SplitCrossoverControls = ({ panel }: StageSectionProps): ReactEleme
                         key={mode}
                         choice
                         active={state.patch.crossoverMode === mode}
-                        onClick={() => panel.setParam('crossoverMode', mode)}
+                        onClick={() => panel.choose({ key: 'crossoverMode', value: mode })}
                     >
                         {mode === 'lr4' ? 'LR4' : 'Linear'}
                     </BChip>
@@ -161,7 +164,7 @@ export const RouteHero = ({ panel }: StageSectionProps): ReactElement => {
                     eyebrow="Dish map"
                     title="Signal petri"
                     description="The signal path for the selected global routing mode."
-                    detail={state.patch.globalRouting.replace('-', ' ')}
+                    detail={ROUTING_MODE_LABELS[state.patch.globalRouting]}
                 />
                 <Stack grow align="center" justify="center">
                     <FitRendererWidth maxWidth={620}>
@@ -194,26 +197,17 @@ export const RouteDeck = ({ panel }: StageSectionProps): ReactElement => {
         <Stack gap={2.5} className="p-2.5">
             <Stack gap={3} className="bacteria-window p-3">
                 <SectionHeader eyebrow="Global" title="Routing mode" description="Choose how the bands combine." />
-                <Row wrap gap={2}>
-                    {ROUTING_MODES.map((mode) => {
-                        let modeLabel = 'Mid/side';
-                        if (mode === 'serial') {
-                            modeLabel = 'Serial';
-                        } else if (mode === 'parallel') {
-                            modeLabel = 'Parallel';
-                        }
-
-                        return (
-                            <BChip
-                                key={mode}
-                                choice
-                                active={state.patch.globalRouting === mode}
-                                onClick={() => panel.setParam('globalRouting', mode)}
-                            >
-                                {modeLabel}
-                            </BChip>
-                        );
-                    })}
+                <Row wrap gap={2} role="group" aria-label="Routing mode">
+                    {ROUTING_MODES.map((mode) => (
+                        <BChip
+                            key={mode}
+                            choice
+                            active={state.patch.globalRouting === mode}
+                            onClick={() => panel.choose({ key: 'globalRouting', value: mode })}
+                        >
+                            {ROUTING_MODE_LABELS[mode]}
+                        </BChip>
+                    ))}
                 </Row>
             </Stack>
             <Stack gap={3} className="bacteria-window p-3">
@@ -227,7 +221,7 @@ export const RouteDeck = ({ panel }: StageSectionProps): ReactElement => {
                     {Array.from({ length: state.patch.bandCount }, (_, index) => (
                         <Row key={index} justify="between" wrap gap={3} className="bacteria-window px-3 py-2">
                             <span className="text-compact font-medium text-foreground">Band {index + 1}</span>
-                            <Row wrap gap={1}>
+                            <Row wrap gap={1} role="group" aria-label={`Band ${index + 1} routing`}>
                                 {ROUTING_MODES.map((mode) => (
                                     <BChip
                                         key={mode}
@@ -235,7 +229,7 @@ export const RouteDeck = ({ panel }: StageSectionProps): ReactElement => {
                                         active={state.patch.bands[index]?.routingMode === mode}
                                         onClick={() => panel.setBandRoutingMode(index, mode)}
                                     >
-                                        {mode === 'mid-side' ? 'M/S' : mode}
+                                        {mode === 'mid-side' ? 'M/S' : ROUTING_MODE_LABELS[mode]}
                                     </BChip>
                                 ))}
                             </Row>

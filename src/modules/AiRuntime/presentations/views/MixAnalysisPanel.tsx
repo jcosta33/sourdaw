@@ -69,7 +69,7 @@ export const MixAnalysisPanel = (): ReactElement | null => {
                 className="rounded-t-lg px-3 py-2"
                 startSlot={<Activity className="size-3.5 text-[var(--color-state-success)]" />}
                 title="Mix Analysis"
-                titleClassName="text-xs font-medium normal-case tracking-normal text-foreground"
+                titleClassName="text-xs font-medium normal-case tracking-normal text-text-name"
                 actions={
                     <Row gap={1}>
                         <Button

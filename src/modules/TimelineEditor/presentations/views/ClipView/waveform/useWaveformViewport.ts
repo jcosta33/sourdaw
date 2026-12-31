@@ -76,7 +76,7 @@ function placeView(previous: PlacedView | null, next: ViewToPlace): { leftBeat: 
     return { leftBeat: next.leftBeat, placed };
 }
 
-const useScrollerSize = (scrollerRef: RefObject<HTMLDivElement | null>): WaveformViewportSize => {
+export const useScrollerSize = (scrollerRef: RefObject<HTMLDivElement | null>): WaveformViewportSize => {
     const [size, setSize] = useState<WaveformViewportSize>({ width: 0, height: 0 });
 
     useLayoutEffect(() => {
