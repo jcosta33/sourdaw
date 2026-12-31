@@ -13,10 +13,10 @@ keys walk the instruments with samples in list order and wrap at both ends.
 
 Both tabs report sample and engine status: in the hall's top right corner on **Stage**, and in a row
 above **Playing** that stays put while the tab scrolls. **Stage** shows the hall with
-**Articulations** and **Legato** beside it (under it in a narrow window), then the eight performance
-knobs, **Mics**, and **Output**. **Playing** shows **Expression**, **Humanize**, **Release tails**,
-and **Dynamic tails**. The pressed articulation is the patch selection. It does not indicate which
-articulation is currently sounding.
+**Articulation** and **Legato** beside it (under it in a narrow window), and a strip below them with
+**Play**, **Shape**, **Mics**, and **Output**. **Playing** shows **Expression**, **Humanize**,
+**Release tails**, **Dynamic tails**, and **Adaptive legato**. The pressed articulation is the patch
+selection. It does not indicate which articulation is currently sounding.
 
 Each Levain on a track keeps its own instrument, knobs, and sound. A second Levain is not a second
 view of the first.
@@ -26,10 +26,10 @@ view of the first.
 ## At a glance
 
 - Choose an instrument from **Instruments** or with the step keys, then select a technique in
-  **Articulations**.
-- The eight performance knobs are on the **Stage** tab.
+  **Articulation**.
+- The eight performance knobs are on the **Stage** tab, in **Play**, **Shape**, and **Mics**.
 - MIDI **CC1** is dynamics, **CC11** is expression, **CC2** is vibrato. The **Dynamics**,
-  **Expression**, and **Vibrato** handles send those.
+  **Expression**, and **Vibrato** knobs send those.
 - **Find an instrument** and the family keys (**All**, **Strings**, **Brass**, **Woodwinds**,
   **Percussion**) stay with this session.
 
@@ -69,46 +69,33 @@ the previous one keeps sounding until the load finishes. The light on the lit se
 none for it, the **Long** block is lit and the middle reads **Plays the Long recordings**. Point at a
 seat to read its keys, loudness, and take.
 
-Click a block to choose its articulation, the same choice as in **Articulations**. With the
-keyboard, choose from **Articulations**.
+A block's colour says how its articulation is played: sage for held notes, coral for short strokes,
+and amber for plucked strings.
+
+Click a block to choose its articulation, the same choice as in **Articulation**. With the
+keyboard, choose from **Articulation**.
 
 Seats fill from the lowest key as a bank loads. A failed load shows its text in the middle of the
 hall, and with no bank the hall reads **No recordings loaded**. A narrow hall names only the lit
 block.
 
-## Articulations
+## Articulation
 
-Choose a technique in **Articulations** on **Stage**. It shows the enabled patch choices, and a
-saved technique the instrument does not offer is named above them as unavailable. Playable
-recordings depend on the loaded bank. The note beside a technique is its keyswitch when one is
-assigned.
+Choose a technique in **Articulation** on **Stage**. Each technique the loaded bank records has a row
+with the number of loudness **Layers**, **Takes**, and **Recordings**, and a mark in the colour of its
+block in the hall. The others are listed by name under **Not recorded for** the instrument and can
+still be chosen. While the recordings are not known, every technique is listed by name. A saved
+technique the instrument does not offer is named above them as unavailable.
 
 <!-- ac: SPEC-orchestra-progressive-disclosure-ux/AC-005 -->
 
-Strings (including **Solo Violin**) start on **Long**, keyswitch **C1**.
+Strings (including **Solo Violin**) offer **Long**, **Long (nv)**, **Tremolo**, **Trill (half)**,
+**Spiccato**, **Staccato**, **Pizzicato**, **Legato**, **Portamento**, **Con sordino**, **Flautando**,
+and **Col legno**. Brass offers **Long**, **Long (nv)**, **Staccato**, **Marcato**, **Sforzando**,
+**Legato**, **Flutter**, and **Muted**. Woodwinds offer **Long**, **Staccato**, **Legato**, **Trill
+(half)**, and **Flutter**. Percussion is a single **Hit**.
 
-| Name             | Keyswitch |
-| ---------------- | --------- |
-| **Long**         | C1        |
-| **Long (nv)**    | C#1       |
-| **Tremolo**      | D1        |
-| **Trill (half)** | D#1       |
-| **Spiccato**     | E1        |
-| **Staccato**     | F1        |
-| **Pizzicato**    | F#1       |
-| **Legato**       | G1        |
-| **Portamento**   | G#1       |
-| **Con sordino**  | A1        |
-| **Flautando**    | A#1       |
-| **Col legno**    | B1        |
-
-Brass starts **Long**, **Long (nv)**, **Staccato**, **Marcato**, **Sforzando**, **Legato**,
-**Flutter**, **Muted** from **C1**. Woodwinds start **Long**, **Staccato**, **Legato**,
-**Trill (half)**, **Flutter** from **C1**. Percussion is a single **Hit** with no keyswitch.
-
-A technique the loaded bank has no zones for plays its **Sustain** layer. **Legato** also needs
-recorded transition samples: the shipped banks carry none, so overlapping notes use the engine's
-synthetic glide on the Sustain layer.
+A technique the loaded bank has no zones for plays its **Long** recordings.
 
 ## Expression
 
@@ -133,19 +120,25 @@ crossfade time as `Nms xfade`.
 
 ## Legato
 
-Section **Legato** on **Stage**. Toggle **Legato On** / **Legato Off**, default **On**, and toggle
-**Adaptive On** / **Adaptive Off**, default **On**. The picture marks **Fast**, **Medium**, and
-**Slow**.
+**Legato** stands under **Articulation** on **Stage**: a **Legato** key, default on, and three knobs.
+**Adaptive legato**, default on, is a key on **Playing**.
 
-| Control       | Range         | Default | What it does                                        |
-| ------------- | ------------- | ------- | --------------------------------------------------- |
-| **Slow**      | 150 to 500 ms | 300 ms  | Notes held longer than this use the slow transition |
-| **Fast**      | 30 to 200 ms  | 100 ms  | Notes closer than this use the fast transition      |
-| **Porto Vel** | 0 to 127      | 64      | Velocity at and above this can portamento           |
+Recorded slurs are transition samples from one note to the next. The shipped banks carry none, so
+the engine glides between held notes on the **Long** recordings, and the panel reads **Glide 30 to
+80 ms**. A bank with recorded slurs reads **Slurs Recorded**.
+
+| Control        | Range         | Default | What it does                                        |
+| -------------- | ------------- | ------- | --------------------------------------------------- |
+| **Slow above** | 150 to 500 ms | 300 ms  | Notes held longer than this use the slow transition |
+| **Fast below** | 30 to 200 ms  | 100 ms  | Notes closer than this use the fast transition      |
+| **Portamento** | 0 to 127      | 64      | Velocity at and above this can portamento           |
+
+**Portamento** picks between recorded slurs, so it is dimmed for a bank without them. It can still be
+set.
 
 > [!WARNING]
-> **Not yet active.** **Adaptive Off** remembers the click. Transition timing still follows the
-> adaptive engine whenever **Legato** is **On**.
+> **Not yet active.** Turning **Adaptive legato** off remembers the click. Transition timing still
+> follows the adaptive engine whenever **Legato** is on.
 > [#2419](https://github.com/jcosta33/sourdaw/issues/2419)
 
 ## Humanize
@@ -162,39 +155,39 @@ Section **Humanize** on **Playing**.
 
 ## Mics
 
-The **Mics** section on **Stage** shows only positions present in the loaded bank. The shipped banks provide
-**Close**. Each visible position has an on/off control, level from silence to unity (0 dB), and pan
-from −1 to +1. Selecting a position updates the selected-name readout. **Space** is unavailable
-when the loaded bank has no Room position.
+**Mics** in the strip on **Stage** shows only positions present in the loaded bank, and counts them
+under **Loaded**. The shipped banks provide **Close**. A mic has an on/off key, **Level** from silence
+to unity (0 dB), and **Pan** from left to right. With one mic the key carries the mic's name. With
+more, a menu under **Mics** picks the mic whose **Level** and **Pan** are shown, and its **On** key
+stands beside the heading. **Space** is dimmed and reads **No Room mic** when the loaded bank has no
+Room position.
 
-## Handles
+## Performance knobs
 
-Eight knobs, 0 to 1. Every handle double-clicks to 0.50. A fresh patch is **Dynamics** 0.50,
-**Expression** 1.00, **Vibrato** 0.00, and the rest 0.50.
+Eight knobs: **Dynamics**, **Expression**, and **Vibrato** in **Play**; **Tone**, **Attack**,
+**Release**, and **Tightness** in **Shape**; **Space** in **Mics**. Each double-clicks to its middle.
+A fresh patch has **Expression** at the top, **Vibrato** at the bottom, and the rest in the middle.
 
-**Dynamics**, **Expression**, **Vibrato**, **Tightness**, **Space**, **Tone**, **Attack**,
-**Release**.
+| Knob           | Fresh  | Reads                 | What it does                             |
+| -------------- | ------ | --------------------- | ---------------------------------------- |
+| **Dynamics**   | 50%    | 0 to 100%             | Sends MIDI CC1                           |
+| **Expression** | 100%   | 0 to 100%             | Sends MIDI CC11                          |
+| **Vibrato**    | 0 ct   | 0 ct to **Vib Depth** | Sends MIDI CC2                           |
+| **Tone**       | 0.0 dB | −6 to +6 dB of tilt   | Lifts the highs and lowers the lows      |
+| **Attack**     | 1.0×   | 0.3× to 4.0× the time | Envelope attack scale                    |
+| **Release**    | 1.0×   | 0.3× to 4.0× the time | Envelope release scale                   |
+| **Tightness**  | 50%    | 0 to 100%             | Inverse of humanize amount at the engine |
+| **Space**      | 50%    | 0 to 100%             | Close vs Room mix at the engine          |
 
-| Handle         | Default | What it does                             |
-| -------------- | ------- | ---------------------------------------- |
-| **Dynamics**   | 0.50    | Sends MIDI CC1                           |
-| **Expression** | 1.00    | Sends MIDI CC11                          |
-| **Vibrato**    | 0.00    | Sends MIDI CC2                           |
-| **Tightness**  | 0.50    | Inverse of humanize amount at the engine |
-| **Space**      | 0.50    | Close vs Room mix at the engine          |
-| **Tone**       | 0.50    | Brightness                               |
-| **Attack**     | 0.50    | Envelope attack scale                    |
-| **Release**    | 0.50    | Envelope release scale                   |
-
-The handle position stays with this session. It does not rewrite **Humanize** or **Mics**, so those
-faders can disagree with the last **Tightness** or **Space** move until you turn the granular
-control again.
+The knob position stays with this session. It does not rewrite **Humanize** or **Mics**, so those
+controls can disagree with the last **Tightness** or **Space** move until you turn them again.
 
 <!-- ac: SPEC-orchestra-progressive-disclosure-ux/AC-004 -->
 
 ## Output
 
-**Master** is in **Output** on **Stage**. **Release tails** and **Dynamic tails** are on **Playing**.
+**Master** is in **Output**, at the end of the strip on **Stage**. **Release tails** and **Dynamic
+tails** are on **Playing**.
 
 | Control           | Range     | Default | What it does              |
 | ----------------- | --------- | ------- | ------------------------- |
@@ -211,15 +204,15 @@ control again.
 
 The title row reports the instrument. Sample and engine loading status is in the hall on **Stage** and
 above the scrolling content on **Playing**. **Stage** reports the selected patch articulation in
-**Articulations**.
+**Articulation**.
 
 ## Presets
 
 Levain has no factory-preset drawer on this panel. Instrument, current articulation, Expression knobs,
 Legato knobs, Humanize knobs, Mics, and Output **Master** save with the project, per Levain.
 
-**Handles**, **Find an instrument**, the family keys, and the **Linear** / **S-Curve** / **Logarithmic**
-chips stay with this session.
+The performance knobs, **Find an instrument**, the family keys, and the **Linear** / **S-Curve** /
+**Logarithmic** chips stay with this session.
 
 <!-- ac: SPEC-levain-multi-instance/AC-010 -->
 
@@ -228,7 +221,7 @@ chips stay with this session.
 **Master**, **Humanize**, **Vibrato**, and **Legato** appear as automation lanes.
 
 **Master**, **Humanize**, and **Legato** follow the **Output** **Master** knob, the **Humanize**
-**Humanize** knob, and **Legato On** / **Off**.
+**Humanize** knob, and the **Legato** key.
 
 **Vibrato** is 0 to 1 and drives vibrato depth as a CC-style amount. It is not the **Vib Depth**
 cents knob on **Expression**.
