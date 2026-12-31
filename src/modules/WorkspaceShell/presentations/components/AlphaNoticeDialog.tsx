@@ -75,7 +75,7 @@ export const AlphaNoticeDialog = ({ open, onOpenChange }: AlphaNoticeDialogProps
                     </p>
 
                     {/* Actions */}
-                    <Stack gap={3} className="w-full mt-2">
+                    <Stack data-slot="dialog-footer" gap={3} className="w-full mt-2">
                         <Row align="stretch" gap={3}>
                             <Button
                                 asChild

@@ -1106,16 +1106,6 @@
             "count": 1
         }
     },
-    "src/infra/dialogService/NotificationToast.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
-    "src/infra/dialogService/useNotificationQueue.ts": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/infra/events/__tests__/createEventBus.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
             "count": 2
