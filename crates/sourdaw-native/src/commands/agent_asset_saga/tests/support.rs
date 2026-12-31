@@ -65,6 +65,10 @@ pub(super) struct BuiltInRootFile {
 }
 
 impl BuiltInRootFile {
+    pub(super) fn path(&self) -> &Path {
+        &self.path
+    }
+
     pub(super) fn create() -> Self {
         let directory = ipc_temp_dir().unwrap();
         fs::create_dir_all(&directory).expect("ipc temp dir should be creatable");
