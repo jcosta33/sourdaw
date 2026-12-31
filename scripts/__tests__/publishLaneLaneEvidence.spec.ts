@@ -435,6 +435,9 @@ describe('existing pull-request size advice', () => {
             advice: ['PR size warning: existing PR grew to 2 production files, line counts incomplete.'],
         },
         { scenario: 'unavailable', advice: ['PR size advisory unavailable. Publication will continue.'] },
+        { scenario: 'binary text growth', advice: ['PR size advisory unavailable. Publication will continue.'] },
+        { scenario: 'missing PR head', advice: ['PR size advisory unavailable. Publication will continue.'] },
+        { scenario: 'mismatched PR head', advice: ['PR size advisory unavailable. Publication will continue.'] },
         { scenario: 'different merge bases', advice: ['PR size advisory unavailable. Publication will continue.'] },
     ] as const)('publishes with $scenario production evidence', ({ scenario, advice }) => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-update-size-'));
@@ -468,6 +471,9 @@ describe('existing pull-request size advice', () => {
             git(primary, ['worktree', 'lock', '--reason', AUTHOR_LOCK_REASON, lane]);
             git(primary, ['config', `branch.${branch}.sourdaw-author-model`, 'glm-5.3']);
             writeFileSync(join(lane, 'large.ts'), source(1001));
+            if (scenario === 'binary text growth') {
+                writeFileSync(join(lane, 'asset.ts'), Buffer.from([0, 1, 2]));
+            }
             git(lane, ['add', '.']);
             git(lane, ['commit', '--no-gpg-sign', '-m', 'feat: existing change']);
             const previous = git(lane, ['rev-parse', 'HEAD']);
@@ -478,7 +484,7 @@ describe('existing pull-request size advice', () => {
                 base = git(primary, ['rev-parse', 'HEAD']);
                 git(lane, ['merge', '--no-ff', '--no-gpg-sign', base, '-m', 'chore: merge main']);
                 writeFileSync(join(lane, 'new.ts'), source(100));
-            } else if (scenario === 'growth') {
+            } else if (scenario === 'growth' || scenario === 'binary text growth') {
                 writeFileSync(join(lane, 'large.ts'), source(1200));
             } else if (scenario === 'smaller') {
                 writeFileSync(join(lane, 'large.ts'), source(1000));
@@ -493,6 +499,13 @@ describe('existing pull-request size advice', () => {
             if (scenario === 'unavailable') {
                 writeFileSync(join(primary, '.git/info/attributes'), '* private-measurement-sentinel\n');
             }
+            let pullRequestHead: string | undefined = previous;
+            if (scenario === 'missing PR head') {
+                pullRequestHead = undefined;
+            } else if (scenario === 'mismatched PR head') {
+                pullRequestHead = 'c'.repeat(40);
+            }
+
             const port: PublishLanePort = {
                 ...shellPort(session, lane, primary, { git: 'git', gh: 'gh' }),
                 baseSha: () => base,
@@ -508,7 +521,7 @@ describe('existing pull-request size advice', () => {
                         TEST_INSTRUCTIONS
                     ),
                     baseRefName: 'main',
-                    headRefOid: previous,
+                    headRefOid: pullRequestHead,
                 }),
                 push: () => {
                     events.push('push');

@@ -295,9 +295,13 @@ function reportExistingPullRequestSize(
         stack !== undefined ||
         write?.existing?.baseRefName !== REQUIRED_BASE_BRANCH ||
         remoteRead.kind !== 'present' ||
-        write.existing.headRefOid !== remoteRead.sha ||
         remoteRead.sha === headSha
     ) {
+        return;
+    }
+
+    if (write.existing.headRefOid !== remoteRead.sha) {
+        port.log('PR size advisory unavailable. Publication will continue.');
         return;
     }
 

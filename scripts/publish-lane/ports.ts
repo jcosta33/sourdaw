@@ -286,6 +286,11 @@ function createGitWritePort(
                 const lineGrowth =
                     previousLines.complete && proposedLines.complete && proposedLines.known > previousLines.known;
                 const fileGrowth = proposed.categories.production.files > previous.categories.production.files;
+                if (!fileGrowth && (!previousLines.complete || !proposedLines.complete)) {
+                    console.log('PR size advisory unavailable. Publication will continue.');
+                    return;
+                }
+
                 const reachedWarning =
                     proposed.advisory.warn === true || proposed.categories.production.files >= SIZE_POLICY.warnFiles;
                 if ((fileGrowth || lineGrowth) && reachedWarning) {
