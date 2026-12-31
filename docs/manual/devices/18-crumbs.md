@@ -70,7 +70,8 @@ The loaded file path and the mode save with the project. Reload needs that path 
 ## Screen
 
 The loaded sample is drawn across the screen. A stereo file is drawn from both channels. In
-**Slice**, markers sit on top of it.
+**Slice**, markers sit on top of it. If no waveform could be read for the sample, the screen reads
+**The waveform can't be shown** instead.
 
 ## Mode
 

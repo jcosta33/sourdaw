@@ -26,7 +26,7 @@ type CrumbsStatusWitnesses = {
 };
 
 /** The one word the screen shows: a take in progress first, then the engine, then how the last take ended. */
-export function describeCrumbsStatus({ engineReady, isLoading, recorderPhase }: CrumbsStatusWitnesses): CrumbsStatus {
+function describeCrumbsStatus({ engineReady, isLoading, recorderPhase }: CrumbsStatusWitnesses): CrumbsStatus {
     if (recorderPhase === 'recording') {
         return { label: PHASE_WORDS.recording, tone: 'record' };
     }
@@ -40,4 +40,31 @@ export function describeCrumbsStatus({ engineReady, isLoading, recorderPhase }: 
         return { label: 'Loading...', tone: 'plain' };
     }
     return { label: PHASE_WORDS[recorderPhase], tone: 'plain' };
+}
+
+type CrumbsReadoutWitnesses = CrumbsStatusWitnesses & {
+    hasSample: boolean;
+    hasPeaks: boolean;
+    isReadingWaveform: boolean;
+};
+
+type CrumbsReadout = {
+    /** Null where the only word would be "Ready" beside a waveform that cannot be shown. */
+    status: CrumbsStatus | null;
+    waveformMissing: boolean;
+};
+
+export function describeCrumbsReadout({
+    hasSample,
+    hasPeaks,
+    isReadingWaveform,
+    ...witnesses
+}: CrumbsReadoutWitnesses): CrumbsReadout {
+    const stillLoading = witnesses.engineReady === null || witnesses.isLoading || isReadingWaveform;
+    const waveformMissing = hasSample && !hasPeaks && !stillLoading;
+
+    const status = describeCrumbsStatus(witnesses);
+    const wouldSayReady = status.label === PHASE_WORDS.idle;
+
+    return { status: waveformMissing && wouldSayReady ? null : status, waveformMissing };
 }

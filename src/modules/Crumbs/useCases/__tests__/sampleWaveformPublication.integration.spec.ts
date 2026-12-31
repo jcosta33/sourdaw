@@ -331,6 +331,24 @@ describe('sample waveform publication ownership', () => {
         expect(state().waveformPeaks).toEqual(SECOND_PEAKS);
     });
 
+    it.each(['finish', 'fail'] as const)('reads the waveform as pending until the peak request can %s', async (end) => {
+        const first = await holdFirstPeaks();
+        const readingWhileHeld = state().isReadingWaveform;
+        await first[end]();
+
+        expect(readingWhileHeld).toBe(true);
+        expect(state().isReadingWaveform).toBe(false);
+    });
+
+    it('ends the pending read for a sample its load no longer owns', async () => {
+        const first = await holdFirstPeaks();
+        owner = 2;
+        await first.finish();
+
+        expect(state().waveformPeaks).toEqual([]);
+        expect(state().isReadingWaveform).toBe(false);
+    });
+
     it('keeps a current peak failure accepted with empty new-sample peaks', async () => {
         setActiveSample(DEVICE, sample(2, '/previous.wav'));
         setWaveformPeaks(DEVICE, SECOND_PEAKS);

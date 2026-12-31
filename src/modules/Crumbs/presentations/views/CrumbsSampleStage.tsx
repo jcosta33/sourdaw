@@ -18,7 +18,7 @@ import { PadGrid } from '../components/PadGrid';
 import { useCrumbsEngineReadiness } from '../hooks/useCrumbsEngineReadiness';
 import { useCrumbsRecorder } from '../hooks/useCrumbsRecorder';
 
-import { describeCrumbsStatus, isCrumbsRecorderActive } from './describeCrumbsStatus';
+import { describeCrumbsReadout, isCrumbsRecorderActive } from './describeCrumbsStatus';
 
 import type { CrumbsState } from '../../stores/crumbsStore';
 
@@ -30,7 +30,7 @@ type CrumbsSampleStageProps = {
 };
 
 export const CrumbsSampleStage = ({ deviceId, panelId, tabId, state }: CrumbsSampleStageProps): ReactElement => {
-    const { activeSample, mode, waveformPeaks, activeVoices, isLoading } = state;
+    const { activeSample, mode, waveformPeaks, activeVoices, isLoading, isReadingWaveform } = state;
     const pads = useStoreSelector(padStore, (s) => s?.[deviceId] ?? defaultPadState);
     const slices = useStoreSelector(sliceStore, (s) => s?.[deviceId] ?? defaultSliceState);
     const recorder = useCrumbsRecorder(deviceId, pads.selectedPadIndex);
@@ -45,6 +45,14 @@ export const CrumbsSampleStage = ({ deviceId, panelId, tabId, state }: CrumbsSam
         onArm: recorder.arm,
         onStop: recorder.stop,
     };
+    const readout = describeCrumbsReadout({
+        engineReady,
+        isLoading,
+        recorderPhase,
+        hasSample: activeSample !== null,
+        hasPeaks: waveformPeaks.length > 0,
+        isReadingWaveform,
+    });
     const detectSlices = () => detectAndSetSlices(deviceId, 'superflux');
     const screenSlices = {
         markers: slices.markers,
@@ -77,7 +85,8 @@ export const CrumbsSampleStage = ({ deviceId, panelId, tabId, state }: CrumbsSam
                         totalFrames={activeSample?.frameCount ?? null}
                         onPositionSubscribe={subscribeToPosition}
                         slices={mode === 'slice' ? screenSlices : null}
-                        status={describeCrumbsStatus({ engineReady, isLoading, recorderPhase })}
+                        status={readout.status}
+                        waveformMissing={readout.waveformMissing}
                         activeVoices={activeVoices}
                         recorderFailure={recorderShown ? recorder.failure : null}
                         emptyMessageId={emptyMessageId}

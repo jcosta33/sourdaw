@@ -1,5 +1,7 @@
 import { type ReactElement } from 'react';
 
+import { cn } from '#/utils/Styles/cn';
+
 import { CrumbsScreenStatus, type CrumbsStatus } from './CrumbsScreenStatus';
 import { SliceOverlay } from './SliceOverlay';
 import { WaveformDisplay } from './WaveformDisplay';
@@ -10,6 +12,7 @@ const WAVEFORM_HEIGHT = 224;
 const MARKER_HEIGHT = 229;
 const EMPTY_MESSAGE_CLASS_NAME =
     'absolute inset-x-0 top-[157px] text-center text-[18px] leading-6 font-light text-text-primary';
+const MISSING_WAVEFORM_MESSAGE = "The waveform can't be shown";
 
 export type CrumbsScreenSlices = {
     markers: SliceMarker[];
@@ -26,7 +29,9 @@ type CrumbsScreenProps = {
     onPositionSubscribe: (instanceId: string, callback: (pos: number) => void) => () => void;
     /** Null outside Slice mode. */
     slices: CrumbsScreenSlices | null;
-    status: CrumbsStatus;
+    status: CrumbsStatus | null;
+    /** A sample is loaded and there is nothing to draw for it. */
+    waveformMissing: boolean;
     activeVoices: number;
     recorderFailure: string | null;
     emptyMessageId: string;
@@ -50,6 +55,7 @@ export const CrumbsScreen = ({
     onPositionSubscribe,
     slices,
     status,
+    waveformMissing,
     activeVoices,
     recorderFailure,
     emptyMessageId,
@@ -71,6 +77,10 @@ export const CrumbsScreen = ({
                 />
             </div>
         )}
+        {/* Mounted while empty: a screen reader announces a change only in a region it already watches. */}
+        <p aria-live="polite" className={cn(EMPTY_MESSAGE_CLASS_NAME, 'pointer-events-none')}>
+            {waveformMissing ? MISSING_WAVEFORM_MESSAGE : null}
+        </p>
         {slices && totalFrames !== null ? (
             <>
                 <p className="absolute top-[10px] left-3 text-[11px] leading-[14px] text-screen-label">
@@ -92,7 +102,10 @@ export const CrumbsScreen = ({
         {recorderFailure ? (
             <p
                 role="alert"
-                className="absolute top-[10px] left-3 right-[232px] text-[11px] leading-[14px] text-state-record"
+                className={cn(
+                    'absolute top-[10px] left-3 right-[232px] break-words',
+                    'text-[11px] leading-[14px] text-state-record'
+                )}
             >
                 {recorderFailure}
             </p>

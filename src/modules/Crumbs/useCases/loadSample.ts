@@ -15,7 +15,7 @@ import {
     waitForCrumbsProjectRetirementChange,
 } from '../stores/crumbsProjectRetirement';
 import { crumbsSampleProjectAccess } from '../stores/crumbsSampleProjectAccess';
-import { crumbsStore, setActiveSample, setLoading, setWaveformPeaks } from '../stores/crumbsStore';
+import { crumbsStore, setActiveSample, setLoading, setReadingWaveform, setWaveformPeaks } from '../stores/crumbsStore';
 import { currentNativeOpening } from '../stores/nativeOpeningWitness';
 import { beginCrumbsSampleLoad, isLatestCrumbsSampleLoad } from '../stores/sampleLoadGate';
 
@@ -274,7 +274,13 @@ export async function loadSampleFromPath(
             return undefined;
         }
 
+        setReadingWaveform(instanceId, true);
         await publishSampleDetails(instanceId, result, targetWidth, ownsPublication);
+        // Keyed on the sample, not on ownership: a load that lost the device still ends its own
+        // read, or the sample it left in the store would read as pending for good.
+        if (crumbsStore.value?.[instanceId]?.activeSample === meta) {
+            setReadingWaveform(instanceId, false);
+        }
 
         if (!ownsPublication()) {
             return undefined;
