@@ -2,6 +2,7 @@ import { type Dispatch, type RefObject, type SetStateAction, useEffect, useLayou
 
 import { type KneadClipState, type NoteBlob, type PitchContour } from '#/modules/Knead/stores';
 
+import { type PianoRollPointedSignal } from '../../../helpers/pianoRollPointedSignal';
 import { type KneadDragState } from '../kneadWindowGeometry';
 
 import { createKneadEditorGestures } from './kneadEditorGestures';
@@ -24,6 +25,8 @@ type KneadEditorControllerOptions = {
     isDragging: boolean;
     setIsDragging: Dispatch<SetStateAction<boolean>>;
     setHoveredBlobId: Dispatch<SetStateAction<string | null>>;
+    /** The row under the pointer, for the keys beside the rows. */
+    pointed: PianoRollPointedSignal;
 };
 
 export type UseKneadEditorControllerResult = ReturnType<typeof createKneadEditorGestures> &
@@ -67,6 +70,14 @@ export const useKneadEditorController = (options: KneadEditorControllerOptions):
     }, [clipId, editableState, dragStartRef, setIsDragging]);
     const heldFocusRef = useRef(false);
 
+    const { pointed } = options;
+    const { scrollTop, rowHeight, height } = options.view;
+    const hasNotes = (editableState?.blobs.length ?? 0) > 0;
+    // A row that may have moved from under a resting pointer, or has lost its notes, is no longer pointed at.
+    useLayoutEffect(() => {
+        pointed.set(null);
+    }, [pointed, clipId, hasNotes, scrollTop, rowHeight, height]);
+
     return {
         ...createKneadEditorGestures({
             canvasRef: options.canvasRef,
@@ -76,6 +87,7 @@ export const useKneadEditorController = (options: KneadEditorControllerOptions):
             dragStartRef: options.dragStartRef,
             setIsDragging: options.setIsDragging,
             setHoveredBlobId: options.setHoveredBlobId,
+            pointed,
         }),
         ...createKneadEditorNavigation({
             canvasRef: options.canvasRef,
@@ -87,6 +99,7 @@ export const useKneadEditorController = (options: KneadEditorControllerOptions):
             heldFocusRef,
             setHoveredBlobId: options.setHoveredBlobId,
             revealBlob: options.revealBlob,
+            pointed,
         }),
         analysisStatus,
         retryAnalysis,

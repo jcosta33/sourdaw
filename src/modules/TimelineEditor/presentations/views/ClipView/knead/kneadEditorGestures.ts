@@ -3,9 +3,10 @@ import { type Dispatch, type PointerEvent, type RefObject, type SetStateAction }
 import { type KneadClipState } from '#/modules/Knead/stores';
 import { updateClipKneadState } from '#/modules/Knead/useCases';
 
+import { type PianoRollPointedSignal } from '../../../helpers/pianoRollPointedSignal';
 import { getBlobHandleVisibility, type KneadDragState, type KneadHotspot } from '../kneadWindowGeometry';
 
-import { type KneadView } from './kneadEditorModel';
+import { kneadPitchAtY, type KneadView } from './kneadEditorModel';
 import { findKneadBlobHit, getKneadCursorForHotspot, getKneadHotspot } from './kneadGestureModel';
 
 type UseKneadEditorGesturesOptions = {
@@ -16,6 +17,7 @@ type UseKneadEditorGesturesOptions = {
     dragStartRef: RefObject<KneadDragState | null>;
     setIsDragging: Dispatch<SetStateAction<boolean>>;
     setHoveredBlobId: Dispatch<SetStateAction<string | null>>;
+    pointed: PianoRollPointedSignal;
 };
 
 type ApplyKneadBlobDragInput = {
@@ -144,6 +146,16 @@ const updateKneadHover = (context: KneadGestureContext, canvas: HTMLCanvasElemen
     canvas.style.cursor = getKneadCursorForHotspot(grabbed.hotspot);
 };
 
+/** The row under the pointer is named beside it, also while a note is held. */
+const pointKneadRow = ({ view, pointed }: KneadGestureContext, y: number): void => {
+    const pitch = kneadPitchAtY(view, y);
+    if (pitch === null) {
+        pointed.set(null);
+        return;
+    }
+    pointed.set({ pitch, noteId: null });
+};
+
 const endKneadDrag = (context: KneadGestureContext): void => {
     context.dragStartRef.current = null;
     context.setIsDragging(false);
@@ -157,11 +169,12 @@ const handleKneadPointerMove = (context: KneadGestureContext, event: PointerEven
     }
     const pointer = readKneadPointer(canvas, event);
     const drag = dragStartRef.current;
-    if (!drag) {
-        updateKneadHover(context, canvas, pointer);
+    if (drag && event.pointerId !== drag.pointerId) {
         return;
     }
-    if (event.pointerId !== drag.pointerId) {
+    pointKneadRow(context, pointer.y);
+    if (!drag) {
+        updateKneadHover(context, canvas, pointer);
         return;
     }
     const note = kneadState?.blobs.find((blob) => blob.id === drag.blobId);
@@ -195,6 +208,7 @@ export const createKneadEditorGestures = ({
     dragStartRef,
     setIsDragging,
     setHoveredBlobId,
+    pointed,
 }: UseKneadEditorGesturesOptions): {
     handlePointerDown: (event: PointerEvent<HTMLCanvasElement>) => void;
     handlePointerMove: (event: PointerEvent<HTMLCanvasElement>) => void;
@@ -208,6 +222,7 @@ export const createKneadEditorGestures = ({
         dragStartRef,
         setIsDragging,
         setHoveredBlobId,
+        pointed,
     };
     return {
         handlePointerDown: (event) => handleKneadPointerDown(context, event),

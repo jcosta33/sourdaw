@@ -1333,6 +1333,99 @@ describe('KneadEditor', () => {
             });
         });
 
+        // The view opens with C4 across y = 150, so D4 runs from 90 to 114 and E4 from 42 to 66.
+        describe('the pointed key', () => {
+            const getRail = (): HTMLElement => document.querySelector<HTMLElement>('[data-pitch="60"]')!.parentElement!;
+
+            const pointAt = (clientY: number, clientX = 400): void => {
+                fireEvent.pointerMove(getCanvas(), { pointerId: 1, clientX, clientY });
+            };
+
+            const isNamed = (name: string): boolean => within(getRail()).queryByText(name) !== null;
+
+            it('names the key of the row under the pointer, and follows it to another row', () => {
+                render(<KneadEditor {...defaultProps} />);
+                expect(isNamed('D4')).toBe(false);
+
+                pointAt(100);
+                expect(isNamed('D4')).toBe(true);
+
+                pointAt(50);
+                expect(isNamed('E4')).toBe(true);
+                expect(isNamed('D4')).toBe(false);
+            });
+
+            it.each([
+                ['leaves the display', () => fireEvent.pointerLeave(getCanvas())],
+                ['is over the ruler', () => pointAt(10)],
+                ['is over the strip', () => pointAt(300)],
+                ['has had the rows scrolled from under it', () => scrollTo(0, 1500)],
+            ])('names no key once the pointer %s', (_case, takeAway) => {
+                render(<KneadEditor {...defaultProps} />);
+                const resting = getRail().textContent;
+                pointAt(100);
+                expect(getRail().textContent).not.toBe(resting);
+
+                takeAway();
+
+                expect(getRail().textContent).toBe(resting);
+            });
+
+            it('names the row under the pointer over a note and while the note is held', () => {
+                installAnalyzedState(
+                    makeClipState([makeBlob({ pitchCenterCents: 6200, originalPitchCenterCents: 6200 })])
+                );
+                render(<KneadEditor {...defaultProps} />);
+
+                pointAt(150, 90);
+                expect(handleSides()).toEqual(['left', 'right']);
+                expect(isNamed('D4')).toBe(true);
+
+                fireEvent.pointerDown(getCanvas(), { pointerId: 1, clientX: 90, clientY: 150 });
+                pointAt(100, 90);
+                expect(isNamed('E4')).toBe(true);
+                expect(isNamed('D4')).toBe(false);
+            });
+
+            it('renders and paints nothing while the pointer moves, within a row or to another', () => {
+                const fillRectSpy = vi.spyOn(captureCanvasContext(), 'fillRect');
+                render(<KneadEditor {...defaultProps} />);
+                pointAt(100);
+                const paints = fillRectSpy.mock.calls.length;
+                const renders = vi.mocked(buildWaveformTimeline).mock.calls.length;
+
+                pointAt(105, 420);
+                pointAt(110, 440);
+                pointAt(50);
+
+                expect(isNamed('E4')).toBe(true);
+                expect(fillRectSpy.mock.calls.length).toBe(paints);
+                expect(vi.mocked(buildWaveformTimeline).mock.calls.length).toBe(renders);
+            });
+
+            it('forgets the row when another clip is shown', () => {
+                installAnalyzedState(makeClipState([makeBlob()]), ['clip-1', 'clip-2']);
+                const { rerender } = render(<KneadEditor {...defaultProps} />);
+                pointAt(100);
+
+                rerender(<KneadEditor {...defaultProps} clipId="clip-2" />);
+
+                expect(isNamed('D4')).toBe(false);
+            });
+
+            it('forgets the row when the notes go away', () => {
+                const { rerender } = render(<KneadEditor {...defaultProps} />);
+                pointAt(100);
+
+                installAnalyzedState(makeClipState([]));
+                rerender(<KneadEditor {...defaultProps} />);
+                installAnalyzedState(makeClipState([makeBlob()]));
+                rerender(<KneadEditor {...defaultProps} />);
+
+                expect(isNamed('D4')).toBe(false);
+            });
+        });
+
         describe('repainting', () => {
             it('asks for no frame and leaves the canvas alone while nothing changes', () => {
                 const fillRectSpy = vi.spyOn(captureCanvasContext(), 'fillRect');

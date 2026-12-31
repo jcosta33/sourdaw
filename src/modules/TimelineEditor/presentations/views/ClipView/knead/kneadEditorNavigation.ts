@@ -8,6 +8,7 @@ import {
 
 import { type KneadClipState, type NoteBlob } from '#/modules/Knead/stores';
 
+import { type PianoRollPointedSignal } from '../../../helpers/pianoRollPointedSignal';
 import { type SourceWindow, getVisibleBlobSpan } from '../kneadWindowGeometry';
 
 type CreateKneadEditorNavigationOptions = {
@@ -22,6 +23,7 @@ type CreateKneadEditorNavigationOptions = {
     setHoveredBlobId: Dispatch<SetStateAction<string | null>>;
     /** Scrolls a note into view when the keyboard walks to it. */
     revealBlob: (blob: NoteBlob) => void;
+    pointed: PianoRollPointedSignal;
 };
 
 export type KneadEditorNavigation = {
@@ -76,6 +78,7 @@ export const createKneadEditorNavigation = ({
     heldFocusRef,
     setHoveredBlobId,
     revealBlob,
+    pointed,
 }: CreateKneadEditorNavigationOptions): KneadEditorNavigation => {
     const visibleBlobs = getVisibleKneadBlobs(kneadState, visibleSourceWindow, pixelsPerSecond);
     const firstVisibleBlobId = visibleBlobs[0]?.id ?? null;
@@ -108,6 +111,7 @@ export const createKneadEditorNavigation = ({
     };
 
     const handleCanvasPointerLeave = (): void => {
+        pointed.set(null);
         if (!isDragging && document.activeElement !== canvasRef.current) {
             setHoveredBlobId(null);
         }

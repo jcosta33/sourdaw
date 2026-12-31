@@ -1,7 +1,7 @@
-import { type ReactElement, useState } from 'react';
+import { type ReactElement } from 'react';
 
 import { PITCH_RAIL_WIDTH, TOTAL_ROWS } from '../../../helpers/pianoRollConstants';
-import { createPianoRollPointedSignal } from '../../../helpers/pianoRollPointedSignal';
+import { type PianoRollPointedSignal } from '../../../helpers/pianoRollPointedSignal';
 import { PianoRollKeyRail } from '../pianoRoll/PianoRollKeyRail';
 
 import { KNEAD_STRIP_HEIGHT } from './kneadEditorModel';
@@ -14,6 +14,7 @@ type KneadKeyColumnProps = {
     contentHeight: number;
     keyRoot: number;
     scaleName: string;
+    pointed: PianoRollPointedSignal;
 };
 
 /** The piano roll's keys beside the rows, or only their ground while there are no notes. */
@@ -23,9 +24,8 @@ export function KneadKeyColumn({
     contentHeight,
     keyRoot,
     scaleName,
+    pointed,
 }: KneadKeyColumnProps): ReactElement {
-    const [pointed] = useState(createPianoRollPointedSignal);
-
     if (!hasNotes) {
         return (
             <div

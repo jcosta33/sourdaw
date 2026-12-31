@@ -3,6 +3,8 @@ import { type ReactElement, useRef, useState } from 'react';
 import { Stack } from '#/components/layout';
 import { type NoteBlob } from '#/modules/Knead/stores';
 
+import { createPianoRollPointedSignal } from '../../helpers/pianoRollPointedSignal';
+
 import { KneadEditorToolbar } from './knead/KneadEditorToolbar';
 import { KneadEditorViewport } from './knead/KneadEditorViewport';
 import { returnFocusToDisplay } from './knead/returnFocusToDisplay';
@@ -21,6 +23,7 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
     const [isDragging, setIsDragging] = useState(false);
     const [hoveredBlobId, setHoveredBlobId] = useState<string | null>(null);
     const dragStartRef = useRef<KneadDragState | null>(null);
+    const [pointed] = useState(createPianoRollPointedSignal);
     const sources = useKneadClipSources(trackId, clipId);
     const { clip, hasKnead, kneadState, contour, keyRoot, scaleName } = sources;
 
@@ -44,6 +47,7 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
         isDragging,
         setIsDragging,
         setHoveredBlobId,
+        pointed,
     });
 
     const focusReturnRef = returnFocusToDisplay(canvasRef);
@@ -71,6 +75,7 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
                 scaleName={scaleName}
                 beatSource={sources.beatSource}
                 controller={controller}
+                pointed={pointed}
             >
                 <KneadEditorOverlay
                     hasKnead={hasKnead}

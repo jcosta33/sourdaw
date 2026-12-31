@@ -2,7 +2,12 @@ import { type NoteBlob } from '#/modules/Knead/stores';
 import { nearestScaleSemitoneCents } from '#/utils/Music/MusicalScale';
 import { formatMidiNoteName } from '#/utils/noteNames';
 
-import { RULER_HEIGHT, TOTAL_ROWS, getPianoRollContentHeight } from '../../../helpers/pianoRollConstants';
+import {
+    RULER_HEIGHT,
+    TOTAL_ROWS,
+    getPianoRollContentHeight,
+    getPianoRollRowAtY,
+} from '../../../helpers/pianoRollConstants';
 import { getVisibleBlobSpan, sourceSecondsToX, type SourceWindow } from '../kneadWindowGeometry';
 
 export const KNEAD_STRIP_HEIGHT = 47;
@@ -49,6 +54,18 @@ export const kneadCentsToY = (view: KneadView, cents: number): number =>
 
 export const isInKneadRows = (view: KneadView, y: number): boolean =>
     y >= RULER_HEIGHT && y < view.height - KNEAD_STRIP_HEIGHT;
+
+/** The pitch of the row under `y`, or null over the ruler and the strip. */
+export const kneadPitchAtY = (view: KneadView, y: number): number | null => {
+    if (!isInKneadRows(view, y)) {
+        return null;
+    }
+    const row = getPianoRollRowAtY(y + view.scrollTop, TOTAL_ROWS, view.rowHeight);
+    if (row === null) {
+        return null;
+    }
+    return HIGHEST_PITCH - row;
+};
 
 /** The pitch the voice sang. A note stored without one only has where it stands now. */
 export const sungCentsOf = (blob: NoteBlob): number => {

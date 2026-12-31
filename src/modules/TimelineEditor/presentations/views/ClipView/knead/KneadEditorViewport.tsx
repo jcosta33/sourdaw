@@ -5,6 +5,7 @@ import { type NoteBlob } from '#/modules/Knead/stores';
 import { SongPlayhead } from '#/modules/Transport/presentations/views';
 
 import { PITCH_RAIL_WIDTH } from '../../../helpers/pianoRollConstants';
+import { type PianoRollPointedSignal } from '../../../helpers/pianoRollPointedSignal';
 
 import { buildKneadBeatAxis, type KneadBeatAxis, type KneadBeatAxisSource } from './kneadBeatAxis';
 import { KneadDisplayCanvas } from './KneadDisplayCanvas';
@@ -57,6 +58,7 @@ type KneadEditorViewportProps = {
     scaleName: string;
     beatSource: KneadBeatAxisSource;
     controller: UseKneadEditorControllerResult;
+    pointed: PianoRollPointedSignal;
     /** What the display says in place of notes. */
     children: ReactNode;
 };
@@ -71,6 +73,7 @@ export const KneadEditorViewport = ({
     scaleName,
     beatSource,
     controller,
+    pointed,
     children,
 }: KneadEditorViewportProps): ReactElement => {
     const { view, contentHeight, timeWidth } = viewport;
@@ -98,6 +101,7 @@ export const KneadEditorViewport = ({
                             contentHeight={contentHeight}
                             keyRoot={keyRoot}
                             scaleName={scaleName}
+                            pointed={pointed}
                         />
                         <div className="relative shrink-0" style={{ width: timeWidth }}>
                             <KneadDisplayCanvas canvasRef={canvasRef} controller={controller} />
