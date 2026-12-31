@@ -380,6 +380,10 @@ impl HostedPluginRuntime for HostedRuntime {
 
     /// CLAP-only today: VST3 has no `request_callback`, so its backend keeps
     /// the trait's empty default and this arm never finds anything pending.
+    fn has_pending_main_thread_callback(&self) -> bool {
+        delegate!(self, backend => backend.has_pending_main_thread_callback())
+    }
+
     fn service_main_thread_callback(&mut self) {
         delegate!(self, backend => backend.service_main_thread_callback())
     }

@@ -262,8 +262,8 @@ impl ClapWrapper {
         // wrapper's whole life.
         if let Some(on_main_thread) = unsafe { (*self.plugin).on_main_thread } {
             // SAFETY: the instance's own callback, matched as `Some`. CLAP marks
-            // `on_main_thread` [main-thread] — the control seam's caller guarantees
-            // exclusivity, and this host's control path is its main-thread service.
+            // `on_main_thread` [main-thread] — the caller must run on the host's main
+            // thread under the exclusive control seam.
             unsafe { on_main_thread(self.plugin) };
         }
     }
