@@ -320,20 +320,22 @@ export const DevicePresetMenu = ({
                     onSearchChange={setSearch}
                     presetCount={presetCount}
                 />
-                <DawKeySlot size="panel" keepKeyWidths role="group" aria-label="Preset categories">
-                    {categories.map((entry) => (
-                        <Button
-                            key={entry}
-                            type="button"
-                            variant="segment"
-                            size="panel-segment"
-                            aria-pressed={category === entry}
-                            onClick={() => setCategory(entry)}
-                        >
-                            <span className="capitalize">{entry === 'all' ? 'All' : entry}</span>
-                        </Button>
-                    ))}
-                </DawKeySlot>
+                {groups.length > 1 && (
+                    <DawKeySlot size="panel" keepKeyWidths role="group" aria-label="Preset categories">
+                        {categories.map((entry) => (
+                            <Button
+                                key={entry}
+                                type="button"
+                                variant="segment"
+                                size="panel-segment"
+                                aria-pressed={category === entry}
+                                onClick={() => setCategory(entry)}
+                            >
+                                <span className="capitalize">{entry === 'all' ? 'All' : entry}</span>
+                            </Button>
+                        ))}
+                    </DawKeySlot>
+                )}
                 {presetCount > 0 ? (
                     // The list reaches the popover's right edge, so a scrollbar's reserved space takes the place of
                     // the padding. The rows stop at the popover's inner width, which keeps them off the edge

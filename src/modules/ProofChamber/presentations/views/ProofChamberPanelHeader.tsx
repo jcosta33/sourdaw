@@ -35,22 +35,24 @@ const ProofChamberPresetChooser = ({ panel }: HeaderProps): ReactElement => {
     };
 
     return (
-        // The slot takes no label of its own, so the group around it and its list's key does.
-        <div role="group" aria-label="Preset" className="flex flex-wrap items-center gap-2.5">
-            <DevicePresetSlot
-                name={presetName}
-                previousLabel="Previous preset"
-                nextLabel="Next preset"
-                onPrevious={() => stepSpace(-1)}
-                onNext={() => stepSpace(1)}
-            />
+        <>
+            {/* The slot takes no label of its own, so the group around its name and step keys does. */}
+            <div role="group" aria-label="Preset" className="flex">
+                <DevicePresetSlot
+                    name={presetName}
+                    previousLabel="Previous preset"
+                    nextLabel="Next preset"
+                    onPrevious={() => stepSpace(-1)}
+                    onNext={() => stepSpace(1)}
+                />
+            </div>
             <DevicePresetMenu
                 deviceName="Dutch Oven"
                 groups={PRESET_GROUPS}
                 currentName={presetName}
                 onChoose={chooseSpace}
             />
-        </div>
+        </>
     );
 };
 

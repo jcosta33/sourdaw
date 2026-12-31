@@ -71,9 +71,7 @@ test.describe('ProofChamber (Dutch Oven) panel — add device and drive a knob',
         const deviceWindow = page.getByRole('dialog', { name: 'Dutch Oven', exact: true });
         const panel = page.getByRole('region', { name: 'Dutch Oven controls' });
         const algorithm = panel.getByRole('group', { name: 'Reverb algorithm' });
-        const presetsKey = deviceWindow
-            .getByRole('group', { name: 'Preset', exact: true })
-            .getByRole('button', { name: 'Presets', exact: true });
+        const presetsKey = deviceWindow.getByRole('button', { name: 'Presets', exact: true });
         await expect(algorithm.getByRole('button', { name: 'Plate', exact: true })).toBeVisible();
         await expect(deviceWindow.getByRole('tab', { name: 'Reverb', exact: true })).toHaveAttribute(
             'aria-selected',
