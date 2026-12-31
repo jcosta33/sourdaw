@@ -1,5 +1,8 @@
 import { type CrustPatch, effectiveCrustOutputBitDepth } from '../../models/CrustPatch';
 
+/** The word lengths the output can be dithered to. */
+export const CRUST_BIT_DEPTHS: readonly CrustPatch['outputBitDepth'][] = [16, 24, 32];
+
 const FADE_BARS = 96;
 const FADE_DB = 200;
 /** A bar quieter than this, silence included, reads as this. */
