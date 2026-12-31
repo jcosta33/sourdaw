@@ -45,6 +45,7 @@ import { type BacteriaModAssignment } from '../../../models/BacteriaPatch';
 import { bacteriaStore, getBacteriaState } from '../../../stores/bacteriaStore';
 import { bacteriaParameterPersistencePort } from '../../../useCases/bacteriaParameterPersistencePort';
 import { getBacteriaHandlers } from '../../../useCases/getBacteriaHandlers';
+import { frequencyY } from '../../helpers/signalPathCrossover';
 import { BacteriaPanel } from '../BacteriaPanel';
 
 beforeEach(() => {
@@ -54,7 +55,6 @@ beforeEach(() => {
 const DEVICE_ID = 'bacteria-crossover';
 const TRACK_ID = 'crossover-track';
 const KEYS = ['crossoverFreq1', 'crossoverFreq2', 'crossoverFreq3', 'crossoverFreq4', 'crossoverFreq5'] as const;
-const WIDTH = 1000;
 
 /** The engine's corners, moved by its own rule: a written corner keeps its value and the others yield. */
 function createEngine(start: readonly number[] = [200, 800, 2500, 6000, 12000]) {
@@ -132,12 +132,13 @@ function observeEngine(): void {
     });
 }
 
+/** A device in Parallel routing, which is where the crossover handles show. */
 function device(bandCount: number, ...corners: number[]): Record<string, number> {
-    return { bandCount, ...Object.fromEntries(corners.map((value, index) => [KEYS[index]!, value])) };
+    return { globalRouting: 1, bandCount, ...Object.fromEntries(corners.map((value, index) => [KEYS[index]!, value])) };
 }
 
 /** Open a project that saves these values; the engine builds the device from them. */
-function open(parameterValues: Record<string, number>): HTMLElement {
+function open(parameterValues: Record<string, number>): void {
     const track: Track = createTrack({ id: TRACK_ID, name: 'Guitar', kind: 'audio' });
     const devices = [{ id: DEVICE_ID, name: 'Bacteria', type: 'bacteria', bypassed: false, parameterValues }];
     trackStore.set({ tracks: [{ ...track, devices }], selectedTrackId: TRACK_ID, ghostClips: [] });
@@ -145,7 +146,7 @@ function open(parameterValues: Record<string, number>): HTMLElement {
     for (const [paramId, value] of orderDeviceParametersForReplay('bacteria', parameterValues)) {
         engine.write(paramId, value);
     }
-    return render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider }).container;
+    render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
 }
 
 function savedDevice() {
@@ -174,45 +175,36 @@ function undoDepth(): number {
 }
 
 /** A key of the whole device: each band's routing row offers some of the same words as the global one. */
-function deviceKey(name: string): HTMLElement {
-    const routing = within(screen.getByRole('group', { name: 'Routing mode' }));
-    return routing.queryByRole('button', { name }) ?? screen.getByRole('button', { name });
-}
-
-function xOf(frequency: number): number {
-    return (Math.log10(frequency / 20) / 3) * WIDTH;
+function deviceKey(group: string, name: string): HTMLElement {
+    return within(screen.getByRole('group', { name: group })).getByRole('button', { name });
 }
 
 /**
- * Press the on-screen crossover at `handle`, `offset` pixels beside its line, and return the moves and
+ * Press the on-screen crossover at `handle`, `offset` pixels below its line, and return the moves and
  * endings of that one drag.
  */
-function grab(container: HTMLElement, handle: number, from: number, offset = 0) {
-    const line = container.querySelectorAll<HTMLElement>('.cursor-ew-resize')[handle];
-    const display = line?.parentElement;
-    if (!line || !display) {
-        throw new Error(`Expected crossover ${handle + 1} on screen`);
-    }
-    display.getBoundingClientRect = () => new DOMRect(0, 0, WIDTH, 80);
-    const pressX = xOf(from) + offset;
-    fireEvent.pointerDown(line, { clientX: pressX, clientY: 10, pointerId: 1 });
+function grab(handle: number, from: number, offset = 0) {
+    const slider = screen.getByRole('slider', { name: `Crossover ${handle + 1}` });
+    slider.setPointerCapture = vi.fn();
+    const pressY = frequencyY(from) + offset;
+    fireEvent.pointerDown(slider, { button: 0, clientX: 10, clientY: pressY, pointerId: 1 });
     return {
-        display,
+        slider,
         to(frequency: number): void {
-            fireEvent.pointerMove(display, { clientX: xOf(frequency) + offset, clientY: 10, pointerId: 1 });
+            fireEvent.pointerMove(slider, { clientX: 10, clientY: frequencyY(frequency) + offset, pointerId: 1 });
         },
-        /** Move up or down without moving sideways. */
-        jitter(clientY: number): void {
-            fireEvent.pointerMove(display, { clientX: pressX, clientY, pointerId: 1 });
+        /** Move sideways without moving up or down. */
+        jitter(clientX: number): void {
+            fireEvent.pointerMove(slider, { clientX, clientY: pressY, pointerId: 1 });
         },
         release(): void {
-            fireEvent.pointerUp(display, { pointerId: 1 });
+            fireEvent.pointerUp(slider, { pointerId: 1 });
         },
     };
 }
 
-function drag(container: HTMLElement, handle: number, from: number, to: number): void {
-    const held = grab(container, handle, from);
+function drag(handle: number, from: number, to: number): void {
+    const held = grab(handle, from);
     held.to(to);
     held.release();
 }
@@ -285,9 +277,9 @@ describe('Bacteria crossover controls', () => {
     it('stops at the neighbour, saves one step, survives a reopen, and undoes and redoes whole', async () => {
         const before = device(3, 200, 800, 2500, 6000, 12000);
         const after = device(3, 800, 800, 2500, 6000, 12000);
-        const container = open(before);
+        open(before);
 
-        drag(container, 0, 200, 5000);
+        drag(0, 200, 5000);
         await savedAs(after);
 
         expect(shownCorners()).toEqual([800, 800, 2500, 6000, 12000]);
@@ -309,8 +301,8 @@ describe('Bacteria crossover controls', () => {
 
     it('follows a drag past the neighbour and back without saving anything', async () => {
         const before = device(3, 200, 800, 2500, 6000, 12000);
-        const container = open(before);
-        const held = grab(container, 0, 200);
+        open(before);
+        const held = grab(0, 200);
 
         held.to(5000);
         expect(engine.corners).toEqual([800, 800, 2500, 6000, 12000]);
@@ -329,9 +321,9 @@ describe('Bacteria crossover controls', () => {
     it('saves the corners beyond the band count that the move carries, in the same step', async () => {
         const before = device(2, 200, 800, 2500, 6000, 12000);
         const after = device(2, 3000, 3000, 3000, 6000, 12000);
-        const container = open(before);
+        open(before);
 
-        drag(container, 0, 200, 3000);
+        drag(0, 200, 3000);
         await savedAs(after);
 
         expect(shownCorners()[0]).toBe(3000);
@@ -370,13 +362,13 @@ describe('Bacteria crossover controls', () => {
             moved: device(3, 200, 3000, 3000, 6000, 12000),
         },
     ])('shows what plays for $name, rewriting them only with the first move', async ({ saved, played, moved }) => {
-        const container = open(saved);
+        open(saved);
 
         expect(shownCorners()).toEqual(played);
         expect(savedValues()).toEqual(saved);
         expect(undoDepth()).toBe(0);
 
-        drag(container, 0, played[0]!, 200);
+        drag(0, played[0]!, 200);
         await savedAs(moved);
         expect(engine.corners).toEqual(playedAfterReopen(moved));
 
@@ -394,8 +386,8 @@ describe('Bacteria crossover controls', () => {
 
     it('restores corners the device never saved, so that a later fourth band plays as after a reopen', async () => {
         const before = device(3, 200, 3000);
-        const container = open(before);
-        drag(container, 0, 200, 100);
+        open(before);
+        drag(0, 200, 100);
         await savedAs(device(3, 100, 3000, 3000, 6000, 12000));
 
         const undone = await replayOnBothCarriers(() => undo());
@@ -403,7 +395,7 @@ describe('Bacteria crossover controls', () => {
         expect(savedValues()).toEqual(before);
         expect(undone).toEqual(onBoth(playedAfterReopen(before)));
 
-        fireEvent.click(screen.getByRole('button', { name: '4 bands' }));
+        fireEvent.click(deviceKey('Bands', '4'));
         await waitFor(() => expect(savedValues()).toEqual(device(4, 200, 3000)));
 
         expect(engine.corners).toEqual(playedAfterReopen(savedValues()));
@@ -415,8 +407,8 @@ describe('Bacteria crossover controls', () => {
         const routes: BacteriaModAssignment[] = [
             { sourceId: 'macro1', targetParam: 'band0_gain', amount: 0.4, bipolar: false },
         ];
-        const container = open(saved);
-        drag(container, 0, 800, 200);
+        open(saved);
+        drag(0, 800, 200);
         await savedAs(moved);
         act(() => {
             const tracks = (trackStore.value?.tracks ?? []).map((track) => ({
@@ -449,8 +441,8 @@ describe('Bacteria crossover controls', () => {
 
     it('keeps a corner under a pointer that pressed beside it, and saves nothing back at the press', async () => {
         const before = device(3, 200, 800, 2500, 6000, 12000);
-        const container = open(before);
-        const held = grab(container, 0, 200, 3);
+        open(before);
+        const held = grab(0, 200, 3);
 
         held.to(500);
         expect(engine.corners).toEqual([500, 800, 2500, 6000, 12000]);
@@ -464,10 +456,10 @@ describe('Bacteria crossover controls', () => {
         expect(undoDepth()).toBe(0);
     });
 
-    it('moves nothing for a press beside a corner that only shifts up and down', async () => {
+    it('moves nothing for a press beside a corner that only shifts sideways', async () => {
         const before = device(3, 200, 800, 2500, 6000, 12000);
-        const container = open(before);
-        const held = grab(container, 0, 200, 3);
+        open(before);
+        const held = grab(0, 200, 3);
 
         held.jitter(30);
         expect(engine.corners).toEqual([200, 800, 2500, 6000, 12000]);
@@ -480,16 +472,22 @@ describe('Bacteria crossover controls', () => {
     });
 
     it.each([
-        { ending: 'the pointer is cancelled', end: (display: HTMLElement) => fireEvent.pointerCancel(display) },
-        { ending: 'the capture is lost', end: (display: HTMLElement) => fireEvent.lostPointerCapture(display) },
+        {
+            ending: 'the pointer is cancelled',
+            end: (slider: HTMLElement) => fireEvent.pointerCancel(slider, { pointerId: 1 }),
+        },
+        {
+            ending: 'the capture is lost',
+            end: (slider: HTMLElement) => fireEvent.lostPointerCapture(slider, { pointerId: 1 }),
+        },
     ])('goes back to the saved corners when $ending', async ({ end }) => {
         const before = device(3, 200, 800, 2500, 6000, 12000);
-        const container = open(before);
-        const held = grab(container, 0, 200);
+        open(before);
+        const held = grab(0, 200);
         held.to(500);
         expect(engine.corners).toEqual([500, 800, 2500, 6000, 12000]);
 
-        end(held.display);
+        end(held.slider);
 
         expect(engine.corners).toEqual([200, 800, 2500, 6000, 12000]);
         expect(shownCorners()).toEqual([200, 800, 2500, 6000, 12000]);
@@ -501,10 +499,10 @@ describe('Bacteria crossover controls', () => {
 
     it('saves two drags when the second is released before the first has saved', async () => {
         const before = device(3, 200, 800, 2500, 6000, 12000);
-        const container = open(before);
+        open(before);
 
-        drag(container, 0, 200, 300);
-        drag(container, 0, 300, 200);
+        drag(0, 200, 300);
+        drag(0, 300, 200);
 
         await waitFor(() => {
             expect(undoDepth()).toBe(2);
@@ -520,8 +518,8 @@ describe('Bacteria crossover controls', () => {
 
     it('goes back to the saved corners when Escape gives a drag up', () => {
         const before = device(2, 200, 800, 2500, 6000, 12000);
-        const container = open(before);
-        const held = grab(container, 0, 200);
+        open(before);
+        const held = grab(0, 200);
         held.to(7000);
 
         fireEvent.keyDown(window, { key: 'Escape' });
@@ -536,8 +534,8 @@ describe('Bacteria crossover controls', () => {
 
     it('goes back to the saved corners when the display goes away mid-drag', () => {
         const before = device(2, 200, 800, 2500, 6000, 12000);
-        const container = open(before);
-        grab(container, 0, 200).to(7000);
+        open(before);
+        grab(0, 200).to(7000);
 
         cleanup();
 
@@ -547,8 +545,8 @@ describe('Bacteria crossover controls', () => {
 
     it('goes back to the saved corners when the write is refused', async () => {
         const before = device(2, 200, 800, 2500, 6000, 12000);
-        const container = open(before);
-        const held = grab(container, 0, 200);
+        open(before);
+        const held = grab(0, 200);
         held.to(7000);
         agentProjectRepairStateStore.set({
             audioGraphValid: false,
@@ -573,22 +571,23 @@ describe('Bacteria crossover controls', () => {
         { direction: 'down takes the lower', to: 300, expected: device(3, 300, 800, 2500, 6000, 12000) },
         { direction: 'up takes the upper', to: 2000, expected: device(3, 800, 2000, 2500, 6000, 12000) },
     ])('tells two crossovers on one value apart: $direction', async ({ to, expected }) => {
-        const container = open(device(3, 800, 800, 2500, 6000, 12000));
+        open(device(3, 800, 800, 2500, 6000, 12000));
 
-        drag(container, 1, 800, to);
+        drag(1, 800, to);
 
         await savedAs(expected);
         expect(shownCorners()).toEqual(KEYS.map((key) => expected[key]));
     });
 
     it.each([
-        { chosen: '3 bands', before: '1 band', paramId: 'bandCount', value: 3 },
-        { chosen: '36 dB', before: '24 dB', paramId: 'crossoverSlope', value: 2 },
-        { chosen: 'Linear', before: 'LR4', paramId: 'crossoverMode', value: 1 },
-        { chosen: 'Parallel', before: 'Serial', paramId: 'globalRouting', value: 1 },
-    ])('makes $chosen one undo step, and pressing it again none', async ({ chosen, before, paramId, value }) => {
+        { group: 'Bands', chosen: '3', before: '1', paramId: 'bandCount', value: 3 },
+        { group: 'Slope', chosen: '36', before: '24', paramId: 'crossoverSlope', value: 2 },
+        { group: 'Crossover type', chosen: 'Linear', before: 'LR4', paramId: 'crossoverMode', value: 1 },
+        { group: 'Routing', chosen: 'Parallel', before: 'Serial', paramId: 'globalRouting', value: 1 },
+    ])('makes $group $chosen one undo step, and pressing it again none', async (choice) => {
+        const { group, chosen, before, paramId, value } = choice;
         open({});
-        const key = deviceKey(chosen);
+        const key = deviceKey(group, chosen);
 
         fireEvent.click(key);
         await savedAs({ [paramId]: value });
@@ -600,7 +599,7 @@ describe('Bacteria crossover controls', () => {
         await act(() => undo());
 
         expect(savedValues()).toEqual({});
-        expect(deviceKey(before)).toHaveAttribute('aria-pressed', 'true');
+        expect(deviceKey(group, before)).toHaveAttribute('aria-pressed', 'true');
         expect(key).toHaveAttribute('aria-pressed', 'false');
 
         await act(() => redo());
