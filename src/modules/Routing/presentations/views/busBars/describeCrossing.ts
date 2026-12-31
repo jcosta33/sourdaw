@@ -1,5 +1,5 @@
 import { logger } from '#/infra/logger/appLogger';
-import { commitTrackOutput, compileSendLevelAction } from '#/modules/Arrangement/useCases';
+import { commitTrackOutput } from '#/modules/Arrangement/useCases';
 import { executeAppAction } from '#/modules/Command/useCases';
 import { formatGainDb } from '#/utils/audioLevelLaw';
 import { wouldCreateRoutingCycle } from '#/utils/routingCycle';
@@ -11,9 +11,12 @@ import { type RoutingLine, type RoutingSend } from './routingModel';
 const MASTER_ID = 'master';
 const OPEN_FOLDER_HINT = 'Open the folder to change its sends';
 
-// There is no mixer send-creation default, so a crossing routes at full level and leaves level tuning
-// to the mixer.
-const NEW_SEND_LEVEL = 1;
+/** The action that connects a send, given the send the track already has to that bus, if any. */
+export type BuildConnectSend = (
+    sourceId: string,
+    busId: string,
+    send: Send | undefined
+) => Parameters<typeof executeAppAction>[0];
 
 /** What pressing a place on a line does; a crossing without `onPress` only reports. */
 export type Crossing = {
@@ -122,10 +125,12 @@ export function describeBusCrossing({
     source,
     bus,
     tracks,
+    buildConnectSend,
 }: {
     source: Track;
     bus: Track;
     tracks: readonly Track[];
+    buildConnectSend: BuildConnectSend;
 }): Crossing {
     // The output already lands on this bus, and a send here would stack a second signal path onto it.
     if (source.outputId === bus.id) {
@@ -154,7 +159,7 @@ export function describeBusCrossing({
         // A send at silence is still a send, so connecting it moves the existing one back up; only a bus
         // with no send gets a new one.
         onPress: () => {
-            commitSendEdit(compileSendLevelAction(source.id, bus.id, NEW_SEND_LEVEL, send));
+            commitSendEdit(buildConnectSend(source.id, bus.id, send));
         },
     };
 }

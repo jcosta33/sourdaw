@@ -2,10 +2,19 @@ import { type ReactElement } from 'react';
 
 import { DawEmptyState } from '#/components/daw/DawEmptyState';
 import { Row } from '#/components/layout';
+import { compileSendLevelAction } from '#/modules/Arrangement/useCases';
 
 import { useTracks } from '../hooks/useTracks';
 
+import { type BuildConnectSend } from './busBars/describeCrossing';
 import { RoutingBusBars } from './busBars/RoutingBusBars';
+
+// There is no mixer send-creation default, so a crossing routes at full level and leaves level tuning
+// to the mixer.
+const NEW_SEND_LEVEL = 1;
+
+const buildConnectSend: BuildConnectSend = (sourceId, busId, send) =>
+    compileSendLevelAction(sourceId, busId, NEW_SEND_LEVEL, send);
 
 /**
  * The project's routing as the bus bars of a mixing desk: tracks run down to their outputs, a send is a
@@ -27,7 +36,11 @@ export const RoutingMatrix = (): ReactElement => {
                         </div>
                     </Row>
                 ) : (
-                    <RoutingBusBars tracks={tracks} selectedTrackId={selectedTrackId} />
+                    <RoutingBusBars
+                        tracks={tracks}
+                        selectedTrackId={selectedTrackId}
+                        buildConnectSend={buildConnectSend}
+                    />
                 )}
                 {/* Drawn over the content, where a scroller's own shadow would lie under the pinned names. */}
                 <span

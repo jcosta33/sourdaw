@@ -1196,7 +1196,7 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // Count provenance: new file entry, measured 2 — the `compileSendLevelAction`
         // import and its single call for a connect click. The compiled send action
         // is committed through executeAppAction; no device write.
-        'src/modules/Routing/presentations/views/busBars/describeCrossing.ts': 2,
+        'src/modules/Routing/presentations/views/RoutingMatrix.tsx': 2,
         // Count provenance: 0 in code, was 2 — the Enable Pitch Editor button
         // now dispatches through `executeAddDeviceAction`; no compiler named.
         // 'src/modules/TimelineEditor/presentations/views/ClipView/KneadEditor.tsx': removed (0),

@@ -6,6 +6,7 @@ import { cn } from '#/utils/Styles/cn';
 import { type Track } from '../../../models/TrackViewTypes';
 
 import { createNameMeasure } from './createNameMeasure';
+import { type BuildConnectSend } from './describeCrossing';
 import { RoutingCrossings } from './RoutingCrossings';
 import { RoutingDrawing } from './RoutingDrawing';
 import { canPinNames, LABEL_WIDTH, layoutInPanel } from './routingLayout';
@@ -19,9 +20,11 @@ const INITIAL_SIZE = { width: 930, innerWidth: 930, height: 250 };
 export const RoutingBusBars = ({
     tracks,
     selectedTrackId,
+    buildConnectSend,
 }: {
     tracks: Track[];
     selectedTrackId: string | null;
+    buildConnectSend: BuildConnectSend;
 }): ReactElement => {
     const { boxRef, scrollerRef, width, innerWidth, height } = useElementSize(INITIAL_SIZE);
     const fontRevision = useFontRevision();
@@ -80,6 +83,7 @@ export const RoutingBusBars = ({
                             tracks={tracks}
                             offsetY={bodyTop}
                             onPoint={setPointedLineId}
+                            buildConnectSend={buildConnectSend}
                         />
                         <div className="sticky left-0 z-10 h-full w-28 border-r border-routing-gap bg-routing-rail">
                             <RowNames model={model} layout={layout} offsetY={bodyTop} />

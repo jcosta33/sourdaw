@@ -6,6 +6,7 @@ import { cn } from '#/utils/Styles/cn';
 import { type Track } from '../../../models/TrackViewTypes';
 
 import {
+    type BuildConnectSend,
     type Crossing,
     describeBundleCrossing,
     describeBundleMasterCrossing,
@@ -128,6 +129,7 @@ type LineCrossingsProps = {
     tracks: readonly Track[];
     offsetY: number;
     onPoint: (lineId: string | null) => void;
+    buildConnectSend: BuildConnectSend;
 };
 
 const BundleCrossings = ({ line, model, layout, offsetY, onPoint }: LineCrossingsProps): ReactElement => {
@@ -164,7 +166,8 @@ const BundleCrossings = ({ line, model, layout, offsetY, onPoint }: LineCrossing
     );
 };
 
-const LineCrossings = ({ line, model, layout, tracks, offsetY, onPoint }: LineCrossingsProps): ReactElement => {
+const LineCrossings = (props: LineCrossingsProps): ReactElement => {
+    const { line, model, layout, tracks, offsetY, onPoint, buildConnectSend } = props;
     const source = line.track;
     const x = layout.lineX.get(source.id) ?? 0;
     const width = line.kind === 'bus' ? BUS_PITCH : layout.step;
@@ -178,7 +181,7 @@ const LineCrossings = ({ line, model, layout, tracks, offsetY, onPoint }: LineCr
             {otherBuses.map((bus) => (
                 <CrossingButton
                     key={bus.track.id}
-                    crossing={describeBusCrossing({ source, bus: bus.track, tracks })}
+                    crossing={describeBusCrossing({ source, bus: bus.track, tracks, buildConnectSend })}
                     box={getRailBox({ busId: bus.track.id, x, width, layout, offsetY })}
                     onPoint={point}
                 />
