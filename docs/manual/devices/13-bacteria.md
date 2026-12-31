@@ -161,6 +161,12 @@ chips:
 A knob that the chosen type, body or **Freeze** does not use stays in place, dimmed. It can still be
 set, and it says what it needs.
 
+The picture beside the controls, or above them in a narrow window, shows what the module does with its
+settings, drawn from the settings and not measured. It leaves out **Mix**, **Feedback**, **Spread**,
+**Codec**, the filter's envelope and Drive's **Rate divide**, and shows **Offset** and **Pitch** only
+where they shorten a grain. Above a **Rate** of about 8 Hz, **Chorus** and **Phaser** draw no more
+cycles.
+
 One knob drag is one undo step. Pressing the module key, a type key, **Freeze**, or **Bypass** is one
 undo step each. Pressing the type that is already chosen changes nothing.
 
@@ -234,6 +240,8 @@ Types: **Lowpass**, **Highpass**, **Bandpass**, **Notch**, **Formant**, **Comb**
 | **Offset**       | 0 ms to 2 s   | 100 ms  | Position in the buffer     |
 | **Pitch**        | −24 to +24 st | 0 st    | Grain transpose            |
 | **Mix**          | 0 to 100%     | 50%     | Module dry/wet             |
+
+An info icon beside **Offset** says when wet grains can run out of recorded audio.
 
 ### Spectral
 
