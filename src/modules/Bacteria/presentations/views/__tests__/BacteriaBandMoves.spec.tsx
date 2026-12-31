@@ -80,6 +80,7 @@ describe('Bacteria moves of the chosen band', () => {
         fireEvent.click(routing.getByRole('button', { name: 'Mid/side' }));
 
         expect(screen.getByRole('button', { name: 'About Band 1 routing' })).toBeInTheDocument();
+        expect(screen.getByText("Doesn't change the sound yet.")).toBeInTheDocument();
         expect(bacteriaStore.value?.['dev-1']?.patch.bands[0]?.routingMode).toBe('mid-side');
     });
 });
