@@ -1,3 +1,4 @@
+import type { LevainBankSummary } from '../../models/LevainBankSummary';
 import type { MicPositionType } from '../../models/LevainPatch';
 import type { SampleLodConfig } from './helpers';
 import type { ManifestLegatoTransition, ManifestZone, SampleManifest } from './sampleManifest';
@@ -57,6 +58,8 @@ export type LoadDecodedBankInput = {
     expectedInstrumentId: string;
     lod: SampleLodConfig;
     onProgress?: (progress: DecodedBankProgress) => void;
+    /** Told which recordings this load keeps as soon as the manifest is read, before any sample is decoded. */
+    onBankSummary?: (summary: LevainBankSummary) => void;
     signal?: AbortSignal;
 };
 

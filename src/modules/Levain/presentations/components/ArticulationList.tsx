@@ -8,7 +8,7 @@ import { type ReactElement } from 'react';
 import { DawPluginChip } from '#/components/daw/DawPluginChip';
 import { Grid, Stack } from '#/components/layout';
 
-import { type ArticulationEntry, type ArticulationType } from '../../models/LevainPatch';
+import { offeredArticulations, type ArticulationEntry, type ArticulationType } from '../../models/LevainPatch';
 
 type ArticulationListProps = {
     articulations: ArticulationEntry[];
@@ -23,10 +23,8 @@ const midiNoteToName = (note: number): string => {
     return `${names[note % 12]}${octave}`;
 };
 
-const enabledArticulations = (articulations: ArticulationEntry[]) => articulations.filter((art) => art.enabled);
-
 export const ArticulationList = ({ articulations, current, grid, onSelect }: ArticulationListProps): ReactElement => {
-    const enabled = enabledArticulations(articulations);
+    const enabled = offeredArticulations(articulations);
 
     if (grid) {
         return (

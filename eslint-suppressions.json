@@ -413,14 +413,6 @@
       "count": 1
     }
   },
-  "src/modules/SessionLauncher/presentations/views/LoopStationPanel.tsx": {
-    "@eslint-react/set-state-in-effect": {
-      "count": 1
-    },
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
   "src/modules/TimelineEditor/presentations/hooks/useDeviceParameterGesture.ts": {
     "@eslint-react/exhaustive-deps": {
       "count": 1

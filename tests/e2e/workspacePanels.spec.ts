@@ -87,7 +87,7 @@ test.describe('Workspace Panels', () => {
         await loopStationTabButton.click();
 
         // Check for Loop Station unique UI
-        const armButton = page.getByRole('button', { name: /Arm loop station/i });
+        const armButton = page.getByRole('button', { name: 'Arm keys', exact: true });
         await expect(armButton).toBeVisible();
 
         // Close the bottom dock

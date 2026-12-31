@@ -9,6 +9,7 @@ export { ClipContextMenu } from './ClipContextMenu';
 export { ClipFace } from './ClipFace';
 export { TimelineChromeSurface } from './TimelineChromeSurface';
 export { TimelineClipNavigator } from './TimelineClipNavigator';
+export { TimelineLaneGrid } from './TimelineLaneGrid';
 export { TimelineMinimap } from './TimelineMinimap';
 export { TakeLanesView } from './TakeLanesView';
 export { TIMELINE_HORIZONTAL_SCROLLBAR_HEIGHT } from './timelineHorizontalScrollbar';

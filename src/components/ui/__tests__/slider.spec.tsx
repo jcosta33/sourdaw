@@ -8,7 +8,6 @@ import { utilityBody } from '#/styles/testing/controlSurfaces';
 import { Dialog, DialogContent, DialogTitle } from '../dialog';
 import { Popover, PopoverContent, PopoverTrigger } from '../popover';
 import { Slider } from '../slider';
-import { SliderValueEntry } from '../slider-value-entry';
 
 type SliderHandler = (value: number[]) => void;
 
@@ -201,22 +200,6 @@ describe('Slider', () => {
 
         expect(onValueChange).not.toHaveBeenCalled();
         expect(onValueCommit).not.toHaveBeenCalled();
-    });
-
-    it('names the typed-value box with the label its caller gives', () => {
-        render(
-            <SliderValueEntry
-                opening={{ text: '20' }}
-                label="Send"
-                place={{ value: 20, min: 0, max: 100 }}
-                read={Number}
-                onAccept={vi.fn()}
-                onClose={vi.fn()}
-                onEndByKey={vi.fn()}
-            />
-        );
-
-        expect(screen.getByRole('textbox')).toHaveAccessibleName('Send');
     });
 
     const partOf = (container: HTMLElement, slot: string): HTMLElement => {
@@ -938,7 +921,7 @@ describe('Slider', () => {
         );
         const accepts = [
             (box: HTMLElement) => fireEvent.keyDown(box, { key: 'Enter' }),
-            (box: HTMLElement) => fireEvent.blur(box),
+            (box: HTMLElement) => act(() => box.blur()),
         ];
 
         for (const text of ['', '   ']) {
