@@ -42,7 +42,8 @@
     --color-border-soft: rgba(61, 50, 42, 0.16);
     --color-border-focus: #02494e;
     --color-border-active: rgba(61, 50, 42, 0.35);
-    --color-tour-ring: var(--color-accent-cyan);
+    /* The accent is too light to stand 3:1 off the dimmed sheets. */
+    --color-tour-ring: #013438;
     --color-light-edge: rgba(255, 253, 249, 0.27);
     --color-shadow-edge: rgba(70, 55, 40, 0.24);
     --color-edge-sheet: rgba(61, 50, 42, 0.14);
@@ -298,6 +299,8 @@
     --color-fader-mark: #3a3029;
     --color-fader-tick: rgba(48, 42, 36, 0.38);
     --color-fader-driven: #1a1714;
+    /* A faint sign: just over 3:1 on a strip at rest, which the swatch ring overshoots here. */
+    --color-automation-sign: #7d756c;
     --color-automation-sign-selected: #68605a;
     --color-fader-cap-line: #a4dcdc;
     --color-fader-cap-side: rgba(48, 24, 10, 0.5);
