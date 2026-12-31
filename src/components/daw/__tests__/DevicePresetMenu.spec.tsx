@@ -26,11 +26,7 @@ const Tooltips = ({ children }: { children: ReactNode }): ReactElement => (
     <TooltipProvider delayDuration={0}>{children}</TooltipProvider>
 );
 
-function renderOpenList(
-    currentName = 'Tape',
-    onChoose: (id: string) => void = () => {},
-    groups = GROUPS
-): HTMLElement {
+function renderOpenList(currentName = 'Tape', onChoose: (id: string) => void = () => {}, groups = GROUPS): HTMLElement {
     render(<DevicePresetMenu deviceName="Sample" groups={groups} currentName={currentName} onChoose={onChoose} />, {
         wrapper: Tooltips,
     });

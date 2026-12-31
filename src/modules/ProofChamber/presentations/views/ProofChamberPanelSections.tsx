@@ -44,6 +44,52 @@ export const ProofChamberAlgorithmKeys = ({ panel }: SectionProps): ReactElement
     </div>
 );
 
+const ProofChamberSpatialKnobs = ({ panel }: SectionProps): ReactElement => (
+    <>
+        <KnobCell
+            compact
+            label="Pre"
+            gate={panel.gateFor('predelay', 'Pre')}
+            value={panel.params.predelay}
+            onChange={(value) => panel.setParam('predelay', value)}
+            min={0}
+            max={500}
+            step={1}
+            defaultValue={15}
+            size="md"
+            readout={formatValue(panel.params.predelay, 'ms')}
+            readoutClassName="text-[var(--color-accent-peach)]"
+        />
+        <KnobCell
+            compact
+            label="Width"
+            gate={panel.gateFor('width', 'Width')}
+            value={panel.params.width}
+            onChange={(value) => panel.setParam('width', value)}
+            min={0}
+            max={2}
+            step={0.01}
+            defaultValue={1}
+            size="md"
+            readout={formatValue(panel.params.width / 2, '%')}
+            readoutClassName="text-[var(--color-accent-lavender)]"
+        />
+        <KnobCell
+            compact
+            label="E/L"
+            gate={panel.gateFor('earlyLateBalance', 'E/L')}
+            value={panel.params.earlyLateBalance}
+            onChange={(value) => panel.setParam('earlyLateBalance', value)}
+            min={0}
+            max={1}
+            step={0.01}
+            defaultValue={0.4}
+            size="md"
+            readout={formatValue(panel.params.earlyLateBalance, '%')}
+        />
+    </>
+);
+
 export const ProofChamberCoreSection = ({ panel }: SectionProps): ReactElement => (
     <SectionCard title="Core">
         <div className="grid grid-cols-[repeat(auto-fit,minmax(68px,1fr))] gap-1.5">
@@ -89,47 +135,7 @@ export const ProofChamberCoreSection = ({ panel }: SectionProps): ReactElement =
                 readout={formatValue(panel.params.mix, '%')}
                 readoutClassName="text-[var(--color-accent-amber)]"
             />
-            <KnobCell
-                compact
-                label="Pre"
-                gate={panel.gateFor('predelay', 'Pre')}
-                value={panel.params.predelay}
-                onChange={(value) => panel.setParam('predelay', value)}
-                min={0}
-                max={500}
-                step={1}
-                defaultValue={15}
-                size="md"
-                readout={formatValue(panel.params.predelay, 'ms')}
-                readoutClassName="text-[var(--color-accent-peach)]"
-            />
-            <KnobCell
-                compact
-                label="Width"
-                gate={panel.gateFor('width', 'Width')}
-                value={panel.params.width}
-                onChange={(value) => panel.setParam('width', value)}
-                min={0}
-                max={2}
-                step={0.01}
-                defaultValue={1}
-                size="md"
-                readout={formatValue(panel.params.width / 2, '%')}
-                readoutClassName="text-[var(--color-accent-lavender)]"
-            />
-            <KnobCell
-                compact
-                label="E/L"
-                gate={panel.gateFor('earlyLateBalance', 'E/L')}
-                value={panel.params.earlyLateBalance}
-                onChange={(value) => panel.setParam('earlyLateBalance', value)}
-                min={0}
-                max={1}
-                step={0.01}
-                defaultValue={0.4}
-                size="md"
-                readout={formatValue(panel.params.earlyLateBalance, '%')}
-            />
+            <ProofChamberSpatialKnobs panel={panel} />
         </div>
     </SectionCard>
 );
