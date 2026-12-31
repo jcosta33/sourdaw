@@ -1,12 +1,10 @@
 import { type ChangeEvent, type ReactElement, useId } from 'react';
 
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
-import { DawKeySlot } from '#/components/daw/DawKeySlot';
-import { Row, Stack } from '#/components/layout';
-import { Button } from '#/components/ui/button';
-import { Separator } from '#/components/ui/separator';
+import { DawSegmentGroup } from '#/components/daw/DawSegmentGroup';
+import { Stack } from '#/components/layout';
 import { Slider } from '#/components/ui/slider';
-import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
+import { Switch } from '#/components/ui/switch';
 
 import {
     AUTO_SAVE_INTERVAL_OPTIONS,
@@ -15,19 +13,80 @@ import {
     type SoloModePreference,
 } from '../../../models/Preferences';
 import { PreferencesPage } from '../PreferencesPage';
-import { FieldGroup, ToggleRow, VoiceKeyEditor, GridSubdivisionSection } from '../preferencesShared';
+import { SettingRow, ToggleRow, VoiceKeyEditor, GridSubdivisionSection } from '../preferencesShared';
 
 type SectionProps = {
     prefs: Preferences;
     update: (partial: Partial<Preferences>) => void;
 };
 
+type BarChoice = '0' | '1' | '2' | '4';
+
+const BARS: Record<BarChoice, Preferences['recordCountIn']> = { '0': 0, '1': 1, '2': 2, '4': 4 };
+const BAR_CHOICES: Record<Preferences['recordCountIn'], BarChoice> = { 0: '0', 1: '1', 2: '2', 4: '4' };
+
+const COUNT_IN_OPTIONS: { value: BarChoice; label: string }[] = [
+    { value: '0', label: 'Off' },
+    { value: '1', label: '1' },
+    { value: '2', label: '2' },
+    { value: '4', label: '4' },
+];
+
+const PRE_ROLL_BARS: Record<'1' | '2' | '4', Preferences['preRollBars']> = { '1': 1, '2': 2, '4': 4 };
+const PRE_ROLL_CHOICES: Record<Preferences['preRollBars'], '1' | '2' | '4'> = { 1: '1', 2: '2', 4: '4' };
+
+const PRE_ROLL_OPTIONS: { value: '1' | '2' | '4'; label: string }[] = [
+    { value: '1', label: '1' },
+    { value: '2', label: '2' },
+    { value: '4', label: '4' },
+];
+
+const TRACK_HEIGHT_OPTIONS: { value: Preferences['trackHeight']; label: string }[] = [
+    { value: 'compact', label: 'Compact' },
+    { value: 'normal', label: 'Normal' },
+    { value: 'large', label: 'Large' },
+];
+
+const SOLO_MODE_OPTIONS: { value: SoloModePreference; label: string }[] = [
+    { value: 'sip', label: 'SIP' },
+    { value: 'pfl', label: 'PFL' },
+];
+
+const SOLO_MODE_CAPTIONS: Record<SoloModePreference, string> = {
+    sip: 'Solo In Place: mute all others. This is the standard.',
+    pfl: 'Pre-Fader Listen: monitor at unity gain.',
+};
+
 const AUTO_SAVE_DESCRIPTION_ID = 'auto-save-policy-description';
 
-export const GeneralSection = ({ prefs, update }: SectionProps): ReactElement => {
-    const trackHeights: Preferences['trackHeight'][] = ['compact', 'normal', 'large'];
-    const groupId = useId();
-    const handleAutoSaveIntervalChange = (event: ChangeEvent<HTMLSelectElement>): void => {
+const TimelineRows = ({ prefs, update }: SectionProps): ReactElement => (
+    <Stack gap={2.5}>
+        <SettingRow label="Track Height">
+            <div className="min-w-0 flex-1">
+                <DawSegmentGroup
+                    label="Track Height"
+                    options={TRACK_HEIGHT_OPTIONS}
+                    value={prefs.trackHeight}
+                    onChange={(trackHeight) => update({ trackHeight })}
+                />
+            </div>
+        </SettingRow>
+        <GridSubdivisionSection
+            value={prefs.gridSubdivision}
+            onChange={(gridSubdivision) => update({ gridSubdivision })}
+        />
+        <ToggleRow label="Snap to Grid" value={prefs.snapToGrid} onChange={(snapToGrid) => update({ snapToGrid })} />
+        <ToggleRow
+            label="Snap to Zero Crossing"
+            value={prefs.snapToZeroCrossing}
+            onChange={(snapToZeroCrossing) => update({ snapToZeroCrossing })}
+        />
+        <ToggleRow label="Show Minimap" value={prefs.showMinimap} onChange={(showMinimap) => update({ showMinimap })} />
+    </Stack>
+);
+
+const AutoSaveRow = ({ prefs, update }: SectionProps): ReactElement => {
+    const handleIntervalChange = (event: ChangeEvent<HTMLSelectElement>): void => {
         const interval = Number(event.target.value);
         if (!isAutoSaveIntervalMs(interval)) {
             return;
@@ -36,197 +95,133 @@ export const GeneralSection = ({ prefs, update }: SectionProps): ReactElement =>
     };
 
     return (
-        <PreferencesPage title="General">
-            <FieldGroup label="Track Height">
-                <DawKeySlot>
-                    {trackHeights.map((h) => (
-                        <Button
-                            key={h}
-                            variant="segment"
-                            size="sm"
-                            aria-pressed={prefs.trackHeight === h}
-                            onClick={() => update({ trackHeight: h })}
-                            className="capitalize"
-                        >
-                            {h}
-                        </Button>
-                    ))}
-                </DawKeySlot>
-            </FieldGroup>
-            <GridSubdivisionSection
-                value={prefs.gridSubdivision}
-                onChange={(value) => update({ gridSubdivision: value })}
+        <SettingRow
+            label="Auto Save"
+            caption={
+                <p id={AUTO_SAVE_DESCRIPTION_ID}>
+                    Auto Save creates a reopenable local project snapshot while playback is stopped. Turning it off
+                    stops scheduled snapshots; crash-recovery data still updates in the background.
+                </p>
+            }
+        >
+            <Switch
+                checked={prefs.autoSave}
+                onCheckedChange={(autoSave) => update({ autoSave })}
+                aria-label="Auto Save"
+                aria-describedby={AUTO_SAVE_DESCRIPTION_ID}
             />
-            <Separator />
-            <Stack gap={3}>
-                <ToggleRow
-                    label="Snap to Grid"
-                    value={prefs.snapToGrid}
-                    onChange={(value) => update({ snapToGrid: value })}
+            {prefs.autoSave ? (
+                <DawCompactSelect
+                    value={prefs.autoSaveIntervalMs}
+                    onChange={handleIntervalChange}
+                    size="slot"
+                    className="min-w-0 flex-1"
+                    aria-label="Auto-save interval"
+                    aria-describedby={AUTO_SAVE_DESCRIPTION_ID}
+                >
+                    {AUTO_SAVE_INTERVAL_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>
+                            {option.label}
+                        </option>
+                    ))}
+                </DawCompactSelect>
+            ) : null}
+        </SettingRow>
+    );
+};
+
+const MetronomeRow = ({ prefs, update }: SectionProps): ReactElement => (
+    <SettingRow label="Metronome">
+        <Switch
+            checked={prefs.metronomeEnabled}
+            onCheckedChange={(metronomeEnabled) => update({ metronomeEnabled })}
+            aria-label="Metronome"
+        />
+        {prefs.metronomeEnabled ? (
+            <>
+                <Slider
+                    value={[prefs.metronomeVolume * 100]}
+                    onValueChange={([value]) => {
+                        if (value !== undefined) {
+                            update({ metronomeVolume: value / 100 });
+                        }
+                    }}
+                    max={100}
+                    step={1}
+                    className="min-w-0 flex-1"
+                    aria-label="Metronome volume"
                 />
-                <ToggleRow
-                    label="Snap to Zero Crossing"
-                    value={prefs.snapToZeroCrossing}
-                    onChange={(value) => update({ snapToZeroCrossing: value })}
+                <span className="w-10 shrink-0 text-right text-xs text-text-primary tabular-nums">
+                    {Math.round(prefs.metronomeVolume * 100)}%
+                </span>
+            </>
+        ) : null}
+    </SettingRow>
+);
+
+const RecordingRows = ({ prefs, update }: SectionProps): ReactElement => (
+    <Stack gap={2.5}>
+        <MetronomeRow prefs={prefs} update={update} />
+        <SettingRow label="Count-In (bars)">
+            <div className="min-w-0 flex-1">
+                <DawSegmentGroup
+                    label="Count-In (bars)"
+                    options={COUNT_IN_OPTIONS}
+                    value={BAR_CHOICES[prefs.recordCountIn]}
+                    onChange={(choice) => update({ recordCountIn: BARS[choice] })}
                 />
-                <Stack gap={2}>
-                    <ToggleRow
-                        label="Auto Save"
-                        value={prefs.autoSave}
-                        onChange={(value) => update({ autoSave: value })}
-                        descriptionId={AUTO_SAVE_DESCRIPTION_ID}
+            </div>
+        </SettingRow>
+        <SettingRow label="Pre-roll (bars)">
+            <Switch
+                checked={prefs.preRollEnabled}
+                onCheckedChange={(preRollEnabled) => update({ preRollEnabled })}
+                aria-label="Pre-roll"
+            />
+            {prefs.preRollEnabled ? (
+                <div className="min-w-0 flex-1">
+                    <DawSegmentGroup
+                        label="Pre-roll bars"
+                        options={PRE_ROLL_OPTIONS}
+                        value={PRE_ROLL_CHOICES[prefs.preRollBars]}
+                        onChange={(choice) => update({ preRollBars: PRE_ROLL_BARS[choice] })}
                     />
-                    <DawCompactSelect
-                        value={prefs.autoSaveIntervalMs}
-                        onChange={handleAutoSaveIntervalChange}
-                        size="md"
-                        className="w-full"
-                        aria-label="Auto-save interval"
-                        aria-describedby={AUTO_SAVE_DESCRIPTION_ID}
+                </div>
+            ) : null}
+        </SettingRow>
+    </Stack>
+);
+
+export const GeneralSection = ({ prefs, update }: SectionProps): ReactElement => {
+    const soloModeLabelId = useId();
+
+    return (
+        <PreferencesPage title="General">
+            <Stack className="gap-[26px]">
+                <TimelineRows prefs={prefs} update={update} />
+                <AutoSaveRow prefs={prefs} update={update} />
+                <RecordingRows prefs={prefs} update={update} />
+                <Stack gap={2.5}>
+                    <SettingRow
+                        label="Solo Mode"
+                        labelId={soloModeLabelId}
+                        caption={SOLO_MODE_CAPTIONS[prefs.soloMode]}
                     >
-                        {AUTO_SAVE_INTERVAL_OPTIONS.map((option) => (
-                            <option key={option.value} value={option.value}>
-                                {option.label}
-                            </option>
-                        ))}
-                    </DawCompactSelect>
-                    <p id={AUTO_SAVE_DESCRIPTION_ID} className="text-caption leading-relaxed text-text-tertiary">
-                        Auto Save creates a reopenable local project snapshot while playback is stopped. Turning it off
-                        stops scheduled snapshots; crash-recovery data still updates in the background.
-                    </p>
-                </Stack>
-                <ToggleRow
-                    label="Show Minimap"
-                    value={prefs.showMinimap}
-                    onChange={(value) => update({ showMinimap: value })}
-                />
-            </Stack>
-            <Separator />
-            <FieldGroup label="Metronome">
-                <Stack gap={2}>
-                    <ToggleRow
-                        label="Enabled"
-                        value={prefs.metronomeEnabled}
-                        onChange={(value) => update({ metronomeEnabled: value })}
-                    />
-                    {prefs.metronomeEnabled ? (
-                        <Stack gap={1}>
-                            <span className="text-caption text-muted-foreground block">Volume</span>
-                            <Slider
-                                value={[prefs.metronomeVolume * 100]}
-                                onValueChange={([value]) => {
-                                    if (value !== undefined) {
-                                        update({ metronomeVolume: value / 100 });
-                                    }
-                                }}
-                                max={100}
-                                step={1}
-                                className="w-full"
-                                aria-label="Metronome volume"
+                        <div className="min-w-0 flex-1">
+                            <DawSegmentGroup
+                                label="Solo Mode"
+                                options={SOLO_MODE_OPTIONS}
+                                value={prefs.soloMode}
+                                onChange={(soloMode) => update({ soloMode })}
                             />
-                        </Stack>
-                    ) : null}
+                        </div>
+                    </SettingRow>
+                    <VoiceKeyEditor
+                        currentKey={prefs.voiceCommandKey}
+                        onChange={(voiceCommandKey) => update({ voiceCommandKey })}
+                    />
                 </Stack>
-            </FieldGroup>
-            <Separator />
-            <FieldGroup label="Recording">
-                <Stack gap={3}>
-                    <Stack gap={1}>
-                        <span id={`${groupId}-count-in`} className="text-caption text-muted-foreground block">
-                            Count-In (bars)
-                        </span>
-                        <DawKeySlot role="group" aria-labelledby={`${groupId}-count-in`}>
-                            {([0, 1, 2, 4] as const).map((bars) => (
-                                <Button
-                                    key={bars}
-                                    variant="segment"
-                                    size="sm"
-                                    aria-pressed={prefs.recordCountIn === bars}
-                                    onClick={() => update({ recordCountIn: bars })}
-                                >
-                                    {bars === 0 ? 'Off' : `${bars}`}
-                                </Button>
-                            ))}
-                        </DawKeySlot>
-                    </Stack>
-                    <Stack gap={1}>
-                        <Row justify="between">
-                            <span id={`${groupId}-pre-roll-switch`} className="text-xs text-foreground">
-                                Pre-roll
-                            </span>
-                            <Button
-                                variant={prefs.preRollEnabled ? 'default' : 'ghost'}
-                                aria-labelledby={`${groupId}-pre-roll-switch`}
-                                aria-pressed={prefs.preRollEnabled}
-                                size="xs"
-                                onClick={() => update({ preRollEnabled: !prefs.preRollEnabled })}
-                            >
-                                {prefs.preRollEnabled ? 'On' : 'Off'}
-                            </Button>
-                        </Row>
-                        {prefs.preRollEnabled ? (
-                            <Stack gap={1}>
-                                <span id={`${groupId}-pre-roll`} className="text-caption text-muted-foreground block">
-                                    Pre-roll bars
-                                </span>
-                                <DawKeySlot role="group" aria-labelledby={`${groupId}-pre-roll`}>
-                                    {([1, 2, 4] as const).map((bars) => (
-                                        <Button
-                                            key={bars}
-                                            variant="segment"
-                                            size="sm"
-                                            aria-pressed={prefs.preRollBars === bars}
-                                            onClick={() => update({ preRollBars: bars })}
-                                        >
-                                            {bars}
-                                        </Button>
-                                    ))}
-                                </DawKeySlot>
-                            </Stack>
-                        ) : null}
-                    </Stack>
-                </Stack>
-            </FieldGroup>
-            <Separator />
-            <FieldGroup label="Mixer">
-                <Stack gap={1}>
-                    <span id={`${groupId}-solo-mode`} className="text-caption text-muted-foreground block">
-                        Solo Mode
-                    </span>
-                    <p className="text-caption text-text-tertiary leading-relaxed mb-2">
-                        Determines how soloed tracks affect others. SIP (Solo In Place) is standard.
-                    </p>
-                    <DawKeySlot role="group" aria-labelledby={`${groupId}-solo-mode`}>
-                        {[
-                            {
-                                value: 'sip' as SoloModePreference,
-                                label: 'SIP',
-                                desc: 'Solo In Place — mute all others',
-                            },
-                            {
-                                value: 'pfl' as SoloModePreference,
-                                label: 'PFL',
-                                desc: 'Pre-Fader Listen — monitor at unity gain',
-                            },
-                        ].map((mode) => (
-                            <Tooltip key={mode.value}>
-                                <TooltipTrigger asChild>
-                                    <Button
-                                        variant="segment"
-                                        size="sm"
-                                        aria-pressed={prefs.soloMode === mode.value}
-                                        onClick={() => update({ soloMode: mode.value })}
-                                    >
-                                        {mode.label}
-                                    </Button>
-                                </TooltipTrigger>
-                                <TooltipContent>{mode.desc}</TooltipContent>
-                            </Tooltip>
-                        ))}
-                    </DawKeySlot>
-                </Stack>
-            </FieldGroup>
-            <VoiceKeyEditor currentKey={prefs.voiceCommandKey} onChange={(key) => update({ voiceCommandKey: key })} />
+            </Stack>
         </PreferencesPage>
     );
 };

@@ -171,7 +171,13 @@ const TimeSignatureFields = ({
     );
 };
 
-export const TimeSignatureReadout = ({ time }: { time: TempoEditorState }): ReactElement => {
+export const TimeSignatureReadout = ({
+    time,
+    popoverSideOffset,
+}: {
+    time: TempoEditorState;
+    popoverSideOffset?: number;
+}): ReactElement => {
     const control = time.timeSignatureControl;
     const activeTimeSig = control.timeSignatureField;
     const { ariaLabel, tooltip, isReadOnly } = getTimeSigPresentation(control);
@@ -212,7 +218,7 @@ export const TimeSignatureReadout = ({ time }: { time: TempoEditorState }): Reac
                             <span
                                 className={cn(
                                     'w-[4.75ch] text-left text-[13px] leading-4 tabular-nums',
-                                    activeTimeSig.differsFromBase ? 'text-foreground' : 'text-muted-foreground'
+                                    activeTimeSig.differsFromBase && 'text-foreground'
                                 )}
                             >
                                 {activeTimeSig.numerator}/{activeTimeSig.denominator}
@@ -226,6 +232,7 @@ export const TimeSignatureReadout = ({ time }: { time: TempoEditorState }): Reac
                 <TooltipContent>{tooltip}</TooltipContent>
             </Tooltip>
             <PopoverContent
+                sideOffset={popoverSideOffset}
                 aria-label="Time signature"
                 className="w-auto"
                 onKeyDownCapture={focusReturn.onContentKeyDownCapture}
