@@ -1,78 +1,72 @@
+import { raceAbortSignal } from '#/infra/audioWorklet/raceAbortSignal';
 import { fetchCompiledWasmModule } from '#/infra/audioWorklet/workletInitShared';
 
 import type { DutchOvenDecay, DutchOvenDecayRequest, DutchOvenDecayWorkerReply } from '../../models/DutchOvenDecay';
 
 const PROOF_CHAMBER_WASM_URL = '/wasm/proof-chamber/proof_chamber_bg.wasm';
 
-type PendingMeasurement = {
-    request: DutchOvenDecayRequest;
-    resolve(decay: DutchOvenDecay): void;
-    reject(error: unknown): void;
-};
-
-let worker: Worker | null = null;
-let waiting: PendingMeasurement | null = null;
-let draining = false;
+let newest = new AbortController();
 
 function failure(reason: string): Error {
     return new Error(`Dutch Oven decay worker failed: ${reason}`);
 }
 
-function ask(target: Worker, wasmModule: WebAssembly.Module, request: DutchOvenDecayRequest): Promise<DutchOvenDecay> {
-    return new Promise((resolve, reject) => {
-        target.onmessage = ({ data }: MessageEvent<DutchOvenDecayWorkerReply>): void => {
-            if (data.type === 'measured') {
-                resolve(data.decay);
+async function measure(request: DutchOvenDecayRequest, signal: AbortSignal): Promise<DutchOvenDecay> {
+    const wasmModule = await raceAbortSignal(fetchCompiledWasmModule(PROOF_CHAMBER_WASM_URL), signal);
+    signal.throwIfAborted();
+
+    return new Promise<DutchOvenDecay>((resolve, reject) => {
+        const worker = new Worker(new URL('../../workers/dutchOvenDecayWorker.ts', import.meta.url), {
+            type: 'module',
+        });
+
+        function finish(): void {
+            signal.removeEventListener('abort', onAbort);
+            worker.onmessage = null;
+            worker.onerror = null;
+            worker.onmessageerror = null;
+            worker.terminate();
+        }
+        function fail(error: unknown): void {
+            finish();
+            reject(error);
+        }
+        function onAbort(): void {
+            fail(signal.reason);
+        }
+
+        worker.onmessage = ({ data }: MessageEvent<DutchOvenDecayWorkerReply>): void => {
+            if (data.type === 'failed') {
+                fail(failure(data.message));
                 return;
             }
-            reject(failure(data.message));
+            finish();
+            resolve(data.decay);
         };
-        target.onerror = (event: ErrorEvent): void => {
-            reject(failure(event.message || 'it crashed'));
+        worker.onerror = (event: ErrorEvent): void => {
+            fail(failure(event.message || 'it crashed'));
         };
-        target.onmessageerror = (): void => {
-            reject(failure('it sent an unreadable message'));
+        worker.onmessageerror = (): void => {
+            fail(failure('it sent an unreadable message'));
         };
-        target.postMessage({ ...request, wasmModule });
-    });
-}
+        signal.addEventListener('abort', onAbort, { once: true });
 
-async function measure(request: DutchOvenDecayRequest): Promise<DutchOvenDecay> {
-    const wasmModule = await fetchCompiledWasmModule(PROOF_CHAMBER_WASM_URL);
-    worker ??= new Worker(new URL('../../workers/dutchOvenDecayWorker.ts', import.meta.url), { type: 'module' });
-    return ask(worker, wasmModule, request);
-}
-
-async function drain(): Promise<void> {
-    if (draining) {
-        return;
-    }
-    draining = true;
-    while (waiting) {
-        const next = waiting;
-        waiting = null;
         try {
-            next.resolve(await measure(next.request));
+            worker.postMessage({ ...request, wasmModule });
         } catch (error) {
-            // A trapped wasm instance cannot be trusted again, so the next request starts a fresh one.
-            worker?.terminate();
-            worker = null;
-            next.reject(error);
+            fail(error);
         }
-    }
-    draining = false;
+    });
 }
 
 /**
- * Measure a Dutch Oven's decay in its Worker, one request at a time and the
- * newest next: a request still waiting when another arrives rejects with an
- * `AbortError`. A failure rejects its own request and is never retried or
- * moved to another thread.
+ * Measure a Dutch Oven's decay in a Worker of its own, terminated once it
+ * answers, fails or is replaced, so at most one is ever alive. A newer request
+ * cancels this one, which rejects with an `AbortError`. A failure is never
+ * retried or moved to another thread.
  */
 export function measureDutchOvenDecayInWorker(request: DutchOvenDecayRequest): Promise<DutchOvenDecay> {
-    return new Promise((resolve, reject) => {
-        waiting?.reject(new DOMException('A newer decay measurement replaced this one', 'AbortError'));
-        waiting = { request, resolve, reject };
-        void drain();
-    });
+    newest.abort(new DOMException('A newer decay measurement replaced this one', 'AbortError'));
+    newest = new AbortController();
+    return measure(request, newest.signal);
 }

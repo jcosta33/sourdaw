@@ -6,28 +6,24 @@ const SECTIONS = 3;
 const THIRD_OCTAVE_Q = 1 / (2 ** (1 / 6) - 2 ** (-1 / 6));
 /** Each section is wider, so the cascade is a third of an octave at -3 dB. */
 const SECTION_Q = THIRD_OCTAVE_Q * Math.sqrt(2 ** (1 / SECTIONS) - 1);
-/**
- * The window's last stretch is filtered but not counted. A filter starting on a
- * tail that is still sounding clicks across every band, which would read as a
- * high band that never stops.
- */
-const RUN_IN_SECONDS = 0.5;
 const TAIL_SEGMENTS = 8;
 /** A last segment 80 dB below the band's total cannot move a 60 dB reading. */
 const SETTLED_SEGMENT_ENERGY_RATIO = 1e-8;
+/** Less than 0.1 dB from one segment to the next is flat: a slope read from that would make up a time. */
+const FLAT_SEGMENT_ENERGY_RATIO = 10 ** (-0.1 / 10);
 
 /** What the window cut off: its energy, and how it falls from segment to segment. */
 type CutTail = { energy: number; ratio: number; segmentFrames: number };
 
 /**
- * Fill `remaining`, which stops short of the response by the filter's run-in,
- * with the band's energy from each frame onward: three band-pass sections per
- * channel, integrated as they go. They run backward in time, so their own
- * ringing falls ahead of each event instead of lengthening the tail behind it.
- * The sections are written out because a loop over state arrays costs several
- * times as much across every band.
+ * Fill `remaining` with the band's energy from each frame onward: three
+ * band-pass sections per channel, then a backward integration. The sections run
+ * forward in time. Run backward they put each event's energy ahead of it, and a
+ * band with a sharp onset reads as already 10 dB down when it arrives. Their own
+ * ringing is therefore the shortest decay a band can read. They are written out
+ * because a loop over state arrays costs several times as much across every band.
  */
-function integrateBackward(
+function integrateBandEnergy(
     { left, right }: WetImpulseResponse,
     sampleRate: number,
     frequencyHz: number,
@@ -40,9 +36,8 @@ function integrateBackward(
     const feedback2 = (1 - alpha) / (1 + alpha);
     let [a1, a2, b1, b2, c1, c2] = [0, 0, 0, 0, 0, 0];
     let [d1, d2, e1, e2, f1, f2] = [0, 0, 0, 0, 0, 0];
-    let energy = 0;
 
-    for (let frame = left.length - 1; frame >= 0; frame--) {
+    for (let frame = 0; frame < left.length; frame++) {
         const inLeft = left[frame]!;
         const a = gain * inLeft + a1;
         a1 = a2 - feedback1 * a;
@@ -65,22 +60,28 @@ function integrateBackward(
         f1 = f2 - feedback1 * f;
         f2 = -gain * e - feedback2 * f;
 
-        if (frame < remaining.length) {
-            energy += c * c + f * f;
-            remaining[frame] = energy;
-        }
+        remaining[frame] = c * c + f * f;
+    }
+
+    let energy = 0;
+    for (let frame = remaining.length - 1; frame >= 0; frame--) {
+        energy += remaining[frame]!;
+        remaining[frame] = energy;
     }
 }
 
-function estimateCutTail(remaining: Float64Array): CutTail {
+/** `null` for a tail that is not falling where the window ends. */
+function estimateCutTail(remaining: Float64Array): CutTail | null {
     const segmentFrames = Math.floor(remaining.length / TAIL_SEGMENTS);
     const last = remaining[remaining.length - segmentFrames]!;
     if (last <= remaining[0]! * SETTLED_SEGMENT_ENERGY_RATIO) {
         return { energy: 0, ratio: 0, segmentFrames };
     }
     const ratio = last / (remaining[remaining.length - 2 * segmentFrames]! - last);
-    const energy = ratio < 1 ? (last * ratio) / (1 - ratio) : Infinity;
-    return { energy, ratio, segmentFrames };
+    if (ratio >= FLAT_SEGMENT_ENERGY_RATIO) {
+        return null;
+    }
+    return { energy: (last * ratio) / (1 - ratio), ratio, segmentFrames };
 }
 
 /** The first frame from which no more than `target` remains. */
@@ -102,12 +103,12 @@ function readSecondsToDrop(
     remaining: Float64Array,
     arrivalFrame: number,
     sampleRate: number
-): Record<DecayLevelDb, number> {
+): Record<DecayLevelDb, number> | null {
     const tail = estimateCutTail(remaining);
+    if (!tail) {
+        return null;
+    }
     const secondsToDrop = (level: DecayLevelDb): number => {
-        if (tail.energy === Infinity) {
-            return Infinity;
-        }
         const target = (remaining[0]! + tail.energy) * 10 ** (-level / 10);
         const frame =
             target >= tail.energy
@@ -137,9 +138,9 @@ export function measureBandDecay(
     sampleRate: number,
     frequenciesHz: readonly number[]
 ): DecayBand[] {
-    const remaining = new Float64Array(response.left.length - Math.round(RUN_IN_SECONDS * sampleRate));
+    const remaining = new Float64Array(response.left.length);
     return frequenciesHz.map((frequencyHz) => {
-        integrateBackward(response, sampleRate, frequencyHz, remaining);
+        integrateBandEnergy(response, sampleRate, frequencyHz, remaining);
         return { frequencyHz, secondsToDrop: readSecondsToDrop(remaining, response.arrivalFrame, sampleRate) };
     });
 }

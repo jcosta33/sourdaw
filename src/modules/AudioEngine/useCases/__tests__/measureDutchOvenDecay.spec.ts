@@ -25,6 +25,10 @@ class FakeWorker {
         FakeWorker.created.push(this);
     }
 
+    static alive(): FakeWorker[] {
+        return FakeWorker.created.filter((worker) => !worker.terminated);
+    }
+
     postMessage(message: unknown): void {
         this.posted.push(message);
     }
@@ -41,7 +45,7 @@ class FakeWorker {
 const REVERSE: DutchOvenDecay = { state: 'no-decay-time', cause: 'reverse' };
 const FREEZE: DutchOvenDecay = { state: 'no-decay-time', cause: 'freeze' };
 
-/** The queue and its Worker live in module state, so each case loads them afresh. */
+/** The newest request lives in module state, so each case loads it afresh. */
 async function loadMeasure() {
     vi.resetModules();
     const { registerAudioEngine } = await import('../engineAccess/audioEngineToken');
@@ -50,15 +54,19 @@ async function loadMeasure() {
     return measureDutchOvenDecay;
 }
 
-async function posted(worker: number, count: number): Promise<FakeWorker> {
+async function startedWorker(index: number): Promise<FakeWorker> {
     await vi.waitFor(() => {
-        expect(FakeWorker.created[worker]?.posted).toHaveLength(count);
+        expect(FakeWorker.created[index]?.posted).toHaveLength(1);
     });
-    return FakeWorker.created[worker]!;
+    return FakeWorker.created[index]!;
 }
 
-function request(decay: number) {
-    return { parameterValues: { decay }, sampleRate: 96_000, wasmModule: compiled.module };
+/** The name a measurement rejected with, observed from the moment it was asked for. */
+function rejectionName(measurement: Promise<unknown>): Promise<unknown> {
+    return measurement.then(
+        () => 'resolved',
+        (error: unknown) => (error instanceof DOMException ? error.name : error)
+    );
 }
 
 describe('measureDutchOvenDecay', () => {
@@ -72,69 +80,89 @@ describe('measureDutchOvenDecay', () => {
         vi.unstubAllGlobals();
     });
 
-    it('runs one measurement at a time on one Worker, at the session sample rate', async () => {
+    it('measures in a Worker of its own at the session sample rate and terminates it on the answer', async () => {
         const measure = await loadMeasure();
 
-        const first = measure({ decay: 0.1 });
-        const second = measure({ decay: 0.2 });
-        const worker = await posted(0, 1);
-        expect(worker.posted).toEqual([request(0.1)]);
-
+        const measurement = measure({ decay: 0.1 });
+        const worker = await startedWorker(0);
+        expect(worker.posted).toEqual([
+            { parameterValues: { decay: 0.1 }, sampleRate: 96_000, wasmModule: compiled.module },
+        ]);
         worker.answer({ type: 'measured', decay: REVERSE });
-        await expect(first).resolves.toEqual(REVERSE);
-        await posted(0, 2);
-        worker.answer({ type: 'measured', decay: FREEZE });
 
-        await expect(second).resolves.toEqual(FREEZE);
-        expect(worker.posted).toEqual([request(0.1), request(0.2)]);
-        expect(FakeWorker.created).toHaveLength(1);
-        expect(worker.terminated).toBe(false);
+        await expect(measurement).resolves.toEqual(REVERSE);
+        expect(FakeWorker.alive()).toEqual([]);
     });
 
-    it('lets the running measurement finish and replaces the waiting one with the newest', async () => {
+    it('cancels the running measurement for a newer one', async () => {
         const measure = await loadMeasure();
 
-        const running = measure({ decay: 0.1 });
-        const replaced = measure({ decay: 0.2 });
-        const newest = measure({ decay: 0.3 });
+        const replaced = rejectionName(measure({ decay: 0.1 }));
+        const running = await startedWorker(0);
+        const newest = measure({ decay: 0.2 });
 
-        await expect(replaced).rejects.toHaveProperty('name', 'AbortError');
-        const worker = await posted(0, 1);
-        worker.answer({ type: 'measured', decay: REVERSE });
-        await posted(0, 2);
+        expect(running.terminated).toBe(true);
+        await expect(replaced).resolves.toBe('AbortError');
+        const worker = await startedWorker(1);
+        running.answer({ type: 'measured', decay: REVERSE });
         worker.answer({ type: 'measured', decay: FREEZE });
-
-        await expect(running).resolves.toEqual(REVERSE);
         await expect(newest).resolves.toEqual(FREEZE);
-        expect(worker.posted).toEqual([request(0.1), request(0.3)]);
     });
 
-    it('rejects what the Worker fails on and measures the waiting request on a fresh Worker', async () => {
+    it('keeps no more than one Worker alive through a run of requests', async () => {
+        const measure = await loadMeasure();
+
+        const replaced: Promise<unknown>[] = [];
+        for (let index = 0; index < 3; index++) {
+            replaced.push(rejectionName(measure({ decay: index })));
+            await startedWorker(index);
+            expect(FakeWorker.alive()).toHaveLength(1);
+        }
+        const newest = measure({ decay: 3 });
+        const worker = await startedWorker(3);
+
+        expect(FakeWorker.alive()).toEqual([worker]);
+        await expect(Promise.all(replaced)).resolves.toEqual(['AbortError', 'AbortError', 'AbortError']);
+        worker.answer({ type: 'measured', decay: REVERSE });
+        await expect(newest).resolves.toEqual(REVERSE);
+        expect(FakeWorker.alive()).toEqual([]);
+    });
+
+    it('starts no Worker for a request replaced before its module arrived', async () => {
+        const measure = await loadMeasure();
+
+        const replaced = rejectionName(measure({ decay: 0.1 }));
+        const newest = measure({ decay: 0.2 });
+
+        await expect(replaced).resolves.toBe('AbortError');
+        const worker = await startedWorker(0);
+        worker.answer({ type: 'measured', decay: REVERSE });
+        await expect(newest).resolves.toEqual(REVERSE);
+        expect(FakeWorker.created).toHaveLength(1);
+    });
+
+    it('rejects what the Worker fails on and terminates it', async () => {
         const measure = await loadMeasure();
 
         const failing = measure({ decay: 0.1 });
-        const next = measure({ decay: 0.2 });
-        const failed = await posted(0, 1);
-        failed.answer({ type: 'failed', message: 'unreachable executed' });
+        const worker = await startedWorker(0);
+        worker.answer({ type: 'failed', message: 'unreachable executed' });
 
         await expect(failing).rejects.toThrow('Dutch Oven decay worker failed: unreachable executed');
-        expect(failed.terminated).toBe(true);
-        const fresh = await posted(1, 1);
-        fresh.answer({ type: 'measured', decay: FREEZE });
-        await expect(next).resolves.toEqual(FREEZE);
+        expect(worker.terminated).toBe(true);
     });
 
     it('rejects when the Worker crashes or its answer cannot be read', async () => {
         const measure = await loadMeasure();
 
         const crashed = measure({ decay: 0.1 });
-        const crashing = await posted(0, 1);
+        const crashing = await startedWorker(0);
         crashing.onerror?.({ message: 'out of memory' } as ErrorEvent);
         await expect(crashed).rejects.toThrow('Dutch Oven decay worker failed: out of memory');
         expect(crashing.terminated).toBe(true);
 
         const garbled = measure({ decay: 0.2 });
-        const garbling = await posted(1, 1);
+        const garbling = await startedWorker(1);
         garbling.onmessageerror?.();
         await expect(garbled).rejects.toThrow('Dutch Oven decay worker failed: it sent an unreadable message');
         expect(garbling.terminated).toBe(true);

@@ -28,7 +28,7 @@ function measure(signal: Float32Array, arrivalFrame: number, frequenciesHz: numb
 function expectExponentialDecay(band: DecayBand | undefined, t60Seconds: number): void {
     for (const level of DECAY_LEVELS_DB) {
         const expected = (t60Seconds * level) / 60;
-        expect(Math.abs(band!.secondsToDrop[level] - expected)).toBeLessThan(TOLERANCE_SECONDS);
+        expect(Math.abs(band!.secondsToDrop![level] - expected)).toBeLessThan(TOLERANCE_SECONDS);
     }
 }
 
@@ -53,16 +53,26 @@ describe('measureBandDecay', () => {
         expectExponentialDecay(band, 4);
     });
 
-    it('reads a decayed high band while a low one is still sounding where the window ends', () => {
+    it('gives a tail that does not fall no decay time, and still reads the bands that do', () => {
         const length = 3 * SAMPLE_RATE;
         const sustained = decayingTone(length, 0, 100, Number.POSITIVE_INFINITY);
         const fast = decayingTone(length, 0, 8000, 0.4);
 
         const [low, high] = measure(mix(sustained, fast), 0, [100, 8000]);
 
-        expect(DECAY_LEVELS_DB.map((level) => low!.secondsToDrop[level])).toEqual(
-            DECAY_LEVELS_DB.map(() => Number.POSITIVE_INFINITY)
-        );
+        expect(low!.secondsToDrop).toBeNull();
         expectExponentialDecay(high, 0.4);
+    });
+
+    it('reads no level as reached when a sharp onset arrives, at any frequency', () => {
+        const arrivalFrame = SAMPLE_RATE / 10;
+        const click = new Float32Array(2 * SAMPLE_RATE);
+        click[arrivalFrame] = 1;
+
+        for (const band of measure(click, arrivalFrame, [20, 63, 1000])) {
+            const seconds = DECAY_LEVELS_DB.map((level) => band.secondsToDrop![level]);
+            expect(seconds[0]).toBeGreaterThan(0);
+            expect(seconds).toEqual([...seconds].sort((first, second) => first - second));
+        }
     });
 });

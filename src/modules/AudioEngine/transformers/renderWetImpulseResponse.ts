@@ -112,6 +112,9 @@ export function renderWetImpulseResponse(
 
             const end = frames + BLOCK_FRAMES;
             const energy = sumOfSquares(left.subarray(frames, end), right.subarray(frames, end));
+            if (!Number.isFinite(energy)) {
+                throw new TypeError('The reverb answered the impulse with a sample that is not a number');
+            }
             totalEnergy += energy;
             chunkEnergy += energy;
             frames = end;

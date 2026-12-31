@@ -3,7 +3,7 @@
  * Dutch Oven decay Worker. Renders on its own proof-chamber instance, so a
  * measurement never costs an audio thread anything.
  *
- * Long-lived, one request at a time.
+ * One Worker per request, terminated once it answers or is replaced.
  *
  *   ← DutchOvenDecayWorkerRequest
  *   → DutchOvenDecayWorkerReply

@@ -15,10 +15,12 @@ export type DecayBand = {
     frequencyHz: number;
     /**
      * Seconds from the wet response's first arrival until the band is that many
-     * dB down; `Infinity` for a level a tail that has stopped falling never
-     * reaches.
+     * dB down, always finite. A time longer than the rendered window, which is
+     * at most 60 s, is extrapolated from the tail's final slope, so a drawing
+     * can limit its axis there. `null` when the tail is not falling where the
+     * window ends: the band has no decay time.
      */
-    secondsToDrop: Readonly<Record<DecayLevelDb, number>>;
+    secondsToDrop: Readonly<Record<DecayLevelDb, number>> | null;
 };
 
 /** A reverse or frozen reverb has no decay time, so it carries no bands. */
