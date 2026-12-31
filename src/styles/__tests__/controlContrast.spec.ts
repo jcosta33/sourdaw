@@ -729,13 +729,12 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
         const floor = [tokenColor(theme, '--color-recess-floor')];
         const raised = gradientSurfaces(theme, 'daw-key');
         const { outline, rest, recording } = recordGlyphColors(theme);
-        // The outline draws the circle and holds 3:1. Two of the mockup's fills fall just short of it, light's
-        // recording red at 2.99:1 and dark's resting red at 2.89:1; they are held there.
-        const recordingFloor = theme === 'light' ? 2.95 : 3;
+        // The outline draws the circle and holds 3:1. Dark's resting red falls just short of it, at 2.89:1,
+        // and is held there.
         const restFloor = theme === 'dark' ? 2.85 : 3;
 
         expect([
-            ...shortfalls(theme, recording, floor, recordingFloor),
+            ...shortfalls(theme, recording, floor, 3),
             ...shortfalls(theme, rest, raised, restFloor),
             ...shortfalls(theme, outline, floor, 3),
             ...shortfalls(theme, outline, raised, 3),
