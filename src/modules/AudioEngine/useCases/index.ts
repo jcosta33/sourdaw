@@ -101,6 +101,7 @@ export { startNoteExpression } from './noteExpression/startNoteExpression';
 
 export { buildDeviceChain } from './buildDeviceChain';
 export { buildLevainZoneTables } from './buildLevainZoneTables';
+export { measureDutchOvenDecay } from './measureDutchOvenDecay';
 export { engineParameterAdmissionRegistry } from './engineParameterAdmissionRegistry';
 export { getAgentBuiltinDeviceRuntimeManifest } from './getAgentBuiltinDeviceRuntimeManifest';
 export { resolveToasterPadBinding } from './resolveToasterPadBinding';
