@@ -187,7 +187,8 @@ describe('CrustPanel', () => {
         useCaseMocks.setCrustStreamingPreset.mockResolvedValue(false);
         render(<CrustPanel deviceId="crust-1" />);
 
-        await act(async () => chooseTarget(/Amazon Music/));
+        chooseTarget(/Amazon Music/);
+        await act(async () => Promise.resolve());
 
         expect(useCaseMocks.setCrustStreamingPreset).toHaveBeenCalledExactlyOnceWith('crust-1', 'amazon');
         expect(change).not.toHaveBeenCalled();
@@ -217,7 +218,8 @@ describe('CrustPanel', () => {
         useCaseMocks.setCrustStreamingPreset.mockResolvedValue(true);
         render(<CrustPanel deviceId="crust-1" />);
 
-        await act(async () => chooseTarget(/Custom/));
+        chooseTarget(/Custom/);
+        await act(async () => Promise.resolve());
 
         expect(useCaseMocks.setCrustStreamingPreset).toHaveBeenCalledExactlyOnceWith('crust-1', 'custom');
         expect(change).not.toHaveBeenCalled();
