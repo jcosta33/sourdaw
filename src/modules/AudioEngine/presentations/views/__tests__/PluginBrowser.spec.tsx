@@ -218,6 +218,7 @@ describe('PluginBrowser', () => {
         render(<PluginBrowser selectedTrackId={null} searchQuery="" />);
         const formatBadges = screen.getAllByText(/clap/i);
         expect(formatBadges.length).toBeGreaterThan(0);
+        expect(formatBadges.some((badge) => badge.className.includes('color-mix'))).toBe(true);
     });
 
     it('dispatches the external-plugin command for a selected track', () => {

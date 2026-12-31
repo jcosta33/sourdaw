@@ -413,7 +413,7 @@ export const PatternBrowser = (): ReactElement => {
                         'px-2 py-1 text-[10px] rounded-md font-medium transition-colors',
                         !activeCategory
                             ? 'bg-accent text-accent-foreground'
-                            : 'text-muted-foreground hover:bg-surface-raised hover:text-foreground'
+                            : 'text-muted-foreground hover:bg-[var(--color-browser-row-hover)] hover:text-foreground'
                     )}
                     onClick={() => setActiveCategory(undefined)}
                 >
@@ -430,7 +430,7 @@ export const PatternBrowser = (): ReactElement => {
                             'px-2 py-1 text-[10px] rounded-md font-medium transition-colors',
                             activeCategory === cat.id
                                 ? 'bg-accent text-accent-foreground'
-                                : 'text-muted-foreground hover:bg-surface-raised hover:text-foreground'
+                                : 'text-muted-foreground hover:bg-[var(--color-browser-row-hover)] hover:text-foreground'
                         )}
                         onClick={() => setActiveCategory(activeCategory === cat.id ? undefined : cat.id)}
                     >

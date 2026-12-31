@@ -30,8 +30,8 @@ type PluginBrowserProps = {
 // VST is a registered trademark of Steinberg Media Technologies GmbH. The badge
 // carries the wire format name only, never Steinberg's logo.
 const FORMAT_COLORS: Record<string, string> = {
-    clap: 'bg-[var(--color-accent-mint)]/(--label-tint-share) text-[var(--color-accent-mint)]',
-    vst3: 'bg-[var(--color-accent-indigo)]/(--label-tint-share) text-[var(--color-accent-indigo)]',
+    clap: 'bg-[color-mix(in_srgb,var(--color-accent-mint)_var(--label-tint-share),var(--color-surface-tray))] text-[var(--color-accent-mint)]',
+    vst3: 'bg-[color-mix(in_srgb,var(--color-accent-indigo)_var(--label-tint-share),var(--color-surface-tray))] text-[var(--color-accent-indigo)]',
 };
 
 // Grouping follows the host's own supported set, so a format the host gains is
@@ -282,7 +282,7 @@ const PluginRow = ({
             onClick={() => {
                 onLoad(plugin);
             }}
-            className="px-2 py-1.5"
+            className="px-2 py-1.5 hover:bg-[var(--color-browser-row-hover)]"
             title={selectedTrackId ? 'Click to load onto selected track' : 'Click to create a new track'}
         />
     );
