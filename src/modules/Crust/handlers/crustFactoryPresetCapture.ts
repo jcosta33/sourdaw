@@ -154,7 +154,7 @@ export function isCrustFactoryPresetSessionEntry(entry: HandlerSessionActionEntr
     return (
         matchesFactoryPreset(presetId, after, afterMetadata) &&
         hasChange &&
-        valuesEqual(inverseAction, invertCrustFactoryPresetAction(action)) &&
+        valuesEqual(inverseAction, invertCrustFactoryPresetAction({ type: action.type, payload: action.payload })) &&
         valuesEqual(redoAction, action)
     );
 }

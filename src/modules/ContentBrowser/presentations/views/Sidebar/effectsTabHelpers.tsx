@@ -3,7 +3,7 @@
  *
  * Extracted to keep EffectsTab focused on routing/view logic.
  */
-import { type ReactElement, useId } from 'react';
+import { type ReactElement } from 'react';
 
 import {
     Waves,
@@ -22,12 +22,9 @@ import {
 } from 'lucide-react';
 
 import { DawMicroBadge } from '#/components/daw/DawMicroBadge';
-import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
 import { Row, Stack } from '#/components/layout';
 import { executeAddDeviceAction } from '#/modules/Arrangement/useCases';
 import { PLUGIN_DRAG_MIME_TYPE } from '#/utils/dragMimeTypes';
-import { cn } from '#/utils/Styles/cn';
-import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { type PluginDescriptorView as PluginDescriptor } from '../../../models/PluginDescriptorViewTypes';
 
@@ -141,73 +138,6 @@ export const MODULATOR_SOURCE_META: Record<string, { icon: LucideIcon; color: st
         color: 'bg-[var(--color-accent-cyan)]/20 text-[var(--color-accent-cyan)]',
         label: 'MIDI',
     },
-};
-
-// ── NavCard ──────────────────────────────────────────────────────────────────
-
-/**
- * A category row: a recessed 42px button with the category glyph, its name and
- * count on the first line, and its description on the second. The full
- * description stays in the button's text; the line truncates only visually.
- */
-export const NavCard = ({
-    icon: Icon,
-    label,
-    description,
-    count,
-    routeId,
-    onClick,
-}: {
-    icon: LucideIcon;
-    label: string;
-    description: string;
-    count?: number;
-    /** The route this row opens; focus returns here when Back pops to the list. */
-    routeId?: string;
-    onClick: () => void;
-}): ReactElement => {
-    const labelId = useId();
-    const countId = useId();
-    const descriptionId = useId();
-    const labelledBy = count === undefined ? labelId : `${labelId} ${countId}`;
-
-    return (
-        <button
-            type="button"
-            title={description}
-            data-route-id={routeId}
-            aria-labelledby={labelledBy}
-            aria-describedby={descriptionId}
-            className={cn(
-                'group flex h-[42px] w-full min-w-0 items-center gap-2.5 rounded-[4px] py-0 pr-2.5 pl-2 text-left daw-recess hover:bg-[var(--color-browser-row-hover)] transition-colors',
-                FOCUS_ROW_CLASS_NAME,
-                FORCED_EDGE_CLASS_NAME
-            )}
-            onClick={onClick}
-        >
-            <span className="flex size-7 shrink-0 items-center justify-center text-[var(--color-browser-row-glyph)] group-hover:text-[var(--color-browser-row-glyph-hover)]">
-                <Icon className="size-4" strokeWidth={1.2} aria-hidden="true" />
-            </span>
-            <span className="grid min-w-0 flex-1 gap-0.5 leading-[1.3]">
-                <span className="flex min-w-0 items-baseline justify-between gap-2">
-                    <span id={labelId} className="truncate text-[13px] text-foreground">
-                        {label}
-                    </span>
-                    {count === undefined ? null : (
-                        <span
-                            id={countId}
-                            className="shrink-0 text-[11px] text-[var(--color-browser-row-meta)] tabular-nums"
-                        >
-                            {count}
-                        </span>
-                    )}
-                </span>
-                <span id={descriptionId} className="truncate text-[11px] text-[var(--color-browser-row-meta)]">
-                    {description}
-                </span>
-            </span>
-        </button>
-    );
 };
 
 // ── EffectItem ───────────────────────────────────────────────────────────────

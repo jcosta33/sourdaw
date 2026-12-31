@@ -300,7 +300,7 @@ test.describe('Adjustment layer interactions', () => {
         // The strip appears with the first layer, which the track list's add menu creates.
         const strip = page.getByRole('region', { name: 'Adjustment layers' });
         await page.getByRole('button', { name: 'Add track' }).click();
-        await page.getByRole('menuitem', { name: 'Add adjustment layer' }).click();
+        await page.getByRole('menuitem', { name: 'Add Adjustment Layer' }).click();
         await page.getByRole('menuitem', { name: 'Volume', exact: true }).click();
 
         await expect(strip.getByText(/Volume Layer/i)).toBeVisible();

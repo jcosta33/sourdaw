@@ -64,7 +64,7 @@ test.describe('Inline track rename', () => {
         await row.click({ button: 'right' });
         await page.getByRole('menu').waitFor({ state: 'visible' });
 
-        await page.getByRole('menuitem', { name: /^Rename$/ }).click();
+        await page.getByRole('menuitem', { name: /^Rename…$/ }).click();
 
         // The menu swaps to an inline editor whose input lives inside the menu.
         const menu = page.getByRole('menu');
