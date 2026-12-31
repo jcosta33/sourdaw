@@ -80,6 +80,26 @@ describe('Crust hit run', () => {
         expect(crustRecoveryMs(run)).toBe(153);
     });
 
+    it('lets go later after a manual attack with a longer look-ahead, since the gain has been down longer', () => {
+        const gainsOf = (settings: Partial<CrustHitSettings>): { inHit: number; after: number } => {
+            const run = crustHitRun({ ...wideband, ...settings }, centre, 48_000);
+            const gainAt = (ms: number): number => crustGainDb(run, crustHitFrame(run, ms), run.hitResponses);
+
+            return { inHit: gainAt(-50), after: gainAt(50) };
+        };
+
+        const usual = gainsOf({});
+        const longLookAhead = gainsOf({ lookahead: 8 });
+        const slowAttack = gainsOf({ lookahead: 8, attackAuto: false, attack: 5 });
+
+        // The gain has finished its way down before the hit comes out, so the hit itself reads the same.
+        expect(slowAttack.inHit).toBeCloseTo(usual.inHit, 6);
+        // An auto release is faster the further the gain sits under its average, which the earlier and longer
+        // reduction has pulled down. A ramp holds the gain down less than a jump from the same place.
+        expect(slowAttack.after).toBeLessThan(usual.after);
+        expect(slowAttack.after).toBeGreaterThan(longLookAhead.after);
+    });
+
     it('gives no time when the run ends with more than 1 dB still missing', () => {
         const run = crustHitRun({ ...wideband, releaseAuto: false, release: 1_000 }, centre, 48_000);
 
