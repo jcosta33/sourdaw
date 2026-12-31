@@ -19,7 +19,7 @@ import {
     buildLaneGeometry,
     buildRowCurve,
     buildTensionHandles,
-    keyPoints,
+    keyPointsNearView,
     visibleLanePoints,
 } from './rowGeometry';
 import {
@@ -80,7 +80,7 @@ export const useAutomationLaneView = ({
     const curveColor = resolveCurveColor(lane.color, trackColor);
     const isDisabled = lane.enabled === false;
     const geometry = buildLaneGeometry({ lane, pixelsPerBeat, scrollX, containerWidth });
-    const keyedPoints = keyPoints(lane.points);
+    const keyedPoints = keyPointsNearView(lane.points, geometry);
     const visiblePoints = visibleLanePoints(keyedPoints, geometry);
     const curve = buildRowCurve({ lane, keyedPoints, geometry });
     const tensionHandles = buildTensionHandles({ lane, keyedPoints, geometry });

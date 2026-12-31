@@ -104,7 +104,7 @@ export const AutomationLaneGraph = (props: AutomationLaneGraphProps): ReactEleme
         });
     const tensionBeat = props.tensionDrag?.beat ?? null;
     const lifted = resolveLiftedLabel({
-        keyedPoints: props.keyedPoints,
+        points: lane.points,
         geometry,
         tensionHandles,
         tensionBeat,

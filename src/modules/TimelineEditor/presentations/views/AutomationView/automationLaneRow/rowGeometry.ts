@@ -25,7 +25,7 @@ export type AutomationCoordFns = {
     yToValue: (y: number) => number;
 };
 
-export type KeyedPoint = { key: string; point: AutomationPoint };
+export type KeyedPoint = { key: string; point: AutomationPoint; index: number };
 export type CurvePathSegment = { key: string; pathD: string };
 export type RowCurve = { segments: CurvePathSegment[]; outlineD: string; fillD: string };
 export type TensionHandle = { key: string; cx: number; cy: number; beat: number; tension: number };
@@ -122,14 +122,57 @@ export const valueAtBeat = (points: AutomationLane['points'], beat: number): num
     return interpolateAutomationValue(lastBefore, firstAfter, beat);
 };
 
-/** Each point with a key that survives edits elsewhere: its beat and its place among points on that beat. */
-export const keyPoints = (points: readonly AutomationPoint[]): KeyedPoint[] => {
+/**
+ * Each point of a run with a key that survives edits elsewhere: its beat and its place among points on that
+ * beat. The run has to start on the first point of its beat.
+ */
+export const keyPoints = (points: readonly AutomationPoint[], first = 0, end = points.length): KeyedPoint[] => {
     const countByBeat = new Map<number, number>();
-    return points.map((point) => {
+    return points.slice(first, end).map((point, offset) => {
         const place = countByBeat.get(point.beat) ?? 0;
         countByBeat.set(point.beat, place + 1);
-        return { key: `${point.beat}:${place}`, point };
+        return { key: `${point.beat}:${place}`, point, index: first + offset };
     });
+};
+
+/** The index of the first point whose beat passes `isReached`, by bisection over points in beat order. */
+const firstIndexWhere = (points: readonly AutomationPoint[], isReached: (beat: number) => boolean): number => {
+    let low = 0;
+    let high = points.length;
+    while (low < high) {
+        const middle = Math.floor((low + high) / 2);
+        const point = points[middle];
+        if (point !== undefined && !isReached(point.beat)) {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    return low;
+};
+
+export const keyPointsOnBeat = (points: readonly AutomationPoint[], beat: number): KeyedPoint[] => {
+    const first = firstIndexWhere(points, (candidate) => candidate >= beat);
+    const end = firstIndexWhere(points, (candidate) => candidate > beat);
+    return keyPoints(points, first, end);
+};
+
+/**
+ * The points in view and one beyond each side of it: the stretches that reach in, and the neighbours that
+ * place a label. Nothing else of a long lane is worked through.
+ */
+export const keyPointsNearView = (points: readonly AutomationPoint[], geometry: LaneGeometry): KeyedPoint[] => {
+    const earliest = geometry.viewportStartBeat - VIEW_MARGIN_BEATS;
+    const latest = geometry.viewportEndBeat + VIEW_MARGIN_BEATS;
+    const firstInView = firstIndexWhere(points, (beat) => beat >= earliest);
+    const pastView = firstIndexWhere(points, (beat) => beat > latest);
+
+    const before = points[Math.max(0, firstInView - 1)];
+    if (before === undefined) {
+        return [];
+    }
+    const first = firstIndexWhere(points, (beat) => beat >= before.beat);
+    return keyPoints(points, first, pastView + 1);
 };
 
 const isBeatInView = (beat: number, geometry: LaneGeometry): boolean =>
@@ -152,7 +195,7 @@ export const buildRowCurve = ({ lane, keyedPoints, geometry }: RowCurveInput): R
     const curves: string[] = [];
     let start: AutomationPoint | undefined;
     let end: AutomationPoint | undefined;
-    for (const [index, { key, point }] of keyedPoints.entries()) {
+    for (const { key, point, index } of keyedPoints) {
         const next = lane.points[index + 1];
         if (next === undefined) {
             continue;
@@ -184,7 +227,7 @@ export const buildRowCurve = ({ lane, keyedPoints, geometry }: RowCurveInput): R
  */
 export const buildTensionHandles = ({ lane, keyedPoints, geometry }: RowCurveInput): TensionHandle[] => {
     const tensionHandles: TensionHandle[] = [];
-    for (const [index, { key, point }] of keyedPoints.entries()) {
+    for (const { key, point, index } of keyedPoints) {
         const next = lane.points[index + 1];
         if (next === undefined || point.curve === 'step' || point.curve === 'linear') {
             continue;

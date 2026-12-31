@@ -7,8 +7,15 @@ import { type LaneGeometry } from './rowGeometry';
 /** The highest and lowest the curve reaches, in lane pixels from the top. */
 export type VerticalSpan = { top: number; bottom: number };
 
-/** Null where no curve runs between the two positions. */
-export type CurveSpan = (leftX: number, rightX: number) => VerticalSpan | null;
+/**
+ * Null where no curve runs between the two positions. The walk stops once `isSettled` holds, so it must
+ * stay true for every wider span.
+ */
+export type CurveSpan = (
+    leftX: number,
+    rightX: number,
+    isSettled?: (span: VerticalSpan) => boolean
+) => VerticalSpan | null;
 
 type CurveSpanGeometry = Pick<LaneGeometry, 'beatToX' | 'xToBeat' | 'valueToY'>;
 
@@ -32,7 +39,7 @@ const firstSegmentReaching = (points: readonly AutomationPoint[], beat: number):
 
 export const buildCurveSpan =
     (points: readonly AutomationPoint[], { beatToX, xToBeat, valueToY }: CurveSpanGeometry): CurveSpan =>
-    (leftX, rightX) => {
+    (leftX, rightX, isSettled) => {
         let top = Number.POSITIVE_INFINITY;
         let bottom = Number.NEGATIVE_INFINITY;
         const include = (value: number): void => {
@@ -61,6 +68,9 @@ export const buildCurveSpan =
             // A step arrives at the old value, so the point's own value closes its vertical line.
             if (endX <= rightX) {
                 include(secondPoint.value);
+            }
+            if (isSettled?.({ top, bottom })) {
+                break;
             }
         }
 

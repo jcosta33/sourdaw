@@ -1,4 +1,4 @@
-import { type CurveSpan } from './buildCurveSpan';
+import { type CurveSpan, type VerticalSpan } from './buildCurveSpan';
 import { type LaneOverlayArea } from './buildLaneOverlayAreas';
 
 export type LabelPoint = { key: string; beat: number; value: number; cx: number; cy: number };
@@ -105,8 +105,9 @@ const touchesArea = (box: LabelBox, areas: readonly LaneOverlayArea[]): boolean 
     );
 
 const isCrossedByCurve = (box: LabelBox, baseline: number, curveSpan: CurveSpan): boolean => {
-    const span = curveSpan(box.left - CURVE_CLEARANCE, box.right + CURVE_CLEARANCE);
-    return span !== null && span.top <= baseline + CURVE_CLEARANCE && span.bottom >= box.top;
+    const crosses = ({ top, bottom }: VerticalSpan): boolean => top <= baseline + CURVE_CLEARANCE && bottom >= box.top;
+    const span = curveSpan(box.left - CURVE_CLEARANCE, box.right + CURVE_CLEARANCE, crosses);
+    return span !== null && crosses(span);
 };
 
 /** The curve is asked last: it is the only test that costs more than a comparison. */

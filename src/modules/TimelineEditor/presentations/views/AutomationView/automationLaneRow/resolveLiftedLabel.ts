@@ -1,10 +1,11 @@
 import { type AutomationPoint } from '../../../../models/AutomationViewTypes';
 
 import { type LiftedLabel } from './LaneLiftedLabel';
-import { type KeyedPoint, type LaneGeometry, type TensionHandle } from './rowGeometry';
+import { type LaneGeometry, type TensionHandle, keyPointsOnBeat } from './rowGeometry';
 
 export type LiftedLabelInput = {
-    keyedPoints: readonly KeyedPoint[];
+    /** The whole lane: a dragged point can leave the view and keeps its label. */
+    points: readonly AutomationPoint[];
     geometry: LaneGeometry;
     tensionHandles: readonly TensionHandle[];
     tensionBeat: number | null;
@@ -40,7 +41,7 @@ const resolveTensionLabel = (tensionHandles: readonly TensionHandle[], tensionBe
 };
 
 export const resolveLiftedLabel = (input: LiftedLabelInput): ResolvedLiftedLabel => {
-    const { keyedPoints, geometry, tensionHandles, tensionBeat, dragPointBeat, formatValue } = input;
+    const { points, geometry, tensionHandles, tensionBeat, dragPointBeat, formatValue } = input;
     if (tensionBeat !== null) {
         return { label: resolveTensionLabel(tensionHandles, tensionBeat), pointKey: null };
     }
@@ -51,7 +52,10 @@ export const resolveLiftedLabel = (input: LiftedLabelInput): ResolvedLiftedLabel
         beat = dragPointBeat;
         held = input.pressedPoint;
     }
-    const onBeat = keyedPoints.filter(({ point }) => point.beat === beat);
+    if (beat === null) {
+        return { label: null, pointKey: null };
+    }
+    const onBeat = keyPointsOnBeat(points, beat);
     // Where the held point is not among them, the last stands in: it is drawn on top.
     const lifted = onBeat.find(({ point }) => isHeldPoint(point, held)) ?? onBeat.at(-1);
     if (lifted === undefined) {
