@@ -3,7 +3,9 @@ import {
     type MouseEvent,
     type ReactElement,
     type PointerEvent,
+    type Ref,
     useEffect,
+    useImperativeHandle,
     useLayoutEffect,
     useRef,
 } from 'react';
@@ -11,45 +13,12 @@ import {
 import { cn } from '#/utils/Styles/cn';
 import { beginDragGesture } from '#/utils/UI/activeDragGesture';
 
+import { type DrivenValueHandle } from './drivenValueHandle';
 import { buildBipolarArc, buildUnipolarArc, knobFraction } from './knobArc';
 import { KnobModulationHalos, type ModulationHalo } from './KnobModulationHalos';
 import { KnobReachArc, type KnobReach } from './KnobReachArc';
 import { KNOB_SIZES, type KnobSize } from './knobSizes';
-
-type Tone =
-    | 'neutral'
-    | 'amber'
-    | 'cyan'
-    | 'peach'
-    | 'lavender'
-    | 'mint'
-    | 'steel'
-    | 'danger'
-    | 'rose'
-    | 'indigo'
-    | 'sage'
-    | 'copper'
-    | 'gluten'
-    | 'fermenter'
-    | 'toaster';
-
-const TONE_COLORS: Record<Tone, string> = {
-    neutral: 'var(--color-text-tertiary)',
-    amber: 'var(--color-accent-amber)',
-    cyan: 'var(--color-accent-cyan)',
-    peach: 'var(--color-accent-peach)',
-    lavender: 'var(--color-accent-lavender)',
-    mint: 'var(--color-accent-mint)',
-    steel: 'var(--color-accent-steel)',
-    danger: 'var(--color-state-danger)',
-    rose: 'var(--color-accent-rose)',
-    indigo: 'var(--color-accent-indigo)',
-    sage: 'var(--color-accent-sage)',
-    copper: 'var(--color-accent-copper)',
-    gluten: 'var(--color-device-gluten)',
-    fermenter: 'var(--color-device-fermenter)',
-    toaster: 'var(--color-device-toaster)',
-};
+import { type Tone, TONE_COLORS } from './knobTones';
 
 export type GestureAuthority = {
     /** Finalize the current owner synchronously before installing the new owner. */
@@ -122,6 +91,8 @@ export type RotaryKnobProps = {
     modulations?: ModulationHalo[];
     /** The span something else can set this knob over, drawn as an arc outside the dial. */
     reach?: KnobReach;
+    /** Lights the value arc up to the value shown through it, while the pointer stays on `value`. */
+    drivenValueRef?: Ref<DrivenValueHandle>;
 };
 
 export type RotaryKnobComponent = (props: RotaryKnobProps) => ReactElement;
@@ -138,6 +109,16 @@ function rootStateClassName({ disabled, dimmed }: { disabled: boolean; dimmed: b
 }
 
 const resolveArcColor = (arcColor: string | undefined, tone: Tone): string => arcColor ?? TONE_COLORS[tone];
+
+/** A custom property, so a render for a new `value` leaves the driven arc standing over it. */
+const DRIVEN_ARC = '--knob-driven-arc';
+
+function buildValueArc(normalized: number, { bipolar, color }: { bipolar: boolean; color: string }): string {
+    if (bipolar) {
+        return buildBipolarArc(normalized, color);
+    }
+    return buildUnipolarArc(normalized, color);
+}
 
 /**
  * RotaryKnob
@@ -177,6 +158,7 @@ export const RotaryKnob = ({
     disabled = false,
     dimmed = false,
     title,
+    drivenValueRef,
 }: RotaryKnobProps): ReactElement => {
     // Derive sensible defaults from range when not explicitly provided
     const step = stepProp ?? Math.max(0.001, (max - min) / 200);
@@ -189,6 +171,7 @@ export const RotaryKnob = ({
     const currentValueRef = useRef(value);
     const hasEmittedTransientRef = useRef(false);
     const rootRef = useRef<HTMLDivElement>(null);
+    const wellRef = useRef<HTMLDivElement>(null);
     const { px, ring: ringPx, pointer } = KNOB_SIZES[size];
     const onChangeRef = useRef(onChange);
     const onGestureCancelRef = useRef(onGestureCancel);
@@ -491,7 +474,28 @@ export const RotaryKnob = ({
     // Conic arc gradient for the value ring
     const arcAngleDeg = normalized * 270;
     const arcColorValue = resolveArcColor(arcColor, tone);
-    const arcBg = bipolar ? buildBipolarArc(normalized, arcColorValue) : buildUnipolarArc(normalized, arcColorValue);
+    let arcBg = buildValueArc(normalized, { bipolar, color: arcColorValue });
+    if (drivenValueRef) {
+        arcBg = `var(${DRIVEN_ARC}, ${arcBg})`;
+    }
+    useImperativeHandle(
+        drivenValueRef,
+        (): DrivenValueHandle => ({
+            show: (drivenValue) => {
+                const well = wellRef.current;
+                if (!well) {
+                    return;
+                }
+                if (drivenValue === null) {
+                    well.style.removeProperty(DRIVEN_ARC);
+                    return;
+                }
+                const fraction = knobFraction(drivenValue, { min, max, scale });
+                well.style.setProperty(DRIVEN_ARC, buildValueArc(fraction, { bipolar, color: arcColorValue }));
+            },
+        }),
+        [arcColorValue, bipolar, max, min, scale]
+    );
     const accessibleName = ariaLabel ?? label ?? paramId ?? 'Parameter control';
     const ariaValue = Math.max(min, Math.min(max, value));
     const handleFocusLoss = (): void => {
@@ -535,6 +539,8 @@ export const RotaryKnob = ({
             ) : null}
             {/* The well: its own background is the value arc */}
             <div
+                ref={wellRef}
+                data-knob-well=""
                 // A dimmed knob fades here and not on the root, disabled or not: its focus ring, label and MIDI
                 // marks keep their strength.
                 className={cn('relative rounded-full', dimmed && 'opacity-45')}

@@ -20,7 +20,7 @@ describe('DawPluginSectionCard', () => {
         expect(card.tagName).toBe('SECTION');
         expect(card).toHaveClass('flex', 'flex-col', 'gap-3', 'p-3');
         expect(heading).toHaveClass('flex', 'flex-col', 'gap-1');
-        expect(title).toHaveClass('text-[8px]', 'font-semibold', 'uppercase', 'tracking-[0.24em]');
+        expect(title).toHaveClass('text-xs', 'text-text-secondary');
         expect(detail).toHaveClass('sr-only');
         expect(Array.from(card.children, (child) => child.textContent)).toEqual(['FilterLow pass', 'first', 'second']);
     });
@@ -107,6 +107,6 @@ describe('DawPluginSectionCard', () => {
         expect(card).toHaveClass('flex-row', 'gap-1', 'p-1');
         expect(card).not.toHaveClass('flex-col', 'gap-3', 'p-3');
         expect(title).toHaveClass('text-sm', 'font-normal', 'normal-case', 'tracking-normal');
-        expect(title).not.toHaveClass('text-[8px]', 'font-semibold', 'uppercase', 'tracking-[0.24em]');
+        expect(title).not.toHaveClass('text-xs');
     });
 });

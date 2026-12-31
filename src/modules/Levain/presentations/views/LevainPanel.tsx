@@ -81,9 +81,7 @@ const LevainSection = ({ title, children }: { title: string; children: ReactNode
     const headingId = useId();
     return (
         <Stack as="section" gap={2} aria-labelledby={headingId}>
-            <h3 id={headingId} className="text-[13px] font-medium text-text-secondary">
-                {title}
-            </h3>
+            <h3 id={headingId} className="text-xs text-text-secondary">{title}</h3>
             {children}
         </Stack>
     );
@@ -240,7 +238,6 @@ const LevainTails = ({
                 active={releaseTriggers.enabled}
                 tone="amber"
                 size="sm"
-                caps={false}
                 onClick={() =>
                     setLevainParamWithAudio(deviceId, 'releaseTriggers', {
                         ...releaseTriggers,
@@ -254,7 +251,6 @@ const LevainTails = ({
                 active={releaseTriggers.dynamicScale}
                 tone="amber"
                 size="sm"
-                caps={false}
                 onClick={() =>
                     setLevainParamWithAudio(deviceId, 'releaseTriggers', {
                         ...releaseTriggers,

@@ -47,6 +47,7 @@ export function SamplePlayerScreen({
         <div className="daw-screen rounded pt-2 pb-[9px] text-screen-lit">
             {outline ? (
                 <SampleWaveform
+                    size="player"
                     peaks={outline.peaks}
                     played={played}
                     label={`${sample.name}, ${seconds.toFixed(1)} of ${outline.durationSec.toFixed(1)} seconds played`}

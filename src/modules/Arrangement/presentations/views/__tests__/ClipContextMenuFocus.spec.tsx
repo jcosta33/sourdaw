@@ -137,6 +137,14 @@ const MenuHarness = ({ onClose }: MenuHarnessProps): ReactElement => {
     );
 };
 
+describe('ClipContextMenu placement', () => {
+    it('keeps the panel wide enough for its colour chips near the window’s right edge', () => {
+        render(<ClipContextMenu clipId="clip1" onClose={vi.fn()} splitBeat={2} x={window.innerWidth - 5} y={20} />);
+
+        expect(screen.getByRole('menu').style.left).toBe(`${String(window.innerWidth - 260)}px`);
+    });
+});
+
 describe('ClipContextMenu focus management', () => {
     beforeEach(() => {
         vi.clearAllMocks();

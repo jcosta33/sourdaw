@@ -49,6 +49,18 @@ function snapToStep(value: number, stepSize: number): number {
     return Number((Math.round(value / stepSize) * stepSize).toPrecision(12));
 }
 
+/**
+ * Whether a key is held into an app shortcut, which a value control neither acts on nor claims. Shift is not
+ * one of them: it makes a step fine.
+ */
+export function isAppShortcut({
+    metaKey,
+    ctrlKey,
+    altKey,
+}: Pick<KeyboardEvent, 'metaKey' | 'ctrlKey' | 'altKey'>): boolean {
+    return metaKey || ctrlKey || altKey;
+}
+
 /** Where an Arrow, Home or End key takes the value, or `null` for any other key. */
 function keyedValue({
     key,
@@ -319,6 +331,9 @@ export function useValueScrub(options: ValueScrubOptions) {
     };
 
     const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+        if (isAppShortcut(event)) {
+            return;
+        }
         const stepSize = event.shiftKey ? fineStep : step;
         const nextValue = keyedValue({ key: event.key, value, min, max, stepSize });
         if (nextValue === null) {
