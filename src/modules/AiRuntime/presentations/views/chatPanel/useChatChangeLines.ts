@@ -13,7 +13,8 @@ import { type ChatMessage } from '../../../models/Chat';
 import { agentRunStore } from '../../../stores/agentRunStore';
 import { aiActionHistoryStore } from '../../../stores/aiActionHistoryStore';
 import { pendingActionConfirmationStore } from '../../../stores/pendingActionConfirmationStore';
-import { selectChatChangeLines, selectChatCommits } from '../../../useCases/selectChatChangeLines';
+import { selectChatChangeLines } from '../../../useCases/selectChatChangeLines';
+import { selectChatCommits } from '../../../useCases/selectChatCommits';
 
 // A store can boot without a value. Each stand-in is one object, so its snapshot stays stable.
 const NO_CONFIRMATIONS: NonNullable<typeof pendingActionConfirmationStore.value> = { confirmations: [] };

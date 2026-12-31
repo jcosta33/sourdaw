@@ -110,7 +110,11 @@ function ChangeList({ changes }: { changes: AppliedLine['changes'] }): ReactElem
 
 /** One sentence on one row, cut short where the panel is narrow with the whole of it in its title. */
 function LineNote({ words, className = '' }: { words: string; className?: string }): ReactElement {
-    return <p title={words} className={`truncate text-text-tertiary ${className}`}>{words}</p>;
+    return (
+        <p title={words} className={`truncate text-text-tertiary ${className}`}>
+            {words}
+        </p>
+    );
 }
 
 function AppliedChange({ line }: { line: AppliedLine }): ReactElement {
@@ -152,7 +156,9 @@ function ChangeState({ line }: { line: ChangeLine }): ReactElement {
                     aria-hidden="true"
                     className="size-[7px] shrink-0 rounded-full border border-(--color-choice-idle)"
                 />
-                <span title={words} className="truncate">{words}</span>
+                <span title={words} className="truncate">
+                    {words}
+                </span>
             </p>
         );
     }
