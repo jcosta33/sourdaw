@@ -1,6 +1,6 @@
 import { type ComponentProps, type ReactElement } from 'react';
 
-import { signalColorStyle } from '#/components/daw/signalTintStyle';
+import { SIGNAL_SECTION_TINT_CLASS, signalColorStyle } from '#/components/daw/signalTintStyle';
 import { Row } from '#/components/layout';
 import { cn } from '#/utils/Styles/cn';
 import { FILLED_SHAPE_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
@@ -37,8 +37,7 @@ const SECTION_BUTTON_CLASS = cn(
 );
 
 /** A square box whose tint, text and top line are all mixed from the section's colour. */
-const SECTION_CLASS =
-    'absolute bottom-0 top-[3px] items-start overflow-hidden text-[color:color-mix(in_oklab,var(--signal)_30%,var(--color-timeline-section-ink))] bg-[linear-gradient(180deg,color-mix(in_oklab,var(--signal)_26%,var(--color-timeline-section-base)),var(--color-timeline-section-base))] shadow-[inset_0_1.5px_color-mix(in_oklab,var(--signal)_var(--timeline-section-line-mix),var(--color-timeline-section-line))]';
+const SECTION_CLASS = cn('absolute bottom-0 top-[3px] items-start overflow-hidden', SIGNAL_SECTION_TINT_CLASS);
 
 type SectionBarItemProps = {
     section: ArrangementSection;
