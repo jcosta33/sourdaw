@@ -510,6 +510,6 @@
     /* How much of the track colour fills the selected track's column. */
     --routing-selected-weight: 24%;
     /* The lightness a track's line is held within, so that any colour reads on the floor. */
-    --routing-line-min-lightness: 0.5;
+    --routing-line-min-lightness: 0.52;
     --routing-line-max-lightness: 1;
 }
