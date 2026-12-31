@@ -336,26 +336,24 @@ describe('WaveformEditor grips', () => {
         expect(screen.getByTestId('waveform-grip-tip')).toHaveTextContent('1 beat');
     });
 
+    const TRIM_START = { type: 'trimClipStart', edge: 'newStartBeat' };
+    const TRIM_END = { type: 'trimClipEnd', edge: 'newEndBeat' };
+
     it.each([
-        ['Clip start', 'Home', 0],
-        ['Clip start', 'End', 11.1],
-        ['Clip start', 'ArrowRight', 4.25],
-        ['Clip end', 'Home', 5.1],
-        ['Clip end', 'End', 14],
-        ['Clip end', 'ArrowRight', 12.35],
-    ])('takes %s of a clip off the grid to its value for %s', (name, key, expected) => {
+        ['Clip start', 'Home', 0, TRIM_START],
+        ['Clip start', 'End', 11.1, TRIM_START],
+        ['Clip start', 'ArrowRight', 4.25, TRIM_START],
+        ['Clip end', 'Home', 5.1, TRIM_END],
+        ['Clip end', 'End', 14, TRIM_END],
+        ['Clip end', 'ArrowRight', 12.35, TRIM_END],
+    ])('takes %s of a clip off the grid to its value for %s', (name, key, expected, trim) => {
         vi.mocked(getClipEndLimit).mockReturnValue(14);
         renderClip({ startBeat: 4.1, endBeat: 12.1 });
 
         fireEvent.keyDown(grip(name), { key });
 
-        let payload: object = { clipId: 'clip-a', newStartBeat: expect.closeTo(expected) };
-        let type = 'trimClipStart';
-        if (name === 'Clip end') {
-            payload = { clipId: 'clip-a', newEndBeat: expect.closeTo(expected) };
-            type = 'trimClipEnd';
-        }
-        expect(executeUserAppAction).toHaveBeenCalledWith({ type, payload });
+        const payload = { clipId: 'clip-a', [trim.edge]: expect.closeTo(expected) };
+        expect(executeUserAppAction).toHaveBeenCalledWith({ type: trim.type, payload });
     });
 
     it('steps a fade by a quarter beat, a whole beat with Shift, and up to half the clip', () => {
