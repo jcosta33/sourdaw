@@ -151,8 +151,8 @@ describe('commandDeviceVersionsPort.capture', () => {
     it('captures the restored device version without requiring a version for a positioning sibling', () => {
         configureSnapshotOperandResolvers({ 'factory-faust-supersaw-pad': 'descriptor-v1:supersaw' });
 
-        expect(commandDeviceVersionsPort.capture({ argumentsValue: restoreDevice, operation: 'restoreDevice' })).toEqual(
-            { 'factory-faust-supersaw-pad': 'descriptor-v1:supersaw' }
-        );
+        expect(
+            commandDeviceVersionsPort.capture({ argumentsValue: restoreDevice, operation: 'restoreDevice' })
+        ).toEqual({ 'factory-faust-supersaw-pad': 'descriptor-v1:supersaw' });
     });
 });

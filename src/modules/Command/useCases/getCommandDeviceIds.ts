@@ -36,7 +36,7 @@ function collectDeviceSnapshotId(value: object, deviceIds: Set<string>): void {
     }
 }
 
-function visit(value: unknown, key: string | null, deviceIds: Set<string>): void {
+function visit(value: unknown, key: string, deviceIds: Set<string>): void {
     if (Array.isArray(value)) {
         for (const item of value) {
             visit(item, key, deviceIds);
@@ -48,20 +48,22 @@ function visit(value: unknown, key: string | null, deviceIds: Set<string>): void
             collectDeviceSnapshotId(value, deviceIds);
         }
         for (const [childKey, childValue] of Object.entries(value)) {
-            if (key === null && childKey === 'batchRestoreDevices') {
-                continue;
-            }
             visit(childValue, childKey, deviceIds);
         }
         return;
     }
-    if (typeof value === 'string' && value !== '' && key !== null && isCommandDeviceIdKey(key)) {
+    if (typeof value === 'string' && value !== '' && isCommandDeviceIdKey(key)) {
         deviceIds.add(value);
     }
 }
 
 export function getCommandDeviceIds(argumentsValue: Readonly<Record<string, unknown>>): string[] {
     const deviceIds = new Set<string>();
-    visit(argumentsValue, null, deviceIds);
+    for (const [key, value] of Object.entries(argumentsValue)) {
+        if (key === 'batchRestoreDevices') {
+            continue;
+        }
+        visit(value, key, deviceIds);
+    }
     return [...deviceIds].sort();
 }
