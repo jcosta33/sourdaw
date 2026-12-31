@@ -108,6 +108,20 @@ function requireProjectRepair(): void {
     });
 }
 
+function seedDevice(parameterValues: Record<string, number>): void {
+    const track = createTrack({ id: 'audio-1', name: 'Guitar', kind: 'audio' });
+    trackStore.set({
+        tracks: [
+            {
+                ...track,
+                devices: [{ id: DEVICE_ID, name: 'Bacteria', type: 'bacteria', bypassed: false, parameterValues }],
+            },
+        ],
+        selectedTrackId: 'audio-1',
+        ghostClips: [],
+    });
+}
+
 describe('drawing a Bacteria drive curve', () => {
     beforeEach(() => {
         fillCommandRegisteredPorts();
@@ -130,25 +144,7 @@ describe('drawing a Bacteria drive curve', () => {
             clear: () => undefined,
         });
 
-        const track = createTrack({ id: 'audio-1', name: 'Guitar', kind: 'audio' });
-        trackStore.set({
-            tracks: [
-                {
-                    ...track,
-                    devices: [
-                        {
-                            id: DEVICE_ID,
-                            name: 'Bacteria',
-                            type: 'bacteria',
-                            bypassed: false,
-                            parameterValues: { band0_distortionMode: 8 },
-                        },
-                    ],
-                },
-            ],
-            selectedTrackId: 'audio-1',
-            ghostClips: [],
-        });
+        seedDevice({ band0_distortionMode: 8 });
         bacteriaStore.set({});
     });
 
@@ -366,6 +362,26 @@ describe('drawing a Bacteria drive curve', () => {
         expect(Object.keys(storedParameterValues()).filter((key) => key.startsWith('band0_driveCurve'))).toEqual([]);
         expect(undoSteps()).toBe(1);
         expect(notified).toEqual([]);
+    });
+
+    it('draws from the starting handles on an undrawn band that stores a moved one', async () => {
+        // What two people's edits can merge into: one reset the curve while the other moved a handle.
+        seedDevice({ band0_distortionMode: 8, band0_driveCurveDrawn: 0, band0_driveCurveY1: 0.4 });
+        hydrateBacteriaPatchFromProject(DEVICE_ID);
+        expect(sessionBand()).toMatchObject(UNDRAWN);
+
+        // A first edit moves one number and takes the other three from what is shown.
+        const { driveCurveY1: y1 = 0, driveCurveX2: x2 = 0, driveCurveY2: y2 = 0 } = sessionBand() ?? {};
+        await draw({ x1: 0.5, y1, x2, y2 });
+
+        expect(storedParameterValues()).toEqual({
+            band0_distortionMode: 8,
+            band0_driveCurveDrawn: 1,
+            band0_driveCurveX1: 0.5,
+            band0_driveCurveY1: -1,
+            band0_driveCurveX2: -0.21,
+            band0_driveCurveY2: 1,
+        });
     });
 
     it('clamps handles to the curve’s range', async () => {

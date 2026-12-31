@@ -181,6 +181,26 @@ describe('hydrateBacteriaPatchFromProject', () => {
         });
     });
 
+    it('gives an undrawn band the starting handles, whatever it stores', () => {
+        seedProjectDevice({
+            band0_driveCurveDrawn: 0,
+            band0_driveCurveX1: -0.5,
+            band0_driveCurveY1: 0.8,
+            band0_driveCurveX2: 0.25,
+            band0_driveCurveY2: 0.9,
+        });
+
+        hydrateBacteriaPatchFromProject(DEVICE_ID);
+
+        expect(getBacteriaState(DEVICE_ID).patch.bands[0]).toMatchObject({
+            driveCurveDrawn: false,
+            driveCurveX1: 0.21,
+            driveCurveY1: -1,
+            driveCurveX2: -0.21,
+            driveCurveY2: 1,
+        });
+    });
+
     it('leaves a field alone when the stored enum index is outside its table', () => {
         seedProjectDevice({ globalRouting: 99 });
 

@@ -471,7 +471,9 @@ function hydrateBandFromProject(
 
 /**
  * A band that neither saves a curve nor plays a device-wide one has none: it
- * never had one, or undo took its first drawing back.
+ * never had one, or undo took its first drawing back. Its handles stand where a
+ * first drawing starts, whatever is stored: people editing at once each have
+ * their values merged on their own, which can leave a moved handle on such a band.
  */
 function hydrateDriveCurve(
     band: BacteriaBand,
@@ -485,7 +487,7 @@ function hydrateDriveCurve(
     }
 
     for (const field of DRIVE_CURVE_HANDLE_FIELDS) {
-        const played = playedBandValue(field, DEFAULT_BAND[field]);
+        const played = drawn ? playedBandValue(field, DEFAULT_BAND[field]) : DEFAULT_BAND[field];
         const handle = isFiniteNumber(played) ? clampDriveCurveHandle(played) : DEFAULT_BAND[field];
         if (!Object.is(next[field], handle)) {
             next = { ...next, [field]: handle };
