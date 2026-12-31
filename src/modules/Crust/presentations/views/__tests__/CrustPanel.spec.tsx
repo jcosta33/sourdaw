@@ -166,20 +166,22 @@ describe('CrustPanel', () => {
         expect(lastRow).toHaveFocus();
     });
 
-    it('writes the chosen target’s true peak to the ceiling once, after the target is accepted', async () => {
+    it('delegates a Target selection once without a separate ceiling gesture', async () => {
         const { start, change } = spyOnGesture();
         const accepted = Promise.withResolvers<boolean>();
         useCaseMocks.setCrustStreamingPreset.mockReturnValue(accepted.promise);
         render(<CrustPanel deviceId="crust-1" />);
 
-        chooseTarget(/Amazon Music/);
+        fireEvent.keyDown(screen.getByRole('button', { name: /^Loudness target:/ }), { key: 'Enter' });
+        await screen.findByRole('menu', { name: /^Loudness target:/ });
+        fireEvent.click(screen.getByRole('menuitemradio', { name: /Amazon Music/ }));
 
         expect(useCaseMocks.setCrustStreamingPreset).toHaveBeenCalledExactlyOnceWith('crust-1', 'amazon');
         expect(start).not.toHaveBeenCalled();
         expect(change).not.toHaveBeenCalled();
         await act(async () => accepted.resolve(true));
-        expect(start).toHaveBeenCalledExactlyOnceWith('ceiling');
-        expect(change).toHaveBeenCalledExactlyOnceWith('ceiling', -2, false, true);
+        expect(start).not.toHaveBeenCalled();
+        expect(change).not.toHaveBeenCalled();
     });
 
     it('leaves the ceiling alone when the target is refused', async () => {
