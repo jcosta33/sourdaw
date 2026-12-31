@@ -2,17 +2,20 @@ import { canInsertWarpMarker, resolveWarpMap, sourceAtWarpedBeat, type WarpMap }
 
 import { createWarpMarker, type WarpState } from './WarpMarker';
 
-function isInteriorWarpBeat(map: WarpMap | null, warpedBeat: number): map is WarpMap {
+function selectInteriorWarpMap(map: WarpMap | null, warpedBeat: number): WarpMap | null {
     const firstKnot = map?.knotBeats[0];
     const lastKnot = map?.knotBeats.at(-1);
-    return (
+    if (
         map !== null &&
         !map.isIdentity &&
         firstKnot !== undefined &&
         lastKnot !== undefined &&
         warpedBeat > firstKnot &&
         warpedBeat < lastKnot
-    );
+    ) {
+        return map;
+    }
+    return null;
 }
 
 export function addManualMarkerToState(
@@ -21,15 +24,14 @@ export function addManualMarkerToState(
     projectBaseTempo: number,
     clipStartTempo: number | undefined
 ): WarpState {
-    const map = resolveWarpMap(state, projectBaseTempo);
-    const insideWarpMap = isInteriorWarpBeat(map, warpedBeat);
+    const map = selectInteriorWarpMap(resolveWarpMap(state, projectBaseTempo), warpedBeat);
     let originalBeat = warpedBeat;
-    if (insideWarpMap) {
+    if (map !== null) {
         originalBeat = (sourceAtWarpedBeat(map, warpedBeat) * map.referenceTempo) / 60;
     }
 
     const marker = createWarpMarker(originalBeat, warpedBeat, { origin: 'user' });
-    if (insideWarpMap && !canInsertWarpMarker(state.markers, marker, map)) {
+    if (map !== null && !canInsertWarpMarker(state.markers, marker, map)) {
         return state;
     }
 
