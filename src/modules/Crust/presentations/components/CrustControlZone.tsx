@@ -12,7 +12,7 @@ import { cn } from '#/utils/Styles/cn';
 
 import { CRUST_PARAM_IDS } from '../../models/CrustParamIds';
 import { CRUST_OVERSAMPLE_FACTORS, type CrustPatch } from '../../models/CrustPatch';
-import { getCrustEffectiveAttackMs } from '../../models/getCrustEffectiveAttackMs';
+import { getCrustPatchEffectiveAttackMs } from '../../models/getCrustPatchEffectiveAttackMs';
 
 import { CrustSatCurve } from './CrustSatCurve';
 
@@ -327,14 +327,6 @@ const SidechainHighPass = ({ patch, setParam, gestureAuthority, onCancel }: Sect
     </div>
 );
 
-function getPanelEffectiveAttack(patch: CrustPatch, sampleRate?: number): number | undefined {
-    if (sampleRate === undefined) {
-        return undefined;
-    }
-
-    return getCrustEffectiveAttackMs(patch.attack, patch.lookahead, patch.truePeak, sampleRate);
-}
-
 const LimiterControls = ({ patch, setParam, sampleRate, gestureAuthority, onCancel }: SectionProps): ReactElement => (
     <Grid gap={2} className="items-start @3xl:grid-cols-2">
         {/* Timing knobs */}
@@ -353,7 +345,7 @@ const LimiterControls = ({ patch, setParam, sampleRate, gestureAuthority, onCanc
             />
             <AutoKnob
                 auto={patch.attackAuto}
-                effectiveValue={getPanelEffectiveAttack(patch, sampleRate)}
+                effectiveValue={getCrustPatchEffectiveAttackMs(patch, sampleRate)}
                 onAutoChange={(auto) => setParam(CRUST_PARAM_IDS.attackAuto, auto)}
                 value={patch.attack}
                 gestureAuthority={gestureAuthority?.(CRUST_PARAM_IDS.attack)}

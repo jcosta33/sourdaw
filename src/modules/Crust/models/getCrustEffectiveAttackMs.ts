@@ -1,3 +1,5 @@
+import { type CrustPatch } from './CrustPatch';
+
 const TRUE_PEAK_GROUP_DELAY_SAMPLES = 6;
 const MAX_LOOKAHEAD_SAMPLES = 2048;
 
@@ -14,4 +16,12 @@ export function getCrustEffectiveAttackMs(
     const attackSamples = Math.min(requestedAttack, lookaheadSamples - groupDelay);
 
     return (attackSamples / sampleRate) * 1000;
+}
+
+export function getCrustPatchEffectiveAttackMs(patch: CrustPatch, sampleRate?: number): number | undefined {
+    if (sampleRate === undefined) {
+        return undefined;
+    }
+
+    return getCrustEffectiveAttackMs(patch.attack, patch.lookahead, patch.truePeak, sampleRate);
 }
