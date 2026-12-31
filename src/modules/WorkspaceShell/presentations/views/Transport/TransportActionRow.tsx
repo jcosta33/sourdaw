@@ -17,6 +17,8 @@ import { TransportMoreMenu, type TransportMoreMenuProps } from './TransportMoreM
 import { TransportOutputMeter } from './TransportOutputMeter';
 import { TransportReadoutWell } from './TransportReadoutWell';
 
+const READOUT_CLEARS_TRANSPORT_BAR_OFFSET = 17;
+
 type TransportActionRowProps = {
     layout: TransportLayout;
     transport: ReturnType<typeof useTransportState>;
@@ -78,7 +80,7 @@ export const TransportActionRow = ({
                     narrowRow ? null : (
                         <TransportReadoutWell>
                             {playheadDisplay}
-                            <TempoEditor />
+                            <TempoEditor popoverSideOffset={READOUT_CLEARS_TRANSPORT_BAR_OFFSET} />
                         </TransportReadoutWell>
                     )
                 }
