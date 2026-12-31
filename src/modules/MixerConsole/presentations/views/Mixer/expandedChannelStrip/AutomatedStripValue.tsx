@@ -4,6 +4,7 @@ import { AutomationMark } from '#/components/daw/AutomationMark';
 import { type DrivenValueHandle } from '#/components/daw/drivenValueHandle';
 import { PlayingMixerReading } from '#/modules/Transport/presentations/views';
 import { cn } from '#/utils/Styles/cn';
+import { withMinusSign } from '#/utils/withMinusSign';
 
 type ReadingSource = Omit<ComponentProps<typeof PlayingMixerReading>, 'children'>;
 
@@ -16,14 +17,14 @@ const DRIVEN_LINE_NOTES: Record<ReadingSource['parameter'], string> = {
 };
 
 /**
- * Where the sign starts: 1.5px past the number. On a narrow strip a long number leaves less than that before the
- * edge, so the sign stops short of it instead. The number's middle stands at one place in each line, and the stop
- * is measured from there.
+ * Where the sign starts: 4px past the number. Beside an armed key or a narrow strip's pan knob a long number
+ * leaves less than that before the edge, so the sign stops short of it instead. The number's middle stands at
+ * one place in each line, and the stop is measured from there.
  */
 const SIGN_PLACES = {
-    open: 'left-[calc(100%+1.5px)]',
-    besideArmedKey: 'left-[clamp(100%,50%+14px,100%+1.5px)]',
-    besidePanKnob: 'left-[clamp(100%,50%+10.5px,100%+1.5px)]',
+    open: 'left-[calc(100%+4px)]',
+    besideArmedKey: 'left-[clamp(100%,50%+18px,100%+4px)]',
+    besidePanKnob: 'left-[clamp(100%,50%+10.5px,100%+4px)]',
 } as const;
 
 type StripValueProps = {
@@ -64,7 +65,7 @@ function DrivenStripValue({
         title = `Base ${parameter} ${baseValue}. ${DRIVEN_LINE_NOTES[parameter]}`;
         description = `Automation drives this ${parameter}. ${title}`;
         if (followsPlaying) {
-            number = reading.text;
+            number = withMinusSign(reading.text);
             label = `Playing ${parameter}`;
         }
     }
@@ -81,7 +82,7 @@ function DrivenStripValue({
         <>
             {/* The sign hangs off the number, so the number stands where it does on any other strip. */}
             <span className="relative">
-                <span role={role} aria-label={label} title={title}>
+                <span className="mixer-strip-number" role={role} aria-label={label} title={title}>
                     {number}
                 </span>
                 {reading === null ? null : (

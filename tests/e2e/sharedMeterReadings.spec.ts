@@ -102,13 +102,13 @@ async function observePlayback(page: Page, endBeat: number) {
                         reject(new Error('Mounted Master meters have no finite announced readings'));
                         return;
                     }
+                    // The readout writes a true minus sign, which `Number` does not read.
+                    const heldTitle = (hold.getAttribute('title') ?? '').replaceAll('−', '-');
                     samples.push({
                         beat,
                         playing: play.getAttribute('aria-label') === 'Pause',
                         analyser: peak,
-                        hold:
-                            /^Peak ([+-]?\d+\.\d+) dB\. Click to reset$/.exec(hold.getAttribute('title') ?? '')?.[1] ??
-                            '',
+                        hold: /^Peak ([+-]?\d+\.\d+) dB\. Click to reset$/.exec(heldTitle)?.[1] ?? '',
                         left,
                         right,
                         out: out.textContent.trim(),
@@ -146,7 +146,7 @@ function assertLiveReadings(
     expect(
         inside.some((sample) => {
             const match = /^([+−-]?\d+(?:\.\d+)?)\s*dB$/.exec(sample.out);
-            return match !== null && Number(match[1].replace('−', '-')) > -50;
+            return match !== null && Number(match[1].replaceAll('−', '-')) > -50;
         })
     ).toBe(true);
 }
@@ -251,9 +251,9 @@ test('Mixer Master and Out show real in-clip C4 playback without consuming each 
     await expect(page.getByTestId('transport-playhead')).toHaveText(/^1\.1\.000$/);
     await expect(leftMeter).toHaveAttribute('aria-valuenow', '-60.0');
     await expect(rightMeter).toHaveAttribute('aria-valuenow', '-60.0');
-    await expect(hold).toHaveAttribute('title', /^Peak [+-]?\d+\.\d+ dB\. Click to reset$/);
+    await expect(hold).toHaveAttribute('title', /^Peak [+−]?\d+\.\d+ dB\. Click to reset$/);
     await hold.click();
-    await expect(hold).toHaveAttribute('title', 'Peak -∞ dB. Click to reset');
+    await expect(hold).toHaveAttribute('title', 'Peak −∞ dB. Click to reset');
     await page.getByTestId('transport-play').click();
     const replay = await observePlayback(page, music.clip.endBeat);
     assertLiveReadings(
