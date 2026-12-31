@@ -1,4 +1,4 @@
-import { type ReactElement, useId } from 'react';
+import { type ReactElement, useId, useState } from 'react';
 
 import { DawCompactCheckbox } from '#/components/daw/DawCompactCheckbox';
 import { Row } from '#/components/layout';
@@ -68,7 +68,10 @@ const LoudnessReportsChoice = ({ draft, exporting }: DeliveryProps): ReactElemen
         sourceSampleRate: readExportAudioContext()?.sampleRate,
     });
     // A tick the chosen formats no longer fit stays operable, so that it can be cleared.
-    const locked = exporting || (!allowed && !draft.includeWavLoudnessReports);
+    const refused = !allowed && !draft.includeWavLoudnessReports;
+    const locked = exporting || refused;
+    // Disabling a focused box drops the keyboard's place, so a box cleared in focus waits until focus leaves.
+    const [clearedInFocus, setClearedInFocus] = useState(false);
     const help = allowed
         ? 'Stems, WAV only: a .loudness.json beside each stem measures the exact file written.'
         : WAV_LOUDNESS_REPORT_REFUSAL;
@@ -79,8 +82,17 @@ const LoudnessReportsChoice = ({ draft, exporting }: DeliveryProps): ReactElemen
                     aria-label="WAV loudness reports"
                     aria-describedby={helpId}
                     checked={draft.includeWavLoudnessReports}
-                    disabled={locked}
-                    onChange={(event) => draft.setIncludeWavLoudnessReports(event.target.checked)}
+                    disabled={exporting || (refused && !clearedInFocus)}
+                    aria-disabled={locked}
+                    onBlur={() => setClearedInFocus(false)}
+                    onChange={(event) => {
+                        const ticked = event.target.checked;
+                        if (ticked && !allowed) {
+                            return;
+                        }
+                        setClearedInFocus(!allowed && document.activeElement === event.target);
+                        draft.setIncludeWavLoudnessReports(ticked);
+                    }}
                 />
                 <span className={cn(locked && 'text-label-unavailable')}>WAV loudness reports</span>
             </Row>

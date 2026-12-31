@@ -530,6 +530,7 @@ export async function submitAdmittedPromptRequest(
                 content: prompt,
                 timestamp: Date.now(),
                 isCommandAction: true,
+                agentRunId: runId,
             });
             const protectedUnchanged = mapProtectedTargets(authority.scope.protectedTargetIds, protections.names);
             const confirmationId = persistPromptActionConfirmation({
