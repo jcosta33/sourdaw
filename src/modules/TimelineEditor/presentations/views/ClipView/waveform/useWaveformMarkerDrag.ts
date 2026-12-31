@@ -12,8 +12,8 @@ import {
 import { addManualWarpMarker, removeWarpMarker } from '#/modules/Arrangement/useCases';
 import { isMacPlatform } from '#/utils/platformCapabilities';
 import { isDragGestureActive } from '#/utils/UI/activeDragGesture';
+import { watchDragEscape } from '#/utils/UI/watchDragEscape';
 
-import { watchDragEscape } from '../../../helpers/watchDragEscape';
 import { MARKER_REACH } from '../../../helpers/waveformGrips';
 import { type PassId, type PlacedMarker, type WaveformTimeline } from '../../../helpers/waveformTimeline';
 import { type useWarpMarkerDragPreview } from '../../../hooks/useWarpMarkerDragPreview';

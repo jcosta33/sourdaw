@@ -1,4 +1,4 @@
-import { beginDragGesture, isPlainEscapePress } from '#/utils/UI/activeDragGesture';
+import { beginDragGesture, isPlainEscapePress } from './activeDragGesture';
 
 /**
  * Marks a drag as live, so no other surface takes its Escape, and takes that press for the drag.

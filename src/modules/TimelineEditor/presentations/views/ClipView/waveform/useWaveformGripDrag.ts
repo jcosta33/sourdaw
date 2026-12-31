@@ -5,8 +5,8 @@ import { getClipEndLimit } from '#/modules/Arrangement/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { isMacPlatform } from '#/utils/platformCapabilities';
 import { isDragGestureActive } from '#/utils/UI/activeDragGesture';
+import { watchDragEscape } from '#/utils/UI/watchDragEscape';
 
-import { watchDragEscape } from '../../../helpers/watchDragEscape';
 import {
     fadeSquaresCoincide,
     GRIP_STEP_BEATS,
