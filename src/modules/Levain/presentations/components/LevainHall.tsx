@@ -202,6 +202,64 @@ function useMeasuredWidth() {
     return { measureRef: setElement, width };
 }
 
+type ImageProps = {
+    picture: LevainHallPicture;
+    recordingCount: number;
+    instrumentName: string;
+    offered: readonly ArticulationEntry[];
+    /** False while a load error stands where the chosen articulation is named. */
+    showChoice: boolean;
+    loadProgress: number | null;
+    onChooseArticulation: (articulation: ArticulationType) => void;
+    onPoint: (seatId: string | null) => void;
+};
+
+/** The drawn hall: an image named by what it pictures and described by the chosen articulation it names. */
+function HallImage({
+    picture,
+    recordingCount,
+    instrumentName,
+    offered,
+    showChoice,
+    loadProgress,
+    onChooseArticulation,
+    onPoint,
+}: ImageProps): ReactElement {
+    const id = useId();
+    const choiceIds = `${id}-name ${id}-detail`;
+
+    function chooserFor(type: ArticulationType): (() => void) | undefined {
+        if (!offered.some((articulation) => articulation.type === type)) {
+            return undefined;
+        }
+        return () => onChooseArticulation(type);
+    }
+
+    return (
+        <svg
+            aria-describedby={showChoice ? choiceIds : undefined}
+            aria-label={`${recordingCount} recordings of ${instrumentName} by key, articulation and dynamic layer`}
+            className="block"
+            height={picture.height}
+            role="img"
+            viewBox={`0 0 ${picture.width} ${picture.height}`}
+            width={picture.width}
+        >
+            {picture.blocks.map((block) => (
+                <HallBlock
+                    key={block.type}
+                    block={block}
+                    loadProgress={loadProgress}
+                    nameId={`${id}-${block.type}`}
+                    onChoose={chooserFor(block.type)}
+                    onPoint={onPoint}
+                />
+            ))}
+            <HallScale idPrefix={id} picture={picture} showChoice={showChoice} />
+        </svg>
+    );
+}
+
 /**
  * The loaded sample bank as a concert hall: one seat per recording, by key across, then articulation, loudness
  * layer and take outward. Clicking a block chooses its articulation.
@@ -218,8 +276,6 @@ export function LevainHall({
     status,
     onChooseArticulation,
 }: LevainHallProps): ReactElement {
-    const id = useId();
-    const choiceIds = `${id}-name ${id}-detail`;
     const { measureRef, width } = useMeasuredWidth();
     const [pointedId, setPointedId] = useState<string | null>(null);
 
@@ -236,40 +292,22 @@ export function LevainHall({
     const pointed = picture?.blocks.flatMap((block) => block.seats).find((seat) => seat.id === pointedId);
     const bankFailed = loadFailure?.of === 'live-bank';
 
-    function chooserFor(type: ArticulationType): (() => void) | undefined {
-        if (!offered.some((articulation) => articulation.type === type)) {
-            return undefined;
-        }
-        return () => onChooseArticulation(type);
-    }
-
     return (
         <div
             ref={measureRef}
             className={cn('daw-screen relative w-full min-w-0 overflow-hidden rounded-[3px]', FORCED_EDGE_CLASS_NAME)}
         >
             {picture && bank ? (
-                <svg
-                    aria-describedby={bankFailed ? undefined : choiceIds}
-                    aria-label={`${bank.recordings.length} recordings of ${instrumentName} by key, articulation and dynamic layer`}
-                    className="block"
-                    height={picture.height}
-                    role="img"
-                    viewBox={`0 0 ${picture.width} ${picture.height}`}
-                    width={picture.width}
-                >
-                    {picture.blocks.map((block) => (
-                        <HallBlock
-                            key={block.type}
-                            block={block}
-                            loadProgress={loadProgress}
-                            nameId={`${id}-${block.type}`}
-                            onChoose={chooserFor(block.type)}
-                            onPoint={setPointedId}
-                        />
-                    ))}
-                    <HallScale idPrefix={id} picture={picture} showChoice={!bankFailed} />
-                </svg>
+                <HallImage
+                    picture={picture}
+                    recordingCount={bank.recordings.length}
+                    instrumentName={instrumentName}
+                    offered={offered}
+                    showChoice={!bankFailed}
+                    loadProgress={loadProgress}
+                    onChooseArticulation={onChooseArticulation}
+                    onPoint={setPointedId}
+                />
             ) : (
                 <div className="flex h-[400px] items-center justify-center text-caption text-screen-label">
                     {!bankFailed && loadProgress === null && 'No recordings loaded'}
