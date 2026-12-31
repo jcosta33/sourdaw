@@ -3,19 +3,12 @@ import { automationStore } from '../../stores/automationStore';
 
 type PointTarget = Pick<AutomationPoint, 'id' | 'beat' | 'value' | 'curve'>;
 
-export function setAutomationPointTension(
-    laneId: string,
+function findTargetPoint(
+    points: readonly AutomationPoint[],
     target: PointTarget,
-    change: { expectedTension: number; tension: number }
-): boolean {
-    const { expectedTension, tension } = change;
-    const state = automationStore.value;
-    const lane = state?.lanes.find((candidate) => candidate.id === laneId);
-    if (!state || !lane || lane.linkedLaneId || !Number.isFinite(tension) || tension < -1 || tension > 1) {
-        return false;
-    }
-
-    const candidates = lane.points.filter((point) => {
+    expectedTension: number
+): AutomationPoint | undefined {
+    const candidates = points.filter((point) => {
         if (target.id !== undefined) {
             return point.id === target.id;
         }
@@ -31,6 +24,25 @@ export function setAutomationPointTension(
         point.curve !== target.curve ||
         point.tension !== expectedTension
     ) {
+        return undefined;
+    }
+    return point;
+}
+
+export function setAutomationPointTension(
+    laneId: string,
+    target: PointTarget,
+    change: { expectedTension: number; tension: number }
+): boolean {
+    const { expectedTension, tension } = change;
+    const state = automationStore.value;
+    const lane = state?.lanes.find((candidate) => candidate.id === laneId);
+    if (!state || !lane || lane.linkedLaneId || !Number.isFinite(tension) || tension < -1 || tension > 1) {
+        return false;
+    }
+
+    const point = findTargetPoint(lane.points, target, expectedTension);
+    if (point === undefined) {
         return false;
     }
     if (point.tension === tension) {

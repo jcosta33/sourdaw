@@ -68,7 +68,13 @@ describe('setAutomationPointTension', () => {
     });
 
     it.each([
-        { name: 'nearby legacy points', points: [{ ...high, id: undefined }, { ...near, id: undefined }] },
+        {
+            name: 'nearby legacy points',
+            points: [
+                { ...high, id: undefined },
+                { ...near, id: undefined },
+            ],
+        },
         { name: 'a modern replacement', points: [high] },
         { name: 'a different legacy designation', points: [{ ...high, id: undefined, value: 0.5 }] },
     ])('refuses $name for a captured legacy point', ({ points }) => {
@@ -82,7 +88,7 @@ describe('setAutomationPointTension', () => {
 
     it.each([
         { name: 'a missing id', points: [near, low] },
-        { name: 'a duplicate id', points: [high, { ...high }] },
+        { name: 'a duplicate id', points: [high, high] },
         { name: 'a moved point', points: [{ ...high, beat: 5 }] },
     ])('refuses $name on a repeated write', ({ points }) => {
         mocks.state.value = { lanes: [lane(points)] };
