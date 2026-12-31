@@ -1,7 +1,5 @@
 import { type ChangeEvent, type ReactElement, useId } from 'react';
 
-import { Settings } from 'lucide-react';
-
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { Row, Stack } from '#/components/layout';
@@ -38,7 +36,7 @@ export const GeneralSection = ({ prefs, update }: SectionProps): ReactElement =>
     };
 
     return (
-        <PreferencesPage icon={<Settings className="size-4" />} title="General">
+        <PreferencesPage title="General">
             <FieldGroup label="Track Height">
                 <DawKeySlot>
                     {trackHeights.map((h) => (
