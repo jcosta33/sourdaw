@@ -494,6 +494,17 @@ async function selectReopenedSampler(
     });
 }
 
+// A reopened sample is restored without waveform peaks, so its panel says so and shows no status word.
+async function waitForLoadedSampler(editor: Locator, phase: 'fresh' | 'reopened'): Promise<void> {
+    if (phase === 'fresh') {
+        await editor.getByText('Ready', { exact: true }).waitFor();
+        return;
+    }
+    await editor.getByText("The waveform can't be shown", { exact: true }).waitFor();
+    const status = editor.getByRole('group', { name: 'Status', exact: true }).getByRole('status');
+    await status.filter({ hasText: /^$/u }).waitFor({ state: 'attached' });
+}
+
 async function drivePhase(
     binary: string,
     observations: CrumbsSamplerObservations,
@@ -561,7 +572,7 @@ async function drivePhase(
             .getByTestId(`device-card-${observations.deviceId}`)
             .getByText('Sampler', { exact: true })
             .click();
-        await editor.getByText('Ready', { exact: true }).waitFor();
+        await waitForLoadedSampler(editor, phase);
         await editor.getByText(FILE, { exact: true }).waitFor();
         await startTrials(page, observer, observations, phase);
         if (phase === 'fresh') {
