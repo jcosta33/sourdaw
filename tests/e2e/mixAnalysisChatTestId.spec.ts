@@ -45,13 +45,17 @@ test.describe('Mix analysis and chat', () => {
 
         await expect(toggle).not.toHaveAttribute('aria-pressed', 'true');
         await expect(log).toHaveCount(0);
-        await expect(page.getByText('The kitchen is quiet', { exact: true })).toHaveCount(0);
+        await expect(
+            page.getByText('Ask about music production, finding your way around, or your project.', { exact: true })
+        ).toHaveCount(0);
 
         await toggle.click();
         await expect(toggle).toHaveAttribute('aria-pressed', 'true');
         await expect(log).toBeVisible();
         await expect(log).toHaveAttribute('aria-live', 'polite');
-        await expect(page.getByText('The kitchen is quiet', { exact: true })).toBeVisible();
+        await expect(
+            page.getByText('Ask about music production, finding your way around, or your project.', { exact: true })
+        ).toBeVisible();
         await expect(page.getByRole('button', { name: 'Confirm pending actions' })).toHaveCount(0);
 
         await toggle.click();
@@ -88,6 +92,8 @@ test.describe('Mix analysis and chat', () => {
         await expect(dock).toHaveAttribute('aria-pressed', 'true');
         await expect(chat).toHaveAttribute('aria-pressed', 'true');
         await expect(page.getByText('Spectrum Analyzer', { exact: true })).toBeVisible();
-        await expect(page.getByText('The kitchen is quiet', { exact: true })).toBeVisible();
+        await expect(
+            page.getByText('Ask about music production, finding your way around, or your project.', { exact: true })
+        ).toBeVisible();
     });
 });
