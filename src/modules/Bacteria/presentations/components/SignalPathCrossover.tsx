@@ -38,11 +38,55 @@ type CurvesProps = {
     onChooseBand: (band: number) => void;
 };
 
+type SplitCurveProps = Omit<CurvesProps, 'chosenBand' | 'playing' | 'peakX'> & {
+    band: number;
+    live: boolean;
+    chosen: boolean;
+};
+
+/** One band's curve, from single values, so that a new meter level leaves it as it was. */
+const SplitCurve = ({
+    band,
+    live,
+    chosen,
+    bandCount,
+    frequencies,
+    slope,
+    crossoverType,
+    correctedLinear,
+    onChooseBand,
+}: SplitCurveProps): ReactElement => {
+    const curve = crossoverCurve({ bandCount, frequencies, slope, crossoverType, correctedLinear }, band);
+
+    return (
+        <g className={live ? BAND_COLOUR_CLASS_NAMES[band] : undefined}>
+            <path
+                aria-hidden="true"
+                data-area={band}
+                d={`${curve}L${CURVE_BASE_X} ${LANES_BOTTOM}L${CURVE_BASE_X} ${LANES_TOP}Z`}
+                className={cn(
+                    'cursor-pointer [pointer-events:fill]',
+                    live ? 'fill-[color-mix(in_srgb,var(--part-color)_22%,transparent)]' : 'fill-choice-fill',
+                    chosen ? null : 'opacity-55',
+                    'forced-colors:fill-none'
+                )}
+                onClick={() => onChooseBand(band)}
+            />
+            <path
+                data-curve=""
+                d={curve}
+                className={cn('pointer-events-none fill-none', strandClassName(live ? 'live' : 'off', chosen))}
+                strokeWidth={1.2}
+                vectorEffect="non-scaling-stroke"
+            />
+        </g>
+    );
+};
+
 export const SignalPathCurves = ({
     chosenBand,
     playing,
     peakX = CURVE_PEAK_X,
-    onChooseBand,
     ...split
 }: CurvesProps): ReactElement => {
     // Stretched sideways from the base line; the frequency axis stays put.
@@ -50,38 +94,15 @@ export const SignalPathCurves = ({
 
     return (
         <g transform={`matrix(${stretch} 0 0 1 ${CURVE_BASE_X * (1 - stretch)} 0)`}>
-            {playing.map((live, band) => {
-                const curve = crossoverCurve(split, band);
-                const chosen = band === chosenBand;
-                return (
-                    <g key={BAND_COLOUR_CLASS_NAMES[band]} className={live ? BAND_COLOUR_CLASS_NAMES[band] : undefined}>
-                        <path
-                            aria-hidden="true"
-                            data-area={band}
-                            d={`${curve}L${CURVE_BASE_X} ${LANES_BOTTOM}L${CURVE_BASE_X} ${LANES_TOP}Z`}
-                            className={cn(
-                                'cursor-pointer [pointer-events:fill]',
-                                live
-                                    ? 'fill-[color-mix(in_srgb,var(--part-color)_22%,transparent)]'
-                                    : 'fill-choice-fill',
-                                chosen ? null : 'opacity-55',
-                                'forced-colors:fill-none'
-                            )}
-                            onClick={() => onChooseBand(band)}
-                        />
-                        <path
-                            data-curve=""
-                            d={curve}
-                            className={cn(
-                                'pointer-events-none fill-none',
-                                strandClassName(live ? 'live' : 'off', chosen)
-                            )}
-                            strokeWidth={1.2}
-                            vectorEffect="non-scaling-stroke"
-                        />
-                    </g>
-                );
-            })}
+            {playing.map((live, band) => (
+                <SplitCurve
+                    key={BAND_COLOUR_CLASS_NAMES[band]}
+                    {...split}
+                    band={band}
+                    live={live}
+                    chosen={band === chosenBand}
+                />
+            ))}
         </g>
     );
 };
