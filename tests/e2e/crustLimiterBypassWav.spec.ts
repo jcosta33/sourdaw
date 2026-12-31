@@ -181,18 +181,16 @@ async function prepareCrust(page: Page): Promise<string> {
     await expect(truePeak).toHaveAttribute('aria-pressed', 'true');
     await truePeak.click();
     await expect(truePeak).toHaveAttribute('aria-pressed', 'false');
-    await controls.getByRole('button', { name: 'OS off', exact: true }).click();
-    await expect(controls.getByRole('button', { name: 'OS off', exact: true })).toHaveAttribute('aria-pressed', 'true');
-    const section = controls.getByRole('combobox', { name: 'Crust section', exact: true });
-    await section.selectOption('Saturation');
-    await expect(controls.getByRole('switch', { name: 'Saturation', exact: true })).toHaveAttribute(
-        'aria-checked',
+    const oversampling = controls.getByRole('group', { name: 'Oversampling', exact: true });
+    const oversamplingOff = oversampling.getByRole('button', { name: 'Off', exact: true });
+    await oversamplingOff.click();
+    await expect(oversamplingOff).toHaveAttribute('aria-pressed', 'true');
+    await expect(controls.getByRole('button', { name: 'Saturation', exact: true })).toHaveAttribute(
+        'aria-pressed',
         'false'
     );
-    await page
-        .getByRole('dialog', { name: 'Crust', exact: true })
-        .getByRole('tab', { name: 'Routing', exact: true })
-        .click();
+    const views = page.getByRole('tablist', { name: 'Crust sections', exact: true });
+    await views.getByRole('tab', { name: 'Routing', exact: true }).click();
     await controls.getByRole('combobox', { name: 'Dither mode', exact: true }).selectOption('off');
     await expect(controls.getByRole('combobox', { name: 'Dither mode', exact: true })).toHaveValue('off');
     await expect
