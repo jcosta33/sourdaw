@@ -257,7 +257,32 @@ describe('SessionView', () => {
         expect(screen.queryByRole('button', { name: /Launch scene/u })).not.toBeInTheDocument();
     });
 
-    it('gives the master, folders, buses and VCA faders no column', () => {
+    it('gives a bus that holds a clip a column, launched with its scene', () => {
+        const bus = makeTrack({ id: 'bus-1', name: 'Reverb Bus', kind: 'bus', clips: [makeClip('clip-d', 'Tail')] });
+        showTracks([audio, bus]);
+        render(<SessionView />);
+        expect(columnHeads().map((head) => head.textContent)).toEqual(['Audio 1', 'Reverb Bus']);
+        expect(screen.getByRole('button', { name: 'Reverb Bus scene 1 - Tail' })).toBeInTheDocument();
+
+        press('Launch scene 1');
+
+        expect(launchedSlots()).toEqual({ 'track-1': 0, 'bus-1': 0 });
+        expect(screen.getByRole('button', { name: 'Launch scene 1' })).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('shows the empty project when the only other tracks are an empty bus and a VCA fader', () => {
+        showTracks([
+            makeTrack({ id: 'master', name: 'Master', kind: 'master', outputId: 'hw_out' }),
+            makeTrack({ id: 'bus-1', name: 'Reverb Bus', kind: 'bus' }),
+            makeTrack({ id: 'vca-1', name: 'Drum VCA', kind: 'vca' }),
+        ]);
+
+        render(<SessionView />);
+
+        expect(screen.getByText('No session tracks yet')).toBeInTheDocument();
+    });
+
+    it('gives the master, folders, empty buses and VCA faders no column', () => {
         showTracks([
             makeTrack({ id: 'master', name: 'Master', kind: 'master', outputId: 'hw_out' }),
             makeTrack({ id: 'folder-1', name: 'Drums Folder', kind: 'folder' }),
