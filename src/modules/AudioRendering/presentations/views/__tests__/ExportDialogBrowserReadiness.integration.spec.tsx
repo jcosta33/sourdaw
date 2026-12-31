@@ -45,23 +45,25 @@ describe('ExportDialog browser export readiness', () => {
         vi.stubGlobal('showSaveFilePicker', undefined);
         render(<ExportDialog open onClose={() => {}} />);
 
-        expect(screen.queryByText('Ready in browser')).not.toBeInTheDocument();
-        expect(screen.queryByText('Ready to export in browser')).not.toBeInTheDocument();
-
         const start = screen.getByTestId('export-start');
         expect(start).toHaveTextContent('Export mixdown');
         expect(start).toBeDisabled();
 
-        // The first status region in the dialog; the text assertions below pin which one it is.
-        const notice = screen.getAllByRole('status')[0]!;
+        const summary = screen.getByRole('group', { name: 'Export summary' });
+        expect(summary).toHaveTextContent('Cannot save');
+        expect(summary).not.toHaveTextContent('Asked next');
+
+        const notice = screen
+            .getAllByRole('status')
+            .find((region) => region.textContent.includes('Audio export unavailable'))!;
         expect(notice).toHaveTextContent(/Save File picker/);
         expect(notice).toHaveTextContent(/Open Sourdaw in Chrome with file saving enabled/);
         const noticeHeading = screen.getByText('Audio export unavailable in this browser');
         const noticeBody = screen.getByText(/Open Sourdaw in Chrome with file saving enabled/);
-        expect(noticeHeading).toHaveClass('text-accent-amber');
+        expect(noticeHeading).toHaveClass('text-foreground');
         expect(noticeHeading).not.toHaveClass('text-amber-300');
-        expect(noticeBody).toHaveClass('border-edge-sheet', 'bg-accent-amber/10', 'text-accent-amber');
         expect(noticeBody).not.toHaveClass('border-amber-900/30', 'bg-amber-950/20', 'text-amber-300');
+        expect(notice.querySelector('svg')).toHaveClass('text-accent-amber');
         expect(notice).toHaveAttribute('aria-live', 'polite');
         expect(notice).toHaveAttribute('aria-atomic', 'true');
         expect(start).toHaveAttribute('aria-describedby', notice.id);
@@ -72,8 +74,8 @@ describe('ExportDialog browser export readiness', () => {
 
         fireEvent.click(screen.getByRole('radio', { name: /^Repeatable$/ }));
         fireEvent.click(screen.getByRole('radio', { name: /^−14 LUFS$/ }));
-        expect(screen.getByLabelText('Target loudness')).toHaveValue(-14);
-        expect(screen.getByLabelText('True peak ceiling')).toHaveValue(-1);
+        expect(screen.getByLabelText('Target loudness')).toHaveValue('−14.0');
+        expect(screen.getByLabelText('True peak ceiling')).toHaveValue('−1.0');
         expect(start).toBeDisabled();
 
         fireEvent.click(screen.getByTestId('export-mode-stems'));
@@ -88,21 +90,23 @@ describe('ExportDialog browser export readiness', () => {
         expect(screen.getByRole('dialog', { name: 'Export audio' })).not.toHaveAccessibleDescription(
             /Save File picker/
         );
-        expect(screen.getAllByRole('status')[0]).toBe(notice);
+        expect(document.getElementById(notice.id)).toBe(notice);
 
         fireEvent.click(screen.getByTestId('export-mode-mixdown'));
         expect(screen.getByTestId('export-start')).toBeDisabled();
-        expect(screen.getAllByRole('status')[0]).toHaveTextContent(/Save File picker/);
-        expect(screen.getAllByRole('status')[0]).toBe(notice);
+        expect(notice).toHaveTextContent(/Save File picker/);
+        expect(document.getElementById(notice.id)).toBe(notice);
         expect(screen.getByRole('dialog', { name: 'Export audio' })).toHaveAccessibleDescription(/Save File picker/);
     });
 
-    it('keeps readiness and the export action when the browser exposes the Save File picker', () => {
+    it('says what will be written and keeps the export action when the browser exposes the Save File picker', () => {
         vi.stubGlobal('showSaveFilePicker', vi.fn());
         render(<ExportDialog open onClose={() => {}} />);
 
-        expect(screen.getByText('Ready in browser')).toBeVisible();
-        expect(screen.getByText('Ready to export in browser')).toBeVisible();
+        const summary = screen.getByRole('group', { name: 'Export summary' });
+        expect(summary).toHaveTextContent('Length with tail');
+        expect(summary).toHaveTextContent('One WAV file');
+        expect(summary).toHaveTextContent('Name and place');
         expect(screen.getByTestId('export-start')).toBeEnabled();
         expect(screen.queryByText(/Save File picker/)).not.toBeInTheDocument();
         expect(screen.getByRole('dialog', { name: 'Export audio' })).not.toHaveAccessibleDescription(
@@ -110,7 +114,7 @@ describe('ExportDialog browser export readiness', () => {
         );
     });
 
-    it('stops claiming browser readiness after a picker failure and keeps retry available', async () => {
+    it('reports a picker failure and keeps retry available', async () => {
         vi.stubGlobal('showSaveFilePicker', vi.fn().mockRejectedValue(new Error('Save picker failed')));
         render(<ExportDialog open onClose={() => {}} />);
 
@@ -118,12 +122,11 @@ describe('ExportDialog browser export readiness', () => {
 
         await waitFor(() => expect(screen.getByText('Save picker failed')).toBeInTheDocument());
         expect(screen.getByText('Export failed.')).toBeInTheDocument();
-        expect(screen.queryByText('Ready in browser')).not.toBeInTheDocument();
-        expect(screen.queryByText('Ready to export in browser')).not.toBeInTheDocument();
+        expect(screen.getByRole('alert')).toHaveTextContent('Save picker failed');
         expect(screen.getByTestId('export-start')).toBeEnabled();
     });
 
-    it('updates export status detail from In progress to Complete during render to clip', async () => {
+    it('moves the foot from the summary to progress and then to finished during render to clip', async () => {
         vi.stubGlobal('showSaveFilePicker', vi.fn());
         let resolveRender: ((buffer: AudioBuffer) => void) | undefined;
         renderOfflineMock.mockImplementation(
@@ -139,13 +142,13 @@ describe('ExportDialog browser export readiness', () => {
         fireEvent.click(screen.getByRole('radio', { name: /^Render to clip/ }));
         fireEvent.click(screen.getByTestId('export-start'));
 
-        await waitFor(() => expect(screen.getByText('In progress')).toBeVisible());
-        expect(screen.queryByText('Ready in browser')).not.toBeInTheDocument();
+        await waitFor(() => expect(screen.getByText('of the export')).toBeVisible());
+        expect(screen.queryByRole('group', { name: 'Export summary' })).not.toBeInTheDocument();
 
         resolveRender!({} as AudioBuffer);
 
-        await waitFor(() => expect(screen.getByText('Complete')).toBeVisible());
-        expect(screen.queryByText('Ready in browser')).not.toBeInTheDocument();
+        await waitFor(() => expect(screen.getByText('Finished')).toBeVisible());
+        expect(screen.queryByRole('group', { name: 'Export summary' })).not.toBeInTheDocument();
     });
 
     it('takes the corner close key away while exporting and once the export is at 100 percent', async () => {
@@ -167,17 +170,17 @@ describe('ExportDialog browser export readiness', () => {
         fireEvent.click(screen.getByRole('radio', { name: /^Render to clip/ }));
         fireEvent.click(screen.getByTestId('export-start'));
 
-        await waitFor(() => expect(screen.getByText('In progress')).toBeVisible());
+        await waitFor(() => expect(screen.getByText('of the export')).toBeVisible());
         expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
 
         resolveRender?.({});
 
-        await waitFor(() => expect(screen.getByText('Complete')).toBeVisible());
+        await waitFor(() => expect(screen.getByText('Finished')).toBeVisible());
         // At 100 percent the foot's own key is named Close, and it is the only one.
         expect(screen.getByRole('button', { name: 'Close' })).toHaveTextContent('Close');
     });
 
-    it('shows Cancelled status detail during the post-cancel window instead of In progress', async () => {
+    it('says the export was cancelled during the post-cancel window', async () => {
         vi.stubGlobal('showSaveFilePicker', vi.fn());
         let resolveRender: ((buffer: AudioBuffer) => void) | undefined;
         renderOfflineMock.mockImplementation(
@@ -192,14 +195,12 @@ describe('ExportDialog browser export readiness', () => {
         fireEvent.click(screen.getByRole('radio', { name: /^Render to clip/ }));
         fireEvent.click(screen.getByTestId('export-start'));
 
-        await waitFor(() => expect(screen.getByText('In progress')).toBeVisible());
+        await waitFor(() => expect(screen.getByText('of the export')).toBeVisible());
 
         fireEvent.click(screen.getByRole('button', { name: 'Cancel export' }));
         resolveRender!({} as AudioBuffer);
 
-        await waitFor(() => expect(screen.getByText('Cancelled')).toBeVisible());
-        expect(screen.getByText('Export cancelled.')).toBeVisible();
-        expect(screen.queryByText('In progress')).not.toBeInTheDocument();
-        expect(screen.queryByText('Ready in browser')).not.toBeInTheDocument();
+        await waitFor(() => expect(screen.getByText('Export cancelled.')).toBeVisible());
+        expect(screen.queryByRole('group', { name: 'Export summary' })).not.toBeInTheDocument();
     });
 });

@@ -144,6 +144,12 @@ export const BandModuleControls = ({ panel, band }: BandModuleProps): ReactEleme
     const { switchKey, freezeKey, knobs } = BAND_MODULES[id];
     const bandIndex = panel.state.activeBand;
     const { shownBand, showPreview } = useShownBand(band, `${panel.deviceId}:band${bandIndex}_${id}`);
+    const needsRecordedAudio =
+        id === 'granular' &&
+        band.granularEnabled &&
+        band.grainPosOffset === 0 &&
+        (band.grainPitch > 0 || band.grainFreeze);
+
     return (
         <div
             role="group"
@@ -174,6 +180,12 @@ export const BandModuleControls = ({ panel, band }: BandModuleProps): ReactEleme
                     ))}
                 </div>
             </div>
+            {needsRecordedAudio ? (
+                <p className="text-xs text-text-tertiary">
+                    At 0 ms, positive Pitch or Freeze can leave too little recorded audio for wet grains. Increase
+                    Offset.
+                </p>
+            ) : null}
         </div>
     );
 };

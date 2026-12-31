@@ -320,6 +320,50 @@ describe('Bacteria chosen module', () => {
         expect(drawn).toEqual(knobs);
     });
 
+    function renderGranularCase(enabled: number, offset: number, pitch: number, freeze: number): HTMLElement {
+        const values = {
+            band0_granularEnabled: enabled,
+            band0_grainPosOffset: offset,
+            band0_grainPitch: pitch,
+            band0_grainFreeze: freeze,
+        };
+        seed(values);
+        setBacteriaActiveModule(DEVICE_ID, 'granular');
+        render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
+
+        expect(savedValues()).toEqual(values);
+        expect(undoDepth()).toBe(0);
+        expect(engineWrites).not.toHaveBeenCalled();
+        return moduleGroup('Band 1 Granular');
+    }
+
+    it.each([
+        { enabled: 1, offset: 0, pitch: 7, freeze: 0 },
+        { enabled: 1, offset: 0, pitch: 0, freeze: 1 },
+    ])('shows the granular note for %j', ({ enabled, offset, pitch, freeze }) => {
+        const group = renderGranularCase(enabled, offset, pitch, freeze);
+
+        expect(
+            within(group).getByText(
+                'At 0 ms, positive Pitch or Freeze can leave too little recorded audio for wet grains. Increase Offset.'
+            )
+        ).toBeVisible();
+    });
+
+    it.each([
+        { enabled: 1, offset: 100, pitch: 7, freeze: 1 },
+        { enabled: 1, offset: 0, pitch: 0, freeze: 0 },
+        { enabled: 1, offset: 0, pitch: -7, freeze: 0 },
+        { enabled: 0, offset: 0, pitch: 7, freeze: 1 },
+    ])('omits the granular note for %j', ({ enabled, offset, pitch, freeze }) => {
+        const group = renderGranularCase(enabled, offset, pitch, freeze);
+
+        const note = within(group).queryByText(
+            'At 0 ms, positive Pitch or Freeze can leave too little recorded audio for wet grains. Increase Offset.'
+        );
+        expect(note).toBeNull();
+    });
+
     it('dims a Drive knob its type does not use, says why, and still sets it', async () => {
         render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
 
