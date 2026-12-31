@@ -189,15 +189,49 @@ describe('drawKneadCanvas', () => {
             pitched(6033, { id: 'blob-2', startTime: 1.01, endTime: 2 }),
         ]);
         const rects = vi.mocked(ctx.fillRect).mock;
-        // The strip starts at 282; what is narrower than the display there is a note's bar.
+        // The strip starts at 282; what is narrower than the display there is a note's bar, or a number's
+        // ground, which is 12 high.
         const barOrders = rects.invocationCallOrder.filter((_order, index) => {
-            const [, y, width] = rects.calls[index]!;
-            return y > 282 && width < 800;
+            const [, y, width, height] = rects.calls[index]!;
+            return y > 282 && width < 800 && height !== 12;
         });
         const numberOrders = vi.mocked(ctx.fillText).mock.invocationCallOrder;
 
         expect(barOrders).toHaveLength(2);
         expect(Math.max(...barOrders)).toBeLessThan(Math.min(...numberOrders));
+    });
+
+    it("lays the lane's colour under a number that reaches over the bar beside it", () => {
+        const stub = document.createElement('canvas').getContext('2d')!;
+        vi.spyOn(stub, 'measureText').mockReturnValue({ ...stub.measureText(''), width: 24 });
+        // The first note's middle is at 309, so its number runs from 297 to 321, past the second's start at 318.5.
+        const { ctx, rects } = paint([
+            pitched(5967, { startTime: 1, endTime: 1.06 }),
+            pitched(6033, { id: 'blob-2', startTime: 1.06, endTime: 2 }),
+        ]);
+        const fillOrders = vi.mocked(ctx.fillRect).mock.invocationCallOrder;
+        const textOrder = vi.mocked(ctx.fillText).mock.invocationCallOrder[0]!;
+        // The number stands above the zero line at 306, on a baseline at 301.
+        const underTheNumber = rects
+            .map((rect, index) => ({ ...rect, order: fillOrders[index]! }))
+            .filter(({ box, order }) => {
+                const [x, y, width, height] = box;
+                return order < textOrder && x! < 321 && x! + width! > 297 && y! < 301 && y! + height! > 293;
+            });
+        const last = underTheNumber.at(-1)!;
+        const [x, y, width, height] = last.box;
+
+        expect(last.color).toBe(getKneadPalette(NOTE_COLOR).tokens.lane);
+        expect(x).toBeCloseTo(295);
+        expect(width).toBeCloseTo(28);
+        expect([y, height]).toEqual([291, 12]);
+        // Both bars are down before it: the ground covers the second one where the number reaches it.
+        const barOrders = fillOrders.filter((_order, index) => {
+            const [, top, across, tall] = rects[index]!.box;
+            return top! > 282 && across! < 800 && tall !== 12;
+        });
+        expect(barOrders).toHaveLength(2);
+        expect(Math.max(...barOrders)).toBeLessThan(last.order);
     });
 
     it('fills a note more the further it stands from its target', () => {

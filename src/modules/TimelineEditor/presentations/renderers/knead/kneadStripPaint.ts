@@ -18,6 +18,11 @@ import { KNEAD_OUT_OF_TUNE_CENTS, type KneadNotePaint, kneadOffCents } from './k
 const STRIP_REACH_CENTS = 60;
 const STRIP_MARGIN = 3;
 const NUMBER_GAP = 2;
+/** The ground under a number: as wide as the text and this much more each side, which the gap leaves free. */
+const NUMBER_PAD = NUMBER_GAP;
+const NUMBER_GROUND_HEIGHT = 12;
+/** Clear of the zero line, so that a bar still shows where it leaves it. */
+const NUMBER_GROUND_OFFSET = 3;
 
 type StripPaint = KneadNotePaint & {
     beatCells: readonly KneadBeatCell[];
@@ -85,9 +90,11 @@ function drawNumber(paint: StripPaint, layout: StripLayout, { off, middle }: Str
     // The number stands on the other side of the zero line from its bar.
     let side: keyof NumberEnds = 'below';
     let baseline = layout.zero + 13;
+    let groundTop = layout.zero + NUMBER_GROUND_OFFSET;
     if (off < 0) {
         side = 'above';
         baseline = layout.zero - 5;
+        groundTop = layout.zero - NUMBER_GROUND_OFFSET - NUMBER_GROUND_HEIGHT;
     }
     if (middle - half < ends[side] + NUMBER_GAP) {
         return;
@@ -96,6 +103,9 @@ function drawNumber(paint: StripPaint, layout: StripLayout, { off, middle }: Str
     if (middle + half < 0 || middle - half > view.width) {
         return;
     }
+    // A number is often wider than its note, and would otherwise lie on the bar of the note beside it.
+    ctx.fillStyle = palette.tokens.lane;
+    ctx.fillRect(middle - half - NUMBER_PAD, groundTop, 2 * (half + NUMBER_PAD), NUMBER_GROUND_HEIGHT);
     ctx.fillStyle = palette.tokens.ink;
     ctx.fillText(text, middle, baseline);
 }
