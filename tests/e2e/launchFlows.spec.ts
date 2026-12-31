@@ -68,7 +68,7 @@ test.describe('Launch Screen & Project Entry', () => {
             await expect(page.getByRole('button', { name: 'EDM' })).toBeVisible();
             await expect(page.getByRole('button', { name: 'Cinematic' })).toBeVisible();
 
-            await page.getByRole('radio', { name: 'Film', exact: true }).click();
+            await page.getByRole('tab', { name: 'Film', exact: true }).click();
 
             await expect(page.getByRole('button', { name: 'Cinematic' })).toBeVisible();
             await expect(page.getByRole('button', { name: 'EDM' })).toBeHidden();
@@ -79,22 +79,22 @@ test.describe('Launch Screen & Project Entry', () => {
             await page.locator('#launch-from-template').click();
 
             const back_button = page.getByRole('button', { name: 'Back to home' });
-            const chip_group = page.getByRole('radiogroup', { name: 'Template category' });
+            const tab_list = page.getByRole('tablist', { name: 'Template category' });
             const card = page.getByRole('button', { name: 'Cinematic' });
             await expect(back_button).toBeVisible();
             await expect(card).toBeVisible();
 
             const back_box = await boxOf(back_button, 'Back button');
-            const chips_box = await boxOf(chip_group, 'Template category group');
+            const tabs_box = await boxOf(tab_list, 'Template category tabs');
             const all_card_box = await boxOf(card, 'Cinematic card');
 
             for (const name of ['Music', 'Demos', 'Podcast', 'Film']) {
-                await page.getByRole('radio', { name, exact: true }).click();
-                await expect(page.getByRole('radio', { name, exact: true })).toBeChecked();
+                await page.getByRole('tab', { name, exact: true }).click();
+                await expect(page.getByRole('tab', { name, exact: true })).toHaveAttribute('aria-selected', 'true');
                 const back_now = await boxOf(back_button, 'Back button');
-                const chips_now = await boxOf(chip_group, 'Template category group');
+                const tabs_now = await boxOf(tab_list, 'Template category tabs');
                 expect(Math.abs(back_now.y - back_box.y)).toBeLessThanOrEqual(1);
-                expect(Math.abs(chips_now.y - chips_box.y)).toBeLessThanOrEqual(1);
+                expect(Math.abs(tabs_now.y - tabs_box.y)).toBeLessThanOrEqual(1);
             }
 
             await expect(card).toBeVisible();

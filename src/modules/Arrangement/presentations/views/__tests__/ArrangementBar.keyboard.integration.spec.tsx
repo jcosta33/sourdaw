@@ -283,7 +283,7 @@ describe('section bar against the real shortcut listener and action path', () =>
         const menu = screen.getByRole('menu');
 
         await act(async () => {
-            fireEvent.contextMenu(screen.getByRole('button', { name: 'Rename' }), { clientX: 400, clientY: 60 });
+            fireEvent.contextMenu(screen.getByRole('button', { name: 'Rename…' }), { clientX: 400, clientY: 60 });
         });
 
         expect(screen.getAllByRole('menu')).toEqual([menu]);
@@ -706,7 +706,7 @@ describe('section bar against the real shortcut listener and action path', () =>
                 } else {
                     await rightClick('Verse');
                     await act(async () => {
-                        fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
+                        fireEvent.click(screen.getByRole('button', { name: 'Rename…' }));
                     });
                 }
 

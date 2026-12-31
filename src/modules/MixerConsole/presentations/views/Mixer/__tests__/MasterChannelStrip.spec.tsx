@@ -1,9 +1,11 @@
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { TrackDummy } from '#/modules/Arrangement/__tests__/TrackDummy';
+import { createTrack } from '#/modules/Arrangement/useCases';
+import { readThemeToken } from '#/styles/testing/themeTokens';
 import { dbToGain, FADER_MAX_GAIN, formatGainDb } from '#/utils/audioLevelLaw';
 
+import { stripNameColor, stripNameSize } from '../../../../__tests__/stripNamePaint';
 import { MasterChannelStrip } from '../MasterChannelStrip';
 
 import type { AppAction } from '#/utils/handlerContract';
@@ -185,6 +187,18 @@ describe('MasterChannelStrip', () => {
         expect(screen.getByText('Master')).toBeInTheDocument();
     });
 
+    it.each([
+        { state: 'resting', isSelected: false, dark: '--color-text-secondary' },
+        { state: 'selected', isSelected: true, dark: '--color-text-primary' },
+    ])('draws the name of a $state strip small, in its tone', ({ isSelected, dark }) => {
+        render(<MasterChannelStrip isSelected={isSelected} />);
+        const name = screen.getByText('Master');
+
+        expect(stripNameColor('dark', name)).toBe(readThemeToken('dark', dark));
+        expect(stripNameColor('light', name)).toBe(readThemeToken('light', '--color-text-primary'));
+        expect(stripNameSize(name)).toEqual(['text-[10px]', 'leading-3']);
+    });
+
     it('opens the master gain context menu and commits Reset to Default through the typed action', async () => {
         storeMocks.useStore.mockReturnValue({ masterGain: 60 });
         storeMocks.transportStoreValue = { masterGain: 60 };
@@ -209,7 +223,7 @@ describe('MasterChannelStrip', () => {
 
     it('keeps the strip menu closed on a right-click inside the fader menu', () => {
         // A right-click opens the strip menu only once the project has a master row.
-        const track = TrackDummy.create({ id: 'master', kind: 'master' });
+        const track = createTrack({ id: 'master', name: 'Master', kind: 'master' });
         render(<MasterChannelStrip track={track} />);
         fireEvent.contextMenu(screen.getByRole('slider', { name: 'Master gain' }));
 

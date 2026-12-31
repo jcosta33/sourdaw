@@ -51,7 +51,10 @@ describe('Mixer width control', () => {
 describe('Mixer section switches', () => {
     it.each([
         // Every channel shows the section, so the first one answers for it.
-        { name: 'Inserts', section: () => screen.queryAllByText('Devices')[0] ?? null },
+        {
+            name: 'Inserts',
+            section: () => screen.queryAllByRole('heading', { name: 'Inserts', hidden: true })[0] ?? null,
+        },
         { name: 'Sends', section: () => screen.queryByRole('slider', { name: 'Send to Verb', hidden: true }) },
         { name: 'Inputs and Outputs', section: () => screen.queryAllByText('Out')[0] ?? null },
     ])('“$name” shows its section beside the strips and hides it again', ({ name, section }) => {

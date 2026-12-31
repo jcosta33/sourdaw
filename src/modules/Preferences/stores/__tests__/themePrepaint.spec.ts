@@ -91,7 +91,7 @@ describe('theme prepaint', () => {
         expect(startup.classes).toEqual(new Set(['light']));
         expect(startup.colorScheme).toBe('light');
         expect(startup.themeColor).toBe('#d8d1c7');
-        expect(indexHtml).toContain('--entry-startup-background: #d8d1c7;');
+        expect(indexHtml).toContain('--entry-startup-background: #efebe4;');
     });
 
     it('reveals the root only after synchronously applying every theme channel', () => {

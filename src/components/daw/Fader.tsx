@@ -2,9 +2,11 @@ import {
     type ReactElement,
     type PointerEvent,
     type KeyboardEvent,
+    type Ref,
     useState,
     useRef,
     useEffect,
+    useImperativeHandle,
     useLayoutEffect,
 } from 'react';
 
@@ -19,38 +21,8 @@ import {
 } from '#/utils/audioLevelLaw';
 import { cn } from '#/utils/Styles/cn';
 
-type Tone =
-    | 'neutral'
-    | 'amber'
-    | 'cyan'
-    | 'peach'
-    | 'lavender'
-    | 'mint'
-    | 'steel'
-    | 'danger'
-    | 'rose'
-    | 'indigo'
-    | 'sage'
-    | 'copper';
-
-/**
- * The colour of the cap's line. The default tone keeps the line the cap is made with; another tone is a tint
- * of white, because the accents themselves fall under 3:1 on the copper.
- */
-const TONE_CLASS_NAMES: Record<Tone, string> = {
-    neutral: '[--fader-line:color-mix(in_srgb,var(--color-cap-pointer)_25%,white)]',
-    amber: '[--fader-line:color-mix(in_srgb,var(--color-accent-amber)_25%,white)]',
-    cyan: '',
-    peach: '[--fader-line:color-mix(in_srgb,var(--color-accent-peach)_25%,white)]',
-    lavender: '[--fader-line:color-mix(in_srgb,var(--color-accent-lavender)_25%,white)]',
-    mint: '[--fader-line:color-mix(in_srgb,var(--color-accent-mint)_25%,white)]',
-    steel: '[--fader-line:color-mix(in_srgb,var(--color-accent-steel)_25%,white)]',
-    danger: '[--fader-line:color-mix(in_srgb,var(--color-state-danger)_25%,white)]',
-    rose: '[--fader-line:color-mix(in_srgb,var(--color-accent-rose)_25%,white)]',
-    indigo: '[--fader-line:color-mix(in_srgb,var(--color-accent-indigo)_25%,white)]',
-    sage: '[--fader-line:color-mix(in_srgb,var(--color-accent-sage)_25%,white)]',
-    copper: '[--fader-line:color-mix(in_srgb,var(--color-accent-copper)_25%,white)]',
-};
+import { type DrivenValueHandle } from './drivenValueHandle';
+import { type Tone, TONE_CLASS_NAMES } from './faderTones';
 
 type FaderProps = ClosedProps<{
     value: number;
@@ -86,6 +58,8 @@ type FaderProps = ClosedProps<{
      * so those labels vanished silently.
      */
     'aria-label'?: string;
+    /** Id of the text that describes the control. */
+    'aria-describedby'?: string;
     /**
      * audit M-083: unit for the announced value (e.g. `dB`). When set, the
      * slider reports `aria-valuetext` so assistive tech reads "-10 dB" rather
@@ -96,6 +70,8 @@ type FaderProps = ClosedProps<{
     valueScale?: FaderValueScale;
     /** Override the unity mark; audio scales default to 1 for gain and 0 for decibels. */
     unityValue?: number;
+    /** Draws a line across the slot at the level shown through it, while the cap stays on `value`. */
+    drivenValueRef?: Ref<DrivenValueHandle>;
 }>;
 
 /** dB marks for the fader scale */
@@ -153,11 +129,14 @@ export const Fader = ({
     valueScale = 'linear',
     unityValue,
     'aria-label': ariaLabel,
+    'aria-describedby': ariaDescribedBy,
+    drivenValueRef,
 }: FaderProps): ReactElement => {
     const [isDragging, setIsDragging] = useState(false);
     const draggingRef = useRef(false);
     const rootRef = useRef<HTMLDivElement>(null);
     const trackRef = useRef<HTMLDivElement>(null);
+    const drivenLineRef = useRef<HTMLDivElement>(null);
     const startYRef = useRef(0);
     const lastYRef = useRef(0);
     const startTravelRef = useRef<number | null>(null);
@@ -178,6 +157,23 @@ export const Fader = ({
     const finalizeDragRef = useRef<() => void>(() => {});
 
     const normalized = faderValueToPosition(value, min, max, valueScale);
+
+    useImperativeHandle(
+        drivenValueRef,
+        (): DrivenValueHandle => ({
+            show: (drivenValue) => {
+                const line = drivenLineRef.current;
+                if (!line) {
+                    return;
+                }
+                line.hidden = drivenValue === null;
+                if (drivenValue !== null) {
+                    line.style.bottom = `${faderValueToPosition(drivenValue, min, max, valueScale) * 100}%`;
+                }
+            },
+        }),
+        [min, max, valueScale]
+    );
 
     const clampAndSnap = (value1: number) => {
         let clamped = Number.isNaN(value1) ? min : Math.max(min, Math.min(max, value1));
@@ -469,6 +465,7 @@ export const Fader = ({
             role="slider"
             tabIndex={0}
             aria-label={ariaLabel ?? 'Level'}
+            aria-describedby={ariaDescribedBy}
             aria-orientation="vertical"
             aria-valuemin={min}
             aria-valuemax={max}
@@ -542,6 +539,17 @@ export const Fader = ({
                 data-role="fader-track"
                 className="absolute top-0 bottom-0 left-1/2 w-[5px] -translate-x-1/2"
             />
+
+            {/* Under the cap and wider than its face, so its ends still show where the two meet. */}
+            {drivenValueRef ? (
+                <div
+                    ref={drivenLineRef}
+                    data-role="fader-driven"
+                    aria-hidden="true"
+                    hidden
+                    className="pointer-events-none absolute left-1/2 h-px w-8 -translate-x-1/2 translate-y-1/2 bg-fader-driven forced-colors:bg-[CanvasText] forced-colors:forced-color-adjust-none"
+                />
+            ) : null}
 
             {/* Fader cap */}
             <div

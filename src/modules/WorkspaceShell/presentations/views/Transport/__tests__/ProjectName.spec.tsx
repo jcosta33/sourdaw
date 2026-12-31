@@ -41,7 +41,7 @@ describe('ProjectName', () => {
         renderWithTooltip(<ProjectName name="My Song" dirty={false} />);
 
         expect(screen.getByText('My Song')).toBeInTheDocument();
-        expect(screen.getByTestId('project-name')).toHaveClass('h-[26px]');
+        expect(screen.getByTestId('project-name')).toHaveClass('h-[30px]');
     });
 
     it('keeps the whole of a long name on the truncated text', () => {

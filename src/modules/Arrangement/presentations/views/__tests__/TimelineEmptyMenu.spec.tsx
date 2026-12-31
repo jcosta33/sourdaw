@@ -8,6 +8,7 @@ import { executeAppActionBatch, executeUserAppAction } from '#/modules/Command/u
 import { captureProjectTransitionAuthority } from '#/modules/Project/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { MARKER_COLOR_PRESETS } from '../../../models/ColorPalette';
 import { TimelineEmptyMenu } from '../TimelineEmptyMenu';
 
 // Controllable store values so individual tests can seed markers/tracks.
@@ -221,18 +222,27 @@ describe('TimelineEmptyMenu', () => {
     });
 
     // 11px text holds 4.5:1 only in the tertiary text colour, not in a faded muted one.
-    it('draws the AI Generate heading in the strong menu-row tone', () => {
+    it('draws the AI Generate heading in the strong menu-row tone, with nothing in its margin', () => {
         renderWithTooltip(<TimelineEmptyMenu x={100} y={100} trackId={null} beat={8} onClose={mockOnClose} />);
 
         const heading = screen.getByText('AI Generate');
         expect(heading).toHaveClass('flex', 'font-medium', 'text-text-tertiary');
         expect(heading).not.toHaveClass('text-muted-foreground/70');
+        expect(heading.firstElementChild).toBeEmptyDOMElement();
     });
 
     it('should have correct positioning', () => {
         renderWithTooltip(<TimelineEmptyMenu x={150} y={200} trackId={null} beat={8} onClose={mockOnClose} />);
         const menu = screen.getByRole('menu');
         expect(menu).toHaveStyle({ left: '150px', top: '200px' });
+    });
+
+    it('keeps the panel wide enough for its marker chips near the window’s right edge', () => {
+        renderWithTooltip(
+            <TimelineEmptyMenu x={window.innerWidth - 5} y={200} trackId={null} beat={8} onClose={mockOnClose} />
+        );
+
+        expect(screen.getByRole('menu').style.left).toBe(`${String(window.innerWidth - 240)}px`);
     });
 
     it('dispatches an audio clip on Add Clip Here for a non-midi track', () => {
@@ -318,19 +328,60 @@ describe('TimelineEmptyMenu', () => {
         storeValues.marker = { markers: [], sections: [] };
     });
 
-    it('sets a nearby marker color from a swatch', () => {
+    it('sets a nearby marker color from a swatch and closes the menu', () => {
         storeValues.marker = {
             markers: [{ id: 'mk1', name: 'Verse', beat: 8, color: '' }],
             sections: [],
         };
         renderWithTooltip(<TimelineEmptyMenu x={0} y={0} trackId={null} beat={8} onClose={mockOnClose} />);
-        const swatch = screen.getAllByLabelText('Set marker color')[0]!;
-        fireEvent.click(swatch);
+        fireEvent.click(screen.getByRole('button', { name: 'Set color sage' }));
         // Marker recolour dispatches through the command path (#4617).
-        expect(executeUserAppAction).toHaveBeenCalledWith({
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
             type: 'setMarkerColor',
-            payload: { markerId: 'mk1', color: expect.any(String) },
+            payload: { markerId: 'mk1', color: MARKER_COLOR_PRESETS[1] },
         });
+        expect(mockOnClose).toHaveBeenCalledTimes(1);
+        storeValues.marker = { markers: [], sections: [] };
+    });
+
+    it('names each nearby marker color chip apart, Default first', () => {
+        storeValues.marker = {
+            markers: [{ id: 'mk1', name: 'Verse', beat: 8, color: '' }],
+            sections: [],
+        };
+        renderWithTooltip(<TimelineEmptyMenu x={0} y={0} trackId={null} beat={8} onClose={mockOnClose} />);
+
+        const chips = screen.getAllByRole('button', { name: /^(Default|Set color)/ });
+
+        expect(chips.map((chip) => chip.getAttribute('aria-label'))).toEqual([
+            'Default',
+            'Set color sage',
+            'Set color amber',
+            'Set color rose',
+            'Set color coral',
+            'Set color blue',
+            'Set color terracotta',
+            'Set color plum',
+        ]);
+        storeValues.marker = { markers: [], sections: [] };
+    });
+
+    it.each([
+        { color: MARKER_COLOR_PRESETS[1], name: 'Set color sage' },
+        { color: MARKER_COLOR_PRESETS[0], name: 'Default' },
+        { color: MARKER_COLOR_PRESETS[4], name: 'Default' },
+    ])('writes nothing and closes when the shown $name is picked again for $color', ({ color, name }) => {
+        storeValues.marker = {
+            markers: [{ id: 'mk1', name: 'Verse', beat: 8, color }],
+            sections: [],
+        };
+        renderWithTooltip(<TimelineEmptyMenu x={0} y={0} trackId={null} beat={8} onClose={mockOnClose} />);
+        expect(screen.getAllByRole('button', { pressed: true })).toEqual([screen.getByRole('button', { name })]);
+
+        fireEvent.click(screen.getByRole('button', { name }));
+
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+        expect(mockOnClose).toHaveBeenCalledTimes(1);
         storeValues.marker = { markers: [], sections: [] };
     });
 
