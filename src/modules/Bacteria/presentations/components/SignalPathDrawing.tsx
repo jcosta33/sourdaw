@@ -62,6 +62,14 @@ const DrawnLane = ({ index, lane, route, state, strand, chosen }: DrawnLaneProps
     </g>
 );
 
+/** The split into mid and side, drawn only where both of its lanes are. */
+function midSidePath(routing: BacteriaRoutingMode, laneCount: number): string | null {
+    if (routing !== 'mid-side' || laneCount < 2) {
+        return null;
+    }
+    return midSideFork(laneOf(laneCount, 0), laneOf(laneCount, 1));
+}
+
 type SignalPathDrawingProps = {
     width: number;
     routing: BacteriaRoutingMode;
@@ -92,6 +100,7 @@ export const SignalPathDrawing = ({
     const chosenLane = chosenBand < laneCount ? laneOf(laneCount, chosenBand) : null;
     const playing = states.map((state) => state === 'live');
     const start = strandStart(routing);
+    const fork = midSidePath(routing, laneCount);
 
     return (
         <svg aria-hidden="true" focusable="false" width={width} height={BOX_HEIGHT} className="absolute inset-0">
@@ -131,14 +140,7 @@ export const SignalPathDrawing = ({
                     />
                 );
             })}
-            {routing === 'mid-side' && laneCount > 1 ? (
-                <path
-                    data-fork=""
-                    d={midSideFork(laneOf(laneCount, 0), laneOf(laneCount, 1))}
-                    className={RETURN_CLASS_NAME}
-                    strokeWidth={1.2}
-                />
-            ) : null}
+            {fork === null ? null : <path data-fork="" d={fork} className={RETURN_CLASS_NAME} strokeWidth={1.2} />}
         </svg>
     );
 };

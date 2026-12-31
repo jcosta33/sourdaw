@@ -139,6 +139,11 @@ function observeEngine(): void {
     });
 }
 
+/** A transport of its own, so that no case changes the shared default. */
+function stoppedTransport() {
+    return { ...defaultTransportState, isPlaying: false };
+}
+
 /** A device in Parallel routing, which is where the crossover handles show. */
 function device(bandCount: number, ...corners: number[]): Record<string, number> {
     return { globalRouting: 1, bandCount, ...Object.fromEntries(corners.map((value, index) => [KEYS[index]!, value])) };
@@ -297,7 +302,7 @@ describe('Bacteria crossover controls', () => {
         clearUndoHistory();
         resetActionReplayAuthority();
         bacteriaStore.set({});
-        transportStore.set({ ...defaultTransportState });
+        transportStore.set(stoppedTransport());
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');

@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type ReactElement, useRef } from 'react';
+import { type KeyboardEvent, type ReactElement } from 'react';
 
 import { MAX_AUDIBLE_FREQ_HZ, MIN_AUDIBLE_FREQ_HZ } from '#/utils/audioSpectrum';
 import { cn } from '#/utils/Styles/cn';
@@ -16,7 +16,7 @@ import {
     stepFrequency,
 } from '../helpers/signalPathCrossover';
 import { BAND_COLOUR_CLASS_NAMES, LANES_BOTTOM, LANES_TOP } from '../helpers/signalPathLayout';
-import { type CrossoverMoveActions, type HeldHandle, useCrossoverDrag } from '../hooks/useCrossoverDrag';
+import { type CrossoverMoveActions, type HandleHold, useCrossoverDrag, useHeldHandle } from '../hooks/useCrossoverDrag';
 
 import { strandClassName } from './SignalPathStrand';
 
@@ -54,10 +54,7 @@ export const SignalPathCurves = ({
                 const curve = crossoverCurve(split, band);
                 const chosen = band === chosenBand;
                 return (
-                    <g
-                        key={BAND_COLOUR_CLASS_NAMES[band]}
-                        className={live ? BAND_COLOUR_CLASS_NAMES[band] : undefined}
-                    >
+                    <g key={BAND_COLOUR_CLASS_NAMES[band]} className={live ? BAND_COLOUR_CLASS_NAMES[band] : undefined}>
                         <path
                             aria-hidden="true"
                             data-area={band}
@@ -108,19 +105,11 @@ type HandleProps = CrossoverMoveActions & {
     /** The corners on screen. */
     corners: readonly number[];
     peakX: number;
-    path: HeldHandle;
+    hold: HandleHold;
 };
 
-const SignalPathHandle = ({
-    index,
-    corners,
-    peakX,
-    path,
-    onChange,
-    onCommit,
-    onCancel,
-}: HandleProps): ReactElement => {
-    const pointerHandlers = useCrossoverDrag({ index, corners, path, onChange, onCommit, onCancel });
+const SignalPathHandle = ({ index, corners, peakX, hold, onChange, onCommit, onCancel }: HandleProps): ReactElement => {
+    const pointerHandlers = useCrossoverDrag({ index, corners, hold, onChange, onCommit, onCancel });
     const hz = corners[index] ?? MIN_AUDIBLE_FREQ_HZ;
     const lowest = cornerAt(corners, index, MIN_AUDIBLE_FREQ_HZ);
     const highest = cornerAt(corners, index, MAX_AUDIBLE_FREQ_HZ);
@@ -181,7 +170,7 @@ export const SignalPathHandles = ({
     const corners = frequencies.slice(0, bandCount - 1);
     const rows = frequencyLabelRows(corners);
     const lastRow = rows.at(-1) ?? LANES_TOP;
-    const held = useRef<number | null>(null);
+    const hold = useHeldHandle();
 
     return (
         <div className="pointer-events-none absolute inset-0 text-[11px] leading-[14px] tabular-nums">
@@ -205,7 +194,7 @@ export const SignalPathHandles = ({
                         index={index}
                         corners={corners}
                         peakX={peakX}
-                        path={held}
+                        hold={hold}
                         onChange={onChange}
                         onCommit={onCommit}
                         onCancel={onCancel}

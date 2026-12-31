@@ -18,7 +18,7 @@ export function useRowFocusKeep(rowCount: number) {
         if (!held) {
             return;
         }
-        const keys = [...(listRef.current?.querySelectorAll('button') ?? [])];
+        const keys = Array.from(listRef.current?.querySelectorAll('button') ?? []);
         // The write lands later, and focus is only lost once the focused key itself is gone.
         if (document.activeElement !== document.body) {
             const row = keys.findIndex((key) => key === document.activeElement);
