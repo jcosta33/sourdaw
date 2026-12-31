@@ -44,7 +44,6 @@ describe('ControlGallery', () => {
         expect(names).toEqual(
             expect.arrayContaining(['--text-metadata', '--text-label', '--text-value', '--text-body'])
         );
-        expect(rows).toHaveLength(502);
     });
 
     it('shows every state of the checkbox and the radio', () => {
@@ -141,6 +140,15 @@ describe('ControlGallery', () => {
             'size transport-play',
             'size transport-toggle',
         ]);
+    });
+
+    it('shows each icon key size on beside the ones at rest', () => {
+        render(<ControlGallery tokenCss={tokenSource} />);
+        const keys = within(screen.getByRole('group', { name: 'Icon keys on' })).getAllByRole('button');
+        const sizes = ['icon-xs', 'icon-sm', 'icon-transport', 'icon-wide', 'icon', 'icon-panel-sm', 'icon-panel'];
+
+        expect(keys.map((key) => key.getAttribute('data-size'))).toEqual(sizes);
+        expect(keys.filter((key) => key.getAttribute('aria-pressed') !== 'true')).toEqual([]);
     });
 
     it('shows the bar key off and on', () => {

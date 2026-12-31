@@ -47,6 +47,7 @@ const tokensWithoutMerging = [
     '--virtual-key-held-max-lightness',
     '--inset-tint-top',
     '--inset-tint-bottom',
+    '--picture-tint',
     '--timeline-section-line-mix',
     '--signal-top-line-mix',
     '--timeline-flag-cloth-mix',
@@ -91,7 +92,6 @@ const tokensWithoutMerging = [
     '--pad-step-shadow-now',
     '--piano-roll-note-edge-share',
     '--piano-roll-ghost-share',
-    '--piano-roll-fine-line-width',
     '--piano-roll-silent-share',
 ];
 

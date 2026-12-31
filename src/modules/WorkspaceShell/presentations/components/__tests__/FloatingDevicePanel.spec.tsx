@@ -17,7 +17,7 @@ const FRAMES: { frame: string; deviceColor?: string; opens: { height: number; to
 ];
 let frameColor: string | undefined;
 
-function Workspace({ children }: { children?: ReactNode }) {
+function Workspace({ children, openerVisible = true }: { children?: ReactNode; openerVisible?: boolean }) {
     const [open, setOpen] = useState(false);
     const [geometry, setGeometry] = useState<DevicePanelGeometry | null>(null);
     return (
@@ -25,7 +25,7 @@ function Workspace({ children }: { children?: ReactNode }) {
             <main id="main-content" tabIndex={-1}>
                 Timeline
             </main>
-            <button onClick={() => setOpen(true)}>Open editor</button>
+            {openerVisible ? <button onClick={() => setOpen(true)}>Open editor</button> : null}
             {open ? (
                 <FloatingDevicePanel
                     label="Sampler"
@@ -106,6 +106,20 @@ describe.each(FRAMES)('FloatingDevicePanel $frame', ({ deviceColor, opens }) => 
 
         expect(panel).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Open editor' })).toHaveFocus();
+    });
+
+    it('returns focus to the workspace when Close is pressed after the opener disappears', () => {
+        const { rerender } = render(<Workspace />);
+        const panel = openEditor();
+        expect(panel).toHaveFocus();
+
+        rerender(<Workspace openerVisible={false} />);
+        expect(screen.queryByRole('button', { name: 'Open editor' })).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Close Sampler' }));
+
+        expect(panel).not.toBeInTheDocument();
+        expect(screen.getByRole('main')).toHaveFocus();
     });
 
     it('cancels just the active title drag on the first plain Escape and closes on the next', () => {

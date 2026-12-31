@@ -18,7 +18,6 @@ afterEach(() => {
     document.documentElement.style.removeProperty('--color-piano-roll-row-shaded');
     document.documentElement.style.removeProperty('--color-piano-roll-line-snap');
     document.documentElement.style.removeProperty('--color-piano-roll-line-row');
-    document.documentElement.style.removeProperty('--piano-roll-fine-line-width');
     resetResolvedTokenCache();
 });
 
@@ -80,24 +79,25 @@ describe('resolveSnapStepsPerBeat', () => {
     });
 });
 
-describe('drawNoteGrid fine lines', () => {
+describe('drawNoteGrid row and snap lines', () => {
     type Line = { left: number; top: number; width: number; height: number };
 
-    function fineLines(input: { theme: Theme; dpr: number; beatWidth: number }): { snap: Line[]; row: Line[] } {
+    function rowAndSnapLines(input: { theme: Theme; dpr: number; beatWidth: number }): { snap: Line[]; row: Line[] } {
         const { theme, dpr, beatWidth } = input;
         const root = document.documentElement.style;
-        root.setProperty('--piano-roll-fine-line-width', readThemeToken(theme, '--piano-roll-fine-line-width'));
-        root.setProperty('--color-piano-roll-line-snap', '#040506');
-        root.setProperty('--color-piano-roll-line-row', '#070809');
+        const snapInk = readThemeToken(theme, '--color-piano-roll-line-snap');
+        const rowInk = readThemeToken(theme, '--color-piano-roll-line-row');
+        root.setProperty('--color-piano-roll-line-snap', snapInk);
+        root.setProperty('--color-piano-roll-line-row', rowInk);
         resetResolvedTokenCache();
         const ctx = createCanvasStub();
         const snap: Line[] = [];
         const row: Line[] = [];
         vi.spyOn(ctx, 'fillRect').mockImplementation((left, top, width, height) => {
-            if (ctx.fillStyle === '#040506') {
+            if (ctx.fillStyle === snapInk) {
                 snap.push({ left, top, width, height });
             }
-            if (ctx.fillStyle === '#070809') {
+            if (ctx.fillStyle === rowInk) {
                 row.push({ left, top, width, height });
             }
         });
@@ -122,9 +122,9 @@ describe('drawNoteGrid fine lines', () => {
         ['dark', 1, 1],
         ['dark', 2, 1],
         ['light', 1, 1],
-        ['light', 2, 0.5],
+        ['light', 2, 1],
     ] as const)('draws %s row and snap lines at %ix as %fpx wide', (theme, dpr, lineWidth) => {
-        const { snap, row } = fineLines({ theme, dpr, beatWidth: 40 });
+        const { snap, row } = rowAndSnapLines({ theme, dpr, beatWidth: 40 });
 
         expect(snap[0]).toEqual({ left: 20, top: 0, width: lineWidth, height: 32 });
         // Each row line ends on its row's bottom edge.
@@ -138,7 +138,7 @@ describe('drawNoteGrid fine lines', () => {
         [1, [21, 62]],
         [2, [20.5, 62]],
     ])('starts snap lines on a whole device pixel at %ix and 41.3px a beat', (dpr, lefts) => {
-        const { snap } = fineLines({ theme: 'light', dpr, beatWidth: 41.3 });
+        const { snap } = rowAndSnapLines({ theme: 'light', dpr, beatWidth: 41.3 });
 
         expect(snap.map((line) => line.left)).toEqual(lefts);
     });

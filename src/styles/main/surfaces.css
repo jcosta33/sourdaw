@@ -270,3 +270,60 @@
     color: #2a211a;
     background-color: #a89e91;
 }
+
+/* The segments of a waiting bar, with a lit run that travels along them; still where motion is reduced.
+   Written as plain rules, which the stylesheet scanner reads. */
+@layer utilities {
+    .daw-segment-bar {
+        background-color: var(--color-screen);
+        box-shadow: var(--shadow-recess);
+    }
+
+    .daw-segment-bar::before,
+    .daw-segment-bar::after {
+        content: '';
+        position: absolute;
+        inset: 3px 4px;
+    }
+
+    .daw-segment-bar::before {
+        background: repeating-linear-gradient(90deg, var(--color-progress-off) 0 2px, transparent 2px 4px);
+    }
+
+    .daw-segment-bar::after {
+        background: repeating-linear-gradient(90deg, var(--color-progress-lit) 0 2px, transparent 2px 4px);
+        clip-path: inset(0 84px 0 72px);
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        .daw-segment-bar::after {
+            animation: daw-segment-run 1.8s steps(69) infinite;
+        }
+    }
+
+    @media (forced-colors: active) {
+        .daw-segment-bar {
+            forced-color-adjust: none;
+            background-color: Canvas;
+            outline: 1px solid CanvasText;
+        }
+
+        .daw-segment-bar::before {
+            background: repeating-linear-gradient(90deg, GrayText 0 2px, transparent 2px 4px);
+        }
+
+        .daw-segment-bar::after {
+            background: repeating-linear-gradient(90deg, CanvasText 0 2px, transparent 2px 4px);
+        }
+    }
+}
+
+@keyframes daw-segment-run {
+    from {
+        clip-path: inset(0 216px 0 -60px);
+    }
+
+    to {
+        clip-path: inset(0 -60px 0 216px);
+    }
+}

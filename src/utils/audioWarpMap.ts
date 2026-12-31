@@ -119,8 +119,35 @@ function normaliseMarkers(markers: readonly WarpMarkerLike[]): WarpMarkerLike[] 
     return kept;
 }
 
-function buildMap(markers: readonly WarpMarkerLike[], tempo: number): WarpMap | null {
-    const survivors = normaliseMarkers(markers);
+export function canInsertWarpMarker(
+    markers: readonly WarpMarkerLike[],
+    marker: WarpMarkerLike,
+    currentMap: WarpMap
+): boolean {
+    const previous = normaliseMarkers(markers);
+    const survivors = normaliseMarkers([...markers, marker]);
+    const next = new Set(survivors);
+    if (next.size !== previous.length + 1 || !next.has(marker) || !previous.every((anchor) => next.has(anchor))) {
+        return false;
+    }
+
+    const nextMap = buildMap(survivors, currentMap.referenceTempo);
+    if (nextMap === null) {
+        return false;
+    }
+
+    return (
+        sameAxis(currentMap.knotBeats, nextMap.knotBeats) &&
+        sameAxis(currentMap.knotSourceSeconds, nextMap.knotSourceSeconds) &&
+        sameAxis(currentMap.slopes, nextMap.slopes)
+    );
+}
+
+function sameAxis(before: Float64Array, after: Float64Array): boolean {
+    return before.length === after.length && before.every((value, index) => value === after[index]);
+}
+
+function buildMap(survivors: readonly WarpMarkerLike[], tempo: number): WarpMap | null {
     if (survivors.length === 0) {
         return null;
     }
@@ -172,7 +199,7 @@ export function resolveWarpMap(warp: WarpStateLike | undefined, projectBaseTempo
     if (cached?.tempo === tempo) {
         return cached.map;
     }
-    const map = buildMap(warp.markers, tempo);
+    const map = buildMap(normaliseMarkers(warp.markers), tempo);
     mapCache.set(warp.markers, { tempo, map });
     return map;
 }

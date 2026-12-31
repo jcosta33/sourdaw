@@ -2,8 +2,6 @@ import { type ReactElement, useRef } from 'react';
 
 import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
 import { DawMenuButton, DawMenuMutedRow, DawMenuSeparator } from '#/components/daw/DawMenuParts';
-import { DawSwatchButton } from '#/components/daw/DawSwatchButton';
-import { Row } from '#/components/layout';
 import { useStore } from '#/infra/store/useStore';
 import { decodeAudioFile, discardDecodedAudioFile, openCachedAudioBufferHold } from '#/modules/AudioEngine/useCases';
 import { executeAppActionBatch, executeUserAppAction } from '#/modules/Command/useCases';
@@ -14,11 +12,12 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { MENU_MARGIN_SLOT_CLASS_NAME } from '#/utils/Styles/menuShape';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
-import { MARKER_COLOR_PRESETS } from '../../models/ColorPalette';
 import { createTrack } from '../../models/Track';
 import { defaultMarkerStoreState, markerStore } from '../../stores/markerStore';
 import { trackStore } from '../../stores/trackStore';
 import { importMidiFile } from '../../useCases/importMidiFile';
+
+import { MarkerColorRow } from './MarkerColorRow';
 
 // ── Nearby marker color sub-menu ────────────────────────────────────
 
@@ -47,23 +46,16 @@ const NearbyMarkerColorMenu = ({ beat, onClose }: NearbyMarkerColorMenuProps): R
                 <div key={marker.id}>
                     <DawMenuSeparator />
                     <DawMenuMutedRow>Marker: {marker.name}</DawMenuMutedRow>
-                    <Row align="stretch" gap={1} className="pl-[26px] pr-2 pt-1 pb-1.5">
-                        {MARKER_COLOR_PRESETS.map((context) => (
-                            <DawSwatchButton
-                                key={context}
-                                color={context}
-                                active={context === marker.color}
-                                className="size-4"
-                                onClick={act(() => {
-                                    void executeUserAppAction({
-                                        type: 'setMarkerColor',
-                                        payload: { markerId: marker.id, color: context },
-                                    });
-                                })}
-                                aria-label="Set marker color"
-                            />
-                        ))}
-                    </Row>
+                    <MarkerColorRow
+                        markerColor={marker.color}
+                        onPick={(color) => {
+                            void executeUserAppAction({
+                                type: 'setMarkerColor',
+                                payload: { markerId: marker.id, color },
+                            });
+                        }}
+                        onClose={onClose}
+                    />
                     <DawMenuButton
                         tone="danger"
                         role="menuitem"
@@ -274,9 +266,7 @@ export const TimelineEmptyMenu = ({ x, y, trackId, beat, onClose }: TimelineEmpt
             <NearbyMarkerColorMenu beat={beat} onClose={onClose} />
             <DawMenuSeparator />
             <DawMenuMutedRow tone="strong">
-                <span className={MENU_MARGIN_SLOT_CLASS_NAME}>
-                    <span className="inline-block size-2.5 rounded-full bg-[var(--color-accent-lavender)]/60" />
-                </span>
+                <span className={MENU_MARGIN_SLOT_CLASS_NAME} />
                 AI Generate
             </DawMenuMutedRow>
             <DawMenuButton

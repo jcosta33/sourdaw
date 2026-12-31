@@ -33,7 +33,7 @@ export const TransportSegmentedReadout = ({
         size="bare"
         type="button"
         className={cn(
-            'w-[126px] justify-start gap-0 rounded-sm text-[23px] font-normal leading-none tracking-[-0.02em] tabular-nums',
+            'w-[126px] justify-start gap-0 rounded-sm text-[23px] font-(weight:--weight-large) leading-none tracking-[-0.02em] tabular-nums',
             recording ? 'text-state-record' : 'text-lit'
         )}
         onClick={onClick}

@@ -15,7 +15,7 @@ const CLOCK_PAUSE_LEAD_MS = 500;
 
 async function expectEditableSession(dialog: Locator): Promise<void> {
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByText('Ready in browser', { exact: true })).toBeVisible();
+    await expect(dialog.getByRole('group', { name: 'Export summary' })).toBeVisible();
     await expect(dialog.getByText('Export complete.', { exact: true })).toBeHidden();
     await expect(dialog.getByRole('progressbar')).toBeHidden();
     await expect(dialog.getByRole('button', { name: 'Export mixdown', exact: true })).toBeEnabled();
