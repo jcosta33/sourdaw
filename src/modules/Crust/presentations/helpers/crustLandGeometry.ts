@@ -15,8 +15,8 @@ const COLUMN_STEP = 4;
 const DEPTH = 1.15;
 /** How close two frequency figures may stand. */
 const FIGURE_GAP = 44;
-/** How strong the last row's line is, which keeps every row's line at 3:1 on the screen in both themes. */
-const FAINTEST_LINE = 0.7;
+/** How strong the last row's line is. Every line then keeps 3:1 in both themes, also under the next row's fill. */
+const FAINTEST_LINE = 0.75;
 
 const nearness = (ms: number): number => 1 / (1 + (DEPTH * ms) / CRUST_LAND_SPAN_MS);
 

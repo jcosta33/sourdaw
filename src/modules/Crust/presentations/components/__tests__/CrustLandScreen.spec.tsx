@@ -110,22 +110,30 @@ describe('Crust land screen', () => {
             // A row's line lies on the screen's bed and on the tint under it, which shades between two colours.
             const tints = stopTokens(picture.querySelectorAll('[id$="-tint"] stop'));
             const opacities = rows.map((row) => Number(row.getAttribute('opacity')));
+            // The back row has no tint under it, so it lies on the bed alone.
+            const tintAlphas = rows.map((row) =>
+                Number(row.parentElement?.querySelector('path[fill^="url("]')?.getAttribute('opacity') ?? 0)
+            );
 
             expect(rows).toHaveLength(41);
             expect(colours).toHaveLength(colourCount);
             expect(tints).toEqual(['--color-device-crust', '--color-screen-reduction']);
             expect(picture.querySelectorAll('[data-slot="land-rows"] path[fill^="url("]')).toHaveLength(40);
-            for (const [index, row] of rows.entries()) {
-                // The back row has no tint under it, so it lies on the bed alone.
-                const tint = row.parentElement?.querySelector('path[fill^="url("]');
-                const alpha = Number(tint?.getAttribute('opacity') ?? 0);
-                const grounds = [bed, ...tints.map((token) => mix(readThemeToken(theme, token), bed, alpha))];
-                const opacity = opacities[index] ?? 0;
+            const tintColours = tints.map((token) => readThemeToken(theme, token));
+            for (const [index, opacity] of opacities.entries()) {
+                const alpha = tintAlphas[index] ?? 0;
+                const grounds = [bed, ...tintColours.map((tint) => mix(tint, bed, alpha))];
+                // The next row's fill paints over half of this line, and over the ground beside that half.
+                const nextAlpha = tintAlphas[index + 1] ?? 0;
 
                 for (const token of colours) {
                     const colour = readThemeToken(theme, token);
                     for (const ground of grounds) {
-                        const ratio = contrastRatio(mix(colour, ground, opacity), ground);
+                        const line = mix(colour, ground, opacity);
+                        const covered = tintColours.map((tint) =>
+                            contrastRatio(mix(tint, line, nextAlpha), mix(tint, ground, nextAlpha))
+                        );
+                        const ratio = Math.min(contrastRatio(line, ground), ...covered);
                         expect(ratio, `${token} at ${opacity} on ${ground}`).toBeGreaterThanOrEqual(3);
                     }
                 }
