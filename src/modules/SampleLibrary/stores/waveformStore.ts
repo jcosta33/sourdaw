@@ -1,18 +1,18 @@
 import { createStore } from '#/infra/store/createStore';
 
+type WaveformAttempt =
+    /** Asked for and waiting its turn. */
+    | { status: 'queued' }
+    | { status: 'reading' }
+    | { status: 'drawn'; peaks: readonly number[] }
+    /** The sample cannot be read or is too large for a row. */
+    | { status: 'none' };
+
 export type SampleWaveform = {
     libraryRootId: string;
     /** The file version the sample was tried at. */
     version: string;
-} &
-    (
-        /** Asked for and waiting its turn. */
-        | { status: 'queued' }
-        | { status: 'reading' }
-        | { status: 'drawn'; peaks: readonly number[] }
-        /** The sample cannot be read or is too large for a row. */
-        | { status: 'none' }
-    );
+} & WaveformAttempt;
 
 type WaveformState = {
     bySampleId: ReadonlyMap<string, SampleWaveform>;
