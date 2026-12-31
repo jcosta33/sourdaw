@@ -55,7 +55,8 @@ function OverdubFeedback({ label, feedback, onFeedbackChange }: FeedbackProps): 
                     max={100}
                     step={1}
                     value={[feedback]}
-                    onValueChange={(values) => onFeedbackChange(values[0] ?? feedback)}
+                    // A typed value skips the step, so it can arrive with a fraction.
+                    onValueChange={(values) => onFeedbackChange(Math.round(values[0] ?? feedback))}
                 />
             </Stack>
         </>

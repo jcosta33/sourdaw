@@ -438,6 +438,19 @@ describe('LoopSlotCell', () => {
         });
     });
 
+    it('reads a typed fraction of feedback as a whole percentage', () => {
+        render(cell(slotWith({ state: 'playing' })));
+        fireEvent.click(moreKey());
+        fireEvent.doubleClick(feedbackSlider());
+        fireEvent.change(screen.getByRole('textbox'), { target: { value: '60.55' } });
+        fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+
+        expect(feedbackSlider()).toHaveAttribute('aria-valuetext', '61%');
+        expect(
+            screen.getByRole('button', { name: 'More actions for slot 1 on Drums, overdub feedback 61%' })
+        ).toHaveAttribute('title', 'Overdub feedback 61%');
+    });
+
     it('presses Finish in without announcing a toggle', () => {
         render(cell(slotWith({ state: 'overdubbing', overdubHistory: 'pending' })));
         const finish = screen.getByRole('button', { name: 'Finish slot 1 on Drums' });
