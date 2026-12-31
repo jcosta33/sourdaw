@@ -68,7 +68,12 @@ function notesPath(source: ClipPreviewSource): string {
     }
 
     const pitches = resolveMidiPitchWindow(clip.midiNotes, false, CLIP_PREVIEW_HEIGHT);
-    const opening = { ...clip, endBeat: Math.min(clip.endBeat, clip.startBeat + OPENING_BEATS) };
+    const opening = {
+        ...clip,
+        endBeat: Math.min(clip.endBeat, clip.startBeat + OPENING_BEATS),
+        // A loop with no stored length is as long as its clip, so it is read before the clip is shortened.
+        loopLength: clip.loopLength ?? clip.endBeat - clip.startBeat,
+    };
     // A clip that opens on silence shows all of itself, so it is not mistaken for an empty one.
     return shapesPath(opening, pitches) || shapesPath(clip, pitches);
 }

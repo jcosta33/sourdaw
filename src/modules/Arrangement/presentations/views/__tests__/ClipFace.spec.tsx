@@ -215,6 +215,15 @@ describe('ClipFace', () => {
         expect(parts(container).path.match(/M/gu)).toHaveLength(1);
     });
 
+    it('keeps the loop a long note clip implies when it pictures only the opening', () => {
+        // The offset sends the first note round to the end of a loop as long as the clip.
+        showClip({ endBeat: 64, loopEnabled: true, midiOffsetBeats: 2 });
+
+        const { container } = render(face());
+
+        expect(parts(container).path.match(/M/gu)).toHaveLength(1);
+    });
+
     it('draws no picture for a clip with no notes', () => {
         setNotes([]);
 
