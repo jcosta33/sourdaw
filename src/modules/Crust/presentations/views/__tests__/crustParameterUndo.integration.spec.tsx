@@ -360,8 +360,9 @@ describe('Crust numeric gestures through real Command and CRDT', () => {
         expect(captureUndoHistory().past).toHaveLength(0);
 
         await act(async () => {
-            selectView('Routing');
+            fireEvent.click(screen.getByRole('tab', { name: 'Routing' }));
         });
+        expect(screen.getByRole('tab', { name: 'Routing' })).toHaveAttribute('aria-selected', 'true');
         expect(screen.queryByRole('slider', { name })).toBeNull();
         expect(rawDevice().parameterValues[key]).toBe(100);
         expect(projectedDevice().parameterValues[key]).toBe(100);
@@ -377,8 +378,9 @@ describe('Crust numeric gestures through real Command and CRDT', () => {
             fireEvent.pointerUp(freshDrag.link, { pointerId: 1 });
             expect(rawDevice().parameterValues[key]).toBe(100);
             expect(captureUndoHistory().past).toHaveLength(0);
-            selectView('Routing');
+            fireEvent.click(screen.getByRole('tab', { name: 'Routing' }));
         });
+        expect(screen.getByRole('tab', { name: 'Routing' })).toHaveAttribute('aria-selected', 'true');
         await waitFor(() => expect(captureUndoHistory().past).toHaveLength(1));
         expect(rawDevice().parameterValues[key]).toBe(65);
         expect(projectedDevice().parameterValues[key]).toBe(65);

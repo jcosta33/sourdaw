@@ -16,6 +16,16 @@ const COLUMNS_CLASS_NAME = 'grid grid-cols-[66px_138px_76px]';
 
 const millisecondsText = (value: number): string => `${Number(value.toFixed(1))} ms`;
 
+const releaseText = ({ release, releaseAuto }: CrustPatch): string => {
+    if (releaseAuto) {
+        return 'Auto';
+    }
+    if (release === 0) {
+        return 'Auto (0 ms)';
+    }
+    return millisecondsText(release);
+};
+
 const AutoKey = ({ name, isOn, onToggle }: { name: string; isOn: boolean; onToggle: () => void }): ReactElement => (
     <Button
         type="button"
@@ -81,7 +91,7 @@ const TimingKnobs = ({ patch, setParam, gestures }: TimingProps): ReactElement =
                 param={CRUST_PARAM_IDS.release}
                 name="Release"
                 value={patch.release}
-                valueText={patch.releaseAuto ? 'Auto' : millisecondsText(patch.release)}
+                valueText={releaseText(patch)}
                 min={0}
                 max={1000}
                 step={5}
