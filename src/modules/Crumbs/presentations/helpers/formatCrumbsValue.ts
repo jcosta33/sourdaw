@@ -27,7 +27,7 @@ export function formatSeconds(seconds: number): string {
     return `${seconds.toFixed(2)} s`;
 }
 
-/** Seconds for a screen reader: the printed value's steps, so a knob arrow press is heard. */
+/** Seconds to the knob's own step, so that a screen reader hears each arrow press. */
 export function formatSpokenSeconds(seconds: number): string {
     if (seconds < 0.1) {
         return formatSeconds(seconds);
