@@ -533,48 +533,66 @@ describe('Crust factory preset history on the mounted panel', () => {
         expect(rawTrack().devices[1]!.deviceState?.data.streamingPreset).toBe('custom');
         expect(rawTrack().devices[1]!.parameterValues).toEqual({ gain: 9 });
     });
-    it.each(['ceiling', 'target', 'replacement'] as const)('refuses Target Undo after a peer %s change', async (field) => {
-        await setCrustStreamingPreset('a', 'youtube');
-        const history = structuredClone(undoHistoryStore.value);
-        await transactSnapshot((snapshotTransaction) => {
-            mutateCrdtDoc<Root>({ id: 'root', snapshotTransaction, changeFn: (doc) => {
-                const track = doc.tracks.tracks[0]!;
-                if (field === 'replacement') {
-                    track.devices.splice(0, 1, structuredClone(track.devices[0]!));
-                } else if (field === 'ceiling') {
-                    track.devices[0]!.parameterValues.ceiling = -2;
-                } else {
-                    track.devices[0]!.deviceState!.data.streamingPreset = 'amazon';
-                }
-            } });
-            return Promise.resolve();
-        });
-        trackStore.hydrate();
-        const peer = structuredClone(rawTrack());
-        expect((await undo()).headConsumed).toBe(false);
-        expect(rawTrack()).toEqual(peer);
-        expect(undoHistoryStore.value).toEqual(history);
-    });
+    it.each(['ceiling', 'target', 'replacement'] as const)(
+        'refuses Target Undo after a peer %s change',
+        async (field) => {
+            await setCrustStreamingPreset('a', 'youtube');
+            const history = structuredClone(undoHistoryStore.value);
+            await transactSnapshot((snapshotTransaction) => {
+                mutateCrdtDoc<Root>({
+                    id: 'root',
+                    snapshotTransaction,
+                    changeFn: (doc) => {
+                        const track = doc.tracks.tracks[0]!;
+                        if (field === 'replacement') {
+                            track.devices.splice(0, 1, structuredClone(track.devices[0]!));
+                        } else if (field === 'ceiling') {
+                            track.devices[0]!.parameterValues.ceiling = -2;
+                        } else {
+                            track.devices[0]!.deviceState!.data.streamingPreset = 'amazon';
+                        }
+                    },
+                });
+                return Promise.resolve();
+            });
+            trackStore.hydrate();
+            const peer = structuredClone(rawTrack());
+            expect((await undo()).headConsumed).toBe(false);
+            expect(rawTrack()).toEqual(peer);
+            expect(undoHistoryStore.value).toEqual(history);
+        }
+    );
     it('preserves unrelated peer metadata and parameters when undoing a Target selection', async () => {
         const before = structuredClone(rawTrack().devices[0]!);
         await setCrustStreamingPreset('a', 'youtube');
         await transactSnapshot((snapshotTransaction) => {
-            mutateCrdtDoc<Root>({ id: 'root', snapshotTransaction, changeFn: (doc) => {
-                const device = doc.tracks.tracks[0]!.devices[0]!;
-                device.parameterValues.gain = 12;
-                device.deviceState!.data.sentinel = 'peer';
-            } });
+            mutateCrdtDoc<Root>({
+                id: 'root',
+                snapshotTransaction,
+                changeFn: (doc) => {
+                    const device = doc.tracks.tracks[0]!.devices[0]!;
+                    device.parameterValues.gain = 12;
+                    device.deviceState!.data.sentinel = 'peer';
+                },
+            });
             return Promise.resolve();
         });
         trackStore.hydrate();
         expect((await undo()).headConsumed).toBe(true);
         expect(rawTrack().devices[0]!.parameterValues).toEqual({ ...before.parameterValues, gain: 12 });
-        expect(rawTrack().devices[0]!.deviceState).toEqual({ version: 1, data: { disclosureTier: 'shape', sentinel: 'peer' } });
+        expect(rawTrack().devices[0]!.deviceState).toEqual({
+            version: 1,
+            data: { disclosureTier: 'shape', sentinel: 'peer' },
+        });
     });
     it('does not reinterpret an unknown stored v1 Target', async () => {
-        await executeUserAppAction({ type: 'setDeviceState', payload: {
-            deviceId: 'a', state: { version: 1, data: { streamingPreset: 'future-target', sentinel: 'keep' } },
-        } });
+        await executeUserAppAction({
+            type: 'setDeviceState',
+            payload: {
+                deviceId: 'a',
+                state: { version: 1, data: { streamingPreset: 'future-target', sentinel: 'keep' } },
+            },
+        });
         const before = structuredClone(rawTrack());
         const history = structuredClone(undoHistoryStore.value);
         expect(await setCrustStreamingPreset('a', 'youtube')).toBe(false);
@@ -582,40 +600,47 @@ describe('Crust factory preset history on the mounted panel', () => {
         expect(undoHistoryStore.value).toEqual(history);
     });
 
-    it.each(['replacement', 'project'] as const)('retires rapid queued Target picks after a %s change', async (change) => {
-        const entered = Promise.withResolvers<object>();
-        const release = Promise.withResolvers<void>();
-        const snapshot = transactSnapshot(async (transaction) => {
-            entered.resolve(transaction);
-            await release.promise;
-        });
-        const transaction = await entered.promise;
-        const first = setCrustStreamingPreset('a', 'youtube');
-        const second = setCrustStreamingPreset('a', 'amazon');
-        const transitionResults: boolean[] = [];
-        const expectedTransition = change === 'project' ? [true, true] : [];
-        try {
-            if (change === 'replacement') {
-                mutateCrdtDoc<Root>({ id: 'root', snapshotTransaction: transaction, changeFn: (doc) => {
-                    const track = doc.tracks.tracks[0]!;
-                    track.devices.splice(0, 1, structuredClone(track.devices[0]!));
-                } });
-            } else {
-                const transition = runProjectLoadTransaction();
-                transitionResults.push(await transition.prepare(), transition.activate());
+    it.each(['replacement', 'project'] as const)(
+        'retires rapid queued Target picks after a %s change',
+        async (change) => {
+            const entered = Promise.withResolvers<object>();
+            const release = Promise.withResolvers<void>();
+            const snapshot = transactSnapshot(async (transaction) => {
+                entered.resolve(transaction);
+                await release.promise;
+            });
+            const transaction = await entered.promise;
+            const first = setCrustStreamingPreset('a', 'youtube');
+            const second = setCrustStreamingPreset('a', 'amazon');
+            const transitionResults: boolean[] = [];
+            const expectedTransition = change === 'project' ? [true, true] : [];
+            try {
+                if (change === 'replacement') {
+                    mutateCrdtDoc<Root>({
+                        id: 'root',
+                        snapshotTransaction: transaction,
+                        changeFn: (doc) => {
+                            const track = doc.tracks.tracks[0]!;
+                            track.devices.splice(0, 1, structuredClone(track.devices[0]!));
+                        },
+                    });
+                } else {
+                    const transition = runProjectLoadTransaction();
+                    transitionResults.push(await transition.prepare(), transition.activate());
+                }
+            } finally {
+                release.resolve();
+                await snapshot;
+                trackStore.hydrate();
             }
-        } finally {
-            release.resolve();
-            await snapshot;
-            trackStore.hydrate();
+            expect(transitionResults).toEqual(expectedTransition);
+            expect(await first).toBe(false);
+            expect(await second).toBe(false);
+            expect(rawTrack().devices[0]!.parameterValues.ceiling).toBe(-1.5);
+            expect(rawTrack().devices[0]!.deviceState?.data).not.toHaveProperty('streamingPreset');
+            expect(undoHistoryStore.value?.past).toEqual([]);
         }
-        expect(transitionResults).toEqual(expectedTransition);
-        expect(await first).toBe(false);
-        expect(await second).toBe(false);
-        expect(rawTrack().devices[0]!.parameterValues.ceiling).toBe(-1.5);
-        expect(rawTrack().devices[0]!.deviceState?.data).not.toHaveProperty('streamingPreset');
-        expect(undoHistoryStore.value?.past).toEqual([]);
-    });
+    );
     it('refuses a queued latest Target after a same-device peer write', async () => {
         const entered = Promise.withResolvers<object>();
         const release = Promise.withResolvers<void>();
@@ -692,5 +717,4 @@ describe('Crust factory preset history on the mounted panel', () => {
         expect(rawTrack().devices[0]!.parameterValues.ceiling).toBe(-1.5);
         expect(rawTrack().devices[0]!.deviceState?.data).not.toHaveProperty('streamingPreset');
     });
-
 });

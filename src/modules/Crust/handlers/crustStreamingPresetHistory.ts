@@ -138,9 +138,12 @@ function syncCommittedTarget(
     payload: Payload,
     admission: Admission,
     mutationOwner: object,
-    runtime: HandlerValidationContext['deviceParameterRuntimeAuthority'],
-    runtimeCurrent: () => boolean
+    runtimeAuthority: {
+        runtime: HandlerValidationContext['deviceParameterRuntimeAuthority'];
+        isCurrent: () => boolean;
+    }
 ): void {
+    const { runtime, isCurrent: runtimeCurrent } = runtimeAuthority;
     const next = { parameterValues: { ceiling: payload.after.ceiling } };
     crustPresetPreviewAuthority.release(payload);
     if (
@@ -171,7 +174,10 @@ function syncCommittedTarget(
     }
 }
 
-function isRuntimeCurrent(runtime: HandlerValidationContext['deviceParameterRuntimeAuthority'], payload: Payload): boolean {
+function isRuntimeCurrent(
+    runtime: HandlerValidationContext['deviceParameterRuntimeAuthority'],
+    payload: Payload
+): boolean {
     if (!runtime) {
         return true;
     }
@@ -233,7 +239,7 @@ function execute(payload: Payload, context?: HandlerValidationContext): HandlerE
         ) {
             return { status: 'conflict' };
         }
-        const sync = () => syncCommittedTarget(payload, admission, mutationOwner, runtime, runtimeCurrent);
+        const sync = () => syncCommittedTarget(payload, admission, mutationOwner, { runtime, isCurrent: runtimeCurrent });
         const validation = proof.validation;
         transferred = true;
         return {

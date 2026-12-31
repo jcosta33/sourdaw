@@ -90,14 +90,11 @@ function releaseSelectionRuntime(
     }
 }
 
-function prepareSelectionRuntime(
-    deviceId: string,
-    presetId: CrustStreamingPreset,
-    origin: Origin,
-    owner: CrustTargetOwner,
-    selection: Selection,
-    status: DispatchStatus
-) {
+type PreparedTargetDispatch = NonNullable<ReturnType<typeof prepareTargetDispatch>>;
+
+function prepareSelectionRuntime(prepared: PreparedTargetDispatch, origin: Origin, status: DispatchStatus) {
+    const { owner, selection, payload } = prepared;
+    const { deviceId, targetId: presetId } = payload;
     const changesCeiling = selection.before.ceiling !== selection.after.ceiling;
     const writesCeiling =
         presetId !== 'custom' && (changesCeiling || !crustPresetPreviewAuthority.hasPreview(deviceId, 'ceiling'));
@@ -124,11 +121,16 @@ function prepareSelectionRuntime(
         ) {
             return;
         }
-        const accepted = setDeviceParameter(deviceId, 'ceiling', selection.after.ceiling ?? DEFAULT_CRUST_PATCH.ceiling, {
-            transient: true,
-            runtimeOwner: runtime.owner,
-            automationRecordingOwner: recording.owner,
-        });
+        const accepted = setDeviceParameter(
+            deviceId,
+            'ceiling',
+            selection.after.ceiling ?? DEFAULT_CRUST_PATCH.ceiling,
+            {
+                transient: true,
+                runtimeOwner: runtime.owner,
+                automationRecordingOwner: recording.owner,
+            }
+        );
         if (!accepted) {
             throw new Error('Crust loudness target runtime update was refused');
         }
@@ -157,7 +159,11 @@ function prepareSelectionRuntime(
     };
 }
 
-function acceptsSelectionBaseline(selection: Selection, origin: Origin, predecessor: CommittedSelection | null): boolean {
+function acceptsSelectionBaseline(
+    selection: Selection,
+    origin: Origin,
+    predecessor: CommittedSelection | null
+): boolean {
     const sameBaseline = valuesEqual(selection.before, origin.before);
     const ownAdvance =
         predecessor !== null &&
@@ -212,21 +218,24 @@ function prepareTargetDispatch(
     return { owner, selection, authority, payload };
 }
 
-async function commitStreamingPreset(
-    deviceId: string,
-    presetId: CrustStreamingPreset,
-    choice: symbol,
-    origin: Origin,
-    predecessor: CommittedSelection | null,
-    committed: PendingStreamingPreset['committed']
-): Promise<boolean> {
+type QueuedTargetDispatch = {
+    deviceId: string;
+    presetId: CrustStreamingPreset;
+    choice: symbol;
+    origin: Origin;
+    predecessor: CommittedSelection | null;
+    committed: PendingStreamingPreset['committed'];
+};
+
+async function commitStreamingPreset(input: QueuedTargetDispatch): Promise<boolean> {
+    const { deviceId, presetId, choice, origin, predecessor, committed } = input;
     const prepared = prepareTargetDispatch(deviceId, presetId, origin, predecessor);
     if (!prepared) {
         return false;
     }
-    const { owner, selection, authority, payload } = prepared;
+    const { selection, authority, payload } = prepared;
     const status: DispatchStatus = { committed: false, observed: false, sampled: false };
-    const runtime = prepareSelectionRuntime(deviceId, presetId, origin, owner, selection, status);
+    const runtime = prepareSelectionRuntime(prepared, origin, status);
     try {
         await executeUserAppAction(
             { type: 'setCrustFactoryPreset', payload },
@@ -314,14 +323,14 @@ export function setCrustStreamingPreset(deviceId: string, presetId: string): Pro
             if (latestChoiceByDevice.get(deviceId) !== choice) {
                 return false;
             }
-            return await commitStreamingPreset(
+            return await commitStreamingPreset({
                 deviceId,
                 presetId,
                 choice,
                 origin,
-                previous?.committed.value ?? null,
-                committed
-            );
+                predecessor: previous?.committed.value ?? null,
+                committed,
+            });
         } finally {
             if (pendingByDevice.get(deviceId)?.choice === choice) {
                 pendingByDevice.delete(deviceId);
