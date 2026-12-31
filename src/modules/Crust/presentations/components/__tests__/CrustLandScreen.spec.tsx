@@ -84,11 +84,12 @@ describe('Crust land screen', () => {
     it('draws the gain over time as rows from the back to the front', () => {
         const { slot } = renderLand();
 
-        const rows = slot('land-row');
+        const starts = slot('land-row').map((row) => Number(row.getAttribute('d')?.slice(1).split(' ')[0]));
 
-        expect(rows).toHaveLength(41);
-        // The back row has let go of much of what the front row holds, so the two are not one shape.
-        expect(rows[0]?.getAttribute('d')).not.toBe(rows.at(-1)?.getAttribute('d'));
+        expect(starts).toHaveLength(41);
+        // Each row starts further out than the one behind it, so they are drawn back to front.
+        expect(starts).toEqual(starts.toSorted((first, second) => second - first));
+        expect(starts.at(-1)).toBe(60);
     });
 
     it('says where the hit lies', () => {
