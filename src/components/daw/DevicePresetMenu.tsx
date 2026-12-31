@@ -296,7 +296,7 @@ const PresetSearch = ({ words, search, onSearchChange, presetCount }: PresetSear
             <span
                 className={cn(
                     'w-[4.5rem] shrink-0 whitespace-nowrap text-right text-compact tabular-nums text-muted-foreground',
-                    words.countWidth,
+                    words.countWidth
                 )}
             >
                 {presetCount} {presetCount === 1 ? words.one : words.many}
