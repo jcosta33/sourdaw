@@ -780,6 +780,54 @@ describe('WaveformEditor grips', () => {
         expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     });
 
+    /** As a right press on a grip does: the grip takes the focus, which the closing menu will hand back. */
+    const openMenuOnGrip = (name: string): void => {
+        act(() => grip(name).focus());
+        fireEvent.contextMenu(grip(name));
+        expect(screen.getByRole('menu')).toBeInTheDocument();
+    };
+
+    it("drags a grip pressed while another grip's menu is open, and focuses it", () => {
+        renderClip();
+        openMenuOnGrip('Fade in length');
+
+        const element = dragTo('Clip start', 4 * BEAT, 5 * BEAT, EDGE_Y);
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        expect(grip('Clip start')).toHaveFocus();
+        release(element);
+
+        expect(sentPayloads()).toEqual([{ clipId: 'clip-a', newStartBeat: 5 }]);
+        expect(grip('Clip start')).toHaveFocus();
+    });
+
+    it("leaves the keys to a grip pressed and released while another grip's menu is open", () => {
+        renderClip();
+        openMenuOnGrip('Fade in length');
+
+        release(dragTo('Clip start', 4 * BEAT, 4 * BEAT, EDGE_Y));
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+        expect(grip('Clip start')).toHaveFocus();
+        fireEvent.keyDown(document.activeElement ?? document.body, { key: 'ArrowRight' });
+
+        expect(sentPayloads()).toEqual([{ clipId: 'clip-a', newStartBeat: 4.25 }]);
+    });
+
+    it.each([
+        ['before any movement', 4 * BEAT],
+        ['during a moved drag', 5 * BEAT],
+    ])('gives a drag up when the window loses focus %s', (_name, toX) => {
+        renderClip();
+        const element = dragTo('Clip start', 4 * BEAT, toX, EDGE_Y);
+
+        fireEvent.blur(window);
+        // The pointer comes back and goes on, its release never seen.
+        fireEvent.pointerMove(element, { clientX: 6 * BEAT, clientY: EDGE_Y, pointerId: POINTER });
+        release(element);
+
+        expect(screen.queryByTestId('waveform-edge-line')).not.toBeInTheDocument();
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+    });
+
     it('starts no drag until the pointer has moved 4px', () => {
         renderClip();
 

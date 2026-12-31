@@ -148,7 +148,7 @@ const handlePointerDown = (
 };
 
 /** Where both fades' squares stand on one spot, the first movement says which was meant. */
-const meantDrag = (context: GripDragContext, drag: GripDrag, clip: Clip, travel: number): GripDrag => {
+const meantDrag = (drag: GripDrag, clip: Clip, travel: number): GripDrag => {
     if (drag.moved || !isFadeGrip(drag.kind) || !drag.onSharedSpot) {
         return drag;
     }
@@ -157,11 +157,7 @@ const meantDrag = (context: GripDragContext, drag: GripDrag, clip: Clip, travel:
         kind = 'fadeIn';
     }
     const from = gripValue(kind, clip);
-    const meant = { ...drag, kind, from, value: from };
-    // Before the focus moves: the other grip's blur must find the drag no longer its own.
-    context.dragRef.current = meant;
-    focusGrip(context, kind);
-    return meant;
+    return { ...drag, kind, from, value: from };
 };
 
 const handlePointerMove = (context: GripDragContext, event: PointerEvent<HTMLElement>): void => {
@@ -174,7 +170,11 @@ const handlePointerMove = (context: GripDragContext, event: PointerEvent<HTMLEle
     if (!pressed.moved && Math.abs(travel) < DRAG_THRESHOLD) {
         return;
     }
-    const drag = meantDrag(context, pressed, clip, travel);
+    const drag = meantDrag(pressed, clip, travel);
+    // A menu closing since the press hands focus back to the grip it was opened on.
+    if (!pressed.moved) {
+        focusGrip(context, drag.kind);
+    }
     let travelled = readPoint(context, event).x / context.beatWidth - drag.startPointerBeat;
     // The fade out grows as its square is drawn back from the end.
     if (drag.kind === 'fadeOut') {
@@ -195,7 +195,12 @@ const handlePointerUp = (context: GripDragContext, event: PointerEvent<HTMLEleme
         return;
     }
     showDrag(context, null);
-    if (drag.moved && isLive(drag, context.clip)) {
+    if (!drag.moved) {
+        // The keys go to the grip pressed, also where a closing menu took the focus from it.
+        focusGrip(context, drag.kind);
+        return;
+    }
+    if (isLive(drag, context.clip)) {
         // The range may have closed in since the last movement.
         const { min, max } = readGripRange(drag.kind, context.clip);
         commit(drag.kind, context.clip, Math.max(min, Math.min(max, drag.value)));
@@ -208,8 +213,10 @@ const cancelPointer = (context: GripDragContext, event: PointerEvent<HTMLElement
     }
 };
 
+// A press not yet moved outlives a focus change: a closing menu takes the focus back just after it.
 const handleBlur = (context: GripDragContext, kind: GripKind): void => {
-    if (context.dragRef.current?.kind === kind) {
+    const drag = context.dragRef.current;
+    if (drag?.kind === kind && drag.moved) {
         showDrag(context, null);
     }
 };
@@ -271,7 +278,10 @@ export const useWaveformGripDrag = (options: UseWaveformGripDragOptions): Wavefo
             setDrag(null);
         };
         const stopWatching = watchDragEscape(end);
+        // The pressed grip may not hold the focus yet, so only the window can tell that it lost it.
+        window.addEventListener('blur', end);
         return () => {
+            window.removeEventListener('blur', end);
             stopWatching();
             end();
         };
