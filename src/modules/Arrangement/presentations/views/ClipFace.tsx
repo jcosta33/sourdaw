@@ -1,6 +1,7 @@
-import { type CSSProperties, type ReactElement, type ReactNode } from 'react';
+import { type CSSProperties, type ReactElement, type ReactNode, useSyncExternalStore } from 'react';
 
 import { useStore } from '#/infra/store/useStore';
+import { getCachedAudioBuffer, subscribeToAudioBufferCache } from '#/modules/AudioEngine/useCases';
 import { defaultMidiStoreState, midiStore } from '#/modules/MIDI/stores';
 import { defaultTransportState, tempoMapStore, transportStore } from '#/modules/Transport/stores';
 import { cn } from '#/utils/Styles/cn';
@@ -36,6 +37,13 @@ function bodyColours({ bodyTop, bodyBottom, edge }: ClipInk, muted: boolean): Bo
     return { '--clip-top': wash(bodyTop.css), '--clip-bottom': wash(bodyBottom.css), '--clip-edge': wash(edge.css) };
 }
 
+function readAudioBuffer(bufferId: string | undefined): AudioBuffer | null {
+    if (!bufferId) {
+        return null;
+    }
+    return getCachedAudioBuffer({ bufferId });
+}
+
 type ClipFaceProps = {
     trackId: string;
     clipId: string;
@@ -57,6 +65,7 @@ export const ClipFace = ({ trackId, clipId, marker }: ClipFaceProps): ReactEleme
 
     const track = trackState.tracks.find((candidate) => candidate.id === trackId);
     const clip = track?.clips.find((candidate) => candidate.id === clipId);
+    const buffer = useSyncExternalStore(subscribeToAudioBufferCache, () => readAudioBuffer(clip?.audioBufferId));
     if (!track || !clip) {
         return null;
     }
@@ -70,6 +79,7 @@ export const ClipFace = ({ trackId, clipId, marker }: ClipFaceProps): ReactEleme
         tempo,
         tempoChanges: changes,
         warp: clip.type === 'audio' ? states[clip.id] : undefined,
+        buffer,
     });
 
     return (

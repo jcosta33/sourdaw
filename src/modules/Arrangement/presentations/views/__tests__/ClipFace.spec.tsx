@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { getCachedAudioBuffer, getCachedAudioBufferWaveformPeaks } from '#/modules/AudioEngine/useCases';
+import { holdAudioBufferForSession } from '#/modules/AudioEngine/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
 import { contrastRatio, mix, readThemeToken, THEMES, type Theme } from '#/styles/testing/themeTokens';
 import { CLIP_COLOR_PRESETS, TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
@@ -13,12 +13,6 @@ import { type Clip, createTrack } from '../../../models/Track';
 import { trackStore } from '../../../stores/trackStore';
 import { readTimelinePalette } from '../../renderers/timelinePalette';
 import { ClipFace } from '../ClipFace';
-
-vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
-    getCachedAudioBuffer: vi.fn(() => null),
-    getCachedAudioBufferWaveformPeaks: vi.fn(() => new Float32Array(0)),
-}));
 
 vi.mock('../../../models/MidiPreviewGeometry', async (importOriginal) => {
     const actual = await importOriginal<typeof import('../../../models/MidiPreviewGeometry')>();
@@ -96,13 +90,14 @@ function setNotes(notes: typeof NOTES): void {
     midiStore.set({ notesByClipId: { 'clip-1': notes }, ccByClipId: {}, pitchBendByClipId: {} });
 }
 
-function twoSecondBuffer(): AudioBuffer {
+function twoSecondBuffer(level = 0.5): AudioBuffer {
+    const samples = new Float32Array(96_000).fill(level);
     return {
         sampleRate: 48_000,
         length: 96_000,
         duration: 2,
         numberOfChannels: 1,
-        getChannelData: () => new Float32Array(96_000),
+        getChannelData: () => samples,
         copyFromChannel: () => undefined,
         copyToChannel: () => undefined,
     };
@@ -154,7 +149,6 @@ describe('ClipFace', () => {
             document.documentElement.style.removeProperty(name);
         }
         resetResolvedTokenCache();
-        vi.mocked(getCachedAudioBufferWaveformPeaks).mockReset();
     });
 
     it('shows the clip name, whole in its tooltip', () => {
@@ -238,14 +232,36 @@ describe('ClipFace', () => {
 
     it('draws the waveform of an audio clip from its cached peaks', () => {
         showClip({ type: 'audio', audioBufferId: 'take-2' });
-        vi.mocked(getCachedAudioBuffer).mockReturnValueOnce(twoSecondBuffer());
-        vi.mocked(getCachedAudioBufferWaveformPeaks).mockImplementationOnce(({ numBins }) =>
-            new Float32Array(numBins).fill(0.5)
-        );
+        holdAudioBufferForSession({ bufferId: 'take-2', buffer: twoSecondBuffer() });
 
         const { container } = render(face());
 
         expect(parts(container).path).toMatch(/^M0 6L0 3/u);
+    });
+
+    it('draws the waveform when its audio reaches the cache after the face is drawn', () => {
+        showClip({ type: 'audio', audioBufferId: 'late-take' });
+        const { container } = render(face());
+        expect(parts(container).preview).toBeNull();
+
+        act(() => {
+            holdAudioBufferForSession({ bufferId: 'late-take', buffer: twoSecondBuffer() });
+        });
+
+        expect(parts(container).path).toMatch(/^M0 6L0 3L/u);
+    });
+
+    it('draws the waveform again when its audio is replaced', () => {
+        showClip({ type: 'audio', audioBufferId: 'replaced-take' });
+        holdAudioBufferForSession({ bufferId: 'replaced-take', buffer: twoSecondBuffer(0.25) });
+        const { container } = render(face());
+        expect(parts(container).path).toMatch(/^M0 6L0 4\.5L/u);
+
+        act(() => {
+            holdAudioBufferForSession({ bufferId: 'replaced-take', buffer: twoSecondBuffer() });
+        });
+
+        expect(parts(container).path).toMatch(/^M0 6L0 3L/u);
     });
 
     it.each([
@@ -253,10 +269,7 @@ describe('ClipFace', () => {
         ['narrower than a bin', 512, '0.7'],
     ])('draws every pass of a looped audio clip to its end, with passes %s', (_case, endBeat, firstPassEnd) => {
         showClip({ type: 'audio', audioBufferId: `loop-${endBeat}`, endBeat, loopEnabled: true, loopLength: 4 });
-        vi.mocked(getCachedAudioBuffer).mockReturnValueOnce(twoSecondBuffer());
-        vi.mocked(getCachedAudioBufferWaveformPeaks).mockImplementation(({ numBins }) =>
-            new Float32Array(numBins).fill(0.5)
-        );
+        holdAudioBufferForSession({ bufferId: `loop-${endBeat}`, buffer: twoSecondBuffer() });
 
         const { container } = render(face());
 

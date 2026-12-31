@@ -1,6 +1,6 @@
 /** A small picture of what a clip holds: its notes or its waveform, as one SVG path. */
 
-import { getCachedAudioBuffer, getCachedAudioBufferWaveformPeaks } from '#/modules/AudioEngine/useCases';
+import { getCachedAudioBufferWaveformPeaks } from '#/modules/AudioEngine/useCases';
 
 import { resolveMidiPitchWindow } from '../../models/InlineMidiGeometry';
 import { forEachMidiPreviewShape } from '../../models/MidiPreviewGeometry';
@@ -27,6 +27,8 @@ export type ClipPreviewSource = {
     tempo: number;
     tempoChanges: Parameters<typeof captureWaveformTimeline>[1];
     warp: ClipRenderModel['warp'];
+    /** The clip's audio in the runtime cache, null until it is there. */
+    buffer: AudioBuffer | null;
 };
 
 const paths = new WeakMap<Clip, ClipPreviewSource & { path: string }>();
@@ -80,10 +82,7 @@ function outlinePath(binEdges: Float64Array, peaks: ArrayLike<number>, x: (beat:
 
 function waveformPath(source: ClipPreviewSource): string {
     const bufferId = source.clip.audioBufferId;
-    let buffer: ReturnType<typeof getCachedAudioBuffer> = null;
-    if (bufferId) {
-        buffer = getCachedAudioBuffer({ bufferId });
-    }
+    const { buffer } = source;
     const beatCount = source.clip.endBeat - source.clip.startBeat;
     if (!bufferId || !buffer || beatCount <= 0) {
         return '';
@@ -130,7 +129,8 @@ function isUnchanged(cached: ClipPreviewSource, source: ClipPreviewSource): bool
         cached.drumNotes === source.drumNotes &&
         cached.tempo === source.tempo &&
         cached.tempoChanges === source.tempoChanges &&
-        cached.warp === source.warp
+        cached.warp === source.warp &&
+        cached.buffer === source.buffer
     );
 }
 
@@ -144,16 +144,12 @@ export function readClipPreviewPath(source: ClipPreviewSource): string {
         return cached.path;
     }
 
-    const isMidi = source.clip.type === 'midi';
     let path: string;
-    if (isMidi) {
+    if (source.clip.type === 'midi') {
         path = notesPath(source);
     } else {
         path = waveformPath(source);
     }
-    // An empty waveform may only mean its audio has not loaded yet.
-    if (isMidi || path !== '') {
-        paths.set(source.clip, { ...source, path });
-    }
+    paths.set(source.clip, { ...source, path });
     return path;
 }
