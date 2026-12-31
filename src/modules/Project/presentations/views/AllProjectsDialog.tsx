@@ -1,7 +1,11 @@
-import { type ReactElement, useEffect, useRef, useState } from 'react';
+import { type ReactElement, type ReactNode, useEffect, useRef, useState } from 'react';
 
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '#/components/ui/dialog';
+import { XIcon } from 'lucide-react';
+
+import { Button } from '#/components/ui/button';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '#/components/ui/dialog';
 import { useStore } from '#/infra/store/useStore';
+import { isDesktopRuntime } from '#/utils/desktopRuntime';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { defaultProjectStoreState, projectStore } from '../../stores/projectStore';
@@ -117,6 +121,35 @@ async function runOpenStoredProject({
     }
 }
 
+// The 1px border is part of the width, so the 23px side paddings put the content 24px in.
+// Close comes last in the document, so the projects stay ahead of it in the focus order.
+const AllProjectsSheet = ({ children }: { children: ReactNode }): ReactElement => {
+    const storedWhere = isDesktopRuntime() ? 'on this computer' : 'in this browser';
+
+    return (
+        <DialogContent
+            frame="flush"
+            showCloseButton={false}
+            className="flex max-h-[calc(100dvh-2rem)] flex-col sm:max-w-[520px]"
+        >
+            <div className="pt-[18px] pr-[53px] pb-[13px] pl-[23px]">
+                <DialogTitle className="text-xl leading-[26px]">All Projects</DialogTitle>
+                <DialogDescription className="mt-1 text-caption leading-[15px] text-text-tertiary">
+                    Stored {storedWhere}.
+                </DialogDescription>
+            </div>
+
+            <div className="flex min-h-0 flex-col px-[23px] pb-[15px]">{children}</div>
+
+            <DialogClose asChild>
+                <Button variant="ghost" size="icon-sm" aria-label="Close" className="absolute top-4 right-[15px]">
+                    <XIcon className="size-4" />
+                </Button>
+            </DialogClose>
+        </DialogContent>
+    );
+};
+
 export const AllProjectsDialog = ({ open, onClose }: AllProjectsDialogProps): ReactElement => {
     const list = useStoredProjectsList(open);
     const [openingKey, setOpeningKey] = useState<string | null>(null);
@@ -181,13 +214,7 @@ export const AllProjectsDialog = ({ open, onClose }: AllProjectsDialogProps): Re
                 }
             }}
         >
-            <DialogContent className="sm:max-w-[520px] overflow-hidden">
-                <DialogHeader>
-                    <DialogTitle className="text-base">All Projects</DialogTitle>
-                    <DialogDescription className="text-xs">
-                        All projects stored in this browser, newest first. Removing a project from Recent keeps it here.
-                    </DialogDescription>
-                </DialogHeader>
+            <AllProjectsSheet>
                 <StoredProjectsList
                     entries={list.entries}
                     loading={list.loading}
@@ -198,7 +225,7 @@ export const AllProjectsDialog = ({ open, onClose }: AllProjectsDialogProps): Re
                     onSelect={handleSelect}
                     onRetry={list.refresh}
                 />
-            </DialogContent>
+            </AllProjectsSheet>
         </Dialog>
     );
 };
