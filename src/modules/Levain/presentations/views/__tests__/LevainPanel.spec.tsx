@@ -285,6 +285,23 @@ describe('LevainPanel', () => {
         expect(screen.queryByTestId('legato-tuning')).not.toBeInTheDocument();
     });
 
+    it('colours the Legato group as a held note and sets no part colour on the other groups', () => {
+        render(<LevainPanel deviceId="test-device" />);
+        const coloured = '[class*="--part-color"]';
+
+        expect(screen.getByRole('region', { name: 'Legato' })).toHaveClass('[--part-color:var(--color-part-sage)]');
+        for (const name of ['Articulations', 'Mics', 'Output']) {
+            expect(screen.getByRole('region', { name }).closest(coloured), name).toBeNull();
+        }
+        expect(screen.getByRole('slider', { name: 'Dynamics' }).closest(coloured)).toBeNull();
+
+        openTab('Playing');
+
+        for (const name of ['Expression', 'Humanize']) {
+            expect(screen.getByRole('region', { name }).closest(coloured), name).toBeNull();
+        }
+    });
+
     it("keeps each tab's scrollbar clear of the window's width handle", () => {
         render(<LevainPanel deviceId="test-device" />);
         expect(screen.getByRole('tabpanel', { name: 'Stage' })).toHaveClass('device-window-scroller');

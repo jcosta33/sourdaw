@@ -37,6 +37,7 @@ import { LegatoTuning } from '../components/LegatoTuning';
 import { LevainHall } from '../components/LevainHall';
 import { LevainMacroStrip } from '../components/LevainMacroStrip';
 import { MicBlendSlider } from '../components/MicBlendSlider';
+import { articulationPartClassName } from '../helpers/levainPartColours';
 import { useLevainMasterGesture } from '../hooks/useLevainMasterGesture';
 
 import { levainInstrumentName, LevainPanelHeader, type LevainTab } from './LevainPanelHeader';
@@ -98,10 +99,18 @@ const LevainStatus = ({ state }: { state: LevainState }): ReactElement => {
     );
 };
 
-const LevainSection = ({ title, children }: { title: string; children: ReactNode }): ReactElement => {
+const LevainSection = ({
+    title,
+    className,
+    children,
+}: {
+    title: string;
+    className?: string;
+    children: ReactNode;
+}): ReactElement => {
     const headingId = useId();
     return (
-        <Stack as="section" gap={2} aria-labelledby={headingId}>
+        <Stack as="section" gap={2} aria-labelledby={headingId} className={className}>
             <h3 id={headingId} className="text-xs text-text-secondary">
                 {title}
             </h3>
@@ -339,7 +348,7 @@ const LevainStage = ({
                     <LevainSection title="Articulations">
                         <LevainArticulations deviceId={deviceId} state={state} />
                     </LevainSection>
-                    <LevainSection title="Legato">
+                    <LevainSection title="Legato" className={articulationPartClassName('legato')}>
                         <LegatoTuning
                             config={patch.legato}
                             onChange={(partial) =>
