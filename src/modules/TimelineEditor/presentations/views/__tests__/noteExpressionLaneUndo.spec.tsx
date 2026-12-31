@@ -12,6 +12,7 @@ import { midiStore } from '#/modules/MIDI/stores';
 import { projectPianoRollTakeNotes } from '#/modules/MIDI/useCases';
 import { HIGH_RESOLUTION_MAX, MAX_MIDI_DATA_7BIT, PITCH_BEND_CENTER } from '#/utils/midiData';
 
+import { bareClipEditor } from '../../../__tests__/pianoRollEditor';
 import { PressureLane } from '../AutomationLane/PressureLane';
 import { SlideLane } from '../AutomationLane/SlideLane';
 import { PianoRoll } from '../ClipView/PianoRoll';
@@ -160,6 +161,7 @@ const laneProps = (selectedNoteIds: Set<string>) => ({
 const mountPianoRollLane = (lane: Property | 'velocity', selectedNoteIds: Set<string>): HTMLElement => {
     render(
         <PianoRoll
+            editor={bareClipEditor}
             clipId="clip-1"
             trackId="track-1"
             selectedNoteIds={selectedNoteIds}

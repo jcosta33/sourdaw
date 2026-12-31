@@ -158,7 +158,36 @@ describe('DropdownMenuSegmentRow', () => {
         expect(part('Wide')).toHaveClass(...classNames(segmentStateClassName({ chosen: false, disabled: false })));
         expect(part('Wide')).not.toHaveClass('focus:bg-accent');
         expect(part('Normal')).toHaveClass(...classNames(segmentStateClassName({ chosen: false, disabled: true })));
-        expect(part('Normal').className).not.toMatch(/opacity|hover:/u);
+        expect(part('Normal')).toHaveClass('data-[disabled]:pointer-events-none');
+        expect(part('Normal').className).not.toMatch(/opacity-(?!100)/u);
+    });
+
+    it('rests an idle part in the choice tone and brightens it under keyboard focus, not as a menu entry', () => {
+        render(<Harness />);
+
+        expect(part('Wide')).toHaveClass('text-choice-idle', 'focus-visible:text-choice');
+        expect(part('Wide')).not.toHaveClass('text-text-secondary', 'focus-visible:text-text-primary');
+    });
+
+    it('names the row in the quiet caption tone and marks it for its caller', () => {
+        render(
+            <DropdownMenu defaultOpen>
+                <DropdownMenuTrigger>Open</DropdownMenuTrigger>
+                <DropdownMenuContent>
+                    <DropdownMenuSegmentRow<Width>
+                        data-testid="widths"
+                        label="Strips"
+                        options={OPTIONS}
+                        value="narrow"
+                        onChange={vi.fn()}
+                    />
+                </DropdownMenuContent>
+            </DropdownMenu>
+        );
+
+        expect(screen.getByText('Strips')).toHaveClass('text-text-tertiary');
+        expect(screen.getByTestId('widths')).toHaveClass('pl-[26px]');
+        expect(screen.getByTestId('widths')).toContainElement(part('Narrow'));
     });
 
     it('keeps the bright label on a chosen part that is unavailable', () => {

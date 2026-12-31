@@ -105,7 +105,7 @@ describe('TemplateChooser', () => {
         fireEvent.click(screen.getByRole('button', { name: /Guard Spec Song/ }));
 
         await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-        expect(confirmUser).toHaveBeenCalledWith(expect.objectContaining({ confirmLabel: 'Delete Branch' }));
+        expect(confirmUser).toHaveBeenCalledWith(expect.objectContaining({ confirmLabel: 'Delete branch' }));
         expect(createFromTemplate).not.toHaveBeenCalled();
     });
 

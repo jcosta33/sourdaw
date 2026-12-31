@@ -1008,10 +1008,9 @@ const NON_DEFAULT_MODEL_DECLARATIONS: readonly {
         reason:
             'Per-space preset overlays applied *on top of* `DEFAULT_PARAMS`, so they are presets rather than ' +
             'defaults. Note for the `damping` row below, where an earlier revision of this file counted the ' +
-            '`hall` overlay as a third vote for 0.3: it is not one. `expandSpacePreset` has a single production ' +
-            'caller — the space-tile click handler in `ProofChamberPanel` — so no overlay runs until a user ' +
-            'picks a space, and `DEFAULT_PARAMS.space` naming `hall` does not mean the hall overlay has been ' +
-            'applied.',
+            '`hall` overlay as a third vote for 0.3: it is not one. The only production write of an expanded ' +
+            'space is the Dutch Oven preset choice, so no overlay is applied until a user picks a space, and ' +
+            '`DEFAULT_PARAMS.space` naming `hall` does not mean the hall overlay has been applied.',
     },
     {
         file: 'src/modules/ProofChamber/models/ProofChamberState.ts',
@@ -1222,7 +1221,7 @@ const PANEL_FILES: readonly { readonly file: string; readonly declared?: number;
     { file: 'src/modules/Bacteria/presentations/views/BacteriaMixKnob.tsx', declared: 1, readable: 1 },
     { file: 'src/modules/Bacteria/presentations/views/BacteriaPanelMorphSections.tsx', readable: 0 },
     { file: 'src/modules/Bacteria/presentations/views/BacteriaPanelParts.tsx', readable: 0 },
-    { file: 'src/modules/Crumbs/presentations/components/CrumbsControls.tsx', declared: 14, readable: 10 },
+    { file: 'src/modules/Crumbs/presentations/components/CrumbsControls.tsx', declared: 13, readable: 10 },
     { file: 'src/modules/Crust/presentations/components/CrustControlZone.tsx', readable: 0 },
     { file: 'src/modules/Fermenter/presentations/components/AdditiveSection.tsx', readable: 0 },
     { file: 'src/modules/Fermenter/presentations/components/CrumbsSection.tsx', readable: 0 },

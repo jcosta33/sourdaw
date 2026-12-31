@@ -133,7 +133,7 @@ let MOCKED_CHAMBER_STORE_STATE = { activeInstanceId: DEVICE_ID, instances: {} };
  * curve selector is a chip button, driven by a click.
  *
  * `algorithm` is absent on purpose — it is the selector itself, never a gated
- * control — and `space` is a preset tile with no engine parameter behind it.
+ * control — and `space` is a preset choice with no engine parameter behind it.
  */
 type PanelControl = {
     readonly role: 'slider' | 'button';
@@ -160,7 +160,7 @@ const PANEL_CONTROLS: Readonly<Record<string, PanelControl>> = {
     gravity: { role: 'slider', name: 'Gravity', section: 'Advanced' },
     saturation: { role: 'button', name: 'Saturation', section: 'Advanced' },
     saturation_type: { role: 'button', name: 'Cheby', section: 'Advanced' },
-    early_late: { role: 'slider', name: 'E/L', section: 'Routing' },
+    early_late: { role: 'slider', name: 'E/L' },
     density: { role: 'slider', name: 'Density', section: 'Advanced' },
     // The six Decay EQ bands, drawn by the overlay rather than by a knob.
     decay_eq_0: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[0]!, section: 'Decay EQ' },
@@ -197,7 +197,7 @@ function renderPanel(algorithm: ProofChamberAlgorithm, overrides: Partial<ProofC
 
 function controlsNamed({ role, name, section }: PanelControl): HTMLElement[] {
     if (section) {
-        const nav = within(screen.getByRole('navigation', { name: 'Dutch Oven sections' }));
+        const nav = within(screen.getByRole('navigation', { name: 'Dutch Oven settings' }));
         fireEvent.click(nav.getByRole('button', { name: section }));
         const regionName = role === 'button' && name.startsWith('Decay EQ ') ? 'Tail view' : `${section} controls`;
         return within(screen.getByRole('region', { name: regionName })).getAllByRole(role, { name });

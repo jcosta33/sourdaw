@@ -127,6 +127,7 @@ describe('connected measured audition controls', () => {
 
     it('keeps whole-arrangement notes at matched loudness and the legacy excerpt notice', () => {
         const view = render(<MeasuredPreviewAudition {...input} />);
+        expect(screen.getByText('Hear the measured proposal before confirming')).toHaveClass('text-text-name');
         expect(screen.getByText('Loudness matched at -16.0 LUFS')).toBeInTheDocument();
         expect(screen.queryByText(/^Plays the loudest/u)).toBeNull();
         expect(screen.queryByText(/beats/u)).toBeNull();

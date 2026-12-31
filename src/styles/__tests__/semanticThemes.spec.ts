@@ -20,8 +20,8 @@ import { Input } from '#/components/ui/input';
 import { backgroundPaint } from '../testing/backgroundPaint';
 import { flatSurface, gradientSurfaces, litKeySurface, textColor, tokenColor } from '../testing/controlSurfaces';
 import { readStylesheet } from '../testing/readStylesheet';
-import { surfaceBackdrops } from '../testing/surfaceBackdrops';
-import { THEMES } from '../testing/themeTokens';
+import { readColour, surfaceBackdrops } from '../testing/surfaceBackdrops';
+import { readThemeToken, THEMES } from '../testing/themeTokens';
 
 const tokens = readStylesheet('src/styles/tokens.css');
 const indexHtml = readFileSync(resolve(process.cwd(), 'index.html'), 'utf8');
@@ -67,6 +67,14 @@ const crustLimiterModeSource = readFileSync(
 );
 const crustRoutingSource = readFileSync(
     resolve(process.cwd(), 'src/modules/Crust/presentations/components/CrustRoutingView.tsx'),
+    'utf8'
+);
+const crustCurveRowsSource = readFileSync(
+    resolve(process.cwd(), 'src/modules/Crust/presentations/components/CrustCurveRows.tsx'),
+    'utf8'
+);
+const crustBandsDisplaySource = readFileSync(
+    resolve(process.cwd(), 'src/modules/Crust/presentations/components/CrustBandsDisplay.tsx'),
     'utf8'
 );
 const crustTargetMenuSource = readFileSync(
@@ -667,7 +675,7 @@ describe('semantic light theme', () => {
         expect(sheetClass).toContain('daw-floating-surface');
         const bodyClass = /<DawDialogBody\b[^>]*className="([^"]*)"/u.exec(preferencesSource)?.[1] ?? '';
         expect(bodyClass, 'the Preferences body paints no fill of its own').not.toMatch(/\bbg-surface-/u);
-        const nameClass = /<span id=\{labelId\} className="([^"]*)">/u.exec(preferencesSharedSource)?.[1];
+        const nameClass = /<span className="([^"]*)">\{label\}<\/span>/u.exec(preferencesSharedSource)?.[1];
         const captionClass = /\{caption \? \(\s*<div className="([^"]*)">/u.exec(preferencesSharedSource)?.[1];
         expect(nameClass?.split(' '), 'a setting name is opaque and calm').toContain('text-text-secondary');
         expect(captionClass?.split(' '), 'a caption is opaque').toContain('text-text-tertiary');
@@ -755,13 +763,16 @@ describe('semantic light theme', () => {
         for (const { role, className } of [...rows, ...captions]) {
             const foregroundClass = className
                 .split(/\s+/u)
-                .findLast((name) => /^text-(?:muted-foreground|text-secondary)(?:\/\d+)?$/u.test(name));
+                .findLast((name) => /^text-(?:muted-foreground|text-secondary|text-tertiary)(?:\/\d+)?$/u.test(name));
             if (foregroundClass === undefined) {
                 throw new Error(`Missing ${role} foreground class`);
             }
-            const token = foregroundClass.startsWith('text-muted-foreground')
-                ? '--color-muted-foreground'
-                : '--color-text-secondary';
+            let token = '--color-text-secondary';
+            if (foregroundClass.startsWith('text-muted-foreground')) {
+                token = '--color-muted-foreground';
+            } else if (foregroundClass.startsWith('text-text-tertiary')) {
+                token = '--color-text-tertiary';
+            }
             const alphaSource = /\/(\d+)$/u.exec(foregroundClass)?.[1];
             const baseForeground = readLightColor(token);
             for (const [stop, background] of Object.entries(crustWindowStops())) {
@@ -875,12 +886,42 @@ describe('semantic light theme', () => {
         }
     });
 
+    it.each(THEMES)('keeps the Crust style rows and bands display readable in %s', (theme) => {
+        for (const source of [crustCurveRowsSource, crustBandsDisplaySource]) {
+            expect(source).not.toMatch(/\btext-(?:[a-z-]+|\[var\(--color-[a-z-]+\)\])\/\d+/u);
+        }
+        expect(crustCurveRowsSource).toContain('stroke-screen-reduction');
+        expect(crustCurveRowsSource).toContain('stroke-choice-idle');
+        expect(crustBandsDisplaySource).toContain('daw-screen');
+        expect(crustBandsDisplaySource).toContain('text-screen-label');
+
+        const fill = readColour(theme, 'var(--color-choice-fill)');
+        const hoverFill = readColour(theme, 'var(--color-choice-fill-hover)');
+        for (const sheet of surfaceBackdrops(theme, 'daw-floating-surface')) {
+            const chosenRow = composite(fill.hex, sheet, fill.alpha);
+            const hoveredRow = composite(hoverFill.hex, sheet, hoverFill.alpha);
+            for (const [token, ground, floor] of [
+                ['--color-choice-idle', sheet, 4.5],
+                ['--color-choice', hoveredRow, 4.5],
+                ['--color-choice', chosenRow, 4.5],
+                ['--color-screen-reduction', chosenRow, 3],
+            ] as const) {
+                expect(contrast(readThemeToken(theme, token), ground), `${token} on ${ground}`).toBeGreaterThanOrEqual(
+                    floor
+                );
+            }
+        }
+        expect(
+            contrast(readThemeToken(theme, '--color-screen-label'), readThemeToken(theme, '--color-screen'))
+        ).toBeGreaterThanOrEqual(4.5);
+    });
+
     it('keeps the shared choice row detail text opaque', () => {
         const choiceRowSource = readFileSync(
             resolve(process.cwd(), 'src/components/daw/DawPluginChoiceRow.tsx'),
             'utf8'
         );
-        const detailClass = /<span className="([^"]*tracking-\[0\.2em\][^"]*)">/u.exec(choiceRowSource)?.[1] ?? '';
+        const detailClass = /<span className="([^"]*)">\{detail\}<\/span>/u.exec(choiceRowSource)?.[1] ?? '';
         expect(detailClass).toContain('text-muted-foreground');
         expect(detailClass).not.toMatch(/text-muted-foreground\//u);
     });

@@ -26,6 +26,8 @@ type DawSegmentOption<Value extends string> = {
 type DawSegmentGroupProps<Value extends string> = ClosedProps<{
     /** The accessible name of the group. */
     label: string;
+    /** The id of text that says more about the choice than its name does. */
+    'aria-describedby'?: string;
     options: readonly DawSegmentOption<Value>[];
     value: Value;
     onChange: (value: Value) => void;
@@ -92,6 +94,7 @@ const SegmentPart = ({ option, chosen, fit }: SegmentPartProps): ReactElement =>
 /** One of a few, side by side: a radio group with one tab stop, where the arrow keys move and choose. */
 export const DawSegmentGroup = <Value extends string>({
     label,
+    'aria-describedby': describedBy,
     options,
     value,
     onChange,
@@ -107,6 +110,7 @@ export const DawSegmentGroup = <Value extends string>({
     return (
         <RadioGroup.Root
             aria-label={label}
+            aria-describedby={describedBy}
             value={value}
             onValueChange={handleValueChange}
             className={cn(SEGMENT_GROUP_CLASS_NAME, SEGMENT_FIT_CLASS_NAMES[fit].group)}

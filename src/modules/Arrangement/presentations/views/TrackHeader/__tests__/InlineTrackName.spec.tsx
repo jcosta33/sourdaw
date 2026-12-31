@@ -30,15 +30,43 @@ describe('InlineTrackName', () => {
         expect(screen.getByText('Test Track')).toBeInTheDocument();
     });
 
-    it('dims the name of a disabled track, and not of an enabled one', () => {
+    it('draws the resting name in the name tone and in the primary tone while its row is hovered or selected', () => {
+        render(<InlineTrackName track={mockTrack} />);
+        const name = screen.getByText('Test Track');
+
+        expect(name).toHaveClass(
+            'text-text-name',
+            'not-in-data-touch-pointer:group-hover/track-row:text-text-primary',
+            'group-data-selected/track-row:text-text-primary'
+        );
+        expect(name).not.toHaveClass('text-text-primary');
+
+        fireEvent.doubleClick(name);
+
+        expect(screen.getByLabelText('Rename track Test Track')).toHaveClass('text-text-primary');
+    });
+
+    it("keeps a hidden track's name in the primary tone at rest, since its row is dimmed", () => {
+        render(<InlineTrackName track={{ ...mockTrack, hidden: true }} />);
+        const name = screen.getByText('Test Track');
+
+        expect(name).toHaveClass('text-text-primary');
+        expect(name).not.toHaveClass('text-text-name');
+    });
+
+    it('dims the name of a disabled track in every row state, and not of an enabled one', () => {
         const { rerender } = render(<InlineTrackName track={mockTrack} />);
-        expect(screen.getByText('Test Track')).toHaveClass('text-text-primary');
+        expect(screen.getByText('Test Track')).toHaveClass('text-text-name');
         expect(screen.getByText('Test Track')).not.toHaveClass('text-label-unavailable');
 
         rerender(<InlineTrackName track={{ ...mockTrack, disabled: true }} />);
 
         expect(screen.getByText('Test Track')).toHaveClass('text-label-unavailable');
-        expect(screen.getByText('Test Track')).not.toHaveClass('text-text-primary');
+        expect(screen.getByText('Test Track')).not.toHaveClass('text-text-name');
+        expect(screen.getByText('Test Track')).not.toHaveClass(
+            'not-in-data-touch-pointer:group-hover/track-row:text-text-primary'
+        );
+        expect(screen.getByText('Test Track')).not.toHaveClass('group-data-selected/track-row:text-text-primary');
     });
 
     it('should enter edit mode on double click', () => {

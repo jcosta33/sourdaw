@@ -2,6 +2,7 @@ import { type Locator } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { openPianoRollNoteNavigator } from './helpers/pianoRollToolbar';
 
 function measureActiveOption(listbox: Locator) {
     return listbox.evaluate((viewport) => {
@@ -70,7 +71,7 @@ test('piano-roll notes keep the active option and selection summary in view when
     });
     await expect(page.getByLabel(/^16 notes in /)).toBeVisible();
 
-    await page.getByRole('button', { name: 'Note navigator' }).press('Enter');
+    await openPianoRollNoteNavigator(page);
     const dialog = page.getByRole('dialog', { name: 'Note navigator' });
     const listbox = dialog.getByRole('listbox', { name: 'Piano roll notes' });
     await expect(listbox).toBeFocused();

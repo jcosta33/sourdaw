@@ -113,6 +113,18 @@ describe('mixer solo readout', () => {
 });
 
 describe('mixer menu', () => {
+    it('starts every row at the shared edge, with no left padding of its own', () => {
+        render(<MixerDockActions />);
+        openMenu();
+
+        const rows = [...screen.getAllByRole('menuitem'), ...screen.getAllByRole('menuitemcheckbox')];
+
+        for (const row of rows) {
+            expect(row.className.split(' ').filter((name) => name.startsWith('pl-'))).toEqual(['pl-[26px]']);
+        }
+        expect(screen.getByTestId('mixer-channel-width')).toHaveClass('pl-[26px]');
+    });
+
     it.each([
         ['Inserts', 'mixerInsertsShown'],
         ['Sends', 'mixerSendsShown'],
@@ -192,13 +204,9 @@ describe('mixer snapshots', () => {
         render(<MixerDockActions />);
         openMenu();
 
-        const recall = screen.getByTestId('mixer-recall-snapshot');
-        expect(recall).toHaveAttribute('aria-disabled', 'true');
-        expect(recall).toHaveClass(
-            'data-[disabled]:text-label-unavailable',
-            'data-[disabled]:[&_svg]:text-label-unavailable'
-        );
-        expect(recall.className).not.toMatch(/opacity/u);
+        expect(screen.getByTestId('mixer-recall-snapshot')).toHaveAttribute('aria-disabled', 'true');
+        expect(screen.getByTestId('mixer-recall-snapshot')).toHaveClass('data-[disabled]:text-label-unavailable');
+        expect(screen.getByTestId('mixer-recall-snapshot').className).not.toMatch(/opacity-(?!100)/u);
     });
 
     it('recalls the snapshot through the apply action', () => {

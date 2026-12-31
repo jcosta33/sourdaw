@@ -124,11 +124,14 @@ describe('DawBrowserRow', () => {
         expect(onClick).toHaveBeenCalledOnce();
     });
 
-    it('keeps the list name bright on the label', () => {
+    it('draws its name in the name tone at rest and in the primary tone under the pointer', () => {
         const { row } = renderRow();
+        const name = screen.getByText('Test Row');
 
-        expect(screen.getByText('Test Row')).toHaveClass('text-foreground');
+        expect(row).toHaveClass('group/browser-row');
         expect(row).not.toHaveClass('text-text-secondary');
+        expect(name).toHaveClass('text-text-name', 'group-hover/browser-row:text-text-primary');
+        expect(name).not.toHaveClass('text-foreground');
     });
 
     it('draws a quiet row on the same line, with a quieter name that brightens on hover', () => {
@@ -136,7 +139,7 @@ describe('DawBrowserRow', () => {
 
         expect(row).toHaveClass('h-8', 'gap-3', 'pl-3', 'rounded-[4px]');
         expect(row).toHaveClass('text-text-secondary', 'hover:text-foreground');
-        expect(screen.getByText('Test Row')).not.toHaveClass('text-foreground');
+        expect(screen.getByText('Test Row')).not.toHaveClass('text-text-name');
     });
 
     it('shows the description as a tooltip under the pointer and still describes the row once', async () => {
@@ -204,5 +207,48 @@ describe('DawBrowserRow', () => {
         expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
         expect(row).not.toHaveAttribute('title');
         expect(row).toHaveAccessibleDescription('Test Description');
+    });
+
+    it('leaves a row with neither drag nor single press as a plain button', () => {
+        const { row } = renderRow();
+
+        expect(row).not.toHaveAttribute('draggable');
+        expect(row).not.toHaveClass('cursor-grab');
+        expect(fireEvent.keyDown(row, { key: 'Enter', repeat: true })).toBe(true);
+    });
+
+    it('drags with the handler it is given', () => {
+        const onDragStart = vi.fn();
+        const { row } = renderRow({ onDragStart });
+
+        fireEvent.dragStart(row);
+
+        expect(row).toHaveAttribute('draggable', 'true');
+        expect(row).toHaveClass('cursor-grab', 'active:cursor-grabbing');
+        expect(onDragStart).toHaveBeenCalledOnce();
+    });
+
+    it('takes one press from a held Enter on a single-press row', () => {
+        const { row } = renderRow({ isSinglePress: true });
+
+        // False means the default, which is what presses the button, was prevented.
+        expect(fireEvent.keyDown(row, { key: 'Enter' })).toBe(true);
+        expect(fireEvent.keyDown(row, { key: 'Enter', repeat: true })).toBe(false);
+    });
+
+    it('shows its hover mark at the right edge, hidden until the pointer or keyboard focus is on the row', () => {
+        const { row, container } = renderRow({ count: undefined, hoverMark: Music2 });
+
+        const [glyph, mark] = container.querySelectorAll('svg');
+
+        expect(row).toHaveClass('group/browser-row');
+        expect(glyph).not.toHaveClass('opacity-0');
+        expect(mark).toHaveAttribute('aria-hidden', 'true');
+        expect(mark).toHaveClass(
+            'opacity-0',
+            'group-hover/browser-row:opacity-100',
+            'group-focus-visible/browser-row:opacity-100'
+        );
+        expect(row).toHaveAccessibleName('Test Row');
     });
 });

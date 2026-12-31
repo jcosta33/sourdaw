@@ -826,7 +826,7 @@ describe('TrackListView keys pressed in what a row opens outside the list', () =
         fireEvent.keyDown(getRow('b'), { key: 'Delete' });
 
         expect(selectTrack).toHaveBeenCalledExactlyOnceWith('c');
-        expect(confirmUser).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: 'Delete "Track b"?' }));
+        expect(confirmUser).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: 'Delete “Track b”?' }));
     });
 });
 

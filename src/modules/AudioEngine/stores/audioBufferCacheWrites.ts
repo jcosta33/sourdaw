@@ -54,8 +54,8 @@ export function setCachedAudioBuffer(
     buffer: AudioBuffer,
     { freezeProjectId }: AudioBufferCacheSetOptions = {}
 ): void {
-    audioCacheSet(id, buffer, freezeProjectId, true);
     clearWaveformCachesForId(id);
+    audioCacheSet(id, buffer, freezeProjectId, true);
     const data = serializeBuffer(buffer);
     // Seed the coalescing stamp from the record being written (audit M-045).
     // The persisted `lastAccessed` *is* a fresh access stamp, so without
@@ -72,8 +72,8 @@ export function setCachedAudioBuffer(
  * overwritten. Evicted, the buffer is gone.
  */
 export function holdCachedAudioBufferForSession(id: string, buffer: AudioBuffer): void {
-    audioCacheSet(id, buffer, undefined, true);
     clearWaveformCachesForId(id);
+    audioCacheSet(id, buffer, undefined, true);
     invalidateCachedAudioDurabilitySource(id, 'external');
 }
 

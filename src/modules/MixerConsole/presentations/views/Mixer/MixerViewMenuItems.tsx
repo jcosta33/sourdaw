@@ -41,15 +41,14 @@ export const MixerViewMenuItems = ({ itemPointerProps }: MixerViewMenuItemsProps
                 </DropdownMenuCheckboxItem>
             ))}
             <DropdownMenuSeparator />
-            <div data-testid="mixer-channel-width">
-                <DropdownMenuSegmentRow
-                    label="Strips"
-                    options={STRIP_WIDTHS}
-                    value={channelStripWidth}
-                    onChange={setChannelStripWidth}
-                    itemPointerProps={itemPointerProps}
-                />
-            </div>
+            <DropdownMenuSegmentRow
+                data-testid="mixer-channel-width"
+                label="Strips"
+                options={STRIP_WIDTHS}
+                value={channelStripWidth}
+                onChange={setChannelStripWidth}
+                itemPointerProps={itemPointerProps}
+            />
         </>
     );
 };

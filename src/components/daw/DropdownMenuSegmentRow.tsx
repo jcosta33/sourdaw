@@ -26,6 +26,7 @@ type DropdownMenuSegmentRowProps<Value extends string> = ClosedProps<{
     onChange: (value: Value) => void;
     /** For a menu that has to stop the pointer from moving the focus. */
     itemPointerProps?: Pick<ComponentPropsWithoutRef<typeof DropdownMenuRadioItem>, 'onPointerMove' | 'onPointerLeave'>;
+    'data-testid'?: string;
 }>;
 
 const FIT_CLASS_NAMES = SEGMENT_FIT_CLASS_NAMES.content;
@@ -54,7 +55,7 @@ const partStateClassName = ({ chosen, disabled }: { chosen: boolean; disabled: b
     if (disabled) {
         return look;
     }
-    return cn(look, 'focus:bg-choice-fill-hover focus:text-choice');
+    return cn(look, 'focus:bg-choice-fill-hover focus:text-choice focus-visible:text-choice');
 };
 
 /** A menu row with a name and a few choices side by side. Choosing one leaves the menu open. */
@@ -64,12 +65,13 @@ export const DropdownMenuSegmentRow = <Value extends string>({
     value,
     onChange,
     itemPointerProps,
+    'data-testid': testId,
 }: DropdownMenuSegmentRowProps<Value>): ReactElement => {
     const labelId = useId();
 
     return (
-        <Row justify="between" gap={2} className="min-h-[26px] pl-[26px] pr-2">
-            <span id={labelId} className="truncate text-xs text-text-primary">{label}</span>
+        <Row justify="between" gap={2} className="min-h-[26px] pl-[26px] pr-2" data-testid={testId}>
+            <span id={labelId} className="truncate text-xs text-text-tertiary">{label}</span>
             <DropdownMenuRadioGroup
                 aria-labelledby={labelId}
                 value={value}

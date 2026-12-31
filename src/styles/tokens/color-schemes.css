@@ -28,6 +28,7 @@
     --color-device-glyph: #5b4a33;
 
     --color-text-primary: #292521;
+    --color-text-name: var(--color-text-primary);
     --color-text-secondary: #4c4540;
     --color-text-tertiary: #5f5750;
     --color-text-disabled: #8a8076;
@@ -246,6 +247,9 @@
     --color-piano-roll-rail: #c5c0b8;
     --color-piano-roll-gap: rgba(58, 46, 34, 0.34);
     --waveform-rest-share: 32%;
+    --knead-soft-share: 88%;
+    --knead-note-edge-share: 100%;
+    --color-knead-curve-on-fill: #f1ede8;
 
     --color-control-rail-edge: #6b625a;
     /* The global scrollbar thumb: the light theme's grey, just over 3:1 against the hardest surface (deep). */

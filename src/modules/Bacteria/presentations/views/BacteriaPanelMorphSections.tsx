@@ -6,6 +6,7 @@ import { Grid, Row, Stack } from '#/components/layout';
 import { type BacteriaSnapshot } from '../../models/BacteriaPatch';
 import { CrossoverDisplay } from '../components/CrossoverDisplay';
 import { FitRendererWidth } from '../components/FitRendererWidth';
+import { ROUTING_MODE_LABELS } from '../components/routingModeLabels';
 import { SpectrumAnalyzer } from '../components/SpectrumAnalyzer';
 import { XYMorphPad } from '../components/XYMorphPad';
 import { type BacteriaPanelModel } from '../hooks/useBacteriaPanel';
@@ -60,7 +61,6 @@ const MorphSnapshotCard = ({
                         ? 'border-[var(--color-accent-mint)]/60 bg-[var(--color-accent-mint)]/12 text-[var(--color-accent-mint)]'
                         : ''
                 }`}
-                caps={false}
                 aria-label={`Capture snapshot ${snapshot.id}`}
                 aria-description={populated ? 'Populated; capturing overwrites the stored snapshot' : undefined}
                 onClick={() => panel.captureSnapshot(index)}
@@ -101,7 +101,7 @@ const MorphQuickRead = ({ panel }: MorphSectionProps): ReactElement => {
                     eyebrow="Quick read"
                     title="Current broth"
                     description="The analyzer and split map stay visible so the patch never feels like a blind box."
-                    detail={state.patch.globalRouting.replace('-', ' ')}
+                    detail={ROUTING_MODE_LABELS[state.patch.globalRouting]}
                 />
                 <FitRendererWidth maxWidth={560}>
                     {(width) => (
@@ -121,6 +121,8 @@ const MorphQuickRead = ({ panel }: MorphSectionProps): ReactElement => {
                     activeBand={state.activeBand}
                     onBandSelect={panel.setActiveBand}
                     onCrossoverChange={panel.setCrossoverFreq}
+                    onCrossoverCommit={panel.commitCrossoverFreq}
+                    onCrossoverCancel={panel.cancelCrossoverFreq}
                 />
             </Stack>
         </Stack>

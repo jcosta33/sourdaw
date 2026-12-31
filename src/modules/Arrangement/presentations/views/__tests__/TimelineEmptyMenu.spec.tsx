@@ -226,7 +226,8 @@ describe('TimelineEmptyMenu', () => {
         renderWithTooltip(<TimelineEmptyMenu x={100} y={100} trackId={null} beat={8} onClose={mockOnClose} />);
 
         const heading = screen.getByText('AI Generate');
-        expect(heading).toHaveClass('flex', 'font-medium', 'text-text-tertiary');
+        expect(heading).toHaveClass('flex', 'text-caption', 'text-text-tertiary');
+        expect(heading.className).not.toMatch(/(?:^|\s)font-(?:medium|semibold|bold)(?:\s|$)/u);
         expect(heading).not.toHaveClass('text-muted-foreground/70');
         expect(heading.firstElementChild).toBeEmptyDOMElement();
     });
