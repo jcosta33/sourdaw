@@ -20,12 +20,12 @@ import { ControlHeader } from '../../components/Inspector/ControlHeader';
 import { InsetPanel } from '../../components/Inspector/InsetPanel';
 import { InspectorBody } from '../../components/Inspector/InspectorBody';
 import { InspectorDetailHeader } from '../../components/Inspector/InspectorDetailHeader';
-import { TITLE_BUTTON_CLASS_NAME, TITLE_FIELD_CLASS_NAME } from '../../components/Inspector/titleControlClassNames';
 import { useMeterInput } from '../../hooks/useMeterInput';
 
 import { ClipAudioAiSection } from './ClipAudioAiSection';
 import { ClipGainEnvelopeSection } from './ClipGainEnvelopeSection';
 import { ClipMidiAiSection } from './ClipMidiAiSection';
+import { ClipTitle } from './ClipTitle';
 
 /**
  * The gain slider travels in decibels: the floor is the effectively-silent
@@ -67,25 +67,6 @@ type ClipInspectorProps = {
 export const ClipInspector = ({ clip, trackId, trackName, trackColor, onBack }: ClipInspectorProps): ReactElement => {
     const duration = clip.endBeat - clip.startBeat;
     const meter = useMeterInput();
-    const [editingName, setEditingName] = useState(false);
-    const [nameValue, setNameValue] = useState(clip.name);
-
-    const commitClipName = (): void => {
-        const trimmed = nameValue.trim();
-        if (trimmed && trimmed !== clip.name) {
-            void executeUserAppAction({
-                type: 'renameClip',
-                payload: { clipId: clip.id, name: trimmed },
-            });
-        }
-        setEditingName(false);
-    };
-
-    const startRename = (): void => {
-        setNameValue(clip.name);
-        setEditingName(true);
-    };
-
     // Trim edits commit one undoable action per gesture, the same contract
     // as the gain slider and a timeline drag: the drag only moves local
     // thumb state — the store does not react mid-gesture — and the commit
@@ -207,47 +188,7 @@ export const ClipInspector = ({ clip, trackId, trackName, trackColor, onBack }: 
     return (
         <InspectorBody>
             <InspectorDetailHeader
-                title={
-                    editingName ? (
-                        <DawCompactInput
-                            value={nameValue}
-                            onChange={(event) => setNameValue(event.target.value)}
-                            onBlur={commitClipName}
-                            onKeyDown={(event) => {
-                                if (event.nativeEvent.isComposing) {
-                                    return;
-                                }
-                                if (event.key === 'Enter') {
-                                    commitClipName();
-                                }
-                                if (event.key === 'Escape') {
-                                    setNameValue(clip.name);
-                                    setEditingName(false);
-                                }
-                            }}
-                            size="micro"
-                            className={TITLE_FIELD_CLASS_NAME}
-                            aria-label={`Rename clip ${clip.name}`}
-                            autoFocus
-                        />
-                    ) : (
-                        <Button
-                            variant="bare"
-                            size="bare"
-                            className={TITLE_BUTTON_CLASS_NAME}
-                            onDoubleClick={startRename}
-                            onClick={(event) => {
-                                // Enter and Space click with no pointer detail; a mouse renames on double-click.
-                                if (event.detail === 0) {
-                                    startRename();
-                                }
-                            }}
-                            title="Double-click to rename"
-                        >
-                            <span className="truncate">{clip.name}</span>
-                        </Button>
-                    )
-                }
+                title={<ClipTitle clip={clip} />}
                 onBack={onBack}
                 backLabel="Back to track"
                 parentName={trackName}

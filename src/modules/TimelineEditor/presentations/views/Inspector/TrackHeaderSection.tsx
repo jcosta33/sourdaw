@@ -17,6 +17,7 @@ import { InspectorTitleRow } from '../../components/Inspector/InspectorTitleRow'
 import { MetaText } from '../../components/Inspector/MetaText';
 import { SurfaceCard } from '../../components/Inspector/SurfaceCard';
 import { TITLE_BUTTON_CLASS_NAME, TITLE_FIELD_CLASS_NAME } from '../../components/Inspector/titleControlClassNames';
+import { useTitleRenameFocus } from '../../hooks/useTitleRenameFocus';
 
 type TrackHeaderSectionProps = {
     track: Track;
@@ -35,6 +36,7 @@ const TRACK_KIND_LABELS: Record<Track['kind'], string | undefined> = {
 export const TrackHeaderSection = ({ track }: TrackHeaderSectionProps): ReactElement => {
     const [editingName, setEditingName] = useState(false);
     const [nameValue, setNameValue] = useState(track.name);
+    const { titleRef, noteOpening, noteKeyClose, ignoreRepeatedEnter } = useTitleRenameFocus(editingName);
 
     const isFreezing = track.freezeState.status === 'freezing';
     const isStale = track.freezeState.status === 'stale';
@@ -169,7 +171,14 @@ export const TrackHeaderSection = ({ track }: TrackHeaderSectionProps): ReactEle
                             return;
                         }
                         if (event.key === 'Enter') {
+                            // The same press would otherwise click the title that takes focus.
+                            event.preventDefault();
+                            noteKeyClose();
                             commitName();
+                        }
+                        if (event.key === 'Escape') {
+                            noteKeyClose();
+                            setEditingName(false);
                         }
                     }}
                     size="micro"
@@ -181,10 +190,13 @@ export const TrackHeaderSection = ({ track }: TrackHeaderSectionProps): ReactEle
         }
         return (
             <Button
+                ref={titleRef}
                 variant="bare"
                 size="bare"
                 className={TITLE_BUTTON_CLASS_NAME}
-                onClick={() => {
+                onKeyDown={ignoreRepeatedEnter}
+                onClick={(event) => {
+                    noteOpening(event);
                     setEditingName(true);
                     setNameValue(track.name);
                 }}

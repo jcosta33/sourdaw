@@ -30,7 +30,7 @@ export const InspectorTitleRow = ({
     color,
     actions,
 }: InspectorTitleRowProps): ReactElement => (
-    <Row gap={2.5}>
+    <Row gap={2.5} className="@container">
         <span aria-hidden="true" className="track-row-strip h-4.5 w-0.75 shrink-0" style={stripColorStyle(color)} />
         <h2
             aria-label={headingName}
@@ -39,7 +39,7 @@ export const InspectorTitleRow = ({
             {title}
         </h2>
         {kind === undefined ? null : (
-            <span className="shrink-0 text-[11px] leading-3.5 text-text-tertiary">{kind}</span>
+            <span className="shrink-0 text-[11px] leading-3.5 text-text-tertiary @max-[8rem]:hidden">{kind}</span>
         )}
         {actions}
     </Row>
