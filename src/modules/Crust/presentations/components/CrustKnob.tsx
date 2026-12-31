@@ -67,7 +67,6 @@ export const CrustKnob = ({
                 <div className={cn('contents', isDead && '[--part-color:var(--color-knob-track)]')}>
                     <DeviceKnob
                         size="panel"
-                        tone="crust"
                         name={name}
                         value={value}
                         valueText={valueText}

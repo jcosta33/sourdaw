@@ -67,6 +67,16 @@ describe('Crust detector', () => {
         expect(setParam.mock.calls).toEqual([['channelLinkTransient', written]]);
     });
 
+    it.each(['', '   ', 'loud'])('writes nothing on Enter when %j is typed', (typed) => {
+        const { setParam } = renderDetector({ channelLinkTransient: 80 });
+
+        fireEvent.keyDown(openTypedValue('Link transients', typed), { key: 'Enter' });
+
+        expect(setParam).not.toHaveBeenCalled();
+        expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+        expect(typeButton('Link transients')).toHaveFocus();
+    });
+
     it('writes nothing on Enter in an untouched box, so a value changed meanwhile stands', () => {
         const { setParam, rerender } = renderDetector({ channelLinkTransient: 80 });
         // An edit in an earlier opening must not count for the next one.
