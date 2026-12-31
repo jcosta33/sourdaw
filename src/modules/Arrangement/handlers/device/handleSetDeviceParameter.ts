@@ -1,6 +1,7 @@
 import { updateDeviceParam } from '#/modules/AudioEngine/useCases';
 import { type AutomationRecordingPolicy } from '#/modules/Automation/events';
 import { captureAutomationRecordingRollback } from '#/modules/Automation/useCases';
+import { getBacteriaBandBareParameterId } from '#/utils/bacteriaParameterReplay';
 import { createHandler } from '#/utils/createHandler';
 import { normalizeDeviceParameterValueUnit, type DeviceParameterValueUnit } from '#/utils/deviceParameterValueUnit';
 import { type HandlerValidationContext } from '#/utils/handlerContract';
@@ -67,6 +68,10 @@ function plannedDeviceTarget(
     const parameterIds = paramId ? [paramId] : [];
     if (paramId === 'masterGain') {
         parameterIds.push('master_gain');
+    }
+    const deviceWideId = getBacteriaBandBareParameterId(paramId ?? '');
+    if (deviceWideId !== undefined) {
+        parameterIds.push(deviceWideId);
     }
     const readPlanned = (ids: readonly string[]) =>
         getPlannedDevicePatchState({

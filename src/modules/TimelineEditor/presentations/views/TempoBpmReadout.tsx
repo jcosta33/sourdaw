@@ -4,6 +4,7 @@ import { Button } from '#/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 
+import { roundToHundredths } from '../helpers/roundToHundredths';
 import { useReadoutFocusReturn } from '../hooks/useReadoutFocusReturn';
 import { type TempoEditorState } from '../hooks/useTempoEditorState';
 
@@ -12,7 +13,7 @@ import { TempoMapList } from './TempoMapList';
 
 export const TempoBpmReadout = ({ time }: { time: TempoEditorState }): ReactElement => {
     // Shown with at most two decimals; the stored tempo is left as it is.
-    const shownTempo = Math.round(time.tempoField.tempo * 100) / 100;
+    const shownTempo = roundToHundredths(time.tempoField.tempo);
     const surfaceRef = useRef<HTMLDivElement>(null);
     const focusReturn = useReadoutFocusReturn(time.mapOpen);
 
