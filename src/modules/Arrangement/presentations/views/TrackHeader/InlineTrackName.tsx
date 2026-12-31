@@ -12,6 +12,11 @@ type InlineTrackNameProps = {
     track: Track;
 };
 
+const ROW_BRIGHTEN_CLASS_NAMES = [
+    'not-in-data-touch-pointer:group-hover/track-row:text-text-primary',
+    'group-data-selected/track-row:text-text-primary',
+];
+
 export const InlineTrackName = ({ track }: InlineTrackNameProps): ReactElement => {
     const [editing, setEditing] = useState(false);
     const [value, setValue] = useState(track.name);
@@ -81,8 +86,7 @@ export const InlineTrackName = ({ track }: InlineTrackNameProps): ReactElement =
         <span
             className={cn(
                 'min-w-0 flex-1 truncate text-[13px] font-[450] text-text-name',
-                !track.disabled && 'not-in-data-touch-pointer:group-hover/track-row:text-text-primary',
-                !track.disabled && 'group-data-selected/track-row:text-text-primary',
+                !track.disabled && ROW_BRIGHTEN_CLASS_NAMES,
                 track.hidden && 'text-text-primary',
                 track.disabled && 'text-label-unavailable'
             )}
