@@ -520,11 +520,6 @@
       "count": 1
     }
   },
-  "src/modules/WorkspaceShell/presentations/components/SourdawLogo.tsx": {
-    "@eslint-react/no-array-index-key": {
-      "count": 1
-    }
-  },
   "src/modules/WorkspaceShell/presentations/components/agentWorkspace/AgentApprovalSection.tsx": {
     "@eslint-react/no-array-index-key": {
       "count": 3

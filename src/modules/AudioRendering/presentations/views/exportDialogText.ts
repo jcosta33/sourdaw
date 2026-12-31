@@ -35,37 +35,6 @@ export const withMinusSignedNumbers = (prose: string): string => prose.replaceAl
 export const isBrowserExportUnavailable = (mode: ExportMode): boolean =>
     mode !== 'render-to-clip' && !isNativeProjectRuntimeAvailable() && !isBrowserExportAvailable();
 
-export const getExportStatusDetail = ({
-    exporting,
-    progress,
-    statusText,
-    errorShown,
-    browserExportUnavailable,
-}: {
-    exporting: boolean;
-    progress: number;
-    statusText: string;
-    errorShown: boolean;
-    browserExportUnavailable: boolean;
-}): string => {
-    if (errorShown) {
-        return 'Export failed';
-    }
-    if (exporting && statusText === 'Export cancelled.') {
-        return 'Cancelled';
-    }
-    if (exporting) {
-        return 'In progress';
-    }
-    if (progress === 100) {
-        return 'Complete';
-    }
-    if (browserExportUnavailable) {
-        return 'Save File picker unavailable';
-    }
-    return isNativeProjectRuntimeAvailable() ? 'Ready on desktop' : 'Ready in browser';
-};
-
 export const getBrowserExportDescriptionId = (browserExportUnavailable: boolean): string | undefined => {
     if (!browserExportUnavailable) {
         return undefined;
@@ -132,6 +101,9 @@ export const getLoopRangeLabel = (input: { loopAvailable: boolean; loopStart: nu
 export const getMarqueeRangeLabel = (selection: { startBeat: number; endBeat: number } | null): string =>
     `Marquee selection (${getMarqueeRangeDetail(selection)})`;
 
+/** Ties the tail field to the notice about it, which stands apart from the field. */
+export const TAIL_NOTICE_ID = 'export-tail-notice';
+
 export type TailNotice = { clamped: boolean; text: string };
 
 /**
@@ -153,14 +125,14 @@ export const resolveTailNotice = (
     if (detected.clamped) {
         return {
             clamped: true,
-            text: `capped at ${detected.seconds.toFixed(2)}s — this project needs a longer tail than one export can reserve, so it will be cut short`,
+            text: `capped at ${detected.seconds.toFixed(2)} s — this project needs a longer tail than one export can reserve, so it will be cut short`,
         };
     }
 
     if (detected.seconds < minimumSeconds) {
         return {
             clamped: false,
-            text: `${minimumSeconds.toFixed(2)}s minimum (${detected.seconds.toFixed(2)}s detected)`,
+            text: `${minimumSeconds.toFixed(2)} s minimum (${detected.seconds.toFixed(2)} s detected)`,
         };
     }
 
@@ -175,6 +147,3 @@ export const formatRangeLength = (seconds: number): string => {
 
     return `${minutes}:${String(wholeSeconds).padStart(2, '0')}.${tenths % 10}`;
 };
-
-export const getReadyExportLabel = (): string =>
-    isNativeProjectRuntimeAvailable() ? 'Ready to export on desktop' : 'Ready to export in browser';
