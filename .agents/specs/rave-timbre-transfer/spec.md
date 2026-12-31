@@ -2,7 +2,7 @@
 type: spec
 id: SPEC-rave-timbre-transfer
 title: RAVE AI timbre transfer
-status: in-progress
+status: draft
 owner: The Sourdaw team
 sources:
     - ../audio-generation/research.md

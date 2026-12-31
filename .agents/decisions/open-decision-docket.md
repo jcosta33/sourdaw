@@ -286,6 +286,11 @@ code: no (all dormant).
   synthetic onset per beat at project tempo). Options: real onset detection vs
   remove the affordance. Blocks code: no. Source:
   `src/modules/Transport/useCases/tempoMapping/operations/detectProjectTempo.ts`.
+- **Handler-map shape-spec convention: should every map carry one?** Some
+  `get<Module>Handlers` maps have a shape spec and some do not. Options: adopt
+  the convention for every map vs treat coverage case-by-case. Blocks code: no.
+  Source: `src/modules/Transport/useCases/__tests__/getTransportHandlers.spec.ts`
+  (precedent).
 
 ## Command
 
