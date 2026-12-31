@@ -21,7 +21,11 @@ type IngredientsProps = {
 const FormatChoices = ({ draft, exporting }: IngredientsProps): ReactElement => {
     const id = useId();
     return (
-        <div role="group" aria-label="Format" className="grid grid-cols-3 gap-y-2 @min-[540px]:grid-cols-5">
+        <div
+            role="group"
+            aria-label="Format"
+            className="grid grid-cols-[repeat(auto-fill,minmax(120px,1fr))] gap-x-4 gap-y-2 @min-[540px]:grid-cols-[repeat(5,auto)] @min-[540px]:justify-between"
+        >
             {FORMAT_OPTIONS.map((format) => {
                 const active = draft.formats.has(format.value);
                 const boxId = `${id}-${format.value}`;
@@ -42,7 +46,7 @@ const FormatChoices = ({ draft, exporting }: IngredientsProps): ReactElement => 
                                 disabled={exporting}
                                 onChange={() => draft.toggleFormat(format.value)}
                             />
-                            <span className="text-[13px] leading-[18px]">{format.label}</span>
+                            <span className="text-[13px] leading-[18px] whitespace-nowrap">{format.label}</span>
                         </label>
                         {format.info ? <DawInfoTip about={format.label}>{format.info}</DawInfoTip> : null}
                     </div>

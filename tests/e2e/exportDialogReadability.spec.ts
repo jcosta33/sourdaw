@@ -256,6 +256,48 @@ for (const height of [800, 400]) {
     });
 }
 
+for (const width of [360, 400, 540]) {
+    test(`Format names stay on one line with their info keys at ${String(width)}px width`, async ({ page }) => {
+        const dialog = await openExportDialog(page, 'light', { width: 420, height: 800 });
+        await page.setViewportSize({ width, height: 800 });
+        await scrollFormatsIntoView(dialog);
+
+        const cells = await dialog.getByRole('group', { name: 'Format', exact: true }).evaluate((group) =>
+            Array.from(group.children, (cell) => {
+                const label = cell.querySelector('label');
+                const name = label?.querySelector(':scope > span:last-child');
+                if (!label || !name) {
+                    throw new Error('A format cell has no named checkbox');
+                }
+                const info = cell.querySelector('button[aria-label^="About "]');
+                return {
+                    name: name.textContent,
+                    nameHeight: name.getBoundingClientRect().height,
+                    left: label.getBoundingClientRect().left,
+                    top: label.getBoundingClientRect().top,
+                    labelRight: label.getBoundingClientRect().right,
+                    info: info ? info.getBoundingClientRect().toJSON() : null,
+                };
+            })
+        );
+
+        for (const cell of cells) {
+            expect(cell.nameHeight, `${cell.name} stays on one line`).toBeLessThanOrEqual(18 + GEOMETRY_TOLERANCE);
+            if (cell.info === null) {
+                continue;
+            }
+            const ownDistance = cell.info.left - cell.labelRight;
+            const next = cells.find((other) => other.left > cell.left && Math.abs(other.top - cell.top) < 1);
+            if (next) {
+                expect(next.left - cell.info.right, `the ${cell.name} key reads as its own`).toBeGreaterThan(
+                    ownDistance * 2
+                );
+            }
+        }
+        expect(cells.filter((cell) => cell.info !== null).map((cell) => cell.name)).toEqual(['Ogg Vorbis', 'Opus']);
+    });
+}
+
 for (const theme of THEMES) {
     for (const viewport of VIEWPORTS) {
         test(`Export format tiles stay contained and readable in ${theme} theme at ${viewport.width}x${viewport.height}`, async ({
@@ -401,11 +443,14 @@ for (const theme of THEMES) {
                         )
                         .toBeLessThanOrEqual(GEOMETRY_TOLERANCE);
                 }
-                const steps = tiles.slice(1).map((tile, index) => tile.rectangle.left - tiles[index].rectangle.left);
+                const gaps = await dialog.getByRole('group', { name: 'Format', exact: true }).evaluate((group) => {
+                    const cells = Array.from(group.children, (cell) => cell.getBoundingClientRect());
+                    return cells.slice(1).map((cell, index) => cell.left - cells[index].right);
+                });
                 expect
                     .soft(
-                        Math.max(...steps) - Math.min(...steps),
-                        `${theme} ${viewportLabel}: the formats stand on even columns`
+                        Math.max(...gaps) - Math.min(...gaps),
+                        `${theme} ${viewportLabel}: the formats are evenly spaced`
                     )
                     .toBeLessThanOrEqual(1);
             }
