@@ -14,8 +14,7 @@ import {
     effectiveCrustOutputBitDepth,
     impliedCrustDitherBitDepth,
 } from '../../models/CrustPatch';
-import { STYLE_TO_ALGORITHM } from '../../useCases/crustParamBridge/helpers';
-import { styleFromAlgorithm } from '../../useCases/crustParamBridge/styleFromAlgorithm';
+import { STYLE_TO_ALGORITHM, styleFromAlgorithm } from '../../models/CrustStyle';
 import { crustReleaseCurve } from '../helpers/crustReleaseCurve';
 
 import { CrustBandsDisplay } from './CrustBandsDisplay';

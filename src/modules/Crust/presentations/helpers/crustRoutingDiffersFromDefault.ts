@@ -1,5 +1,5 @@
 import { type CrustPatch, DEFAULT_CRUST_PATCH } from '../../models/CrustPatch';
-import { styleFromAlgorithm } from '../../useCases/crustParamBridge/styleFromAlgorithm';
+import { styleFromAlgorithm } from '../../models/CrustStyle';
 
 /** Whether a setting on the Routing view sits away from its default, so the Routing tab's lamp is on. */
 export function crustRoutingDiffersFromDefault(patch: CrustPatch): boolean {

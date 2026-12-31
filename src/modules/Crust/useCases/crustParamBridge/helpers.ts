@@ -3,13 +3,14 @@ import { updateDeviceParam } from '#/modules/AudioEngine/useCases';
 import { createFindDeviceRef, type DeviceRef, type GetAllTracksFn } from '#/utils/createFindDeviceRef';
 import { createRafBatcher, type RafBatcher } from '#/utils/DOM/createRafBatcher';
 
+import { STYLE_TO_ALGORITHM } from '../../models/CrustStyle';
 import { crustParameterPersistencePort } from '../crustParameterPersistencePort';
 
 function getAllTracks(): Track[] {
     return trackStore.value?.tracks ?? [];
 }
 
-export { createFindDeviceRef };
+export { createFindDeviceRef, STYLE_TO_ALGORITHM };
 export type { DeviceRef, GetAllTracksFn };
 
 // §33.2 — Shared rAF-batch primitive.
@@ -45,13 +46,6 @@ export const ALGORITHM_INDEX = {
     bus: 5,
     safe: 6,
     wall: 7,
-} as const;
-
-/** PLAY `style` → SHAPE `algorithm`, matching `Algorithm::from_style_index`. */
-export const STYLE_TO_ALGORITHM = {
-    transparent: 'transparent',
-    punchy: 'punchy',
-    loud: 'wall',
 } as const;
 
 export const SAT_ALGORITHM_INDEX = {

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
-import { styleFromAlgorithm } from '../styleFromAlgorithm';
+import { styleFromAlgorithm } from '../CrustStyle';
 
 describe('styleFromAlgorithm', () => {
     it.each([
