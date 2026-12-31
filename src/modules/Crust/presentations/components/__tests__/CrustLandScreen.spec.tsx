@@ -96,7 +96,12 @@ describe('Crust land screen', () => {
         expect(fills).toHaveLength(5);
         expect(lines).toHaveLength(9);
         for (const line of lines) {
-            const underlay = picture.querySelector(`[data-slot="underlays"] path[d="${line.getAttribute('d')}"]`);
+            const path = line.getAttribute('d');
+            if (path === null) {
+                throw new Error('line without a path');
+            }
+
+            const underlay = picture.querySelector(`[data-slot="underlays"] path[d="${path}"]`);
             const width = Number(line.getAttribute('stroke-width') ?? 1);
 
             for (const fill of fills) {
@@ -110,10 +115,20 @@ describe('Crust land screen', () => {
             expect(underlay?.parentElement).toHaveClass(...CRUST_UNDERLAY_CLASS_NAME.split(' '));
         }
         // Each foot carries its split on from where the line over the land stops, down to the floor.
-        const stems = slot('split-line').map(
-            (line) => /M([\d.]+) [\d.]+V234$/u.exec(line.getAttribute('d') ?? '')?.[1]
-        );
-        expect(slot('split-foot').map((foot) => foot.getAttribute('d'))).toEqual(stems.map((x) => `M${x} 234V314`));
+        const feet = slot('split-line').map((line) => {
+            const path = line.getAttribute('d');
+            if (path === null) {
+                throw new Error('line without a path');
+            }
+
+            const stem = /M([\d.]+) [\d.]+V234$/u.exec(path)?.[1];
+            if (stem === undefined) {
+                throw new Error('split line without a stem');
+            }
+
+            return `M${stem} 234V314`;
+        });
+        expect(slot('split-foot').map((foot) => foot.getAttribute('d'))).toEqual(feet);
         // A figure can lie where several fills cross, so it carries the screen's own ring.
         for (const take of slot('band-take')) {
             expect(take.parentElement).toHaveClass(...CRUST_HALO_CLASS_NAME.split(' '));
