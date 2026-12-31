@@ -20,8 +20,8 @@ type PresetItemProps = {
     onClick: () => void;
     onContextMenu?: (e: MouseEvent) => void;
     onKeyDown?: (e: KeyboardEvent<HTMLElement>) => void;
-    /** Set on a row that has a context menu, for its main button. */
-    menuOwner?: Pick<AriaAttributes, 'aria-haspopup' | 'aria-expanded' | 'aria-controls'>;
+    /** Set while this row's context menu is open, for its main button. */
+    menuOwner?: Pick<AriaAttributes, 'aria-expanded' | 'aria-controls'>;
     preview: PreviewHandle;
     /** Hide the category badge (when already inside that category's view) */
     hideCategory?: boolean;

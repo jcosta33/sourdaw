@@ -169,6 +169,9 @@ describe('saved presets in the Instruments tab', () => {
         savePreset('Warm Keys');
         renderBrowser();
         openMyPresets();
+        expect(presetRow('Warm Keys')).not.toHaveAttribute('aria-haspopup');
+        expect(presetRow('Warm Keys')).not.toHaveAttribute('aria-expanded');
+        expect(presetRow('Warm Keys')).not.toHaveAttribute('aria-controls');
 
         fireEvent.contextMenu(presetRow('Warm Keys'));
 
@@ -178,7 +181,7 @@ describe('saved presets in the Instruments tab', () => {
         expect(within(menu).getByRole('menuitem', { name: 'Delete' })).toHaveClass('text-destructive');
         expect(savedNames()).toEqual(['Warm Keys']);
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-        expect(presetRow('Warm Keys')).toHaveAttribute('aria-haspopup', 'menu');
+        expect(presetRow('Warm Keys')).not.toHaveAttribute('aria-haspopup');
         expect(presetRow('Warm Keys')).toHaveAttribute('aria-expanded', 'true');
         expect(presetRow('Warm Keys')).toHaveAttribute('aria-controls', menu.id);
 
@@ -186,7 +189,8 @@ describe('saved presets in the Instruments tab', () => {
 
         expect(screen.queryByRole('menu')).not.toBeInTheDocument();
         expect(presetRow('Warm Keys')).toHaveFocus();
-        expect(presetRow('Warm Keys')).toHaveAttribute('aria-expanded', 'false');
+        expect(presetRow('Warm Keys')).not.toHaveAttribute('aria-expanded');
+        expect(presetRow('Warm Keys')).not.toHaveAttribute('aria-controls');
     });
 
     it.each([
@@ -385,7 +389,6 @@ describe('saved presets in the Instruments tab', () => {
         renderBrowser();
         fireEvent.click(screen.getByRole('button', { name: /^Keys/ }));
         const factoryRow = presetRow('Factory Piano');
-        expect(factoryRow).not.toHaveAttribute('aria-haspopup');
 
         fireEvent.contextMenu(factoryRow);
         fireEvent.keyDown(factoryRow, { key: 'F10', shiftKey: true });

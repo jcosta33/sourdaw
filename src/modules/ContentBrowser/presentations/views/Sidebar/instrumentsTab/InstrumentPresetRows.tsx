@@ -29,11 +29,6 @@ type SavedPresetMenuProps = {
     onClose: () => void;
 };
 
-// The shortcut layer reads these to keep Space on the transport when a pointer-opened menu hands focus back.
-function describeMenuOwner(menuId: string, isOpen: boolean): AriaAttributes {
-    return { 'aria-haspopup': 'menu', 'aria-expanded': isOpen, 'aria-controls': isOpen ? menuId : undefined };
-}
-
 function isPlainFirstPress({ repeat, metaKey, ctrlKey, altKey, shiftKey }: KeyboardEvent): boolean {
     return !(repeat || metaKey || ctrlKey || altKey || shiftKey);
 }
@@ -96,6 +91,8 @@ export function InstrumentPresetRows({ presets, view, hideCategory }: Instrument
     const { selectedTrackId, favorites, onToggleFavorite, preview, actions } = view;
     const [menu, setMenu] = useState<SavedPresetMenuState | null>(null);
     const menuId = useId();
+    // The shortcut layer reads these to keep Space on the transport when a pointer-opened menu hands focus back.
+    const openMenuOwner: AriaAttributes = { 'aria-expanded': true, 'aria-controls': menuId };
 
     // The row takes focus first, so whatever opens over it hands focus back to it on closing.
     const openMenu = (preset: SoundPreset, x: number, y: number): void => {
@@ -144,7 +141,7 @@ export function InstrumentPresetRows({ presets, view, hideCategory }: Instrument
                         }
                     }}
                     onKeyDown={(event) => handleRowKey(event, preset)}
-                    menuOwner={preset.isFactory ? undefined : describeMenuOwner(menuId, menu?.preset.id === preset.id)}
+                    menuOwner={menu?.preset.id === preset.id ? openMenuOwner : undefined}
                     preview={preview}
                     hideCategory={hideCategory}
                 />
