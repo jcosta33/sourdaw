@@ -19,7 +19,6 @@ import { updatePreferences } from '../../useCases/updatePreferences';
 import { AiSection } from './preferences/AiSection';
 import { AppearanceSection } from './preferences/AppearanceSection';
 import { GeneralSection } from './preferences/GeneralSection';
-import { LayoutSection } from './preferences/LayoutSection';
 import { MidiSection } from './preferences/MidiSection';
 import { PerformanceSection } from './preferences/PerformanceSection';
 import { PreferencesIndex } from './PreferencesIndex';
@@ -39,13 +38,17 @@ type PreferencesDialogProps = {
 const NAV_ITEMS: { id: PreferencesSection; label: string }[] = [
     { id: 'general', label: 'General' },
     { id: 'appearance', label: 'Appearance' },
-    { id: 'layout', label: 'Layout' },
     { id: 'audio', label: 'Audio' },
     { id: 'midi', label: 'MIDI' },
     { id: 'performance', label: AUDIO_PROCESSING_PROFILE_GUIDANCE.section },
     { id: 'ai', label: 'AI' },
     { id: 'shortcuts', label: SHORTCUT_PREFERENCES_LABELS.section },
 ];
+
+/** Panel placement is part of Appearance, and a request for `layout` still has to reach it. */
+function pageFor(section: PreferencesSection): PreferencesSection {
+    return section === 'layout' ? 'appearance' : section;
+}
 
 /** The dialog opens on the chosen page's row, or on the select that stands in for the rows when they are hidden. */
 function focusCurrentSection(event: Event): void {
@@ -77,7 +80,7 @@ export const PreferencesDialog = ({ open, onClose, requestedSection }: Preferenc
     if (open !== wasOpen) {
         setWasOpen(open);
         if (open && requestedSection !== undefined) {
-            setSection(requestedSection);
+            setSection(pageFor(requestedSection));
         }
     }
 
@@ -105,7 +108,6 @@ export const PreferencesDialog = ({ open, onClose, requestedSection }: Preferenc
 
                     {section === 'general' ? <GeneralSection prefs={prefs} update={update} /> : null}
                     {section === 'appearance' ? <AppearanceSection prefs={prefs} update={update} /> : null}
-                    {section === 'layout' ? <LayoutSection prefs={prefs} update={update} /> : null}
                     {section === 'audio' ? <AudioSection prefs={prefs} update={update} /> : null}
                     {section === 'midi' ? <MidiSection prefs={prefs} update={update} /> : null}
                     {section === 'performance' ? <PerformanceSection prefs={prefs} update={update} /> : null}

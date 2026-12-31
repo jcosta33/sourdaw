@@ -7,6 +7,7 @@ import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
 import { DawInfoTip } from '#/components/daw/DawInfoTip';
 import { Stack } from '#/components/layout';
 import { Switch } from '#/components/ui/switch';
+import { cn } from '#/utils/Styles/cn';
 
 import { CaptureKeyButton } from '../components/CaptureKeyButton';
 
@@ -26,8 +27,20 @@ export const FieldGroup = ({ label, children }: { label: string; children: React
 // ── SettingGroup ──────────────────────────────────────────────────────
 
 /** Rows that belong together. A hairline stands in the middle of the space between one group and the next. */
-export const SettingGroup = ({ children }: { children: React.ReactNode }): ReactElement => (
-    <div className="flex flex-col gap-4 not-first:mt-[26px] not-first:border-t not-first:border-border not-first:pt-[25px]">
+export const SettingGroup = ({
+    className,
+    children,
+}: {
+    /** For a page with height to spare, which shares it out around its groups. */
+    className?: string;
+    children: React.ReactNode;
+}): ReactElement => (
+    <div
+        className={cn(
+            'flex flex-col gap-4 not-first:mt-[26px] not-first:border-t not-first:border-border not-first:pt-[25px]',
+            className
+        )}
+    >
         {children}
     </div>
 );

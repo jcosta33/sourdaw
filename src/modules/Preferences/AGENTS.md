@@ -9,7 +9,7 @@ Public surface: `useCases/index.ts`, `stores/index.ts`, `events/index.ts`, `pres
 ## Key Subsystems
 
 - **Preferences Store & Validation**: `stores/preferencesStore.ts` uses `createStore` for reactive access backed by the client-local `sourdaw-preferences` key. The same file validates persisted fields, including the last-used Elastic transient sensitivity, and supplies defaults for absent or corrupt values.
-- **Preferences Dialog**: Tabbed configuration view (`presentations/views/PreferencesDialog.tsx`) aggregating `GeneralSection`, `AppearanceSection`, `LayoutSection`, `MidiSection`, `AiSection`, `PerformanceSection`, and `ShortcutsSection`.
+- **Preferences Dialog**: Tabbed configuration view (`presentations/views/PreferencesDialog.tsx`) aggregating `GeneralSection`, `AppearanceSection` (which holds `LayoutSection`, the panel placements), `MidiSection`, `AiSection`, `PerformanceSection`, and `ShortcutsSection`. A request for the `layout` section opens Appearance.
 
 ## Invariants & Traps
 
