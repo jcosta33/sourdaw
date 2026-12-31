@@ -1,6 +1,7 @@
 import { type RefObject, useEffect, useRef } from 'react';
 
 import { useFontRevision } from '#/components/useFontRevision';
+import { useThemeRevision } from '#/components/useThemeRevision';
 
 import { drawNotePropertyLane } from '../../../renderers/notePropertyLane/notePropertyLaneRenderer';
 
@@ -22,6 +23,26 @@ export type NotePropertyLaneCanvasRefs = {
     containerRef: RefObject<HTMLDivElement | null>;
 };
 
+const paintLane = (
+    canvas: HTMLCanvasElement,
+    container: HTMLDivElement,
+    scrollElement: HTMLElement | null,
+    { laneNotes, selectedNoteIds, beatWidth, colorForClip, getValue, getCurve, label }: NotePropertyLaneRendererOptions
+): void => {
+    drawNotePropertyLane({
+        canvas,
+        container,
+        scrollElement,
+        laneNotes,
+        selectedNoteIds,
+        beatWidth,
+        label,
+        getValue,
+        getCurve,
+        colorForClip,
+    });
+};
+
 /**
  * Owns the canvas/container refs and paints whenever the visible slice, the
  * selection or the values change. Passive, not layout: React attaches a host
@@ -35,6 +56,7 @@ export const useNotePropertyLaneRenderer = (options: NotePropertyLaneRendererOpt
     const optionsRef = useRef(options);
     const { scrollRef, laneNotes, selectedNoteIds, beatWidth, colorForClip, getValue, getCurve, label } = options;
     const fontRevision = useFontRevision();
+    const themeRevision = useThemeRevision();
 
     useEffect(() => {
         optionsRef.current = {
@@ -52,19 +74,19 @@ export const useNotePropertyLaneRenderer = (options: NotePropertyLaneRendererOpt
         if (!canvas || !container) {
             return;
         }
-        drawNotePropertyLane({
-            canvas,
-            container,
-            scrollElement: scrollRef.current,
-            laneNotes,
-            selectedNoteIds,
-            beatWidth,
-            label,
-            getValue,
-            getCurve,
-            colorForClip,
-        });
-    }, [laneNotes, selectedNoteIds, beatWidth, colorForClip, getValue, getCurve, label, scrollRef, fontRevision]);
+        paintLane(canvas, container, scrollRef.current, optionsRef.current);
+    }, [
+        laneNotes,
+        selectedNoteIds,
+        beatWidth,
+        colorForClip,
+        getValue,
+        getCurve,
+        label,
+        scrollRef,
+        fontRevision,
+        themeRevision,
+    ]);
 
     // Invariant: the ancestor that owns `scrollRef` mounts its element in the
     // same commit as this lane and never swaps the DOM node behind the same ref.
@@ -80,19 +102,7 @@ export const useNotePropertyLaneRenderer = (options: NotePropertyLaneRendererOpt
             if (!canvas || !container) {
                 return;
             }
-            const current = optionsRef.current;
-            drawNotePropertyLane({
-                canvas,
-                container,
-                scrollElement: scrollEl,
-                laneNotes: current.laneNotes,
-                selectedNoteIds: current.selectedNoteIds,
-                beatWidth: current.beatWidth,
-                label: current.label,
-                getValue: current.getValue,
-                getCurve: current.getCurve,
-                colorForClip: current.colorForClip,
-            });
+            paintLane(canvas, container, scrollEl, optionsRef.current);
         };
 
         // The drawn window moves with the scroll offset and its width with the

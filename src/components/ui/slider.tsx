@@ -134,6 +134,7 @@ function Slider({
     step = 1,
     'aria-label': ariaLabel,
     'aria-labelledby': ariaLabelledBy,
+    'aria-valuetext': ariaValueText,
     look = 'cap',
     off,
     typedText = PLAIN_NUMBER_TEXT,
@@ -203,6 +204,7 @@ function Slider({
                     ariaLabel={ariaLabel}
                     ariaLabelledBy={ariaLabelledBy}
                     typedText={typedText}
+                    ariaValueText={ariaValueText}
                 />
             ))}
         </SliderPrimitive.Root>
@@ -254,6 +256,7 @@ type SliderThumbNodeProps = {
     ariaLabel?: string;
     ariaLabelledBy?: string;
     typedText: SliderTypedText;
+    ariaValueText?: string;
 };
 
 function SliderThumbNode({
@@ -271,6 +274,7 @@ function SliderThumbNode({
     ariaLabel,
     ariaLabelledBy,
     typedText,
+    ariaValueText,
 }: SliderThumbNodeProps) {
     const thumbRef = useRef<HTMLSpanElement>(null);
     // An uncontrolled slider's `values` stay at their default, so the thumb is asked when typing opens.
@@ -298,6 +302,7 @@ function SliderThumbNode({
             data-slot="slider-thumb"
             aria-label={ariaLabel}
             aria-labelledby={ariaLabelledBy}
+            aria-valuetext={ariaValueText}
             className={cn(
                 'group/thumb relative flex shrink-0 items-center justify-center cursor-pointer outline-none disabled:pointer-events-none disabled:opacity-50',
                 LOOK_CLASS_NAMES[look].thumb,

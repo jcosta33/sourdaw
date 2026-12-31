@@ -35,6 +35,12 @@ describe('Slider', () => {
         expect(screen.getByRole('slider', { name: 'Level' })).toBeInTheDocument();
     });
 
+    it('reads the value text on the element that has the slider role', () => {
+        render(<Slider min={0} max={100} value={[0]} aria-label="Level" aria-valuetext="Silent" />);
+
+        expect(screen.getByRole('slider', { name: 'Level' })).toHaveAttribute('aria-valuetext', 'Silent');
+    });
+
     it('rings the cap under the pointer, and outlines it 1px off the cap under keyboard focus', () => {
         render(<Slider min={0} max={100} aria-label="Level" />);
         const cap = screen.getByRole('slider', { name: 'Level' }).querySelector('span');
