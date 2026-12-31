@@ -188,8 +188,8 @@ const SignalPathHandle = ({ index, corners, peakX, onChange, onGestureEnd }: Han
             aria-valuenow={Math.round(hz)}
             aria-valuetext={spokenFrequency(hz)}
             className="group pointer-events-auto absolute h-[14px] cursor-ns-resize touch-none outline-none"
-            // From just left of the base line to just past the curves' peak.
-            style={{ left: CURVE_BASE_X - 10, width: peakX + 16 - CURVE_BASE_X, top: frequencyY(hz) - 7 }}
+            // From just left of the base line to past the curves' peak, so the ring's centre stands 6px beyond it.
+            style={{ left: CURVE_BASE_X - 10, width: peakX + 26 - CURVE_BASE_X, top: frequencyY(hz) - 7 }}
             onPointerDown={grab}
             onPointerMove={move}
             onPointerUp={(event) => release(event, 'keep')}

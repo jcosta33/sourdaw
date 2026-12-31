@@ -207,8 +207,9 @@ describe('SignalPath', () => {
     it('runs the narrow crossover across the width, its labels on the name’s left edge', () => {
         render(<SignalPath {...props({ width: 420 })} />);
 
-        // The curves peak 16px short of the right edge, and the handle reaches 16px past the peak.
-        expect(screen.getByRole('slider', { name: 'Crossover 1' })).toHaveStyle({ left: '50px', width: '360px' });
+        // The curves peak 16px short of the right edge, and the handle ends at that edge, 16px past the peak, so
+        // that its ring's centre stands 6px past the peak.
+        expect(screen.getByRole('slider', { name: 'Crossover 1' })).toHaveStyle({ left: '50px', width: '370px' });
         expect(screen.getByText('20 kHz')).toHaveStyle({ left: '10px' });
     });
 
