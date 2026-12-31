@@ -506,7 +506,7 @@ export const AgentApprovalSection = ({
 
     return (
         <Stack as="section" gap={2} aria-label="Approvals">
-            <h4 className="text-xs font-semibold text-foreground">Approvals</h4>
+            <h4 className="text-xs font-semibold text-text-name">Approvals</h4>
             {approvals.length === 0 ? <p className="text-xs text-muted-foreground">No approvals requested</p> : null}
             {approvals.map((view) => (
                 <ApprovalCard

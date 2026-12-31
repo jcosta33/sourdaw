@@ -468,6 +468,7 @@ describe('AgentWorkspace', () => {
         rendered.rerender(<AgentWorkspace requestedRun={requestedRun} />);
         expect(screen.getAllByRole('option')[1]).toHaveAttribute('aria-selected', 'true');
         expect(screen.getByRole('heading', { name: 'Run summary' })).toHaveFocus();
+        expect(screen.getByRole('heading', { name: 'Run summary' })).toHaveClass('text-text-name');
         fireEvent.click(screen.getAllByRole('option')[0]!);
         rendered.rerender(<AgentWorkspace requestedRun={requestedRun} />);
         expect(screen.getAllByRole('option')[0]).toHaveAttribute('aria-selected', 'true');
