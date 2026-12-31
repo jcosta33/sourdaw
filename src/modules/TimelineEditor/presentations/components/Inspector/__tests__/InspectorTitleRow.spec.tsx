@@ -32,6 +32,13 @@ describe('InspectorTitleRow', () => {
         expect(screen.getByRole('heading')).toHaveClass('font-medium');
     });
 
+    it('hides the kind in a row too narrow for both', () => {
+        render(<InspectorTitleRow title="Concrete Hall" kind="Bus" />);
+        const kind = screen.getByText('Bus');
+        expect(kind).toHaveClass('@max-[8rem]:hidden');
+        expect(kind.parentElement).toHaveClass('@container');
+    });
+
     it('writes nothing beside a title with no kind', () => {
         render(<InspectorTitleRow title="Lead Vocal" />);
         expect(screen.getByRole('heading').nextElementSibling).toBeNull();

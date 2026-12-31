@@ -12,7 +12,6 @@ type ClipTitleProps = {
     clip: Clip;
 };
 
-/** The clip's name in the title row, which turns into its rename field. */
 export const ClipTitle = ({ clip }: ClipTitleProps): ReactElement => {
     const [editingName, setEditingName] = useState(false);
     const [nameValue, setNameValue] = useState(clip.name);
