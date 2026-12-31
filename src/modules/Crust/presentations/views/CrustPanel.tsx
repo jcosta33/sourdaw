@@ -129,7 +129,12 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                     {view === 'routing' ? (
                         <CrustRoutingView patch={patch} setParam={handleSetParam} />
                     ) : (
-                        <CrustLimiterView patch={patch} setParam={handleSetParam} gestures={numeric} sampleRate={getAudioSampleRate()}>
+                        <CrustLimiterView
+                            patch={patch}
+                            setParam={handleSetParam}
+                            gestures={numeric}
+                            sampleRate={getAudioSampleRate()}
+                        >
                             {levelReadings}
                         </CrustLimiterView>
                     )}

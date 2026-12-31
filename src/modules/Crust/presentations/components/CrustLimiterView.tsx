@@ -9,7 +9,12 @@ import { CrustSaturationCurve } from './CrustSaturationCurve';
 import { CrustSaturationSection } from './CrustSaturationSection';
 import { CrustTimingSection } from './CrustTimingSection';
 
-type LimiterViewProps = { sampleRate?: number; patch: CrustPatch; setParam: CrustSetParam; gestures: CrustKnobGestures };
+type LimiterViewProps = {
+    sampleRate?: number;
+    patch: CrustPatch;
+    setParam: CrustSetParam;
+    gestures: CrustKnobGestures;
+};
 
 /**
  * The detector, the saturator and its curve under the level readings. They stand in the drawn columns where
