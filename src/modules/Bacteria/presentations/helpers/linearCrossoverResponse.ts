@@ -4,6 +4,7 @@ const FIR_DELAY = 63;
 const DESIGN_FRAMES = 512;
 /** Enough for every corner on screen, with room for the ones a drag has just left. */
 const KEPT_DESIGNS = 16;
+const F32_EPSILON = 2 ** -23;
 
 /** The prototype's low-pass sections for each slope: a Butterworth Q, or null for one real pole. */
 const SECTIONS: readonly (readonly (number | null)[])[] = [
@@ -54,7 +55,27 @@ function windowAt(lag: number, corrected: boolean): number {
     return 0.42 - 0.5 * Math.cos(2 * phase) + 0.08 * Math.cos(4 * phase);
 }
 
-/** The filter's centre tap and one side of it: the windowed autocorrelation, at unity gain for DC. */
+const scaled = (taps: Float64Array, sum: number): Float64Array => taps.map((tap) => tap / sum);
+
+/** The older design is left as it is where its sum is not above the engine's smallest step. */
+function scaledWhereSumAllows(taps: Float64Array, sum: number): Float64Array {
+    if (sum > F32_EPSILON) {
+        return scaled(taps, sum);
+    }
+    return taps;
+}
+
+/** The corrected design passes the whole signal below the corner where its sum gives no gain to scale by. */
+function scaledOrPassingAll(taps: Float64Array, sum: number): Float64Array {
+    if (Number.isFinite(sum) && sum > 0) {
+        return scaled(taps, sum);
+    }
+    const centreTapAlone = new Float64Array(FIR_DELAY + 1);
+    centreTapAlone[0] = 1;
+    return centreTapAlone;
+}
+
+/** The filter's centre tap and one side of it: the windowed autocorrelation, scaled towards unity gain for DC. */
 function designTaps(corner: number, slope: number, corrected: boolean, sampleRate: number): Float64Array {
     const impulse = prototypeImpulse(corner, slope, sampleRate);
     const taps = new Float64Array(FIR_DELAY + 1);
@@ -68,7 +89,10 @@ function designTaps(corner: number, slope: number, corrected: boolean, sampleRat
         taps[lag] = tap;
         sum += lag === 0 ? tap : 2 * tap;
     }
-    return taps.map((tap) => tap / sum);
+    if (corrected) {
+        return scaledOrPassingAll(taps, sum);
+    }
+    return scaledWhereSumAllows(taps, sum);
 }
 
 /** The filter's signed gain at a frequency. */

@@ -28,8 +28,9 @@ describe('bandShare', () => {
     // Fixed numbers from the engine's linear-phase formula at 48 kHz and 24 dB per octave, worked out apart from
     // the panel: a 512-frame impulse of the two Butterworth sections, its autocorrelation to lag 63 under the
     // revision's window, scaled to unity at DC; the gains are those of the 127 taps and of the delayed input less
-    // them.
+    // them. The old revision is not scaled where its sum is not above zero, as at 2500 Hz.
     it.each([
+        { correctedLinear: true, corner: 2500, hz: 100, below: 0.9996, above: 0.0004 },
         { correctedLinear: true, corner: 200, hz: 200, below: 0.8786, above: 0.1214 },
         { correctedLinear: true, corner: 200, hz: 400, below: 0.5889, above: 0.4111 },
         { correctedLinear: true, corner: 800, hz: 800, below: 0.4129, above: 0.5871 },
@@ -40,8 +41,9 @@ describe('bandShare', () => {
         { correctedLinear: false, corner: 200, hz: 400, below: 0.0352, above: 1.0352 },
         { correctedLinear: false, corner: 800, hz: 800, below: 0.4836, above: 1.4836 },
         { correctedLinear: false, corner: 800, hz: 1600, below: 0.043, above: 1.043 },
-        { correctedLinear: false, corner: 2500, hz: 2500, below: 3.8775, above: 2.8775 },
-        { correctedLinear: false, corner: 2500, hz: 5000, below: 0.0089, above: 1.0089 },
+        { correctedLinear: false, corner: 2500, hz: 100, below: 0.009, above: 1.009 },
+        { correctedLinear: false, corner: 2500, hz: 2500, below: 0.0374, above: 1.0374 },
+        { correctedLinear: false, corner: 2500, hz: 5000, below: 0.0001, above: 0.9999 },
     ])(
         'splits $hz Hz at a linear-phase $corner Hz corner as the engine does (corrected: $correctedLinear)',
         ({ correctedLinear, corner, hz, below, above }) => {
@@ -60,12 +62,12 @@ describe('bandShare', () => {
     it('draws a linear-phase band that stands over unity at the peak line and no further', () => {
         const split = {
             ...twoBands,
-            frequencies: [2500],
+            frequencies: [800],
             crossoverType: 'linear-phase',
             correctedLinear: false,
         } as const;
 
-        const reaches = crossoverCurve(split, 0)
+        const reaches = crossoverCurve(split, 1)
             .slice(1)
             .split('L')
             .map((point) => Number(point.split(' ')[0]));
