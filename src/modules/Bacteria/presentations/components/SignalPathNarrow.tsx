@@ -118,7 +118,7 @@ type SignalPathNarrowProps = NarrowLaneProps & {
     corners: readonly number[];
     slope: number;
     crossoverType: BacteriaCrossoverMode;
-    onCrossoverChange: (index: number, frequencies: number[]) => void;
+    onCrossoverChange: (index: number, frequency: number) => void;
     onCrossoverGestureEnd: () => void;
 };
 

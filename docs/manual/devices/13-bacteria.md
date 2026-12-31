@@ -315,8 +315,9 @@ In **Serial** the end of each lane leads to the start of the next. In **Mid/side
 mid and **Band 2** the side; with one band it says **Side passes direct**, and where a band is soloed
 it says **Solo ignored in M/S**. In **Parallel** the crossover stands at the left, 20 Hz at the top
 and 20 kHz at the bottom. Drag a handle up for a higher corner, or focus it and use the arrow keys (a
-semitone each, finer with **Shift**) and **Home** / **End**. A corner pushes the neighbours it
-passes. A press on a band's area chooses that band.
+semitone each, finer with **Shift**) and **Home** / **End**. A corner stops at its neighbour. Where
+two stand on one value, dragging toward 20 Hz takes the lower one and toward 20 kHz the upper one.
+A press on a band's area chooses that band.
 
 In a narrow window the path shows only the chosen band's lane, with its modules wrapped onto more
 rows and, in **Parallel**, the crossover above. The band chips choose which band.

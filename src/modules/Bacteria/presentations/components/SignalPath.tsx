@@ -33,8 +33,7 @@ type SignalPathProps = Omit<SignalPathGridProps, 'states' | 'positions' | 'level
     slope: number;
     crossoverType: BacteriaCrossoverMode;
     bypassed: boolean;
-    /** All the corners as the engine holds them once corner `index` is written. */
-    onCrossoverChange: (index: number, frequencies: number[]) => void;
+    onCrossoverChange: (index: number, frequency: number) => void;
     onCrossoverGestureEnd: () => void;
 };
 

@@ -25,15 +25,21 @@ export const engineCrossovers = (frequencies: readonly number[]): number[] => {
     return ordered;
 };
 
-/** One corner written to the engine: it keeps the value and the neighbours yield. */
-export const moveCrossover = (frequencies: readonly number[], index: number, hz: number): number[] => {
-    const written = clampFrequency(Math.round(hz));
-    return engineCrossovers(frequencies).map((corner, other) => {
-        if (other < index) {
-            return Math.min(corner, written);
-        }
-        return other > index ? Math.max(corner, written) : written;
-    });
+/** The range one of the corners on screen can move in: up to its neighbours, or the ends of hearing. */
+export const crossoverStops = (corners: readonly number[], index: number): { lowest: number; highest: number } => ({
+    lowest: corners[index - 1] ?? MIN_AUDIBLE_FREQ_HZ,
+    highest: corners[index + 1] ?? MAX_AUDIBLE_FREQ_HZ,
+});
+
+export const stopAtNeighbours = (corners: readonly number[], index: number, hz: number): number => {
+    const { lowest, highest } = crossoverStops(corners, index);
+    return Math.max(lowest, Math.min(highest, Math.round(hz)));
+};
+
+/** Of the corners standing on one value, the one that is free to move that way. */
+export const cornerTakenBy = (corners: readonly number[], index: number, direction: number): number => {
+    const hz = corners[index] ?? MIN_AUDIBLE_FREQ_HZ;
+    return direction > 0 ? corners.lastIndexOf(hz) : corners.indexOf(hz);
 };
 
 /** A step along the logarithmic scale that always changes the whole-hertz value. */

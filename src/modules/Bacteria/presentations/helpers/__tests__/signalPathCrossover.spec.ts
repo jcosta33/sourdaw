@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { bandShare, engineCrossovers, frequencyLabelRows, moveCrossover, stepFrequency } from '../signalPathCrossover';
+import {
+    bandShare,
+    cornerTakenBy,
+    engineCrossovers,
+    frequencyLabelRows,
+    stepFrequency,
+    stopAtNeighbours,
+} from '../signalPathCrossover';
 
 const twoBands = { bandCount: 2, frequencies: [1000], slope: 1, crossoverType: 'lr4' } as const;
 
@@ -32,11 +39,21 @@ describe('bandShare', () => {
 });
 
 describe('crossover order', () => {
-    it('pushes the neighbours along with a corner that passes them', () => {
-        const corners = [200, 800, 2500, 6000, 12_000];
+    it('stops a corner on its neighbour, or at the ends of hearing', () => {
+        const corners = [200, 800, 2500];
 
-        expect(moveCrossover(corners, 1, 9000)).toEqual([200, 9000, 9000, 9000, 12_000]);
-        expect(moveCrossover(corners, 3, 500)).toEqual([200, 500, 500, 500, 12_000]);
+        expect(stopAtNeighbours(corners, 1, 9000)).toBe(2500);
+        expect(stopAtNeighbours(corners, 1, 30)).toBe(200);
+        expect(stopAtNeighbours(corners, 0, 1)).toBe(20);
+        expect(stopAtNeighbours(corners, 2, 30_000)).toBe(20_000);
+    });
+
+    it('takes, of corners on one value, the lower one going down and the upper one going up', () => {
+        const corners = [200, 900, 900, 900, 5000];
+
+        expect(cornerTakenBy(corners, 3, -1)).toBe(1);
+        expect(cornerTakenBy(corners, 1, 1)).toBe(3);
+        expect(cornerTakenBy(corners, 4, -1)).toBe(4);
     });
 
     it('lets a later, lower corner pull the earlier ones down, as a load does', () => {

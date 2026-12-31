@@ -63,7 +63,7 @@ const Saving = (saved: Props): ReactElement => {
             {...saved}
             crossoverFrequencies={frequencies}
             onCrossoverChange={(index, next) => {
-                setFrequencies(next);
+                setFrequencies((current) => current.map((hz, other) => (other === index ? next : hz)));
                 saved.onCrossoverChange(index, next);
             }}
         />
@@ -330,12 +330,44 @@ describe('SignalPath', () => {
         fireEvent.keyDown(slider, { key: 'End' });
 
         expect(onCrossoverChange.mock.calls).toEqual([
-            [0, [212, 1200, 5000, 9000, 14_000]],
-            [0, [199, 1200, 5000, 9000, 14_000]],
-            [0, [20, 1200, 5000, 9000, 14_000]],
-            [0, [20_000, 20_000, 20_000, 20_000, 20_000]],
+            [0, 212],
+            [0, 199],
+            [0, 20],
+            [0, 1200],
         ]);
         expect(onCrossoverGestureEnd).toHaveBeenCalledTimes(4);
+    });
+
+    it('writes nothing for a key that would pass a neighbour, and says where each slider stops', () => {
+        const onCrossoverChange = vi.fn();
+        const crossoverFrequencies = [900, 900, 5000, 9000, 14_000];
+        render(<SignalPath {...props({ bandCount: 3, crossoverFrequencies, onCrossoverChange })} />);
+        const lower = screen.getByRole('slider', { name: 'Crossover 1' });
+        const upper = screen.getByRole('slider', { name: 'Crossover 2' });
+
+        fireEvent.keyDown(lower, { key: 'ArrowUp' });
+        fireEvent.keyDown(upper, { key: 'ArrowDown' });
+
+        expect(onCrossoverChange).not.toHaveBeenCalled();
+        expect(lower).toHaveAttribute('aria-valuemax', '900');
+        expect(upper).toHaveAttribute('aria-valuemin', '900');
+    });
+
+    it.each([
+        { toY: 20, taken: 0 },
+        { toY: 180, taken: 1 },
+    ])('drags crossover $taken out of two on one value when the pointer goes to $toY', ({ toY, taken }) => {
+        const onCrossoverChange = vi.fn();
+        const crossoverFrequencies = [900, 900, 5000, 9000, 14_000];
+        render(<SignalPath {...props({ bandCount: 3, crossoverFrequencies, onCrossoverChange })} />);
+        const slider = screen.getByRole('slider', { name: 'Crossover 2' });
+        slider.setPointerCapture = vi.fn();
+
+        fireEvent.pointerDown(slider, { pointerId: 1, button: 0, clientY: 100 });
+        fireEvent.pointerMove(slider, { pointerId: 1, clientY: toY });
+
+        expect(onCrossoverChange).toHaveBeenCalledTimes(1);
+        expect(onCrossoverChange.mock.calls[0]?.[0]).toBe(taken);
     });
 
     it('speaks a crossover as a frequency', () => {
@@ -354,19 +386,21 @@ describe('SignalPath', () => {
         fireEvent.lostPointerCapture(slider, { pointerId: 1 });
         fireEvent.pointerMove(slider, { pointerId: 1, clientY: 500 });
 
-        expect(onCrossoverChange.mock.calls).toEqual([[1, [20, 20, 5000, 9000, 14_000]]]);
+        expect(onCrossoverChange.mock.calls).toEqual([[1, 200]]);
         expect(onCrossoverGestureEnd).toHaveBeenCalledTimes(1);
     });
 
-    it('brings pushed neighbours back when the pointer goes back within one drag', () => {
+    it('stops at the neighbour and comes back with the pointer within one drag', () => {
         const { slider, onCrossoverChange } = renderDraggable('Crossover 1');
 
         fireEvent.pointerDown(slider, { pointerId: 1, button: 0, clientY: 100 });
         fireEvent.pointerMove(slider, { pointerId: 1, clientY: 250 });
         fireEvent.pointerMove(slider, { pointerId: 1, clientY: 100 });
 
-        expect(onCrossoverChange.mock.calls[0]?.[1][1]).toBeGreaterThan(1200);
-        expect(onCrossoverChange.mock.calls.at(-1)).toEqual([0, [200, 1200, 5000, 9000, 14_000]]);
+        expect(onCrossoverChange.mock.calls).toEqual([
+            [0, 1200],
+            [0, 200],
+        ]);
     });
 
     it.each(['pointerCancel', 'lostPointerCapture'] as const)(
@@ -378,7 +412,7 @@ describe('SignalPath', () => {
             fireEvent.pointerMove(slider, { pointerId: 1, clientY: 250 });
             fireEvent[ending](slider, { pointerId: 1 });
 
-            expect(onCrossoverChange.mock.calls.at(-1)).toEqual([0, [200, 1200, 5000, 9000, 14_000]]);
+            expect(onCrossoverChange.mock.calls.at(-1)).toEqual([0, 200]);
             expect(onCrossoverGestureEnd).toHaveBeenCalledTimes(1);
             expect(onCrossoverChange.mock.invocationCallOrder.at(-1)).toBeLessThan(
                 onCrossoverGestureEnd.mock.invocationCallOrder[0] ?? 0

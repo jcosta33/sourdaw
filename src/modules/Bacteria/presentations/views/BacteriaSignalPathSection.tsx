@@ -23,13 +23,6 @@ export const BacteriaSignalPath = ({ panel }: { panel: BacteriaPanelModel }): Re
     const { state } = panel;
     const { patch } = state;
 
-    const saveDraggedCorner = (index: number, frequencies: number[]): void => {
-        const frequency = frequencies[index];
-        if (frequency !== undefined) {
-            panel.setCrossoverFreq(index, frequency);
-        }
-    };
-
     return (
         <FitRendererWidth maxWidth={WIDEST}>
             {(width) => (
@@ -57,7 +50,7 @@ export const BacteriaSignalPath = ({ panel }: { panel: BacteriaPanelModel }): Re
                         panel.setActiveBand(band);
                         panel.setActiveModule(module);
                     }}
-                    onCrossoverChange={saveDraggedCorner}
+                    onCrossoverChange={panel.setCrossoverFreq}
                     onCrossoverGestureEnd={endCrossoverGesture}
                 />
             )}

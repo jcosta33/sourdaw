@@ -5,15 +5,17 @@ import { cn } from '#/utils/Styles/cn';
 
 import { type BacteriaCrossoverMode } from '../../models/BacteriaPatch';
 import {
+    cornerTakenBy,
     CURVE_BASE_X,
     crossoverCurve,
+    crossoverStops,
     frequencyAtY,
     frequencyLabelRows,
     frequencyY,
-    moveCrossover,
     shortFrequency,
     spokenFrequency,
     stepFrequency,
+    stopAtNeighbours,
 } from '../helpers/signalPathCrossover';
 import { BAND_COLOUR_CLASS_NAMES, LANES_BOTTOM, LANES_TOP } from '../helpers/signalPathLayout';
 
@@ -82,39 +84,43 @@ function keyTarget(event: KeyboardEvent, hz: number): number | undefined {
 type Drag = {
     pointerId: number;
     pressY: number;
-    /** Every corner as it stood at the press, so neighbours pushed along come back with the pointer. */
+    /** The corners as they stood at the press, which the travel is measured from. */
     start: readonly number[];
-    moved: boolean;
+    /** The corner that moves, known once the pointer has a direction. */
+    taken: number | null;
 };
 
 type HandleProps = {
     index: number;
-    frequencies: readonly number[];
-    onChange: (index: number, frequencies: number[]) => void;
+    /** The corners on screen. */
+    corners: readonly number[];
+    onChange: (index: number, frequency: number) => void;
     onGestureEnd: () => void;
 };
 
-const SignalPathHandle = ({ index, frequencies, onChange, onGestureEnd }: HandleProps): ReactElement => {
+const SignalPathHandle = ({ index, corners, onChange, onGestureEnd }: HandleProps): ReactElement => {
     const drag = useRef<Drag | null>(null);
-    const hz = frequencies[index] ?? MIN_AUDIBLE_FREQ_HZ;
+    const hz = corners[index] ?? MIN_AUDIBLE_FREQ_HZ;
+    const { lowest, highest } = crossoverStops(corners, index);
 
     const grab = (event: PointerEvent<HTMLDivElement>): void => {
         if (event.button !== 0 || drag.current) {
             return;
         }
-        drag.current = { pointerId: event.pointerId, pressY: event.clientY, start: frequencies, moved: false };
+        drag.current = { pointerId: event.pointerId, pressY: event.clientY, start: corners, taken: null };
         event.currentTarget.setPointerCapture(event.pointerId);
     };
 
     const move = (event: PointerEvent<HTMLDivElement>): void => {
         const held = drag.current;
-        if (held?.pointerId !== event.pointerId || (!held.moved && event.clientY === held.pressY)) {
+        if (held?.pointerId !== event.pointerId || (held.taken === null && event.clientY === held.pressY)) {
             return;
         }
-        held.moved = true;
-        const pressedAt = frequencyY(held.start[index] ?? MIN_AUDIBLE_FREQ_HZ);
-        const next = frequencyAtY(pressedAt + event.clientY - held.pressY);
-        onChange(index, moveCrossover(held.start, index, next));
+        const travel = event.clientY - held.pressY;
+        // Frequency rises down the screen.
+        held.taken ??= cornerTakenBy(held.start, index, travel);
+        const pressedAt = frequencyY(held.start[held.taken] ?? MIN_AUDIBLE_FREQ_HZ);
+        onChange(held.taken, stopAtNeighbours(held.start, held.taken, frequencyAtY(pressedAt + travel)));
     };
 
     const release = (event: PointerEvent<HTMLDivElement>, outcome: 'keep' | 'restore'): void => {
@@ -123,11 +129,11 @@ const SignalPathHandle = ({ index, frequencies, onChange, onGestureEnd }: Handle
             return;
         }
         drag.current = null;
-        if (!held.moved) {
+        if (held.taken === null) {
             return;
         }
         if (outcome === 'restore') {
-            onChange(index, [...held.start]);
+            onChange(held.taken, held.start[held.taken] ?? MIN_AUDIBLE_FREQ_HZ);
         }
         onGestureEnd();
     };
@@ -139,7 +145,11 @@ const SignalPathHandle = ({ index, frequencies, onChange, onGestureEnd }: Handle
         }
         event.preventDefault();
         event.stopPropagation();
-        onChange(index, moveCrossover(frequencies, index, target));
+        const next = stopAtNeighbours(corners, index, target);
+        if (next === Math.round(hz)) {
+            return;
+        }
+        onChange(index, next);
         onGestureEnd();
     };
 
@@ -149,8 +159,8 @@ const SignalPathHandle = ({ index, frequencies, onChange, onGestureEnd }: Handle
             tabIndex={0}
             aria-label={`Crossover ${index + 1}`}
             aria-orientation="vertical"
-            aria-valuemin={MIN_AUDIBLE_FREQ_HZ}
-            aria-valuemax={MAX_AUDIBLE_FREQ_HZ}
+            aria-valuemin={Math.round(lowest)}
+            aria-valuemax={Math.round(highest)}
             aria-valuenow={Math.round(hz)}
             aria-valuetext={spokenFrequency(hz)}
             className="group pointer-events-auto absolute h-[14px] w-[144px] cursor-ns-resize touch-none outline-none"
@@ -171,7 +181,7 @@ const SignalPathHandle = ({ index, frequencies, onChange, onGestureEnd }: Handle
 type HandlesProps = {
     frequencies: readonly number[];
     bandCount: number;
-    onChange: (index: number, frequencies: number[]) => void;
+    onChange: (index: number, frequency: number) => void;
     onGestureEnd: () => void;
 };
 
@@ -197,7 +207,7 @@ export const SignalPathHandles = ({ frequencies, bandCount, onChange, onGestureE
                     </span>
                     <SignalPathHandle
                         index={index}
-                        frequencies={frequencies}
+                        corners={corners}
                         onChange={onChange}
                         onGestureEnd={onGestureEnd}
                     />
