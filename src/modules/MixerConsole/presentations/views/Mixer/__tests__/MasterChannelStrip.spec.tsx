@@ -1,7 +1,7 @@
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { TrackDummy } from '#/modules/Arrangement/__tests__/TrackDummy';
+import { createTrack } from '#/modules/Arrangement/useCases';
 import { readThemeToken } from '#/styles/testing/themeTokens';
 import { dbToGain, FADER_MAX_GAIN, formatGainDb } from '#/utils/audioLevelLaw';
 
@@ -223,7 +223,12 @@ describe('MasterChannelStrip', () => {
 
     it('keeps the strip menu closed on a right-click inside the fader menu', () => {
         // A right-click opens the strip menu only once the project has a master row.
-        const track = TrackDummy.create({ id: 'master', kind: 'master' });
+        const track = createTrack({
+            id: 'master',
+            name: 'Track 1',
+            kind: 'master',
+            initialAlternativeId: 'alt-1',
+        });
         render(<MasterChannelStrip track={track} />);
         fireEvent.contextMenu(screen.getByRole('slider', { name: 'Master gain' }));
 
