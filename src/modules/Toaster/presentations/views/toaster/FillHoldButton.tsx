@@ -4,7 +4,7 @@ import { Button } from '#/components/ui/button';
 
 import { setFillActive } from '../../../useCases/setFillActive';
 
-export function FillHoldButton({ deviceId }: { deviceId: string }): ReactElement {
+function useFillHold(deviceId: string) {
     const pointerIds = useRef(new Set<number>());
     const keys = useRef(new Set<string>());
     const activeRef = useRef(false);
@@ -49,6 +49,12 @@ export function FillHoldButton({ deviceId }: { deviceId: string }): ReactElement
         keys.current.clear();
         updateActive();
     }
+
+    return { pointerIds, keys, active, updateActive, releaseAll };
+}
+
+export function FillHoldButton({ deviceId }: { deviceId: string }): ReactElement {
+    const { pointerIds, keys, active, updateActive, releaseAll } = useFillHold(deviceId);
 
     return (
         <Button
