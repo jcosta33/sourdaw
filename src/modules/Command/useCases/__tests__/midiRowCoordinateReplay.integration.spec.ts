@@ -341,10 +341,10 @@ describe('exact row captures through real Command history and persistence (#5695
     });
 
     it.each([
-        ['empty', []],
-        ['unrelated', [{ id: 'other', beat: 20, tempo: 90, curve: 'instant' as const }]],
-        ['occupied', [{ id: 'occupied', beat: 8, tempo: 90, curve: 'linear' as const }]],
-    ])('replays paired Add and revert on %s destination', async (_name, original) => {
+        { name: 'empty', original: [] },
+        { name: 'unrelated', original: [{ id: 'other', beat: 20, tempo: 90, curve: 'instant' as const }] },
+        { name: 'occupied', original: [{ id: 'occupied', beat: 8, tempo: 90, curve: 'linear' as const }] },
+    ])('replays paired Add and revert on $name destination', async ({ original }) => {
         const { macro, serialized } = await recordFirstTempoMacro();
         tempoMapStore.set({ changes: original });
         await settleMirror();
@@ -449,7 +449,9 @@ describe('exact row captures through real Command history and persistence (#5695
         macroStore.set({ macros: [saved], recording: false, currentRecording: [] });
         const beforeTracks = structuredClone(trackStore.value);
         const beforeRawTracks = structuredClone(getCrdtDoc<{ tracks: TrackStoreState }>('root')?.tracks);
-        await expect(executeAppAction({ type: 'playMacro', payload: { macroId: macro.id } })).rejects.toThrow();
+        await expect(executeAppAction({ type: 'playMacro', payload: { macroId: macro.id } })).rejects.toThrow(
+            'Missing replayed tempo Add'
+        );
         expect(tempoMapStore.value?.changes).toEqual([]);
         expect(trackStore.value).toEqual(beforeTracks);
         expect(getCrdtDoc<{ tracks: TrackStoreState }>('root')?.tracks).toEqual(beforeRawTracks);
