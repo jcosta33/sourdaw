@@ -1,0 +1,107 @@
+import { type ReactElement } from 'react';
+
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '#/components/ui/tooltip';
+import { cn } from '#/utils/Styles/cn';
+
+import {
+    CRUMBS_SCREEN_HEIGHT,
+    CRUMBS_SCREEN_WIDTH,
+    CRUMBS_SLICE_COUNT,
+    type CrumbsSliceSample,
+    describeCrumbsEnvelopeLine,
+    describeCrumbsSlice,
+    describeCrumbsSlicePicture,
+} from '../helpers/describeCrumbsSlices';
+import { useCrumbsSlicePlayhead } from '../hooks/useCrumbsSlicePlayhead';
+
+import { CrumbsKeyboard } from './CrumbsKeyboard';
+
+const SLICES = Array.from({ length: CRUMBS_SLICE_COUNT }, (_, slice) => slice);
+const LANE_WIDTH = CRUMBS_SCREEN_WIDTH / CRUMBS_SLICE_COUNT;
+
+type CrumbsSlicePictureProps = {
+    instanceId: string;
+    sample: CrumbsSliceSample;
+    onPositionSubscribe: (instanceId: string, callback: (pos: number) => void) => () => void;
+};
+
+/** The sample in 16 slices, each on the key that plays it. */
+export const CrumbsSlicePicture = ({
+    instanceId,
+    sample,
+    onPositionSubscribe,
+}: CrumbsSlicePictureProps): ReactElement => {
+    const { frameCount, sampleRate } = sample;
+    const { playingSlice, playheadRef } = useCrumbsSlicePlayhead({ instanceId, frameCount, onPositionSubscribe });
+    const picture = describeCrumbsSlicePicture(sample);
+
+    return (
+        <>
+            <svg
+                role="img"
+                aria-label="The sample in 16 equal slices, on the keys C2 to D sharp 3"
+                viewBox={`0 0 ${CRUMBS_SCREEN_WIDTH} ${CRUMBS_SCREEN_HEIGHT}`}
+                preserveAspectRatio="none"
+                className="absolute inset-x-0 top-0 h-[373px] w-full"
+            >
+                {playingSlice === null ? null : (
+                    <rect
+                        data-slot="playing-lane"
+                        x={playingSlice * LANE_WIDTH}
+                        y={36}
+                        width={LANE_WIDTH}
+                        height={267}
+                        className="fill-choice-fill"
+                    />
+                )}
+                <path d={picture.recorded} className="fill-screen-crumbs-rest" />
+                <path d={picture.even} className="fill-screen-crumbs" />
+                <path d={picture.odd} className="fill-screen-crumbs-alt" />
+                {playingSlice === null ? null : (
+                    <path
+                        data-slot="envelope-line"
+                        d={describeCrumbsEnvelopeLine(sample, playingSlice)}
+                        fill="none"
+                        strokeWidth={1.5}
+                        vectorEffect="non-scaling-stroke"
+                        className="stroke-part-coral"
+                    />
+                )}
+            </svg>
+            <div aria-hidden="true" className="absolute inset-x-0 top-[41px] grid grid-cols-16 text-center">
+                {SLICES.map((slice) => (
+                    <span
+                        key={slice}
+                        className={cn(
+                            'text-[11px] leading-[14px]',
+                            slice === playingSlice ? 'text-text-primary' : 'text-screen-label',
+                            slice % 2 === 1 && '@max-[448px]/crumbs-screen:invisible'
+                        )}
+                    >
+                        {slice + 1}
+                    </span>
+                ))}
+            </div>
+            <TooltipProvider>
+                <div aria-hidden="true" className="absolute inset-x-0 top-9 grid h-[267px] grid-cols-16">
+                    {SLICES.map((slice) => (
+                        <Tooltip key={slice}>
+                            <TooltipTrigger asChild>
+                                <div data-slice={slice} />
+                            </TooltipTrigger>
+                            <TooltipContent>{describeCrumbsSlice(slice, frameCount, sampleRate)}</TooltipContent>
+                        </Tooltip>
+                    ))}
+                </div>
+            </TooltipProvider>
+            <div
+                ref={playheadRef}
+                aria-hidden="true"
+                data-slot="playhead"
+                className="pointer-events-none absolute top-16 h-[224px] w-px bg-text-primary ring-1 ring-screen"
+                style={{ display: 'none' }}
+            />
+            <CrumbsKeyboard litKey={playingSlice} />
+        </>
+    );
+};

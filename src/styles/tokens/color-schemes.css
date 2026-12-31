@@ -136,6 +136,14 @@
     --color-device-scoring: #36437b;
 
     --color-screen-crumbs: #825a00;
+    --color-screen-crumbs-alt: #654400;
+    --color-screen-crumbs-rest: #a98d52;
+
+    --color-screen-key-white: #d8d3cc;
+    --color-screen-key-black: #59514a;
+    --color-screen-key-gap: #a19b93;
+    --color-screen-key-name: #423c37;
+    --color-screen-key-name-lit: #fffaf2;
 
     --color-part-yellow-green: #4d5203;
     --color-part-mint: #025a33;

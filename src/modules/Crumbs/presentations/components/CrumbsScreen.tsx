@@ -2,14 +2,17 @@ import { type ReactElement } from 'react';
 
 import { cn } from '#/utils/Styles/cn';
 
+import { CrumbsKeyboard } from './CrumbsKeyboard';
 import { CrumbsScreenStatus, type CrumbsStatus } from './CrumbsScreenStatus';
+import { CrumbsSlicePicture } from './CrumbsSlicePicture';
 import { SliceOverlay } from './SliceOverlay';
 import { WaveformDisplay } from './WaveformDisplay';
 
-import type { SliceMarker } from '../../models/CrumbsTypes';
+import type { EnvelopeParams, SliceMarker } from '../../models/CrumbsTypes';
 
 const WAVEFORM_HEIGHT = 224;
-const MARKER_HEIGHT = 246;
+/** From under the slice numbers to just above the keys. */
+const MARKER_HEIGHT = 229;
 const EMPTY_MESSAGE_CLASS_NAME =
     'absolute inset-x-0 top-[157px] text-center text-[18px] leading-6 font-light text-text-primary';
 const MISSING_WAVEFORM_MESSAGE = "The waveform can't be shown";
@@ -19,6 +22,10 @@ export type CrumbsScreenSlices = {
     activeSliceIndex: number;
     onMarkerDrag: (id: string, framePosition: number) => void;
     onSelectSlice: (index: number) => void;
+    /** What shapes each slice's picture: the loaded sample's rate and the knobs heard in it. */
+    sampleRate: number;
+    envelope: EnvelopeParams;
+    tune: number;
 };
 
 type CrumbsScreenProps = {
@@ -48,6 +55,46 @@ function describeSlices(markerCount: number): string {
     return `${markerCount} markers, keys play 16 equal slices`;
 }
 
+type PictureProps = Pick<CrumbsScreenProps, 'instanceId' | 'peaks' | 'totalFrames' | 'onPositionSubscribe' | 'slices'>;
+
+/** The sample: cut into slices over their keys in Slice mode, whole in the other modes. */
+const Picture = ({
+    instanceId,
+    peaks,
+    totalFrames,
+    onPositionSubscribe,
+    slices,
+}: PictureProps): ReactElement | null => {
+    if (slices && totalFrames !== null) {
+        const { sampleRate, envelope, tune } = slices;
+        return (
+            <CrumbsSlicePicture
+                instanceId={instanceId}
+                sample={{ peaks, frameCount: totalFrames, sampleRate, envelope, tune }}
+                onPositionSubscribe={onPositionSubscribe}
+            />
+        );
+    }
+    if (slices) {
+        return <CrumbsKeyboard litKey={null} />;
+    }
+    if (totalFrames === null) {
+        return null;
+    }
+    return (
+        <div className="absolute inset-x-0 top-16">
+            <WaveformDisplay
+                instanceId={instanceId}
+                peaks={peaks}
+                totalFrames={totalFrames}
+                onPositionSubscribe={onPositionSubscribe}
+                height={WAVEFORM_HEIGHT}
+                className="block text-screen-crumbs"
+            />
+        </div>
+    );
+};
+
 export const CrumbsScreen = ({
     instanceId,
     peaks,
@@ -60,23 +107,19 @@ export const CrumbsScreen = ({
     recorderFailure,
     emptyMessageId,
 }: CrumbsScreenProps): ReactElement => (
-    <div className="daw-screen relative h-[373px] shrink-0 overflow-hidden rounded-sm font-medium tabular-nums">
+    <div className="daw-screen @container/crumbs-screen relative h-[373px] shrink-0 overflow-hidden rounded-sm font-medium tabular-nums">
+        <Picture
+            instanceId={instanceId}
+            peaks={peaks}
+            totalFrames={totalFrames}
+            onPositionSubscribe={onPositionSubscribe}
+            slices={slices}
+        />
         {totalFrames === null ? (
             <p id={emptyMessageId} className={EMPTY_MESSAGE_CLASS_NAME}>
                 Drop a sample to begin
             </p>
-        ) : (
-            <div className="absolute inset-x-0 top-16">
-                <WaveformDisplay
-                    instanceId={instanceId}
-                    peaks={peaks}
-                    totalFrames={totalFrames}
-                    onPositionSubscribe={onPositionSubscribe}
-                    height={WAVEFORM_HEIGHT}
-                    className="block text-screen-crumbs"
-                />
-            </div>
-        )}
+        ) : null}
         {/* Mounted while empty: a screen reader announces a change only in a region it already watches. */}
         <p aria-live="polite" className={cn(EMPTY_MESSAGE_CLASS_NAME, 'pointer-events-none')}>
             {waveformMissing ? MISSING_WAVEFORM_MESSAGE : null}
