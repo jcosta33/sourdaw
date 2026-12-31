@@ -145,7 +145,7 @@ export const CrumbsScreen = ({
         {slices && totalFrames !== null ? (
             <>
                 <SliceNote markerCount={slices.markers.length} />
-                <div className="absolute inset-x-0 top-[62px]" style={{ height: MARKER_HEIGHT }}>
+                <div className="pointer-events-none absolute inset-x-0 top-[62px]" style={{ height: MARKER_HEIGHT }}>
                     <SliceOverlay
                         markers={slices.markers}
                         totalFrames={totalFrames}

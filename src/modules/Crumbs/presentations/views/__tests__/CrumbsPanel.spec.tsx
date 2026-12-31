@@ -563,6 +563,9 @@ describe('CrumbsPanel', () => {
 
         expect(screen.getByRole('slider', { name: 'Slice marker S2' })).toHaveAttribute('aria-valuenow', '48000');
         expect(screen.getByText('2 markers')).toBeInTheDocument();
+        // The marker layer lies over the slices, so it has to let the pointer through to them.
+        const markerLayer = screen.getByRole('slider', { name: 'Slice marker S2' }).parentElement?.parentElement;
+        expect(markerLayer).toHaveClass('pointer-events-none');
         fireEvent.click(screen.getByRole('button', { name: 'About slice markers' }));
         expect(screen.getByRole('tooltip')).toHaveTextContent(
             'The keys play 16 equal slices, wherever the markers sit.'
