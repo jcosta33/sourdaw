@@ -70,7 +70,7 @@ export const ClipInspector = ({ clip, trackId, trackName, trackColor, onBack }: 
     const meter = useMeterInput();
     const [editingName, setEditingName] = useState(false);
     const [nameValue, setNameValue] = useState(clip.name);
-    const titleFocus = useTitleRenameFocus();
+    const { titleRef, noteOpening, noteKeyClose } = useTitleRenameFocus(editingName);
 
     const commitClipName = (): void => {
         const trimmed = nameValue.trim();
@@ -222,11 +222,11 @@ export const ClipInspector = ({ clip, trackId, trackName, trackColor, onBack }: 
                                 if (event.key === 'Enter') {
                                     // The same press would otherwise click the title that takes focus.
                                     event.preventDefault();
-                                    titleFocus.noteKeyClose();
+                                    noteKeyClose();
                                     commitClipName();
                                 }
                                 if (event.key === 'Escape') {
-                                    titleFocus.noteKeyClose();
+                                    noteKeyClose();
                                     setNameValue(clip.name);
                                     setEditingName(false);
                                 }
@@ -238,18 +238,18 @@ export const ClipInspector = ({ clip, trackId, trackName, trackColor, onBack }: 
                         />
                     ) : (
                         <Button
-                            ref={titleFocus.titleRef}
+                            ref={titleRef}
                             variant="bare"
                             size="bare"
                             className={TITLE_BUTTON_CLASS_NAME}
                             onDoubleClick={(event) => {
-                                titleFocus.noteOpening(event);
+                                noteOpening(event);
                                 startRename();
                             }}
                             onClick={(event) => {
                                 // Enter and Space click with no pointer detail; a mouse renames on double-click.
                                 if (event.detail === 0) {
-                                    titleFocus.noteOpening(event);
+                                    noteOpening(event);
                                     startRename();
                                 }
                             }}

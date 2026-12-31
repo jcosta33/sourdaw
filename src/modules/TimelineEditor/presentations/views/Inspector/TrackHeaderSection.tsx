@@ -36,7 +36,7 @@ const TRACK_KIND_LABELS: Record<Track['kind'], string | undefined> = {
 export const TrackHeaderSection = ({ track }: TrackHeaderSectionProps): ReactElement => {
     const [editingName, setEditingName] = useState(false);
     const [nameValue, setNameValue] = useState(track.name);
-    const titleFocus = useTitleRenameFocus();
+    const { titleRef, noteOpening, noteKeyClose } = useTitleRenameFocus(editingName);
 
     const isFreezing = track.freezeState.status === 'freezing';
     const isStale = track.freezeState.status === 'stale';
@@ -173,11 +173,11 @@ export const TrackHeaderSection = ({ track }: TrackHeaderSectionProps): ReactEle
                         if (event.key === 'Enter') {
                             // The same press would otherwise click the title that takes focus.
                             event.preventDefault();
-                            titleFocus.noteKeyClose();
+                            noteKeyClose();
                             commitName();
                         }
                         if (event.key === 'Escape') {
-                            titleFocus.noteKeyClose();
+                            noteKeyClose();
                             setEditingName(false);
                         }
                     }}
@@ -190,12 +190,12 @@ export const TrackHeaderSection = ({ track }: TrackHeaderSectionProps): ReactEle
         }
         return (
             <Button
-                ref={titleFocus.titleRef}
+                ref={titleRef}
                 variant="bare"
                 size="bare"
                 className={TITLE_BUTTON_CLASS_NAME}
                 onClick={(event) => {
-                    titleFocus.noteOpening(event);
+                    noteOpening(event);
                     setEditingName(true);
                     setNameValue(track.name);
                 }}
