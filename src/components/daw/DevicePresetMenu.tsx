@@ -292,12 +292,7 @@ type PresetCategoryKeysProps = {
 };
 
 /** A key for each group's category, after one that shows them all. */
-const PresetCategoryKeys = ({
-    groups,
-    label,
-    category,
-    onCategoryChange,
-}: PresetCategoryKeysProps): ReactElement => {
+const PresetCategoryKeys = ({ groups, label, category, onCategoryChange }: PresetCategoryKeysProps): ReactElement => {
     const categories = ['all', ...groups.map((group) => group.category)];
 
     return (
