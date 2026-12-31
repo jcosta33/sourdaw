@@ -720,6 +720,31 @@ describe('ScratchPadView', () => {
             expect(windowKeydown).toHaveBeenCalledOnce();
         });
 
+        it.each(['Delete', 'Backspace'])('claims %s on Capture after the last block is deleted', async (key) => {
+            scratchPadStore.set({ sections: [sectionA] });
+            executeUserAppAction.mockImplementationOnce(() => {
+                scratchPadStore.set({ sections: [] });
+                return Promise.resolve();
+            });
+            const { rerender } = render(
+                <ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />
+            );
+            const menuTarget = sectionBlock('s1');
+            menuTarget.focus();
+            fireEvent.contextMenu(menuTarget);
+            fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+            await executeUserAppAction.mock.results.at(-1)?.value;
+            mockScratchPadState = { sections: [] };
+            rerender(<ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />);
+            const capture = screen.getByRole('button', { name: 'Capture' });
+            expect(capture).toHaveFocus();
+
+            const notPrevented = fireEvent.keyDown(capture, { key });
+
+            expect(notPrevented).toBe(false);
+            expect(windowKeydown).not.toHaveBeenCalled();
+        });
+
         it.each(['Delete', 'Backspace'])('leaves %s to the name field for editing text', (key) => {
             render(<ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />);
             fireEvent.doubleClick(screen.getByText('Verse'));

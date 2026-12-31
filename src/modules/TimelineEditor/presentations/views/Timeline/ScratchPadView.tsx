@@ -66,7 +66,7 @@ const paletteColorAt = (index: number): string => {
 };
 
 // Unclaimed, either key reaches the window shortcut that deletes the selected timeline clips.
-const claimDeleteKey = (event: KeyboardEvent<HTMLDivElement>): void => {
+const claimDeleteKey = (event: KeyboardEvent<HTMLElement>): void => {
     if (event.target !== event.currentTarget) {
         return;
     }
@@ -242,6 +242,7 @@ export const ScratchPadView = ({
                                     size="sm"
                                     type="button"
                                     onClick={() => void executeUserAppAction({ type: 'captureScratchPad' })}
+                                    onKeyDown={claimDeleteKey}
                                 >
                                     <Copy className="size-2.5" />
                                     <span>Capture</span>
