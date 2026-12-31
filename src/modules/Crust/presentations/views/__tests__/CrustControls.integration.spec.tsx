@@ -115,7 +115,7 @@ function selectSection(name: string): void {
     expect(selector).toHaveValue(name);
 }
 
-function selectView(name: 'Limiter' | 'Routing' | 'Routing, changed from default'): void {
+function selectView(name: 'Limiter' | 'Routing'): void {
     const tab = screen.getByRole('tab', { name });
     fireEvent.click(tab);
     expect(tab).toHaveAttribute('aria-selected', 'true');
@@ -841,7 +841,7 @@ describe('Crust rendered project controls', () => {
             )
         );
 
-        selectView('Routing, changed from default');
+        selectView('Routing');
         const dither = screen.getByRole('combobox', { name: 'Dither mode' });
         expect(dither).toHaveValue('off');
         fireEvent.change(dither, { target: { value: 'powr2' } });
