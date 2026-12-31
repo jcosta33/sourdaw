@@ -12,12 +12,7 @@ import {
 import { getCrustState, loadCrustPatch } from '../../stores/crustStore';
 
 import { algorithmFromStyle } from './algorithmFromStyle';
-import {
-    CRUST_CHOICE_FIELDS,
-    CRUST_SWITCH_FIELDS,
-    readCrustChoicePreviews,
-    retireCrustChoicePreviews,
-} from './crustChoicePreviews';
+import { CRUST_CHOICE_FIELDS, CRUST_SWITCH_FIELDS, crustChoicePreviews } from './crustChoicePreviews';
 import {
     ALGORITHM_INDEX,
     DITHER_INDEX,
@@ -146,7 +141,7 @@ function withEnumFields(
     return next;
 }
 
-function withSparseChoices(
+function withSparseSwitches(
     patch: CrustPatch,
     values: Record<string, number>,
     previews: Record<string, number>
@@ -164,6 +159,15 @@ function withSparseChoices(
             next = { ...next, [field]: value };
         }
     }
+    return next;
+}
+
+function withSparseChoices(
+    patch: CrustPatch,
+    values: Record<string, number>,
+    previews: Record<string, number>
+): CrustPatch {
+    let next = withSparseSwitches(patch, values, previews);
     for (const field of CRUST_CHOICE_FIELDS) {
         let name: string | null;
         if (Object.hasOwn(previews, field)) {
@@ -263,13 +267,13 @@ export function hydrateCrustPatchFromProject(
     const currentPatch = getCrustState(deviceId).patch;
     const restorePresetDefaults = presetMetadata !== undefined;
     if (restorePresetDefaults) {
-        retireCrustChoicePreviews(deviceId);
+        crustChoicePreviews.retire(deviceId);
     }
     let patch = withGlobalFields(currentPatch, parameterValues, restorePresetDefaults);
     patch = withPresetMetadata(patch, device.deviceState, presetMetadata);
     patch = withEnumFields(patch, parameterValues, restorePresetDefaults);
     if (!restorePresetDefaults) {
-        patch = withSparseChoices(patch, parameterValues, readCrustChoicePreviews(deviceId));
+        patch = withSparseChoices(patch, parameterValues, crustChoicePreviews.read(deviceId));
     }
     patch = withStoredOversampling(
         patch,

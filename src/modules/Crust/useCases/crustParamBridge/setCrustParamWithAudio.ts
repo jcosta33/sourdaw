@@ -3,12 +3,7 @@ import { setCrustParam } from '../../stores/crustStore';
 
 import { algorithmFromStyle } from './algorithmFromStyle';
 import { createFlushHandlers } from './createFlushHandlers';
-import {
-    captureCrustChoicePreview,
-    isCrustProjectedChoice,
-    readEffectiveCrustAlgorithm,
-    takeCrustChoicePreview,
-} from './crustChoicePreviews';
+import { crustChoicePreviews } from './crustChoicePreviews';
 import { crustBridgeDeps, encodeCrustValue, paramBatcher } from './helpers';
 
 const { flushParam: flushCrustParam } = createFlushHandlers(crustBridgeDeps);
@@ -44,8 +39,8 @@ export function setCrustParamWithAudio<Key extends keyof CrustPatch>(
     const encodedAlgorithm = algorithm === null ? undefined : encodeCrustValue('algorithm', algorithm);
     const derivedAlgorithm = typeof encodedAlgorithm === 'number' ? encodedAlgorithm : undefined;
 
-    const choice = isCrustProjectedChoice(key) && typeof encodedValue === 'number';
-    if (choice && !captureCrustChoicePreview(deviceId, key, encodedValue, derivedAlgorithm)) {
+    const choice = crustChoicePreviews.isProjectedChoice(key) && typeof encodedValue === 'number';
+    if (choice && !crustChoicePreviews.capture(deviceId, key, encodedValue, derivedAlgorithm)) {
         return;
     }
 
@@ -66,8 +61,8 @@ export function setCrustParamWithAudio<Key extends keyof CrustPatch>(
             flushCrustParam(batchKey, entry);
             return;
         }
-        const effectiveAlgorithm = key === 'style' ? readEffectiveCrustAlgorithm(deviceId) : undefined;
-        const fields = takeCrustChoicePreview(deviceId, key);
+        const effectiveAlgorithm = key === 'style' ? crustChoicePreviews.readEffectiveAlgorithm(deviceId) : undefined;
+        const fields = crustChoicePreviews.take(deviceId, key);
         if (!fields) {
             return;
         }

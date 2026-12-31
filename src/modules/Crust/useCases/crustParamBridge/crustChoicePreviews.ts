@@ -26,8 +26,9 @@ export const CRUST_CHOICE_FIELDS = [
     'dither',
 ] as const satisfies readonly (keyof CrustPatch)[];
 
-export function isCrustProjectedChoice(key: keyof CrustPatch): boolean {
-    return [...CRUST_SWITCH_FIELDS, ...CRUST_CHOICE_FIELDS].some((field) => field === key);
+function isCrustProjectedChoice(key: keyof CrustPatch): boolean {
+    const fields: readonly (keyof CrustPatch)[] = [...CRUST_SWITCH_FIELDS, ...CRUST_CHOICE_FIELDS];
+    return fields.includes(key);
 }
 
 type SavedField = { present: boolean; value: number | undefined };
@@ -93,7 +94,7 @@ function currentFields(preview: Preview): Map<string, number> | undefined {
     return fields;
 }
 
-export function captureCrustChoicePreview(
+function captureCrustChoicePreview(
     deviceId: string,
     key: string,
     value: number,
@@ -120,6 +121,24 @@ export function captureCrustChoicePreview(
         });
     }
     const compositeKey = `${deviceId}:${key}`;
+    retireOverlappingPreviews(deviceId, compositeKey, fields);
+    previews.set(compositeKey, {
+        trackId: target.trackId,
+        deviceId,
+        owner,
+        root: captureProjectRootIdentity(),
+        project: captureProjectTransitionAuthority(),
+        fields,
+        key,
+    });
+    return true;
+}
+
+function retireOverlappingPreviews(
+    deviceId: string,
+    compositeKey: string,
+    fields: ReadonlyMap<string, { saved: SavedField; value: number }>
+): void {
     for (const [previousKey, previous] of previews) {
         if (previous.deviceId !== deviceId) {
             continue;
@@ -139,19 +158,9 @@ export function captureCrustChoicePreview(
             }
         }
     }
-    previews.set(compositeKey, {
-        trackId: target.trackId,
-        deviceId,
-        owner,
-        root: captureProjectRootIdentity(),
-        project: captureProjectTransitionAuthority(),
-        fields,
-        key,
-    });
-    return true;
 }
 
-export function readCrustChoicePreviews(deviceId: string): Record<string, number> {
+function readCrustChoicePreviews(deviceId: string): Record<string, number> {
     const values: Record<string, number> = {};
     for (const [compositeKey, preview] of previews) {
         if (preview.deviceId !== deviceId) {
@@ -169,7 +178,7 @@ export function readCrustChoicePreviews(deviceId: string): Record<string, number
     return values;
 }
 
-export function retireCrustChoicePreviews(deviceId: string): void {
+function retireCrustChoicePreviews(deviceId: string): void {
     for (const [compositeKey, preview] of previews) {
         if (preview.deviceId === deviceId) {
             retire(compositeKey);
@@ -177,7 +186,7 @@ export function retireCrustChoicePreviews(deviceId: string): void {
     }
 }
 
-export function takeCrustChoicePreview(deviceId: string, key: string): Map<string, number> | undefined {
+function takeCrustChoicePreview(deviceId: string, key: string): Map<string, number> | undefined {
     const compositeKey = `${deviceId}:${key}`;
     const preview = previews.get(compositeKey);
     if (!preview) {
@@ -188,7 +197,7 @@ export function takeCrustChoicePreview(deviceId: string, key: string): Map<strin
     return fields;
 }
 
-export function readEffectiveCrustAlgorithm(deviceId: string): number | undefined {
+function readEffectiveCrustAlgorithm(deviceId: string): number | undefined {
     const preview = readCrustChoicePreviews(deviceId).algorithm;
     const target = resolveEligibleDeviceWriteTarget(deviceId);
     if (target.status !== 'eligible') {
@@ -198,7 +207,17 @@ export function readEffectiveCrustAlgorithm(deviceId: string): number | undefine
         .find((track) => track.id === target.trackId)
         ?.devices.find((candidate) => candidate.id === deviceId);
     const value = preview ?? device?.parameterValues.algorithm;
-    return typeof value === 'number' && Object.values(ALGORITHM_INDEX).some((index) => index === value)
+    const algorithms: readonly number[] = Object.values(ALGORITHM_INDEX);
+    return typeof value === 'number' && algorithms.includes(value)
         ? value
         : undefined;
 }
+
+export const crustChoicePreviews = {
+    isProjectedChoice: isCrustProjectedChoice,
+    capture: captureCrustChoicePreview,
+    read: readCrustChoicePreviews,
+    retire: retireCrustChoicePreviews,
+    take: takeCrustChoicePreview,
+    readEffectiveAlgorithm: readEffectiveCrustAlgorithm,
+};
