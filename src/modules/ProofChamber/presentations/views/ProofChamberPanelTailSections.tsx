@@ -11,6 +11,7 @@ import {
     decayPlot,
     decayPoints,
     formatDecaySeconds,
+    longestDecaySeconds,
     measuredDecaySeconds,
     topCurve,
     type DecayScreenContent,
@@ -66,8 +67,7 @@ function screenTitle(tail: DecayScreenContent): string {
     if (tail.kind === 'waiting') {
         return 'Measuring the decay';
     }
-    const isOver = tail.bands.some((band) => (band.secondsToDrop?.[60] ?? 0) > 60);
-    return isOver ? 'Over 60 seconds' : 'Seconds until the tail is 60 dB down';
+    return longestDecaySeconds(tail.bands) > 60 ? 'Over 60 seconds' : 'Seconds until the tail is 60 dB down';
 }
 
 /** The screen's own width, so the tail is drawn at that size instead of being stretched to it. */

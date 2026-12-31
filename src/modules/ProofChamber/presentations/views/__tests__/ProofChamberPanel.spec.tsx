@@ -15,6 +15,7 @@ import {
 import { hydrateChamberStateFromProject } from '../../../useCases/proofChamber/hydrateChamberStateFromProject';
 import { updateChamberEngine } from '../../../useCases/proofChamber/updateChamberEngine';
 import { ProofChamberPanel } from '../ProofChamberPanel';
+import { useDutchOvenDecay } from '../useDutchOvenDecay';
 
 function fullDeckFixture(defaultValue: unknown): unknown {
     if (typeof defaultValue === 'object' && defaultValue !== null && 'instances' in defaultValue) {
@@ -118,6 +119,7 @@ describe('ProofChamberPanel', () => {
         // `mockReturnValue` from one test would otherwise decide what every
         // later test's panel renders.
         vi.mocked(useStore).mockImplementation((_store, defaultValue) => fullDeckFixture(defaultValue));
+        vi.mocked(useDutchOvenDecay).mockReturnValue({ kind: 'waiting' });
         // The engine-write harness below replaces `updateChamberEngine` with a
         // store simulation; drop it so a later test never writes into an
         // earlier test's seeded state.
@@ -751,6 +753,37 @@ describe('ProofChamberPanel', () => {
         const tail = screen.getByRole('region', { name: 'Tail view' });
 
         expect(within(tail).queryAllByRole('slider', { name: /^Decay EQ / })).toHaveLength(count);
+    });
+
+    it('reads the decay times and the Decay knob from the measurement', () => {
+        const times = (seconds: number) => ({ 10: 0.1, 20: 0.2, 30: 0.3, 40: 0.4, 50: 0.5, 60: seconds });
+        vi.mocked(useDutchOvenDecay).mockReturnValue({
+            kind: 'decays',
+            bands: [
+                { frequencyHz: 100, secondsToDrop: times(2.5) },
+                { frequencyHz: 1000, secondsToDrop: times(1.8) },
+                { frequencyHz: 8000, secondsToDrop: null },
+            ],
+        });
+        render(<ProofChamberPanel deviceId="test-device" />);
+
+        expect(screen.getByText('100 Hz')).toHaveTextContent('2.5 s');
+        expect(screen.getByText('1 kHz')).toHaveTextContent('1.8 s');
+        expect(screen.getByText('8 kHz')).toHaveTextContent('Holds');
+        expect(screen.getByRole('slider', { name: 'Decay' })).toHaveAttribute('aria-valuetext', '1.8 s');
+        expect(within(screen.getByRole('region', { name: 'Tail view' })).getByRole('status')).toHaveTextContent(
+            'Over 60 seconds'
+        );
+    });
+
+    it('says when the decay could not be measured, and keeps the knob on its own reading', () => {
+        vi.mocked(useDutchOvenDecay).mockReturnValue({ kind: 'failed' });
+        render(<ProofChamberPanel deviceId="test-device" />);
+        const tail = screen.getByRole('region', { name: 'Tail view' });
+
+        expect(within(tail).getByRole('status')).toHaveTextContent('The decay could not be measured');
+        expect(screen.queryByText('1 kHz')).not.toBeInTheDocument();
+        expect(screen.getByRole('slider', { name: 'Decay' })).toHaveAttribute('aria-valuetext', '0.500');
     });
 
     it('shows the Reverse window length and says why it has no Decay EQ', () => {

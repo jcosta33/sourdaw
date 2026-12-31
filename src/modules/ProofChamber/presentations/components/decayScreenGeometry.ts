@@ -54,7 +54,7 @@ export type DecayPlot = {
 export function decayPlot(width: number, content: DecayScreenContent): DecayPlot {
     let peak = 1;
     if (content.kind === 'decays') {
-        peak = Math.max(0, ...content.bands.map((band) => band.secondsToDrop?.[60] ?? 0));
+        peak = longestDecaySeconds(content.bands);
     } else if (content.kind === 'reverse') {
         peak = content.seconds;
     } else if (content.kind === 'freeze') {
@@ -95,23 +95,36 @@ function secondsAtLevel(times: NonNullable<DecayScreenBand['secondsToDrop']>, le
     return lowerSeconds;
 }
 
+/** A band that is not falling never gets there, so it is drawn as longer than any axis. */
+function bandSeconds(band: DecayScreenBand, levelDb: number): number {
+    return band.secondsToDrop ? secondsAtLevel(band.secondsToDrop, levelDb) : Number.POSITIVE_INFINITY;
+}
+
 /** The measured time to a level, straight between neighbouring bands on the log frequency axis. */
 export function measuredCurve(bands: readonly DecayScreenBand[], levelDb: number): DecayCurve {
     return (hz) => {
         const above = bands.findIndex((band) => band.frequencyHz >= hz);
         const upper = bands[above];
         const lower = bands[Math.max(0, above - 1)];
-        if (!upper?.secondsToDrop || !lower?.secondsToDrop) {
+        if (!upper || !lower) {
             return null;
         }
-        const to = secondsAtLevel(upper.secondsToDrop, levelDb);
+        const to = bandSeconds(upper, levelDb);
         if (lower === upper) {
             return to;
         }
-        const from = secondsAtLevel(lower.secondsToDrop, levelDb);
         const share = Math.log(hz / lower.frequencyHz) / Math.log(upper.frequencyHz / lower.frequencyHz);
-        return from + (to - from) * share;
+        const from = bandSeconds(lower, levelDb);
+        if (share === 1) {
+            return to;
+        }
+        return Number.isFinite(from + to) ? from + (to - from) * share : Number.POSITIVE_INFINITY;
     };
+}
+
+/** The longest 60 dB time of any band, without end where a band is not falling. */
+export function longestDecaySeconds(bands: readonly DecayScreenBand[]): number {
+    return Math.max(0, ...bands.map((band) => bandSeconds(band, 60)));
 }
 
 /** The line drawn on top: the 60 dB time, the Reverse window or the held block. */
