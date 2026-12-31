@@ -114,7 +114,7 @@ describe('TakesSection', () => {
             ],
         });
         render(<TakesSection trackId="track-1" />);
-        expect(screen.getByRole('button', { name: 'Takes 1' })).toBeInTheDocument();
+        expect(screen.getByText('Takes (1)')).toBeInTheDocument();
     });
 
     it('should display take count in header', () => {
@@ -130,7 +130,7 @@ describe('TakesSection', () => {
             ],
         });
         render(<TakesSection trackId="track-1" />);
-        expect(screen.getByRole('button', { name: 'Takes 2' })).toBeInTheDocument();
+        expect(screen.getByText('Takes (2)')).toBeInTheDocument();
     });
 
     it('should display take names', () => {

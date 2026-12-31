@@ -2,6 +2,7 @@ import { type ReactElement } from 'react';
 
 import { DawCompactCheckbox } from '#/components/daw/DawCompactCheckbox';
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
+import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
 import { Row } from '#/components/layout';
 import { toggleChordTrackFollow } from '#/modules/Arrangement/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
@@ -82,6 +83,7 @@ export const TrackMidiOutputSection = ({ track, allTracks }: TrackMidiOutputSect
 
     return (
         <InspectorFoldRow name="MIDI Output" value={describeDestination(selectedId, isRoutingUnavailable, allTracks)}>
+            <DawHeaderBand compact placement="inPanel" title="MIDI Output" />
             <div className="grid grid-cols-1 @md:grid-cols-2 gap-2">
                 <SurfaceCard>
                     <DawCompactSelect

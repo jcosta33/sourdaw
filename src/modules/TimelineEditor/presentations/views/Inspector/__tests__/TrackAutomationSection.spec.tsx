@@ -135,7 +135,7 @@ describe('TrackAutomationSection', () => {
 
     it('should render without crashing', () => {
         render(<TrackAutomationSection track={mockTrack} />);
-        expect(screen.getByText('Automation')).toBeInTheDocument();
+        expect(screen.getByTestId('header-band')).toHaveTextContent('Automation');
     });
 
     it('should show empty state when no automation lanes exist', () => {

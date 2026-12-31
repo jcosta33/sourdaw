@@ -3,6 +3,7 @@ import { type ReactElement, useEffect, useId, useRef, useState } from 'react';
 import { Power, Trash2, Settings2 } from 'lucide-react';
 
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
+import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
 import { MixerStripValue } from '#/components/daw/MixerStripValue';
 import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Row, Stack } from '#/components/layout';
@@ -341,23 +342,30 @@ export const TrackMidiFxSection = ({ track }: TrackMidiFxSectionProps): ReactEle
     };
 
     return (
-        <InspectorFoldRow
-            name="MIDI Effects"
-            value={String(midiFx.length)}
-            actions={
-                <Row align="stretch" gap={1}>
-                    <Button variant="ghost" size="xs" className="h-6 px-1.5 text-[9px]" onClick={handleAddArp}>
-                        + ARP
-                    </Button>
-                    <Button variant="ghost" size="xs" className="h-6 px-1.5 text-[9px]" onClick={handleAddVelocity}>
-                        + VEL
-                    </Button>
-                    <Button variant="ghost" size="xs" className="h-6 px-1.5 text-[9px]" onClick={handleAddProbability}>
-                        + PROB
-                    </Button>
-                </Row>
-            }
-        >
+        <InspectorFoldRow name="MIDI Effects" value={String(midiFx.length)}>
+            <DawHeaderBand
+                compact
+                placement="inPanel"
+                title="MIDI FX"
+                actions={
+                    <Row align="stretch" gap={1}>
+                        <Button variant="ghost" size="xs" className="h-6 px-1.5 text-[9px]" onClick={handleAddArp}>
+                            + ARP
+                        </Button>
+                        <Button variant="ghost" size="xs" className="h-6 px-1.5 text-[9px]" onClick={handleAddVelocity}>
+                            + VEL
+                        </Button>
+                        <Button
+                            variant="ghost"
+                            size="xs"
+                            className="h-6 px-1.5 text-[9px]"
+                            onClick={handleAddProbability}
+                        >
+                            + PROB
+                        </Button>
+                    </Row>
+                }
+            />
             <Stack gap={2}>
                 {midiFx.map((fx, index) => {
                     const hasDuplicateName = midiFx.filter((candidate) => candidate.name === fx.name).length > 1;

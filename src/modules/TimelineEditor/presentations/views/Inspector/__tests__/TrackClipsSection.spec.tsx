@@ -156,12 +156,12 @@ describe('TrackClipsSection', () => {
 
     it('should render without crashing', () => {
         render(<TrackClipsSection track={mockTrack} onSelectClip={mockOnSelectClip} />);
-        expect(screen.getByText(/Clips/i)).toBeInTheDocument();
+        expect(screen.getByTestId('header-band')).toHaveTextContent(/Clips/i);
     });
 
     it('should show clip count in header', () => {
         render(<TrackClipsSection track={mockTrack} onSelectClip={mockOnSelectClip} />);
-        expect(screen.getByRole('button', { name: 'Clips 2' })).toBeInTheDocument();
+        expect(screen.getByText('Clips (2)')).toBeInTheDocument();
     });
 
     it('should show empty state when no clips exist', () => {

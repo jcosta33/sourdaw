@@ -5,6 +5,7 @@ import { executeUserAppAction } from '#/modules/Command/useCases';
 
 import { type Track } from '../../../models/TrackViewTypes';
 import { InsetPanel } from '../../components/Inspector/InsetPanel';
+import { MetaText } from '../../components/Inspector/MetaText';
 
 import { InspectorFoldRow } from './InspectorFoldRow';
 
@@ -44,6 +45,7 @@ export const TrackNotesSection = ({ track }: TrackNotesSectionProps): ReactEleme
                     borderRight: '1px solid rgba(0,0,0,0.2)',
                 }}
             >
+                <MetaText className="mb-1">Notes</MetaText>
                 <DawCompactTextarea
                     className="min-h-[60px] flex-1 resize-y"
                     placeholder="Add notes…"

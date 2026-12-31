@@ -3,6 +3,7 @@ import { type ReactElement, useState, useEffect, useRef } from 'react';
 import { Eye, EyeOff, Plus, Trash2 } from 'lucide-react';
 
 import { DawEmptyState } from '#/components/daw/DawEmptyState';
+import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
 import { DawMenuSectionLabel, DawMenuSeparator } from '#/components/daw/DawMenuParts';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
@@ -224,72 +225,74 @@ const TrackAutomation = ({ track }: TrackAutomationSectionProps): ReactElement =
     }, [showAutoMenu, track.devices]);
 
     return (
-        <InspectorFoldRow
-            name="Automation"
-            value={describeLaneCount(trackLanes.length)}
-            actions={
-                <Popover
-                    open={showAutoMenu}
-                    onOpenChange={(open) => setMenuAuthority(open ? captureProjectTransitionAuthority() : null)}
-                >
-                    <PopoverTrigger asChild>
-                        <Button
-                            variant="ghost"
-                            size="icon-xs"
-                            aria-label="Add automation lane"
-                            aria-haspopup="menu"
-                            data-testid="add-automation-button"
-                        >
-                            <Plus className="size-3" />
-                        </Button>
-                    </PopoverTrigger>
-                    <PopoverContent
-                        align="end"
-                        sideOffset={4}
-                        role="menu"
-                        aria-label="Add automation lane"
-                        className={cn('daw-floating-surface w-48 p-0', MENU_PANEL_CLASS_NAME)}
+        <InspectorFoldRow name="Automation" value={describeLaneCount(trackLanes.length)}>
+            <DawHeaderBand
+                compact
+                placement="inPanel"
+                title="Automation"
+                actions={
+                    <Popover
+                        open={showAutoMenu}
+                        onOpenChange={(open) => setMenuAuthority(open ? captureProjectTransitionAuthority() : null)}
                     >
-                        <DawMenuSectionLabel>Track</DawMenuSectionLabel>
-                        {parameterButton('gain', 'Gain')}
-                        {track.kind === 'vca' ? null : parameterButton('pan', 'Pan')}
-                        {track.devices.length > 0 ? (
-                            <>
-                                <DawMenuSeparator />
-                                {track.devices.map((device) => {
-                                    const plugin = getAutomationDeviceDescriptor(
-                                        device.type,
-                                        device.externalInstanceId
-                                    );
-                                    if (!plugin) {
-                                        return null;
-                                    }
-                                    const autoParams = plugin.parameters.filter(
-                                        (param) => param.automatable || param.automationUnavailableReason
-                                    );
-                                    if (autoParams.length === 0) {
-                                        return null;
-                                    }
-                                    return (
-                                        <div key={device.id}>
-                                            <DawMenuSectionLabel>{device.name}</DawMenuSectionLabel>
-                                            {autoParams.map((param) =>
-                                                parameterButton(
-                                                    createDeviceAutomationTargetId(device.id, param.id),
-                                                    param.name,
-                                                    `${device.name}: ${param.name}`,
-                                                    param.automationUnavailableReason
-                                                )
-                                            )}
-                                        </div>
-                                    );
-                                })}
-                            </>
-                        ) : null}
-                    </PopoverContent>
-                </Popover>
-            }
-        >
+                        <PopoverTrigger asChild>
+                            <Button
+                                variant="ghost"
+                                size="icon-xs"
+                                aria-label="Add automation lane"
+                                aria-haspopup="menu"
+                                data-testid="add-automation-button"
+                            >
+                                <Plus className="size-3" />
+                            </Button>
+                        </PopoverTrigger>
+                        <PopoverContent
+                            align="end"
+                            sideOffset={4}
+                            role="menu"
+                            aria-label="Add automation lane"
+                            className={cn('daw-floating-surface w-48 p-0', MENU_PANEL_CLASS_NAME)}
+                        >
+                            <DawMenuSectionLabel>Track</DawMenuSectionLabel>
+                            {parameterButton('gain', 'Gain')}
+                            {track.kind === 'vca' ? null : parameterButton('pan', 'Pan')}
+                            {track.devices.length > 0 ? (
+                                <>
+                                    <DawMenuSeparator />
+                                    {track.devices.map((device) => {
+                                        const plugin = getAutomationDeviceDescriptor(
+                                            device.type,
+                                            device.externalInstanceId
+                                        );
+                                        if (!plugin) {
+                                            return null;
+                                        }
+                                        const autoParams = plugin.parameters.filter(
+                                            (param) => param.automatable || param.automationUnavailableReason
+                                        );
+                                        if (autoParams.length === 0) {
+                                            return null;
+                                        }
+                                        return (
+                                            <div key={device.id}>
+                                                <DawMenuSectionLabel>{device.name}</DawMenuSectionLabel>
+                                                {autoParams.map((param) =>
+                                                    parameterButton(
+                                                        createDeviceAutomationTargetId(device.id, param.id),
+                                                        param.name,
+                                                        `${device.name}: ${param.name}`,
+                                                        param.automationUnavailableReason
+                                                    )
+                                                )}
+                                            </div>
+                                        );
+                                    })}
+                                </>
+                            ) : null}
+                        </PopoverContent>
+                    </Popover>
+                }
+            />
             {error ? (
                 <p role="alert" className="mb-2 text-xs text-destructive">
                     {error}

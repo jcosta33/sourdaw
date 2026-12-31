@@ -108,22 +108,27 @@ export const TrackVcaSection = ({ track }: TrackVcaSectionProps): ReactElement |
         <InspectorFoldRow
             name="VCA group"
             value={vcaTracks.find((vca) => vca.id === track.vcaGroupId)?.name ?? 'None'}
-            actions={
-                <Tooltip>
-                    <TooltipTrigger asChild>
-                        <Button
-                            variant="ghost"
-                            size="icon-xs"
-                            onClick={() => createAndAssignVcaTrack(track, vcaTracks.length)}
-                            aria-label="Create VCA track"
-                        >
-                            <Plus className="size-3" />
-                        </Button>
-                    </TooltipTrigger>
-                    <TooltipContent side="top">Create new VCA track with this track</TooltipContent>
-                </Tooltip>
-            }
         >
+            <DawHeaderBand
+                compact
+                placement="inPanel"
+                title="VCA Track"
+                actions={
+                    <Tooltip>
+                        <TooltipTrigger asChild>
+                            <Button
+                                variant="ghost"
+                                size="icon-xs"
+                                onClick={() => createAndAssignVcaTrack(track, vcaTracks.length)}
+                                aria-label="Create VCA track"
+                            >
+                                <Plus className="size-3" />
+                            </Button>
+                        </TooltipTrigger>
+                        <TooltipContent side="top">Create new VCA track with this track</TooltipContent>
+                    </Tooltip>
+                }
+            />
             <div className="grid grid-cols-1 @md:grid-cols-2 gap-2">
                 <SurfaceCard>
                     <Row gap={2}>

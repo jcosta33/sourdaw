@@ -1,5 +1,6 @@
 import { type ReactElement } from 'react';
 
+import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
 import { DawMicroBadge } from '#/components/daw/DawMicroBadge';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
@@ -58,15 +59,17 @@ export const TakesSection = ({ trackId }: TakesSectionProps): ReactElement | nul
     };
 
     return (
-        <InspectorFoldRow
-            name="Takes"
-            value={String(lane.takes.length)}
-            actions={
-                <Button variant="ghost" size="xs" onClick={() => flattenComp(trackId)} aria-label="Flatten comp">
-                    Flatten
-                </Button>
-            }
-        >
+        <InspectorFoldRow name="Takes" value={String(lane.takes.length)}>
+            <DawHeaderBand
+                compact
+                placement="inPanel"
+                title={`Takes (${lane.takes.length})`}
+                actions={
+                    <Button variant="ghost" size="xs" onClick={() => flattenComp(trackId)} aria-label="Flatten comp">
+                        Flatten
+                    </Button>
+                }
+            />
             <div className="grid grid-cols-1 @md:grid-cols-2 gap-2">
                 {lane.takes.map((take) => (
                     <ChoiceCard

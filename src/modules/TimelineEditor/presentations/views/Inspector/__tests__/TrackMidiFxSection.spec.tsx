@@ -111,7 +111,7 @@ describe('TrackMidiFxSection', () => {
 
     it('should render the MIDI FX header for a midi track', () => {
         render(<TrackMidiFxSection track={makeTrack([])} />);
-        expect(screen.getByText('MIDI Effects')).toBeInTheDocument();
+        expect(screen.getByText('MIDI FX')).toBeInTheDocument();
     });
 
     it('should dispatch addMidiFx for an arpeggiator when + ARP is clicked', () => {

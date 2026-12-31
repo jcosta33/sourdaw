@@ -28,6 +28,15 @@ vi.mock('#/components/daw/DawDisplaySurface', () => ({
     ),
 }));
 
+vi.mock('#/components/daw/DawHeaderBand', () => ({
+    DawHeaderBand: ({ title, compact, actions }: { title?: string; compact?: boolean; actions?: React.ReactNode }) => (
+        <div data-testid="header-band" data-compact={compact}>
+            {title}
+            {actions}
+        </div>
+    ),
+}));
+
 vi.mock('#/modules/Metering/presentations/views', async () => {
     const { useEffect } = await vi.importActual<typeof import('react')>('react');
 
@@ -73,13 +82,14 @@ const ALL_ANALYZER_TEST_IDS = [
 describe('MasterVisualizationsSection', () => {
     it('should render without crashing', () => {
         renderWithTooltip(<MasterVisualizationsSection />);
-        expect(screen.getByText('Analysis & Metering')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Analysis & Metering' })).toBeInTheDocument();
     });
 
-    it('should render as a row named for its analyzers', () => {
+    it('should render header band with title', () => {
         renderWithTooltip(<MasterVisualizationsSection />);
-        const header = screen.getByRole('button', { name: 'Analysis & Metering' });
-        expect(header).toHaveAttribute('aria-expanded', 'true');
+        const headerBand = screen.getByTestId('header-band');
+        expect(headerBand).toHaveAttribute('data-compact', 'true');
+        expect(headerBand).toHaveTextContent('Analysis & Metering');
     });
 
     it('mounts only the LUFS meter by default', () => {

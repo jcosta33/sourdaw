@@ -102,7 +102,7 @@ describe('TrackNotesSection', () => {
 
     it('should render without crashing', () => {
         render(<TrackNotesSection track={mockTrack} />);
-        expect(screen.getByText('Notes')).toBeInTheDocument();
+        expect(screen.getByTestId('meta-text')).toHaveTextContent('Notes');
     });
 
     it('should render textarea with track notes', () => {

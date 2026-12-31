@@ -1,5 +1,6 @@
 import { type ReactElement } from 'react';
 
+import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
 import { DawReadoutRow } from '#/components/daw/DawReadoutRow';
 
 import { type Track } from '../../../models/TrackViewTypes';
@@ -51,6 +52,7 @@ export const TrackRoutingSection = ({ track }: TrackRoutingSectionProps): ReactE
 
     return (
         <InspectorFoldRow name="Inputs and Output" value={[...inputNames, outputLabel].join(', ')}>
+            <DawHeaderBand compact placement="inPanel" title="Routing" />
             <SurfaceCard>
                 <DawReadoutRow label="Output" value={outputLabel} />
                 {inputNames.length > 0 ? (

@@ -120,7 +120,7 @@ describe('TrackVcaSection', () => {
 
     it('renders the VCA track header, select with None option, and create button for member tracks', () => {
         render(<TrackVcaSection track={mockTrack} />);
-        expect(screen.getByText('VCA group')).toBeInTheDocument();
+        expect(screen.getByText('VCA Track')).toBeInTheDocument();
         expect(screen.getByLabelText('VCA track')).toBeInTheDocument();
         // Once at the row's edge and once as the select's option.
         expect(screen.getAllByText('None')).toHaveLength(2);

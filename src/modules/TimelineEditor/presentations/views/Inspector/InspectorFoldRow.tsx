@@ -2,7 +2,6 @@ import { type ReactElement, type ReactNode, useId, useState } from 'react';
 
 import { ChevronDown, ChevronRight } from 'lucide-react';
 
-import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 
 import { claimRemoveKey } from './claimRemoveKey';
@@ -15,8 +14,6 @@ type InspectorFoldRowProps = {
     needsAttention?: boolean;
     /** For a caller that keeps the open state for longer than the row is mounted. */
     disclosure?: { expanded: boolean; onExpandedChange: (expanded: boolean) => void };
-    /** Keys that act on the content, shown above it. */
-    actions?: ReactNode;
     children: ReactNode;
 };
 
@@ -39,7 +36,6 @@ export const InspectorFoldRow = ({
     value,
     needsAttention = false,
     disclosure,
-    actions,
     children,
 }: InspectorFoldRowProps): ReactElement => {
     const contentId = useId();
@@ -70,16 +66,7 @@ export const InspectorFoldRow = ({
                 )}
             </Button>
             <div id={contentId} hidden={!expanded}>
-                {expanded ? (
-                    <div className="pt-1 pb-3">
-                        {actions === undefined ? null : (
-                            <Row justify="end" className="mb-1 -mr-[6.5px]">
-                                {actions}
-                            </Row>
-                        )}
-                        {children}
-                    </div>
-                ) : null}
+                {expanded ? <div className="pt-1 pb-3">{children}</div> : null}
             </div>
         </div>
     );

@@ -41,7 +41,7 @@ describe('TrackLatencySection', () => {
 
     it('should render without crashing', () => {
         render(<TrackLatencySection trackId="track-1" />);
-        expect(screen.getByText('Latency')).toBeInTheDocument();
+        expect(screen.getByTestId('header-band')).toHaveTextContent('Latency');
     });
 
     it('should show empty state when no latency exists', () => {

@@ -2,6 +2,7 @@ import { type ReactElement, type ChangeEvent, useState } from 'react';
 
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { DawDisplaySurface } from '#/components/daw/DawDisplaySurface';
+import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
 import {
     Goniometer,
     LUFSMeter,
@@ -59,6 +60,7 @@ export const MasterVisualizationsSection = (): ReactElement => {
 
     return (
         <InspectorFoldRow name="Analysis & Metering">
+            <DawHeaderBand compact placement="inPanel" title="Analysis & Metering" />
             <div className="mb-2 grid min-w-0 grid-cols-2 gap-1">
                 <label className="flex min-w-0 flex-col gap-0.5 text-[9px] text-muted-foreground">
                     <span>Primary</span>

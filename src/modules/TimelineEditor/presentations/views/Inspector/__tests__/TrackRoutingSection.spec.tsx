@@ -76,7 +76,7 @@ describe('TrackRoutingSection', () => {
 
     it('keeps the Routing heading', () => {
         render(<TrackRoutingSection track={baseTrack} />);
-        expect(screen.getByText('Inputs and Output')).toBeInTheDocument();
+        expect(screen.getByText('Routing')).toBeInTheDocument();
     });
 
     it('shows Master as the output of a track routed to master and no inputs', () => {

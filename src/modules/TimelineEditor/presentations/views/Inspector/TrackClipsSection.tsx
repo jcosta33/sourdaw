@@ -3,6 +3,7 @@ import { type ReactElement } from 'react';
 import { Check, GripVertical, X, Sparkles } from 'lucide-react';
 
 import { DawEmptyState } from '#/components/daw/DawEmptyState';
+import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
 import { DawMicroBadge } from '#/components/daw/DawMicroBadge';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
@@ -31,6 +32,7 @@ export const TrackClipsSection = ({ track, onSelectClip }: TrackClipsSectionProp
             value={String(track.clips.length)}
             needsAttention={track.clips.some((clip) => clip.isGhost)}
         >
+            <DawHeaderBand compact placement="inPanel" title={`Clips (${track.clips.length})`} />
             {track.clips.length > 0 ? (
                 <div className="grid grid-cols-1 @md:grid-cols-2 gap-2">
                     {track.clips.map((clip) => (
