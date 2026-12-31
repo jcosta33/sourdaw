@@ -271,10 +271,20 @@ describe('playing audio track mixer automation display', () => {
         expect(strip.queryByText('-1.9')).toBeNull();
         // The only text naming a base value is the one a screen reader gets.
         expect(strip.queryByText(/Base (gain|pan)/, { ignore: '.sr-only' })).toBeNull();
-        expect(strip.getByLabelText('Playing gain')).toHaveAttribute('title', 'Base gain -1.9 dB');
-        expect(strip.getByLabelText('Playing pan')).toHaveAttribute('title', 'Base pan C');
-        expect(gainSlider).toHaveAccessibleDescription('Automation drives this gain. Base gain -1.9 dB');
-        expect(panSlider).toHaveAccessibleDescription('Automation drives this pan. Base pan C');
+        expect(strip.getByLabelText('Playing gain')).toHaveAttribute(
+            'title',
+            'Base gain -1.9 dB. The line on the fader shows the automated level.'
+        );
+        expect(strip.getByLabelText('Playing pan')).toHaveAttribute(
+            'title',
+            'Base pan C. The ring on the knob shows the automated pan.'
+        );
+        expect(gainSlider).toHaveAccessibleDescription(
+            'Automation drives this gain. Base gain -1.9 dB. The line on the fader shows the automated level.'
+        );
+        expect(panSlider).toHaveAccessibleDescription(
+            'Automation drives this pan. Base pan C. The ring on the knob shows the automated pan.'
+        );
         expect(strip.getAllByTestId('automation-sign')).toHaveLength(2);
         // The sign is out of the flow and nothing else changes, so a driven number stands where it did.
         expect(placeOf(strip.getByLabelText('Playing gain'))).toEqual(gainAtRest);
@@ -295,7 +305,10 @@ describe('playing audio track mixer automation display', () => {
         vi.spyOn(faderTrack, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 40, 100));
         fireEvent.pointerDown(gainSlider, { button: 0, pointerId: 1, clientY: 100 });
 
-        expect(strip.getByText('-∞')).toHaveAttribute('title', 'Base gain -∞ dB');
+        expect(strip.getByText('-∞')).toHaveAttribute(
+            'title',
+            'Base gain -∞ dB. The line on the fader shows the automated level.'
+        );
         expect(strip.queryByLabelText('Playing gain')).toBeNull();
 
         fireEvent.pointerUp(gainSlider, { pointerId: 1 });
@@ -304,7 +317,10 @@ describe('playing audio track mixer automation display', () => {
         fireEvent.pointerDown(panSlider, { button: 0, pointerId: 2, clientY: 100 });
         fireEvent.pointerMove(panSlider, { pointerId: 2, clientY: 70 });
 
-        expect(strip.getByText('R20')).toHaveAttribute('title', 'Base pan R20');
+        expect(strip.getByText('R20')).toHaveAttribute(
+            'title',
+            'Base pan R20. The ring on the knob shows the automated pan.'
+        );
         expect(strip.queryByLabelText('Playing pan')).toBeNull();
 
         fireEvent.pointerUp(panSlider, { pointerId: 2 });
@@ -314,7 +330,9 @@ describe('playing audio track mixer automation display', () => {
         await waitFor(() => expect(strip.getByText(/^\+3\.5/)).toBeInTheDocument());
 
         expect(strip.queryByLabelText('Playing gain')).toBeNull();
-        expect(gainSlider).toHaveAccessibleDescription('Automation drives this gain. Base gain -1.9 dB');
+        expect(gainSlider).toHaveAccessibleDescription(
+            'Automation drives this gain. Base gain -1.9 dB. The line on the fader shows the automated level.'
+        );
         expect(strip.getAllByTestId('automation-sign')).toHaveLength(2);
 
         act(() => {
@@ -384,7 +402,7 @@ describe('playing audio track mixer automation display', () => {
         expect(gainSlider).toHaveAttribute('aria-valuenow', '0.8');
         expect(panSlider).toHaveAttribute('aria-valuenow', '0');
 
-        act(() => applyAutomation(4));
+        await act(() => applyAutomation(4));
         await waitFor(() => expect(strip.getByLabelText('Playing gain').textContent).toBe('-3.0'));
         await waitFor(() => expect(strip.getByLabelText('Playing pan').textContent).toBe('R30'));
 
@@ -421,6 +439,9 @@ describe('playing audio track mixer automation display', () => {
         };
         vi.mocked(executeAppAction).mockImplementation((action) => {
             if (action.type === 'setTrackGain') {
+                if (action.payload.gain === undefined) {
+                    throw new Error('The fader key step wrote no linear gain');
+                }
                 write({ gain: action.payload.gain });
             }
             if (action.type === 'setTrackPan') {
