@@ -36,25 +36,27 @@ export const useSetlistDurationEdit = (onClose: (itemId: string) => void) => {
         onClose(itemId);
     };
 
-    const commit = (edited: DurationEditSession, rawValue: string, keepOpen: boolean): void => {
+    /** Whether the field closed. */
+    const commit = (edited: DurationEditSession, rawValue: string, keepOpen: boolean): boolean => {
         if (activeSessionIdRef.current !== edited.sessionId) {
-            return;
+            return false;
         }
         if (rawValue === edited.initialDraft) {
             close(edited);
-            return;
+            return true;
         }
         const parsed = parseSetlistDuration(rawValue);
         if (parsed === null && keepOpen) {
             setSession((current) =>
                 current?.sessionId === edited.sessionId ? { ...current, invalid: true } : current
             );
-            return;
+            return false;
         }
         close(edited);
         if (parsed !== null) {
             updateSetlistItem(edited.itemId, { estimatedDuration: parsed });
         }
+        return true;
     };
 
     const change = (sessionId: number, value: string): void => {
@@ -67,18 +69,22 @@ export const useSetlistDurationEdit = (onClose: (itemId: string) => void) => {
         commit(edited, rawValue, false);
     };
 
-    const keyDown = (event: KeyboardEvent<HTMLInputElement>, edited: DurationEditSession): void => {
+    /** Whether the key closed the field. */
+    const keyDown = (event: KeyboardEvent<HTMLInputElement>, edited: DurationEditSession): boolean => {
         event.stopPropagation();
         if (event.nativeEvent.isComposing) {
-            return;
+            return false;
         }
         if (event.key === 'Enter') {
             event.preventDefault();
-            commit(edited, event.currentTarget.value, true);
-        } else if (event.key === 'Escape') {
+            return commit(edited, event.currentTarget.value, true);
+        }
+        if (event.key === 'Escape') {
             event.preventDefault();
             close(edited);
+            return true;
         }
+        return false;
     };
 
     return { session, start, change, blur, keyDown };

@@ -91,8 +91,7 @@ function makeItem(overrides: Partial<SetlistItem> = {}): SetlistItem {
 }
 
 // Whether a Space pressed now would act on this element, had a script focused it, and not reach the transport.
-const wouldTakeSpace = (element: Element | null): boolean =>
-    element?.matches('button:enabled, [role="row"]') === true;
+const wouldTakeSpace = (element: Element | null): boolean => element?.matches('button:enabled, [role="row"]') === true;
 
 function seed(overrides: Partial<SetlistState> = {}): void {
     setlistStore.set({
@@ -286,6 +285,16 @@ describe('SetlistPanel', () => {
             expect(next).not.toBeDisabled();
             expect(next).toHaveAttribute('aria-disabled', 'true');
             expect(document.activeElement).toBe(next);
+        });
+
+        it.each([
+            { currentIndex: 1, key: 'Next, Closer', tip: 'Closer' },
+            { currentIndex: 2, key: 'Next, end of the set', tip: 'End of the set' },
+        ])('shows "$tip" in a tooltip on the key "$key"', async ({ currentIndex, key, tip }) => {
+            seed({ items: threeSongs, currentIndex });
+            render(<SetlistPanel />);
+            act(() => screen.getByRole('button', { name: key }).focus());
+            expect(await screen.findByRole('tooltip')).toHaveTextContent(tip);
         });
 
         it('leaves a key the pointer pressed focused while it can still step', () => {
@@ -777,6 +786,51 @@ describe('SetlistPanel', () => {
             undoTo([]);
             expect(document.activeElement).toBe(document.body);
         });
+
+        it('moves to the returned song when an undo refills the set after a key removed its only song', () => {
+            seed({ items: [threeSongs[0]!] });
+            render(<SetlistPanel />);
+            removeByPressing('Opener', []);
+            expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add setlist item' }));
+            undoTo([threeSongs[0]!]);
+            expect(document.activeElement).toBe(screen.getByRole('row'));
+        });
+
+        it('does not follow the empty state’s Add once the pointer focused it', () => {
+            render(<SetlistPanel />);
+            const add = screen.getByRole('button', { name: 'Add setlist item' });
+            fireEvent.pointerDown(add);
+            act(() => add.focus());
+            undoTo([threeSongs[0]!]);
+            expect(document.activeElement).toBe(document.body);
+        });
+
+        it.each(['Previous song, Opener', 'Next, Closer'])(
+            'moves to the empty state’s Add when an undo empties the set under a key’s focus on "%s"',
+            (name) => {
+                seed({ items: threeSongs, currentIndex: 1 });
+                render(<SetlistPanel />);
+                act(() => screen.getByRole('button', { name }).focus());
+                undoTo([]);
+                expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add setlist item' }));
+            }
+        );
+
+        it.each(['Previous song, Opener', 'Next, Closer'])(
+            'does not follow "%s" when the window comes back to it after the pointer',
+            (name) => {
+                seed({ items: threeSongs, currentIndex: 1 });
+                render(<SetlistPanel />);
+                const key = screen.getByRole('button', { name });
+                fireEvent.pointerDown(key);
+                act(() => key.focus());
+                fireEvent.focusOut(key);
+                fireEvent.keyDown(document.body, { key: 'Meta' });
+                fireEvent.focusIn(key);
+                undoTo([]);
+                expect(document.activeElement).toBe(document.body);
+            }
+        );
 
         it('moves on from an undone row that a key had focused', () => {
             seed({ items: threeSongs });

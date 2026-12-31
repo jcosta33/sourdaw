@@ -37,7 +37,7 @@ const buildProgressDisplay = (state: SetlistState): SetlistProgressDisplay => {
 
 const SetlistName = ({ name }: { name: string }): ReactElement => {
     const [isEditing, setIsEditing] = useState(false);
-    const { openerRef, noteOpening, returnFocusAfter } = useSetlistFieldFocus();
+    const { openerRef, noteOpening, returnFocusToOpener } = useSetlistFieldFocus();
 
     const commit = (next: string): void => {
         const trimmed = next.trim();
@@ -62,11 +62,12 @@ const SetlistName = ({ name }: { name: string }): ReactElement => {
                     }
                     if (event.key === 'Enter') {
                         event.preventDefault();
-                        const next = event.currentTarget.value;
-                        returnFocusAfter(() => commit(next));
+                        commit(event.currentTarget.value);
+                        returnFocusToOpener();
                     } else if (event.key === 'Escape') {
                         event.preventDefault();
-                        returnFocusAfter(() => setIsEditing(false));
+                        setIsEditing(false);
+                        returnFocusToOpener();
                     }
                 }}
             />
@@ -143,6 +144,7 @@ export const SetlistToolbar = ({ state, onAdd, addFocusHandlers }: SetlistToolba
                                 className="w-[84px]"
                                 aria-label="Add setlist item"
                                 data-testid="setlist-add-item"
+                                data-setlist-control="header-add"
                                 onClick={onAdd}
                                 {...addFocusHandlers}
                             >

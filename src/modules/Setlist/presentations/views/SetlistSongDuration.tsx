@@ -27,7 +27,7 @@ export const SetlistSongDuration = ({
 }: SetlistSongDurationProps): ReactElement => {
     const label = formatSetlistDuration(seconds);
     const session = edit.session;
-    const { openerRef, noteOpening, returnFocusAfter } = useSetlistFieldFocus();
+    const { openerRef, noteOpening, returnFocusToOpener } = useSetlistFieldFocus();
 
     if (session !== null && session.itemId === itemId) {
         return (
@@ -45,7 +45,11 @@ export const SetlistSongDuration = ({
                 onFocus={(event) => event.currentTarget.select()}
                 onChange={(event) => edit.change(session.sessionId, event.target.value)}
                 onBlur={(event) => edit.blur(session, event.target.value)}
-                onKeyDown={(event) => returnFocusAfter(() => edit.keyDown(event, session))}
+                onKeyDown={(event) => {
+                    if (edit.keyDown(event, session)) {
+                        returnFocusToOpener();
+                    }
+                }}
             />
         );
     }
@@ -58,10 +62,7 @@ export const SetlistSongDuration = ({
                     variant="bare"
                     size="bare"
                     type="button"
-                    className={cn(
-                        'mr-3.5 w-11 shrink-0 justify-end tabular-nums hover:text-text-primary',
-                        className
-                    )}
+                    className={cn('mr-3.5 w-11 shrink-0 justify-end tabular-nums hover:text-text-primary', className)}
                     aria-label={`Duration for ${name}: ${label}`}
                     onClick={(event) => {
                         event.stopPropagation();

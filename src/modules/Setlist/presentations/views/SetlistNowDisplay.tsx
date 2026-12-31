@@ -1,7 +1,6 @@
-import { type MouseEvent, type ReactElement } from 'react';
+import { type ComponentProps, type MouseEvent, type ReactElement } from 'react';
 
 import { SkipBack, SkipForward } from 'lucide-react';
-import { flushSync } from 'react-dom';
 
 import { Button } from '#/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
@@ -17,11 +16,12 @@ import { navigateSetlist } from '../helpers/navigateSetlist';
 export const SETLIST_SESSION_ONLY_NOTICE =
     'Setlist setup is session-only. It is not saved with the project and is lost when the browser reloads.';
 
-// This column gives way while the list keeps 330px beside it; in a narrower panel it is one strip over the list.
+// This column gives way first, down to 300px, and then the list does; in a narrower panel it is one strip over
+// the list.
 const COLUMN_CLASS_NAME = cn(
-    'flex min-h-0 min-w-0 flex-[0_1_430px] flex-col gap-2 overflow-y-auto pb-1 pl-1.5',
-    '@max-[560px]/setlist:flex-none @max-[560px]/setlist:flex-row @max-[560px]/setlist:gap-1.5',
-    '@max-[560px]/setlist:pr-1.5 @max-[560px]/setlist:pb-0'
+    'flex min-h-0 min-w-[300px] flex-[0_999_430px] flex-col gap-2 overflow-y-auto pb-1 pl-1.5',
+    '@max-[560px]/setlist:min-w-0 @max-[560px]/setlist:flex-none @max-[560px]/setlist:flex-row',
+    '@max-[560px]/setlist:gap-1.5 @max-[560px]/setlist:pr-1.5 @max-[560px]/setlist:pb-0'
 );
 
 // In a narrow panel the readout is a strip: the name on one line, then the end wording and the notice. In a short
@@ -98,28 +98,38 @@ const NowReadout = ({ name, durationLabel, ending }: SongNow): ReactElement => (
     </div>
 );
 
+type SongStep = {
+    songName: string | undefined;
+    /** Whether taking the step leaves its key with no song to go to. */
+    reachesEnd: boolean;
+    step: () => Promise<void>;
+};
+
 // A key with no song to go to stays focusable, so it has to ignore its own press. A switch of window forgets
 // that the pointer gave a focus, and such a key would then keep Space from the transport, so a pointer press
 // that reaches an end of the set lets the focus go.
-const stepToSong = (
-    event: MouseEvent<HTMLButtonElement>,
-    songName: string | undefined,
-    step: () => Promise<void>
-): void => {
+const stepToSong = (event: MouseEvent<HTMLButtonElement>, { songName, reachesEnd, step }: SongStep): void => {
     if (songName === undefined) {
         return;
     }
-    const button = event.currentTarget;
-    const byPointer = event.detail > 0;
-    flushSync(() => navigateSetlist(step));
-    if (byPointer && button.getAttribute('aria-disabled') === 'true') {
-        button.blur();
+    navigateSetlist(step);
+    if (event.detail > 0 && reachesEnd) {
+        event.currentTarget.blur();
     }
 };
 
-type StepKeysProps = { previousName: string | undefined; nextName: string | undefined };
+type StepKeysProps = {
+    items: SetlistItem[];
+    currentIndex: number;
+    focusHandlers: Pick<ComponentProps<'button'>, 'onFocus' | 'onBlur' | 'onPointerDown'>;
+};
 
-const StepKeys = ({ previousName, nextName }: StepKeysProps): ReactElement => {
+const StepKeys = ({ items, currentIndex, focusHandlers }: StepKeysProps): ReactElement => {
+    const previousName = items[currentIndex - 1]?.name;
+    const nextName = items[currentIndex + 1]?.name;
+    const previous = { songName: previousName, reachesEnd: items[currentIndex - 2] === undefined, step: previousItem };
+    const next = { songName: nextName, reachesEnd: items[currentIndex + 2] === undefined, step: nextItem };
+
     const previousLabel = previousName === undefined ? 'Previous song' : `Previous song, ${previousName}`;
     const nextLabel = nextName === undefined ? 'Next, end of the set' : `Next, ${nextName}`;
     const upcoming = nextName ?? 'End of the set';
@@ -133,31 +143,37 @@ const StepKeys = ({ previousName, nextName }: StepKeysProps): ReactElement => {
                         className="daw-quiet-focusable h-full w-[72px] rounded-sm text-text-primary @max-[560px]/setlist:w-10"
                         aria-label={previousLabel}
                         aria-disabled={previousName === undefined}
-                        onClick={(event) => stepToSong(event, previousName, previousItem)}
+                        data-setlist-control="previous"
+                        onClick={(event) => stepToSong(event, previous)}
+                        {...focusHandlers}
                     >
                         <SkipBack className="size-4 fill-current" aria-hidden="true" />
                     </Button>
                 </TooltipTrigger>
                 <TooltipContent>Previous song</TooltipContent>
             </Tooltip>
-            <Button
-                size="bare"
-                className="daw-quiet-focusable h-full min-w-0 flex-1 gap-3 rounded-sm px-4 text-left text-text-primary @max-[560px]/setlist:w-10 @max-[560px]/setlist:flex-none @max-[560px]/setlist:px-0"
-                aria-label={nextLabel}
-                aria-disabled={nextName === undefined}
-                onClick={(event) => stepToSong(event, nextName, nextItem)}
-            >
-                <span className="min-w-0 flex-1 @max-[560px]/setlist:hidden">
-                    <span className="block text-xs leading-4 text-text-tertiary">Next</span>
-                    <span
-                        className="block truncate text-[22px] leading-7 [font-weight:var(--weight-large)]"
-                        title={upcoming}
+            <Tooltip>
+                <TooltipTrigger asChild>
+                    <Button
+                        size="bare"
+                        className="daw-quiet-focusable h-full min-w-0 flex-1 gap-3 rounded-sm px-4 text-left text-text-primary @max-[560px]/setlist:w-10 @max-[560px]/setlist:flex-none @max-[560px]/setlist:px-0"
+                        aria-label={nextLabel}
+                        aria-disabled={nextName === undefined}
+                        data-setlist-control="next"
+                        onClick={(event) => stepToSong(event, next)}
+                        {...focusHandlers}
                     >
-                        {upcoming}
-                    </span>
-                </span>
-                <SkipForward className="size-4 fill-current" aria-hidden="true" />
-            </Button>
+                        <span className="min-w-0 flex-1 @max-[560px]/setlist:hidden">
+                            <span className="block text-xs leading-4 text-text-tertiary">Next</span>
+                            <span className="block truncate text-[22px] leading-7 [font-weight:var(--weight-large)]">
+                                {upcoming}
+                            </span>
+                        </span>
+                        <SkipForward className="size-4 fill-current" aria-hidden="true" />
+                    </Button>
+                </TooltipTrigger>
+                <TooltipContent>{upcoming}</TooltipContent>
+            </Tooltip>
         </div>
     );
 };
@@ -166,16 +182,22 @@ type SetlistNowDisplayProps = {
     items: SetlistItem[];
     currentIndex: number;
     autoAdvance: boolean;
+    keyFocusHandlers: StepKeysProps['focusHandlers'];
 };
 
 /** The song now and the two keys under it. It gives its width up before the song list does. */
-export const SetlistNowDisplay = ({ items, currentIndex, autoAdvance }: SetlistNowDisplayProps): ReactElement => {
+export const SetlistNowDisplay = ({
+    items,
+    currentIndex,
+    autoAdvance,
+    keyFocusHandlers,
+}: SetlistNowDisplayProps): ReactElement => {
     const song = readSongNow(items, currentIndex, autoAdvance);
 
     return (
         <div className={COLUMN_CLASS_NAME}>
             <NowReadout {...song} />
-            <StepKeys previousName={items[currentIndex - 1]?.name} nextName={items[currentIndex + 1]?.name} />
+            <StepKeys items={items} currentIndex={currentIndex} focusHandlers={keyFocusHandlers} />
         </div>
     );
 };

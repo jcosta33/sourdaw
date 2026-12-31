@@ -25,61 +25,71 @@ export const useLastInputWasPointer = (): (() => boolean) => {
     return () => wasPointerRef.current;
 };
 
-type SetlistRowFocusInput = {
+type SetlistFocusOriginInput<Holder extends HTMLElement> = {
     lastInputWasPointer: () => boolean;
-    /** A key gave the focus to the row or a control in it. */
-    onKeyboardFocus: () => void;
-    /** The pointer pressed the row while the focus was already in it. */
-    onPointerTakeover: () => void;
-    onBlur: (event: FocusEvent<HTMLDivElement>) => void;
-    onActivate: () => void;
+    /** A key gave the focus to the element or a control in it. */
+    onKeyboardFocus: (holder: Holder) => void;
+    /** The pointer pressed the element while the focus was already in it. */
+    onPointerTakeover: (holder: Holder) => void;
+    onBlur: (event: FocusEvent<Holder>) => void;
 };
 
-/** The focus and key handlers of a song's row, which depend on what gave the row its focus. */
-export const useSetlistRowFocus = ({
+/** Tells a focus a key gave from one the pointer gave or has since pressed. */
+export const useSetlistFocusOrigin = <Holder extends HTMLElement>({
     lastInputWasPointer,
     onKeyboardFocus,
     onPointerTakeover,
     onBlur,
-    onActivate,
-}: SetlistRowFocusInput) => {
-    // The row, or the control in it, whose focus the pointer gave or has since pressed.
+}: SetlistFocusOriginInput<Holder>) => {
+    // The element, or the control in it, whose focus the pointer gave or has since pressed.
     const pointerFocusedRef = useRef<Element | null>(null);
 
     // A press inside the element that has the focus moves no focus, so no focus event would tell of it.
-    const handlePointerDown = (event: PointerEvent<HTMLDivElement>): void => {
+    const handlePointerDown = (event: PointerEvent<Holder>): void => {
         const focused = document.activeElement;
         if (!event.currentTarget.contains(focused)) {
             return;
         }
-        onPointerTakeover();
+        onPointerTakeover(event.currentTarget);
         pointerFocusedRef.current = focused;
     };
 
-    const handleFocus = (event: FocusEvent<HTMLDivElement>): void => {
+    const handleFocus = (event: FocusEvent<Holder>): void => {
         if (lastInputWasPointer()) {
             pointerFocusedRef.current = event.target;
         }
         // A window coming back focuses the element again, which leaves a pointer's focus the pointer's.
         if (pointerFocusedRef.current !== event.target) {
-            onKeyboardFocus();
+            onKeyboardFocus(event.currentTarget);
         }
     };
 
-    const handleBlur = (event: FocusEvent<HTMLDivElement>): void => {
+    const handleBlur = (event: FocusEvent<Holder>): void => {
         if (event.target === pointerFocusedRef.current && !isFocusStillOn(event.target)) {
             pointerFocusedRef.current = null;
         }
         onBlur(event);
     };
 
+    return {
+        isPointerFocused: (element: Element): boolean => pointerFocusedRef.current === element,
+        handlers: { onPointerDown: handlePointerDown, onFocus: handleFocus, onBlur: handleBlur },
+    };
+};
+
+type SetlistRowFocusInput = SetlistFocusOriginInput<HTMLDivElement> & { onActivate: () => void };
+
+/** The focus and key handlers of a song's row, which depend on what gave the row its focus. */
+export const useSetlistRowFocus = ({ onActivate, ...origin }: SetlistRowFocusInput) => {
+    const { isPointerFocused, handlers } = useSetlistFocusOrigin(origin);
+
     const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
         // Unclaimed, Space reaches the transport, as it does past a button the pointer focused.
-        if (event.key === ' ' && pointerFocusedRef.current === event.currentTarget) {
+        if (event.key === ' ' && isPointerFocused(event.currentTarget)) {
             return;
         }
         handleRovingRowKeyDown(event, 'vertical', onActivate);
     };
 
-    return { onPointerDown: handlePointerDown, onKeyDown: handleKeyDown, onFocus: handleFocus, onBlur: handleBlur };
+    return { ...handlers, onKeyDown: handleKeyDown };
 };

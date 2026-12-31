@@ -224,6 +224,98 @@ test.describe('Bottom Dock — Setlist & Loop Station', () => {
             }
         });
 
+        test('A hovered row keeps a readable name, clear of its keys', async ({ page }) => {
+            const toolbar = page.getByRole('toolbar', { name: 'Setlist' });
+            const add = page.getByTestId('setlist-add-item');
+            await add.click();
+            await add.click();
+
+            const row = page.getByRole('grid', { name: 'Setlist items' }).getByRole('row').first();
+            // A name short enough to fit would be narrow at every panel width.
+            const longName = 'A song with a name far too long for a narrow list';
+            await row.getByRole('button', { name: 'Song 1', exact: true }).click();
+            await row.getByRole('textbox').fill(longName);
+            await row.getByRole('textbox').press('Enter');
+
+            const name = row.getByRole('button', { name: longName, exact: true });
+            const keys = [
+                row.getByRole('button', { name: 'Move up' }),
+                row.getByRole('button', { name: 'Move down' }),
+                row.getByRole('button', { name: `Remove ${longName}` }),
+            ];
+            const columns = [
+                name,
+                row.getByRole('button', { name: /^Duration for / }),
+                row.getByRole('button', { name: `Stop after ${longName}` }),
+            ];
+            const boxOf = async (target: Locator) => {
+                const box = await target.boundingBox();
+                if (box === null) {
+                    throw new Error('A row part is not drawn');
+                }
+                return box;
+            };
+            type Box = Awaited<ReturnType<typeof boxOf>>;
+            // Half a pixel is left to the layout's rounding.
+            const overlap = (one: Box, other: Box): boolean =>
+                one.x + one.width - other.x > 0.5 &&
+                other.x + other.width - one.x > 0.5 &&
+                one.y + one.height - other.y > 0.5 &&
+                other.y + other.height - one.y > 0.5;
+
+            for (const width of ['380px', '595px', '780px']) {
+                await toolbar.evaluate(
+                    (element, value) => element.parentElement?.style.setProperty('width', value),
+                    width
+                );
+                await expect(toolbar).toHaveCSS('width', width);
+                await row.hover();
+                await expect(keys[0]!.locator('..')).toHaveCSS('opacity', '1');
+
+                expect((await boxOf(name)).width).toBeGreaterThanOrEqual(72);
+                for (const key of keys) {
+                    const keyBox = await boxOf(key);
+                    for (const column of columns) {
+                        expect(overlap(keyBox, await boxOf(column))).toBe(false);
+                    }
+                }
+
+                await name.click();
+                await expect(row.getByRole('textbox')).toHaveValue(longName);
+                await row.getByRole('textbox').press('Escape');
+            }
+        });
+
+        test('The Now column holds 300px while the list narrows beside it', async ({ page }) => {
+            const toolbar = page.getByRole('toolbar', { name: 'Setlist' });
+            const add = page.getByTestId('setlist-add-item');
+            await add.click();
+            await add.click();
+
+            const column = page.getByTestId('setlist-now').locator('..');
+            const list = page.getByRole('grid', { name: 'Setlist items' });
+            const boxOf = async (target: Locator) => {
+                const box = await target.boundingBox();
+                if (box === null) {
+                    throw new Error('A panel part is not drawn');
+                }
+                return box;
+            };
+
+            for (const width of ['650px', '595px']) {
+                await toolbar.evaluate(
+                    (element, value) => element.parentElement?.style.setProperty('width', value),
+                    width
+                );
+                await expect(toolbar).toHaveCSS('width', width);
+
+                expect((await boxOf(column)).width).toBeGreaterThanOrEqual(300);
+                const panel = await boxOf(toolbar);
+                const songs = await boxOf(list);
+                expect(songs.x + songs.width).toBeLessThanOrEqual(panel.x + panel.width + 0.5);
+            }
+        });
+
         // midiModSetlistDeep owns the auto-advance pressed-state change.
     });
 });

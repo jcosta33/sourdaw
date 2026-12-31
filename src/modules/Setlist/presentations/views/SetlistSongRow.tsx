@@ -52,6 +52,19 @@ const DROP_EDGE_CLASS_NAMES: Record<SetlistDropEdge, string> = {
     after: 'bottom-0',
 };
 
+// In a list too narrow for one line, the duration and Stop after take a second, so the revealed keys never
+// take the song's name.
+const ROW_LINES_CLASS_NAME = cn(
+    'h-[34px] items-center',
+    '@max-[370px]/songs:h-auto @max-[370px]/songs:flex-wrap @max-[370px]/songs:py-1'
+);
+
+const TIMES_CLASS_NAME = cn(
+    'contents',
+    '@max-[370px]/songs:flex @max-[370px]/songs:basis-full @max-[370px]/songs:items-center',
+    '@max-[370px]/songs:justify-end'
+);
+
 const getSongPlace = (index: number, currentIndex: number): SongPlace => {
     if (index < currentIndex) {
         return 'past';
@@ -102,7 +115,7 @@ type SongNameProps = {
 };
 
 const SongName = ({ itemId, name, isEditing, onEdit, onClose, className }: SongNameProps): ReactElement => {
-    const { openerRef, noteOpening, returnFocusAfter } = useSetlistFieldFocus();
+    const { openerRef, noteOpening, returnFocusToOpener } = useSetlistFieldFocus();
 
     const commit = (next: string): void => {
         const trimmed = next.trim();
@@ -127,11 +140,12 @@ const SongName = ({ itemId, name, isEditing, onEdit, onClose, className }: SongN
                     }
                     if (event.key === 'Enter') {
                         event.preventDefault();
-                        const next = event.currentTarget.value;
-                        returnFocusAfter(() => commit(next));
+                        commit(event.currentTarget.value);
+                        returnFocusToOpener();
                     } else if (event.key === 'Escape') {
                         event.preventDefault();
-                        returnFocusAfter(onClose);
+                        onClose();
+                        returnFocusToOpener();
                     }
                 }}
             />
@@ -196,6 +210,25 @@ const DropLine = ({ edge }: { edge: SetlistDropEdge | null }): ReactElement | nu
     );
 };
 
+type SongTimesProps = {
+    item: SetlistItem;
+    durationEdit: ReturnType<typeof useSetlistDurationEdit>;
+    className: string;
+};
+
+const SongTimes = ({ item, durationEdit, className }: SongTimesProps): ReactElement => (
+    <span className={TIMES_CLASS_NAME}>
+        <SetlistSongDuration
+            itemId={item.id}
+            name={item.name}
+            seconds={item.estimatedDuration}
+            edit={durationEdit}
+            className={className}
+        />
+        <StopAfterKey itemId={item.id} name={item.name} autoStop={item.autoStop} />
+    </span>
+);
+
 type SetlistSongRowProps = {
     item: SetlistItem;
     index: number;
@@ -230,7 +263,7 @@ export const SetlistSongRow = ({
     const place = getSongPlace(index, currentIndex);
     const isTabStop = index === Math.max(currentIndex, 0);
     const select = (): void => navigateSetlist(() => goToItem(index));
-    const rowHandlers = useSetlistRowFocus({
+    const { onKeyDown, ...focusHandlers } = useSetlistRowFocus({
         lastInputWasPointer,
         onKeyboardFocus: onFocus,
         onPointerTakeover: onRelease,
@@ -256,9 +289,11 @@ export const SetlistSongRow = ({
             }}
             onDragEnd={drag.end}
             onClick={select}
-            {...rowHandlers}
+            onKeyDown={onKeyDown}
+            {...focusHandlers}
             className={cn(
-                'group relative flex h-[34px] shrink-0 cursor-pointer items-center rounded-sm pr-1.5 pl-2 text-sm focus-visible:outline-solid',
+                'group relative flex shrink-0 cursor-pointer rounded-sm pr-1.5 pl-2 text-sm focus-visible:outline-solid',
+                ROW_LINES_CLASS_NAME,
                 // In a narrow panel the strip stands on the set name's edge, and the grip in the space before it.
                 '@max-[560px]/setlist:pl-0',
                 // Reaches over the gap under the row, so a song let go between two rows still lands.
@@ -280,14 +315,7 @@ export const SetlistSongRow = ({
                 />
             </span>
             <SetlistSongActions item={item} index={index} isLast={isLast} onRemoveWithoutPointer={onFocus} />
-            <SetlistSongDuration
-                itemId={item.id}
-                name={item.name}
-                seconds={item.estimatedDuration}
-                edit={durationEdit}
-                className={DURATION_CLASS_NAMES[place]}
-            />
-            <StopAfterKey itemId={item.id} name={item.name} autoStop={item.autoStop} />
+            <SongTimes item={item} durationEdit={durationEdit} className={DURATION_CLASS_NAMES[place]} />
         </div>
     );
 };
