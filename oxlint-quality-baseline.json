@@ -10092,11 +10092,6 @@
             "count": 1
         }
     },
-    "src/modules/Crumbs/presentations/components/CrumbsControls.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/Crumbs/presentations/components/PadGrid.tsx": {
         "eslint/complexity": {
             "count": 1
