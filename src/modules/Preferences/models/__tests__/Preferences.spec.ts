@@ -74,11 +74,11 @@ describe('option lists', () => {
         expect(labelBeats('1/1')).toBe(4);
         expect(labelBeats('1/64')).toBeCloseTo(0.0625);
         expect(labelBeats('1/128')).toBeCloseTo(0.03125);
-        expect(labelBeats('1/16T')).toBeCloseTo((2 / 3) * 0.25);
-        expect(labelBeats('1/32T')).toBeCloseTo((2 / 3) * 0.125);
-        expect(labelBeats('1/64T')).toBeCloseTo((2 / 3) * 0.0625);
-        expect(labelBeats('1/16D')).toBeCloseTo(0.375);
-        expect(labelBeats('1/32D')).toBeCloseTo(0.1875);
+        expect(labelBeats('1/16 triplet')).toBeCloseTo((2 / 3) * 0.25);
+        expect(labelBeats('1/32 triplet')).toBeCloseTo((2 / 3) * 0.125);
+        expect(labelBeats('1/64 triplet')).toBeCloseTo((2 / 3) * 0.0625);
+        expect(labelBeats('1/16 dotted')).toBeCloseTo(0.375);
+        expect(labelBeats('1/32 dotted')).toBeCloseTo(0.1875);
 
         const labels = GRID_SNAP_OPTIONS.map((option) => option.label);
         expect(new Set(labels).size).toBe(labels.length);

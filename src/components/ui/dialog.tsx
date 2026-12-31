@@ -138,7 +138,7 @@ const DIALOG_SIZE_CLASS_NAMES = {
     default: '',
     lg: 'sm:max-w-[640px]',
     workspace:
-        'h-[680px] max-h-[calc(100dvh-4rem)] w-[920px] max-w-[calc(100vw-4rem)] gap-0 overflow-hidden p-0 sm:max-w-[calc(100vw-4rem)]',
+        'h-[640px] max-h-[calc(100dvh-4rem)] w-[920px] max-w-[calc(100vw-4rem)] gap-0 overflow-hidden p-0 sm:max-w-[calc(100vw-4rem)]',
 } as const;
 
 const DIALOG_FRAME_CLASS_NAMES = {
