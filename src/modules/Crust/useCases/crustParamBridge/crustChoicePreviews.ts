@@ -94,12 +94,7 @@ function currentFields(preview: Preview): Map<string, number> | undefined {
     return fields;
 }
 
-function captureCrustChoicePreview(
-    deviceId: string,
-    key: string,
-    value: number,
-    derivedAlgorithm?: number
-): boolean {
+function captureCrustChoicePreview(deviceId: string, key: string, value: number, derivedAlgorithm?: number): boolean {
     const target = resolveEligibleDeviceWriteTarget(deviceId);
     if (target.status !== 'eligible') {
         return false;
@@ -208,9 +203,7 @@ function readEffectiveCrustAlgorithm(deviceId: string): number | undefined {
         ?.devices.find((candidate) => candidate.id === deviceId);
     const value = preview ?? device?.parameterValues.algorithm;
     const algorithms: readonly number[] = Object.values(ALGORITHM_INDEX);
-    return typeof value === 'number' && algorithms.includes(value)
-        ? value
-        : undefined;
+    return typeof value === 'number' && algorithms.includes(value) ? value : undefined;
 }
 
 export const crustChoicePreviews = {
