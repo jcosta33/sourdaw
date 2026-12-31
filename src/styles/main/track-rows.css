@@ -112,7 +112,13 @@
     }
 
     .mixer-strip-name {
+        color: var(--color-text-secondary);
         box-shadow: inset 0 1.5px var(--mixer-track-mark);
+    }
+
+    :root.light .mixer-strip-name,
+    .mixer-strip[data-selected] .mixer-strip-name {
+        color: var(--color-text-primary);
     }
 
     /* A place for one control beside the track name, which gives up the width. At rest it takes none

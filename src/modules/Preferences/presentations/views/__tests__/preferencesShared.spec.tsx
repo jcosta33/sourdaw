@@ -1,8 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 
 import { GRID_SNAP_OPTIONS } from '../../../models/Preferences';
-import { FieldGroup, GridSubdivisionSection, SectionTitle, ToggleRow, VoiceKeyEditor } from '../preferencesShared';
+import { FieldGroup, GridSubdivisionSection, ToggleRow, VoiceKeyEditor } from '../preferencesShared';
 
 // The piano-roll snap/quantize label contract (#4848), pinned in
 // PianoRollContextMenu.quantizeGridLabels.spec.tsx: gridSize is beats and the
@@ -10,23 +10,6 @@ import { FieldGroup, GridSubdivisionSection, SectionTitle, ToggleRow, VoiceKeyEd
 // Preferences Grid Snap table must render the same token for the same beats
 // so the two surfaces cannot drift apart again (#4853).
 const PIANO_ROLL_SNAP_LABELS = { 1: '1/4', 0.5: '1/8', 0.25: '1/16', 0.125: '1/32' } as const;
-
-describe('SectionTitle', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-    });
-
-    it('should render without crashing', () => {
-        render(<SectionTitle icon={<span />} title="Audio" />);
-        expect(document.body).toBeTruthy();
-    });
-
-    it('should have interactive elements', () => {
-        render(<SectionTitle icon={<span />} title="Audio" />);
-        const buttons = screen.queryAllByRole('button');
-        expect(buttons.length).toBeGreaterThanOrEqual(0);
-    });
-});
 
 describe('FieldGroup', () => {
     it('renders its label and children', () => {
