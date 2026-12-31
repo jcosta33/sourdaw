@@ -648,7 +648,7 @@ describe('semantic light theme', () => {
         }
     });
 
-    it('keeps Preferences grid group labels readable on the dialog’s actual composite surface', () => {
+    it('keeps Preferences setting names and captions readable on the dialog’s actual composite surface', () => {
         const preferencesSource = readFileSync(
             resolve(process.cwd(), 'src/modules/Preferences/presentations/views/PreferencesDialog.tsx'),
             'utf8'
@@ -665,18 +665,18 @@ describe('semantic light theme', () => {
         expect(sheetClass).toContain('daw-floating-surface');
         const bodyClass = /<DawDialogBody\b[^>]*className="([^"]*)"/u.exec(preferencesSource)?.[1] ?? '';
         expect(bodyClass, 'the Preferences body paints no fill of its own').not.toMatch(/\bbg-surface-/u);
-        const labelClass = /<span className="([^"]*)">\{group\.label\}<\/span>/u.exec(preferencesSharedSource)?.[1];
-        const mutedClass = /\btext-muted-foreground(?:\/(\d+))?\b/u.exec(labelClass ?? '');
-        if (mutedClass === null) {
-            throw new Error('Missing Preferences grid group muted foreground');
-        }
+        const nameClass = /<span id=\{labelId\} className="([^"]*)">/u.exec(preferencesSharedSource)?.[1];
+        const captionClass = /\{caption \? \(\s*<div className="([^"]*)">/u.exec(preferencesSharedSource)?.[1];
+        expect(nameClass?.split(' '), 'a setting name is opaque and calm').toContain('text-text-secondary');
+        expect(captionClass?.split(' '), 'a caption is opaque').toContain('text-text-tertiary');
 
-        const muted = readLightColor('--color-muted-foreground');
-        for (const sheet of surfaceBackdrops('light', 'daw-floating-surface')) {
-            const background = sheet;
-            const foreground =
-                mutedClass[1] === undefined ? muted : composite(muted, background, Number(mutedClass[1]) / 100);
-            expect(contrast(foreground, background), `group label on ${sheet}`).toBeGreaterThanOrEqual(4.5);
+        for (const theme of ['dark', 'light'] as const) {
+            const readColor = theme === 'dark' ? readDarkColor : readLightColor;
+            for (const token of ['--color-text-secondary', '--color-text-tertiary']) {
+                for (const sheet of surfaceBackdrops(theme, 'daw-floating-surface')) {
+                    expect(contrast(readColor(token), sheet), `${token} on ${sheet}`).toBeGreaterThanOrEqual(4.5);
+                }
+            }
         }
     });
 

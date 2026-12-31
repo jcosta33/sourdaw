@@ -97,7 +97,13 @@ function startPreviewSegments({ context, sources, segments, connectSource, onEnd
     }
 }
 
-type PreviewLifetime = { ended: boolean; startsAt?: number; disposeSchedule?: () => void };
+type PreviewLifetime = {
+    ended: boolean;
+    startsAt?: number;
+    /** The context-time spans the buffer sounds in, each with its own source offset and rate. */
+    segments?: PreviewSegments;
+    disposeSchedule?: () => void;
+};
 
 type PreviewPlayback = {
     graph: PreviewGraph;
@@ -116,7 +122,11 @@ function startBufferPreview({ graph, input, lifetime, isCurrent, finish, stop }:
     try {
         if (!input.schedule) {
             const source = graph.sources[0];
-            lifetime.startsAt = graph.context.currentTime;
+            const startsAt = graph.context.currentTime;
+            lifetime.startsAt = startsAt;
+            lifetime.segments = [
+                { startTime: startsAt, endTime: startsAt + input.buffer.duration, sourceOffset: 0, playbackRate: 1 },
+            ];
             source.node.start();
             source.started = true;
             return;
@@ -137,6 +147,7 @@ function startBufferPreview({ graph, input, lifetime, isCurrent, finish, stop }:
         }
         lifetime.disposeSchedule = schedule.dispose;
         lifetime.startsAt = schedule.segments[0].startTime;
+        lifetime.segments = schedule.segments;
         startPreviewSegments({
             ...graph,
             segments: schedule.segments,
@@ -172,16 +183,35 @@ function resolvePreviewDestination(input: BufferPreviewInput, intent: AudioPrevi
     return input.destination ?? readAudioEngine().auditionMainOutput;
 }
 
+/** A tempo step and each loop pass have their own span, so the position is read as played. */
+function readPlayheadSeconds(context: AudioContext, lifetime: PreviewLifetime): number | null {
+    if (lifetime.ended || lifetime.segments === undefined) {
+        return null;
+    }
+    const now = context.currentTime;
+    const span = lifetime.segments.find(({ startTime, endTime }) => now >= startTime && now < endTime);
+    if (span === undefined) {
+        return null;
+    }
+    return span.sourceOffset + (now - span.startTime) * span.playbackRate;
+}
+
 function validatePreviewInput(input: BufferPreviewInput): void {
     if (input.gain !== undefined) {
         validateGain(input.gain);
     }
 }
 
+type BufferPreview = {
+    stop: () => void;
+    setGain: (gain: number) => void;
+    ready: Promise<void>;
+    /** The seconds into the buffer now sounding, or null when nothing is. */
+    playheadSeconds: () => number | null;
+};
+
 /** Play an exact held buffer under its admitting gesture, without entering the project cache. */
-export function playAudioBufferPreview(
-    input: BufferPreviewInput
-): { stop: () => void; setGain: (gain: number) => void; ready: Promise<void> } | null {
+export function playAudioBufferPreview(input: BufferPreviewInput): BufferPreview | null {
     validatePreviewInput(input);
     const intent = input.intent ?? readAudioEngine().beginAudioPreviewIntent();
     if (!intent.isCurrent()) {
@@ -278,5 +308,6 @@ export function playAudioBufferPreview(
         }
         schedulePreviewGain(gain.gain, value, context.currentTime, lifetime.startsAt);
     };
-    return lifetime.ended ? null : { stop: () => finish(true), setGain, ready };
+    const playheadSeconds = () => readPlayheadSeconds(context, lifetime);
+    return lifetime.ended ? null : { stop: () => finish(true), setGain, ready, playheadSeconds };
 }

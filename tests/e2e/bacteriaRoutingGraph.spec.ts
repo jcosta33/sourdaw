@@ -56,7 +56,9 @@ test('Bacteria routing shows the selected signal path and stored lane override',
     await band1.click();
     await expect(band1).toHaveAttribute('aria-selected', 'true');
     await page.getByRole('button', { name: 'Phaser', exact: true }).click();
-    const enabled = page.getByRole('button', { name: 'Enabled', exact: true });
+    const enabled = page
+        .getByRole('group', { name: 'Band 1 Phaser', exact: true })
+        .getByRole('button', { name: 'Phaser', exact: true });
     if ((await enabled.getAttribute('aria-pressed')) !== 'true') {
         await enabled.click();
     }
