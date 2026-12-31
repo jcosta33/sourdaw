@@ -64,6 +64,12 @@ const SOFT_CLIP_PATH = `M${Array.from({ length: SOFT_CLIP_SEGMENTS + 1 }, (_, in
     return screenText({ x, y: Math.tanh(x * BACTERIA_DRIVE_CURVE_SPAN) });
 }).join('L')}`;
 
+/** Where the level out equals the level in, up to full scale out. */
+const UNITY_PATH = `M${screenText({ x: -1 / BACTERIA_DRIVE_CURVE_SPAN, y: -1 })}L${screenText({
+    x: 1 / BACTERIA_DRIVE_CURVE_SPAN,
+    y: 1,
+})}`;
+
 /** The handle lines, control points and end points. They stay their CSS-pixel size on a screen of any shape. */
 const ControlPoints = ({ curve }: { curve: DriveCurve }): ReactElement => {
     const points = handlePoints(curve);
@@ -164,7 +170,7 @@ export const WaveshaperEditor = (props: WaveshaperEditorProps): ReactElement => 
                     >
                         <path d={GRID_PATH} fill="none" vectorEffect="non-scaling-stroke" className={GRID_CLASS_NAME} />
                         <path
-                            d="M0 100L100 0"
+                            d={UNITY_PATH}
                             fill="none"
                             vectorEffect="non-scaling-stroke"
                             strokeDasharray="2 5"

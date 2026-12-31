@@ -74,6 +74,15 @@ describe('WaveshaperEditor — before a curve is drawn', () => {
         expect(handle('Second handle')).toHaveAttribute('aria-valuetext', 'Input -21%, output 100%');
     });
 
+    it('dashes the line where the level out equals the level in, from 30% to 70% across', () => {
+        renderEditor({ drawn: false });
+
+        const dashed = mockScreen().querySelector('path[stroke-dasharray]')?.getAttribute('d') ?? '';
+        const ends = dashed.slice(1).split(/[L ]/).map(Number);
+
+        expect(ends.map((value) => Math.round(value * 1000) / 1000)).toEqual([30, 100, 70, 0]);
+    });
+
     it('keeps the soft clip through a press, and shows the curve from the first movement of a drag', () => {
         renderEditor({ drawn: false });
         const surface = mockScreen();
