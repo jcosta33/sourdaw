@@ -38,7 +38,6 @@ export const drawGranular = ({ band, width, height, size }: PictureInput): Pictu
     // The window is read once per sample, so the last one sits just short of the end.
     const lastPhase = Math.max(0, 1 - SAMPLE_MS / length);
     const floor = height - 1;
-    // A grain of one sample is the closed end of its window, so it makes no sound.
     if (length <= SAMPLE_MS) {
         return [{ role: 'line', d: `M0 ${floor}H${width}` }];
     }

@@ -10,7 +10,7 @@ type Previews = { owner: string; values: ReadonlyMap<BacteriaBandKnobKey, number
  * What the knobs showed is dropped when `owner` changes.
  */
 export function useShownBand(band: BacteriaBand, owner: string) {
-    const [held, setHeld] = useState<Previews>({ owner, values: new Map() });
+    const [held, setHeld] = useState<Previews>(() => ({ owner, values: new Map() }));
     if (held.owner !== owner) {
         setHeld({ owner, values: new Map() });
     }

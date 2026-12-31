@@ -7,7 +7,7 @@ type RolePaint = { on: string; off: string; strokeWidth?: Record<PictureSize, nu
 
 // SVG paint is not replaced under forced colours, so each mark names the system colour it takes.
 const LINE_ON = 'fill-none stroke-[var(--part-color,var(--color-device-bacteria))] forced-colors:stroke-[CanvasText]';
-const LINE_OFF = 'fill-none stroke-choice-idle forced-colors:stroke-[CanvasText]';
+const LINE_OFF = 'fill-none stroke-choice-idle forced-colors:stroke-[GrayText]';
 const GRID = 'fill-none stroke-screen-grid forced-colors:stroke-[CanvasText] forced-colors:[stroke-opacity:0.2]';
 const GHOST = 'fill-none stroke-choice-idle forced-colors:stroke-[CanvasText] forced-colors:[stroke-opacity:0.6]';
 const LINE_WIDTH: Record<PictureSize, number> = { tile: 1.2, large: 1.6 };

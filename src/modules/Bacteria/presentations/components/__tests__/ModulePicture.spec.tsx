@@ -30,7 +30,7 @@ describe('ModulePicture', () => {
     it('draws the line in the idle grey while its module is off', () => {
         const container = renderFilter(false);
 
-        expect(pathOf(container, 'line')).toHaveClass('stroke-choice-idle');
+        expect(pathOf(container, 'line')).toHaveClass('stroke-choice-idle', 'forced-colors:stroke-[GrayText]');
         expect(pathOf(container, 'line')).not.toHaveClass('stroke-[var(--part-color,var(--color-device-bacteria))]');
         expect(pathOf(container, 'area')).not.toHaveClass('fill-[var(--part-color,var(--color-device-bacteria))]');
     });
