@@ -185,8 +185,7 @@
     --color-device-yeast: #e09aa6;
     --color-device-scoring: #a9b8ec;
 
-    /* The colours the parts of a device panel are told apart by: a stage, a band, a source. A panel points
-       --part-color at one on the group, and the group's picture and knob rings follow. */
+    /* The colours the parts of a device panel are told apart by: a stage, a band, a source. */
     --color-part-yellow-green: #a9b073;
     --color-part-mint: #7cc497;
     --color-part-cyan: #6bb3b4;
