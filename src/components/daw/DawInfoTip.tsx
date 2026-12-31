@@ -69,9 +69,16 @@ function useIconFocus(iconRef: RefObject<HTMLButtonElement | null>) {
     const isPointerFocusedRef = useRef(false);
 
     return {
-        notePointerDown: () => {
+        // A tap sends its mousedown just before the focus, and a touch that scrolls or is cancelled sends none.
+        noteMouseDown: () => {
             if (document.activeElement !== iconRef.current) {
                 isPointerFocusedRef.current = true;
+            }
+        },
+        // A press dragged off an icon it never focused must not mark a later focus from the keyboard.
+        notePointerLeave: () => {
+            if (document.activeElement !== iconRef.current) {
+                isPointerFocusedRef.current = false;
             }
         },
         // Not every browser focuses a clicked button, and tabbing on closes the tip only from a focused one.
@@ -102,7 +109,7 @@ export function DawInfoTip({ about, children }: { about: string; children: strin
     const dismiss = () => setTip('closed');
 
     usePinnedDismissal({ pinned: tip === 'pinned', iconRef, textRef, dismiss });
-    const { notePointerDown, takeFocus, forgetFocus, stopKeyboardActivation } = useIconFocus(iconRef);
+    const { noteMouseDown, notePointerLeave, takeFocus, forgetFocus, stopKeyboardActivation } = useIconFocus(iconRef);
 
     // The tooltip also asks to close when its icon is pressed and when the pointer leaves. A held press ignores
     // the first, so a showing hint doesn't blink before the click, and a pinned tip ignores both.
@@ -120,11 +127,11 @@ export function DawInfoTip({ about, children }: { about: string; children: strin
 
     const handlePointerDown = (event: PointerEvent) => {
         isMainButtonHeldRef.current = event.button === 0;
-        notePointerDown();
     };
 
     const handlePointerLeave = () => {
         isMainButtonHeldRef.current = false;
+        notePointerLeave();
     };
 
     const handleClick = (event: MouseEvent) => {
@@ -145,6 +152,7 @@ export function DawInfoTip({ about, children }: { about: string; children: strin
                 asChild
                 onPointerDown={handlePointerDown}
                 onPointerLeave={handlePointerLeave}
+                onMouseDown={noteMouseDown}
                 onClick={handleClick}
                 onDoubleClick={stopAtTip}
                 onKeyDown={stopKeyboardActivation}

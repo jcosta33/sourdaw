@@ -412,6 +412,79 @@ describe('DawInfoTip', () => {
         expect(windowKey).toHaveBeenCalledTimes(2);
     });
 
+    it.each([
+        {
+            press: 'a touch that was cancelled',
+            send: (target: HTMLElement) => {
+                const finger = { pointerType: 'touch', pointerId: 2 };
+                fireEvent.pointerDown(target, finger);
+                fireEvent.pointerCancel(target, finger);
+                fireEvent.pointerLeave(target, finger);
+            },
+        },
+        {
+            press: 'a mouse press dragged off before it took focus',
+            send: (target: HTMLElement) => {
+                const mouse = { pointerType: 'mouse', pointerId: 1 };
+                fireEvent.pointerDown(target, mouse);
+                fireEvent.mouseDown(target);
+                fireEvent.pointerLeave(target, mouse);
+            },
+        },
+    ])('keeps Enter and Space from the row on keyboard focus after $press', ({ send }) => {
+        const rowKey = vi.fn();
+        renderTip(
+            <div role="row" tabIndex={0} onKeyDown={(event) => rowKey(event.key)}>
+                {tip}
+            </div>
+        );
+        send(icon());
+
+        tabTo(icon());
+        fireEvent.keyDown(icon(), { key: 'Enter' });
+        fireEvent.keyDown(icon(), { key: ' ' });
+
+        expect(rowKey).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        {
+            press: 'a tap',
+            send: (target: HTMLElement) => {
+                const finger = { pointerType: 'touch', pointerId: 2 };
+                fireEvent.pointerDown(target, finger);
+                fireEvent.pointerUp(target, finger);
+                fireEvent.pointerLeave(target, finger);
+                fireEvent.mouseDown(target);
+                act(() => target.focus());
+                fireEvent.mouseUp(target);
+                fireEvent.click(target, { detail: 1 });
+            },
+        },
+        {
+            press: 'a mouse press',
+            send: (target: HTMLElement) => {
+                const mouse = { pointerType: 'mouse', pointerId: 1 };
+                fireEvent.pointerDown(target, mouse);
+                fireEvent.mouseDown(target);
+                act(() => target.focus());
+                fireEvent.pointerUp(target, mouse);
+                fireEvent.mouseUp(target);
+                fireEvent.click(target, { detail: 1 });
+            },
+        },
+    ])('lets Space reach the window after $press that focused the icon itself', ({ send }) => {
+        const windowKey = vi.fn();
+        renderTip();
+        send(icon());
+        window.addEventListener('keydown', windowKey);
+
+        fireEvent.keyDown(icon(), { key: ' ' });
+        window.removeEventListener('keydown', windowKey);
+
+        expect(windowKey).toHaveBeenCalledTimes(1);
+    });
+
     it('keeps a double press on the icon or on the tip text from reaching the row', () => {
         const openRow = vi.fn();
         renderTip(
