@@ -243,6 +243,7 @@ async function assembleChain({
                     ctx,
                     device,
                     context,
+                    trackLabel,
                     refuseFaustFailure,
                     logger,
                 });
@@ -481,18 +482,27 @@ async function createAndHydrateOfflineDevice({
     ctx,
     device,
     context,
+    trackLabel,
     refuseFaustFailure,
     logger,
 }: {
     ctx: BaseAudioContext;
     device: Device;
     context: BuildDeviceChainContext;
+    trackLabel: string;
     refuseFaustFailure: boolean;
     logger: { warn: (message: string) => void };
 }): Promise<AudioDeviceStrategy> {
     const hydrationState = { completed: false };
     const prepare = resolveCapturedOfflineSetup(context.instruments, device.id);
     const refuseFailure = refuseFaustFailure || device.type === DEVICE_TYPE_IDS.grinder;
+    function warnAboutLevainFailure(error: unknown): void {
+        const detail = error instanceof Error ? error.message : String(error);
+        context.onWarning?.(
+            `Track "${trackLabel}" could not render device "${device.name}" (${device.type}): ${detail}. ` +
+                'The device renders silent in the export.'
+        );
+    }
     function runSetup(port: MessagePort, applyPatch?: (patch: Record<string, unknown>) => void): Promise<void> {
         return runOfflineInstrumentSetup({
             device,
@@ -502,6 +512,7 @@ async function createAndHydrateOfflineDevice({
             prepare,
             signal: context.cancellationSignal,
             refuseFailure,
+            onFailure: device.type === DEVICE_TYPE_IDS.levain ? warnAboutLevainFailure : undefined,
         });
     }
 
