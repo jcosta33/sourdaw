@@ -118,7 +118,9 @@ export const PluginBrowser = ({ selectedTrackId, searchQuery }: PluginBrowserPro
             {supportedPlugins.length === 0 && !state.isScanning ? (
                 <Stack gap={2} align="start" className="px-1">
                     <p className={SENTENCE_CLASS_NAME}>No external plugins found</p>
-                    <Button size="sm" onClick={handleScan}>Scan Plugins</Button>
+                    <Button size="sm" onClick={handleScan}>
+                        Scan Plugins
+                    </Button>
                 </Stack>
             ) : null}
             {state.isScanning ? (
