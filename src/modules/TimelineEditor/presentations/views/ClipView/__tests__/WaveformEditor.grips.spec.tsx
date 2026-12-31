@@ -704,6 +704,15 @@ describe('WaveformEditor grips', () => {
         expect(pressBox('Fade in length')).toEqual(['188.5px', '21.9px', '23px', '23px']);
     });
 
+    it('takes no press on the focus ring, which reaches a pixel past a grip without its margin', () => {
+        warpAt(true, [0]);
+        renderClip();
+
+        const ring = grip('Clip start').firstElementChild?.firstElementChild;
+
+        expect(ring).toHaveClass('-inset-px', 'pointer-events-none');
+    });
+
     it('holds a released edge inside a range that closed in during the drag', () => {
         const clip = renderClip();
 

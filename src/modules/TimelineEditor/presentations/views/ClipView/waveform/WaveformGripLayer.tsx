@@ -141,7 +141,8 @@ const Grip = (props: GripProps): ReactElement => {
                 {/* One pixel out, so the focus ring lies outside the halo and leaves it whole. */}
                 <div
                     className={cn(
-                        'absolute -inset-px group-focus-visible:outline-1 group-focus-visible:outline-ring',
+                        'pointer-events-none absolute -inset-px',
+                        'group-focus-visible:outline-1 group-focus-visible:outline-ring',
                         'forced-colors:group-focus-visible:outline-[Highlight]'
                     )}
                 />
