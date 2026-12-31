@@ -58,7 +58,9 @@ const SURFACE_CLASS_NAME = cn(
     FORCED_EDGE_CLASS_NAME
 );
 
-const DISABLED_VALUE_CLASS_NAME = 'disabled:text-text-secondary forced-colors:disabled:text-[GrayText]';
+// The arrow is a background image, which no text colour reaches. Forced colours swap in the system arrow.
+const DISABLED_VALUE_CLASS_NAME =
+    'disabled:text-label-unavailable disabled:[--select-chevron-ink:var(--color-label-unavailable)] forced-colors:disabled:text-[GrayText]';
 
 // The recess of a labelled select wraps the focused element, so it reads focus and disabled from the select.
 // Naming the select keeps a disabled option from counting.
@@ -105,7 +107,7 @@ const LabelledSelect = ({
             <span
                 id={labelId}
                 aria-hidden="true"
-                className="flex shrink-0 items-center pr-[6px] pl-[9px] text-text-secondary select-none forced-colors:group-has-[select:disabled]/recess:text-[GrayText]"
+                className="flex shrink-0 items-center pr-[6px] pl-[9px] text-text-secondary select-none group-has-[select:disabled]/recess:text-label-unavailable forced-colors:group-has-[select:disabled]/recess:text-[GrayText]"
                 onMouseDown={openFromLabel}
             >
                 {label}
