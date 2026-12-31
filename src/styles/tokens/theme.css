@@ -215,6 +215,8 @@
     --color-border-soft: rgba(255, 238, 214, 0.055);
     --color-border-focus: #4a7f80;
     --color-border-active: rgba(255, 238, 214, 0.25);
+    /* The line round what the welcome tour lights. It stands against the dim as well as the lit control. */
+    --color-tour-ring: var(--color-border-focus);
 
     --color-text-primary: #f0ece7;
     --color-text-secondary: #c4bfb9;
@@ -259,6 +261,11 @@
     --shadow-seam: inset 0 0 0 1px #060505, 0 0.5px 0 rgb(255 238 214 / 0.016);
     /* A device's screen: its near-black bed is told from the sheet by a dark line all round the recess. */
     --shadow-screen: inset 0 0 0 1px var(--color-shadow-edge), var(--shadow-recess);
+
+    /* A window lifted off the sheet (the tour's card, the alpha notice). */
+    --color-lift-top: #1d1b1a;
+    --color-lift-bottom: #171615;
+    --shadow-lifted: 0 0 0 1px #000000, 0 12px 32px rgb(0 0 0 / 0.8), inset 0 0 0 1px rgb(255 238 214 / 0.055);
 
     /* A template picture: the ground it is drawn on, what its colour is mixed with, its beat lines and the
      * recess it sits in. */

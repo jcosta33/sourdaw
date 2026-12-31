@@ -11817,9 +11817,6 @@
     "src/modules/Onboarding/presentations/views/__tests__/OnboardingTour.spec.tsx": {
         "sourdaw-craft/no-fixed-test-sleep": {
             "count": 3
-        },
-        "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 3
         }
     },
     "src/modules/Onboarding/stores/__tests__/onboardingStore.spec.ts": {
@@ -14199,16 +14196,6 @@
         },
         "sourdaw-craft/no-silent-catch": {
             "count": 2
-        }
-    },
-    "src/modules/WorkspaceShell/presentations/components/AlphaNoticeDialog.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
-    "src/modules/WorkspaceShell/presentations/components/MobileGate.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
         }
     },
     "src/modules/WorkspaceShell/presentations/components/ShortcutCheatSheet.tsx": {
