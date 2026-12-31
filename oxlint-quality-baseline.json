@@ -10090,24 +10090,8 @@
             "count": 1
         }
     },
-    "src/modules/Crumbs/presentations/components/SliceOverlay.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/Crumbs/presentations/components/WaveformDisplay.tsx": {
         "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
-    "src/modules/Crumbs/presentations/views/CrumbsPanel.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-complex-ternary-branch": {
             "count": 1
         }
     },

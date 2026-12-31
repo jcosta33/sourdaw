@@ -14,11 +14,13 @@ import {
 import { crumbsRecordingStore, type CrumbsRecordingSnapshot } from '../../../stores/crumbsRecordingStore';
 import { crumbsStore, defaultCrumbsState, ensureInstance, setActiveSample, setMode } from '../../../stores/crumbsStore';
 import { ensurePadInstance, padStore } from '../../../stores/padStore';
-import { ensureSliceInstance, sliceStore } from '../../../stores/sliceStore';
+import { ensureSliceInstance, setMarkers, sliceStore } from '../../../stores/sliceStore';
 import { ensureCrumbsInstanceFromProject } from '../../../useCases/crumbsLifecycle/ensureCrumbsInstanceFromProject';
 import { syncCrumbsRecordingState } from '../../../useCases/recording/syncCrumbsRecordingState';
 import { switchCrumbsMode } from '../../../useCases/setCrumbsMode';
 import { setCrumbsParamWithAudio } from '../../../useCases/setCrumbsParamWithAudio';
+import { detectAndApplyLoopPoints } from '../../../useCases/smartLoopPoints';
+import { detectAndSetSlices } from '../../../useCases/updateSliceMarker/detectAndSetSlices';
 import { CrumbsPanel } from '../CrumbsPanel';
 
 import type { SampleMeta } from '../../../models/CrumbsTypes';
@@ -68,6 +70,8 @@ vi.mock('../../../useCases/setCrumbsMode', () => ({
 vi.mock('../../../useCases/setCrumbsParamWithAudio', () => ({
     setCrumbsParamWithAudio: vi.fn(),
 }));
+vi.mock('../../../useCases/smartLoopPoints', () => ({ detectAndApplyLoopPoints: vi.fn() }));
+vi.mock('../../../useCases/updateSliceMarker/detectAndSetSlices', () => ({ detectAndSetSlices: vi.fn() }));
 
 const ensureInstanceFromProjectMock = vi.mocked(ensureCrumbsInstanceFromProject);
 const armRecordingMock = nativeRecorder.arm;
@@ -126,6 +130,15 @@ function seedSample(overrides: Partial<SampleMeta> = {}): SampleMeta {
         fileName: 'break.wav',
         ...overrides,
     };
+}
+
+/** The value the key row lists beside a sample fact. */
+function factValue(term: string): HTMLElement {
+    const value = within(screen.getByRole('tabpanel')).getByText(term).nextElementSibling;
+    if (!(value instanceof HTMLElement)) {
+        throw new TypeError(`No value beside ${term}`);
+    }
+    return value;
 }
 
 beforeEach(async () => {
@@ -189,12 +202,14 @@ describe('CrumbsPanel', () => {
     it('renders the always-present sections', () => {
         render(<CrumbsPanel deviceId={DEVICE} />);
 
-        expect(screen.getByText('Sample')).toBeInTheDocument();
         expect(screen.getByRole('group', { name: 'Status' })).toContainElement(screen.getByRole('status'));
         for (const name of ['Pitch and stack', 'Envelope', 'Filter', 'Output']) {
             expect(screen.getByRole('region', { name })).toBeInTheDocument();
         }
-        expect(screen.getByText('Waveform')).toBeInTheDocument();
+        for (const term of ['Length', 'Rate', 'Root', 'Tempo', 'Type']) {
+            expect(factValue(term)).toBeInTheDocument();
+        }
+        expect(screen.getByRole('button', { name: 'Detect loop points' })).toBeInTheDocument();
     });
 
     it('offers the five modes as tabs, selecting only the current one, which names the mode panel', () => {
@@ -208,7 +223,7 @@ describe('CrumbsPanel', () => {
         const drum = within(tabList).getByRole('tab', { name: 'Drum', selected: true });
         const modePanel = screen.getByRole('tabpanel', { name: 'Drum' });
         expect(drum).toHaveAttribute('aria-controls', modePanel.id);
-        expect(modePanel).toContainElement(screen.getByRole('region', { name: 'Pad bay' }));
+        expect(modePanel).toContainElement(screen.getByRole('group', { name: 'Pads' }));
         expect(modePanel).not.toContainElement(screen.getByRole('slider', { name: 'Gain' }));
     });
 
@@ -258,22 +273,21 @@ describe('CrumbsPanel', () => {
         render(<CrumbsPanel deviceId={DEVICE} />);
 
         expect(screen.getByText('Drop a sample to begin')).toBeInTheDocument();
-        // Empty-state shows no detected-metadata tiles.
-        expect(screen.queryByText('Sample rate')).not.toBeInTheDocument();
+        for (const term of ['Length', 'Rate', 'Root', 'Tempo', 'Type']) {
+            expect(factValue(term)).toHaveTextContent('—');
+        }
     });
 
-    it('renders sample metadata tiles once a sample is active', () => {
+    it('lists the sample facts once a sample is active', () => {
         setActiveSample(DEVICE, seedSample());
         render(<CrumbsPanel deviceId={DEVICE} />);
 
         expect(screen.queryByText('Drop a sample to begin')).not.toBeInTheDocument();
-        expect(screen.getByText('Sample rate')).toBeInTheDocument();
-        // 48000 Hz → "48.0k".
-        expect(screen.getByText('48.0k')).toBeInTheDocument();
-        // 2s duration → "2.00s".
-        expect(screen.getByText('2.00s')).toBeInTheDocument();
-        // Category is rendered as the classification tile value.
-        expect(screen.getByText('percussive')).toBeInTheDocument();
+        expect(factValue('Length')).toHaveTextContent('2.00 s');
+        expect(factValue('Rate')).toHaveTextContent('48.0 kHz');
+        expect(factValue('Root')).toHaveTextContent('C4');
+        expect(factValue('Tempo')).toHaveTextContent('128.0 BPM');
+        expect(factValue('Type')).toHaveTextContent('Percussive');
     });
 
     it('displays the full loaded sample filename', () => {
@@ -297,13 +311,11 @@ describe('CrumbsPanel', () => {
         setActiveSample(DEVICE, seedSample({ detectedRoot: null, detectedBpm: null }));
         render(<CrumbsPanel deviceId={DEVICE} />);
 
-        // Both Root and BPM tiles fall back to the em dash.
-        expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(2);
+        expect(factValue('Root')).toHaveTextContent('—');
+        expect(factValue('Tempo')).toHaveTextContent('—');
     });
 
-    // The status readout sits in a LED beside an icon, so match on the LED
-    // element's own text content rather than a fragmented text node. Its
-    // wrappers hold the same text, so only the status itself counts.
+    // The voice count shares the status group, so only the status word itself counts.
     const hasOwnText =
         (text: string) =>
         (_content: string, el: Element | null): boolean =>
@@ -392,28 +404,44 @@ describe('CrumbsPanel', () => {
         expect(screen.queryAllByText(hasOwnText('Engine unavailable'))).toHaveLength(0);
     });
 
-    it('shows the pad bay only in drum mode', () => {
+    it('shows no pads outside drum mode', () => {
         render(<CrumbsPanel deviceId={DEVICE} />);
-        // Default mode is 'quick' — no pad bay.
-        expect(screen.queryByText('Pad bay')).not.toBeInTheDocument();
+
+        expect(screen.queryByRole('group', { name: 'Pads' })).not.toBeInTheDocument();
     });
 
-    it('renders the pad bay when mode is drum', () => {
+    it('shows the pads when mode is drum', () => {
         setMode(DEVICE, 'drum');
         render(<CrumbsPanel deviceId={DEVICE} />);
 
-        expect(screen.getByText('Pad bay')).toBeInTheDocument();
+        const pads = screen.getByRole('group', { name: 'Pads' });
+        expect(within(pads).getAllByRole('button')).toHaveLength(16);
     });
 
-    it('renders the recorder controls when mode is record', () => {
+    it('offers Arm, and Stop only while a take is in progress, when mode is record', () => {
         setMode(DEVICE, 'record');
         render(<CrumbsPanel deviceId={DEVICE} />);
 
-        const recorder = screen.getByText('Recorder').closest('div');
-        expect(recorder).not.toBeNull();
-        expect(screen.getByRole('button', { name: 'Arm' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
-        expect(screen.getByText('Idle')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Arm' })).toBeEnabled();
+        expect(screen.getByRole('button', { name: 'Arm' })).toHaveAttribute('aria-pressed', 'false');
+        expect(screen.getByRole('button', { name: 'Stop' })).toBeDisabled();
+        expect(screen.getByRole('status')).toHaveTextContent('Ready');
+
+        emitRecording({ phase: 'waiting' });
+
+        expect(screen.getByRole('button', { name: 'Arm' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Arm' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled();
+    });
+
+    it('shows no recorder keys or words outside record mode', () => {
+        render(<CrumbsPanel deviceId={DEVICE} />);
+
+        emitRecording({ phase: 'recording', failure: 'input lost' });
+
+        expect(screen.getByRole('status')).toHaveTextContent('Ready');
+        expect(screen.queryByRole('button', { name: 'Arm' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 
     it('shows Preparing until this take receives its first real input', async () => {
@@ -433,11 +461,11 @@ describe('CrumbsPanel', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Arm' }));
         await waitFor(() => expect(armRecordingMock).toHaveBeenCalledOnce());
         emitRecording({ phase: 'waiting' });
-        expect(screen.getByText('Waiting...')).toBeInTheDocument();
-        expect(screen.getByText('Waiting...').previousElementSibling).not.toHaveClass('icon-dot');
+        expect(screen.getByText('Waiting...')).not.toHaveClass('text-state-record');
+        expect(screen.getByRole('button', { name: 'Arm' })).not.toHaveClass('[--lamp:var(--color-lamp-record)]');
         emitRecording({ phase: 'recording', revision: '2' });
-        expect(screen.getByText('Recording...')).toBeInTheDocument();
-        expect(screen.getByText('Recording...').previousElementSibling).toHaveClass('icon-dot');
+        expect(screen.getByText('Recording...')).toHaveClass('text-state-record');
+        expect(screen.getByRole('button', { name: 'Arm' })).toHaveClass('[--lamp:var(--color-lamp-record)]');
     });
 
     it('keeps Finishing until the accepted Stop reaches terminal state', async () => {
@@ -485,7 +513,7 @@ describe('CrumbsPanel', () => {
             await syncCrumbsRecordingState(DEVICE, 'attach');
         });
         act(() => staleReceive(recordingSnapshot({ take_id: '1', revision: '100', phase: 'failed' })));
-        expect(screen.getByText('Idle')).toBeInTheDocument();
+        expect(screen.getByRole('status')).toHaveTextContent('Ready');
         expect(screen.queryByText('Failed')).not.toBeInTheDocument();
     });
 
@@ -510,76 +538,102 @@ describe('CrumbsPanel', () => {
         expect(screen.getByRole('alert')).toHaveTextContent('Crumbs instance not found');
     });
 
-    it('leaves the recorder Idle when no native arm was admitted', async () => {
+    it('leaves the recorder ready when no native arm was admitted', async () => {
         armRecordingMock.mockResolvedValueOnce(null);
         setMode(DEVICE, 'record');
         render(<CrumbsPanel deviceId={DEVICE} />);
         fireEvent.click(screen.getByRole('button', { name: 'Arm' }));
         await waitFor(() => expect(armRecordingMock).toHaveBeenCalledOnce());
-        expect(screen.getByText('Idle')).toBeInTheDocument();
+        expect(screen.getByRole('status')).toHaveTextContent('Ready');
+        expect(screen.getByRole('button', { name: 'Arm' })).toBeEnabled();
     });
 
-    it('renders the slice controls when mode is slice and a sample is loaded', () => {
+    it('draws the slice markers on the screen in slice mode and says how many there are', () => {
+        setMode(DEVICE, 'slice');
+        setActiveSample(DEVICE, seedSample());
+        setMarkers(
+            DEVICE,
+            [
+                { id: 'a', label: 'S1', framePosition: 0 },
+                { id: 'b', label: 'S2', framePosition: 48000 },
+            ],
+            true
+        );
+        render(<CrumbsPanel deviceId={DEVICE} />);
+
+        expect(screen.getByRole('slider', { name: 'Slice marker S2' })).toHaveAttribute('aria-valuenow', '48000');
+        expect(screen.getByText('2 markers, keys play 16 equal slices')).toBeInTheDocument();
+
+        fireEvent.keyDown(screen.getByRole('slider', { name: 'Slice marker S2' }), { key: 'Enter' });
+
+        expect(sliceStore.value?.[DEVICE]?.activeSliceIndex).toBe(1);
+    });
+
+    it('says each key plays one slice while there are no markers', () => {
         setMode(DEVICE, 'slice');
         setActiveSample(DEVICE, seedSample());
         render(<CrumbsPanel deviceId={DEVICE} />);
 
-        expect(screen.getByText('Slices')).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Auto-detect slices' })).toBeInTheDocument();
+        expect(screen.getByText('Each key plays one slice')).toBeInTheDocument();
+        expect(screen.queryByRole('slider', { name: /^Slice marker/u })).not.toBeInTheDocument();
     });
 
-    it('keeps auto-detect slices unavailable with a sample-drop cue until a sample is loaded', () => {
+    it('keeps slice and loop detection unavailable with a sample-drop cue until a sample is loaded', () => {
         setMode(DEVICE, 'slice');
         const { unmount } = render(<CrumbsPanel deviceId={DEVICE} />);
 
-        const empty = screen.getByRole('button', { name: 'Auto-detect slices' });
-        expect(empty).toBeDisabled();
-        expect(empty).toHaveAccessibleDescription('Drop a sample to auto-detect slices.');
-        expect(screen.getByRole('region', { name: 'Slices' })).toContainElement(
-            screen.getByText('Drop a sample to auto-detect slices.')
-        );
+        for (const name of ['Detect slices', 'Detect loop points']) {
+            const key = screen.getByRole('button', { name });
+            expect(key).toBeDisabled();
+            expect(key).toHaveAccessibleDescription('Drop a sample to begin');
+        }
         unmount();
 
         setActiveSample(DEVICE, seedSample());
         render(<CrumbsPanel deviceId={DEVICE} />);
 
-        const loaded = screen.getByRole('button', { name: 'Auto-detect slices' });
-        expect(loaded).toBeEnabled();
-        expect(screen.getByRole('region', { name: 'Slices' })).not.toHaveTextContent(
-            'Drop a sample to auto-detect slices.'
-        );
+        for (const name of ['Detect slices', 'Detect loop points']) {
+            const key = screen.getByRole('button', { name });
+            expect(key).toBeEnabled();
+            expect(key).not.toHaveAccessibleDescription();
+        }
     });
 
-    it('offers loop-point detection only once a sample is loaded', () => {
-        const { unmount } = render(<CrumbsPanel deviceId={DEVICE} />);
-        expect(screen.queryByRole('button', { name: 'Detect loop points' })).not.toBeInTheDocument();
-        unmount();
-
+    it('asks for slice and loop-point detection from their keys', () => {
+        setMode(DEVICE, 'slice');
         setActiveSample(DEVICE, seedSample());
         render(<CrumbsPanel deviceId={DEVICE} />);
-        expect(screen.getByRole('button', { name: 'Detect loop points' })).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Detect slices' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Detect loop points' }));
+
+        expect(detectAndSetSlices).toHaveBeenCalledExactlyOnceWith(DEVICE, 'superflux');
+        expect(detectAndApplyLoopPoints).toHaveBeenCalledExactlyOnceWith(DEVICE);
     });
 
-    it('surfaces the active-voice count from store state', () => {
+    it('offers slice detection in slice mode only', () => {
+        render(<CrumbsPanel deviceId={DEVICE} />);
+
+        expect(screen.queryByRole('button', { name: 'Detect slices' })).not.toBeInTheDocument();
+    });
+
+    it.each([
+        { activeVoices: 1, readout: '1 voice' },
+        { activeVoices: 3, readout: '3 voices' },
+    ])('surfaces the active-voice count from store state as "$readout"', ({ activeVoices, readout }) => {
         crumbsStore.update((s) => ({
             ...s,
-            [DEVICE]: { ...s![DEVICE]!, activeVoices: 3 },
+            [DEVICE]: { ...s![DEVICE]!, activeVoices },
         }));
         render(<CrumbsPanel deviceId={DEVICE} />);
 
-        // The count sits in a LED beside a CPU icon, so the literal text is split
-        // across nodes — match on the LED element's own normalized text content.
-        const isThreeVoices = (_content: string, el: Element | null): boolean => {
-            const text = (el?.textContent ?? '').replaceAll(/\s+/g, ' ').trim();
-            return text === '3 voices';
-        };
-        expect(screen.getAllByText(isThreeVoices).length).toBeGreaterThan(0);
+        expect(within(screen.getByRole('group', { name: 'Status' })).getByText(readout)).toBeInTheDocument();
     });
 
     it('shows no voice count while no voice is counted', () => {
         render(<CrumbsPanel deviceId={DEVICE} />);
 
-        expect(screen.getByRole('group', { name: 'Status' })).not.toHaveTextContent('voices');
+        expect(screen.getByRole('group', { name: 'Status' })).not.toHaveTextContent('voice');
     });
 
     it('keeps the gain control keyboard-operable inside the named region', () => {
@@ -591,15 +645,12 @@ describe('CrumbsPanel', () => {
         expect(setParamMock).toHaveBeenCalledExactlyOnceWith(DEVICE, 'masterGain', 0.81, false);
     });
 
-    it('prevents section cards from collapsing when the panel is compressed', () => {
+    it('prevents the sample screen from collapsing when the panel is compressed', () => {
         setMode(DEVICE, 'drum');
         setActiveSample(DEVICE, seedSample());
-        const { container } = render(<CrumbsPanel deviceId={DEVICE} />);
-        const cards = container.querySelectorAll('.crumbs-window.shrink-0');
-        expect(cards.length).toBeGreaterThanOrEqual(4);
-        for (const title of ['Sample', 'Pad bay', 'Waveform', 'Loop']) {
-            const section = screen.getByRole('region', { name: title });
-            expect(section).toHaveClass('shrink-0', 'crumbs-window');
-        }
+        render(<CrumbsPanel deviceId={DEVICE} />);
+
+        expect(screen.getByRole('tabpanel')).toHaveClass('shrink-0');
+        expect(screen.getByRole('group', { name: 'Status' }).parentElement).toHaveClass('daw-screen', 'shrink-0');
     });
 });
