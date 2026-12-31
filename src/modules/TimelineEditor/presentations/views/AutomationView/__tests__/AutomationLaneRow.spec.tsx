@@ -802,21 +802,18 @@ describe('AutomationLaneRow', () => {
         }
     );
 
-    it.each(laneColors)(
-        'paints the marquee with its lane color %s and a translucent interior',
-        (trackColor, drawn) => {
-            vi.mocked(onRubberBandStart).mockImplementationOnce((_event, _lane, changeBand) => {
-                changeBand({ x1: 40, y1: 45, x2: 15, y2: 10 });
-                return () => undefined;
-            });
-            const { container } = render(<AutomationLaneRow {...defaultProps} trackColor={trackColor} />);
-            fireEvent.mouseDown(container.querySelector('svg')!, { button: 0 });
-            const band = container.querySelector('[data-rubber-band]');
-            expect(band).toHaveAttribute('fill', asDrawn(drawn));
-            expect(band).toHaveAttribute('fill-opacity', '0.1');
-            expect(band).not.toHaveAttribute('stroke-dasharray');
-        }
-    );
+    it.each(laneColors)('paints the marquee with its lane color %s and a translucent interior', (trackColor, drawn) => {
+        vi.mocked(onRubberBandStart).mockImplementationOnce((_event, _lane, changeBand) => {
+            changeBand({ x1: 40, y1: 45, x2: 15, y2: 10 });
+            return () => undefined;
+        });
+        const { container } = render(<AutomationLaneRow {...defaultProps} trackColor={trackColor} />);
+        fireEvent.mouseDown(container.querySelector('svg')!, { button: 0 });
+        const band = container.querySelector('[data-rubber-band]');
+        expect(band).toHaveAttribute('fill', asDrawn(drawn));
+        expect(band).toHaveAttribute('fill-opacity', '0.1');
+        expect(band).not.toHaveAttribute('stroke-dasharray');
+    });
 
     it('should dispatch draw or rubber-band handlers based on the active tool and ignore secondary buttons', () => {
         const { container, rerender } = render(<AutomationLaneRow {...defaultProps} />);
