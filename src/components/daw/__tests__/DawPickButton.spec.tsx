@@ -143,4 +143,62 @@ describe('DawPickButton', () => {
         );
         expect(button.className).not.toMatch(/opacity-/u);
     });
+
+    it('draws no inline label unless one is passed', () => {
+        render(<DawPickButton>Sub bass</DawPickButton>);
+
+        expect(trigger().querySelector('[data-slot="pick-label"]')).toBeNull();
+        expect(screen.getByText('Sub bass')).not.toHaveClass('flex-1');
+    });
+
+    it('accepts an inline label on the slot size only', () => {
+        render(
+            <>
+                {/* @ts-expect-error the default size has no inline label */}
+                <DawPickButton inlineLabel="Model">Pro</DawPickButton>
+                <DawPickButton size="slot">Pro</DawPickButton>
+            </>
+        );
+
+        expect(screen.getAllByRole('button')).toHaveLength(2);
+    });
+});
+
+const renderSlot = (disabled = false) => {
+    render(<DawPickButton size="slot" inlineLabel="Model" disabled={disabled}>Pro</DawPickButton>);
+    // With no stylesheet the two words are inline, so the name may join them.
+    const button = screen.getByRole('button', { name: /^Model ?Pro$/ });
+    return { button, label: screen.getByText('Model'), value: screen.getByText('Pro') };
+};
+
+describe('DawPickButton at the slot size', () => {
+    it('draws the 26px field of a slot with its arrow 8px in from the edge', () => {
+        const { button } = renderSlot();
+
+        expect(button).toHaveClass('daw-recess', 'h-[26px]', 'rounded-sm', 'pl-[9px]', 'pr-2', 'gap-0', 'text-xs');
+        for (const defaultSizeClass of ['h-7', 'pl-2.5', 'pr-1.5', 'gap-1.5']) {
+            expect(button).not.toHaveClass(defaultSizeClass);
+        }
+        expect(button.querySelector('svg')).toHaveClass('size-2.5');
+    });
+
+    it('keeps the label whole and lets the value take the rest and be cut', () => {
+        const { label, value } = renderSlot();
+
+        expect(label).toHaveClass('shrink-0', 'pr-[6px]', 'text-text-secondary');
+        expect(label).not.toHaveClass('truncate');
+        expect(value).toHaveClass('flex-1', 'min-w-0', 'truncate', 'text-left', 'leading-[1.3]');
+    });
+
+    it('greys the label with the value while disabled, without opacity', () => {
+        const { button, label } = renderSlot(true);
+
+        expect(button).toBeDisabled();
+        expect(button).toHaveClass('disabled:text-label-unavailable', 'forced-colors:disabled:text-[GrayText]');
+        expect(label).toHaveClass(
+            'group-disabled/pick:text-label-unavailable',
+            'forced-colors:group-disabled/pick:text-[GrayText]'
+        );
+        expect(button.outerHTML).not.toMatch(/opacity-/u);
+    });
 });

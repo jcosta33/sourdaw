@@ -18,7 +18,7 @@ import { browserTabRequestStore } from '../../../stores/browserTabRequestStore';
 import { clearBrowserTabRequest } from '../../../useCases/togglePanel/panelToggles/clearBrowserTabRequest';
 import { toggleSidebar } from '../../../useCases/togglePanel/panelToggles/toggleSidebar';
 import { updateWorkspaceState } from '../../../useCases/workspaceState';
-import { ConnectedLlmStatusBadge } from '../Prompt/ConnectedLlmStatusBadge';
+import { ModelSlot } from '../Prompt/ModelSlot';
 
 import { SIDEBAR_PANEL_ACTIONS } from './deviceEditors';
 import { SHELL_COLUMN_HANDLE_CLASS_NAME } from './shellResizeHandle';
@@ -232,7 +232,7 @@ const ChatSlot = ({ side, workspaceState, placements, widths }: ShellPanelSlotPr
     >
         <ChatPanel
             style={shellSlotStyle(widths.chat, workspaceState.chatPanelWidth, 200)}
-            routeBadge={<ConnectedLlmStatusBadge />}
+            modelSlot={<ModelSlot />}
         />
     </SidePanelSlot>
 );
