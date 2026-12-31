@@ -253,12 +253,12 @@ describe('a clip’s ink on the tall overview strip', () => {
         expect(inkIn('dark')).toBe(lifted);
     });
 
-    it('has 23% of the text colour mixed in in the light theme', () => {
+    it('has 25% of the text colour mixed in in the light theme', () => {
         expect(toHex(inkIn('light'))).not.toBe(toHex(lifted));
         expect(contrastRatio(toHex(inkIn('light')), '#ffffff')).toBeGreaterThan(
             contrastRatio(toHex(lifted), '#ffffff')
         );
-        expect(readThemeToken('light', '--timeline-overview-clip-ink-share')).toBe('23%');
+        expect(readThemeToken('light', '--timeline-overview-clip-ink-share')).toBe('25%');
     });
 });
 

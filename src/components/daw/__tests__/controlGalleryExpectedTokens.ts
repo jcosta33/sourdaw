@@ -100,7 +100,7 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     { name: '--color-timeline-overview-frame', darkValue: '#837e78', lightValue: 'var(--color-choice-idle)' },
     { name: '--color-timeline-overview-frame-bright', darkValue: '#837e78', lightValue: 'var(--color-text-secondary)' },
     { name: '--timeline-overview-clip-alpha', darkValue: '0.8', lightValue: '1' },
-    { name: '--timeline-overview-clip-ink-share', darkValue: '0%', lightValue: '23%' },
+    { name: '--timeline-overview-clip-ink-share', darkValue: '0%', lightValue: '25%' },
     {
         name: '--color-timeline-band-line',
         darkValue: 'var(--color-edge-sheet)',
