@@ -769,7 +769,7 @@ describe('the timeline header items against the real shortcut listener and actio
     const openPickerFromAddTrack = async (): Promise<void> => {
         fireEvent.pointerDown(screen.getByRole('button', { name: 'Add track' }), { pointerId: 1, button: 0 });
         await act(async () => {
-            fireEvent.click(screen.getByRole('menuitem', { name: 'Add chord' }));
+            fireEvent.click(screen.getByRole('menuitem', { name: 'Add Chord…' }));
         });
         await expect.poll(() => document.activeElement?.closest('[data-chord-picker]')).toBeTruthy();
     };
@@ -1620,7 +1620,7 @@ describe('the timeline header items against the real shortcut listener and actio
             hold: async () => {
                 focusOn(optionsKey);
                 await pressKey('Enter');
-                await activate(() => screen.getByRole('menuitem', { name: 'Add Chord' }));
+                await activate(() => screen.getByRole('menuitem', { name: 'Add Chord…' }));
                 await expect
                     .poll(() => document.activeElement?.closest('[role="menu"]')?.getAttribute('aria-label'))
                     .toBe('Choose a chord');
@@ -1692,7 +1692,7 @@ describe('the timeline header items against the real shortcut listener and actio
         renderChordRow(false);
         focusOn(optionsKey);
         await pressKey('Enter');
-        await activate(() => screen.getByRole('menuitem', { name: 'Add Chord' }));
+        await activate(() => screen.getByRole('menuitem', { name: 'Add Chord…' }));
         await expect
             .poll(() => document.activeElement?.closest('[role="menu"]')?.getAttribute('aria-label'))
             .toBe('Choose a chord');

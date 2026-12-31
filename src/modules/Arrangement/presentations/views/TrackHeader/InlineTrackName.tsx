@@ -81,9 +81,10 @@ export const InlineTrackName = ({ track }: InlineTrackNameProps): ReactElement =
         <span
             className={cn(
                 'min-w-0 flex-1 truncate text-[13px] font-[450] text-text-name',
-                'not-in-data-touch-pointer:group-hover/track-row:text-text-primary',
-                'group-data-selected/track-row:text-text-primary',
-                track.hidden && 'text-text-primary'
+                !track.disabled && 'not-in-data-touch-pointer:group-hover/track-row:text-text-primary',
+                !track.disabled && 'group-data-selected/track-row:text-text-primary',
+                track.hidden && 'text-text-primary',
+                track.disabled && 'text-label-unavailable'
             )}
             onDoubleClick={(event) => {
                 event.stopPropagation();

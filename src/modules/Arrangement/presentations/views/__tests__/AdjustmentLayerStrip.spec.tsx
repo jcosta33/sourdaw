@@ -1200,7 +1200,7 @@ describe('AdjustmentLayerStrip', () => {
             const inspector = openInspector('12.00 to 16.00', 'Outro EQ');
 
             expect(inspector.getByRole('heading', { name: 'Outro EQ' })).toBeInTheDocument();
-            expect(screen.getByRole('dialog')).toHaveAccessibleDescription('Eq');
+            expect(screen.getByRole('dialog')).toHaveAccessibleDescription('EQ');
             expect(parameterControl(inspector, 'Mix').getByText('25%')).toBeInTheDocument();
         });
 
