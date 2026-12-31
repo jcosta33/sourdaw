@@ -117,10 +117,7 @@ function readLine(commit: ChatCommit, tracks: Tracks): ChatChangeLine {
     }
     return {
         state: 'applied',
-        summary: summarizeCommittedChanges(
-            changes.map((change) => change.text),
-            commit.commandCount
-        ),
+        summary: summarizeCommittedChanges(changes.map((change) => change.text), commit.commandCount),
         changes,
         group: commit.group,
         changedSince: isMixChangedSince(commit.entries, 'left', tracks),
