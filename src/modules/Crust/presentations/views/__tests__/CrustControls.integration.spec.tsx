@@ -492,10 +492,7 @@ describe('Crust rendered project controls', () => {
         const fourTimes = choice('Oversampling', '4×');
         const off = choice('Oversampling', 'Off');
         expect(fourTimes).toHaveAttribute('aria-pressed', 'true');
-        fireEvent.click(screen.getByRole('button', { name: 'Saturation' }));
-        await waitFor(() => expect(getCrustState('crust-a').patch.satEnabled).toBe(true));
-        fireEvent.keyDown(screen.getByRole('slider', { name: 'Mix' }), { key: 'ArrowUp' });
-        await waitFor(() => expect(off).not.toHaveAttribute('aria-disabled', 'true'));
+        expect(getCrustState('crust-a').patch.satEnabled).toBe(false);
 
         fireEvent.click(off);
         await waitFor(() => {

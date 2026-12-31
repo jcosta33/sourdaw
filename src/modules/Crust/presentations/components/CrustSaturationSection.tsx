@@ -12,7 +12,6 @@ import { CrustPickOne } from './CrustPickOne';
 type SaturationProps = { patch: CrustPatch; setParam: CrustSetParam; gestures: CrustKnobGestures };
 
 const SATURATION_OFF = 'Turn Saturation on first';
-const NO_MIX = 'No effect while Mix is 0%';
 
 const SATURATION_TYPES: readonly CrustSatAlgorithm[] = ['soft', 'hard', 'tape', 'tube', 'fold'];
 const TYPE_OPTIONS = SATURATION_TYPES.map((value) => ({ value, label: CRUST_SATURATION_LABELS[value] }));
@@ -22,12 +21,15 @@ const OVERSAMPLING_OPTIONS = CRUST_OVERSAMPLE_FACTORS.map((factor) => ({
     label: factor === 1 ? 'Off' : `${factor}×`,
 }));
 
-/** The engine oversamples the saturator alone, and skips it while the stage is off or mixed out. */
-function oversamplingDeadReason({ satEnabled, satMix }: CrustPatch): string | null {
+/**
+ * The engine oversamples the saturator alone, and skips it while the stage is off or mixed out. Automation can
+ * turn the stage on against the stored values, so the factor stays choosable.
+ */
+function oversamplingNoEffectReason({ satEnabled, satMix }: CrustPatch): string | null {
     if (!satEnabled) {
-        return SATURATION_OFF;
+        return 'No effect while Saturation is off.';
     }
-    return satMix > 0 ? null : NO_MIX;
+    return satMix > 0 ? null : 'No effect while Mix is 0%.';
 }
 
 const SaturationHead = ({ patch, setParam }: Omit<SaturationProps, 'gestures'>): ReactElement => (
@@ -59,7 +61,7 @@ const Oversampling = ({ patch, setParam }: Omit<SaturationProps, 'gestures'>): R
                 options={OVERSAMPLING_OPTIONS}
                 chosen={patch.oversampling}
                 onChoose={(value) => setParam(CRUST_PARAM_IDS.oversampling, value)}
-                deadReason={oversamplingDeadReason(patch)}
+                noEffectReason={oversamplingNoEffectReason(patch)}
             />
         </div>
         {/* The group carries this name itself, so the printed copy is hidden from a screen reader. */}
@@ -107,7 +109,7 @@ const SaturationControls = ({ patch, setParam, gestures }: SaturationProps): Rea
 
 /** The stage ahead of the limiter: its type, how hard it is driven, how much of it, and how finely it runs. */
 export const CrustSaturationSection = ({ patch, setParam, gestures }: SaturationProps): ReactElement => (
-    <div className="grid min-w-0 grid-rows-[28px_25px_91px]">
+    <div role="group" aria-label="Saturation" className="grid min-w-0 grid-rows-[28px_25px_91px]">
         <SaturationHead patch={patch} setParam={setParam} />
         <SaturationControls patch={patch} setParam={setParam} gestures={gestures} />
     </div>

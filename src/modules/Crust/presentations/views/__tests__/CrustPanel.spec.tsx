@@ -427,7 +427,6 @@ describe('CrustPanel', () => {
             cancel: () => undefined,
             dispose: () => undefined,
         });
-        crustInstancesForTest = { 'crust-1': instanceWith({ satEnabled: true, satMix: 50 }) };
         render(<CrustPanel deviceId="crust-1" />);
 
         fireEvent.click(screen.getByRole('button', { name: '2×' }));

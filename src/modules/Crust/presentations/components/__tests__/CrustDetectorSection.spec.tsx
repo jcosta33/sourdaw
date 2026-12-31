@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { openKnobGestures } from '../../../__tests__/openKnobGestures';
@@ -20,7 +20,103 @@ function renderDetector(patch: Partial<CrustPatch> = {}) {
 
 const knob = (name: string): HTMLElement => screen.getByRole('slider', { name });
 
+const typeButton = (name: string): HTMLElement => screen.getByRole('button', { name: `Type ${name}` });
+
+function openTypedValue(name: string, typed: string): HTMLElement {
+    fireEvent.click(typeButton(name));
+    const box = screen.getByRole('textbox');
+    fireEvent.change(box, { target: { value: typed } });
+
+    return box;
+}
+
 describe('Crust detector', () => {
+    it('holds its knobs in a group named Detector', () => {
+        renderDetector();
+        const detector = within(screen.getByRole('group', { name: 'Detector' }));
+
+        for (const name of ['Link transients', 'Link release', 'Frequency']) {
+            expect(detector.getByRole('slider', { name })).toBeInTheDocument();
+        }
+    });
+
+    it.each([
+        ['Link transients', 'channelLinkTransient'],
+        ['Link release', 'channelLinkRelease'],
+    ] as const)('%s takes a typed whole number on Enter, once, and takes focus back', (name, key) => {
+        const { setParam } = renderDetector({ channelLinkTransient: 80, channelLinkRelease: 80 });
+        expect(typeButton(name)).toHaveTextContent('80%');
+        const box = openTypedValue(name, '42.6');
+        expect(box).toHaveValue('42.6');
+
+        // False says Enter's default action was prevented, so it cannot press the button that takes focus.
+        expect(fireEvent.keyDown(box, { key: 'Enter' })).toBe(false);
+
+        expect(setParam.mock.calls).toEqual([[key, 43]]);
+        expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+        expect(typeButton(name)).toHaveFocus();
+    });
+
+    it.each([
+        ['250', 100],
+        ['-5', 0],
+    ])('clamps a typed %s to %s', (typed, written) => {
+        const { setParam } = renderDetector({ channelLinkTransient: 80 });
+
+        fireEvent.keyDown(openTypedValue('Link transients', typed), { key: 'Enter' });
+
+        expect(setParam.mock.calls).toEqual([['channelLinkTransient', written]]);
+    });
+
+    it('writes nothing on Escape and gives focus back', () => {
+        const { setParam } = renderDetector({ channelLinkTransient: 80 });
+
+        fireEvent.keyDown(openTypedValue('Link transients', '20'), { key: 'Escape' });
+
+        expect(setParam).not.toHaveBeenCalled();
+        expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+        expect(typeButton('Link transients')).toHaveFocus();
+    });
+
+    it('writes nothing on blur and gives focus back when no other control took it', () => {
+        const { setParam } = renderDetector({ channelLinkTransient: 80 });
+        const box = openTypedValue('Link transients', '20');
+
+        act(() => box.blur());
+
+        expect(setParam).not.toHaveBeenCalled();
+        expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+        expect(typeButton('Link transients')).toHaveFocus();
+    });
+
+    it('writes nothing when focus moves to another control, and leaves it there', () => {
+        const { setParam } = renderDetector({ channelLinkTransient: 80 });
+        openTypedValue('Link transients', '20');
+
+        act(() => knob('Frequency').focus());
+
+        expect(setParam).not.toHaveBeenCalled();
+        expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+        expect(knob('Frequency')).toHaveFocus();
+    });
+
+    it('offers typing under the two link knobs only', () => {
+        renderDetector();
+
+        expect(screen.getAllByRole('button', { name: /^Type / })).toHaveLength(2);
+    });
+
+    it.each([
+        ['Link transients', 'channelLinkTransient'],
+        ['Link release', 'channelLinkRelease'],
+    ] as const)('%s moves a whole step with Shift held', (name, key) => {
+        const { setParam } = renderDetector({ channelLinkTransient: 50, channelLinkRelease: 50 });
+
+        fireEvent.keyDown(knob(name), { key: 'ArrowUp', shiftKey: true });
+
+        expect(setParam.mock.calls[0]?.slice(0, 2)).toEqual([key, 51]);
+    });
+
     it('names its knobs and says their values with units', () => {
         renderDetector({ channelLinkTransient: 80, channelLinkRelease: 100, scHpfFreq: 60 });
 
