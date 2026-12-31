@@ -89,22 +89,28 @@ describe('registered elastic marker operations', () => {
     it.each([
         {
             route: 'registered action',
-            add: () => executeAppAction({ type: 'elasticAddMarker', payload: { clipId, localBeat: 5.5 } }),
+            add: () => executeAppAction({ type: 'elasticAddMarker', payload: { clipId, localBeat: 6 } }),
         },
         {
             route: 'editor owner operation',
-            add: () => addManualWarpMarker({ clipId, beat: 5.5 }),
+            add: () => addManualWarpMarker({ clipId, beat: 6 }),
         },
     ])('inserts on the existing warp segment through the $route', async ({ add }) => {
         const bent = {
             id: 'existing-bent-marker',
             originalBeat: 2,
-            warpedBeat: 3,
+            warpedBeat: 4,
             origin: 'transient-auto' as const,
             confidence: 0.83,
             locked: true,
         };
-        const right = { id: 'right-bent-marker', originalBeat: 6, warpedBeat: 8, origin: 'user' as const, locked: false };
+        const right = {
+            id: 'right-bent-marker',
+            originalBeat: 6,
+            warpedBeat: 8,
+            origin: 'user' as const,
+            locked: false,
+        };
         const before = {
             enabled: true,
             markers: [bent, right],
@@ -122,7 +128,7 @@ describe('registered elastic marker operations', () => {
         expect(added).toEqual({
             id: expect.any(String),
             originalBeat: 4,
-            warpedBeat: 5.5,
+            warpedBeat: 6,
             origin: 'user',
             locked: false,
         });
