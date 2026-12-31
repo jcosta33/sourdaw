@@ -131,7 +131,10 @@ export async function withPianoRollZoomSlider(
 }
 
 /** Opens the Scale window, runs `act` on it, and closes it again. */
-export async function withPianoRollScaleWindow(surface: Surface, act: (scale: Locator) => Promise<void>): Promise<void> {
+export async function withPianoRollScaleWindow(
+    surface: Surface,
+    act: (scale: Locator) => Promise<void>
+): Promise<void> {
     const scale = surface.getByRole('dialog', { name: 'Scale', exact: true });
     const trigger = surface.getByTestId('toolbar-scale');
     await withControl(surface, trigger, async () => {
