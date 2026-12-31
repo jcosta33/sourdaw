@@ -152,6 +152,15 @@ describe('SignalPath', () => {
         expect(screen.queryByText('Side passes direct')).not.toBeInTheDocument();
     });
 
+    it('keeps the mid lane’s name and modules when it is muted', () => {
+        const bands = sixBands();
+        bands[0] = band({ mute: true, phaserEnabled: true });
+        render(<SignalPath {...props({ bands, routing: 'mid-side' })} />);
+
+        expect(screen.getByRole('button', { name: 'Band 1, mid' })).toHaveAccessibleDescription('Muted');
+        expect(screen.getByRole('button', { name: 'Band 1 Phaser, on' })).toBeInTheDocument();
+    });
+
     it('says the side passes direct when mid/side has one band', () => {
         render(<SignalPath {...props({ bandCount: 1, chosenBand: 0, routing: 'mid-side' })} />);
 
