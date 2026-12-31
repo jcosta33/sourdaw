@@ -47,7 +47,7 @@ These rules bind shared tokens and new work. Older shared styles do not all foll
 - Device faceplates and windows in `main.css`: faceplates are filled a step lighter than a sheet with an outline all round, windows are lit along the top, and many carry coloured tints and glows.
 - Header bands: `DawHeaderBand` draws its own border and spacing with an optional sticky fill, and `TimelineChromeSurface` uses its own `border-b` and background tone classes. Neither uses `daw-header-band` or draws its gradient and light top edge.
 
-The slider slot keeps one contrasting line on purpose, so that its empty part stays visible. In light it runs along the upper edge, or the left one when the slider stands, and is read against the panel. In dark it runs along the middle and is read against the slot. Inside a group that sets `--part-color`, the `Slider` fill takes that colour.
+The slider slot keeps one contrasting line on purpose, so that its empty part stays visible. In light it runs along the upper edge, or the left one when the slider stands, and is read against the panel. In dark it runs along the middle and is read against the slot. Inside a group that sets `--part-color`, a `Slider` fill takes that colour, unless the slider sets its own fill or is a bar that is off or can't be used. The lying fader has no fill, and the mixer faders, switches and lamps keep their own colours.
 
 A level drawn in a list row is the exception: `Slider` with `look="bar"` is a flat 3px bar across the whole row, with no cap and, outside forced colours, no line in its slot. Its fill takes `--color-choice-idle` when the level is `off` or the bar is disabled, and keyboard focus draws a 1px `--color-ring` line round the row.
 
@@ -77,7 +77,7 @@ If a smooth gradient bands on a target display, add a very low-opacity monochrom
 
 Use the existing control components and their real states:
 
-- `RotaryKnob` for rotary values and learn/mapping feedback. Inside a group that sets `--part-color`, its value arc takes that colour, unless the knob is given its own `arcColor`.
+- `RotaryKnob` for rotary values and learn/mapping feedback. Inside a group that sets `--part-color`, only its value arc takes that colour, and a knob given its own `arcColor` keeps that one. The track, cap, rim, pointer, label, value, focus line, halos and learn marks don't follow.
 - `Fader` for vertical level controls.
 - `DawPluginToggle` for a pressed on/off action.
 - `Switch` for an on/off setting.
