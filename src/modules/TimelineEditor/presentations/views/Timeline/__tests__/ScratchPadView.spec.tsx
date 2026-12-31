@@ -423,7 +423,12 @@ describe('ScratchPadView', () => {
         rerender(<ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />);
 
         const [neighbour] = left;
-        const expected = neighbour ? sectionBlock(neighbour.id) : screen.getByRole('button', { name: 'Capture' });
+        let expected: HTMLElement;
+        if (neighbour) {
+            expected = sectionBlock(neighbour.id);
+        } else {
+            expected = screen.getByRole('button', { name: 'Capture' });
+        }
         expect(expected).toHaveFocus();
     });
 
