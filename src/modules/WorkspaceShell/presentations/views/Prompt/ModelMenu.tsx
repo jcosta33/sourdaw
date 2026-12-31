@@ -51,17 +51,17 @@ export function describeNoFittingModel(machineMemory: MachineMemoryReading): str
     return `This machine has ${(totalBytes / 1e9).toFixed(1)} GB of memory, and no local model fits. Use a hosted model.`;
 }
 
+const TIER_LINES = {
+    light: 'Chat and MIDI ideas, no project edits',
+    standard: 'Better chat and MIDI ideas, no project edits',
+    pro: 'Plans project edits. Recommended',
+} satisfies Record<Exclude<OfferedModel['tier'], 'large'>, string>;
+
 function describeTier(model: OfferedModel): string {
-    switch (model.tier) {
-        case 'light':
-            return 'Chat and MIDI ideas, no project edits';
-        case 'standard':
-            return 'Better chat and MIDI ideas, no project edits';
-        case 'pro':
-            return 'Plans project edits. Recommended';
-        case 'large':
-            return `Plans project edits. Needs ${model.ramUsage} of GPU memory`;
+    if (model.tier === 'large') {
+        return `Plans project edits. Needs ${model.ramUsage} of GPU memory`;
     }
+    return TIER_LINES[model.tier];
 }
 
 function describeLoadedModel(modelId: string): string {
