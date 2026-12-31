@@ -1,4 +1,4 @@
-import { type ComponentProps, type ReactElement, useId, useState } from 'react';
+import { type ComponentProps, type DragEvent, type KeyboardEvent, type ReactElement, useId, useState } from 'react';
 
 import { type LucideIcon } from 'lucide-react';
 
@@ -23,10 +23,23 @@ type DawBrowserRowProps = ClosedProps<{
     isQuiet?: boolean;
     /** Replaces the visible name and count as the accessible name, when the row needs more context. */
     accessibleName?: string;
+    /** A mark at the right edge that shows under the pointer and on keyboard focus. */
+    hoverMark?: LucideIcon;
+    /** Makes the row draggable; the handler fills the drag data. */
+    onDragStart?: (event: DragEvent<HTMLButtonElement>) => void;
+    /** True for a row whose every press adds something, so a held Enter presses it once. */
+    isSinglePress?: boolean;
     onClick: () => void;
 }>;
 
-type RowButtonProps = ComponentProps<'button'> & { descriptionId: string };
+type RowButtonProps = ComponentProps<'button'> & { descriptionId: string; isSinglePress?: boolean };
+
+// The browser presses a button on every repeat of a held Enter, and on Space only once, at its release.
+const ignoreRepeatedEnter = (event: KeyboardEvent<HTMLButtonElement>): void => {
+    if (event.key === 'Enter' && event.repeat) {
+        event.preventDefault();
+    }
+};
 
 /**
  * The row's button. It drops the description an open tooltip adds: the row already describes itself with the same
@@ -34,13 +47,50 @@ type RowButtonProps = ComponentProps<'button'> & { descriptionId: string };
  */
 const RowButton = ({
     descriptionId,
+    isSinglePress,
+    onDragStart,
+    className,
     'aria-describedby': _tooltipDescription,
     children,
     ...props
-}: RowButtonProps): ReactElement => (
-    <button {...props} type="button" aria-describedby={descriptionId}>
-        {children}
-    </button>
+}: RowButtonProps): ReactElement => {
+    const isDraggable = onDragStart !== undefined;
+
+    return (
+        <button
+            {...props}
+            type="button"
+            aria-describedby={descriptionId}
+            className={cn(className, isDraggable ? 'cursor-grab active:cursor-grabbing' : undefined)}
+            draggable={isDraggable ? true : undefined}
+            onDragStart={onDragStart}
+            onKeyDown={isSinglePress ? ignoreRepeatedEnter : undefined}
+        >
+            {children}
+        </button>
+    );
+};
+
+type RowEndProps = {
+    count: number | undefined;
+    countId: string;
+    mark: LucideIcon | undefined;
+};
+
+const RowEnd = ({ count, countId, mark: Mark }: RowEndProps): ReactElement => (
+    <>
+        {count === undefined ? null : (
+            <span id={countId} className="shrink-0 text-[11px] text-[var(--color-browser-row-meta)] tabular-nums">
+                {count}
+            </span>
+        )}
+        {Mark === undefined ? null : (
+            <Mark
+                className="size-3.5 shrink-0 text-[var(--color-browser-row-glyph)] opacity-0 transition-opacity group-hover/browser-row:opacity-100 group-focus-visible/browser-row:opacity-100"
+                aria-hidden="true"
+            />
+        )}
+    </>
 );
 
 const RowTooltip = ({ text, children }: { text: string; children: ReactElement }): ReactElement => {
@@ -80,7 +130,7 @@ const RowTooltip = ({ text, children }: { text: string; children: ReactElement }
     );
 };
 
-/** A flat one-line browser row: the glyph, the name, and the count at the right edge. */
+/** A flat one-line browser row: the glyph, the name, and the count or hover mark at the right edge. */
 export const DawBrowserRow = ({
     icon: Icon,
     label,
@@ -90,6 +140,9 @@ export const DawBrowserRow = ({
     hasTooltip = true,
     isQuiet,
     accessibleName,
+    hoverMark,
+    onDragStart,
+    isSinglePress,
     onClick,
 }: DawBrowserRowProps): ReactElement => {
     const labelId = useId();
@@ -104,11 +157,13 @@ export const DawBrowserRow = ({
             aria-label={accessibleName}
             aria-labelledby={accessibleName === undefined ? visibleNameIds : undefined}
             className={cn(
-                'flex h-8 w-full min-w-0 items-center gap-3 rounded-[4px] py-0 pr-2.5 pl-3 text-left hover:bg-[var(--color-browser-row-hover)] transition-colors',
+                'group/browser-row flex h-8 w-full min-w-0 items-center gap-3 rounded-[4px] py-0 pr-2.5 pl-3 text-left hover:bg-[var(--color-browser-row-hover)] transition-colors',
                 isQuiet ? 'text-text-secondary hover:text-foreground' : undefined,
                 FOCUS_ROW_CLASS_NAME,
                 FORCED_EDGE_CLASS_NAME
             )}
+            isSinglePress={isSinglePress}
+            onDragStart={onDragStart}
             onClick={onClick}
         >
             <Icon
@@ -125,11 +180,7 @@ export const DawBrowserRow = ({
             >
                 {label}
             </span>
-            {count === undefined ? null : (
-                <span id={countId} className="shrink-0 text-[11px] text-[var(--color-browser-row-meta)] tabular-nums">
-                    {count}
-                </span>
-            )}
+            <RowEnd count={count} countId={countId} mark={hoverMark} />
             <span id={descriptionId} hidden>
                 {description}
             </span>

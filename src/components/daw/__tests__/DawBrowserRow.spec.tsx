@@ -205,4 +205,47 @@ describe('DawBrowserRow', () => {
         expect(row).not.toHaveAttribute('title');
         expect(row).toHaveAccessibleDescription('Test Description');
     });
+
+    it('leaves a row with neither drag nor single press as a plain button', () => {
+        const { row } = renderRow();
+
+        expect(row).not.toHaveAttribute('draggable');
+        expect(row).not.toHaveClass('cursor-grab');
+        expect(fireEvent.keyDown(row, { key: 'Enter', repeat: true })).toBe(true);
+    });
+
+    it('drags with the handler it is given', () => {
+        const onDragStart = vi.fn();
+        const { row } = renderRow({ onDragStart });
+
+        fireEvent.dragStart(row);
+
+        expect(row).toHaveAttribute('draggable', 'true');
+        expect(row).toHaveClass('cursor-grab', 'active:cursor-grabbing');
+        expect(onDragStart).toHaveBeenCalledOnce();
+    });
+
+    it('takes one press from a held Enter on a single-press row', () => {
+        const { row } = renderRow({ isSinglePress: true });
+
+        // False means the default, which is what presses the button, was prevented.
+        expect(fireEvent.keyDown(row, { key: 'Enter' })).toBe(true);
+        expect(fireEvent.keyDown(row, { key: 'Enter', repeat: true })).toBe(false);
+    });
+
+    it('shows its hover mark at the right edge, hidden until the pointer or keyboard focus is on the row', () => {
+        const { row, container } = renderRow({ count: undefined, hoverMark: Music2 });
+
+        const [glyph, mark] = container.querySelectorAll('svg');
+
+        expect(row).toHaveClass('group/browser-row');
+        expect(glyph).not.toHaveClass('opacity-0');
+        expect(mark).toHaveAttribute('aria-hidden', 'true');
+        expect(mark).toHaveClass(
+            'opacity-0',
+            'group-hover/browser-row:opacity-100',
+            'group-focus-visible/browser-row:opacity-100'
+        );
+        expect(row).toHaveAccessibleName('Test Row');
+    });
 });
