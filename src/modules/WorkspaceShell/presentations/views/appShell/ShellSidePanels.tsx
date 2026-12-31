@@ -16,7 +16,6 @@ import { clamp } from '#/utils/Math/clamp';
 
 import { browserTabRequestStore } from '../../../stores/browserTabRequestStore';
 import { clearBrowserTabRequest } from '../../../useCases/togglePanel/panelToggles/clearBrowserTabRequest';
-import { toggleSidebar } from '../../../useCases/togglePanel/panelToggles/toggleSidebar';
 import { updateWorkspaceState } from '../../../useCases/workspaceState';
 import { ModelSlot } from '../Prompt/ModelSlot';
 
@@ -187,7 +186,6 @@ const SidebarSlot = ({ side, workspaceState, placements, widths }: ShellPanelSlo
         >
             <Sidebar
                 style={shellSlotStyle(widths.sidebar, workspaceState.sidebarWidth, SIDEBAR_WIDTH_BOUNDS.min)}
-                onClose={toggleSidebar}
                 panelActions={SIDEBAR_PANEL_ACTIONS}
                 requestedTab={requestedTab}
                 onRequestedTabShown={clearBrowserTabRequest}

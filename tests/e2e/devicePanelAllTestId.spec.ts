@@ -252,7 +252,7 @@ test.describe('All device panels — open, verify, close', () => {
 
     test('Dutch Oven reverb panel opens', async ({ page }) => {
         await addDeviceAndOpenPanel(page, 'Dutch Oven');
-        await expect(page.getByRole('slider', { name: 'Decay' })).toBeVisible();
+        await expect(page.getByRole('slider', { name: 'Decay', exact: true })).toBeVisible();
         await closePanel(page, 'Dutch Oven');
     });
 

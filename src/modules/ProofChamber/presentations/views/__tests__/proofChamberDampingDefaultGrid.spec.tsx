@@ -90,7 +90,7 @@ function renderDampKnobAt(damping: number): HTMLElement {
         return defaultValue;
     });
     render(<ProofChamberPanel deviceId={DEVICE_ID} />);
-    const knobs = screen.getAllByRole('slider', { name: 'Damp' });
+    const knobs = screen.getAllByRole('slider', { name: 'Damping' });
     expect(knobs).toHaveLength(1);
     return knobs[0]!;
 }
