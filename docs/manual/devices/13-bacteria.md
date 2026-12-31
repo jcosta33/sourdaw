@@ -357,13 +357,24 @@ Heading **Drive curve**, with **Band N** at its right when there is more than on
 curve that the selected band's **Drive** plays when its type is **Custom**, and an info icon beside
 the heading says so.
 
-The curve runs between two fixed end points and is bent by two handles. Drag a handle with the
-mouse; the change is made when you let go. Where the handles lie on top of each other, the drag takes
-one of them, and the other is free once it has moved away. From the keyboard, **Tab** to a handle and use
-the arrows: left and right move its input level, up and down its output level, by 2% (10% with **Shift**). The
-change is made when you let go of the key or leave the handle, and **Escape** before that drops it.
+The curve runs between two fixed end points and is bent by two handles. Its width is the level after
+**Drive**, up to 2.5 times full scale either way, and its height is the level that comes out. Louder
+input stays at the end points. **Drive**, asymmetry and **Mix** aren't part of the picture.
 
-Each band has its own curve. It saves with the project, and one drag or one held key is one undo step.
+Before you draw a curve, the line is **Soft clip**, which is what **Custom** plays then. The handles
+stand where the curve comes closest to it, so a first small move changes the sound only a little.
+
+Drag a handle with the mouse; the change is made when you let go. Where the handles lie on top of each
+other, the drag takes one of them, and the other is free once it has moved away. From the keyboard,
+**Tab** to a handle and use the arrows: left and right move its input level, up and down its output
+level, by 2% (10% with **Shift**). The change is made when you let go of the key or leave the handle,
+and **Escape** before that drops it.
+
+To go back to **Soft clip**, double-click anywhere on the curve, or press **Delete** or **Backspace**
+on a handle. On a focused handle those keys never delete anything in the arrangement.
+
+Each band has its own curve. It saves with the project, and one drag, one held key or one reset is one
+undo step.
 
 ### Drawn LFO, Step pattern, Spectral gate
 

@@ -3,9 +3,11 @@
  *
  * Users draw a transfer function f(x) by moving the two control points of a
  * curve that runs from (-1, -1) to (1, 1), with the pointer or the arrow keys.
+ * Until a curve is drawn, the line is the soft clip that plays instead.
  */
 import { type ReactElement } from 'react';
 
+import { BACTERIA_DRIVE_CURVE_SPAN } from '../../models/BacteriaPatch';
 import {
     ANCHOR_CLASS_NAME,
     GRID_CLASS_NAME,
@@ -27,9 +29,13 @@ import { ShapeEditorFrame } from './ShapeEditorFrame';
 
 type WaveshaperEditorProps = {
     curve: DriveCurve;
+    /** False until a curve has been drawn; the handles then stand where a first drawing starts. */
+    drawn: boolean;
     /** Says whose curve this is. */
     detail?: string;
     onCurveChange: (curve: DriveCurve) => void;
+    /** Takes a drawn curve back to undrawn. */
+    onReset: () => void;
 };
 
 const START = { x: -1, y: -1 };
@@ -49,6 +55,14 @@ function curvePath(curve: DriveCurve): string {
     const { first, second } = handlePoints(curve);
     return `M${screenText(START)}C${screenText(first)} ${screenText(second)} ${screenText(END)}`;
 }
+
+const SOFT_CLIP_SEGMENTS = 100;
+
+/** What an undrawn band plays: the drawing's x is the level after Drive over the span, its y that level's `tanh`. */
+const SOFT_CLIP_PATH = `M${Array.from({ length: SOFT_CLIP_SEGMENTS + 1 }, (_, index) => {
+    const x = (index / SOFT_CLIP_SEGMENTS) * 2 - 1;
+    return screenText({ x, y: Math.tanh(x * BACTERIA_DRIVE_CURVE_SPAN) });
+}).join('L')}`;
 
 /** The handle lines, control points and end points. They stay their CSS-pixel size on a screen of any shape. */
 const ControlPoints = ({ curve }: { curve: DriveCurve }): ReactElement => {
@@ -123,13 +137,19 @@ const HandleSliders = ({ curve, keyHandle, keys }: HandleSlidersProps): ReactEle
     );
 };
 
-export const WaveshaperEditor = ({ curve, detail, onCurveChange }: WaveshaperEditorProps): ReactElement => {
-    const { shown, keyHandle, pointer, keys } = useDriveCurveEditing({ curve, onCurveChange });
+export const WaveshaperEditor = (props: WaveshaperEditorProps): ReactElement => {
+    const { curve, drawn, detail, onCurveChange, onReset } = props;
+    const { shown, held, keyHandle, pointer, keys } = useDriveCurveEditing({ curve, drawn, onCurveChange, onReset });
+
+    let line = SOFT_CLIP_PATH;
+    if (drawn || held) {
+        line = curvePath(shown);
+    }
 
     return (
         <ShapeEditorFrame
             title="Drive curve"
-            tip="Shapes this band's Drive when its type is Custom."
+            tip="Shapes this band's Drive when its type is Custom. Double-click to reset."
             detail={detail}
             pointer={pointer}
         >
@@ -152,7 +172,7 @@ export const WaveshaperEditor = ({ curve, detail, onCurveChange }: WaveshaperEdi
                         />
                         <path
                             data-slot="shape-curve"
-                            d={curvePath(shown)}
+                            d={line}
                             fill="none"
                             vectorEffect="non-scaling-stroke"
                             strokeWidth={2.2}

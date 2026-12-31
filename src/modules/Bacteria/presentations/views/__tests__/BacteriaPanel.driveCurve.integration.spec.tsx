@@ -44,14 +44,21 @@ const TRACK = 'guitar';
 const DEVICE = 'bacteria-guitar';
 const OTHER_DEVICE = 'bacteria-other';
 
-// The screen is 110 by 110 and its plot 5px inside it. An undrawn band's first handle stands at (38.5, 71.5).
-const PRESS = { clientX: 38.5, clientY: 71.5, pointerId: 1 };
+// The screen is 110 by 110 and its plot 5px inside it. An undrawn band's first handle stands at (65.5, 105).
+const PRESS = { clientX: 65.5, clientY: 105, pointerId: 1 };
 const DRAGGED = {
     band0_driveCurveDrawn: 1,
     band0_driveCurveX1: 0,
     band0_driveCurveY1: 0.5,
-    band0_driveCurveX2: 0.33,
-    band0_driveCurveY2: 0.33,
+    band0_driveCurveX2: -0.21,
+    band0_driveCurveY2: 1,
+};
+const RESET = {
+    band0_driveCurveDrawn: 0,
+    band0_driveCurveX1: 0.21,
+    band0_driveCurveY1: -1,
+    band0_driveCurveX2: -0.21,
+    band0_driveCurveY2: 1,
 };
 
 /** A curve on a band no case drags, written to show that everything asked for before it has landed. */
@@ -196,7 +203,7 @@ describe('Bacteria Drive curve in the project', () => {
         openSection('Shapes');
 
         const first = within(driveCurve()).getByRole('slider', { name: 'First handle' });
-        expect(first).toHaveAttribute('aria-valuetext', 'Input -33%, output -33%');
+        expect(first).toHaveAttribute('aria-valuetext', 'Input 21%, output -100%');
         expect(getBacteriaState(DEVICE).patch.bands[0]).toMatchObject({
             distortionMode: 'custom',
             driveCurveDrawn: false,
@@ -232,6 +239,29 @@ describe('Bacteria Drive curve in the project', () => {
         expect(savedValues()).toMatchObject(DRAGGED);
     });
 
+    it('resets a drawn curve to undrawn in one step, which the engine is told and undo takes back', async () => {
+        seedDevices({ bandCount: 1 });
+        render(<BacteriaPanel deviceId={DEVICE} />);
+        openSection('Shapes');
+        const undrawn = shownPath();
+        drawCurve();
+        await waitFor(() => expect(undoSteps()).toBe(1));
+        const drawn = shownPath();
+        const engine = vi.mocked(readAudioEngine().updateDeviceParam);
+        engine.mockClear();
+
+        fireEvent.keyDown(within(driveCurve()).getByRole('slider', { name: 'First handle' }), { key: 'Delete' });
+
+        await waitFor(() => expect(undoSteps()).toBe(2));
+        expect(savedValues()).toEqual({ bandCount: 1, ...RESET });
+        expect(shownPath()).toBe(undrawn);
+        expect(Object.fromEntries(engine.mock.calls.map(([, , key, value]) => [key, value]))).toEqual(RESET);
+
+        await act(undo);
+        await waitFor(() => expect(shownPath()).toBe(drawn));
+        expect(savedValues()).toMatchObject(DRAGGED);
+    });
+
     it('saves one held key as one undo step', async () => {
         seedDevices({ bandCount: 1 });
         render(<BacteriaPanel deviceId={DEVICE} />);
@@ -244,7 +274,7 @@ describe('Bacteria Drive curve in the project', () => {
         fireEvent.keyUp(first, { key: 'ArrowUp' });
 
         await waitFor(() => expect(undoSteps()).toBe(1));
-        expect(savedValues()).toMatchObject({ band0_driveCurveDrawn: 1, band0_driveCurveY1: -0.13 });
+        expect(savedValues()).toMatchObject({ band0_driveCurveDrawn: 1, band0_driveCurveY1: -0.8 });
 
         await act(undo);
         await waitFor(() => expect(shownPath()).toBe(undrawn));
@@ -291,7 +321,7 @@ describe('Bacteria Drive curve in the project', () => {
         fireEvent.pointerUp(curveScreen(), { pointerId: 1 });
 
         expect(shownPath()).toBe(undrawn);
-        expect(getBacteriaState(DEVICE).patch.bands[0]).toMatchObject({ driveCurveDrawn: false, driveCurveY1: -0.33 });
+        expect(getBacteriaState(DEVICE).patch.bands[0]).toMatchObject({ driveCurveDrawn: false, driveCurveY1: -1 });
 
         // A device's drawings are written in turn, so one made now on each lands after any the release made.
         act(() => {

@@ -28,8 +28,10 @@ const DriveCurveEditor = ({ panel }: { panel: BacteriaPanelModel }): ReactElemen
                 x2: band.driveCurveX2,
                 y2: band.driveCurveY2,
             }}
+            drawn={band.driveCurveDrawn}
             detail={detail}
             onCurveChange={panel.drawDriveCurve}
+            onReset={panel.resetDriveCurve}
         />
     );
 };

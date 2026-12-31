@@ -399,10 +399,10 @@ describe('registerDeviceEnginePorts after registration', () => {
         const undrawnBand = {
             convolutionIr: -1,
             driveCurveDrawn: 0,
-            driveCurveX1: -0.33,
-            driveCurveY1: -0.33,
-            driveCurveX2: 0.33,
-            driveCurveY2: 0.33,
+            driveCurveX1: 0.21,
+            driveCurveY1: -1,
+            driveCurveX2: -0.21,
+            driveCurveY2: 1,
         };
         const undrawn = Object.fromEntries(
             [0, 1, 2, 3, 4, 5].flatMap((band) =>

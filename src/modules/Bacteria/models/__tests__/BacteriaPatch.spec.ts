@@ -1,6 +1,10 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import {
+    BACTERIA_DRIVE_CURVE_SPAN,
     DEFAULT_BAND,
     DEFAULT_PATCH,
     type BacteriaDistortionMode,
@@ -8,6 +12,24 @@ import {
     type BacteriaCrossoverMode,
     type BacteriaRoutingMode,
 } from '../BacteriaPatch';
+
+/** The expected numbers are read out of the engine's source, so the two sides can't drift apart. */
+describe('BacteriaPatch — drive curve', () => {
+    const engine = readFileSync(resolve(process.cwd(), 'crates/daw-dsp/src/bacteria/waveshaper.rs'), 'utf8');
+
+    it('spans the levels the engine reads it over', () => {
+        const span = engine.match(/const DRIVE_CURVE_SPAN: f32 = ([0-9.]+);/)?.[1];
+
+        expect(Number(span)).toBe(BACTERIA_DRIVE_CURVE_SPAN);
+    });
+
+    it('starts from the handles the engine starts from', () => {
+        const handles = engine.match(/handles: \[([-0-9., ]+)\],/)?.[1]?.split(',').map(Number);
+
+        const { driveCurveX1, driveCurveY1, driveCurveX2, driveCurveY2 } = DEFAULT_BAND;
+        expect(handles).toEqual([driveCurveX1, driveCurveY1, driveCurveX2, driveCurveY2]);
+    });
+});
 
 describe('BacteriaPatch — DEFAULT_BAND', () => {
     it('has sensible initial values', () => {

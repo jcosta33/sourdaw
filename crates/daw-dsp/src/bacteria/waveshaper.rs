@@ -4,7 +4,11 @@
 //! handles. Keeping both handle x values inside -1..1 keeps x non-decreasing
 //! along the curve, so it is a function of its input.
 
-/// Entries in the lookup table spanning inputs -1..1.
+/// The input level at the drawing's right edge, and the negative of the one at
+/// its left edge. Louder inputs stay at the end points.
+const DRIVE_CURVE_SPAN: f32 = 2.5;
+
+/// Entries in the lookup table spanning the drawing's x, -1..1.
 const LUT_SIZE: usize = 1024;
 
 /// Points walked along the curve to fill the table.
@@ -32,7 +36,8 @@ pub struct CustomWaveshaper {
 impl CustomWaveshaper {
     pub fn new() -> Self {
         let mut waveshaper = Self {
-            handles: [-0.33, -0.33, 0.33, 0.33],
+            // The start handles, whose curve lies close to `tanh`.
+            handles: [0.21, -1.0, -0.21, 1.0],
             lut: vec![0.0; LUT_SIZE],
             rest_level: 0.0,
             lut_dirty: true,
@@ -88,7 +93,7 @@ impl CustomWaveshaper {
     }
 
     fn lookup(&self, input: f32) -> f32 {
-        let x = input.clamp(-1.0, 1.0);
+        let x = (input / DRIVE_CURVE_SPAN).clamp(-1.0, 1.0);
         let position = (x + 1.0) * 0.5 * (LUT_SIZE - 1) as f32;
         let lower = (position as usize).min(LUT_SIZE - 2);
         let fraction = position - lower as f32;

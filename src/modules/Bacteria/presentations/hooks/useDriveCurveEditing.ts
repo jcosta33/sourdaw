@@ -11,7 +11,13 @@ export type DriveCurve = { x1: number; y1: number; x2: number; y2: number };
 
 export type DriveCurveHandle = 'first' | 'second';
 
-type CurveOwner = { curve: DriveCurve; onCurveChange: (curve: DriveCurve) => void };
+type CurveOwner = {
+    curve: DriveCurve;
+    /** False until a curve has been drawn; the handles then stand where a first drawing starts. */
+    drawn: boolean;
+    onCurveChange: (curve: DriveCurve) => void;
+    onReset: () => void;
+};
 
 /** A handle held somewhere it has not been released from. */
 type Draft = { source: 'pointer' | 'keys'; handle: DriveCurveHandle; point: Point };
@@ -33,7 +39,14 @@ type KeyGesture = { source: 'keys'; handle: DriveCurveHandle; point: Point };
  */
 type Gesture = PointerGesture | KeyGesture;
 
-type Editing = CurveOwner & { gestureRef: RefObject<Gesture | null>; setDraft: (draft: Draft | null) => void };
+/** Which of the last two presses on the screen dragged a handle and saved it. */
+type SavedPresses = { earlier: boolean; latest: boolean };
+
+type Editing = CurveOwner & {
+    gestureRef: RefObject<Gesture | null>;
+    pressesRef: RefObject<SavedPresses>;
+    setDraft: (draft: Draft | null) => void;
+};
 
 export const DRIVE_CURVE_HANDLES = ['first', 'second'] as const;
 
@@ -121,7 +134,8 @@ function ownDrag({ gestureRef }: Editing, event: PointerEvent<HTMLDivElement>): 
     return gesture;
 }
 
-function pressScreen({ curve, gestureRef }: Editing, event: PointerEvent<HTMLDivElement>): void {
+function pressScreen({ curve, gestureRef, pressesRef }: Editing, event: PointerEvent<HTMLDivElement>): void {
+    pressesRef.current = { earlier: pressesRef.current.latest, latest: false };
     if (gestureRef.current) {
         return;
     }
@@ -172,8 +186,40 @@ function releasePointer(editing: Editing, event: PointerEvent<HTMLDivElement>): 
     }
     if (drag.point) {
         editing.onCurveChange(moveHandle(editing.curve, drag.handle, drag.point));
+        editing.pressesRef.current = { ...editing.pressesRef.current, latest: true };
     }
     endGesture(editing);
+}
+
+function resetCurve({ drawn, onReset }: Editing): void {
+    if (drawn) {
+        onReset();
+    }
+}
+
+/** A double-click whose presses dragged a handle was a drag, and leaves the curve as dragged. */
+function doubleClickScreen(editing: Editing): void {
+    const { earlier, latest } = editing.pressesRef.current;
+    if (earlier || latest || editing.gestureRef.current) {
+        return;
+    }
+    resetCurve(editing);
+}
+
+/**
+ * Delete and Backspace are taken whatever they do here, so that none reaches the arrangement behind the panel.
+ * Alone they reset the curve, dropping any change a held arrow had not sent.
+ */
+function pressRemoveKey(editing: Editing, event: KeyboardEvent): void {
+    event.preventDefault();
+    const source = editing.gestureRef.current?.source;
+    if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || source === 'pointer') {
+        return;
+    }
+    if (source === 'keys') {
+        endGesture(editing);
+    }
+    resetCurve(editing);
 }
 
 /** A release ends the drag before its capture is lost, so this only ends a drag that was not released. */
@@ -217,6 +263,10 @@ function pressKey(editing: Editing, handle: DriveCurveHandle, event: KeyboardEve
         endGesture(editing);
         return;
     }
+    if (event.key === 'Delete' || event.key === 'Backspace') {
+        pressRemoveKey(editing, event);
+        return;
+    }
     // macOS reports no release of an arrow let go while Cmd is down, so Cmd ends the change.
     if (event.key === 'Meta') {
         releaseKeys(editing);
@@ -235,10 +285,12 @@ function pressKey(editing: Editing, handle: DriveCurveHandle, event: KeyboardEve
 }
 
 /** One change at a time to a drive curve, by pointer or by keys, sent when it is released. */
-export function useDriveCurveEditing({ curve, onCurveChange }: CurveOwner) {
+export function useDriveCurveEditing(owner: CurveOwner) {
+    const { curve } = owner;
     const [draft, setDraft] = useState<Draft | null>(null);
     const gestureRef = useRef<Gesture | null>(null);
-    const editing: Editing = { curve, onCurveChange, gestureRef, setDraft };
+    const pressesRef = useRef<SavedPresses>({ earlier: false, latest: false });
+    const editing: Editing = { ...owner, gestureRef, pressesRef, setDraft };
 
     let shown = curve;
     if (draft) {
@@ -256,6 +308,7 @@ export function useDriveCurveEditing({ curve, onCurveChange }: CurveOwner) {
         onPointerUp: (event: PointerEvent<HTMLDivElement>) => releasePointer(editing, event),
         onPointerCancel: (event: PointerEvent<HTMLDivElement>) => abandonPointer(editing, event),
         onLostPointerCapture: (event: PointerEvent<HTMLDivElement>) => abandonPointer(editing, event),
+        onDoubleClick: () => doubleClickScreen(editing),
     };
     const keys = {
         onKeyDown: (handle: DriveCurveHandle, event: KeyboardEvent) => pressKey(editing, handle, event),
@@ -267,5 +320,5 @@ export function useDriveCurveEditing({ curve, onCurveChange }: CurveOwner) {
         onBlur: () => releaseKeys(editing),
     };
 
-    return { shown, keyHandle, pointer, keys };
+    return { shown, held: draft !== null, keyHandle, pointer, keys };
 }

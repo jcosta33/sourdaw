@@ -584,17 +584,21 @@ fn a_drawn_curve_changes_the_custom_render_and_clearing_it_returns_to_soft_clip(
     assert_eq!(render_stereo(&mut cleared, 1.0).0, reference);
 }
 
-/// With x running linearly the raised curve is at y(t) for t = (x + 1) / 2,
-/// and sits at 0.75 for input 0, which is taken off every output.
+/// The drawing covers inputs -2.5..2.5, so its x is input / 2.5. With x running
+/// linearly the raised curve is at y(t) for t = (x + 1) / 2, and sits at 0.75
+/// for input 0, which is taken off every output.
 #[test]
 fn the_drawn_curve_is_the_transfer_the_band_applies() {
     let mut unit = custom_processor(0.0, RAISED_CURVE);
     for (input, expected) in [
-        (-1.0, -1.75),
-        (-0.5, -0.59375),
+        (-2.5, -1.75),
+        (-1.25, -0.59375),
         (0.0, 0.0),
-        (0.5, 0.21875),
-        (1.0, 0.25),
+        (1.25, 0.21875),
+        (2.5, 0.25),
+        // Past the drawing's edges the output stays at the end points.
+        (-4.0, -1.75),
+        (4.0, 0.25),
     ] {
         assert_close(unit.process_sample(input, 0), expected, input);
     }
@@ -603,32 +607,99 @@ fn the_drawn_curve_is_the_transfer_the_band_applies() {
     // This curve sits at 0.375 for input 0.
     let mut uneven = custom_processor(0.0, [-1.0 / 3.0, 1.0, 1.0 / 3.0, 0.0]);
     for (input, expected) in [
-        (-1.0, -1.375),
-        (-0.5, -0.359375),
+        (-2.5, -1.375),
+        (-1.25, -0.359375),
         (0.0, 0.0),
-        (0.5, 0.171875),
-        (1.0, 0.625),
+        (1.25, 0.171875),
+        (2.5, 0.625),
     ] {
         assert_close(uneven.process_sample(input, 0), expected, input);
     }
 
     // Drive 5 doubles the signal into the curve and divides it back out.
     let mut driven = custom_processor(5.0, RAISED_CURVE);
-    assert_close(driven.process_sample(0.25, 0), 0.21875 / 2.0, 0.25);
+    assert_close(driven.process_sample(0.625, 0), 0.21875 / 2.0, 0.625);
 }
 
 /// Both handles at x = 1 make x reach 1 in `f32` well before the curve's end.
 #[test]
-fn the_curve_ends_at_one_for_input_one() {
+fn the_curve_ends_at_one_at_the_drawings_edge() {
     let mut distortion = custom_processor(0.0, [1.0, -1.0, 1.0, -1.0]);
-    let top = distortion.process_sample(1.0, 0);
-    let bottom = distortion.process_sample(-1.0, 0);
+    let top = distortion.process_sample(2.5, 0);
+    let bottom = distortion.process_sample(-2.5, 0);
 
     assert!(
         (top - bottom - 2.0).abs() < 1e-5,
-        "inputs 1 and -1 came out {} apart, expected 2",
+        "inputs 2.5 and -2.5 came out {} apart, expected 2",
         top - bottom
     );
+}
+
+/// The handles the editor shows before anything is drawn.
+const START_CURVE: [f32; 4] = [0.21, -1.0, -0.21, 1.0];
+
+/// Levels 0.2% apart from 0.001 to 10, each as a positive and a negative
+/// sample: from quiet to well past the drawing's edge.
+const LEVEL_SAMPLES: usize = 9_220;
+
+fn level(index: usize) -> f32 {
+    let size = 0.001 * 1.002_f32.powf((index / 2) as f32);
+    if index.is_multiple_of(2) {
+        size
+    } else {
+        -size
+    }
+}
+
+/// One band at Drive 0 and nothing else switched on, so that each output sample
+/// is the band's transfer of the same input sample, before and after the
+/// division by a drive gain of 1.
+fn render_levels(mode: u32, handles: Option<[f32; 4]>) -> Vec<f32> {
+    let mut instance = configure(mode, GENTLE_DRIVE, 2.0);
+    if let Some(handles) = handles {
+        set_curve(&mut instance, 0, true, handles);
+    }
+    render_signal(&mut instance, LEVEL_SAMPLES, level)
+}
+
+#[test]
+fn a_first_drawing_at_the_start_handles_is_within_a_fifth_of_a_decibel_of_soft_clip() {
+    let reference = render_levels(SOFT_CLIP, None);
+    let drawn = render_levels(CUSTOM, Some(START_CURVE));
+
+    for (index, (soft, curve)) in reference.iter().zip(&drawn).enumerate() {
+        let decibels = 20.0 * (curve / soft).log10();
+        assert!(
+            decibels.abs() <= 0.2,
+            "input {} came out {decibels} dB from soft clip",
+            level(index)
+        );
+    }
+}
+
+/// One arrow press moves a handle by 0.02. The two heights start at the edge of
+/// their range, so each of those has one way to go.
+#[test]
+fn one_key_step_from_the_start_handles_changes_the_sound_only_a_little() {
+    let reference = render_levels(SOFT_CLIP, None);
+
+    for (coordinate, step) in [
+        (0, 0.02),
+        (0, -0.02),
+        (1, 0.02),
+        (2, 0.02),
+        (2, -0.02),
+        (3, -0.02),
+    ] {
+        let mut handles = START_CURVE;
+        handles[coordinate] += step;
+        let drawn = render_levels(CUSTOM, Some(handles));
+        let gap = divergence(&reference, &drawn);
+        assert!(
+            gap < 0.04,
+            "moving handle number {coordinate} by {step} left soft clip by {gap}"
+        );
+    }
 }
 
 #[test]
@@ -641,11 +712,11 @@ fn a_curve_that_is_not_zero_at_zero_still_leaves_silence_silent() {
 #[test]
 fn moving_a_handle_reshapes_the_next_sample_and_keeps_handles_in_range() {
     let mut distortion = custom_processor(0.0, RAISED_CURVE);
-    let raised = distortion.process_sample(0.5, 0);
+    let raised = distortion.process_sample(1.25, 0);
 
     distortion.set_param("driveCurveY1", -1.0);
     distortion.set_param("driveCurveY2", -1.0);
-    let lowered = distortion.process_sample(0.5, 0);
+    let lowered = distortion.process_sample(1.25, 0);
     assert!(
         (raised - lowered).abs() > 0.1,
         "the second curve never reached the table"
@@ -654,7 +725,7 @@ fn moving_a_handle_reshapes_the_next_sample_and_keeps_handles_in_range() {
     distortion.set_param("driveCurveY1", -7.0);
     distortion.set_param("driveCurveY2", f32::NAN);
     assert_eq!(
-        distortion.process_sample(0.5, 0),
+        distortion.process_sample(1.25, 0),
         lowered,
         "an out-of-range handle must clamp and a non-finite one must be ignored"
     );

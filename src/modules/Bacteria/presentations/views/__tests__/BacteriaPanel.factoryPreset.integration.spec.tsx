@@ -201,15 +201,15 @@ describe('Bacteria factory preset history', () => {
         const initial = rawDevice();
         const cleared = {
             band0_driveCurveDrawn: 0,
-            band0_driveCurveX1: -0.33,
-            band0_driveCurveY1: -0.33,
-            band0_driveCurveX2: 0.33,
-            band0_driveCurveY2: 0.33,
+            band0_driveCurveX1: 0.21,
+            band0_driveCurveY1: -1,
+            band0_driveCurveX2: -0.21,
+            band0_driveCurveY2: 1,
             band1_driveCurveDrawn: 0,
-            band1_driveCurveX1: -0.33,
-            band1_driveCurveY1: -0.33,
-            band1_driveCurveX2: 0.33,
-            band1_driveCurveY2: 0.33,
+            band1_driveCurveX1: 0.21,
+            band1_driveCurveY1: -1,
+            band1_driveCurveX2: -0.21,
+            band1_driveCurveY2: 1,
         };
         render(<BacteriaPanel deviceId={DEVICE} />);
 

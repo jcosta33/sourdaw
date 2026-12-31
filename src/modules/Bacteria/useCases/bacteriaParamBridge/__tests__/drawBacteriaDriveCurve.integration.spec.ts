@@ -31,6 +31,7 @@ import { bacteriaStore, getBacteriaState } from '../../../stores/bacteriaStore';
 import { hydrateBacteriaPatchFromProject } from '../../hydrateBacteriaPatchFromProject';
 import { captureBacteriaSnapshot } from '../captureBacteriaSnapshot';
 import { drawBacteriaDriveCurveWithAudio } from '../drawBacteriaDriveCurveWithAudio';
+import { resetBacteriaDriveCurveWithAudio } from '../resetBacteriaDriveCurveWithAudio';
 
 const engineWrites: { paramId: string; value: number }[] = [];
 
@@ -52,10 +53,10 @@ const STORED_CURVE = {
 };
 const UNDRAWN = {
     driveCurveDrawn: false,
-    driveCurveX1: -0.33,
-    driveCurveY1: -0.33,
-    driveCurveX2: 0.33,
-    driveCurveY2: 0.33,
+    driveCurveX1: 0.21,
+    driveCurveY1: -1,
+    driveCurveX2: -0.21,
+    driveCurveY2: 1,
 };
 
 function storedParameterValues(): Record<string, number> {
@@ -171,10 +172,10 @@ describe('drawing a Bacteria drive curve', () => {
         expect(storedParameterValues()).toEqual({ band0_distortionMode: 8 });
         expect(Object.fromEntries(engineWrites.map((write) => [write.paramId, write.value]))).toEqual({
             band0_driveCurveDrawn: 0,
-            band0_driveCurveX1: -0.33,
-            band0_driveCurveY1: -0.33,
-            band0_driveCurveX2: 0.33,
-            band0_driveCurveY2: 0.33,
+            band0_driveCurveX1: 0.21,
+            band0_driveCurveY1: -1,
+            band0_driveCurveX2: -0.21,
+            band0_driveCurveY2: 1,
         });
         hydrateBacteriaPatchFromProject(DEVICE_ID);
         expect(sessionBand()).toMatchObject(UNDRAWN);
@@ -308,6 +309,65 @@ describe('drawing a Bacteria drive curve', () => {
         await draw({ ...CURVE, y2: -0.2 });
 
         expect(engineWrites).toEqual([{ paramId: 'band0_driveCurveY2', value: -0.2 }]);
+    });
+
+    it('resets a drawn curve in one step, Drawn first, which undo brings back and a new drawing replaces', async () => {
+        const reset = {
+            band0_driveCurveDrawn: 0,
+            band0_driveCurveX1: 0.21,
+            band0_driveCurveY1: -1,
+            band0_driveCurveX2: -0.21,
+            band0_driveCurveY2: 1,
+        };
+        await draw();
+        engineWrites.length = 0;
+
+        resetBacteriaDriveCurveWithAudio(DEVICE_ID, 0);
+        expect(sessionBand()).toMatchObject(UNDRAWN);
+        await vi.waitFor(() => {
+            expect(undoSteps()).toBe(2);
+        });
+
+        expect(storedParameterValues()).toEqual({ band0_distortionMode: 8, ...reset });
+        expect(engineWrites).toEqual(Object.entries(reset).map(([paramId, value]) => ({ paramId, value })));
+        expect(undoEntries().at(-1)?.groupLabel).toBe('Reset drive curve');
+        hydrateBacteriaPatchFromProject(DEVICE_ID);
+        expect(sessionBand()).toMatchObject(UNDRAWN);
+
+        await undo();
+
+        expect(storedParameterValues()).toEqual({ band0_distortionMode: 8, ...STORED_CURVE });
+        hydrateBacteriaPatchFromProject(DEVICE_ID);
+        expect(sessionBand()).toMatchObject({ driveCurveDrawn: true, driveCurveY1: 0.8 });
+
+        await redo();
+        hydrateBacteriaPatchFromProject(DEVICE_ID);
+        engineWrites.length = 0;
+        await draw({ x1: 0.21, y1: -0.9, x2: -0.21, y2: 1 });
+
+        expect(engineWrites).toEqual([
+            { paramId: 'band0_driveCurveY1', value: -0.9 },
+            { paramId: 'band0_driveCurveDrawn', value: 1 },
+        ]);
+    });
+
+    it('writes nothing, and says nothing, for a reset of a band with no drawn curve', async () => {
+        const notified: NotifyPayload[] = [];
+        notifications.on('ui.notify', (payload) => {
+            notified.push(payload);
+        });
+        hydrateBacteriaPatchFromProject(DEVICE_ID);
+
+        resetBacteriaDriveCurveWithAudio(DEVICE_ID, 0);
+        // A drawing on another band lands after anything the reset had asked for.
+        drawBacteriaDriveCurveWithAudio(DEVICE_ID, 1, CURVE);
+        await vi.waitFor(() => {
+            expect(storedParameterValues()).toHaveProperty('band1_driveCurveDrawn', 1);
+        });
+
+        expect(Object.keys(storedParameterValues()).filter((key) => key.startsWith('band0_driveCurve'))).toEqual([]);
+        expect(undoSteps()).toBe(1);
+        expect(notified).toEqual([]);
     });
 
     it('clamps handles to the curve’s range', async () => {

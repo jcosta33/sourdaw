@@ -1,4 +1,4 @@
-import { type PointerEventHandler, type ReactElement, type ReactNode, useId } from 'react';
+import { type MouseEventHandler, type PointerEventHandler, type ReactElement, type ReactNode, useId } from 'react';
 
 import { DawInfoTip } from '#/components/daw/DawInfoTip';
 import { cn } from '#/utils/Styles/cn';
@@ -10,6 +10,7 @@ type ShapePointerHandlers = {
     onPointerUp: PointerEventHandler<HTMLDivElement>;
     onPointerCancel: PointerEventHandler<HTMLDivElement>;
     onLostPointerCapture?: PointerEventHandler<HTMLDivElement>;
+    onDoubleClick?: MouseEventHandler<HTMLDivElement>;
 };
 
 type ShapeEditorFrameProps = {

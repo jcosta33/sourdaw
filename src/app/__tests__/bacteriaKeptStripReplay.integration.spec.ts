@@ -64,10 +64,10 @@ describe('replaying a Bacteria device onto a kept strip', () => {
         });
         expect(undrawn).toMatchObject({
             band0_driveCurveDrawn: 0,
-            band0_driveCurveX1: -0.33,
-            band0_driveCurveY1: -0.33,
-            band0_driveCurveX2: 0.33,
-            band0_driveCurveY2: 0.33,
+            band0_driveCurveX1: 0.21,
+            band0_driveCurveY1: -1,
+            band0_driveCurveX2: -0.21,
+            band0_driveCurveY2: 1,
             band1_convolutionIr: -1,
         });
     });

@@ -166,18 +166,18 @@ describe('hydrateBacteriaPatchFromProject', () => {
 
         seedProjectDevice({
             band0_driveCurveDrawn: 1,
-            band0_driveCurveX1: 5,
-            band0_driveCurveY1: -5,
+            band0_driveCurveX1: -5,
+            band0_driveCurveY1: 5,
             band0_driveCurveX2: Number.NaN,
         });
         hydrateBacteriaPatchFromProject(DEVICE_ID);
 
         expect(getBacteriaState(DEVICE_ID).patch.bands[0]).toMatchObject({
             driveCurveDrawn: true,
-            driveCurveX1: 1,
-            driveCurveY1: -1,
-            driveCurveX2: 0.33,
-            driveCurveY2: 0.33,
+            driveCurveX1: -1,
+            driveCurveY1: 1,
+            driveCurveX2: -0.21,
+            driveCurveY2: 1,
         });
     });
 

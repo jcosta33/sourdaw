@@ -1,4 +1,4 @@
-import { type ReactElement, useState } from 'react';
+import { type ComponentProps, type ReactElement, useState } from 'react';
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
@@ -29,11 +29,18 @@ function shownPath(): string | null | undefined {
     return mockScreen(110, 110).querySelector('[data-slot="shape-curve"]')?.getAttribute('d');
 }
 
+type DrawnEditorProps = Pick<ComponentProps<typeof WaveshaperEditor>, 'curve' | 'detail' | 'onCurveChange'>;
+
+/** The editor on a drawn curve, whose line is the curve itself. */
+function DrawnEditor(props: DrawnEditorProps): ReactElement {
+    return <WaveshaperEditor {...props} drawn onReset={() => {}} />;
+}
+
 /** An owner that gives the editor back what it last released. */
 function OwnedEditor({ onCurveChange }: { onCurveChange: (curve: typeof GIVEN) => void }): ReactElement {
     const [curve, setCurve] = useState(GIVEN);
     return (
-        <WaveshaperEditor
+        <DrawnEditor
             curve={curve}
             onCurveChange={(next) => {
                 setCurve(next);
@@ -45,7 +52,7 @@ function OwnedEditor({ onCurveChange }: { onCurveChange: (curve: typeof GIVEN) =
 
 describe('WaveshaperEditor', () => {
     it('draws its curve under a heading', () => {
-        render(<WaveshaperEditor curve={GIVEN} onCurveChange={vi.fn()} />);
+        render(<DrawnEditor curve={GIVEN} onCurveChange={vi.fn()} />);
 
         expect(screen.getByRole('group', { name: 'Drive curve' })).toContainElement(
             screen.getByRole('img', { name: 'Drive transfer curve' })
@@ -53,16 +60,16 @@ describe('WaveshaperEditor', () => {
     });
 
     it('says whose curve it is at the end of its heading', () => {
-        render(<WaveshaperEditor curve={GIVEN} detail="Band 2" onCurveChange={vi.fn()} />);
+        render(<DrawnEditor curve={GIVEN} detail="Band 2" onCurveChange={vi.fn()} />);
 
         expect(screen.getByRole('group', { name: 'Drive curve' })).toHaveTextContent('Band 2');
     });
 
     it('shows the curve it is given, and a changed one at once', () => {
-        const { rerender } = render(<WaveshaperEditor curve={GIVEN} onCurveChange={vi.fn()} />);
+        const { rerender } = render(<DrawnEditor curve={GIVEN} onCurveChange={vi.fn()} />);
         expect(shownPath()).toBe(GIVEN_PATH);
 
-        rerender(<WaveshaperEditor curve={{ x1: 0, y1: 1, x2: 1, y2: -1 }} onCurveChange={vi.fn()} />);
+        rerender(<DrawnEditor curve={{ x1: 0, y1: 1, x2: 1, y2: -1 }} onCurveChange={vi.fn()} />);
 
         expect(shownPath()).toBe('M0 100C50 0 100 100 100 0');
     });
@@ -71,7 +78,7 @@ describe('WaveshaperEditor', () => {
 describe('WaveshaperEditor — drag interaction', () => {
     it('sends one change, on release, with the dragged values', () => {
         const onCurveChange = vi.fn();
-        render(<WaveshaperEditor curve={GIVEN} onCurveChange={onCurveChange} />);
+        render(<DrawnEditor curve={GIVEN} onCurveChange={onCurveChange} />);
         const surface = mockScreen(110, 110);
 
         fireEvent.pointerDown(surface, { clientX: 30, clientY: 80, pointerId: 1 });
@@ -88,7 +95,7 @@ describe('WaveshaperEditor — drag interaction', () => {
 
     it('drags the second handle without touching the first', () => {
         const onCurveChange = vi.fn();
-        render(<WaveshaperEditor curve={GIVEN} onCurveChange={onCurveChange} />);
+        render(<DrawnEditor curve={GIVEN} onCurveChange={onCurveChange} />);
         const surface = mockScreen(110, 110);
 
         fireEvent.pointerDown(surface, { clientX: 80, clientY: 30, pointerId: 1 });
@@ -103,7 +110,7 @@ describe('WaveshaperEditor — drag interaction', () => {
         { handles: 'on top of each other to the first', x2: 0, pressX: 55, expected: { x1: 0, y1: 1, x2: 0, y2: 0 } },
     ])('gives a press on two handles $handles', ({ x2, pressX, expected }) => {
         const onCurveChange = vi.fn();
-        render(<WaveshaperEditor curve={{ x1: 0, y1: 0, x2, y2: 0 }} onCurveChange={onCurveChange} />);
+        render(<DrawnEditor curve={{ x1: 0, y1: 0, x2, y2: 0 }} onCurveChange={onCurveChange} />);
         const surface = mockScreen(110, 110);
 
         fireEvent.pointerDown(surface, { clientX: pressX, clientY: 55, pointerId: 1 });
@@ -115,7 +122,7 @@ describe('WaveshaperEditor — drag interaction', () => {
 
     it('sends nothing for a press without movement', () => {
         const onCurveChange = vi.fn();
-        render(<WaveshaperEditor curve={GIVEN} onCurveChange={onCurveChange} />);
+        render(<DrawnEditor curve={GIVEN} onCurveChange={onCurveChange} />);
         const surface = mockScreen(110, 110);
 
         // Off the handle's centre, so that a jump to the pointer would show.
@@ -133,7 +140,7 @@ describe('WaveshaperEditor — drag interaction', () => {
         ['a lost pointer capture', fireEvent.lostPointerCapture],
     ])('sends nothing and shows the given curve again after %s', (_, end) => {
         const onCurveChange = vi.fn();
-        render(<WaveshaperEditor curve={GIVEN} onCurveChange={onCurveChange} />);
+        render(<DrawnEditor curve={GIVEN} onCurveChange={onCurveChange} />);
         const surface = mockScreen(110, 110);
         fireEvent.pointerDown(surface, { clientX: 30, clientY: 80, pointerId: 1 });
         fireEvent.pointerMove(surface, { clientX: 55, clientY: 55, pointerId: 1 });
@@ -164,7 +171,7 @@ describe('WaveshaperEditor — drag interaction', () => {
 
     it('takes no notice of another pointer while one drags', () => {
         const onCurveChange = vi.fn();
-        render(<WaveshaperEditor curve={GIVEN} onCurveChange={onCurveChange} />);
+        render(<DrawnEditor curve={GIVEN} onCurveChange={onCurveChange} />);
         const surface = mockScreen(110, 110);
         fireEvent.pointerDown(surface, { clientX: 30, clientY: 80, pointerId: 1 });
         fireEvent.pointerMove(surface, { clientX: 55, clientY: 55, pointerId: 1 });
@@ -184,12 +191,12 @@ describe('WaveshaperEditor — drag interaction', () => {
 
     it('keeps the draft through a new render with the same values', () => {
         const onCurveChange = vi.fn();
-        const { rerender } = render(<WaveshaperEditor curve={GIVEN} onCurveChange={onCurveChange} />);
+        const { rerender } = render(<DrawnEditor curve={GIVEN} onCurveChange={onCurveChange} />);
         const surface = mockScreen(110, 110);
         fireEvent.pointerDown(surface, { clientX: 30, clientY: 80, pointerId: 1 });
         fireEvent.pointerMove(surface, { clientX: 55, clientY: 55, pointerId: 1 });
 
-        rerender(<WaveshaperEditor curve={GIVEN_AGAIN} onCurveChange={onCurveChange} />);
+        rerender(<DrawnEditor curve={GIVEN_AGAIN} onCurveChange={onCurveChange} />);
 
         expect(shownPath()).toBe(DRAGGED_PATH);
         fireEvent.pointerUp(surface, { pointerId: 1 });
@@ -198,7 +205,7 @@ describe('WaveshaperEditor — drag interaction', () => {
 
     it('sends the moved value when move and release arrive before a render', () => {
         const onCurveChange = vi.fn();
-        render(<WaveshaperEditor curve={GIVEN} onCurveChange={onCurveChange} />);
+        render(<DrawnEditor curve={GIVEN} onCurveChange={onCurveChange} />);
         const surface = mockScreen(110, 110);
         fireEvent.pointerDown(surface, { clientX: 30, clientY: 80, pointerId: 1 });
 
@@ -213,7 +220,7 @@ describe('WaveshaperEditor — drag interaction', () => {
 
     it('gives the same values from a screen of another size', () => {
         const onCurveChange = vi.fn();
-        render(<WaveshaperEditor curve={GIVEN} onCurveChange={onCurveChange} />);
+        render(<DrawnEditor curve={GIVEN} onCurveChange={onCurveChange} />);
         const surface = mockScreen(610, 260);
 
         // The first handle sits a quarter across the plot and three quarters down it; 9px away still grabs it.
@@ -229,7 +236,7 @@ describe('WaveshaperEditor — drag interaction', () => {
         [10, 10],
     ])('sends nothing for a move on a screen %i wide and %i high', (width, height) => {
         const onCurveChange = vi.fn();
-        render(<WaveshaperEditor curve={GIVEN} onCurveChange={onCurveChange} />);
+        render(<DrawnEditor curve={GIVEN} onCurveChange={onCurveChange} />);
         const surface = mockScreen(110, 110);
         fireEvent.pointerDown(surface, { clientX: 30, clientY: 80, pointerId: 1 });
 
@@ -265,7 +272,7 @@ describe('WaveshaperEditor — drag interaction', () => {
 
     it('gives exactly the limit for a drag past the top right corner', () => {
         const onCurveChange = vi.fn();
-        render(<WaveshaperEditor curve={GIVEN} onCurveChange={onCurveChange} />);
+        render(<DrawnEditor curve={GIVEN} onCurveChange={onCurveChange} />);
         const surface = mockScreen(110, 110);
 
         fireEvent.pointerDown(surface, { clientX: 30, clientY: 80, pointerId: 1 });
@@ -277,7 +284,7 @@ describe('WaveshaperEditor — drag interaction', () => {
 
     it('does not drag with a button other than the primary one', () => {
         const onCurveChange = vi.fn();
-        render(<WaveshaperEditor curve={GIVEN} onCurveChange={onCurveChange} />);
+        render(<DrawnEditor curve={GIVEN} onCurveChange={onCurveChange} />);
         const surface = mockScreen(110, 110);
 
         fireEvent.pointerDown(surface, { button: 2, clientX: 30, clientY: 80, pointerId: 1 });
@@ -290,7 +297,7 @@ describe('WaveshaperEditor — drag interaction', () => {
 
     it('sends nothing for a pointer up without a preceding drag', () => {
         const onCurveChange = vi.fn();
-        render(<WaveshaperEditor curve={GIVEN} onCurveChange={onCurveChange} />);
+        render(<DrawnEditor curve={GIVEN} onCurveChange={onCurveChange} />);
         const surface = mockScreen(110, 110);
 
         fireEvent.pointerUp(surface, { pointerId: 1 });
@@ -311,7 +318,7 @@ function tapKey(element: HTMLElement, key: string, shiftKey = false): void {
 
 describe('WaveshaperEditor — keyboard', () => {
     it('offers each handle as a focusable slider that says both levels', () => {
-        render(<WaveshaperEditor curve={{ x1: -0.33, y1: -0.33, x2: 0.5, y2: 1 }} onCurveChange={vi.fn()} />);
+        render(<DrawnEditor curve={{ x1: -0.33, y1: -0.33, x2: 0.5, y2: 1 }} onCurveChange={vi.fn()} />);
 
         const first = handle('First handle');
         const second = handle('Second handle');
@@ -335,7 +342,7 @@ describe('WaveshaperEditor — keyboard', () => {
         { key: 'ArrowDown', shiftKey: true, expected: { ...GIVEN, y1: -0.6 } },
     ])('moves the first handle by $key, Shift $shiftKey', ({ key, shiftKey, expected }) => {
         const onCurveChange = vi.fn();
-        render(<WaveshaperEditor curve={GIVEN} onCurveChange={onCurveChange} />);
+        render(<DrawnEditor curve={GIVEN} onCurveChange={onCurveChange} />);
 
         tapKey(handle('First handle'), key, shiftKey);
 
@@ -344,7 +351,7 @@ describe('WaveshaperEditor — keyboard', () => {
 
     it('moves the second handle without touching the first', () => {
         const onCurveChange = vi.fn();
-        render(<WaveshaperEditor curve={GIVEN} onCurveChange={onCurveChange} />);
+        render(<DrawnEditor curve={GIVEN} onCurveChange={onCurveChange} />);
 
         tapKey(handle('Second handle'), 'ArrowUp');
 
@@ -353,7 +360,7 @@ describe('WaveshaperEditor — keyboard', () => {
 
     it('stops at the edge, and sends nothing when already there', () => {
         const onCurveChange = vi.fn();
-        render(<WaveshaperEditor curve={{ x1: -0.99, y1: 1, x2: 0.5, y2: 0.5 }} onCurveChange={onCurveChange} />);
+        render(<DrawnEditor curve={{ x1: -0.99, y1: 1, x2: 0.5, y2: 0.5 }} onCurveChange={onCurveChange} />);
 
         tapKey(handle('First handle'), 'ArrowUp');
         expect(onCurveChange).not.toHaveBeenCalled();
@@ -364,7 +371,7 @@ describe('WaveshaperEditor — keyboard', () => {
 
     it('sends a held key and its repeats as one change, when the key is let go', () => {
         const onCurveChange = vi.fn();
-        render(<WaveshaperEditor curve={GIVEN} onCurveChange={onCurveChange} />);
+        render(<DrawnEditor curve={GIVEN} onCurveChange={onCurveChange} />);
         const first = handle('First handle');
 
         fireEvent.keyDown(first, { key: 'ArrowRight' });
@@ -379,7 +386,7 @@ describe('WaveshaperEditor — keyboard', () => {
 
     it('sends every step when the keys arrive before a render', () => {
         const onCurveChange = vi.fn();
-        render(<WaveshaperEditor curve={GIVEN} onCurveChange={onCurveChange} />);
+        render(<DrawnEditor curve={GIVEN} onCurveChange={onCurveChange} />);
         const first = handle('First handle');
 
         act(() => {
@@ -393,7 +400,7 @@ describe('WaveshaperEditor — keyboard', () => {
 
     it('sends the draft once when the handle loses focus', () => {
         const onCurveChange = vi.fn();
-        render(<WaveshaperEditor curve={GIVEN} onCurveChange={onCurveChange} />);
+        render(<DrawnEditor curve={GIVEN} onCurveChange={onCurveChange} />);
         const first = handle('First handle');
 
         fireEvent.keyDown(first, { key: 'ArrowRight' });
@@ -405,7 +412,7 @@ describe('WaveshaperEditor — keyboard', () => {
 
     it('drops the draft on Escape, which it takes only while there is one', () => {
         const onCurveChange = vi.fn();
-        render(<WaveshaperEditor curve={GIVEN} onCurveChange={onCurveChange} />);
+        render(<DrawnEditor curve={GIVEN} onCurveChange={onCurveChange} />);
         const first = handle('First handle');
         // False means the event was marked as taken.
         expect(fireEvent.keyDown(first, { key: 'Escape' })).toBe(true);
@@ -423,7 +430,7 @@ describe('WaveshaperEditor — keyboard', () => {
 
     it('leaves Shift+Escape to the app and keeps the draft', () => {
         const onCurveChange = vi.fn();
-        render(<WaveshaperEditor curve={GIVEN} onCurveChange={onCurveChange} />);
+        render(<DrawnEditor curve={GIVEN} onCurveChange={onCurveChange} />);
         const first = handle('First handle');
         fireEvent.keyDown(first, { key: 'ArrowRight' });
 
@@ -437,7 +444,7 @@ describe('WaveshaperEditor — keyboard', () => {
 
     it('ends a held arrow’s change when Meta is pressed, and leaves Meta to the app', () => {
         const onCurveChange = vi.fn();
-        render(<WaveshaperEditor curve={GIVEN} onCurveChange={onCurveChange} />);
+        render(<DrawnEditor curve={GIVEN} onCurveChange={onCurveChange} />);
         const first = handle('First handle');
         fireEvent.keyDown(first, { key: 'ArrowRight' });
 
@@ -453,7 +460,7 @@ describe('WaveshaperEditor — keyboard', () => {
         { saved: 'more decimals than the key step', curve: { x1: -0.333333, y1: 0.123456, x2: 0.5, y2: 0.5 } },
     ])('sends nothing for keys that end where they began, from $saved', ({ curve }) => {
         const onCurveChange = vi.fn();
-        render(<WaveshaperEditor curve={curve} onCurveChange={onCurveChange} />);
+        render(<DrawnEditor curve={curve} onCurveChange={onCurveChange} />);
         const first = handle('First handle');
 
         fireEvent.keyDown(first, { key: 'ArrowRight' });
@@ -467,7 +474,7 @@ describe('WaveshaperEditor — keyboard', () => {
 
     it('takes its arrows, even at the edge, and leaves other keys alone', () => {
         const onCurveChange = vi.fn();
-        render(<WaveshaperEditor curve={{ x1: -1, y1: 0, x2: 0.5, y2: 0.5 }} onCurveChange={onCurveChange} />);
+        render(<DrawnEditor curve={{ x1: -1, y1: 0, x2: 0.5, y2: 0.5 }} onCurveChange={onCurveChange} />);
         const first = handle('First handle');
 
         expect(fireEvent.keyDown(first, { key: 'ArrowLeft' })).toBe(false);
@@ -483,7 +490,7 @@ describe('WaveshaperEditor — keyboard', () => {
 
     it('does nothing with keys while a pointer drags', () => {
         const onCurveChange = vi.fn();
-        render(<WaveshaperEditor curve={GIVEN} onCurveChange={onCurveChange} />);
+        render(<DrawnEditor curve={GIVEN} onCurveChange={onCurveChange} />);
         const surface = mockScreen(110, 110);
         fireEvent.pointerDown(surface, { clientX: 30, clientY: 80, pointerId: 1 });
         fireEvent.pointerMove(surface, { clientX: 55, clientY: 55, pointerId: 1 });
@@ -498,7 +505,7 @@ describe('WaveshaperEditor — keyboard', () => {
 
     it('takes no press on the screen while keys hold a draft', () => {
         const onCurveChange = vi.fn();
-        render(<WaveshaperEditor curve={GIVEN} onCurveChange={onCurveChange} />);
+        render(<DrawnEditor curve={GIVEN} onCurveChange={onCurveChange} />);
         const surface = mockScreen(110, 110);
         const first = handle('First handle');
         fireEvent.keyDown(first, { key: 'ArrowRight' });

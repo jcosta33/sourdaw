@@ -127,12 +127,12 @@ const BACTERIA_BAND_CONTROL_DEFAULTS: Readonly<Record<string, number>> = {
     bitDepth: 16,
     sampleRateReduce: 1,
     tubeBias: 0.5,
-    // Not drawn, with the handles at rest.
+    // Not drawn, with the handles where a first drawing starts.
     driveCurveDrawn: 0,
-    driveCurveX1: -0.33,
-    driveCurveY1: -0.33,
-    driveCurveX2: 0.33,
-    driveCurveY2: 0.33,
+    driveCurveX1: 0.21,
+    driveCurveY1: -1,
+    driveCurveX2: -0.21,
+    driveCurveY2: 1,
     filterEnabled: 0,
     filterMode: 0,
     filterCutoff: 8000,

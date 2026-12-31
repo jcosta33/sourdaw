@@ -17,7 +17,7 @@ describe('BacteriaPanel Shapes info icons', () => {
     });
 
     it.each([
-        { title: 'Drive curve', fact: "Shapes this band's Drive when its type is Custom." },
+        { title: 'Drive curve', fact: "Shapes this band's Drive when its type is Custom. Double-click to reset." },
         { title: 'Drawn LFO', fact: UNCONNECTED },
         { title: 'Step pattern', fact: UNCONNECTED },
         { title: 'Spectral gate', fact: UNCONNECTED },
