@@ -197,6 +197,55 @@ describe('ClipFace', () => {
         expect(parts(container).path.match(/M/gu)).toHaveLength(2);
     });
 
+    it('leaves a pixel of floor between back-to-back notes of one pitch', () => {
+        setNotes(
+            [0, 1, 2, 3].map((beat) => ({ id: `n${beat}`, pitch: 60, startBeat: beat, duration: 1, velocity: 100 }))
+        );
+
+        const { container } = render(face());
+
+        expect(parts(container).path).toBe(
+            'M0 6h21.5v6h-21.5zM22.5 6h21.5v6h-21.5zM45 6h21.5v6h-21.5zM67.5 6h22.5v6h-22.5z'
+        );
+    });
+
+    it('draws fewer strokes than notes in a run closer than two pixels', () => {
+        // Eight sixty-fourth notes, which start about 1.4 px apart.
+        setNotes(
+            Array.from({ length: 8 }, (_, step) => ({
+                id: `n${step}`,
+                pitch: 60,
+                startBeat: step / 16,
+                duration: 1 / 16,
+                velocity: 100,
+            }))
+        );
+
+        const { container } = render(face());
+
+        expect(parts(container).path).toBe('M0 6h1v6h-1zM3 6h0.5v6h-0.5zM5.5 6h1v6h-1zM8.5 6h1v6h-1z');
+    });
+
+    it('thins and trims each pitch row without regard to the others', () => {
+        setNotes(
+            [48, 60].flatMap((pitch) =>
+                [0, 1].map((beat) => ({
+                    id: `n${pitch}-${beat}`,
+                    pitch,
+                    startBeat: beat,
+                    duration: 1,
+                    velocity: 100,
+                }))
+            )
+        );
+
+        const { container } = render(face());
+
+        expect(parts(container).path).toBe(
+            'M0 11h21.5v1h-21.5zM22.5 11h22.5v1h-22.5zM0 0h21.5v1h-21.5zM22.5 0h22.5v1h-22.5z'
+        );
+    });
+
     it('pictures only the first four bars of a long note clip', () => {
         showClip({ endBeat: 64 });
         setNotes([...NOTES, { id: 'n3', pitch: 55, startBeat: 40, duration: 1, velocity: 100 }]);

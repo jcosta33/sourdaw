@@ -25,6 +25,12 @@ const PIXEL_SCALE = 2;
 /** Four bars of common time: much more than this and the notes of a long clip merge into one bar. */
 const OPENING_BEATS = 16;
 
+/** In picture pixels: strokes of one row any closer than these read as one held note. */
+const MIN_STROKE_START_SPACING = 2;
+const MIN_STROKE_GAP = 1;
+
+type Stroke = { x: number; y: number; width: number; height: number };
+
 export type ClipPreviewSource = {
     clip: Clip;
     notes: Parameters<typeof projectMidiNotes>[0];
@@ -50,6 +56,27 @@ function renderClip({ clip, notes, drumNotes, warp }: ClipPreviewSource): ClipRe
     return { ...clip, midiNotes: projectMidiNotes(notes), drumNotes, warp };
 }
 
+function separateStrokes(row: readonly Stroke[]): Stroke[] {
+    const kept: Stroke[] = [];
+    for (const stroke of row.toSorted((first, second) => first.x - second.x)) {
+        const previous = kept.at(-1);
+        if (previous && stroke.x - previous.x < MIN_STROKE_START_SPACING) {
+            continue;
+        }
+        if (previous) {
+            previous.width = Math.min(previous.width, stroke.x - previous.x - MIN_STROKE_GAP);
+        }
+        kept.push({ ...stroke });
+    }
+    return kept;
+}
+
+function strokePath({ x, y, width, height }: Stroke): string {
+    const across = round(width);
+    const down = round(height);
+    return `M${round(x)} ${round(y)}h${across}v${down}h${-across}z`;
+}
+
 function shapesPath(clip: ClipRenderModel, pitches: ReturnType<typeof resolveMidiPitchWindow>): string {
     const frame = {
         x: 0,
@@ -58,13 +85,21 @@ function shapesPath(clip: ClipRenderModel, pitches: ReturnType<typeof resolveMid
         contentHeight: CLIP_PREVIEW_HEIGHT * PIXEL_SCALE,
     };
     const area = { frame, window: pitches };
-    let path = '';
+    const rows = new Map<number, Stroke[]>();
     forEachMidiPreviewShape(clip, area, { pixelScale: PIXEL_SCALE }, ({ x, y, width, height }) => {
-        const across = round(width / PIXEL_SCALE);
-        const down = round(height / PIXEL_SCALE);
-        path += `M${round(x / PIXEL_SCALE)} ${round(y / PIXEL_SCALE)}h${across}v${down}h${-across}z`;
+        const row = rows.get(y) ?? [];
+        row.push({
+            x: x / PIXEL_SCALE,
+            y: y / PIXEL_SCALE,
+            width: width / PIXEL_SCALE,
+            height: height / PIXEL_SCALE,
+        });
+        rows.set(y, row);
     });
-    return path;
+    return Array.from(rows.values())
+        .flatMap((row) => separateStrokes(row))
+        .map((stroke) => strokePath(stroke))
+        .join('');
 }
 
 function notesPath(source: ClipPreviewSource): string {
