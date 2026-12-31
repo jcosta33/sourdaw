@@ -214,11 +214,7 @@ export const LoopStationPanel = (): ReactElement => {
                         tabIndex={-1}
                         className="max-w-sm focus-visible:outline-1 focus-visible:outline-ring"
                     >
-                        <DawEmptyState
-                            plain
-                            title="No tracks to loop"
-                            description="Add an audio track to start recording loops."
-                        />
+                        <DawEmptyState plain title="No tracks to loop" />
                     </div>
                 </Row>
             )}

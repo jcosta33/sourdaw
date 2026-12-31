@@ -221,7 +221,6 @@ describe('LoopStationPanel', () => {
     it('should show empty state when there are no tracks', () => {
         renderPanel();
         expect(screen.getByText('No tracks to loop')).toBeInTheDocument();
-        expect(screen.getByText('Add an audio track to start recording loops.')).toBeInTheDocument();
     });
 
     it('should render a grid when tracks exist', () => {
