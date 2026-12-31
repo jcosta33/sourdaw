@@ -15,8 +15,14 @@ describe('ModulePicture', () => {
     it('paints in theme colours, with system colours when colours are forced', () => {
         const container = renderFilter(true);
 
-        expect(pathOf(container, 'line')).toHaveClass('stroke-device-bacteria', 'forced-colors:stroke-[CanvasText]');
-        expect(pathOf(container, 'area')).toHaveClass('fill-device-bacteria', 'forced-colors:fill-none');
+        expect(pathOf(container, 'line')).toHaveClass(
+            'stroke-[var(--part-color,var(--color-device-bacteria))]',
+            'forced-colors:stroke-[CanvasText]'
+        );
+        expect(pathOf(container, 'area')).toHaveClass(
+            'fill-[var(--part-color,var(--color-device-bacteria))]',
+            'forced-colors:fill-none'
+        );
         expect(pathOf(container, 'grid')).toHaveClass('stroke-screen-grid');
         expect(pathOf(container, 'line')).toHaveAttribute('stroke-width', '1.6');
     });
@@ -25,8 +31,8 @@ describe('ModulePicture', () => {
         const container = renderFilter(false);
 
         expect(pathOf(container, 'line')).toHaveClass('stroke-choice-idle');
-        expect(pathOf(container, 'line')).not.toHaveClass('stroke-device-bacteria');
-        expect(pathOf(container, 'area')).not.toHaveClass('fill-device-bacteria');
+        expect(pathOf(container, 'line')).not.toHaveClass('stroke-[var(--part-color,var(--color-device-bacteria))]');
+        expect(pathOf(container, 'area')).not.toHaveClass('fill-[var(--part-color,var(--color-device-bacteria))]');
     });
 
     it('is hidden from screen readers and carries no text', () => {

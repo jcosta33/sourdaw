@@ -451,7 +451,7 @@ describe('Bacteria chosen module', () => {
 
         fireEvent.click(moduleKey('Band 1 Drive', 'Drive'));
 
-        await waitFor(() => expect(line()).toHaveClass('stroke-device-bacteria'));
+        await waitFor(() => expect(line()).toHaveClass('stroke-[var(--part-color,var(--color-device-bacteria))]'));
 
         fireEvent.click(screen.getByRole('button', { name: 'Bypass' }));
 

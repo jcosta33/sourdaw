@@ -6,7 +6,7 @@ import { type PictureInput, type PictureRole, type PictureSize } from '../helper
 type RolePaint = { on: string; off: string; strokeWidth?: Record<PictureSize, number> };
 
 // SVG paint is not replaced under forced colours, so each mark names the system colour it takes.
-const LINE_ON = 'fill-none stroke-device-bacteria forced-colors:stroke-[CanvasText]';
+const LINE_ON = 'fill-none stroke-[var(--part-color,var(--color-device-bacteria))] forced-colors:stroke-[CanvasText]';
 const LINE_OFF = 'fill-none stroke-choice-idle forced-colors:stroke-[CanvasText]';
 const GRID = 'fill-none stroke-screen-grid forced-colors:stroke-[CanvasText] forced-colors:[stroke-opacity:0.2]';
 const GHOST = 'fill-none stroke-choice-idle forced-colors:stroke-[CanvasText] forced-colors:[stroke-opacity:0.6]';
@@ -17,7 +17,7 @@ const PAINT: Record<PictureRole, RolePaint> = {
     line: { on: LINE_ON, off: LINE_OFF, strokeWidth: LINE_WIDTH },
     'second-line': { on: LINE_ON, off: LINE_OFF, strokeWidth: LINE_WIDTH },
     area: {
-        on: 'fill-device-bacteria [fill-opacity:0.16] forced-colors:fill-none',
+        on: 'fill-[var(--part-color,var(--color-device-bacteria))] [fill-opacity:0.16] forced-colors:fill-none',
         off: 'fill-choice-fill forced-colors:fill-none',
     },
     grid: { on: GRID, off: GRID, strokeWidth: THIN_WIDTH },
