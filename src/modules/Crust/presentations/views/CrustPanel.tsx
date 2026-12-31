@@ -8,6 +8,7 @@ import { DawReadoutRow } from '#/components/daw/DawReadoutRow';
 import { getDawTabId } from '#/components/daw/DawTabStrip';
 import { Grid, Row, Stack } from '#/components/layout';
 import { useStore } from '#/infra/store/useStore';
+import { getAudioSampleRate } from '#/modules/AudioEngine/useCases';
 
 import { CRUST_PARAM_IDS } from '../../models/CrustParamIds';
 import { type CrustPatch } from '../../models/CrustPatch';
@@ -261,6 +262,7 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
 
             <CrustControlZone
                 patch={patch}
+                sampleRate={getAudioSampleRate()}
                 setParam={handleSetParam}
                 gestureAuthority={numeric.authority}
                 onCancel={numeric.cancel}

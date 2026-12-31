@@ -11,6 +11,7 @@ import { Slider } from '#/components/ui/slider';
 import { cn } from '#/utils/Styles/cn';
 
 import { CRUST_PARAM_IDS } from '../../models/CrustParamIds';
+import { getCrustEffectiveAttackMs } from '../../models/getCrustEffectiveAttackMs';
 import { CRUST_OVERSAMPLE_FACTORS, type CrustPatch } from '../../models/CrustPatch';
 
 import { CrustSatCurve } from './CrustSatCurve';
@@ -25,11 +26,12 @@ type NumericControls = {
     gestureAuthority?: (key: keyof CrustPatch) => GestureAuthority;
     onCancel?: (key: keyof CrustPatch) => void;
 };
-type SectionProps = { patch: CrustPatch; setParam: Setter } & NumericControls;
+type SectionProps = { patch: CrustPatch; setParam: Setter; sampleRate?: number } & NumericControls;
 
 type Props = NumericControls & {
     patch: CrustPatch;
     setParam: Setter;
+    sampleRate?: number;
     lufsIntegrated: number;
     lufsShortTerm: number;
     lufsMomentary: number;
@@ -117,6 +119,7 @@ const Knob = ({
 // the manual value.
 const AutoKnob = ({
     auto,
+    effectiveValue,
     onAutoChange,
     value,
     onChange,
@@ -130,6 +133,7 @@ const AutoKnob = ({
     onGestureCancel,
 }: {
     auto: boolean;
+    effectiveValue?: number;
     onAutoChange: (auto: boolean) => void;
     value: number;
     onChange: (v: number, transient?: boolean) => void;
@@ -158,6 +162,9 @@ const AutoKnob = ({
         />
         <span className="text-micro text-muted-foreground leading-none">{label}</span>
         <span className="text-micro font-mono text-muted-foreground">{auto ? 'Auto' : fmtKnob(value, 'ms')}</span>
+        {!auto && effectiveValue !== undefined && fmtKnob(effectiveValue, 'ms') !== fmtKnob(value, 'ms') ? (
+            <span className="text-micro font-mono text-muted-foreground">Effective {fmtKnob(effectiveValue, 'ms')}</span>
+        ) : null}
         <DawPluginToggle
             id={toggleId}
             pressed={auto}
@@ -310,7 +317,7 @@ const SidechainHighPass = ({ patch, setParam, gestureAuthority, onCancel }: Sect
     </div>
 );
 
-const LimiterControls = ({ patch, setParam, gestureAuthority, onCancel }: SectionProps): ReactElement => (
+const LimiterControls = ({ patch, setParam, sampleRate, gestureAuthority, onCancel }: SectionProps): ReactElement => (
     <Grid gap={2} className="items-start @3xl:grid-cols-2">
         {/* Timing knobs */}
         <Row align="end" wrap gap={2}>
@@ -328,6 +335,11 @@ const LimiterControls = ({ patch, setParam, gestureAuthority, onCancel }: Sectio
             />
             <AutoKnob
                 auto={patch.attackAuto}
+                effectiveValue={
+                    sampleRate === undefined
+                        ? undefined
+                        : getCrustEffectiveAttackMs(patch.attack, patch.lookahead, patch.truePeak, sampleRate)
+                }
                 onAutoChange={(auto) => setParam(CRUST_PARAM_IDS.attackAuto, auto)}
                 value={patch.attack}
                 gestureAuthority={gestureAuthority?.(CRUST_PARAM_IDS.attack)}
