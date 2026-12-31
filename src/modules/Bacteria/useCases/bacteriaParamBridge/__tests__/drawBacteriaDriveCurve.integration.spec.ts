@@ -371,8 +371,11 @@ describe('drawing a Bacteria drive curve', () => {
         expect(sessionBand()).toMatchObject(UNDRAWN);
 
         // A first edit moves one number and takes the other three from what is shown.
-        const { driveCurveY1: y1 = 0, driveCurveX2: x2 = 0, driveCurveY2: y2 = 0 } = sessionBand() ?? {};
-        await draw({ x1: 0.5, y1, x2, y2 });
+        const band = sessionBand();
+        if (!band) {
+            throw new Error('Expected the first band');
+        }
+        await draw({ x1: 0.5, y1: band.driveCurveY1, x2: band.driveCurveX2, y2: band.driveCurveY2 });
 
         expect(storedParameterValues()).toEqual({
             band0_distortionMode: 8,
