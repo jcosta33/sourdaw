@@ -215,7 +215,7 @@ export const ShortcutsSection = (): ReactElement => {
                                 title={`Binding: ${editingDefinition.label}`}
                                 titleClassName="text-[11px] text-foreground normal-case tracking-normal"
                             />
-                            <Stack align="center" gap={3} className="px-4 py-5 text-center">
+                            <Stack data-slot="dialog-footer" align="center" gap={3} className="px-4 py-5 text-center">
                                 <Keyboard className="size-8 text-lit" />
                                 <p className="text-sm text-text-tertiary">Press the desired key combination.</p>
                                 <Button variant="ghost" size="sm" onClick={() => setEditingId(null)}>
