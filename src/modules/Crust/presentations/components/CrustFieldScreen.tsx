@@ -119,6 +119,9 @@ const Field = ({
     );
 };
 
+/** One channel's figure: where it stands, which way its text runs from there and what the channel loses. */
+type ChannelSide = { x: number; anchor: 'start' | 'end'; db: number };
+
 /** What each of the two channels loses at the hit, named at its own side of the screen. */
 const ChannelFigures = ({
     layout,
@@ -130,7 +133,7 @@ const ChannelFigures = ({
     atHit: CrustChannelPair;
 }): ReactElement => {
     const names = mode === 'ms' ? ['Mid', 'Side'] : ['Left', 'Right'];
-    const sides = [
+    const sides: ChannelSide[] = [
         { x: 12, anchor: 'start', db: crustLevelDb(atHit[0]) },
         { x: layout.width - 12, anchor: 'end', db: crustLevelDb(atHit[1]) },
     ];
