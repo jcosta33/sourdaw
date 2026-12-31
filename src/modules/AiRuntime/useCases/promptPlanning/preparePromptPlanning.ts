@@ -169,9 +169,9 @@ function createPlanningContextBuilder(state: {
     scopes: ReturnType<typeof preparePromptScopes>;
     providerToolSchemas: ReturnType<typeof preparePromptCatalogs>['providerToolSchemas'];
     getPlanningSystemPrompt: () => string;
+    vcaAssignments: ReturnType<typeof readExplainVcaAssignments> | undefined;
 }): (receiptContext: string | null) => ReturnType<typeof buildAgentContext> {
-    const { input, readonly, scopes, providerToolSchemas, getPlanningSystemPrompt } = state;
-    const vcaAssignments = readonly ? readExplainVcaAssignments(input.context) : undefined;
+    const { input, readonly, scopes, providerToolSchemas, getPlanningSystemPrompt, vcaAssignments } = state;
     let crustUsage: Parameters<typeof buildAgentContext>[0]['crustUsage'];
     if (readonly && input.context.availableDeviceTypes?.some((device) => device.id === 'crust')) {
         const crust = getPluginById('crust');
@@ -345,7 +345,9 @@ export function preparePromptPlanning(
 
     const basePlanningSystemPrompt = createPlanningSystemPromptGetter(input, readonly);
     let getPlanningSystemPrompt = basePlanningSystemPrompt;
+    let vcaAssignments: ReturnType<typeof readExplainVcaAssignments> | undefined;
     if (readonly) {
+        vcaAssignments = readExplainVcaAssignments(input.context);
         getPlanningSystemPrompt = () =>
             `${basePlanningSystemPrompt()}\nIn the browser, use Preferences → ${AUDIO_PROCESSING_PROFILE_GUIDANCE.section} → ${AUDIO_PROCESSING_PROFILE_GUIDANCE.field}. ${AUDIO_PROCESSING_PROFILE_GUIDANCE.reloadNotice}`;
     }
@@ -356,6 +358,7 @@ export function preparePromptPlanning(
         scopes,
         providerToolSchemas: catalogs.providerToolSchemas,
         getPlanningSystemPrompt,
+        vcaAssignments,
     });
     const initialPlanningContext = buildPlanningContext(null);
     if (!initialPlanningContext.authorityComplete) {

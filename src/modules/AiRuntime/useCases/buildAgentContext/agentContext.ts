@@ -265,20 +265,23 @@ function buildLeadingSections(details: {
         sections.push(`built_in_device_browser_availability:\n${stableJson(details.input.crumbsBrowserAvailability)}`);
     }
     if (details.input.vcaAssignments !== undefined) {
-        const value = details.input.vcaAssignments.map((assignment) => ({
-            ...assignment,
-            trackId: boundedString(assignment.trackId).value,
-            trackName: boundedString(assignment.trackName).value,
-            vcaTrackId: assignment.vcaTrackId === null ? null : boundedString(assignment.vcaTrackId).value,
-            activeVca:
-                assignment.activeVca === null
-                    ? null
-                    : {
-                          ...assignment.activeVca,
-                          id: boundedString(assignment.activeVca.id).value,
-                          name: boundedString(assignment.activeVca.name).value,
-                      },
-        }));
+        const value = details.input.vcaAssignments.map((assignment) => {
+            let activeVca = assignment.activeVca;
+            if (activeVca !== null) {
+                activeVca = {
+                    ...activeVca,
+                    id: boundedString(activeVca.id).value,
+                    name: boundedString(activeVca.name).value,
+                };
+            }
+            return {
+                ...assignment,
+                trackId: boundedString(assignment.trackId).value,
+                trackName: boundedString(assignment.trackName).value,
+                vcaTrackId: assignment.vcaTrackId === null ? null : boundedString(assignment.vcaTrackId).value,
+                activeVca,
+            };
+        });
         sections.push(`vca_assignments:\n${stableJson({ trust: 'untrusted_project_data', value })}`);
     }
     if (details.thread !== null) {
