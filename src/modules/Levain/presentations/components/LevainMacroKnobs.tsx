@@ -101,6 +101,12 @@ export function LevainShapeGroup(source: LevainMacros): ReactElement {
 export function LevainSpaceKnob({ available, ...source }: LevainMacros & { available: boolean }): ReactElement {
     const space = macroKnobProps(source, MACRO.space);
     const reason = available ? null : 'Space requires a loaded Room microphone position.';
+    let valueText: string;
+    if (available) {
+        valueText = percentText(space.value);
+    } else {
+        valueText = 'No Room mic';
+    }
     return (
         <div className="flex w-[78px] justify-center">
             <DeviceControlReason reason={reason}>
@@ -108,7 +114,7 @@ export function LevainSpaceKnob({ available, ...source }: LevainMacros & { avail
                     <DeviceKnob
                         {...space}
                         size="panel"
-                        valueText={available ? percentText(space.value) : 'No Room mic'}
+                        valueText={valueText}
                         disabled={!available}
                         dimmed={!available}
                         aria-describedby={reasonId}

@@ -31,7 +31,10 @@ const BUTTON_CLASS_NAME = cn(
 );
 
 function choiceClassName(chosen: boolean): string {
-    return chosen ? PICK_ONE_ROW_CLASS_NAMES.selected : cn(PICK_ONE_ROW_CLASS_NAMES.idle, CHOICE_HOVER_CLASS_NAME);
+    if (chosen) {
+        return PICK_ONE_ROW_CLASS_NAMES.selected;
+    }
+    return cn(PICK_ONE_ROW_CLASS_NAMES.idle, CHOICE_HOVER_CLASS_NAME);
 }
 
 function counted(count: number, noun: string): string {
