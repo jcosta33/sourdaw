@@ -1,9 +1,17 @@
+import { type Track } from '../../models/Track';
 import { getHeldClips } from '../../models/TrackAlternativeClips';
 import { resolveEligibleClipWriteTarget } from '../../stores/resolveEligibleClipWriteTarget';
 import { trackStore } from '../../stores/trackStore';
 
 import { buildDuplicateClipInput } from './buildDuplicateClipInput';
 import { isClipDropCompatible } from './isClipDropCompatible';
+
+function acceptsAudioDuplicate(track: Track | undefined): boolean {
+    if (track === undefined || track.frozen) {
+        return false;
+    }
+    return isClipDropCompatible('audio', track.kind);
+}
 
 export function readAudioClipDuplicatePreview(input: {
     clipId: string;
@@ -22,12 +30,7 @@ export function readAudioClipDuplicatePreview(input: {
         .find((track) => track.id === sourceTarget.trackId)
         ?.clips.find((clip) => clip.id === input.clipId);
     const destination = state.tracks.find((track) => track.id === destinationTarget.trackId);
-    if (
-        source?.type !== 'audio' ||
-        destination === undefined ||
-        destination.frozen ||
-        !isClipDropCompatible(source.type, destination.kind)
-    ) {
+    if (source?.type !== 'audio' || !acceptsAudioDuplicate(destination)) {
         return null;
     }
 
