@@ -51,6 +51,38 @@ export function readPlayedCrossovers(saved: Readonly<Record<string, number>>): n
 }
 
 /**
+ * What to send the engine for the corners after an undoable write left the device saving `saved`, where
+ * `before` holds what each written parameter was. Only played values go: they ascend, so they arrive in
+ * any write order. A corner the write left alone goes too when it plays something other than it saves,
+ * on either side of the write, because writing the others does not put it back.
+ */
+export function replayCrossovers(
+    saved: Readonly<Record<string, number>>,
+    before: Readonly<Record<string, number | null>>
+): Record<string, number> {
+    if (!CROSSOVER_FREQ_KEYS.some((key) => Object.hasOwn(before, key))) {
+        return {};
+    }
+    const previous = new Map(Object.entries(saved));
+    for (const key of CROSSOVER_FREQ_KEYS) {
+        const value = before[key];
+        if (value === null) {
+            previous.delete(key);
+        } else if (value !== undefined) {
+            previous.set(key, value);
+        }
+    }
+    const was = Object.fromEntries(previous);
+    const [playedBefore, savedBefore] = [readPlayedCrossovers(was), readSavedCrossovers(was)];
+    const savedNow = readSavedCrossovers(saved);
+    const sent = keyCrossovers(readPlayedCrossovers(saved)).filter(
+        ([key, value], index) =>
+            Object.hasOwn(before, key) || value !== savedNow[index] || playedBefore[index] !== savedBefore[index]
+    );
+    return Object.fromEntries(sent);
+}
+
+/**
  * Where moving one on-screen corner leaves all five. It stops at its on-screen
  * neighbours, and the corners beyond the band count move with it.
  */

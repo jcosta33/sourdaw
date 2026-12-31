@@ -21,14 +21,43 @@ const LABEL = 'Move Bacteria crossover';
 
 type Gesture = { index: number; frequency: number; sent: readonly number[] };
 
+// Held here rather than by a control: the panel makes a new one on every render.
 const gestures = new Map<string, Gesture>();
 const commits = new Map<string, Promise<void>>();
 
 /**
- * Follow a crossover drag: the engine and the panel move, the project does not.
- * `commitBacteriaCrossoverMove` or `cancelBacteriaCrossoverMove` ends it.
+ * One device's crossover drag. `move` follows it in the engine and the panel but not in the project, and
+ * `commit` or `cancel` ends it.
  */
-export function moveBacteriaCrossover(deviceId: string, index: number, frequency: number): void {
+export function createBacteriaCrossoverControl(deviceId: string) {
+    return {
+        move(index: number, frequency: number): void {
+            preview(deviceId, index, frequency);
+        },
+        /** Save where the drag ended as one undo step. A drag that ended where it began saves nothing. */
+        commit(): Promise<void> {
+            const gesture = gestures.get(deviceId);
+            if (!gesture) {
+                return Promise.resolve();
+            }
+            gestures.delete(deviceId);
+
+            // A second move is measured against the first once that one is saved.
+            const previous = commits.get(deviceId) ?? Promise.resolve();
+            const next = previous.then(() => saveMove(deviceId, gesture));
+            commits.set(deviceId, next);
+            return next;
+        },
+        /** Drop a drag: the panel and the engine go back to what the project saves. */
+        cancel(): void {
+            if (gestures.delete(deviceId)) {
+                restoreSaved(deviceId);
+            }
+        },
+    };
+}
+
+function preview(deviceId: string, index: number, frequency: number): void {
     const device = findDevice(deviceId);
     if (!device || resolveEligibleDeviceWriteTarget(deviceId).status !== 'eligible') {
         return;
@@ -43,28 +72,6 @@ export function moveBacteriaCrossover(deviceId: string, index: number, frequency
         if (value !== sent[position]) {
             sendCorner(deviceId, key, value);
         }
-    }
-}
-
-/** Save where the drag ended as one undo step. A drag that ended where it began saves nothing. */
-export function commitBacteriaCrossoverMove(deviceId: string): Promise<void> {
-    const gesture = gestures.get(deviceId);
-    if (!gesture) {
-        return Promise.resolve();
-    }
-    gestures.delete(deviceId);
-
-    // A second move is measured against the first once that one is saved.
-    const previous = commits.get(deviceId) ?? Promise.resolve();
-    const next = previous.then(() => saveMove(deviceId, gesture));
-    commits.set(deviceId, next);
-    return next;
-}
-
-/** Drop a drag: the panel and the engine go back to what the project saves. */
-export function cancelBacteriaCrossoverMove(deviceId: string): void {
-    if (gestures.delete(deviceId)) {
-        restoreSaved(deviceId);
     }
 }
 
@@ -90,13 +97,13 @@ async function saveMove(deviceId: string, { index, frequency }: Gesture): Promis
 
 async function writeCrossovers(device: Device, target: readonly number[]): Promise<void> {
     const saved = readSavedCrossovers(device.parameterValues);
-    // The engine takes corners one at a time and each write can push the others. From ascending corners
-    // to ascending corners any order arrives; back to corners saved out of order, only one order does.
+    // The engine takes corners one at a time and each write can push the others. From ascending corners to
+    // ascending corners any order arrives; undo back to corners saved out of order has to send what played.
     if (saved.every((value, index) => value >= (saved[index - 1] ?? value))) {
         await writeChangedCorners(device, saved, target);
         return;
     }
-    await writeEveryCorner(device.id, saved, target);
+    await writeEveryCorner(device.id, target);
 }
 
 async function writeChangedCorners(device: Device, saved: readonly number[], target: readonly number[]): Promise<void> {
@@ -130,31 +137,16 @@ async function writeChangedCorners(device: Device, saved: readonly number[], tar
     await executeUserAppActionBatch(actions, { source: 'manual', groupId: crypto.randomUUID(), groupLabel: LABEL });
 }
 
-/**
- * The corners in the order in which the engine arrives at the saved ones from any others: those beyond
- * the band count saved below the top one on screen, then the ones on screen, then the rest.
- */
-function inRestoreOrder(saved: readonly number[], target: readonly number[], bandCount: number) {
-    const top = saved[bandCount - 2] ?? 0;
-    const corners = keyCrossovers(target).map((corner, index) => ({ corner, below: (saved[index] ?? 0) < top }));
-    const onScreen = corners.slice(0, bandCount - 1);
-    const beyond = corners.slice(bandCount - 1);
-    const before = beyond.filter(({ below }) => below);
-    const after = beyond.filter(({ below }) => !below);
-    return [...before, ...onScreen, ...after].map(({ corner }) => corner);
-}
-
-/** One action holding all five corners, which undo and redo send to the engine in the order it lists them. */
-async function writeEveryCorner(deviceId: string, saved: readonly number[], target: readonly number[]): Promise<void> {
-    const state = getBacteriaState(deviceId).patch;
+/** One action owning all five corners and none of the modulation table, so a route added later does not block undo. */
+async function writeEveryCorner(deviceId: string, target: readonly number[]): Promise<void> {
+    const { name } = getBacteriaState(deviceId).patch;
     const project = readBacteriaFactoryPatchTarget(deviceId, CROSSOVER_FREQ_KEYS);
     if (!project) {
         return;
     }
     const { deviceState, parameterValues } = project.state;
-    const order = inRestoreOrder(saved, target, state.bandCount);
-    const before = Object.fromEntries(order.map(([key]) => [key, parameterValues[key] ?? null]));
-    for (const [key] of order) {
+    const before = Object.fromEntries(CROSSOVER_FREQ_KEYS.map((key) => [key, parameterValues[key] ?? null]));
+    for (const key of CROSSOVER_FREQ_KEYS) {
         paramBatcher.cancel(`${deviceId}:${key}`);
     }
     await executeUserAppAction(
@@ -165,8 +157,9 @@ async function writeEveryCorner(deviceId: string, saved: readonly number[], targ
                 trackId: project.trackId,
                 deviceIds: project.deviceIds,
                 label: LABEL,
-                before: { name: state.name, deviceState, parameterValues: before },
-                after: { name: state.name, deviceState, parameterValues: Object.fromEntries(order) },
+                before: { name, deviceState, parameterValues: before },
+                after: { name, deviceState, parameterValues: Object.fromEntries(keyCrossovers(target)) },
+                deviceStateDataKeys: [],
             },
         },
         { skipMacroRecording: true }

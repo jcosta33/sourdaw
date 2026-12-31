@@ -37,6 +37,11 @@ import {
     setNotificationEventBus,
 } from '#/utils/Notification/notificationEventBus';
 
+import {
+    fromBacteriaModAssignmentsState,
+    toBacteriaModAssignmentsState,
+} from '../../../models/BacteriaModAssignmentsState';
+import { type BacteriaModAssignment } from '../../../models/BacteriaPatch';
 import { bacteriaStore, getBacteriaState } from '../../../stores/bacteriaStore';
 import { bacteriaParameterPersistencePort } from '../../../useCases/bacteriaParameterPersistencePort';
 import { getBacteriaHandlers } from '../../../useCases/getBacteriaHandlers';
@@ -52,8 +57,8 @@ const KEYS = ['crossoverFreq1', 'crossoverFreq2', 'crossoverFreq3', 'crossoverFr
 const WIDTH = 1000;
 
 /** The engine's corners, moved by its own rule: a written corner keeps its value and the others yield. */
-function createEngine() {
-    const corners = [200, 800, 2500, 6000, 12000];
+function createEngine(start: readonly number[] = [200, 800, 2500, 6000, 12000]) {
+    const corners = [...start];
     function write(paramId: string, value: number): void {
         const index = KEYS.findIndex((key) => key === paramId);
         if (index < 0) {
@@ -70,7 +75,36 @@ function createEngine() {
     return { corners, write };
 }
 
+/** The Web Audio carrier: its node takes scalars one at a time and none from a patch. */
 let engine = createEngine();
+const patches: Record<string, unknown>[] = [];
+
+/** What the native carrier plays after the recorded patches, each applied in the order of its names. */
+function nativeAfterPatches(start: readonly number[]): number[] {
+    const native = createEngine(start);
+    for (const patch of patches) {
+        for (const [paramId, value] of Object.entries(patch).toSorted(([a], [b]) => a.localeCompare(b))) {
+            if (typeof value === 'number') {
+                native.write(paramId, value);
+            }
+        }
+    }
+    return native.corners;
+}
+
+/** Where each carrier ends after one undo or redo of a write that reaches it as a patch. */
+async function replayOnBothCarriers(step: () => Promise<unknown>) {
+    const start = [...engine.corners];
+    patches.length = 0;
+    await act(async () => {
+        await step();
+    });
+    return { web: [...engine.corners], native: nativeAfterPatches(start) };
+}
+
+function onBoth(corners: number[]) {
+    return { web: corners, native: corners };
+}
 
 /** What a freshly built device plays from what the project saves. */
 function playedAfterReopen(saved: Record<string, number>): number[] {
@@ -94,11 +128,7 @@ function observeEngine(): void {
         complete();
     });
     vi.spyOn(readAudioEngine(), 'updateDevicePatch').mockImplementation((_trackId, _deviceId, patch) => {
-        for (const [paramId, value] of Object.entries(patch)) {
-            if (typeof value === 'number') {
-                engine.write(paramId, value);
-            }
-        }
+        patches.push(patch);
     });
 }
 
@@ -118,14 +148,18 @@ function open(parameterValues: Record<string, number>): HTMLElement {
     return render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider }).container;
 }
 
-function savedValues(): Record<string, number> {
+function savedDevice() {
     flushAutomergeStorageWrites();
     const root = getCrdtDoc<{ tracks: { tracks: Track[] } }>('root');
     const saved = root?.tracks.tracks[0]?.devices[0];
     if (!saved) {
         throw new Error('Expected the Bacteria device in the project');
     }
-    return { ...saved.parameterValues };
+    return saved;
+}
+
+function savedValues(): Record<string, number> {
+    return Object.fromEntries(Object.entries(savedDevice().parameterValues));
 }
 
 function shownCorners(): number[] {
@@ -141,18 +175,27 @@ function xOf(frequency: number): number {
     return (Math.log10(frequency / 20) / 3) * WIDTH;
 }
 
-/** Press the on-screen crossover at `handle` and return the moves and endings of that one drag. */
-function grab(container: HTMLElement, handle: number, from: number) {
+/**
+ * Press the on-screen crossover at `handle`, `offset` pixels beside its line, and return the moves and
+ * endings of that one drag.
+ */
+function grab(container: HTMLElement, handle: number, from: number, offset = 0) {
     const line = container.querySelectorAll<HTMLElement>('.cursor-ew-resize')[handle];
     const display = line?.parentElement;
     if (!line || !display) {
         throw new Error(`Expected crossover ${handle + 1} on screen`);
     }
     display.getBoundingClientRect = () => new DOMRect(0, 0, WIDTH, 80);
-    fireEvent.pointerDown(line, { clientX: xOf(from), pointerId: 1 });
+    const pressX = xOf(from) + offset;
+    fireEvent.pointerDown(line, { clientX: pressX, clientY: 10, pointerId: 1 });
     return {
+        display,
         to(frequency: number): void {
-            fireEvent.pointerMove(display, { clientX: xOf(frequency), pointerId: 1 });
+            fireEvent.pointerMove(display, { clientX: xOf(frequency) + offset, clientY: 10, pointerId: 1 });
+        },
+        /** Move up or down without moving sideways. */
+        jitter(clientY: number): void {
+            fireEvent.pointerMove(display, { clientX: pressX, clientY, pointerId: 1 });
         },
         release(): void {
             fireEvent.pointerUp(display, { pointerId: 1 });
@@ -214,6 +257,7 @@ describe('Bacteria crossover controls', () => {
             clear: () => undefined,
         });
         bacteriaStore.set({});
+        patches.length = 0;
     });
 
     afterEach(() => {
@@ -305,6 +349,18 @@ describe('Bacteria crossover controls', () => {
             played: [3000, 3000, 3000, 6000, 12000],
             moved: device(2, 200, 3000, 3000, 6000, 12000),
         },
+        {
+            name: 'a corner beyond the band count saved above the next one',
+            saved: device(2, 1000, 5000, 800, 6000, 12000),
+            played: [1000, 1000, 1000, 6000, 12000],
+            moved: device(2, 200, 1000, 1000, 6000, 12000),
+        },
+        {
+            name: 'one corner saved above the defaults of the others',
+            saved: device(3, 3000),
+            played: [3000, 3000, 3000, 6000, 12000],
+            moved: device(3, 200, 3000, 3000, 6000, 12000),
+        },
     ])('shows what plays for $name, rewriting them only with the first move', async ({ saved, played, moved }) => {
         const container = open(saved);
 
@@ -316,16 +372,110 @@ describe('Bacteria crossover controls', () => {
         await savedAs(moved);
         expect(engine.corners).toEqual(playedAfterReopen(moved));
 
-        await act(() => undo());
+        const undone = await replayOnBothCarriers(() => undo());
 
         expect(savedValues()).toEqual(saved);
-        expect(engine.corners).toEqual(played);
+        expect(undone).toEqual(onBoth(played));
         expect(shownCorners()).toEqual(played);
 
-        await act(() => redo());
+        const redone = await replayOnBothCarriers(() => redo());
+
+        expect(savedValues()).toEqual(moved);
+        expect(redone).toEqual(onBoth(playedAfterReopen(moved)));
+    });
+
+    it('restores corners the device never saved, so that a later fourth band plays as after a reopen', async () => {
+        const before = device(3, 200, 3000);
+        const container = open(before);
+        drag(container, 0, 200, 100);
+        await savedAs(device(3, 100, 3000, 3000, 6000, 12000));
+
+        const undone = await replayOnBothCarriers(() => undo());
+
+        expect(savedValues()).toEqual(before);
+        expect(undone).toEqual(onBoth(playedAfterReopen(before)));
+
+        fireEvent.click(screen.getByRole('button', { name: '4 bands' }));
+        await waitFor(() => expect(savedValues()).toEqual(device(4, 200, 3000)));
+
+        expect(engine.corners).toEqual(playedAfterReopen(savedValues()));
+    });
+
+    it('undoes and redoes a move around a route added after it, and keeps the route', async () => {
+        const saved = device(3, 5000, 800, 2500, 6000, 12000);
+        const moved = device(3, 200, 800, 2500, 6000, 12000);
+        const routes: BacteriaModAssignment[] = [
+            { sourceId: 'macro1', targetParam: 'band0_gain', amount: 0.4, bipolar: false },
+        ];
+        const container = open(saved);
+        drag(container, 0, 800, 200);
+        await savedAs(moved);
+        act(() => {
+            const tracks = (trackStore.value?.tracks ?? []).map((track) => ({
+                ...track,
+                devices: track.devices.map((candidate) => ({
+                    ...candidate,
+                    deviceState: toBacteriaModAssignmentsState(routes),
+                })),
+            }));
+            trackStore.set({ tracks, selectedTrackId: TRACK_ID, ghostClips: [] });
+        });
+        flushAutomergeStorageWrites();
+
+        await replayOnBothCarriers(() => undo());
+
+        expect(savedValues()).toEqual(saved);
+        expect(engine.corners).toEqual(playedAfterReopen(saved));
+        expect(patches.filter((patch) => Object.hasOwn(patch, 'modAssignments'))).toEqual([]);
+        expect(fromBacteriaModAssignmentsState(savedDevice().deviceState)).toEqual(routes);
+        expect(getBacteriaState(DEVICE_ID).patch.modAssignments).toEqual(routes);
+
+        await replayOnBothCarriers(() => redo());
 
         expect(savedValues()).toEqual(moved);
         expect(engine.corners).toEqual(playedAfterReopen(moved));
+        expect(patches.filter((patch) => Object.hasOwn(patch, 'modAssignments'))).toEqual([]);
+        expect(fromBacteriaModAssignmentsState(savedDevice().deviceState)).toEqual(routes);
+        expect(getBacteriaState(DEVICE_ID).patch.modAssignments).toEqual(routes);
+    });
+
+    it.each([
+        { ending: 'the pointer is cancelled', end: (display: HTMLElement) => fireEvent.pointerCancel(display) },
+        { ending: 'the capture is lost', end: (display: HTMLElement) => fireEvent.lostPointerCapture(display) },
+    ])('goes back to the saved corners when $ending', async ({ end }) => {
+        const before = device(3, 200, 800, 2500, 6000, 12000);
+        const container = open(before);
+        const held = grab(container, 0, 200);
+        held.to(500);
+        expect(engine.corners).toEqual([500, 800, 2500, 6000, 12000]);
+
+        end(held.display);
+
+        expect(engine.corners).toEqual([200, 800, 2500, 6000, 12000]);
+        expect(shownCorners()).toEqual([200, 800, 2500, 6000, 12000]);
+        held.release();
+        await settle();
+        expect(savedValues()).toEqual(before);
+        expect(undoDepth()).toBe(0);
+    });
+
+    it('saves two drags when the second is released before the first has saved', async () => {
+        const before = device(3, 200, 800, 2500, 6000, 12000);
+        const container = open(before);
+
+        drag(container, 0, 200, 300);
+        drag(container, 0, 300, 200);
+
+        await waitFor(() => {
+            expect(undoDepth()).toBe(2);
+            expect(savedValues()).toEqual(before);
+        });
+        await waitFor(() => expect(engine.corners).toEqual([200, 800, 2500, 6000, 12000]));
+
+        await act(() => undo());
+
+        expect(savedValues()).toEqual(device(3, 300, 800, 2500, 6000, 12000));
+        expect(engine.corners).toEqual([300, 800, 2500, 6000, 12000]);
     });
 
     it('goes back to the saved corners when Escape gives a drag up', () => {

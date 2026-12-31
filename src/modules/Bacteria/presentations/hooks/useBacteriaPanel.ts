@@ -22,11 +22,7 @@ import {
     type BacteriaChoice,
     chooseBacteriaValueWithAudio,
 } from '../../useCases/bacteriaParamBridge/chooseBacteriaValueWithAudio';
-import {
-    cancelBacteriaCrossoverMove,
-    commitBacteriaCrossoverMove,
-    moveBacteriaCrossover,
-} from '../../useCases/bacteriaParamBridge/moveBacteriaCrossover';
+import { createBacteriaCrossoverControl } from '../../useCases/bacteriaParamBridge/createBacteriaCrossoverControl';
 import { setBacteriaBandParamWithAudio } from '../../useCases/bacteriaParamBridge/setBacteriaBandParamWithAudio';
 import { setBacteriaModAssignmentsWithAudio } from '../../useCases/bacteriaParamBridge/setBacteriaModAssignmentsWithAudio';
 import { setBacteriaParamWithAudio } from '../../useCases/bacteriaParamBridge/setBacteriaParamWithAudio';
@@ -65,14 +61,15 @@ function createBacteriaPanelParamActions(deviceId: string, state: BacteriaState)
     };
 
     // A drag calls the first as it moves, then one of the other two.
+    const crossover = createBacteriaCrossoverControl(deviceId);
     const setCrossoverFreq = (index: number, frequency: number): void => {
-        moveBacteriaCrossover(deviceId, index, frequency);
+        crossover.move(index, frequency);
     };
     const commitCrossoverFreq = (): void => {
-        void commitBacteriaCrossoverMove(deviceId);
+        void crossover.commit();
     };
     const cancelCrossoverFreq = (): void => {
-        cancelBacteriaCrossoverMove(deviceId);
+        crossover.cancel();
     };
 
     const choose = (choice: BacteriaChoice): void => {

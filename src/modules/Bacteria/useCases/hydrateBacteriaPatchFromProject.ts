@@ -224,7 +224,8 @@ function projectSnapshots(patch: BacteriaPatch, deviceState: unknown, snapshotsL
 type FactoryProjection = {
     name: string;
     parameterValues: Record<string, number>;
-    modAssignments: BacteriaModAssignment[];
+    /** Absent when the write does not own the routing table. */
+    modAssignments?: BacteriaModAssignment[];
 };
 
 function hydrateGlobalModes(patch: BacteriaPatch, parameterValues: Record<string, number>): BacteriaPatch {
@@ -351,7 +352,7 @@ function projectDevicePatch({
     if (factory && factory.name !== current.name) {
         named = { ...current, name: factory.name };
     }
-    const projectAllChunks = factory !== undefined || !alreadyHydrated;
+    const projectAllChunks = factory?.modAssignments !== undefined || !alreadyHydrated;
     let routed = named;
     if (projectAllChunks || modAssignmentsChunkChanged(previousDeviceState, device.deviceState)) {
         routed = projectRoutingTable(named, device.deviceState, factory?.modAssignments);
