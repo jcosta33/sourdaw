@@ -148,12 +148,16 @@ export const SamplesTab = ({
                 />
             ));
 
+    const hasSamples = samples.length > 0;
+
     return (
         <Stack gap={2} grow>
-            <Row justify="between" className="h-6 pl-1">
-                <span className="text-[11px] text-muted-foreground">
-                    {samples.length} {samples.length === 1 ? 'sample' : 'samples'}
-                </span>
+            <Row justify={hasSamples ? 'between' : 'end'} className="h-6 pl-1">
+                {hasSamples ? (
+                    <span className="text-[11px] text-muted-foreground">
+                        {samples.length} {samples.length === 1 ? 'sample' : 'samples'}
+                    </span>
+                ) : null}
                 <LatchButton size="sm" className="h-7 gap-1" onClick={onImport}>
                     Import
                 </LatchButton>

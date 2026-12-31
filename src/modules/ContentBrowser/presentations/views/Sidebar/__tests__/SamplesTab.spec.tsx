@@ -151,6 +151,13 @@ describe('SamplesTab', () => {
         expect(screen.getByRole('button', { name: 'Import' })).toBeTruthy();
     });
 
+    it('leaves out the sample count when the list is empty', () => {
+        renderSamplesTab({ samples: [] });
+
+        expect(screen.queryByText(/\bsamples?$/)).not.toBeInTheDocument();
+        expect(screen.queryByText('0 samples')).not.toBeInTheDocument();
+    });
+
     beforeEach(() => {
         vi.mocked(getCachedAudioBuffer).mockReset();
         vi.mocked(getCachedAudioBuffer).mockReturnValue(null);
