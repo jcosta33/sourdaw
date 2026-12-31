@@ -10,7 +10,11 @@ import {
     DropdownMenuRadioItem,
     DropdownMenuTrigger,
 } from '#/components/ui/dropdown-menu';
-import { commitTrackOutput, listTrackOutputDestinations } from '#/modules/Arrangement/useCases';
+import {
+    commitTrackOutput,
+    listTrackOutputDestinations,
+    TRACK_OUTPUT_ROUTING_LABELS,
+} from '#/modules/Arrangement/useCases';
 
 import { type Track } from '../../../models/TrackViewTypes';
 import { MixerMicroReadout } from '../../components/Mixer/MixerMicroReadout';
@@ -25,7 +29,7 @@ type IOSectionProps = {
 
 function resolveOutputLabel(outputId: string, tracks: readonly Track[]): string {
     if (outputId === 'master') {
-        return 'Master';
+        return TRACK_OUTPUT_ROUTING_LABELS.master;
     }
     if (outputId === 'hw_out') {
         return 'Hardware output';
@@ -37,7 +41,7 @@ function resolveOutputLabel(outputId: string, tracks: readonly Track[]): string 
 function OutputRoute({ track, tracks }: { track: Track; tracks: readonly Track[] }): ReactElement {
     const destinations = listTrackOutputDestinations(track.id, tracks);
     const outputTargets: { id: string; label: string }[] = [
-        { id: 'master', label: 'Master' },
+        { id: 'master', label: TRACK_OUTPUT_ROUTING_LABELS.master },
         ...destinations.map((bus) => ({ id: bus.id, label: bus.name })),
     ];
 
@@ -48,7 +52,7 @@ function OutputRoute({ track, tracks }: { track: Track; tracks: readonly Track[]
     return (
         <DropdownMenu modal={false}>
             <MixerMicroReadout
-                label="Out"
+                label={TRACK_OUTPUT_ROUTING_LABELS.output}
                 endSlot={
                     <DropdownMenuTrigger asChild>
                         <Button
@@ -66,7 +70,7 @@ function OutputRoute({ track, tracks }: { track: Track; tracks: readonly Track[]
             {/* The list's own name, in place of the trigger's label that the primitive would give it.
                 A portal still bubbles to the strip, which must not act on what happens in the list. */}
             <DropdownMenuContent
-                aria-label="Output routing"
+                aria-label={TRACK_OUTPUT_ROUTING_LABELS.menu}
                 aria-labelledby={undefined}
                 align="end"
                 onClick={(event) => event.stopPropagation()}
@@ -92,7 +96,7 @@ export const IOSection = ({ track }: IOSectionProps): ReactElement => {
     const inputLabel = track.kind === 'midi' ? 'MIDI In' : 'Default';
 
     return (
-        <MixerSection label="I/O">
+        <MixerSection label={TRACK_OUTPUT_ROUTING_LABELS.section}>
             {track.kind === 'bus' ? (
                 <BusInputRoute busId={track.id} busName={track.name} tracks={tracks} />
             ) : (

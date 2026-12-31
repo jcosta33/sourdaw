@@ -355,7 +355,7 @@ test.describe('Timeline header rows', () => {
             await rowOf(page, 'Lift').focus();
             await page.keyboard.press('Shift+F10');
             await page.getByRole('menu').getByRole('button', { name: 'Affected Tracks…' }).press('Enter');
-            const dialog = page.getByRole('dialog', { name: 'Affected tracks for Lift' });
+            const dialog = page.getByRole('dialog', { name: 'Affected Tracks for Lift' });
             await expect(dialog).toBeVisible();
 
             await page.keyboard.press('Escape');
