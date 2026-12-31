@@ -268,19 +268,13 @@
     /* The transport's Record circle: dull at rest and lit (`--color-lamp-record`) while recording. */
     --color-record-rest: #9c4335;
     --color-record-outline: #d98270;
-    --color-lamp-mute: #f2a8a3;
-    --color-lamp-solo: #ebdf66;
     --color-lamp-play: #7cc497;
     /* The letter of a mute or solo key that is on. */
     --color-letter-mute: #f2a8a3;
     --color-letter-solo: #ebdf66;
-    /* A lit lamp drawn as the line at a key's foot: each lamp colour, and a tone's lightness. */
-    --color-lamp-line: #f0b36a;
-    --color-lamp-line-record: #ff5b45;
-    --color-lamp-line-mute: #f2a8a3;
-    --color-lamp-line-solo: #ebdf66;
-    --color-lamp-line-play: #7cc497;
-    --lamp-line-lightness: l;
+    /* The icon of a small key that is on: the lamp's colour, and a tone's lightness. */
+    --color-lamp-icon: #f0b36a;
+    --lamp-icon-lightness: l;
     /* What a lit lamp sits in, in light: a dark socket and its lip. */
     --color-lamp-seat: transparent;
     --color-lamp-seat-lip: transparent;

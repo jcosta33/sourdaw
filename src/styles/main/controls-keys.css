@@ -136,20 +136,21 @@
     }
 }
 
-/* The lamp of a key too small for a dot, and of the strip latches: a flat line just above the foot.
- * Apply it only while the key is on. */
-@utility daw-lamp-line {
-    /* Callers name the lamp; redefining the lamp colours on the key lets the line pick its own shade. */
-    --color-lamp: var(--color-lamp-line);
-    --color-lamp-record: var(--color-lamp-line-record);
-    --color-lamp-mute: var(--color-lamp-line-mute);
-    --color-lamp-solo: var(--color-lamp-line-solo);
-    --color-lamp-play: var(--color-lamp-line-play);
-    --lamp-lightness: var(--lamp-line-lightness);
-    background-image: linear-gradient(var(--lamp, var(--color-lamp)), var(--lamp, var(--color-lamp)));
-    background-position: center bottom 1px;
-    background-size: 10px 2px;
-    background-repeat: no-repeat;
+/* The lamp of a key too small for a dot: its icon takes the lamp's colour. Apply it only while the key is on. */
+@utility daw-lamp-icon {
+    --lamp-lightness: var(--lamp-icon-lightness);
+    --lit-icon: var(--lamp, var(--color-lamp-icon));
+}
+
+/* The icon alone is coloured, so letters keep their label colour and nothing the key takes under the pointer
+ * reaches it. It weighs nothing, so a colour class on the icon itself wins, and forced colours keep the icon
+ * plain: the key's edge says there that it is on. */
+@layer utilities {
+    @media (forced-colors: none) {
+        :where([class*='daw-lamp-icon'] svg) {
+            color: var(--lit-icon, currentColor);
+        }
+    }
 }
 
 /* The lamp of a key that can't be used: the unavailable colour, whatever the latch means. Its lamp is the
@@ -160,7 +161,7 @@
 
 /* The lamp of a key or chip with a colour of its own (`--key-light`). Light's accents are dark inks, so the
  * theme keeps their hue and sets how light and how strong the lamp is, to be read lit on its dark socket, or
- * as the bare line on its key. */
+ * as the tone of an icon on its key. */
 @utility daw-lamp-tone {
     --lamp: oklch(from var(--key-light) var(--lamp-lightness) var(--lamp-chroma) h);
 }
@@ -216,6 +217,20 @@ button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='destru
 button.daw-key-quiet:disabled[data-variant='ghost']:is([aria-pressed], [role='switch'], [role='checkbox']) {
     --tw-shadow: 0 0 #0000;
     background-color: transparent;
+}
+
+/* A small icon key has no dot, and its icon goes unavailable with it, so one that is on stays pressed in. */
+button.daw-key-quiet:disabled:is(
+        [data-variant='default'],
+        [data-variant='destructive'],
+        [data-variant='ghost']
+    )[data-size^='icon-']:is(
+        [aria-pressed='true'],
+        [role='switch'][aria-checked='true'],
+        [role='checkbox'][aria-checked='true']
+    ) {
+    --tw-shadow: var(--shadow-recess);
+    background-color: var(--color-recess-floor);
 }
 
 /* The chosen key of a pick-one group has no lamp, so a flat fill says what is set. Segments and rows keep the
