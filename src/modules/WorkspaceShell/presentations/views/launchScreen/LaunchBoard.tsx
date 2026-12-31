@@ -4,8 +4,8 @@ import { cn } from '#/utils/Styles/cn';
 
 import { UnlitTitleStrip } from '../Transport/UnlitTitleStrip';
 
-import { LaunchAllProjects, LaunchShelf } from './LaunchShelf';
 import { getShelfTemplates } from './launchShared';
+import { LaunchAllProjects, LaunchShelf } from './LaunchShelf';
 import { LaunchStartPlate } from './LaunchStartPlate';
 import { type LaunchFlow } from './useLaunchFlow';
 
