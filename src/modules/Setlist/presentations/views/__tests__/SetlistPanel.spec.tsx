@@ -160,7 +160,7 @@ describe('SetlistPanel', () => {
             expect(screen.getByRole('toolbar', { name: 'Setlist' })).toContainElement(addKeys[0]!);
         });
 
-        it('calls addSetlistItem with a "Song N" name based on current item count from the empty-state action', () => {
+        it('calls addSetlistItem with the lowest "Song N" not already in the set from the empty-state action', () => {
             render(<SetlistPanel />);
             fireEvent.click(screen.getByRole('button', { name: 'Add setlist item' }));
             expect(addSetlistItem).toHaveBeenCalledWith('Song 1');

@@ -56,13 +56,13 @@ const DROP_EDGE_CLASS_NAMES: Record<SetlistDropEdge, string> = {
 // take the song's name.
 const ROW_LINES_CLASS_NAME = cn(
     'h-[34px] items-center',
-    '@max-[360px]/songs:h-auto @max-[360px]/songs:flex-wrap @max-[360px]/songs:py-1'
+    '@max-[340px]/songs:h-auto @max-[340px]/songs:flex-wrap @max-[340px]/songs:py-1'
 );
 
 const TIMES_CLASS_NAME = cn(
     'contents',
-    '@max-[360px]/songs:flex @max-[360px]/songs:basis-full @max-[360px]/songs:items-center',
-    '@max-[360px]/songs:justify-end'
+    '@max-[340px]/songs:flex @max-[340px]/songs:basis-full @max-[340px]/songs:items-center',
+    '@max-[340px]/songs:justify-end'
 );
 
 const getSongPlace = (index: number, currentIndex: number): SongPlace => {
