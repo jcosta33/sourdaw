@@ -71,7 +71,8 @@ describe('master output meter', () => {
     it.each([
         { level: null, text: 'n/a', share: '100.0%' },
         { level: 0, text: '−∞ dB', share: '100.0%' },
-        { level: 0.001, text: '−60.0 dB', share: '100.0%' },
+        { level: 0.001, text: '−∞ dB', share: '100.0%' },
+        { level: 1.5e-16, text: '−∞ dB', share: '100.0%' },
         { level: 10 ** (-6 / 20), text: '−6.0 dB', share: '10.0%' },
         { level: 1, text: '0.0 dB', share: '0.0%' },
         { level: Number.POSITIVE_INFINITY, text: '+∞ dB', share: '0.0%' },
