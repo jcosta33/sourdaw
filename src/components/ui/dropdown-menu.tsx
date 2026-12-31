@@ -141,22 +141,16 @@ type DropdownMenuCheckboxItemProps = ComponentPropsWithoutRef<typeof DropdownMen
     ref?: Ref<ElementRef<typeof DropdownMenuPrimitive.CheckboxItem>>;
 };
 
-function DropdownMenuCheckboxItem({ className, children, checked, ref, ...props }: DropdownMenuCheckboxItemProps) {
-    const chosen = checked === true;
-
+function DropdownMenuCheckboxItem({ className, children, ref, ...props }: DropdownMenuCheckboxItemProps) {
     return (
         <DropdownMenuPrimitive.CheckboxItem
             ref={ref}
             className={cn(
                 'flex cursor-default select-none items-center text-text-primary outline-none transition-[background,color]',
-                'focus:bg-accent focus:text-text-primary data-[disabled]:pointer-events-none',
-                chosen
-                    ? 'daw-quiet-chosen data-[disabled]:text-(--quiet-label)'
-                    : 'data-[disabled]:text-label-unavailable',
+                'focus:bg-accent focus:text-text-primary data-[disabled]:pointer-events-none data-[disabled]:text-label-unavailable',
                 MENU_ENTRY_CLASS_NAME,
                 className
             )}
-            checked={checked}
             {...props}
         >
             <Row as="span" justify="center" className={MENU_MARGIN_SLOT_CLASS_NAME}>

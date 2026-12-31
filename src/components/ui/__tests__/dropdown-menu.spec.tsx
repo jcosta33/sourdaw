@@ -112,7 +112,7 @@ describe('DropdownMenu', () => {
         expect(item.querySelector('.text-lit')).toBeNull();
     });
 
-    it('keeps a checked disabled checkbox at its value colour, and an unchecked one unavailable', async () => {
+    it('quiets the name of a disabled checkbox whether it is ticked or not, and keeps the tick', async () => {
         render(
             <DropdownMenu open>
                 <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
@@ -127,12 +127,18 @@ describe('DropdownMenu', () => {
 
         const chosen = await screen.findByRole('menuitemcheckbox', { name: 'Chosen' });
         const locked = screen.getByRole('menuitemcheckbox', { name: 'Locked' });
-        expect(chosen).toHaveClass('daw-quiet-chosen', 'data-[disabled]:text-(--quiet-label)');
-        expect(chosen).not.toHaveClass('data-[disabled]:text-label-unavailable');
-        expect(chosen.className).not.toMatch(/opacity-(?!100)/u);
-        expect(locked).toHaveClass('data-[disabled]:text-label-unavailable');
-        expect(locked).not.toHaveClass('daw-quiet-chosen', 'data-[disabled]:text-(--quiet-label)');
-        expect(locked.className).not.toMatch(/opacity-(?!100)/u);
+        expect(chosen).toHaveAttribute('aria-checked', 'true');
+        expect(chosen.querySelector('svg')).toBeInTheDocument();
+        expect(locked).toHaveAttribute('aria-checked', 'false');
+        for (const item of [chosen, locked]) {
+            expect(item).toHaveClass(
+                'data-[disabled]:text-label-unavailable',
+                'forced-colors:data-[disabled]:text-[GrayText]',
+                'forced-colors:data-[disabled]:[&_*]:text-[GrayText]'
+            );
+            expect(item).not.toHaveClass('daw-quiet-chosen', 'data-[disabled]:text-(--quiet-label)');
+            expect(item.className).not.toMatch(/opacity-(?!100)/u);
+        }
     });
 
     it('keeps a chosen disabled radio at its value colour, and an unchosen one unavailable', async () => {
