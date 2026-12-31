@@ -173,6 +173,12 @@ describe('resolveKneadBeatCells', () => {
         expect(snapXs.map((x) => Math.round(x * 10) / 10)).toEqual([0, 37.5, 75]);
     });
 
+    it('keeps the snap line that stands where the recording ends', () => {
+        const cells = cellsOf({ clip: audioClip({ endBeat: 8 }), sourceDurationSeconds: 3.875, view: viewFrom(0) });
+
+        expect(cells.at(-1)?.snapXs.map((x) => Math.round(x * 10) / 10)).toEqual([1087.5, 1125, 1162.5]);
+    });
+
     it('keeps the beat in which the recording ends, at its true width', () => {
         const cells = cellsOf({ clip: audioClip({ endBeat: 8 }), sourceDurationSeconds: 3.8, view: viewFrom(0) });
 

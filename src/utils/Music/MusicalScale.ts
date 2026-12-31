@@ -113,22 +113,21 @@ export function quantizeCentsToScale(cents: number, root: number, scaleName: str
     return cents + actualDiff;
 }
 
-/** The semitone of the scale nearest to a pitch, in cents; the lower one when two are as near. */
+const OCTAVE_STEPS = Array.from({ length: 12 }, (_, step) => step);
+
+/**
+ * The semitone of the scale nearest to a pitch, in cents; the lower one when two are as near. A pitch or root
+ * that no semitone of the scale can be counted from gives the pitch back.
+ */
 export function nearestScaleSemitoneCents(cents: number, root: number, scaleName: string): number {
-    // The walk below ends only from a semitone that can be counted from, against a root on a semitone.
-    if (!Number.isSafeInteger(Math.floor(cents / 100)) || !Number.isInteger(root)) {
-        return cents;
-    }
     const pattern = getScalePattern(scaleName) ?? CHROMATIC_PATTERN;
     const isInScale = (semitone: number): boolean => pattern.includes((((semitone - root) % 12) + 12) % 12);
 
-    let below = Math.floor(cents / 100);
-    while (!isInScale(below)) {
-        below -= 1;
-    }
-    let above = Math.ceil(cents / 100);
-    while (!isInScale(above)) {
-        above += 1;
+    // A scale repeats every octave, so what one octave each way does not hold is not there.
+    const below = OCTAVE_STEPS.map((step) => Math.floor(cents / 100) - step).find(isInScale);
+    const above = OCTAVE_STEPS.map((step) => Math.ceil(cents / 100) + step).find(isInScale);
+    if (below === undefined || above === undefined) {
+        return cents;
     }
 
     if (above * 100 - cents < cents - below * 100) {

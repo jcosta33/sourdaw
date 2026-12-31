@@ -41,6 +41,15 @@ describe('nearestScaleSemitoneCents', () => {
     it('returns a pitch too large to count semitones from as it is', () => {
         expect(nearestScaleSemitoneCents(100 * 2 ** 61, 0, 'major')).toBe(100 * 2 ** 61);
     });
+
+    // Numbers this far out are more than a semitone apart from their neighbours.
+    it.each([
+        { cents: 900719925474099100, root: 2, scaleName: 'pentatonicMajor', nearest: 900719925474099000 },
+        { cents: -900719925474099100, root: 7, scaleName: 'pentatonicMajor', nearest: -900719925474099000 },
+        { cents: 6000, root: 2 ** 70, scaleName: 'major', nearest: 6000 },
+    ])('ends its search for $cents cents from root $root', ({ cents, root, scaleName, nearest }) => {
+        expect(nearestScaleSemitoneCents(cents, root, scaleName)).toBe(nearest);
+    });
 });
 
 describe('scale labels', () => {

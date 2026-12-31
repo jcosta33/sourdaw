@@ -112,14 +112,12 @@ describe('useKneadEditorRenderer pixel ratio', () => {
     it("repaints for each screen's pixel ratio as the window moves between them", () => {
         // A media query answers for one ratio only, so each ratio has to be watched by its own.
         const queries: EventTarget[] = [];
-        vi.stubGlobal(
-            'matchMedia',
-            vi.fn(() => {
-                const query = new EventTarget();
-                queries.push(query);
-                return query;
-            })
-        );
+        const matchMedia = vi.fn(() => {
+            const query = new EventTarget();
+            queries.push(query);
+            return query;
+        });
+        vi.stubGlobal('matchMedia', matchMedia);
         const { container } = render(<KneadHost />);
         const canvas = container.querySelector('canvas');
         expect(canvas?.width).toBe(800);
@@ -131,6 +129,7 @@ describe('useKneadEditorRenderer pixel ratio', () => {
             });
 
             expect(canvas?.width).toBe(800 * ratio);
+            expect(matchMedia).toHaveBeenLastCalledWith(`(resolution: ${String(ratio)}dppx)`);
         }
     });
 });
