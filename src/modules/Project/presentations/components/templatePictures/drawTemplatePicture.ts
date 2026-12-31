@@ -171,6 +171,8 @@ function drawLane(lane: TemplatePictureLane, area: LaneArea): PictureMark[] {
         case 'grain':
             return drawGrain(lane, area);
     }
+    const unhandled: never = lane;
+    throw new Error(`unhandled lane: ${JSON.stringify(unhandled)}`);
 }
 
 function laneGap(laneCount: number): number {

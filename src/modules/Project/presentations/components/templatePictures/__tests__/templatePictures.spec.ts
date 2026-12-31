@@ -50,6 +50,8 @@ function valuesOf(lane: TemplatePictureLane): LaneValues {
         case 'scatter':
             return values;
     }
+    const unhandled: never = lane;
+    throw new Error(`unhandled lane: ${JSON.stringify(unhandled)}`);
 }
 
 describe('template pictures', () => {
