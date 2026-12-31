@@ -52,6 +52,16 @@ pub enum HostedRuntime {
 }
 
 impl HostedRuntime {
+    /// Claim the pending callback while the owner admits the visit. Invoke the
+    /// returned call on the host UI thread under exclusive wrapper access.
+    #[must_use]
+    pub fn claim_main_thread_callback(&mut self) -> Option<impl FnOnce() + '_> {
+        match self {
+            Self::Clap(plugin) => plugin.claim_main_thread_callback(),
+            Self::Vst3(_) => None,
+        }
+    }
+
     /// Class ID declared by the loaded CLAP instance, when verifiable.
     pub fn clap_descriptor_id(&self) -> Option<&str> {
         match self {

@@ -590,19 +590,32 @@ fn visit_main_thread_callback(
     let owner = Arc::clone(runtime);
     let instances = Arc::clone(engine_plugins);
     visit.on_ui_thread_within(ui.as_ref(), remaining, remaining, move |plugin| {
-        if !matches!(is_registered_ui_thread(&expected_ui), Ok(true)) {
-            return true;
-        }
-        match instances.try_lock() {
-            Ok(instances) => match instances.get(&instance_id) {
+        let callback = {
+            let Ok(registered) = UI_THREAD.try_read() else {
+                return true;
+            };
+            if !registered
+                .as_ref()
+                .is_some_and(|current| Arc::ptr_eq(current, &expected_ui))
+            {
+                return true;
+            }
+            let Ok(instances) = instances.try_lock() else {
+                return true;
+            };
+            match instances.get(&instance_id) {
                 Some(entry) if Arc::ptr_eq(&entry.runtime, &owner) => {}
                 Some(_) => return true,
                 None => return false,
-            },
-            Err(_) => return true,
-        }
-        if owner.ensure_public_control_allowed().is_ok() {
-            plugin.service_main_thread_callback();
+            }
+            if owner.ensure_public_control_allowed().is_err() {
+                return false;
+            }
+            // Unload withdraws the owner under this same registry lock.
+            plugin.claim_main_thread_callback()
+        };
+        if let Some(callback) = callback {
+            callback();
         }
         false
     })
@@ -2391,13 +2404,9 @@ mod tests {
         let (engine_plugins, _) = engine_plugins_for_callback_fixture(replacement);
 
         assert!(take_pending_main_thread_callback_signal());
-        let retry = visit_main_thread_callback(
-            &old_runtime,
-            "inst-1".to_string(),
-            &engine_plugins,
-            &ui,
-        )
-        .expect("the old visit reaches the UI owner check");
+        let retry =
+            visit_main_thread_callback(&old_runtime, "inst-1".to_string(), &engine_plugins, &ui)
+                .expect("the old visit reaches the UI owner check");
         assert!(retry);
         service_pending_main_thread_callbacks(&engine_plugins);
         assert!(old_calls.lock().expect("old callback calls").is_empty());
@@ -2405,6 +2414,52 @@ mod tests {
             .lock()
             .expect("replacement callback calls")
             .is_empty());
+    }
+
+    #[test]
+    fn withdrawal_after_posting_keeps_the_clap_callback_pending() {
+        struct UnloadBeforeLanding {
+            instances: EnginePlugins,
+        }
+
+        impl UiThread for UnloadBeforeLanding {
+            fn is_ui_thread(&self) -> bool {
+                false
+            }
+
+            fn run_on_ui_thread(
+                &self,
+                task: &Arc<crate::host::ui_thread::UiThreadTask>,
+            ) -> Result<(), UiThreadError> {
+                {
+                    let instances = self.instances.lock().expect("engine plugins");
+                    instances["inst-1"].runtime.begin_unload();
+                }
+                task.run();
+                Ok(())
+            }
+        }
+
+        let _hint_guard = main_thread_callback_hint_guard();
+        let mut wrapper =
+            ClapWrapper::new_engine_owned_command_fixture("Callback Fixture", vec![], false);
+        let calls = wrapper.install_engine_owned_command_fixture_callback_witness();
+        wrapper.request_engine_owned_command_fixture_callback();
+        let (engine_plugins, runtime) = engine_plugins_for_callback_fixture(wrapper);
+        let ui: Arc<dyn UiThread> = Arc::new(UnloadBeforeLanding {
+            instances: Arc::clone(&engine_plugins),
+        });
+        let registered = registered_ui_thread_guard(Some(Arc::clone(&ui)));
+
+        assert!(take_pending_main_thread_callback_signal());
+        let retry = visit_main_thread_callback(&runtime, "inst-1".to_string(), &engine_plugins, &ui)
+            .expect("the posted visit landed after withdrawal");
+        assert!(!retry);
+        assert!(calls.lock().expect("callback calls").is_empty());
+
+        drop(registered);
+        drop(ui);
+        assert!(ask_still_pending(engine_plugins, runtime));
     }
 
     /// A visit refused because another control operation holds the instance —
