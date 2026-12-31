@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
     },
     removeAutomationPoint: vi.fn(),
     updateAutomationPoint: vi.fn(),
-    setAutomationPointCurve: vi.fn(),
+    setAutomationPointTension: vi.fn(),
     beginDrawSession: vi.fn(),
     paintDrawPoint: vi.fn(),
     endDrawSession: vi.fn(),
@@ -37,7 +37,7 @@ vi.mock('#/modules/Automation/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Automation/useCases')>()),
     removeAutomationPoint: mocks.removeAutomationPoint,
     updateAutomationPoint: mocks.updateAutomationPoint,
-    setAutomationPointCurve: mocks.setAutomationPointCurve,
+    setAutomationPointTension: mocks.setAutomationPointTension,
     beginDrawSession: mocks.beginDrawSession,
     paintDrawPoint: mocks.paintDrawPoint,
     endDrawSession: mocks.endDrawSession,
@@ -119,6 +119,7 @@ describe('automationDrag', () => {
         mocks.beginDrawSession.mockReturnValue(true);
         mocks.updateAutomationPoint.mockReset();
         mocks.updateAutomationPoint.mockReturnValue(true);
+        mocks.setAutomationPointTension.mockReturnValue(true);
     });
 
     describe('onDrawMouseDown', () => {
@@ -310,52 +311,67 @@ describe('automationDrag', () => {
         it('dragging vertically retunes the tension, clamped to [-1, 1]', () => {
             const lane = makeLane([makePoint(2, 0.5, { curve: 's-curve', tension: 0.2 })]);
             const surface = renderSurface({
-                onSurfaceMouseDown: (event) => onTensionMouseDown(2, event, lane, setTensionDrag),
+                onSurfaceMouseDown: (event) =>
+                    onTensionMouseDown(makePoint(2, 0.5, { curve: 's-curve', tension: 0.2 }), event, lane, setTensionDrag),
             });
 
             fireEvent.mouseDown(surface, { clientX: 20, clientY: 100 });
             expect(setTensionDrag).toHaveBeenCalledWith({ beat: 2, initialTension: 0.2 });
 
             fireEvent.mouseMove(window, { clientX: 20, clientY: 130 });
-            expect(mocks.setAutomationPointCurve).toHaveBeenLastCalledWith('lane-1', 2, 's-curve', 0.5);
+            expect(mocks.setAutomationPointTension).toHaveBeenLastCalledWith(
+                'lane-1',
+                makePoint(2, 0.5, { curve: 's-curve', tension: 0.2 }),
+                { expectedTension: 0.2, tension: 0.5 }
+            );
 
             fireEvent.mouseMove(window, { clientX: 20, clientY: 400 });
-            expect(mocks.setAutomationPointCurve).toHaveBeenLastCalledWith('lane-1', 2, 's-curve', 1);
+            expect(mocks.setAutomationPointTension).toHaveBeenLastCalledWith(
+                'lane-1',
+                makePoint(2, 0.5, { curve: 's-curve', tension: 0.2 }),
+                { expectedTension: 0.5, tension: 1 }
+            );
 
             fireEvent.mouseUp(window, { clientX: 20, clientY: 400 });
             expect(setTensionDrag).toHaveBeenLastCalledWith(null);
         });
 
-        it('ignores a beat with no matching point', () => {
+        it('does not start when the owner refuses the captured point', () => {
+            mocks.setAutomationPointTension.mockReturnValue(false);
             const lane = makeLane([makePoint(2, 0.5)]);
             const surface = renderSurface({
-                onSurfaceMouseDown: (event) => onTensionMouseDown(99, event, lane, setTensionDrag),
+                onSurfaceMouseDown: (event) => onTensionMouseDown(makePoint(99, 0.5), event, lane, setTensionDrag),
             });
 
             fireEvent.mouseDown(surface, { clientX: 20, clientY: 100 });
 
             expect(setTensionDrag).not.toHaveBeenCalled();
-            expect(mocks.setAutomationPointCurve).not.toHaveBeenCalled();
+            expect(mocks.setAutomationPointTension).toHaveBeenCalledOnce();
         });
 
         it('Escape clears the drag state and tears the gesture down', () => {
             const lane = makeLane([makePoint(2, 0.5, { curve: 's-curve', tension: 0.2 })]);
             const surface = renderSurface({
-                onSurfaceMouseDown: (event) => onTensionMouseDown(2, event, lane, setTensionDrag),
+                onSurfaceMouseDown: (event) =>
+                    onTensionMouseDown(makePoint(2, 0.5, { curve: 's-curve', tension: 0.2 }), event, lane, setTensionDrag),
             });
 
             fireEvent.mouseDown(surface, { clientX: 20, clientY: 100 });
             fireEvent.mouseMove(window, { clientX: 20, clientY: 400 });
-            expect(mocks.setAutomationPointCurve).toHaveBeenLastCalledWith('lane-1', 2, 's-curve', 1);
+            expect(mocks.setAutomationPointTension).toHaveBeenLastCalledWith(
+                'lane-1',
+                makePoint(2, 0.5, { curve: 's-curve', tension: 0.2 }),
+                { expectedTension: 0.2, tension: 1 }
+            );
 
             fireEvent.keyDown(window, { key: 'Escape' });
 
             expect(setTensionDrag).toHaveBeenLastCalledWith(null);
 
             // Listeners are torn down: a mouseup after Escape does nothing further.
-            const callsAfterCancel = mocks.setAutomationPointCurve.mock.calls.length;
+            const callsAfterCancel = mocks.setAutomationPointTension.mock.calls.length;
             fireEvent.mouseUp(window, { clientX: 20, clientY: 400 });
-            expect(mocks.setAutomationPointCurve).toHaveBeenCalledTimes(callsAfterCancel);
+            expect(mocks.setAutomationPointTension).toHaveBeenCalledTimes(callsAfterCancel);
         });
     });
 
