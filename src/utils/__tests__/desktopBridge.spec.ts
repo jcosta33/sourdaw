@@ -62,6 +62,8 @@ const createBridgeMock = (platform = 'linux') => ({
         close: vi.fn().mockResolvedValue(undefined),
         isMaximized: vi.fn().mockResolvedValue(false),
         isHidden: vi.fn().mockResolvedValue(false),
+        isFullScreen: vi.fn().mockResolvedValue(true),
+        listenFullScreen: vi.fn().mockReturnValue(() => undefined),
         listenMaximized: vi.fn().mockReturnValue(() => undefined),
         listenHidden: vi.fn().mockReturnValue(() => undefined),
     },
@@ -201,6 +203,17 @@ describe('desktopBridge', () => {
             expect(bridge.windowControls.close).toHaveBeenCalledTimes(1);
             expect(bridge.windowControls.toggleMaximize).toHaveBeenCalledTimes(1);
             expect(bridge.windowControls.isMaximized).toHaveBeenCalledTimes(1);
+        });
+
+        it('should hand the full-screen query and subscription through', async () => {
+            const bridge = installBridge('darwin');
+            const listener = vi.fn();
+
+            await expect(desktopWindowControls().isFullScreen()).resolves.toBe(true);
+            desktopWindowControls().listenFullScreen(listener);
+
+            expect(bridge.windowControls.isFullScreen).toHaveBeenCalledTimes(1);
+            expect(bridge.windowControls.listenFullScreen).toHaveBeenCalledWith(listener);
         });
     });
 

@@ -250,7 +250,7 @@
     "src/modules/Crumbs/presentations/components/PadGrid.tsx": 600,
     "src/modules/Crumbs/presentations/components/SliceOverlay.tsx": 600,
     "src/modules/Crumbs/presentations/views/CrumbsPanel.tsx": 600,
-    "src/modules/Crust/presentations/components/CrustControlZone.tsx": 758,
+    "src/modules/Crust/presentations/components/CrustControlZone.tsx": 600,
     "src/modules/Crust/presentations/components/CrustGainStrip.tsx": 600,
     "src/modules/Crust/presentations/components/CrustMeteringStrip.tsx": 600,
     "src/modules/Crust/presentations/components/CrustWaveformDisplay.tsx": 600,

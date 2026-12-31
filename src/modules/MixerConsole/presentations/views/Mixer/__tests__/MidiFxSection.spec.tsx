@@ -3,6 +3,7 @@ import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { logger } from '#/infra/logger/appLogger';
 import { trackStore } from '#/modules/Arrangement/stores';
+import { createAppActionCommittedError } from '#/modules/Command/useCases';
 
 import { MidiFxSection } from '../MidiFxSection';
 
@@ -11,7 +12,10 @@ import type { Track } from '../../../../models/TrackViewTypes';
 const mocks = vi.hoisted(() => ({
     previewMidiFxParam: vi.fn(() => true),
     executeUserAppAction: vi.fn(() => Promise.resolve()),
+    notifyUser: vi.fn(),
 }));
+
+vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));
 
 vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Arrangement/useCases')>()),
@@ -94,48 +98,20 @@ describe('MidiFxSection', () => {
         expect(screen.getByText(/Vel Curve/)).toBeInTheDocument();
     });
 
-    it('shows the add-fx choices only after the add button is clicked', () => {
-        render(<MidiFxSection track={makeTrack()} />);
+    it('opens the parameter editor from the row menu', () => {
+        render(
+            <MidiFxSection
+                track={makeTrack({
+                    midiFx: [{ id: 'fx1', name: 'Arpeggiator', type: 'arp', bypassed: false, parameterValues: {} }],
+                })}
+            />
+        );
 
-        expect(screen.queryByText('+ Arpeggiator')).not.toBeInTheDocument();
+        fireEvent.contextMenu(screen.getByRole('button', { name: 'Arpeggiator' }));
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Edit Parameters' }));
 
-        fireEvent.click(screen.getByText('+ add fx'));
-
-        expect(screen.getByText('+ Arpeggiator')).toBeInTheDocument();
-        expect(screen.getByText('+ Velocity')).toBeInTheDocument();
-        expect(screen.getByText('+ Probability')).toBeInTheDocument();
-    });
-
-    it('dispatches addMidiFx with the track id, type, and label for the chosen fx', () => {
-        render(<MidiFxSection track={makeTrack({ id: 'track-9' })} />);
-        fireEvent.click(screen.getByText('+ add fx'));
-
-        fireEvent.click(screen.getByText('+ Velocity'));
-
-        expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
-            type: 'addMidiFx',
-            payload: { trackId: 'track-9', fxType: 'velocity', name: 'Velocity' },
-        });
-    });
-
-    it('closes the add-fx choices after a choice is made', () => {
-        render(<MidiFxSection track={makeTrack()} />);
-        fireEvent.click(screen.getByText('+ add fx'));
-
-        fireEvent.click(screen.getByText('+ Probability'));
-
-        expect(screen.queryByText('+ Probability')).not.toBeInTheDocument();
-        expect(screen.getByText('+ add fx')).toBeInTheDocument();
-    });
-
-    it('closes the add-fx choices on cancel without dispatching addMidiFx', () => {
-        render(<MidiFxSection track={makeTrack()} />);
-        fireEvent.click(screen.getByText('+ add fx'));
-
-        fireEvent.click(screen.getByText('cancel'));
-
-        expect(screen.queryByText('+ Arpeggiator')).not.toBeInTheDocument();
-        expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
+        expect(screen.getByRole('slider', { name: /Arpeggiator 1 rate/i })).toBeInTheDocument();
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     });
 
     it('opens arpeggiator editor and dispatches committed params via executeUserAppAction', async () => {
@@ -250,7 +226,7 @@ describe('MidiFxSection', () => {
             />
         );
 
-        fireEvent.click(screen.getByText('♪ Velocity'));
+        fireEvent.click(screen.getByRole('button', { name: 'Velocity' }));
 
         const scaleSlider = screen.getByRole('slider', { name: /Velocity 1 scale/i });
         expect(scaleSlider).toHaveAttribute('aria-valuenow', '1');
@@ -302,7 +278,7 @@ describe('MidiFxSection', () => {
             />
         );
 
-        fireEvent.click(screen.getByText('♪ Probability'));
+        fireEvent.click(screen.getByRole('button', { name: 'Probability' }));
 
         const chanceSlider = screen.getByRole('slider', { name: /Probability 1 chance/i });
         expect(chanceSlider).toHaveAttribute('aria-valuenow', '100');
@@ -374,27 +350,76 @@ describe('MidiFxSection', () => {
             />
         );
 
-        const bypassButton = screen.getByRole('button', { name: /Bypass Arpeggiator/i });
-        expect(bypassButton).toHaveAttribute('aria-pressed', 'false');
+        const row = screen.getByRole('button', { name: 'Arpeggiator' });
+        expect(row).toHaveAccessibleDescription('MIDI effect');
 
-        fireEvent.click(bypassButton);
+        fireEvent.contextMenu(row);
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Bypass' }));
         expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
             type: 'bypassMidiFx',
             payload: { trackId: 'track-1', fxId: 'fx1', bypassed: true },
         });
 
         mocks.executeUserAppAction.mockClear();
-        fireEvent.doubleClick(screen.getByText('♪ Arpeggiator'));
+        fireEvent.doubleClick(row);
         expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
             type: 'bypassMidiFx',
             payload: { trackId: 'track-1', fxId: 'fx1', bypassed: true },
         });
 
-        const removeButton = screen.getByRole('button', { name: /Remove Arpeggiator/i });
-        fireEvent.click(removeButton);
+        fireEvent.contextMenu(row);
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }));
         expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
             type: 'removeMidiFx',
             payload: { trackId: 'track-1', fxId: 'fx1' },
+        });
+    });
+
+    it.each([
+        {
+            entry: 'Remove',
+            when: 'before the commit',
+            failure: new Error('The storage refused the write.'),
+            message: 'The MIDI effect could not be removed from the project.',
+            level: 'error',
+        },
+        {
+            entry: 'Remove',
+            when: 'after the commit',
+            failure: createAppActionCommittedError({ actionType: 'removeMidiFx', cause: new Error('receipt') }),
+            message: 'The MIDI effect was removed from the project, but completion needs attention.',
+            level: 'warning',
+        },
+        {
+            entry: 'Bypass',
+            when: 'before the commit',
+            failure: new Error('The storage refused the write.'),
+            message: 'The MIDI effect bypass could not be changed in the project.',
+            level: 'error',
+        },
+        {
+            entry: 'Bypass',
+            when: 'after the commit',
+            failure: createAppActionCommittedError({ actionType: 'bypassMidiFx', cause: new Error('receipt') }),
+            message: 'The MIDI effect bypass was changed in the project, but completion needs attention.',
+            level: 'warning',
+        },
+    ])('tells the person when $entry fails $when', async ({ entry, failure, message, level }) => {
+        vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+        mocks.executeUserAppAction.mockRejectedValue(failure);
+        render(
+            <MidiFxSection
+                track={makeTrack({
+                    midiFx: [{ id: 'fx1', name: 'Arpeggiator', type: 'arp', bypassed: false, parameterValues: {} }],
+                })}
+            />
+        );
+
+        fireEvent.contextMenu(screen.getByRole('button', { name: 'Arpeggiator' }));
+        fireEvent.click(screen.getByRole('menuitem', { name: entry }));
+
+        await vi.waitFor(() => {
+            expect(mocks.notifyUser).toHaveBeenCalledExactlyOnceWith(message, level);
         });
     });
 
@@ -416,12 +441,22 @@ describe('MidiFxSection', () => {
             />
         );
 
-        expect(screen.getByRole('button', { name: 'Arpeggiator 1' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Bypass Arpeggiator 1' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Remove Arpeggiator 1' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Arpeggiator 2' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Enable Arpeggiator 2' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Remove Arpeggiator 2' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Arpeggiator 1' })).toHaveAccessibleDescription('MIDI effect');
+        expect(screen.getByRole('button', { name: 'Arpeggiator 2' })).toHaveAccessibleDescription(
+            'MIDI effect Bypassed'
+        );
+
+        fireEvent.contextMenu(screen.getByRole('button', { name: 'Arpeggiator 1' }));
+        expect(screen.getByRole('menu', { name: 'Arpeggiator 1 actions' })).toBeInTheDocument();
+        expect(screen.getByRole('menuitem', { name: 'Bypass' })).toBeInTheDocument();
+        expect(screen.getByRole('menuitem', { name: 'Remove' })).toBeInTheDocument();
+        fireEvent.keyDown(document, { key: 'Escape' });
+
+        fireEvent.contextMenu(screen.getByRole('button', { name: 'Arpeggiator 2' }));
+        expect(screen.getByRole('menu', { name: 'Arpeggiator 2 actions' })).toBeInTheDocument();
+        expect(screen.getByRole('menuitem', { name: 'Enable' })).toBeInTheDocument();
+        expect(screen.getByRole('menuitem', { name: 'Remove' })).toBeInTheDocument();
+        fireEvent.keyDown(document, { key: 'Escape' });
 
         fireEvent.click(screen.getByRole('button', { name: 'Arpeggiator 1' }));
         expect(screen.getByRole('slider', { name: /Arpeggiator 1 rate/i })).toHaveAttribute('aria-valuenow', '0.25');

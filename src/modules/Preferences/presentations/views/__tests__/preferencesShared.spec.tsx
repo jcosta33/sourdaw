@@ -1,8 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 
 import { GRID_SNAP_OPTIONS } from '../../../models/Preferences';
-import { FieldGroup, GridSubdivisionSection, SectionTitle, ToggleRow, VoiceKeyEditor } from '../preferencesShared';
+import { FieldGroup, GridSubdivisionSection, ToggleRow, VoiceKeyEditor } from '../preferencesShared';
 
 // The piano-roll snap/quantize label contract (#4848), pinned in
 // PianoRollContextMenu.quantizeGridLabels.spec.tsx: gridSize is beats and the
@@ -10,23 +10,6 @@ import { FieldGroup, GridSubdivisionSection, SectionTitle, ToggleRow, VoiceKeyEd
 // Preferences Grid Snap table must render the same token for the same beats
 // so the two surfaces cannot drift apart again (#4853).
 const PIANO_ROLL_SNAP_LABELS = { 1: '1/4', 0.5: '1/8', 0.25: '1/16', 0.125: '1/32' } as const;
-
-describe('SectionTitle', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-    });
-
-    it('should render without crashing', () => {
-        render(<SectionTitle icon={<span />} title="Audio" />);
-        expect(document.body).toBeTruthy();
-    });
-
-    it('should have interactive elements', () => {
-        render(<SectionTitle icon={<span />} title="Audio" />);
-        const buttons = screen.queryAllByRole('button');
-        expect(buttons.length).toBeGreaterThanOrEqual(0);
-    });
-});
 
 describe('FieldGroup', () => {
     it('renders its label and children', () => {
@@ -134,28 +117,15 @@ describe('GridSubdivisionSection', () => {
         );
     });
 
-    it('sets each group of note values into one slot of its own, and Off into another', () => {
+    it('offers every grid snap value as one choice in one named group, in order', () => {
         render(<GridSubdivisionSection value="beat" onChange={vi.fn()} />);
 
-        const slotOf = (name: string) => screen.getByRole('button', { name }).closest('[data-slot="key-slot"]');
-        const slots = [
-            ['1/1', '1/4', '1/128'],
-            ['1/16T', '1/32T', '1/64T'],
-            ['1/16D', '1/32D'],
-        ].map((names) => {
-            const [slot, ...others] = new Set(names.map(slotOf));
-            expect(others).toEqual([]);
-            expect(slot).not.toBeNull();
-            return slot;
-        });
-        expect(new Set(slots).size).toBe(3);
-        expect(slotOf('Off')).not.toBeNull();
-        expect(slots).not.toContain(slotOf('Off'));
+        const group = screen.getByRole('group', { name: 'Grid Snap' });
         const choices = screen.getAllByRole('button');
-        expect(choices.at(-1)).toHaveAccessibleName('Off');
+        expect(choices.map((choice) => choice.textContent)).toEqual(GRID_SNAP_OPTIONS.map((option) => option.label));
         for (const choice of choices) {
+            expect(group).toContainElement(choice);
             expect(choice).toHaveAttribute('data-variant', 'segment');
-            expect(choice).toHaveAttribute('data-size', 'sm');
         }
     });
 
@@ -184,10 +154,9 @@ describe('GridSubdivisionSection', () => {
         }
     });
 
-    it.each(['Standard', 'Triplet', 'Dotted'])('renders the %s group label with opaque muted text', (label) => {
+    it('says what the T and D of a grid snap value mean', () => {
         render(<GridSubdivisionSection value="1/4" onChange={vi.fn()} />);
 
-        expect(screen.getByText(label)).toHaveClass('text-muted-foreground');
-        expect(screen.getByText(label).className).not.toMatch(/text-muted-foreground\//u);
+        expect(screen.getByText('Note values in 4/4. T is a triplet, D is dotted.')).toBeInTheDocument();
     });
 });
