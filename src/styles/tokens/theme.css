@@ -528,4 +528,19 @@
     --spacing-dock-tab-row: 34px;
     --spacing-sidebar-width: 280px;
     --spacing-inspector-width: 240px;
+
+    /* == Layer 8b: Routing bus bars == */
+    --color-routing-floor: #0b0a09;
+    --color-routing-rail: #0f0e0d;
+    --color-routing-bar-line: rgba(255, 240, 218, 0.17);
+    --color-routing-gap: #000000;
+    --color-routing-master-top: #b07a55;
+    --color-routing-master-mid: #8f5c3c;
+    --color-routing-master-bottom: #74482e;
+    --color-routing-pointed: #ffeed6;
+    /* How much of the track colour fills the selected track's column. */
+    --routing-selected-weight: 24%;
+    /* The lightness a track's line is held within, so that any colour reads on the floor. */
+    --routing-line-min-lightness: 0.52;
+    --routing-line-max-lightness: 1;
 }
