@@ -1,0 +1,256 @@
+/* The on-screen keyboard: a column of controls beside the keys, which carry the computer keys' letters. */
+
+/* A short dock is read by the panel's height inside its 1px border, so every threshold is 2px under it. */
+.virtual-keyboard {
+    container: virtual-keyboard / size;
+}
+
+.virtual-keyboard-controls {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: 26px 26px auto;
+    grid-template-areas:
+        'title close'
+        'octave octave'
+        'velocity velocity';
+    align-content: space-between;
+    align-items: center;
+    /* The rows stay by the top of a tall panel rather than spreading down it. */
+    max-height: 116px;
+    padding: 1px 0 2px;
+}
+
+.virtual-keyboard-title {
+    grid-area: title;
+}
+
+.virtual-keyboard-close {
+    grid-area: close;
+}
+
+.virtual-keyboard-octave {
+    grid-area: octave;
+}
+
+.virtual-keyboard-velocity {
+    grid-area: velocity;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+}
+
+.virtual-keyboard-velocity-slider {
+    grid-column: 1 / -1;
+    height: 26px;
+}
+
+.virtual-keyboard-bed {
+    /* A held key takes the track's colour, mixed toward paper in dark and toward ink in light, inside the
+       lightness bounds that keep its letter at 4.5:1 whatever the stored colour. */
+    --virtual-key-held: oklch(
+        from
+            color-mix(in oklab, var(--track-color, var(--color-lit)) 62%, var(--color-virtual-key-held-mix))
+            clamp(var(--virtual-key-held-min-lightness), l, var(--virtual-key-held-max-lightness)) c h / 1
+    );
+
+    overflow: hidden;
+    border-radius: 4px;
+    background: var(--color-virtual-key-gap);
+}
+
+/* A white key takes the pointer over its whole 28px; 27px are drawn and the last is the gap. */
+.virtual-keyboard-white {
+    position: relative;
+    flex: none;
+    cursor: pointer;
+    color: var(--color-virtual-key-ink);
+}
+
+.virtual-keyboard-white::before {
+    content: '';
+    position: absolute;
+    inset: 0 1px 0 0;
+    border-radius: 0 0 2px 2px;
+    background: linear-gradient(180deg, var(--color-virtual-key-far-top), var(--color-virtual-key-far-bottom));
+    box-shadow: inset 0 -4px var(--color-virtual-key-far-front);
+}
+
+.virtual-keyboard-white[data-playable]::before {
+    background: linear-gradient(180deg, var(--color-virtual-key-near-top), var(--color-virtual-key-near-bottom));
+    box-shadow: inset 0 -4px var(--color-virtual-key-near-front);
+}
+
+.virtual-keyboard-white[aria-pressed='true'] {
+    color: var(--color-virtual-key-held-ink);
+}
+
+/* A held key is told apart by more than its colour: a bar in the held ink runs along its foot. A white one
+   also stands 1px shorter. */
+.virtual-keyboard-white[aria-pressed='true']::before {
+    bottom: 1px;
+    background: var(--virtual-key-held);
+    box-shadow: inset 0 2px 1px rgb(0 0 0 / 0.4), inset 0 -4px var(--color-virtual-key-held-ink);
+}
+
+.virtual-keyboard-black {
+    position: absolute;
+    top: 0;
+    z-index: 10;
+    cursor: pointer;
+    border-radius: 0 0 3px 3px;
+    background: var(--color-virtual-key-black);
+    box-shadow: inset 0 -4px var(--color-virtual-key-black-front);
+    color: var(--color-virtual-key-black-ink);
+}
+
+.virtual-keyboard-black[aria-pressed='true'] {
+    background: var(--virtual-key-held);
+    box-shadow: inset 0 2px 1px rgb(0 0 0 / 0.4), inset 0 -4px var(--color-virtual-key-held-ink);
+    outline: 1px solid var(--color-virtual-key-gap);
+    color: var(--color-virtual-key-held-ink);
+}
+
+/* A key that is up takes a quiet shade under the pointer. A white one moves the way a held one does, lighter
+ * in dark and darker in light; a black one comes halfway to its front edge. Forced colours keep their own. */
+@media (hover: hover) and (forced-colors: none) {
+    .virtual-keyboard-white:not([aria-pressed='true']):hover::before {
+        background: linear-gradient(
+            180deg,
+            color-mix(in oklab, var(--color-virtual-key-far-top) 88%, var(--color-virtual-key-held-mix)),
+            color-mix(in oklab, var(--color-virtual-key-far-bottom) 88%, var(--color-virtual-key-held-mix))
+        );
+    }
+
+    .virtual-keyboard-white[data-playable]:not([aria-pressed='true']):hover::before {
+        background: linear-gradient(
+            180deg,
+            color-mix(in oklab, var(--color-virtual-key-near-top) 88%, var(--color-virtual-key-held-mix)),
+            color-mix(in oklab, var(--color-virtual-key-near-bottom) 88%, var(--color-virtual-key-held-mix))
+        );
+    }
+
+    .virtual-keyboard-black:not([aria-pressed='true']):hover {
+        background: color-mix(in oklab, var(--color-virtual-key-black), var(--color-virtual-key-black-front));
+    }
+}
+
+.virtual-keyboard-letter,
+.virtual-keyboard-name {
+    position: absolute;
+    text-align: center;
+    pointer-events: none;
+}
+
+/* A white key's letter stays under the black keys beside it, and over the C name while that shows: both
+   come down as the keys shorten. */
+.virtual-keyboard-white .virtual-keyboard-letter {
+    right: 1px;
+    bottom: clamp(14px, 38% - 18px, 25px);
+    left: 0;
+    font-size: 15px;
+    font-weight: var(--weight-medium);
+    line-height: 18px;
+}
+
+.virtual-keyboard-name {
+    right: 1px;
+    bottom: clamp(5px, 38% - 30px, 8px);
+    left: 0;
+    font-size: 11px;
+    line-height: 14px;
+}
+
+/* A black key's letter is wider than the key it stands on. */
+.virtual-keyboard-black .virtual-keyboard-letter {
+    right: -2px;
+    bottom: 10px;
+    left: -2px;
+    font-size: 12px;
+    line-height: 16px;
+}
+
+.virtual-keyboard-white[aria-pressed='true'] > * {
+    translate: 0 1px;
+}
+
+/* Under a 110px panel the rows close up, in the same order, and the velocity takes one line, without its
+ * word so that the slider keeps its length. */
+@container virtual-keyboard (height < 108px) {
+    .virtual-keyboard-controls {
+        grid-template-rows: 26px 26px 16px;
+        padding: 0;
+    }
+
+    .virtual-keyboard-velocity-label {
+        display: none;
+    }
+
+    .virtual-keyboard-velocity {
+        grid-template-columns: auto minmax(0, 1fr);
+        column-gap: 6px;
+    }
+
+    .virtual-keyboard-velocity-slider {
+        grid-column: auto;
+        height: 16px;
+    }
+}
+
+/* Under a 90px panel the C names go, and the letters come down under the black keys. */
+@container virtual-keyboard (height < 88px) {
+    .virtual-keyboard-name {
+        display: none;
+    }
+
+    .virtual-keyboard-white .virtual-keyboard-letter {
+        bottom: calc(38% - 18px);
+    }
+}
+
+/* Forced colours: white keys, black keys and held keys each take their own pair of system colours. The keys
+ * opt out of the forced palette, whose backing behind text would hide the letter on a black key. */
+@media (forced-colors: active) {
+    .virtual-keyboard-bed {
+        background: Canvas;
+    }
+
+    .virtual-keyboard-white,
+    .virtual-keyboard-black {
+        forced-color-adjust: none;
+    }
+
+    .virtual-keyboard-white {
+        color: CanvasText;
+    }
+
+    .virtual-keyboard-white::before,
+    .virtual-keyboard-white[data-playable]::before {
+        border: 1px solid CanvasText;
+        border-top: 0;
+        background: Canvas;
+        box-shadow: none;
+    }
+
+    .virtual-keyboard-black {
+        border: 1px solid CanvasText;
+        background: CanvasText;
+        box-shadow: none;
+        color: Canvas;
+    }
+
+    .virtual-keyboard-white[aria-pressed='true'],
+    .virtual-keyboard-black[aria-pressed='true'] {
+        color: HighlightText;
+    }
+
+    .virtual-keyboard-white[aria-pressed='true']::before {
+        background: Highlight;
+        box-shadow: none;
+    }
+
+    .virtual-keyboard-black[aria-pressed='true'] {
+        background: Highlight;
+        box-shadow: none;
+        outline-color: Canvas;
+    }
+}
