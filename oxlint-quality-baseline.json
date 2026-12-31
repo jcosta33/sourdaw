@@ -13176,11 +13176,6 @@
             "count": 1
         }
     },
-    "src/modules/TimelineEditor/presentations/views/Inspector/TrackLevelSection.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/TimelineEditor/presentations/views/Inspector/TrackMidiFxSection.tsx": {
         "eslint/max-lines-per-function": {
             "count": 2
