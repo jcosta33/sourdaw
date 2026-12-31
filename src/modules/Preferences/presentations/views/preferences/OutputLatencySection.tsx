@@ -28,7 +28,7 @@ const TotalLatency = ({ latencyMs }: { latencyMs: number | null }): ReactElement
     return (
         <dl className="flex min-w-28 flex-col-reverse whitespace-nowrap">
             <dt className="text-caption leading-[15px] text-screen-label">Output latency</dt>
-            <dd className="text-[28px] leading-8 font-light text-screen-lit">
+            <dd className="text-[28px] leading-8 font-(weight:--weight-large) text-screen-lit">
                 {figure}
                 <span className="ml-1 text-sm font-normal">ms</span>
             </dd>
