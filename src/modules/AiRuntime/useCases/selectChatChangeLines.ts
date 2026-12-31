@@ -13,17 +13,19 @@ type ChatChangeLine =
           state: 'applied';
           summary: ChangeText;
           changes: ReadonlyArray<{ id: string; text: ChangeText }>;
-          /** The AI history group its Undo takes back, when the history still lists one. */
-          group: AiActionGroup | null;
-          /** Whether a level, pan, mute or solo no longer holds what this change left. */
+          /** The AI history group its Undo takes back. */
+          group: AiActionGroup;
+          /** Whether a level, pan, mute, solo or send no longer holds what this change left. */
           changedSince: boolean;
           /** Whether the line says everything a plain apply report says. */
           saysReport: boolean;
       }
     | {
           state: 'undone';
-          /** Whether a level, pan, mute or solo no longer holds what the undo put back. */
+          /** Whether a level, pan, mute, solo or send no longer holds what the undo put back. */
           changedSince: boolean;
+          /** Whether a change recorded after this one is still applied. */
+          laterChangeStands: boolean;
           saysReport: boolean;
       }
     /** A row of the change was reverted from the action history. */
@@ -43,7 +45,7 @@ function readLine(commit: ChatCommit, song: SongMix): ChatChangeLine {
     const saysReport = listsEveryCommand && changes.every((change) => change.text.statesValue);
     if (commit.state === 'undone') {
         const changedSince = isMixChangedSince(commit.entries, 'restored', song);
-        return { state: 'undone', changedSince, saysReport };
+        return { state: 'undone', changedSince, laterChangeStands: commit.laterChangeStands, saysReport };
     }
     return {
         state: 'applied',

@@ -14,6 +14,9 @@ export type SongMix = { tracks: readonly Track[]; masterGain: MasterGain };
 /** Which side of a request the song should hold: what it left, or what its undo put back. */
 type Side = 'left' | 'restored';
 
+/** A track's send to one bus: its level and tap point, or no send at all. */
+type SendState = { level: number; preFader: boolean } | 'absent';
+
 type MixerWrite =
     | { control: 'masterGain'; left: MasterGain; restored: MasterGain }
     | {
@@ -21,7 +24,8 @@ type MixerWrite =
           trackId: string;
           left: number | boolean;
           restored: number | boolean;
-      };
+      }
+    | { control: 'send'; trackId: string; busId: string; left: SendState; restored: SendState };
 
 /** A level or pan change of a track or of the master, read from what its undo expects to find and puts back. */
 function readLevelWrites({ inverseAction }: ActionEntry): MixerWrite[] {
@@ -66,9 +70,48 @@ function readSwitchWrites({ action, inverseAction }: ActionEntry): MixerWrite[] 
     return [];
 }
 
+/** A send as a payload states it whole, or `null` where it leaves out the level or the tap point. */
+function readStatedSend(level: number | undefined, preFader: boolean | undefined): SendState | null {
+    if (level === undefined || preFader === undefined) {
+        return null;
+    }
+    return { level, preFader };
+}
+
+/** The write of one send, or none where a side of it is not stated whole. */
+function toSendWrites(
+    trackId: string,
+    busId: string,
+    left: SendState | null,
+    restored: SendState | null
+): MixerWrite[] {
+    if (left === null || restored === null) {
+        return [];
+    }
+    return [{ control: 'send', trackId, busId, left, restored }];
+}
+
+/** A send moved, added or taken away, read the same way. */
+function readSendWrites({ inverseAction }: ActionEntry): MixerWrite[] {
+    if (inverseAction?.type === 'setSend') {
+        const { trackId, busId, level, preFader, expectedLevel, expectedPreFader } = inverseAction.payload;
+        const left = readStatedSend(expectedLevel, expectedPreFader);
+        return toSendWrites(trackId, busId, left, readStatedSend(level, preFader));
+    }
+    if (inverseAction?.type === 'removeSend') {
+        const { trackId, busId, expectedLevel, expectedPreFader } = inverseAction.payload;
+        return toSendWrites(trackId, busId, readStatedSend(expectedLevel, expectedPreFader), 'absent');
+    }
+    if (inverseAction?.type === 'addSend') {
+        const { trackId, busId, level, preFader } = inverseAction.payload;
+        return toSendWrites(trackId, busId, 'absent', readStatedSend(level, preFader));
+    }
+    return [];
+}
+
 /** The mixer changes of one entry. */
 function readMixerWrites(entry: ActionEntry): MixerWrite[] {
-    return [...readLevelWrites(entry), ...readSwitchWrites(entry)];
+    return [...readLevelWrites(entry), ...readSwitchWrites(entry), ...readSendWrites(entry)];
 }
 
 /** The track an action takes out of the song. */
@@ -83,6 +126,9 @@ function readRemovedTrackId(action: AppAction | null): string | null {
 function readWriteKey(write: MixerWrite): string {
     if (write.control === 'masterGain') {
         return write.control;
+    }
+    if (write.control === 'send') {
+        return `${write.trackId} ${write.control} ${write.busId}`;
     }
     return `${write.trackId} ${write.control}`;
 }
@@ -114,6 +160,30 @@ function readSide(entries: readonly HistoryEntry[], side: Side) {
     return { writes, removedTrackIds };
 }
 
+function holdsSend(track: Track, busId: string, expected: SendState): boolean {
+    const send = track.sends.find((candidate) => candidate.busId === busId);
+    if (expected === 'absent') {
+        return send === undefined;
+    }
+    return send?.level === expected.level && send.preFader === expected.preFader;
+}
+
+/** Whether the song no longer holds the value one write has on this side. */
+function isWriteMoved(write: MixerWrite, side: Side, song: SongMix, removedTrackIds: ReadonlySet<string>): boolean {
+    if (write.control === 'masterGain') {
+        return song.masterGain !== write[side];
+    }
+    const track = song.tracks.find((candidate) => candidate.id === write.trackId);
+    if (track === undefined) {
+        return !removedTrackIds.has(write.trackId);
+    }
+    if (write.control === 'send') {
+        // A bus the side itself took out took its sends with it.
+        return !removedTrackIds.has(write.busId) && !holdsSend(track, write.busId, write[side]);
+    }
+    return track[write.control] !== write[side];
+}
+
 /**
  * Whether the song has moved on from one side of a request's mixer changes. A hand-pressed mute or
  * solo, or a later move of the same control, changes the song and leaves these entries in place,
@@ -121,21 +191,5 @@ function readSide(entries: readonly HistoryEntry[], side: Side) {
  */
 export function isMixChangedSince(entries: readonly HistoryEntry[], side: Side, song: SongMix): boolean {
     const { writes, removedTrackIds } = readSide(entries, side);
-    for (const write of writes.values()) {
-        if (write.control === 'masterGain') {
-            if (song.masterGain !== write[side]) {
-                return true;
-            }
-            continue;
-        }
-        const track = song.tracks.find((candidate) => candidate.id === write.trackId);
-        if (track === undefined) {
-            if (!removedTrackIds.has(write.trackId)) {
-                return true;
-            }
-        } else if (track[write.control] !== write[side]) {
-            return true;
-        }
-    }
-    return false;
+    return [...writes.values()].some((write) => isWriteMoved(write, side, song, removedTrackIds));
 }

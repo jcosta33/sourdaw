@@ -47,7 +47,7 @@ function ChangeWords({ text }: { text: ChangeText }): ReactElement {
     );
 }
 
-function UndoKey({ group, change }: { group: NonNullable<AppliedLine['group']>; change: string }): ReactElement {
+function UndoKey({ group, change }: { group: AppliedLine['group']; change: string }): ReactElement {
     const buttonRef = useRef<HTMLButtonElement>(null);
     const [isRunning, setIsRunning] = useState(false);
 
@@ -133,9 +133,7 @@ function AppliedChange({ line }: { line: AppliedLine }): ReactElement {
                 <span className="flex min-w-0 flex-1 text-text-tertiary">
                     <ChangeWords text={line.summary} />
                 </span>
-                {line.group === null || line.changedSince ? null : (
-                    <UndoKey group={line.group} change={readFullText(line.summary)} />
-                )}
+                {line.changedSince ? null : <UndoKey group={line.group} change={readFullText(line.summary)} />}
             </div>
             {line.changedSince ? <LineNote words="Changed since, so it can't be undone here." /> : null}
             {line.changes.length > 1 ? <ChangeList changes={line.changes} /> : null}
@@ -143,15 +141,23 @@ function AppliedChange({ line }: { line: AppliedLine }): ReactElement {
     );
 }
 
+/** The line speaks for the song only while nothing has moved or been added since the request. */
+function readUndoneWords(line: Extract<ChangeLine, { state: 'undone' }>): string {
+    if (line.changedSince) {
+        return 'Undone. Changed again since.';
+    }
+    if (line.laterChangeStands) {
+        return 'Undone.';
+    }
+    return 'Undone, your song is as it was';
+}
+
 function ChangeState({ line }: { line: ChangeLine }): ReactElement {
     if (line.state === 'applied') {
         return <AppliedChange line={line} />;
     }
     if (line.state === 'undone') {
-        let words = 'Undone, your song is as it was';
-        if (line.changedSince) {
-            words = 'Undone. Changed again since.';
-        }
+        const words = readUndoneWords(line);
         return (
             <p className="mt-[3px] flex items-center gap-[7px] text-text-tertiary">
                 <span

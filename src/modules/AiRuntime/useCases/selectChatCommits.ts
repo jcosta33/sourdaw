@@ -24,9 +24,15 @@ export type ChatCommit =
           /** The change's undo entries, in the order its commands ran. */
           entries: readonly HistoryEntry[];
           commandCount: number;
-          group: AiActionGroup | null;
+          group: AiActionGroup;
       }
-    | { state: 'undone'; entries: readonly HistoryEntry[]; commandCount: number }
+    | {
+          state: 'undone';
+          entries: readonly HistoryEntry[];
+          commandCount: number;
+          /** Whether a change recorded after this one is still applied. */
+          laterChangeStands: boolean;
+      }
     | { state: 'altered' }
     /** The undo history still holds entries of the change, but not in a way one Undo can take back. */
     | { state: 'unpaired' }
@@ -79,8 +85,23 @@ function readStandingCommit(groupId: string | null, commandCount: number, input:
     if (rows.some((row) => row.reverted)) {
         return { state: 'altered' };
     }
-    const group = input.actionGroups.find((candidate) => candidate.groupId === groupId) ?? null;
+    // The line's Undo takes back the AI history's group, and that history drops its oldest groups.
+    const group = input.actionGroups.find((candidate) => candidate.groupId === groupId);
+    if (group === undefined) {
+        return { state: 'unpaired' };
+    }
     return { state: 'applied', entries, commandCount, group };
+}
+
+/** A change the undo history holds taken back. */
+function readUndoneCommit(groupId: string | null, commandCount: number, history: UndoHistoryStoreState): ChatCommit {
+    const entries = history.future.filter((entry) => entry.groupId === groupId);
+
+    // Taking a change out of the middle of the history leaves no order to read, so the time each entry
+    // was recorded says which of the applied ones came after it.
+    const recordedAt = Math.min(...entries.map((entry) => entry.timestamp));
+    const laterChangeStands = history.past.some((entry) => entry.timestamp >= recordedAt);
+    return { state: 'undone', entries, commandCount, laterChangeStands };
 }
 
 /** `null` where the reply says nothing of its change. */
@@ -96,8 +117,7 @@ function readCommit(commit: Commit, input: SelectChatCommitsInput): ChatCommit |
 
     const commandCount = commit.commands.length;
     if (commit.standing === 'undone') {
-        const undoneEntries = input.history.future.filter((entry) => entry.groupId === groupId);
-        return { state: 'undone', entries: undoneEntries, commandCount };
+        return readUndoneCommit(groupId, commandCount, input.history);
     }
     return readStandingCommit(groupId, commandCount, input);
 }
