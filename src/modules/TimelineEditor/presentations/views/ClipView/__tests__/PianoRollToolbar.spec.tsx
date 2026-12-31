@@ -138,6 +138,19 @@ describe('PianoRollToolbar', () => {
         expect(handlers.onChooseTool).not.toHaveBeenCalled();
     });
 
+    it('lets Tab leave the tools from the key the arrows reached, and come back to the chosen one', () => {
+        renderToolbar({ tool: 'step' });
+        const stops = () => screen.getAllByRole('radio').filter((radio) => radio.tabIndex === 0);
+        act(() => tool('Step input').focus());
+
+        fireEvent.keyDown(tool('Step input'), { key: 'ArrowRight' });
+        const inside = stops();
+        act(() => screen.getByRole('button', { name: 'Verse' }).focus());
+
+        expect(inside).toEqual([tool('Select')]);
+        expect(stops()).toEqual([tool('Step input')]);
+    });
+
     it('shows the chord type on the chosen Chord key and lists the types on a second click', () => {
         renderToolbar({ tool: 'chord' });
 

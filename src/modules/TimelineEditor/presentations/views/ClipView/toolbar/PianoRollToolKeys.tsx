@@ -49,7 +49,13 @@ function moveToolFocus(event: KeyboardEvent<HTMLButtonElement>, tool: PianoRollT
     radios?.[(index + direction + TOOLS.length) % TOOLS.length]?.focus();
 }
 
-type ToolKeyProps = {
+/** One key of the group takes Tab, so that Tab leaves the group from whichever key the arrows reached. */
+type TabStopProps = {
+    tabStop: boolean;
+    onFocus: () => void;
+};
+
+type ToolKeyProps = TabStopProps & {
     entry: ToolEntry;
     chosen: boolean;
     onChoose: () => void;
@@ -66,7 +72,7 @@ function toolKeyWords(name: string, chordList: ToolKeyProps['chordList']): { lab
     return { label: `${name}, ${chordList.chordType}`, tooltip: `${name}: press again to choose the type` };
 }
 
-function ToolKey({ entry, chosen, onChoose, chordList, ref }: ToolKeyProps): ReactElement {
+function ToolKey({ entry, chosen, tabStop, onFocus, onChoose, chordList, ref }: ToolKeyProps): ReactElement {
     const press = chordList?.onOpen ?? onChoose;
     const { label, tooltip } = toolKeyWords(entry.name, chordList);
     return (
@@ -85,9 +91,10 @@ function ToolKey({ entry, chosen, onChoose, chordList, ref }: ToolKeyProps): Rea
                     data-popup-open={chordList?.open ? '' : undefined}
                     aria-controls={chordList?.open ? chordList.listId : undefined}
                     aria-label={label}
-                    tabIndex={chosen ? 0 : -1}
+                    tabIndex={tabStop ? 0 : -1}
                     data-testid={entry.testId}
                     data-tool-control=""
+                    onFocus={onFocus}
                     onClick={press}
                     onKeyDown={(event) => {
                         if (chordList && event.key === 'ArrowDown') {
@@ -142,13 +149,10 @@ function ChordTypeChoice({ chordType, onChordTypeChange }: ChordTypeChoiceProps)
     );
 }
 
-type ChordKeyProps = ChordTypeChoiceProps & {
-    entry: ToolEntry;
-    chosen: boolean;
-    onChoose: () => void;
-};
+type ChordKeyProps = ChordTypeChoiceProps & Omit<ToolKeyProps, 'chordList' | 'ref'>;
 
-function ChordKey({ entry, chosen, onChoose, chordType, onChordTypeChange }: ChordKeyProps): ReactElement {
+function ChordKey({ chordType, onChordTypeChange, ...keyProps }: ChordKeyProps): ReactElement {
+    const { chosen } = keyProps;
     const [open, setOpen] = useState(false);
     const keyRef = useRef<HTMLButtonElement>(null);
     const listId = useId();
@@ -156,10 +160,8 @@ function ChordKey({ entry, chosen, onChoose, chordType, onChordTypeChange }: Cho
     return (
         <span className="relative">
             <ToolKey
+                {...keyProps}
                 ref={keyRef}
-                entry={entry}
-                chosen={chosen}
-                onChoose={onChoose}
                 chordList={chosen ? { chordType, listId, open, onOpen: () => setOpen(true) } : undefined}
             />
             <DropdownMenu open={open} onOpenChange={setOpen}>
@@ -249,16 +251,34 @@ function ToolMenuKey({ tool, onChooseTool, chordType, onChordTypeChange }: Piano
 
 export function PianoRollToolKeys({ folded, ...props }: PianoRollToolKeysProps & { folded: boolean }): ReactElement {
     const { tool, onChooseTool, chordType, onChordTypeChange } = props;
+    const [focusedTool, setFocusedTool] = useState<PianoRollTool | null>(null);
     if (folded) {
+        // Keys taken away report no blur, so what was focused among them is dropped here.
+        if (focusedTool !== null) {
+            setFocusedTool(null);
+        }
         return <ToolMenuKey {...props} />;
     }
     return (
-        <Row gap={0.5} shrink={false} role="radiogroup" aria-label="Editing tools">
+        <Row
+            gap={0.5}
+            shrink={false}
+            role="radiogroup"
+            aria-label="Editing tools"
+            onBlur={(event) => {
+                // Tab back into the group lands on the chosen tool.
+                if (!event.currentTarget.contains(event.relatedTarget)) {
+                    setFocusedTool(null);
+                }
+            }}
+        >
             {TOOLS.map((entry) => {
                 const keyProps = {
                     entry,
                     chosen: entry.tool === tool,
                     onChoose: () => onChooseTool(entry.tool),
+                    tabStop: entry.tool === (focusedTool ?? tool),
+                    onFocus: () => setFocusedTool(entry.tool),
                 };
                 if (entry.tool === 'chord') {
                     return (
