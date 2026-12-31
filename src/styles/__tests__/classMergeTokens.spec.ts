@@ -43,6 +43,8 @@ const prefixesWithoutMerging = [
 // Tailwind builds no utility from it.
 const tokensWithoutMerging = [
     '--screen-dim-alpha',
+    '--virtual-key-held-min-lightness',
+    '--virtual-key-held-max-lightness',
     '--inset-tint-top',
     '--inset-tint-bottom',
     '--timeline-section-line-mix',
@@ -59,6 +61,7 @@ const tokensWithoutMerging = [
     '--card-tint',
     '--card-tint-hover',
     '--card-kind-share',
+    '--waveform-rest-share',
     '--master-bar-quiet-alpha',
     '--pad-line-share',
     '--pad-line-ink',

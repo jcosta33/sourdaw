@@ -84,7 +84,8 @@ Use the existing control components and their real states:
 - `DawPickButton` for a recessed field that shows a value and opens a menu or popover to pick another.
 - `DawValueReadout` for a value set by dragging or typing that reads large under its caption, with no knob, fader or card; `ValueField` is the compact field. Both take their drag and step keys from the same gesture.
 - `DawCompactInput` and `DawCompactSelect` with `size="sidebar"` for a 26px field or dropdown in a side panel.
-- `DawSegmentGroup` for one of a few choices side by side. It is a radio group: one tab stop, and the arrow keys choose.
+- `DawCompactSelect` with `size="slot"` for a 26px dropdown in a row of controls. `inlineLabel` puts a short quiet word inside its recess before the value: a press on it opens the list, focus rings the whole recess, and it names the control unless the caller does.
+- `DawSegmentGroup` for one of a few choices side by side. It is a radio group: one tab stop, and the arrow keys choose. Parts share the full width; `fit="content"` makes each as wide as its label. A part may carry a 12px icon before its label. A part that can't be used is skipped by the arrows and turns quiet (`GrayText` under forced colours), unless it is the chosen one, which stays bright; its `disabledReason` is its tooltip and description.
 - `DawSwatchRow` for picking a colour from square chips; `spread` sets them across the full width.
 - `DawFoldRow` for a row that folds a section away, with an optional value at its end.
 - `DeviceKnob` with `size="card"` for a 36px knob with its name and value on a device card.
