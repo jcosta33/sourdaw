@@ -48,6 +48,8 @@ const NOTES = [
     { id: 'n2', pitch: 60, startBeat: 2, duration: 1, velocity: 100 },
 ];
 
+const TOASTER: Device = { id: 'drums', name: 'Toaster', type: 'toaster', bypassed: false, parameterValues: {} };
+
 function applyTheme(theme: Theme): void {
     for (const name of INK_TOKENS) {
         document.documentElement.style.setProperty(name, readThemeToken(theme, name));
@@ -254,8 +256,7 @@ describe('ClipFace', () => {
     });
 
     it('thins drum hits of different velocity against one another', () => {
-        const toaster = { id: 'drums', name: 'Toaster', type: 'toaster', bypassed: false, parameterValues: {} };
-        showClip({}, '#3355aa', false, [toaster]);
+        showClip({}, '#3355aa', false, [TOASTER]);
         // Loud and soft in turn, about 1.4 px apart.
         setNotes(
             [127, 64, 127, 64].map((velocity, step) => ({
@@ -301,13 +302,63 @@ describe('ClipFace', () => {
         expect(parts(container).path.match(/M/gu)).toHaveLength(2);
     });
 
-    it('pictures the whole of a note clip whose first four bars are silent', () => {
+    it('pictures the first later four bars that hold notes when a clip opens on silence', () => {
         showClip({ endBeat: 64 });
         setNotes([{ id: 'n3', pitch: 55, startBeat: 40, duration: 1, velocity: 100 }]);
 
         const { container } = render(face());
 
-        expect(parts(container).path.match(/M/gu)).toHaveLength(1);
+        expect(parts(container).path).toBe('M45 6h5.5v6h-5.5z');
+    });
+
+    it('pictures a note on the first beat of a later four bars in those bars', () => {
+        showClip({ endBeat: 64 });
+        setNotes([{ id: 'n3', pitch: 55, startBeat: 16, duration: 1, velocity: 100 }]);
+
+        const { container } = render(face());
+
+        expect(parts(container).path).toBe('M0 6h5.5v6h-5.5z');
+    });
+
+    it('spaces the hits after a long silence as a clip of four bars spaces them', () => {
+        const hits = (firstBeat: number, count: number) =>
+            Array.from({ length: count }, (_, step) => ({
+                id: `hit${step}`,
+                pitch: 36,
+                startBeat: firstBeat + step,
+                duration: 1,
+                velocity: 100,
+            }));
+        showClip({ endBeat: 16 }, '#3355aa', false, [TOASTER]);
+        setNotes(hits(0, 16));
+        const short = render(face());
+        const fourBars = parts(short.container).path;
+        short.unmount();
+
+        showClip({ endBeat: 400 }, '#3355aa', false, [TOASTER]);
+        setNotes(hits(64, 336));
+        const { container } = render(face());
+
+        expect(fourBars.match(/M/gu)).toHaveLength(16);
+        expect(parts(container).path).toBe(fourBars);
+    });
+
+    it('finds the notes of a clip that does not start at beat 0', () => {
+        showClip({ startBeat: 32, endBeat: 96 });
+        setNotes([{ id: 'n3', pitch: 55, startBeat: 40, duration: 1, velocity: 100 }]);
+
+        const { container } = render(face());
+
+        expect(parts(container).path).toBe('M45 6h5.5v6h-5.5z');
+    });
+
+    it('keeps the last four bars it pictures inside the clip', () => {
+        showClip({ endBeat: 20 });
+        setNotes([{ id: 'n3', pitch: 55, startBeat: 18, duration: 1, velocity: 100 }]);
+
+        const { container } = render(face());
+
+        expect(parts(container).path).toBe('M79 6h5.5v6h-5.5z');
     });
 
     it('keeps the loop a long note clip implies when it pictures only the opening', () => {

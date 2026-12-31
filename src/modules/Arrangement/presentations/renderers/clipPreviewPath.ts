@@ -23,7 +23,7 @@ export const CLIP_PREVIEW_HEIGHT = 12;
 const PIXEL_SCALE = 2;
 
 /** Four bars of common time: much more than this and the notes of a long clip merge into one bar. */
-const OPENING_BEATS = 16;
+const PICTURE_BEATS = 16;
 
 /** In picture pixels: strokes of one row any closer than these read as one held note. */
 const MIN_STROKE_START_SPACING = 2;
@@ -98,23 +98,38 @@ function strokePath({ x, y, width, height }: Stroke): string {
     return `M${round(x)} ${round(y)}h${across}v${down}h${-across}z`;
 }
 
-function shapesPath(clip: ClipRenderModel, pitches: ReturnType<typeof resolveMidiPitchWindow>): string {
+/** The notes of the `span` beats that start `from` beats into the clip, each placed as the whole clip places it. */
+function shapesPath(
+    clip: ClipRenderModel,
+    pitches: ReturnType<typeof resolveMidiPitchWindow>,
+    { from, span }: { from: number; span: number }
+): string {
+    const pictureWidth = CLIP_PREVIEW_WIDTH * PIXEL_SCALE;
+    const pixelsPerBeat = pictureWidth / span;
     const frame = {
-        x: 0,
-        width: CLIP_PREVIEW_WIDTH * PIXEL_SCALE,
+        x: -from * pixelsPerBeat,
+        width: (clip.endBeat - clip.startBeat) * pixelsPerBeat,
         contentTop: 0,
         contentHeight: CLIP_PREVIEW_HEIGHT * PIXEL_SCALE,
     };
     const area = { frame, window: pitches };
+    const visibleBeats = { from: clip.startBeat + from, to: clip.startBeat + from + span };
     const rows = new Map<number, Stroke[]>();
-    forEachMidiPreviewShape(clip, area, { pixelScale: PIXEL_SCALE }, ({ x, y, width, height }) => {
+    forEachMidiPreviewShape(clip, area, { pixelScale: PIXEL_SCALE, visibleBeats }, ({ x, y, width, height }) => {
+        // Shapes reach a device pixel past each side of the view, where they would count as notes of this picture.
+        const left = Math.max(x, 0);
+        const right = Math.min(x + width, pictureWidth);
+        if (right <= left) {
+            return;
+        }
+
         // A row is what stands on one foot: drum hits of one row differ in height.
         const foot = y + height;
         const row = rows.get(foot) ?? [];
         row.push({
-            x: x / PIXEL_SCALE,
+            x: left / PIXEL_SCALE,
             y: y / PIXEL_SCALE,
-            width: width / PIXEL_SCALE,
+            width: (right - left) / PIXEL_SCALE,
             height: height / PIXEL_SCALE,
         });
         rows.set(foot, row);
@@ -132,14 +147,16 @@ function notesPath(source: ClipPreviewSource): string {
     }
 
     const pitches = resolveMidiPitchWindow(clip.midiNotes, false, CLIP_PREVIEW_HEIGHT);
-    const opening = {
-        ...clip,
-        endBeat: Math.min(clip.endBeat, clip.startBeat + OPENING_BEATS),
-        // A loop with no stored length is as long as its clip, so it is read before the clip is shortened.
-        loopLength: clip.loopLength ?? clip.endBeat - clip.startBeat,
-    };
-    // A clip that opens on silence shows all of itself, so it is not mistaken for an empty one.
-    return shapesPath(opening, pitches) || shapesPath(clip, pitches);
+    const duration = clip.endBeat - clip.startBeat;
+    const span = Math.min(PICTURE_BEATS, duration);
+    // A clip that opens on silence shows its first notes, so it is not mistaken for an empty one.
+    for (let blockStart = 0; blockStart < duration; blockStart += PICTURE_BEATS) {
+        const path = shapesPath(clip, pitches, { from: Math.min(blockStart, duration - span), span });
+        if (path) {
+            return path;
+        }
+    }
+    return '';
 }
 
 /** Out along the top of one loop pass's peaks and back along the bottom, the last peak held to the pass's end. */
