@@ -1,7 +1,7 @@
 import { hostsPadOutputs } from '#/modules/AudioEngine/useCases';
 
 import { type Track } from '../models/Track';
-import { deriveEffectiveAudibility, type EffectiveAudibility, type SoloMode } from '../stores/effectiveAudibility';
+import { deriveEffectiveAudibility, type EffectiveAudibility } from '../stores/effectiveAudibility';
 import { soloModeStore } from '../stores/soloModeStore';
 import { shouldCreateLiveTrackStrip } from '../stores/trackEligibility';
 
@@ -9,10 +9,7 @@ import { shouldCreateLiveTrackStrip } from '../stores/trackEligibility';
  * The live solo read model, derived exactly as the live solo path derives it:
  * the strip set excludes a disabled track, exactly as `readLiveStripTracks` does.
  */
-export function readLiveAudibility(
-    tracks: Track[],
-    soloMode: SoloMode = soloModeStore.value?.soloMode ?? 'sip'
-): EffectiveAudibility {
+export function readLiveAudibility(tracks: Track[]): EffectiveAudibility {
     const stripTrackIds = new Set(
         tracks
             .filter(
@@ -23,5 +20,9 @@ export function readLiveAudibility(
             )
             .map((track) => track.id)
     );
-    return deriveEffectiveAudibility({ tracks, soloMode, stripTrackIds });
+    return deriveEffectiveAudibility({
+        tracks,
+        soloMode: soloModeStore.value?.soloMode ?? 'sip',
+        stripTrackIds,
+    });
 }
