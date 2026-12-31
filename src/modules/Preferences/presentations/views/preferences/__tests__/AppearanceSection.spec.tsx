@@ -40,19 +40,29 @@ describe('AppearanceSection', () => {
         document.head.innerHTML = '<meta name="theme-color" content="#000000" />';
     });
 
-    it('marks the active theme button as selected', () => {
+    it('marks the active theme as chosen', () => {
         render(<AppearanceSection prefs={{ ...defaultPreferences, theme: 'dark' }} update={vi.fn()} />);
 
-        expect(screen.getByRole('button', { name: /dark/i })).toHaveAttribute('aria-pressed', 'true');
-        expect(screen.getByRole('button', { name: /system/i })).toHaveAttribute('aria-pressed', 'false');
-        expect(screen.getByRole('button', { name: /light/i })).toHaveAttribute('aria-pressed', 'false');
+        expect(screen.getByRole('radio', { name: 'Dark' })).toBeChecked();
+        expect(screen.getByRole('radio', { name: 'System' })).not.toBeChecked();
+        expect(screen.getByRole('radio', { name: 'Light' })).not.toBeChecked();
     });
 
     it('lets the user return to system appearance', () => {
         const update = vi.fn();
         render(<AppearanceSection prefs={{ ...defaultPreferences, theme: 'dark' }} update={update} />);
-        fireEvent.click(screen.getByRole('button', { name: /system/i }));
+
+        const system = screen.getByRole('radio', { name: 'System' });
+        expect(system).toHaveAccessibleDescription('Follows this computer');
+        fireEvent.click(system);
+
         expect(update).toHaveBeenCalledWith({ theme: 'system' });
+    });
+
+    it('holds the panel placements', () => {
+        render(<AppearanceSection prefs={defaultPreferences} update={vi.fn()} />);
+
+        expect(screen.getByRole('region', { name: 'Panel Placement' })).toBeInTheDocument();
     });
 
     it('hides the inactive colorblind mode even when saved as enabled', () => {
