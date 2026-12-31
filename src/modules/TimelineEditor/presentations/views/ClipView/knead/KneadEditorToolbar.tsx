@@ -194,7 +194,7 @@ const KneadEditorCommitControls = ({
         });
     };
     return (
-        <Row gap={2} shrink={false} className="ml-auto">
+        <Row gap={2} className={canCommitPitchEdit ? 'ml-auto min-w-48' : 'ml-auto min-w-21'}>
             {canCommitPitchEdit ? (
                 <Button
                     ref={commitButtonRef}
@@ -206,9 +206,9 @@ const KneadEditorCommitControls = ({
                     Bounce & Commit
                 </Button>
             ) : null}
-            <span className="text-[10px] uppercase font-bold text-muted-foreground">Zoom</span>
+            <span className="text-[10px] uppercase font-bold text-muted-foreground shrink-0">Zoom</span>
             <Slider
-                className="w-24"
+                className="w-24 min-w-12"
                 aria-label="Zoom"
                 value={[zoom * 100]}
                 min={50}
@@ -231,7 +231,7 @@ export const KneadEditorToolbar = ({
     onZoomChange,
     commitButtonRef,
 }: KneadEditorToolbarProps): ReactElement => (
-    <Row gap={6} className="h-[38px] shrink-0 border-b bg-surface-base px-4">
+    <Row gap={3} className="h-[38px] shrink-0 border-b bg-surface-base px-4">
         {hasKnead && kneadState && kneadState.blobs.length > 0 ? (
             <KneadEditorBlobControls clipId={clipId} kneadState={kneadState} keyRoot={keyRoot} scaleName={scaleName} />
         ) : null}
