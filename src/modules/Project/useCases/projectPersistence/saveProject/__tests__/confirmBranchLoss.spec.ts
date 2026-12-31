@@ -41,7 +41,10 @@ describe('confirmBranchLoss', () => {
         expect(confirmUser).toHaveBeenCalledExactlyOnceWith({
             title: 'Leave “Night Session” and delete 1 branch?',
             fate: {
-                removes: { names: ['“Idea”'], detail: 'To keep it, switch to it and export its project file first' },
+                removes: {
+                    names: [{ id: 'idea', name: '“Idea”' }],
+                    detail: 'To keep it, switch to it and export its project file first',
+                },
                 undo: 'Not possible',
             },
             confirmLabel: 'Delete branch',
@@ -60,7 +63,10 @@ describe('confirmBranchLoss', () => {
                 title: 'Leave “Night Session” and delete 2 branches?',
                 fate: {
                     removes: {
-                        names: ['“Idea”', '“Mix B”'],
+                        names: [
+                            { id: 'idea', name: '“Idea”' },
+                            { id: 'mix-b', name: '“Mix B”' },
+                        ],
                         detail: 'To keep them, switch to each and export its project file first',
                     },
                     undo: 'Not possible',
@@ -75,7 +81,7 @@ describe('confirmBranchLoss', () => {
 
         await confirmBranchLoss();
 
-        expect(vi.mocked(confirmUser).mock.calls[0]?.[0].fate?.removes.names).toEqual([
+        expect(vi.mocked(confirmUser).mock.calls[0]?.[0].fate?.removes.names?.map(({ name }) => name)).toEqual([
             '“A”',
             '“B”',
             '“C”',
@@ -83,6 +89,21 @@ describe('confirmBranchLoss', () => {
             '“E”',
             '“F”',
             '“G”',
+        ]);
+    });
+
+    it('tells two branches of one name apart by their ids', async () => {
+        const list = branchListFixture('Idea', 'Take');
+        const branches = list.branches.map((branch) =>
+            branch.branchId === 'take' ? { ...branch, name: 'Idea' } : branch
+        );
+        branchStore.set({ ...list, branches });
+
+        await confirmBranchLoss();
+
+        expect(vi.mocked(confirmUser).mock.calls[0]?.[0].fate?.removes.names).toEqual([
+            { id: 'idea', name: '“Idea”' },
+            { id: 'take', name: '“Idea”' },
         ]);
     });
 
@@ -100,7 +121,7 @@ describe('confirmBranchLoss', () => {
             expect.objectContaining({
                 fate: {
                     removes: {
-                        names: ['“Idea”'],
+                        names: [{ id: 'idea', name: '“Idea”' }],
                         detail: 'To keep it, switch to it and export its project file first',
                     },
                     alsoRemoves: unsavedWorkLoss,
@@ -124,7 +145,10 @@ describe('confirmBranchLoss', () => {
 
         await confirmBranchLoss({ discardsUnsavedWork: true });
 
-        expect(vi.mocked(confirmUser).mock.calls[0]?.[0].fate?.removes.names).toEqual(['“Main”', '“Idea”']);
+        expect(vi.mocked(confirmUser).mock.calls[0]?.[0].fate?.removes.names).toEqual([
+            { id: 'main', name: '“Main”' },
+            { id: 'idea', name: '“Idea”' },
+        ]);
         expect(vi.mocked(confirmUser).mock.calls[0]?.[0].fate?.alsoRemoves).toBeUndefined();
     });
 

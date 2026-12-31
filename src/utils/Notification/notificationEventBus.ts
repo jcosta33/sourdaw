@@ -21,8 +21,11 @@ export type NotifyPayload = {
     action?: NotificationAction;
 };
 
+/** One of several things that go. Two may bear one name, so the id tells them apart. */
+type NamedLoss = { id: string; name: string };
+
 /** What goes: one thing in words, or several by name. */
-type ConfirmRemoval = { detail?: string } & ({ what: string; names?: never } | { what?: never; names: string[] });
+type ConfirmRemoval = { detail?: string } & ({ what: string; names?: never } | { what?: never; names: NamedLoss[] });
 
 /** What an act takes away and whether undo brings it back: the two fixed lines of a confirmation. */
 export type ConfirmFate = {

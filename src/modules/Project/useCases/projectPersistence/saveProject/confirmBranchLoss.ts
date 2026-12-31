@@ -30,7 +30,10 @@ function describeBranchLoss(
     return {
         title: `Leave “${projectName}” and delete ${count}?`,
         fate: {
-            removes: { names: lost.map(({ name }) => `“${name}”`), detail: howToKeep },
+            removes: {
+                names: lost.map(({ branchId, name }) => ({ id: branchId, name: `“${name}”` })),
+                detail: howToKeep,
+            },
             alsoRemoves: discardsUnsavedWork && kept ? describeUnsavedWorkLoss(kept.name) : undefined,
             undo: 'Not possible',
         },

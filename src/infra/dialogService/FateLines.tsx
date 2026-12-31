@@ -18,20 +18,20 @@ function joinNames(names: string[]): string {
  * A line to a name, each cut to the column, and the rest counted, so that neither a long name nor a long list
  * fills the window. A screen reader hears every name.
  */
-const RemovedNames = ({ names }: { names: string[] }): ReactElement => {
+const RemovedNames = ({ names }: { names: NonNullable<ConfirmFate['removes']['names']> }): ReactElement => {
     const counted = names.length - NAMES_LISTED;
 
     return (
         <span className="relative block">
             <b aria-hidden="true" className="block text-text-primary">
-                {names.slice(0, NAMES_LISTED).map((name, index) => (
-                    <span key={index} className="block truncate">
+                {names.slice(0, NAMES_LISTED).map(({ id, name }) => (
+                    <span key={id} className="block truncate">
                         {name}
                     </span>
                 ))}
                 {counted > 0 ? <span className="block">and {counted} more</span> : null}
             </b>
-            <span className="sr-only">{joinNames(names)}</span>
+            <span className="sr-only">{joinNames(names.map(({ name }) => name))}</span>
         </span>
     );
 };

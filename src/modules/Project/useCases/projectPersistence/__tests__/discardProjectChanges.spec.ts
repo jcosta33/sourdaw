@@ -90,7 +90,7 @@ describe('discardProjectChanges', () => {
             expect.objectContaining({
                 fate: {
                     removes: {
-                        names: ['“Main”'],
+                        names: [{ id: 'main', name: '“Main”' }],
                         detail: 'To keep it, switch to it and export its project file first',
                     },
                     alsoRemoves: {

@@ -315,7 +315,9 @@ describe('joining a session over a project with other branches', () => {
                 title: 'Leave “Own” and delete 1 branch?',
                 confirmLabel: 'Delete branch',
             });
-            expect(mocks.confirmUser.mock.calls[0]?.[0]?.fate?.removes.names).toEqual(['“Main”']);
+            expect(mocks.confirmUser.mock.calls[0]?.[0]?.fate?.removes.names?.map(({ name }) => name)).toEqual([
+                '“Main”',
+            ]);
             expect(mocks.notifyUser).not.toHaveBeenCalled();
             expect(runtime.branchStore.value?.branches.map((branch) => branch.name)).toEqual(['Main', 'Idea']);
             expect(trackNames()).toContain('Fork track');

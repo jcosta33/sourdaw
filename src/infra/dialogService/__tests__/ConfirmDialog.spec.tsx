@@ -113,11 +113,12 @@ describe('ConfirmDialog', () => {
 
     it('lists the first three names a line each, counts the rest, and describes itself with every name', async () => {
         const fire = await renderAndGetHandler();
+        const names = ['A', 'B', 'C', 'D', 'E'].map((letter) => ({ id: letter, name: `“${letter}”` }));
         act(() => {
             fire({
                 id: 'confirm-1',
                 title: 'Delete 5 branches?',
-                fate: { removes: { names: ['“A”', '“B”', '“C”', '“D”', '“E”'] }, undo: 'Not possible' },
+                fate: { removes: { names }, undo: 'Not possible' },
                 resolve: vi.fn(),
             });
         });
@@ -138,7 +139,7 @@ describe('ConfirmDialog', () => {
                 id: 'confirm-1',
                 title: 'Delete 1 branch?',
                 fate: {
-                    removes: { names: ['“Idea”'] },
+                    removes: { names: [{ id: 'idea', name: '“Idea”' }] },
                     alsoRemoves: { what: 'Unsaved work in “Main”', detail: 'To keep it, cancel and save' },
                     undo: 'Not possible',
                 },
