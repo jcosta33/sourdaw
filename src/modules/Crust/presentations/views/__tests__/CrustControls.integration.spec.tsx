@@ -64,8 +64,6 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     getAudioSampleRate: () => 48_000,
     updateDeviceParam: audioEngine.updateDeviceParam,
     updateDeviceBypass: audioEngine.updateDeviceBypass,
-    // The Routing pictures are computed at the session's rate, and no engine is composed here.
-    getAudioSampleRate: () => 48_000,
 }));
 
 function crustTracks() {

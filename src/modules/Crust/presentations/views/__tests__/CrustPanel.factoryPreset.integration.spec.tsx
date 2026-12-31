@@ -56,8 +56,6 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     getAudioSampleRate: () => 48_000,
     updateDeviceParameters,
     updateDeviceParam,
-    // The Routing pictures are computed at the session's rate, and no engine is composed here.
-    getAudioSampleRate: () => 48_000,
 }));
 
 // Style must precede algorithm because the engine derives an algorithm from style.

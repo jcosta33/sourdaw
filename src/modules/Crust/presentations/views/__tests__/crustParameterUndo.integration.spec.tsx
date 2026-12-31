@@ -54,8 +54,6 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     getAudioSampleRate: () => 48_000,
     updateDeviceParam: audio.updateDeviceParam,
-    // The Routing pictures are computed at the session's rate, and no engine is composed here.
-    getAudioSampleRate: () => 48_000,
 }));
 
 const TRACK = 'crust-track';
