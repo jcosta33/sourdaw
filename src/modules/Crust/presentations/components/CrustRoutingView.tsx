@@ -15,7 +15,7 @@ import { styleFromAlgorithm } from '../../models/CrustStyle';
 import { crustCrossoverFrequencies } from '../helpers/crustCrossoverFrequencies';
 import { CRUST_BIT_DEPTHS } from '../helpers/crustDitherFade';
 import { type CrustHit } from '../helpers/crustHitRun';
-import { crustStyleRuns } from '../helpers/crustStyleRuns';
+import { crustStyleRuns, type CrustStyleRuns } from '../helpers/crustStyleRuns';
 
 import { CrustDitherScreen } from './CrustDitherScreen';
 import { CrustFieldScreen } from './CrustFieldScreen';
@@ -175,7 +175,7 @@ const BitDepthKeys = ({ patch, setParam }: ViewProps): ReactElement => {
 type HitSectionProps = ViewProps & {
     hit: CrustHit;
     onMoveHit: (hit: CrustHit) => void;
-    runs: ReturnType<typeof crustStyleRuns>;
+    runs: CrustStyleRuns;
 };
 
 /** The band keys over the large screen they split. */

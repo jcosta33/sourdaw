@@ -106,7 +106,7 @@ export function crustBandSpans(layout: CrustLandLayout, splitsHz: readonly numbe
     return spans;
 }
 
-export type CrustFrequencyMark = { hz: number; x: number; isSplit: boolean };
+type CrustFrequencyMark = { hz: number; x: number; isSplit: boolean };
 
 /** Every split, and the round frequencies that stand clear of them and of each other. */
 export function crustLandMarks(layout: CrustLandLayout, splitsHz: readonly number[]): CrustFrequencyMark[] {

@@ -63,7 +63,7 @@ const Field = ({
     readings: readonly CrustFieldReading[];
     atHit: CrustChannelPair;
 }): ReactElement => {
-    const clipId = useId();
+    const clipId = useId().replaceAll(/[^\w-]/g, '');
     const untouched = ringPath(layout, mode, UNTOUCHED);
     const pressed = ringPath(layout, mode, atHit);
 
