@@ -57,8 +57,7 @@ const REFUSAL_LABELS = {
 } as const;
 
 const TIER_COLORS = {
-    cloud:
-        'border-[var(--color-accent-cyan)]/30 bg-[var(--color-accent-cyan)]/(--label-tint-share) text-[var(--color-accent-cyan)]',
+    cloud: 'border-[var(--color-accent-cyan)]/30 bg-[var(--color-accent-cyan)]/(--label-tint-share) text-[var(--color-accent-cyan)]',
     webllm: 'border-lit/30 bg-lit/15 text-lit',
 } as const;
 
