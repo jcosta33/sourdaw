@@ -345,6 +345,25 @@ describe('LaunchScreen', () => {
         expect(mark.querySelectorAll('span[aria-hidden]').length).toBeGreaterThan(0);
     });
 
+    const levelWithPictures =
+        '[@media(min-width:960px)_and_(min-height:780px)]:mt-[calc(35px+var(--picture-growth,clamp(0px,(100dvh-900px)/3,72px)))]';
+
+    it('starts the drop field level with the second row of pictures on a first visit', () => {
+        render(<LaunchScreen exiting={false} />);
+
+        expect(screen.getByTestId('launch-drop-field')).toHaveClass(levelWithPictures);
+    });
+
+    it('keeps the drop field a plain step below the recent projects once there are some', () => {
+        mocks.getRecentProjects.mockReturnValue([{ key: 'recent-1', name: 'Recent Mix', updatedAt: Date.now() }]);
+
+        render(<LaunchScreen exiting={false} />);
+
+        const field = screen.getByTestId('launch-drop-field');
+        expect(field).toHaveClass('mt-5');
+        expect(field).not.toHaveClass(levelWithPictures);
+    });
+
     // The secondary tone is the one measured at 4.5:1 on the field in both themes.
     it('writes the drop hint in the secondary text tone', () => {
         render(<LaunchScreen exiting={false} />);

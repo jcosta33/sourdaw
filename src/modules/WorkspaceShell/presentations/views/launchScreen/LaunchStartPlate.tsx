@@ -80,12 +80,20 @@ const RecentRow = ({ entry, onOpen }: RecentRowProps): ReactElement => (
     </li>
 );
 
+// On a first visit with room for the large logo, the drop field starts level with the second row of template
+// pictures, which stands lower as the pictures grow.
+const DROP_LEVEL_WITH_PICTURES =
+    '[@media(min-width:960px)_and_(min-height:780px)]:mt-[calc(35px+var(--picture-growth,clamp(0px,(100dvh-900px)/3,72px)))]';
+
+const hasNoProjects = (flow: LaunchFlow): boolean =>
+    flow.recentProjects.length === 0 && flow.storedProjects.length === 0 && flow.storedProjectsError === null;
+
 /** The recent projects and the way to all of them. A first visit has neither, so it shows nothing. */
 const LaunchRecents = ({ flow }: FlowProps): ReactElement | null => {
+    if (hasNoProjects(flow)) {
+        return null;
+    }
     if (flow.recentProjects.length === 0) {
-        if (flow.storedProjects.length === 0 && flow.storedProjectsError === null) {
-            return null;
-        }
         return <AllProjectsLink flow={flow} className="mt-5 self-start" />;
     }
     return (
@@ -151,7 +159,10 @@ export const LaunchStartPlate = ({ flow }: FlowProps): ReactElement => {
                 New Project
             </Button>
             <LaunchRecents flow={flow} />
-            <LaunchDropField holding={flow.isDragOver} className="mt-5" />
+            <LaunchDropField
+                holding={flow.isDragOver}
+                className={cn('mt-5', hasNoProjects(flow) && DROP_LEVEL_WITH_PICTURES)}
+            />
             <LaunchDawImport flow={flow} />
         </div>
     );
