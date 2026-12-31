@@ -12,7 +12,11 @@ import {
 } from '#/modules/AudioEngine/useCases';
 import { automationDeviceBaseValuePort } from '#/modules/Automation/ports';
 import { readAppliedModulationValue } from '#/modules/Automation/useCases';
-import { bacteriaParameterPersistencePort, resolveNativeBacteriaModAssignments } from '#/modules/Bacteria/useCases';
+import {
+    bacteriaParameterPersistencePort,
+    readBacteriaEngineParameterValues,
+    resolveNativeBacteriaModAssignments,
+} from '#/modules/Bacteria/useCases';
 import { readAttachedCrumbsInstanceIds } from '#/modules/Crumbs/stores';
 import { markCrumbsEngineAttached, panicCrumbs, retractEveryCrumbsEngineAttachment } from '#/modules/Crumbs/useCases';
 import { crustParameterPersistencePort } from '#/modules/Crust/useCases';
@@ -130,6 +134,7 @@ function buildProductionPorts(): DeviceEnginePorts {
         },
         engineParameterAdmissions: {
             fermenter: readFermenterEngineParameterValues,
+            bacteria: readBacteriaEngineParameterValues,
         },
         runtimeParameterWriters: {
             fermenter: {
