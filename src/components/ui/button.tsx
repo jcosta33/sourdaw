@@ -19,13 +19,13 @@ const ON_TEXT = 'active:text-text-primary';
 const KEY_LABEL =
     'text-(--key-text) [--key-text:var(--color-text-secondary)] hover:[--key-text:var(--color-text-primary)] active:[--key-text:var(--color-text-primary)] aria-pressed:[--key-text:var(--color-text-primary)] aria-checked:[--key-text:var(--color-text-primary)] aria-selected:[--key-text:var(--color-text-primary)]';
 const NEUTRAL_KEY = `${KEY_LABEL} ${KEY_SURFACE}`;
-/** A `default` key that has something open is pressed in too, with no lamp or line. */
+/** A `default` key that has something open is pressed in too, with no lamp and no tint. */
 const OPEN_KEY = 'aria-expanded:daw-key-on aria-expanded:[--key-text:var(--color-text-primary)]';
 const DANGER_KEY = `text-state-danger [--key-light:var(--color-state-danger)] daw-lamp-tone ${KEY_SURFACE}`;
 const FLAT = `text-text-secondary hover:bg-accent hover:text-text-primary ${ON_SURFACE} ${ON_TEXT}`;
-/** A key with no room for a lamp dot beside its icon carries the line while it is on. */
-const ON_LINE =
-    'aria-pressed:daw-lamp-line [&[role=switch][aria-checked=true]]:daw-lamp-line [&[role=checkbox][aria-checked=true]]:daw-lamp-line';
+/** A key with no room for a lamp dot beside its icon lights the icon while it is on. */
+const ON_ICON =
+    'aria-pressed:daw-lamp-icon [&[role=switch][aria-checked=true]]:daw-lamp-icon [&[role=checkbox][aria-checked=true]]:daw-lamp-icon';
 
 // The variants drawn as flat keys. A flat key has no border, so where its width comes from padding the
 // pixel a border used to take on each side is added to the padding.
@@ -109,7 +109,7 @@ const buttonVariants = cva(
             {
                 variant: [...LAMP_VARIANTS],
                 size: ['icon-xs', 'icon-sm', 'icon-transport', 'icon-wide', 'icon-panel', 'icon-panel-sm'],
-                class: ON_LINE,
+                class: ON_ICON,
             },
             // The main key of a dialog's foot has a larger label than the keys beside it.
             { variant: 'primary', size: 'dialog', class: 'text-sm font-normal' },
