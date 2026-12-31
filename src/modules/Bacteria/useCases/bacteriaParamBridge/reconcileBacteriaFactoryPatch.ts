@@ -5,8 +5,8 @@ import { type BacteriaFactoryPatchAction } from '../../events/bacteriaAppActions
 import { replayCrossovers } from '../../models/BacteriaCrossovers';
 import { resolveBacteriaFactoryPatchDeviceStateDataKeys } from '../../models/BacteriaFactoryPatchDeviceState';
 import { fromBacteriaModAssignmentsState } from '../../models/BacteriaModAssignmentsState';
-import { type BacteriaModAssignment } from '../../models/BacteriaPatch';
 import { mapBacteriaModAssignments } from '../../models/BacteriaModulationIds';
+import { type BacteriaModAssignment } from '../../models/BacteriaPatch';
 import { hydrateBacteriaPatchFromProject } from '../hydrateBacteriaPatchFromProject';
 
 import { bacteriaFactoryParameters } from './bacteriaFactoryParameters';
