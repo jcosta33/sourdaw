@@ -1,5 +1,6 @@
 /** Row facts both timeline renderers draw from. */
 
+import { isMidiFrameDrawable, resolveMidiClipFrame } from '../../models/InlineMidiGeometry';
 import { type TakeLane } from '../../models/TakeLane';
 import {
     type ClipRenderModel,
@@ -10,6 +11,7 @@ import { getTrackEligibility } from '../../stores/trackEligibility';
 
 import { CLIP_GAP_CSS_PX, NAME_VEIL_PAD_CSS_PX } from './clipAppearance';
 import {
+    CLIP_LABEL_ASCENT_CSS_PX,
     CLIP_LABEL_BASELINE_CSS_PX,
     CLIP_LABEL_DESCENT_CSS_PX,
     CLIP_LABEL_INSET_CSS_PX,
@@ -125,6 +127,59 @@ export function takeNameBox(box: TakeNameBox, dpr: number, nameEnd: number, pxSc
         top: (box.top / dpr) * pxScale,
         bottom: (box.bottom / dpr) * pxScale,
     };
+}
+
+/** The label's glyph block in device pixels, including any ink beyond its advance. */
+export function takeLabelInkBounds(x: number, baseline: number, metrics: TextMetrics, dpr: number): TakeNameBox {
+    const reported = (value: number, fallback: number) => (Number.isFinite(value) ? value : fallback);
+    const left = Math.max(0, reported(metrics.actualBoundingBoxLeft, 0));
+    const right = Math.max(metrics.width, reported(metrics.actualBoundingBoxRight, metrics.width));
+    const ascent = Math.max(CLIP_LABEL_ASCENT_CSS_PX, reported(metrics.actualBoundingBoxAscent, 0));
+    const descent = Math.max(CLIP_LABEL_DESCENT_CSS_PX, reported(metrics.actualBoundingBoxDescent, 0));
+    return {
+        left: x * dpr - Math.ceil(left * dpr),
+        right: x * dpr + Math.ceil(right * dpr),
+        top: (baseline - ascent) * dpr,
+        bottom: (baseline + descent) * dpr,
+    };
+}
+
+function isInlineMidiContent(clip: ClipRenderModel): boolean {
+    return clip.type === 'midi' && clip.isInlineEditing === true && !clip.generating && clip.endBeat > clip.startBeat;
+}
+
+/** Whether this track has an inline MIDI clip whose content can cross a take name. */
+export function hasInlineMidiContent(track: TrackRenderModel): boolean {
+    return drawOrderClips(track).some(isInlineMidiContent);
+}
+
+/** Whether a named take crosses a drawn inline MIDI content area on its own track. */
+export function inlineMidiUnderTakeLabel(
+    track: TrackRenderModel,
+    label: TakeNameBox,
+    trackTop: number,
+    view: DeviceView
+): boolean {
+    const perBeat = view.pixelsPerBeat * view.dpr;
+    for (const clip of drawOrderClips(track)) {
+        if (!isInlineMidiContent(clip)) {
+            continue;
+        }
+        const left = (clip.startBeat - view.viewportStartBeat) * perBeat;
+        const width = (clip.endBeat - clip.startBeat) * perBeat;
+        if (left >= label.right || left + width <= label.left) {
+            continue;
+        }
+        const frame = resolveMidiClipFrame(true, left, width, trackTop, track.height * view.dpr, view.dpr);
+        if (
+            isMidiFrameDrawable(frame, view.dpr) &&
+            frame.contentTop < label.bottom &&
+            frame.contentTop + frame.contentHeight > label.top
+        ) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /** How wide the solid outline of a take is. */

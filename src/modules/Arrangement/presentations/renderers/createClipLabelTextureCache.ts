@@ -120,6 +120,17 @@ export type CreateClipLabelTextureCacheInput = {
     maxCachedLabels: number;
 };
 
+/** The exact device-pixel rectangle used to submit a label's raster. */
+export function clipLabelRasterBounds(
+    texture: ClipLabelTexture,
+    at: { xCssPx: number; baselineYCssPx: number },
+    dpr: number
+) {
+    const left = Math.round(at.xCssPx * dpr + texture.offsetXDevicePx);
+    const top = Math.round((at.baselineYCssPx - CLIP_LABEL_ASCENT_CSS_PX) * dpr + texture.offsetYDevicePx);
+    return { left, top, right: left + texture.widthDevicePx, bottom: top + texture.heightDevicePx };
+}
+
 type CacheEntry = {
     texture: GPUTexture;
     bindGroup: GPUBindGroup;

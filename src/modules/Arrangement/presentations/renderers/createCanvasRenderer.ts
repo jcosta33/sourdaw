@@ -28,11 +28,14 @@ import {
     findEmptyHintTrackId,
     drawOrderClips,
     getRowStacking,
+    hasInlineMidiContent,
+    inlineMidiUnderTakeLabel,
     TAKE_NAME_INK,
     trackRowGround,
     VARIATION_ROW_GROUND,
     type DeviceView,
     takeBox,
+    takeLabelInkBounds,
     takeLinePixels,
     type TakeNameBox,
     takeNameBox,
@@ -415,13 +418,30 @@ function drawTakeLane(frame: CanvasFrame, { lane, trackColor, trackY, trackHeigh
         ctx.globalAlpha = 1;
     }
 
+    const track = model.tracks.find((candidate) => candidate.id === lane.trackId && hasInlineMidiContent(candidate));
+    const view = { viewportStartBeat, pixelsPerBeat, dpr };
+    const trackTop = (trackY - model.scrollY) * dpr;
+
     // After the tint, so no comp region covers a name.
     ctx.font = CLIP_LABEL_FONT;
-    ctx.fillStyle = palette[TAKE_NAME_INK].css;
     for (const { name } of takes) {
-        if (name) {
-            ctx.fillText(name.text, name.x, name.y);
+        if (!name) {
+            continue;
         }
+        if (track) {
+            const bounds = takeLabelInkBounds(name.x, name.y - model.scrollY, ctx.measureText(name.text), dpr);
+            if (inlineMidiUnderTakeLabel(track, bounds, trackTop, view)) {
+                ctx.fillStyle = palette.lane.css;
+                ctx.fillRect(
+                    bounds.left / dpr,
+                    bounds.top / dpr + model.scrollY,
+                    (bounds.right - bounds.left) / dpr,
+                    (bounds.bottom - bounds.top) / dpr
+                );
+            }
+        }
+        ctx.fillStyle = palette[TAKE_NAME_INK].css;
+        ctx.fillText(name.text, name.x, name.y);
     }
 }
 

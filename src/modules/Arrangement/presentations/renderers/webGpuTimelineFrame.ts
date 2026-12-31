@@ -1,11 +1,10 @@
 import { type TimelineRenderModel } from '../../models/TimelineRenderModel';
 import { getRenderedTrackExtent } from '../../models/TimelineTrackExtent';
 
-import { CLIP_LABEL_ASCENT_CSS_PX } from './clipLabel';
-import { type ClipLabelTexture, type ClipLabelTextureCache } from './createClipLabelTextureCache';
+import { clipLabelRasterBounds, type ClipLabelTexture, type ClipLabelTextureCache } from './createClipLabelTextureCache';
 import { createWebGpuInlineAutomationPass } from './createWebGpuInlineAutomationPass';
 import { readTimelinePalette, type TimelinePalette } from './timelinePalette';
-import { getRowStacking } from './timelineRows';
+import { getRowStacking, hasInlineMidiContent, inlineMidiUnderTakeLabel, type TakeNameBox } from './timelineRows';
 import { chooseWaveformBinStep, countVisibleWaveformBins, createWebGpuClipPass } from './webGpuClipPass';
 import {
     type AddTimelineLabel,
@@ -15,7 +14,15 @@ import {
     type TimelineLabel,
 } from './webGpuClipPassTypes';
 import { FLOATS_PER_VERTEX, type QuadBatch, VERTICES_PER_QUAD } from './webGpuQuadBatch';
-import { type AcquireLabel, drawTakeLanes, inkWidth, layOutTakeLanes, takeNameBoxes } from './webGpuTakeLanes';
+import {
+    type AcquireLabel,
+    drawTakeLanes,
+    inkWidth,
+    layOutTakeLanes,
+    type LaidTakeLane,
+    type TakeName,
+    takeNameBoxes,
+} from './webGpuTakeLanes';
 import { webGpuTimelinePass } from './webGpuTimelinePass';
 
 const {
@@ -59,7 +66,7 @@ type TimelineLabelBatch = {
     bindGroups: GPUBindGroup[];
     addLabel: AddTimelineLabel;
     acquireLabel: AcquireLabel;
-    queueLabel: (label: ClipLabelTexture, at: TimelineLabel) => void;
+    queueLabel: (label: ClipLabelTexture, at: TimelineLabel) => boolean;
     setLimit: (limit: number) => void;
     resetToLaneLabels: (laneLabels: number) => void;
     readonly textOffset: number;
@@ -71,32 +78,21 @@ function createTimelineLabelBatch(input: TimelineLabelBatchInput): TimelineLabel
     let textOffset = 0;
     let labelLimit = MAX_LANE_LABELS;
 
-    const queueLabel = (label: ClipLabelTexture, at: TimelineLabel): void => {
+    const queueLabel = (label: ClipLabelTexture, at: TimelineLabel): boolean => {
         if (bindGroups.length >= labelLimit) {
-            return;
+            return false;
         }
-        const { xCssPx, baselineYCssPx } = at;
-
-        // Snap to whole device pixels and take the quad's size straight
-        // from the raster. The sampler filters linearly, so a quad that
-        // lands a fraction of a texel off the grid — which the scroll
-        // offset and any non-integer zoom guarantee — resolves as a
-        // blur that crawls as the timeline moves. Integer origin plus
-        // the raster's own device-px extent maps texels 1:1.
-        const x1 = Math.round(xCssPx * dpr + label.offsetXDevicePx);
-        const y1 = Math.round((baselineYCssPx - CLIP_LABEL_ASCENT_CSS_PX) * dpr + label.offsetYDevicePx);
+        const bounds = clipLabelRasterBounds(label, at, dpr);
         textOffset = pushTexturedQuad(textCpuBuf, textOffset, {
-            x1,
-            y1,
-            // The raster is sized to the glyph run, not to the clip, so
-            // the quad has to be too — using the clip's width here would
-            // stretch a short name across the whole clip.
-            x2: x1 + label.widthDevicePx,
-            y2: y1 + label.heightDevicePx,
+            x1: bounds.left,
+            y1: bounds.top,
+            x2: bounds.right,
+            y2: bounds.bottom,
             width,
             height,
         });
         bindGroups.push(label.bindGroup);
+        return true;
     };
 
     const acquireLabel: AcquireLabel = (at) => labelCache.acquire({ ...at, dpr });
@@ -131,6 +127,43 @@ function createTimelineLabelBatch(input: TimelineLabelBatchInput): TimelineLabel
     };
 }
 
+type TakeLabelBackings = Map<TakeName, { bounds: TakeNameBox; queued: boolean }>;
+
+function createTakeLabelBackings(
+    model: TimelineRenderModel,
+    takeLanes: readonly LaidTakeLane[],
+    dpr: number
+): TakeLabelBackings {
+    const backings: TakeLabelBackings = new Map();
+    const view = { viewportStartBeat: model.viewportStartBeat, pixelsPerBeat: model.pixelsPerBeat, dpr };
+    for (const { lane, trackTop, takes } of takeLanes) {
+        const track = model.tracks.find((candidate) => candidate.id === lane.trackId);
+        if (!track || !hasInlineMidiContent(track)) {
+            continue;
+        }
+        for (const { name } of takes) {
+            if (!name) {
+                continue;
+            }
+            const bounds = clipLabelRasterBounds(name.texture, name.label, dpr);
+            if (inlineMidiUnderTakeLabel(track, bounds, trackTop, view)) {
+                backings.set(name, { bounds, queued: false });
+            }
+        }
+    }
+    return backings;
+}
+
+function drawTakeLabelBackings(batch: QuadBatch, palette: TimelinePalette, backings: TakeLabelBackings): void {
+    for (const { bounds, queued } of backings.values()) {
+        if (!queued) {
+            continue;
+        }
+        batch.ink(palette.lane.rgba);
+        batch.rect(bounds.left, bounds.top, bounds.right, bounds.bottom);
+    }
+}
+
 type TimelineFramePass = {
     surface: WebGpuTimelineFrameSurface;
     model: TimelineRenderModel;
@@ -142,6 +175,7 @@ type TimelineFramePass = {
     clips: ReturnType<typeof createWebGpuClipPass>;
     takeNames: ReturnType<typeof takeNameBoxes>;
     takeLanes: ReturnType<typeof layOutTakeLanes>;
+    takeBackings: TakeLabelBackings;
     backgroundQuads: number;
     laneLabels: number;
 };
@@ -166,7 +200,7 @@ function drawClipContentWithBudget(pass: TimelineFramePass): {
     reservedQuads: number;
 } {
     const { batch } = pass;
-    const reservedQuads = countReservedQuads(pass.model, pass.size, pass.takeLanes);
+    const reservedQuads = countReservedQuads(pass.model, pass.size, pass.takeLanes) + pass.takeBackings.size;
     const clipLimit = pass.surface.ceiling - reservedQuads;
     batch.limitTo(clipLimit);
     drawClipContent(pass, null);
@@ -329,6 +363,7 @@ export function renderWebGpuTimelineFrame(surface: WebGpuTimelineFrameSurface, m
     });
     const takeLanes = layOutTakeLanes(model, palette, size, labels.acquireLabel);
     const takeNames = takeNameBoxes(takeLanes, dpr);
+    const takeBackings = createTakeLabelBackings(model, takeLanes, dpr);
 
     const automation = drawTimelineBackdrop({ batch, model, palette, size, dpr, labels });
 
@@ -367,6 +402,7 @@ export function renderWebGpuTimelineFrame(surface: WebGpuTimelineFrameSurface, m
         clips,
         takeNames,
         takeLanes,
+        takeBackings,
         backgroundQuads,
         laneLabels,
     };
@@ -376,11 +412,22 @@ export function renderWebGpuTimelineFrame(surface: WebGpuTimelineFrameSurface, m
     batch.limitTo(surface.ceiling);
     labels.setLimit(MAX_LABELS);
     drawTakeLanes(
-        { batch, palette, queueName: (name) => labels.queueLabel(name.texture, name.label) },
+        {
+            batch,
+            palette,
+            queueName: (name) => {
+                const queued = labels.queueLabel(name.texture, name.label);
+                const backing = takeBackings.get(name);
+                if (backing) {
+                    backing.queued = queued;
+                }
+            },
+        },
         model,
         dpr,
         takeLanes
     );
+    drawTakeLabelBackings(batch, palette, takeBackings);
     const overlayQuads = batch.count;
     drawPlayhead(batch, model, palette, size);
 
