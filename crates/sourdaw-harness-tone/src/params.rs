@@ -167,8 +167,8 @@ unsafe extern "C" fn text_to_value(
 /// guarantees `flush` is never called concurrently with `process`, so the two
 /// never race for `level` and the `AtomicU64` alone is enough; nothing here
 /// needs a lock on top of it. Because this can run on the audio thread,
-/// `apply_parameter_events` must stay allocation- and lock-free. No output
-/// events: this plugin never raises one of its own.
+/// `apply_parameter_events` must stay allocation- and lock-free. The opt-in editor witness
+/// also drains its bounded output queue here.
 ///
 /// # Safety
 /// `plugin` must satisfy `tone_from_plugin`'s `# Safety` contract and `in_`
@@ -177,7 +177,7 @@ unsafe extern "C" fn text_to_value(
 unsafe extern "C" fn flush(
     plugin: *const clap_plugin,
     in_: *const clap_input_events,
-    _out: *const clap_output_events,
+    out: *const clap_output_events,
 ) {
     // SAFETY: this function's `# Safety` contract passes on
     // `tone_from_plugin`'s requirement on `plugin` unchanged.
@@ -185,5 +185,15 @@ unsafe extern "C" fn flush(
         // SAFETY: this function's `# Safety` contract passes on
         // `apply_parameter_events`'s requirement on `in_` unchanged.
         unsafe { apply_parameter_events(tone, in_) };
+        #[cfg(target_os = "linux")]
+        // SAFETY: the host calls flush on a live plugin instance.
+        if let Some(instance) = unsafe { crate::plugin::instance_from_plugin(plugin) } {
+            if let Some(gesture) = &instance.gesture {
+                // SAFETY: the host provides the output list for this flush call.
+                unsafe { gesture.drain(tone, out) };
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = out;
     }
 }
