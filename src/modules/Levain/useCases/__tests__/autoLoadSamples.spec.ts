@@ -138,6 +138,34 @@ describe('autoLoadLevainSamples', () => {
 
             expect(setSampleLoadProgress).not.toHaveBeenCalledWith('d1', null);
         });
+
+        it('does not clear the progress of a newer load that started before the delay fired', async () => {
+            await autoLoadLevainSamples('d1', {} as MessagePort, 'violin-1');
+            const pending = Promise.withResolvers<undefined>();
+            vi.mocked(loadInstrumentFromManifest).mockImplementationOnce(() => pending.promise);
+            const newer = autoLoadLevainSamples('d1', {} as MessagePort, 'cello');
+            await vi.advanceTimersByTimeAsync(0);
+            expect(loadInstrumentFromManifest).toHaveBeenCalledTimes(2);
+
+            await vi.advanceTimersByTimeAsync(300);
+
+            expect(setSampleLoadProgress).not.toHaveBeenCalledWith('d1', null);
+            pending.resolve(undefined);
+            await newer;
+        });
+
+        it('still clears the bar of one device when a load starts for another', async () => {
+            await autoLoadLevainSamples('d1', {} as MessagePort, 'violin-1');
+            const pending = Promise.withResolvers<undefined>();
+            vi.mocked(loadInstrumentFromManifest).mockImplementationOnce(() => pending.promise);
+            const other = autoLoadLevainSamples('d2', {} as MessagePort, 'cello');
+
+            await vi.advanceTimersByTimeAsync(300);
+
+            expect(setSampleLoadProgress).toHaveBeenCalledWith('d1', null);
+            pending.resolve(undefined);
+            await other;
+        });
     });
 
     describe('fix 3 — load failures surface an error instead of a synthetic 100%', () => {

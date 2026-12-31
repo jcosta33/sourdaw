@@ -9,6 +9,9 @@ import { resolveSampleBasePath } from '../repositories/sampleLoader/resolveSampl
 import { isSharedBankOwnerEndedError } from '../repositories/sampleLoader/sharedBankOwnerEnded';
 import { setSampleLoadError, setSampleLoadProgress } from '../stores/levainStore';
 
+/** Each device's pending clear of a finished load's progress, so that the next load can cancel it. */
+const pendingProgressClears = new Map<string, ReturnType<typeof setTimeout>>();
+
 /**
  * A device that followed another device's upload of the same bank is failed by
  * the worklet when that device's load ends (its processor disposed, its load
@@ -78,6 +81,8 @@ export async function autoLoadLevainSamples(
 
     const manifestUrl = `${manifestBase}/manifest.json`;
 
+    // A load that already finished was never aborted, so its delayed clear would otherwise wipe this one's progress.
+    clearTimeout(pendingProgressClears.get(deviceId));
     setSampleLoadProgress(deviceId, 0.01);
 
     let bank: Awaited<ReturnType<typeof loadInstrumentFromManifest>>;
@@ -125,12 +130,13 @@ export async function autoLoadLevainSamples(
     // goes on to fail.
     if (!signal?.aborted) {
         setSampleLoadProgress(deviceId, 1.0);
-        setTimeout(() => {
+        const pendingClear = setTimeout(() => {
             if (signal?.aborted) {
                 return;
             }
             setSampleLoadProgress(deviceId, null);
         }, 300);
+        pendingProgressClears.set(deviceId, pendingClear);
     }
 
     return bank ? bank.micPositions : null;
