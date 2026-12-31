@@ -98,6 +98,8 @@ export function ModelSlot(): ReactElement {
     }
 
     const name = `Model: ${value}`;
+    // The red lamp is not read out, so the name says what it shows.
+    const accessibleName = hasFailed ? `${name}, load failed` : name;
     // The value may be cut, so a key with nothing else to say can still be read in full by hovering.
     const hoverText = title ?? name;
     // A disabled key takes no pointer, so its hover text also stands on the cell round it.
@@ -110,7 +112,7 @@ export function ModelSlot(): ReactElement {
                     <DawPickButton
                         size="slot"
                         inlineLabel="Model"
-                        aria-label={name}
+                        aria-label={accessibleName}
                         title={hoverText}
                         disabled={isDisabled}
                         className="w-full"

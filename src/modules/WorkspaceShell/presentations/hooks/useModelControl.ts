@@ -87,10 +87,18 @@ export function describeAnsweringTurn(status: AnsweringStatus): string {
     return `Answering with ${origin} · ${getModelName(status)}`;
 }
 
-function describeUnavailableBackend(
-    preference: typeof aiBackendPreferenceStore.value,
-    isDetectingBrowserAi: boolean
-): UnavailableBackend {
+type UnavailableBackendQuery = {
+    preference: typeof aiBackendPreferenceStore.value;
+    isDetectingBrowserAi: boolean;
+    /** Whether this release admits a browser language model at all. */
+    isBrowserModelAdmitted: boolean;
+};
+
+function describeUnavailableBackend({
+    preference,
+    isDetectingBrowserAi,
+    isBrowserModelAdmitted,
+}: UnavailableBackendQuery): UnavailableBackend {
     if (preference === 'cloud') {
         const title = 'Configure a hosted AI provider in Preferences';
         return { label: 'Configure hosted AI', title, isChecking: false };
@@ -102,7 +110,7 @@ function describeUnavailableBackend(
     if (preference !== 'webllm') {
         return { label: 'AI unavailable', title: 'No configured AI backend is available', isChecking: false };
     }
-    if (MODEL_RELEASE_ADMISSION.webLlm) {
+    if (isBrowserModelAdmitted) {
         return { label: 'WebGPU unavailable', title: 'Browser WebLLM requires WebGPU support', isChecking: false };
     }
     const title = 'No browser language model is admitted in this release';
@@ -192,7 +200,11 @@ export function useModelControl(status: LlmEngineStatus): ModelControl {
     // describes no backend.
     const backend = status.state === 'ready' || status.state === 'generating' ? status.backend : resolvedBackend;
 
-    const unavailable = describeUnavailableBackend(backendPreference, isDetectingBrowserAi);
+    const unavailable = describeUnavailableBackend({
+        preference: backendPreference,
+        isDetectingBrowserAi,
+        isBrowserModelAdmitted: MODEL_RELEASE_ADMISSION.webLlm,
+    });
     let menuSource: ModelMenuSource;
     if (backend === 'none') {
         menuSource = { backend, reason: unavailable.title };

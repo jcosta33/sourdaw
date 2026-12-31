@@ -141,6 +141,9 @@ describe('DawPickButton', () => {
             'group-disabled/pick:text-label-unavailable',
             'forced-colors:group-disabled/pick:text-[GrayText]'
         );
+        // The default size keeps its arrow and its padding while disabled.
+        expect(button).not.toHaveClass('disabled:pr-1');
+        expect(button.querySelector('svg')).not.toHaveClass('group-disabled/pick:hidden');
         expect(button.className).not.toMatch(/opacity-/u);
     });
 
@@ -176,14 +179,21 @@ const renderSlot = (disabled = false) => {
 };
 
 describe('DawPickButton at the slot size', () => {
-    it('draws the 26px field of a slot with its arrow 8px in from the edge', () => {
+    it('draws the 26px field of a slot with its arrow 6px in from the edge', () => {
         const { button } = renderSlot();
 
-        expect(button).toHaveClass('daw-recess', 'h-[26px]', 'rounded-sm', 'pl-[9px]', 'pr-2', 'gap-0', 'text-xs');
-        for (const defaultSizeClass of ['h-7', 'pl-2.5', 'pr-1.5', 'gap-1.5']) {
-            expect(button).not.toHaveClass(defaultSizeClass);
+        expect(button).toHaveClass('daw-recess', 'h-[26px]', 'rounded-sm', 'pl-[9px]', 'pr-1.5', 'gap-0', 'text-xs');
+        for (const otherClass of ['h-7', 'pl-2.5', 'pr-2', 'gap-1.5']) {
+            expect(button).not.toHaveClass(otherClass);
         }
         expect(button.querySelector('svg')).toHaveClass('size-2.5');
+    });
+
+    it('drops the arrow while disabled, which leaves its room to the value', () => {
+        const { button } = renderSlot(true);
+
+        expect(button).toHaveClass('disabled:pr-1', 'pl-[9px]');
+        expect(button.querySelector('svg')).toHaveClass('group-disabled/pick:hidden');
     });
 
     it('places the value first on one clipped line, so a label that does not fit whole beside it wraps away', () => {

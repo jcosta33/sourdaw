@@ -12,7 +12,7 @@ type DawPickButtonProps = ComponentProps<'button'> &
     ({ size?: 'default'; inlineLabel?: never } | { size: 'slot'; inlineLabel?: string });
 
 // No gap of its own, so a value may run up to the arrow; the label brings the space after it.
-const SLOT_CLASS_NAME = cn(SLOT_BOX_CLASS_NAME, SLOT_LEAD_CLASS_NAME, 'gap-0 pr-2');
+const SLOT_CLASS_NAME = cn(SLOT_BOX_CLASS_NAME, SLOT_LEAD_CLASS_NAME, 'gap-0 pr-1.5 disabled:pr-1');
 
 /**
  * A recessed field that shows the picked value and opens whatever picks another, such as a menu or a popover.
@@ -76,7 +76,8 @@ export const DawPickButton = ({
                 aria-hidden="true"
                 className={cn(
                     'size-4 shrink-0 text-choice-idle group-disabled/pick:text-label-unavailable forced-colors:text-inherit forced-colors:group-disabled/pick:text-[GrayText]',
-                    isSlot && 'size-2.5'
+                    // A disabled slot key opens nothing, and its value takes the arrow's room.
+                    isSlot && 'size-2.5 group-disabled/pick:hidden'
                 )}
             />
         </button>

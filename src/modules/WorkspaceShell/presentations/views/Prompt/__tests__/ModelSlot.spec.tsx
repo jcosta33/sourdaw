@@ -17,8 +17,21 @@ import { ModelSlot } from '../ModelSlot';
 const openPreferencesSection = vi.hoisted(() => vi.fn());
 const initEngine = vi.hoisted(() => vi.fn());
 const isLlmAvailable = vi.hoisted(() => vi.fn());
+const releaseAdmission = vi.hoisted(() => ({ webLlm: true }));
 
 vi.mock('../../../../useCases/dialogs/openPreferencesSection', () => ({ openPreferencesSection }));
+
+vi.mock('#/infra/release/modelReleaseAdmission', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/infra/release/modelReleaseAdmission')>();
+    return {
+        MODEL_RELEASE_ADMISSION: {
+            ...actual.MODEL_RELEASE_ADMISSION,
+            get webLlm() {
+                return releaseAdmission.webLlm;
+            },
+        },
+    };
+});
 
 // Only the load itself is stubbed: the backend is resolved through the real admission chain.
 vi.mock('#/modules/AiRuntime/useCases', async (importOriginal) => ({
@@ -108,6 +121,7 @@ const setStatus = (status: LlmEngineStatus): void => {
 };
 
 beforeEach(() => {
+    releaseAdmission.webLlm = true;
     admitWebGpu();
     llmStatusStore.set({ state: 'idle' });
     // Settled, so the mount-time read is a no-op for cases that are not about the reading.
@@ -165,6 +179,22 @@ describe('ModelSlot with no backend', () => {
         expect(lampOf(modelKey('Model: None'))).toBeNull();
         expect(menu).toHaveTextContent('No configured AI backend is available');
         expect(retryKey()).not.toBeInTheDocument();
+    });
+
+    it('says the browser needs WebGPU under the browser preference on a machine without it', () => {
+        refuseWebGpu();
+        aiBackendPreferenceStore.set('webllm');
+        render(<ModelSlot />);
+
+        expect(openMenu('Model: None')).toHaveTextContent('Browser WebLLM requires WebGPU support');
+    });
+
+    it('says no browser model is admitted under the browser preference once the release withholds it', () => {
+        releaseAdmission.webLlm = false;
+        aiBackendPreferenceStore.set('webllm');
+        render(<ModelSlot />);
+
+        expect(openMenu('Model: None')).toHaveTextContent('No browser language model is admitted in this release');
     });
 });
 
@@ -325,15 +355,17 @@ describe('ModelSlot while a turn is answering', () => {
 
 describe('ModelSlot after a failure', () => {
     const failed: LlmEngineStatus = { state: 'error', message: 'The model download failed.' };
+    const openFailedMenu = (): HTMLElement => openMenu('Model: None, load failed');
 
     it('reads None with a red lamp and the message, and Retry loads the selected model', () => {
         llmStatusStore.set(failed);
         render(<ModelSlot />);
-        const key = modelKey('Model: None');
+        const key = modelKey('Model: None, load failed');
+        expect(key).toHaveTextContent(/^Model ?None$/);
         expect(key).toHaveAttribute('title', 'The model download failed.');
         expect(lampOf(key)).toHaveClass('bg-[var(--color-state-danger)]');
 
-        openMenu('Model: None');
+        openFailedMenu();
 
         expect(screen.getByRole('alert')).toHaveTextContent('The model download failed.');
         fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -345,7 +377,7 @@ describe('ModelSlot after a failure', () => {
         llmStatusStore.set(failed);
         render(<ModelSlot />);
 
-        openMenu('Model: None');
+        openFailedMenu();
 
         expect(retryKey()).not.toBeInTheDocument();
         expect(screen.getByText(/^Downloads and verifies this model/)).toBeInTheDocument();
@@ -359,7 +391,7 @@ describe('ModelSlot after a failure', () => {
         llmStatusStore.set(failed);
         render(<ModelSlot />);
 
-        openMenu('Model: None');
+        openFailedMenu();
 
         expect(screen.getByText(/^Downloads and verifies this model/)).toHaveTextContent(/Built with Llama/);
         expect(screen.getByRole('button', { name: 'Legal notices' })).toBeInTheDocument();
@@ -381,7 +413,7 @@ describe('ModelSlot after a failure', () => {
         });
         render(<ModelSlot />);
 
-        const menu = openMenu('Model: None');
+        const menu = openFailedMenu();
 
         expect(menu).toHaveAccessibleName('AI Model Refused');
         expect(screen.getByRole('alert')).toHaveTextContent('Not enough room for the Pro model.');
@@ -397,7 +429,7 @@ describe('ModelSlot after a failure', () => {
         });
         render(<ModelSlot />);
 
-        openMenu('Model: None');
+        openFailedMenu();
 
         expect(screen.getByRole('alert')).toHaveTextContent('This GPU lacks shader-f16.');
         expect(retryKey()).not.toBeInTheDocument();
@@ -409,7 +441,7 @@ describe('ModelSlot after a failure', () => {
         llmStatusStore.set(failed);
         render(<ModelSlot />);
 
-        const menu = openMenu('Model: None');
+        const menu = openFailedMenu();
 
         expect(menu).toHaveTextContent('no local model fits');
         expect(screen.getByRole('alert')).toHaveTextContent('The model download failed.');
@@ -421,7 +453,7 @@ describe('ModelSlot after a failure', () => {
         await withHostedProvider(() => {
             llmStatusStore.set({ state: 'error', message: 'The hosted model did not answer.' });
             render(<ModelSlot />);
-            openMenu('Model: None');
+            openFailedMenu();
             expect(screen.getByRole('alert')).toHaveTextContent('The hosted model did not answer.');
             expect(downloadKey()).not.toBeInTheDocument();
 
