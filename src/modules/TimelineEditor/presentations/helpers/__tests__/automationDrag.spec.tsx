@@ -312,7 +312,12 @@ describe('automationDrag', () => {
             const lane = makeLane([makePoint(2, 0.5, { curve: 's-curve', tension: 0.2 })]);
             const surface = renderSurface({
                 onSurfaceMouseDown: (event) =>
-                    onTensionMouseDown(makePoint(2, 0.5, { curve: 's-curve', tension: 0.2 }), event, lane, setTensionDrag),
+                    onTensionMouseDown(
+                        makePoint(2, 0.5, { curve: 's-curve', tension: 0.2 }),
+                        event,
+                        lane,
+                        setTensionDrag
+                    ),
             });
 
             fireEvent.mouseDown(surface, { clientX: 20, clientY: 100 });
@@ -353,7 +358,12 @@ describe('automationDrag', () => {
             const lane = makeLane([makePoint(2, 0.5, { curve: 's-curve', tension: 0.2 })]);
             const surface = renderSurface({
                 onSurfaceMouseDown: (event) =>
-                    onTensionMouseDown(makePoint(2, 0.5, { curve: 's-curve', tension: 0.2 }), event, lane, setTensionDrag),
+                    onTensionMouseDown(
+                        makePoint(2, 0.5, { curve: 's-curve', tension: 0.2 }),
+                        event,
+                        lane,
+                        setTensionDrag
+                    ),
             });
 
             fireEvent.mouseDown(surface, { clientX: 20, clientY: 100 });
