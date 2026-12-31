@@ -30,9 +30,6 @@ const SETUP_MENU: SlotView['menu'] = { label: 'AI Model Setup', engine: { state:
 /** The menu's right edge stands past the slot, over the Think key and the gap before it. */
 const MENU_ALIGN_OFFSET = -72;
 
-// Under 97px "Model None" no longer fits, so the word is only read out.
-const TRIGGER_CLASS_NAME = 'w-full @max-[97px]:[&>[data-slot=pick-label]]:sr-only';
-
 function loadModel(modelId?: string): void {
     if (isLlmAvailable()) {
         void initEngine(modelId, { webLlmDownloadConsent: true });
@@ -95,20 +92,28 @@ export function ModelSlot(): ReactElement {
     const control = useModelControl(status);
     const { value, title, announcement, hasFailed, menu } = getSlotView(status, control);
     const isDisabled = menu === undefined;
+    // A menu left open when its key turns disabled would otherwise reopen by itself once the key is enabled again.
+    if (isDisabled && isOpen) {
+        setIsOpen(false);
+    }
+
+    const name = `Model: ${value}`;
+    // The value may be cut, so a key with nothing else to say can still be read in full by hovering.
+    const hoverText = title ?? name;
     // A disabled key takes no pointer, so its hover text also stands on the cell round it.
-    const cellTitle = isDisabled ? title : undefined;
+    const cellTitle = isDisabled ? hoverText : undefined;
 
     return (
-        <div className="@container relative w-full min-w-0" title={cellTitle}>
-            <Popover open={isOpen && !isDisabled} onOpenChange={setIsOpen}>
+        <div className="relative flex w-full min-w-0" title={cellTitle}>
+            <Popover open={isOpen} onOpenChange={setIsOpen}>
                 <PopoverTrigger asChild>
                     <DawPickButton
                         size="slot"
                         inlineLabel="Model"
-                        aria-label={`Model: ${value}`}
-                        title={title}
+                        aria-label={name}
+                        title={hoverText}
                         disabled={isDisabled}
-                        className={TRIGGER_CLASS_NAME}
+                        className="w-full"
                     >
                         {hasFailed ? (
                             <DawStatusDot

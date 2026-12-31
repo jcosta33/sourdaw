@@ -26,6 +26,36 @@ export const DawPickButton = ({
     ...props
 }: DawPickButtonProps): ReactElement => {
     const isSlot = size === 'slot';
+    const hasInlineLabel = inlineLabel !== undefined;
+
+    let valueLayoutClassName = cn('leading-[1.3]', isSlot && 'flex-1 text-left');
+    if (hasInlineLabel) {
+        valueLayoutClassName = 'order-first text-left leading-4';
+    }
+    const value = (
+        <span data-slot="pick-value" className={cn('min-w-0 truncate', valueLayoutClassName)}>
+            {children}
+        </span>
+    );
+
+    let content = value;
+    if (hasInlineLabel) {
+        // The value is placed first, so a label that does not fit whole beside it wraps onto the clipped second line.
+        content = (
+            <span className="flex h-4 min-w-0 flex-1 flex-row-reverse flex-wrap justify-end overflow-hidden">
+                <span
+                    data-slot="pick-label"
+                    className={cn(
+                        SLOT_LABEL_CLASS_NAME,
+                        'leading-4 group-disabled/pick:text-label-unavailable forced-colors:group-disabled/pick:text-[GrayText]'
+                    )}
+                >
+                    {inlineLabel}
+                </span>
+                {value}
+            </span>
+        );
+    }
 
     return (
         <button
@@ -41,20 +71,7 @@ export const DawPickButton = ({
             )}
             {...props}
         >
-            {inlineLabel === undefined ? null : (
-                <span
-                    data-slot="pick-label"
-                    className={cn(
-                        SLOT_LABEL_CLASS_NAME,
-                        'group-disabled/pick:text-label-unavailable forced-colors:group-disabled/pick:text-[GrayText]'
-                    )}
-                >
-                    {inlineLabel}
-                </span>
-            )}
-            <span data-slot="pick-value" className={cn('min-w-0 truncate leading-[1.3]', isSlot && 'flex-1 text-left')}>
-                {children}
-            </span>
+            {content}
             <ChevronDown
                 aria-hidden="true"
                 className={cn(

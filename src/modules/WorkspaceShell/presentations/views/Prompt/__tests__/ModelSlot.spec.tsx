@@ -73,13 +73,13 @@ async function withHostedProvider(body: () => void): Promise<void> {
             authentication: 'none',
             apiKey: '',
         });
+        aiBackendPreferenceStore.set('cloud');
     });
-    aiBackendPreferenceStore.set('cloud');
     try {
         body();
     } finally {
-        aiBackendPreferenceStore.set('auto');
         await act(async () => {
+            aiBackendPreferenceStore.set('auto');
             await removeCloudProvider();
         });
     }
@@ -206,13 +206,26 @@ describe('ModelSlot while idle', () => {
         });
     });
 
-    it('keeps the word Model in the name where the cell is too narrow to show it', () => {
+    it('fills its cell, carries its value as hover text and announces nothing', () => {
         render(<ModelSlot />);
         const key = modelKey('Model: None');
 
-        expect(key).toHaveClass('w-full', '@max-[97px]:[&>[data-slot=pick-label]]:sr-only');
-        expect(key.parentElement).toHaveClass('@container');
+        expect(key).toHaveClass('w-full');
+        expect(key.parentElement).toHaveClass('flex');
+        expect(key).toHaveAttribute('title', 'Model: None');
         expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    });
+
+    it('follows the preference and the hosted provider when they change after mounting', async () => {
+        render(<ModelSlot />);
+        expect(modelKey('Model: None')).toBeInTheDocument();
+
+        await withHostedProvider(() => {
+            const menu = openMenu('Model: local-hosted-model');
+
+            expect(menu).toHaveTextContent('OpenAI-compatible · local-hosted-model');
+            expect(localRows()).not.toBeInTheDocument();
+        });
     });
 });
 
@@ -251,7 +264,9 @@ describe('ModelSlot when a model is ready', () => {
         llmStatusStore.set({ state: 'ready', backend: 'webllm', modelId: 'webllm-llama-3-8b' });
         render(<ModelSlot />);
 
-        expect(modelKey('Model: webllm-llama-3-8b')).toHaveTextContent('webllm-llama-3-8b');
+        const key = modelKey('Model: webllm-llama-3-8b');
+        expect(key).toHaveTextContent('webllm-llama-3-8b');
+        expect(key).toHaveAttribute('title', 'Model: webllm-llama-3-8b');
     });
 
     it('reads the hosted model id and keeps the unload key', () => {
@@ -279,6 +294,18 @@ describe('ModelSlot while a turn is answering', () => {
         expect(key).toHaveAttribute('title', 'Answering with Browser · Pro');
         expect(key.parentElement).toHaveAttribute('title', 'Answering with Browser · Pro');
         expect(announcement).toHaveTextContent('Answering with Browser · Pro');
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    it('closes an open menu for good when a turn starts answering', () => {
+        llmStatusStore.set({ state: 'ready', backend: 'webllm', modelId: PRO });
+        render(<ModelSlot />);
+        openMenu('Model: Pro');
+
+        setStatus({ state: 'generating', backend: 'webllm', modelId: PRO });
+        setStatus({ state: 'ready', backend: 'webllm', modelId: PRO });
+
+        expect(modelKey('Model: Pro')).toBeEnabled();
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
 

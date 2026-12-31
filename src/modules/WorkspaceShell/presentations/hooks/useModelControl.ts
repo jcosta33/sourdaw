@@ -169,6 +169,9 @@ function useLocalModelChoice(status: LlmEngineStatus): LocalModelChoice {
  * The one reading of which model the app would run, that every control offering the model menu shows.
  */
 export function useModelControl(status: LlmEngineStatus): ModelControl {
+    // Compiled, the backend selector below is hoisted and never re-runs when the preference or hosted provider changes.
+    'use no memo';
+
     const { pickedModelId, offeredModels, machineMemory, selectedModelId } = useLocalModelChoice(status);
     const backendPreference = useStore(aiBackendPreferenceStore, 'auto');
     const hostedProviderStatus = useStore(hostedLlmProviderStatusStore, null);

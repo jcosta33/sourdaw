@@ -165,7 +165,11 @@ describe('DawPickButton', () => {
 });
 
 const renderSlot = (disabled = false) => {
-    render(<DawPickButton size="slot" inlineLabel="Model" disabled={disabled}>Pro</DawPickButton>);
+    render(
+        <DawPickButton size="slot" inlineLabel="Model" disabled={disabled}>
+            Pro
+        </DawPickButton>
+    );
     // With no stylesheet the two words are inline, so the name may join them.
     const button = screen.getByRole('button', { name: /^Model ?Pro$/ });
     return { button, label: screen.getByText('Model'), value: screen.getByText('Pro') };
@@ -182,12 +186,24 @@ describe('DawPickButton at the slot size', () => {
         expect(button.querySelector('svg')).toHaveClass('size-2.5');
     });
 
-    it('keeps the label whole and lets the value take the rest and be cut', () => {
+    it('places the value first on one clipped line, so a label that does not fit whole beside it wraps away', () => {
         const { label, value } = renderSlot();
+        const line = value.parentElement;
 
-        expect(label).toHaveClass('shrink-0', 'pr-[6px]', 'text-text-secondary');
+        expect(line).toHaveClass(
+            'flex',
+            'h-4',
+            'min-w-0',
+            'flex-1',
+            'flex-row-reverse',
+            'flex-wrap',
+            'justify-end',
+            'overflow-hidden'
+        );
+        expect(label.nextElementSibling).toBe(value);
+        expect(label).toHaveClass('shrink-0', 'pr-[6px]', 'leading-4', 'text-text-secondary');
         expect(label).not.toHaveClass('truncate');
-        expect(value).toHaveClass('flex-1', 'min-w-0', 'truncate', 'text-left', 'leading-[1.3]');
+        expect(value).toHaveClass('order-first', 'min-w-0', 'truncate', 'text-left', 'leading-4');
     });
 
     it('greys the label with the value while disabled, without opacity', () => {

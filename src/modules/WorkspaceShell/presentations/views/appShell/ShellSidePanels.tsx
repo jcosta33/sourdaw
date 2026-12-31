@@ -230,10 +230,7 @@ const ChatSlot = ({ side, workspaceState, placements, widths }: ShellPanelSlotPr
             current: workspaceState.chatPanelWidth,
         })}
     >
-        <ChatPanel
-            style={shellSlotStyle(widths.chat, workspaceState.chatPanelWidth, 200)}
-            modelSlot={<ModelSlot />}
-        />
+        <ChatPanel style={shellSlotStyle(widths.chat, workspaceState.chatPanelWidth, 200)} modelSlot={<ModelSlot />} />
     </SidePanelSlot>
 );
 

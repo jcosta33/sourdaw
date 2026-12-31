@@ -171,7 +171,7 @@ export const ChatComposer = ({
                 onExecutionModeChange={onExecutionModeChange}
             />
             {/* Keeps the Model cell in the row when no field is supplied. */}
-            <div className="min-w-0">{modelSlot}</div>
+            <div className="flex min-w-0">{modelSlot}</div>
             <Button
                 variant="default"
                 size="sm"
