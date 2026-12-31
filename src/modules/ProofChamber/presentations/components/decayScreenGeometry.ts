@@ -29,11 +29,12 @@ const HIGHEST_HZ = 20_000;
 const LONGEST_AXIS_SECONDS = 60;
 const AXIS_SECONDS = [0.4, 0.8, 1.2, 2, 4, 8, 12, 20, 40, LONGEST_AXIS_SECONDS];
 const SAMPLE_STEP = 2;
+/** At each level down: how much of the hue is orange rather than red, and how strong it stands on the screen. */
 const SHADE_STOPS = [
-    [15, 50],
-    [30, 30],
-    [45, 16],
-    [60, 6],
+    { levelDb: 15, orange: 55, strength: 50 },
+    { levelDb: 30, orange: 25, strength: 32 },
+    { levelDb: 45, orange: 0, strength: 16 },
+    { levelDb: 60, orange: 0, strength: 6 },
 ] as const;
 
 /** Seconds at a frequency, or null where there is no time to draw. */
@@ -181,17 +182,20 @@ export function areaPath(plot: DecayPlot, curve: DecayCurve): string {
 
 /** The colour of the tail once it is `levelDb` down: orange, through dark ember, to ash. */
 export function decayShade(levelDb: number): string {
-    let lowerDb = 0;
-    let percent = 70;
-    for (const [upperDb, upperPercent] of SHADE_STOPS) {
-        const share = Math.min(1, (levelDb - lowerDb) / (upperDb - lowerDb));
-        percent += (upperPercent - percent) * share;
-        if (levelDb <= upperDb) {
+    let lower = { levelDb: 0, orange: 100, strength: 68 };
+    let orange = lower.orange;
+    let strength = lower.strength;
+    for (const upper of SHADE_STOPS) {
+        const share = Math.min(1, (levelDb - lower.levelDb) / (upper.levelDb - lower.levelDb));
+        orange = lower.orange + (upper.orange - lower.orange) * share;
+        strength = lower.strength + (upper.strength - lower.strength) * share;
+        if (levelDb <= upper.levelDb) {
             break;
         }
-        lowerDb = upperDb;
+        lower = upper;
     }
-    return `color-mix(in oklab, var(--color-part-orange) ${Math.round(percent)}%, var(--color-card-floor))`;
+    const hue = `color-mix(in oklab, var(--color-part-orange) ${Math.round(orange)}%, var(--color-part-red))`;
+    return `color-mix(in oklab, ${hue} ${Math.round(strength)}%, var(--color-card-floor))`;
 }
 
 export type DecayPoint = {

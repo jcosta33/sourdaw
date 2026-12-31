@@ -41,8 +41,13 @@ const DecayTail = ({ plot, content }: PictureProps): ReactElement | null => {
         const shade = decayShade(content.kind === 'reverse' ? 30 : 20);
         return (
             <>
-                <path d={areaPath(plot, top)} style={{ fill: shade }} />
-                <path d={linePath(plot, top)} fill="none" className="stroke-part-orange" strokeWidth={1.6} />
+                <path d={areaPath(plot, top)} style={{ fill: shade }} className="forced-colors:hidden" />
+                <path
+                    d={linePath(plot, top)}
+                    fill="none"
+                    className="stroke-part-orange forced-colors:stroke-[CanvasText]"
+                    strokeWidth={1.6}
+                />
             </>
         );
     }
@@ -53,6 +58,7 @@ const DecayTail = ({ plot, content }: PictureProps): ReactElement | null => {
                     key={levelDb}
                     d={areaPath(plot, measuredCurve(content.bands, levelDb))}
                     style={{ fill: decayShade(levelDb - 2.5) }}
+                    className="forced-colors:hidden"
                 />
             ))}
             {LINE_LEVELS_DB.map((levelDb) => (
@@ -69,7 +75,7 @@ const DecayTail = ({ plot, content }: PictureProps): ReactElement | null => {
                     x={x}
                     y={y + 4}
                     textAnchor="middle"
-                    className="fill-text-primary"
+                    className="fill-text-primary normal-nums forced-colors:fill-[CanvasText] forced-colors:stroke-[Canvas]!"
                     style={{ stroke: decayShade(levelDb), strokeWidth: 7, paintOrder: 'stroke' }}
                 >
                     −{levelDb} dB
@@ -78,7 +84,7 @@ const DecayTail = ({ plot, content }: PictureProps): ReactElement | null => {
             <path
                 d={linePath(plot, top)}
                 fill="none"
-                className="stroke-part-orange"
+                className="stroke-part-orange forced-colors:stroke-[CanvasText]"
                 strokeWidth={1.6}
                 strokeLinejoin="round"
             />
@@ -116,7 +122,7 @@ export const DecayScreenPicture = ({
         width={plot.width}
         height={DECAY_SCREEN_HEIGHT}
         viewBox={`0 0 ${plot.width} ${DECAY_SCREEN_HEIGHT}`}
-        className="pointer-events-none absolute top-0 left-0 fill-text-secondary text-[11px] font-medium tabular-nums"
+        className="pointer-events-none absolute top-0 left-0 fill-text-secondary forced-colors:fill-[CanvasText] text-[11px] font-medium tabular-nums"
     >
         {[1, 2, 3, 4].map((quarter) => (
             <path
@@ -135,12 +141,12 @@ export const DecayScreenPicture = ({
                       x={point.x}
                       y={point.labelY}
                       textAnchor="middle"
-                      className="stroke-card-floor"
+                      className="stroke-card-floor forced-colors:stroke-[Canvas]"
                       strokeWidth={3}
                       paintOrder="stroke"
                   >
                       {point.label}
-                      <tspan dx={4} className="fill-text-primary">
+                      <tspan dx={4} className="fill-text-primary forced-colors:fill-[CanvasText]">
                           {point.value.toFixed(2)}×
                       </tspan>
                   </text>
