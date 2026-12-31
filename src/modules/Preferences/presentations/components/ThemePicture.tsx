@@ -3,7 +3,7 @@ import { type ReactElement } from 'react';
 import type { Preferences } from '../../models/Preferences';
 
 type Palette = Record<
-    'page' | 'panel' | 'floor' | 'mark' | 'faint' | 'readout' | 'play' | 'cap' | 'line' | 'mix',
+    'page' | 'panel' | 'floor' | 'mark' | 'faint' | 'readout' | 'play' | 'cap' | 'line' | 'mix' | 'clipShare',
     string
 >;
 
@@ -19,6 +19,7 @@ const DARK: Palette = {
     cap: '#7a4b30',
     line: '#2a2622',
     mix: '#000000',
+    clipShare: '48%',
 };
 
 const LIGHT: Palette = {
@@ -32,6 +33,7 @@ const LIGHT: Palette = {
     cap: '#a5653f',
     line: '#a8a198',
     mix: '#dedad5',
+    clipShare: '42%',
 };
 
 type Box = readonly [x: number, y: number, width: number, height: number];
@@ -85,7 +87,7 @@ const Window = ({ palette }: { palette: Palette }): ReactElement => (
         ))}
         {TRACKS.map(({ colour, clips }, track) => {
             const y = 38.5 + track * 7;
-            const fill = `color-mix(in oklab, ${colour} 45%, ${palette.mix})`;
+            const fill = `color-mix(in oklab, ${colour} ${palette.clipShare}, ${palette.mix})`;
             return (
                 <g key={colour}>
                     <rect x={44} y={y + 2} width={18} height={1.5} fill={palette.faint} />
