@@ -255,8 +255,8 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
     const needsLicenceNotice =
         backend === 'webllm' &&
         offeredModels.find((model) => model.id === selectedModelId)?.licenceNotice !== undefined;
-    // A licensed model's notice sits beside every offer to download it, so its retry opens the model menu.
-    if (needsLicenceNotice) {
+    // A licensed or a picked model retries through the menu, which offers its download beside what it needs.
+    if (needsLicenceNotice || (backend === 'webllm' && pickedModelId !== null)) {
         return (
             <Popover open={showPanel} onOpenChange={setShowPanel}>
                 <PopoverTrigger asChild>

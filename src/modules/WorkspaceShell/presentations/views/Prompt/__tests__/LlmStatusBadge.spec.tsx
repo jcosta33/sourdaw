@@ -596,6 +596,45 @@ describe('LlmStatusBadge', () => {
             expect(onLoad).toHaveBeenCalledWith('Llama-3.1-70B-Instruct-q3f16_1-MLC');
         });
 
+        it('keeps the retry menu and its consent when another row is picked after a failed Large load', () => {
+            machineMemoryStore.set({ state: 'known', totalBytes: 64_000_000_000, gpuBudgetBytes: 48_000_000_000 });
+            const onLoad = vi.fn();
+            const { rerender } = render(<LlmStatusBadge status={{ state: 'idle' }} onLoad={onLoad} />);
+            fireEvent.click(screen.getByRole('button', { name: 'Load AI' }));
+            fireEvent.click(screen.getByRole('button', { name: /^Large/ }));
+            fireEvent.click(screen.getByRole('button', { name: 'Download and load Large' }));
+            onLoad.mockClear();
+            rerender(<LlmStatusBadge status={errorStatus} onLoad={onLoad} />);
+            const trigger = screen.getByRole('button', { name: 'Retry Model Download' });
+            fireEvent.click(trigger);
+
+            fireEvent.click(screen.getByRole('button', { name: /^Pro/ }));
+
+            expect(screen.getByRole('button', { name: 'Download and load Pro' })).toBeInTheDocument();
+            expect(screen.getByText(/^Downloads and verifies this model/)).toHaveTextContent(
+                'It needs ~10.3 GB of GPU memory.'
+            );
+
+            // Closed, the trigger opens the menu again rather than downloading.
+            fireEvent.click(trigger);
+            expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+            fireEvent.click(screen.getByRole('button', { name: 'Retry Model Download' }));
+            expect(onLoad).not.toHaveBeenCalled();
+            fireEvent.click(screen.getByRole('button', { name: 'Download and load Pro' }));
+            expect(onLoad).toHaveBeenCalledExactlyOnceWith('Qwen3-8B-q4f16_1-MLC');
+
+            rerender(<LlmStatusBadge status={{ state: 'loading', progress: 0, text: 'Loading' }} onLoad={onLoad} />);
+            rerender(
+                <LlmStatusBadge
+                    status={{ state: 'ready', backend: 'webllm', modelId: 'Qwen3-8B-q4f16_1-MLC' }}
+                    onLoad={onLoad}
+                />
+            );
+
+            expect(screen.getByRole('button', { name: 'AI Ready' })).toBeInTheDocument();
+            expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        });
+
         it('offers no local retry when no local model fits', () => {
             machineMemoryStore.set({ state: 'known', totalBytes: 1_000_000_000, gpuBudgetBytes: null });
             render(<LlmStatusBadge status={errorStatus} onLoad={vi.fn()} />);
