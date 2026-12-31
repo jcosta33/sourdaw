@@ -42,6 +42,7 @@ import {
 import {
     crustMeterStore,
     crustStore,
+    deleteCrustMeters,
     getCrustMeters,
     getCrustState,
     INITIAL_METERS,
@@ -119,6 +120,12 @@ function selectView(name: 'Limiter' | 'Routing'): void {
 
 function choice(group: string, name: string): HTMLElement {
     return within(screen.getByRole('group', { name: group })).getByRole('button', { name });
+}
+
+function expectNoReadouts(): void {
+    for (const label of ['Over target', 'Loudness range', 'Shaved off', 'True peak']) {
+        expect(screen.getByText(label).nextElementSibling, label).toHaveTextContent('—');
+    }
 }
 
 async function expectCrustParameter(deviceId: string, parameter: string, value: number): Promise<void> {
@@ -867,6 +874,7 @@ describe('Crust rendered project controls', () => {
         await waitFor(() => {
             expect(getCrustMeters('crust-a')).toEqual(INITIAL_METERS);
             expect(integrated).toHaveTextContent('—');
+            expectNoReadouts();
             expect(peakMeter).toHaveAttribute('aria-valuetext', 'Below meter floor');
             expect(screen.getByRole('tab', { name: 'Limiter' })).toHaveAttribute('aria-selected', 'true');
             expect(reset).toBeEnabled();
@@ -983,10 +991,42 @@ describe('Crust rendered project controls', () => {
         clock.mockRestore();
     });
 
-    it('keeps the wall’s history across a look at Routing', () => {
-        const clock = vi.spyOn(performance, 'now');
+    it('shows no readings before the engine has metered the device', () => {
+        render(<CrustPanel deviceId="crust-a" />);
+        const peakMeter = screen.getByRole('meter', { name: 'Processed peak' });
+
+        expectNoReadouts();
+        expect(peakMeter).toHaveAttribute('aria-valuetext', 'Below meter floor');
+        expect(peakMeter).toHaveAttribute('aria-valuenow', '-60');
+    });
+
+    it('shows no readings and moves the wall on empty once the device’s meters are gone', () => {
+        vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+        const clock = vi.spyOn(performance, 'now').mockReturnValue(1010);
         const panel = render(<CrustPanel deviceId="crust-a" />);
-        clock.mockReturnValue(1010);
+        const cap = () => panel.container.querySelector('[data-slot="wall-cap"]');
+        const peakMeter = screen.getByRole('meter', { name: 'Processed peak' });
+        act(() => updateCrustMeters('crust-a', { outputDb: -6, lra: 7.5, truepeakMax: -2 }));
+        expect(screen.getByText('7.5 LU')).toBeInTheDocument();
+
+        clock.mockReturnValue(1210);
+        act(() => deleteCrustMeters('crust-a'));
+
+        expectNoReadouts();
+        expect(peakMeter).toHaveAttribute('aria-valuetext', 'Below meter floor');
+        expect(cap()).toHaveAttribute('d', 'M511 26v3');
+
+        clock.mockReturnValue(1410);
+        act(() => {
+            vi.advanceTimersByTime(100);
+        });
+        expect(cap()).toHaveAttribute('d', 'M511 38v3');
+        clock.mockRestore();
+    });
+
+    it('keeps the wall’s history across a look at Routing', () => {
+        const clock = vi.spyOn(performance, 'now').mockReturnValue(1010);
+        const panel = render(<CrustPanel deviceId="crust-a" />);
         act(() => updateCrustMeters('crust-a', { outputDb: -6 }));
 
         selectView('Routing');

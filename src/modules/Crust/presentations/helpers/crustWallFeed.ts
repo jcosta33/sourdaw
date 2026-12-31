@@ -32,7 +32,7 @@ export type CrustWallFeed = {
     /** Moves the rows on to a time with nothing metered in it. */
     idle: (atMs: number) => void;
     /** Empties the rows, as for another device. */
-    reset: (meters: CrustShownMeters) => void;
+    reset: (meters: CrustShownMeters | null) => void;
 };
 
 function heldRow(held: CrustWallRow | null, reading: CrustWallReading): CrustWallRow {
@@ -48,9 +48,9 @@ function heldRow(held: CrustWallRow | null, reading: CrustWallReading): CrustWal
 }
 
 /** The meter readings of one device over the last few seconds, kept apart from what draws them. */
-export function createCrustWallFeed(initialMeters: CrustShownMeters): CrustWallFeed {
+export function createCrustWallFeed(initialMeters: CrustShownMeters | null): CrustWallFeed {
     const listeners = new Set<() => void>();
-    let meters: CrustShownMeters | null = initialMeters;
+    let meters = initialMeters;
     let rows: (CrustWallRow | null)[] = [];
     let newestRowAt: number | null = null;
 
