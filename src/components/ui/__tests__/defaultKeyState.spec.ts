@@ -97,10 +97,10 @@ describe('a key that turns default', () => {
         const announced = keys.map((key) => `${key.file}: ${key.state ?? 'unannounced'}`);
 
         expect(announced).toContain('modules/Arrangement/presentations/views/TimelineClipNavigator.tsx: aria-pressed');
-        expect(announced).toContain('modules/TimelineEditor/presentations/views/ClipView.tsx: aria-pressed');
         expect(announced).toContain(
-            'modules/TimelineEditor/presentations/views/ClipView/PianoRollNoteNavigator.tsx: aria-expanded'
+            'modules/TimelineEditor/presentations/views/ClipView/waveform/WaveformEditorToolbar.tsx: aria-pressed'
         );
+        expect(announced).toContain('modules/WorkspaceShell/presentations/views/ToolSelector.tsx: aria-checked');
     });
 
     it('excuses only keys that are still there', () => {
