@@ -1,4 +1,4 @@
-export type KnobTone =
+export type Tone =
     | 'neutral'
     | 'amber'
     | 'cyan'
@@ -15,7 +15,7 @@ export type KnobTone =
     | 'fermenter'
     | 'toaster';
 
-export const KNOB_TONE_COLORS: Record<KnobTone, string> = {
+export const TONE_COLORS: Record<Tone, string> = {
     neutral: 'var(--color-text-tertiary)',
     amber: 'var(--color-accent-amber)',
     cyan: 'var(--color-accent-cyan)',

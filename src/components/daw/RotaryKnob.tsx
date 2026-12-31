@@ -18,7 +18,7 @@ import { buildBipolarArc, buildUnipolarArc, knobFraction } from './knobArc';
 import { KnobModulationHalos, type ModulationHalo } from './KnobModulationHalos';
 import { KnobReachArc, type KnobReach } from './KnobReachArc';
 import { KNOB_SIZES, type KnobSize } from './knobSizes';
-import { KNOB_TONE_COLORS, type KnobTone } from './knobTones';
+import { type Tone, TONE_COLORS } from './knobTones';
 
 export type GestureAuthority = {
     /** Finalize the current owner synchronously before installing the new owner. */
@@ -75,7 +75,7 @@ export type RotaryKnobProps = {
     onContextMenu?: (event: MouseEvent<HTMLDivElement>) => void;
     paramId?: string;
     /** Color tone for the value arc */
-    tone?: KnobTone;
+    tone?: Tone;
     /** Any CSS colour for the value arc; wins over `tone`. */
     arcColor?: string;
     /** Stable semantic owner token; changing it cancels an active drag without committing it. */
@@ -108,7 +108,7 @@ function rootStateClassName({ disabled, dimmed }: { disabled: boolean; dimmed: b
     return cn('cursor-not-allowed', !dimmed && 'opacity-45');
 }
 
-const resolveArcColor = (arcColor: string | undefined, tone: KnobTone): string => arcColor ?? KNOB_TONE_COLORS[tone];
+const resolveArcColor = (arcColor: string | undefined, tone: Tone): string => arcColor ?? TONE_COLORS[tone];
 
 /** A custom property, so a render for a new `value` leaves the driven arc standing over it. */
 const DRIVEN_ARC = '--knob-driven-arc';

@@ -1,4 +1,4 @@
-export type FaderTone =
+export type Tone =
     | 'neutral'
     | 'amber'
     | 'cyan'
@@ -16,7 +16,7 @@ export type FaderTone =
  * The colour of the cap's line. The default tone keeps the line the cap is made with; another tone is a tint
  * of white, because the accents themselves fall under 3:1 on the copper.
  */
-export const FADER_TONE_CLASS_NAMES: Record<FaderTone, string> = {
+export const TONE_CLASS_NAMES: Record<Tone, string> = {
     neutral: '[--fader-line:color-mix(in_srgb,var(--color-cap-pointer)_25%,white)]',
     amber: '[--fader-line:color-mix(in_srgb,var(--color-accent-amber)_25%,white)]',
     cyan: '',

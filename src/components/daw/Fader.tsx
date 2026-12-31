@@ -22,7 +22,7 @@ import {
 import { cn } from '#/utils/Styles/cn';
 
 import { type DrivenValueHandle } from './drivenValueHandle';
-import { FADER_TONE_CLASS_NAMES, type FaderTone } from './faderTones';
+import { type Tone, TONE_CLASS_NAMES } from './faderTones';
 
 type FaderProps = ClosedProps<{
     value: number;
@@ -48,7 +48,7 @@ type FaderProps = ClosedProps<{
     height?: number | 'fill';
     showScale?: boolean;
     /** Color tone for the active cap indicator */
-    tone?: FaderTone;
+    tone?: Tone;
     /**
      * audit M-083: accessible name for the slider itself. `aria-label` on the
      * surrounding markup does not name this control — the wrapper has no role,
@@ -568,7 +568,7 @@ export const Fader = ({
                         'daw-fader-cap relative h-7 w-[22px] rounded-micro group-focus-visible:outline-1 group-focus-visible:outline-offset-1 group-focus-visible:outline-ring',
                         // Forced colours drop the gradients, so the line is drawn again as a fill, inside the border.
                         'forced-colors:bg-[Canvas] forced-colors:after:absolute forced-colors:after:inset-x-0 forced-colors:after:top-[12.5px] forced-colors:after:h-px forced-colors:after:bg-[CanvasText]',
-                        FADER_TONE_CLASS_NAMES[tone]
+                        TONE_CLASS_NAMES[tone]
                     )}
                 />
             </div>
