@@ -397,7 +397,7 @@ describe('NotePropertyLane', () => {
             { selected: [], written: 'n2', expected: { n1: 100, n2: 63 } },
         ])(
             'press and stroke on a chord with $selected selected write $written alone, undone in one step',
-            ({ selected, written, expected }) => {
+            async ({ selected, written, expected }) => {
                 seedNotes([makeNote('n1', 0, 100), makeNote('n2', 0, 100)]);
                 render(
                     <NotePropertyLane {...defaultProps} setValue={liveSetValue} selectedNoteIds={new Set(selected)} />
@@ -415,7 +415,9 @@ describe('NotePropertyLane', () => {
                 expect(velocities()).toEqual(expected);
 
                 expect(pushUndoEntry).toHaveBeenCalledTimes(1);
-                act(() => vi.mocked(pushUndoEntry).mock.lastCall?.[1]());
+                await act(async () => {
+                    await vi.mocked(pushUndoEntry).mock.lastCall?.[1]();
+                });
                 expect(velocities()).toEqual({ n1: 100, n2: 100 });
             }
         );
