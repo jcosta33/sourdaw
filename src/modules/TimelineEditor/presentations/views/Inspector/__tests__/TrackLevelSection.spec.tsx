@@ -5,6 +5,7 @@ import { logger } from '#/infra/logger/appLogger';
 import { midiLearnStore, sanitizeMidiLearnState } from '#/modules/ControlSurface/stores';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
+import { positionToGain } from '../../../helpers/trackLevelReadout';
 import { TrackLevelSection } from '../TrackLevelSection';
 
 import type { Track } from '../../../../models/TrackViewTypes';
@@ -573,6 +574,19 @@ describe('TrackLevelSection', () => {
             fireEvent.keyDown(vcaSlider(), { key: 'End' });
 
             expect(mockExecuteAppAction).toHaveBeenCalledWith(gainWrite(FADER_MAX_GAIN));
+        });
+
+        it.each([
+            { key: 'ArrowLeft', from: 68.5, to: 68 },
+            { key: 'ArrowRight', from: 69, to: 69.5 },
+        ])('steps a saved level at $from of the travel to $to on $key', ({ key, from, to }) => {
+            const saved = positionToGain(from);
+            render(<TrackLevelSection track={{ ...vca, gain: saved }} />);
+            act(() => vcaSlider().focus());
+
+            fireEvent.keyDown(vcaSlider(), { key });
+
+            expect(mockExecuteAppAction).toHaveBeenCalledExactlyOnceWith(gainWrite(positionToGain(to), saved));
         });
 
         it('writes nothing for a slider drag that leaves a level above the travel and returns', () => {

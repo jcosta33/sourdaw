@@ -16,6 +16,7 @@ import {
     formatPan,
     GAIN_POSITION_MAX,
     gainToPosition,
+    gainToSliderPosition,
     parseGainEntry,
     parsePanEntry,
     positionToGain,
@@ -176,7 +177,7 @@ const VcaLevelSlider = ({
         onDoubleClickCapture={(event) => event.stopPropagation()}
     >
         <Slider
-            value={[gainToPosition(gain)]}
+            value={[gainToSliderPosition(gain)]}
             defaultValue={[UNITY_GAIN_POSITION]}
             max={GAIN_POSITION_MAX}
             step={0.5}

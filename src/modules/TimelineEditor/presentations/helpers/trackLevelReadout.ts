@@ -16,6 +16,14 @@ export function gainToPosition(gain: number): number {
     return faderValueToPosition(gain, 0, FADER_MAX_GAIN, 'gain') * GAIN_POSITION_MAX;
 }
 
+/**
+ * The position a slider holds for a gain. A slider steps from a value off its step grid to the grid line beside it,
+ * so the float residue of the round trip would have it step back onto the level it already holds.
+ */
+export function gainToSliderPosition(gain: number): number {
+    return Number(gainToPosition(gain).toFixed(6));
+}
+
 /** Twelve digits drop the float residue of the round trip, so unity reads back as exactly 1. */
 export function positionToGain(position: number): number {
     const gain = faderPositionToValue(position / GAIN_POSITION_MAX, 0, FADER_MAX_GAIN, 'gain');

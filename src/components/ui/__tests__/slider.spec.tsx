@@ -223,6 +223,33 @@ describe('Slider', () => {
         expect(onValueCommit).not.toHaveBeenCalled();
     });
 
+    it('neither moves nor commits a level on a Ctrl press on its track on a Mac', () => {
+        const platformSpy = vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel');
+        onTestFinished(() => platformSpy.mockRestore());
+        const onValueChange = vi.fn();
+        const onValueCommit = vi.fn();
+        const { container } = render(
+            <Slider value={[50]} onValueChange={onValueChange} onValueCommit={onValueCommit} aria-label="Level" />
+        );
+        const root = container.querySelector('[data-slot="slider"]');
+        const track = container.querySelector('[data-slot="slider-track"]');
+        if (!(root instanceof HTMLElement) || track === null) {
+            throw new TypeError('Missing slider');
+        }
+        vi.spyOn(root, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 20));
+        Object.assign(root, {
+            setPointerCapture: () => undefined,
+            releasePointerCapture: () => undefined,
+            hasPointerCapture: () => true,
+        });
+
+        fireEvent.pointerDown(track, { pointerId: 1, button: 0, ctrlKey: true, clientX: 80, clientY: 10 });
+        fireEvent.pointerUp(track, { pointerId: 1, clientX: 80, clientY: 10 });
+
+        expect(onValueChange).not.toHaveBeenCalled();
+        expect(onValueCommit).not.toHaveBeenCalled();
+    });
+
     it('commits a typed value when numeric editing accepts it', () => {
         const onValueChange = vi.fn();
         const onValueCommit = vi.fn();

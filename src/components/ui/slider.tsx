@@ -224,6 +224,10 @@ function useSliderPress({
             if (takesRowReset) {
                 reset();
             }
+            // The slider starts no slide for a prevented press. One in the typed-value box still places the caret.
+            if (asksForMenu(event) && !(event.target instanceof HTMLInputElement)) {
+                event.preventDefault();
+            }
         },
         onPointerMoveCapture: (event) => {
             handlers.onPointerMoveCapture?.(event);
@@ -581,4 +585,4 @@ function LyingFaderCap() {
     );
 }
 
-export { Slider, type SliderEntryHandle };
+export { asksForMenu, Slider, type SliderEntryHandle };
