@@ -32,7 +32,9 @@ import {
     commandBatchPreflightPort,
     commandProjectRevisionPort,
     configureCommandBatchIdempotency,
+    executeAppAction,
     resetActionReplayAuthority,
+    undo,
 } from '#/modules/Command/useCases';
 import {
     captureProjectIdentity,
@@ -181,6 +183,7 @@ describe('gain automation cancellation parity', () => {
         resetArrangementStoresForProject();
         setArrangementEventBus({ emit: async () => undefined });
         expect(addTrack({ id: lane.trackId, name: 'Review track', kind: 'audio' })).not.toBeNull();
+        expect(addTrack({ id: 'history-control', name: 'History original', kind: 'audio' })).not.toBeNull();
         automationStore.set({ lanes: [structuredClone(lane)] });
         flushAutomergeStorageWrites();
         resetActionReplayAuthority();
@@ -200,6 +203,21 @@ describe('gain automation cancellation parity', () => {
             projectInvariantsValid: true,
             audioGraphValid: true,
         }));
+        await executeAppAction({
+            type: 'renameTrack',
+            payload: { trackId: 'history-control', name: 'History first', expectedName: 'History original' },
+        });
+        await executeAppAction({
+            type: 'renameTrack',
+            payload: { trackId: 'history-control', name: 'History second', expectedName: 'History first' },
+        });
+        expect(undoHistoryStore.value?.past).toHaveLength(2);
+        expect(await undo()).toEqual({ headConsumed: true });
+        expect(trackStore.value?.tracks.find((track) => track.id === 'history-control')?.name).toBe('History first');
+        expect(undoHistoryStore.value?.past).toHaveLength(1);
+        expect(undoHistoryStore.value?.future).toHaveLength(1);
+        flushAutomergeStorageWrites();
+
         let providerTurn = 0;
         vi.stubGlobal(
             'fetch',
@@ -251,6 +269,8 @@ describe('gain automation cancellation parity', () => {
         'cancels the %s gain proposal without changing the project and admits another',
         async (route) => {
             render(<Surface route={route} />);
+            expect(undoHistoryStore.value?.past).toHaveLength(1);
+            expect(undoHistoryStore.value?.future).toHaveLength(1);
             const original = projectState();
             const source = getPendingGainAutomationPreviewSource();
             expect(source.value).toBeNull();
