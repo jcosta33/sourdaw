@@ -86,6 +86,10 @@ const hitTestWaveformMarker = (
     return near.find((placed) => Math.abs(placed.beat - beat) < reach) ?? null;
 };
 
+const stopWatchingEscape = (stopEscapeRef: WaveformMarkerDragContext['stopEscapeRef']): void => {
+    stopEscapeRef.current?.();
+};
+
 const handleMarkerPointerDown = (context: WaveformMarkerDragContext, event: PointerEvent<HTMLCanvasElement>): void => {
     // A grip's drag keeps the editor to itself; a press on another marker still takes over from a marker's.
     // No press that asks for the context menu starts anything; on macOS a Ctrl+left press is one.
@@ -118,7 +122,7 @@ const handleMarkerPointerDown = (context: WaveformMarkerDragContext, event: Poin
     context.setHeld(hit.pass);
     (event.target as HTMLCanvasElement).setPointerCapture(event.pointerId);
     event.preventDefault();
-    context.stopEscapeRef.current?.();
+    stopWatchingEscape(context.stopEscapeRef);
     context.stopEscapeRef.current = watchDragEscape(() => cancelMarkerDrag(context));
 };
 
@@ -141,7 +145,7 @@ const handleMarkerPointerMove = (context: WaveformMarkerDragContext, event: Poin
 };
 
 const endMarkerDrag = (context: WaveformMarkerDragContext): void => {
-    context.stopEscapeRef.current?.();
+    stopWatchingEscape(context.stopEscapeRef);
     context.draggingMarkerRef.current = null;
     context.setHeld(null);
 };
@@ -233,7 +237,7 @@ export const useWaveformMarkerDrag = (
     useEffect(() => {
         didDragRef.current = false;
         draggingMarkerRef.current = null;
-        return () => stopEscapeRef.current?.();
+        return () => stopWatchingEscape(stopEscapeRef);
     }, [clipId]);
 
     let shiftBeats = 0;
