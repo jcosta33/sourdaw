@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ClipSlot } from '../ClipSlot';
@@ -99,7 +99,14 @@ describe('ClipSlot', () => {
         const name = screen.getByTitle(LONG_NAME);
         expect(name).toHaveClass('truncate', 'leading-4');
         const slot = screen.getByRole('button');
-        expect(slot).toHaveClass('h-[26px]', 'basis-32', 'grow', 'shrink', 'min-w-24', 'max-w-45');
+        expect(slot).toHaveClass(
+            'h-[26px]',
+            'basis-32',
+            'grow',
+            'shrink',
+            'min-w-24',
+            'max-w-[var(--clip-slot-max,180px)]'
+        );
     });
 
     it('opens by pointer with the track as heading and one row for each clip', async () => {
@@ -115,6 +122,22 @@ describe('ClipSlot', () => {
             'title',
             LONG_NAME
         );
+    });
+
+    it('hands every row the list’s columns, with starts and note counts right-aligned in tabular figures', () => {
+        renderSlot();
+        openWithKeyboard();
+
+        const rows = screen.getAllByRole('menuitemradio');
+        const menu = within(screen.getByRole('menu'));
+        const figures = ['bar 9', '192 notes', 'bar 17.3.1', '1 note'].map((text) => menu.getByText(text));
+
+        expect(screen.getByRole('group', { name: 'Rolling Bass' })).toHaveClass(
+            'grid',
+            'grid-cols-[minmax(0,1fr)_auto_auto]'
+        );
+        expect(rows.every((row) => row.classList.contains('grid-cols-subgrid'))).toBe(true);
+        expect(figures.every((figure) => figure.matches('.text-right.tabular-nums'))).toBe(true);
     });
 
     it('opens by keyboard and checks the chosen clip alone', () => {
@@ -133,11 +156,44 @@ describe('ClipSlot', () => {
         renderSlot(onSelectClip);
         const slot = openWithKeyboard();
 
-        fireEvent.click(screen.getByRole('menuitemradio', { name: /^Verse two/ }));
+        fireEvent.keyDown(screen.getByRole('menuitemradio', { name: /^Verse two/ }), { key: 'Enter' });
 
-        expect(onSelectClip.mock.calls).toEqual([['b']]);
+        expect(onSelectClip.mock.calls).toEqual([['b', true]]);
         await waitFor(() => expect(slot).toHaveFocus());
         expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+
+    it('shows the clip that takes new notes, counts the others, and moves new notes from its menu', () => {
+        const onReceivingClipChange = vi.fn();
+        render(
+            <ClipSlot
+                trackName="Rolling Bass"
+                clips={CLIPS}
+                selectedClipId="a"
+                onSelectClip={vi.fn()}
+                receiving={{
+                    clips: [
+                        { id: 'a', name: 'Rolling Offbeats' },
+                        { id: 'c', name: 'Pad' },
+                    ],
+                    receivingClipId: 'c',
+                    onReceivingClipChange,
+                }}
+            />
+        );
+        const slot = screen.getByRole('button', { name: /^Pad \+1 / });
+        // Only the name gives way at the slot's smallest: the count keeps its width, inside tighter padding.
+        expect(within(slot).getByText('+1')).toHaveClass('shrink-0');
+        expect(slot).toHaveClass('px-1', 'gap-0.5');
+        expect(slot).not.toHaveClass('pl-[9px]');
+        slot.focus();
+        fireEvent.keyDown(slot, { key: 'Enter' });
+        const rows = screen.getByRole('group', { name: 'New notes go to' });
+
+        expect(within(rows).getByRole('menuitemradio', { name: 'Pad' })).toHaveAttribute('aria-checked', 'true');
+        fireEvent.click(within(rows).getByRole('menuitemradio', { name: 'Rolling Offbeats' }));
+
+        expect(onReceivingClipChange).toHaveBeenCalledExactlyOnceWith('a');
     });
 
     it('says nothing of notes for a clip that holds none, such as audio', () => {
@@ -150,7 +206,7 @@ describe('ClipSlot', () => {
             />
         );
         const slot = screen.getByRole('button', { name: /^Take / });
-        expect(slot).toHaveAccessibleName('Take Selected clip starts at bar 1.1.1 1 clips on Vocals');
+        expect(slot).toHaveAccessibleName('Take Selected clip starts at bar 1.1.1 1 clip on Vocals');
         expect(screen.queryByTestId('selected-clip-note-count')).not.toBeInTheDocument();
 
         slot.focus();
