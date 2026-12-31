@@ -84,6 +84,29 @@ describe('AllProjectsDialog', () => {
         expect(screen.getByRole('button', { name: /Older Song/ })).not.toHaveAttribute('aria-current');
     });
 
+    it('writes a project name in the resting tone, in full when pointed at, focused or open', async () => {
+        vi.mocked(listStoredProjects).mockResolvedValue([
+            readableEntry(0, {
+                name: 'Open Song',
+                projectId: '11111111-1111-4111-8111-111111111111',
+            }),
+            readableEntry(1, { name: 'Older Song' }),
+        ]);
+
+        render(<AllProjectsDialog open onClose={vi.fn()} />);
+
+        const resting = await screen.findByText('Older Song');
+        expect(screen.getByRole('button', { name: /Older Song/ })).toHaveClass('group');
+        expect(resting).toHaveClass(
+            'group-enabled:text-name-idle',
+            'group-enabled:group-hover:text-foreground',
+            'group-focus-visible:text-foreground'
+        );
+        expect(resting).not.toHaveClass('text-foreground');
+        expect(resting).not.toHaveClass('text-text-primary');
+        expect(screen.getByText('Open Song')).not.toHaveClass('group-enabled:text-name-idle');
+    });
+
     it('lets a long project name wrap instead of cutting it off', async () => {
         const name = 'Northern_Lights_suite_second_movement_rough_mix_take_07';
         const label = 'unreadable_backup_from_the_old_studio_machine_before_the_move';
