@@ -394,4 +394,16 @@
     --virtual-key-held-max-lightness: 0.48;
     /* Patina is too faint on the light slot. */
     --color-virtual-key-velocity-fill: var(--color-control-fill-lavender);
+
+    --color-routing-floor: #c9c4bd;
+    --color-routing-rail: #c5c0b8;
+    --color-routing-bar-line: rgba(48, 42, 36, 0.3);
+    --color-routing-gap: rgba(58, 46, 34, 0.34);
+    --color-routing-master-top: #a86c47;
+    --color-routing-master-mid: #8a5534;
+    --color-routing-master-bottom: #6b4027;
+    --color-routing-pointed: #1d1208;
+    --routing-selected-weight: 20%;
+    --routing-line-min-lightness: 0;
+    --routing-line-max-lightness: 0.475;
 }
