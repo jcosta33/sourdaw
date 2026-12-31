@@ -18,7 +18,6 @@ import { type Clip, type Track } from '../../stores/trackStore';
 import { readClipScopedAutomationLanes } from '../clip/readClipScopedAutomationLanes';
 import { captureClipSplitTakeReKeyTransitions } from '../comping/captureClipSplitTakeReKey';
 import { liveTempoTimeline } from '../liveTempoTimeline';
-import { resolveZeroCrossingPosition } from '../timelineInteractions/snapToZeroCrossing';
 
 import { applySlicedClipFades } from './applySlicedClipFades';
 import { audioSourceAtBeat } from './audioSourceAtBeat';
@@ -26,6 +25,7 @@ import { consumedStretchFactor } from './consumedStretchFactor';
 import { type PreparedClipSplit } from './preparedClipSplit';
 import { projectClipSplitSourceWindow } from './projectClipSplitSourceWindow';
 import { readClipSplitIdentityIds } from './readClipSplitIdentityIds';
+import { resolveSplitPosition } from './resolveSplitPosition';
 import { prepareClipSplitSatellites } from './splitClipSatellites';
 import { stripCutEdgeMicroFades } from './stripCutEdgeMicroFades';
 
@@ -158,7 +158,7 @@ export function prepareClipSplit({
     if (admittedSplitPosition !== undefined) {
         splitPosition = admittedSplitPosition;
     } else if (resolvedSplitBeat === undefined) {
-        splitPosition = resolveZeroCrossingPosition(clip, splitBeat, timeline);
+        splitPosition = resolveSplitPosition(clip, splitBeat, timeline);
     } else {
         splitPosition = { beat: resolvedSplitBeat };
     }
