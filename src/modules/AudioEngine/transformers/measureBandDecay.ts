@@ -38,7 +38,7 @@ function integrateBandEnergy(
     let [d1, d2, e1, e2, f1, f2] = [0, 0, 0, 0, 0, 0];
 
     for (let frame = 0; frame < left.length; frame++) {
-        const inLeft = left[frame]!;
+        const inLeft = left[frame] ?? 0;
         const a = gain * inLeft + a1;
         a1 = a2 - feedback1 * a;
         a2 = -gain * inLeft - feedback2 * a;
@@ -49,7 +49,7 @@ function integrateBandEnergy(
         c1 = c2 - feedback1 * c;
         c2 = -gain * b - feedback2 * c;
 
-        const inRight = right[frame]!;
+        const inRight = right[frame] ?? 0;
         const d = gain * inRight + d1;
         d1 = d2 - feedback1 * d;
         d2 = -gain * inRight - feedback2 * d;
@@ -65,7 +65,7 @@ function integrateBandEnergy(
 
     let energy = 0;
     for (let frame = remaining.length - 1; frame >= 0; frame--) {
-        energy += remaining[frame]!;
+        energy += remaining[frame] ?? 0;
         remaining[frame] = energy;
     }
 }
@@ -73,11 +73,11 @@ function integrateBandEnergy(
 /** `null` for a tail that is not falling where the window ends. */
 function estimateCutTail(remaining: Float64Array): CutTail | null {
     const segmentFrames = Math.floor(remaining.length / TAIL_SEGMENTS);
-    const last = remaining[remaining.length - segmentFrames]!;
-    if (last <= remaining[0]! * SETTLED_SEGMENT_ENERGY_RATIO) {
+    const last = remaining[remaining.length - segmentFrames] ?? 0;
+    if (last <= (remaining[0] ?? 0) * SETTLED_SEGMENT_ENERGY_RATIO) {
         return { energy: 0, ratio: 0, segmentFrames };
     }
-    const ratio = last / (remaining[remaining.length - 2 * segmentFrames]! - last);
+    const ratio = last / ((remaining[remaining.length - 2 * segmentFrames] ?? 0) - last);
     if (ratio >= FLAT_SEGMENT_ENERGY_RATIO) {
         return null;
     }
@@ -90,7 +90,7 @@ function firstFrameAtOrBelow(remaining: Float64Array, target: number): number {
     let high = remaining.length;
     while (low < high) {
         const middle = (low + high) >> 1;
-        if (remaining[middle]! > target) {
+        if ((remaining[middle] ?? 0) > target) {
             low = middle + 1;
         } else {
             high = middle;
@@ -109,14 +109,18 @@ function readSecondsToDrop(
         return null;
     }
     const cutTail = tail;
+    const totalEnergy = (remaining[0] ?? 0) + cutTail.energy;
+
+    /** The first frame from which no more than `target` remains, past the window's end if need be. */
+    function frameLeaving(target: number): number {
+        if (target >= cutTail.energy) {
+            return firstFrameAtOrBelow(remaining, target - cutTail.energy);
+        }
+        return remaining.length + (cutTail.segmentFrames * Math.log(target / cutTail.energy)) / Math.log(cutTail.ratio);
+    }
 
     function secondsToDrop(level: DecayLevelDb): number {
-        const target = (remaining[0]! + cutTail.energy) * 10 ** (-level / 10);
-        const frame =
-            target >= cutTail.energy
-                ? firstFrameAtOrBelow(remaining, target - cutTail.energy)
-                : remaining.length +
-                  (cutTail.segmentFrames * Math.log(target / cutTail.energy)) / Math.log(cutTail.ratio);
+        const frame = frameLeaving(totalEnergy * 10 ** (-level / 10));
         return Math.max(0, frame - arrivalFrame) / sampleRate;
     }
 

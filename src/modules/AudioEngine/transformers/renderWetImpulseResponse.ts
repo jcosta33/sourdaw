@@ -46,26 +46,53 @@ function preRoll(memory: WebAssembly.Memory, engine: DecayEngine, sampleRate: nu
 }
 
 function subtract(target: Float32Array, offset: number, silence: Float32Array): void {
-    for (let frame = 0; frame < silence.length; frame++) {
-        target[offset + frame] = target[offset + frame]! - silence[frame]!;
+    for (const [frame, sample] of silence.entries()) {
+        target[offset + frame] = (target[offset + frame] ?? 0) - sample;
+    }
+}
+
+/**
+ * Write the block that starts at `offset`: the engine's answer to the impulse,
+ * which opens the first block, less the twin's answer to silence.
+ */
+function renderWetBlock(
+    memory: WebAssembly.Memory,
+    engine: DecayEngine,
+    twin: DecayEngine | null,
+    { left, right }: StereoBlock,
+    offset: number
+): void {
+    const wet = renderBlock(memory, engine, offset === 0 ? 1 : 0);
+    left.set(wet.left, offset);
+    right.set(wet.right, offset);
+    if (twin) {
+        const silence = renderBlock(memory, twin, 0);
+        subtract(left, offset, silence.left);
+        subtract(right, offset, silence.right);
+    }
+    // The dry path has no delay: what the mix ramp still lets through lands here.
+    if (offset === 0) {
+        left[0] = 0;
+        right[0] = 0;
     }
 }
 
 function sumOfSquares(left: Float32Array, right: Float32Array): number {
     let energy = 0;
-    for (let frame = 0; frame < left.length; frame++) {
-        energy += left[frame]! * left[frame]! + right[frame]! * right[frame]!;
+    for (const [frame, leftSample] of left.entries()) {
+        const rightSample = right[frame] ?? 0;
+        energy += leftSample * leftSample + rightSample * rightSample;
     }
     return energy;
 }
 
 function findArrivalFrame(left: Float32Array, right: Float32Array): number {
     let peak = 0;
-    for (let frame = 0; frame < left.length; frame++) {
-        peak = Math.max(peak, Math.abs(left[frame]!), Math.abs(right[frame]!));
+    for (const [frame, sample] of left.entries()) {
+        peak = Math.max(peak, Math.abs(sample), Math.abs(right[frame] ?? 0));
     }
     const threshold = peak * ARRIVAL_PEAK_RATIO;
-    return left.findIndex((sample, frame) => Math.abs(sample) > threshold || Math.abs(right[frame]!) > threshold);
+    return left.findIndex((sample, frame) => Math.abs(sample) > threshold || Math.abs(right[frame] ?? 0) > threshold);
 }
 
 /**
@@ -96,19 +123,7 @@ export function renderWetImpulseResponse(
         let totalEnergy = 0;
         let chunkEnergy = 0;
         while (frames < capacity) {
-            const wet = renderBlock(memory, engine, frames === 0 ? 1 : 0);
-            left.set(wet.left, frames);
-            right.set(wet.right, frames);
-            if (twin) {
-                const silence = renderBlock(memory, twin, 0);
-                subtract(left, frames, silence.left);
-                subtract(right, frames, silence.right);
-            }
-            // The dry path has no delay: what the mix ramp still lets through lands here.
-            if (frames === 0) {
-                left[0] = 0;
-                right[0] = 0;
-            }
+            renderWetBlock(memory, engine, twin, { left, right }, frames);
 
             const end = frames + BLOCK_FRAMES;
             const energy = sumOfSquares(left.subarray(frames, end), right.subarray(frames, end));

@@ -43,6 +43,7 @@ describe('measureBandDecay', () => {
 
         expectExponentialDecay(low, 2);
         expectExponentialDecay(high, 0.5);
+        expect(low?.secondsToDrop?.[60]).toBeGreaterThan(high?.secondsToDrop?.[60] ?? Number.NaN);
     });
 
     it('carries a tail the window cut off on at its measured slope', () => {
@@ -51,6 +52,8 @@ describe('measureBandDecay', () => {
         const [band] = measure(signal, 0, [1000]);
 
         expectExponentialDecay(band, 4);
+        // The window holds 2.5 s, so this time is read off the carried slope.
+        expect(band?.secondsToDrop?.[60]).toBeGreaterThan(2.5);
     });
 
     it('gives a tail that does not fall no decay time, and still reads the bands that do', () => {

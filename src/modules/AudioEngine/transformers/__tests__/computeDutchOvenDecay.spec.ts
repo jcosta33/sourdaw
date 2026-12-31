@@ -244,6 +244,7 @@ describe('computeDutchOvenDecay', () => {
 
         expectWithinTolerance(seconds[10], 0.048);
         expectWithinTolerance(seconds[20], 0.067);
+        expect(seconds[20]).toBeGreaterThan(seconds[10]);
     });
 
     /*
