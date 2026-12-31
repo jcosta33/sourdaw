@@ -1,3 +1,5 @@
+import { type ReactElement } from 'react';
+
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -58,6 +60,14 @@ import { BacteriaPanel } from '../BacteriaPanel';
 beforeEach(() => {
     fillCommandRegisteredPorts();
 });
+
+/** The width the panel is given; without one, each part takes its widest. */
+const layout = vi.hoisted((): { width: number | null } => ({ width: null }));
+
+vi.mock('../../components/FitRendererWidth', () => ({
+    FitRendererWidth: ({ maxWidth, children }: { maxWidth: number; children: (width: number) => ReactElement }) =>
+        children(layout.width ?? maxWidth),
+}));
 
 const DEVICE_ID = 'bacteria-crossover';
 const TRACK_ID = 'crossover-track';
@@ -291,6 +301,7 @@ describe('Bacteria crossover controls', () => {
         });
         bacteriaStore.set({});
         patches.length = 0;
+        layout.width = null;
     });
 
     afterEach(() => {
@@ -710,6 +721,45 @@ describe('Bacteria crossover controls', () => {
 
         await waitFor(() => expect(screen.getByRole('button', { name: /^Band 1 Drive/ })).toHaveFocus());
         expect(screen.queryByRole('button', { name: /^Band 4 Drive/ })).not.toBeInTheDocument();
+    });
+
+    it('moves focus to the path when an undo takes Parallel away from a focused split', async () => {
+        open({ globalRouting: 0, bandCount: 3 });
+        fireEvent.click(deviceKey('Routing', 'Parallel'));
+        await savedAs({ globalRouting: 1, bandCount: 3 });
+        act(() => screen.getByRole('slider', { name: 'Crossover 1' }).focus());
+
+        await act(() => undo());
+
+        await waitFor(() => expect(screen.getByRole('button', { name: /^Band 1 Drive/ })).toHaveFocus());
+        expect(screen.queryByRole('slider', { name: 'Crossover 1' })).not.toBeInTheDocument();
+    });
+
+    it('moves focus to the path when an undo takes away the band of a focused mute key', async () => {
+        open(device(3, 200, 800, 2500, 6000, 12000));
+        fireEvent.click(deviceKey('Bands', '4'));
+        await savedAs(device(4, 200, 800, 2500, 6000, 12000));
+        act(() => screen.getByRole('button', { name: 'Mute band 4' }).focus());
+
+        await act(() => undo());
+
+        await waitFor(() => expect(screen.getByRole('button', { name: /^Band 1 Drive/ })).toHaveFocus());
+        expect(screen.queryByRole('button', { name: 'Mute band 4' })).not.toBeInTheDocument();
+    });
+
+    it('keeps focus in the path when an undo of routing swaps the narrow layout for the wide one', async () => {
+        // Wide enough for the path beside its strips in Serial, and not in Parallel.
+        layout.width = 1000;
+        open({ globalRouting: 0, bandCount: 3 });
+        fireEvent.click(deviceKey('Routing', 'Parallel'));
+        await savedAs({ globalRouting: 1, bandCount: 3 });
+        const narrowCell = screen.getByRole('button', { name: /^Band 1 Filter/ });
+        act(() => narrowCell.focus());
+
+        await act(() => undo());
+
+        await waitFor(() => expect(screen.getByRole('button', { name: /^Band 1 Drive/ })).toHaveFocus());
+        expect(narrowCell).not.toBeInTheDocument();
     });
 
     it.each([

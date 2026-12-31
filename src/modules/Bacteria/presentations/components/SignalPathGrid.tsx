@@ -48,7 +48,7 @@ export const SignalPathGrid = ({
 }: SignalPathGridProps): ReactElement => {
     const rows = gridRows(bands, states);
     const chosenColumn = SIGNAL_MODULES.findIndex((station) => station.id === chosenModule);
-    const { gridRef, cellHandlers } = useSignalPathGrid(rows, { band: chosenBand, column: chosenColumn });
+    const cellHandlers = useSignalPathGrid(rows, { band: chosenBand, column: chosenColumn });
 
     const choose = (band: number, column: number): void => {
         const station = SIGNAL_MODULES[column];
@@ -60,7 +60,7 @@ export const SignalPathGrid = ({
     };
 
     return (
-        <div ref={gridRef} role="grid" aria-label="Signal path" className="pointer-events-none absolute inset-0">
+        <div role="grid" aria-label="Signal path" className="pointer-events-none absolute inset-0">
             {bands.map((band, index) => {
                 const name = laneName(routing, index);
                 const moved = movedModules.filter((entry) => entry.band === index);

@@ -1,4 +1,4 @@
-import { type ReactElement } from 'react';
+import { type ReactElement, useEffect, useRef } from 'react';
 
 import { bacteriaModTargetModule } from '../../models/BacteriaModulationIds';
 import { type BacteriaModAssignment, type BacteriaRoutingMode } from '../../models/BacteriaPatch';
@@ -137,14 +137,47 @@ const NarrowStage = ({ panel, width }: PathProps): ReactElement => {
     );
 };
 
+/**
+ * One lasting element around both layouts of the stage. A focused control that is taken out of the page sends no
+ * blur, so focus noted here while the page body has it belonged to a control that has gone: the path takes it.
+ */
+const KeepStageFocus = ({ children }: { children: ReactElement }): ReactElement => {
+    const stageRef = useRef<HTMLDivElement>(null);
+    const holdsFocusRef = useRef(false);
+
+    useEffect(() => {
+        if (!holdsFocusRef.current || document.activeElement !== document.body) {
+            return;
+        }
+        holdsFocusRef.current = false;
+        stageRef.current?.querySelector<HTMLElement>('[role="grid"] [tabindex="0"]')?.focus();
+    });
+
+    return (
+        <div
+            ref={stageRef}
+            onFocus={() => {
+                holdsFocusRef.current = true;
+            }}
+            onBlur={() => {
+                holdsFocusRef.current = false;
+            }}
+        >
+            {children}
+        </div>
+    );
+};
+
 export const BacteriaSignalPath = ({ panel }: { panel: BacteriaPanelModel }): ReactElement => (
     <FitRendererWidth maxWidth={WIDEST}>
-        {(width) =>
-            width - SIDE_WIDTH < narrowBelow(panel.state.patch.globalRouting) ? (
-                <NarrowStage panel={panel} width={width} />
-            ) : (
-                <WideStage panel={panel} width={width} />
-            )
-        }
+        {(width) => (
+            <KeepStageFocus>
+                {width - SIDE_WIDTH < narrowBelow(panel.state.patch.globalRouting) ? (
+                    <NarrowStage panel={panel} width={width} />
+                ) : (
+                    <WideStage panel={panel} width={width} />
+                )}
+            </KeepStageFocus>
+        )}
     </FitRendererWidth>
 );

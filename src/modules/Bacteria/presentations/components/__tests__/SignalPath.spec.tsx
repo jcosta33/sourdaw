@@ -195,18 +195,6 @@ describe('SignalPath', () => {
         expect(station('Band 2 Drive, off')).toHaveFocus();
     });
 
-    it('moves focus to the lane’s name when the focused station leaves the narrow path', () => {
-        const bands = sixBands();
-        bands[2] = band({ chorusEnabled: true });
-        const narrow = props({ bands, routing: 'mid-side', width: 420, chosenBand: 2 });
-        const { rerender } = render(<SignalPath {...narrow} />);
-        station('Band 3 Chorus, on').focus();
-
-        rerender(<SignalPath {...narrow} bands={sixBands()} />);
-
-        expect(station('Band 3')).toHaveFocus();
-    });
-
     it('leaves a second crossover alone while one is held', () => {
         const onCrossoverChange = vi.fn();
         const onCrossoverCommit = vi.fn();

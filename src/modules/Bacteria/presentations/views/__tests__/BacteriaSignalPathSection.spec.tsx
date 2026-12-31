@@ -1,11 +1,20 @@
+import { type ReactElement } from 'react';
+
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { type Track, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
 
-import { bacteriaStore, updateBacteriaMeters } from '../../../stores/bacteriaStore';
+import { DEFAULT_PATCH } from '../../../models/BacteriaPatch';
+import { bacteriaStore, DEFAULT_BACTERIA_STATE, updateBacteriaMeters } from '../../../stores/bacteriaStore';
 import { BacteriaPanel } from '../BacteriaPanel';
+
+const layout = vi.hoisted(() => ({ width: 1168 }));
+
+vi.mock('../../components/FitRendererWidth', () => ({
+    FitRendererWidth: ({ children }: { children: (width: number) => ReactElement }) => children(layout.width),
+}));
 
 const DEVICE_ID = 'bacteria-path';
 
@@ -31,6 +40,7 @@ const firstName = () => screen.getByRole('button', { name: 'Band 1' });
 describe('Bacteria signal path readings', () => {
     afterEach(() => {
         cleanup();
+        layout.width = 1168;
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         bacteriaStore.set({});
     });
@@ -62,5 +72,19 @@ describe('Bacteria signal path readings', () => {
         expect(firstStrand()).toHaveAttribute('stroke-width', '9.0');
         meter(-27, -100);
         expect(firstStrand()).toHaveAttribute('stroke-width', '6.0');
+    });
+
+    it('moves focus to the lane’s name when the focused station leaves the narrow path', () => {
+        layout.width = 420;
+        const patch = { ...DEFAULT_PATCH, bandCount: 4, globalRouting: 'mid-side' as const };
+        const bands = patch.bands.map((band, index) => (index === 2 ? { ...band, chorusEnabled: true } : band));
+        const state = { ...DEFAULT_BACTERIA_STATE, activeBand: 2, patch: { ...patch, bands } };
+        bacteriaStore.set({ [DEVICE_ID]: state });
+        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        act(() => screen.getByRole('button', { name: 'Band 3 Chorus, on' }).focus());
+
+        act(() => bacteriaStore.set({ [DEVICE_ID]: { ...state, patch } }));
+
+        expect(screen.getByRole('button', { name: 'Band 3' })).toHaveFocus();
     });
 });
