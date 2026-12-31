@@ -167,6 +167,7 @@ export type PublishLanePort = {
     pinStackParent?: (branch: string, number: number) => void;
     reportDiff?: (lane: string, base: string, head: string) => void;
     reportOpeningSize?: (lane: string, base: string, head: string) => void;
+    reportUpdatingSize?: (lane: string, base: string, previousHead: string, proposedHead: string) => void;
     /** Read after the push: the pull request's live mergeability, never a pre-push guess. */
     readPullRequestMergeability: (number: number) => PullRequestMergeability;
     /** The paths a real trial merge of `base` and `head` conflicts on, in the lane's own repository. */
