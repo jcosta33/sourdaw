@@ -12,6 +12,13 @@ const TWO_LAYERS: readonly Velocities[] = [
     [64, 127],
 ];
 
+const FOUR_LAYERS: readonly Velocities[] = [
+    [0, 31],
+    [32, 63],
+    [64, 94],
+    [95, 127],
+];
+
 function recording(type: ArticulationType, overrides: Partial<LevainBankRecording> = {}): LevainBankRecording {
     const rootNote = overrides.rootNote ?? 60;
     return {
@@ -94,6 +101,39 @@ describe('buildLevainHall', () => {
         { dynamics: 1, expected: [0, 0.7] },
     ])('moves the light from soft to loud at Dynamics $dynamics', ({ dynamics, expected }) => {
         expect(lights(hall(layered('sustain', TWO_LAYERS), { dynamics }))).toEqual(expected);
+    });
+
+    it.each([
+        { dynamics: 0, expected: [0, 0, 0.7, 0] },
+        { dynamics: 0.5, expected: [0, 0, 0.495, 0.495] },
+        { dynamics: 1, expected: [0, 0, 0, 0.7] },
+    ])('blends only the two loudest of four layers at Dynamics $dynamics', ({ dynamics, expected }) => {
+        expect(lights(hall(layered('sustain', FOUR_LAYERS), { dynamics }))).toEqual(expected);
+    });
+
+    // At this width the softest layer ends, and the loudest begins, this far from the middle.
+    it.each([
+        { count: 2, layers: TWO_LAYERS, loud: 326, soft: 316 },
+        {
+            count: 3,
+            layers: [
+                [0, 42],
+                [43, 85],
+                [86, 127],
+            ] as const,
+            loud: 323,
+            soft: 297,
+        },
+        { count: 4, layers: FOUR_LAYERS, loud: 323, soft: 275 },
+    ])('puts the loudness words under the outer layers of $count', ({ layers, loud, soft }) => {
+        const words = hall(layered('sustain', layers)).loudnessWords;
+
+        expect(words.map(({ text, x, anchor }) => ({ text, x, anchor }))).toEqual([
+            { text: 'Loud', x: 396 - loud, anchor: 'end' },
+            { text: 'Soft', x: 396 - soft, anchor: 'start' },
+            { text: 'Soft', x: 396 + soft, anchor: 'end' },
+            { text: 'Loud', x: 396 + loud, anchor: 'start' },
+        ]);
     });
 
     it.each([

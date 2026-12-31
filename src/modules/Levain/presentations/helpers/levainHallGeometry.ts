@@ -155,7 +155,14 @@ function placeSeat(frame: Frame, spec: LevainHallSeatSpec, { radius, depth, chos
     };
 }
 
-type PlacedBlock = { block: LevainHallBlock; front: number; end: number };
+type PlacedBlock = {
+    block: LevainHallBlock;
+    front: number;
+    end: number;
+    layerCount: number;
+    softestEnd: number;
+    loudestFront: number;
+};
 
 function placeBlock(
     frame: Frame,
@@ -168,11 +175,19 @@ function placeBlock(
     const seats: LevainHallSeat[] = [];
     let radius = front;
     let end = front;
+    let softestEnd = front;
+    let loudestFront = Number.POSITIVE_INFINITY;
     for (const [index, row] of spec.rows.entries()) {
         for (const seat of row.seats) {
             seats.push(placeSeat(frame, seat, { radius, depth, chosen: spec.chosen }));
         }
         end = radius + depth;
+        if (row.layer === 0) {
+            softestEnd = end;
+        }
+        if (row.layer === spec.layerCount - 1) {
+            loudestFront = Math.min(loudestFront, radius);
+        }
         const next = spec.rows[index + 1];
         radius = end + (next?.layer === row.layer ? metrics.takeGap : metrics.layerGap);
     }
@@ -185,7 +200,7 @@ function placeBlock(
         namePath: named ? semicircle(frame, start + 5.5) : null,
         seats,
     };
-    return { block, front, end };
+    return { block, front, end, layerCount: spec.layerCount, softestEnd, loudestFront };
 }
 
 function keyLabels(frame: Frame, outer: number): LevainHallPicture['keyLabels'] {
@@ -211,14 +226,25 @@ function keyLabels(frame: Frame, outer: number): LevainHallPicture['keyLabels'] 
     return labels;
 }
 
-function loudnessWords({ centre, base }: Frame, { front, end }: PlacedBlock): LevainHallText[] {
-    const middle = Math.max(35, (front + end) / 2);
+/** The radii "Loud" runs outward from and "Soft" runs inward from. */
+function loudnessRadii({ front, end, layerCount, softestEnd, loudestFront }: PlacedBlock) {
+    // Two layers meet in the middle, so their words sit either side of it.
+    if (layerCount === 2) {
+        const middle = Math.max(35, (front + end) / 2);
+        return { loud: middle + 5, soft: middle - 5 };
+    }
+    // With more, the layers between keep the words apart.
+    return { loud: loudestFront, soft: softestEnd };
+}
+
+function loudnessWords({ centre, base }: Frame, lit: PlacedBlock): LevainHallText[] {
+    const { loud, soft } = loudnessRadii(lit);
     const y = base + 20;
     return [
-        { x: centre - middle - 5, y, text: 'Loud', anchor: 'end' },
-        { x: centre - middle + 5, y, text: 'Soft', anchor: 'start' },
-        { x: centre + middle - 5, y, text: 'Soft', anchor: 'end' },
-        { x: centre + middle + 5, y, text: 'Loud', anchor: 'start' },
+        { x: centre - loud, y, text: 'Loud', anchor: 'end' },
+        { x: centre - soft, y, text: 'Soft', anchor: 'start' },
+        { x: centre + soft, y, text: 'Soft', anchor: 'end' },
+        { x: centre + loud, y, text: 'Loud', anchor: 'start' },
     ];
 }
 
@@ -242,7 +268,6 @@ export function buildLevainHall({ width, ...input }: LevainHallInput): LevainHal
     }
 
     const lit = placed.find(({ block }) => block.chosen);
-    const layered = specs.some((spec) => spec.chosen && spec.layerCount > 1);
     const readout = rows.metrics.lift > 0 ? { nameY: 48, detailY: 68 } : { nameY: base - 34, detailY: base - 13 };
 
     return {
@@ -251,7 +276,7 @@ export function buildLevainHall({ width, ...input }: LevainHallInput): LevainHal
         axis: `M ${frame.centre - outer} ${base + 5.5} H ${frame.centre + outer}`,
         blocks: placed.map(({ block }) => block),
         keyLabels: keyLabels(frame, outer),
-        loudnessWords: lit && layered ? loudnessWords(frame, lit) : [],
+        loudnessWords: lit && lit.layerCount > 1 ? loudnessWords(frame, lit) : [],
         choice: { ...choice, ...readout, x: frame.centre },
     };
 }
