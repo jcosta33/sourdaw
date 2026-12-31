@@ -47,13 +47,13 @@ describe('Crust saturation curve', () => {
         expect(points[0]).toEqual([14, 130]);
         expect(points.at(-1)).toEqual([130, 14]);
         expect(line).toHaveClass('stroke-choice-idle');
-        expect(line).not.toHaveClass('stroke-(--color-device-crust)');
+        expect(line).not.toHaveClass('stroke-(--color-part-coral)');
     });
 
-    it('takes the device colour while it is acting and the text colour when colours are forced', () => {
+    it("takes the saturation's colour while it is acting and the text colour when colours are forced", () => {
         const { line } = renderCurve();
 
-        expect(line).toHaveClass('stroke-(--color-device-crust)');
+        expect(line).toHaveClass('stroke-(--color-part-coral)');
         expect(line).toHaveClass('forced-colors:stroke-[currentColor]');
     });
 });

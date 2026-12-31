@@ -70,7 +70,11 @@ const DetectorKnobs = ({ patch, setParam, gestures }: DetectorProps): ReactEleme
 
 /** What the limiter listens to: how far the two channels share a catch, and the high-pass on its ear. */
 export const CrustDetectorSection = ({ patch, setParam, gestures }: DetectorProps): ReactElement => (
-    <div role="group" aria-label="Detector" className="grid grid-rows-[28px_25px_91px]">
+    <div
+        role="group"
+        aria-label="Detector"
+        className="grid grid-rows-[28px_25px_91px] [--part-color:var(--color-part-indigo)]"
+    >
         <div className={`${COLUMNS_CLASS_NAME} items-center`}>
             <h2 className={`col-span-2 ${CRUST_HEADING_CLASS_NAME}`}>Detector</h2>
             <Button

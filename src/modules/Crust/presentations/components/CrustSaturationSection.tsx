@@ -109,7 +109,11 @@ const SaturationControls = ({ patch, setParam, gestures }: SaturationProps): Rea
 
 /** The stage ahead of the limiter: its type, how hard it is driven, how much of it, and how finely it runs. */
 export const CrustSaturationSection = ({ patch, setParam, gestures }: SaturationProps): ReactElement => (
-    <div role="group" aria-label="Saturation" className="grid min-w-0 grid-rows-[28px_25px_91px]">
+    <div
+        role="group"
+        aria-label="Saturation"
+        className="grid min-w-0 grid-rows-[28px_25px_91px] [--part-color:var(--color-part-coral)]"
+    >
         <SaturationHead patch={patch} setParam={setParam} />
         <SaturationControls patch={patch} setParam={setParam} gestures={gestures} />
     </div>
