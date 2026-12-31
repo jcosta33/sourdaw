@@ -259,6 +259,16 @@ describe('CollaborationPanel', () => {
             expect(mocks.generateInvite).toHaveBeenCalledTimes(1);
         });
 
+        it('keeps the progress word readable while the invite is being gathered', () => {
+            mocks.generateInvite.mockReturnValueOnce(new Promise<never>(() => undefined));
+            setState({ isEnabled: true, isHost: true });
+            render(<CollaborationPanel />);
+
+            fireEvent.click(screen.getByRole('button', { name: /Copy Invite/i }));
+
+            expect(screen.getByText('Gathering...')).toHaveClass('text-text-secondary!');
+        });
+
         it('logs a warning when invite generation fails', async () => {
             mocks.generateInvite.mockRejectedValue(new Error('offer failed'));
             setState({ isEnabled: true, isHost: true });
@@ -315,6 +325,7 @@ describe('CollaborationPanel', () => {
 
             expect(mocks.leaveSession).toHaveBeenCalledTimes(1);
             expect(screen.getByRole('button', { name: 'Leaving...' })).toBeDisabled();
+            expect(screen.getByText('Leaving...')).toHaveClass('text-text-secondary!');
 
             teardown.resolve();
             await waitFor(() => expect(screen.getByRole('button', { name: 'Leave Session' })).toBeEnabled());
@@ -431,6 +442,7 @@ describe('CollaborationPanel', () => {
             fireEvent.click(screen.getByRole('button', { name: 'Start Session' }));
 
             expect(screen.getByRole('button', { name: 'Starting...' })).toBeDisabled();
+            expect(screen.getByText('Starting...')).toHaveClass('text-text-secondary!');
             creation.resolve('session-id');
             await waitFor(() => expect(screen.getByRole('button', { name: 'Start Session' })).toBeEnabled());
         });
@@ -517,6 +529,7 @@ describe('CollaborationPanel', () => {
             await waitFor(() => expect(mocks.joinSession).toHaveBeenCalledOnce());
             const pendingButton = screen.getByRole('button', { name: 'Gathering...' });
             expect(pendingButton).toBeDisabled();
+            expect(screen.getByText('Gathering...')).toHaveClass('text-text-secondary!');
             fireEvent.click(pendingButton);
             expect(mocks.joinSession).toHaveBeenCalledOnce();
 

@@ -1783,6 +1783,8 @@ describe('AgentWorkspace', () => {
         const unavailable = screen.getByRole('button', { name: 'Revert receipt work-1' });
         expect(unavailable).toBeDisabled();
         expect(unavailable).toHaveTextContent('Revert unavailable');
+        expect(within(unavailable).getByText('Revert unavailable')).toHaveClass('text-text-secondary!');
+        expect(unavailable).not.toHaveClass('text-text-secondary!');
     });
 
     it('reverts a history group and disables reverted or runtime groups', () => {
@@ -2000,6 +2002,7 @@ describe('AgentWorkspace', () => {
         const comparisonRegion = within(screen.getByRole('region', { name: 'Agent comparison' }));
         expect(screen.getByRole('button', { name: 'Switch comparison side' })).toBeDisabled();
         expect(comparisonRegion.getByRole('status')).toHaveTextContent('Switching sides');
+        expect(comparisonRegion.getByText('Switching…')).toHaveClass('text-text-secondary!');
     });
 
     it.each(['A', 'B'] as const)('keeps side %s readable as a value while the sides switch', (side) => {
