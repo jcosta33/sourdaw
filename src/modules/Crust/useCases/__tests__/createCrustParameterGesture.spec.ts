@@ -1211,6 +1211,9 @@ describe('Crust numeric controller with real Command and CRDT', () => {
     );
     it('reconciles a published Target once without recording when publication notification fails', async () => {
         const handler = getCrustHandlers().setCrustFactoryPreset;
+        if (handler.previewExecution !== 'unsupported-external') {
+            throw new Error('Expected the real Crust runtime handler');
+        }
         registerHandlerMap({
             setCrustFactoryPreset: {
                 ...handler,
