@@ -5,7 +5,7 @@ import { flattenPatchParams } from './flattenPatchParams';
 type FactoryParameterValues = Readonly<Record<string, number | null>>;
 
 const defaults: Readonly<Record<string, number>> = {
-    ...flattenPatchParams({ ...DEFAULT_PATCH, bandCount: DEFAULT_PATCH.bands.length }, { includeBodies: true }),
+    ...flattenPatchParams({ ...DEFAULT_PATCH, bandCount: DEFAULT_PATCH.bands.length }, { includeUnmorphed: true }),
     bandCount: DEFAULT_PATCH.bandCount,
 };
 
@@ -18,7 +18,7 @@ function bandParameter(parameterId: string): { index: number; bare: string } | n
 }
 
 function presetValues(patch: BacteriaPatch): Record<string, number> {
-    const values = flattenPatchParams(patch, { includeBodies: true });
+    const values = flattenPatchParams(patch, { includeUnmorphed: true });
     for (let index = patch.bandCount; index < DEFAULT_PATCH.bands.length; index++) {
         const id = `crossoverFreq${index}`;
         if (values[id] === defaults[id]) {

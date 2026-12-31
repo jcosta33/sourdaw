@@ -58,19 +58,40 @@ describe('LevainHall', () => {
     });
 
     it('colours each block by how its articulation is played', () => {
-        const spiccato = { articulationId: ARTICULATION_ID_BY_TYPE.spiccato, ...KEYS, loVel: 0, hiVel: 127 };
-        const { container } = renderHall({ bank: { ...BANK, recordings: [...BANK.recordings, spiccato] } });
+        const families = [
+            ['sustain', '--color-part-sage'],
+            ['tremolo', '--color-part-sage'],
+            ['trill-half', '--color-part-sage'],
+            ['legato', '--color-part-sage'],
+            ['spiccato', '--color-device-levain'],
+            ['staccato', '--color-device-levain'],
+            ['pizzicato', '--color-part-amber'],
+        ] as const;
+        const recordings = families.map(([type]) => ({
+            articulationId: ARTICULATION_ID_BY_TYPE[type],
+            ...KEYS,
+            loVel: 0,
+            hiVel: 127,
+        }));
+        const { container } = renderHall({ bank: { ...BANK, recordings } });
 
-        const classes = new Map(
-            [...container.querySelectorAll('g.cursor-pointer')].map((block) => [
-                block.querySelector('textPath')?.textContent,
-                block.getAttribute('class'),
-            ])
+        for (const [type, colour] of families) {
+            const seat = container.querySelector(`[data-seat^="${ARTICULATION_ID_BY_TYPE[type]}:"]`)!;
+            expect(seat.closest('[class*="--part-color"]'), type).toHaveClass(`[--part-color:var(${colour})]`);
+        }
+    });
+
+    it('lights the chosen articulation coral and rests the others in the quiet tone of their family', () => {
+        const { container } = renderHall({ currentArticulation: 'pizzicato' });
+        const chosen = container.querySelector('[data-seat^="10:"] path')!;
+        const resting = container.querySelector('[data-seat^="0:"] path')!;
+
+        expect(chosen).toHaveClass('fill-device-levain', 'forced-colors:fill-[Highlight]');
+        expect(resting).toHaveClass(
+            'fill-[color-mix(in_srgb,var(--part-color)_var(--levain-rest-mix),var(--color-screen))]',
+            'forced-colors:fill-[CanvasText]'
         );
-
-        expect(classes.get('Long')).toContain('[--part-color:var(--color-part-sage)]');
-        expect(classes.get('Spiccato')).toContain('[--part-color:var(--color-device-levain)]');
-        expect(classes.get('Pizzicato')).toContain('[--part-color:var(--color-part-amber)]');
+        expect(resting).not.toHaveClass('fill-device-levain');
     });
 
     it('shows a load error in place of the chosen articulation', () => {
@@ -83,7 +104,7 @@ describe('LevainHall', () => {
     it("keeps the chosen articulation and its count beside a render's load error", () => {
         renderHall({ loadFailure: { of: 'render', message: 'Export bank rejected' } });
 
-        expect(screen.getByRole('img')).toHaveAccessibleDescription('2 of 3 recordings');
+        expect(screen.getByRole('img')).toHaveAccessibleDescription('Long 2 of 3 recordings');
         expect(screen.getByText('2 of 3 recordings')).toBeInTheDocument();
     });
 
@@ -144,7 +165,24 @@ describe('LevainHall', () => {
     it('describes the picture with the recordings that stand in for the chosen articulation', () => {
         renderHall({ currentArticulation: 'staccato' });
 
-        expect(screen.getByRole('img')).toHaveAccessibleDescription('Plays the Long recordings');
+        expect(screen.getByRole('img')).toHaveAccessibleDescription('Staccato Plays the Long recordings');
+    });
+
+    it('points the picture at no description while a load error stands in its middle', () => {
+        renderHall({ loadFailure: { of: 'live-bank', message: 'Sample load failed' } });
+
+        expect(screen.getByRole('img')).not.toHaveAttribute('aria-describedby');
+    });
+
+    it('lays the caption and the readings in one row, where the caption gives way', () => {
+        renderHall();
+        const caption = screen.getByText('Each seat is one recording');
+        const readings = screen.getByText('Samples ready');
+
+        expect(readings.parentElement).toBe(caption.parentElement);
+        expect(caption.parentElement).toHaveClass('flex', 'gap-3');
+        expect(caption).toHaveClass('min-w-0', 'truncate');
+        expect(readings).toHaveClass('shrink-0');
     });
 
     it('names the seat under the pointer until the pointer leaves it', () => {

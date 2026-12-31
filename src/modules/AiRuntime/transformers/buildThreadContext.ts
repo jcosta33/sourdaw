@@ -307,7 +307,7 @@ function readDirectCommit(message: ChatMessage, sources: ThreadContextSources): 
  * whatever receipts the run holds for other batches. A message without one reports the batch it
  * committed directly, if it was stamped with one.
  */
-function readCommitAt(message: ChatMessage, sources: ThreadContextSources): ThreadContext['lastCommit'] {
+export function readCommitAt(message: ChatMessage, sources: ThreadContextSources): ThreadContext['lastCommit'] {
     const confirmations = sources.confirmations.filter((candidate) => candidate.assistantMessageId === message.id);
     if (confirmations.length === 0) {
         return readDirectCommit(message, sources);

@@ -181,7 +181,7 @@ const ChordEmptyMenu = ({
                 variant="bare"
                 size="bare"
                 type="button"
-                className={cn(TRACK_ACTION_CLASS, enabled ? 'daw-key-quiet daw-quiet-chosen' : '')}
+                className={TRACK_ACTION_CLASS}
                 disabled={pending}
                 onClick={(event) => onToggleEnabled(event.detail === 0)}
                 role="menuitemcheckbox"
@@ -243,7 +243,7 @@ export const ChordTrackMenu = ({
     const handleBlur = useCloseOnFocusLeave({ surfaceRef: menuRef, pending, onLeave: onFocusLeave });
 
     // Uses createPortal + menuPositionStyle directly (escaping #main-content's contain: content and overflow: hidden):
-    // DawContextMenuSurface's unconditional unmount focus-return and blur close conflict with our focus, pending, and Tab contracts.
+    // the shared menu surface's unmount focus return and blur close conflict with our focus, pending and Tab contracts.
     return createPortal(
         <div
             ref={menuRef}

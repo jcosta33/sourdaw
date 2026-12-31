@@ -10,6 +10,7 @@ import { executeUserAppAction } from '#/modules/Command/useCases';
 import { isDesktopRuntime } from '#/utils/desktopRuntime';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 import { cn } from '#/utils/Styles/cn';
+import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 import { menuBtnClass, menuSepClass } from '#/utils/UI/contextMenuStyles';
 
 import { type WaveformMenu, type WaveformMenuPosition } from './waveformModel';
@@ -53,7 +54,7 @@ type WaveformContextMenuProps = {
 export const useWaveformContextMenu = (): {
     menu: WaveformMenu;
     menuRef: RefObject<HTMLDivElement | null>;
-    openContextMenu: (event: MouseEvent<HTMLCanvasElement>) => void;
+    openContextMenu: (event: MouseEvent<HTMLElement>) => void;
     closeContextMenu: () => void;
 } => {
     const [menu, setMenu] = useState<WaveformMenu>(null);
@@ -72,14 +73,15 @@ export const useWaveformContextMenu = (): {
                 setMenu(null);
             }
         };
-        document.addEventListener('mousedown', dismiss);
+        // Not mousedown: a press that keeps the focus where it is sends none.
+        document.addEventListener('pointerdown', dismiss);
         document.addEventListener('keydown', esc);
         return () => {
-            document.removeEventListener('mousedown', dismiss);
+            document.removeEventListener('pointerdown', dismiss);
             document.removeEventListener('keydown', esc);
         };
     }, [menu]);
-    const openContextMenu = (event: MouseEvent<HTMLCanvasElement>): void => {
+    const openContextMenu = (event: MouseEvent<HTMLElement>): void => {
         event.preventDefault();
         setMenu({ x: event.clientX, y: event.clientY });
     };
@@ -149,7 +151,13 @@ const WaveformAiMenuActions = ({
                     })}
                 >
                     <span>AI Denoise</span>
-                    <span className="text-[9px] opacity-60 border border-current rounded px-1 ml-2">
+                    {/* While the entry can't be used, the badge is what says why. */}
+                    <span
+                        className={cn(
+                            'text-[9px] border border-current rounded px-1 ml-2',
+                            disabled ? READABLE_WHEN_UNAVAILABLE_CLASS_NAME : 'opacity-60'
+                        )}
+                    >
                         {isDesktopRuntime() ? 'Desktop' : 'Web'}
                     </span>
                 </Button>

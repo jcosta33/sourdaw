@@ -48,20 +48,17 @@ type BlockProps = {
 
 function HallBlock({ block, nameId, loadProgress, onChoose, onPoint }: BlockProps): ReactElement {
     const seats = block.seats.filter((seat) => loadProgress === null || seat.start < loadProgress);
-    // An unlit seat takes the quiet tone of its part: the part's colour mixed with the screen.
+    // A resting seat takes the quiet tone of its family: that colour mixed into the screen.
     let seatClassName =
-        'fill-[color-mix(in_srgb,var(--part-color,var(--color-device-levain))_var(--levain-rest-mix),var(--color-screen))] forced-colors:fill-[CanvasText]';
+        'fill-[color-mix(in_srgb,var(--part-color)_var(--levain-rest-mix),var(--color-screen))] forced-colors:fill-[CanvasText]';
     let nameClassName = 'fill-screen-label text-caption forced-colors:fill-[CanvasText]';
     if (block.chosen) {
-        seatClassName = 'fill-[var(--part-color,var(--color-device-levain))] forced-colors:fill-[Highlight]';
+        seatClassName = 'fill-device-levain forced-colors:fill-[Highlight]';
         nameClassName = 'fill-text-primary text-caption forced-colors:fill-[CanvasText]';
     }
 
     return (
-        <g
-            className={cn(onChoose ? 'cursor-pointer' : undefined, articulationPartClassName(block.type))}
-            onClick={onChoose}
-        >
+        <g className={cn(articulationPartClassName(block.type), onChoose ? 'cursor-pointer' : null)} onClick={onChoose}>
             <path d={block.area} fill="transparent" />
             {block.namePath !== null && (
                 <>
@@ -88,10 +85,10 @@ function HallBlock({ block, nameId, loadProgress, onChoose, onPoint }: BlockProp
     );
 }
 
-type ScaleProps = { picture: LevainHallPicture; showChoice: boolean; detailId: string };
+type ScaleProps = { picture: LevainHallPicture; showChoice: boolean; idPrefix: string };
 
 /** The axis, the key and loudness labels, and the chosen articulation's name and count. */
-function HallScale({ picture, showChoice, detailId }: ScaleProps): ReactElement {
+function HallScale({ picture, showChoice, idPrefix }: ScaleProps): ReactElement {
     const { choice } = picture;
     return (
         <g className="pointer-events-none">
@@ -119,6 +116,7 @@ function HallScale({ picture, showChoice, detailId }: ScaleProps): ReactElement 
                 <g textAnchor="middle">
                     <text
                         className="fill-text-primary text-[26px] tracking-[-0.01em] [font-weight:var(--weight-large)] forced-colors:fill-[CanvasText]"
+                        id={`${idPrefix}-name`}
                         x={choice.x}
                         y={choice.nameY}
                     >
@@ -126,7 +124,7 @@ function HallScale({ picture, showChoice, detailId }: ScaleProps): ReactElement 
                     </text>
                     <text
                         className="fill-screen-label text-caption forced-colors:fill-[CanvasText]"
-                        id={detailId}
+                        id={`${idPrefix}-detail`}
                         x={choice.x}
                         y={choice.detailY}
                     >
@@ -204,6 +202,64 @@ function useMeasuredWidth() {
     return { measureRef: setElement, width };
 }
 
+type ImageProps = {
+    picture: LevainHallPicture;
+    recordingCount: number;
+    instrumentName: string;
+    offered: readonly ArticulationEntry[];
+    /** False while a load error stands where the chosen articulation is named. */
+    showChoice: boolean;
+    loadProgress: number | null;
+    onChooseArticulation: (articulation: ArticulationType) => void;
+    onPoint: (seatId: string | null) => void;
+};
+
+/** The drawn hall: an image named by what it pictures and described by the chosen articulation it names. */
+function HallImage({
+    picture,
+    recordingCount,
+    instrumentName,
+    offered,
+    showChoice,
+    loadProgress,
+    onChooseArticulation,
+    onPoint,
+}: ImageProps): ReactElement {
+    const id = useId();
+    const choiceIds = `${id}-name ${id}-detail`;
+
+    function chooserFor(type: ArticulationType): (() => void) | undefined {
+        if (!offered.some((articulation) => articulation.type === type)) {
+            return undefined;
+        }
+        return () => onChooseArticulation(type);
+    }
+
+    return (
+        <svg
+            aria-describedby={showChoice ? choiceIds : undefined}
+            aria-label={`${recordingCount} recordings of ${instrumentName} by key, articulation and dynamic layer`}
+            className="block"
+            height={picture.height}
+            role="img"
+            viewBox={`0 0 ${picture.width} ${picture.height}`}
+            width={picture.width}
+        >
+            {picture.blocks.map((block) => (
+                <HallBlock
+                    key={block.type}
+                    block={block}
+                    loadProgress={loadProgress}
+                    nameId={`${id}-${block.type}`}
+                    onChoose={chooserFor(block.type)}
+                    onPoint={onPoint}
+                />
+            ))}
+            <HallScale idPrefix={id} picture={picture} showChoice={showChoice} />
+        </svg>
+    );
+}
+
 /**
  * The loaded sample bank as a concert hall: one seat per recording, by key across, then articulation, loudness
  * layer and take outward. Clicking a block chooses its articulation.
@@ -220,8 +276,6 @@ export function LevainHall({
     status,
     onChooseArticulation,
 }: LevainHallProps): ReactElement {
-    const id = useId();
-    const detailId = `${id}-detail`;
     const { measureRef, width } = useMeasuredWidth();
     const [pointedId, setPointedId] = useState<string | null>(null);
 
@@ -238,49 +292,31 @@ export function LevainHall({
     const pointed = picture?.blocks.flatMap((block) => block.seats).find((seat) => seat.id === pointedId);
     const bankFailed = loadFailure?.of === 'live-bank';
 
-    function chooserFor(type: ArticulationType): (() => void) | undefined {
-        if (!offered.some((articulation) => articulation.type === type)) {
-            return undefined;
-        }
-        return () => onChooseArticulation(type);
-    }
-
     return (
         <div
             ref={measureRef}
             className={cn('daw-screen relative w-full min-w-0 overflow-hidden rounded-[3px]', FORCED_EDGE_CLASS_NAME)}
         >
             {picture && bank ? (
-                <svg
-                    aria-describedby={detailId}
-                    aria-label={`${bank.recordings.length} recordings of ${instrumentName} by key, articulation and dynamic layer`}
-                    className="block"
-                    height={picture.height}
-                    role="img"
-                    viewBox={`0 0 ${picture.width} ${picture.height}`}
-                    width={picture.width}
-                >
-                    {picture.blocks.map((block) => (
-                        <HallBlock
-                            key={block.type}
-                            block={block}
-                            loadProgress={loadProgress}
-                            nameId={`${id}-${block.type}`}
-                            onChoose={chooserFor(block.type)}
-                            onPoint={setPointedId}
-                        />
-                    ))}
-                    <HallScale detailId={detailId} picture={picture} showChoice={!bankFailed} />
-                </svg>
+                <HallImage
+                    picture={picture}
+                    recordingCount={bank.recordings.length}
+                    instrumentName={instrumentName}
+                    offered={offered}
+                    showChoice={!bankFailed}
+                    loadProgress={loadProgress}
+                    onChooseArticulation={onChooseArticulation}
+                    onPoint={setPointedId}
+                />
             ) : (
                 <div className="flex h-[400px] items-center justify-center text-caption text-screen-label">
                     {!bankFailed && loadProgress === null && 'No recordings loaded'}
                 </div>
             )}
-            <span className="pointer-events-none absolute top-2 left-3 text-caption text-screen-label">
-                Each seat is one recording
-            </span>
-            <div className="absolute top-2 right-3 text-caption text-screen-label">{status}</div>
+            <div className="pointer-events-none absolute inset-x-3 top-2 flex justify-between gap-3 text-caption text-screen-label">
+                <span className="min-w-0 truncate">Each seat is one recording</span>
+                <div className="pointer-events-auto shrink-0">{status}</div>
+            </div>
             {loadFailure !== null && <HallError failure={loadFailure} picture={picture} />}
             {pointed && <HallTooltip key={pointed.id} seat={pointed} onDismiss={() => setPointedId(null)} />}
         </div>

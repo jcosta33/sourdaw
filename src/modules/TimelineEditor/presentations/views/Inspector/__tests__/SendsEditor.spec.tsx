@@ -311,7 +311,7 @@ describe('SendsEditor', () => {
             fireEvent.click(screen.getByRole('menuitem', { name: 'Create Bus' }));
             expect(mockExecuteUserAppAction).toHaveBeenCalledWith({
                 type: 'createBus',
-                payload: { name: 'Bus 1' },
+                payload: { busId: expect.any(String), name: 'Bus 1' },
             });
         });
 
@@ -448,7 +448,7 @@ describe('SendsEditor', () => {
         // so the bus enters undo history (#4618).
         expect(mockExecuteUserAppAction).toHaveBeenCalledWith({
             type: 'createBus',
-            payload: { name: 'Bus 1' },
+            payload: { busId: expect.any(String), name: 'Bus 1' },
         });
     });
 
@@ -479,7 +479,7 @@ describe('SendsEditor', () => {
             fireEvent.click(screen.getByRole('button', { name: /Create Bus/i }));
             expect(mockExecuteUserAppAction).toHaveBeenCalledWith({
                 type: 'createBus',
-                payload: { name: 'Bus 2' },
+                payload: { busId: expect.any(String), name: 'Bus 2' },
             });
         });
 
@@ -499,7 +499,7 @@ describe('SendsEditor', () => {
             fireEvent.click(screen.getByRole('button', { name: /Create Bus/i }));
             expect(mockExecuteUserAppAction).toHaveBeenCalledWith({
                 type: 'createBus',
-                payload: { name: 'Bus 4' },
+                payload: { busId: expect.any(String), name: 'Bus 4' },
             });
         });
 
@@ -514,7 +514,7 @@ describe('SendsEditor', () => {
             fireEvent.click(screen.getByRole('button', { name: /Create Bus/i }));
             expect(mockExecuteUserAppAction).toHaveBeenCalledWith({
                 type: 'createBus',
-                payload: { name: 'Bus 1' },
+                payload: { busId: expect.any(String), name: 'Bus 1' },
             });
         });
 
@@ -529,7 +529,7 @@ describe('SendsEditor', () => {
             fireEvent.click(screen.getByRole('button', { name: /Create Bus/i }));
             expect(mockExecuteUserAppAction).toHaveBeenCalledWith({
                 type: 'createBus',
-                payload: { name: 'Bus 1' },
+                payload: { busId: expect.any(String), name: 'Bus 1' },
             });
         });
     });

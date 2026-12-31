@@ -14,6 +14,7 @@ import { useAudioRecordingState } from '../hooks/useAudioRecordingState';
 import { useProjectState } from '../hooks/useProjectState';
 import { useTransportState } from '../hooks/useTransportState';
 import { useUndoAvailability } from '../hooks/useUndoState';
+import { useWindowFullScreen } from '../hooks/useWindowFullScreen';
 import { useWorkspaceState } from '../hooks/useWorkspaceState';
 
 import { PromptVoiceControl } from './Prompt/PromptVoiceControl';
@@ -91,8 +92,10 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
     // on something the row hands its clicks back to, which keeps its own
     // double-click meaning. Overlay chrome (macOS): the native traffic lights
     // sit over the same band, so the row is inset past them by the modifier
-    // class, and the OS itself answers a double-click on what remains.
+    // class, and the OS itself answers a double-click on what remains. In full
+    // screen the system hides them, so the row takes the whole plate.
     const { frameless: framelessChrome, windowControlsOverlay: overlayChrome } = windowChromeControls();
+    const windowFullScreen = useWindowFullScreen();
     const toggleMaximizeOnTitlebarDoubleClick = (event: MouseEvent<HTMLElement>): void => {
         if (!framelessChrome) {
             return;
@@ -219,9 +222,9 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
             <div className="transport-bar__project-plate daw-panel-surface rounded-lg">
                 <div
                     className={cn(
-                        'transport-bar__title-row desktop-titlebar-region px-2',
+                        'transport-bar__title-row desktop-titlebar-region',
                         framelessChrome && 'desktop-titlebar-region--frameless',
-                        overlayChrome && 'desktop-titlebar-region--overlay'
+                        overlayChrome && !windowFullScreen && 'desktop-titlebar-region--overlay'
                     )}
                     data-testid="window-titlebar-region"
                     onDoubleClick={toggleMaximizeOnTitlebarDoubleClick}

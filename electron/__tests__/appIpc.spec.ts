@@ -30,10 +30,12 @@ import {
     SYSTEM_GPU_MEMORY_BUDGET_CHANNEL,
     SYSTEM_TOTAL_MEMORY_CHANNEL,
     WINDOW_CLOSE_CHANNEL,
+    WINDOW_IS_FULL_SCREEN_CHANNEL,
     WINDOW_IS_HIDDEN_CHANNEL,
     WINDOW_IS_MAXIMIZED_CHANNEL,
     WINDOW_MINIMIZE_CHANNEL,
     WINDOW_TOGGLE_MAXIMIZE_CHANNEL,
+    WINDOW_ZOOM_FACTOR_CHANNEL,
     NATIVE_MENU_PROJECT_STATE_CHANNEL,
     NATIVE_MENU_SAVE_RESULT_CHANNEL,
     RENDERER_SESSION_QUIESCED_CHANNEL,
@@ -819,7 +821,8 @@ describe('the window controls', () => {
     const fakeWindow = (
         initiallyMaximized = false,
         initiallyMinimized = false,
-        initiallyVisible = true
+        initiallyVisible = true,
+        initiallyFullScreen = false
     ): WindowControlTarget => {
         // Synchronously stateful — a simplification, not the real contract:
         // real window managers apply maximize asynchronously, so isMaximized
@@ -838,6 +841,8 @@ describe('the window controls', () => {
             isMaximized: vi.fn(() => maximized),
             isMinimized: vi.fn(() => initiallyMinimized),
             isVisible: vi.fn(() => initiallyVisible),
+            isFullScreen: vi.fn(() => initiallyFullScreen),
+            setWindowButtonPosition: vi.fn(),
             close: vi.fn(),
         };
     };
@@ -864,17 +869,19 @@ describe('the window controls', () => {
         expect(window.minimize).toHaveBeenCalledTimes(1);
     });
 
-    it('refuses a foreign frame on all five channels before touching a window', () => {
+    it('refuses a foreign frame on all seven channels before touching a window', () => {
         const windowForSender = vi.fn((_sender: unknown) => fakeWindow());
         const handlers = windowControlHandlers(windowForSender);
 
         expect([...handlers.keys()].sort()).toEqual(
             [
                 WINDOW_CLOSE_CHANNEL,
+                WINDOW_IS_FULL_SCREEN_CHANNEL,
                 WINDOW_IS_HIDDEN_CHANNEL,
                 WINDOW_IS_MAXIMIZED_CHANNEL,
                 WINDOW_MINIMIZE_CHANNEL,
                 WINDOW_TOGGLE_MAXIMIZE_CHANNEL,
+                WINDOW_ZOOM_FACTOR_CHANNEL,
             ].sort()
         );
         for (const handler of handlers.values()) {
@@ -926,8 +933,51 @@ describe('the window controls', () => {
         ).toBe(true);
     });
 
+    it('answers is-full-screen with the resolved window state', () => {
+        const fullScreen = windowControlHandlers(() => fakeWindow(false, false, true, true));
+        const windowed = windowControlHandlers(() => fakeWindow());
+
+        expect(fullScreen.get(WINDOW_IS_FULL_SCREEN_CHANNEL)?.(APP_FRAME)).toBe(true);
+        expect(windowed.get(WINDOW_IS_FULL_SCREEN_CHANNEL)?.(APP_FRAME)).toBe(false);
+    });
+
+    it.each([
+        [0.5, 6],
+        [1, 18],
+        [2, 43],
+    ])('places the window buttons for zoom factor %s', (factor, y) => {
+        const window = fakeWindow();
+
+        windowControlHandlers(() => window).get(WINDOW_ZOOM_FACTOR_CHANNEL)?.(APP_FRAME, factor);
+
+        expect(window.setWindowButtonPosition).toHaveBeenCalledTimes(1);
+        expect(window.setWindowButtonPosition).toHaveBeenCalledWith({ x: 20, y });
+    });
+
+    it.each([0.49, 2.01, Number.NaN, Number.POSITIVE_INFINITY, '1', undefined])(
+        'refuses the zoom factor %s without moving the window buttons',
+        (factor) => {
+            const window = fakeWindow();
+            const handler = windowControlHandlers(() => window).get(WINDOW_ZOOM_FACTOR_CHANNEL);
+
+            expect(() => handler?.(APP_FRAME, factor)).toThrow('window.setZoomFactor expects 0.5 to 2');
+            expect(window.setWindowButtonPosition).not.toHaveBeenCalled();
+        }
+    );
+
+    it('accepts a zoom factor for a window whose platform cannot move its buttons', () => {
+        const window: WindowControlTarget = { ...fakeWindow(), setWindowButtonPosition: undefined };
+        const handler = windowControlHandlers(() => window).get(WINDOW_ZOOM_FACTOR_CHANNEL);
+
+        expect(handler).toBeTypeOf('function');
+        expect(() => handler?.(APP_FRAME, 1.25)).not.toThrow();
+    });
+
     it('no-ops a sender whose window is gone instead of throwing into a dying renderer', () => {
         const handlers = windowControlHandlers(() => null);
+
+        expect(handlers.get(WINDOW_IS_FULL_SCREEN_CHANNEL)?.(APP_FRAME)).toBe(false);
+        expect(handlers.get(WINDOW_ZOOM_FACTOR_CHANNEL)?.(APP_FRAME, 1)).toBeUndefined();
 
         expect(handlers.get(WINDOW_MINIMIZE_CHANNEL)?.(APP_FRAME)).toBeUndefined();
         expect(handlers.get(WINDOW_CLOSE_CHANNEL)?.(APP_FRAME)).toBeUndefined();

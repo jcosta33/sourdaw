@@ -129,6 +129,6 @@ describe('KneadEditorOverlay', () => {
             />
         );
 
-        expect(screen.getByText('Pitch Correction Disabled')).toBeInTheDocument();
+        expect(screen.getByText('Pitch Correction Disabled')).toHaveClass('text-text-name');
     });
 });

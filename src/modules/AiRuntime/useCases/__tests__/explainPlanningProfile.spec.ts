@@ -232,7 +232,6 @@ describe('application-selected Explain profile', () => {
             commandPalette: { title: 'Palette', exportAudio: 'Export' },
             audioExport: {
                 mixdown: 'Mix',
-                mixdownDetail: '(all)',
                 outputChannels: 'Channels',
                 stereo: 'Two',
                 wav: 'Wave',

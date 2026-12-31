@@ -354,6 +354,13 @@ describe('TimelineSurface', () => {
         expect(container.firstChild).toBeTruthy();
     });
 
+    it('marks the surface and its canvas for the tour', () => {
+        const { container } = renderWithTooltip(<TimelineSurface />);
+
+        const marked = container.querySelector('[data-onboarding="timeline"]');
+        expect(marked).toContainElement(container.querySelector('canvas'));
+    });
+
     it('should render canvas element', () => {
         const { container } = renderWithTooltip(<TimelineSurface />);
         const canvas = container.querySelector('canvas');

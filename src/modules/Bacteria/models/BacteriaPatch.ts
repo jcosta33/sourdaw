@@ -1,3 +1,5 @@
+import { clamp } from '#/utils/Math/clamp';
+
 export type BacteriaDistortionMode =
     'soft-clip' | 'hard-clip' | 'foldback' | 'wavefold' | 'bitcrush' | 'tube' | 'breakdown' | 'smudge' | 'custom';
 
@@ -19,6 +21,13 @@ export const BACTERIA_BUILTIN_BODIES = ['ceramic', 'wood', 'metal', 'spring'] as
 
 /** The Body stage's impulse response; `''` is no body, which passes the band through. */
 export type BacteriaConvolutionIr = '' | (typeof BACTERIA_BUILTIN_BODIES)[number];
+
+/** The level after Drive at the drive curve's right edge; the engine holds the same number. */
+export const BACTERIA_DRIVE_CURVE_SPAN = 2.5;
+
+export function clampDriveCurveHandle(value: number): number {
+    return clamp(value, -1, 1);
+}
 
 export type BacteriaBand = {
     enabled: boolean;
@@ -45,6 +54,14 @@ export type BacteriaBand = {
     sampleRateReduce: number; // 1 – 64 (divider)
     tubeBias: number; // 0 – 1
     breakdownDepth: number; // 0 – 4 (octaves)
+
+    // The curve `custom` shapes with: a cubic Bezier from (-1, -1) to (1, 1)
+    // and its two handles. Until one is drawn, `custom` sounds as `soft-clip`.
+    driveCurveDrawn: boolean;
+    driveCurveX1: number; // -1 to 1
+    driveCurveY1: number; // -1 to 1
+    driveCurveX2: number; // -1 to 1
+    driveCurveY2: number; // -1 to 1
 
     filterMode: BacteriaFilterMode;
     filterCutoff: number; // Hz (20 – 20000)
@@ -206,6 +223,13 @@ export const DEFAULT_BAND: BacteriaBand = {
     sampleRateReduce: 1,
     tubeBias: 0.5,
     breakdownDepth: 1,
+
+    // Not drawn, with the handles where a first drawing starts: the curve there lies close to soft clip's.
+    driveCurveDrawn: false,
+    driveCurveX1: 0.21,
+    driveCurveY1: -1,
+    driveCurveX2: -0.21,
+    driveCurveY2: 1,
 
     filterMode: 'lowpass',
     filterCutoff: 8000,

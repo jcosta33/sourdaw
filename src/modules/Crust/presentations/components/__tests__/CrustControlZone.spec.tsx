@@ -119,6 +119,35 @@ describe('CrustControlZone', () => {
         expect(setParam).not.toHaveBeenCalledWith('attack', expect.anything());
     });
 
+    it('shows the effective automatic release at zero without changing the stored toggle', () => {
+        const props = {
+            setParam: vi.fn(),
+            lufsIntegrated: -14,
+            lufsShortTerm: -14,
+            lufsMomentary: -14,
+            lra: 4,
+            truepeakMax: -1,
+            grDb: 0,
+        };
+        const patch = { ...DEFAULT_CRUST_PATCH, release: 0, releaseAuto: false };
+        const { rerender } = render(<CrustControlZone {...props} patch={patch} />);
+        const release = screen.getByRole('slider', { name: 'Release' });
+        const control = release.parentElement;
+        if (!control) {
+            throw new Error('Release control container missing');
+        }
+
+        expect(release).toHaveAttribute('aria-valuenow', '0');
+        expect(within(control).getByText('Auto (0 ms)')).toBeVisible();
+        expect(screen.getByRole('switch', { name: /release auto/i })).toHaveAttribute('aria-checked', 'false');
+        expect(props.setParam).not.toHaveBeenCalled();
+
+        rerender(<CrustControlZone {...props} patch={{ ...patch, release: 100 }} />);
+        expect(within(control).getByText('100 ms')).toBeVisible();
+        rerender(<CrustControlZone {...props} patch={{ ...patch, releaseAuto: true }} />);
+        expect(within(control).getByText('Auto', { exact: true })).toBeVisible();
+    });
+
     it('toggles releaseAuto without touching the release value', () => {
         const setParam = vi.fn<(key: keyof CrustPatch, value: unknown) => void>();
         const patch: CrustPatch = { ...DEFAULT_CRUST_PATCH, release: 0, releaseAuto: true };

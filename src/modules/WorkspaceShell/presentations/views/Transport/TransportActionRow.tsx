@@ -17,6 +17,8 @@ import { TransportMoreMenu, type TransportMoreMenuProps } from './TransportMoreM
 import { TransportOutputMeter } from './TransportOutputMeter';
 import { TransportReadoutWell } from './TransportReadoutWell';
 
+const READOUT_CLEARS_TRANSPORT_BAR_OFFSET = 17;
+
 type TransportActionRowProps = {
     layout: TransportLayout;
     transport: ReturnType<typeof useTransportState>;
@@ -48,7 +50,7 @@ export const TransportActionRow = ({
     const playheadDisplay = <PlayheadDisplay tempo={transport.tempo} timeDisplayMode={timeDisplayMode} />;
 
     return (
-        <div className="transport-bar__action-row daw-panel-surface rounded-lg">
+        <div className="transport-bar__action-row daw-panel-surface rounded-lg" data-tooltips-below>
             <Row className="transport-bar__action-left min-w-0">
                 {narrowRow ? (
                     <div className="transport-bar__playhead">
@@ -78,7 +80,7 @@ export const TransportActionRow = ({
                     narrowRow ? null : (
                         <TransportReadoutWell>
                             {playheadDisplay}
-                            <TempoEditor />
+                            <TempoEditor popoverSideOffset={READOUT_CLEARS_TRANSPORT_BAR_OFFSET} />
                         </TransportReadoutWell>
                     )
                 }

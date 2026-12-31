@@ -1,5 +1,7 @@
 import { type ReactElement } from 'react';
 
+import { NotificationHistory } from '#/infra/dialogService/NotificationHistory';
+
 import { toggleCollaborationPanel } from '../../useCases/togglePanel/panelToggles/toggleCollaborationPanel';
 import { describeCollaboration } from '../helpers/describeCollaboration';
 import { useCollaborationState } from '../hooks/useCollaborationState';
@@ -21,6 +23,13 @@ export const SelectionReadout = (): ReactElement => {
         </span>
     );
 };
+
+/** The way into the session's notices. It appears with the first one. */
+export const NoticesButton = (): ReactElement => (
+    <NotificationHistory
+        renderTrigger={(label) => <StatusBarKey className="aria-expanded:text-text-primary">{label}</StatusBarKey>}
+    />
+);
 
 export const CollaborationButton = (): ReactElement => {
     const words = describeCollaboration(useCollaborationState());

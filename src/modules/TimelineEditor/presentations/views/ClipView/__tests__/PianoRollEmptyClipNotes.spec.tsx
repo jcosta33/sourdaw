@@ -9,6 +9,7 @@
 import { render, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { bareClipEditor } from '../../../../__tests__/pianoRollEditor';
 import { PianoRoll } from '../PianoRoll';
 
 type ProbeNote = Record<string, unknown>;
@@ -136,6 +137,7 @@ function publishMidiState(next: ProbeMidiState): void {
 function renderPianoRoll(): ProbeNote[] | undefined {
     render(
         <PianoRoll
+            editor={bareClipEditor}
             clipId="clip-1"
             trackId="track-1"
             selectedNoteIds={new Set<string>()}

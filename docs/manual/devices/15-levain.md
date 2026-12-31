@@ -63,21 +63,22 @@ The hall on **Stage** pictures the loaded bank as a concert hall, where **Each s
 recording**. Keys run from low on the left to high on the right. Each block of arcs is an
 articulation, and inside a block the softer layers sit in front of the louder ones.
 
-The lit block is what plays, except while a bank loads: the hall then fills with the new bank, and
-the previous one keeps sounding until the load finishes. The light on the lit seats follows
+The lit block is what plays. While another instrument loads, the hall keeps picturing the bank that
+still sounds, under its own names, until the new one takes over. The light on the lit seats follows
 **Dynamics**. The middle names the chosen articulation and counts its recordings. When the bank has
 none for it, the **Long** block is lit and the middle reads **Plays the Long recordings**. Point at a
 seat to read its keys, loudness, and take.
 
-A block's colour says how its articulation is played: sage for held notes, coral for short strokes,
-and amber for plucked strings.
+The lit block is coral. A resting block is coloured by how it is played: held notes (**Long**,
+**Tremolo**, trills, **Legato** and the other sustained ones) sage, short strokes coral, and
+**Pizzicato** amber. The knobs under **Legato** light their arcs in the sage of held notes.
 
 Click a block to choose its articulation, the same choice as in **Articulation**. With the
 keyboard, choose from **Articulation**.
 
-Seats fill from the lowest key as a bank loads. A failed load shows its text in the middle of the
-hall, and with no bank the hall reads **No recordings loaded**. A narrow hall names only the lit
-block.
+With no bank sounding yet, seats fill from the lowest key as one loads. A failed load shows its
+text in the middle of the hall, and with no bank the hall reads **No recordings loaded**. A narrow
+hall names only the lit block.
 
 An export or a freeze loads its own copy of the bank. If that fails, the status reads **Last
 render: samples failed**, the failure text follows **Last render:** under the hall, and the middle

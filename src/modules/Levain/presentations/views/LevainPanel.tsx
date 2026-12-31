@@ -101,7 +101,7 @@ const LevainSection = ({ title, children }: { title: string; children: ReactNode
     const headingId = useId();
     return (
         <Stack as="section" gap={2} aria-labelledby={headingId}>
-            <h3 id={headingId} className="text-[13px] font-medium text-text-secondary">
+            <h3 id={headingId} className="text-xs text-text-secondary">
                 {title}
             </h3>
             {children}
@@ -151,7 +151,6 @@ const LevainPlayingKeys = ({ deviceId, patch }: { deviceId: string; patch: Levai
                 active={releaseTriggers.enabled}
                 tone="amber"
                 size="sm"
-                caps={false}
                 onClick={() =>
                     setLevainParamWithAudio(deviceId, 'releaseTriggers', {
                         ...releaseTriggers,
@@ -165,7 +164,6 @@ const LevainPlayingKeys = ({ deviceId, patch }: { deviceId: string; patch: Levai
                 active={releaseTriggers.dynamicScale}
                 tone="amber"
                 size="sm"
-                caps={false}
                 onClick={() =>
                     setLevainParamWithAudio(deviceId, 'releaseTriggers', {
                         ...releaseTriggers,
@@ -179,7 +177,6 @@ const LevainPlayingKeys = ({ deviceId, patch }: { deviceId: string; patch: Levai
                 active={legato.adaptiveSpeed}
                 tone="amber"
                 size="sm"
-                caps={false}
                 onClick={() =>
                     setLevainParamWithAudio(deviceId, 'legato', {
                         ...legato,
@@ -215,7 +212,7 @@ const LevainStageHall = ({ deviceId, state }: { deviceId: string; state: LevainS
             offered={offeredArticulations(patch.articulations)}
             currentArticulation={patch.currentArticulation}
             dynamics={patch.macros[0]}
-            loadProgress={state.sampleLoadProgress}
+            loadProgress={state.loadedBankSounds ? null : state.sampleLoadProgress}
             loadFailure={shownLoadFailure(state)}
             status={<LevainReadings state={state} />}
             onChooseArticulation={(type) => {
@@ -305,8 +302,7 @@ const LevainStage = (props: LevainStageProps): ReactElement => (
     </>
 );
 
-const LevainPlaying = ({ deviceId, state }: { deviceId: string; state: LevainState }): ReactElement => {
-    const { patch } = state;
+const LevainPlaying = ({ deviceId, patch }: { deviceId: string; patch: LevainPatch }): ReactElement => {
     return (
         <>
             <LevainSection title="Expression">
@@ -369,7 +365,7 @@ export const LevainPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                     <LevainStage deviceId={deviceId} state={state} mics={mics} master={master} />
                 ) : (
                     <Stack gap={4} className="device-window-content py-3.5">
-                        <LevainPlaying deviceId={deviceId} state={state} />
+                        <LevainPlaying deviceId={deviceId} patch={patch} />
                     </Stack>
                 )}
             </div>

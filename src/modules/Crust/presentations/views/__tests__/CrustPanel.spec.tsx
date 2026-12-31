@@ -100,9 +100,9 @@ function spyOnGesture() {
     return { start, change };
 }
 
-function chooseTarget(name: RegExp): void {
+async function chooseTarget(name: RegExp): Promise<void> {
     fireEvent.keyDown(screen.getByRole('button', { name: /^Loudness target:/ }), { key: 'Enter' });
-    fireEvent.click(screen.getByRole('menuitemradio', { name }));
+    fireEvent.click(await screen.findByRole('menuitemradio', { name }));
 }
 
 describe('CrustPanel', () => {
@@ -166,20 +166,20 @@ describe('CrustPanel', () => {
         expect(lastRow).toHaveFocus();
     });
 
-    it('writes the chosen target’s true peak to the ceiling once, after the target is accepted', async () => {
+    it('delegates a Target selection once without a separate ceiling gesture', async () => {
         const { start, change } = spyOnGesture();
         const accepted = Promise.withResolvers<boolean>();
         useCaseMocks.setCrustStreamingPreset.mockReturnValue(accepted.promise);
         render(<CrustPanel deviceId="crust-1" />);
 
-        chooseTarget(/Amazon Music/);
+        await chooseTarget(/Amazon Music/);
 
         expect(useCaseMocks.setCrustStreamingPreset).toHaveBeenCalledExactlyOnceWith('crust-1', 'amazon');
         expect(start).not.toHaveBeenCalled();
         expect(change).not.toHaveBeenCalled();
         await act(async () => accepted.resolve(true));
-        expect(start).toHaveBeenCalledExactlyOnceWith('ceiling');
-        expect(change).toHaveBeenCalledExactlyOnceWith('ceiling', -2, false, true);
+        expect(start).not.toHaveBeenCalled();
+        expect(change).not.toHaveBeenCalled();
     });
 
     it('leaves the ceiling alone when the target is refused', async () => {
@@ -187,7 +187,7 @@ describe('CrustPanel', () => {
         useCaseMocks.setCrustStreamingPreset.mockResolvedValue(false);
         render(<CrustPanel deviceId="crust-1" />);
 
-        chooseTarget(/Amazon Music/);
+        await chooseTarget(/Amazon Music/);
         await act(async () => Promise.resolve());
 
         expect(useCaseMocks.setCrustStreamingPreset).toHaveBeenCalledExactlyOnceWith('crust-1', 'amazon');
@@ -218,7 +218,7 @@ describe('CrustPanel', () => {
         useCaseMocks.setCrustStreamingPreset.mockResolvedValue(true);
         render(<CrustPanel deviceId="crust-1" />);
 
-        chooseTarget(/Custom/);
+        await chooseTarget(/Custom/);
         await act(async () => Promise.resolve());
 
         expect(useCaseMocks.setCrustStreamingPreset).toHaveBeenCalledExactlyOnceWith('crust-1', 'custom');
@@ -359,7 +359,7 @@ describe('CrustPanel', () => {
         const panel = render(<CrustPanel deviceId="crust-1" />);
 
         fireEvent.click(screen.getByRole('tab', { name: 'Routing' }));
-        crustInstancesForTest = { 'crust-1': instanceWith({ style: 'loud', uiLevel: 1 }) };
+        crustInstancesForTest = { 'crust-1': instanceWith({ style: 'loud', algorithm: 'wall', uiLevel: 1 }) };
         useCaseMocks.useCrustMeters.mockReturnValue({ ...INITIAL_METERS, lufsShortTerm: -9 });
         panel.rerender(<CrustPanel deviceId="crust-1" />);
 

@@ -82,6 +82,7 @@ function baseState(): PanelState {
         currentArticulationDisplay: 'Long',
         loadedMicPositions: null,
         loadedBank: null,
+        loadedBankSounds: false,
     };
 }
 
@@ -391,6 +392,32 @@ describe('LevainPanel', () => {
         expect(screen.getByText('1.4×')).toBeInTheDocument();
     });
 
+    it('sets a part colour on each Stage group and none on the list, or on the groups of Playing', () => {
+        render(<LevainPanel deviceId="test-device" />);
+        const coloured = '[class*="--part-color"]';
+
+        for (const [name, colour] of [
+            ['Play', '--color-device-levain'],
+            ['Shape', '--color-part-peach'],
+            ['Mics', '--color-device-levain'],
+            ['Output', '--color-device-levain'],
+            ['Legato', '--color-part-sage'],
+        ] as const) {
+            expect(screen.getByRole('region', { name }), name).toHaveClass(`[--part-color:var(${colour})]`);
+        }
+        expect(screen.getByRole('slider', { name: 'Vibrato' }).closest(coloured)).toHaveClass(
+            '[--part-color:var(--color-part-sage)]'
+        );
+        // Each row of the list sets the colour of its own family.
+        expect(screen.getByRole('region', { name: 'Articulation' }).closest(coloured)).toBeNull();
+
+        openTab('Playing');
+
+        for (const name of ['Expression', 'Humanize']) {
+            expect(screen.getByRole('region', { name }).closest(coloured), name).toBeNull();
+        }
+    });
+
     it("keeps each tab's scrollbar clear of the window's width handle", () => {
         render(<LevainPanel deviceId="test-device" />);
         expect(screen.getByRole('tabpanel', { name: 'Stage' })).toHaveClass('device-window-scroller');
@@ -681,6 +708,17 @@ describe('LevainPanel', () => {
         expect(seats()).toHaveLength(4);
     });
 
+    it('shows every seat of the sounding bank, under its own name, while another instrument loads', () => {
+        const high = { articulationId: 0, rootNote: 90, loKey: 90, hiKey: 91, loVel: 0, hiVel: 127, take: 0 };
+        const loadedBank = { ...VIOLIN_BANK, recordings: [...VIOLIN_BANK.recordings, high] };
+        panelState = { ...stateFor('cello'), loadedBank, loadedBankSounds: true, sampleLoadProgress: 0.5 };
+        render(<LevainPanel deviceId="test-device" />);
+
+        const hall = screen.getByRole('img', { name: /^4 recordings of Solo Violin/ });
+
+        expect(hall.querySelectorAll('[data-seat]')).toHaveLength(4);
+    });
+
     it('lights the hall seats by the Dynamics macro', () => {
         const patch = createDefaultPatch('violin-1');
         const stateAt = (dynamics: number): PanelState => {
@@ -724,7 +762,9 @@ describe('LevainPanel', () => {
         panelState = { ...baseState(), loadedBank: VIOLIN_BANK, offlineLoadError: 'Export bank rejected' };
         render(<LevainPanel deviceId="test-device" />);
 
-        expect(screen.getByRole('img', { name: VIOLIN_HALL_NAME })).toHaveAccessibleDescription('2 of 3 recordings');
+        expect(screen.getByRole('img', { name: VIOLIN_HALL_NAME })).toHaveAccessibleDescription(
+            'Long 2 of 3 recordings'
+        );
     });
 
     it('shows how far a bank load has come instead of a failed render', () => {

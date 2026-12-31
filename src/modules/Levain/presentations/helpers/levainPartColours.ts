@@ -1,6 +1,9 @@
 import { type ArticulationType } from '../../models/LevainPatch';
 
-/** The class that sets a part's colour, which the knob rings, seats and row marks inside it take. */
+/**
+ * The class that sets a part's colour, which the knob rings, seats and row marks inside it take. Each is written
+ * in full so that the stylesheet gets built with it.
+ */
 export const LEVAIN_PART_CLASS_NAMES = {
     main: '[--part-color:var(--color-device-levain)]',
     held: '[--part-color:var(--color-part-sage)]',
@@ -11,7 +14,7 @@ export const LEVAIN_PART_CLASS_NAMES = {
 /** The knob ring's colour: the part it stands in, or Levain's own. */
 export const LEVAIN_PART_ARC_COLOR = 'var(--part-color, var(--color-device-levain))';
 
-type Stroke = 'short' | 'held' | 'plucked';
+type Stroke = 'held' | 'short' | 'plucked';
 
 const STROKE_BY_ARTICULATION: Record<ArticulationType, Stroke> = {
     sustain: 'held',
@@ -45,11 +48,12 @@ const STROKE_BY_ARTICULATION: Record<ArticulationType, Stroke> = {
 };
 
 const PART_BY_STROKE: Record<Stroke, keyof typeof LEVAIN_PART_CLASS_NAMES> = {
-    short: 'main',
     held: 'held',
+    short: 'main',
     plucked: 'plucked',
 };
 
+/** The colour of the family an articulation belongs to, by how it is played. */
 export function articulationPartClassName(articulation: ArticulationType): string {
     return LEVAIN_PART_CLASS_NAMES[PART_BY_STROKE[STROKE_BY_ARTICULATION[articulation]]];
 }

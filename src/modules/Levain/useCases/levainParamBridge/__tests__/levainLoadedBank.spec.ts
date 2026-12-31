@@ -46,12 +46,25 @@ function loadedBank(): LevainBankSummary | null | undefined {
     return levainStore.value?.d1?.loadedBank;
 }
 
+function sounds(): boolean | undefined {
+    return levainStore.value?.d1?.loadedBankSounds;
+}
+
+async function commitViolin({ loads, register }: ReturnType<typeof setUp>) {
+    const registration = register();
+    const violin = summaryOf('violin-1');
+    loads[0]!.report({ type: 'bank', summary: violin });
+    loads[0]!.settle.resolve(['close']);
+    await registration;
+    return violin;
+}
+
 describe('the recordings a device pictures', () => {
     beforeEach(() => {
         levainStore.set({});
     });
 
-    it('shows a loading bank as soon as it is announced and keeps it once committed', async () => {
+    it('fills a first bank in as it is announced, and calls it sounding once committed', async () => {
         const { loads, register } = setUp();
         const registration = register();
         const violin = summaryOf('violin-1');
@@ -59,25 +72,47 @@ describe('the recordings a device pictures', () => {
 
         loads[0]!.report({ type: 'bank', summary: violin });
         expect(loadedBank()).toBe(violin);
+        expect(sounds()).toBe(false);
 
         loads[0]!.settle.resolve(['close']);
         await expect(registration).resolves.toBe('ready');
         expect(loadedBank()).toBe(violin);
+        expect(sounds()).toBe(true);
     });
 
-    it('ignores what a superseded load announces and settles with', async () => {
+    it('keeps the sounding bank until the next one is committed', async () => {
+        const harness = setUp();
+        const violin = await commitViolin(harness);
+        const cello = summaryOf('cello');
+
+        const next = harness.bridge.loadSamplesForInstrument('d1', 'cello');
+        expect(loadedBank()).toBe(violin);
+        harness.loads[1]!.report({ type: 'bank', summary: cello });
+        expect(loadedBank()).toBe(violin);
+        expect(sounds()).toBe(true);
+
+        harness.loads[1]!.settle.resolve(['close']);
+        await expect(next).resolves.toBe('ready');
+        expect(loadedBank()).toBe(cello);
+        expect(sounds()).toBe(true);
+    });
+
+    it('pictures a superseded load only once the engine has committed it', async () => {
         const { bridge, loads, register } = setUp();
         const registration = register();
         const successor = bridge.loadSamplesForInstrument('d1', 'cello');
+        const violin = summaryOf('violin-1');
         const cello = summaryOf('cello');
 
         loads[1]!.report({ type: 'bank', summary: cello });
-        loads[0]!.report({ type: 'bank', summary: summaryOf('violin-1') });
+        loads[0]!.report({ type: 'bank', summary: violin });
         expect(loadedBank()).toBe(cello);
+        expect(sounds()).toBe(false);
 
         loads[0]!.settle.resolve(['close']);
         await vi.waitFor(() => expect(bridge.readRegistrySizes().committedBanks).toBe(1));
-        expect(loadedBank()).toBe(cello);
+        expect(loadedBank()).toBe(violin);
+        expect(sounds()).toBe(true);
 
         loads[1]!.settle.resolve(['close']);
         await expect(successor).resolves.toBe('ready');
@@ -85,21 +120,43 @@ describe('the recordings a device pictures', () => {
         expect(loadedBank()).toBe(cello);
     });
 
-    it('returns to the committed bank when the next load fails', async () => {
-        const { bridge, loads, register } = setUp();
-        const registration = register();
-        const violin = summaryOf('violin-1');
-        loads[0]!.report({ type: 'bank', summary: violin });
-        loads[0]!.settle.resolve(['close']);
-        await registration;
+    it('keeps the sounding bank when the next load fails', async () => {
+        const harness = setUp();
+        const violin = await commitViolin(harness);
 
-        const next = bridge.loadSamplesForInstrument('d1', 'cello');
-        expect(loadedBank()).toBeNull();
-        loads[1]!.report({ type: 'bank', summary: summaryOf('cello') });
-        loads[1]!.settle.reject(new Error('decode failed'));
+        const next = harness.bridge.loadSamplesForInstrument('d1', 'cello');
+        harness.loads[1]!.report({ type: 'bank', summary: summaryOf('cello') });
+        harness.loads[1]!.settle.reject(new Error('decode failed'));
 
         await expect(next).resolves.toBe('failed');
         expect(loadedBank()).toBe(violin);
+        expect(sounds()).toBe(true);
+    });
+
+    it('keeps the sounding bank through two quick switches that never commit', async () => {
+        const harness = setUp();
+        const violin = await commitViolin(harness);
+
+        void harness.bridge.loadSamplesForInstrument('d1', 'cello');
+        const last = harness.bridge.loadSamplesForInstrument('d1', 'viola');
+        harness.loads[1]!.report({ type: 'bank', summary: summaryOf('cello') });
+        harness.loads[1]!.settle.resolve(null);
+        harness.loads[2]!.report({ type: 'bank', summary: summaryOf('viola') });
+        expect(loadedBank()).toBe(violin);
+        harness.loads[2]!.settle.reject(new Error('decode failed'));
+
+        await expect(last).resolves.toBe('failed');
+        expect(loadedBank()).toBe(violin);
+    });
+
+    it("does not call a replaced node's bank sounding for the new node", async () => {
+        const harness = setUp();
+        await commitViolin(harness);
+
+        void harness.bridge.registerLevainDevice('d1', { setParam: vi.fn(), handleCc: vi.fn() }, {} as MessagePort);
+
+        expect(loadedBank()).toBeNull();
+        expect(sounds()).toBe(false);
     });
 
     it('forgets the committed bank when the device is unregistered', async () => {

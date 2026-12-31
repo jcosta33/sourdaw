@@ -95,10 +95,12 @@ describe('PitchBendLane on a frozen track', () => {
         cleanup();
     });
 
+    const scrollRef = { current: null };
+
     describe.each(gestures)('$name', ({ perform }) => {
         it('writes nothing and warns once when the clip track is frozen', () => {
             mocks.trackState.tracks = [{ id: 'track-1', frozen: true, clips: [{ id: 'clip-1' }] }];
-            render(<PitchBendLane clipId="clip-1" beatWidth={40} contentWidth={800} />);
+            render(<PitchBendLane clipId="clip-1" beatWidth={40} contentWidth={800} scrollRef={scrollRef} />);
 
             perform();
 
@@ -108,7 +110,7 @@ describe('PitchBendLane on a frozen track', () => {
 
         it('still writes with no frozen warning when the track is not frozen', () => {
             mocks.trackState.tracks = [{ id: 'track-1', frozen: false, clips: [{ id: 'clip-1' }] }];
-            render(<PitchBendLane clipId="clip-1" beatWidth={40} contentWidth={800} />);
+            render(<PitchBendLane clipId="clip-1" beatWidth={40} contentWidth={800} scrollRef={scrollRef} />);
 
             perform();
 
@@ -120,7 +122,7 @@ describe('PitchBendLane on a frozen track', () => {
     it('does not warn for Enter when the playhead is outside the clip, which inserts nothing', () => {
         mocks.trackState.tracks = [{ id: 'track-1', frozen: true, clips: [{ id: 'clip-1' }] }];
         mocks.playheadBeat = undefined;
-        render(<PitchBendLane clipId="clip-1" beatWidth={40} contentWidth={800} />);
+        render(<PitchBendLane clipId="clip-1" beatWidth={40} contentWidth={800} scrollRef={scrollRef} />);
 
         fireEvent.keyDown(screen.getByRole('toolbar'), { key: 'Enter' });
 

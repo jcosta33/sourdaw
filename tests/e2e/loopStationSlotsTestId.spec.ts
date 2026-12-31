@@ -89,7 +89,7 @@ test.describe('Session view — stop all clips', () => {
         await setupWorkspace(page);
         await launch_new_project(page);
 
-        // The session grid only enables slots whose track holds a clip, and a
+        // The session grid only draws slots whose track holds a clip, and a
         // fresh project has none (the EDM template's arrangement clips do not
         // surface in the session grid either). Add a MIDI track with one clip
         // so a slot is launchable.
@@ -108,16 +108,17 @@ test.describe('Session view — stop all clips', () => {
         const stopAll = page.getByRole('button', { name: 'Stop all clips' });
         await expect(stopAll).toBeVisible();
 
-        // Only slots with a clip are enabled; a click toggles that track's
-        // active slot. The launched state renders a Play icon inside the slot
-        // button (conditional render, not styling).
-        const slot = page.getByRole('button', { name: / - clip loaded$/ }).first();
-        await expect(slot).toBeEnabled();
+        // A click toggles that track's launched slot, which the clip says and
+        // shows with a lamp.
+        const slot = page.getByRole('button', { name: /^MIDI 1 scene 1 - / });
+        await expect(slot).toHaveAttribute('aria-pressed', 'false');
         await slot.click();
-        await expect(slot.locator('svg')).toHaveCount(1);
+        await expect(slot).toHaveAttribute('aria-pressed', 'true');
+        await expect(slot.locator('.daw-led')).toBeVisible();
 
         await stopAll.click();
-        await expect(slot.locator('svg')).toHaveCount(0);
+        await expect(slot).toHaveAttribute('aria-pressed', 'false');
+        await expect(slot.locator('.daw-led')).toHaveCount(0);
 
         await expect(page.getByTestId('transport-play')).toBeVisible();
     });

@@ -115,7 +115,6 @@ const LegatoSwitches = ({ config, onChange }: LegatoTuningProps): ReactElement =
             pressed={config.enabled}
             tone="mint"
             size="xs"
-            caps={false}
             className="whitespace-nowrap"
             onClick={() => onChange({ enabled: !config.enabled })}
         >
@@ -125,7 +124,6 @@ const LegatoSwitches = ({ config, onChange }: LegatoTuningProps): ReactElement =
             pressed={config.adaptiveSpeed}
             tone="amber"
             size="xs"
-            caps={false}
             className="whitespace-nowrap"
             onClick={() => onChange({ adaptiveSpeed: !config.adaptiveSpeed })}
         >
@@ -161,7 +159,9 @@ export const LegatoTuning = ({ config, onChange }: LegatoTuningProps): ReactElem
                         tone="amber"
                     />
                     <span className="text-nano text-muted-foreground/60">Slow</span>
-                    <span className="text-[6px] text-muted-foreground/40 tabular-nums">{config.slowThresholdMs}ms</span>
+                    <span className="text-caption text-muted-foreground/40 tabular-nums">
+                        {config.slowThresholdMs}ms
+                    </span>
                 </Stack>
 
                 <Stack align="center">
@@ -177,7 +177,9 @@ export const LegatoTuning = ({ config, onChange }: LegatoTuningProps): ReactElem
                         tone="amber"
                     />
                     <span className="text-nano text-muted-foreground/60">Fast</span>
-                    <span className="text-[6px] text-muted-foreground/40 tabular-nums">{config.fastThresholdMs}ms</span>
+                    <span className="text-caption text-muted-foreground/40 tabular-nums">
+                        {config.fastThresholdMs}ms
+                    </span>
                 </Stack>
 
                 <Stack align="center" className="border-l border-border/15 pl-3">
@@ -193,7 +195,7 @@ export const LegatoTuning = ({ config, onChange }: LegatoTuningProps): ReactElem
                         tone="amber"
                     />
                     <span className="text-nano text-muted-foreground/60">Porto Vel</span>
-                    <span className="text-[6px] text-muted-foreground/40 tabular-nums">
+                    <span className="text-caption text-muted-foreground/40 tabular-nums">
                         {config.portamentoVelocityThreshold}
                     </span>
                 </Stack>

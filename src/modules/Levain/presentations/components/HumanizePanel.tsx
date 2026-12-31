@@ -53,7 +53,7 @@ export const HumanizePanel = ({ config, onChange }: HumanizePanelProps): ReactEl
                         tone="amber"
                     />
                     <span className="text-nano text-muted-foreground/60">Timing</span>
-                    <span className="text-[6px] text-muted-foreground/40 tabular-nums">
+                    <span className="text-caption text-muted-foreground/40 tabular-nums">
                         ±{config.timingMaxMs.toFixed(0)}ms
                     </span>
                 </Stack>
@@ -71,7 +71,7 @@ export const HumanizePanel = ({ config, onChange }: HumanizePanelProps): ReactEl
                         tone="amber"
                     />
                     <span className="text-nano text-muted-foreground/60">Tuning</span>
-                    <span className="text-[6px] text-muted-foreground/40 tabular-nums">
+                    <span className="text-caption text-muted-foreground/40 tabular-nums">
                         ±{config.tuningMaxCents.toFixed(0)}ct
                     </span>
                 </Stack>
@@ -89,7 +89,7 @@ export const HumanizePanel = ({ config, onChange }: HumanizePanelProps): ReactEl
                         tone="amber"
                     />
                     <span className="text-nano text-muted-foreground/60">Dynamic</span>
-                    <span className="text-[6px] text-muted-foreground/40 tabular-nums">
+                    <span className="text-caption text-muted-foreground/40 tabular-nums">
                         ±{(config.dynamicMax * 100).toFixed(0)}%
                     </span>
                 </Stack>
@@ -107,7 +107,7 @@ export const HumanizePanel = ({ config, onChange }: HumanizePanelProps): ReactEl
                         tone="amber"
                     />
                     <span className="text-nano text-muted-foreground/60">Vib Var</span>
-                    <span className="text-[6px] text-muted-foreground/40 tabular-nums">
+                    <span className="text-caption text-muted-foreground/40 tabular-nums">
                         ±{(config.vibratoVarMax * 100).toFixed(0)}%
                     </span>
                 </Stack>

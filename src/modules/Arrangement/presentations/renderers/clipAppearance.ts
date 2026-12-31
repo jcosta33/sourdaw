@@ -138,7 +138,7 @@ export function lineYAt(x: number, { fromX, fromY, toX, toY }: FadeLine): number
     return toX === fromX ? toY : fromY + ((x - fromX) / (toX - fromX)) * (toY - fromY);
 }
 
-export function clipColor(clip: ClipRenderModel, trackColor: string): string {
+export function clipColor(clip: Pick<ClipRenderModel, 'color'>, trackColor: string): string {
     return clip.color || trackColor || TRACK_COLOR_PALETTE[0];
 }
 

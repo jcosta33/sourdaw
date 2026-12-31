@@ -45,7 +45,6 @@ const MicNameControl = ({ name, selected, onSelect }: MicNameControlProps): Reac
             aria-label={`Select ${name} mic`}
             tone="amber"
             size="sm"
-            caps={false}
             onClick={onSelect}
         >
             {name}
@@ -195,8 +194,8 @@ export const MicBlendSlider = ({
                     size="md"
                 />
                 <Row align="stretch" justify="between" className="w-full px-1">
-                    <span className="text-[6px] text-muted-foreground/40">Close</span>
-                    <span className="text-[6px] text-muted-foreground/40">Room</span>
+                    <span className="text-caption text-muted-foreground/40">Close</span>
+                    <span className="text-caption text-muted-foreground/40">Room</span>
                 </Row>
             </Stack>
         </Stack>
