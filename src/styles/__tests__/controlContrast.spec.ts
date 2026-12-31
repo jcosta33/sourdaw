@@ -836,6 +836,12 @@ describe.each(THEMES)('list row lamp contrast in %s', (theme) => {
     });
 });
 
+/** The token each bar fill paints where no group sets a part colour. */
+const BAR_FILL_TOKENS: Record<string, string | undefined> = {
+    'bg-(--part-color,var(--color-control-fill-patina))': '--color-control-fill-patina',
+    'bg-choice-idle': '--color-choice-idle',
+};
+
 describe.each(THEMES)('list row level bar contrast in %s', (theme) => {
     // The row's ground, not the slot, is what both fills are held to: light's slot is a mid tone near the fills.
     it.each([
@@ -848,10 +854,11 @@ describe.each(THEMES)('list row level bar contrast in %s', (theme) => {
             throw new Error('The Slider draws no fill');
         }
         const name = Array.from(fill.classList).find((className) => className.startsWith('bg-'));
-        if (name === undefined) {
+        const token = BAR_FILL_TOKENS[name ?? ''];
+        if (token === undefined) {
             throw new Error(`No fill among: ${fill.className}`);
         }
-        const color = tokenColor(theme, `--color-${name.slice('bg-'.length)}`);
+        const color = tokenColor(theme, token);
 
         expect(shortfalls(theme, color, rowGrounds(theme), 3)).toEqual([]);
     });
