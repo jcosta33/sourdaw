@@ -38,13 +38,9 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     executeUserAppAction: commandMocks.executeUserAppAction,
 }));
 
-vi.mock('../../hooks/useTracks', () => ({
-    useTracks: () => ({ tracks: [], selectedTrackId: null }),
-}));
+vi.mock('../../hooks/useTracks', () => ({ useTracks: () => ({ tracks: [], selectedTrackId: null }) }));
 
-vi.mock('../../hooks/usePreviewAudio', () => ({
-    usePreviewAudio: () => previewMocks,
-}));
+vi.mock('../../hooks/usePreviewAudio', () => ({ usePreviewAudio: () => previewMocks }));
 
 vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Arrangement/useCases')>()),

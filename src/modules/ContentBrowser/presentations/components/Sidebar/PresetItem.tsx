@@ -34,6 +34,31 @@ const TrackKindIcon = ({ id, kind }: { id: string; kind: SoundPreset['trackKind'
         <Waves id={id} className="size-3 text-[var(--color-accent-mint)] shrink-0" aria-label="Audio track" />
     );
 
+type FavoriteToggleProps = { presetName: string; isFavorite: boolean; onToggle: () => void };
+
+const FavoriteToggle = ({ presetName, isFavorite, onToggle }: FavoriteToggleProps): ReactElement => (
+    <Button
+        variant="bare"
+        size="bare"
+        type="button"
+        className={cn(
+            'relative z-10 size-4 flex items-center justify-center shrink-0 rounded hover:bg-accent opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-all',
+            isFavorite ? 'opacity-100 scale-100' : 'scale-95'
+        )}
+        onClick={onToggle}
+        aria-label={isFavorite ? `Remove ${presetName} from favorites` : `Add ${presetName} to favorites`}
+    >
+        <Star
+            className={cn(
+                'size-3 transition-colors',
+                isFavorite
+                    ? 'text-[var(--color-accent-peach)] fill-[var(--color-accent-peach)] drop-shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground'
+            )}
+        />
+    </Button>
+);
+
 export const PresetItem = ({
     preset,
     selectedTrackId,
@@ -111,30 +136,11 @@ export const PresetItem = ({
                     </Row>
                 </Stack>
             </Button>
-            <Button
-                variant="bare"
-                size="bare"
-                type="button"
-                className={cn(
-                    'relative z-10 size-4 flex items-center justify-center shrink-0 rounded hover:bg-accent opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-all',
-                    favorites.has(preset.id) ? 'opacity-100 scale-100' : 'scale-95'
-                )}
-                onClick={() => onToggleFavorite(preset.id)}
-                aria-label={
-                    favorites.has(preset.id)
-                        ? `Remove ${preset.name} from favorites`
-                        : `Add ${preset.name} to favorites`
-                }
-            >
-                <Star
-                    className={cn(
-                        'size-3 transition-colors',
-                        favorites.has(preset.id)
-                            ? 'text-[var(--color-accent-peach)] fill-[var(--color-accent-peach)] drop-shadow-sm'
-                            : 'text-muted-foreground hover:text-foreground'
-                    )}
-                />
-            </Button>
+            <FavoriteToggle
+                presetName={preset.name}
+                isFavorite={favorites.has(preset.id)}
+                onToggle={() => onToggleFavorite(preset.id)}
+            />
         </Row>
     );
 };
