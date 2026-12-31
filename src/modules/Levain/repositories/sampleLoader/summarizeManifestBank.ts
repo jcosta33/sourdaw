@@ -1,4 +1,5 @@
-import { isTransitionPlayable, isZoneWithinLod, type SampleLodConfig } from './helpers';
+import { isZoneWithinLod, type SampleLodConfig } from './helpers';
+import { isTransitionPlayable } from './isTransitionPlayable';
 
 import type { LevainBankSummary } from '../../models/LevainBankSummary';
 import type { SampleManifest } from './sampleManifest';

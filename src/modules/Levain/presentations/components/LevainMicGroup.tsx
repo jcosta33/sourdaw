@@ -241,13 +241,7 @@ export function LevainMicGroup({
             name="Mics"
             aside={shown !== null && hasSeveral ? <MicKey {...shown} {...writes} size="xs" /> : null}
         >
-            <MicColumn
-                shown={shown}
-                positions={positions}
-                loading={loading}
-                onSelectMic={onSelectMic}
-                {...writes}
-            />
+            <MicColumn shown={shown} positions={positions} loading={loading} onSelectMic={onSelectMic} {...writes} />
             {shown === null ? (
                 <div className="w-[156px]" />
             ) : (

@@ -72,7 +72,7 @@ describe('summarizeManifestBank', () => {
         const manifest: SampleManifest = {
             ...manifestOf([zone({})]),
             legatoTransitions: [
-                { file: 'slur.wav', interval: 2, transitionType: 0, dynamic: 0, crossfadeOutMs: 80, micId },
+                { file: 'slur.wav', interval: 2, transitionType: 'slurred', dynamic: 'mf', crossfadeOutMs: 80, micId },
             ],
         };
 

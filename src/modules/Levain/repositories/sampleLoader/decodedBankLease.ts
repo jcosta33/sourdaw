@@ -11,7 +11,8 @@ import {
     type DecodedBankZone,
     type LoadDecodedBankInput,
 } from './decodedBankResourceState';
-import { isTransitionPlayable, isZoneWithinLod } from './helpers';
+import { isZoneWithinLod } from './helpers';
+import { isTransitionPlayable } from './isTransitionPlayable';
 
 import type { MicPositionType } from '../../models/LevainPatch';
 import type { createDecodedBankAdmission } from './decodedBankAdmission';

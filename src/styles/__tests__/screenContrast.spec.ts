@@ -110,12 +110,7 @@ describe('a device screen', () => {
         const bed = readThemeToken(theme, '--color-screen');
         const restShare = Number.parseFloat(readThemeToken(theme, '--levain-rest-mix')) / 100;
 
-        for (const part of [
-            '--color-device-levain',
-            '--color-part-sage',
-            '--color-part-amber',
-            '--color-part-peach',
-        ]) {
+        for (const part of ['--color-device-levain', '--color-part-sage', '--color-part-amber', '--color-part-peach']) {
             const resting = mix(readThemeToken(theme, part), bed, restShare);
 
             expect(contrastOnScreen(theme, part), `${part} lit`).toBeGreaterThanOrEqual(3);
