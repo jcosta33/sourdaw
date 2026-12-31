@@ -330,6 +330,14 @@ content can land predominantly in the higher band.
 Corners used as the count grows: 200 Hz, 800 Hz, 2500 Hz, 6000 Hz, 12 kHz. Each is 20 Hz to
 20 kHz.
 
+To move a corner, drag its split on the map. It stops at the splits beside it, and the two can share
+a frequency; drag down from there to move the lower one, up to move the upper one. A higher corner
+that the band count hides moves along when pushed. One drag is one undo step, and **Escape** during
+the drag gives it up. A saved project whose corners are out of order shows the corners that play.
+
+Choosing a band count, a slope, **LR4** or **Linear**, or a **Routing mode** is one undo step each.
+Pressing the one already chosen changes nothing.
+
 ## Signal: routing
 
 ### Signal petri
