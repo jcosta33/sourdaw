@@ -196,12 +196,12 @@ test.describe('Preferences deep interactions', () => {
         await page.keyboard.press('Escape');
     });
 
-    test('Navigating to Performance exposes the audio-processing-profile selector', async ({ page }) => {
+    test('Navigating to Audio exposes the audio-processing-profile choice', async ({ page }) => {
         const dialog = page.getByRole('dialog').filter({ hasText: /Preferences/i });
-        await dialog.getByRole('button', { name: 'Performance', exact: true }).click();
+        await dialog.getByRole('button', { name: 'Audio', exact: true }).click();
 
-        const profile = dialog.getByRole('combobox', { name: 'Audio processing profile' });
+        const profile = dialog.getByRole('radiogroup', { name: 'Audio processing profile' });
         await expect(profile).toBeVisible();
-        expect(await profile.locator('option').count()).toBeGreaterThanOrEqual(2);
+        await expect(profile.getByRole('radio')).toHaveCount(2);
     });
 });

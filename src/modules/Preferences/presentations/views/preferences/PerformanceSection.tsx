@@ -1,6 +1,7 @@
-import { type ChangeEvent, type ReactElement } from 'react';
+import { type ReactElement, useId } from 'react';
 
-import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
+import { DawSegmentGroup } from '#/components/daw/DawSegmentGroup';
+import { getEngineDiagnostics } from '#/modules/AudioEngine/useCases';
 
 import {
     type Preferences,
@@ -9,51 +10,49 @@ import {
     isAudioLatencyProfile,
 } from '../../../models/Preferences';
 import { AUDIO_PROCESSING_PROFILE_GUIDANCE } from '../../../useCases/audioProcessingProfileGuidance';
-import { PreferencesPage } from '../PreferencesPage';
-import { FieldGroup } from '../preferencesShared';
+import { SettingGroup, SettingRow } from '../preferencesShared';
 
 type SectionProps = {
     prefs: Preferences;
     update: (partial: Partial<Preferences>) => void;
 };
 
+const PROFILE_FACT = `Low latency prioritizes response for live playing and recording. High capacity gives dense sessions more output headroom. Chrome chooses the actual device latency. ${AUDIO_PROCESSING_PROFILE_GUIDANCE.reloadNotice}`;
+
+/** The processing profile's group on the Audio page. */
 export const PerformanceSection = ({ prefs, update }: SectionProps): ReactElement => {
+    const factId = useId();
     const selectedProfile = isAudioLatencyProfile(prefs.audioLatencyProfile)
         ? prefs.audioLatencyProfile
         : DEFAULT_AUDIO_LATENCY_PROFILE;
-    const profileDescription =
-        selectedProfile === 'lowLatency'
-            ? 'Prioritizes response for live playing and recording.'
-            : 'Gives dense sessions more output headroom.';
-    const handleProfileChange = (event: ChangeEvent<HTMLSelectElement>): void => {
-        const profile = event.target.value;
-        if (!isAudioLatencyProfile(profile)) {
-            return;
-        }
-        update({ audioLatencyProfile: profile });
-    };
+
+    // The engine reads the profile once, when it is built, so a different choice waits for a reload.
+    const runningProfile = getEngineDiagnostics().context.latencyProfile;
+    const isWaiting = runningProfile !== null && runningProfile !== selectedProfile;
 
     return (
-        <PreferencesPage title={AUDIO_PROCESSING_PROFILE_GUIDANCE.section}>
-            <FieldGroup label={AUDIO_PROCESSING_PROFILE_GUIDANCE.field}>
-                <DawCompactSelect
-                    value={selectedProfile}
-                    onChange={handleProfileChange}
-                    size="md"
-                    className="w-full"
-                    aria-label="Audio processing profile"
-                >
-                    {AUDIO_LATENCY_PROFILE_OPTIONS.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                            {opt.label}
-                        </option>
-                    ))}
-                </DawCompactSelect>
-                <p className="text-caption leading-relaxed text-text-tertiary">
-                    {profileDescription} Chrome chooses the actual device latency.{' '}
-                    {AUDIO_PROCESSING_PROFILE_GUIDANCE.reloadNotice}
-                </p>
-            </FieldGroup>
-        </PreferencesPage>
+        <SettingGroup>
+            <SettingRow
+                label={AUDIO_PROCESSING_PROFILE_GUIDANCE.field}
+                info={{ id: factId, text: PROFILE_FACT }}
+                caption={
+                    isWaiting ? (
+                        <p role="status" className="text-state-warning">
+                            Waits for a reload of Sourdaw.
+                        </p>
+                    ) : null
+                }
+            >
+                <div className="min-w-0 flex-1">
+                    <DawSegmentGroup
+                        label="Audio processing profile"
+                        aria-describedby={factId}
+                        options={AUDIO_LATENCY_PROFILE_OPTIONS}
+                        value={selectedProfile}
+                        onChange={(audioLatencyProfile) => update({ audioLatencyProfile })}
+                    />
+                </div>
+            </SettingRow>
+        </SettingGroup>
     );
 };

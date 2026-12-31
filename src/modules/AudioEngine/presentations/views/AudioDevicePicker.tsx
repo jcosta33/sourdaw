@@ -1,11 +1,9 @@
-import { type ReactElement, useState, useEffect } from 'react';
+import { type ReactElement, useState, useEffect, useId } from 'react';
 
 import { RefreshCw } from 'lucide-react';
 
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
-import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
-import { DawInlineHint } from '#/components/daw/DawInlineHint';
-import { Row, Stack } from '#/components/layout';
+import { DawSettingGroup, DawSettingRow } from '#/components/daw/DawSettingRow';
 import { Button } from '#/components/ui/button';
 import { useStore } from '#/infra/store/useStore';
 
@@ -19,8 +17,54 @@ const defaultAudioDeviceState = {
     selectedInputId: null,
 };
 
+const OUTPUT_FACT =
+    'While the native audio engine is playing, sound goes to the system default output and this cannot be changed.';
+
+type DeviceSelectProps = {
+    label: string;
+    value: string;
+    devices: AudioDeviceInfo[];
+    loading: boolean;
+    onChange: (deviceId: string) => void;
+    describedBy?: string;
+};
+
+const DeviceSelect = ({
+    label,
+    value,
+    devices,
+    loading,
+    onChange,
+    describedBy,
+}: DeviceSelectProps): ReactElement => (
+    <DawCompactSelect
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        tone="inset"
+        size="slot"
+        className="min-w-0 flex-1"
+        aria-label={label}
+        aria-describedby={describedBy}
+        disabled={loading}
+    >
+        {loading ? (
+            <option value={value}>Detecting devices...</option>
+        ) : (
+            <>
+                <option value="">Default</option>
+                {devices.map((device) => (
+                    <option key={device.id} value={device.id}>
+                        {device.label}
+                    </option>
+                ))}
+            </>
+        )}
+    </DawCompactSelect>
+);
+
 export const AudioDevicePicker = (): ReactElement => {
     const state = useStore(audioDeviceStore, defaultAudioDeviceState);
+    const outputFactId = useId();
 
     const [devices, setDevices] = useState<AudioDeviceInfo[]>([]);
     const [loading, setLoading] = useState(true);
@@ -38,77 +82,38 @@ export const AudioDevicePicker = (): ReactElement => {
         refresh();
     }, []);
 
-    const outputs = devices.filter((data) => data.kind === 'audiooutput');
-    const inputs = devices.filter((data) => data.kind === 'audioinput');
-
-    const handleOutputChange = (deviceId: string) => {
-        void setOutputDevice(deviceId);
-    };
-
-    const handleInputChange = (deviceId: string) => {
-        setInputDevice(deviceId);
-    };
-
     return (
-        <Stack gap={3}>
-            <Stack gap={1.5}>
-                <DawEyebrowLabel size="sm" className="block">
-                    Output
-                </DawEyebrowLabel>
-                <Row gap={2}>
-                    <DawCompactSelect
-                        value={state?.selectedOutputId ?? ''}
-                        onChange={(event) => handleOutputChange(event.target.value)}
-                        tone="inset"
-                        size="md"
-                        className="flex-1"
-                        aria-label="Audio output device"
-                        disabled={loading}
-                    >
-                        <option value="">Default</option>
-                        {outputs.map((data) => (
-                            <option key={data.id} value={data.id}>
-                                {data.label}
-                            </option>
-                        ))}
-                    </DawCompactSelect>
-                    <Button
-                        variant="ghost"
-                        size="icon-xs"
-                        onClick={refresh}
-                        aria-label="Refresh audio devices"
-                        title="Re-enumerate audio devices"
-                    >
-                        <RefreshCw className="size-3.5" />
-                    </Button>
-                </Row>
-            </Stack>
-            <Stack gap={1.5}>
-                <DawEyebrowLabel size="sm" className="block">
-                    Input
-                </DawEyebrowLabel>
-                <DawCompactSelect
-                    value={state?.selectedInputId ?? ''}
-                    onChange={(event) => handleInputChange(event.target.value)}
-                    tone="inset"
-                    size="md"
-                    className="w-full"
-                    aria-label="Audio input device"
-                    disabled={loading}
+        <DawSettingGroup>
+            <DawSettingRow label="Output" info={{ id: outputFactId, text: OUTPUT_FACT }}>
+                <DeviceSelect
+                    label="Audio output device"
+                    value={state?.selectedOutputId ?? ''}
+                    devices={devices.filter((device) => device.kind === 'audiooutput')}
+                    loading={loading}
+                    onChange={(deviceId) => {
+                        void setOutputDevice(deviceId);
+                    }}
+                    describedBy={outputFactId}
+                />
+                <Button
+                    variant="default"
+                    size="icon-sm"
+                    onClick={refresh}
+                    aria-label="Refresh audio devices"
+                    title="Re-enumerate audio devices"
                 >
-                    <option value="">Default</option>
-                    {inputs.map((data) => (
-                        <option key={data.id} value={data.id}>
-                            {data.label}
-                        </option>
-                    ))}
-                </DawCompactSelect>
-            </Stack>
-            {loading ? (
-                <DawInlineHint className="animate-pulse justify-start px-0 py-0 text-[11px]">
-                    Detecting devices...
-                </DawInlineHint>
-            ) : null}
-        </Stack>
+                    <RefreshCw className="size-3.5" />
+                </Button>
+            </DawSettingRow>
+            <DawSettingRow label="Input">
+                <DeviceSelect
+                    label="Audio input device"
+                    value={state?.selectedInputId ?? ''}
+                    devices={devices.filter((device) => device.kind === 'audioinput')}
+                    loading={loading}
+                    onChange={setInputDevice}
+                />
+            </DawSettingRow>
+        </DawSettingGroup>
     );
 };

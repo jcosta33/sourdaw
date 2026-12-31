@@ -15,7 +15,6 @@ const PAGES = [
     { nav: 'Layout', title: 'Layout' },
     { nav: 'Audio', title: 'Audio' },
     { nav: 'MIDI', title: 'MIDI' },
-    { nav: 'Performance', title: 'Performance' },
     { nav: 'AI', title: 'AI' },
     { nav: 'Shortcuts', title: 'Keyboard Shortcuts' },
 ] as const;
