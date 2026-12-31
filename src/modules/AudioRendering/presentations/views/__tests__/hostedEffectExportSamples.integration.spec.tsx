@@ -324,7 +324,7 @@ async function exportWav(sampleRate: number, autoTail: boolean) {
         fireEvent.click(screen.getByRole('radio', { name: '32-bit' }));
         const auto = screen.getByLabelText('Auto-detect');
         expect(auto).toBeChecked();
-        expect(screen.getByText('2.00s minimum (0.01s detected)')).toBeVisible();
+        expect(screen.getByText('2.00 s minimum (0.01 s detected)')).toBeVisible();
         if (!autoTail) {
             fireEvent.click(auto);
             fireEvent.change(screen.getByLabelText('Tail seconds'), { target: { value: '0' } });
