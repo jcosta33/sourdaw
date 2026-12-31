@@ -2,6 +2,8 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { type CrustPatch, DEFAULT_CRUST_PATCH } from '../../../models/CrustPatch';
+import { algorithmOfStyle } from '../../../models/CrustStyle';
+import { crustGainDb, crustHitFrame, crustHitRun } from '../../helpers/crustHitRun';
 import { CRUST_HALO_CLASS_NAME } from '../../helpers/crustScreenInk';
 import { crustStyleRuns } from '../../helpers/crustStyleRuns';
 import { CrustStyleScreen } from '../CrustStyleScreen';
@@ -36,6 +38,24 @@ describe('Crust style screen', () => {
         expect(times().map((time) => time.getAttribute('data-chosen'))).toEqual(['false', 'true', 'false']);
         expect(curves()).toHaveLength(3);
         expect(new Set(curves().map((curve) => curve.getAttribute('d'))).size).toBe(3);
+    });
+
+    // The running curve is drawn last, after the other two in their own order.
+    it.each([
+        ['transparent', 0],
+        ['punchy', 2],
+        ['loud', 1],
+    ] as const)('draws the %s curve with the algorithm its style picks', (style, place) => {
+        const { curves } = renderStyles();
+        const settings = { ...DEFAULT_CRUST_PATCH, ...PUNCHY_BUS, algorithm: algorithmOfStyle(style) };
+        const run = crustHitRun(settings, { frequencyHz: 200, pan: 0 }, 48_000);
+        const db = crustGainDb(run, crustHitFrame(run, 20), run.hitResponses);
+
+        // The path has a point for each millisecond from 50 before the hit ends, so the 71st is 20 ms after it.
+        const height = curves()[place]?.getAttribute('d')?.slice(1).split('L')[70]?.split(' ')[1];
+
+        // 0 dB stands 20 down the screen, and each dB under it 15 further.
+        expect(height).toBe((20 - db * 15).toFixed(1));
     });
 
     it('adds the running algorithm where no style stands for it, and marks no style', () => {
