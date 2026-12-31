@@ -70,7 +70,7 @@ function formatVolume(gain: number): string {
 }
 
 /** A tap point goes unsaid only where the send sits after the fader, as it did before the change. */
-function readTapWords(isPreFader: boolean, wasPreFader: boolean): string {
+function readTapWords({ isPreFader, wasPreFader }: { isPreFader: boolean; wasPreFader: boolean }): string {
     if (isPreFader) {
         return ', pre-fader';
     }
@@ -87,7 +87,8 @@ function readLeftSend({ inverseAction }: ActionEntry): { busId: string; value: s
         return null;
     }
     const wasPreFader = inverseAction.type === 'setSend' && inverseAction.payload.preFader === true;
-    return { busId, value: `${formatLevel(expectedLevel)}${readTapWords(expectedPreFader, wasPreFader)}` };
+    const tapWords = readTapWords({ isPreFader: expectedPreFader, wasPreFader });
+    return { busId, value: `${formatLevel(expectedLevel)}${tapWords}` };
 }
 
 function readSendValue(entry: ActionEntry, tracks: NamedTracks): Pick<ChangeText, 'lead' | 'detail'> | null {

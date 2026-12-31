@@ -119,7 +119,7 @@ function readCommit(commit: Commit, input: SelectChatCommitsInput): ChatCommit |
     const undoneEntries = readUndoneEntries(commit.standing, groupId, input);
     if (undoneEntries !== undefined) {
         // A direct commit takes its commands from the AI history, which can be cleared.
-        const commandCount = commit.commands.length || undoneEntries.length;
+        const commandCount = commit.commands.length > 0 ? commit.commands.length : undoneEntries.length;
         return { state: 'undone', entries: undoneEntries, commandCount };
     }
     if (commit.standing === 'unknown') {
