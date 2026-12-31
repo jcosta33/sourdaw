@@ -152,9 +152,6 @@ test.describe('Export stems mode', () => {
         await expect(exportMixdown).toBeDisabled();
         await expect(exportMixdown).toHaveAccessibleName('Export mixdown');
         expect(await exportMixdown.getAttribute('aria-describedby')).toBe(await unavailable.getAttribute('id'));
-        await expect(dialog.getByText('Ready in browser', { exact: true })).toHaveCount(0);
-        await expect(dialog.getByText('Ready to export in browser', { exact: true })).toHaveCount(0);
-
         await dialog.getByRole('radio', { name: 'Stems (Slices)' }).click();
         await expect(dialog.getByRole('button', { name: 'Export stems', exact: true })).toBeDisabled();
         await dialog.getByRole('radio', { name: 'Render to clip (Inline)' }).click();

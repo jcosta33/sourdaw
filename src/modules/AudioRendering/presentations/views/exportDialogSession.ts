@@ -97,12 +97,13 @@ const runExportDialogSession = async (
         return;
     }
     setters.setErrorText('');
+    setters.setProgress(0);
+    setters.setFileName('');
     const audioContextSnapshot = readExportAudioContext();
     const exportMode: 'mixdown' | 'stems' = input.draft.mode === 'stems' ? 'stems' : 'mixdown';
     const plan = planExportTargets(input, exportMode, audioContextSnapshot?.sampleRate);
     if (!plan.ok) {
         setters.setErrorText(plan.error);
-        setters.setProgress(0);
         return;
     }
     refs.cancelledRef.current = false;

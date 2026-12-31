@@ -61,6 +61,7 @@ const tokensWithoutMerging = [
     '--card-tint',
     '--card-tint-hover',
     '--card-kind-share',
+    '--waveform-rest-share',
     '--master-bar-quiet-alpha',
     '--pad-line-share',
     '--pad-line-ink',
@@ -88,7 +89,6 @@ const tokensWithoutMerging = [
     '--pad-step-shadow-now',
     '--piano-roll-note-edge-share',
     '--piano-roll-ghost-share',
-    '--piano-roll-fine-line-width',
     '--piano-roll-silent-share',
 ];
 

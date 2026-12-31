@@ -195,10 +195,15 @@ describe('ExportDialog controls', () => {
         expect(tail).toBeDisabled();
         expect(tail).toHaveValue(2);
         expect(tail).toHaveAccessibleDescription(
-            'Extra seconds so reverb/delay can ring out. 2.00s minimum (0.00s detected)'
+            'Extra seconds so reverb/delay can ring out. 2.00 s minimum (0.00 s detected)'
         );
+        // The notice stands above the foot, apart from the range row, and the field still points at it.
+        const notice = screen.getByText('2.00 s minimum (0.00 s detected)');
         const rangeRow = screen.getByRole('radiogroup', { name: 'Render range' }).parentElement;
-        expect(rangeRow?.nextElementSibling).toContainElement(screen.getByText('2.00s minimum (0.00s detected)'));
+        expect(rangeRow?.parentElement).not.toContainElement(notice);
+        const foot = screen.getByTestId('export-foot');
+        expect(notice.compareDocumentPosition(foot)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+        expect(tail.getAttribute('aria-describedby')?.split(' ')).toContain(notice.id);
         expect(autoDetect).toBeVisible();
         expect(autoDetect).toBeChecked();
 
@@ -233,7 +238,7 @@ describe('ExportDialog controls', () => {
 
         const title = screen.getByRole('heading', { name: 'Export audio' });
         const description = screen.getByText('The Sourdaw bakery — fresh mixes, ready to share.');
-        const footer = screen.getByTestId('export-cancel').parentElement;
+        const footer = screen.getByTestId('export-foot');
 
         expect(title).toHaveClass('text-xl', 'font-light');
         expect(title).not.toHaveClass('tracking-tight');

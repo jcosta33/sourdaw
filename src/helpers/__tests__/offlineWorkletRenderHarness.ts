@@ -35,6 +35,8 @@ export type HarnessProcessorLike = {
 export type HarnessPort = {
     onmessage: ((event: MessageEvent) => void) | null;
     postMessage: (message: unknown) => void;
+    addEventListener: (type: string, listener: (event: MessageEvent) => void) => void;
+    removeEventListener: (type: string, listener: (event: MessageEvent) => void) => void;
     close: () => void;
 };
 
@@ -50,14 +52,40 @@ function createParam(value: number) {
 }
 
 function createPortPair(): { outer: HarnessPort; inner: HarnessPort } {
+    const outerListeners = new Set<(event: MessageEvent) => void>();
+    const innerListeners = new Set<(event: MessageEvent) => void>();
     const outer: HarnessPort = {
         onmessage: null,
-        postMessage: (message) => inner.onmessage?.({ data: message } as MessageEvent),
+        postMessage: (message) => {
+            const event = { data: message } as MessageEvent;
+            inner.onmessage?.(event);
+            for (const listener of innerListeners) {
+                listener(event);
+            }
+        },
+        addEventListener: (_type, listener) => {
+            outerListeners.add(listener);
+        },
+        removeEventListener: (_type, listener) => {
+            outerListeners.delete(listener);
+        },
         close: () => {},
     };
     const inner: HarnessPort = {
         onmessage: null,
-        postMessage: (message) => outer.onmessage?.({ data: message } as MessageEvent),
+        postMessage: (message) => {
+            const event = { data: message } as MessageEvent;
+            outer.onmessage?.(event);
+            for (const listener of outerListeners) {
+                listener(event);
+            }
+        },
+        addEventListener: (_type, listener) => {
+            innerListeners.add(listener);
+        },
+        removeEventListener: (_type, listener) => {
+            innerListeners.delete(listener);
+        },
         close: () => {},
     };
     return { outer, inner };
@@ -175,8 +203,41 @@ export function createOfflineWorkletRenderHarness(): OfflineWorkletRenderHarness
         readonly playbackRate = createParam(1);
         readonly detune = createParam(0);
         override numberOfInputs = 0;
-        start(): void {}
-        stop(): void {}
+        private startSeconds = Number.POSITIVE_INFINITY;
+        private offsetSeconds = 0;
+        private endSeconds = Number.POSITIVE_INFINITY;
+
+        start(when = 0, offset = 0, duration = Number.POSITIVE_INFINITY): void {
+            this.startSeconds = when;
+            this.offsetSeconds = offset;
+            this.endSeconds = when + duration / this.playbackRate.value;
+        }
+
+        stop(when = 0): void {
+            this.endSeconds = Math.min(this.endSeconds, when);
+        }
+
+        protected override transform(): void {
+            if (!this.buffer) {
+                return;
+            }
+            for (let index = 0; index < HARNESS_QUANTUM_FRAMES; index++) {
+                const time = (harnessFrame + index) / sampleRate;
+                if (time < this.startSeconds || time >= this.endSeconds) {
+                    continue;
+                }
+                const sourceFrame =
+                    (this.offsetSeconds + (time - this.startSeconds) * this.playbackRate.value) *
+                    this.buffer.sampleRate;
+                const frame = Math.floor(sourceFrame);
+                if (frame >= this.buffer.length) {
+                    continue;
+                }
+                this.out.left[index] = this.buffer.getChannelData(0)[frame] ?? 0;
+                this.out.right[index] =
+                    this.buffer.getChannelData(Math.min(1, this.buffer.numberOfChannels - 1))[frame] ?? 0;
+            }
+        }
     }
 
     /**
@@ -259,8 +320,19 @@ export function createOfflineWorkletRenderHarness(): OfflineWorkletRenderHarness
             }
         }
 
+        private readonly inputLeft = new Float32Array(HARNESS_QUANTUM_FRAMES);
+        private readonly inputRight = new Float32Array(HARNESS_QUANTUM_FRAMES);
+
         protected override transform(): void {
-            this.processor.process([], [[this.out.left, this.out.right]]);
+            if (this.sources.length === 0 || this.numberOfInputs === 0) {
+                this.processor.process([], [[this.out.left, this.out.right]]);
+                return;
+            }
+            this.inputLeft.set(this.out.left);
+            this.inputRight.set(this.out.right);
+            this.out.left.fill(0);
+            this.out.right.fill(0);
+            this.processor.process([[this.inputLeft, this.inputRight]], [[this.out.left, this.out.right]]);
         }
     }
 
