@@ -154,13 +154,6 @@ test('Dutch Oven keyboard decay EQ edits survive a project reopen', async ({ pag
     await page.keyboard.press('Space');
     await expect(plate).toHaveAttribute('aria-pressed', 'true');
 
-    const sections = panel.getByRole('navigation', { name: 'Dutch Oven settings' });
-    const decay = sections.getByRole('button', { name: 'Decay EQ' });
-    await sections.getByRole('button', { name: 'Tone' }).focus();
-    await page.keyboard.press('Tab');
-    await expect(decay).toBeFocused();
-    await page.keyboard.press('Space');
-
     const freeze = panel.getByRole('button', { name: 'Freeze', exact: true });
     await freeze.focus();
     await page.keyboard.press('Space');
@@ -174,11 +167,9 @@ test('Dutch Oven keyboard decay EQ edits survive a project reopen', async ({ pag
     await expect(fdn).toHaveAttribute('aria-pressed', 'true');
     await expect(band).toBeEnabled();
 
-    await sections.getByRole('button', { name: 'Tone' }).focus();
+    await panel.getByRole('slider', { name: 'Decay EQ LM' }).focus();
     await page.keyboard.press('Tab');
-    await expect(decay).toBeFocused();
-    await page.keyboard.press('Space');
-    await band.focus();
+    await expect(band).toBeFocused();
     const initial = await band.inputValue();
     await page.keyboard.press('ArrowRight');
     await expect(band).not.toHaveValue(initial);
@@ -212,20 +203,22 @@ test('Dutch Oven keyboard decay EQ edits survive a project reopen', async ({ pag
             .getByRole('group', { name: 'Reverb algorithm' })
             .getByRole('button', { name: 'FDN 8' });
         await expect(restoredFdn).toHaveAttribute('aria-pressed', 'true');
-        const restoredDecay = restoredPanel
-            .getByRole('navigation', { name: 'Dutch Oven settings' })
-            .getByRole('button', { name: 'Decay EQ' });
-        await restoredDecay.focus();
-        await reopened.keyboard.press('Space');
-        await expect(restoredPanel.getByRole('button', { name: 'Freeze', exact: true })).toHaveAttribute(
-            'aria-pressed',
-            'true'
-        );
         const restoredBand = restoredPanel.getByRole('slider', { name: 'Decay EQ Mid' });
         await expect(restoredBand).toHaveValue(edited);
         await restoredBand.focus();
         await reopened.keyboard.press('ArrowLeft');
         await expect(restoredBand).not.toHaveValue(edited);
+
+        // FDN 8 ignores Freeze, so the stored switch shows on an algorithm that reads it.
+        const restoredPlate = restoredPanel
+            .getByRole('group', { name: 'Reverb algorithm' })
+            .getByRole('button', { name: 'Plate' });
+        await restoredPlate.focus();
+        await reopened.keyboard.press('Space');
+        await expect(restoredPanel.getByRole('button', { name: 'Freeze', exact: true })).toHaveAttribute(
+            'aria-pressed',
+            'true'
+        );
     } finally {
         await reopened.close();
     }

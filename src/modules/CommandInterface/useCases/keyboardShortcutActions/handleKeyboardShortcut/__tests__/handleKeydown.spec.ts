@@ -1538,6 +1538,34 @@ describe('handleKeydown', () => {
         });
     });
 
+    it('routes the resolved loop selection binding from a device control while protecting editing and text entry', () => {
+        shortcutStoreMock.value.definitions = [
+            callbackDefinition({
+                id: 'arrangement.loopFromSelection',
+                key: 'mod+l',
+                callbackId: 'loopFromSelection',
+            }),
+            callbackDefinition({
+                id: 'arrangement.deleteTimeRange',
+                key: 'mod+Backspace',
+                callbackId: 'deleteTimeRange',
+            }),
+        ];
+        clipSelectionStoreMock.value.marqueeSelection = { startBeat: 2, endBeat: 10, trackIds: ['t1'] };
+
+        expect(handleKeydown(descriptor({ key: 'l', mod: true, keyTarget: 'deviceEditor' }))).toBe(true);
+        expect(setLoopRegion).toHaveBeenCalledExactlyOnceWith(2, 10);
+        expect(handleKeydown(descriptor({ key: 'l', mod: true, keyTarget: 'textEntry' }))).toBe(false);
+        expect(setLoopRegion).toHaveBeenCalledTimes(1);
+
+        shortcutStoreMock.value.customMappings = { 'arrangement.loopFromSelection': ['F7'] };
+        expect(handleKeydown(descriptor({ key: 'l', mod: true, keyTarget: 'deviceEditor' }))).toBe(false);
+        expect(handleKeydown(descriptor({ key: 'F7', keyTarget: 'deviceEditor' }))).toBe(true);
+        expect(setLoopRegion).toHaveBeenCalledTimes(2);
+        expect(handleKeydown(descriptor({ key: 'Backspace', mod: true, keyTarget: 'deviceEditor' }))).toBe(false);
+        expect(deleteTimeRange).not.toHaveBeenCalled();
+    });
+
     it('admits remapped project history and the palette from a device editor, rejecting the new holder of the Undo chord', () => {
         shortcutStoreMock.value.definitions = [
             callbackDefinition({

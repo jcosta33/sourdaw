@@ -25,7 +25,6 @@ import {
     dampingRangeForAlgorithm,
     decayRangeForAlgorithm,
     defaultTrackState,
-    type ChamberSection,
     type ChamberView,
 } from './proofChamberPanelModel';
 import { selectProofChamberSpace } from './selectProofChamberSpace';
@@ -109,8 +108,6 @@ export function useProofChamberPanel(deviceId: string) {
     const [view, setView] = useState<ChamberView>('reverb');
     const viewTabsId = useId();
     const viewPanelId = useId();
-    const [section, setSection] = useState<ChamberSection>('Tone');
-    const sectionId = useId();
     const eqExplanationId = useId();
 
     const decayRange = decayRangeForAlgorithm(params.algorithm);
@@ -123,13 +120,7 @@ export function useProofChamberPanel(deviceId: string) {
         freeze: params.freeze,
         decay: effectiveDecay,
     });
-    const decayEqVisible = section === 'Decay EQ';
     const decayEqBandValues = PROOF_CHAMBER_DECAY_EQ_BANDS.map((band) => params[band]);
-    const shimmerGate = chamberControlGate({
-        algorithm: params.algorithm,
-        paramKey: 'shimmer',
-        controlLabel: 'Shimmer',
-    });
 
     const setParam = (key: keyof ProofChamberEngineState, value: number | boolean): void =>
         setChamberParam(deviceId, key, value);
@@ -147,18 +138,13 @@ export function useProofChamberPanel(deviceId: string) {
         setView,
         viewTabsId,
         viewPanelId,
-        section,
-        setSection,
-        sectionId,
         eqExplanationId,
         decayRange,
         dampingRange,
         effectiveDecay,
         effectiveDamping,
         decayEqGate,
-        decayEqVisible,
         decayEqBandValues,
-        shimmerGate,
         setParam,
         gateFor,
         selectAlgorithm,
