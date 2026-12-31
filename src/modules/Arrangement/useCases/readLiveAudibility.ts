@@ -11,7 +11,8 @@ import { shouldCreateLiveTrackStrip } from '../stores/trackEligibility';
  */
 export function readLiveAudibility(
     tracks: Track[],
-    soloMode: SoloModeState['soloMode'] = soloModeStore.value?.soloMode ?? 'sip'
+    soloMode: SoloModeState['soloMode'] = soloModeStore.value?.soloMode ?? 'sip',
+    canAutomationOpenSend?: (track: Track, busId: string) => boolean
 ): EffectiveAudibility {
     const stripTrackIds = new Set(
         tracks
@@ -23,5 +24,5 @@ export function readLiveAudibility(
             )
             .map((track) => track.id)
     );
-    return deriveEffectiveAudibility({ tracks, soloMode, stripTrackIds });
+    return deriveEffectiveAudibility({ tracks, soloMode, stripTrackIds, canAutomationOpenSend });
 }

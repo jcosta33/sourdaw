@@ -35,6 +35,8 @@ export type EffectiveAudibilityInput = {
     stripTrackIds: ReadonlySet<string>;
     /** The live-strip folders that host the pad outputs of a kit. */
     padHostTrackIds?: ReadonlySet<string>;
+    /** Whether automation can raise a track's send that stands at zero. Only `heardWhileGatedTrackIds` asks. */
+    canAutomationOpenSend?: (track: Track, busId: string) => boolean;
 };
 
 export type EffectiveAudibility = {
@@ -50,10 +52,10 @@ export type EffectiveAudibility = {
     soloGatedByTrackId: ReadonlyMap<string, boolean>;
     /**
      * Tracks solo gates, yet some of whose sound can still reach the mix in live
-     * monitoring: the send feeders of what is soloed that have something to play,
-     * and kit pads whose effects leave through their kit's folder. For what a
-     * strip shows; an export reads `audibleByTrackId`, which leaves their dry
-     * sound out.
+     * monitoring: the send feeders of what is soloed that have something to play
+     * and an open way in, and kit pads whose effects leave through their kit's
+     * folder. For what a strip shows; an export reads `audibleByTrackId`, which
+     * leaves their dry sound out.
      */
     heardWhileGatedTrackIds: ReadonlySet<string>;
     /** The kit pads whose notes solo withholds (the planner's rule). */
@@ -72,20 +74,28 @@ export function hasActiveSolo({
     return hasActiveSoloTrack(tracks, stripTrackIds);
 }
 
+type SoloPlan = ReturnType<typeof applySoloLogic>;
+
 type HeardWhileGatedInput = {
     tracks: readonly Track[];
     stripTrackIds: ReadonlySet<string>;
-    plan: ReturnType<typeof applySoloLogic>;
+    plan: SoloPlan;
     audibleByTrackId: ReadonlyMap<string, boolean>;
+    canAutomationOpenSend: EffectiveAudibilityInput['canAutomationOpenSend'];
 };
+
+type IsSendOpen = (track: Track, send: Track['sends'][number]) => boolean;
 
 /** A frozen track plays its printed audio, which needs neither its notes nor its kit. */
 function playsFrozenAudio(track: Track): boolean {
     return track.freezeState.status === 'frozen' && Boolean(track.freezeState.frozenBufferId);
 }
 
-function feeds(source: Track, target: Track): boolean {
-    if (source.outputId === target.id || source.sends.some((send) => send.busId === target.id)) {
+function feeds(source: Track, target: Track, isSendOpen: IsSendOpen): boolean {
+    if (source.outputId === target.id) {
+        return true;
+    }
+    if (source.sends.some((send) => send.busId === target.id && isSendOpen(source, send))) {
         return true;
     }
     // A pad plays through its kit's effects wherever its own output goes.
@@ -95,7 +105,8 @@ function feeds(source: Track, target: Track): boolean {
 /** The pads solo withholds, and every bus or kit folder that only such strips feed. */
 function collectStripsWithNothingToPlay(
     strips: readonly Track[],
-    withheldPadTrackIds: ReadonlySet<string>
+    withheldPadTrackIds: ReadonlySet<string>,
+    isSendOpen: IsSendOpen
 ): ReadonlySet<string> {
     const withheld = strips.filter((track) => withheldPadTrackIds.has(track.id) && !playsFrozenAudio(track));
     const idle = new Set(withheld.map((track) => track.id));
@@ -105,7 +116,7 @@ function collectStripsWithNothingToPlay(
     while (found) {
         found = false;
         for (const conduit of conduits) {
-            const sources = strips.filter((source) => feeds(source, conduit));
+            const sources = strips.filter((source) => feeds(source, conduit, isSendOpen));
             const starved = sources.length > 0 && sources.every((source) => idle.has(source.id));
             if (starved && !idle.has(conduit.id)) {
                 idle.add(conduit.id);
@@ -117,15 +128,50 @@ function collectStripsWithNothingToPlay(
     return idle;
 }
 
+/**
+ * The send feeders with a way, through outputs and open sends, into what is
+ * listened to. A feeder bus passes on only what has such a way out of it.
+ */
+function collectFeedersWithAWayIn(
+    strips: readonly Track[],
+    { ungatedFeederTrackIds, allowedSendBusIdsByTrackId }: SoloPlan['sendAudition'],
+    isSendOpen: IsSendOpen
+): ReadonlySet<string> {
+    const feeders = strips.filter((track) => ungatedFeederTrackIds.has(track.id));
+    const arriving = new Set<string>();
+
+    let found = true;
+    while (found) {
+        found = false;
+        for (const feeder of feeders) {
+            const openSends = feeder.sends.filter((send) => isSendOpen(feeder, send));
+            const targetIds = [feeder.outputId, ...openSends.map((send) => send.busId)];
+            const allowed = allowedSendBusIdsByTrackId.get(feeder.id);
+            const arrives = targetIds.some(
+                (id) => allowed?.has(id) === true && (!ungatedFeederTrackIds.has(id) || arriving.has(id))
+            );
+            if (arrives && !arriving.has(feeder.id)) {
+                arriving.add(feeder.id);
+                found = true;
+            }
+        }
+    }
+
+    return arriving;
+}
+
 function collectHeardWhileGated({
     tracks,
     stripTrackIds,
     plan,
     audibleByTrackId,
+    canAutomationOpenSend,
 }: HeardWhileGatedInput): ReadonlySet<string> {
     const strips = tracks.filter((track) => stripTrackIds.has(track.id));
-    const idle = collectStripsWithNothingToPlay(strips, plan.withheldPadTrackIds);
-    const feeders = [...plan.sendAudition.ungatedFeederTrackIds];
+    const isSendOpen: IsSendOpen = (track, send) =>
+        send.level > 0 || canAutomationOpenSend?.(track, send.busId) === true;
+    const idle = collectStripsWithNothingToPlay(strips, plan.withheldPadTrackIds, isSendOpen);
+    const feeders = [...collectFeedersWithAWayIn(strips, plan.sendAudition, isSendOpen)];
     const heard = new Set(feeders.filter((trackId) => !idle.has(trackId)));
 
     // A gated pad that still takes its notes plays into an open kit folder.
@@ -147,6 +193,7 @@ export function deriveEffectiveAudibility({
     soloMode,
     stripTrackIds,
     padHostTrackIds,
+    canAutomationOpenSend,
 }: EffectiveAudibilityInput): EffectiveAudibility {
     // A fresh, stateless plan: which strips PFL holds at unity is a live-only
     // concern, so audibility is derived from a plan with no carried hold. Each
@@ -173,7 +220,13 @@ export function deriveEffectiveAudibility({
         anySoloed: hasActiveSolo({ tracks, stripTrackIds }),
         audibleByTrackId,
         soloGatedByTrackId,
-        heardWhileGatedTrackIds: collectHeardWhileGated({ tracks, stripTrackIds, plan, audibleByTrackId }),
+        heardWhileGatedTrackIds: collectHeardWhileGated({
+            tracks,
+            stripTrackIds,
+            plan,
+            audibleByTrackId,
+            canAutomationOpenSend,
+        }),
         withheldPadTrackIds: plan.withheldPadTrackIds,
         withheldPadHostTrackIds: plan.withheldPadHostTrackIds,
     };

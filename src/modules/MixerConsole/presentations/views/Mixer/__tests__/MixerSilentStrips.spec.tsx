@@ -6,6 +6,7 @@ import { TooltipProvider } from '#/components/ui/tooltip';
 import { defaultSoloModeState, defaultTrackState, soloModeStore, trackStore } from '#/modules/Arrangement/stores';
 import { normalizeTrack } from '#/modules/Arrangement/useCases';
 import { getTrackPeakLevel } from '#/modules/AudioEngine/useCases';
+import { automationStore } from '#/modules/Automation/stores';
 import { readThemeToken } from '#/styles/testing/themeTokens';
 
 import { stripNameColor } from '../../../../__tests__/stripNamePaint';
@@ -39,7 +40,24 @@ const bus = (id: string, extra: Partial<TrackInput> = {}): TrackInput => ({ id, 
 
 const vca = (id: string, extra: Partial<TrackInput> = {}): TrackInput => ({ id, name: id, kind: 'vca', ...extra });
 
-const sendsTo = (busId: string) => [{ busId, level: 0.5, preFader: false }];
+const sendsTo = (busId: string, level = 0.5) => [{ busId, level, preFader: false }];
+
+const sendLane = (trackId: string, busId: string) => ({
+    id: `${trackId}-${busId}`,
+    trackId,
+    parameterId: `send:${busId}`,
+    parameterName: 'Send',
+    points: [
+        { beat: 0, value: 0, curve: 'linear' as const, tension: 0 },
+        { beat: 4, value: 0.6, curve: 'linear' as const, tension: 0 },
+    ],
+    objects: [],
+    visible: true,
+    enabled: true,
+    collapsed: false,
+    minValue: 0,
+    maxValue: 1,
+});
 
 const PRINTED_FREEZE = { status: 'frozen' as const, frozenBufferId: 'printed' };
 
@@ -69,6 +87,7 @@ afterEach(() => {
     act(() => {
         trackStore.set(defaultTrackState);
         soloModeStore.set(defaultSoloModeState);
+        automationStore.set({ lanes: [] });
     });
 });
 
@@ -170,6 +189,34 @@ describe('mixer strips that are not heard', () => {
         showMixer(tracks.map((track) => ({ ...track, soloed: track.id === scenario.soloed })));
 
         expect(strip('past-pad')).toHaveAccessibleDescription(scenario.description);
+    });
+
+    it('reads a track whose only way into the solo is a closed send as "Not soloed"', () => {
+        showMixer([bus('verb', { soloed: true }), audio('shut', { sends: sendsTo('verb', 0) })]);
+
+        expect(strip('shut')).toHaveAccessibleDescription('Audio Not soloed');
+        expect(meters('shut')).toHaveLength(0);
+    });
+
+    it('gives the meter back once automation can open the closed send', () => {
+        showMixer([bus('verb', { soloed: true }), audio('ridden', { sends: sendsTo('verb', 0) })]);
+        expect(strip('ridden')).toHaveAccessibleDescription('Audio Not soloed');
+
+        act(() => automationStore.set({ lanes: [sendLane('ridden', 'verb')] }));
+
+        expect(strip('ridden')).toHaveAccessibleDescription('Audio');
+        expect(meters('ridden')).toHaveLength(1);
+    });
+
+    it('reads a track as "Not soloed" when the bus it feeds has its send into the solo closed', () => {
+        showMixer([
+            bus('verb', { soloed: true }),
+            bus('drums', { sends: sendsTo('verb', 0) }),
+            audio('kick', { outputId: 'drums' }),
+        ]);
+
+        expect(strip('kick')).toHaveAccessibleDescription('Audio Not soloed');
+        expect(meters('kick')).toHaveLength(0);
     });
 
     it('reads a pad whose notes solo withholds as "Not soloed" though it sends into the soloed bus', () => {
