@@ -37,6 +37,7 @@ import {
     type Painted,
 } from '../testing/controlSurfaces';
 import { faderCapLine } from '../testing/faderCapLine';
+import { stylesheetRules } from '../testing/mainStylesheetRules';
 import { readStylesheet } from '../testing/readStylesheet';
 import { readColour, surfaceBackdrops } from '../testing/surfaceBackdrops';
 import { colorDistance, contrastRatio, mix, readThemeToken, THEMES, type Theme } from '../testing/themeTokens';
@@ -143,7 +144,7 @@ describe('contrastRatio', () => {
     });
 });
 
-describe('the lamp and the line', () => {
+describe('the lamp and the recess', () => {
     it('leaves a pressed key the flat recess', () => {
         expect(litKeyRule('daw-key-on')).toContain('@apply daw-recess;');
         expect(litKeyRule('daw-key-on')).not.toMatch(/(?<![\w-])background|gradient|--tw-shadow/u);
@@ -587,11 +588,9 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
         expect(failures).toEqual([]);
     });
 
+    // A mute, solo, record or play latch has no lamp: LatchButton.contrast measures the labels that say it.
     it.each([
-        ...(['lit', 'solo', 'mute', 'record', 'play'] as const).map((variant) => ({
-            name: `${variant} latch`,
-            element: () => createElement(LatchButton, { active: true, variant }, 'On'),
-        })),
+        { name: 'lit latch', element: () => createElement(LatchButton, { active: true }, 'On') },
         ...CHIP_TONES.map((tone) => ({
             name: `${tone} chip`,
             element: () => createElement(DawPluginChip, { active: true, tone }, 'On'),
@@ -616,45 +615,71 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
             name: 'lit latch',
             element: () => createElement(LatchButton, { active: true, size: 'icon-sm' }, 'On'),
         },
-        ...(['solo', 'mute', 'record', 'play'] as const).map((variant) => ({
-            name: `${variant} latch`,
-            element: () => createElement(LatchButton, { active: true, variant, size: 'icon-sm' }, 'On'),
-        })),
         ...(['default', 'destructive', 'ghost'] as const).map((variant) => ({
             name: `${variant} Button`,
             element: () => createElement(Button, { variant, size: 'icon-sm', 'aria-pressed': true }, 'On'),
         })),
-    ])('keeps the bare line of the pressed $name at 3:1 or better on its key', ({ element }) => {
+        ...CHIP_TONES.filter((tone) => tone !== 'neutral').map((tone) => {
+            const light = tone === 'danger' ? '--color-state-danger' : `--color-accent-${tone}`;
+            const className = `daw-lamp-tone [--key-light:var(${light})]`;
+            const props = { size: 'icon-sm', 'aria-pressed': true, className } as const;
+            return { name: `${tone} toned Button`, element: () => createElement(Button, props, 'On') };
+        }),
+    ])('keeps the lit icon of the pressed $name at 3:1 or better on its key', ({ element }) => {
         render(element());
         const key = screen.getByRole('button', { name: 'On' });
-        // Every case is one the line is drawn on, not the dot.
-        expect(key.className).toContain('daw-lamp-line');
+        // Every case is one that lights its icon, not the dot.
+        expect(key.className).toContain('daw-lamp-icon');
 
         expect(shortfalls(theme, lampColor(theme, key), [litKeySurface(theme)], 3)).toEqual([]);
     });
 
-    it('keeps the mute and record lines apart', () => {
-        const mute = readThemeToken(theme, '--color-lamp-line-mute');
-        const record = readThemeToken(theme, '--color-lamp-line-record');
+    it('keeps the lit icon of a neutral key at least 8 apart in OKLab from the icon at rest', () => {
+        const lit = readThemeToken(theme, '--color-lamp-icon');
 
-        expect(colorDistance(mute, record)).toBeGreaterThanOrEqual(8);
+        expect(colorDistance(lit, readThemeToken(theme, '--color-text-secondary'))).toBeGreaterThanOrEqual(8);
     });
 
-    it.each(['', '-record', '-mute', '-solo', '-play'])("gives the dark line%s its lamp's colour", (meaning) => {
-        expect(readThemeToken('dark', `--color-lamp-line${meaning}`)).toBe(
-            readThemeToken('dark', `--color-lamp${meaning}`)
-        );
+    it('gives the dark icon tone the colour of the lamp', () => {
+        expect(readThemeToken('dark', '--color-lamp-icon')).toBe(readThemeToken('dark', '--color-lamp'));
     });
 
-    // The unavailable colour and a key's tone both arrive through `--lamp`, which the line must leave to them.
-    it('takes the unavailable colour on the line of a latch that cannot be used', () => {
-        render(createElement(LatchButton, { active: true, variant: 'solo', size: 'icon-sm', disabled: true }, 'On'));
+    // The unavailable colour and a key's tone both arrive through `--lamp`, which the icon rule must leave to them.
+    it('takes the unavailable colour on the icon of a latch that cannot be used, and stays pressed in', () => {
+        render(createElement(LatchButton, { active: true, size: 'icon-sm', disabled: true }, 'On'));
         const key = screen.getByRole('button', { name: 'On' });
 
-        expect(key).toHaveClass('daw-lamp-line', 'disabled:unavailable-lamp');
+        expect(key).toHaveClass('daw-key-on', 'daw-lamp-icon', 'disabled:unavailable-lamp');
         expect(utilityBody('unavailable-lamp')).toContain('--lamp: var(--color-label-unavailable);');
-        expect(utilityBody('daw-lamp-line')).not.toMatch(/(?<![\w-])--lamp:/u);
+        expect(utilityBody('daw-lamp-icon')).not.toMatch(/(?<![\w-])--lamp:/u);
+        const unavailable = tokenColor(theme, '--color-label-unavailable');
+        const short = shortfalls(theme, unavailable, [litKeySurface(theme)], 3);
+
+        expect(short).toEqual([]);
     });
+
+    // A disabled small key has no dot and no tone left, so its ground alone says whether it is on.
+    it.each(['default', 'destructive', 'ghost'] as const)(
+        'keeps a disabled %s icon key pressed in only while it is on',
+        (variant) => {
+            const pressedIn = stylesheetRules().filter(
+                ({ selector, declarations }) =>
+                    selector.includes(':disabled') &&
+                    declarations.some(({ value }) => value === 'var(--color-recess-floor)')
+            );
+            const stays = (pressed: boolean): boolean => {
+                const props = { variant, size: 'icon-sm', 'aria-pressed': pressed, disabled: true } as const;
+                render(createElement(Button, props, 'On'));
+                const key = screen.getByRole('button', { name: 'On' });
+                const matched = pressedIn.some(({ selector }) => key.matches(selector));
+                cleanup();
+                return matched;
+            };
+
+            expect(pressedIn).toHaveLength(1);
+            expect([stays(true), stays(false)]).toEqual([true, false]);
+        }
+    );
 
     it.each(['default'] as const)(
         'keeps the quiet label of a %s Button at 4.5:1 or better on its key at rest and under the pointer',

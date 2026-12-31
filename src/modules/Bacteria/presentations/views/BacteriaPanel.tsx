@@ -2,6 +2,7 @@ import { type ReactElement, useId, useRef, useState } from 'react';
 
 import { getDawTabId } from '#/components/daw/DawTabStrip';
 import { Stack } from '#/components/layout';
+import { cn } from '#/utils/Styles/cn';
 
 import { useBacteriaPanel } from '../hooks/useBacteriaPanel';
 
@@ -9,9 +10,9 @@ import {
     type BacteriaSection,
     BacteriaHeader,
     BacteriaMotionSection,
-    BacteriaShapesSection,
     BacteriaSignalSection,
 } from './BacteriaPanelSections';
+import { BacteriaShapesSection } from './BacteriaShapesSections';
 
 const SECTION_CONTENT = {
     Signal: BacteriaSignalSection,
@@ -50,13 +51,17 @@ export const BacteriaPanel = ({ deviceId }: { deviceId: string }): ReactElement 
                 aria-label="Bacteria controls"
                 tabIndex={0}
                 gap={2}
-                className="device-window-scroller @container/bacteria-controls isolate min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-2 [scrollbar-gutter:stable] [&>*]:shrink-0"
+                // Shapes scrolls only in a smaller window, whose body already leaves the width handle its room.
+                className={cn(
+                    '@container/bacteria-controls isolate min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-2 [scrollbar-gutter:stable] [&>*]:shrink-0',
+                    section === 'Shapes' ? '[scrollbar-gutter:auto]' : 'device-window-scroller'
+                )}
             >
                 <div
                     id={panelId}
                     role="tabpanel"
                     aria-labelledby={getDawTabId(tabsId, section)}
-                    className="flex flex-col gap-2"
+                    className={cn('flex flex-col gap-2', section === 'Shapes' && 'grow')}
                 >
                     <SectionContent panel={panel} />
                 </div>

@@ -22,6 +22,8 @@ import { MENU_PANEL_CLASS_NAME } from '#/utils/Styles/menuShape';
 import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 import { menuBtnClass } from '#/utils/UI/contextMenuStyles';
 
+import { claimRemoveKey } from './claimRemoveKey';
+
 type BuiltinDeviceItemsProps = {
     trackId: string;
     label: string;
@@ -111,6 +113,7 @@ export const AddDeviceMenu = ({ trackId }: { trackId: string }): ReactElement =>
                     aria-haspopup="menu"
                     data-testid="add-device-button"
                     data-device-add=""
+                    onKeyDown={claimRemoveKey}
                 >
                     <Plus className="size-4" />
                 </Button>

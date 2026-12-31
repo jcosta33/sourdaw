@@ -90,7 +90,8 @@ export const IngredientsSection = ({ draft, exporting }: IngredientsProps): Reac
     const headingId = useId();
     const podcast = draft.deliveryPreset === 'podcast-rss-mp3';
     return (
-        <section aria-labelledby={headingId} className="flex min-w-0 flex-col">
+        // Its own container: beside the targets it is narrower than the dialog body by their column.
+        <section aria-labelledby={headingId} className="@container flex min-w-0 flex-col">
             <Row justify="between" align="start" gap={3} className="h-[26px]">
                 <h2 id={headingId} className={EXPORT_HEADING_CLASS_NAME}>
                     Ingredients
