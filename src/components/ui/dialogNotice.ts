@@ -4,7 +4,7 @@ import { FocusScope } from 'radix-ui/internal';
 
 import { carryTab, readNoticeCard, subscribeNoticeCard } from '#/utils/UI/noticeCard';
 
-export function useNoticeCard(): HTMLElement | null {
+function useNoticeCard(): HTMLElement | null {
     return useSyncExternalStore(subscribeNoticeCard, readNoticeCard);
 }
 

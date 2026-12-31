@@ -176,11 +176,21 @@ describe('NotificationToast reached from a question', () => {
 
         expect(transport.closest('[aria-hidden="true"]')).not.toBeNull();
         expect(getToast().closest('[aria-hidden="true"]')).toBeNull();
-        expect(screen.getByRole('dialog')).not.toHaveAttribute('aria-modal');
         act(() => getDismiss().focus());
         expect(getDismiss()).toHaveFocus();
         act(() => transport.focus());
         expect(transport).not.toHaveFocus();
+    });
+
+    it('leaves a modal question marked as modal while the card is up', async () => {
+        render(<App />);
+        await settle();
+        await ask();
+
+        await warn();
+
+        expect(getToast()).toBeInTheDocument();
+        expect(screen.getByRole('dialog')).toHaveAttribute('aria-modal', 'true');
     });
 
     it('leaves the question unanswered for Return on the card', async () => {

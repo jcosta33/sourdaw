@@ -4,7 +4,7 @@ import { XIcon } from 'lucide-react';
 import { Dialog as DialogPrimitive } from 'radix-ui';
 
 import { Button } from '#/components/ui/button';
-import { carryDialogTabToNotice, DialogNoticeBranch, isNoticeEvent, useNoticeCard } from '#/components/ui/dialogNotice';
+import { carryDialogTabToNotice, DialogNoticeBranch, isNoticeEvent } from '#/components/ui/dialogNotice';
 import { leaveEscapeToPendingEdit } from '#/components/ui/pending-edit-escape';
 import { cn } from '#/utils/Styles/cn';
 
@@ -158,7 +158,6 @@ export function DialogContent({
     onCloseAutoFocus,
     onKeyDown,
     onEscapeKeyDown,
-    'aria-modal': ariaModal,
     ...props
 }: ComponentProps<typeof DialogPrimitive.Content> & {
     /** Classes for the scrim, which has to share a raised layer with its content. */
@@ -169,7 +168,6 @@ export function DialogContent({
     frame?: keyof typeof DIALOG_FRAME_CLASS_NAMES;
 }) {
     const focusReturn = useFocusReturn({ onCloseAutoFocus });
-    const noticeCard = useNoticeCard();
 
     return (
         <DialogPortal data-slot="dialog-portal">
@@ -184,9 +182,6 @@ export function DialogContent({
                     className
                 )}
                 {...props}
-                // `aria-modal` tells a screen reader that nothing outside exists, which a notice beside the
-                // dialog would contradict. The app behind stays hidden from it either way.
-                aria-modal={noticeCard ? undefined : ariaModal}
                 onKeyDown={(event) => {
                     onKeyDown?.(event);
                     carryDialogTabToNotice(event);
