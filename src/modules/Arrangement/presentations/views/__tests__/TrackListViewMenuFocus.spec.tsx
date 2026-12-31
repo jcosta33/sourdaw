@@ -853,6 +853,22 @@ describe('TrackListView pointer use of what a row opens outside the list', () =>
         expect(event.defaultPrevented).toBe(true);
     });
 
+    it.each(['Mute Track b', 'Solo Track b', 'Arm Track b', 'Input monitoring for Track b: Auto'])(
+        'opens the track menu on a right-click on the tooltip of %s, as on the row',
+        async (keyName) => {
+            renderList([makeTrack('a'), makeTrack('b', { inputMonitoring: 'auto' })]);
+            const key = within(getRow('b')).getByRole('button', { name: keyName });
+            act(() => key.focus());
+            const tooltip = await screen.findByRole('tooltip');
+            const event = createEvent.contextMenu(tooltip);
+
+            fireEvent(tooltip, event);
+
+            expect(screen.getByRole('menu')).toHaveTextContent('Track b');
+            expect(event.defaultPrevented).toBe(true);
+        }
+    );
+
     it('leaves the row menu in place on a right-click inside it', () => {
         renderList([makeTrack('a'), makeTrack('b')]);
         fireEvent.contextMenu(within(getRow('b')).getByText('Track b'), { clientX: 20, clientY: 30 });
