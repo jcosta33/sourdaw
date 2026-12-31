@@ -358,7 +358,6 @@ describe('DawBrowserLinkRow', () => {
         render(
             <TooltipProvider delayDuration={0}>
                 <DawBrowserLinkRow
-                    icon={Music2}
                     label="Test Source"
                     description="Test Description"
                     href="https://example.com/samples"
@@ -388,10 +387,15 @@ describe('DawBrowserLinkRow', () => {
         expect(link).toHaveAccessibleDescription('Test Description');
     });
 
-    it('marks the link as leaving the app at the right edge', () => {
+    it('draws no glyph: the name comes first and the only mark says it leaves the app', () => {
         const { container } = renderLinkRow();
 
-        expect(container.querySelector('svg.lucide-external-link')).toHaveAttribute('aria-hidden', 'true');
+        const marks = container.querySelectorAll('svg');
+
+        expect(screen.getByRole('link').firstElementChild).toHaveTextContent('Test Source');
+        expect(marks).toHaveLength(1);
+        expect(marks[0]).toHaveClass('lucide-external-link');
+        expect(marks[0]).toHaveAttribute('aria-hidden', 'true');
     });
 
     it('wears exactly the classes of a button row', () => {

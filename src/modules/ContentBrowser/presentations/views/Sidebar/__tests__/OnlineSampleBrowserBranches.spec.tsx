@@ -55,6 +55,13 @@ describe('OnlineSampleBrowser — source rows', () => {
         expect(link).toHaveAttribute('rel', 'noopener noreferrer');
         expect(link).toHaveAccessibleDescription('Kicks, snares, hats, toms, percussion. FLAC 44.1kHz.');
         expect(link).toHaveClass('h-8', 'pl-3', 'pr-2.5');
+        expect(link.firstElementChild).toHaveTextContent('LMMS Drum Samples');
+    });
+
+    it('states the licence note in the solid muted colour at the panel small text size', () => {
+        render(<OnlineSampleBrowser preview={makePreview()} />);
+
+        expect(screen.getByText(/Terms vary by item/)).toHaveClass('text-[11px]', 'text-muted-foreground');
     });
 });
 

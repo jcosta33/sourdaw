@@ -635,6 +635,26 @@ describe('LibraryBrowser', () => {
         ]);
     });
 
+    it.each<[string, string[], string]>([
+        ['holds nothing at all', [], 'Samples0'],
+        ['has a sample beside its subfolder', ['', 'Drums'], 'Samples1'],
+    ])('titles the sample list of a folder that %s', (_case, sampleFolders, title) => {
+        const state = createLibraryState({
+            provider: 'desktop',
+            ext: 'wav',
+            rootRef: '/Samples',
+            relativePath: 'Kick.wav',
+            displayName: 'Kick',
+        });
+        const base = state.samples[0]!;
+        state.samples = sampleFolders.map((folder, index) => ({ ...base, id: `sample${index}`, folder }));
+        mocks.libraryState = state;
+
+        render(<LibraryBrowser preview={mocks.preview} />);
+
+        expect(screen.getByRole('listbox', { name: 'Samples' }).previousElementSibling).toHaveTextContent(title);
+    });
+
     it('inside a folder hides the root list and its back control steps one level up', () => {
         const state = createLibraryState({
             provider: 'desktop',
@@ -679,9 +699,9 @@ describe('LibraryBrowser', () => {
         const { rerender } = render(<LibraryBrowser preview={mocks.preview} />);
 
         expect(screen.queryByRole('button', { name: /^Library folder Samples,/ })).toBeNull();
-        const samplesHeader = screen.getByRole('listbox', { name: 'Samples' }).previousElementSibling;
-        expect(samplesHeader).toHaveTextContent('Samples');
-        expect(samplesHeader).toHaveTextContent('0');
+        // Only folders here, so no "Samples 0" header sits between them and the empty list.
+        const lastFolderRow = screen.getByRole('listbox', { name: 'Samples' }).previousElementSibling;
+        expect(lastFolderRow).toHaveAccessibleName('Open folder Drums, 1 file');
         const folderListBack = screen.getByRole('button', { name: 'Back to Folders from Samples' });
         expect(folderListBack).toHaveTextContent('Samples');
         fireEvent.click(folderListBack);

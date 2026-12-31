@@ -249,6 +249,10 @@ function ActiveLibraryPanel({
     onPickSample,
     onAddSample,
 }: ActiveLibraryPanelProps): ReactElement {
+    // A folder of folders has no samples to count. An empty folder keeps the header, so it still says something.
+    const holdsFoldersOnly = visible.files.length === 0 && visible.subfolders.length > 0;
+    const showsSamplesHeader = folderView && !holdsFoldersOnly;
+
     return (
         // In a short window the list keeps two rows and the whole column scrolls, so the player stays reachable.
         <Stack grow className="overflow-y-auto">
@@ -269,7 +273,7 @@ function ActiveLibraryPanel({
                     />
                 )}
                 <LibraryFoldersList subfolders={visible.subfolders} fileCountIndex={fileCountIndex} />
-                {folderView ? <LibrarySamplesHeader fileCount={visible.files.length} /> : null}
+                {showsSamplesHeader ? <LibrarySamplesHeader fileCount={visible.files.length} /> : null}
                 <LibrarySampleList
                     shownFiles={shownFiles}
                     listCursor={listCursor}

@@ -207,6 +207,62 @@ describe('SampleRow — edges and name colour shared with the browser rows', () 
     });
 });
 
+// No layout engine here: these cases hold what the widening classes select on, and the classes themselves.
+describe('SampleRow — name through an empty first line', () => {
+    const noFit = { tempoFits: false, keyFits: false };
+
+    it.each([
+        ['there is no tempo, key or fit mark', createSample(), noFit, 1],
+        ['there is a tempo', createSample({ analysis: { bpm: toBpm(90) } }), noFit, 0],
+        ['there is a key', createSample({ analysis: { key: makeMusicalKey('A', 'minor') } }), noFit, 0],
+        ['there is a fit mark', createSample(), { tempoFits: true, keyFits: true }, 0],
+    ])('reads the first line as empty only when %s', (_case, sample, songFit, emptyLines) => {
+        render(<SampleRow sample={sample} isPlaying={false} {...baseProps} songFit={songFit} />);
+
+        const row = screen.getByRole('option');
+
+        expect(row.querySelectorAll('[data-sample-marks]')).toHaveLength(1);
+        expect(row.querySelectorAll('[data-sample-marks]:empty')).toHaveLength(emptyLines);
+    });
+
+    it('widens the name over the right column, and keeps a lone name on the first line', () => {
+        render(<SampleRow sample={createSample()} isPlaying={false} {...baseProps} />);
+
+        expect(screen.getByText('a')).toHaveClass(
+            'truncate',
+            'group-has-[[data-sample-marks]:empty]:-mr-[66px]',
+            'group-has-[[data-sample-marks]:empty]:only:mb-[17px]'
+        );
+    });
+
+    it.each(['group-hover', 'group-has-[button:focus-visible]', 'group-has-[[data-sample-row-action]:focus]'])(
+        'shortens the widened name on %s, as the row actions show',
+        (reveal) => {
+            render(<SampleRow sample={createSample()} isPlaying={false} {...baseProps} onAddToTrack={vi.fn()} />);
+            const actions = screen.getByRole('button', { name: 'Find samples similar to a' }).parentElement;
+
+            expect(actions).toHaveClass(`${reveal}:opacity-100`);
+            expect(screen.getByText('a')).toHaveClass(`group-has-[[data-sample-marks]:empty]:${reveal}:pr-8`);
+        }
+    );
+
+    it('moves the decode warning to the second line, out of the way of a widened name', () => {
+        const sample = createSample({ ext: 'aiff' });
+        render(<SampleRow sample={sample} isPlaying={false} {...baseProps} showBrowserDecodeWarnings />);
+
+        const warning = screen.getByTitle('AIFF may not preview in your browser');
+
+        expect(warning).toHaveAttribute('data-sample-warning');
+        expect(warning).toHaveClass(
+            'group-has-[[data-sample-marks]:empty]:self-end',
+            'group-has-[[data-sample-marks]:empty]:mb-2'
+        );
+        expect(screen.getByText('a')).toHaveClass(
+            'group-has-[[data-sample-marks]:empty]:group-has-[[data-sample-warning]]:-mr-[80px]'
+        );
+    });
+});
+
 describe('SampleRow — name, tooltip and Tab order', () => {
     it('names the tempo, the spoken key and the favorite state', () => {
         const sample = createSample({

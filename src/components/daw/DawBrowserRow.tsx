@@ -96,7 +96,8 @@ const nameClassName = ({ isQuiet, isDimmed, isPressed }: RowLook): string | unde
 };
 
 type RowContentProps = {
-    icon: LucideIcon;
+    /** Without one the name starts where the glyph would. */
+    icon?: LucideIcon;
     glyphTone?: keyof typeof GLYPH_CLASS_NAMES;
     label: string;
     labelId: string;
@@ -120,7 +121,13 @@ const RowContent = ({
     children,
 }: RowContentProps): ReactElement => (
     <>
-        <Icon className={cn('size-4 shrink-0', GLYPH_CLASS_NAMES[glyphTone])} strokeWidth={1.2} aria-hidden="true" />
+        {Icon === undefined ? null : (
+            <Icon
+                className={cn('size-4 shrink-0', GLYPH_CLASS_NAMES[glyphTone])}
+                strokeWidth={1.2}
+                aria-hidden="true"
+            />
+        )}
         <span id={labelId} className={cn('min-w-0 flex-1 truncate text-[13px] leading-[1.3]', labelClassName)}>
             {label}
         </span>
@@ -348,15 +355,14 @@ export const DawBrowserRow = ({
 };
 
 type DawBrowserLinkRowProps = ClosedProps<{
-    icon: LucideIcon;
     label: string;
     /** The accessible description and the tooltip. */
     description: string;
     href: string;
 }>;
 
-/** The same row as a link that opens another site. */
-export const DawBrowserLinkRow = ({ icon, label, description, href }: DawBrowserLinkRowProps): ReactElement => {
+/** The same row, without a glyph, as a link that opens another site. */
+export const DawBrowserLinkRow = ({ label, description, href }: DawBrowserLinkRowProps): ReactElement => {
     const labelId = useId();
     const descriptionId = useId();
 
@@ -364,7 +370,6 @@ export const DawBrowserLinkRow = ({ icon, label, description, href }: DawBrowser
         <RowTooltip text={description}>
             <RowLink href={href} descriptionId={descriptionId} aria-labelledby={labelId} className={rowClassName({})}>
                 <RowContent
-                    icon={icon}
                     label={label}
                     labelId={labelId}
                     labelClassName={nameClassName({})}
