@@ -108,8 +108,8 @@ class BacteriaProcessor extends AudioWorkletProcessor {
     _faulted = false;
     _processFault = createProcessFault();
     _meterCounter = 0;
-    /** Input has been heard since the last silent reading, so the meters still have to fall. */
-    _owesSilentReading = false;
+    /** Set from the start: a slot nothing has written yet would read as 0 dB, which is full level. */
+    _owesSilentReading = true;
     _sabView: Float32Array | null = null;
     /** Int32 view over the same slot bytes — carries the seqlock counter (RT-2). */
     _sabSeqView: Int32Array | null = null;

@@ -558,9 +558,11 @@ describe('BacteriaProcessor process & telemetry', () => {
         const reading = (): number[] => Array.from(view.subarray(0, 9));
         const bands = [1, 2, 3, 4, 5, 6].map((band) => expect.closeTo(band / 10, 6));
 
-        // Nothing has been heard yet, so there is nothing to bring down.
+        // Unfed from the start: silence goes out once, so the unwritten slot is not read as 0 dB.
         unfed();
-        expect(sequence()).toBe(0);
+        unfed();
+        expect(sequence()).toBe(2);
+        expect(reading()).toEqual([-100, -100, 0, 0, 0, 0, 0, 0, 0]);
 
         // A part-filled reading window before the silence.
         feed(12);
