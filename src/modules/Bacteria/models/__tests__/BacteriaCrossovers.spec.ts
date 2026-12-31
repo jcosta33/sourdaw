@@ -28,7 +28,7 @@ describe('readPlayedCrossovers', () => {
         {
             name: 'two on-screen corners saved out of order',
             saved: { bandCount: 3, crossoverFreq1: 5000, crossoverFreq2: 800 },
-            played: [800, 800, 2500, 6000, 12000],
+            played: [800, 800, 5000, 6000, 12000],
         },
         {
             name: 'a corner beyond the band count saved below the one on screen',

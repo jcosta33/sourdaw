@@ -167,8 +167,10 @@ function shownCorners(): number[] {
     return KEYS.map((key) => patch[key]);
 }
 
+/** The steps undo takes one at a time: a run of entries under one group is a single step. */
 function undoDepth(): number {
-    return undoStore.value?.past.length ?? 0;
+    const past = undoStore.value?.past ?? [];
+    return past.filter((entry, index) => !entry.groupId || entry.groupId !== past[index - 1]?.groupId).length;
 }
 
 /** A key of the whole device: each band's routing row offers some of the same words as the global one. */
