@@ -105,33 +105,29 @@ function prepareAddRows(
 
 function prepareEditedRows(input: Input, changes: readonly TempoMapRow[]): EditRows | Result {
     const { edit } = input;
-    let before: readonly TempoMapRow[];
-    let after: readonly TempoMapRow[];
-    let next: readonly TempoMapRow[];
     if (edit.type === 'replace') {
         return prepareReplacement(input, changes, edit);
-    } else if (edit.type === 'add') {
-        return prepareAddRows(input, changes, edit);
-    } else {
-        if (edit.id.length === 0) {
-            return { status: 'rejected' };
-        }
-        const existing = changes.find((row) => row.id === edit.id);
-        if (!existing) {
-            return { status: 'no-op' };
-        }
-        before = [existing];
-        if (edit.type === 'remove') {
-            after = [];
-            next = changes.filter((row) => row.id !== edit.id);
-        } else {
-            if (!Number.isFinite(edit.tempo)) {
-                return { status: 'rejected' };
-            }
-            after = [{ ...existing, tempo: Math.max(MIN_TEMPO_MAP_TEMPO, Math.min(MAX_TEMPO_MAP_TEMPO, edit.tempo)) }];
-            next = changes.map((row) => (row.id === edit.id ? after[0]! : row));
-        }
     }
+    if (edit.type === 'add') {
+        return prepareAddRows(input, changes, edit);
+    }
+    if (edit.id.length === 0) {
+        return { status: 'rejected' };
+    }
+    const existing = changes.find((row) => row.id === edit.id);
+    if (!existing) {
+        return { status: 'no-op' };
+    }
+    const before = [existing];
+    if (edit.type === 'remove') {
+        return { before, after: [], next: changes.filter((row) => row.id !== edit.id) };
+    }
+    if (!Number.isFinite(edit.tempo)) {
+        return { status: 'rejected' };
+    }
+    const updated = { ...existing, tempo: Math.max(MIN_TEMPO_MAP_TEMPO, Math.min(MAX_TEMPO_MAP_TEMPO, edit.tempo)) };
+    const after = [updated];
+    const next = changes.map((row) => (row.id === edit.id ? updated : row));
     return { before, after, next };
 }
 

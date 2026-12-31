@@ -445,7 +445,8 @@ describe('exact row captures through real Command history and persistence (#5695
             ],
         };
         expect(isTempoAudioSourcePromotion(mismatched.payload.audioSourcePromotion)).toBe(true);
-        const saved: typeof macro = JSON.parse(JSON.stringify({ ...macro, actions: [forward, mismatched] }));
+        const serialized = JSON.stringify({ ...macro, actions: [forward, mismatched] });
+        const saved: typeof macro = JSON.parse(serialized);
         macroStore.set({ macros: [saved], recording: false, currentRecording: [] });
         const beforeTracks = structuredClone(trackStore.value);
         const beforeRawTracks = structuredClone(getCrdtDoc<{ tracks: TrackStoreState }>('root')?.tracks);

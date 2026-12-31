@@ -54,11 +54,13 @@ describe('tempo-map row plan structural codec', () => {
         expect(decodeTempoMapRowPlan(pair)).toEqual(pair);
         expect(decodeTempoMapRowPlan({ ...pair, after: [{ ...anchor, curve: 'linear' }, row] })).toBeNull();
         expect(observeTempoMapRowPlan({ tempoMap: { changes: [] } }, { plan: pair, direction: 'apply' })).toBe('from');
-        expect(observeTempoMapRowPlan({ tempoMap: { changes: [anchor, row] } }, { plan: pair, direction: 'restore' })).toBe(
-            'from'
-        );
+        expect(
+            observeTempoMapRowPlan({ tempoMap: { changes: [anchor, row] } }, { plan: pair, direction: 'restore' })
+        ).toBe('from');
         const peer = { ...row, id: 'peer', beat: 10 };
-        expect(observeTempoMapRowPlan({ tempoMap: { changes: [peer] } }, { plan: pair, direction: 'apply' })).toBeNull();
+        expect(
+            observeTempoMapRowPlan({ tempoMap: { changes: [peer] } }, { plan: pair, direction: 'apply' })
+        ).toBeNull();
         expect(
             observeTempoMapRowPlan({ tempoMap: { changes: [anchor, row, peer] } }, { plan: pair, direction: 'restore' })
         ).toBeNull();
