@@ -47,6 +47,20 @@ describe('Bacteria band strips', () => {
         expect(screen.getByRole('slider', { name: 'Band 3 gain' })).toBeInTheDocument();
     });
 
+    it.each([
+        { bandCount: 4, width: 320, columns: '25% - ' },
+        { bandCount: 4, width: 220, columns: '50% - ' },
+        { bandCount: 5, width: 220, columns: '33.3333% - ' },
+        { bandCount: 6, width: 220, columns: '33.3333% - ' },
+    ])('lines up $bandCount band keys in even columns at $width px', ({ bandCount, width, columns }) => {
+        layout.width = width;
+        renderPanel({ bandCount });
+
+        const keys = screen.getByRole('group', { name: 'Band' });
+
+        expect(keys.style.gridTemplateColumns).toContain(columns);
+    });
+
     it('says why Mid/side leaves a key or a gain without effect, and still writes a press', () => {
         renderPanel({ bandCount: 3, globalRouting: 'mid-side' });
         const solo = screen.getByRole('button', { name: 'Solo band 1' });

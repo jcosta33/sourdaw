@@ -1,7 +1,7 @@
 import { type ReactElement } from 'react';
 
 import { bacteriaModTargetModule } from '../../models/BacteriaModulationIds';
-import { type BacteriaModAssignment } from '../../models/BacteriaPatch';
+import { type BacteriaModAssignment, type BacteriaRoutingMode } from '../../models/BacteriaPatch';
 import { BacteriaPickOne } from '../components/BacteriaPickOne';
 import { FitRendererWidth } from '../components/FitRendererWidth';
 import { SignalPath } from '../components/SignalPath';
@@ -17,6 +17,20 @@ const WIDEST = 1600;
 /** What stands right of the path: the strips, the divider and the levels, with the gaps between them. */
 const SIDE_WIDTH = 286;
 const STRIP_HEIGHT = 36;
+
+/** The narrowest a key holds its lane's name at; Mid/side's names are the longer ones. */
+const BAND_KEY_WIDTH = 60;
+const MID_SIDE_KEY_WIDTH = 96;
+/** The gap between keys, and the line round the whole group. */
+const KEY_GAP = 2;
+const KEY_GROUP_EDGE = 8;
+
+/** One line wherever the keys fit, else two even rows. */
+function bandKeyColumns(routing: BacteriaRoutingMode, count: number, width: number) {
+    const minWidth = routing === 'mid-side' ? MID_SIDE_KEY_WIDTH : BAND_KEY_WIDTH;
+    const oneLine = count * (minWidth + KEY_GAP) - KEY_GAP + KEY_GROUP_EDGE <= width;
+    return { most: oneLine ? count : Math.ceil(count / 2), minWidth };
+}
 
 /** The stations something moves; a route with no depth moves nothing. */
 const movedModules = (assignments: readonly BacteriaModAssignment[]) =>
@@ -109,6 +123,7 @@ const NarrowStage = ({ panel, width }: PathProps): ReactElement => {
                 }))}
                 chosen={chosen}
                 onChoose={panel.setActiveBand}
+                columns={bandKeyColumns(patch.globalRouting, patch.bandCount, width)}
             />
             <Path panel={panel} width={width} />
             {/* The strip at the left and the levels at the right end; a line of its own starts at the left. */}
