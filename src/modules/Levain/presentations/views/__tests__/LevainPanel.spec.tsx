@@ -1,7 +1,7 @@
 import { render, screen, within, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { createDefaultPatch, type ArticulationType } from '../../../models/LevainPatch';
+import { createDefaultPatch } from '../../../models/LevainPatch';
 import { setCurrentArticulation, updateMicPosition } from '../../../stores/levainStore';
 import { sendMicParamToEngine } from '../../../useCases/levainParamBridge/sendMicParamToEngine';
 import { setLevainParamWithAudio } from '../../../useCases/levainParamBridge/setLevainParamWithAudio';
@@ -16,8 +16,6 @@ import type { LevainBankSummary } from '../../../models/LevainBankSummary';
 // before rendering. LevainPanel reads an instances map keyed by deviceId.
 type PanelState = Record<string, unknown>;
 let panelState: PanelState;
-
-type ArticulationListMockProps = { current: ArticulationType; onSelect: (type: ArticulationType) => void };
 
 // Per-index mic state the patch persists. The Stage card labels and truncates
 // this from `loadedMicPositions`; the underlying entry's own `type` here is
@@ -65,8 +63,8 @@ function baseState(): PanelState {
             instrumentFamily: 'Strings',
             articulations: defaultPatch.articulations,
             currentArticulation: defaultPatch.currentArticulation,
-            expression: {},
-            legato: { enabled: false },
+            expression: defaultPatch.expression,
+            legato: { ...defaultPatch.legato, enabled: false },
             humanize: { amount: 0 },
             micPositions: basePatchMicPositions(),
             macros: defaultPatch.macros,
@@ -95,6 +93,7 @@ const VIOLIN_BANK: LevainBankSummary = {
         { articulationId: 0, rootNote: 60, loKey: 60, hiKey: 61, loVel: 64, hiVel: 127, take: 0 },
         { articulationId: 10, rootNote: 60, loKey: 60, hiKey: 61, loVel: 0, hiVel: 127, take: 0 },
     ],
+    recordedSlurs: false,
 };
 
 const VIOLIN_HALL_NAME = '3 recordings of Solo Violin by key, articulation and dynamic layer';
@@ -129,28 +128,6 @@ vi.mock('../../../useCases/levainParamBridge/sendMicParamToEngine', () => ({
     sendMicParamToEngine: vi.fn(),
 }));
 
-vi.mock('#/components/daw/DawReadoutRow', () => ({
-    DawReadoutRow: ({ label, value }: any) => (
-        <div data-testid="readout-row">
-            <span>{label}</span>
-            <span>{value}</span>
-        </div>
-    ),
-}));
-
-vi.mock('../../components/ArticulationList', () => ({
-    ArticulationList: ({ current, onSelect }: ArticulationListMockProps) => (
-        <button
-            type="button"
-            data-testid="articulation-list"
-            data-current={current}
-            onClick={() => onSelect('staccato')}
-        >
-            Articulation List
-        </button>
-    ),
-}));
-
 vi.mock('../../components/ExpressionPanel', () => ({
     ExpressionPanel: () => <div data-testid="expression-panel">Expression Panel</div>,
 }));
@@ -159,33 +136,13 @@ vi.mock('../../components/HumanizePanel', () => ({
     HumanizePanel: () => <div data-testid="humanize-panel">Humanize Panel</div>,
 }));
 
-vi.mock('../../components/LegatoTuning', () => ({
-    LegatoTuning: () => <div data-testid="legato-tuning">Legato Tuning</div>,
-}));
+function articulationSection(): HTMLElement {
+    return screen.getByRole('region', { name: 'Articulation' });
+}
 
-// MicBlendSlider itself is NOT mocked here: the acceptance behaviour under
-// test — which mic rows render, their labels, and which index a change
-// writes to — lives inside that component, driven by the `micPositions`
-// array LevainPanel computes from `loadedMicPositions`.
-vi.mock('#/components/daw/DawPluginToggle', () => ({
-    DawPluginToggle: ({ children, onClick, pressed }: any) => (
-        <button type="button" data-testid="mic-toggle" data-pressed={pressed} onClick={onClick}>
-            {children}
-        </button>
-    ),
-}));
-
-vi.mock('#/components/daw/Fader', () => ({
-    Fader: ({ value, onChange, ...rest }: any) => (
-        <input
-            type="range"
-            data-testid="fader"
-            aria-label={rest['aria-label']}
-            value={value}
-            onChange={(e: any) => onChange(Number(e.target.value))}
-        />
-    ),
-}));
+function chosenArticulation(): HTMLElement {
+    return within(articulationSection()).getByRole('button', { pressed: true });
+}
 
 function openTab(tab: 'Stage' | 'Playing'): void {
     fireEvent.click(screen.getByRole('tab', { name: tab }));
@@ -260,9 +217,10 @@ describe('LevainPanel', () => {
         render(<LevainPanel deviceId="test-device" />);
         const stage = screen.getByRole('tabpanel', { name: 'Stage' });
         expect(screen.getByRole('tab', { name: 'Stage' })).toHaveAttribute('aria-selected', 'true');
-        for (const name of ['Articulations', 'Legato', 'Mics', 'Output']) {
+        for (const name of ['Articulation', 'Legato', 'Play', 'Shape', 'Mics', 'Output']) {
             expect(within(stage).getByRole('region', { name })).toBeInTheDocument();
         }
+        expect(within(stage).queryByRole('button', { name: 'Adaptive legato' })).not.toBeInTheDocument();
         expect(within(stage).getByRole('status', { name: 'Samples' })).toBeInTheDocument();
         expect(within(stage).getByRole('slider', { name: 'Dynamics' })).toBeInTheDocument();
         expect(within(stage).getByRole('slider', { name: 'Master' })).toBeInTheDocument();
@@ -280,8 +238,127 @@ describe('LevainPanel', () => {
         expect(within(playing).getByRole('button', { name: 'Dynamic tails' })).toBeInTheDocument();
         expect(screen.queryByRole('slider', { name: 'Master' })).not.toBeInTheDocument();
         expect(screen.queryByRole('slider', { name: 'Dynamics' })).not.toBeInTheDocument();
-        expect(screen.queryByTestId('articulation-list')).not.toBeInTheDocument();
-        expect(screen.queryByTestId('legato-tuning')).not.toBeInTheDocument();
+        expect(screen.queryByRole('region', { name: 'Articulation' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('region', { name: 'Legato' })).not.toBeInTheDocument();
+    });
+
+    it('counts no recordings for an instrument the sounding bank does not belong to', () => {
+        panelState = { ...stateFor('cello'), loadedBank: VIOLIN_BANK, sampleLoadError: 'Failed to fetch manifest' };
+        render(<LevainPanel deviceId="test-device" />);
+
+        expect(within(articulationSection()).queryByText('Recordings')).not.toBeInTheDocument();
+        expect(within(articulationSection()).queryByText(/Not recorded/u)).not.toBeInTheDocument();
+        expect(chosenArticulation()).not.toHaveAttribute('aria-describedby');
+    });
+
+    it('switches adaptive legato from Playing, keeping the rest of the legato settings', () => {
+        render(<LevainPanel deviceId="test-device" />);
+        openTab('Playing');
+        const key = screen.getByRole('button', { name: 'Adaptive legato' });
+        const legato = { ...createDefaultPatch('violin-1').legato, enabled: false };
+
+        expect(key).toHaveAttribute('aria-pressed', String(legato.adaptiveSpeed));
+        fireEvent.click(key);
+
+        expect(setLevainParamWithAudio).toHaveBeenCalledExactlyOnceWith('test-device', 'legato', {
+            ...legato,
+            adaptiveSpeed: !legato.adaptiveSpeed,
+        });
+    });
+
+    describe('Legato beside the hall', () => {
+        const legato = { ...createDefaultPatch('violin-1').legato, enabled: false };
+        const section = (): HTMLElement => screen.getByRole('region', { name: 'Legato' });
+        const knob = (name: string): HTMLElement => within(section()).getByRole('slider', { name });
+
+        it('switches legato and writes each of its three settings', () => {
+            render(<LevainPanel deviceId="test-device" />);
+            const key = within(section()).getByRole('button', { name: 'Legato' });
+
+            expect(key).toHaveAttribute('aria-pressed', 'false');
+            fireEvent.click(key);
+            expect(setLevainParamWithAudio).toHaveBeenLastCalledWith('test-device', 'legato', {
+                ...legato,
+                enabled: true,
+            });
+
+            fireEvent.keyDown(knob('Slow above, legato slow threshold'), { key: 'ArrowUp' });
+            expect(setLevainParamWithAudio).toHaveBeenLastCalledWith('test-device', 'legato', {
+                ...legato,
+                slowThresholdMs: legato.slowThresholdMs + 10,
+            });
+
+            fireEvent.keyDown(knob('Fast below, legato fast threshold'), { key: 'ArrowUp' });
+            expect(setLevainParamWithAudio).toHaveBeenLastCalledWith('test-device', 'legato', {
+                ...legato,
+                fastThresholdMs: legato.fastThresholdMs + 5,
+            });
+
+            fireEvent.keyDown(knob('Portamento velocity threshold'), { key: 'ArrowUp' });
+            expect(setLevainParamWithAudio).toHaveBeenLastCalledWith('test-device', 'legato', {
+                ...legato,
+                portamentoVelocityThreshold: legato.portamentoVelocityThreshold + 1,
+            });
+        });
+
+        it('says each threshold with its unit', () => {
+            render(<LevainPanel deviceId="test-device" />);
+
+            expect(knob('Slow above, legato slow threshold')).toHaveAttribute(
+                'aria-valuetext',
+                `${legato.slowThresholdMs} ms`
+            );
+            expect(knob('Fast below, legato fast threshold')).toHaveAttribute(
+                'aria-valuetext',
+                `${legato.fastThresholdMs} ms`
+            );
+        });
+
+        it('names the glide and says why Portamento is dimmed when the bank has no recorded slurs', () => {
+            panelState = { ...baseState(), loadedBank: VIOLIN_BANK };
+            render(<LevainPanel deviceId="test-device" />);
+            const portamento = knob('Portamento velocity threshold');
+
+            expect(within(section()).getByText('Glide')).toBeInTheDocument();
+            expect(within(section()).getByText('30 to 80 ms')).toBeInTheDocument();
+            expect(portamento).toHaveAccessibleDescription('Portamento needs a bank with recorded slurs.');
+            expect(portamento.querySelector('[style*="conic-gradient"]')).toHaveClass('opacity-45');
+            expect(portamento).not.toHaveAttribute('aria-disabled');
+        });
+
+        it('says the slurs are recorded and leaves Portamento undimmed when the bank has them', () => {
+            panelState = { ...baseState(), loadedBank: { ...VIOLIN_BANK, recordedSlurs: true } };
+            render(<LevainPanel deviceId="test-device" />);
+            const portamento = knob('Portamento velocity threshold');
+
+            expect(within(section()).getByText('Slurs')).toBeInTheDocument();
+            expect(within(section()).queryByText('30 to 80 ms')).not.toBeInTheDocument();
+            expect(portamento).not.toHaveAttribute('aria-describedby');
+            expect(portamento.querySelector('[style*="conic-gradient"]')).not.toHaveClass('opacity-45');
+        });
+    });
+
+    it('prints and says each strip value as the engine applies it', () => {
+        const patch = createDefaultPatch('violin-1');
+        panelState = {
+            ...baseState(),
+            patch: { ...patch, macros: [0.62, 1, 0.28, 0.5, 0.5, 0.6, 0.5, 0.625], masterGain: 0.8 },
+        };
+        render(<LevainPanel deviceId="test-device" />);
+
+        for (const [name, spoken] of [
+            ['Dynamics', '62%'],
+            ['Expression', '100%'],
+            ['Vibrato', `${Math.round(0.28 * patch.expression.vibratoDepthMax)} ct`],
+            ['Tone', '+1.2 dB'],
+            ['Attack', '1.00×'],
+            ['Release', '1.41×'],
+            ['Tightness', '50%'],
+            ['Master', '80%'],
+        ] as const) {
+            expect(screen.getByRole('slider', { name })).toHaveAttribute('aria-valuetext', spoken);
+        }
+        expect(screen.getByText('1.4×')).toBeInTheDocument();
     });
 
     it("keeps each tab's scrollbar clear of the window's width handle", () => {
@@ -485,7 +562,7 @@ describe('LevainPanel', () => {
         };
         rerender(<LevainPanel deviceId="test-device" />);
         expect(slot).toHaveTextContent('Cellos');
-        expect(screen.getByTestId('articulation-list')).toHaveAttribute('data-current', 'staccato');
+        expect(chosenArticulation()).toHaveTextContent('Staccato');
         expect(screen.getByRole('status', { name: 'Samples' })).toHaveTextContent('Samples ready');
         expect(screen.queryByText('Failed to fetch manifest')).not.toBeInTheDocument();
         expect(screen.getByRole('group', { name: 'Instrument' })).toBe(slot);
@@ -576,80 +653,131 @@ describe('LevainPanel', () => {
     });
 
     describe('Mics shows only the microphone positions the loaded bank carries', () => {
-        it('renders exactly one row, labelled Close, with a "1 mic" readout, for a single-mic bank', () => {
+        const mics = (): HTMLElement => screen.getByRole('region', { name: 'Mics' });
+        const levels = (): HTMLElement[] => within(mics()).queryAllByRole('slider', { name: /level$/u });
+        const picker = (): HTMLElement => within(mics()).getByRole('combobox', { name: 'Selected mic' });
+        const pickerNames = (): (string | null)[] =>
+            within(picker())
+                .getAllByRole('option')
+                .map((option) => option.textContent);
+
+        it('gives a single-mic bank one level, a key named for the mic and a "1 mic" reading', () => {
             panelState = { ...baseState(), loadedMicPositions: ['close'] };
             render(<LevainPanel deviceId="test-device" />);
 
-            expect(screen.getAllByTestId('fader')).toHaveLength(1);
-            expect(screen.getByText('Close')).toBeInTheDocument();
-            expect(screen.queryByText('Decca Tree')).not.toBeInTheDocument();
-            expect(screen.queryByText('Room')).not.toBeInTheDocument();
-            const rows = screen.getAllByTestId('readout-row');
-            const spaceRow = rows.find((row) => row.textContent?.includes('Mics'));
-            // Exact match: "1 mic" and "1 mics" (an always-plural readout)
-            // must not both satisfy this assertion.
-            expect(within(spaceRow as HTMLElement).getByText('1 mic', { exact: true })).toBeInTheDocument();
+            expect(levels()).toHaveLength(1);
+            expect(within(mics()).getByRole('button', { name: 'Close mic' })).toHaveAttribute('aria-pressed', 'true');
+            expect(within(mics()).queryByRole('combobox')).not.toBeInTheDocument();
+            expect(within(mics()).queryByText('Decca Tree')).not.toBeInTheDocument();
+            expect(within(mics()).queryByText('Room')).not.toBeInTheDocument();
+            // Exact match: "1 mic" and "1 mics" (an always-plural reading) must not both satisfy it.
+            expect(within(mics()).getByText('1 mic', { exact: true })).toBeInTheDocument();
         });
 
-        it('renders three rows in bank order with a "3 mics" readout, for a three-mic bank', () => {
+        it('lists three mics in bank order with a "3 mics" reading, and reaches the controls of each', () => {
             panelState = { ...baseState(), loadedMicPositions: ['close', 'decca-tree', 'room'] };
             render(<LevainPanel deviceId="test-device" />);
 
-            expect(screen.getAllByTestId('fader')).toHaveLength(3);
-            expect(screen.getByText('Close')).toBeInTheDocument();
-            expect(screen.getByText('Decca Tree')).toBeInTheDocument();
-            expect(screen.getByText('Room')).toBeInTheDocument();
-            const rows = screen.getAllByTestId('readout-row');
-            const spaceRow = rows.find((row) => row.textContent?.includes('Mics'));
-            expect(spaceRow?.textContent).toContain('3 mics');
+            expect(pickerNames()).toEqual(['Close', 'Decca Tree', 'Room']);
+            expect(within(mics()).getByText('3 mics', { exact: true })).toBeInTheDocument();
+            for (const [index, name] of ['Close', 'Decca Tree', 'Room'].entries()) {
+                fireEvent.change(picker(), { target: { value: String(index) } });
+                expect(levels()).toHaveLength(1);
+                expect(within(mics()).getByRole('slider', { name: `${name} level` })).toBeInTheDocument();
+                expect(within(mics()).getByRole('slider', { name: `${name} pan` })).toBeInTheDocument();
+                expect(within(mics()).getByRole('button', { name: `${name} mic on` })).toBeInTheDocument();
+            }
         });
 
-        it('labels row 0 Room and row 1 Close, and sends mic_1_volume when row 1 changes', () => {
+        it('lists Room before Close, and writes engine mic 1 when the second mic changes', () => {
             panelState = { ...baseState(), loadedMicPositions: ['room', 'close'] };
             render(<LevainPanel deviceId="test-device" />);
 
-            const faders = screen.getAllByTestId('fader');
-            expect(faders).toHaveLength(2);
-            expect(faders[0]).toHaveAttribute('aria-label', 'Room level');
-            expect(faders[1]).toHaveAttribute('aria-label', 'Close level');
+            expect(pickerNames()).toEqual(['Room', 'Close']);
+            expect(within(mics()).getByRole('slider', { name: 'Room level' })).toBeInTheDocument();
+            fireEvent.change(picker(), { target: { value: '1' } });
+            fireEvent.keyDown(within(mics()).getByRole('slider', { name: 'Close level' }), { key: 'ArrowUp' });
 
-            fireEvent.change(faders[1]!, { target: { value: '6' } });
-
-            expect(sendMicParamToEngine).toHaveBeenCalledWith('test-device', 1, 'volume', expect.any(Number));
+            expect(sendMicParamToEngine).toHaveBeenCalledExactlyOnceWith(
+                'test-device',
+                1,
+                'volume',
+                expect.any(Number)
+            );
+            expect(updateMicPosition).toHaveBeenCalledExactlyOnceWith('test-device', 1, {
+                volume: expect.any(Number),
+            });
         });
 
         it('shows only Room and writes engine mic 1 for a sparse room-only bank', () => {
             panelState = { ...baseState(), loadedMicPositions: [null, 'room'] };
             render(<LevainPanel deviceId="test-device" />);
 
-            const faders = screen.getAllByTestId('fader');
-            expect(faders).toHaveLength(1);
-            expect(faders[0]).toHaveAttribute('aria-label', 'Room level');
-            expect(screen.queryByText('Close')).not.toBeInTheDocument();
-            const spaceRow = screen.getAllByTestId('readout-row').find((row) => row.textContent?.includes('Mics'));
-            expect(within(spaceRow as HTMLElement).getByText('1 mic', { exact: true })).toBeInTheDocument();
+            expect(levels()).toHaveLength(1);
+            expect(within(mics()).queryByText('Close')).not.toBeInTheDocument();
+            expect(within(mics()).getByText('1 mic', { exact: true })).toBeInTheDocument();
 
-            fireEvent.change(faders[0]!, { target: { value: '6' } });
-            expect(sendMicParamToEngine).toHaveBeenCalledWith('test-device', 1, 'volume', expect.any(Number));
-            expect(sendMicParamToEngine).not.toHaveBeenCalledWith(
+            fireEvent.keyDown(within(mics()).getByRole('slider', { name: 'Room level' }), { key: 'ArrowUp' });
+            expect(sendMicParamToEngine).toHaveBeenCalledExactlyOnceWith(
                 'test-device',
-                0,
-                expect.anything(),
-                expect.anything()
+                1,
+                'volume',
+                expect.any(Number)
             );
         });
 
-        it('renders no mic rows while no bank is committed', () => {
+        it('switches a mic off and pans it', () => {
+            panelState = { ...baseState(), loadedMicPositions: ['close'] };
+            render(<LevainPanel deviceId="test-device" />);
+
+            fireEvent.click(within(mics()).getByRole('button', { name: 'Close mic' }));
+            expect(updateMicPosition).toHaveBeenLastCalledWith('test-device', 0, { enabled: false });
+            expect(sendMicParamToEngine).toHaveBeenLastCalledWith('test-device', 0, 'enabled', 0);
+
+            const pan = within(mics()).getByRole('slider', { name: 'Close pan' });
+            expect(pan).toHaveAttribute('aria-valuetext', 'C');
+            fireEvent.keyDown(pan, { key: 'ArrowUp' });
+            expect(updateMicPosition).toHaveBeenLastCalledWith('test-device', 0, { pan: 0.01 });
+            expect(sendMicParamToEngine).toHaveBeenLastCalledWith('test-device', 0, 'pan', 0.01);
+        });
+
+        it.each([
+            ['PageUp', 65 / 76],
+            ['PageDown', 55 / 76],
+            ['Home', 0],
+            ['End', 1],
+        ])('moves a level on %s as a fader does', (key, volume) => {
+            panelState = { ...baseState(), loadedMicPositions: ['close'] };
+            render(<LevainPanel deviceId="test-device" />);
+
+            fireEvent.keyDown(within(mics()).getByRole('slider', { name: 'Close level' }), { key });
+
+            expect(sendMicParamToEngine).toHaveBeenCalledExactlyOnceWith(
+                'test-device',
+                0,
+                'volume',
+                expect.closeTo(volume, 10)
+            );
+        });
+
+        it('shows a switched-off mic with its level at the bottom', () => {
+            panelState = { ...baseState(), loadedMicPositions: [null, null, 'room'] };
+            render(<LevainPanel deviceId="test-device" />);
+
+            const level = within(mics()).getByRole('slider', { name: 'Room level' });
+            expect(level).toHaveAttribute('aria-valuenow', '0');
+            expect(level).toHaveAttribute('aria-valuetext', '−∞ dB');
+            expect(within(mics()).getByRole('button', { name: 'Room mic' })).toHaveAttribute('aria-pressed', 'false');
+        });
+
+        it('renders no mic controls while no bank is committed', () => {
             panelState = { ...baseState(), loadedMicPositions: null };
             render(<LevainPanel deviceId="test-device" />);
 
-            expect(screen.queryAllByTestId('fader')).toHaveLength(0);
-            expect(screen.getByText('No microphones available.')).toBeInTheDocument();
-            const rows = screen.getAllByTestId('readout-row');
-            const spaceRow = rows.find((row) => row.textContent?.includes('Mics'));
-            // Exact match: guards against a stale "3 mics" (or any other
-            // count) surviving a rewrite of the no-bank fallback text.
-            expect(within(spaceRow as HTMLElement).getByText('0 mics', { exact: true })).toBeInTheDocument();
+            expect(levels()).toHaveLength(0);
+            expect(within(mics()).getByText('No microphones available.')).toBeInTheDocument();
+            // Exact match: guards against a stale count surviving under the no-bank message.
+            expect(within(mics()).getByText('0 mics', { exact: true })).toBeInTheDocument();
         });
     });
 
@@ -681,9 +809,11 @@ describe('LevainPanel', () => {
             const spaceKnob = screen.getByRole('slider', { name: 'Space' });
 
             expect(spaceKnob).toHaveAttribute('aria-disabled', 'true');
-            expect(spaceKnob).toHaveAttribute('title', 'Space requires a loaded Room microphone position.');
-            expect(spaceKnob).toHaveClass('cursor-not-allowed', 'opacity-45');
-            expect(screen.getByText('Requires a Room mic')).toBeInTheDocument();
+            expect(spaceKnob).toHaveAccessibleDescription('Space requires a loaded Room microphone position.');
+            expect(spaceKnob).toHaveClass('cursor-not-allowed');
+            expect(spaceKnob.querySelector('[style*="conic-gradient"]')).toHaveClass('opacity-45');
+            expect(spaceKnob).toHaveAttribute('aria-valuetext', 'No Room mic');
+            expect(screen.getByText('No Room mic')).toBeInTheDocument();
 
             fireEvent.keyDown(spaceKnob, { key: 'ArrowUp' });
             expect(setMacroWithAudio).not.toHaveBeenCalled();
@@ -703,7 +833,8 @@ describe('LevainPanel', () => {
             const spaceKnob = screen.getByRole('slider', { name: 'Space' });
 
             expect(spaceKnob).not.toHaveAttribute('aria-disabled', 'true');
-            expect(screen.queryByText('Requires a Room mic')).not.toBeInTheDocument();
+            expect(spaceKnob).not.toHaveAttribute('aria-describedby');
+            expect(screen.queryByText('No Room mic')).not.toBeInTheDocument();
             fireEvent.keyDown(spaceKnob, { key: 'ArrowUp' });
             expect(setMacroWithAudio).toHaveBeenCalledWith('test-device', 4, 0.51);
             vi.mocked(setMacroWithAudio).mockClear();
@@ -746,22 +877,21 @@ it.each([1, 6])('reaches every section and keeps the original macro routes at le
         expect(within(screen.getByRole('region', { name: section })).getByTestId(id)).toBeVisible();
     }
     openTab('Stage');
-    for (const [section, id] of [
-        ['Articulations', 'articulation-list'],
-        ['Legato', 'legato-tuning'],
-    ] as const) {
-        expect(within(screen.getByRole('region', { name: section })).getByTestId(id)).toBeVisible();
-    }
+    expect(within(articulationSection()).getByRole('button', { name: 'Long' })).toBeVisible();
+    const legato = screen.getByRole('region', { name: 'Legato' });
+    expect(within(legato).getByRole('button', { name: 'Legato' })).toBeVisible();
 
     const output = screen.getByRole('region', { name: 'Output' });
     expect(within(output).getByRole('slider', { name: 'Master' })).toBeVisible();
     const list = openInstrumentList();
     expect(within(list).getByRole('button', { name: 'Solo Violin' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('slider', { name: 'Room level' })).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Select Room mic' }));
-    expect(screen.getByRole('region', { name: 'Mics' })).toHaveTextContent('Selected micRoom');
-    fireEvent.click(screen.getByRole('button', { name: 'Select Close mic' }));
-    expect(screen.getByRole('region', { name: 'Mics' })).toHaveTextContent('Selected micClose');
+    const picker = screen.getByRole('combobox', { name: 'Selected mic' });
+    fireEvent.change(picker, { target: { value: '2' } });
+    expect(screen.getByRole('slider', { name: 'Close level' })).toBeVisible();
+    fireEvent.change(picker, { target: { value: '1' } });
+    expect(screen.getByRole('slider', { name: 'Room level' })).toBeVisible();
+    fireEvent.change(picker, { target: { value: '2' } });
     expect(sendMicParamToEngine).not.toHaveBeenCalled();
     expect(selectLevainArticulation).not.toHaveBeenCalled();
     expect(setLevainParamWithAudio).not.toHaveBeenCalled();
@@ -770,9 +900,9 @@ it.each([1, 6])('reaches every section and keeps the original macro routes at le
 
     openTab('Playing');
     openTab('Stage');
-    expect(screen.getByRole('region', { name: 'Mics' })).toHaveTextContent('Selected micClose');
+    expect(screen.getByRole('slider', { name: 'Close level' })).toBeInTheDocument();
 
-    expect(screen.getByTestId('articulation-list')).toHaveAttribute('data-current', 'sustain');
+    expect(chosenArticulation()).toHaveTextContent('Long');
     panelState = {
         ...panelState,
         patch: {
@@ -785,8 +915,8 @@ it.each([1, 6])('reaches every section and keeps the original macro routes at le
         currentArticulationDisplay: 'Tremolo',
     };
     rerender(<LevainPanel deviceId="test-device" />);
-    expect(screen.getByTestId('articulation-list')).toHaveAttribute('data-current', 'tremolo');
-    expect(screen.getByRole('region', { name: 'Mics' })).toHaveTextContent('Selected micClose');
+    expect(chosenArticulation()).toHaveTextContent('Tremolo');
+    expect(screen.getByRole('slider', { name: 'Close level' })).toBeInTheDocument();
 
     for (const [index, [name, value, nextValue]] of macroControls.entries()) {
         const knob = screen.getByRole('slider', { name });
@@ -806,9 +936,9 @@ it('says articulations are loading and then unavailable when the patch offers no
         sampleLoadProgress: 0.2,
     };
     const { rerender } = render(<LevainPanel deviceId="test-device" />);
-    const section = screen.getByRole('region', { name: 'Articulations' });
+    const section = screen.getByRole('region', { name: 'Articulation' });
     expect(within(section).getByRole('status')).toHaveTextContent('Loading articulations…');
-    expect(screen.queryByTestId('articulation-list')).not.toBeInTheDocument();
+    expect(within(section).queryByRole('button')).not.toBeInTheDocument();
 
     panelState = { ...panelState, sampleLoadProgress: null };
     rerender(<LevainPanel deviceId="test-device" />);
@@ -827,14 +957,18 @@ it.each([
     panelState = { ...baseState(), patch: { ...patch, articulations }, currentArticulationDisplay: display };
     render(<LevainPanel deviceId="test-device" />);
 
-    const section = screen.getByRole('region', { name: 'Articulations' });
+    const section = screen.getByRole('region', { name: 'Articulation' });
     expect(within(section).getByText(reading)).toBeInTheDocument();
 });
 
 it('has no fictional selected microphone without a committed bank', () => {
     panelState = { ...baseState(), uiLevel: 1, loadedMicPositions: null };
     render(<LevainPanel deviceId="test-device" />);
-    expect(screen.getByRole('region', { name: 'Mics' })).toHaveTextContent('No loaded mic');
+    const mics = screen.getByRole('region', { name: 'Mics' });
+    expect(within(mics).getByRole('status')).toHaveTextContent('No microphones available.');
+    expect(within(mics).queryByRole('button')).not.toBeInTheDocument();
+    expect(within(mics).queryByRole('combobox')).not.toBeInTheDocument();
+    expect(within(mics).queryByRole('slider', { name: /level|pan/u })).not.toBeInTheDocument();
 });
 
 it.each(['bank', 'instrument', 'device'])(
@@ -844,19 +978,20 @@ it.each(['bank', 'instrument', 'device'])(
         panelState = { ...baseState(), uiLevel: 6, loadedMicPositions: [null, 'room', 'close'] };
         const original = panelState;
         const { rerender } = render(<LevainPanel deviceId="test-device" />);
-        const detail = screen.getByRole('region', { name: 'Mics' });
-        fireEvent.click(screen.getByRole('button', { name: 'Select Room mic' }));
-        expect(detail).toHaveTextContent('Selected micRoom');
+        fireEvent.change(screen.getByRole('combobox', { name: 'Selected mic' }), { target: { value: '2' } });
+        expect(screen.getByRole('slider', { name: 'Close level' })).toBeInTheDocument();
         if (replacement === 'bank') {
             panelState = { ...original, loadedMicPositions: [null, 'room', 'close'] };
         } else if (replacement === 'instrument') {
             panelState = { ...original, patch: createDefaultPatch('cello') };
         }
         rerender(<LevainPanel deviceId={replacement === 'device' ? 'other-device' : 'test-device'} />);
-        expect(detail).not.toHaveTextContent('Selected micRoom');
+        expect(screen.queryByRole('slider', { name: 'Close level' })).not.toBeInTheDocument();
         panelState = original;
         rerender(<LevainPanel deviceId="test-device" />);
-        expect(detail).toHaveTextContent('No mic selected');
+        // With no explicit pick left, the knobs are back on the first loaded mic.
+        expect(screen.getByRole('slider', { name: 'Room level' })).toBeInTheDocument();
+        expect(screen.getByRole('combobox', { name: 'Selected mic' })).toHaveValue('1');
         expect(sendMicParamToEngine).not.toHaveBeenCalled();
     }
 );
@@ -895,6 +1030,6 @@ it('routes an articulation choice to the device without writing on tab navigatio
     openTab('Stage');
     expect(selectLevainArticulation).not.toHaveBeenCalled();
     expect(setLevainParamWithAudio).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByTestId('articulation-list'));
+    fireEvent.click(within(articulationSection()).getByRole('button', { name: 'Staccato' }));
     expect(selectLevainArticulation).toHaveBeenCalledWith('test-device', 'staccato');
 });
