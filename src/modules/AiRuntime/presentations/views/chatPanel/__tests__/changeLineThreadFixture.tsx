@@ -15,12 +15,9 @@ import { automationStore } from '#/modules/Automation/stores';
 import { clearHandlerRegistry, macroStore, registerHandlerMap } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
-    compileVersionedCommandBatchEnvelope,
     generateGroupId,
-    migrateLegacyAppActionToVersionedCommandEnvelope,
     parseVersionedCommandBatchEnvelope,
     resetActionReplayAuthority,
-    serializeVersionedCommandEnvelope,
     setActionHistoryMetadataPort,
 } from '#/modules/Command/useCases';
 import {
@@ -54,7 +51,9 @@ import { configuredLiteralMetricState } from '../../../../useCases/__tests__/met
 import { executeImmediatePromptCommand } from '../../../../useCases/agentRequestOrchestration/executeImmediatePromptCommand';
 import { agentRunLifecycle } from '../../../../useCases/agentRunLifecycle';
 import { compileAgentRiskApproval } from '../../../../useCases/compileAgentRiskApproval';
+import { compilePlannedActionCommandBatch } from '../../../../useCases/compilePlannedActionCommandBatch';
 import { confirmPendingChatActions } from '../../../../useCases/confirmPendingChatActions';
+import { getProjectContext } from '../../../../useCases/getProjectContext';
 import { ChatThread } from '../ChatThread';
 
 registerDeviceEnginePorts();
@@ -167,36 +166,24 @@ export function ThreadHarness(): ReactElement {
 
 function compileBatch(input: {
     runId: string;
-    batchId: string;
+    group: { groupId: string; groupLabel: string };
     prompt: string;
     projectRevision: string;
     actions: readonly AppAction[];
-    groupId?: string;
     autoCommitApproval?: () => { status: 'valid' };
 }) {
-    let options: { groupId: string; groupLabel: string; source: 'prompt' } | undefined;
-    if (input.groupId) {
-        options = { groupId: input.groupId, groupLabel: input.prompt, source: 'prompt' };
-    }
-    return compileVersionedCommandBatchEnvelope({
+    const { commandBatch } = compilePlannedActionCommandBatch({
+        actions: input.actions,
+        actionLabels: input.actions.map((action) => action.type),
         autoCommit: input.autoCommitApproval !== undefined,
         autoCommitApproval: input.autoCommitApproval,
-        runId: input.runId,
-        batchId: input.batchId,
-        projectId: captureProjectIdentity(),
-        baseRevision: input.projectRevision,
+        context: getProjectContext(),
+        group: input.group,
         intent: input.prompt,
-        commands: input.actions.map((action) =>
-            serializeVersionedCommandEnvelope(
-                migrateLegacyAppActionToVersionedCommandEnvelope({
-                    action,
-                    expectedEffect: action.type,
-                    normalizedProjectRevision: input.projectRevision,
-                    options,
-                })
-            )
-        ),
+        projectRevision: input.projectRevision,
+        runId: input.runId,
     });
+    return commandBatch;
 }
 
 /** Puts one request and its still empty reply at the end of the thread. */
@@ -240,10 +227,9 @@ export async function applyInChat(actions: readonly AppAction[], unplannedChordN
 
     agentRunLifecycle.create({ runId, request: prompt, mode: 'apply', createdRevision: projectRevision });
     agentRunLifecycle.transitionPhase({ runId, phase: 'planning' });
-    // A planned batch takes its group's id, which is where the apply route looks for its undo entries.
     const commandBatch = compileBatch({
         runId,
-        batchId: group.groupId,
+        group,
         prompt,
         projectRevision,
         actions,
@@ -293,11 +279,10 @@ export async function confirmInChat(action: AppAction) {
 
     const commandBatch = compileBatch({
         runId,
-        batchId,
+        group: { groupId: batchId, groupLabel: prompt },
         prompt,
         projectRevision,
         actions: [action],
-        groupId: batchId,
     });
     const metricGoalState = configuredLiteralMetricState(commandBatch);
     agentRunLifecycle.create({ runId, request: prompt, mode: 'macro', createdRevision: projectRevision });
