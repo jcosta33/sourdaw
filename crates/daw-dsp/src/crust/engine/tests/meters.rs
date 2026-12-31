@@ -6,7 +6,8 @@ fn loudness_reset_starts_fresh_quiet_history_without_resetting_another_engine() 
     let tone = |amplitude: f32, seconds: usize| -> Vec<f32> {
         (0..SAMPLE_RATE as usize * seconds)
             .map(|frame| {
-                amplitude * (2.0 * std::f32::consts::PI * 1_000.0 * frame as f32 / SAMPLE_RATE).sin()
+                amplitude
+                    * (2.0 * std::f32::consts::PI * 1_000.0 * frame as f32 / SAMPLE_RATE).sin()
             })
             .collect()
     };
@@ -26,7 +27,10 @@ fn loudness_reset_starts_fresh_quiet_history_without_resetting_another_engine() 
         );
     }
     let before = reset.meters();
-    assert!(before.lra > 1.0, "programme did not establish a loudness range");
+    assert!(
+        before.lra > 1.0,
+        "programme did not establish a loudness range"
+    );
     let latency = reset.latency_samples();
 
     reset.set_param("reset_loudness", 1.0);
@@ -48,7 +52,10 @@ fn loudness_reset_starts_fresh_quiet_history_without_resetting_another_engine() 
     );
     let fresh = reset.meters();
     assert!((fresh.lufs_integrated - fresh.lufs_short_term).abs() < 0.1);
-    assert!(fresh.lra < 0.1, "steady quiet audio retained pre-reset range");
+    assert!(
+        fresh.lra < 0.1,
+        "steady quiet audio retained pre-reset range"
+    );
     assert!(control.meters().lufs_integrated - fresh.lufs_integrated > 10.0);
 
     reset.set_param("reset_loudness", 1.0);
