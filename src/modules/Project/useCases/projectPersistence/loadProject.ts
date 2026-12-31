@@ -72,7 +72,18 @@ type LoadProjectInput = {
 type PreparedBuffers =
     PreparedDirectoryAudio | NonNullable<Awaited<ReturnType<typeof prepareCachedAudioBuffersFromIdb>>>;
 
-async function restoreIncomingAudioGraph(stillOwnsProject: () => boolean): Promise<void> {
+async function restoreIncomingAudioGraph(
+    directory: PreparedProjectDirectoryRead | undefined,
+    explicit: boolean,
+    incomingRootIdentity: string,
+    isTransactionCurrent: () => boolean
+): Promise<void> {
+    if (!directory || !explicit || directory.audioArrivesFromSession) {
+        return;
+    }
+    const stillOwnsProject = () =>
+        isTransactionCurrent() && captureProjectRootIdentity() === incomingRootIdentity;
+
     try {
         await ensureAudioEngineInitialized();
         if (!stillOwnsProject() || !isTransportIdle()) {
@@ -462,11 +473,7 @@ export async function loadProject({
             rememberProjectDirectoryRoot(bootBinding.projectId, bootBinding.root);
         }
 
-        if (directory && explicit && !directory.audioArrivesFromSession) {
-            const stillOwnsProject = () =>
-                isTransactionCurrent() && captureProjectRootIdentity() === incomingRootIdentity;
-            void restoreIncomingAudioGraph(stillOwnsProject);
-        }
+        void restoreIncomingAudioGraph(directory, explicit, incomingRootIdentity, isTransactionCurrent);
 
         return true;
     } catch (error) {
