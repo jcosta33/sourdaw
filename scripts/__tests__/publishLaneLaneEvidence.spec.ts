@@ -439,124 +439,128 @@ describe('existing pull-request size advice', () => {
         { scenario: 'missing PR head', advice: ['PR size advisory unavailable. Publication will continue.'] },
         { scenario: 'mismatched PR head', advice: ['PR size advisory unavailable. Publication will continue.'] },
         { scenario: 'different merge bases', advice: ['PR size advisory unavailable. Publication will continue.'] },
-    ] as const)('publishes with $scenario production evidence', ({ scenario, advice }) => {
-        const root = mkdtempSync(join(tmpdir(), 'sourdaw-update-size-'));
-        const primary = join(root, 'primary');
-        const lane = join(root, 'lane');
-        const branch = 'feat/12/size';
-        const events: string[] = [];
-        const session = createGhSession('fixture-update-size-session', { PATH: process.env.PATH });
-        const output = vi.spyOn(console, 'log').mockImplementation((message: string) => events.push(message));
-        const git = (cwd: string, args: string[]) =>
-            execFileSync('git', args, {
-                cwd,
-                env: {
-                    ...githubAuthorizationGitEnv(),
-                    GIT_CONFIG_GLOBAL: '/dev/null',
-                    GIT_CONFIG_SYSTEM: '/dev/null',
-                },
-                encoding: 'utf8',
-            }).trim();
-        const source = (lines: number) => Array.from({ length: lines }, (_, index) => `// authored ${index}\n`).join('');
-        try {
-            mkdirSync(primary);
-            git(primary, ['init', '-b', 'main']);
-            git(primary, ['config', 'user.name', AUTHOR_BOT_COMMIT_NAME]);
-            git(primary, ['config', 'user.email', AUTHOR_BOT_COMMIT_EMAIL]);
-            writeFileSync(join(primary, 'base.txt'), 'base\n');
-            git(primary, ['add', '.']);
-            git(primary, ['commit', '--no-gpg-sign', '-m', 'chore: size fixture base']);
-            let base = git(primary, ['rev-parse', 'HEAD']);
-            git(primary, ['worktree', 'add', '-b', branch, lane]);
-            git(primary, ['worktree', 'lock', '--reason', AUTHOR_LOCK_REASON, lane]);
-            git(primary, ['config', `branch.${branch}.sourdaw-author-model`, 'glm-5.3']);
-            writeFileSync(join(lane, 'large.ts'), source(1001));
-            if (scenario === 'binary text growth') {
-                writeFileSync(join(lane, 'asset.ts'), Buffer.from([0, 1, 2]));
-            }
-            git(lane, ['add', '.']);
-            git(lane, ['commit', '--no-gpg-sign', '-m', 'feat: existing change']);
-            const previous = git(lane, ['rev-parse', 'HEAD']);
-            if (scenario === 'different merge bases') {
-                writeFileSync(join(primary, 'main.ts'), source(200));
+    ] as const)(
+        'publishes with $scenario production evidence',
+        ({ scenario, advice }) => {
+            const root = mkdtempSync(join(tmpdir(), 'sourdaw-update-size-'));
+            const primary = join(root, 'primary');
+            const lane = join(root, 'lane');
+            const branch = 'feat/12/size';
+            const events: string[] = [];
+            const session = createGhSession('fixture-update-size-session', { PATH: process.env.PATH });
+            const output = vi.spyOn(console, 'log').mockImplementation((message: string) => events.push(message));
+            const git = (cwd: string, args: string[]) =>
+                execFileSync('git', args, {
+                    cwd,
+                    env: {
+                        ...githubAuthorizationGitEnv(),
+                        GIT_CONFIG_GLOBAL: '/dev/null',
+                        GIT_CONFIG_SYSTEM: '/dev/null',
+                    },
+                    encoding: 'utf8',
+                }).trim();
+            const source = (lines: number) => Array.from({ length: lines }, (_, index) => `// authored ${index}\n`).join('');
+            try {
+                mkdirSync(primary);
+                git(primary, ['init', '-b', 'main']);
+                git(primary, ['config', 'user.name', AUTHOR_BOT_COMMIT_NAME]);
+                git(primary, ['config', 'user.email', AUTHOR_BOT_COMMIT_EMAIL]);
+                writeFileSync(join(primary, 'base.txt'), 'base\n');
                 git(primary, ['add', '.']);
-                git(primary, ['commit', '--no-gpg-sign', '-m', 'feat: advance main']);
-                base = git(primary, ['rev-parse', 'HEAD']);
-                git(lane, ['merge', '--no-ff', '--no-gpg-sign', base, '-m', 'chore: merge main']);
-                writeFileSync(join(lane, 'new.ts'), source(100));
-            } else if (scenario === 'growth' || scenario === 'binary text growth') {
-                writeFileSync(join(lane, 'large.ts'), source(1200));
-            } else if (scenario === 'smaller') {
-                writeFileSync(join(lane, 'large.ts'), source(1000));
-            } else if (scenario === 'binary') {
-                writeFileSync(join(lane, 'asset.ts'), Buffer.from([0, 1, 2]));
-            } else {
-                writeFileSync(join(lane, 'notes.md'), 'follow-up\n');
-            }
-            git(lane, ['add', '.']);
-            git(lane, ['commit', '--no-gpg-sign', '-m', 'feat: update change']);
-            const head = git(lane, ['rev-parse', 'HEAD']);
-            if (scenario === 'unavailable') {
-                writeFileSync(join(primary, '.git/info/attributes'), '* private-measurement-sentinel\n');
-            }
-            let pullRequestHead: string | undefined = previous;
-            if (scenario === 'missing PR head') {
-                pullRequestHead = undefined;
-            } else if (scenario === 'mismatched PR head') {
-                pullRequestHead = 'c'.repeat(40);
-            }
+                git(primary, ['commit', '--no-gpg-sign', '-m', 'chore: size fixture base']);
+                let base = git(primary, ['rev-parse', 'HEAD']);
+                git(primary, ['worktree', 'add', '-b', branch, lane]);
+                git(primary, ['worktree', 'lock', '--reason', AUTHOR_LOCK_REASON, lane]);
+                git(primary, ['config', `branch.${branch}.sourdaw-author-model`, 'glm-5.3']);
+                writeFileSync(join(lane, 'large.ts'), source(1001));
+                if (scenario === 'binary text growth') {
+                    writeFileSync(join(lane, 'asset.ts'), Buffer.from([0, 1, 2]));
+                }
+                git(lane, ['add', '.']);
+                git(lane, ['commit', '--no-gpg-sign', '-m', 'feat: existing change']);
+                const previous = git(lane, ['rev-parse', 'HEAD']);
+                if (scenario === 'different merge bases') {
+                    writeFileSync(join(primary, 'main.ts'), source(200));
+                    git(primary, ['add', '.']);
+                    git(primary, ['commit', '--no-gpg-sign', '-m', 'feat: advance main']);
+                    base = git(primary, ['rev-parse', 'HEAD']);
+                    git(lane, ['merge', '--no-ff', '--no-gpg-sign', base, '-m', 'chore: merge main']);
+                    writeFileSync(join(lane, 'new.ts'), source(100));
+                } else if (scenario === 'growth' || scenario === 'binary text growth') {
+                    writeFileSync(join(lane, 'large.ts'), source(1200));
+                } else if (scenario === 'smaller') {
+                    writeFileSync(join(lane, 'large.ts'), source(1000));
+                } else if (scenario === 'binary') {
+                    writeFileSync(join(lane, 'asset.ts'), Buffer.from([0, 1, 2]));
+                } else {
+                    writeFileSync(join(lane, 'notes.md'), 'follow-up\n');
+                }
+                git(lane, ['add', '.']);
+                git(lane, ['commit', '--no-gpg-sign', '-m', 'feat: update change']);
+                const head = git(lane, ['rev-parse', 'HEAD']);
+                if (scenario === 'unavailable') {
+                    writeFileSync(join(primary, '.git/info/attributes'), '* private-measurement-sentinel\n');
+                }
+                let pullRequestHead: string | undefined = previous;
+                if (scenario === 'missing PR head') {
+                    pullRequestHead = undefined;
+                } else if (scenario === 'mismatched PR head') {
+                    pullRequestHead = 'c'.repeat(40);
+                }
 
-            const port: PublishLanePort = {
-                ...shellPort(session, lane, primary, { git: 'git', gh: 'gh' }),
-                baseSha: () => base,
-                remoteBranchSha: () => ({ kind: 'present', sha: previous }),
-                issueExists: () => true,
-                existingOpenPullRequest: () => ({
-                    number: 88,
-                    title: 'feat(size): authored change',
-                    body: composePublishBody(
-                        12,
-                        'feat(size): authored change',
-                        'Explain the advisory.',
-                        TEST_INSTRUCTIONS
-                    ),
-                    baseRefName: 'main',
-                    headRefOid: pullRequestHead,
-                }),
-                push: (_lane, _branch, pushedHead) => {
-                    expect(pushedHead).toBe(head);
-                    events.push('push');
-                },
-                updatePullRequest: () => {
-                    events.push('update');
-                },
-                readPullRequestMergeability: () => 'mergeable',
-                ensureModelLabel: () => undefined,
-                readIssueTrackerMetadata: () => ({ labels: [] }),
-                openMilestoneTitles: () => [],
-                knownLabels: () => [],
-                readPullRequestMetadata: () => ({ labels: ['glm-5.3'], fencedAuthorLabels: ['glm-5.3'] }),
-                applyPullRequestMetadata: () => undefined,
-            };
+                const port: PublishLanePort = {
+                    ...shellPort(session, lane, primary, { git: 'git', gh: 'gh' }),
+                    baseSha: () => base,
+                    remoteBranchSha: () => ({ kind: 'present', sha: previous }),
+                    issueExists: () => true,
+                    existingOpenPullRequest: () => ({
+                        number: 88,
+                        title: 'feat(size): authored change',
+                        body: composePublishBody(
+                            12,
+                            'feat(size): authored change',
+                            'Explain the advisory.',
+                            TEST_INSTRUCTIONS
+                        ),
+                        baseRefName: 'main',
+                        headRefOid: pullRequestHead,
+                    }),
+                    push: (_lane, _branch, pushedHead) => {
+                        expect(pushedHead).toBe(head);
+                        events.push('push');
+                    },
+                    updatePullRequest: () => {
+                        events.push('update');
+                    },
+                    readPullRequestMergeability: () => 'mergeable',
+                    ensureModelLabel: () => undefined,
+                    readIssueTrackerMetadata: () => ({ labels: [] }),
+                    openMilestoneTitles: () => [],
+                    knownLabels: () => [],
+                    readPullRequestMetadata: () => ({ labels: ['glm-5.3'], fencedAuthorLabels: ['glm-5.3'] }),
+                    applyPullRequestMetadata: () => undefined,
+                };
 
-            expect(publishLane(12, port, undefined, TEST_INSTRUCTIONS, 'Explain the advisory.')).toBe(88);
-            expect(events.indexOf('push')).toBeGreaterThanOrEqual(0);
-            expect(events.indexOf('push')).toBeLessThan(events.indexOf('update'));
-            const adviceEvents = events.filter(
-                (event) =>
-                    event.startsWith('PR size warning: existing PR grew') ||
-                    event.startsWith('PR size advisory unavailable.')
-            );
-            const adviceBeforePush = events.filter(
-                (event, index) => index < events.indexOf('push') && adviceEvents.includes(event)
-            );
-            expect(adviceEvents).toEqual(advice);
-            expect(adviceBeforePush).toEqual(advice);
-            expect(events.join('\n')).not.toContain('private-measurement-sentinel');
-        } finally {
-            output.mockRestore();
-            session.dispose();
-            rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
-        }
-    }, 30_000);
+                expect(publishLane(12, port, undefined, TEST_INSTRUCTIONS, 'Explain the advisory.')).toBe(88);
+                expect(events.indexOf('push')).toBeGreaterThanOrEqual(0);
+                expect(events.indexOf('push')).toBeLessThan(events.indexOf('update'));
+                const adviceEvents = events.filter(
+                    (event) =>
+                        event.startsWith('PR size warning: existing PR grew') ||
+                        event.startsWith('PR size advisory unavailable.')
+                );
+                const adviceBeforePush = events.filter(
+                    (event, index) => index < events.indexOf('push') && adviceEvents.includes(event)
+                );
+                expect(adviceEvents).toEqual(advice);
+                expect(adviceBeforePush).toEqual(advice);
+                expect(events.join('\n')).not.toContain('private-measurement-sentinel');
+            } finally {
+                output.mockRestore();
+                session.dispose();
+                rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
+            }
+        },
+        30_000
+    );
 });

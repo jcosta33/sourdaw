@@ -59,7 +59,6 @@ import {
     updatePullRequestArgs,
 } from './github-queries.ts';
 import { parsePublishWorktrees } from './lane-selection.ts';
-import { reportOpeningSize, reportUpdatingSize } from './sizeAdvice.ts';
 import {
     addPullRequestProjectsArgs,
     applyPullRequestMetadataArgs,
@@ -73,6 +72,7 @@ import {
     pullRequestLabelMetadataFromRow,
     trackerMetadataFromIssueRow,
 } from './metadata.ts';
+import { reportOpeningSize, reportUpdatingSize } from './sizeAdvice.ts';
 
 import type {
     IssueTrackerRow,

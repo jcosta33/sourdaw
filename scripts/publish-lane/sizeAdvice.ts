@@ -103,4 +103,3 @@ function readBlobSizes(cwd: string, objects: string[], git: string): Map<string,
     }
     return sizes;
 }
-
