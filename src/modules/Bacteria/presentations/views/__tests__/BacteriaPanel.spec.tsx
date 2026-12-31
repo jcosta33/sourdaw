@@ -130,9 +130,7 @@ describe('BacteriaPanel', () => {
         });
         render(<BacteriaPanel deviceId="dev-1" />);
 
-        // The chips are toggles; the signal path's lane of the same name is not.
-        fireEvent.click(screen.getByRole('button', { name: 'Band 6', pressed: false }));
-        fireEvent.click(screen.getByRole('button', { name: 'Body' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Band 6 Body, off' }));
         expect(screen.getByRole('group', { name: 'Body' })).toBeInTheDocument();
         expect(
             within(screen.getByRole('grid', { name: 'Bands' })).getByRole('row', { name: 'Band 6' })
@@ -142,14 +140,13 @@ describe('BacteriaPanel', () => {
         expect(screen.getByRole('slider', { name: 'Speed' })).toBeInTheDocument();
 
         fireEvent.click(tab('Signal'));
-        expect(screen.getByRole('button', { name: 'Band 6', pressed: true })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Band 6' })).toHaveAttribute('aria-current', 'true');
         expect(
             within(screen.getByRole('grid', { name: 'Bands' })).getByRole('row', { name: 'Band 6' })
         ).toHaveAttribute('aria-selected', 'true');
         // The module's own key carries the same name, inside the module's group.
         const module = screen.getByRole('group', { name: 'Band 6 Body' });
-        const chips = screen.getAllByRole('button', { name: 'Body' }).filter((key) => !module.contains(key));
-        expect(chips).toHaveLength(1);
-        expect(chips[0]).toHaveAttribute('aria-pressed', 'true');
+        expect(within(module).getByRole('button', { name: 'Body' })).toHaveAttribute('aria-pressed', 'false');
+        expect(screen.getByRole('button', { name: 'Band 6 Body, off' })).toHaveAttribute('aria-current', 'true');
     });
 });

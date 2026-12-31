@@ -32,60 +32,6 @@ export const SplitBandCards = ({ panel }: StageSectionProps): ReactElement => {
     );
 };
 
-export const SplitCrossoverControls = ({ panel }: StageSectionProps): ReactElement => {
-    const { state } = panel;
-    return (
-        <Stack gap={3} className="bacteria-window p-3">
-            <SectionHeader
-                eyebrow="Split"
-                title="Crossover controls"
-                description="Keep the lane count and slope close at hand."
-            />
-            <Row wrap gap={2}>
-                {[1, 2, 3, 4, 5, 6].map((count) => (
-                    <BChip
-                        key={count}
-                        choice
-                        active={state.patch.bandCount === count}
-                        onClick={() => {
-                            panel.setGlobalParam('bandCount', count);
-                            if (state.activeBand >= count) {
-                                panel.setActiveBand(count - 1);
-                            }
-                        }}
-                    >
-                        {count} band{count === 1 ? '' : 's'}
-                    </BChip>
-                ))}
-            </Row>
-            <Row wrap gap={2}>
-                {['12', '24', '36', '48'].map((slope, index) => (
-                    <BChip
-                        key={slope}
-                        choice
-                        active={state.patch.crossoverSlope === index}
-                        onClick={() => panel.setGlobalParam('crossoverSlope', index)}
-                    >
-                        {slope} dB
-                    </BChip>
-                ))}
-            </Row>
-            <Row wrap gap={2}>
-                {(['lr4', 'linear-phase'] as const).map((mode) => (
-                    <BChip
-                        key={mode}
-                        choice
-                        active={state.patch.crossoverMode === mode}
-                        onClick={() => panel.setParam('crossoverMode', mode)}
-                    >
-                        {mode === 'lr4' ? 'LR4' : 'Linear'}
-                    </BChip>
-                ))}
-            </Row>
-        </Stack>
-    );
-};
-
 export const ModulationDockSection = ({ panel }: StageSectionProps): ReactElement => (
     <Stack grow gap={2} className="bacteria-window min-w-0 p-3">
         <SectionHeader
@@ -106,30 +52,6 @@ export const RouteDeck = ({ panel }: StageSectionProps): ReactElement => {
     const { state } = panel;
     return (
         <Stack gap={2.5} className="p-2.5">
-            <Stack gap={3} className="bacteria-window p-3">
-                <SectionHeader eyebrow="Global" title="Routing mode" description="Choose how the bands combine." />
-                <Row wrap gap={2}>
-                    {ROUTING_MODES.map((mode) => {
-                        let modeLabel = 'Mid/side';
-                        if (mode === 'serial') {
-                            modeLabel = 'Serial';
-                        } else if (mode === 'parallel') {
-                            modeLabel = 'Parallel';
-                        }
-
-                        return (
-                            <BChip
-                                key={mode}
-                                choice
-                                active={state.patch.globalRouting === mode}
-                                onClick={() => panel.setParam('globalRouting', mode)}
-                            >
-                                {modeLabel}
-                            </BChip>
-                        );
-                    })}
-                </Row>
-            </Stack>
             <Stack gap={3} className="bacteria-window p-3">
                 <SectionHeader
                     eyebrow="Per band"

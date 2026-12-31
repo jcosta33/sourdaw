@@ -182,13 +182,6 @@ export const BChip = ({
     </DawPluginChip>
 );
 
-export const MetricCell = ({ label, value }: { label: string; value: string }): ReactElement => (
-    <Stack gap={1} className="bacteria-window min-w-0 px-2 py-2">
-        <span className="text-micro uppercase tracking-[0.24em] text-muted-foreground">{label}</span>
-        <span className="font-mono text-[12px] wrap-anywhere text-foreground">{value}</span>
-    </Stack>
-);
-
 export const BandMeters = ({ state }: { state: BacteriaState }): ReactElement => (
     <Stack gap={2} className="bacteria-window px-3 py-2">
         <Row justify="between" gap={2}>

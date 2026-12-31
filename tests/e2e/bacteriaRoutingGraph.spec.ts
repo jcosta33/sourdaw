@@ -25,7 +25,7 @@ test('Bacteria routing shows the selected signal path and stored lane override',
     await expect(signalPath.getByRole('row')).toHaveCount(1);
     await page.getByRole('button', { name: 'Mid/side', exact: true }).click();
     await expect(page.getByText('Side passes direct', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: '6 bands', exact: true }).click();
+    await page.getByRole('group', { name: 'Bands', exact: true }).getByRole('button', { name: '6' }).click();
     const band6 = signalPath.getByRole('button', { name: 'Band 6', exact: true });
     await expect(band6).toHaveAccessibleDescription('Not used');
     await page.getByRole('button', { name: 'Parallel', exact: true }).click();
@@ -49,7 +49,7 @@ test('Bacteria routing shows the selected signal path and stored lane override',
     const band1 = page.getByRole('row', { name: 'Band 1', exact: true });
     await band1.click();
     await expect(band1).toHaveAttribute('aria-selected', 'true');
-    await page.getByRole('button', { name: 'Phaser', exact: true }).click();
+    await signalPath.getByRole('button', { name: /^Band 1 Phaser/ }).click();
     const enabled = page
         .getByRole('group', { name: 'Band 1 Phaser', exact: true })
         .getByRole('button', { name: 'Phaser', exact: true });

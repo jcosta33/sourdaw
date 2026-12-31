@@ -94,7 +94,13 @@ export const strandWidth = (state: LaneState, level: number | undefined): number
     return Math.max(1.5, Math.min(12, (12 * (level + 54)) / 54));
 };
 
-function decibels(level: number): string {
+/** A meter reads this low for silence. */
+const SILENCE_DB = -100;
+
+export function formatLevel(level: number): string {
+    if (level <= SILENCE_DB) {
+        return '−∞ dB';
+    }
     const text = Math.abs(level).toFixed(1);
     if (Number(text) === 0) {
         return `${text} dB`;
@@ -112,7 +118,7 @@ export const laneWords = (state: LaneState, level: number | undefined): string =
     if (state !== 'live') {
         return SILENT_WORDS[state];
     }
-    return level === undefined ? '' : decibels(level);
+    return level === undefined ? '' : formatLevel(level);
 };
 
 /** What Mid/side does that no lane shows by itself. */

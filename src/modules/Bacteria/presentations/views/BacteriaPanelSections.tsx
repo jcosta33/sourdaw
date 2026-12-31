@@ -1,10 +1,9 @@
 import { type ReactElement, type ReactNode } from 'react';
 
-import { DawPluginLed } from '#/components/daw/DawPluginLed';
 import { DawTabStrip } from '#/components/daw/DawTabStrip';
 import { DevicePanelHeaderSlots } from '#/components/daw/DevicePanelHeader';
 import { DevicePresetSlot } from '#/components/daw/DevicePresetSlot';
-import { Grid, Row, Stack } from '#/components/layout';
+import { Grid, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { GAIN_TRIM_DB } from '#/utils/audioLevelLaw';
 
@@ -15,16 +14,11 @@ import { BacteriaInputGainKnob } from './BacteriaInputGainKnob';
 import { BacteriaMixKnob } from './BacteriaMixKnob';
 import { BandsDeck } from './BacteriaPanelBandSections';
 import { MorphDeck, MorphHero } from './BacteriaPanelMorphSections';
-import { BChip, BandMeters, K, MetricCell, formatValue } from './BacteriaPanelParts';
-import {
-    ModDeck,
-    ModulationDockSection,
-    RouteDeck,
-    SplitBandCards,
-    SplitCrossoverControls,
-} from './BacteriaPanelStageSections';
+import { BandMeters, K } from './BacteriaPanelParts';
+import { ModDeck, ModulationDockSection, RouteDeck, SplitBandCards } from './BacteriaPanelStageSections';
 import { BacteriaPresetMenu } from './BacteriaPresetMenu';
 import { BacteriaSignalPath } from './BacteriaSignalPathSection';
+import { BacteriaSplitRow } from './BacteriaSplitRow';
 
 const SECTIONS = ['Signal', 'Motion', 'Shapes'] as const;
 export type BacteriaSection = (typeof SECTIONS)[number];
@@ -94,22 +88,6 @@ export const BacteriaHeader = ({
     );
 };
 
-const BandTabs = ({ panel }: BacteriaPanelSectionProps): ReactElement => (
-    <Row wrap gap={1}>
-        {Array.from({ length: panel.state.patch.bandCount }, (_, index) => (
-            <BChip
-                key={index}
-                choice
-                active={panel.state.activeBand === index}
-                onClick={() => panel.setActiveBand(index)}
-            >
-                Band {index + 1}
-            </BChip>
-        ))}
-        <DawPluginLed tone="mint">{panel.moduleMeta.label}</DawPluginLed>
-    </Row>
-);
-
 const GainRow = ({ panel }: BacteriaPanelSectionProps): ReactElement => (
     <Stack gap={1} className="bacteria-window min-h-0 p-2">
         <Grid gap={3} className="grid-cols-3 justify-items-center">
@@ -138,18 +116,6 @@ const GainRow = ({ panel }: BacteriaPanelSectionProps): ReactElement => (
     </Stack>
 );
 
-const Metrics = ({ panel }: BacteriaPanelSectionProps): ReactElement => {
-    const { state } = panel;
-    return (
-        <Grid gap={2.5} className="grid-cols-[repeat(auto-fit,minmax(min(100%,6rem),1fr))]">
-            <MetricCell label="Input" value={formatValue(state.inputDb, 'dB')} />
-            <MetricCell label="Output" value={formatValue(state.outputDb, 'dB')} />
-            <MetricCell label="Latency" value={state.latency > 0 ? `${state.latency} smp` : '0 smp'} />
-            <MetricCell label="Active band" value={`B${state.activeBand + 1}`} />
-        </Grid>
-    );
-};
-
 const Card = ({ children }: { children: ReactNode }): ReactElement => (
     <section className="bacteria-window min-w-0">{children}</section>
 );
@@ -164,25 +130,18 @@ const CardPair = ({ first, second }: { first: ReactNode; second: ReactNode }): R
 
 export const BacteriaSignalSection = ({ panel }: BacteriaPanelSectionProps): ReactElement => (
     <>
-        {/* The chips stand over the path, whose narrow form shows only the band they choose. */}
-        <BandTabs panel={panel} />
+        <BacteriaSplitRow panel={panel} />
         <BacteriaSignalPath panel={panel} />
         <GainRow panel={panel} />
         <Card>
             <BandsDeck panel={panel} />
         </Card>
-        <CardPair
-            first={<SplitBandCards panel={panel} />}
-            second={
-                <Stack className="p-2.5">
-                    <SplitCrossoverControls panel={panel} />
-                </Stack>
-            }
-        />
+        <Card>
+            <SplitBandCards panel={panel} />
+        </Card>
         <Card>
             <RouteDeck panel={panel} />
         </Card>
-        <Metrics panel={panel} />
         <BandMeters state={panel.state} />
     </>
 );
