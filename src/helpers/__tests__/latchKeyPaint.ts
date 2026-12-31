@@ -23,15 +23,16 @@ const ON_LABELS = {
 
 /** What a button's classes paint of the latch key treatment. */
 export function latchKeyPaint(button: HTMLElement): LatchKeyPaint {
-    const classes = [...button.classList];
+    const classes = Array.from(button.classList);
     const label = button.querySelector('span');
+    const labelClasses = label === null ? [] : Array.from(label.classList);
 
     return {
         fills: classes.filter((name) => /(?:^|:)bg-/u.test(name)),
         lit: classes.includes('daw-key-on'),
         plain: classes.includes('daw-key'),
         marks: classes.filter((name) => /(?:^|:)daw-lamp/u.test(name)),
-        label: [...(label?.classList ?? [])].filter((name) => /^text-(?:text-|letter-|key-label)/u.test(name)),
+        label: labelClasses.filter((name) => /^text-(?:text-|letter-|key-label)/u.test(name)),
     };
 }
 

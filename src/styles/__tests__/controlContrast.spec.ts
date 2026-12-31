@@ -651,9 +651,10 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
         expect(key).toHaveClass('daw-key-on', 'daw-lamp-icon', 'disabled:unavailable-lamp');
         expect(utilityBody('unavailable-lamp')).toContain('--lamp: var(--color-label-unavailable);');
         expect(utilityBody('daw-lamp-icon')).not.toMatch(/(?<![\w-])--lamp:/u);
-        expect(
-            shortfalls(theme, tokenColor(theme, '--color-label-unavailable'), [litKeySurface(theme)], 3)
-        ).toEqual([]);
+        const unavailable = tokenColor(theme, '--color-label-unavailable');
+        const short = shortfalls(theme, unavailable, [litKeySurface(theme)], 3);
+
+        expect(short).toEqual([]);
     });
 
     // A disabled small key has no dot and no tone left, so its ground alone says whether it is on.

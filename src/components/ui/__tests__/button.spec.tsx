@@ -154,7 +154,7 @@ describe('Button', () => {
                     <svg />
                 </Button>
             );
-            const classes = [...screen.getByRole('button', { name: 'Loop' }).classList];
+            const classes = Array.from(screen.getByRole('button', { name: 'Loop' }).classList);
             const inState = classes.filter((name) => /^(?:hover|active|focus-visible):/u.test(name));
 
             expect(inState.length).toBeGreaterThan(0);
@@ -168,7 +168,7 @@ describe('Button', () => {
                 <svg />
             </Button>
         );
-        const classes = [...screen.getByRole('button', { name: 'More' }).classList];
+        const classes = Array.from(screen.getByRole('button', { name: 'More' }).classList);
 
         expect(classes.filter((name) => name.includes('daw-lamp-icon'))).toEqual([
             'aria-pressed:daw-lamp-icon',
