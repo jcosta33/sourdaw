@@ -71,7 +71,7 @@ const RecentRow = ({ entry, onOpen }: RecentRowProps): ReactElement => (
             className="group flex h-8 w-full cursor-pointer items-center justify-between gap-4 rounded-[4px] px-2 text-left hover:bg-choice-fill-hover focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-border-focus"
             onClick={() => onOpen(entry)}
         >
-            <span className="min-w-0 truncate leading-[18px] text-name-idle group-hover:text-foreground group-focus-visible:text-foreground">
+            <span className="min-w-0 truncate leading-[18px] text-text-name group-hover:text-foreground group-focus-visible:text-foreground">
                 {entry.name}
             </span>
             <span className="shrink-0 text-[11px] leading-[15px] text-text-tertiary">

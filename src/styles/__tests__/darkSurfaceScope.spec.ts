@@ -43,7 +43,6 @@ const REQUIRED_TOKENS = [
     '--color-background',
     '--color-foreground',
     '--color-muted-foreground',
-    '--color-name-idle',
     '--color-text-primary',
     '--color-text-secondary',
     '--color-text-name',
@@ -72,7 +71,7 @@ const REQUIRED_TOKENS = [
 const TEXT_CONTRAST_TOKENS = [
     '--color-foreground',
     '--color-muted-foreground',
-    '--color-name-idle',
+    '--color-text-name',
     '--color-choice',
     '--color-choice-idle',
     '--color-accent-cyan',

@@ -1153,7 +1153,7 @@ describe('LaunchScreen', () => {
         const name = within(row).getByText('Recent Mix');
         expect(row).toHaveClass('group');
         expect(name).toHaveClass(
-            'text-name-idle',
+            'text-text-name',
             'group-hover:text-foreground',
             'group-focus-visible:text-foreground'
         );

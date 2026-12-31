@@ -98,13 +98,13 @@ describe('AllProjectsDialog', () => {
         const resting = await screen.findByText('Older Song');
         expect(screen.getByRole('button', { name: /Older Song/ })).toHaveClass('group');
         expect(resting).toHaveClass(
-            'group-enabled:text-name-idle',
+            'group-enabled:text-text-name',
             'group-enabled:group-hover:text-foreground',
             'group-focus-visible:text-foreground'
         );
         expect(resting).not.toHaveClass('text-foreground');
         expect(resting).not.toHaveClass('text-text-primary');
-        expect(screen.getByText('Open Song')).not.toHaveClass('group-enabled:text-name-idle');
+        expect(screen.getByText('Open Song')).not.toHaveClass('group-enabled:text-text-name');
     });
 
     it('lets a long project name wrap instead of cutting it off', async () => {

@@ -229,10 +229,6 @@
     --color-text-tertiary: #a39e98;
     --color-text-disabled: #5f5a55;
 
-    /* The name of something to open, at rest: quiet on dark, full on light. Pointed at or focused, it takes
-       the foreground. */
-    --color-name-idle: var(--color-text-secondary);
-
     /* Recess and lift constants: the lip under a recess, the line round it, its inner shadow and the drop
        shadow of floating surfaces. Menus take their edge from --color-edge-menu, which is the sheet edge here
        and transparent in light, where the menu's shadow ring draws the line instead. */

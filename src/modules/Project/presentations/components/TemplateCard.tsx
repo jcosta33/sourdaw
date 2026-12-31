@@ -47,7 +47,7 @@ export const TemplateCard = ({ template, preview, onSelect, disabled = false }: 
             <span className="relative block @max-[188px]:[--summary-third-line:15px]">{preview}</span>
             <span
                 className={cn(
-                    'relative mt-[9px] truncate text-[13px] leading-[18px] text-name-idle',
+                    'relative mt-[9px] truncate text-[13px] leading-[18px] text-text-name',
                     'group-enabled:group-hover:text-foreground group-focus-visible:text-foreground',
                     'group-disabled:text-label-unavailable'
                 )}

@@ -32,7 +32,6 @@
     --color-text-secondary: #4c4540;
     --color-text-tertiary: #5f5750;
     --color-text-disabled: #8a8076;
-    --color-name-idle: var(--color-text-primary);
 
     --color-border-hairline: rgba(61, 50, 42, 0.1);
     --color-border-soft: rgba(61, 50, 42, 0.16);

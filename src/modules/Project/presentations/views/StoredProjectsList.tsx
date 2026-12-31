@@ -115,7 +115,7 @@ const ReadableStoredProjectRow = ({
                             className={cn(
                                 'min-w-0 py-[5px] text-[13px] leading-[18px] break-words',
                                 !isOpen &&
-                                    'group-enabled:text-name-idle group-enabled:group-hover:text-foreground group-focus-visible:text-foreground'
+                                    'group-enabled:text-text-name group-enabled:group-hover:text-foreground group-focus-visible:text-foreground'
                             )}
                         >
                             {entry.name}

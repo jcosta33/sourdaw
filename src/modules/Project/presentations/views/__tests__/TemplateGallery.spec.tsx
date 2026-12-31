@@ -191,7 +191,7 @@ describe('TemplateGallery', () => {
             const name = within(card(title)).getByText(title);
             expect(card(title)).toHaveClass('group');
             expect(name).toHaveClass(
-                'text-name-idle',
+                'text-text-name',
                 'group-enabled:group-hover:text-foreground',
                 'group-focus-visible:text-foreground'
             );

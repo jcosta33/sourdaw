@@ -236,7 +236,6 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     { name: '--color-text-secondary', darkValue: '#c4bfb9', lightValue: '#4c4540' },
     { name: '--color-text-tertiary', darkValue: '#a39e98', lightValue: '#5f5750' },
     { name: '--color-text-disabled', darkValue: '#5f5a55', lightValue: '#8a8076' },
-    { name: '--color-name-idle', darkValue: 'var(--color-text-secondary)', lightValue: 'var(--color-text-primary)' },
     { name: '--color-light-edge', darkValue: 'rgba(255, 238, 214, 0.055)', lightValue: 'rgba(255, 255, 255, 0.65)' },
     { name: '--color-shadow-edge', darkValue: 'rgba(0, 0, 0, 0.75)', lightValue: 'rgba(70, 55, 40, 0.24)' },
     { name: '--color-edge-sheet', darkValue: 'rgba(255, 238, 214, 0.055)', lightValue: 'rgba(61, 50, 42, 0.14)' },
