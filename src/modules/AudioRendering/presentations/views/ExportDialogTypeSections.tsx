@@ -68,7 +68,8 @@ export const ExportTypeSection = ({
                 <RadioGroup.Item key={kind.value} value={kind.value} asChild>
                     <Button variant="segment" size="sm" aria-label={kind.accessibleName} data-testid={kind.testId}>
                         {kind.name}
-                        <span className="text-caption">{kind.detail}</span>
+                        {/* Too narrow for both words, the keys would run into one another. */}
+                        <span className="hidden text-caption @min-[440px]:inline">{kind.detail}</span>
                     </Button>
                 </RadioGroup.Item>
             ))}
@@ -84,22 +85,33 @@ export const TargetTrackSection = ({
     draft: ExportDialogDraftModel;
     view: ExportDialogViewData;
     exporting: boolean;
-}): ReactElement => (
-    <DawDialogSection title="Target Track" detail="Where to place the rendered audio clip.">
-        <DawCompactSelect
-            value={draft.renderTargetTrackId}
-            onChange={(e) => draft.setRenderTargetTrackId(e.target.value)}
-            disabled={exporting}
-            aria-label="Target track"
-            size="md"
-            className="w-full"
-        >
-            <option value="new">New audio track</option>
-            {view.audioTracks.map((t) => (
-                <option key={t.id} value={t.id}>
-                    {t.name || t.id}
-                </option>
-            ))}
-        </DawCompactSelect>
-    </DawDialogSection>
-);
+}): ReactElement => {
+    const targetId = draft.renderTargetTrackId;
+    const missing = targetId !== 'new' && !view.audioTracks.some((t) => t.id === targetId);
+
+    return (
+        <DawDialogSection title="Target Track" detail="Where to place the rendered audio clip.">
+            <DawCompactSelect
+                value={targetId}
+                onChange={(e) => draft.setRenderTargetTrackId(e.target.value)}
+                disabled={exporting}
+                aria-label="Target track"
+                size="md"
+                className="w-full"
+            >
+                <option value="new">New audio track</option>
+                {view.audioTracks.map((t) => (
+                    <option key={t.id} value={t.id}>
+                        {t.name || t.id}
+                    </option>
+                ))}
+                {/* Without an option of its own, a deleted target would be shown as the first choice. */}
+                {missing ? (
+                    <option value={targetId} disabled>
+                        Missing track
+                    </option>
+                ) : null}
+            </DawCompactSelect>
+        </DawDialogSection>
+    );
+};

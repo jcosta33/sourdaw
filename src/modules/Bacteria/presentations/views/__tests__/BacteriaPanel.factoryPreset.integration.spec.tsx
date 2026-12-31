@@ -310,7 +310,8 @@ describe('Bacteria factory preset history', () => {
         expect(undoDepth()).toBe(3);
     });
 
-    it('writes Bypass once each way and, as before, adds no undo step', async () => {
+    it('writes Bypass once each way, one undo step each', async () => {
+        const original = rawDevice();
         render(<BacteriaPanel deviceId={DEVICE} />);
         const bypass = screen.getByRole('button', { name: 'Bypass' });
         expect(bypass).toHaveAttribute('aria-pressed', 'false');
@@ -318,18 +319,26 @@ describe('Bacteria factory preset history', () => {
         fireEvent.click(bypass);
 
         expect(bypass).toHaveAttribute('aria-pressed', 'true');
-        await waitFor(() => expect(rawDevice().parameterValues).toHaveProperty('bypass', 1));
+        await waitFor(() => expect(undoDepth()).toBe(1));
+        expect(rawDevice().parameterValues).toHaveProperty('bypass', 1);
         expect(scalar.mock.calls).toEqual([[TRACK, DEVICE, 'bypass', 1]]);
 
         fireEvent.click(bypass);
 
         expect(bypass).toHaveAttribute('aria-pressed', 'false');
-        await waitFor(() => expect(rawDevice().parameterValues).toHaveProperty('bypass', 0));
+        await waitFor(() => expect(undoDepth()).toBe(2));
+        expect(rawDevice().parameterValues).toHaveProperty('bypass', 0);
         expect(scalar.mock.calls).toEqual([
             [TRACK, DEVICE, 'bypass', 1],
             [TRACK, DEVICE, 'bypass', 0],
         ]);
-        expect(undoDepth()).toBe(0);
+
+        await act(undo);
+        expect(bypass).toHaveAttribute('aria-pressed', 'true');
+
+        await act(undo);
+        expect(bypass).toHaveAttribute('aria-pressed', 'false');
+        expect(rawDevice()).toEqual(original);
     });
 
     it.each([

@@ -1,23 +1,18 @@
 import { type ReactElement, useEffect, useRef, useState } from 'react';
 
-import { Power, X } from 'lucide-react';
-
-import { Row, Stack } from '#/components/layout';
 import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover';
 import { logger } from '#/infra/logger/appLogger';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { previewMidiFxParam } from '#/modules/Arrangement/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
-import { type AppAction } from '#/utils/handlerContract';
-import { cn } from '#/utils/Styles/cn';
 import { readTrackMidiFxCommittedValue } from '#/utils/trackMidiFx/trackMidiFxDevice';
 
 import { type MidiFx, type Track } from '../../../models/TrackViewTypes';
 import { MidiFxEditorContent } from '../../components/Mixer/MidiFxEditorContent';
-import { MixerActionIconButton } from '../../components/Mixer/MixerActionIconButton';
-import { MixerInsetButton } from '../../components/Mixer/MixerInsetButton';
-import { MixerSection } from '../../components/Mixer/MixerSection';
-import { MixerTextButton } from '../../components/Mixer/MixerTextButton';
+
+import { containContextMenuKey, containContextMenuRequest } from './expandedChannelStrip/menuKeyboard';
+import { dispatchUserMidiFxAction } from './inserts/dispatchUserMidiFxAction';
+import { InsertMenuRow } from './inserts/InsertMenuRow';
 
 type MidiFxSectionProps = {
     track: Track;
@@ -37,12 +32,6 @@ type DraftState = {
 
 const EMPTY_DRAFTS: Readonly<Record<string, number>> = {};
 
-const MIDI_FX_TYPES = [
-    { label: 'Arpeggiator', type: 'arp' as const },
-    { label: 'Velocity', type: 'velocity' as const },
-    { label: 'Probability', type: 'probability' as const },
-];
-
 type MidiFxRowProps = {
     trackId: string;
     fx: MidiFx;
@@ -50,7 +39,7 @@ type MidiFxRowProps = {
     labelPrefix: string;
     draftValues: Readonly<Record<string, number>>;
     onToggleBypass: (fxId: string, bypassed: boolean) => void;
-    onRemove: (fxId: string) => void;
+    onRemove: (fxId: string) => Promise<void>;
     onParamChange: (fxId: string, paramId: string, value: number, isTransient?: boolean) => void;
     onParamCancel: (fxId: string, paramId: string) => void;
 };
@@ -70,48 +59,6 @@ function restoreEngineMidiFxParam(trackId: string, fxId: string, paramId: string
     }
 }
 
-async function dispatchUserMidiFxAction(action: AppAction): Promise<void> {
-    try {
-        await executeUserAppAction(action);
-    } catch (error) {
-        logger.error(new Error(`Failed to execute MIDI FX action: ${action.type}`, { cause: error }));
-    }
-}
-
-const MidiFxRowActions = ({
-    fx,
-    labelPrefix,
-    onToggleBypass,
-    onRemove,
-}: Pick<MidiFxRowProps, 'fx' | 'labelPrefix' | 'onToggleBypass' | 'onRemove'>): ReactElement => (
-    <>
-        <MixerActionIconButton
-            tone="toggle"
-            active={!fx.bypassed}
-            aria-label={fx.bypassed ? `Enable ${labelPrefix}` : `Bypass ${labelPrefix}`}
-            aria-pressed={fx.bypassed}
-            title={fx.bypassed ? `Enable ${labelPrefix}` : `Bypass ${labelPrefix}`}
-            onClick={(event) => {
-                event.stopPropagation();
-                onToggleBypass(fx.id, !fx.bypassed);
-            }}
-        >
-            <Power className="size-2.5" />
-        </MixerActionIconButton>
-        <MixerActionIconButton
-            tone="destructive"
-            aria-label={`Remove ${labelPrefix}`}
-            title={`Remove ${labelPrefix}`}
-            onClick={(event) => {
-                event.stopPropagation();
-                onRemove(fx.id);
-            }}
-        >
-            <X className="size-2.5" />
-        </MixerActionIconButton>
-    </>
-);
-
 const MidiFxRow = ({
     trackId,
     fx,
@@ -122,91 +69,50 @@ const MidiFxRow = ({
     onRemove,
     onParamChange,
     onParamCancel,
-}: MidiFxRowProps): ReactElement => (
-    <Popover>
-        <Row align="center" gap={0.5} onClick={(event) => event.stopPropagation()}>
+}: MidiFxRowProps): ReactElement => {
+    const [isEditing, setIsEditing] = useState(false);
+    return (
+        <Popover open={isEditing} onOpenChange={setIsEditing}>
             <PopoverTrigger asChild>
-                <MixerInsetButton
-                    aria-label={labelPrefix}
-                    className={cn(
-                        'flex-1 min-w-0 truncate shadow-[inset_0_1px_2px_rgba(0,0,0,0.4)]',
-                        fx.bypassed ? 'opacity-40 line-through' : undefined
-                    )}
-                    tone="accent"
+                <InsertMenuRow
+                    name={fx.name}
+                    label={labelPrefix}
+                    kind="MIDI effect"
+                    bypassed={fx.bypassed}
+                    actions={[
+                        { id: 'edit', label: 'Edit Parameters', onSelect: () => setIsEditing(true) },
+                        {
+                            id: 'bypass',
+                            label: fx.bypassed ? 'Enable' : 'Bypass',
+                            onSelect: () => onToggleBypass(fx.id, !fx.bypassed),
+                        },
+                        { id: 'remove', label: 'Remove', removesRow: true, onSelect: () => onRemove(fx.id) },
+                    ]}
+                    onClick={(event) => event.stopPropagation()}
                     onDoubleClick={(event) => {
                         event.stopPropagation();
                         onToggleBypass(fx.id, !fx.bypassed);
                     }}
                     title={`${labelPrefix} — click to edit, double-click to ${fx.bypassed ? 'enable' : 'bypass'}`}
-                >
-                    <span className="text-[10px] text-accent-primary/80">♪ {fx.name}</span>
-                </MixerInsetButton>
+                />
             </PopoverTrigger>
-            <MidiFxRowActions fx={fx} labelPrefix={labelPrefix} onToggleBypass={onToggleBypass} onRemove={onRemove} />
-        </Row>
-        <PopoverContent
-            onClick={(event) => event.stopPropagation()}
-            aria-label={`${labelPrefix} parameters`}
-            className="w-auto"
-        >
-            <MidiFxEditorContent
-                trackId={trackId}
-                fx={fx}
-                index={index}
-                draftValues={draftValues}
-                onParamChange={(paramId, value, isTransient) => onParamChange(fx.id, paramId, value, isTransient)}
-                onParamCancel={(paramId) => onParamCancel(fx.id, paramId)}
-            />
-        </PopoverContent>
-    </Popover>
-);
-
-type AddMidiFxControlsProps = {
-    trackId: string;
-    showAdd: boolean;
-    onShowAddChange: (show: boolean) => void;
-};
-
-const AddMidiFxControls = ({ trackId, showAdd, onShowAddChange }: AddMidiFxControlsProps): ReactElement => {
-    if (!showAdd) {
-        return (
-            <MixerInsetButton
-                onClick={(event) => {
-                    event.stopPropagation();
-                    onShowAddChange(true);
-                }}
+            <PopoverContent
+                onClick={(event) => event.stopPropagation()}
+                onContextMenu={containContextMenuRequest}
+                onKeyDown={containContextMenuKey}
+                aria-label={`${labelPrefix} parameters`}
+                className="w-auto"
             >
-                <span className="text-[10px] text-muted-foreground/50">+ add fx</span>
-            </MixerInsetButton>
-        );
-    }
-
-    return (
-        <Stack gap={0.5} className="mt-0.5">
-            {MIDI_FX_TYPES.map((fx) => (
-                <MixerInsetButton
-                    key={fx.type}
-                    onClick={(event) => {
-                        event.stopPropagation();
-                        void dispatchUserMidiFxAction({
-                            type: 'addMidiFx',
-                            payload: { trackId, fxType: fx.type, name: fx.label },
-                        });
-                        onShowAddChange(false);
-                    }}
-                >
-                    + {fx.label}
-                </MixerInsetButton>
-            ))}
-            <MixerTextButton
-                onClick={(event) => {
-                    event.stopPropagation();
-                    onShowAddChange(false);
-                }}
-            >
-                cancel
-            </MixerTextButton>
-        </Stack>
+                <MidiFxEditorContent
+                    trackId={trackId}
+                    fx={fx}
+                    index={index}
+                    draftValues={draftValues}
+                    onParamChange={(paramId, value, isTransient) => onParamChange(fx.id, paramId, value, isTransient)}
+                    onParamCancel={(paramId) => onParamCancel(fx.id, paramId)}
+                />
+            </PopoverContent>
+        </Popover>
     );
 };
 
@@ -435,7 +341,7 @@ type MidiFxRowListProps = {
     midiFx: readonly MidiFx[];
     draftValues: Readonly<Record<string, number>>;
     onToggleBypass: (fxId: string, bypassed: boolean) => void;
-    onRemove: (fxId: string) => void;
+    onRemove: (fxId: string) => Promise<void>;
     onParamChange: (fxId: string, paramId: string, value: number, isTransient?: boolean) => void;
     onParamCancel: (fxId: string, paramId: string) => void;
 };
@@ -449,7 +355,7 @@ const MidiFxRowList = ({
     onParamChange,
     onParamCancel,
 }: MidiFxRowListProps): ReactElement => (
-    <Stack gap={0.5} className="max-h-[80px] overflow-y-auto overflow-x-hidden scrollbar-thin scrollbar-thumb-white/10">
+    <>
         {midiFx.map((fx, index) => {
             const hasDuplicateName = midiFx.filter((candidate) => candidate.name === fx.name).length > 1;
             const labelPrefix = hasDuplicateName ? `${fx.name} ${index + 1}` : fx.name;
@@ -468,11 +374,11 @@ const MidiFxRowList = ({
                 />
             );
         })}
-    </Stack>
+    </>
 );
 
+/** The MIDI effect rows of a strip's inserts. */
 export const MidiFxSection = ({ track }: MidiFxSectionProps): ReactElement | null => {
-    const [showAdd, setShowAdd] = useState(false);
     const [draftState, setDraftState] = useState<DraftState>({ trackId: track.id, values: EMPTY_DRAFTS });
     const commitTokensRef = useRef<Record<string, number>>({});
     const transientPreviewKeysRef = useRef<Record<string, TransientPreviewTarget>>({});
@@ -537,25 +443,21 @@ export const MidiFxSection = ({ track }: MidiFxSectionProps): ReactElement | nul
         });
     };
 
-    const handleRemove = (fxId: string): void => {
-        void dispatchUserMidiFxAction({
+    const handleRemove = (fxId: string): Promise<void> =>
+        dispatchUserMidiFxAction({
             type: 'removeMidiFx',
             payload: { trackId: track.id, fxId },
         });
-    };
 
     return (
-        <MixerSection label="MIDI FX">
-            <MidiFxRowList
-                trackId={track.id}
-                midiFx={track.midiFx}
-                draftValues={draftValues}
-                onToggleBypass={handleToggleBypass}
-                onRemove={handleRemove}
-                onParamChange={handleParamChange}
-                onParamCancel={handleParamCancel}
-            />
-            <AddMidiFxControls trackId={track.id} showAdd={showAdd} onShowAddChange={setShowAdd} />
-        </MixerSection>
+        <MidiFxRowList
+            trackId={track.id}
+            midiFx={track.midiFx}
+            draftValues={draftValues}
+            onToggleBypass={handleToggleBypass}
+            onRemove={handleRemove}
+            onParamChange={handleParamChange}
+            onParamCancel={handleParamCancel}
+        />
     );
 };

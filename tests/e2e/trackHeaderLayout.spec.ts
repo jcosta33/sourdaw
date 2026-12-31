@@ -83,7 +83,7 @@ async function boot(page: Page, scale: number): Promise<FrameLocator> {
             await slider.press('ArrowRight');
         }
         await expect(slider).toHaveAttribute('aria-valuenow', '125');
-        await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+        await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     }
 
     const shell = app.getByTestId('app-shell');
