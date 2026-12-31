@@ -65,7 +65,14 @@ export function getStepCellInput(target: StepCellInputTarget) {
             } else if (isStrengthKey(event)) {
                 event.preventDefault();
                 setStrength(event.key);
-            } else if (event.key === 'l' || event.key === 'L' || event.key === 'ContextMenu') {
+            } else if (
+                ((event.key === 'l' || event.key === 'L') &&
+                    !event.metaKey &&
+                    !event.ctrlKey &&
+                    !event.altKey &&
+                    !event.shiftKey) ||
+                event.key === 'ContextMenu'
+            ) {
                 event.preventDefault();
                 const rect = event.currentTarget.getBoundingClientRect();
                 onOpenMenu(padIndex, stepIndex, { x: rect.left, top: rect.top, bottom: rect.bottom });
