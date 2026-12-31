@@ -370,10 +370,15 @@ describe('LlmStatusBadge', () => {
                 'Llama 3.1 is licensed under the Llama 3.1 Community License, Copyright © Meta Platforms, Inc. All Rights Reserved.';
             const consent = 'Downloads and verifies this model for private use in this browser.';
 
-            it('shows the notice beside the download key once Large is selected', async () => {
+            it('shows the notice on the Large row and in the consent line once Large is selected', async () => {
                 await openPicker({ state: 'known', totalBytes: 64_000_000_000, gpuBudgetBytes: 48_000_000_000 });
 
-                fireEvent.click(screen.getByRole('button', { name: large }));
+                const row = screen.getByRole('button', { name: large });
+                expect(row).toHaveTextContent(builtWithLlama);
+                expect(row).toHaveTextContent(licenceName);
+                expect(row).toHaveTextContent(attribution);
+
+                fireEvent.click(row);
 
                 expect(screen.getByRole('button', { name: 'Download and load Large' })).toBeInTheDocument();
                 const consentLine = screen.getByText(new RegExp(`^${consent.replace('.', '\\.')}`));
@@ -438,12 +443,12 @@ describe('LlmStatusBadge', () => {
                 expect(screen.queryByRole('button', { name: 'Legal notices' })).toBeNull();
             });
 
-            it('styles the license notice with legible size and contrast classes', async () => {
+            it('styles the model-row license notice with legible size and contrast classes', async () => {
                 await openPicker({ state: 'known', totalBytes: 64_000_000_000, gpuBudgetBytes: 48_000_000_000 });
-                fireEvent.click(screen.getByRole('button', { name: large }));
 
                 // Unit test asserts the class tokens; rendered legibility is verified in the app.
-                const notice = screen.getByText(builtWithLlama);
+                const row = screen.getByRole('button', { name: large });
+                const notice = within(row).getByText(builtWithLlama);
                 expect(notice).toHaveClass('text-caption', 'text-text-tertiary');
                 expect(notice).not.toHaveClass('text-[9px]');
                 expect(notice.className).not.toContain('text-text-tertiary/');
@@ -531,6 +536,8 @@ describe('LlmStatusBadge', () => {
                 'Llama 3.1 is licensed under the Llama 3.1 Community License, Copyright © Meta Platforms, Inc. All Rights Reserved.'
             );
             expect(screen.getByRole('alert')).toHaveTextContent('The model download failed.');
+            // This failure names no model, so the key does not claim to retry one.
+            expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
 
             fireEvent.click(screen.getByRole('button', { name: 'Download and load Large' }));
 
@@ -652,6 +659,23 @@ describe('LlmStatusBadge', () => {
             fireEvent.click(screen.getByRole('button', { name: /^Download and load Light/ }));
 
             expect(onLoad).toHaveBeenCalledWith('Qwen3-1.7B-q4f16_1-MLC');
+        });
+
+        it('labels the key Retry only while the refused model is the selected one', () => {
+            const onLoad = vi.fn();
+            renderRefused(storageRefusal, onLoad);
+            fireEvent.click(screen.getByRole('button', { name: 'Not enough storage' }));
+            expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: /^Download and load/ })).not.toBeInTheDocument();
+
+            fireEvent.click(screen.getByRole('button', { name: /^Light/ }));
+            expect(screen.getByRole('button', { name: 'Download and load Light' })).toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+
+            fireEvent.click(screen.getByRole('button', { name: /^Pro/ }));
+            fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+            expect(onLoad).toHaveBeenCalledExactlyOnceWith('Qwen3-8B-q4f16_1-MLC');
         });
 
         it('keeps a plain error as the retry button', () => {

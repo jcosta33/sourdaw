@@ -27,7 +27,10 @@ type LocalModelSource = {
 
 export type ModelMenuSource = LocalModelSource | { backend: 'cloud'; hostedName: string };
 
-type ModelMenuEngine = { state: 'loaded'; modelId: string } | { state: 'unloaded'; failureMessage?: string };
+/** `modelId` names the model whose load was refused; a failure that names none leaves it out. */
+type LoadFailure = { message: string; modelId?: string };
+
+type ModelMenuEngine = { state: 'loaded'; modelId: string } | { state: 'unloaded'; failure?: LoadFailure };
 
 type ModelMenuContentProps = {
     source: ModelMenuSource;
@@ -156,6 +159,9 @@ const ModelRow = ({ model, isSelected, onSelect }: ModelRowProps): ReactElement 
             <span className="text-caption leading-[14px] text-text-tertiary">{model.downloadSize}</span>
         </span>
         <span className="text-text-tertiary">{describeTier(model)}</span>
+        {model.licenceNotice === undefined ? null : (
+            <span className="mt-1 text-caption leading-[15px] text-text-tertiary">{model.licenceNotice}</span>
+        )}
     </Button>
 );
 
@@ -179,40 +185,44 @@ const ModelMenuFoot = ({ source, engine, onLoad, onClose }: ModelMenuContentProp
             </FootLine>
         );
     }
-    return <DownloadOffer source={source} failureMessage={engine.failureMessage} onLoad={onLoad} />;
+    return <DownloadOffer source={source} failure={engine.failure} onLoad={onLoad} />;
 };
 
 type DownloadOfferProps = {
     source: LocalModelSource;
-    failureMessage: string | undefined;
+    failure: LoadFailure | undefined;
     onLoad: (modelId: string) => void;
 };
 
-const DownloadOffer = ({ source, failureMessage, onLoad }: DownloadOfferProps): ReactElement => {
+const DownloadOffer = ({ source, failure, onLoad }: DownloadOfferProps): ReactElement => {
     const { offeredModels, machineMemory, selectedModelId } = source;
-    const failure =
-        failureMessage === undefined ? null : (
+    const reason =
+        failure === undefined ? null : (
             <p role="alert" className="basis-full text-destructive">
-                {failureMessage}
+                {failure.message}
             </p>
         );
     if (offeredModels.length === 0) {
         return (
             <FootLine>
-                {failure}
+                {reason}
                 <p className="basis-full">{describeNoFittingModel(machineMemory)}</p>
             </FootLine>
         );
     }
     const selectedModel = offeredModels.find((model) => model.id === selectedModelId);
+    let keyLabel = `Download and load ${selectedModel?.displayName ?? 'Model'}`;
+    if (failure?.modelId === selectedModelId) {
+        keyLabel = 'Retry';
+    }
 
     return (
         <>
             <DownloadConsent licenceNotice={selectedModel?.licenceNotice} />
             <FootLine>
-                {failure ?? <p className="min-w-0 flex-1">Runs on this computer</p>}
+                {reason ?? <p className="min-w-0 flex-1">Runs on this computer</p>}
                 <Button type="button" size="bar" onClick={() => onLoad(selectedModelId)}>
-                    {`Download and load ${selectedModel?.displayName ?? 'Model'}`}
+                    {keyLabel}
                 </Button>
             </FootLine>
         </>

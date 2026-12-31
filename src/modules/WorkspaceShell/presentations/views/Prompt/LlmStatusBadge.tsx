@@ -213,7 +213,10 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
                 </PopoverTrigger>
                 <ModelMenu
                     label="AI Model Refused"
-                    engine={{ state: 'unloaded', failureMessage: status.message }}
+                    engine={{
+                        state: 'unloaded',
+                        failure: { message: status.message, modelId: status.refusal.modelId },
+                    }}
                     {...menuProps}
                 />
             </Popover>
@@ -248,7 +251,7 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
                 </PopoverTrigger>
                 <ModelMenu
                     label="AI Model Retry"
-                    engine={{ state: 'unloaded', failureMessage: status.message }}
+                    engine={{ state: 'unloaded', failure: { message: status.message } }}
                     {...menuProps}
                 />
             </Popover>
