@@ -484,7 +484,7 @@ async function selectReopenedSampler(
             await page.getByRole('button', { name: 'Toggle inspector', exact: true }).click();
         }
         await inspector.waitFor({ state: 'visible' });
-        const back = inspector.getByRole('button', { name: 'Back to track', exact: true });
+        const back = inspector.getByRole('button', { name: /^Back to track /u });
         if (await back.isVisible()) {
             await back.click();
         }

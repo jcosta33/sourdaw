@@ -469,6 +469,53 @@ describe('Explain reaches the shared answer kernel', () => {
         expect(toolNames).toContain('command.batch.propose');
     });
 
+    async function requestTrackMeterResetGuidance(mode: 'explain' | 'plan') {
+        await selectHostedFixture();
+        const reply = 'Use the track meter reset controls to clear the local held display.';
+        script([[{ ...answer, arguments: { answer: reply, receiptIds: [] } }]]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage('How do I reset the held peak and clipping mark on the Vocal track?', { mode });
+        } finally {
+            verifyProject();
+        }
+
+        expect(agentRunStore.value?.runs[0]).toMatchObject({ mode, phase: 'completed' });
+        expect(chatStore.value?.messages.at(-1)?.content).toBe(reply);
+        expect(boundary.cloud).toHaveBeenCalledTimes(1);
+        const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
+        expect(systemPrompt).toEqual(expect.any(String));
+        const tools: readonly ToolSchema[] = boundary.cloud.mock.calls[0]?.[2];
+        return { systemPrompt, toolNames: tools.map((tool) => tool.function.name).sort() };
+    }
+
+    const trackMeterResetGuidance = [
+        'On a regular track in the Mixer, activate Reset peak on <track> over the level meter',
+        'Clear clipping on <track> on the clipping mark',
+        'Both clear the local held peak and clipping display; later meter readings can populate them again.',
+        'Clear clipping returns focus to the gain control.',
+        'These controls do not change the audio, gain or routing, or repair clipping in the signal.',
+    ];
+
+    it('grounds track meter reset guidance in Explain with only read-only tools', async () => {
+        const { systemPrompt, toolNames } = await requestTrackMeterResetGuidance('explain');
+        expect(trackMeterResetGuidance.filter((fragment) => !systemPrompt?.includes(fragment))).toEqual([]);
+        expect(toolNames).toEqual([
+            'agent.command-index.search',
+            'analysis.measure',
+            'answer.respond',
+            'command.batch.decline',
+            'project.query',
+            'recipe.discover',
+        ]);
+    });
+
+    it('omits track meter reset guidance from Plan and preserves its proposal tool', async () => {
+        const { systemPrompt, toolNames } = await requestTrackMeterResetGuidance('plan');
+        expect(trackMeterResetGuidance.filter((fragment) => systemPrompt?.includes(fragment))).toEqual([]);
+        expect(toolNames).toContain('command.batch.propose');
+    });
+
     it('carries conditional fader undo guidance through read-only command search receipts', async () => {
         clearHandlerRegistry();
         registerHandlerMap(getArrangementHandlers());

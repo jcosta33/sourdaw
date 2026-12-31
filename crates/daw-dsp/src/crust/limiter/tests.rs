@@ -91,3 +91,31 @@ fn shortening_the_look_ahead_re_clamps_a_previously_legal_attack() {
 
     assert_eq!(limiter.attack_samples(), 48 - TRUE_PEAK_GROUP_DELAY);
 }
+
+#[test]
+fn attack_ramp_matches_panel_fixtures() {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Case {
+        sample_rate: f32,
+        lookahead: f32,
+        true_peak: bool,
+        attack: f32,
+        samples: usize,
+    }
+
+    let cases: Vec<Case> = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/crust_attack_ramp.json"
+    )))
+    .expect("valid attack ramp fixtures");
+
+    for case in cases {
+        let mut limiter = TruePeakLimiter::new(case.sample_rate);
+        limiter.set_true_peak(case.true_peak);
+        limiter.set_lookahead_ms(case.lookahead);
+        limiter.set_attack_ms(case.attack);
+
+        assert_eq!(limiter.attack_samples(), case.samples);
+    }
+}

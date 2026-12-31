@@ -46,7 +46,6 @@ pub use self::types::PluginGuiInfo;
 pub use self::types::PLUGIN_GUI_CLOSED_EVENT;
 
 pub(crate) use self::close_all::close_every_plugin_gui;
-pub(crate) use self::errors::PluginGuiError;
 
 #[cfg(test)]
 use self::close::close_editor_and_window;

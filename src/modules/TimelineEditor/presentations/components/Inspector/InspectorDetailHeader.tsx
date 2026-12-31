@@ -1,14 +1,20 @@
 import { type ReactElement, type ReactNode } from 'react';
 
-import { ChevronRight } from 'lucide-react';
+import { ChevronLeft } from 'lucide-react';
 
-import { Row } from '#/components/layout';
+import { Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
+
+import { InspectorTitleRow } from './InspectorTitleRow';
 
 type InspectorDetailHeaderProps = {
     title: ReactNode;
     onBack: () => void;
     backLabel: string;
+    /** The track the back line leads to. */
+    parentName?: string;
+    kind?: string;
+    color?: string;
     actions?: ReactNode;
 };
 
@@ -16,25 +22,25 @@ export const InspectorDetailHeader = ({
     title,
     onBack,
     backLabel,
+    parentName,
+    kind,
+    color,
     actions,
 }: InspectorDetailHeaderProps): ReactElement => (
-    <Row
-        justify="between"
-        gap={3}
-        className="-mx-3 -mt-3 mb-1 border-b border-black/40 bg-[linear-gradient(180deg,rgba(255,255,255,0.03)_0%,rgba(255,255,255,0.005)_100%)] px-3 py-2 [border-top:1px_solid_rgba(255,255,255,0.04)]"
-    >
-        <Row gap={1.5}>
-            <Button
-                variant="ghost"
-                size="icon-xs"
-                className="hover:bg-surface-raised"
-                onClick={onBack}
-                aria-label={backLabel}
-            >
-                <ChevronRight className="size-3 rotate-180" />
-            </Button>
-            <div className="min-w-0 flex-1">{title}</div>
-        </Row>
-        {actions}
-    </Row>
+    <Stack gap={2} align="start">
+        {/* The 20px target lies on the 16px line it is drawn on, and its ring clears the last letter. */}
+        <Button
+            variant="bare"
+            size="bare"
+            className="-my-0.5 -ml-1 h-5 max-w-full gap-[5px] rounded-micro pr-1 text-[11px] leading-4 text-text-tertiary hover:text-text-primary"
+            onClick={onBack}
+            aria-label={parentName === undefined ? backLabel : `${backLabel} ${parentName}`}
+        >
+            <ChevronLeft aria-hidden="true" className="size-3" />
+            <span className="truncate">{parentName}</span>
+        </Button>
+        <div className="w-full">
+            <InspectorTitleRow title={title} kind={kind} color={color} actions={actions} />
+        </div>
+    </Stack>
 );
