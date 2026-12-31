@@ -228,12 +228,7 @@ const useRequestedTab = (
     }
 };
 
-const SidebarContent = ({
-    style,
-    panelActions,
-    requestedTab,
-    onRequestedTabShown,
-}: SidebarProps): ReactElement => {
+const SidebarContent = ({ style, panelActions, requestedTab, onRequestedTabShown }: SidebarProps): ReactElement => {
     const [activeTab, setActiveTab] = useState<SidebarTabId>('instruments');
     const [shownView, setShownView] = useState<SidebarShownView | null>(null);
     const [libSubTab, setLibSubTab] = useState<LibrarySubTab>('folders');
