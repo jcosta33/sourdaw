@@ -177,7 +177,7 @@ async function configureExport(
     options: { bitDepth: BitDepth; dither: Dither; sampleRate?: 44_100 | 48_000 }
 ): Promise<void> {
     await expect(dialog.getByTestId('export-format-wav')).toBeChecked();
-    await expect(dialog.getByRole('checkbox', { name: 'MP3 Lossy crust', exact: true })).not.toBeChecked();
+    await expect(dialog.getByRole('checkbox', { name: 'MP3', exact: true })).not.toBeChecked();
     await expect(dialog.getByRole('checkbox', { name: /FLAC/i })).not.toBeChecked();
     await expect(dialog.getByRole('radio', { name: 'Whole project' })).toBeChecked();
     await dialog.getByRole('radio', { name: options.sampleRate === 48_000 ? '48.0k' : '44.1k', exact: true }).click();

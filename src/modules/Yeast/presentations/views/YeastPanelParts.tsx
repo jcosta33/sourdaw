@@ -8,10 +8,9 @@ export const YeastChip = ({
     tone = 'rose',
     size = 'xs',
     shape = 'soft',
-    caps = false,
     ...props
 }: ComponentProps<typeof DawPluginChip>): ReactElement => (
-    <DawPluginChip tone={tone} size={size} shape={shape} caps={caps} {...props} />
+    <DawPluginChip tone={tone} size={size} shape={shape} {...props} />
 );
 
 export const YeastKnob = ({ tone = 'rose', ...props }: ComponentProps<typeof RotaryKnob>): ReactElement => (

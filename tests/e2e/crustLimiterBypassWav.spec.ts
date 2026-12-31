@@ -218,7 +218,7 @@ async function exportWav(page: Page, path: string): Promise<Wav> {
         const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
         await expect(dialog).toBeVisible();
         await expect(dialog.getByTestId('export-format-wav')).toHaveAttribute('aria-checked', 'true');
-        for (const name of ['MP3 Lossy crust', 'FLAC', 'Ogg Vorbis', 'Opus']) {
+        for (const name of ['MP3', 'FLAC', 'Ogg Vorbis', 'Opus']) {
             await expect(dialog.getByRole('checkbox', { name: new RegExp(name) })).toHaveAttribute(
                 'aria-checked',
                 'false'

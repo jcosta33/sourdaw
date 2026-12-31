@@ -46,14 +46,15 @@ it('repaints the mounted canvas background when the theme token changes', async 
         );
     }
 
-    document.documentElement.style.setProperty('--color-bg-overlay', '#fcfaf6');
+    document.documentElement.style.setProperty('--color-piano-roll-lane', '#fcfaf6');
     const { container } = render(<Lane />);
     const canvas = container.querySelector('canvas');
     expect(paintedColors).toContain('#fcfaf6');
+    paintedColors.length = 0;
 
     await act(async () => {
-        document.documentElement.style.setProperty('--color-bg-overlay', '#171615');
+        document.documentElement.style.setProperty('--color-piano-roll-lane', '#171615');
     });
-    await waitFor(() => expect(paintedColors.at(-1)).toBe('#171615'));
+    await waitFor(() => expect(paintedColors).toContain('#171615'));
     expect(container.querySelector('canvas')).toBe(canvas);
 });

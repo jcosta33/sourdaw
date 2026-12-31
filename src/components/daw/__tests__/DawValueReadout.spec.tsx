@@ -289,6 +289,25 @@ describe('DawValueReadout', () => {
 
             expect(fireEvent.keyDown(control, { key: 'a' })).toBe(true);
         });
+
+        it.each(['metaKey', 'ctrlKey', 'altKey'])('leaves its keys to the app while %s is held', (modifier) => {
+            const { control, onChange } = readoutHarness();
+
+            for (const key of ['Delete', 'Backspace', 'Enter', 'ArrowUp', 'ArrowDown', 'Home', 'End']) {
+                const passedOn = fireEvent.keyDown(control, { key, [modifier]: true });
+
+                expect(passedOn, key).toBe(true);
+            }
+            expect(onChange).not.toHaveBeenCalled();
+            expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+        });
+
+        it('names the interface font on the typing input, as on the value it replaces', () => {
+            const { control } = readoutHarness();
+
+            expect(control).toHaveClass('font-sans');
+            expect(openTyping(control)).toHaveClass('font-sans');
+        });
     });
 
     describe('typing', () => {

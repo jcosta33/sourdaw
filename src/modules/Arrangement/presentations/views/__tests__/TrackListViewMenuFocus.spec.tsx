@@ -807,6 +807,18 @@ describe('TrackListView keys pressed in what a row opens outside the list', () =
         expect(confirmUser).not.toHaveBeenCalled();
     });
 
+    it('leaves the selected track alone on Cmd+ArrowDown on a row menu entry', () => {
+        renderSelected();
+        fireEvent.contextMenu(within(getRow('b')).getByText('Track b'));
+
+        fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Duplicate Track' }), {
+            key: 'ArrowDown',
+            metaKey: true,
+        });
+
+        expect(selectTrack).not.toHaveBeenCalled();
+    });
+
     it('still moves the selection and asks before deleting on keys from a row', () => {
         renderSelected();
 
