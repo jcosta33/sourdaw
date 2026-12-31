@@ -156,9 +156,9 @@ describe('ClipSlot', () => {
         renderSlot(onSelectClip);
         const slot = openWithKeyboard();
 
-        fireEvent.click(screen.getByRole('menuitemradio', { name: /^Verse two/ }));
+        fireEvent.keyDown(screen.getByRole('menuitemradio', { name: /^Verse two/ }), { key: 'Enter' });
 
-        expect(onSelectClip.mock.calls).toEqual([['b']]);
+        expect(onSelectClip.mock.calls).toEqual([['b', true]]);
         await waitFor(() => expect(slot).toHaveFocus());
         expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     });

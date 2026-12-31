@@ -13,7 +13,7 @@ import { ClipSlot } from './ClipSlot';
 type TrackClipSlotProps = {
     track: ReturnType<typeof useTracks>['tracks'][number];
     selectedClipId: string | null;
-    onSelectClip: (clipId: string) => void;
+    onSelectClip: (clipId: string, byKeyboard: boolean) => void;
     triggerRef?: Ref<HTMLButtonElement>;
 };
 

@@ -51,8 +51,8 @@ function useFirstLane(clip: { type: string } | null, trayOn: boolean) {
 }
 
 /**
- * Returns the focus to the clip slot after a clip is chosen from it. Another editor draws the slot anew, so the
- * menu cannot do it alone.
+ * Returns the focus to the clip slot after the keys choose a clip from it. Another editor draws the slot anew, so
+ * the menu cannot do it alone. A pointer choice leaves the new slot unfocused, so that Space plays.
  */
 function useClipSlotFocus(clip: { id: string } | null) {
     const slotRef = useRef<HTMLButtonElement>(null);
@@ -66,8 +66,8 @@ function useClipSlotFocus(clip: { id: string } | null) {
         }
     }, [clipId]);
 
-    const expectChoice = (chosenClipId: string): void => {
-        pendingRef.current = chosenClipId !== clipId;
+    const expectChoice = (chosenClipId: string, byKeyboard: boolean): void => {
+        pendingRef.current = byKeyboard && chosenClipId !== clipId;
     };
 
     return { slotRef, expectChoice };
@@ -154,8 +154,8 @@ export const ClipView = (): ReactElement => {
         );
     }
 
-    const handleSelectClip = (clipId: string): void => {
-        clipSlot.expectChoice(clipId);
+    const handleSelectClip = (clipId: string, byKeyboard: boolean): void => {
+        clipSlot.expectChoice(clipId, byKeyboard);
         selectClip(clipId);
     };
 

@@ -1,4 +1,4 @@
-import { type ReactElement, type Ref } from 'react';
+import { type ReactElement, type Ref, useRef } from 'react';
 
 import { ChevronDown } from 'lucide-react';
 
@@ -36,7 +36,7 @@ type ClipSlotProps = {
     trackName: string;
     clips: readonly ClipSlotClip[];
     selectedClipId: string | null;
-    onSelectClip: (clipId: string) => void;
+    onSelectClip: (clipId: string, byKeyboard: boolean) => void;
     receiving?: ClipReceiving;
     triggerRef?: Ref<HTMLButtonElement>;
 };
@@ -75,6 +75,27 @@ function focusChosenRow(menu: HTMLDivElement | null): (() => void) | undefined {
     });
     observer.observe(menu);
     return () => observer.disconnect();
+}
+
+/**
+ * The list's handlers, which say whether the keys chose the row. Only a released pointer counts against them:
+ * assistive technology can click a row with neither.
+ */
+function useChoiceByKeyboard(onSelectClip: ClipSlotProps['onSelectClip']) {
+    const byPointerRef = useRef(false);
+    return {
+        onPointerUpCapture: (): void => {
+            byPointerRef.current = true;
+        },
+        onKeyDownCapture: (): void => {
+            byPointerRef.current = false;
+        },
+        onValueChange: (clipId: string): void => {
+            const byKeyboard = !byPointerRef.current;
+            byPointerRef.current = false;
+            onSelectClip(clipId, byKeyboard);
+        },
+    };
 }
 
 const ClipCount = ({ count, trackName }: { count: number; trackName: string }): ReactElement => {
@@ -174,6 +195,7 @@ export const ClipSlot = ({
     triggerRef,
 }: ClipSlotProps): ReactElement => {
     const chosen = clips.find((clip) => clip.id === selectedClipId);
+    const choiceHandlers = useChoiceByKeyboard(onSelectClip);
 
     // With no clip there is nothing to choose: the track's name stands where the slot would.
     if (chosen === undefined) {
@@ -220,9 +242,9 @@ export const ClipSlot = ({
                 </DropdownMenuLabel>
                 <DropdownMenuRadioGroup
                     value={chosen.id}
-                    onValueChange={onSelectClip}
                     aria-label={trackName}
                     className={CLIP_COLUMNS_CLASS_NAME}
+                    {...choiceHandlers}
                 >
                     {clips.map((clip) => (
                         <ClipRow key={clip.id} clip={clip} />
