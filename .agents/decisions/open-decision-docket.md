@@ -18,8 +18,8 @@ meta-items; the handler-contract item added by PR #351 was resolved
 pass added 8 more decision items — worklet-support seam, webMidiStore /
 mixerSnapshotStore placement, AiGeneration scale-theory triplication,
 ProofChamber dead preset repos, Setlist handler-map spec gap, Workspace
-`scoring`→Tuner wire drift, ElasticAudio warp-algorithm surface — for a
-current 131 bullets: 128 decision items + 3 investigation meta-items.
+`scoring`→Tuner wire drift, ElasticAudio warp-algorithm surface. Entries
+that code or a later record settled have since been removed.
 Decisions already
 made are **not** here — they are ADRs (0006
 contract-folder barrels, 0007 command relocation, 0008 recent-projects
@@ -286,17 +286,6 @@ code: no (all dormant).
   synthetic onset per beat at project tempo). Options: real onset detection vs
   remove the affordance. Blocks code: no. Source:
   `src/modules/Transport/useCases/tempoMapping/operations/detectProjectTempo.ts`.
-- **Handler-map shape-spec convention: `getSetlistHandlers` has none.**
-  `getTransportHandlers` gained a map-shape spec (asserts every command handler
-  is present with an `execute`, and that the returned map is freshly built),
-  while the spun-out `Setlist` module's `getSetlistHandlers` never had one.
-  Options: adopt a convention that every `get<Module>Handlers` map carries a
-  shape spec (backfill Setlist first) vs treat coverage case-by-case. Blocks
-  code: no. Source: `src/modules/Setlist/useCases/getSetlistHandlers.ts` (no
-  `__tests__` spec),
-  `src/modules/Transport/useCases/__tests__/getTransportHandlers.spec.ts`
-  (precedent).
-  **RESOLVED 2026-07-18 (#428): `getSetlistHandlers` map-shape spec added at the `getTransportHandlers` precedent depth (`src/modules/Setlist/useCases/__tests__/getSetlistHandlers.spec.ts` — asserts each key + `.execute`, fresh map). `getTransportHandlers` already carried one, so the convention is now uniform. ADR-0011 W7.**
 
 ## Command
 
@@ -386,17 +375,6 @@ code: no (all dormant).
   pairing/ordering, edit invariants, behaviour-asserting tests) has no spec on
   disk. Options: write `SPEC-MIDI` vs fold into module docs. Blocks code: no.
   Source: provenance `INV-MIDI` (no code locus).
-- **webMidiStore placement: promote to `MIDI/stores` or keep the useCases
-  re-export?** The store is defined in the repository layer
-  (`repositories/webMidi/store.ts`) and surfaced through a use-case helper
-  re-export (`useCases/webMidiInput/helpers.ts` → `useCases/index.ts`), a
-  pre-existing pattern carried through the #413 ControlSurface split. Options:
-  promote it to a real `MIDI/stores/` public read contract vs keep the
-  repository store plus useCases re-export. Blocks code: no. Source:
-  `src/modules/MIDI/repositories/webMidi/store.ts`,
-  `src/modules/MIDI/useCases/webMidiInput/helpers.ts:9`,
-  `src/modules/MIDI/useCases/index.ts:118`.
-  **RESOLVED 2026-07-18 (#428): promoted to `src/modules/MIDI/stores/webMidiStore.ts` (barrel-exported public read contract); `repositories/webMidi/store.ts` kept as a thin sync adapter that seeds + subscribes (the store may not import `repositories/` or the Tauri bridge — `usecases-only-write-boundary-to-repositories` / `desktop-ipc-only-in-repositories`). `useCases/webMidiInput/helpers.ts` removed; importers repointed to `#/modules/MIDI/stores`. ADR-0011 W7.**
 
 ## Grinder
 
@@ -501,13 +479,6 @@ code: no (all dormant).
 
 ## Collaboration
 
-- ~~**Host auto-grants editor to every connecting peer**~~ — **closed by ADR 0016
-  ruling 4.** Answered as deliberate open-by-default: the role scaffold is
-  deleted and an invite is documented as unconditional write access. No
-  role-selection UX.
-- ~~**Role-revocation semantics undefined**~~ — **closed by ADR 0016 ruling 4.**
-  Moot: `PermissionManager` and its epoch/grant model no longer exist. The only
-  way to revoke access is to end the session.
 - **Is manual SDP copy-paste signaling permanent or a placeholder** for a
   signaling server (SignalingMessage types exist)? Blocks code: no. Source:
   `src/modules/Collaboration/models/CollaborationTypes.ts:51`.
@@ -547,14 +518,6 @@ code: no (all dormant).
   `src/modules/Arrangement/presentations/hooks/useTimelineInteractions.ts:559-901`,
   `src/modules/Workspace/presentations/hooks/usePianoRollInteractions.ts`,
   `src/modules/Arrangement/useCases/timelineInteractions/commitInlineMidiNote{Create,Delete,Move}.ts`.
-- **mixerSnapshotStore placement: defined under `useCases/`, not `stores/`.**
-  `mixerSnapshotStore` is created in
-  `useCases/mixerSnapshot/operations/helpers.ts` rather than a `stores/` file;
-  ownership is correct (Arrangement) but placement is irregular against the
-  store-layer convention. Options: relocate to `Arrangement/stores/` vs accept
-  the useCases-local store. Blocks code: no. Source:
-  `src/modules/Arrangement/useCases/mixerSnapshot/operations/helpers.ts:9`.
-  **RESOLVED 2026-07-18 (#428): relocated to `src/modules/Arrangement/stores/mixerSnapshotStore.ts` (barrel-exported); the 5 operation importers + spec repointed via same-module relative path. ADR-0011 W7.**
 
 ## AudioEngine
 
@@ -571,26 +534,6 @@ code: no (all dormant).
   param surface vs relabel the AdjustmentBus controls. Blocks code: yes, for
   the remap. Source: `src/modules/AudioEngine/engine/AdjustmentBusNode.ts:42,45`,
   `repositories/devices/reverbDelay/applyReverbParams.ts`.
-- ~~**No live-playback PDC delay path**~~: **RESOLVED (ADR 0016 / #8997).**
-  Shared route-delay calculation (`getStripDownstreamLatenciesMs.ts`,
-  `getOutputRouteDelaySeconds.ts`, `getSendRouteDelaySeconds.ts`) now drives
-  both live Web Audio (`RouteDelaySlot` on `TrackNode` outputs and
-  `createSendRouting` sends with ~10 ms linear crossfade during playback and
-  zero allocated delay nodes at zero delay) and offline Web Audio / stem /
-  subgraph exports, with parity on `getPrintedLatencyShift`,
-  `estimateRenderTailSeconds`, and native `daw-engine` input-monitoring bypass
-  and pre-route-delay track metering. Source:
-  `src/modules/AudioEngine/engine/routeDelaySlot.ts`,
-  `src/modules/AudioEngine/useCases/latencyCompensation/compensation/getOutputRouteDelaySeconds.ts`.
-- **NativePluginBridgeNode per-block IPC ceiling (architecture).** An async
-  desktop-IPC `process_plugin_audio` call per audio block means per-block IPC
-  dominates the budget with many native plugins. Options: accept + cap
-  concurrent native plugins vs change the boundary (batching, shared-memory
-  transport, processing across the bridge). Blocks code: yes — no code change
-  is correct until the boundary is chosen. Source:
-  `src/modules/AudioEngine/engine/NativePluginBridgeNode.ts`,
-  `src/modules/Plugin/repositories/pluginBridge/processAudioIPC.ts:36`.
-  **RESOLVED 2026-09-05 (#3071): the bridge boundary was deleted, not narrowed; hosted plugins run inline on the engine clock and no second cadence remains.**
 - **Faust real-time scheduling (product).** `faustDeviceFactory` schedules
   keyOn/keyOff via `setTimeout`-based `scheduleCall`, not sample-accurate.
   Options: accept timer scheduling for the target use cases vs build a
@@ -609,19 +552,6 @@ code: no (all dormant).
   `src/modules/AudioEngine/engine/workletInitShared.ts`,
   `src/modules/AudioEngine/wasm/daw_dsp.js`.
   **PARTIALLY RESOLVED 2026-07-18 (#428): `workletInitShared.ts` moved to `src/infra/audioWorklet/` (hand-written, zero-import, main-thread shared init — clean infra seam; engine→infra is an existing pattern). The generated `wasm/daw_dsp.js` bindings are KEPT engine-private: they are build artifacts written by `scripts/gen-*-worklet.ts` to a hardcoded `AudioEngine/wasm/` path and consumed by worklet-scope processors, so relocating them is a build-pipeline change, not a behavior-preserving move. ADR-0011 W7.**
-
-## ElasticAudio
-
-- **Warp-algorithm selection is stored but drives no DSP.** The per-clip
-  `WarpAlgorithm` written by `setWarpAlgorithm` (via the `setWarpAlgorithm`
-  AppAction / `handleSetWarpAlgorithm`) lands in `audioWarpStore.clipSettings`
-  and is read only by the ElasticEditorPanel UI; no engine, worklet, scheduling,
-  or offline-render path reads it to select a stretch algorithm. The gap
-  moved intact into ElasticAudio in #415. Options: wire the algorithm through to
-  the time-stretch DSP vs remove the selectable-algorithm surface. Blocks code:
-  no. Source: `src/modules/ElasticAudio/stores/audioWarp.ts:22-30`,
-  `src/modules/ElasticAudio/useCases/audioWarping/setWarpAlgorithm.ts`,
-  `src/modules/ElasticAudio/handlers/handleSetWarpAlgorithm.ts`.
 
 ## GrandBoule
 
@@ -703,12 +633,6 @@ code: no (all dormant).
   operations? `events/index.ts` is empty (no toaster.* events for
   CRDT/persistence/AI). Blocks code: no. Source:
   `src/modules/Toaster/events/index.ts:1`.
-- ~~**Is exportPatternToTimeline meant to be lossy or full-fidelity?**~~ **DECIDED 2026-09-17 — lossy
-  by design; the sequencer stays session-only.** Recorded in
-  [ADR 0045](0045-toaster-sequencer-is-a-session-performance-tool.md). The bake is faithful to every
-  dimension a plain MIDI note can carry (timing, swing, retrigger, meter) and intentionally drops
-  per-step probability, conditions, sound locks and param locks — play-time state with no static
-  representation. Source: `src/modules/Toaster/useCases/exportPatternToTimeline.ts:13-33`.
 - **Is sequencer pause-and-resume a desired feature?** `stopSequencer` zeros
   playCount/currentStep so no playhead state survives a stop. Blocks code:
   no. Source: `src/modules/Toaster/useCases/stopSequencer.ts:20-22`.
@@ -885,21 +809,6 @@ clip.startBeat`, by design missing renamed or hand-edited AI clips. Options:
   `src/modules/SampleLibrary/useCases/seedFactoryLibrary.ts:101-108`,
   `src/modules/Workspace/presentations/hooks/useAppInitialization.ts:94`.
 
-## SoundLibrary
-
-- **Delete the orphaned module or revive it (human call).** SoundLibrary is
-  fully orphaned since commit e4b31ed8b (2026-06-30) routed the sample-search
-  action to SampleLibrary — zero files outside `src/modules/SoundLibrary/`
-  import it (`grep -rn "modules/SoundLibrary" src/ | grep -v
-"src/modules/SoundLibrary/"` returns nothing; the only residual mention is a
-  stale doc-comment in
-  `src/modules/Arrangement/repositories/presets/factoryPresets.ts:95`). Its
-  `stores/`, `events/`, and `useCases/` barrels have no external consumers.
-  Options: delete the whole module vs revive it behind a real surface —
-  deleting an entire module is a human decision, not an agent one. Blocks
-  code: no (dormant). Source: `src/modules/SoundLibrary/` (orphaned tree),
-  commit e4b31ed8b.
-
 ## AiGeneration
 
 - **Stem separation has no surface.** The `stemSeparate` action is retired. A
@@ -959,13 +868,6 @@ clip.startBeat`, by design missing renamed or hand-edited AI clips. Options:
   surface to the maintainer, do not delete code unilaterally. Blocks code: no.
   Migrated from ADR-0010 Open questions. Source: `src/modules/Proof/`,
   `src/modules/ProofChamber/` (was `Plugin/useCases/proofChamber/`).
-- **ProofChamber user-preset repos are dead** — `saveUserPreset`,
-  `deleteUserPreset`, and `importPresetJson` (plus `writeUserPresets`) under
-  `ProofChamber/repositories/proofChamberPresets/` have zero production callers
-  and are exposed through no module barrel. Options: wire a preset
-  save/delete/import surface vs delete the repos. Blocks code: no. Source:
-  `src/modules/ProofChamber/repositories/proofChamberPresets/` (saveUserPreset,
-  deleteUserPreset, importPresetJson, writeUserPresets). **RESOLVED 2026-07-18 (#427): dead repos deleted (ADR-0011 W7).**
 
 ## Automation
 
@@ -1056,63 +958,6 @@ Decisions the architecture cannot be chosen without. Evidence:
 `.agents/artifacts/sourdaw/RESEARCH-project-persistence.md`. Each changes what a project file _is_
 or how a user moves work between machines, which is why none of them is engineering's to make.
 
-- ~~**Is a project one file, or a folder?**~~ **DECIDED 2026-08-02 — a folder, with a
-  content-addressed document.** Recorded in ADR 0014 §Owner decisions taken. Settled by the standard
-  the campaign is held to rather than by preference: gate M6 tore the layout as originally drawn
-  (6 of 72 injected crashes opened as a project that was neither generation, one of them with 52
-  tracks where the two real saves had 40 and 64), and content-addressing the document took that to
-  0 of 72. Git's object store, SQLite's WAL and atomic-rename-and-fsync all work this way. The
-  portable form is still a ZIP.
-- ~~**Does a project file contain its audio, or reference it?**~~ **DECIDED 2026-08-04 — per asset,
-  and the web writer always embeds.** Recorded in ADR 0014 §Ratified 2026-08-04. It is two answers,
-  so the format expresses both: an embed-or-reference mode on each asset, `embed` from the web,
-  `reference` available to the deferred desktop build with no format change. Convention gives the
-  desktop half — all four shipping DAWs default to reference with explicit consolidation, and
-  DAWproject already makes it a per-file attribute, which is the shape `SPEC-dawproject-interchange`
-  needs regardless. Convention does not give the web half, because reference-by-path has no working
-  web form: a File System Access handle persists in IndexedDB but needs `requestPermission()` in
-  each new session, so a sixty-sample project prompts per file on every reload. Accepted costs: two
-  reader paths from day one, a _consolidate_ action owed on the writer, and a shared sample
-  duplicated per project — that last one is the separate library question below, not this one.
-- ~~**May browser-resident storage ever be described as "safe"?**~~ **DECIDED 2026-08-02 — no.
-  Browser storage is a cache, never the authority.** The authoritative copy is a file the user
-  controls, written through the File System Access API and kept in sync. Recorded in ADR 0014
-  §Owner decisions taken. The grounds are the Storage Standard, exactly as this entry originally
-  stated them: §7.1 has the user agent offer to clear even `persistent` buckets under continued
-  pressure, and §5 protects them only by requiring user involvement. ADR 0012 then settles it — a
-  desktop project file has no equivalent failure mode.
-- ~~**Is "install the app" a stated durability requirement?**~~ **DECIDED 2026-08-02 — no, for the
-  spec reason above rather than anything about installing.** Chrome's documented grant heuristics
-  _do_ include installation, alongside site engagement and notification permission
-  ([web.dev](https://web.dev/articles/persistent-storage)). A gate-M1 probe reported `persist()`
-  false even for an installed PWA, but it ran on a throwaway profile with no history and installed
-  via CDP, so it measured its own fixture; **that result is withdrawn.** The answer does not depend
-  on it: even a granted persistent bucket cannot be described as safe, so install cannot be the
-  durability story whether or not it is obtainable.
-- ~~**Does a project's audio belong to the project, or to a shared library?**~~ **DECIDED
-  2026-08-04 — the project owns it; the library is a browse-and-import source, never a runtime
-  dependency.** Importing copies in. "Is this sample safe to delete?" is answered by deleting the
-  project directory, with no cross-project scan — and the scan is the operation that gets skipped
-  and turns into either a silent leak or a project broken by a freed blob. This is what every
-  shipping DAW does (Ableton's per-project Samples folder beside a User Library, Logic's package
-  beside its Loops library), and it is coherent with the per-asset embed ruling above, since an
-  embedded asset is a copy by definition. **Accepted cost:** a shared library used by ten projects
-  is duplicated ten times on disk. openDAW's global content-addressed pool was considered and not
-  taken; the refcounted hybrid was rejected as needing its own fault-injection gate before it could
-  be trusted, since a drifted refcount either leaks disk silently or frees audio still in use.
-- ~~**Version policy, and the web escape hatch.**~~ **DECIDED 2026-08-04 — forward-only, with no
-  retained pre-migration generation.** Newer opens older; older refuses newer; migration rewrites in
-  place. Strict industry convention, and the simplest thing to implement and reason about.
-
-    **The cost was stated before the call and accepted: there is no recourse after a bad migration.**
-    A web user cannot install the previous build, so unlike on desktop a migration bug reaches
-    everyone at once with no way back for work already migrated. Retaining the previous generation was
-    recommended and declined — ADR 0014's content-addressed layout would have made it close to free,
-    since the old document is a differently-named file that migration need only not delete. Recorded
-    here so that if a migration does go wrong, the absence of a fallback is a known accepted risk and
-    not a surprise. **What would change this:** the first migration that has to touch existing
-    projects is the point to re-examine it, and doing so is not re-litigation.
-
 - **How much budget the desktop store gets.** ADR 0012 is accepted and Option C is what compliance
   costs. Option B is materially cheaper and violates it. If the budget is not there, the honest move
   is to amend ADR 0012 explicitly and choose B — not to adopt C and under-build it.
@@ -1123,19 +968,6 @@ From `.agents/artifacts/sourdaw/SURVEY-ultracode-scope.md` §3 — 134 verified 
 the calls an agent may not make alone. Several overlap the finish-or-remove table above; where they
 do, that table is the record and this list is the pointer.
 
-- **Gluten's +6.31 dB round-trip gain** (`crates/daw-dsp/src/gluten/oversample.rs:27`). Fixing it
-  makes every existing mix using FET or Diode topology — including the shipped "Punch" preset —
-  about 6 dB quieter and differently coloured. Fix / fix-plus-version-gated-legacy-gain / leave.
-- **Knead's 2048-sample latency** (`crates/daw-dsp/src/knead/engine.rs:139`), reported to PDC as
-  zero. Reporting it shifts every other track by up to ~43 ms; three shipped templates put Knead on
-  vocals, and users may have hand-nudged to compensate.
-- **Turning on offline automation for the five effects.** Every export made to date silently omitted
-  it. Correct, but a user who mixed into a frozen-parameter bounce hears something different.
-  Decide whether the first export of a pre-existing project warns.
-- **Restoring device state that was previously lost** — Levain's instrument, Fermenter's layers,
-  Crumbs' sample and pads, Toaster's `engineParams`. A reopened project currently plays defaults;
-  after the fix it plays what was saved, which for a project developed _since_ the loss is something
-  the user has never heard.
 - **Native plugin hosting: ship or gate.** Unreachable today via two independent mechanisms (the ACL
   grants 3 of ~78 commands; `start_native_engine` has no caller). Shipping is an XL transport
   rework; gating removes VST/AU/CLAP as an advertised capability.
@@ -1144,9 +976,6 @@ do, that table is the record and this list is the pointer.
   and slices, Toaster's internal sequencer. Each removal deletes something a user may have
   configured and persisted. Several are cheaper to _build_ than the survey assumed — the DSP already
   exists and is simply never instantiated.
-- **Collaboration posture.** Build host-side admission and roles, or delete the role model and
-  document that an invite string is unconditional write access. Leaving it guarantees the next
-  feature built on it believes it enforces something.
 - ~~**Model integrity policy.**~~ **DECIDED 2026-08-04 — verify every digest that exists, log its
   absence, and require a digest on every catalog entry added from now on.** The digest-less set is
   therefore closed and shrinks as entries are backfilled, rather than growing.
@@ -1165,15 +994,6 @@ do, that table is the record and this list is the pointer.
     actually happen — it is not implied by this decision. Failing closed today was considered and
     declined because no catalog entry carries a digest, so it would break every model install; choosing
     it would really have been choosing to complete the backfill first.
-
-## Review tooling
-
-- ~~**Automatic semantic assessment of every pull request in CI.**~~ — **closed by
-  [ADR 0047](./0047-advisory-semantic-review-also-runs-in-ci.md)**, which adopts option (b): the
-  owner accepted the paid spend, the third-party egress, and the new workflow trust class, and
-  `.github/workflows/semantic-review.yml` runs the same command from the trusted revision with the
-  reviewed head read as Git objects. Residual risk lives in that ADR: spend has no monthly ceiling,
-  and zero-data retention is not assumed.
 
 ## RESOLVED 2026-08-01 by ADR 0016
 
