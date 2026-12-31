@@ -52,6 +52,8 @@ const Path = ({ panel, width }: PathProps): ReactElement => {
             bandCount={patch.bandCount}
             routing={patch.globalRouting}
             levels={state.bandLevels}
+            inputLevel={state.inputDb}
+            correctedLinear={panel.correctedLinearCrossover}
             crossoverFrequencies={[
                 patch.crossoverFreq1,
                 patch.crossoverFreq2,

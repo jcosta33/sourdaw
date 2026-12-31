@@ -28,6 +28,8 @@ const props = (values: Partial<Props> = {}): Props => ({
     width: 882,
     bands: sixBands(),
     levels: [-26, -39.3, -19.8, -17.6, -12, -54],
+    inputLevel: -12,
+    correctedLinear: true,
     routing: 'parallel',
     bandCount: 4,
     crossoverFrequencies: [200, 1200, 5000, 9000, 14_000],
@@ -111,6 +113,103 @@ describe('SignalPath', () => {
         expect(strandOf(container, 2)).toHaveClass('stroke-choice-idle');
         expect(strandOf(container, 2)).toHaveAttribute('stroke-width', '1.2');
         expect(screen.getByRole('button', { name: 'Band 3' })).toHaveAccessibleDescription('Muted');
+    });
+
+    it.each([
+        // The band before it sounds at -39.3 dB; nothing sounds before the first, so the input at -12 dB passes.
+        { muted: 2, strand: '3.3' },
+        { muted: 0, strand: '9.3' },
+    ])('shows the signal passing muted band $muted in serial, as thick as it is', ({ muted, strand }) => {
+        const bands = sixBands();
+        bands[muted] = band({ mute: true });
+        const { container } = render(<SignalPath {...props({ bands, routing: 'serial' })} />);
+
+        expect(strandOf(container, muted)).toHaveAttribute('stroke-width', strand);
+        expect(strandOf(container, muted)).not.toHaveClass('stroke-choice-idle');
+        expect(laneGroup(container, muted)).toHaveAttribute('class');
+        expect(screen.getByRole('button', { name: `Band ${muted + 1}` })).toHaveAccessibleDescription('Muted');
+    });
+
+    it('keeps a muted band’s hairline in parallel, where nothing passes it', () => {
+        const bands = sixBands();
+        bands[2] = band({ mute: true });
+        const { container } = render(<SignalPath {...props({ bands, routing: 'parallel' })} />);
+
+        expect(strandOf(container, 2)).toHaveAttribute('stroke-width', '1.2');
+        expect(strandOf(container, 2)).toHaveClass('stroke-choice-idle');
+    });
+
+    it('shows the signal passing the muted chosen band in the narrow path', () => {
+        const bands = sixBands();
+        bands[1] = band({ mute: true });
+        const { container } = render(<SignalPath {...props({ bands, routing: 'serial', width: 420 })} />);
+
+        // Band 1 before it sounds at -26 dB.
+        expect(container.querySelector('[data-strand]')).toHaveAttribute('stroke-width', '6.2');
+        expect(container.querySelector('[data-strand]')).not.toHaveClass('stroke-choice-idle');
+    });
+
+    it.each([420, 882])('says on a station of a band that does nothing why, at %i px', (width) => {
+        const bands = sixBands();
+        bands[1] = band({ mute: true });
+        render(<SignalPath {...props({ bands, width })} />);
+
+        expect(station('Band 2 Filter, off')).toHaveAccessibleDescription('Muted');
+    });
+
+    it('gives a station of a playing band no description', () => {
+        render(<SignalPath {...props()} />);
+
+        expect(station('Band 2 Filter, off')).not.toHaveAccessibleDescription();
+    });
+
+    it('moves up and down a line of stations where the narrow lane wraps', () => {
+        render(<SignalPath {...props({ width: 420 })} />);
+        station('Band 2 Filter, off').focus();
+
+        press('ArrowDown');
+        expect(station('Band 2 Shift, off')).toHaveFocus();
+        press('ArrowUp');
+        expect(station('Band 2 Filter, off')).toHaveFocus();
+        press('ArrowUp');
+        expect(station('Band 2')).toHaveFocus();
+        press('ArrowDown');
+        expect(station('Band 2 Drive, off')).toHaveFocus();
+    });
+
+    it('leaves a second crossover alone while one is held', () => {
+        const onCrossoverChange = vi.fn();
+        const onCrossoverCommit = vi.fn();
+        render(<SignalPath {...props({ onCrossoverChange, onCrossoverCommit })} />);
+        const first = screen.getByRole('slider', { name: 'Crossover 1' });
+        const second = screen.getByRole('slider', { name: 'Crossover 2' });
+        first.setPointerCapture = vi.fn();
+        second.setPointerCapture = vi.fn();
+
+        fireEvent.pointerDown(first, { pointerId: 1, button: 0, clientY: 100 });
+        fireEvent.pointerDown(second, { pointerId: 2, button: 0, clientY: 100 });
+        fireEvent.pointerMove(second, { pointerId: 2, clientY: 150 });
+        fireEvent.pointerUp(second, { pointerId: 2 });
+        expect(onCrossoverChange).not.toHaveBeenCalled();
+        expect(onCrossoverCommit).not.toHaveBeenCalled();
+
+        fireEvent.pointerUp(first, { pointerId: 1 });
+        fireEvent.pointerDown(second, { pointerId: 3, button: 0, clientY: 100 });
+        fireEvent.pointerMove(second, { pointerId: 3, clientY: 150 });
+
+        expect(onCrossoverChange).toHaveBeenCalledTimes(1);
+        expect(onCrossoverChange.mock.calls[0]?.[0]).toBe(1);
+    });
+
+    it('waits for 3px of travel before it moves a crossover', () => {
+        const { slider, onCrossoverChange } = renderDraggable('Crossover 1');
+
+        fireEvent.pointerDown(slider, { pointerId: 1, button: 0, clientY: 100 });
+        fireEvent.pointerMove(slider, { pointerId: 1, clientY: 102 });
+        expect(onCrossoverChange).not.toHaveBeenCalled();
+
+        fireEvent.pointerMove(slider, { pointerId: 1, clientY: 103 });
+        expect(onCrossoverChange).toHaveBeenCalledTimes(1);
     });
 
     it('says the level of the soloed band and that the others are off', () => {

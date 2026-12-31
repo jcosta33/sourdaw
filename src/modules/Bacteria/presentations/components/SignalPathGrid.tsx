@@ -3,9 +3,11 @@ import { type ReactElement } from 'react';
 import { type BacteriaBand, type BacteriaRoutingMode } from '../../models/BacteriaPatch';
 import { gridRows } from '../helpers/signalPathGrid';
 import {
+    BAND_COLOUR_CLASS_NAMES,
     laneName,
     laneOf,
     type LaneState,
+    type LaneStrand,
     SIGNAL_MODULES,
     type SignalModuleId,
     strandStart,
@@ -19,6 +21,7 @@ export type SignalPathGridProps = {
     routing: BacteriaRoutingMode;
     bands: readonly BacteriaBand[];
     states: readonly LaneState[];
+    strands: readonly LaneStrand[];
     levels: readonly number[];
     positions: readonly number[];
     chosenBand: number;
@@ -34,6 +37,7 @@ export const SignalPathGrid = ({
     routing,
     bands,
     states,
+    strands,
     levels,
     positions,
     chosenBand,
@@ -62,13 +66,14 @@ export const SignalPathGrid = ({
                 const moved = movedModules.filter((entry) => entry.band === index);
                 return (
                     <SignalPathLane
-                        key={name}
+                        key={BAND_COLOUR_CLASS_NAMES[index]}
                         index={index}
                         name={name}
                         band={band}
                         lane={laneOf(bands.length, index)}
                         state={states[index] ?? 'unused'}
                         level={levels[index]}
+                        thickness={strands[index]?.width ?? 0}
                         start={strandStart(routing)}
                         width={width}
                         columns={rows[index] ?? []}

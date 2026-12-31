@@ -1,6 +1,6 @@
 import { type KeyboardEvent, useState } from 'react';
 
-import { type GridCell, moveInGrid, NAME_COLUMN } from '../helpers/signalPathGrid';
+import { type GridCell, type GridMove, moveInGrid, NAME_COLUMN } from '../helpers/signalPathGrid';
 
 export type CellHandlers = {
     'data-cell': string;
@@ -13,7 +13,11 @@ export type CellHandlers = {
 const keyOf = ({ band, column }: GridCell): string => `${band}:${column}`;
 
 /** One tab stop for the grid: the cell last focused, else the chosen station. */
-export function useSignalPathGrid(rows: readonly (readonly number[])[], chosen: GridCell) {
+export function useSignalPathGrid(
+    rows: readonly (readonly number[])[],
+    chosen: GridCell,
+    move: GridMove = moveInGrid
+) {
     const [focused, setFocused] = useState<GridCell | null>(null);
     const tabCell = [focused, chosen].find((cell) => cell && rows[cell.band]?.includes(cell.column)) ?? {
         band: 0,
@@ -26,7 +30,7 @@ export function useSignalPathGrid(rows: readonly (readonly number[])[], chosen: 
         onFocus: () => setFocused(cell),
         onClick,
         onKeyDown: (event) => {
-            const next = moveInGrid(rows, cell, event.key);
+            const next = move(rows, cell, event.key);
             if (!next) {
                 return;
             }

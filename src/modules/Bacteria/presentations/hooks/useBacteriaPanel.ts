@@ -2,6 +2,10 @@ import { useEffect } from 'react';
 
 import { useStore } from '#/infra/store/useStore';
 import { trackStore } from '#/modules/Arrangement/stores';
+import {
+    BACTERIA_LINEAR_CROSSOVER_REVISION_KEY,
+    isCorrectedBacteriaLinearCrossoverRevision,
+} from '#/utils/bacteriaParameterReplay';
 
 import {
     type BacteriaConvolutionIr,
@@ -34,7 +38,7 @@ import { getModuleMeta, type NumericGlobalKey } from '../views/BacteriaPanelPart
 
 const defaultTrackState = { tracks: [], selectedTrackId: null, ghostClips: [] };
 
-function useBacteriaPanelState(deviceId: string): BacteriaState {
+function useBacteriaPanelState(deviceId: string) {
     const allInstances = useStore(bacteriaStore, {});
     const state: BacteriaState = allInstances[deviceId] ?? getBacteriaState(deviceId);
     // Re-project the store slice from the device's persisted parameterValues on
@@ -49,7 +53,11 @@ function useBacteriaPanelState(deviceId: string): BacteriaState {
         hydrateBacteriaPatchFromProject(deviceId);
     }, [deviceId, projectParameterValues, projectDeviceState]);
 
-    return state;
+    const correctedLinearCrossover = isCorrectedBacteriaLinearCrossoverRevision(
+        projectParameterValues?.[BACTERIA_LINEAR_CROSSOVER_REVISION_KEY]
+    );
+
+    return { state, correctedLinearCrossover };
 }
 
 function createBacteriaPanelParamActions(deviceId: string, state: BacteriaState) {
@@ -138,7 +146,7 @@ function createBacteriaPanelDeviceActions(deviceId: string) {
 }
 
 export function useBacteriaPanel(deviceId: string) {
-    const state = useBacteriaPanelState(deviceId);
+    const { state, correctedLinearCrossover } = useBacteriaPanelState(deviceId);
     const paramActions = createBacteriaPanelParamActions(deviceId, state);
     const deviceActions = createBacteriaPanelDeviceActions(deviceId);
     const moduleMeta = getModuleMeta(state.activeModule);
@@ -146,6 +154,7 @@ export function useBacteriaPanel(deviceId: string) {
     return {
         deviceId,
         state,
+        correctedLinearCrossover,
         moduleMeta,
         ...paramActions,
         ...deviceActions,

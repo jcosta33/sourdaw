@@ -1,8 +1,20 @@
 import { describe, expect, it } from 'vitest';
 
-import { bandShare, cornerTakenBy, frequencyLabelRows, stepFrequency } from '../signalPathCrossover';
+import {
+    bandShare,
+    cornerTakenBy,
+    crossoverCurve,
+    frequencyLabelRows,
+    stepFrequency,
+} from '../signalPathCrossover';
 
-const twoBands = { bandCount: 2, frequencies: [1000], slope: 1, crossoverType: 'lr4' } as const;
+const twoBands = {
+    bandCount: 2,
+    frequencies: [1000],
+    slope: 1,
+    crossoverType: 'lr4',
+    correctedLinear: true,
+} as const;
 
 describe('bandShare', () => {
     it.each([0, 1, 2, 3])('halves a two-band split at its corner for slope %i', (slope) => {
@@ -19,11 +31,42 @@ describe('bandShare', () => {
         expect(steep).toBeLessThan(gentle / 10);
     });
 
-    it('gives the lower band a quarter at the corner in linear phase and the upper the remainder', () => {
-        const split = { ...twoBands, crossoverType: 'linear-phase' } as const;
+    // Fixed numbers from the engine's linear-phase formula at 48 kHz and 24 dB per octave, worked out apart from
+    // the panel: a 512-frame impulse of the two Butterworth sections, its autocorrelation to lag 63 under the
+    // revision's window, scaled to unity at DC; the gains are those of the 127 taps and of the delayed input less
+    // them.
+    it.each([
+        { correctedLinear: true, corner: 200, hz: 200, below: 0.8786, above: 0.1214 },
+        { correctedLinear: true, corner: 200, hz: 400, below: 0.5889, above: 0.4111 },
+        { correctedLinear: true, corner: 800, hz: 800, below: 0.4129, above: 0.5871 },
+        { correctedLinear: true, corner: 800, hz: 1600, below: 0.0177, above: 0.9823 },
+        { correctedLinear: true, corner: 2500, hz: 2500, below: 0.2763, above: 0.7237 },
+        { correctedLinear: true, corner: 2500, hz: 5000, below: 0.0033, above: 0.9967 },
+        { correctedLinear: false, corner: 200, hz: 200, below: 0.6694, above: 0.3306 },
+        { correctedLinear: false, corner: 200, hz: 400, below: 0.0352, above: 1.0352 },
+        { correctedLinear: false, corner: 800, hz: 800, below: 0.4836, above: 1.4836 },
+        { correctedLinear: false, corner: 800, hz: 1600, below: 0.043, above: 1.043 },
+        { correctedLinear: false, corner: 2500, hz: 2500, below: 3.8775, above: 2.8775 },
+        { correctedLinear: false, corner: 2500, hz: 5000, below: 0.0089, above: 1.0089 },
+    ])(
+        'splits $hz Hz at a linear-phase $corner Hz corner as the engine does (corrected: $correctedLinear)',
+        ({ correctedLinear, corner, hz, below, above }) => {
+            const split = { ...twoBands, frequencies: [corner], crossoverType: 'linear-phase', correctedLinear } as const;
 
-        expect(bandShare(split, 0, 1000)).toBeCloseTo(0.25, 6);
-        expect(bandShare(split, 1, 1000)).toBeCloseTo(0.75, 6);
+            expect(bandShare(split, 0, hz)).toBeCloseTo(below, 3);
+            expect(bandShare(split, 1, hz)).toBeCloseTo(above, 3);
+        }
+    );
+
+    it('draws a linear-phase band that stands over unity at the peak line and no further', () => {
+        const split = { ...twoBands, frequencies: [2500], crossoverType: 'linear-phase', correctedLinear: false } as const;
+
+        const reaches = crossoverCurve(split, 0)
+            .slice(1)
+            .split('L')
+            .map((point) => Number(point.split(' ')[0]));
+
+        expect(Math.max(...reaches)).toBe(178);
     });
 
     it('passes everything to a single band', () => {
@@ -38,6 +81,15 @@ describe('crossover order', () => {
         expect(cornerTakenBy(corners, 3, -1)).toBe(1);
         expect(cornerTakenBy(corners, 1, 1)).toBe(3);
         expect(cornerTakenBy(corners, 4, -1)).toBe(4);
+    });
+
+    it('takes corners a few pixels apart as one, and leaves ones further apart alone', () => {
+        // 905 Hz stands a quarter of a pixel below 900 Hz; 1200 Hz stands twelve pixels below.
+        const corners = [200, 900, 905, 1200];
+
+        expect(cornerTakenBy(corners, 2, -1)).toBe(1);
+        expect(cornerTakenBy(corners, 1, 1)).toBe(2);
+        expect(cornerTakenBy(corners, 3, -1)).toBe(3);
     });
 
     it('changes the value on every step, even where a step is under one hertz', () => {

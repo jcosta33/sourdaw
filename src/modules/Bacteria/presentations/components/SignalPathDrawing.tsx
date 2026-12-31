@@ -8,11 +8,11 @@ import {
     type Lane,
     laneOf,
     type LaneState,
+    type LaneStrand,
     midSideFork,
     serialReturn,
     strandEnd,
     strandStart,
-    strandWidth,
 } from '../helpers/signalPathLayout';
 
 import { SignalPathCurves } from './SignalPathCrossover';
@@ -37,17 +37,17 @@ type DrawnLaneProps = {
     lane: Lane;
     route: Route;
     state: LaneState;
-    level: number | undefined;
+    strand: LaneStrand;
     chosen: boolean;
 };
 
-const DrawnLane = ({ index, lane, route, state, level, chosen }: DrawnLaneProps): ReactElement => (
-    <g data-lane={index} className={state === 'live' ? BAND_COLOUR_CLASS_NAMES[index] : undefined}>
+const DrawnLane = ({ index, lane, route, state, strand, chosen }: DrawnLaneProps): ReactElement => (
+    <g data-lane={index} className={state === 'live' || strand.passing ? BAND_COLOUR_CLASS_NAMES[index] : undefined}>
         {state === 'unused' ? null : (
             <SignalPathStrand
                 d={strandPath(lane, route)}
-                width={strandWidth(state, level)}
-                state={state}
+                width={strand.width}
+                state={strand.passing ? 'live' : state}
                 chosen={chosen}
             />
         )}
@@ -66,10 +66,11 @@ type SignalPathDrawingProps = {
     width: number;
     routing: BacteriaRoutingMode;
     states: readonly LaneState[];
-    levels: readonly number[];
+    strands: readonly LaneStrand[];
     corners: readonly number[];
     slope: number;
     crossoverType: BacteriaCrossoverMode;
+    correctedLinear: boolean;
     chosenBand: number;
     onChooseBand: (band: number) => void;
 };
@@ -79,10 +80,11 @@ export const SignalPathDrawing = ({
     width,
     routing,
     states,
-    levels,
+    strands,
     corners,
     slope,
     crossoverType,
+    correctedLinear,
     chosenBand,
     onChooseBand,
 }: SignalPathDrawingProps): ReactElement => {
@@ -108,6 +110,7 @@ export const SignalPathDrawing = ({
                     frequencies={corners}
                     slope={slope}
                     crossoverType={crossoverType}
+                    correctedLinear={correctedLinear}
                     chosenBand={chosenBand}
                     playing={playing}
                     onChooseBand={onChooseBand}
@@ -123,7 +126,7 @@ export const SignalPathDrawing = ({
                         lane={laneOf(laneCount, index)}
                         route={{ routing, width, isLast, centre }}
                         state={state}
-                        level={levels[index]}
+                        strand={strands[index] ?? { width: 0, passing: false }}
                         chosen={index === chosenBand}
                     />
                 );

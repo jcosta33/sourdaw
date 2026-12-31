@@ -11,7 +11,6 @@ import {
     laneWords,
     SIGNAL_MODULES,
     type SignalModuleId,
-    strandWidth,
     tileHeight,
 } from '../helpers/signalPathLayout';
 import { type CellHandlers } from '../hooks/useSignalPathGrid';
@@ -23,6 +22,8 @@ const WORDS_CLASS_NAME = 'absolute left-[10px] whitespace-nowrap';
 type NameProps = {
     name: string;
     words: string;
+    /** The words' id, which the lane's stations point to as well. */
+    wordsId: string;
     chosen: boolean;
     left: number;
     width: number;
@@ -36,46 +37,43 @@ type NameProps = {
 export const SignalPathName = ({
     name,
     words,
+    wordsId,
     chosen,
     left,
     width,
     height,
     thickness,
     handlers,
-}: NameProps): ReactElement => {
-    const wordsId = useId();
-
-    return (
-        <div role="rowheader">
-            <button
-                type="button"
-                aria-label={name}
-                aria-describedby={wordsId}
-                aria-current={chosen ? 'true' : undefined}
-                className={cn(
-                    'pointer-events-auto absolute cursor-pointer text-left text-[11px] leading-[14px] tabular-nums',
-                    CELL_FOCUS_CLASS_NAME
-                )}
-                style={{ left, width, top: 1, height: height - 2 }}
-                {...handlers}
+}: NameProps): ReactElement => (
+    <div role="rowheader">
+        <button
+            type="button"
+            aria-label={name}
+            aria-describedby={wordsId}
+            aria-current={chosen ? 'true' : undefined}
+            className={cn(
+                'pointer-events-auto absolute cursor-pointer text-left text-[11px] leading-[14px] tabular-nums',
+                CELL_FOCUS_CLASS_NAME
+            )}
+            style={{ left, width, top: 1, height: height - 2 }}
+            {...handlers}
+        >
+            <span
+                className={cn(WORDS_CLASS_NAME, chosen ? 'text-text-primary' : 'text-text-tertiary')}
+                style={{ top: height / 2 - thickness / 2 - 18 }}
             >
-                <span
-                    className={cn(WORDS_CLASS_NAME, chosen ? 'text-text-primary' : 'text-text-tertiary')}
-                    style={{ top: height / 2 - thickness / 2 - 18 }}
-                >
-                    {name}
-                </span>
-                <span
-                    id={wordsId}
-                    className={cn(WORDS_CLASS_NAME, 'text-text-tertiary')}
-                    style={{ top: height / 2 + thickness / 2 + 2 }}
-                >
-                    {words}
-                </span>
-            </button>
-        </div>
-    );
-};
+                {name}
+            </span>
+            <span
+                id={wordsId}
+                className={cn(WORDS_CLASS_NAME, 'text-text-tertiary')}
+                style={{ top: height / 2 + thickness / 2 + 2 }}
+            >
+                {words}
+            </span>
+        </button>
+    </div>
+);
 
 type SignalPathLaneProps = {
     index: number;
@@ -84,6 +82,8 @@ type SignalPathLaneProps = {
     lane: Lane;
     state: LaneState;
     level: number | undefined;
+    /** The lane's strand width. */
+    thickness: number;
     start: number;
     width: number;
     columns: readonly number[];
@@ -101,6 +101,7 @@ export const SignalPathLane = ({
     lane,
     state,
     level,
+    thickness,
     start,
     width,
     columns,
@@ -111,6 +112,7 @@ export const SignalPathLane = ({
     cellHandlers,
 }: SignalPathLaneProps): ReactElement => {
     const height = tileHeight(lane);
+    const wordsId = useId();
 
     return (
         <div
@@ -122,11 +124,12 @@ export const SignalPathLane = ({
             <SignalPathName
                 name={name}
                 words={laneWords(state, level)}
+                wordsId={wordsId}
                 chosen={chosen}
                 left={start}
                 width={width - start}
                 height={lane.height}
-                thickness={strandWidth(state, level)}
+                thickness={thickness}
                 handlers={cellHandlers(NAME_COLUMN)}
             />
             {SIGNAL_MODULES.map((station, column) =>
@@ -134,6 +137,7 @@ export const SignalPathLane = ({
                     <SignalPathStation
                         key={station.id}
                         name={`Band ${index + 1} ${station.label}`}
+                        describedBy={state === 'live' ? undefined : wordsId}
                         x={positions[column] ?? 0}
                         top={(lane.height - height) / 2}
                         height={height}

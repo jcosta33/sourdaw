@@ -14,11 +14,21 @@ type Drag = {
     cancel: () => void;
 };
 
+/** How far the pointer goes before it says which way, and so which of two corners it takes. */
+const PICK_TRAVEL_PX = 3;
+
+/** The pointer that holds one of a path's handles, if any. */
+export type HeldHandle = { current: number | null };
+
 /** Gives a drag up. One that has not moved a corner has nothing to take back. */
-function cancelDrag(drag: { current: Drag | null }): void {
+function cancelDrag(drag: { current: Drag | null }, path: HeldHandle): void {
     const held = drag.current;
+    if (!held) {
+        return;
+    }
     drag.current = null;
-    if (held && held.taken !== null) {
+    path.current = null;
+    if (held.taken !== null) {
         held.cancel();
     }
 }
@@ -35,10 +45,12 @@ type CrossoverDragOptions = CrossoverMoveActions & {
     index: number;
     /** The corners on screen. */
     corners: readonly number[];
+    /** Shared by the handles of one path: a second one is not taken while one is held. */
+    path: HeldHandle;
 };
 
 /** The pointer handlers of one upright crossover handle. */
-export function useCrossoverDrag({ index, corners, onChange, onCommit, onCancel }: CrossoverDragOptions) {
+export function useCrossoverDrag({ index, corners, path, onChange, onCommit, onCancel }: CrossoverDragOptions) {
     const drag = useRef<Drag | null>(null);
 
     useEffect(() => {
@@ -46,20 +58,21 @@ export function useCrossoverDrag({ index, corners, onChange, onCommit, onCancel 
             if (event.key === 'Escape' && drag.current) {
                 event.preventDefault();
                 event.stopPropagation();
-                cancelDrag(drag);
+                cancelDrag(drag, path);
             }
         };
         window.addEventListener('keydown', cancelOnEscape, true);
         return () => {
             window.removeEventListener('keydown', cancelOnEscape, true);
-            cancelDrag(drag);
+            cancelDrag(drag, path);
         };
-    }, []);
+    }, [path]);
 
     const grab = (event: PointerEvent<HTMLDivElement>): void => {
-        if (event.button !== 0 || drag.current) {
+        if (event.button !== 0 || path.current !== null) {
             return;
         }
+        path.current = event.pointerId;
         drag.current = {
             pointerId: event.pointerId,
             pressY: event.clientY,
@@ -72,10 +85,13 @@ export function useCrossoverDrag({ index, corners, onChange, onCommit, onCancel 
 
     const move = (event: PointerEvent<HTMLDivElement>): void => {
         const held = drag.current;
-        if (held?.pointerId !== event.pointerId || (held.taken === null && event.clientY === held.pressY)) {
+        if (held?.pointerId !== event.pointerId) {
             return;
         }
         const travel = event.clientY - held.pressY;
+        if (held.taken === null && Math.abs(travel) < PICK_TRAVEL_PX) {
+            return;
+        }
         // Frequency rises down the screen.
         held.taken ??= cornerTakenBy(held.start, index, travel);
         const pressed = held.start[held.taken] ?? MIN_AUDIBLE_FREQ_HZ;
@@ -91,6 +107,7 @@ export function useCrossoverDrag({ index, corners, onChange, onCommit, onCancel 
             return;
         }
         drag.current = null;
+        path.current = null;
         if (held.taken !== null) {
             onCommit();
         }
@@ -98,7 +115,7 @@ export function useCrossoverDrag({ index, corners, onChange, onCommit, onCancel 
 
     const abandon = (event: PointerEvent<HTMLDivElement>): void => {
         if (drag.current?.pointerId === event.pointerId) {
-            cancelDrag(drag);
+            cancelDrag(drag, path);
         }
     };
 

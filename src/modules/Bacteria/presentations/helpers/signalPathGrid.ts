@@ -45,3 +45,20 @@ const MOVES: ReadonlyMap<string, Move> = new Map<string, Move>([
 
 export const moveInGrid = (rows: readonly (readonly number[])[], from: GridCell, key: string): GridCell | undefined =>
     MOVES.get(key)?.(rows, from);
+
+export type GridMove = typeof moveInGrid;
+
+/** Where one band's stations wrap: Up and Down go a line of them, and past the first line to the name. */
+export const moveInWrappedRow =
+    (perLine: number): GridMove =>
+    (rows, from, key) => {
+        if (key !== 'ArrowUp' && key !== 'ArrowDown') {
+            return moveInGrid(rows, from, key);
+        }
+        const cells = rows[from.band] ?? [];
+        const at = cells.indexOf(from.column);
+        const step = key === 'ArrowUp' ? -perLine : perLine;
+        // The name stands first, on a line of its own above the first station.
+        const next = at === 0 ? Math.max(0, Math.sign(step)) : Math.max(0, at + step);
+        return { band: from.band, column: cells[next] ?? from.column };
+    };

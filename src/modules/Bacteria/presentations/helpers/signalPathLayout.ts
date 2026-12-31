@@ -94,6 +94,30 @@ export const strandWidth = (state: LaneState, level: number | undefined): number
     return Math.max(1.5, Math.min(12, (12 * (level + 54)) / 54));
 };
 
+/** A lane's strand: how thick, and whether it carries a signal the band leaves as it is. */
+export type LaneStrand = { width: number; passing: boolean };
+
+type Signal = {
+    levels: readonly number[];
+    /** What reaches the first band. */
+    inputLevel: number;
+    /** A chain hands the signal on through a band that is muted or off. */
+    passes: boolean;
+};
+
+/** A passing strand is as thick as the signal of the last band before it that sounds. */
+export const laneStrands = (states: readonly LaneState[], { levels, inputLevel, passes }: Signal): LaneStrand[] => {
+    let sounding = inputLevel;
+    return states.map((state, index) => {
+        const level = levels[index];
+        if (state === 'live') {
+            sounding = level ?? sounding;
+        }
+        const passing = passes && (state === 'muted' || state === 'off');
+        return { width: passing ? strandWidth('live', sounding) : strandWidth(state, level), passing };
+    });
+};
+
 /** A meter reads this low for silence. */
 const SILENCE_DB = -100;
 

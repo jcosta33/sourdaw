@@ -1,17 +1,17 @@
-import { type ReactElement } from 'react';
+import { type ReactElement, useId } from 'react';
 
 import { cn } from '#/utils/Styles/cn';
 
 import { type BacteriaCrossoverMode } from '../../models/BacteriaPatch';
-import { gridRows, NAME_COLUMN } from '../helpers/signalPathGrid';
+import { gridRows, moveInWrappedRow, NAME_COLUMN } from '../helpers/signalPathGrid';
 import {
     BAND_COLOUR_CLASS_NAMES,
     BOX_HEIGHT,
     laneName,
     type LaneState,
+    type LaneStrand,
     laneWords,
     SIGNAL_MODULES,
-    strandWidth,
 } from '../helpers/signalPathLayout';
 import { type CellHandlers, useSignalPathGrid } from '../hooks/useSignalPathGrid';
 
@@ -35,29 +35,52 @@ type NarrowLaneProps = Omit<SignalPathGridProps, 'positions'>;
 
 type NarrowHeaderProps = {
     width: number;
+    band: number;
     name: string;
     words: string;
+    wordsId: string;
     state: LaneState;
-    thickness: number;
+    strand: LaneStrand;
     handlers: CellHandlers;
 };
 
 /** The chosen band's name and level words over its strand. */
-const NarrowHeader = ({ width, name, words, state, thickness, handlers }: NarrowHeaderProps): ReactElement => (
+const NarrowHeader = ({
+    width,
+    band,
+    name,
+    words,
+    wordsId,
+    state,
+    strand,
+    handlers,
+}: NarrowHeaderProps): ReactElement => (
     <div className="relative col-span-full" style={{ height: HEADER_HEIGHT, width }}>
-        <svg aria-hidden="true" focusable="false" width={width} height={HEADER_HEIGHT}>
+        <svg
+            aria-hidden="true"
+            focusable="false"
+            width={width}
+            height={HEADER_HEIGHT}
+            className={strand.passing ? BAND_COLOUR_CLASS_NAMES[band] : undefined}
+        >
             {state === 'unused' ? null : (
-                <SignalPathStrand d={`M0 ${HEADER_HEIGHT / 2}H${width}`} width={thickness} state={state} chosen />
+                <SignalPathStrand
+                    d={`M0 ${HEADER_HEIGHT / 2}H${width}`}
+                    width={strand.width}
+                    state={strand.passing ? 'live' : state}
+                    chosen
+                />
             )}
         </svg>
         <SignalPathName
             name={name}
             words={words}
+            wordsId={wordsId}
             chosen
             left={0}
             width={width}
             height={HEADER_HEIGHT}
-            thickness={thickness}
+            thickness={strand.width}
             handlers={handlers}
         />
     </div>
@@ -69,6 +92,7 @@ const NarrowLane = ({
     routing,
     bands,
     states,
+    strands,
     levels,
     chosenBand,
     chosenModule,
@@ -80,10 +104,10 @@ const NarrowLane = ({
     const state = states[chosenBand] ?? 'unused';
     const columns = gridRows(bands, states)[chosenBand] ?? [];
     const chosenColumn = SIGNAL_MODULES.findIndex((station) => station.id === chosenModule);
-    const cellHandlers = useSignalPathGrid([columns], { band: 0, column: chosenColumn });
-    const thickness = strandWidth(state, levels[chosenBand]);
     // Five and four, or three by three, so every row has the same columns.
     const perRow = width >= CELL_SHIFT + 5 * CELL_WIDTH ? 5 : 3;
+    const cellHandlers = useSignalPathGrid([columns], { band: 0, column: chosenColumn }, moveInWrappedRow(perRow));
+    const wordsId = useId();
 
     return (
         <div role="grid" aria-label="Signal path">
@@ -98,10 +122,12 @@ const NarrowLane = ({
             >
                 <NarrowHeader
                     width={width}
+                    band={chosenBand}
                     name={laneName(routing, chosenBand)}
                     words={laneWords(state, levels[chosenBand])}
+                    wordsId={wordsId}
                     state={state}
-                    thickness={thickness}
+                    strand={strands[chosenBand] ?? { width: 0, passing: false }}
                     handlers={cellHandlers({ band: 0, column: NAME_COLUMN }, () => onChooseBand(chosenBand))}
                 />
                 {SIGNAL_MODULES.map((station, column) =>
@@ -115,6 +141,7 @@ const NarrowLane = ({
                             </span>
                             <SignalPathStation
                                 name={`Band ${chosenBand + 1} ${station.label}`}
+                                describedBy={state === 'live' ? undefined : wordsId}
                                 x={CELL_WIDTH / 2}
                                 top={16}
                                 height={TILE_HEIGHT}
@@ -143,6 +170,7 @@ type SignalPathNarrowProps = NarrowLaneProps & {
     corners: readonly number[];
     slope: number;
     crossoverType: BacteriaCrossoverMode;
+    correctedLinear: boolean;
     onCrossoverChange: (index: number, frequency: number) => void;
     onCrossoverCommit: () => void;
     onCrossoverCancel: () => void;
@@ -153,6 +181,7 @@ export const SignalPathNarrow = ({
     corners,
     slope,
     crossoverType,
+    correctedLinear,
     onCrossoverChange,
     onCrossoverCommit,
     onCrossoverCancel,
@@ -174,6 +203,7 @@ export const SignalPathNarrow = ({
                             frequencies={corners}
                             slope={slope}
                             crossoverType={crossoverType}
+                            correctedLinear={correctedLinear}
                             chosenBand={shownBand}
                             playing={playing}
                             peakX={peakX}

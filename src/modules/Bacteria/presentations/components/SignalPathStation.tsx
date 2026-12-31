@@ -73,12 +73,21 @@ const StationMarks = ({ on, chosen, moved, live, ring, moduleId, band, height }:
 
 type SignalPathStationProps = Look & {
     name: string;
+    /** What says why the band does nothing, while it does nothing. */
+    describedBy: string | undefined;
     x: number;
     top: number;
     handlers: CellHandlers;
 };
 
-export const SignalPathStation = ({ name, x, top, handlers, ...look }: SignalPathStationProps): ReactElement => {
+export const SignalPathStation = ({
+    name,
+    describedBy,
+    x,
+    top,
+    handlers,
+    ...look
+}: SignalPathStationProps): ReactElement => {
     const { on, chosen, moved, height } = look;
     const state = on ? 'on' : 'off';
 
@@ -87,6 +96,7 @@ export const SignalPathStation = ({ name, x, top, handlers, ...look }: SignalPat
             <button
                 type="button"
                 aria-label={moved ? `${name}, ${state}, moved` : `${name}, ${state}`}
+                aria-describedby={describedBy}
                 aria-current={chosen ? 'true' : undefined}
                 className={cn(
                     'pointer-events-auto absolute flex cursor-pointer items-center justify-center rounded-[3px] border',

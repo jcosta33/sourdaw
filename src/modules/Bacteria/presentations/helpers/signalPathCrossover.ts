@@ -3,6 +3,7 @@ import { MAX_AUDIBLE_FREQ_HZ, MIN_AUDIBLE_FREQ_HZ } from '#/utils/audioSpectrum'
 import { moveCrossover } from '../../models/BacteriaCrossovers';
 import { type BacteriaCrossoverMode } from '../../models/BacteriaPatch';
 
+import { linearLowResponse } from './linearCrossoverResponse';
 import { LANES_BOTTOM, LANES_TOP } from './signalPathLayout';
 
 /** The engine runs at the context's rate; the curves are computed at this one. */
@@ -22,10 +23,16 @@ export function cornerAt(corners: readonly number[], index: number, frequency: n
     return moveCrossover(corners, corners.length + 1, index, frequency)[index] ?? frequency;
 }
 
-/** Of the corners standing on one value, the one that is free to move that way. */
+/** Corners closer than this on screen stand on one another, and are taken as one. */
+const SAME_CORNER_PX = 4;
+
+/** Of the corners standing together, the one that is free to move that way. */
 export const cornerTakenBy = (corners: readonly number[], index: number, direction: number): number => {
-    const hz = corners[index] ?? MIN_AUDIBLE_FREQ_HZ;
-    return direction > 0 ? corners.lastIndexOf(hz) : corners.indexOf(hz);
+    const at = frequencyY(corners[index] ?? MIN_AUDIBLE_FREQ_HZ);
+    const together = corners.flatMap((hz, other) =>
+        Math.abs(frequencyY(hz) - at) < SAME_CORNER_PX ? [other] : []
+    );
+    return (direction > 0 ? together.at(-1) : together[0]) ?? index;
 };
 
 /** A step along the logarithmic scale that always changes the whole-hertz value. */
@@ -52,24 +59,30 @@ type Split = {
     frequencies: readonly number[];
     slope: number;
     crossoverType: BacteriaCrossoverMode;
+    /** Which of the engine's two linear-phase designs the project plays. */
+    correctedLinear: boolean;
 };
 
-/** How much of a frequency one corner passes below it; the rest goes above. */
-function lowShare(hz: number, corner: number, split: Split): number {
-    const order = 2 * (Math.max(0, Math.min(3, split.slope)) + 1);
-    const butterworth = 1 / (1 + (warp(hz) / warp(corner)) ** order);
-    // Linear phase plays the squared magnitude and gives the band above the exact remainder.
-    return split.crossoverType === 'linear-phase' ? butterworth ** 2 : butterworth;
+/** How much of a frequency one corner passes below it and above it. */
+function cornerShares(hz: number, corner: number, split: Split): { below: number; above: number } {
+    const slope = Math.max(0, Math.min(3, split.slope));
+    if (split.crossoverType === 'linear-phase') {
+        const design = { corner, slope, corrected: split.correctedLinear, sampleRate: SAMPLE_RATE };
+        const low = linearLowResponse(design, hz);
+        return { below: Math.abs(low), above: Math.abs(1 - low) };
+    }
+    const butterworth = 1 / (1 + (warp(hz) / warp(corner)) ** (2 * (slope + 1)));
+    return { below: butterworth, above: 1 - butterworth };
 }
 
 export const bandShare = (split: Split, band: number, hz: number): number => {
     let share = 1;
     for (const [index, corner] of split.frequencies.slice(0, split.bandCount - 1).entries()) {
         if (index < band) {
-            share *= 1 - lowShare(hz, corner, split);
+            share *= cornerShares(hz, corner, split).above;
         }
         if (index === band) {
-            share *= lowShare(hz, corner, split);
+            share *= cornerShares(hz, corner, split).below;
         }
     }
     return share;
@@ -79,7 +92,9 @@ export const bandShare = (split: Split, band: number, hz: number): number => {
 export const crossoverCurve = (split: Split, band: number): string => {
     const points = Array.from({ length: CURVE_SEGMENTS + 1 }, (_, step) => {
         const hz = frequencyAt(step / CURVE_SEGMENTS);
-        const down = Math.min(CURVE_FLOOR_DB, -20 * Math.log10(Math.max(bandShare(split, band, hz), 1e-9)));
+        const under = -20 * Math.log10(Math.max(bandShare(split, band, hz), 1e-9));
+        // A linear-phase band can stand a little over unity; the peak line is as far as it is drawn.
+        const down = Math.max(0, Math.min(CURVE_FLOOR_DB, under));
         const x = CURVE_PEAK_X - (down / CURVE_FLOOR_DB) * (CURVE_PEAK_X - CURVE_BASE_X);
         return `${x.toFixed(1)} ${frequencyY(hz).toFixed(1)}`;
     });
