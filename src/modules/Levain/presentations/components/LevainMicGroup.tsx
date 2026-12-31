@@ -32,6 +32,7 @@ type LevainMicGroupProps = MicWrites & {
 type ShownMic = { mic: MicPositionState; index: number };
 
 const LEVEL_STEP = 0.5 / 76;
+const LEVEL_FINE_STEP = 0.1 / 76;
 const LEVEL_PAGE_STEP = LEVEL_STEP * 10;
 
 const MicNameContext = createContext('');
@@ -46,14 +47,33 @@ const PanDial: RotaryKnobComponent = (props) => {
     return <RotaryKnob {...props} aria-label={`${micName} pan`} />;
 };
 
-/** Page Up and Page Down move a level ten steps, as on a fader. */
-function pagedLevel(key: string, level: number): number | null {
-    if (key !== 'PageUp' && key !== 'PageDown') {
-        return null;
-    }
-    const direction = key === 'PageUp' ? 1 : -1;
-    const snapped = Math.round((level + direction * LEVEL_PAGE_STEP) / LEVEL_PAGE_STEP) * LEVEL_PAGE_STEP;
+/** One move of a level, snapped to the grid of the step taken and held between silence and unity. */
+function steppedLevel(level: number, step: number, direction: 1 | -1): number {
+    const snapped = Math.round((level + direction * step) / step) * step;
     return Math.max(0, Math.min(1, Number(snapped.toPrecision(12))));
+}
+
+/** The level a key asks for: arrows step it, finely with Shift, and Page keys move it ten steps. */
+function keyedLevel(key: string, fine: boolean, level: number): number | null {
+    const arrowStep = fine ? LEVEL_FINE_STEP : LEVEL_STEP;
+    switch (key) {
+        case 'ArrowUp':
+        case 'ArrowRight':
+            return steppedLevel(level, arrowStep, 1);
+        case 'ArrowDown':
+        case 'ArrowLeft':
+            return steppedLevel(level, arrowStep, -1);
+        case 'PageUp':
+            return steppedLevel(level, LEVEL_PAGE_STEP, 1);
+        case 'PageDown':
+            return steppedLevel(level, LEVEL_PAGE_STEP, -1);
+        case 'Home':
+            return 0;
+        case 'End':
+            return 1;
+        default:
+            return null;
+    }
 }
 
 /** Sets a mic's level or pan in the patch and in the engine. */
@@ -64,19 +84,22 @@ function setMicParam(target: ShownMic & MicWrites, param: 'volume' | 'pan', valu
 
 function MicLevel(props: ShownMic & MicWrites): ReactElement {
     const level = props.mic.enabled ? props.mic.volume : 0;
+    // The level keys are taken before the knob sees them: it snaps to other digits and has no Page keys.
     function handleKeyDown(event: KeyboardEvent): void {
-        const next = pagedLevel(event.key, level);
-        if (next === null) {
+        const next = keyedLevel(event.key, event.shiftKey, level);
+        const isDragging = event.target instanceof Element && event.target.hasAttribute('data-dragging');
+        if (next === null || isDragging) {
             return;
         }
         event.preventDefault();
+        event.stopPropagation();
         if (next !== level) {
             setMicParam(props, 'volume', next);
         }
     }
 
     return (
-        <div role="presentation" className="flex w-[78px] justify-center" onKeyDown={handleKeyDown}>
+        <div role="presentation" className="flex w-[78px] justify-center" onKeyDownCapture={handleKeyDown}>
             <DeviceKnob
                 size="panel"
                 name="Level"
@@ -87,7 +110,7 @@ function MicLevel(props: ShownMic & MicWrites): ReactElement {
                 min={0}
                 max={1}
                 step={LEVEL_STEP}
-                fineStep={0.1 / 76}
+                fineStep={LEVEL_FINE_STEP}
                 defaultValue={64 / 76}
                 arcColor={LEVAIN_PART_ARC_COLOR}
             />
@@ -186,6 +209,19 @@ function MicColumn({ shown, positions, loading, onSelectMic, ...writes }: MicCol
     );
 }
 
+/** The picked mic, or the first loaded one while nothing is picked or the pick holds no loaded mic. */
+function shownMic(positions: LevainMicGroupProps['positions'], selectedIndex: number | null): ShownMic | null {
+    if (selectedIndex !== null) {
+        const picked = positions[selectedIndex];
+        if (picked) {
+            return { mic: picked, index: selectedIndex };
+        }
+    }
+    const index = positions.findIndex((position) => position !== null);
+    const mic = positions[index];
+    return mic ? { mic, index } : null;
+}
+
 export function LevainMicGroup({
     deviceId,
     positions,
@@ -196,10 +232,7 @@ export function LevainMicGroup({
     onUpdateMicPosition,
     children,
 }: LevainMicGroupProps): ReactElement {
-    // Until one is picked, the knobs set the first loaded mic.
-    const index = selectedIndex ?? positions.findIndex((mic) => mic !== null);
-    const mic = positions[index];
-    const shown = mic ? { mic, index } : null;
+    const shown = shownMic(positions, selectedIndex);
     const writes = { onSendMicParam, onUpdateMicPosition };
     const hasSeveral = positions.filter((position) => position !== null).length > 1;
 

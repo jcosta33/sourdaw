@@ -741,22 +741,61 @@ describe('LevainPanel', () => {
             expect(sendMicParamToEngine).toHaveBeenLastCalledWith('test-device', 0, 'pan', 0.01);
         });
 
+        const onGrid = (steps: number, step: number): number => Number((steps * step).toPrecision(12));
+
+        // Exact values: the fader snapped to twelve digits, and a knob handling the key itself would not.
         it.each([
-            ['PageUp', 65 / 76],
-            ['PageDown', 55 / 76],
-            ['Home', 0],
-            ['End', 1],
-        ])('moves a level on %s as a fader does', (key, volume) => {
+            { press: 'ArrowUp', key: 'ArrowUp', shiftKey: false, volume: onGrid(123, 0.5 / 76) },
+            { press: 'ArrowRight', key: 'ArrowRight', shiftKey: false, volume: onGrid(123, 0.5 / 76) },
+            { press: 'ArrowDown', key: 'ArrowDown', shiftKey: false, volume: onGrid(121, 0.5 / 76) },
+            { press: 'ArrowLeft', key: 'ArrowLeft', shiftKey: false, volume: onGrid(121, 0.5 / 76) },
+            { press: 'Shift ArrowUp', key: 'ArrowUp', shiftKey: true, volume: onGrid(609, 0.1 / 76) },
+            { press: 'Shift ArrowDown', key: 'ArrowDown', shiftKey: true, volume: onGrid(607, 0.1 / 76) },
+            { press: 'PageUp', key: 'PageUp', shiftKey: false, volume: onGrid(13, 5 / 76) },
+            { press: 'PageDown', key: 'PageDown', shiftKey: false, volume: onGrid(11, 5 / 76) },
+            { press: 'Shift PageUp', key: 'PageUp', shiftKey: true, volume: onGrid(13, 5 / 76) },
+            { press: 'Home', key: 'Home', shiftKey: false, volume: 0 },
+            { press: 'End', key: 'End', shiftKey: false, volume: 1 },
+        ])('writes on $press exactly what the fader wrote, once', ({ key, shiftKey, volume }) => {
             panelState = { ...baseState(), loadedMicPositions: ['close'] };
             render(<LevainPanel deviceId="test-device" />);
 
-            fireEvent.keyDown(within(mics()).getByRole('slider', { name: 'Close level' }), { key });
+            fireEvent.keyDown(within(mics()).getByRole('slider', { name: 'Close level' }), { key, shiftKey });
+
+            expect(updateMicPosition).toHaveBeenCalledExactlyOnceWith('test-device', 0, { volume });
+            expect(sendMicParamToEngine).toHaveBeenCalledExactlyOnceWith('test-device', 0, 'volume', volume);
+        });
+
+        it('resets a level on double-click to the value the fader reset to', () => {
+            panelState = { ...baseState(), loadedMicPositions: ['close'] };
+            render(<LevainPanel deviceId="test-device" />);
+
+            fireEvent.doubleClick(within(mics()).getByRole('slider', { name: 'Close level' }));
+
+            expect(sendMicParamToEngine).toHaveBeenCalledExactlyOnceWith('test-device', 0, 'volume', 64 / 76);
+        });
+
+        it('drags a level evenly in gain, and takes no level key while dragging', () => {
+            const patch = createDefaultPatch('violin-1');
+            const micPositions = patch.micPositions.map((mic) => ({ ...mic, volume: 0.5, enabled: true }));
+            panelState = { ...baseState(), patch: { ...patch, micPositions }, loadedMicPositions: ['close'] };
+            render(<LevainPanel deviceId="test-device" />);
+            const level = within(mics()).getByRole('slider', { name: 'Close level' });
+            Object.defineProperties(level, {
+                setPointerCapture: { value: vi.fn() },
+                releasePointerCapture: { value: vi.fn() },
+            });
+
+            // A fifth of the knob's travel is a fifth of the gain range, snapped to the level's step.
+            fireEvent.pointerDown(level, { button: 0, pointerId: 1, clientY: 100 });
+            fireEvent.pointerMove(level, { pointerId: 1, clientY: 70 });
+            fireEvent.keyDown(level, { key: 'End' });
 
             expect(sendMicParamToEngine).toHaveBeenCalledExactlyOnceWith(
                 'test-device',
                 0,
                 'volume',
-                expect.closeTo(volume, 10)
+                expect.closeTo(53 / 76, 10)
             );
         });
 
