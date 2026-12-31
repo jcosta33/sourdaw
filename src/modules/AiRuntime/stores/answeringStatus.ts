@@ -68,7 +68,8 @@ export const answeringStatus = {
 
     /**
      * Leaves the hosted attempts still answering shown, but keeps what they settle to from reaching
-     * the engine's status, for a preference that no longer routes to a hosted provider.
+     * the engine's status, once the preference no longer routes to their provider or its
+     * configuration has changed or gone.
      */
     disownHostedAttempts(): void {
         for (const attempt of answeringAttempts) {
