@@ -22,6 +22,17 @@
     --color-timeline-lane: var(--color-bg-well);
     --color-timeline-folder-row: var(--color-bg-tray);
 
+    /* Recess and template pictures */
+    --color-recess-floor: #0b0a09;
+    --shadow-recess:
+        inset 0 1.5px 0.5px #020202, inset 0 0 4px rgb(0 0 0 / 0.3), 0 -0.5px 0 rgb(0 0 0 / 0.25),
+        0 0.5px 0 rgb(255 238 214 / 0.016);
+    --color-picture-ground: #040303;
+    --color-picture-mix: #fff0d6;
+    --color-picture-beat: rgb(255 240 218 / 0.09);
+    --picture-tint: 13%;
+    --shadow-picture: var(--shadow-recess);
+
     /* Text */
     --color-text-primary: #f0ece7;
     --color-text-secondary: #c4bfb9;

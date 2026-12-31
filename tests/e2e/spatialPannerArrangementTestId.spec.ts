@@ -19,11 +19,11 @@ test.describe('SpatialPanner and ArrangementSelector', () => {
     });
 
     test('Master Inspector excludes the disconnected Spatial Panner analyzer', async ({ page }) => {
-        // The Analysis & Metering section is master-only; "Select master track"
+        // The Analysis & Metering section is master-only; "Select Master Track"
         // in the track list's options is the reliable way to select the master
         // track on a template launch (a user track may already be selected).
         await page.getByRole('button', { name: 'Track options', exact: true }).click();
-        await page.getByRole('menuitem', { name: 'Select master track' }).click();
+        await page.getByRole('menuitem', { name: 'Select Master Track' }).click();
 
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
         await expect(inspector.getByText('Analysis & Metering')).toBeVisible();
