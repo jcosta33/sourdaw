@@ -36,6 +36,7 @@
     --color-border-soft: rgba(61, 50, 42, 0.16);
     --color-border-focus: #0f6478;
     --color-border-active: rgba(61, 50, 42, 0.35);
+    --color-border-tile: rgba(58, 46, 34, 0.3);
     --color-tour-ring: var(--color-accent-cyan);
     --color-light-edge: rgba(255, 255, 255, 0.65);
     --color-shadow-edge: rgba(70, 55, 40, 0.24);
@@ -79,7 +80,6 @@
     --color-choice-idle: #5f5750;
     --color-label-unavailable: #776d64;
     --color-choice-edge: #776e66;
-    --color-cell-edge: rgb(58 46 34 / 0.3);
     --color-swatch-ring: #8a8178;
     --color-choice-fill: rgb(60 40 20 / 0.08);
     --color-choice-fill-hover: rgb(60 40 20 / 0.04);
