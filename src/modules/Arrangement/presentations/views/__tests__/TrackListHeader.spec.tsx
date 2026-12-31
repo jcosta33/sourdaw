@@ -197,7 +197,7 @@ describe('TrackListHeader', () => {
         expect(key).toHaveClass('daw-key', 'data-[hidden-tracks=shown]:daw-key-on');
         expect(key.getAttribute('data-hidden-tracks')).toBe(showing ? 'shown' : null);
         expect(key).not.toHaveAttribute('aria-pressed');
-        expect(key.classList.contains('daw-lamp-line')).toBe(showing);
+        expect(key.classList.contains('daw-lamp-icon')).toBe(showing);
     });
 
     it.each(['Track options', 'Inline automation', 'Add track'])(

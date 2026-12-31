@@ -133,7 +133,6 @@ describe.each(['dark', 'light'] as const)('text on a signal tint in the %s theme
         const signalText = mixOklab(signal, TEXT_WEIGHT, primary);
 
         expect(contrast(signalText, tintTop)).toBeGreaterThanOrEqual(AA_TEXT);
-        // Scratch pad beat counts sit on the same tint.
         expect(contrast(secondary, tintTop)).toBeGreaterThanOrEqual(AA_TEXT);
     });
 });
