@@ -272,6 +272,7 @@ export { selectTrack } from './toggleTrackState/selectTrack';
 export { setAutomationMode } from './toggleTrackState/setAutomationMode';
 export { commitTrackOutput } from './toggleTrackState/commitTrackOutput';
 export { listTrackOutputDestinations } from './toggleTrackState/listTrackOutputDestinations';
+export { TRACK_OUTPUT_ROUTING_LABELS } from './toggleTrackState/trackOutputRoutingLabels';
 export { soloTrack } from './toggleTrackState/soloTrack';
 export { soloTrackExclusive } from './toggleTrackState/soloTrackExclusive';
 export { toggleChordTrackFollow } from './toggleTrackState/toggleChordTrackFollow';

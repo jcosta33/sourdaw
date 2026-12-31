@@ -202,12 +202,11 @@
 
     --color-piano-roll-row: #cec9c2;
     --color-piano-roll-row-shaded: #c1bbb3;
-    --color-piano-roll-line-row: rgba(48, 42, 36, 0.4);
-    --color-piano-roll-line-snap: rgba(48, 42, 36, 0.35);
-    --color-piano-roll-line-beat: rgba(48, 42, 36, 0.51);
-    --color-piano-roll-line-bar: rgba(48, 42, 36, 0.66);
+    --color-piano-roll-line-row: rgba(48, 42, 36, 0.17);
+    --color-piano-roll-line-snap: rgba(48, 42, 36, 0.14);
+    --color-piano-roll-line-beat: rgba(48, 42, 36, 0.3);
+    --color-piano-roll-line-bar: rgba(48, 42, 36, 0.52);
     --color-piano-roll-ruler: #c5c0b8;
-    --color-piano-roll-lane: #c9c4bd;
     --color-piano-roll-bar-number: #26221f;
     --color-piano-roll-beat-number: #4d4640;
     --color-piano-roll-note-ground: #cbc6bf;
@@ -215,10 +214,13 @@
     --color-piano-roll-note-selected: #1d1208;
     --piano-roll-note-edge-share: 100%;
     --piano-roll-ghost-share: 50%;
-    --piano-roll-fine-line-width: 0.5px;
     --color-piano-roll-ink: #26221f;
     --color-piano-roll-silent: #a39d94;
     --piano-roll-silent-share: 55%;
+    --color-piano-roll-lane: #c9c4bd;
+    --color-piano-roll-rail: #c5c0b8;
+    --color-piano-roll-gap: rgba(58, 46, 34, 0.34);
+    --waveform-rest-share: 32%;
 
     --color-control-rail-edge: #6b625a;
     /* The global scrollbar thumb: the light theme's grey, just over 3:1 against the hardest surface (deep). */

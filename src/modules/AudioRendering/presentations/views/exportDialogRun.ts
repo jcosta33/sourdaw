@@ -9,6 +9,7 @@ import {
 } from '#/modules/AudioEngine/useCases';
 import { automationStore, modulationStore } from '#/modules/Automation/stores';
 import { buildOfflineModulatorPlans } from '#/modules/Automation/useCases';
+import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
 import { defaultExternalPluginTailState, externalPluginTailStore } from '#/modules/PluginHost/stores';
 import { refreshExternalPluginTails } from '#/modules/PluginHost/useCases';
 import { isNativeProjectRuntimeAvailable } from '#/modules/Project/useCases';
@@ -306,7 +307,13 @@ const serializeExportAudio = async (
     run.loweredRun.add(written.lowered, passes.length);
 };
 
-const runRenderToClipExport = async (run: ExportRunContext): Promise<void> => {
+const requireRenderProject = (projectRoot: string): void => {
+    if (captureProjectRootIdentity() !== projectRoot) {
+        throw new Error('Render to clip stopped because the active project changed.');
+    }
+};
+
+const runRenderToClipExport = async (run: ExportRunContext, projectRoot: string): Promise<void> => {
     const { setters } = run.input;
     setters.setStatusText('Rendering clip…');
     const renderSampleRate = run.audioContextSnapshot?.sampleRate ?? 48_000;
@@ -333,6 +340,7 @@ const runRenderToClipExport = async (run: ExportRunContext): Promise<void> => {
     if (endedCancelled(run)) {
         return;
     }
+    requireRenderProject(projectRoot);
     const endBeat = run.startBeat + run.durationBeats;
     const clipName = `Render ${new Date(run.ts).toLocaleTimeString()}`;
     const result = await renderToClip({
@@ -342,9 +350,12 @@ const runRenderToClipExport = async (run: ExportRunContext): Promise<void> => {
         tailSeconds: run.tail,
         buffer,
         name: clipName,
-        shouldCommit: () => !endedCancelled(run),
+        shouldCommit: () => !endedCancelled(run) && captureProjectRootIdentity() === projectRoot,
     });
     if (!result) {
+        if (!endedCancelled(run)) {
+            requireRenderProject(projectRoot);
+        }
         throw new Error('Render to clip: failed to place clip on target track.');
     }
     setters.setProgress(100);
@@ -465,13 +476,17 @@ const finishExportSuccess = (run: ExportRunContext): void => {
 
 export const executeExportRun = async (run: ExportRunContext): Promise<void> => {
     checkCancelled(run);
+    const inlineProjectRoot = run.input.draft.mode === 'render-to-clip' ? captureProjectRootIdentity() : null;
     await prepareAudioSources(run);
     if (endedCancelled(run)) {
         return;
     }
+    if (inlineProjectRoot !== null) {
+        requireRenderProject(inlineProjectRoot);
+    }
     prepareRenderPlan(run);
-    if (run.input.draft.mode === 'render-to-clip') {
-        await runRenderToClipExport(run);
+    if (inlineProjectRoot !== null) {
+        await runRenderToClipExport(run, inlineProjectRoot);
         return;
     }
     if (run.input.draft.mode === 'stems') {

@@ -38,8 +38,8 @@ async function openMixer(page: Page): Promise<void> {
 
 // The mixer strip's device chain is the honest DOM-assertable half of the
 // "MIDI in → device → mixer" chain: the device's presence on its strip, its
-// double-click bypass, and its remove button with undo. Existing device-chain
-// E2E is inspector-only; no mixer spec asserts a device at all.
+// double-click bypass, and removal from the row's menu with undo. Existing
+// device-chain E2E is inspector-only; no mixer spec asserts a device at all.
 test.describe('Mixer strip device chain', () => {
     test.beforeEach(async ({ page }) => {
         test.setTimeout(120000);
@@ -55,9 +55,9 @@ test.describe('Mixer strip device chain', () => {
         await page.getByRole('menuitemcheckbox', { name: 'Inserts' }).click();
         await page.keyboard.press('Escape');
         const audio = page.getByRole('row', { name: 'Audio 1 channel' });
-        // Device rows are named "≡<Device>" (drag handle glyph + name); the
-        // double-click action lives in the title attribute.
-        const deviceRow = audio.getByRole('button', { name: /^≡/ }).first();
+        // Device rows are named after their device; the double-click action
+        // lives in the title attribute.
+        const deviceRow = audio.getByTitle(/double-click to (bypass|enable)/i).first();
         await expect(deviceRow).toBeVisible({ timeout: 10_000 });
 
         // Double-click bypasses; the title names the action that a second
@@ -72,10 +72,8 @@ test.describe('Mixer strip device chain', () => {
         // Remove drops the device from the strip entirely.
         const pageErrors: Error[] = [];
         page.on('pageerror', (error) => pageErrors.push(error));
-        await audio
-            .getByRole('button', { name: /^Remove /i })
-            .first()
-            .click();
+        await deviceRow.click({ button: 'right' });
+        await page.getByRole('menuitem', { name: 'Remove', exact: true }).click();
         await expect(deviceRow).toHaveCount(0);
         await page.evaluate(
             () =>
@@ -90,8 +88,6 @@ test.describe('Mixer strip device chain', () => {
         const undo = page.getByTestId('transport-undo');
         await expect(undo).toBeEnabled({ timeout: 10_000 });
         await undo.click();
-        await expect(audio.getByRole('button', { name: /^≡/ }).first()).toBeVisible({
-            timeout: 10_000,
-        });
+        await expect(deviceRow).toBeVisible({ timeout: 10_000 });
     });
 });
