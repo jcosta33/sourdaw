@@ -31,7 +31,7 @@ function deviceState(id: string) {
 
 function openSection(panel: HTMLElement, name: string): void {
     const controls = within(panel);
-    const nav = within(controls.getByRole('navigation', { name: 'Dutch Oven sections' }));
+    const nav = within(controls.getByRole('navigation', { name: 'Dutch Oven settings' }));
     const button = nav.getByRole('button', { name });
     fireEvent.click(button);
     expect(button).toHaveAttribute('aria-pressed', 'true');
@@ -94,7 +94,8 @@ describe('Dutch Oven complete editor and legacy disclosure metadata', () => {
         const controls = within(panel.container);
         const core = controls.getByRole('region', { name: 'Core' });
         const sliders = within(core).getAllByRole('slider');
-        expect(sliders).toHaveLength(5);
+        expect(sliders).toHaveLength(6);
+        expect(within(core).getByRole('slider', { name: 'E/L' })).toBeVisible();
         const before = structuredClone(trackStore.value);
         const history = undoStore.value;
         const heads = getHeads(getCrdtDoc('root')!);
@@ -104,7 +105,6 @@ describe('Dutch Oven complete editor and legacy disclosure metadata', () => {
             ['Tone', ['Hi Cut', 'Lo Cut', 'Damp', 'Diffuse']],
             ['Decay EQ', ['Decay EQ LF', 'Decay EQ LM', 'Decay EQ Mid', 'Decay EQ UM', 'Decay EQ HF', 'Decay EQ Air']],
             ['Shimmer', ['Amount', 'Pitch']],
-            ['Routing', ['E/L']],
             ['Motion', ['Rate', 'Depth']],
             ['Advanced', ['Gravity', 'Vintage', 'Density']],
         ] as const) {

@@ -124,6 +124,17 @@ describe('ExportDialog controls', () => {
         expect(within(range).getByText('none')).toBeVisible();
     });
 
+    it('keeps why a render range cannot be chosen readable on its disabled key', () => {
+        render(<ExportDialog open onClose={() => {}} />);
+        const range = screen.getByRole('radiogroup', { name: 'Render range' });
+        const key = within(range).getByRole('radio', { name: 'Loop region (set a loop first)' });
+
+        expect(within(key).getByText('set a loop first')).toHaveClass('text-text-secondary!', 'text-caption');
+        expect(key).not.toHaveClass('text-text-secondary!');
+        const usable = within(range).getByRole('radio', { name: 'Whole project' });
+        expect(usable.querySelector('span')).not.toHaveClass('text-text-secondary!');
+    });
+
     it('shows WAV as the selected default and enables the default Export mixdown button when the browser has a Save File picker', () => {
         vi.stubGlobal('showSaveFilePicker', vi.fn());
         render(<ExportDialog open onClose={() => {}} />);
@@ -261,6 +272,16 @@ describe('ExportDialog controls', () => {
 
         fireEvent.change(tail, { target: { value: '5' } });
         expect(tail).toHaveValue(5);
+    });
+
+    it('marks the messages above the foot as part of it, so that a notice card is lifted clear of them', () => {
+        vi.stubGlobal('showSaveFilePicker', undefined);
+        render(<ExportDialog open onClose={() => {}} />);
+
+        const firstMarkedFoot = screen.getByRole('dialog').querySelector('[data-slot="dialog-footer"]');
+
+        expect(firstMarkedFoot).toContainElement(screen.getByText('Audio export unavailable in this browser'));
+        expect(firstMarkedFoot).toContainElement(screen.getByTestId('export-foot'));
     });
 
     it('closes the rendered dialog when Cancel is clicked', async () => {

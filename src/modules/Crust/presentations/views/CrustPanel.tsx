@@ -16,9 +16,8 @@ import { setCrustParamWithAudio } from '../../useCases/crustParamBridge/setCrust
 import { resetCrustPanelMeters } from '../../useCases/resetCrustPanelMeters';
 import { resetCrustTruePeakIndicator } from '../../useCases/resetCrustTruePeakIndicator';
 import { setCrustStreamingPreset } from '../../useCases/setCrustStreamingPreset';
-import { CrustControlZone } from '../components/CrustControlZone';
 import { CrustGainStrip } from '../components/CrustGainStrip';
-import { CrustLimiterModeControls } from '../components/CrustLimiterModeControls';
+import { CrustLimiterView } from '../components/CrustLimiterView';
 import { CrustMeteringStrip } from '../components/CrustMeteringStrip';
 import { CrustRoutingView } from '../components/CrustRoutingView';
 import { CrustWaveformDisplay } from '../components/CrustWaveformDisplay';
@@ -105,7 +104,7 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
         await setCrustStreamingPreset(deviceId, preset.id);
     }
 
-    const limiterView = (
+    const levelReadings = (
         <>
             <Row wrap gap={1.5} className="crust-window px-2 py-1">
                 <Row as="label" gap={2} className="text-dense text-muted-foreground">
@@ -168,8 +167,6 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                     Reset
                 </DawPluginChip>
             </Row>
-
-            <CrustLimiterModeControls patch={patch} setParam={handleSetParam} />
 
             <Grid gap={2} className="@3xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
                 <Grid gap={2} className="crust-window min-w-0 p-2 @5xl:grid-cols-[minmax(0,1fr)_13rem]">
@@ -254,19 +251,6 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                     onResetTp={() => resetCrustTruePeakIndicator(deviceId)}
                 />
             </Grid>
-
-            <CrustControlZone
-                patch={patch}
-                setParam={handleSetParam}
-                gestureAuthority={numeric.authority}
-                onCancel={numeric.cancel}
-                lufsIntegrated={lufsIntegrated}
-                lufsShortTerm={lufsShortTerm}
-                lufsMomentary={lufsMomentary}
-                lra={lra}
-                truepeakMax={truepeakMax}
-                grDb={grDb}
-            />
         </>
     );
 
@@ -297,7 +281,13 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                     aria-labelledby={getDawTabId(tabsId, view)}
                     className="flex grow flex-col gap-2"
                 >
-                    {view === 'routing' ? <CrustRoutingView patch={patch} setParam={handleSetParam} /> : limiterView}
+                    {view === 'routing' ? (
+                        <CrustRoutingView patch={patch} setParam={handleSetParam} />
+                    ) : (
+                        <CrustLimiterView patch={patch} setParam={handleSetParam} gestures={numeric}>
+                            {levelReadings}
+                        </CrustLimiterView>
+                    )}
                 </div>
             </Stack>
         </div>

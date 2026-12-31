@@ -32,9 +32,19 @@ describe('TemplateGallery', () => {
 
         const headings = screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent);
         expect(headings).toEqual(['Templates', 'Demos']);
-        expect(screen.getByText('Pre-baked recipes')).toBeInTheDocument();
-        expect(screen.getByText("Hear what's cooking")).toBeInTheDocument();
+        expect(screen.queryByText('Pre-baked recipes')).not.toBeInTheDocument();
+        expect(screen.queryByText("Hear what's cooking")).not.toBeInTheDocument();
     });
+
+    it.each(['dialog', 'launch'] as const)(
+        'names the templates for a screen reader only and writes the Demos heading, in the %s layout',
+        (layout) => {
+            render(<TemplateGallery layout={layout} templates={TEMPLATES} onSelect={vi.fn()} />);
+
+            expect(screen.getByRole('heading', { level: 3, name: 'Templates' })).toHaveClass('sr-only');
+            expect(screen.getByRole('heading', { level: 3, name: 'Demos' })).not.toHaveClass('sr-only');
+        }
+    );
 
     it.each([
         ['Demos', 'Demos'],
@@ -139,6 +149,15 @@ describe('TemplateGallery', () => {
         expect(screen.getByRole('tabpanel')).toHaveClass('[scrollbar-gutter:stable]');
     });
 
+    it('leaves the scrolling to whatever holds it on the launch shelf, so the tabs move with the cards', () => {
+        render(<TemplateGallery layout="launch" templates={TEMPLATES} onSelect={vi.fn()} />);
+
+        const panel = screen.getByRole('tabpanel');
+        expect(panel).toHaveClass('p-2');
+        expect(panel).not.toHaveClass('overflow-y-auto');
+        expect(panel).not.toHaveClass('flex-1');
+    });
+
     it('renders cards as native buttons that can wrap their short text', () => {
         render(<TemplateGallery templates={TEMPLATES} onSelect={vi.fn()} />);
 
@@ -147,8 +166,39 @@ describe('TemplateGallery', () => {
         expect(demo).toHaveAttribute('type', 'button');
         expect(demo).toHaveClass('min-w-0');
         expect(demo).not.toHaveClass('whitespace-nowrap');
-        expect(screen.getByText(/Drones, plucks/)).toHaveClass('line-clamp-2');
+        expect(screen.getByText(/Drones, plucks/)).toHaveClass('line-clamp-2', 'max-w-[260px]');
     });
+
+    // The text box has one height at each card width, so that no card's height follows the length of its text.
+    it('gives a narrow card a third summary line out of its picture', () => {
+        render(<TemplateGallery templates={TEMPLATES} onSelect={vi.fn()} />);
+
+        const demo = card('Nebula Drift');
+        expect(demo).toHaveClass('@container');
+        expect(screen.getByText(/Drones, plucks/)).toHaveClass(
+            'h-[30px]',
+            '@max-[188px]:h-[45px]',
+            '@max-[188px]:line-clamp-3'
+        );
+        expect(demo.firstElementChild).toHaveClass('@max-[188px]:[--summary-third-line:15px]');
+    });
+
+    it.each(['Pop Song', 'Nebula Drift'])(
+        'writes the %s card name in the resting tone, and in full when pointed at or focused',
+        (title) => {
+            render(<TemplateGallery templates={TEMPLATES} onSelect={vi.fn()} />);
+
+            const name = within(card(title)).getByText(title);
+            expect(card(title)).toHaveClass('group');
+            expect(name).toHaveClass(
+                'text-text-name',
+                'group-enabled:group-hover:text-foreground',
+                'group-focus-visible:text-foreground'
+            );
+            expect(name).not.toHaveClass('text-foreground');
+            expect(name).not.toHaveClass('text-text-primary');
+        }
+    );
 
     it('names a card by its template and describes it with the long description', () => {
         render(<TemplateGallery templates={TEMPLATES} onSelect={vi.fn()} />);
@@ -159,13 +209,15 @@ describe('TemplateGallery', () => {
     });
 
     it.each([
-        ['Empty Project', 'Blank'],
-        ['Pop Song', 'Music'],
-        ['Podcast Booth', 'Podcast'],
-    ])('writes the category of the %s card as %s', (name, word) => {
+        ['Empty Project', 'Blank', 'Blank. A blank canvas.'],
+        ['Pop Song', 'Music', 'Music. A band'],
+        ['Podcast Booth', 'Podcast', 'Podcast. A talk show'],
+    ])('says the category of the %s card as %s, and does not show it', (name, word, spoken) => {
         render(<TemplateGallery templates={TEMPLATES} onSelect={vi.fn()} />);
 
-        expect(within(card(name)).getByText(word)).toBeInTheDocument();
+        expect(card(name)).toHaveAccessibleDescription(spoken);
+        expect(within(card(name)).queryByText(word)).not.toBeInTheDocument();
+        expect(within(card(name)).getByText(spoken)).toHaveClass('sr-only');
     });
 
     it.each([
@@ -186,7 +238,7 @@ describe('TemplateGallery', () => {
     it('shows the long description on a card that has no picture', () => {
         render(<TemplateGallery templates={TEMPLATES} onSelect={vi.fn()} />);
 
-        expect(card('Empty Project')).toHaveTextContent('A blank canvas.');
+        expect(within(card('Empty Project')).getByText('A blank canvas.')).not.toHaveClass('sr-only');
     });
 
     it('disables every card while disabled', () => {
@@ -200,6 +252,20 @@ describe('TemplateGallery', () => {
         }
         fireEvent.click(card('Pop Song'));
         expect(onSelect).not.toHaveBeenCalled();
+    });
+
+    it('stands up to five templates and four demos across on the launch shelf, and four in the dialog', () => {
+        const { rerender } = render(<TemplateGallery templates={TEMPLATES} onSelect={vi.fn()} layout="launch" />);
+        const gridOf = (name: string) => card(name).parentElement;
+
+        expect(gridOf('Pop Song')).toHaveClass('min-[960px]:grid-cols-4', 'min-[1180px]:grid-cols-5');
+        expect(gridOf('Nebula Drift')).toHaveClass('min-[960px]:grid-cols-4');
+        expect(gridOf('Nebula Drift')).not.toHaveClass('min-[1180px]:grid-cols-5');
+
+        rerender(<TemplateGallery templates={TEMPLATES} onSelect={vi.fn()} />);
+
+        expect(gridOf('Pop Song')).toHaveClass('@min-[880px]:grid-cols-4');
+        expect(gridOf('Nebula Drift')).toHaveClass('@min-[880px]:grid-cols-4');
     });
 
     it('places the heading it is given in the tabs row', () => {

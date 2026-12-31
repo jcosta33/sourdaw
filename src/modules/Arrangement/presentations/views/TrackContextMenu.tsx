@@ -13,6 +13,8 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
 import { type Track } from '../../models/Track';
+import { describeTrackFlatten } from '../../useCases/describeTrackFlatten';
+import { describeTrackRemoval } from '../../useCases/describeTrackRemoval';
 import { bounceTrack, type BounceOptions } from '../../useCases/freezeBounce/bounceTrack';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { importAudioClipToTrack } from '../../useCases/importAudioClipToTrack';
@@ -279,14 +281,7 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
         }
 
         void (async () => {
-            const confirmed = await confirmUser({
-                title: `Flatten "${track.name}"?`,
-                message:
-                    'Flatten replaces the editable clips and devices with one rendered audio clip. Undo before leaving this project if you want the originals back.',
-                confirmLabel: 'Flatten',
-                cancelLabel: 'Cancel',
-                variant: 'danger',
-            });
+            const confirmed = await confirmUser(describeTrackFlatten(track));
             if (!confirmed) {
                 return;
             }
@@ -389,12 +384,7 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
                 focusRow();
                 close();
                 void (async () => {
-                    const ok = await confirmUser({
-                        title: `Delete "${track.name}"?`,
-                        message: 'The track, its clips and its devices are removed. Undo restores them.',
-                        confirmLabel: 'Delete',
-                        variant: 'danger',
-                    });
+                    const ok = await confirmUser(describeTrackRemoval(track));
                     if (ok) {
                         // `removeTrack` (the use case) captures nothing, so the
                         // menu's delete used to be unrecoverable while the same

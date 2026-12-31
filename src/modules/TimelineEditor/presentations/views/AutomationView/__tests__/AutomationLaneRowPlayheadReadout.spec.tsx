@@ -62,6 +62,10 @@ vi.mock('#/modules/Transport/stores', async (importOriginal) => ({
     transportStore: mockTransportStoreRef,
 }));
 
+vi.mock('#/modules/Arrangement/presentations/views', () => ({
+    TimelineLaneGrid: () => null,
+}));
+
 vi.mock('../../../helpers/automationViewHelpers', () => ({
     LANE_HEIGHT: 120,
     buildCurvePath: vi.fn(() => ''),
@@ -99,8 +103,9 @@ const laneProps = {
     containerWidth: 800,
 };
 
-/** The lane header's only percent-formatted badge is the value readout. */
-const readReadout = (): string | null => screen.getByText(/^\d+%$/).textContent;
+/** The lane header's only percent-formatted badge is the value readout; `ignore` skips the graph's point labels. */
+const findReadout = (): HTMLElement => screen.getByText(/^\d+%$/, { ignore: 'text' });
+const readReadout = (): string | null => findReadout().textContent;
 
 describe('AutomationLaneRow playhead value readout', () => {
     let frameCallbacks: FrameRequestCallback[] = [];
@@ -167,7 +172,7 @@ describe('AutomationLaneRow playhead value readout', () => {
         playheadPositionRef.current = 1;
 
         render(<AutomationLaneRow {...laneProps} />);
-        const badge = screen.getByText(/^\d+%$/);
+        const badge = findReadout();
         expect(badge.textContent).toBe('40%');
 
         // Counts DOM writes to the readout, so a suppressed frame is proved by
@@ -255,7 +260,7 @@ describe('AutomationLaneRow playhead value readout', () => {
         playheadPositionRef.current = 1;
 
         const { unmount } = render(<AutomationLaneRow {...laneProps} />);
-        const badge = screen.getByText(/^\d+%$/);
+        const badge = findReadout();
         expect(badge.textContent).toBe('40%');
 
         unmount();

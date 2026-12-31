@@ -12930,19 +12930,6 @@
             "count": 1
         }
     },
-    "src/modules/SessionLauncher/presentations/views/LoopStationPanel.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 2
-        }
-    },
-    "src/modules/SessionLauncher/presentations/views/SessionView.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 2
-        },
-        "eslint/no-else-return": {
-            "count": 1
-        }
-    },
     "src/modules/SessionLauncher/useCases/sessionLaunch/toggleSessionSlot.ts": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
@@ -13177,11 +13164,6 @@
             "count": 1
         },
         "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
-    "src/modules/TimelineEditor/presentations/views/ClipView/__tests__/KneadEditor.spec.tsx": {
-        "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
         }
     },

@@ -9,7 +9,12 @@ import { CHOICE_HOVER_CLASS_NAME, PICK_ONE_ROW_CLASS_NAMES } from '#/components/
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
 import { KEY_GROUP_LINE_CLASS_NAME } from '#/utils/Styles/keyGroupLine';
-import { MENU_ENTRY_CLASS_NAME, MENU_MARGIN_SLOT_CLASS_NAME, MENU_PANEL_CLASS_NAME } from '#/utils/Styles/menuShape';
+import {
+    MENU_ENTRY_CLASS_NAME,
+    MENU_ENTRY_TONE_CLASS_NAME,
+    MENU_MARGIN_SLOT_CLASS_NAME,
+    MENU_PANEL_CLASS_NAME,
+} from '#/utils/Styles/menuShape';
 
 import { getChordDisplayName, getChordEventName, getShownRootNames } from './chordLabel';
 import {
@@ -133,7 +138,8 @@ const ChordEventMenu = ({
     </>
 );
 
-const TRACK_ACTION_CLASS = `${MENU_ENTRY_CLASS_NAME} flex w-full items-center text-popover-foreground hover:bg-accent hover:text-accent-foreground`;
+const TRACK_ROW_CLASS = `${MENU_ENTRY_CLASS_NAME} flex w-full items-center hover:bg-accent`;
+const TRACK_ACTION_CLASS = `${TRACK_ROW_CLASS} ${MENU_ENTRY_TONE_CLASS_NAME}`;
 
 type ChordEmptyMenuProps = {
     contextMenu: Extract<ChordContextMenu, { kind: 'empty' }>;
@@ -181,7 +187,7 @@ const ChordEmptyMenu = ({
                 variant="bare"
                 size="bare"
                 type="button"
-                className={cn(TRACK_ACTION_CLASS, enabled ? 'daw-key-quiet daw-quiet-chosen' : '')}
+                className={cn(TRACK_ROW_CLASS, enabled ? 'text-text-primary' : MENU_ENTRY_TONE_CLASS_NAME)}
                 disabled={pending}
                 onClick={(event) => onToggleEnabled(event.detail === 0)}
                 role="menuitemcheckbox"

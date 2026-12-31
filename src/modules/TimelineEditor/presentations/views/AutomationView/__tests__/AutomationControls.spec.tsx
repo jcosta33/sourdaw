@@ -98,6 +98,19 @@ describe('AutomationModeControl', () => {
         expect(chosen?.className).toContain('bg-choice-fill daw-forced-on');
         expect(screen.getByText('Touch').closest('button')?.className).not.toContain('bg-choice-fill');
     });
+
+    it('writes the other modes quietly and leaves the current one its chosen colour', () => {
+        render(<AutomationModeControl {...defaultProps} />);
+        fireEvent.click(screen.getByLabelText('Automation mode: read'));
+
+        const chosen = screen.getByText('Touch').closest('[role="menu"]')?.firstElementChild;
+        expect(chosen).toHaveClass('text-choice');
+        expect(chosen).not.toHaveClass('text-text-secondary', 'focus-visible:text-text-primary');
+        expect(screen.getByText('Touch').closest('button')).toHaveClass(
+            'text-text-secondary',
+            'focus-visible:text-text-primary'
+        );
+    });
 });
 
 describe('AutomationAddLaneControl', () => {
@@ -132,6 +145,17 @@ describe('AutomationAddLaneControl', () => {
         expect(screen.getByText('Parameter 1').closest('[role="menu"]')).not.toBeNull();
     });
 
+    it('writes an add-lane row quietly until it is acted on', () => {
+        render(<AutomationAddLaneControl {...defaultProps} />);
+        fireEvent.click(screen.getByText('Add Lane'));
+
+        expect(screen.getByRole('button', { name: 'Parameter 1' })).toHaveClass(
+            'text-text-secondary',
+            'hover:text-text-primary',
+            'focus-visible:text-text-primary'
+        );
+    });
+
     it('should show available count when showAvailableCount is true', () => {
         render(<AutomationAddLaneControl {...defaultProps} showAvailableCount />);
         expect(screen.getByText('2 available').closest('button')).toBeNull();
@@ -157,6 +181,11 @@ describe('AutomationAddLaneControl', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Add Lane' }));
         const channel = screen.getByRole('button', { name: /Channel.*Unavailable: Latency changes/ });
         expect(channel).toBeDisabled();
+        expect(screen.getByText('Unavailable: Latency changes')).toHaveClass('text-text-secondary!');
+        expect(channel.querySelector('svg')).toHaveClass('text-label-unavailable');
+        // Every entry but the unavailable one keeps its icon's colour.
+        const keptIcons = screen.getByRole('menu').querySelectorAll('button:enabled > svg.text-muted-foreground');
+        expect(keptIcons).toHaveLength(params.length - 1);
         fireEvent.click(channel);
         expect(defaultProps.onAdd).not.toHaveBeenCalled();
     });

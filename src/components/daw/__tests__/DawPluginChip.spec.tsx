@@ -297,8 +297,8 @@ describe('DawPluginChip', () => {
 
         const chip = screen.getByRole('button', { name: 'Chosen' });
 
-        expect(chip).toHaveClass('text-(--quiet-label)', 'bg-choice-fill');
-        expect(chip).not.toHaveClass('text-label-unavailable');
+        expect(chip).toHaveClass('text-(--quiet-label)', 'bg-choice-fill', 'forced-colors:text-[CanvasText]');
+        expect(chip).not.toHaveClass('text-label-unavailable', 'forced-colors:text-[GrayText]');
     });
 
     it('treats aria-disabled="false" as live', () => {

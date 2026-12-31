@@ -78,6 +78,38 @@ describe('TemplateChooser', () => {
         expect(buttons.length).toBeGreaterThanOrEqual(0);
     });
 
+    it('shows its title alone, with no description shown or spoken', () => {
+        render(<TemplateChooser open onClose={vi.fn()} />);
+
+        const dialog = screen.getByRole('dialog', { name: 'Start a new project' });
+        expect(dialog).not.toHaveAttribute('aria-describedby');
+        expect(screen.queryByText(/Pick a recipe|start from scratch|Every great loaf/)).not.toBeInTheDocument();
+        expect(screen.queryByText('Pre-baked recipes')).not.toBeInTheDocument();
+        expect(screen.queryByText(/drop audio or MIDI/i)).not.toBeInTheDocument();
+    });
+
+    it('names the templates for a screen reader only, so the pictures stand under the tabs', () => {
+        render(<TemplateChooser open onClose={vi.fn()} />);
+
+        expect(screen.getByRole('heading', { level: 3, name: 'Templates' })).toHaveClass('sr-only');
+        expect(screen.getByRole('heading', { level: 3, name: 'Demos' })).not.toHaveClass('sr-only');
+    });
+
+    it('describes the wait with what is being set up', async () => {
+        mocks.projectStoreValue.value = { dirty: false };
+        vi.mocked(saveProject).mockResolvedValue(true);
+        vi.mocked(createFromTemplate).mockReturnValue(new Promise(() => {}));
+
+        render(<TemplateChooser open onClose={vi.fn()} />);
+        fireEvent.click(screen.getByRole('button', { name: /Guard Spec Song/ }));
+
+        await waitFor(() =>
+            expect(screen.getByRole('dialog', { name: 'Warming up...' })).toHaveAccessibleDescription(
+                'Setting up tracks, instruments, and effects'
+            )
+        );
+    });
+
     it('switches to the template when the pre-switch save succeeds clean', async () => {
         mocks.projectStoreValue.value = { dirty: false };
         vi.mocked(saveProject).mockResolvedValue(true);
@@ -105,7 +137,7 @@ describe('TemplateChooser', () => {
         fireEvent.click(screen.getByRole('button', { name: /Guard Spec Song/ }));
 
         await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-        expect(confirmUser).toHaveBeenCalledWith(expect.objectContaining({ confirmLabel: 'Delete Branch' }));
+        expect(confirmUser).toHaveBeenCalledWith(expect.objectContaining({ confirmLabel: 'Delete branch' }));
         expect(createFromTemplate).not.toHaveBeenCalled();
     });
 

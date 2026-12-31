@@ -19,7 +19,8 @@ import { refreshExternalPluginParameters } from '#/modules/PluginHost/useCases';
 import { captureProjectTransitionAuthority } from '#/modules/Project/useCases';
 import { createDeviceAutomationTargetId, resolveDeviceAutomationTargetIndex } from '#/utils/automationDeviceTarget';
 import { cn } from '#/utils/Styles/cn';
-import { MENU_ENTRY_CLASS_NAME, MENU_PANEL_CLASS_NAME } from '#/utils/Styles/menuShape';
+import { MENU_ENTRY_CLASS_NAME, MENU_ENTRY_TONE_CLASS_NAME, MENU_PANEL_CLASS_NAME } from '#/utils/Styles/menuShape';
+import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 
 import { type Track } from '../../../models/TrackViewTypes';
 import { SurfaceCard } from '../../components/Inspector/SurfaceCard';
@@ -172,7 +173,8 @@ const TrackAutomation = ({ track }: TrackAutomationSectionProps): ReactElement =
                 role="menuitem"
                 className={cn(
                     MENU_ENTRY_CLASS_NAME,
-                    'flex w-full items-center justify-start gap-2 text-left text-foreground hover:bg-accent/50'
+                    MENU_ENTRY_TONE_CLASS_NAME,
+                    'flex w-full items-center justify-start gap-2 text-left hover:bg-accent/50'
                 )}
                 disabled={Boolean(existing) || Boolean(reason) || pending}
                 onClick={() => {
@@ -182,11 +184,16 @@ const TrackAutomation = ({ track }: TrackAutomationSectionProps): ReactElement =
                 <span className="min-w-0 whitespace-normal">
                     {label}
                     {reason ? (
-                        <span className="block text-[10px] text-muted-foreground">Unavailable: {reason}</span>
+                        <span className={cn('block text-[10px]', READABLE_WHEN_UNAVAILABLE_CLASS_NAME)}>
+                            Unavailable: {reason}
+                        </span>
                     ) : null}
                 </span>
                 {existing ? (
-                    <span className="ml-auto text-[9px] text-muted-foreground" title={existing.parameterName}>
+                    <span
+                        className={cn('ml-auto text-[9px]', READABLE_WHEN_UNAVAILABLE_CLASS_NAME)}
+                        title={existing.parameterName}
+                    >
                         Existing lane
                     </span>
                 ) : null}

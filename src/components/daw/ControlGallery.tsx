@@ -10,6 +10,7 @@ import { FADER_MAX_GAIN, formatGainDb } from '#/utils/audioLevelLaw';
 
 import { DevicePanelGallery } from './ControlGalleryDevicePanel';
 import { InfoTipGallery, LedGallery, SliderGallery } from './ControlGalleryLevels';
+import { MenuRowGallery } from './ControlGalleryMenuRow';
 import { GallerySection } from './ControlGallerySection';
 import { SidebarControlGallery } from './ControlGallerySidebar';
 import { SWATCHES } from './controlGallerySwatches';
@@ -65,7 +66,7 @@ const KNOB_SIZES = ['sm', 'md', 'lg', 'xl', 'panel-xs', 'panel-sm', 'panel', 'pa
 const DEVICE_KNOB_TONES = ['gluten', 'fermenter', 'toaster'] as const;
 const PRESET_NAMES = ['Drum Bus', 'Vocal Glue', 'A preset with a name far too long for the slot'] as const;
 const BUTTON_VARIANTS = ['default', 'primary', 'ghost', 'destructive', 'ghost-danger', 'link'] as const;
-const BUTTON_SIZES = ['xs', 'sm', 'bar', 'default', 'lg', 'xl', 'panel-sm', 'panel', 'dialog'] as const;
+const BUTTON_SIZES = ['xs', 'sm', 'bar', 'default', 'lg', 'xl', 'panel-sm', 'panel', 'dialog', 'question'] as const;
 const SLOT_CHOICES = ['Left', 'Centre', 'Right'] as const;
 const ICON_SIZES = [
     'icon-xs',
@@ -573,6 +574,7 @@ export function ControlGallery({ tokenCss = tokenSource }: { tokenCss?: string }
                 <ButtonGallery />
                 <KeySlotGallery />
                 <RowGallery />
+                <MenuRowGallery />
                 <InlineInputGallery />
                 <SwatchGallery />
                 <SidebarControlGallery />

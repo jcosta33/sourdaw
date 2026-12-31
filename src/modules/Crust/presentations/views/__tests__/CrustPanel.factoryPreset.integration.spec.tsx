@@ -225,15 +225,11 @@ describe('Crust factory preset history on the mounted panel', () => {
         clearUndoHistory();
         sessionStorage.removeItem('sourdaw-undo-session');
     });
-    it('loads Punchy Bus as one replayable edit while retaining focus, section, and sparse project state', async () => {
+    it('loads Punchy Bus as one replayable edit while retaining focus, open view, and sparse project state', async () => {
         render(<CrustPanel deviceId="a" />);
         await act(() => executeUserAppAction({ type: 'renameTrack', payload: { trackId: 'track', name: 'Drums' } }));
         const before = structuredClone(rawTrack());
         expect(before.devices[0]!.parameterValues).not.toHaveProperty('attackAuto');
-        const section = screen.getByRole('combobox', { name: 'Crust section' });
-        expect(section).toHaveValue('Limiter');
-        fireEvent.change(section, { target: { value: 'Saturation' } });
-        expect(section).toHaveValue('Saturation');
         const ceiling = screen.getByRole('spinbutton', { name: 'Output ceiling in dBTP' });
         expect(ceiling).toHaveValue(-1.5);
         // The saved name is still Init, but these settings are no longer what Init stands for.
@@ -264,7 +260,6 @@ describe('Crust factory preset history on the mounted panel', () => {
         });
         expect(after.devices[1]).toEqual(before.devices[1]);
         expect(trackStore.value?.tracks[0]).toEqual(after);
-        expect(section).toHaveValue('Saturation');
         expect(undoHistoryStore.value?.past).toMatchObject([
             { action: { type: 'renameTrack' } },
             {
@@ -283,12 +278,15 @@ describe('Crust factory preset history on the mounted panel', () => {
         expect(Object.hasOwn(rawTrack().devices[0]!.parameterValues, 'attackAuto')).toBe(false);
         expect(Object.hasOwn(trackStore.value!.tracks[0]!.devices[0]!.parameterValues, 'attackAuto')).toBe(false);
         expectEngine(BEFORE_RUNTIME);
+        const routing = screen.getByRole('tab', { name: 'Routing' });
+        fireEvent.click(routing);
         await act(() => redo());
         expect(rawTrack()).toEqual(after);
         expect(trackStore.value?.tracks[0]).toEqual(after);
-        expect(ceiling).toHaveValue(-0.3);
         expect(shownPreset()).toHaveTextContent('Punchy Bus');
-        expect(section).toHaveValue('Saturation');
+        expect(routing).toHaveAttribute('aria-selected', 'true');
+        fireEvent.click(screen.getByRole('tab', { name: 'Limiter' }));
+        expect(screen.getByRole('spinbutton', { name: 'Output ceiling in dBTP' })).toHaveValue(-0.3);
         expectEngine(PUNCHY);
         await act(() => undo());
         await act(() => undo());

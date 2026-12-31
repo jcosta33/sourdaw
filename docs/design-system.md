@@ -16,7 +16,7 @@ The interface is one sheet of deep black, slightly warm metal. Every element is 
 | Inlay    | A screen, field, main tab list, device tile, meter or key that is on, pressed in | True black to `--color-bg-well`, dark along the top inside edge, with one fine light line along the bottom edge.                                                                                   | `daw-inset-surface`, `daw-readout-well`, `daw-control-strip`, `daw-display-surface`, `daw-empty-state-surface`, `daw-analysis-card`, `channel-inset`, `daw-key`, `daw-key-hover`, `daw-key-on` |
 | Detached | A knob, fader, slider or switch cap, and nothing else                            | Its own metal, lit from above, casting a short dark shadow.                                                                                                                                        | `daw-cap` (slider thumbs and both switches), `daw-fader-cap`, `daw-fader-cap-lying`, `daw-knob-cap`                                                                                            |
 
-Menus and dialogs are the same metal as every other sheet. The dark around them separates them, not a lighter tone.
+Menus and dialogs are the same metal as every other sheet. The dark around them separates them, not a lighter tone. A menu row rests in the secondary text colour and takes the primary one while it is under the pointer, focused, chosen or holding its submenu open; destructive and unavailable rows keep their own tones, and lit rows and rows coloured by meaning keep their colour at rest and on keyboard focus.
 
 An idle key is one flat tone level with its sheet, inside a seam, with no gradient, light line or border of its own; under forced colours it has a real border. A key that is pressed or on sits in the recess. The primary action is the one exception: a key filled with matte brass.
 
@@ -30,7 +30,7 @@ Pressing in is for few things. `daw-recess` is kept for holes (fields, dropdowns
 
 Picking one of several in a slot (the `segment` button) has no lamp and no tray. The chosen one lies flat, as above; the others draw no face and take `text-choice-idle`. `DawKeySlot` groups them and draws one line round the group; a slot with `outlined={false}` (tabs and lists) and a packed panel row (`keepKeyWidths`) have none.
 
-An entry that can't be used (a key, choice, row, menu item or menu row) turns quiet by colour only, never by opacity. Its label and icons take `text-label-unavailable`, at least 3:1 on every ground a key lies on. What is set in a control that can't be used, the chosen option included, is a value: it stays at 4.5:1 and takes no label colour (a disabled input or select takes `text-text-secondary`; a chosen option takes `daw-quiet-chosen`).
+An entry that can't be used (a key, choice, row, menu item or menu row) turns quiet by colour only, never by opacity. Its label and icons take `text-label-unavailable`, at least 3:1 on every ground a key lies on. What is set in a control that can't be used, the chosen option included, is a value: it stays at 4.5:1 and takes no label colour (a disabled input takes `text-text-secondary`; a chosen option takes `daw-quiet-chosen`). A ticked menu switch is not such a value: the text beside its tick is its name and turns quiet, and the tick shows its state. Under forced colours a key or menu item that can't be used is `GrayText`, and what is chosen stays `CanvasText`. A dropdown that can't be used (`DawCompactSelect`, `DawPickButton`) is the exception: it must not look usable, so its value, inline label and arrow take `text-label-unavailable`.
 
 A checkbox or radio (`DawCompactCheckbox`, drawn by `daw-choice-box`) is a 14px `daw-recess` with a flat line all round in `--color-choice-edge`, which holds 3:1 against its sheet so an empty one can be found; only these two parts use that colour. The tick, dot and mixed bar are `--color-choice`. Under the pointer the line takes `--color-choice-idle`, and under forced colours the system's own control takes over.
 
@@ -47,7 +47,7 @@ These rules bind shared tokens and new work. Older shared styles do not all foll
 - Device faceplates and windows in `main.css`: faceplates are filled a step lighter than a sheet with an outline all round, windows are lit along the top, and many carry coloured tints and glows.
 - Header bands: `DawHeaderBand` draws its own border and spacing with an optional sticky fill, and `TimelineChromeSurface` uses its own `border-b` and background tone classes. Neither uses `daw-header-band` or draws its gradient and light top edge.
 
-The slider slot keeps one contrasting line on purpose, so that its empty part stays visible. In light it runs along the upper edge, or the left one when the slider stands, and is read against the panel. In dark it runs along the middle and is read against the slot.
+The slider slot keeps one contrasting line on purpose, so that its empty part stays visible. In light it runs along the upper edge, or the left one when the slider stands, and is read against the panel. In dark it runs along the middle and is read against the slot. Inside a group that sets `--part-color`, a `Slider` fill takes that colour, unless the slider sets its own fill or is a bar that is off or can't be used. The lying fader has no fill, and the mixer faders, switches and lamps keep their own colours.
 
 A level drawn in a list row is the exception: `Slider` with `look="bar"` is a flat 3px bar across the whole row, with no cap and, outside forced colours, no line in its slot. Its fill takes `--color-choice-idle` when the level is `off` or the bar is disabled, and keyboard focus draws a 1px `--color-ring` line round the row.
 
@@ -77,7 +77,7 @@ If a smooth gradient bands on a target display, add a very low-opacity monochrom
 
 Use the existing control components and their real states:
 
-- `RotaryKnob` for rotary values and learn/mapping feedback.
+- `RotaryKnob` for rotary values and learn/mapping feedback. Inside a group that sets `--part-color`, only its value arc takes that colour, and a knob given its own `arcColor` keeps that one. The track, cap, rim, pointer, label, value, focus line, halos and learn marks don't follow.
 - `Fader` for vertical level controls.
 - `DawPluginToggle` for a pressed on/off action.
 - `Switch` for an on/off setting.
@@ -91,6 +91,7 @@ Use the existing control components and their real states:
 - `DawCompactInput` and `DawCompactSelect` with `size="sidebar"` for a 26px field or dropdown in a side panel.
 - `DawCompactSelect` with `size="slot"` for a 26px dropdown in a row of controls. `inlineLabel` puts a short quiet word inside its recess before the value: a press on it opens the list, focus rings the whole recess, and it names the control unless the caller does.
 - `DawSegmentGroup` for one of a few choices side by side. It is a radio group: one tab stop, and the arrow keys choose. Parts share the full width; `fit="content"` makes each as wide as its label. A part may carry a 12px icon before its label. A part that can't be used is skipped by the arrows and turns quiet (`GrayText` under forced colours), unless it is the chosen one, which stays bright; its `disabledReason` is its tooltip and description.
+- `DropdownMenuSegmentRow` for a menu row with a name and a few choices side by side. It is drawn like `DawSegmentGroup`, its parts are the menu's own radio items, and choosing one leaves the menu open.
 - `DawSwatchRow` for picking a colour from square chips; `spread` sets them across the full width.
 - `DawFoldRow` for a row that folds a section away, with an optional value at its end.
 - `DeviceKnob` with `size="card"` for a 36px knob with its name and value on a device card.

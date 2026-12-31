@@ -291,7 +291,6 @@ test('production Faust plays and exports after slow native loading, refuses a na
         });
         const app = page.frameLocator('iframe[title="Sourdaw"]');
         await expect(app.getByLabel('Sourdaw — start a project')).toBeVisible({ timeout: 90_000 });
-        await app.locator('#launch-demo-project').click();
         await app.getByRole('button', { name: /Nebula Drift/i }).click();
         await holdAndRelease(frame, 'live');
         await expect(app.getByRole('button', { name: 'Nebula Drift (Demo)', exact: true })).toBeVisible({

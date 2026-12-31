@@ -4,27 +4,29 @@ Dutch Oven is a reverb. Reach for it when a track or bus needs a space around it
 a plate, a spring, or a reverse build-up. A saturator can run in the reverb loop. **Vintage**
 colours the output. Both stay off, or **Modern**, until you change them.
 
-The panel is labelled **Dutch Oven controls**. It opens on **Plate**, with **Hall** highlighted
-under **Load space preset**. The **Algorithm** and **Load space preset** cards sit at the top,
-above the **Core** card and the section chips.
+The window's title row reads **Dutch Oven** and holds the preset name with previous and next
+arrows, **Presets**, and the tabs **Reverb** and **Signal flow**. The panel is labelled
+**Dutch Oven controls** and opens on **Reverb**, where the algorithm keys sit at the top, above the
+**Core** card and the section chips. A new device is on **Plate**, and its preset name reads
+**Custom**.
 
 **Type** Audio effect · **Category** Reverb · **Load from** Sidebar → Effects → Dutch Oven
 
 ## At a glance
 
 - Five algorithms: **Plate**, **FDN 8**, **FDN 16**, **Spring**, **Reverse**.
-- Eight space presets that each replace the whole patch with a starting point.
+- Eight presets that each replace the whole patch with a starting point.
 - Mix, decay, pre-delay, size, tone cuts, modulation, and an optional shimmer and saturator.
-- Sections for **Tone**, **Decay EQ**, **Shimmer**, **Routing**, **Motion**, and **Advanced**.
+- Two tabs: **Reverb** and **Signal flow**.
+- Sections for **Tone**, **Decay EQ**, **Shimmer**, **Motion**, and **Advanced**.
 - A **Tail view** beside the controls, with a **Quick read** card below it.
 
 ## First moves
 
 1. Add Dutch Oven to a track or bus and play material through it.
 2. Raise **Mix** if the space is too quiet — it starts at 30% wet.
-3. Click a chip under **Load space preset** if you want a starting point; a fresh insert highlights
-   **Hall** without loading that preset's values until you click it.
-4. Leave **Algorithm** on **Plate** until you know you want a different engine. Switching keeps the
+3. If you want a starting point, open **Presets** and choose one, or step with the arrows.
+4. Leave the algorithm on **Plate** until you know you want a different engine. Switching keeps the
    other values; some knobs go grey.
 
 ## Algorithm
@@ -41,7 +43,7 @@ are untouched.
 | **Plate**   | The default. A tank with early reflections, freeze, shimmer, and saturation. |
 | **FDN 8**   | An eight-delay network. Decay reads in seconds.                              |
 | **FDN 16**  | A sixteen-delay network. Decay reads in seconds.                             |
-| **Spring**  | A spring tank. The **Spring** space preset also switches to this.            |
+| **Spring**  | A spring tank. The **Spring** preset also switches to this.                  |
 | **Reverse** | A reverse build-up. Mono: both sides carry the same signal.                  |
 
 Every algorithm ignores something, and the table above only lists what each one _is_. Stated the
@@ -65,23 +67,30 @@ chips are ignored.
 
 Picking an algorithm writes only the algorithm. It does not reset Mix, Decay, or the rest.
 
-## Load space preset
+## Presets
 
-Eight chips, each with a short mood in its tooltip. Clicking a chip replaces the whole patch with
-Dutch Oven's default settings, then that preset's own **Size**, **Decay**, **Damp**, **Diffuse**,
-**Depth**, and **Pre**. **Shimmer** also turns **Shimmer** on. **Spring** also switches
-**Algorithm** to **Spring**. **Infinite** pushes **Decay** to the top of the Plate range, which
-silences **Decay EQ** until you turn Decay down.
+**Presets** in the title row opens the list: **Hall**, **Room**, **Plate**, **Chamber**,
+**Cathedral**, **Shimmer**, **Infinite**, and **Spring**. **Search presets** filters it by name, and
+the list stays open after you choose one.
 
-A new device highlights **Hall** and still uses Dutch Oven's default settings below until you click
-a chip. Clicking **Hall** then writes a longer decay and a 20 ms pre-delay, which is not what the
-fresh insert was already doing.
+Loading a preset replaces the whole patch, including algorithm and mix, with Dutch Oven's default
+settings, then that preset's own **Size**, **Decay**, **Damp**, **Diffuse**, **Depth**, and **Pre**.
+**Shimmer** also turns **Shimmer** on, with **Amount** at 30%. **Spring** also switches the
+algorithm to **Spring**. **Infinite** pushes **Decay** to the top of the Plate range, which silences
+**Decay EQ** until you turn Decay down. One undo takes back the whole load.
 
-Space itself has no automation lane. The knobs it writes do.
+The title row names a preset only while every setting matches it, and reads **Custom** otherwise.
+The arrows step from the name shown, in the list's order, and wrap at the ends. From **Custom**,
+next loads **Hall**, the first, and previous loads **Spring**, the last.
+
+A new device uses the default settings below, which match no preset. **Hall** has a longer decay and
+a 20 ms pre-delay.
+
+Presets have no automation lane. The knobs they write do.
 
 ## Core
 
-The **Core** card sits under the two preset cards and stays visible whichever section is chosen.
+The **Core** card sits under the algorithm keys and stays visible whichever section is chosen.
 
 | Control   | Range       | Default | What it does                                                                                                                                                                                                                                                                                                                                                |
 | --------- | ----------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -90,15 +99,16 @@ The **Core** card sits under the two preset cards and stays visible whichever se
 | **Mix**   | 0 to 100%   | 30%     | Wet against dry.                                                                                                                                                                                                                                                                                                                                            |
 | **Pre**   | 0 to 500 ms | 15 ms   | Delays the start of the reverb, including on **Spring**. Grey on **Reverse**.                                                                                                                                                                                                                                                                               |
 | **Width** | 0 to 100%   | 50%     | Stereo width. The knob travels 0 to 2; the readout is that value as a percentage of 2. Grey on **Reverse** (the build-up is mono).                                                                                                                                                                                                                          |
+| **E/L**   | 0 to 100%   | 40%     | Early reflections against the tank. 0% is all early, 100% is all tank. Grey on **Spring** and **Reverse**.                                                                                                                                                                                                                                                  |
 
 On **Plate**, the early-reflection spacing starts at the default **Size** of 75%. Resetting the
 device restores that spacing.
 
 ## Sections
 
-A row of section chips sits under **Core**: **Tone**, **Decay EQ**, **Shimmer**, **Routing**,
-**Motion**, and **Advanced**. Only the chosen section's controls are shown; **Tone** opens first.
-**Advanced** opens a card titled **Character**.
+A row of section chips sits under **Core**: **Tone**, **Decay EQ**, **Shimmer**, **Motion**, and
+**Advanced**. Only the chosen section's controls are shown; **Tone** opens first. **Advanced** opens
+a card titled **Character**.
 
 ## Tone
 
@@ -144,26 +154,6 @@ The **Shimmer** section holds the **Shimmer** chip. **Amount** and **Pitch** app
 On **Plate**, **Freeze** silences shimmer in the tank while keeping the **Shimmer** setting. If
 **Shimmer** is on, it resumes automatically when you turn **Freeze** off.
 
-## Routing
-
-The **Routing** section holds the **E/L** knob, a **Signal flow** diagram of the current path, and
-an **Impulse Response** browser.
-
-| Control | Range     | Default | What it does                                                                                               |
-| ------- | --------- | ------- | ---------------------------------------------------------------------------------------------------------- |
-| **E/L** | 0 to 100% | 40%     | Early reflections against the tank. 0% is all early, 100% is all tank. Grey on **Spring** and **Reverse**. |
-
-The **Signal flow** diagram follows the current **Algorithm** and shows when **Shimmer** and
-**Freeze** are engaged. It is a picture of the path, not a view toggle or a parameter.
-
-The **Impulse Response** browser takes a WAV, AIFF, or FLAC file by **Choose impulse response** or
-by dragging it onto the drop zone. It shows the file name and a waveform preview, and remembers
-the preview.
-
-> [!WARNING]
-> **Not yet active.** The browser is preview only: it does not change the reverb. There is no
-> convolution chip on **Algorithm**.
-
 ## Motion
 
 | Control   | Range         | Default | What it does                                                                                          |
@@ -183,17 +173,30 @@ The **Advanced** section opens a card titled **Character**.
 | **Saturation**          | On / Off               | Off        | Saturator in the reverb loop. Grey on **Spring** and **Reverse**. Live on **Plate** and on **FDN 8** / **FDN 16**.                               |
 | **Tanh · Cheby · Clip** | those three            | **Tanh**   | Curve. Shown while **Saturation** is on. Live on **Plate** only.                                                                                 |
 
+## Signal flow tab
+
+The **Signal flow** tab holds a diagram of the current path and an **Impulse Response** browser.
+
+The **Signal flow** diagram follows the current algorithm and shows when **Shimmer** and **Freeze**
+are engaged. It is a picture of the path, not a parameter.
+
+The **Impulse Response** browser takes a WAV, AIFF, or FLAC file by **Choose impulse response** or
+by dragging it onto the drop zone. It shows the file name and a waveform preview, and keeps them
+while you move between the two tabs.
+
+> [!WARNING]
+> **Not yet active.** The browser is preview only: it does not change the reverb. There is no
+> convolution choice among the algorithms.
+
 ## Meters and readouts
+
+**Tail view** and **Quick read** are on the **Reverb** tab.
 
 | Readout        | Shows                                                                                                                                                                                                                              |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Core knobs** | **Size**, **Decay**, **Mix**, **Pre**, and **Width** on their knobs. **Decay** shows a coefficient, or seconds on **FDN 8** / **FDN 16**.                                                                                          |
+| **Core knobs** | **Size**, **Decay**, **Mix**, **Pre**, **Width**, and **E/L** on their knobs. **Decay** shows a coefficient, or seconds on **FDN 8** / **FDN 16**.                                                                                 |
 | **Tail view**  | Illustrative picture driven by **Decay** and **Damp**, not a live meter of the audio. Shows the **Decay EQ** curve when that section is open.                                                                                      |
 | **Quick read** | The selected algorithm's badge, the same values as **Hi Cut**, **Lo Cut**, **Damp**, and **Gravity**, and status lights for **Freeze** and **Shimmer**. **Shimmer** reads **Shimmer inactive** while the algorithm cannot hear it. |
-
-## Presets
-
-Loading a factory preset replaces the whole patch, including algorithm, mix, and decay.
 
 ## Automation and control
 
@@ -221,9 +224,8 @@ These panel controls have automation lanes. The lane uses the longer name where 
 | Decay EQ nodes | Decay EQ LF, LM, Mid, UM, HF, Air |
 
 **Pitch**, **Saturation**, the saturation curve, **Algorithm**, and **Vintage** do not appear as
-lanes. Neither do the **Load space preset** chips, the **Signal flow** diagram, or the **Impulse
-Response** browser. Selecting **Decay EQ** is not a parameter, but its six band sliders are listed
-above.
+lanes. Neither do the presets, the tabs, the **Signal flow** diagram, or the **Impulse Response**
+browser. Selecting **Decay EQ** is not a parameter, but its six band sliders are listed above.
 
 ## See also
 

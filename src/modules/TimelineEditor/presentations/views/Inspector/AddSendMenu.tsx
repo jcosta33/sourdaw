@@ -77,7 +77,7 @@ export const AddSendMenu = ({
                 {buses.map((bus) => (
                     <DropdownMenuItem
                         key={bus.id}
-                        className={cn(menuBtnClass, 'text-foreground')}
+                        className={menuBtnClass}
                         title={bus.name}
                         onSelect={() => onAddSend(bus.id)}
                     >
@@ -86,7 +86,7 @@ export const AddSendMenu = ({
                 ))}
                 {buses.length > 0 ? <DawMenuSeparator /> : null}
                 <DropdownMenuItem
-                    className={cn(menuBtnClass, 'text-foreground')}
+                    className={menuBtnClass}
                     onPointerUp={() => {
                         releasedPointerRef.current = true;
                     }}

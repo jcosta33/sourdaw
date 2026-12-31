@@ -33,8 +33,11 @@ export function AuditionOutputControl({ output, availability, onChange }: Auditi
     const reason = CUE_UNAVAILABLE_REASONS[availability];
     // Why the output that is chosen cannot be used; undefined while it can.
     let chosenReason: string | undefined;
+    let cueNameInk = reason && UNAVAILABLE_INK_CLASS_NAME;
     if (output === 'cue') {
         chosenReason = reason;
+        // In the list too, the chosen output is a value.
+        cueNameInk = reason && 'text-text-secondary';
     }
     const handleValueChange = (value: string): void => {
         if (value === 'main') {
@@ -58,7 +61,8 @@ export function AuditionOutputControl({ output, availability, onChange }: Auditi
                     title={chosenReason}
                     className={`daw-recess h-[26px] w-[92px] justify-between gap-1 rounded-sm px-2 text-[11px] text-foreground hover:bg-accent ${FORCED_EDGE_CLASS_NAME}`}
                 >
-                    <span className={cn('truncate leading-[14px]', chosenReason && UNAVAILABLE_INK_CLASS_NAME)}>
+                    {/* The chosen output is a value: it says where the sound would go, so it stays readable. */}
+                    <span className={cn('truncate leading-[14px]', chosenReason && 'text-text-secondary')}>
                         {OUTPUT_NAMES[output]}
                     </span>
                     <ChevronDown className="size-3 text-text-secondary" aria-hidden="true" />
@@ -70,6 +74,8 @@ export function AuditionOutputControl({ output, availability, onChange }: Auditi
                     <DropdownMenuRadioItem
                         value="cue"
                         aria-disabled={reason === undefined ? undefined : true}
+                        // Its dimmed name is too faint on the highlight; the focus line still marks it.
+                        className={reason && 'aria-disabled:focus:bg-transparent'}
                         onSelect={(event) => {
                             if (reason !== undefined) {
                                 event.preventDefault();
@@ -77,9 +83,7 @@ export function AuditionOutputControl({ output, availability, onChange }: Auditi
                         }}
                     >
                         <span className="block max-w-[13rem] whitespace-normal">
-                            <span className={cn('block', reason && UNAVAILABLE_INK_CLASS_NAME)}>
-                                {OUTPUT_NAMES.cue}
-                            </span>
+                            <span className={cn('block', cueNameInk)}>{OUTPUT_NAMES.cue}</span>
                             {reason === undefined ? null : (
                                 <span className="block text-[11px] leading-[14px] text-text-secondary">{reason}</span>
                             )}

@@ -484,10 +484,8 @@ describe('Library sample player', () => {
         const output = screen.getByRole('button', { name: 'Audition output, Cue 3/4' });
         expect(output).toHaveAttribute('title', STEREO_REASON);
         expect(output).toHaveAccessibleDescription(STEREO_REASON);
-        expect(within(output).getByText('Cue 3/4')).toHaveClass(
-            'text-label-unavailable',
-            'forced-colors:text-[GrayText]'
-        );
+        expect(within(output).getByText('Cue 3/4')).toHaveClass('text-text-secondary');
+        expect(within(output).getByText('Cue 3/4')).not.toHaveClass('text-label-unavailable');
         fireEvent.keyDown(row('Loop'), { key: 'ArrowDown' });
         expect(screen.getByRole('status')).toBeEmptyDOMElement();
 

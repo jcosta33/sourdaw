@@ -114,8 +114,8 @@ test.describe('Loop station — arm/disarm', () => {
     });
 
     test('Arming presses the Arm button and reveals the slots grid', async ({ page }) => {
-        await add_track(page, 'MIDI');
-        const arm = page.getByRole('button', { name: 'Arm loop station', exact: true });
+        await add_track(page, 'Audio');
+        const arm = page.getByRole('button', { name: 'Arm keys', exact: true });
         await expect(arm).toHaveAttribute('aria-pressed', 'false');
 
         await arm.click();
