@@ -78,6 +78,16 @@ describe('TemplateChooser', () => {
         expect(buttons.length).toBeGreaterThanOrEqual(0);
     });
 
+    it('keeps its description for screen readers and writes no line that only decorates', () => {
+        render(<TemplateChooser open onClose={vi.fn()} />);
+
+        const dialog = screen.getByRole('dialog', { name: 'Start a new project' });
+        expect(dialog).toHaveAccessibleDescription('Pick a recipe or start from scratch.');
+        expect(screen.getByText('Pick a recipe or start from scratch.')).toHaveClass('sr-only');
+        expect(screen.queryByText(/Every great loaf/)).not.toBeInTheDocument();
+        expect(screen.queryByText('Pre-baked recipes')).not.toBeInTheDocument();
+    });
+
     it('switches to the template when the pre-switch save succeeds clean', async () => {
         mocks.projectStoreValue.value = { dirty: false };
         vi.mocked(saveProject).mockResolvedValue(true);
