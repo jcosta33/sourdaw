@@ -596,6 +596,7 @@ describe('ExternalPluginParameterList', () => {
         const meter = screen.getByRole('slider', { name: 'Meter' });
         expect(meter).toHaveAttribute('data-disabled');
         expect(meter).not.toHaveAttribute('tabindex');
+        expect(meter.closest('[data-slot="slider"]')).toHaveAttribute('aria-disabled', 'true');
         expect(meter).toHaveAccessibleDescription('Read-only');
         expect(screen.getByRole('switch', { name: 'Bypass' })).toBeDisabled();
 
