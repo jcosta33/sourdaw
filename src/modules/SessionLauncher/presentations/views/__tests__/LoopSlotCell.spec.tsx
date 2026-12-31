@@ -258,6 +258,23 @@ describe('LoopSlotCell', () => {
         expect(group()).toHaveFocus();
     });
 
+    it('moves focus to More when a key once clicked with the pointer is focused again from the keyboard and goes', () => {
+        const view = render(cell(slotWith()));
+        focus(undoKey());
+        fireEvent.click(undoKey(), { detail: 1 });
+        focus(screen.getByRole('button', { name: 'Elsewhere' }));
+        const undo = undoKey();
+        const matches = undo.matches.bind(undo);
+        vi.spyOn(undo, 'matches').mockImplementation((selectors: string) =>
+            selectors === ':focus-visible' ? true : matches(selectors)
+        );
+        focus(undo);
+
+        view.rerender(cell(slotWith({ overdubHistory: 'redo' })));
+
+        expect(moreKey()).toHaveFocus();
+    });
+
     it.each([
         { holder: 'the keyboard', isFocusVisible: true, landing: 'More', find: moreKey },
         { holder: 'no keyboard', isFocusVisible: false, landing: 'the cell', find: group },

@@ -43,6 +43,10 @@ export const LoopSlotUndoKey = ({ slotId, label, focusTargetRef }: LoopSlotUndoK
                     { skipMacroRecording: true }
                 ).catch((error: unknown) => logger.error(new Error('Loop Station Undo failed', { cause: error })));
             }}
+            // Leaving the key forgets how it was pressed, so a later focus by keyboard is judged on its own.
+            onBlur={() => {
+                isKeyboardPressRef.current = null;
+            }}
         >
             Undo
         </Button>
