@@ -22,7 +22,7 @@ const RING_STEPS = 144;
 /** The directions shown moving, fifteen degrees apart from hard left to hard right and beyond. */
 const DIRECTIONS = [-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5];
 /** How strongly the field is drawn at each later time, fainter the further it has opened again. */
-const LATER_OPACITIES: Readonly<Record<number, number>> = { 25: 0.7, 50: 0.55, 100: 0.42, 200: 0.3 };
+const LATER_OPACITIES: Readonly<Record<number, number>> = { 25: 1, 50: 0.94, 100: 0.87, 200: 0.8 };
 
 /** Mid is straight up and side grows to the right, around a centre near the foot of the screen. */
 type FieldLayout = { width: number; centreX: number; centreY: number; radius: number };

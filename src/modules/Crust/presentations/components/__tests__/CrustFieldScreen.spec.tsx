@@ -1,6 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { contrastRatio, mix, readThemeToken, THEMES } from '#/styles/testing/themeTokens';
+
 import { type CrustPatch, type CrustStereoMode, DEFAULT_CRUST_PATCH } from '../../../models/CrustPatch';
 import { crustHitRun } from '../../helpers/crustHitRun';
 import { CrustFieldScreen } from '../CrustFieldScreen';
@@ -25,6 +27,7 @@ function renderField(stereoMode: CrustStereoMode = 'ms', pan = 0) {
 
     return {
         onMoveHit,
+        takenFill: () => container.querySelector('[fill-rule="evenodd"]'),
         slot: (name: string) => Array.from(container.querySelectorAll(`[data-slot="${name}"]`)),
         picture: screen.getByRole('group', { name: 'What the hit does to the stereo field' }),
         handle: screen.getByRole('slider', { name: 'Place of the hit in the stereo field' }),
@@ -54,6 +57,28 @@ describe('Crust field screen', () => {
         expect(slot('field-pressed')).toHaveLength(1);
         expect(slot('field-later')).toHaveLength(4);
         expect(slot('field-move')).toHaveLength(11);
+    });
+
+    it.each(THEMES)('draws each later ring at 3:1 or better, fainter the later it is, in the %s theme', (theme) => {
+        const { slot, takenFill } = renderField();
+        const rings = slot('field-later');
+        const bed = readThemeToken(theme, '--color-screen');
+        // The rings lie mostly in what the hit took, which is tinted over the screen's bed.
+        const tint = Number(takenFill()?.getAttribute('fill-opacity'));
+        const taken = mix(readThemeToken(theme, '--color-screen-reduction'), bed, tint);
+        const colour = readThemeToken(theme, '--color-part-indigo');
+        const opacities = rings.map((ring) => Number(ring.getAttribute('stroke-opacity')));
+
+        expect(rings).toHaveLength(4);
+        for (const ring of rings) {
+            expect(ring).toHaveAttribute('stroke', 'var(--color-part-indigo)');
+        }
+        for (const opacity of opacities) {
+            for (const ground of [bed, taken]) {
+                expect(contrastRatio(mix(colour, ground, opacity), ground), `${opacity}`).toBeGreaterThanOrEqual(3);
+            }
+        }
+        expect(opacities).toEqual([...new Set(opacities)].sort((first, second) => second - first));
     });
 
     it.each([
