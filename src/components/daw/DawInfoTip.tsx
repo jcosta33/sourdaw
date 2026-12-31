@@ -61,16 +61,48 @@ function usePinnedDismissal({ pinned, iconRef, textRef, dismiss }: PinnedDismiss
 /** Keeps a press on the tip from also acting on whatever surrounds its icon. */
 const stopAtTip = (event: MouseEvent) => event.stopPropagation();
 
+/**
+ * Tracks whether a pointer focused the icon. A surrounding row must not act on a keyboard press of the icon; after
+ * a pointer focused it, the keys travel on, so that Space still plays.
+ */
+function useIconFocus(iconRef: RefObject<HTMLButtonElement | null>) {
+    const isPointerFocusedRef = useRef(false);
+
+    return {
+        notePointerDown: () => {
+            if (document.activeElement !== iconRef.current) {
+                isPointerFocusedRef.current = true;
+            }
+        },
+        // Not every browser focuses a clicked button, and tabbing on closes the tip only from a focused one.
+        takeFocus: () => {
+            if (document.activeElement !== iconRef.current) {
+                iconRef.current?.focus({ preventScroll: true });
+            }
+        },
+        forgetFocus: () => {
+            isPointerFocusedRef.current = false;
+        },
+        stopKeyboardActivation: (event: KeyboardEvent) => {
+            const isActivation = event.key === 'Enter' || event.key === ' ';
+            const isModified = event.ctrlKey || event.metaKey || event.altKey || event.shiftKey;
+            if (isActivation && !isModified && !isPointerFocusedRef.current) {
+                event.stopPropagation();
+            }
+        },
+    };
+}
+
 export function DawInfoTip({ about, children }: { about: string; children: string }): ReactElement {
     const [tip, setTip] = useState<TipState>('closed');
     const iconRef = useRef<HTMLButtonElement>(null);
     const textRef = useRef<HTMLDivElement>(null);
     const isMainButtonHeldRef = useRef(false);
-    const isPointerFocusedRef = useRef(false);
     const open = tip !== 'closed';
     const dismiss = () => setTip('closed');
 
     usePinnedDismissal({ pinned: tip === 'pinned', iconRef, textRef, dismiss });
+    const { notePointerDown, takeFocus, forgetFocus, stopKeyboardActivation } = useIconFocus(iconRef);
 
     // The tooltip also asks to close when its icon is pressed and when the pointer leaves. A held press ignores
     // the first, so a showing hint doesn't blink before the click, and a pinned tip ignores both.
@@ -88,9 +120,7 @@ export function DawInfoTip({ about, children }: { about: string; children: strin
 
     const handlePointerDown = (event: PointerEvent) => {
         isMainButtonHeldRef.current = event.button === 0;
-        if (document.activeElement !== iconRef.current) {
-            isPointerFocusedRef.current = true;
-        }
+        notePointerDown();
     };
 
     const handlePointerLeave = () => {
@@ -100,25 +130,12 @@ export function DawInfoTip({ about, children }: { about: string; children: strin
     const handleClick = (event: MouseEvent) => {
         stopAtTip(event);
         isMainButtonHeldRef.current = false;
-        // Not every browser focuses a clicked button, and tabbing on closes the tip only from a focused one.
-        if (document.activeElement !== iconRef.current) {
-            iconRef.current?.focus({ preventScroll: true });
-        }
+        takeFocus();
         setTip(tip === 'pinned' ? 'closed' : 'pinned');
     };
 
-    // A surrounding row must not act on a keyboard press of the icon. After a pointer focused it, the keys travel
-    // on, so that Space still plays.
-    const handleKeyDown = (event: KeyboardEvent) => {
-        const isActivation = event.key === 'Enter' || event.key === ' ';
-        const isModified = event.ctrlKey || event.metaKey || event.altKey || event.shiftKey;
-        if (isActivation && !isModified && !isPointerFocusedRef.current) {
-            event.stopPropagation();
-        }
-    };
-
     const handleBlur = () => {
-        isPointerFocusedRef.current = false;
+        forgetFocus();
         dismiss();
     };
 
@@ -130,7 +147,7 @@ export function DawInfoTip({ about, children }: { about: string; children: strin
                 onPointerLeave={handlePointerLeave}
                 onClick={handleClick}
                 onDoubleClick={stopAtTip}
-                onKeyDown={handleKeyDown}
+                onKeyDown={stopKeyboardActivation}
                 onBlur={handleBlur}
             >
                 <Button
