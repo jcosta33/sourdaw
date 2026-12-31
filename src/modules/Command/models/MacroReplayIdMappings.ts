@@ -1,8 +1,15 @@
 import { type AppAction } from '#/utils/handlerContract';
+import { type TempoMapRowPlan } from '#/utils/tempoMapRowPlan';
+
+type TempoCapture = {
+    plan: TempoMapRowPlan;
+    promotion: Extract<AppAction, { type: 'restoreTempoMapEdit' }>['payload']['audioSourcePromotion'];
+    actual: Extract<AppAction, { type: 'editTempoMap' }> | null;
+};
 
 export type MacroReplayIdMappings = {
     tempoRowIds: Map<string, string>;
-    tempoAdds: Map<string, (Extract<AppAction, { type: 'editTempoMap' }> | null)[]>;
+    tempoAdds: Map<string, TempoCapture[]>;
     automationLaneIds: Map<string, string>;
     automationPointIds: Map<string, string>;
     sidechainRouteIds: Map<string, string>;

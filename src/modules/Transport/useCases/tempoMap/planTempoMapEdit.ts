@@ -55,47 +55,63 @@ function prepareReplacement(
     return { before, after, next: after };
 }
 
+function prepareUnoccupiedAdd(
+    input: Input,
+    changes: readonly TempoMapRow[],
+    edit: Extract<TempoMapEdit, { type: 'add' }>,
+    collision: NonNullable<TempoMapRowPlan['collision']>
+): EditRows | Result {
+    if (!input.createRow) {
+        return { status: 'rejected' };
+    }
+    const target = input.createRow(edit.beat, edit.tempo, edit.curve ?? 'instant');
+    if (
+        !valuesEqual(
+            { beat: target.beat, tempo: target.tempo, curve: target.curve },
+            {
+                beat: edit.beat,
+                tempo: Math.max(MIN_TEMPO_MAP_TEMPO, Math.min(MAX_TEMPO_MAP_TEMPO, edit.tempo)),
+                curve: edit.curve ?? 'instant',
+            }
+        )
+    ) {
+        return { status: 'rejected' };
+    }
+    let after = [target];
+    if (changes.length === 0 && edit.beat > 0 && input.initialTempo !== undefined) {
+        after = [input.createRow(0, input.initialTempo, 'instant'), target];
+    }
+    const next = [...changes, ...after].sort((left, right) => left.beat - right.beat);
+    return { before: [], after, next, collision };
+}
+
+function prepareAddRows(
+    input: Input,
+    changes: readonly TempoMapRow[],
+    edit: Extract<TempoMapEdit, { type: 'add' }>
+): EditRows | Result {
+    if (!Number.isFinite(edit.beat) || edit.beat < 0 || !Number.isFinite(edit.tempo)) {
+        return { status: 'rejected' };
+    }
+    const existing = findTempoMapAddTarget(changes, edit.beat);
+    const collision = { beat: edit.beat, targetId: existing?.id ?? null };
+    if (!existing) {
+        return prepareUnoccupiedAdd(input, changes, edit, collision);
+    }
+    const updated = { ...existing, tempo: edit.tempo, curve: edit.curve ?? 'instant' };
+    const next = changes.map((row) => (row.id === existing.id ? updated : row));
+    return { before: [existing], after: [updated], next, collision };
+}
+
 function prepareEditedRows(input: Input, changes: readonly TempoMapRow[]): EditRows | Result {
     const { edit } = input;
     let before: readonly TempoMapRow[];
     let after: readonly TempoMapRow[];
     let next: readonly TempoMapRow[];
-    let collision: TempoMapRowPlan['collision'];
     if (edit.type === 'replace') {
         return prepareReplacement(input, changes, edit);
     } else if (edit.type === 'add') {
-        if (!Number.isFinite(edit.beat) || edit.beat < 0 || !Number.isFinite(edit.tempo)) {
-            return { status: 'rejected' };
-        }
-        const existing = findTempoMapAddTarget(changes, edit.beat);
-        collision = { beat: edit.beat, targetId: existing?.id ?? null };
-        if (existing) {
-            before = [existing];
-            after = [{ ...existing, tempo: edit.tempo, curve: edit.curve ?? 'instant' }];
-            next = changes.map((row) => (row.id === existing.id ? after[0]! : row));
-        } else {
-            if (!input.createRow) {
-                return { status: 'rejected' };
-            }
-            before = [];
-            after = [input.createRow(edit.beat, edit.tempo, edit.curve ?? 'instant')];
-            if (
-                !valuesEqual(
-                    { beat: after[0]!.beat, tempo: after[0]!.tempo, curve: after[0]!.curve },
-                    {
-                        beat: edit.beat,
-                        tempo: Math.max(MIN_TEMPO_MAP_TEMPO, Math.min(MAX_TEMPO_MAP_TEMPO, edit.tempo)),
-                        curve: edit.curve ?? 'instant',
-                    }
-                )
-            ) {
-                return { status: 'rejected' };
-            }
-            if (changes.length === 0 && edit.beat > 0 && input.initialTempo !== undefined) {
-                after = [input.createRow(0, input.initialTempo, 'instant'), ...after];
-            }
-            next = [...changes, ...after].sort((left, right) => left.beat - right.beat);
-        }
+        return prepareAddRows(input, changes, edit);
     } else {
         if (edit.id.length === 0) {
             return { status: 'rejected' };
@@ -116,7 +132,7 @@ function prepareEditedRows(input: Input, changes: readonly TempoMapRow[]): EditR
             next = changes.map((row) => (row.id === edit.id ? after[0]! : row));
         }
     }
-    return { before, after, next, collision };
+    return { before, after, next };
 }
 
 /** Prepare immutable row ownership without publishing stores. The application

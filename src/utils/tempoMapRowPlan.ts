@@ -32,10 +32,19 @@ export type TempoMapRowClockWitness = {
 
 export function getTempoMapInitialAddAnchor(plan: TempoMapRowPlan): TempoMapRow | null {
     const [anchor, target] = plan.after;
+    const collision = plan.collision;
     if (
-        plan.operation !== 'add' || plan.collision?.targetId !== null || plan.before.length !== 0 ||
-        plan.after.length !== 2 || !anchor || !target || anchor.beat !== 0 || anchor.curve !== 'instant' ||
-        target.beat <= 0 || target.beat !== plan.collision.beat
+        plan.operation !== 'add' ||
+        !collision ||
+        collision.targetId !== null ||
+        plan.before.length > 0 ||
+        plan.after.length !== 2 ||
+        !anchor ||
+        !target ||
+        anchor.beat !== 0 ||
+        anchor.curve !== 'instant' ||
+        target.beat <= 0 ||
+        target.beat !== collision.beat
     ) {
         return null;
     }
