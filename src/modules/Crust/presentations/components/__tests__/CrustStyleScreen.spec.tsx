@@ -51,4 +51,16 @@ describe('Crust style screen', () => {
 
         expect(times()[0]).toHaveTextContent('over 1 s');
     });
+
+    it('paints the legend text after the running curve, so the curve never strikes it through', () => {
+        // A release this slow runs the curve through the legend's rows.
+        const { times, curves } = renderStyles({ releaseAuto: false, release: 1_000 });
+
+        const chosen = curves().find((curve) => curve.hasAttribute('data-chosen'));
+
+        expect(times()).not.toHaveLength(0);
+        for (const time of times()) {
+            expect(chosen?.compareDocumentPosition(time)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+        }
+    });
 });

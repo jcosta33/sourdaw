@@ -1,7 +1,7 @@
 import { type ReactElement } from 'react';
 
 import { crustGainDb, crustHitFrame, type CrustHitRun, crustRecoveryMs } from '../helpers/crustHitRun';
-import { CRUST_GRID_CLASS_NAME } from '../helpers/crustScreenInk';
+import { CRUST_GRID_CLASS_NAME, CRUST_HALO_CLASS_NAME } from '../helpers/crustScreenInk';
 import { type CrustStyleRun, type CrustStyleRuns } from '../helpers/crustStyleRuns';
 
 import { CrustScreen } from './CrustScreen';
@@ -92,32 +92,34 @@ const LegendRow = ({
     </g>
 );
 
-/** The legend over the curves, on a plate of the screen's own colour so its figures stay readable. */
-const Legend = ({ width, styles }: { width: number; styles: CrustStyleRuns }): ReactElement => {
-    const firstY = 102 - (styles.runs.length - 1) * LEGEND_ROW;
+const legendY = (rows: number, index: number): number => 102 - (rows - 1 - index) * LEGEND_ROW;
 
-    return (
-        <>
-            <rect
-                x={width - 146}
-                y={firstY - 13}
-                width={130}
-                height={styles.runs.length * LEGEND_ROW + 4}
-                rx={2}
-                className="fill-screen forced-colors:fill-[Canvas]"
+/** A plate of the screen's own colour, which keeps the other curves out from under the legend. */
+const LegendPlate = ({ width, rows }: { width: number; rows: number }): ReactElement => (
+    <rect
+        x={width - 146}
+        y={legendY(rows, 0) - 13}
+        width={130}
+        height={rows * LEGEND_ROW + 4}
+        rx={2}
+        className="fill-screen forced-colors:fill-[Canvas]"
+    />
+);
+
+/** The legend's text, which lies over the running curve. */
+const LegendText = ({ width, styles }: { width: number; styles: CrustStyleRuns }): ReactElement => (
+    <g className={CRUST_HALO_CLASS_NAME}>
+        {styles.runs.map((style, index) => (
+            <LegendRow
+                key={style.algorithm}
+                style={style}
+                isChosen={style === styles.chosen}
+                width={width}
+                y={legendY(styles.runs.length, index)}
             />
-            {styles.runs.map((style, index) => (
-                <LegendRow
-                    key={style.algorithm}
-                    style={style}
-                    isChosen={style === styles.chosen}
-                    width={width}
-                    y={firstY + index * LEGEND_ROW}
-                />
-            ))}
-        </>
-    );
-};
+        ))}
+    </g>
+);
 
 /** How each style lets go after the hit, the running one filled in with what it takes. */
 export const CrustStyleScreen = ({ styles }: { styles: CrustStyleRuns }): ReactElement => {
@@ -153,7 +155,7 @@ export const CrustStyleScreen = ({ styles }: { styles: CrustStyleRuns }): ReactE
                             fillOpacity={0.24}
                             className="fill-screen-reduction forced-colors:fill-none"
                         />
-                        <Legend width={width} styles={styles} />
+                        <LegendPlate width={width} rows={styles.runs.length} />
                         <path
                             data-slot="recovery-curve"
                             data-chosen
@@ -162,6 +164,7 @@ export const CrustStyleScreen = ({ styles }: { styles: CrustStyleRuns }): ReactE
                             strokeWidth={1.8}
                             className="stroke-screen-reduction forced-colors:stroke-[Highlight]"
                         />
+                        <LegendText width={width} styles={styles} />
                     </>
                 );
             }}
