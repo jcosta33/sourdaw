@@ -158,6 +158,10 @@ describe('AutomationAddLaneControl', () => {
         const channel = screen.getByRole('button', { name: /Channel.*Unavailable: Latency changes/ });
         expect(channel).toBeDisabled();
         expect(screen.getByText('Unavailable: Latency changes')).toHaveClass('text-text-secondary!');
+        expect(channel.querySelector('svg')).toHaveClass('text-label-unavailable');
+        // Every entry but the unavailable one keeps its icon's colour.
+        const keptIcons = screen.getByRole('menu').querySelectorAll('button:enabled > svg.text-muted-foreground');
+        expect(keptIcons).toHaveLength(params.length - 1);
         fireEvent.click(channel);
         expect(defaultProps.onAdd).not.toHaveBeenCalled();
     });

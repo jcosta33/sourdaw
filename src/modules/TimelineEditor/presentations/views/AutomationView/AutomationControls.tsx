@@ -240,7 +240,13 @@ export const AutomationAddLaneControl = ({
                                         setOpen(false);
                                     }}
                                 >
-                                    <Plus className={cn(MENU_MARGIN_SLOT_CLASS_NAME, 'text-muted-foreground')} />
+                                    <Plus
+                                        className={cn(
+                                            MENU_MARGIN_SLOT_CLASS_NAME,
+                                            'text-muted-foreground',
+                                            param.unavailableReason && 'text-label-unavailable'
+                                        )}
+                                    />
                                     <span className="min-w-0 whitespace-normal">
                                         {param.name}
                                         {param.unavailableReason ? (
