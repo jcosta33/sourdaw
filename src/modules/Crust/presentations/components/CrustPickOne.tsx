@@ -7,8 +7,7 @@ import { cn } from '#/utils/Styles/cn';
 
 /** Why the keys are dimmed: a dead reason refuses a choice, a no-effect reason still takes one. */
 type CrustPickOneReason =
-    | { deadReason?: string | null; noEffectReason?: never }
-    | { deadReason?: never; noEffectReason: string | null };
+    { deadReason?: string | null; noEffectReason?: never } | { deadReason?: never; noEffectReason: string | null };
 
 /** One choice among a line of equal keys. Dimmed keys stay focusable and say why. */
 export const CrustPickOne = <Value extends string | number>({

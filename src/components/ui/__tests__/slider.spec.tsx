@@ -157,9 +157,7 @@ describe('Slider', () => {
     it.each(['', '   '])('writes nothing on Enter in a typed-value box holding "%s"', (typed) => {
         const onValueChange = vi.fn();
         const onValueCommit = vi.fn();
-        render(
-            <Slider value={[100]} onValueChange={onValueChange} onValueCommit={onValueCommit} aria-label="Level" />
-        );
+        render(<Slider value={[100]} onValueChange={onValueChange} onValueCommit={onValueCommit} aria-label="Level" />);
 
         fireEvent.doubleClick(screen.getByRole('slider', { name: 'Level' }));
         fireEvent.change(screen.getByRole('textbox'), { target: { value: typed } });
