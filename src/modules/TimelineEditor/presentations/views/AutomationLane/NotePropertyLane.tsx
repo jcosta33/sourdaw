@@ -33,28 +33,18 @@
  */
 import { type ReactElement, type RefObject } from 'react';
 
-import { useStore } from '#/infra/store/useStore';
-import { trackStore } from '#/modules/Arrangement/stores';
-import { midiStore } from '#/modules/MIDI/stores';
-
 import { useLaneDragSession } from '../../hooks/useLaneDragSession';
 
 import {
     type MidiNote,
     type NoteCurvePoint,
-    type NotePropertyMidiState,
-    type NotePropertyTrackState,
     type NotePropertyWriter,
     type PianoRollTakeNotes,
-    DEFAULT_NOTE_PROPERTY_MIDI_STATE,
-    DEFAULT_NOTE_PROPERTY_TRACK_STATE,
-    buildLaneNotes,
     buildRampHandleGeometry,
-    colorForClipInTracks,
-    selectLaneSelection,
 } from './notePropertyLane/notePropertyLaneModel';
 import { NotePropertyLaneRampOverlay } from './notePropertyLane/NotePropertyLaneRampOverlay';
 import { useNotePropertyLaneGesture } from './notePropertyLane/useNotePropertyLaneGesture';
+import { useNotePropertyLaneNotes } from './notePropertyLane/useNotePropertyLaneNotes';
 import { useNotePropertyLaneRenderer } from './notePropertyLane/useNotePropertyLaneRenderer';
 
 type NotePropertyLaneProps = {
@@ -114,18 +104,12 @@ export const NotePropertyLane = ({
     ...writer
 }: NotePropertyLaneProps & NotePropertyWriter): ReactElement => {
     const { hasActiveDrag, beginDrag, dragHandlers } = useLaneDragSession();
-    const midiState = useStore<NotePropertyMidiState>(midiStore, DEFAULT_NOTE_PROPERTY_MIDI_STATE);
-    const trackState = useStore<NotePropertyTrackState>(trackStore, DEFAULT_NOTE_PROPERTY_TRACK_STATE);
-
-    const laneNotes = buildLaneNotes({
+    const { laneNotes, selectedEntries, sortedSelected, colorForClip } = useNotePropertyLaneNotes({
         clipId,
-        notesByClipId: midiState.notesByClipId,
         primaryClipNotes,
         openedClipNotes,
         selectedNoteIds,
     });
-    const { selectedEntries, sortedSelected } = selectLaneSelection(laneNotes, selectedNoteIds);
-    const colorForClip = (ownerClipId: string): string => colorForClipInTracks(trackState, ownerClipId);
 
     const { canvasRef, containerRef, height, width } = useNotePropertyLaneRenderer({
         scrollRef,
