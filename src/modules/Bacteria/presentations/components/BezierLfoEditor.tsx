@@ -239,7 +239,9 @@ export const BezierLfoEditor = (props: BezierLfoEditorProps): ReactElement => {
             <PointPlot>
                 <svg role="img" aria-label="Drawn LFO shape" className="size-full overflow-visible">
                     <LfoCurve points={points} gridDivisions={gridDivisions} />
-                    {Array.from(points.entries(), ([slot, point]) => <LfoHandles key={slot} point={point} />)}
+                    {Array.from(points.entries(), ([slot, point]) => (
+                        <LfoHandles key={slot} point={point} />
+                    ))}
                 </svg>
             </PointPlot>
         </ShapeEditorFrame>

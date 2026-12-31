@@ -35,7 +35,9 @@ export const ShapeEditorFrame = ({ title, detail, pointer, children }: ShapeEdit
         <div role="group" aria-labelledby={headingId} className="flex h-full min-h-0 min-w-0 flex-col">
             <div className="flex h-7 shrink-0 items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
-                    <h3 id={headingId} className="text-[13px] font-medium text-text-secondary">{title}</h3>
+                    <h3 id={headingId} className="text-[13px] font-medium text-text-secondary">
+                        {title}
+                    </h3>
                     <DawInfoTip about={title}>
                         Doesn&apos;t change the sound yet, and your drawing isn&apos;t kept.
                     </DawInfoTip>
