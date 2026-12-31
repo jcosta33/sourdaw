@@ -9,19 +9,20 @@ detection. A saturation stage sits in front of the limiter and is off until you 
 
 - Eight limiter algorithms and three starting styles.
 - A **Target** menu that writes a ceiling for streaming, broadcast, and music delivery.
-- Input **Gain** on a vertical strip; output **Ceiling** in dBTP.
+- A **Push** fader for input gain and a **Ceiling** fader for the output, in dBTP.
 - Optional saturation, multi-band limiting, mid-side, dither, and delta monitoring.
-- Loudness meters (integrated, short-term, momentary, LRA) and a held true-peak reading.
+- A level screen of the last four seconds, loudness bars (momentary, short-term, integrated),
+  loudness range, and a held true-peak reading.
 
 ## First moves
 
 1. Add Crust to a track or bus and play material through it.
 2. Pick a **Target**, or leave the default **Spotify / Apple Music** reading and set **Ceiling** by
    hand.
-3. Raise **Gain** until **Shave** shows a few dB on the loudest hits. The ceiling is the stop, not
-   the gain.
+3. Raise **Push** until **Shaved off** shows a few dB on the loudest hits. The ceiling is the stop,
+   not the gain.
 4. Turn on **True peak** if it is off — it is on by default — to use inter-sample peak detection.
-5. Compare with **A=B** if you have pushed **Gain** and want to hear the limiting without the extra
+5. Compare with **A=B** if you have raised **Push** and want to hear the limiting without the extra
    level.
 
 ## Style
@@ -49,28 +50,24 @@ at −0.3 dBTP. Those two only match after you pick the row again, which writes 
 | Music | **CD Master** | −9 LUFS | −0.1 dBTP |
 | Music | **Club / Dance** | −8 LUFS | −0.3 dBTP |
 | Music | **Hi-Fi Streaming** | −12 LUFS | −1.0 dBTP |
-| Custom | **Custom…** | −14 LUFS in the menu, unused | unchanged |
+| Custom | **Custom…** | none | unchanged |
 
-The header LED reads **On target** when short-term loudness is not more than 0.25 dB *above* the
-target — quieter than the target still reads **On target**. **Watch _n_ dB** appears only when
-short-term exceeds the target by more than 0.25 dB.
+The chosen row's loudness is marked across the loudness bars, and **Over target** shows how far
+short-term loudness stands above it. **Custom…** has no loudness goal: nothing is marked and
+**Over target** shows a dash.
 
-**Custom…** has no loudness goal. The menu still prints −14 LUFS on that row because every row
-shows its stored number; selecting **Custom…** does not use it. Penalty then stays at 0.0 dB and
-the LED still reads **On target**, so that status is not a measurement.
+## Push and ceiling
 
-## Gain and ceiling
+| Control       | Range        | Default   | What it does                                                                                                                                                              |
+| ------------- | ------------ | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Push**      | 0 to +18 dB  | 0 dB      | Input gain. Drag the fader to move the level from where it stands; hold Ctrl or Cmd for a finer drag. Double-click the cap to type a value.                               |
+| **Ceiling**   | −6 to 0 dBTP | −0.3 dBTP | The output ceiling. Drag its fader as you do **Push**, or type over the value under **Ceiling**. Press Enter or move focus away to apply what you typed. Escape cancels it. |
+| **True peak** | On / Off     | On        | Uses inter-sample peak detection.                                                                                                                                         |
 
-| Control                               | Range        | Default   | What it does                                                                                           |
-| ------------------------------------- | ------------ | --------- | ------------------------------------------------------------------------------------------------------ |
-| **Gain**                              | 0 to +18 dB  | 0 dB      | Input push. Drag up to add gain. Hold Ctrl or Cmd for a finer drag.                 |
-| **Ceiling**                           | −6 to 0 dBTP | −0.3 dBTP | The single editable ceiling field. Press Enter or move focus away to apply. Escape cancels. |
-| **True peak**                         | On / Off     | On        | Uses inter-sample peak detection.                                                                      |
+**Reset peak** clears the held true-peak reading, in the panel and in the limiter, along with the
+other meter readings. Live readings return as soon as audio is passing.
 
-**Push** (top tile) is the same value as **Gain**. **Shave** is how much the limiter is taking off
-right now.
-
-**A=B** removes that input gain at the output so you can hear the limiting without the extra level.
+**A=B** removes the **Push** gain at the output so you can hear the limiting without the extra level.
 It is off by default.
 
 ## Algorithm
@@ -135,31 +132,32 @@ frequencies.
 | Control | Range | Default | What it does |
 |---|---|---|---|
 | **Delta** | On / Off | Off | Difference between the delayed dry input and the complete Crust output — gain, saturation, limiting, dither, and the rest, not only the limiter's reduction. |
-| **A=B** | On / Off | Off | See Gain and ceiling. |
-| **Reset** | — | — | Clears the panel meter readouts. Live meters fill in again as soon as audio is passing. |
-| **TP max** reset | — | — | The small button on the **TP max** heading. Clears the held true-peak reading in the limiter. Use this, not **Reset**, when **Clip** has latched. |
+| **A=B** | On / Off | Off | See Push and ceiling. |
 
-## Meters and readouts
+## Level screen and loudness
 
-| Readout | Shows |
-|---|---|
-| **Push** | Input **Gain**, in dB |
-| **Shave** | Current gain reduction, in dB |
-| **Target** | The Target row's LUFS, or **Custom** |
-| **Penalty** | How far short-term loudness exceeds the Target, in dB |
-| Waveform | Input, output, reduction, and the Target line when there is one |
-| **ST** / **TP** (on Mission control) | Short-term LUFS and held true peak |
-| **Output** Peak / **GR** | Pooled processed sample peak in dBFS and gain reduction |
-| Loudness | Integrated LUFS against the Target, plus **ST**, **MOM**, and **LRA** |
-| **TP max** | Held true-peak maximum, with **Clear** or **Clip** |
+The screen under the faders shows the output level over the last four seconds, newest at the top,
+against the **Ceiling**. What was shaved off shows in amber past the end of each row. A moment with
+no reading stays empty. With **Delta** on, the rows leave out the output level and keep only what was
+shaved off; the ceiling line, loudness bars, and readouts stay. With **A=B** on, each row still
+includes the **Push** gain, so it is read against the ceiling.
 
-**TP Max** is the held true-peak maximum. **ST Live**, **MOM Live**, and **GR Live** show
-the current short-term loudness, momentary loudness, and gain reduction. They change as audio
-plays. **Integrated** and **LRA** are the live loudness values.
+Under it, the **Momentary**, **Short-term**, and **Integrated** bars give loudness in LUFS on the
+same scale. The part of a bar past the Target is amber.
+
+| Readout            | Shows                                                                 |
+| ------------------ | --------------------------------------------------------------------- |
+| **Over target**    | How far short-term loudness stands above the Target, in dB            |
+| **Loudness range** | Loudness range (LRA), in LU                                           |
+| **Shaved off**     | The deepest gain reduction in the last second, in dB                  |
+| **True peak**      | The held true-peak maximum, in dBTP. Amber when the ceiling is passed |
+
+While Crust is bypassed, or has no meter reading to show, the screen moves on empty and the readouts
+show no reading.
 
 ## Presets
 
-Loading a factory preset replaces the whole patch, including algorithm, gain, ceiling, and
+Loading a factory preset replaces the whole patch, including algorithm, **Push**, ceiling, and
 saturation.
 
 ## Automation and control
@@ -169,7 +167,7 @@ on the panel:
 
 | On the panel                    | In automation lanes |
 | ------------------------------- | ------------------- |
-| **Gain**                        | Gain                |
+| **Push**                        | Gain                |
 | **Ceiling**                     | Ceiling             |
 | **Attack**                      | Attack              |
 | **Auto** key above **Attack**   | Attack Auto         |
@@ -192,7 +190,7 @@ can change processing latency. **Target**, **Style**, **Algorithm**, saturation 
 **Wideband / 3 bands / 5 bands**,
 **Stereo / Mid/Side**, **High-pass** on/off, **Dither**, and bit depth do not appear as lanes.
 
-Numeric control gestures create one undo entry when the settled value changes, including Gain,
+Numeric control gestures create one undo entry when the settled value changes, including Push,
 Ceiling, timing, links, Drive, Mix, Frequency, oversampling and bit depth. Immediate choices and switches,
 including Auto, True peak, Style, Algorithm, routing and dither choices, are not individually
 undoable. A factory preset load is a grouped undo/redo step that restores numeric settings and

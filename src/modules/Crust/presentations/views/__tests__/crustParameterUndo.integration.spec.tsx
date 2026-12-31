@@ -79,14 +79,20 @@ function rawDevice() {
     return device;
 }
 
+/** Presses the Push fader's cap at 0 dB and leaves it held. The slider is 180px long, so 10px is a decibel. */
 function gainDrag() {
-    const gain = screen.getByRole('slider', { name: 'Input gain' });
+    const gain = screen.getByRole('slider', { name: 'Push, input gain' });
+    const slider = gain.closest('[data-slot="slider"]');
+    if (!slider) {
+        throw new Error('The Push fader has no slider');
+    }
     Object.defineProperties(gain, {
         setPointerCapture: { configurable: true, value: vi.fn() },
         releasePointerCapture: { configurable: true, value: vi.fn() },
+        hasPointerCapture: { configurable: true, value: () => true },
     });
-    vi.spyOn(gain, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 20, 100));
-    fireEvent.pointerDown(gain, { button: 0, pointerId: 1, clientY: 100 });
+    vi.spyOn(slider, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 180, 28));
+    fireEvent.pointerDown(gain, { button: 0, pointerId: 1, clientX: 0 });
     return gain;
 }
 
@@ -175,7 +181,7 @@ describe('Crust numeric gestures through real Command and CRDT', () => {
         });
     });
 
-    it('makes a real Input gain keyboard change independently undoable', async () => {
+    it('makes a real Push keyboard change independently undoable', async () => {
         // A real earlier command distinguishes a new gain entry from Undo of an unrelated edit.
         await executeUserAppAction({
             type: 'setDeviceParameter',
@@ -188,7 +194,7 @@ describe('Crust numeric gestures through real Command and CRDT', () => {
             action: { type: 'setDeviceParameter', payload: { paramId: 'ceiling', value: -0.4 } },
         });
         render(<CrustPanel deviceId={DEVICE} />);
-        const gain = screen.getByRole('slider', { name: 'Input gain' });
+        const gain = screen.getByRole('slider', { name: 'Push, input gain' });
         expect(gain).toHaveAttribute('aria-valuenow', '0');
         fireEvent.keyDown(gain, { key: 'ArrowUp' });
         await waitFor(() => {
@@ -218,8 +224,8 @@ describe('Crust numeric gestures through real Command and CRDT', () => {
     it('previews multiple real pointer samples without truth/history and commits exactly one terminal', async () => {
         render(<CrustPanel deviceId={DEVICE} />);
         const gain = gainDrag();
-        fireEvent.pointerMove(gain, { pointerId: 1, clientY: 90 });
-        fireEvent.pointerMove(gain, { pointerId: 1, clientY: 70 });
+        fireEvent.pointerMove(gain, { pointerId: 1, clientX: 18 });
+        fireEvent.pointerMove(gain, { pointerId: 1, clientX: 54 });
         expect(gain).toHaveAttribute('aria-valuenow', '5.4');
         expect(rawDevice().parameterValues.gain).toBe(0);
         expect(captureUndoHistory().past).toHaveLength(0);
@@ -439,7 +445,7 @@ describe('Crust numeric gestures through real Command and CRDT', () => {
         flushAutomergeStorageWrites();
         render(<CrustPanel deviceId={DEVICE} />);
         const gain = gainDrag();
-        fireEvent.pointerMove(gain, { pointerId: 1, clientY: 50 });
+        fireEvent.pointerMove(gain, { pointerId: 1, clientX: 90 });
         expect(gain).toHaveAttribute('aria-valuenow', '9');
         expect(Object.hasOwn(rawDevice().parameterValues, 'gain')).toBe(false);
         await act(() =>
@@ -469,7 +475,7 @@ describe('Crust numeric gestures through real Command and CRDT', () => {
         async (terminal) => {
             const view = render(<CrustPanel deviceId={DEVICE} />);
             const gain = gainDrag();
-            fireEvent.pointerMove(gain, { pointerId: 1, clientY: 50 });
+            fireEvent.pointerMove(gain, { pointerId: 1, clientX: 90 });
             if (terminal === 'unmount') {
                 view.unmount();
             } else {
@@ -519,7 +525,7 @@ describe('Crust numeric gestures through real Command and CRDT', () => {
         expect(projectedDevice()).toEqual(rawDevice());
         expect(input).toHaveFocus();
         expect(captureUndoHistory().past).toHaveLength(1);
-        fireEvent.blur(input);
+        act(() => input.blur());
         expect(captureUndoHistory().past).toHaveLength(1);
         await act(() => undo());
         expect(rawDevice().parameterValues.ceiling).toBe(-0.3);
@@ -539,7 +545,7 @@ describe('Crust numeric gestures through real Command and CRDT', () => {
         await waitFor(() => expect(rawDevice().parameterValues.ceiling).toBe(-1.5));
         expect(projectedDevice()).toEqual(rawDevice());
         expect(captureUndoHistory().past).toHaveLength(2);
-        fireEvent.blur(input);
+        act(() => input.blur());
         expect(captureUndoHistory().past).toHaveLength(2);
         await act(() => undo());
         expect(rawDevice().parameterValues.ceiling).toBe(-2);

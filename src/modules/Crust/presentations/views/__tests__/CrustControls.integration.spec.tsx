@@ -42,6 +42,7 @@ import {
 import {
     crustMeterStore,
     crustStore,
+    deleteCrustMeters,
     getCrustMeters,
     getCrustState,
     INITIAL_METERS,
@@ -56,11 +57,12 @@ beforeEach(() => {
     fillCommandRegisteredPorts();
 });
 
-const audioEngine = vi.hoisted(() => ({ updateDeviceParam: vi.fn() }));
+const audioEngine = vi.hoisted(() => ({ updateDeviceParam: vi.fn(), updateDeviceBypass: vi.fn() }));
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     updateDeviceParam: audioEngine.updateDeviceParam,
+    updateDeviceBypass: audioEngine.updateDeviceBypass,
 }));
 
 function crustTracks() {
@@ -120,6 +122,12 @@ function choice(group: string, name: string): HTMLElement {
     return within(screen.getByRole('group', { name: group })).getByRole('button', { name });
 }
 
+function expectNoReadouts(): void {
+    for (const name of ['Over target', 'Loudness range', 'Shaved off', 'True peak']) {
+        expect(screen.getByRole('definition', { name }), name).toHaveTextContent('—');
+    }
+}
+
 async function expectCrustParameter(deviceId: string, parameter: string, value: number): Promise<void> {
     await waitFor(() => expect(projectParameter(deviceId, parameter)).toBe(value));
 }
@@ -165,6 +173,7 @@ describe('Crust rendered project controls', () => {
 
     afterEach(() => {
         cleanup();
+        vi.useRealTimers();
         paramBatcher.cancelAll();
         clearHandlerRegistry();
         crustStore.set({});
@@ -464,17 +473,18 @@ describe('Crust rendered project controls', () => {
         expect(getCrustState('crust-a').patch.channelLinkRelease).toBe(100);
     });
 
-    it('updates Input gain through CrustGainStrip and refreshes the Push readout', async () => {
-        // Covers the CrustGainStrip keyboard handler and its panel store projection.
+    it('updates input gain from the Push fader and refreshes the figure under its label', async () => {
+        // Covers the Push fader's keyboard step and its panel store projection.
         render(<CrustPanel deviceId="crust-a" />);
-        const gain = screen.getByRole('slider', { name: 'Input gain' });
+        const gain = screen.getByRole('slider', { name: 'Push, input gain' });
         expect(gain).toHaveAttribute('aria-valuenow', '0');
         fireEvent.keyDown(gain, { key: 'ArrowUp' });
 
         await waitFor(() => {
             expect(gain).toHaveAttribute('aria-valuenow', '0.1');
+            expect(gain).toHaveAttribute('aria-valuetext', '+0.1 dB');
             expect(getCrustState('crust-a').patch).toMatchObject({ gain: 0.1, attackAuto: true, releaseAuto: true });
-            expect(screen.getByText('0.1 dB', { exact: true })).toBeVisible();
+            expect(screen.getByText('+0.1 dB', { exact: true })).toBeVisible();
         });
         await expectCrustParameter('crust-a', 'gain', 0.1);
         await waitFor(() =>
@@ -837,7 +847,7 @@ describe('Crust rendered project controls', () => {
     });
 
     it('resets the panel meters from held values without changing the patch or another device', async () => {
-        // Covers Reset from held readings back to the displayed floor.
+        // Covers Reset peak from held readings back to the displayed floor.
         updateCrustMeters('crust-a', {
             grDb: -8,
             inputDb: -12,
@@ -851,10 +861,11 @@ describe('Crust rendered project controls', () => {
         });
         updateCrustMeters('crust-b', { outputDb: -6, lufsIntegrated: -15, truepeakMax: -2, truepeakExceeded: true });
         render(<CrustPanel deviceId="crust-a" />);
-        const reset = screen.getByRole('button', { name: 'Reset' });
+        const reset = screen.getByRole('button', { name: 'Reset peak' });
         const peakMeter = screen.getByRole('meter', { name: 'Processed peak' });
+        const integrated = screen.getByText('Integrated').nextElementSibling;
         expect(reset).toBeEnabled();
-        expect(screen.getByLabelText('Integrated LUFS: -9.0')).toHaveTextContent('-9.0');
+        expect(integrated).toHaveTextContent('−9.0');
         expect(peakMeter).toHaveAttribute('aria-valuenow', '-10');
         const patch = getCrustState('crust-a').patch;
 
@@ -862,48 +873,182 @@ describe('Crust rendered project controls', () => {
 
         await waitFor(() => {
             expect(getCrustMeters('crust-a')).toEqual(INITIAL_METERS);
-            expect(screen.getByLabelText('Integrated LUFS: -100.0')).toHaveTextContent('—');
+            expect(integrated).toHaveTextContent('—');
+            expectNoReadouts();
             expect(peakMeter).toHaveAttribute('aria-valuetext', 'Below meter floor');
             expect(screen.getByRole('tab', { name: 'Limiter' })).toHaveAttribute('aria-selected', 'true');
             expect(reset).toBeEnabled();
         });
         expect(getCrustState('crust-a').patch).toBe(patch);
         expect(getCrustMeters('crust-b')).toMatchObject({ outputDb: -6, lufsIntegrated: -15, truepeakMax: -2 });
-        expect(audioEngine.updateDeviceParam).not.toHaveBeenCalled();
+        // The engine's true-peak hold is the one reading it can be told to clear.
+        expect(audioEngine.updateDeviceParam).toHaveBeenCalledExactlyOnceWith('master', 'crust-a', 'resetTruePeak', 1);
     });
 
-    it('resets only the true-peak hold and pushes the reset to the eligible engine target', async () => {
-        // Covers the held true-peak reset's store and engine actions.
-        updateCrustMeters('crust-a', {
-            outputDb: -8,
-            lufsIntegrated: -9,
-            lufsShortTerm: -7,
-            truepeakMax: -0.2,
-            truepeakExceeded: true,
-        });
+    it('clears the true-peak hold and its amber, and pushes the reset to the eligible engine target', async () => {
+        // Covers the held true-peak reading, its over-the-ceiling mark and the engine action behind Reset peak.
+        updateCrustMeters('crust-a', { outputDb: -8, truepeakMax: -0.2, truepeakExceeded: true });
         updateCrustMeters('crust-b', { truepeakMax: -2, truepeakExceeded: true });
         render(<CrustPanel deviceId="crust-a" />);
-        const reset = screen.getByRole('button', { name: 'Reset true peak indicator' });
-        expect(screen.getByText('Clip', { exact: true })).toBeVisible();
-        expect(reset).toBeVisible();
+        const reset = screen.getByRole('button', { name: 'Reset peak' });
+        const reading = screen.getByText('−0.2 dBTP');
+        expect(reading).toHaveAttribute('data-tone', 'past');
+        expect(screen.getByText('over the ceiling')).not.toHaveAttribute('hidden');
         audioEngine.updateDeviceParam.mockClear();
 
         fireEvent.click(reset);
 
         await waitFor(() => {
-            expect(getCrustMeters('crust-a')).toMatchObject({
-                outputDb: -8,
-                lufsIntegrated: -9,
-                lufsShortTerm: -7,
-                truepeakMax: -100,
-                truepeakExceeded: false,
-            });
-            expect(screen.getByText('Clear', { exact: true })).toBeVisible();
-            expect(screen.queryByText('Clip', { exact: true })).toBeNull();
+            expect(getCrustMeters('crust-a')).toMatchObject({ truepeakMax: -100, truepeakExceeded: false });
+            expect(reading).toHaveTextContent('—');
+            expect(reading).toHaveAttribute('data-tone', 'plain');
+            expect(screen.getByText('over the ceiling')).toHaveAttribute('hidden');
             expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith('master', 'crust-a', 'resetTruePeak', 1);
             expect(screen.getByRole('tab', { name: 'Limiter' })).toHaveAttribute('aria-selected', 'true');
         });
         expect(getCrustMeters('crust-b')).toMatchObject({ truepeakMax: -2, truepeakExceeded: true });
         expect(getCrustState('crust-a').patch).toMatchObject({ ceiling: -0.3, truePeak: true });
+    });
+
+    it('writes the ceiling once from its fader, as one undo step', async () => {
+        render(<CrustPanel deviceId="crust-a" />);
+        const ceiling = screen.getByRole('slider', { name: 'Ceiling, output level' });
+        expect(ceiling).toHaveAttribute('aria-valuetext', '−0.3 dBTP');
+
+        fireEvent.keyDown(ceiling, { key: 'ArrowDown' });
+
+        await expectCrustParameter('crust-a', 'ceiling', -0.4);
+        expect(ceiling).toHaveAttribute('aria-valuetext', '−0.4 dBTP');
+        expect(screen.getByRole('spinbutton', { name: 'Output ceiling in dBTP' })).toHaveValue(-0.4);
+        expect(captureUndoHistory().past).toHaveLength(1);
+        expect(projectParameter('crust-b', 'ceiling')).toBeUndefined();
+    });
+
+    it('puts a fader back and writes nothing when the engine refuses the change', async () => {
+        render(<CrustPanel deviceId="crust-a" />);
+        const gain = screen.getByRole('slider', { name: 'Push, input gain' });
+        audioEngine.updateDeviceParam.mockImplementationOnce(() => {
+            throw new Error('Engine refused gain');
+        });
+
+        await act(async () => {
+            fireEvent.keyDown(gain, { key: 'ArrowUp' });
+        });
+
+        expect(gain).toHaveAttribute('aria-valuenow', '0');
+        expect(getCrustState('crust-a').patch.gain).toBe(0);
+        expect(projectParameter('crust-a', 'gain')).toBeUndefined();
+        expect(captureUndoHistory().past).toHaveLength(0);
+    });
+
+    it('keeps an edit still applying when another key arrives before it has landed', async () => {
+        render(<CrustPanel deviceId="crust-a" />);
+        const gain = screen.getByRole('slider', { name: 'Push, input gain' });
+
+        fireEvent.keyDown(gain, { key: 'ArrowUp' });
+        fireEvent.keyDown(gain, { key: 'ArrowUp' });
+
+        await expectCrustParameter('crust-a', 'gain', 0.1);
+        expect(gain).toHaveAttribute('aria-valuenow', '0.1');
+        expect(captureUndoHistory().past).toHaveLength(1);
+    });
+
+    it('shows no readings and moves the wall on empty while the device is bypassed', async () => {
+        vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+        const clock = vi.spyOn(performance, 'now').mockReturnValue(1010);
+        const panel = render(<CrustPanel deviceId="crust-a" />);
+        const cap = () => panel.container.querySelector('[data-slot="wall-cap"]');
+        const peakMeter = screen.getByRole('meter', { name: 'Processed peak' });
+        act(() => updateCrustMeters('crust-a', { outputDb: -6, lra: 7.5 }));
+        expect(screen.getByText('7.5 LU')).toBeInTheDocument();
+
+        clock.mockReturnValue(1210);
+        await act(() =>
+            executeUserAppAction({ type: 'bypassDevice', payload: { deviceId: 'crust-a', bypassed: true } })
+        );
+        // The engine stops metering a bypassed device, so a slice that still changes is no reading.
+        act(() => updateCrustMeters('crust-a', { outputDb: -3 }));
+
+        expect(cap()).toHaveAttribute('d', 'M511 26v3');
+        expect(peakMeter).toHaveAttribute('aria-valuetext', 'Below meter floor');
+        expect(screen.queryByText('7.5 LU')).not.toBeInTheDocument();
+
+        // With no meter tick at all, the passing time alone carries the last reading down.
+        clock.mockReturnValue(1410);
+        act(() => {
+            vi.advanceTimersByTime(100);
+        });
+        expect(cap()).toHaveAttribute('d', 'M511 38v3');
+
+        clock.mockReturnValue(1480);
+        await act(() =>
+            executeUserAppAction({ type: 'bypassDevice', payload: { deviceId: 'crust-a', bypassed: false } })
+        );
+        act(() => updateCrustMeters('crust-a', { outputDb: -9 }));
+
+        expect(cap()).toHaveAttribute('d', 'M457 14v3M511 42v3');
+        expect(peakMeter).toHaveAttribute('aria-valuetext', '−9.0 dBFS');
+        clock.mockRestore();
+    });
+
+    it('shows no readings before the engine has metered the device', () => {
+        render(<CrustPanel deviceId="crust-a" />);
+        const peakMeter = screen.getByRole('meter', { name: 'Processed peak' });
+
+        expectNoReadouts();
+        expect(peakMeter).toHaveAttribute('aria-valuetext', 'Below meter floor');
+        expect(peakMeter).toHaveAttribute('aria-valuenow', '-60');
+    });
+
+    it('shows no readings and moves the wall on empty once the device’s meters are gone', () => {
+        vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+        const clock = vi.spyOn(performance, 'now').mockReturnValue(1010);
+        const panel = render(<CrustPanel deviceId="crust-a" />);
+        const cap = () => panel.container.querySelector('[data-slot="wall-cap"]');
+        const peakMeter = screen.getByRole('meter', { name: 'Processed peak' });
+        act(() => updateCrustMeters('crust-a', { outputDb: -6, lra: 7.5, truepeakMax: -2 }));
+        expect(screen.getByText('7.5 LU')).toBeInTheDocument();
+
+        clock.mockReturnValue(1210);
+        act(() => deleteCrustMeters('crust-a'));
+
+        expectNoReadouts();
+        expect(peakMeter).toHaveAttribute('aria-valuetext', 'Below meter floor');
+        expect(cap()).toHaveAttribute('d', 'M511 26v3');
+
+        clock.mockReturnValue(1410);
+        act(() => {
+            vi.advanceTimersByTime(100);
+        });
+        expect(cap()).toHaveAttribute('d', 'M511 38v3');
+        clock.mockRestore();
+    });
+
+    it('keeps the wall’s history across a look at Routing', () => {
+        const clock = vi.spyOn(performance, 'now').mockReturnValue(1010);
+        const panel = render(<CrustPanel deviceId="crust-a" />);
+        act(() => updateCrustMeters('crust-a', { outputDb: -6 }));
+
+        selectView('Routing');
+        clock.mockReturnValue(1080);
+        act(() => updateCrustMeters('crust-a', { outputDb: -12 }));
+        selectView('Limiter');
+
+        // The newest row, read while Routing was shown, lies over the one read before it.
+        expect(panel.container.querySelector('[data-slot="wall-cap"]')).toHaveAttribute('d', 'M403 14v3M511 18v3');
+        clock.mockRestore();
+    });
+
+    it('adds the push back to the wall’s rows while A=B takes it out of the output', async () => {
+        const panel = render(<CrustPanel deviceId="crust-a" />);
+        fireEvent.keyDown(screen.getByRole('slider', { name: 'Push, input gain' }), { key: 'PageUp' });
+        await expectCrustParameter('crust-a', 'gain', 1);
+        fireEvent.click(screen.getByRole('button', { name: 'A=B' }));
+        await waitFor(() => expect(getCrustState('crust-a').patch.unityGain).toBe(true));
+
+        act(() => updateCrustMeters('crust-a', { outputDb: -7 }));
+
+        // The row stands at -6 dB, a decibel past the -7 the engine measured.
+        expect(panel.container.querySelector('[data-slot="wall-cap"]')).toHaveAttribute('d', 'M511 14v3');
     });
 });
