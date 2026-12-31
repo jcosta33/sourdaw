@@ -73,7 +73,9 @@ const RowTooltip = ({ text, children }: { text: string; children: ReactElement }
             >
                 {children}
             </TooltipTrigger>
-            <TooltipContent side="right" onEscapeKeyDown={focusScrollHold.release}>{text}</TooltipContent>
+            <TooltipContent side="right" onEscapeKeyDown={focusScrollHold.release}>
+                {text}
+            </TooltipContent>
         </Tooltip>
     );
 };
@@ -128,7 +130,9 @@ export const DawBrowserRow = ({
                     {count}
                 </span>
             )}
-            <span id={descriptionId} hidden>{description}</span>
+            <span id={descriptionId} hidden>
+                {description}
+            </span>
         </RowButton>
     );
 
