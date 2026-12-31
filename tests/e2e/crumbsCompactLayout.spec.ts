@@ -76,10 +76,7 @@ for (const viewport of [
                 }
                 const tabRect = element.getBoundingClientRect();
                 const panelRect = panelElement.getBoundingClientRect();
-                const hit = document.elementFromPoint(
-                    tabRect.x + tabRect.width / 2,
-                    tabRect.y + tabRect.height / 2
-                );
+                const hit = document.elementFromPoint(tabRect.x + tabRect.width / 2, tabRect.y + tabRect.height / 2);
                 return {
                     left: tabRect.left,
                     right: tabRect.right,
