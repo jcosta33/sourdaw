@@ -5,8 +5,8 @@ import { formatMidiNoteName } from '#/utils/noteNames';
 import { RULER_HEIGHT, TOTAL_ROWS, getPianoRollContentHeight } from '../../../helpers/pianoRollConstants';
 import { getVisibleBlobSpan, sourceSecondsToX, type SourceWindow } from '../kneadWindowGeometry';
 
-export const KNEAD_STRIP_HEIGHT = 47;const KNEAD_MAX_ROW_HEIGHT = 24;
-
+export const KNEAD_STRIP_HEIGHT = 47;
+const KNEAD_MAX_ROW_HEIGHT = 24;
 const KNEAD_MIN_ROW_HEIGHT = 14;
 const KNEAD_ROWS_FITTED = 11;
 const MAX_NOTE_HEIGHT = 16;

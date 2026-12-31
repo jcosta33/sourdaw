@@ -54,7 +54,8 @@ export function readKneadTokens(): KneadTokens {
         noteGround: resolveToken('--color-piano-roll-note-ground', '#0b0908'),
         curveOnFill: resolveToken('--color-knead-curve-on-fill', '#0b0908'),
         softShare: resolveToken('--knead-soft-share', '58%'),
-        edgeShare: resolveToken('--knead-note-edge-share', '82%'),    };
+        edgeShare: resolveToken('--knead-note-edge-share', '82%'),
+    };
 }
 
 export function buildKneadPalette(color: string, tokens: KneadTokens): KneadPalette {
