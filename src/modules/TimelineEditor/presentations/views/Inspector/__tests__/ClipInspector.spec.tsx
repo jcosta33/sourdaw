@@ -546,6 +546,19 @@ describe('ClipInspector', () => {
         });
     });
 
+    it('reads a true minus sign in the exact entry as the minus', () => {
+        render(<ClipInspector {...defaultProps} />);
+        const input = screen.getByLabelText('Clip gain value');
+
+        fireEvent.change(input, { target: { value: '−3' } });
+        fireEvent.keyDown(input, { key: 'Enter' });
+
+        expect(commandMocks.executeUserAppAction).toHaveBeenCalledWith({
+            type: 'setClipGain',
+            payload: { clipId: 'clip-1', gain: dbToGain(-3), expectedGain: 1 },
+        });
+    });
+
     it('accepts -inf as silence in the exact entry', () => {
         render(<ClipInspector {...defaultProps} />);
         const input = screen.getByLabelText('Clip gain value');

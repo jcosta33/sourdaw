@@ -12,22 +12,19 @@ describe('BacteriaPanel', () => {
         bacteriaStore.set({});
     });
 
-    it('renders all three gain staging knobs and one set of band meters', () => {
+    it('renders all three gain staging knobs', () => {
         render(<BacteriaPanel deviceId="dev-1" />);
 
         for (const name of ['Input', 'Output', 'Mix']) {
             expect(screen.getByRole('slider', { name })).toBeInTheDocument();
         }
-        expect(screen.getByText('Band energy')).toBeInTheDocument();
     });
 
-    it('stands the band strips and the crossover map in Signal once each', () => {
+    it('stands the signal path in Signal once, and each band’s strip once', () => {
         render(<BacteriaPanel deviceId="dev-1" />);
 
-        expect(screen.getAllByRole('grid', { name: 'Bands' })).toHaveLength(1);
-        expect(screen.getByText('Crossover tray')).toBeInTheDocument();
-        expect(screen.getByText('Band cards')).toBeInTheDocument();
-        expect(screen.getByText('Signal petri')).toBeInTheDocument();
+        expect(screen.getAllByRole('grid', { name: 'Signal path' })).toHaveLength(1);
+        expect(screen.getAllByRole('group', { name: 'Band 1 level' })).toHaveLength(1);
     });
 
     it.each([1, 2, 3, 4, 5] as const)('opens on Signal and keeps the tabs local for legacy level %s', (uiLevel) => {
@@ -131,25 +128,18 @@ describe('BacteriaPanel', () => {
         });
         render(<BacteriaPanel deviceId="dev-1" />);
 
-        fireEvent.click(screen.getByRole('button', { name: 'Band 6' }));
-        fireEvent.click(screen.getByRole('button', { name: 'Body' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Band 6 Body, off' }));
         expect(screen.getByRole('group', { name: 'Body' })).toBeInTheDocument();
-        expect(
-            within(screen.getByRole('grid', { name: 'Bands' })).getByRole('row', { name: 'Band 6' })
-        ).toHaveAttribute('aria-selected', 'true');
+        expect(screen.getByRole('button', { name: 'Band 6' })).toHaveAttribute('aria-current', 'true');
 
         fireEvent.click(tab('Motion'));
         expect(screen.getByRole('slider', { name: 'Speed' })).toBeInTheDocument();
 
         fireEvent.click(tab('Signal'));
-        expect(screen.getByRole('button', { name: 'Band 6' })).toHaveAttribute('aria-pressed', 'true');
-        expect(
-            within(screen.getByRole('grid', { name: 'Bands' })).getByRole('row', { name: 'Band 6' })
-        ).toHaveAttribute('aria-selected', 'true');
+        expect(screen.getByRole('button', { name: 'Band 6' })).toHaveAttribute('aria-current', 'true');
         // The module's own key carries the same name, inside the module's group.
         const module = screen.getByRole('group', { name: 'Band 6 Body' });
-        const chips = screen.getAllByRole('button', { name: 'Body' }).filter((key) => !module.contains(key));
-        expect(chips).toHaveLength(1);
-        expect(chips[0]).toHaveAttribute('aria-pressed', 'true');
+        expect(within(module).getByRole('button', { name: 'Body' })).toHaveAttribute('aria-pressed', 'false');
+        expect(screen.getByRole('button', { name: 'Band 6 Body, off' })).toHaveAttribute('aria-current', 'true');
     });
 });

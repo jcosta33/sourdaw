@@ -40,11 +40,12 @@
     --color-border-soft: rgba(255, 238, 214, 0.055);
     --color-border-focus: #4a7f80;
     --color-border-active: rgba(255, 238, 214, 0.25);
+    --color-border-tile: rgba(255, 238, 214, 0.12);
 
     /* Choice and row states */
     --color-choice: #f0ece7;
     --color-choice-idle: #88837d;
-    --color-label-unavailable: #88837d;
+    --color-label-unavailable: #6f6963;
     --color-choice-edge: #76716c;
     --color-swatch-ring: #66615b;
     --color-choice-fill: rgb(255 238 214 / 0.06);

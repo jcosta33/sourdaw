@@ -8,8 +8,11 @@ type BacteriaProjectDevice = {
 
 const BAND_PARAMETER = /^band\d+_(.+)$/;
 
-/** The band values that are drawn or chosen. */
-const DRAWN_OR_CHOSEN_BAND_KEYS: ReadonlySet<string> = new Set([
+/** The band values that are drawn or chosen, and the ones the panel shows at rest once they are gone. */
+const REPLAYED_BAND_KEYS: ReadonlySet<string> = new Set([
+    'solo',
+    'mute',
+    'gain',
     'convolutionIr',
     'driveCurveDrawn',
     'driveCurveX1',
@@ -20,9 +23,9 @@ const DRAWN_OR_CHOSEN_BAND_KEYS: ReadonlySet<string> = new Set([
 
 /**
  * The numeric record an engine needs for a Bacteria device: what the project
- * stores, plus the undrawn value of everything drawn or chosen that it does not
- * store. An engine kept across a project change would otherwise go on playing
- * what the project no longer holds.
+ * stores, plus the resting value of each band's solo, mute, gain, body and drive
+ * curve where it does not store one. An engine kept across a project change would
+ * otherwise go on playing what the project no longer holds.
  */
 export function readBacteriaEngineParameterValues(device: BacteriaProjectDevice): Readonly<Record<string, number>> {
     const stored = device.parameterValues;
@@ -31,7 +34,7 @@ export function readBacteriaEngineParameterValues(device: BacteriaProjectDevice)
 
     for (const [parameterId, value] of Object.entries(absentDefaults)) {
         const bandKey = BAND_PARAMETER.exec(parameterId)?.[1];
-        if (bandKey === undefined || !DRAWN_OR_CHOSEN_BAND_KEYS.has(bandKey)) {
+        if (bandKey === undefined || !REPLAYED_BAND_KEYS.has(bandKey)) {
             continue;
         }
         // A stored unprefixed value speaks for every band without its own, and

@@ -8,6 +8,7 @@ import { committedLoopStationStore } from '../../../stores/committedLoopStationS
 import { loopStationProjectRevisionStore } from '../../../stores/loopStationProjectRevisionStore';
 import { loopStationStore, type LoopSlot } from '../../../stores/loopStationStore';
 import { loopStationTakePublications } from '../../../stores/loopStationTakePublications';
+import { getLoopStationTracks } from '../../getLoopStationTracks';
 import { createEmptyLoopSlot } from '../createEmptyLoopSlot';
 import { loopSlotAudio, type LoopSlotPlayback } from '../loopSlotAudio';
 import { projectCommittedLoopSlots } from '../projectCommittedLoopSlots';
@@ -380,6 +381,32 @@ describe('committed Loop Station ownership lifecycle', () => {
         await publishRedo();
         expect(loopStationStore.value?.slots).toEqual([empty]);
         expect(committedLoopStationStore.value?.slots).toEqual([]);
+    });
+
+    it('takes a non-audio column away with its cleared loop and gives it back when the Clear is undone', async () => {
+        const content = take('pad', 'track-a', 0);
+        setPads(stopped(content));
+        committedLoopStationStore.set({ slots: [content] });
+        const tracks = [
+            { id: 'track-a', kind: 'midi' },
+            { id: 'track-b', kind: 'audio' },
+        ];
+        const columns = () =>
+            getLoopStationTracks(tracks, loopStationStore.value?.slots ?? []).map((track) => track.id);
+        const clear: Edit = {
+            type: 'editLoopStationSlot',
+            payload: { kind: 'clear', slotId: content.id, expectedBufferId: content.audioBufferId },
+        };
+        const restore = inverse(clear);
+        expect(columns()).toEqual(['track-b', 'track-a']);
+
+        const publishClear = await written(clear);
+        await publishClear();
+        expect(columns()).toEqual(['track-b']);
+
+        const publishRestore = await written(restore, history(restore));
+        await publishRestore();
+        expect(columns()).toEqual(['track-b', 'track-a']);
     });
 
     it('refuses a stale Clear and an inverse with a mismatched pad owner, then refuses late publication into a new root', async () => {

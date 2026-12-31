@@ -150,6 +150,18 @@ async function finishCurrentDrop(path: string, count: number): Promise<void> {
     expect(screen.getByText(path.slice(1), { exact: true })).toBeInTheDocument();
 }
 
+/** A peak reply as the preload carries it: the addon's little-endian `f32` bytes. */
+function peakBytes(peaks: unknown): Uint8Array {
+    if (!Array.isArray(peaks)) {
+        throw new TypeError('Expected waveform peaks');
+    }
+    const view = new DataView(new ArrayBuffer(peaks.length * Float32Array.BYTES_PER_ELEMENT));
+    for (const [index, value] of peaks.entries()) {
+        view.setFloat32(index * Float32Array.BYTES_PER_ELEMENT, Number(value), true);
+    }
+    return new Uint8Array(view.buffer);
+}
+
 function expectSecondWaveform(): void {
     const calls = paint.mock.calls.slice(-3);
     expect(calls).toHaveLength(3);
@@ -173,10 +185,11 @@ async function setupAuthorityFixture({
     if (nativeEnabled) {
         Object.defineProperty(window, 'sourdaw', {
             configurable: true,
-            value: { invoke: native.invoke, listen: () => () => {} } satisfies Pick<
-                SourdawDesktopBridge,
-                'invoke' | 'listen'
-            >,
+            value: {
+                invoke: native.invoke,
+                invokeBinaryResponse: async (command, input) => peakBytes(await native.invoke(command, input)),
+                listen: () => () => {},
+            } satisfies Pick<SourdawDesktopBridge, 'invoke' | 'invokeBinaryResponse' | 'listen'>,
         });
     } else {
         Reflect.deleteProperty(window, 'sourdaw');

@@ -6,22 +6,28 @@ import { LevelMeter } from '#/modules/Metering/presentations/views';
 import { formatDecibels } from '#/utils/audioLevelLaw';
 import { cn } from '#/utils/Styles/cn';
 
+import { type SilentWord } from '../../hooks/useSilentWord';
+
 import { UNMEASURED_TITLE, usePeakHold } from './usePeakHold';
 
 type MixerLevelReadoutProps = {
     /** `null` reads the master bus. */
     trackId: string | null;
+    /** Set while the channel is not heard. */
+    silent?: SilentWord;
     /** Names the channel in what the clip mark says. */
     channelName: string;
     control: ReactNode;
     value: ReactNode;
     /** Draws around the value, or around the over that has taken its place while `clipped`. */
     wrapValue?: (shown: ReactNode, clipped: boolean) => ReactNode;
-    /** What stands before the value, on its line. */
+    /** What hangs before the value without moving it. */
     marks?: ReactNode;
-    /** Closes up the line while marks are drawn on it. */
-    tightMarks?: boolean;
-    /** A narrow strip's line has no room for the word after an over. */
+    /** A key that stands beside the value, the two centred together. */
+    besideKey?: ReactNode;
+    /** The row between the fader and the value, which a narrow strip keeps for its Arm key. */
+    keyRow?: ReactNode;
+    /** A narrow strip's line has no room for the word after an over, and its fader gives up height to the key row. */
     narrow?: boolean;
     /** A wide strip's line has room for the word after an over even with marks beside it. */
     wide?: boolean;
@@ -34,27 +40,48 @@ const formatOver = (db: number, withWord: boolean): string => {
     return withWord ? `${amount} over` : amount;
 };
 
+/** The meter, or why there is nothing to meter; the master bus shows a side each. */
+const ColumnReading = ({ trackId, silent }: { trackId: string | null; silent?: SilentWord }): ReactElement => {
+    if (silent) {
+        // Upright, read from the bottom up, and centred on the column it is wider than.
+        return (
+            <span
+                id={silent.id}
+                className={cn(
+                    'absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rotate-180 [writing-mode:vertical-rl]',
+                    'text-[11px] leading-[14px] whitespace-nowrap text-text-secondary'
+                )}
+            >
+                {silent.word}
+            </span>
+        );
+    }
+    if (trackId === null) {
+        return (
+            <Row align="stretch" className="min-h-0 flex-1 gap-0.5">
+                <LevelMeter side="left" />
+                <LevelMeter side="right" />
+            </Row>
+        );
+    }
+    return <LevelMeter trackId={trackId} />;
+};
+
 type PeakMeterColumnProps = {
     trackId: string | null;
     channelName: string;
+    silent?: SilentWord;
     clipDb: number | null;
     onClearClip: () => void;
 };
 
-/** The meter with its clip mark; the master bus shows a side each under the one mark. */
-const PeakMeterColumn = ({ trackId, channelName, clipDb, onClearClip }: PeakMeterColumnProps): ReactElement => {
+/** The meter or its word, with the clip mark over either. */
+const PeakMeterColumn = ({ trackId, channelName, silent, clipDb, onClearClip }: PeakMeterColumnProps): ReactElement => {
     const isMaster = trackId === null;
 
     return (
         <Stack className={cn('relative', isMaster ? 'w-3' : 'w-[5px]')}>
-            {isMaster ? (
-                <Row align="stretch" className="min-h-0 flex-1 gap-0.5">
-                    <LevelMeter side="left" />
-                    <LevelMeter side="right" />
-                </Row>
-            ) : (
-                <LevelMeter trackId={trackId} />
-            )}
+            <ColumnReading trackId={trackId} silent={silent} />
             {clipDb === null ? null : (
                 <button
                     type="button"
@@ -79,14 +106,39 @@ const PeakMeterColumn = ({ trackId, channelName, clipDb, onClearClip }: PeakMete
     );
 };
 
+type StripValueLineProps = {
+    children: ReactNode;
+    marks?: ReactNode;
+    besideKey?: ReactNode;
+    size?: 'sm' | 'md';
+};
+
+/**
+ * The value under a fader. Its marks hang off the number, so the numbers of all strips stand on one line. The
+ * line is as high as the value: a key beside it overhangs without moving what is under it.
+ */
+export const StripValueLine = ({ children, marks, besideKey, size = 'md' }: StripValueLineProps): ReactElement => (
+    <Row justify="center" shrink={false} className="mixer-value-line h-3.5 gap-[5px]">
+        {besideKey}
+        <span className="relative flex">
+            {marks ? (
+                <span className="absolute top-0 right-[calc(100%+4px)] flex h-3.5 items-center gap-0.5">{marks}</span>
+            ) : null}
+            <MixerStripValue size={size}>{children}</MixerStripValue>
+        </span>
+    </Row>
+);
+
 export const MixerLevelReadout = ({
     trackId,
+    silent,
     channelName,
     control,
     value,
     wrapValue,
     marks,
-    tightMarks = false,
+    besideKey,
+    keyRow,
     narrow = false,
     wide = false,
     clusterClassName,
@@ -106,7 +158,7 @@ export const MixerLevelReadout = ({
     if (clipDb !== null) {
         shown = (
             <span className="whitespace-nowrap text-state-danger">
-                {formatOver(clipDb, !narrow && (!marks || wide))}
+                {formatOver(clipDb, !narrow && (wide || (!marks && !besideKey)))}
             </span>
         );
     }
@@ -120,12 +172,17 @@ export const MixerLevelReadout = ({
                 ref={rowRef}
                 align="stretch"
                 justify="center"
-                className={cn('relative min-h-[70px] w-full flex-1 gap-[5px]', clusterClassName)}
+                className={cn(
+                    'relative w-full flex-1 gap-[5px]',
+                    narrow ? 'min-h-[47px]' : 'min-h-[70px]',
+                    clusterClassName
+                )}
             >
                 <Stack className="w-[34px]">{control}</Stack>
                 <PeakMeterColumn
                     trackId={trackId}
                     channelName={channelName}
+                    silent={silent}
                     clipDb={clipDb}
                     onClearClip={clearClipping}
                 />
@@ -148,11 +205,10 @@ export const MixerLevelReadout = ({
                     {UNMEASURED_TITLE}
                 </span>
             </Row>
-            {/* The line is as high as the value: an armed key overhangs it without moving what is under it. */}
-            <Row justify="center" shrink={false} className={cn('h-3.5', tightMarks ? 'gap-0.5' : 'gap-[5px]')}>
-                {marks}
-                <MixerStripValue size={valueSize}>{shown}</MixerStripValue>
-            </Row>
+            {keyRow}
+            <StripValueLine marks={marks} besideKey={besideKey} size={valueSize}>
+                {shown}
+            </StripValueLine>
         </>
     );
 };

@@ -1,4 +1,5 @@
 import { resolveEligibleClipWriteTarget, trackStore } from '#/modules/Arrangement/stores';
+import { describeTrackFlatten } from '#/modules/Arrangement/useCases';
 import { isAppActionCommittedError } from '#/modules/Command/useCases';
 import { arrangementStore } from '#/modules/Project/stores';
 import { captureProjectTransitionAuthority } from '#/modules/Project/useCases';
@@ -83,7 +84,7 @@ export const trackCommands: CallableCommandEntry[] = [
             const track = trackStore.value?.tracks.find((candidate) => candidate.id === id);
             void (async () => {
                 const name = await promptUser({
-                    title: 'Rename Track',
+                    title: 'Rename track',
                     message: 'New track name',
                     initialValue: track?.name ?? '',
                     confirmLabel: 'Rename',
@@ -138,14 +139,7 @@ export const trackCommands: CallableCommandEntry[] = [
             }
 
             void (async () => {
-                const confirmed = await confirmUser({
-                    title: `Flatten "${track.name}"?`,
-                    message:
-                        'Flatten replaces the editable clips and devices with one rendered audio clip. Undo before leaving this project if you want the originals back.',
-                    confirmLabel: 'Flatten',
-                    cancelLabel: 'Cancel',
-                    variant: 'danger',
-                });
+                const confirmed = await confirmUser(describeTrackFlatten(track));
                 if (!confirmed) {
                     return;
                 }

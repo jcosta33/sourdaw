@@ -57,10 +57,10 @@ test.describe('Mixer channel gain — keyboard response', () => {
         await expect(firstMenu.getByRole('menuitem', { name: 'Paste Value' })).toBeVisible();
         await expect(page.getByRole('menuitem', { name: 'Mute' })).toHaveCount(0);
         await firstMenu.getByRole('menuitem', { name: 'Enter Value' }).click();
-        const prompt = page.getByRole('dialog', { name: 'Enter Track Gain' });
+        const prompt = page.getByRole('dialog', { name: 'Enter track gain' });
         await expect(prompt).toBeVisible();
-        await prompt.getByRole('textbox', { name: 'Enter Track Gain' }).fill('-6 dB');
-        await prompt.getByRole('button', { name: 'Set Gain' }).click();
+        await prompt.getByRole('textbox', { name: 'Enter track gain' }).fill('-6 dB');
+        await prompt.getByRole('button', { name: 'Set gain' }).click();
         await expect
             .poll(async () => Number(await firstGain.getAttribute('aria-valuenow')))
             .toBeCloseTo(10 ** (-6 / 20), 5);
@@ -81,8 +81,8 @@ test.describe('Mixer channel gain — keyboard response', () => {
         await expect(firstGain).toHaveAttribute('aria-valuenow', '1');
         await firstCap.click({ button: 'right' });
         await firstMenu.getByRole('menuitem', { name: 'Enter Value' }).click();
-        await prompt.getByRole('textbox', { name: 'Enter Track Gain' }).fill('-6 dB');
-        await prompt.getByRole('button', { name: 'Set Gain' }).click();
+        await prompt.getByRole('textbox', { name: 'Enter track gain' }).fill('-6 dB');
+        await prompt.getByRole('button', { name: 'Set gain' }).click();
         await expect(first.getByText('-6.0', { exact: true })).toBeVisible();
         const copiedValue = await firstGain.getAttribute('aria-valuenow');
         if (copiedValue === null) {
@@ -95,8 +95,8 @@ test.describe('Mixer channel gain — keyboard response', () => {
         await secondCap.click({ button: 'right' });
         const secondMenu = page.getByRole('menu', { name: /gain actions/i });
         await secondMenu.getByRole('menuitem', { name: 'Enter Value' }).click();
-        await prompt.getByRole('textbox', { name: 'Enter Track Gain' }).fill('-12 dB');
-        await prompt.getByRole('button', { name: 'Set Gain' }).click();
+        await prompt.getByRole('textbox', { name: 'Enter track gain' }).fill('-12 dB');
+        await prompt.getByRole('button', { name: 'Set gain' }).click();
         await expect(second.getByText('-12.0', { exact: true })).toBeVisible();
         const beforePaste = await secondGain.getAttribute('aria-valuenow');
         expect(beforePaste).not.toBe(copiedValue);
@@ -142,10 +142,10 @@ test.describe('Mixer channel gain — keyboard response', () => {
         await expect(kickMenu).toBeVisible();
         await expect(kickMenu.getByRole('menuitem')).toHaveCount(4);
         await kickMenu.getByRole('menuitem', { name: 'Enter Value' }).click();
-        const prompt = page.getByRole('dialog', { name: 'Enter Track Pan' });
+        const prompt = page.getByRole('dialog', { name: 'Enter track pan' });
         await expect(prompt).toBeVisible();
-        await prompt.getByRole('textbox', { name: 'Enter Track Pan' }).fill('8.125');
-        await prompt.getByRole('button', { name: 'Set Pan' }).click();
+        await prompt.getByRole('textbox', { name: 'Enter track pan' }).fill('8.125');
+        await prompt.getByRole('button', { name: 'Set pan' }).click();
         await expect(kickPan).toHaveAttribute('aria-valuenow', '8.125');
 
         await kickPan.focus();
@@ -156,8 +156,8 @@ test.describe('Mixer channel gain — keyboard response', () => {
 
         await kickPan.click({ button: 'right' });
         await kickMenu.getByRole('menuitem', { name: 'Enter Value' }).click();
-        await prompt.getByRole('textbox', { name: 'Enter Track Pan' }).fill('-12.375');
-        await prompt.getByRole('button', { name: 'Set Pan' }).click();
+        await prompt.getByRole('textbox', { name: 'Enter track pan' }).fill('-12.375');
+        await prompt.getByRole('button', { name: 'Set pan' }).click();
         await expect(kickPan).toHaveAttribute('aria-valuenow', '-12.375');
         await kickPan.click({ button: 'right' });
         await kickMenu.getByRole('menuitem', { name: 'Copy Value' }).click();
@@ -166,8 +166,8 @@ test.describe('Mixer channel gain — keyboard response', () => {
         await clapPan.click({ button: 'right' });
         const clapMenu = page.getByRole('menu', { name: 'Clap pan actions' });
         await clapMenu.getByRole('menuitem', { name: 'Enter Value' }).click();
-        await prompt.getByRole('textbox', { name: 'Enter Track Pan' }).fill('4.5');
-        await prompt.getByRole('button', { name: 'Set Pan' }).click();
+        await prompt.getByRole('textbox', { name: 'Enter track pan' }).fill('4.5');
+        await prompt.getByRole('button', { name: 'Set pan' }).click();
         const beforePaste = await clapPan.getAttribute('aria-valuenow');
         expect(beforePaste).toBe('4.5');
         await clapPan.click({ button: 'right' });

@@ -87,26 +87,22 @@ describe('PluginScanSettings', () => {
         ).toBeInTheDocument();
     });
 
-    it.each([true, false])(
-        'draws the Plugin Paths heading like a preferences field heading (scanning: %s)',
-        (hasPluginScanning) => {
-            (getPlatformCapabilities as ReturnType<typeof vi.fn>).mockReturnValue({ hasPluginScanning });
-            render(<PluginScanSettings />);
+    it.each([true, false])('draws Plugin Paths as a setting name (scanning: %s)', (hasPluginScanning) => {
+        (getPlatformCapabilities as ReturnType<typeof vi.fn>).mockReturnValue({ hasPluginScanning });
+        render(<PluginScanSettings />);
 
-            const heading = screen.getByText('Plugin Paths');
-            expect(heading).toHaveClass('text-xs', 'text-foreground');
-            expect(heading.className).not.toMatch(/(?:^|\s)font-(?:medium|semibold|bold)(?:\s|$)/u);
-            // The icon sits in the label, so it takes the label's ink and strength.
-            expect(heading.querySelector('svg')).toHaveClass('lucide-plug');
-        }
-    );
+        const name = screen.getByText('Plugin Paths');
+        expect(name).toHaveClass('text-xs', 'text-text-secondary');
+        expect(name.className).not.toMatch(/(?:^|\s)font-(?:medium|semibold|bold)(?:\s|$)/u);
+    });
 
-    it('draws the unavailable notice with no surface of its own', () => {
+    it('draws the unavailable reason as a plain line with no scan keys', () => {
         (getPlatformCapabilities as ReturnType<typeof vi.fn>).mockReturnValue({ hasPluginScanning: false });
         const { container } = render(<PluginScanSettings />);
 
-        expect(screen.getByText('Plugin scanning unavailable')).toBeInTheDocument();
+        expect(screen.getByText('Plugin scanning requires desktop app')).toBeInTheDocument();
         expect(container.querySelector('.daw-empty-state-surface')).toBeNull();
+        expect(screen.queryByRole('button')).not.toBeInTheDocument();
     });
 
     it('should render scan paths', () => {
@@ -141,7 +137,7 @@ describe('PluginScanSettings', () => {
             grantedFolders: [],
         });
         render(<PluginScanSettings />);
-        expect(screen.getByText('Scanning...')).toBeInTheDocument();
+        expect(screen.getByText('Scanning...')).toHaveClass('text-text-secondary!');
     });
 
     it('should show plugins found count', () => {
@@ -396,10 +392,20 @@ describe('PluginScanSettings', () => {
         expect(refreshPluginFolderGrants).not.toHaveBeenCalled();
     });
 
-    it('lists no added folders section when none are granted', () => {
+    it('marks no path as an added folder when none are granted', () => {
         render(<PluginScanSettings />);
 
-        expect(screen.queryByRole('list', { name: 'Added folders' })).not.toBeInTheDocument();
+        expect(screen.getByRole('list', { name: 'Plugin Paths' })).toHaveTextContent('/path/to/plugins');
+        expect(screen.queryByText('Added folder')).not.toBeInTheDocument();
+    });
+
+    it('marks an available added folder in the one list of paths', () => {
+        withGrantedFolders([{ path: '/Users/me/Plugins', unavailableReason: null }]);
+        render(<PluginScanSettings />);
+
+        const list = screen.getByRole('list', { name: 'Plugin Paths' });
+        expect(list).toHaveTextContent('/Users/me/Plugins');
+        expect(screen.getByText('Added folder')).toBeInTheDocument();
     });
 
     it('lists each added folder with its unavailable reason and a Remove control', () => {
@@ -409,7 +415,7 @@ describe('PluginScanSettings', () => {
         ]);
         render(<PluginScanSettings />);
 
-        const list = screen.getByRole('list', { name: 'Added folders' });
+        const list = screen.getByRole('list', { name: 'Plugin Paths' });
         expect(list).toHaveTextContent('/Users/me/Plugins');
         expect(list).toHaveTextContent('/Volumes/USB/Plugins');
         expect(screen.getByText('The folder is not available')).toBeInTheDocument();
@@ -469,8 +475,7 @@ describe('PluginScanSettings', () => {
         // @testing-library/user-event is not a dependency, and jsdom does not
         // synthesize a native button's Enter/Space activation. What the
         // keyboard needs from this component is native, focusable buttons and
-        // a Remove control that becomes visible on focus rather than only on
-        // hover.
+        // a Remove control that is visible without hover.
         withGrantedFolders([{ path: '/Users/me/Plugins', unavailableReason: null }]);
         render(<PluginScanSettings />);
         const add = screen.getByRole('button', { name: 'Add Folder' });
@@ -482,7 +487,6 @@ describe('PluginScanSettings', () => {
         remove.focus();
         expect(remove).toHaveFocus();
         expect(remove.tagName).toBe('BUTTON');
-        expect(remove).toHaveClass('focus-visible:opacity-100');
-        expect(remove).toHaveClass('group-focus-within:opacity-100');
+        expect(remove).not.toHaveClass('opacity-0');
     });
 });

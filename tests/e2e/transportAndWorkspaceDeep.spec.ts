@@ -1,5 +1,14 @@
+import { stringify as superjsonStringify } from 'superjson';
+
 import { expect, test } from './e2eTest';
-import { add_midi_track, hover_track_row, launch_new_project, open_playback_options, setupWorkspace } from './e2eUtils';
+import {
+    add_midi_track,
+    hover_track_row,
+    launch_new_project,
+    open_playback_options,
+    RECENT_PROJECTS_STORAGE_KEY,
+    setupWorkspace,
+} from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -216,15 +225,20 @@ test.describe('Undo/Redo Buttons', () => {
 });
 
 test.describe('Launch Screen Back Navigation', () => {
-    test('Can navigate back from template grid', async ({ page }) => {
-        await setupWorkspace(page);
+    test('Can navigate back from All projects', async ({ page }) => {
+        // The way to All projects shows once there is a recent project.
+        const seeded = superjsonStringify([{ name: 'Recent Mix', key: 'e2e-recent', updatedAt: Date.now() }]);
+        await setupWorkspace(page, {
+            localStorage: [{ name: RECENT_PROJECTS_STORAGE_KEY, value: seeded }],
+        });
         const launch_screen = page.getByLabel('Sourdaw — start a project');
         await launch_screen.waitFor({ state: 'visible' });
 
-        await page.locator('#launch-from-template').click();
-        await expect(page.getByText('Start a new project')).toBeVisible();
+        await page.getByRole('button', { name: 'All projects…' }).click();
+        await expect(page.getByRole('heading', { name: 'All projects' })).toBeVisible();
 
         await page.getByRole('button', { name: 'Back to home' }).click();
+        await expect(page.getByRole('region', { name: 'Create a project' })).toBeVisible();
         await expect(page.locator('#launch-new-project')).toBeVisible();
     });
 });

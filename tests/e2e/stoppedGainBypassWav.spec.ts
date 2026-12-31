@@ -168,7 +168,7 @@ async function prepareGain(page: Page): Promise<string> {
     await inspector.getByTestId(`device-card-${deviceId}`).click();
     const gain = inspector.getByRole('slider', { name: 'Gain', exact: true });
     await gain.dblclick();
-    await gain.getByRole('textbox').fill('50');
+    await gain.getByRole('textbox').fill(String(GAIN_DB));
     await gain.getByRole('textbox').press('Enter');
     await expect(gain).toHaveAttribute('aria-valuenow', '50');
     await expect.poll(async () => (await readFixture(page)).tracks[0]?.devices[0]?.gain).toBe(GAIN_DB);

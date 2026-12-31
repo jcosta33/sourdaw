@@ -907,7 +907,7 @@ describe('ChordTrackLane', () => {
         }
     });
 
-    it('keeps a chosen Harmonic following quiet while pending and an unchosen disabled entry unavailable', () => {
+    it('quiets the name of a ticked Harmonic following while pending, like any disabled entry', () => {
         mockChordState = { enabled: true, events: [] };
         chordTrackStore.set({ enabled: true, events: [] });
         render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
@@ -920,7 +920,14 @@ describe('ChordTrackLane', () => {
         const following = screen.getByRole('menuitemcheckbox', { name: 'Harmonic Following' });
         expect(following).toHaveAttribute('aria-checked', 'true');
         expect(following).toBeDisabled();
-        expect(following).toHaveClass('daw-key-quiet', 'daw-quiet-chosen');
+        expect(following.querySelector('svg')).not.toHaveClass('invisible');
+        expect(following).toHaveClass(
+            'disabled:text-label-unavailable',
+            'disabled:opacity-100',
+            'forced-colors:disabled:text-[GrayText]',
+            'forced-colors:disabled:[&_*]:text-[GrayText]'
+        );
+        expect(following).not.toHaveClass('daw-key-quiet', 'daw-quiet-chosen');
         expect(following.className).not.toMatch(/disabled:opacity-50/u);
 
         const clear = screen.getByRole('menuitem', { name: 'Clear All Chords' });

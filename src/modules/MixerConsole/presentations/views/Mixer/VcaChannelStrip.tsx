@@ -1,10 +1,10 @@
 import { type KeyboardEvent, type MouseEvent, type ReactElement, useState } from 'react';
 
 import { Fader } from '#/components/daw/Fader';
-import { MixerStripValue } from '#/components/daw/MixerStripValue';
-import { Row } from '#/components/layout';
 import { FADER_MAX_GAIN, formatGainDb } from '#/utils/audioLevelLaw';
+import { cn } from '#/utils/Styles/cn';
 import { handleRovingRowKeyDown } from '#/utils/UI/rovingRowKeyboard';
+import { withMinusSign } from '#/utils/withMinusSign';
 
 import { type Track } from '../../../models/TrackViewTypes';
 import { useChannelStripActions } from '../../hooks/useChannelStripActions';
@@ -12,11 +12,12 @@ import { useTracks } from '../../hooks/useTracks';
 
 import { ChannelStripContextMenu } from './expandedChannelStrip/ChannelStripContextMenu';
 import { ChannelStripName, describeStripKind } from './expandedChannelStrip/ChannelStripName';
-import { ChannelStripMuteSolo } from './expandedChannelStrip/ChannelStripToggles';
+import { ArmRow, ChannelStripMuteSolo } from './expandedChannelStrip/ChannelStripToggles';
 import { ChannelValueMenus } from './expandedChannelStrip/ChannelValueMenu';
 import { type ChannelValueMenuController, useChannelValueMenus } from './expandedChannelStrip/useChannelValueMenu';
 import { useStripMenu } from './expandedChannelStrip/useStripMenu';
 import { HiddenChannelBadge } from './HiddenChannelBadge';
+import { StripValueLine } from './MixerLevelReadout';
 import { type ChannelStripWidth, MixerStripFrame } from './MixerStripFrame';
 import { VcaTrackCount } from './VcaTrackCount';
 
@@ -32,18 +33,21 @@ function VcaFaderSection({
     track,
     actions,
     menu,
+    narrow,
 }: {
     track: Track;
     actions: ReturnType<typeof useChannelStripActions>;
     menu: ChannelValueMenuController;
+    narrow: boolean;
 }): ReactElement {
     const { controlRef, onControlContextMenu, onControlKeyDown, invalidate } = menu;
+    const level = withMinusSign(formatGainDb(actions.displayGain));
     return (
         <>
             <div
                 ref={controlRef}
                 role="presentation"
-                className="flex min-h-[70px] w-[34px] flex-1 flex-col"
+                className={cn('flex w-[34px] flex-1 flex-col', narrow ? 'min-h-[47px]' : 'min-h-[70px]')}
                 data-testid={`channel-gain-${track.id}`}
                 onPointerUp={actions.releaseGainAutomation}
                 onKeyUp={actions.releaseGainAutomation}
@@ -67,10 +71,10 @@ function VcaFaderSection({
                     aria-label={`${track.name} gain`}
                 />
             </div>
-            <Row justify="center" shrink={false} className="h-3.5 gap-[5px]">
-                <HiddenChannelBadge hidden={track.hidden} trackId={track.id} />
-                <MixerStripValue>{formatGainDb(actions.displayGain)}</MixerStripValue>
-            </Row>
+            {narrow ? <ArmRow /> : null}
+            <StripValueLine marks={<HiddenChannelBadge hidden={track.hidden} trackId={track.id} />}>
+                {level}
+            </StripValueLine>
         </>
     );
 }
@@ -123,8 +127,8 @@ export const VcaChannelStrip = ({
             data-strip-kind="vca"
         >
             <VcaTrackCount vca={track} assignedTracks={assignedTracks} />
-            <VcaFaderSection track={track} actions={actions} menu={valueMenus.gain} />
-            <ChannelStripMuteSolo track={track} actions={actions} />
+            <VcaFaderSection track={track} actions={actions} menu={valueMenus.gain} narrow={width === 'narrow'} />
+            <ChannelStripMuteSolo track={track} actions={actions} width={width} />
             <ChannelStripName
                 name={track.name}
                 title={`${track.name}, ${describeStripKind(track, tracks)}`}

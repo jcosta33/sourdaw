@@ -11,7 +11,7 @@ export const TEMPLATE_TABS: readonly { id: GalleryFilter; label: string }[] = [
     { id: 'film', label: 'Film' },
 ];
 
-/** The word on a card. Demos sit under their own heading, so theirs carry none. */
+/** The category a card says to a screen reader. Demos sit under their own heading, so theirs carry none. */
 export const TEMPLATE_CATEGORY_WORDS: Record<TemplateCategory, string | null> = {
     empty: 'Blank',
     demo: null,
