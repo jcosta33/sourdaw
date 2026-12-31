@@ -129,7 +129,7 @@ describe('SetlistPanel', () => {
         expect(shortForm).toHaveAttribute('aria-hidden', 'true');
         expect(shortForm).toHaveTextContent('Not saved: lost on reload');
         // A narrow panel drops the reason and keeps the warning.
-        expect(screen.getByText(': lost on reload')).toHaveClass('@max-[560px]/setlist:hidden');
+        expect(screen.getByText(': lost on reload')).toHaveClass('@max-[720px]/setlist:hidden');
         expect(screen.getByText(disclosure)).toHaveClass('sr-only');
         expect(screen.getByTitle(disclosure)).toContainElement(shortForm);
     });

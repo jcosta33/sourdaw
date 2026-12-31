@@ -35,7 +35,7 @@ export const SetlistSongList = ({
             ref={ref}
             role="grid"
             aria-label="Setlist items"
-            className="@container/songs flex min-w-0 flex-[1_1_400px] flex-col gap-[3px] overflow-y-auto pr-3.5 @max-[560px]/setlist:flex-[1_1_0px] @max-[560px]/setlist:pl-1.5"
+            className="@container/songs flex min-w-0 flex-[1_0_400px] flex-col gap-[3px] overflow-y-auto pr-3.5 @max-[720px]/setlist:flex-[1_1_0px] @max-[720px]/setlist:pl-1.5"
         >
             {items.map((item, index) => (
                 <SetlistSongRow

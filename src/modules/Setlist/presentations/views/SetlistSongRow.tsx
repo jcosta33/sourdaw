@@ -56,13 +56,13 @@ const DROP_EDGE_CLASS_NAMES: Record<SetlistDropEdge, string> = {
 // take the song's name.
 const ROW_LINES_CLASS_NAME = cn(
     'h-[34px] items-center',
-    '@max-[370px]/songs:h-auto @max-[370px]/songs:flex-wrap @max-[370px]/songs:py-1'
+    '@max-[360px]/songs:h-auto @max-[360px]/songs:flex-wrap @max-[360px]/songs:py-1'
 );
 
 const TIMES_CLASS_NAME = cn(
     'contents',
-    '@max-[370px]/songs:flex @max-[370px]/songs:basis-full @max-[370px]/songs:items-center',
-    '@max-[370px]/songs:justify-end'
+    '@max-[360px]/songs:flex @max-[360px]/songs:basis-full @max-[360px]/songs:items-center',
+    '@max-[360px]/songs:justify-end'
 );
 
 const getSongPlace = (index: number, currentIndex: number): SongPlace => {
@@ -88,10 +88,10 @@ type SongLeadProps = { color: string; position: number; place: SongPlace };
 const SongLead = ({ color, position, place }: SongLeadProps): ReactElement => (
     <>
         <span
-            className="invisible flex w-2.5 shrink-0 justify-center text-choice-idle group-hover:visible group-focus-visible:visible group-has-[:focus-visible:not(input)]:visible @max-[560px]/setlist:absolute @max-[560px]/setlist:left-0 @max-[560px]/setlist:w-1.5"
+            className="invisible flex w-2.5 shrink-0 justify-center text-choice-idle group-hover:visible group-focus-visible:visible group-has-[:focus-visible:not(input)]:visible @max-[720px]/setlist:absolute @max-[720px]/setlist:left-0 @max-[720px]/setlist:w-1.5"
             aria-hidden="true"
         >
-            <GripVertical className="size-4 @max-[560px]/setlist:size-3" />
+            <GripVertical className="size-4 @max-[720px]/setlist:size-3" />
         </span>
         <span
             className="track-row-strip ml-1.5 h-5 w-[3px] shrink-0 [--track-color-shown:oklch(from_var(--track-color)_l_min(c,var(--track-color-max-chroma))_h)] forced-colors:bg-[CanvasText]"
@@ -295,7 +295,7 @@ export const SetlistSongRow = ({
                 'group relative flex shrink-0 cursor-pointer rounded-sm pr-1.5 pl-2 text-sm focus-visible:outline-solid',
                 ROW_LINES_CLASS_NAME,
                 // In a narrow panel the strip stands on the set name's edge, and the grip in the space before it.
-                '@max-[560px]/setlist:pl-0',
+                '@max-[720px]/setlist:pl-0',
                 // Reaches over the gap under the row, so a song let go between two rows still lands.
                 'before:absolute before:inset-x-0 before:top-full before:h-[3px]',
                 FOCUS_ROW_CLASS_NAME,

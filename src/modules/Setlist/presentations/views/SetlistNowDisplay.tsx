@@ -16,12 +16,12 @@ import { navigateSetlist } from '../helpers/navigateSetlist';
 export const SETLIST_SESSION_ONLY_NOTICE =
     'Setlist setup is session-only. It is not saved with the project and is lost when the browser reloads.';
 
-// This column gives way first, down to 300px, and then the list does; in a narrower panel it is one strip over
-// the list.
+// This column gives way while the list keeps 400px beside it. In a panel too narrow for that it is one strip
+// over the list.
 const COLUMN_CLASS_NAME = cn(
-    'flex min-h-0 min-w-[300px] flex-[0_999_430px] flex-col gap-2 overflow-y-auto pb-1 pl-1.5',
-    '@max-[560px]/setlist:min-w-0 @max-[560px]/setlist:flex-none @max-[560px]/setlist:flex-row',
-    '@max-[560px]/setlist:gap-1.5 @max-[560px]/setlist:pr-1.5 @max-[560px]/setlist:pb-0'
+    'flex min-h-0 min-w-0 flex-[0_1_430px] flex-col gap-2 overflow-y-auto pb-1 pl-1.5',
+    '@max-[720px]/setlist:flex-none @max-[720px]/setlist:flex-row @max-[720px]/setlist:gap-1.5',
+    '@max-[720px]/setlist:pr-1.5 @max-[720px]/setlist:pb-0'
 );
 
 // In a narrow panel the readout is a strip: the name on one line, then the end wording and the notice. In a short
@@ -29,28 +29,35 @@ const COLUMN_CLASS_NAME = cn(
 const CARD_CLASS_NAME = cn(
     '@container daw-recess flex min-h-[98px] min-w-0 flex-[1_1_149px] flex-col overflow-y-auto rounded-sm',
     'px-5 py-[15px]',
-    '@max-[560px]/setlist:min-h-0 @max-[560px]/setlist:flex-1 @max-[560px]/setlist:flex-row',
-    '@max-[560px]/setlist:flex-wrap @max-[560px]/setlist:items-baseline @max-[560px]/setlist:gap-x-2',
-    '@max-[560px]/setlist:px-1.5 @max-[560px]/setlist:py-1'
+    '@max-[720px]/setlist:min-h-0 @max-[720px]/setlist:flex-1 @max-[720px]/setlist:flex-row',
+    '@max-[720px]/setlist:flex-wrap @max-[720px]/setlist:items-baseline @max-[720px]/setlist:gap-x-2',
+    '@max-[720px]/setlist:px-1.5 @max-[720px]/setlist:py-1'
 );
 
 // The one line nobody may miss, so it never shrinks: what stands beside it gives way.
 const NOTICE_CLASS_NAME = cn(
     'shrink-0 text-xs leading-4 whitespace-nowrap text-text-tertiary',
-    '@max-[560px]/setlist:order-4 @max-[560px]/setlist:ml-auto'
+    '@max-[720px]/setlist:order-4 @max-[720px]/setlist:ml-auto'
 );
 
 // The size follows the column's width up to the drawn 46px; the line stays 58px, so nothing under it moves.
 const SONG_NAME_CLASS_NAME = cn(
     'mt-[7px] -ml-px shrink-0 truncate text-[length:clamp(24px,12cqi,46px)] leading-[58px] text-lit',
     '[font-weight:var(--weight-large)]',
-    '@max-[560px]/setlist:order-1 @max-[560px]/setlist:m-0 @max-[560px]/setlist:basis-full',
-    '@max-[560px]/setlist:text-[length:18px] @max-[560px]/setlist:leading-6'
+    '@max-[720px]/setlist:order-1 @max-[720px]/setlist:m-0 @max-[720px]/setlist:basis-full',
+    '@max-[720px]/setlist:text-[length:18px] @max-[720px]/setlist:leading-6'
 );
 
 const TIMING_CLASS_NAME = cn(
     'mt-auto flex justify-between gap-3 text-sm leading-5 text-text-secondary',
-    '@max-[560px]/setlist:contents @max-[560px]/setlist:text-xs @max-[560px]/setlist:leading-4'
+    '@max-[720px]/setlist:contents @max-[720px]/setlist:text-xs @max-[720px]/setlist:leading-4'
+);
+
+// In the strip this key names the next song while there is room for the name, and is a square key below that.
+const NEXT_KEY_CLASS_NAME = cn(
+    'daw-quiet-focusable h-full min-w-0 flex-1 gap-3 rounded-sm px-4 text-left text-text-primary',
+    '@max-[720px]/setlist:w-[168px] @max-[720px]/setlist:flex-none @max-[720px]/setlist:gap-2',
+    '@max-[720px]/setlist:px-2.5 @max-[520px]/setlist:w-10 @max-[520px]/setlist:px-0'
 );
 
 type SongNow = { name: string; durationLabel: string; ending: string };
@@ -74,11 +81,11 @@ const readSongNow = (items: SetlistItem[], currentIndex: number, autoAdvance: bo
 const NowReadout = ({ name, durationLabel, ending }: SongNow): ReactElement => (
     // Named, because a card that scrolls in a short dock becomes a Tab stop.
     <div className={CARD_CLASS_NAME} role="group" aria-label="Now" data-testid="setlist-now">
-        <div className="flex flex-wrap items-start justify-between gap-x-3 @max-[560px]/setlist:contents">
-            <p className="text-[13px] leading-[18px] text-text-tertiary @max-[560px]/setlist:hidden">Now</p>
+        <div className="flex flex-wrap items-start justify-between gap-x-3 @max-[720px]/setlist:contents">
+            <p className="text-[13px] leading-[18px] text-text-tertiary @max-[720px]/setlist:hidden">Now</p>
             <p className={NOTICE_CLASS_NAME} title={SETLIST_SESSION_ONLY_NOTICE}>
                 <span aria-hidden="true">
-                    Not saved<span className="@max-[560px]/setlist:hidden">: lost on reload</span>
+                    Not saved<span className="@max-[720px]/setlist:hidden">: lost on reload</span>
                 </span>
                 <span className="sr-only">{SETLIST_SESSION_ONLY_NOTICE}</span>
             </p>
@@ -87,9 +94,9 @@ const NowReadout = ({ name, durationLabel, ending }: SongNow): ReactElement => (
             {name}
         </p>
         <div className={TIMING_CLASS_NAME}>
-            <span className="tabular-nums @max-[560px]/setlist:order-3">{durationLabel}</span>
+            <span className="tabular-nums @max-[720px]/setlist:order-3">{durationLabel}</span>
             <span
-                className="min-w-0 truncate @max-[560px]/setlist:order-2 @max-[560px]/setlist:max-w-max @max-[560px]/setlist:flex-1"
+                className="min-w-0 truncate @max-[720px]/setlist:order-2 @max-[720px]/setlist:max-w-max @max-[720px]/setlist:flex-1"
                 title={ending}
             >
                 {ending}
@@ -135,12 +142,12 @@ const StepKeys = ({ items, currentIndex, focusHandlers }: StepKeysProps): ReactE
     const upcoming = nextName ?? 'End of the set';
 
     return (
-        <div className="flex min-h-11 flex-[0_1_64px] gap-1.5 @max-[560px]/setlist:min-h-0 @max-[560px]/setlist:flex-none">
+        <div className="flex min-h-11 flex-[0_1_64px] gap-1.5 @max-[720px]/setlist:min-h-0 @max-[720px]/setlist:flex-none">
             <Tooltip>
                 <TooltipTrigger asChild>
                     <Button
                         size="bare"
-                        className="daw-quiet-focusable h-full w-[72px] rounded-sm text-text-primary @max-[560px]/setlist:w-10"
+                        className="daw-quiet-focusable h-full w-[72px] rounded-sm text-text-primary @max-[720px]/setlist:w-10"
                         aria-label={previousLabel}
                         aria-disabled={previousName === undefined}
                         data-setlist-control="previous"
@@ -156,16 +163,16 @@ const StepKeys = ({ items, currentIndex, focusHandlers }: StepKeysProps): ReactE
                 <TooltipTrigger asChild>
                     <Button
                         size="bare"
-                        className="daw-quiet-focusable h-full min-w-0 flex-1 gap-3 rounded-sm px-4 text-left text-text-primary @max-[560px]/setlist:w-10 @max-[560px]/setlist:flex-none @max-[560px]/setlist:px-0"
+                        className={NEXT_KEY_CLASS_NAME}
                         aria-label={nextLabel}
                         aria-disabled={nextName === undefined}
                         data-setlist-control="next"
                         onClick={(event) => stepToSong(event, next)}
                         {...focusHandlers}
                     >
-                        <span className="min-w-0 flex-1 @max-[560px]/setlist:hidden">
+                        <span className="min-w-0 flex-1 @max-[520px]/setlist:hidden">
                             <span className="block text-xs leading-4 text-text-tertiary">Next</span>
-                            <span className="block truncate text-[22px] leading-7 [font-weight:var(--weight-large)]">
+                            <span className="block truncate text-[22px] leading-7 [font-weight:var(--weight-large)] @max-[720px]/setlist:text-sm @max-[720px]/setlist:leading-5">
                                 {upcoming}
                             </span>
                         </span>

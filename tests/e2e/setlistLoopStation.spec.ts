@@ -168,7 +168,7 @@ test.describe('Bottom Dock — Setlist & Loop Station', () => {
             // 6px is the bar's own side padding.
             expect(last.x + last.width).toBeCloseTo(bar.x + bar.width - 6, 0);
 
-            // The panel of an 1100px window: too narrow for one line, too wide for the narrow shape.
+            // The panel of an 1100px window: too narrow for one line, too wide for the toolbar's narrow shape.
             await setWidth('595px');
             const wrapped = await boxOf(autoAdvance);
             expect(wrapped.y).toBeGreaterThan((await boxOf(nameKey)).y + 20);
@@ -272,6 +272,8 @@ test.describe('Bottom Dock — Setlist & Loop Station', () => {
                 await row.hover();
                 await expect(keys[0]!.locator('..')).toHaveCSS('opacity', '1');
 
+                // One line: the drawn height of a row, with nothing wrapped under the name.
+                expect((await boxOf(row)).height).toBeCloseTo(34, 0);
                 expect((await boxOf(name)).width).toBeGreaterThanOrEqual(72);
                 for (const key of keys) {
                     const keyBox = await boxOf(key);
@@ -286,7 +288,7 @@ test.describe('Bottom Dock — Setlist & Loop Station', () => {
             }
         });
 
-        test('The Now column holds 300px while the list narrows beside it', async ({ page }) => {
+        test('The list goes under the Now strip where it has no room beside a 300px column', async ({ page }) => {
             const toolbar = page.getByRole('toolbar', { name: 'Setlist' });
             const add = page.getByTestId('setlist-add-item');
             await add.click();
@@ -294,6 +296,7 @@ test.describe('Bottom Dock — Setlist & Loop Station', () => {
 
             const column = page.getByTestId('setlist-now').locator('..');
             const list = page.getByRole('grid', { name: 'Setlist items' });
+            const nextName = page.getByRole('button', { name: 'Next, Song 2' }).getByText('Song 2', { exact: true });
             const boxOf = async (target: Locator) => {
                 const box = await target.boundingBox();
                 if (box === null) {
@@ -301,19 +304,31 @@ test.describe('Bottom Dock — Setlist & Loop Station', () => {
                 }
                 return box;
             };
-
-            for (const width of ['650px', '595px']) {
+            const setWidth = async (width: string): Promise<void> => {
                 await toolbar.evaluate(
                     (element, value) => element.parentElement?.style.setProperty('width', value),
                     width
                 );
                 await expect(toolbar).toHaveCSS('width', width);
+            };
 
-                expect((await boxOf(column)).width).toBeGreaterThanOrEqual(300);
-                const panel = await boxOf(toolbar);
-                const songs = await boxOf(list);
-                expect(songs.x + songs.width).toBeLessThanOrEqual(panel.x + panel.width + 0.5);
+            for (const width of ['720px', '780px']) {
+                await setWidth(width);
+                const now = await boxOf(column);
+                expect(now.width).toBeGreaterThanOrEqual(300);
+                expect((await boxOf(list)).x).toBeGreaterThanOrEqual(now.x + now.width);
             }
+
+            // The panel of an 1100px window.
+            await setWidth('595px');
+            const strip = await boxOf(column);
+            const songs = await boxOf(list);
+            expect(songs.y).toBeGreaterThanOrEqual(strip.y + strip.height);
+            expect(songs.width).toBeCloseTo(strip.width, 0);
+            await expect(nextName).toBeVisible();
+
+            await setWidth('500px');
+            await expect(nextName).toBeHidden();
         });
 
         // midiModSetlistDeep owns the auto-advance pressed-state change.

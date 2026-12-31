@@ -50,7 +50,7 @@ export const SetlistPanel = (): ReactElement => {
 
     const body =
         state.items.length > 0 ? (
-            <div className="flex min-h-0 flex-1 gap-2 @max-[560px]/setlist:flex-col @max-[560px]/setlist:gap-1">
+            <div className="flex min-h-0 flex-1 gap-2 @max-[720px]/setlist:flex-col @max-[720px]/setlist:gap-1">
                 <SetlistNowDisplay
                     items={state.items}
                     currentIndex={state.currentIndex}
