@@ -68,7 +68,7 @@ const SendRowText = ({ busName, isPreFader, isOff, levelText, onLevelDoubleClick
     >
         <span
             className={cn(
-                'pointer-events-auto flex min-w-0 gap-[3px] group-hover/send:text-text-primary',
+                'pointer-events-auto flex min-w-0 gap-1 group-hover/send:text-text-primary',
                 isOff ? 'text-choice-idle' : 'text-text-secondary'
             )}
         >
