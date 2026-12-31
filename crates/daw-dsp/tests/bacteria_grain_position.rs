@@ -308,3 +308,96 @@ fn the_onset_instrument_reports_a_late_start_that_is_actually_there() {
         "a decaying signal's onset is where it starts, not where it falls through the floor"
     );
 }
+
+fn sustained_wet_rms(position_ms: f32, pitch: f32, freeze: bool, window: f32) -> [f64; 2] {
+    const SAMPLE_RATE: f32 = 48_000.0;
+    const BLOCK: usize = 128;
+    const PREFILL_BLOCKS: usize = 384;
+    const SETTLE_BLOCKS: usize = 192;
+    const MEASURE_BLOCKS: usize = 192;
+
+    let mut engine = BacteriaEngine::new(SAMPLE_RATE);
+    engine.set_param("bandCount", 1.0);
+    engine.set_param("mix", 1.0);
+    engine.set_param("band0_granularEnabled", 1.0);
+    engine.set_param("band0_grainMix", 1.0);
+    engine.set_param("band0_grainSize", 80.0);
+    engine.set_param("band0_grainDensity", 15.0);
+    engine.set_param("band0_grainPosOffset", position_ms);
+    engine.set_param("band0_grainPitch", pitch);
+    engine.set_param("band0_grainWindow", window);
+
+    let mut energy = [0.0_f64; 2];
+    for block in 0..PREFILL_BLOCKS + SETTLE_BLOCKS + MEASURE_BLOCKS {
+        if block == PREFILL_BLOCKS && freeze {
+            engine.set_param("band0_grainFreeze", 1.0);
+        }
+
+        let mut left = [0.0_f32; BLOCK];
+        let mut right = [0.0_f32; BLOCK];
+        for frame in 0..BLOCK {
+            let time = (block * BLOCK + frame) as f32 / SAMPLE_RATE;
+            left[frame] = 0.25 * (std::f32::consts::TAU * 223.0 * time).sin();
+            right[frame] = 0.25 * (std::f32::consts::TAU * 811.0 * time).sin();
+        }
+        engine.process_block(&mut left, &mut right);
+
+        for (channel, samples) in [left, right].iter().enumerate() {
+            for sample in samples {
+                assert!(
+                    sample.is_finite(),
+                    "Position {position_ms}, pitch {pitch}, freeze {freeze}, window {window}, \
+                     channel {channel}, block {block}: non-finite engine output {sample}"
+                );
+                if block >= PREFILL_BLOCKS + SETTLE_BLOCKS {
+                    energy[channel] += f64::from(*sample).powi(2);
+                }
+            }
+        }
+    }
+
+    energy.map(|sum| (sum / (MEASURE_BLOCKS * BLOCK) as f64).sqrt())
+}
+
+#[test]
+fn zero_offset_positive_pitch_and_freeze_are_quiet_relative_to_captured_audio() {
+    let quiet_ratio = 10.0_f64.powf(-30.0 / 20.0);
+
+    for window in [0.0, 1.0] {
+        for (pitch, freeze) in [(7.0, false), (0.0, true)] {
+            let zero = sustained_wet_rms(0.0, pitch, freeze, window);
+            let captured = sustained_wet_rms(100.0, pitch, freeze, window);
+            for channel in 0..2 {
+                assert!(
+                    captured[channel] > 0.01,
+                    "pitch {pitch}, freeze {freeze}, window {window}, channel {channel}: \
+                     the 100 ms control must sound, RMS {}",
+                    captured[channel]
+                );
+                assert!(
+                    zero[channel] < captured[channel] * quiet_ratio,
+                    "pitch {pitch}, freeze {freeze}, window {window}, channel {channel}: \
+                     Position 0 RMS {} must be at least 30 dB below 100 ms RMS {}",
+                    zero[channel],
+                    captured[channel]
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn zero_offset_neutral_and_negative_live_pitch_keep_sustained_wet_audio() {
+    for window in [0.0, 1.0] {
+        for pitch in [0.0, -7.0] {
+            let rms = sustained_wet_rms(0.0, pitch, false, window);
+            for (channel, level) in rms.iter().enumerate() {
+                assert!(
+                    *level > 0.01,
+                    "Position 0, pitch {pitch}, window {window}, channel {channel}: \
+                     the live control must sound, RMS {level}"
+                );
+            }
+        }
+    }
+}
