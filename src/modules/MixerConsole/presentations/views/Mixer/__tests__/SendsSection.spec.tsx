@@ -244,6 +244,15 @@ describe('SendsSection', () => {
         expect(mocks.executeAppAction).not.toHaveBeenCalled();
     });
 
+    it.each(['metaKey', 'ctrlKey'])('opens no typed box for a %s double click on the level', (modifier) => {
+        mocks.tracks = [makeBus({ id: 'bus-1', name: 'Reverb' })];
+        renderInProject({ ...baseTrack, id: 'track-9', sends: [{ busId: 'bus-1', level: 0.2, preFader: false }] });
+
+        fireEvent.doubleClick(screen.getByText('−14.0'), { [modifier]: true });
+
+        expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    });
+
     it.each(['Reverb', '−6.0'])('opens the row’s menu for a right click on “%s”', (written) => {
         mocks.tracks = [makeBus({ id: 'bus-1', name: 'Reverb' })];
         render(<SendsSection track={{ ...baseTrack, sends: [{ busId: 'bus-1', level: 0.5, preFader: false }] }} />);
