@@ -467,6 +467,7 @@ export const TimelineSurface = (): ReactElement => {
             ref={containerRef}
             id={containerId}
             className="relative flex-1 overflow-hidden"
+            data-onboarding="timeline"
             style={{ minHeight: timelineMinimumHeight }}
             onDragOver={(e) => {
                 e.preventDefault();

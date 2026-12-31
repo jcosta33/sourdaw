@@ -1,0 +1,118 @@
+import { type ComponentProps, type ReactElement, type ReactNode, type RefObject, useLayoutEffect } from 'react';
+
+import { AutomationMark } from '#/components/daw/AutomationMark';
+import { type DrivenValueHandle } from '#/components/daw/drivenValueHandle';
+import { PlayingMixerReading } from '#/modules/Transport/presentations/views';
+import { cn } from '#/utils/Styles/cn';
+
+type ReadingSource = Omit<ComponentProps<typeof PlayingMixerReading>, 'children'>;
+
+type Reading = Parameters<ComponentProps<typeof PlayingMixerReading>['children']>[0];
+
+/** Says where the automated value is drawn on the control, beside the base value. */
+const DRIVEN_LINE_NOTES: Record<ReadingSource['parameter'], string> = {
+    gain: 'The line on the fader shows the automated level.',
+    pan: 'The ring on the knob shows the automated pan.',
+};
+
+/**
+ * Where the sign starts: 1.5px past the number. On a narrow strip a long number leaves less than that before the
+ * edge, so the sign stops short of it instead. The number's middle stands at one place in each line, and the stop
+ * is measured from there.
+ */
+const SIGN_PLACES = {
+    open: 'left-[calc(100%+1.5px)]',
+    besideArmedKey: 'left-[clamp(100%,50%+14px,100%+1.5px)]',
+    besidePanKnob: 'left-[clamp(100%,50%+10.5px,100%+1.5px)]',
+} as const;
+
+type StripValueProps = {
+    /** What stands in the number's place unless the playing value takes it. */
+    value: ReactNode;
+    /** The set value with its unit, for the tooltip and the description while automation drives it. */
+    baseValue: string;
+    followsPlaying: boolean;
+    /** The id the control names as its description. */
+    descriptionId: string;
+    /** The control beside the number, told the value playing. */
+    drivenValueRef: RefObject<DrivenValueHandle | null>;
+    signPlace: keyof typeof SIGN_PLACES;
+};
+
+type DrivenStripValueProps = StripValueProps & {
+    parameter: ReadingSource['parameter'];
+    reading: Reading;
+};
+
+function DrivenStripValue({
+    parameter,
+    reading,
+    value,
+    baseValue,
+    followsPlaying,
+    descriptionId,
+    drivenValueRef,
+    signPlace,
+}: DrivenStripValueProps): ReactElement {
+    let number = value;
+    let label: string | undefined;
+    let title: string | undefined;
+    let description = '';
+    let drivenValue: number | null = null;
+    if (reading !== null) {
+        drivenValue = reading.value;
+        title = `Base ${parameter} ${baseValue}. ${DRIVEN_LINE_NOTES[parameter]}`;
+        description = `Automation drives this ${parameter}. ${title}`;
+        if (followsPlaying) {
+            number = reading.text;
+            label = `Playing ${parameter}`;
+        }
+    }
+    const role = label === undefined ? undefined : 'group';
+
+    // A layout effect, so the control is drawn in the same frame as the number.
+    useLayoutEffect(() => {
+        const control = drivenValueRef.current;
+        control?.show(drivenValue);
+        return () => control?.show(null);
+    }, [drivenValue, drivenValueRef]);
+
+    return (
+        <>
+            {/* The sign hangs off the number, so the number stands where it does on any other strip. */}
+            <span className="relative">
+                <span role={role} aria-label={label} title={title}>
+                    {number}
+                </span>
+                {reading === null ? null : (
+                    <AutomationMark
+                        data-testid="automation-sign"
+                        className={cn(
+                            'pointer-events-none absolute top-1/2 size-1.5 -translate-y-1/2',
+                            'text-automation-sign in-data-selected:text-automation-sign-selected',
+                            'forced-colors:text-[CanvasText]',
+                            SIGN_PLACES[signPlace]
+                        )}
+                        strokeWidth={4.8}
+                    />
+                )}
+            </span>
+            {/* It stays while empty, so the control never names a missing element. */}
+            <span id={descriptionId} className="sr-only">
+                {description}
+            </span>
+        </>
+    );
+}
+
+/** A strip's number: what is playing while automation drives the control, else the value given. */
+export const AutomatedStripValue = ({
+    trackId,
+    automationMode,
+    parameter,
+    ...stripValue
+}: ReadingSource & StripValueProps): ReactElement => (
+    <PlayingMixerReading trackId={trackId} automationMode={automationMode} parameter={parameter}>
+        {(reading) => <DrivenStripValue {...stripValue} parameter={parameter} reading={reading} />}
+    </PlayingMixerReading>
+);

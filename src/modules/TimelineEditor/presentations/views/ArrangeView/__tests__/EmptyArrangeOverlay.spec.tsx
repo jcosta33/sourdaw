@@ -5,7 +5,6 @@ import { beforeEach, describe, it, expect, vi } from 'vitest';
 
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
-import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { EmptyArrangeOverlay } from '../EmptyArrangeOverlay';
 
@@ -66,18 +65,44 @@ describe('EmptyArrangeOverlay', () => {
         trackStore.set({ ...defaultTrackState, tracks: [] });
     });
 
-    it.each([/^Audio/, /^MIDI/])('keeps an edge on the %s card under forced colours', (name) => {
+    it('marks the first-track block for the tour', () => {
+        const { container } = render(<EmptyArrangeOverlay />);
+
+        const marked = container.querySelector('[data-onboarding="empty-arrange"]');
+        expect(marked).toContainElement(screen.getByText('Add your first track'));
+        expect(marked).toContainElement(screen.getByRole('button', { name: /^MIDI/ }));
+    });
+
+    it.each([/^Audio/, /^MIDI/])('draws the %s choice as the shared 40px key with its focus ring', (name) => {
         render(<EmptyArrangeOverlay />);
 
-        const card = screen.getByRole('button', { name });
-        expect(card).toHaveClass(...FORCED_EDGE_CLASS_NAME.split(' '));
-        expect(card).not.toHaveClass('forced-colors:focus-visible:daw-forced-focus');
+        const key = screen.getByRole('button', { name });
+        expect(key).toHaveAttribute('data-variant', 'default');
+        expect(key).toHaveAttribute('data-size', 'xl');
+        expect(key).toHaveClass('daw-key', 'focus-visible:ring-1', 'focus-visible:outline-hidden');
+    });
+
+    it('marks the whole timeline only while files are dragged over it', () => {
+        const { container } = render(<EmptyArrangeOverlay />);
+        const dropTarget = container.firstElementChild;
+        if (!dropTarget) {
+            throw new Error('Expected the drop target');
+        }
+        expect(dropTarget).not.toHaveClass('border-dashed');
+
+        fireEvent.dragOver(screen.getByText('Add your first track'), { dataTransfer: {} });
+
+        expect(dropTarget).toHaveClass('border-2', 'border-dashed', 'border-lit');
+
+        fireEvent.dragLeave(dropTarget);
+
+        expect(dropTarget).not.toHaveClass('border-dashed');
     });
 
     it.each<[RegExp, 'audio' | 'midi']>([
         [/^Audio/, 'audio'],
         [/^MIDI/, 'midi'],
-    ])('focuses the first track row after the %s card adds the first track', async (name, kind) => {
+    ])('focuses the first track row after the %s key adds the first track', async (name, kind) => {
         mockTrackAddition(kind);
         const { rerender } = render(<OverlayHarness showTrack={false} />);
         const card = screen.getByRole('button', { name });
