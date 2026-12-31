@@ -270,7 +270,7 @@ test.describe('Bottom Dock — Setlist & Loop Station', () => {
                 );
                 await expect(toolbar).toHaveCSS('width', width);
                 await row.hover();
-                await expect(keys[0]!.locator('..')).toHaveCSS('opacity', '1');
+                await expect(keys[0].locator('..')).toHaveCSS('opacity', '1');
 
                 // One line: the drawn height of a row, with nothing wrapped under the name.
                 expect((await boxOf(row)).height).toBeCloseTo(34, 0);
