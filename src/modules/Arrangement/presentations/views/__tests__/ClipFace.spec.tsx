@@ -318,7 +318,10 @@ describe('ClipFace', () => {
             applyTheme(theme);
             // In light the lamp's amber is carried by the dark ring round it; dark draws no ring.
             const seat = readThemeToken(theme, '--color-lamp-seat');
-            const lamp = seat === 'transparent' ? readThemeToken(theme, '--color-lamp') : seat;
+            let lamp = seat;
+            if (seat === 'transparent') {
+                lamp = readThemeToken(theme, '--color-lamp');
+            }
 
             for (const muted of [false, true]) {
                 showClip({ muted }, colour);

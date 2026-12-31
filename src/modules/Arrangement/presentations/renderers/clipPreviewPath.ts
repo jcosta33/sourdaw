@@ -80,7 +80,10 @@ function outlinePath(binEdges: Float64Array, peaks: ArrayLike<number>, x: (beat:
 
 function waveformPath(source: ClipPreviewSource): string {
     const bufferId = source.clip.audioBufferId;
-    const buffer = bufferId ? getCachedAudioBuffer({ bufferId }) : null;
+    let buffer: ReturnType<typeof getCachedAudioBuffer> = null;
+    if (bufferId) {
+        buffer = getCachedAudioBuffer({ bufferId });
+    }
     const beatCount = source.clip.endBeat - source.clip.startBeat;
     if (!bufferId || !buffer || beatCount <= 0) {
         return '';
@@ -142,7 +145,12 @@ export function readClipPreviewPath(source: ClipPreviewSource): string {
     }
 
     const isMidi = source.clip.type === 'midi';
-    const path = isMidi ? notesPath(source) : waveformPath(source);
+    let path: string;
+    if (isMidi) {
+        path = notesPath(source);
+    } else {
+        path = waveformPath(source);
+    }
     // An empty waveform may only mean its audio has not loaded yet.
     if (isMidi || path !== '') {
         paths.set(source.clip, { ...source, path });
