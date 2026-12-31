@@ -2217,23 +2217,26 @@ mod tests {
     fn engine_plugins_for_callback_fixture(
         wrapper: ClapWrapper,
     ) -> (EnginePlugins, Arc<SharedHostedPlugin>) {
-        let runtime = Arc::new(SharedHostedPlugin::new(wrapper.into()));
-        let mut map = HashMap::new();
-        map.insert(
-            "inst-1".to_string(),
-            EnginePluginInstanceData {
-                engine_plugin_id: 11,
-                runtime: Arc::clone(&runtime),
-                name: "Callback Fixture".to_string(),
-                parameters: Vec::new(),
-                has_gui: false,
-                chain_kind: DeviceKind::Effect,
-                parameter_events: None,
-                load_resolution: crate::commands::plugins::VettedRegistryEntry::fixture(),
-            },
-        );
-
+        let entry = callback_fixture_entry(wrapper, 11);
+        let runtime = Arc::clone(&entry.runtime);
+        let map = HashMap::from([("inst-1".to_string(), entry)]);
         (Arc::new(Mutex::new(map)), runtime)
+    }
+
+    fn callback_fixture_entry(
+        wrapper: ClapWrapper,
+        engine_plugin_id: usize,
+    ) -> EnginePluginInstanceData {
+        EnginePluginInstanceData {
+            engine_plugin_id,
+            runtime: Arc::new(SharedHostedPlugin::new(wrapper.into())),
+            name: "Callback Fixture".to_string(),
+            parameters: Vec::new(),
+            has_gui: false,
+            chain_kind: DeviceKind::Effect,
+            parameter_events: None,
+            load_resolution: crate::commands::plugins::VettedRegistryEntry::fixture(),
+        }
     }
 
     /// Whether the fixture still holds an unserviced ask, read once every other
@@ -2296,6 +2299,15 @@ mod tests {
             ClapWrapper::new_engine_owned_command_fixture("Callback Fixture", vec![], false);
         let calls = wrapper.install_engine_owned_command_fixture_callback_witness();
         let (engine_plugins, runtime) = engine_plugins_for_callback_fixture(wrapper);
+
+        let mut sibling =
+            ClapWrapper::new_engine_owned_command_fixture("Callback Fixture", vec![], false);
+        let sibling_calls = sibling.install_engine_owned_command_fixture_callback_witness();
+        engine_plugins
+            .lock()
+            .expect("engine plugins")
+            .insert("inst-2".to_string(), callback_fixture_entry(sibling, 12));
+
         let sink = RecordingEventSink::default();
 
         let (watcher_id, requester_id) = thread::scope(|scope| {
@@ -2320,6 +2332,7 @@ mod tests {
 
             control_observed.recv().expect("no-request watcher pass");
             assert!(calls.lock().expect("callback calls").is_empty());
+            assert!(sibling_calls.lock().expect("sibling calls").is_empty());
 
             let requester = thread::Builder::new()
                 .name("clap-callback-requester".to_string())
@@ -2351,6 +2364,7 @@ mod tests {
             &[ui.thread_id],
             "the coalesced asks must make one CLAP on_main_thread call on the registered UI thread"
         );
+        assert!(sibling_calls.lock().expect("sibling calls").is_empty());
     }
 
     #[test]
