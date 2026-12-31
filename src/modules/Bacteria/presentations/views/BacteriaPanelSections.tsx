@@ -9,9 +9,10 @@ import { Button } from '#/components/ui/button';
 import { stepBacteriaFactoryPreset } from '../../useCases/stepBacteriaFactoryPreset';
 import { type BacteriaPanelModel } from '../hooks/useBacteriaPanel';
 
+import { BacteriaBandMoves, BacteriaBandRouting } from './BacteriaBandMoves';
 import { BandsDeck } from './BacteriaPanelBandSections';
 import { MorphDeck, MorphHero } from './BacteriaPanelMorphSections';
-import { ModDeck, ModulationDockSection, RouteDeck } from './BacteriaPanelStageSections';
+import { ModDeck, ModulationDockSection } from './BacteriaPanelStageSections';
 import { BacteriaPresetMenu } from './BacteriaPresetMenu';
 import { BacteriaSignalPath } from './BacteriaSignalPathSection';
 import { BacteriaSplitRow } from './BacteriaSplitRow';
@@ -20,6 +21,12 @@ const SECTIONS = ['Signal', 'Motion', 'Shapes'] as const;
 export type BacteriaSection = (typeof SECTIONS)[number];
 
 type BacteriaPanelSectionProps = { panel: BacteriaPanelModel };
+
+type SectionContentProps = BacteriaPanelSectionProps & {
+    /** The modulation target another section asked Motion to add a route to. */
+    requestedTarget?: string;
+    onAddModulation: (targetParam: string) => void;
+};
 
 type BacteriaHeaderProps = BacteriaPanelSectionProps & {
     section: BacteriaSection;
@@ -96,25 +103,33 @@ const CardPair = ({ first, second }: { first: ReactNode; second: ReactNode }): R
     </Grid>
 );
 
-export const BacteriaSignalSection = ({ panel }: BacteriaPanelSectionProps): ReactElement => (
+/** The chosen module; to its right, what moves the chosen band and how that band is routed. */
+export const BacteriaSignalSection = ({ panel, onAddModulation }: SectionContentProps): ReactElement => (
     <>
         <BacteriaSplitRow panel={panel} />
         <BacteriaSignalPath panel={panel} />
-        <Card>
-            <BandsDeck panel={panel} />
-        </Card>
-        <Card>
-            <RouteDeck panel={panel} />
-        </Card>
+        <div className="mt-1 flex flex-col gap-4 @[70rem]/bacteria-controls:flex-row @[70rem]/bacteria-controls:items-start @[70rem]/bacteria-controls:gap-5">
+            <div className="min-w-0 @[70rem]/bacteria-controls:flex-1">
+                <BandsDeck panel={panel} />
+            </div>
+            <span
+                aria-hidden="true"
+                className="daw-groove-y hidden h-[194px] w-0.5 shrink-0 @[70rem]/bacteria-controls:block"
+            />
+            <div className="flex min-w-0 flex-col justify-between gap-4 @[70rem]/bacteria-controls:h-[194px] @[70rem]/bacteria-controls:w-[342px] @[70rem]/bacteria-controls:shrink-0">
+                <BacteriaBandMoves panel={panel} onAdd={onAddModulation} />
+                <BacteriaBandRouting panel={panel} />
+            </div>
+        </div>
     </>
 );
 
-export const BacteriaMotionSection = ({ panel }: BacteriaPanelSectionProps): ReactElement => (
+export const BacteriaMotionSection = ({ panel, requestedTarget }: SectionContentProps): ReactElement => (
     <>
         <CardPair first={<MorphHero panel={panel} />} second={<MorphDeck panel={panel} />} />
         <Card>
             <ModDeck panel={panel} />
         </Card>
-        <ModulationDockSection panel={panel} />
+        <ModulationDockSection panel={panel} requestedTarget={requestedTarget} />
     </>
 );

@@ -52,7 +52,6 @@ export const BODY_CHOICES = [
     { id: 'metal', label: 'Metal' },
     { id: 'spring', label: 'Spring' },
 ] as const satisfies ReadonlyArray<{ id: BacteriaConvolutionIr; label: string }>;
-export const ROUTING_MODES = ['serial', 'parallel', 'mid-side'] as const;
 
 export function formatValue(v: number, unit: string): string {
     if (unit === 'dB') {

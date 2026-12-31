@@ -27,6 +27,7 @@ export const BacteriaPanel = ({ deviceId }: { deviceId: string }): ReactElement 
     const panelId = useId();
     const controlsRef = useRef<HTMLElement>(null);
     const SectionContent = SECTION_CONTENT[section];
+    const [requestedTarget, setRequestedTarget] = useState<string>();
 
     // The sections share one scroller, so a newly chosen one would otherwise open where the last was left.
     const selectSection = (next: BacteriaSection): void => {
@@ -34,6 +35,12 @@ export const BacteriaPanel = ({ deviceId }: { deviceId: string }): ReactElement 
             controlsRef.current.scrollTop = 0;
         }
         setSection(next);
+        setRequestedTarget(undefined);
+    };
+
+    const addModulation = (targetParam: string): void => {
+        selectSection('Motion');
+        setRequestedTarget(targetParam);
     };
 
     return (
@@ -68,7 +75,7 @@ export const BacteriaPanel = ({ deviceId }: { deviceId: string }): ReactElement 
                         section === 'Shapes' && 'grow'
                     )}
                 >
-                    <SectionContent panel={panel} />
+                    <SectionContent panel={panel} requestedTarget={requestedTarget} onAddModulation={addModulation} />
                 </div>
             </Stack>
         </div>

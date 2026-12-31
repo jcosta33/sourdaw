@@ -155,7 +155,7 @@ export const BandModuleControls = ({ panel, band }: BandModuleProps): ReactEleme
         <div
             role="group"
             aria-label={`Band ${bandIndex + 1} ${label}`}
-            className="flex flex-col gap-3 px-1 py-2 @[39rem]/bacteria-controls:flex-row @[39rem]/bacteria-controls:items-start @[39rem]/bacteria-controls:gap-6"
+            className="flex flex-col gap-3 @[39rem]/bacteria-controls:flex-row @[39rem]/bacteria-controls:items-start @[39rem]/bacteria-controls:gap-6"
         >
             <ModuleScreen moduleId={id} band={shownBand} enabled={band[switchKey] && !panel.state.patch.bypass} />
             <div className="flex min-w-0 flex-col gap-3 @[39rem]/bacteria-controls:flex-1">

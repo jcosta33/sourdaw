@@ -5,11 +5,13 @@ import { Row, Stack } from '#/components/layout';
 import { ModulationDock } from '../components/ModulationDock';
 import { type BacteriaPanelModel } from '../hooks/useBacteriaPanel';
 
-import { BChip, K, ROUTING_MODES, SectionHeader } from './BacteriaPanelParts';
+import { BChip, K, SectionHeader } from './BacteriaPanelParts';
 
 type StageSectionProps = { panel: BacteriaPanelModel };
 
-export const ModulationDockSection = ({ panel }: StageSectionProps): ReactElement => (
+type ModulationDockSectionProps = StageSectionProps & { requestedTarget?: string };
+
+export const ModulationDockSection = ({ panel, requestedTarget }: ModulationDockSectionProps): ReactElement => (
     <Stack grow gap={2} className="bacteria-window min-w-0 p-3">
         <SectionHeader
             eyebrow="Modulation"
@@ -19,46 +21,12 @@ export const ModulationDockSection = ({ panel }: StageSectionProps): ReactElemen
         <ModulationDock
             patch={panel.state.patch}
             modValues={[]}
+            requestedTarget={requestedTarget}
             onAssignmentAdd={panel.addModAssignment}
             onAssignmentRemove={panel.removeModAssignment}
         />
     </Stack>
 );
-
-export const RouteDeck = ({ panel }: StageSectionProps): ReactElement => {
-    const { state } = panel;
-    return (
-        <Stack gap={2.5} className="p-2.5">
-            <Stack gap={3} className="bacteria-window p-3">
-                <SectionHeader
-                    eyebrow="Per band"
-                    title="Lane overrides"
-                    description="These settings are stored but do not change the signal path."
-                    detail="Stored only"
-                />
-                <Stack gap={2}>
-                    {Array.from({ length: state.patch.bandCount }, (_, index) => (
-                        <Row key={index} justify="between" wrap gap={3} className="bacteria-window px-3 py-2">
-                            <span className="text-compact font-medium text-foreground">Band {index + 1}</span>
-                            <Row wrap gap={1}>
-                                {ROUTING_MODES.map((mode) => (
-                                    <BChip
-                                        key={mode}
-                                        choice
-                                        active={state.patch.bands[index]?.routingMode === mode}
-                                        onClick={() => panel.setBandRoutingMode(index, mode)}
-                                    >
-                                        {mode === 'mid-side' ? 'M/S' : mode}
-                                    </BChip>
-                                ))}
-                            </Row>
-                        </Row>
-                    ))}
-                </Stack>
-            </Stack>
-        </Stack>
-    );
-};
 
 const ModLfoKnobs = ({ panel }: StageSectionProps): ReactElement => (
     <Row wrap gap={4}>

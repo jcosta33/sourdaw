@@ -8,7 +8,7 @@
  * handler, which replaces the whole assignment table in the store and the
  * engine (see `setBacteriaModAssignmentsWithAudio`).
  */
-import { type ReactElement, useState } from 'react';
+import { type ReactElement, useEffect, useRef, useState } from 'react';
 
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
@@ -29,6 +29,8 @@ const DEFAULT_AMOUNT = 0.5;
 type ModulationDockProps = {
     patch: BacteriaPatch;
     modValues: number[]; // Real-time mod source values for display
+    /** A target chosen elsewhere: the add flow opens on it and takes focus. */
+    requestedTarget?: string;
     /** Replace the whole assignment list with the caller's next table. */
     onAssignmentAdd: (assignment: BacteriaModAssignment) => void;
     /** Remove the assignment at `index` from `patch.modAssignments`. */
@@ -140,20 +142,31 @@ function SourcePills({ patch, modValues }: { patch: BacteriaPatch; modValues: nu
 function AddAssignmentRow({
     targets,
     disabled,
+    requestedTarget,
     onAdd,
 }: {
     targets: BacteriaModulationTargetChoice[];
     disabled: boolean;
+    requestedTarget?: string;
     onAdd: (assignment: BacteriaModAssignment) => void;
 }): ReactElement {
     const [sourceId, setSourceId] = useState<ModSourceId>('lfo1');
-    const [targetParam, setTargetParam] = useState(targets[0]?.id ?? 'mix');
+    const [targetParam, setTargetParam] = useState(requestedTarget ?? targets[0]?.id ?? 'mix');
     const [amount, setAmount] = useState(DEFAULT_AMOUNT);
     const addTarget = targets.find((choice) => choice.id === targetParam) ?? targets[0];
+    const sourceRef = useRef<HTMLSelectElement>(null);
+
+    // The key that asked for this row left with its section, so focus comes here.
+    useEffect(() => {
+        if (requestedTarget !== undefined) {
+            sourceRef.current?.focus();
+        }
+    }, [requestedTarget]);
 
     return (
         <Row wrap gap={1} className="mt-1 items-center">
             <select
+                ref={sourceRef}
                 aria-label="Modulation source"
                 className={selectClasses}
                 value={sourceId}
@@ -253,6 +266,7 @@ function AssignmentRow({
 export const ModulationDock = ({
     patch,
     modValues,
+    requestedTarget,
     onAssignmentAdd,
     onAssignmentRemove,
 }: ModulationDockProps): ReactElement => {
@@ -269,6 +283,7 @@ export const ModulationDock = ({
             <AddAssignmentRow
                 targets={targets}
                 disabled={patch.modAssignments.length >= MAX_ASSIGNMENTS}
+                requestedTarget={requestedTarget}
                 onAdd={onAssignmentAdd}
             />
 
