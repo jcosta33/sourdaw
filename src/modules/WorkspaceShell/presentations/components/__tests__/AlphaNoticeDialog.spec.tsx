@@ -8,7 +8,7 @@ describe('AlphaNoticeDialog', () => {
     it('should render the notice when open', () => {
         const onOpenChange = vi.fn();
         render(<AlphaNoticeDialog open onOpenChange={onOpenChange} />);
-        expect(screen.getByRole('dialog', { name: 'Alpha notice' })).toBeInTheDocument();
+        expect(screen.getByRole('dialog', { name: 'Alpha version 0.1.0' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: /Let me cook/ })).toBeInTheDocument();
     });
 
@@ -21,7 +21,7 @@ describe('AlphaNoticeDialog', () => {
 
     it('shows the alpha version label', () => {
         render(<AlphaNoticeDialog open onOpenChange={vi.fn()} />);
-        expect(screen.getByText(/Alpha Version 0\.1\.0/)).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: 'Alpha version 0.1.0' })).toBeInTheDocument();
     });
 
     it('routes feedback and bug reports to GitHub', () => {
@@ -57,18 +57,18 @@ describe('AlphaNoticeDialog', () => {
 
         expect(screen.getByRole('button', { name: /Let me cook/ })).toHaveAttribute('data-variant', 'primary');
         expect(screen.getByRole('button', { name: /Let me cook/ })).toHaveAttribute('data-size', 'xl');
-        expect(screen.getByText(/Alpha Version/)).toHaveClass('text-text-tertiary');
+        expect(screen.getByRole('heading', { name: /Alpha version/ })).toHaveClass('text-heading', 'text-text-primary');
         expect(screen.getByText(/This app is in early alpha/)).toHaveClass('text-text-secondary');
         // The same dim as every other dialog, so it follows the theme.
         expect(document.querySelector('[data-slot="dialog-overlay"]')).toHaveClass('bg-bg-scrim');
     });
 
-    it('names the dialog for screen readers only and describes it with the body text', () => {
+    it('names the dialog by its visible version heading and describes it with the body text', () => {
         render(<AlphaNoticeDialog open onOpenChange={vi.fn()} />);
 
-        const dialog = screen.getByRole('dialog', { name: 'Alpha notice' });
+        const dialog = screen.getByRole('dialog', { name: 'Alpha version 0.1.0' });
         expect(dialog).toHaveAccessibleDescription(/This app is in early alpha/);
-        expect(screen.getByRole('heading', { name: 'Alpha notice' })).toHaveClass('sr-only');
+        expect(screen.getByRole('heading', { name: 'Alpha version 0.1.0' })).not.toHaveClass('sr-only');
         expect(screen.queryByText(/Test Kitchen/)).not.toBeInTheDocument();
     });
 

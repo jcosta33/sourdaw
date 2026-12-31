@@ -26,8 +26,9 @@ export const AlphaNoticeDialog = ({ open, onOpenChange }: AlphaNoticeDialogProps
                 )}
             >
                 <SourdawLogo className="size-22" paused />
-                <DialogTitle className="sr-only">Alpha notice</DialogTitle>
-                <p className="mt-3.5 text-xs leading-[15px] text-text-tertiary">Alpha Version 0.1.0</p>
+                <DialogTitle className="mt-3.5 text-heading leading-[30px] text-text-primary">
+                    Alpha version 0.1.0
+                </DialogTitle>
                 <DialogDescription className="mt-4.5 text-[13px] leading-5 text-pretty text-text-secondary">
                     This app is in early alpha. This might be overproofed, and features will change. If you have
                     questions or feedback, start a GitHub Discussion. Please report bugs in GitHub Discussions.
