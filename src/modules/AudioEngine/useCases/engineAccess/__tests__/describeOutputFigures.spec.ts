@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { notRunningEngineRtDiagnostics } from '../../../models/EngineRtDiagnostics';
-import { describeOutputFigures } from '../readOutputFigures';
+import { describeOutputFigures } from '../describeOutputFigures';
 
 type Input = Parameters<typeof describeOutputFigures>[0];
 type Diagnostics = NonNullable<Input['nativeStatus']['diagnostics']>;
