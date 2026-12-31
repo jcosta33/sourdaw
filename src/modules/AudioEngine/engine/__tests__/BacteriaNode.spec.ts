@@ -317,7 +317,7 @@ describe('createBacteriaNode', () => {
     });
 
     it('should poll meter data only when a telemetry slot is available, converting band levels to dB', async () => {
-        const { telemetryAllocator, BACTERIA_IDX } = await import('../telemetryAllocator');
+        const { telemetryAllocator, BACTERIA_IDX, TELEMETRY_SEQ_IDX } = await import('../telemetryAllocator');
         const raf = vi.fn();
         vi.stubGlobal('requestAnimationFrame', raf);
 
@@ -330,11 +330,13 @@ describe('createBacteriaNode', () => {
         view[BACTERIA_IDX.outputDb] = -3;
         view[BACTERIA_IDX.latency] = 128;
         view[BACTERIA_IDX.bandLevelsBase] = 1; // linear 1.0 → 0 dB
+        const seqView = new Int32Array(32);
+        seqView[TELEMETRY_SEQ_IDX] = 2; // one settled publish
         vi.mocked(telemetryAllocator.allocateSlot).mockReturnValue({
             sab: {} as SharedArrayBuffer,
             byteOffset: 0,
             view,
-            seqView: new Int32Array(32),
+            seqView,
         });
         const rafCallbacks: FrameRequestCallback[] = [];
         vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
@@ -360,6 +362,45 @@ describe('createBacteriaNode', () => {
             outputDb: -3,
             latency: 128,
             bandLevels: [0, -100, -100, -100, -100, -100],
+        });
+    });
+
+    it('reports no meter or latency from a slot nothing has published to, then the silent reading', async () => {
+        const { telemetryAllocator, TELEMETRY_SEQ_IDX } = await import('../telemetryAllocator');
+        const view = new Float32Array(32);
+        const seqView = new Int32Array(32);
+        vi.mocked(telemetryAllocator.allocateSlot).mockReturnValue({
+            sab: {} as SharedArrayBuffer,
+            byteOffset: 0,
+            view,
+            seqView,
+        });
+        const rafCallbacks: FrameRequestCallback[] = [];
+        vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+            rafCallbacks.push(cb);
+            return rafCallbacks.length;
+        });
+        vi.stubGlobal('cancelAnimationFrame', vi.fn());
+
+        const node = await createBacteriaNode(makeCtx());
+        const meters = vi.fn();
+        const latency = vi.fn();
+        node.onLatencyChanged(latency);
+        node.onMeterData(meters);
+        rafCallbacks[0]!(0);
+
+        expect(meters).not.toHaveBeenCalled();
+        expect(latency).not.toHaveBeenCalled();
+
+        view.fill(-100, 0, 2);
+        seqView[TELEMETRY_SEQ_IDX] = 2;
+        rafCallbacks[1]!(0);
+
+        expect(meters).toHaveBeenCalledWith({
+            inputDb: -100,
+            outputDb: -100,
+            latency: 0,
+            bandLevels: [-100, -100, -100, -100, -100, -100],
         });
     });
 
