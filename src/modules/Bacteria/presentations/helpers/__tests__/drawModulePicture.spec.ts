@@ -207,24 +207,42 @@ describe('drawModulePicture', () => {
         };
 
         const curve = lineOf({ moduleId: 'lofi', settings });
-        // Each of the 96 steps is one move and one run at its height.
-        const runs = curve.filter((_, index) => index % 2 === 1);
-        const error = runs.map((point, step) => {
-            const tone = MIDDLE - Math.sin((2 * Math.PI * step) / 96) * MIDDLE * 0.94;
+        // One point for each of the 96 samples, and the one that closes the turn.
+        const error = curve.map((point, sample) => {
+            const tone = MIDDLE - Math.sin((2 * Math.PI * sample) / 96) * MIDDLE * 0.94;
             return Math.abs(point.y - tone);
         });
 
-        expect(runs).toHaveLength(96);
+        expect(curve).toHaveLength(97);
         expect(Math.max(...error)).toBeLessThan(0.1);
     });
 
-    it('holds and rounds the Lo-Fi tone as its settings say', () => {
-        const settings: Partial<BacteriaBand> = { lofiAmount: 100, bitDepth: 2, sampleRateReduce: 8 };
+    it('draws an untouched Lo-Fi tone without steps, from the middle back to the middle', () => {
+        const [line = ''] = pathsOf({ moduleId: 'lofi' });
+        const curve = vertices(line);
+
+        expect(line).not.toMatch(/[HV]/);
+        expect(curve[0]).toEqual({ x: 0, y: MIDDLE });
+        expect(curve.at(-1)).toEqual({ x: WIDTH, y: MIDDLE });
+    });
+
+    it('holds flat steps while Lo-Fi divides the rate', () => {
+        const settings: Partial<BacteriaBand> = { lofiAmount: 40, sampleRateReduce: 8 };
 
         const curve = lineOf({ moduleId: 'lofi', settings });
 
+        // Twelve holds of eight samples, each a move to its height and a run along it.
         expect(curve).toHaveLength(12 * 2);
-        expect(distinct(curve.map((point) => point.y))).toBeLessThanOrEqual(9);
+        expect(curve[1]?.y).toBe(curve[0]?.y);
+        expect(curve[1]?.x).toBeCloseTo(WIDTH / 12, 0);
+    });
+
+    it('rounds the Lo-Fi tone to as many levels as the bits allow', () => {
+        const settings: Partial<BacteriaBand> = { lofiAmount: 100, bitDepth: 2 };
+
+        const curve = lineOf({ moduleId: 'lofi', settings });
+
+        expect(distinct(curve.map((point) => point.y))).toBe(9);
     });
 
     it('draws no body as a flat line', () => {
