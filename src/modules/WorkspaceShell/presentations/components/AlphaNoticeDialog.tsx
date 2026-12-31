@@ -34,29 +34,31 @@ export const AlphaNoticeDialog = ({ open, onOpenChange }: AlphaNoticeDialogProps
                     questions or feedback, start a GitHub Discussion. Please report bugs in GitHub Discussions.
                 </DialogDescription>
 
-                <Button
-                    variant="primary"
-                    size="xl"
-                    type="button"
-                    fullWidth
-                    className="mt-6"
-                    onClick={() => {
-                        onOpenChange(false);
-                    }}
-                >
-                    Let me cook
-                </Button>
-                <div className="mt-2 grid w-full grid-cols-2 gap-2">
-                    <Button asChild>
-                        <a href={PROJECT_LINKS.discussions} target="_blank" rel="noopener noreferrer">
-                            Discussions
-                        </a>
+                {/* A notice raised over the dialog stands above this row of keys instead of covering it. */}
+                <div data-slot="dialog-footer" className="mt-6 grid w-full gap-2">
+                    <Button
+                        variant="primary"
+                        size="xl"
+                        type="button"
+                        fullWidth
+                        onClick={() => {
+                            onOpenChange(false);
+                        }}
+                    >
+                        Let me cook
                     </Button>
-                    <Button asChild>
-                        <a href={PROJECT_LINKS.bugReport} target="_blank" rel="noopener noreferrer">
-                            Report a bug
-                        </a>
-                    </Button>
+                    <div className="grid grid-cols-2 gap-2">
+                        <Button asChild>
+                            <a href={PROJECT_LINKS.discussions} target="_blank" rel="noopener noreferrer">
+                                Discussions
+                            </a>
+                        </Button>
+                        <Button asChild>
+                            <a href={PROJECT_LINKS.bugReport} target="_blank" rel="noopener noreferrer">
+                                Report a bug
+                            </a>
+                        </Button>
+                    </div>
                 </div>
             </DialogContent>
         </Dialog>

@@ -69,6 +69,10 @@ describe('AlphaNoticeDialog', () => {
         const dialog = screen.getByRole('dialog', { name: 'Alpha version 0.1.0' });
         expect(dialog).toHaveAccessibleDescription(/This app is in early alpha/);
         expect(screen.getByRole('heading', { name: 'Alpha version 0.1.0' })).not.toHaveClass('sr-only');
+        // The slot a notice stands above, so that it covers none of the three keys.
+        const foot = document.querySelector('[data-slot="dialog-footer"]');
+        expect(foot).toContainElement(screen.getByRole('button', { name: 'Let me cook' }));
+        expect(foot).toContainElement(screen.getByRole('link', { name: 'Report a bug' }));
         expect(screen.queryByText(/Test Kitchen/)).not.toBeInTheDocument();
     });
 
