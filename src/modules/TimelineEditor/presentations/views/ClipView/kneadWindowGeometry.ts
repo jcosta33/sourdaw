@@ -10,6 +10,9 @@ export type KneadDragState = {
     x: number;
     y: number;
     blobId: string;
+    /** The clip and pointer the drag began with; nothing else may move or end it. */
+    clipId: string;
+    pointerId: number;
     hotspot: KneadHotspot;
     startCents: number;
     startTime: number;

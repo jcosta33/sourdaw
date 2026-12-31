@@ -5,6 +5,7 @@ import { type NoteBlob } from '#/modules/Knead/stores';
 
 import { KneadEditorToolbar } from './knead/KneadEditorToolbar';
 import { KneadEditorViewport } from './knead/KneadEditorViewport';
+import { returnFocusToDisplay } from './knead/returnFocusToDisplay';
 import { useKneadClipSources } from './knead/useKneadClipSources';
 import { useKneadEditorController } from './knead/useKneadEditorController';
 import { useKneadViewport } from './knead/useKneadViewport';
@@ -51,6 +52,8 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
         setHoveredBlobId,
     });
 
+    const focusReturnRef = returnFocusToDisplay(canvasRef);
+
     return (
         <Stack grow className="w-full relative bg-surface-sunken overflow-hidden">
             <KneadEditorToolbar
@@ -62,6 +65,7 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
                 scaleName={scaleName}
                 zoom={zoom}
                 onZoomChange={setZoom}
+                commitButtonRef={focusReturnRef}
             />
             <KneadEditorViewport
                 canvasRef={canvasRef}
@@ -82,6 +86,7 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
                     analysisProgress={sources.analysisProgress}
                     analysisStatus={controller.analysisStatus}
                     onRetryAnalysis={controller.retryAnalysis}
+                    buttonRef={focusReturnRef}
                 />
             </KneadEditorViewport>
         </Stack>

@@ -27,13 +27,15 @@ vi.mock('#/components/ui/button', () => ({
         onClick,
         variant,
         size,
+        ref,
     }: {
         children: React.ReactNode;
         onClick?: () => void;
         variant?: string;
         size?: string;
+        ref?: React.Ref<HTMLButtonElement>;
     }) => (
-        <button type="button" onClick={onClick} data-variant={variant} data-size={size}>
+        <button ref={ref} type="button" onClick={onClick} data-variant={variant} data-size={size}>
             {children}
         </button>
     ),
@@ -315,10 +317,10 @@ describe('KneadEditor', () => {
             formantPreserve: true,
         });
 
-        const installAnalyzedState = (clipState: KneadClipState): void => {
+        const installAnalyzedState = (clipState: KneadClipState, clipIds: string[] = ['clip-1']): void => {
             const kneadStoreState = {
                 activeClipId: null,
-                clips: { 'clip-1': clipState },
+                clips: Object.fromEntries(clipIds.map((clipId) => [clipId, clipState])),
                 contours: {},
                 isAnalyzing: false,
                 analysisProgress: 0,
@@ -632,6 +634,35 @@ describe('KneadEditor', () => {
                 expect(screen.queryByText('Bounce & Commit')).not.toBeInTheDocument();
             });
 
+            it('gives the display the focus of a commit button that goes', async () => {
+                installAnalyzedStateWithContour(makeClipState([makeBlob({ pitchCenterCents: 6300 })]));
+                const { rerender } = render(<KneadEditor {...defaultProps} />);
+                screen.getByText('Bounce & Commit').focus();
+
+                installKneadStoreState({ clips: { 'clip-1': makeClipState([]) }, contours: {} });
+                await act(async () => {
+                    rerender(<KneadEditor {...defaultProps} />);
+                });
+
+                expect(screen.queryByText('Bounce & Commit')).not.toBeInTheDocument();
+                expect(document.activeElement).toBe(getCanvas());
+            });
+
+            it('leaves the focus where the user moved it before the commit button went', async () => {
+                installAnalyzedStateWithContour(makeClipState([makeBlob({ pitchCenterCents: 6300 })]));
+                const { rerender } = render(<KneadEditor {...defaultProps} />);
+                screen.getByText('Bounce & Commit').focus();
+                const zoom = screen.getByRole('slider', { name: 'Zoom' });
+                zoom.focus();
+
+                installKneadStoreState({ clips: { 'clip-1': makeClipState([]) }, contours: {} });
+                await act(async () => {
+                    rerender(<KneadEditor {...defaultProps} />);
+                });
+
+                expect(document.activeElement).toBe(zoom);
+            });
+
             it('says so when no blob has a usable time span to commit', () => {
                 const emit = vi.fn();
                 injectDependencies(notifyUser, { eventBus: { emit } });
@@ -814,6 +845,79 @@ describe('KneadEditor', () => {
                 expect(updateClipKneadState).not.toHaveBeenCalled();
             });
 
+            it('ignores the arrow keys while a note is held', () => {
+                installAnalyzedState(
+                    makeClipState([makeBlob(), makeBlob({ id: 'blob-2', startTime: 4, endTime: 4.4 })])
+                );
+                render(<KneadEditor {...defaultProps} />);
+                const canvas = getCanvas();
+
+                fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 90, clientY: 152 });
+                const wasLeftToScroll = fireEvent.keyDown(canvas, { key: 'ArrowDown' });
+                fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 90, clientY: 152 });
+
+                expect(wasLeftToScroll).toBe(false);
+                expect(getScroller().scrollLeft).toBe(0);
+                expect(updateClipKneadState).not.toHaveBeenCalled();
+            });
+
+            it.each(['pointerUp', 'pointerCancel', 'lostPointerCapture'] as const)(
+                "keeps a drag through another pointer's press and %s",
+                (release) => {
+                    render(<KneadEditor {...defaultProps} />);
+                    const canvas = getCanvas();
+
+                    fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 90, clientY: 152 });
+                    fireEvent.pointerDown(canvas, { pointerId: 2, clientX: 32, clientY: 152 });
+                    fireEvent.pointerMove(canvas, { pointerId: 2, clientX: 62, clientY: 152 });
+                    fireEvent[release](canvas, { pointerId: 2, clientX: 62, clientY: 152 });
+                    expect(updateClipKneadState).not.toHaveBeenCalled();
+
+                    fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 90, clientY: 140 });
+
+                    expect(lastUpdater()(makeClipState([makeBlob()])).blobs[0]?.pitchCenterCents).toBe(6050);
+                }
+            );
+
+            it('writes nothing to another clip the editor turns to mid-drag', () => {
+                installAnalyzedState(makeClipState([makeBlob()]), ['clip-1', 'clip-2']);
+                const { rerender } = render(<KneadEditor {...defaultProps} />);
+                const canvas = getCanvas();
+
+                fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 90, clientY: 152 });
+                rerender(<KneadEditor trackId="track-1" clipId="clip-2" />);
+                fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 90, clientY: 140 });
+
+                expect(updateClipKneadState).not.toHaveBeenCalled();
+            });
+
+            it('ends a drag whose note is gone', () => {
+                const { rerender } = render(<KneadEditor {...defaultProps} />);
+                const canvas = getCanvas();
+
+                fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 90, clientY: 152 });
+                installAnalyzedState(makeClipState([makeBlob({ id: 'blob-2' })]));
+                rerender(<KneadEditor {...defaultProps} />);
+                fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 90, clientY: 140 });
+                expect(updateClipKneadState).not.toHaveBeenCalled();
+
+                // The note that replaced it can be taken at once.
+                fireEvent.pointerDown(canvas, { pointerId: 2, clientX: 90, clientY: 152 });
+                fireEvent.pointerMove(canvas, { pointerId: 2, clientX: 90, clientY: 140 });
+                expect(updateClipKneadState).toHaveBeenCalledTimes(1);
+            });
+
+            it('ends a drag when the window loses focus', () => {
+                render(<KneadEditor {...defaultProps} />);
+                const canvas = getCanvas();
+
+                fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 90, clientY: 152 });
+                fireEvent.blur(window);
+                fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 90, clientY: 140 });
+
+                expect(updateClipKneadState).not.toHaveBeenCalled();
+            });
+
             it('counts a scroll during a drag as part of the drag', () => {
                 render(<KneadEditor {...defaultProps} />);
                 const canvas = getCanvas();
@@ -941,6 +1045,34 @@ describe('KneadEditor', () => {
 
                 expect(getScroller().scrollTop).toBe(624);
                 expect(handleSides()).toEqual(['left', 'right']);
+            });
+
+            it.each([
+                { by: 'the keyboard', isFocusVisible: true, scrollLeft: 1192 },
+                { by: 'a click', isFocusVisible: false, scrollLeft: 0 },
+            ])('scrolls to its note when $by focuses the display', ({ isFocusVisible, scrollLeft }) => {
+                installAnalyzedState(makeClipState([makeBlob({ startTime: 4, endTime: 4.4 })]));
+                render(<KneadEditor {...defaultProps} />);
+                const canvas = getCanvas();
+                vi.spyOn(canvas, 'matches').mockReturnValue(isFocusVisible);
+
+                fireEvent.focus(canvas);
+
+                expect(getScroller().scrollLeft).toBe(scrollLeft);
+            });
+
+            it('gives the display the focus of the enable button that goes', async () => {
+                vi.mocked(useTracks).mockReturnValue({ tracks: [{ ...kneadTrack, devices: [] }] } as never);
+                const { rerender } = render(<KneadEditor {...defaultProps} />);
+                screen.getByText('Enable Pitch Editor').focus();
+
+                vi.mocked(useTracks).mockReturnValue({ tracks: [kneadTrack] } as never);
+                await act(async () => {
+                    rerender(<KneadEditor {...defaultProps} />);
+                });
+
+                expect(screen.queryByText('Enable Pitch Editor')).not.toBeInTheDocument();
+                expect(document.activeElement).toBe(getCanvas());
             });
 
             it('keeps the view still while a note is dragged and after the edit', () => {

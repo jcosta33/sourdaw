@@ -1,4 +1,4 @@
-import { type ReactElement } from 'react';
+import { type ReactElement, type RefCallback } from 'react';
 
 import { DawCompactCheckbox } from '#/components/daw/DawCompactCheckbox';
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
@@ -24,6 +24,8 @@ type KneadEditorToolbarProps = {
     scaleName: string;
     zoom: number;
     onZoomChange: (zoom: number) => void;
+    /** The commit button is gone once the commit has worked. */
+    commitButtonRef: RefCallback<HTMLButtonElement>;
 };
 
 type KneadBlobClipState = Omit<KneadClipState, 'retuneSpeedMs' | 'humanizePercent' | 'formantPreserve'> & {
@@ -46,6 +48,7 @@ type KneadCommitControlsProps = {
     contour: PitchContour | undefined;
     zoom: number;
     onZoomChange: (zoom: number) => void;
+    commitButtonRef: RefCallback<HTMLButtonElement>;
 };
 
 type KneadStateControlProps = {
@@ -168,6 +171,7 @@ const KneadEditorCommitControls = ({
     contour,
     zoom,
     onZoomChange,
+    commitButtonRef,
 }: KneadCommitControlsProps): ReactElement => {
     // Knead is a non-destructive edit until it is baked. `commitPitchEdit` renders
     // the blob pitch offsets into a new audio file and repoints the clip at it.
@@ -191,6 +195,7 @@ const KneadEditorCommitControls = ({
         <Row gap={2} className="ml-auto">
             {canCommitPitchEdit ? (
                 <Button
+                    ref={commitButtonRef}
                     variant="default"
                     size="xs"
                     className="h-7 px-2 text-[11px] font-semibold"
@@ -222,6 +227,7 @@ export const KneadEditorToolbar = ({
     scaleName,
     zoom,
     onZoomChange,
+    commitButtonRef,
 }: KneadEditorToolbarProps): ReactElement => (
     <Row
         gap={6}
@@ -237,6 +243,7 @@ export const KneadEditorToolbar = ({
             contour={contour}
             zoom={zoom}
             onZoomChange={onZoomChange}
+            commitButtonRef={commitButtonRef}
         />
     </Row>
 );

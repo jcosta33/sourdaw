@@ -1,4 +1,4 @@
-import { type Dispatch, type RefObject, type SetStateAction } from 'react';
+import { type Dispatch, type RefObject, type SetStateAction, useEffect } from 'react';
 
 import { type KneadClipState, type NoteBlob, type PitchContour } from '#/modules/Knead/stores';
 
@@ -39,6 +39,17 @@ export const useKneadEditorController = (options: KneadEditorControllerOptions):
         audioBufferId: options.audioBufferId,
         fileId: options.fileId,
     });
+    const { dragStartRef, setIsDragging } = options;
+    // A window that loses focus may never report the release; what was written stays, as on release.
+    useEffect(() => {
+        const endDrag = (): void => {
+            dragStartRef.current = null;
+            setIsDragging(false);
+        };
+        window.addEventListener('blur', endDrag);
+        return () => window.removeEventListener('blur', endDrag);
+    }, [dragStartRef, setIsDragging]);
+
     // With Knead off the notes are not on the display, so there is nothing to point at or drag.
     const editableState = options.hasKnead ? options.kneadState : undefined;
 
@@ -49,7 +60,6 @@ export const useKneadEditorController = (options: KneadEditorControllerOptions):
             kneadState: editableState,
             view: options.view,
             dragStartRef: options.dragStartRef,
-            isDragging: options.isDragging,
             setIsDragging: options.setIsDragging,
             setHoveredBlobId: options.setHoveredBlobId,
         }),

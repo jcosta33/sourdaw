@@ -14,7 +14,6 @@ type UseKneadEditorGesturesOptions = {
     kneadState: KneadClipState | undefined;
     view: KneadView;
     dragStartRef: RefObject<KneadDragState | null>;
-    isDragging: boolean;
     setIsDragging: Dispatch<SetStateAction<boolean>>;
     setHoveredBlobId: Dispatch<SetStateAction<string | null>>;
 };
@@ -25,7 +24,7 @@ type ApplyKneadBlobDragInput = {
     x: number;
     y: number;
     view: KneadView;
-    standingCents: number | undefined;
+    standingCents: number;
 };
 
 const applyKneadBlobDrag = ({ clipId, drag, x, y, view, standingCents }: ApplyKneadBlobDragInput): void => {
@@ -104,9 +103,9 @@ const readKneadGrab = (context: KneadGestureContext, { x, y }: KneadPointer): Kn
 };
 
 const handleKneadPointerDown = (context: KneadGestureContext, event: PointerEvent<HTMLCanvasElement>): void => {
-    const { canvasRef, view, dragStartRef, setIsDragging, setHoveredBlobId } = context;
+    const { canvasRef, clipId, view, dragStartRef, setIsDragging, setHoveredBlobId } = context;
     const canvas = canvasRef.current;
-    if (!canvas || event.button !== 0) {
+    if (!canvas || event.button !== 0 || dragStartRef.current) {
         return;
     }
     const pointer = readKneadPointer(canvas, event);
@@ -120,6 +119,8 @@ const handleKneadPointerDown = (context: KneadGestureContext, event: PointerEven
         x: pointer.x + view.scrollLeft,
         y: pointer.y + view.scrollTop,
         blobId: grabbed.blob.id,
+        clipId,
+        pointerId: event.pointerId,
         hotspot: grabbed.hotspot,
         startCents: grabbed.blob.pitchCenterCents,
         startTime: grabbed.blob.startTime,
@@ -140,19 +141,29 @@ const updateKneadHover = (context: KneadGestureContext, canvas: HTMLCanvasElemen
     canvas.style.cursor = getKneadCursorForHotspot(grabbed.hotspot);
 };
 
+const endKneadDrag = (context: KneadGestureContext): void => {
+    context.dragStartRef.current = null;
+    context.setIsDragging(false);
+};
+
 const handleKneadPointerMove = (context: KneadGestureContext, event: PointerEvent<HTMLCanvasElement>): void => {
-    const { canvasRef, clipId, kneadState, view, dragStartRef, isDragging } = context;
+    const { canvasRef, clipId, kneadState, view, dragStartRef } = context;
     const canvas = canvasRef.current;
     if (!canvas) {
         return;
     }
     const pointer = readKneadPointer(canvas, event);
-    if (!isDragging) {
+    const drag = dragStartRef.current;
+    if (!drag) {
         updateKneadHover(context, canvas, pointer);
         return;
     }
-    const drag = dragStartRef.current;
-    if (!drag || !kneadState) {
+    if (event.pointerId !== drag.pointerId) {
+        return;
+    }
+    const note = kneadState?.blobs.find((blob) => blob.id === drag.blobId);
+    if (drag.clipId !== clipId || !note) {
+        endKneadDrag(context);
         return;
     }
     applyKneadBlobDrag({
@@ -161,13 +172,17 @@ const handleKneadPointerMove = (context: KneadGestureContext, event: PointerEven
         x: pointer.x + view.scrollLeft,
         y: pointer.y + view.scrollTop,
         view,
-        standingCents: kneadState.blobs.find((blob) => blob.id === drag.blobId)?.pitchCenterCents,
+        standingCents: note.pitchCenterCents,
     });
 };
 
-const handleKneadPointerUp = (context: KneadGestureContext): void => {
-    context.dragStartRef.current = null;
-    context.setIsDragging(false);
+/** Release, cancel and lost capture: only the pointer that holds the note ends the drag. */
+const handleKneadPointerUp = (context: KneadGestureContext, event: PointerEvent<HTMLCanvasElement>): void => {
+    const drag = context.dragStartRef.current;
+    if (drag && drag.pointerId !== event.pointerId) {
+        return;
+    }
+    endKneadDrag(context);
 };
 
 export const createKneadEditorGestures = ({
@@ -176,13 +191,12 @@ export const createKneadEditorGestures = ({
     kneadState,
     view,
     dragStartRef,
-    isDragging,
     setIsDragging,
     setHoveredBlobId,
 }: UseKneadEditorGesturesOptions): {
     handlePointerDown: (event: PointerEvent<HTMLCanvasElement>) => void;
     handlePointerMove: (event: PointerEvent<HTMLCanvasElement>) => void;
-    handlePointerUp: () => void;
+    handlePointerUp: (event: PointerEvent<HTMLCanvasElement>) => void;
 } => {
     const context: KneadGestureContext = {
         canvasRef,
@@ -190,13 +204,12 @@ export const createKneadEditorGestures = ({
         kneadState,
         view,
         dragStartRef,
-        isDragging,
         setIsDragging,
         setHoveredBlobId,
     };
     return {
         handlePointerDown: (event) => handleKneadPointerDown(context, event),
         handlePointerMove: (event) => handleKneadPointerMove(context, event),
-        handlePointerUp: () => handleKneadPointerUp(context),
+        handlePointerUp: (event) => handleKneadPointerUp(context, event),
     };
 };

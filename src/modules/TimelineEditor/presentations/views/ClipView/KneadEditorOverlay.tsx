@@ -1,4 +1,4 @@
-import { type ReactElement, type ReactNode } from 'react';
+import { type ReactElement, type ReactNode, type RefCallback } from 'react';
 
 import { Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
@@ -56,6 +56,8 @@ type KneadEditorOverlayProps = {
     analysisProgress: number;
     analysisStatus: KneadAnalysisStatus;
     onRetryAnalysis: () => void;
+    /** Each of these buttons is gone once it has worked. */
+    buttonRef?: RefCallback<HTMLButtonElement>;
 };
 
 export const KneadEditorOverlay = ({
@@ -66,6 +68,7 @@ export const KneadEditorOverlay = ({
     analysisProgress,
     analysisStatus,
     onRetryAnalysis,
+    buttonRef,
 }: KneadEditorOverlayProps): ReactElement | null => {
     if (!hasKnead) {
         return (
@@ -75,6 +78,7 @@ export const KneadEditorOverlay = ({
                     Enable Knead on this track to analyze and edit the pitch of this audio clip in real-time.
                 </p>
                 <Button
+                    ref={buttonRef}
                     onClick={() => {
                         void executeAddDeviceAction(trackId, 'knead');
                     }}
@@ -104,7 +108,7 @@ export const KneadEditorOverlay = ({
             return (
                 <KneadDisplayMessage>
                     <p>{copy.message}</p>
-                    <Button onClick={onRetryAnalysis} variant="default" size="sm">
+                    <Button ref={buttonRef} onClick={onRetryAnalysis} variant="default" size="sm">
                         {copy.actionLabel}
                     </Button>
                 </KneadDisplayMessage>

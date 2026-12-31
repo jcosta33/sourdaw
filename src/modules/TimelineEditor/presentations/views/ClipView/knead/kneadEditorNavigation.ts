@@ -1,4 +1,10 @@
-import { type Dispatch, type KeyboardEventHandler, type RefObject, type SetStateAction } from 'react';
+import {
+    type Dispatch,
+    type FocusEventHandler,
+    type KeyboardEventHandler,
+    type RefObject,
+    type SetStateAction,
+} from 'react';
 
 import { type KneadClipState, type NoteBlob } from '#/modules/Knead/stores';
 
@@ -18,7 +24,7 @@ type CreateKneadEditorNavigationOptions = {
 
 export type KneadEditorNavigation = {
     activeBlob: NoteBlob | undefined;
-    handleCanvasFocus: () => void;
+    handleCanvasFocus: FocusEventHandler<HTMLCanvasElement>;
     handleCanvasBlur: () => void;
     handleCanvasPointerLeave: () => void;
     handleCanvasKeyDown: KeyboardEventHandler<HTMLCanvasElement>;
@@ -72,13 +78,18 @@ export const createKneadEditorNavigation = ({
     const firstVisibleBlobId = visibleBlobs[0]?.id ?? null;
     const activeBlob = visibleBlobs.find((blob) => blob.id === hoveredBlobId);
 
-    const handleCanvasFocus = (): void => {
+    const handleCanvasFocus: FocusEventHandler<HTMLCanvasElement> = (event) => {
         setHoveredBlobId((current) => {
             if (current && visibleBlobs.some((blob) => blob.id === current)) {
                 return current;
             }
             return firstVisibleBlobId;
         });
+        // Only keyboard focus scrolls to its note; a click leaves the view where it is.
+        const shownBlob = activeBlob ?? visibleBlobs[0];
+        if (shownBlob && event.currentTarget.matches(':focus-visible')) {
+            revealBlob(shownBlob);
+        }
     };
 
     const handleCanvasBlur = (): void => {
@@ -98,6 +109,11 @@ export const createKneadEditorNavigation = ({
             return;
         }
         if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') {
+            return;
+        }
+        // Scrolling to another note would count as part of a held note's drag.
+        if (isDragging) {
+            event.preventDefault();
             return;
         }
         if (visibleBlobs.length === 0) {
