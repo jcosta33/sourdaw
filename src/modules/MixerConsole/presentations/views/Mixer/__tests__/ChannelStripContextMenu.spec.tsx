@@ -70,6 +70,8 @@ function createActions(): ChannelStripActions {
         releasePanAutomation: vi.fn(),
         displayGain: 0.8,
         displayPan: 0,
+        isSettingGain: false,
+        isSettingPan: false,
     };
 }
 

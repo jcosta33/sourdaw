@@ -185,6 +185,23 @@
     --color-device-yeast: #e09aa6;
     --color-device-scoring: #a9b8ec;
 
+    /* The colours the parts of a device panel are told apart by: a stage, a band, a source. */
+    --color-part-yellow-green: #a9b073;
+    --color-part-mint: #7cc497;
+    --color-part-cyan: #6bb3b4;
+    --color-part-steel: #86a3bf;
+    --color-part-lavender: #b3a3cb;
+    --color-part-peach: #d1a87f;
+    --color-part-pink: #cb93a8;
+    --color-part-coral: #e58a7f;
+    --color-part-indigo: #9094cc;
+    --color-part-sage: #9dbb9d;
+    --color-part-amber: #cda75a;
+    --color-part-rose: #cf7f88;
+    --color-part-orange: #dc9558;
+    --color-part-red: #eb7e63;
+    --color-part-ivory: #f3dfca;
+
     /* Browser device cards: floor and how far the device colour tints it. */
     --color-card-floor: #070606;
     --color-card-floor-hover: #090808;
@@ -261,19 +278,13 @@
     /* The transport's Record circle: dull at rest and lit (`--color-lamp-record`) while recording. */
     --color-record-rest: #9c4335;
     --color-record-outline: #d98270;
-    --color-lamp-mute: #f2a8a3;
-    --color-lamp-solo: #ebdf66;
     --color-lamp-play: #7cc497;
     /* The letter of a mute or solo key that is on. */
     --color-letter-mute: #f2a8a3;
     --color-letter-solo: #ebdf66;
-    /* A lit lamp drawn as the line at a key's foot: each lamp colour, and a tone's lightness. */
-    --color-lamp-line: #f0b36a;
-    --color-lamp-line-record: #ff5b45;
-    --color-lamp-line-mute: #f2a8a3;
-    --color-lamp-line-solo: #ebdf66;
-    --color-lamp-line-play: #7cc497;
-    --lamp-line-lightness: l;
+    /* The icon of a small key that is on: the lamp's colour, and a tone's lightness. */
+    --color-lamp-icon: #f0b36a;
+    --lamp-icon-lightness: l;
     /* What a lit lamp sits in, in light: a dark socket and its lip. */
     --color-lamp-seat: transparent;
     --color-lamp-seat-lip: transparent;
@@ -308,8 +319,6 @@
     --color-piano-roll-note-pointed: rgba(255, 255, 255, 0.3);
     --piano-roll-note-edge-share: 80%;
     --piano-roll-ghost-share: 42%;
-    /* Row and snap lines. */
-    --piano-roll-fine-line-width: 1px;
     /* Frames, lasso, the edge of a dragged note and of the silent span. */
     --color-piano-roll-ink: #f0ece7;
     --color-piano-roll-silent: #000000;
@@ -388,6 +397,12 @@
     --color-fader-slot: #040303;
     --color-fader-mark: #8f8373;
     --color-fader-tick: rgba(255, 238, 214, 0.2);
+    /* The line at the level automation holds: the tertiary text tone, darker in light to read on the slot. */
+    --color-fader-driven: var(--color-text-tertiary);
+    /* The automation sign beside a mixer strip's number: the faintest that keeps 3:1 on the strip at rest, and
+       the faintest that keeps it on the wash of a selected strip in any track colour. */
+    --color-automation-sign: var(--color-swatch-ring);
+    --color-automation-sign-selected: #807a74;
     --color-fader-cap-line: #6bb3b4;
     --color-fader-cap-side: rgba(0, 0, 0, 0.65);
     --color-fader-cap-crown: #5c3721;
@@ -501,7 +516,7 @@
 
     /* == Layer 8: Base Layout Spacing == */
     --spacing-track-height: 4rem;
-    --spacing-transport-height: 72px;
+    --spacing-transport-height: 102px;
     --spacing-dock-tab-row: 34px;
     --spacing-sidebar-width: 280px;
     --spacing-inspector-width: 240px;

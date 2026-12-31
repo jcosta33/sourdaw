@@ -33,6 +33,7 @@ import {
     onRubberBandStart,
     onTensionMouseDown as startTensionDrag,
 } from '../../../helpers/automationDrag';
+import { keepUnchangedSelection } from '../../../helpers/keepUnchangedSelection';
 import { refuseLinkedAutomationLaneEdit } from '../../../helpers/refuseLinkedAutomationLaneEdit';
 import { removeAutomationLaneWithUndo } from '../../../helpers/removeAutomationLaneWithUndo';
 
@@ -203,7 +204,16 @@ const buildAutomationLanePointHandlers = (options: AutomationLaneInteractionOpti
 
     const onPointMouseDown = (point: AutomationPoint, event: MouseEvent<SVGCircleElement>): void => {
         refs.setActiveDragCancel(
-            startPointDrag(point.beat, event, lane, state.setDragPointBeat, state.setSelectedPoints, coords, point.id)
+            startPointDrag(
+                point.beat,
+                event,
+                lane,
+                state.setDragPointBeat,
+                state.setSelectedPoints,
+                coords,
+                point.id,
+                state.selectedPoints
+            )
         );
     };
 
@@ -218,8 +228,8 @@ const buildAutomationLanePointHandlers = (options: AutomationLaneInteractionOpti
         if (refuseLinkedAutomationLaneEdit(lane.id)) {
             return;
         }
-        const point = lane.points.find((param) => param.beat === pointBeat);
-        if (!point) {
+        const removed = lane.points.filter((param) => param.beat === pointBeat);
+        if (removed.length === 0) {
             return;
         }
         removeAutomationPoint(lane.id, pointBeat);
@@ -229,7 +239,9 @@ const buildAutomationLanePointHandlers = (options: AutomationLaneInteractionOpti
                 if (refuseLinkedAutomationLaneEdit(lane.id)) {
                     return;
                 }
-                addAutomationPoint(lane.id, point);
+                for (const point of removed) {
+                    addAutomationPoint(lane.id, point);
+                }
             },
             () => {
                 if (refuseLinkedAutomationLaneEdit(lane.id)) {
@@ -238,7 +250,12 @@ const buildAutomationLanePointHandlers = (options: AutomationLaneInteractionOpti
                 removeAutomationPoint(lane.id, pointBeat);
             }
         );
-        state.setSelectedPoints((prev) => prev.filter((b) => b !== pointBeat));
+        state.setSelectedPoints((prev) =>
+            keepUnchangedSelection(
+                prev,
+                prev.filter((b) => b !== pointBeat)
+            )
+        );
     };
 
     const onTensionMouseDown = (pointBeat: number, event: MouseEvent<SVGCircleElement>): void => {
@@ -346,13 +363,14 @@ const buildAutomationLaneKeyboard = (
         }
         if (event.key === 'a' && (event.metaKey || event.ctrlKey)) {
             event.preventDefault();
-            state.setSelectedPoints(lane.points.map((param) => param.beat));
+            const beats = lane.points.map((param) => param.beat);
+            state.setSelectedPoints((prev) => keepUnchangedSelection(prev, beats));
         }
         // A live drag owns Escape: it cancels itself, and the selection being dragged stays. Once
         // none is live, only the plain press the drag owners act on clears it, so a held key's
         // repeat after the cancel cannot drop the selection.
         if (isPlainEscapePress(event) && !isDragGestureActive()) {
-            state.setSelectedPoints([]);
+            state.setSelectedPoints((prev) => keepUnchangedSelection(prev, []));
         }
     };
 

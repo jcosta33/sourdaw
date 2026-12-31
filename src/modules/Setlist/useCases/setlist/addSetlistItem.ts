@@ -3,6 +3,8 @@ import { pushUndoEntry } from '#/modules/Command/useCases';
 import { getNextSetlistItemId, SETLIST_ITEM_COLORS } from '../../repositories/setlistItemIdCounter';
 import { setlistStore, type SetlistItem, type SetlistState } from '../../stores/setlistStore';
 
+import { restoreSetlistItems } from './restoreSetlistItems';
+
 export function addSetlistItem(name: string, estimatedDuration: number = 180): void {
     const state = setlistStore.value;
     if (!state) {
@@ -34,7 +36,7 @@ export function addSetlistItem(name: string, estimatedDuration: number = 180): v
 
     pushUndoEntry(
         `Add setlist item: ${name}`,
-        () => setlistStore.set(previous),
-        () => setlistStore.set(next)
+        () => restoreSetlistItems(next, previous),
+        () => restoreSetlistItems(previous, next)
     );
 }

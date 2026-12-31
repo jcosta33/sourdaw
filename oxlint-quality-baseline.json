@@ -1106,16 +1106,6 @@
             "count": 1
         }
     },
-    "src/infra/dialogService/NotificationToast.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
-    "src/infra/dialogService/useNotificationQueue.ts": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/infra/events/__tests__/createEventBus.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
             "count": 2
@@ -8305,17 +8295,6 @@
             "count": 1
         }
     },
-    "src/modules/Bacteria/presentations/components/BezierLfoEditor.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 7
-        }
-    },
     "src/modules/Bacteria/presentations/components/CrossoverDisplay.tsx": {
         "eslint/max-lines-per-function": {
             "count": 1
@@ -8329,11 +8308,6 @@
             "count": 1
         }
     },
-    "src/modules/Bacteria/presentations/components/SpectralBinEditor.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/Bacteria/presentations/components/SpectrumAnalyzer.tsx": {
         "eslint/complexity": {
             "count": 1
@@ -8343,22 +8317,6 @@
         },
         "typescript/no-non-null-assertion": {
             "count": 7
-        }
-    },
-    "src/modules/Bacteria/presentations/components/StepSequencerEditor.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
-    "src/modules/Bacteria/presentations/components/WaveshaperEditor.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 2
         }
     },
     "src/modules/Bacteria/presentations/components/XYMorphPad.tsx": {
@@ -12101,11 +12059,6 @@
             "count": 1
         }
     },
-    "src/modules/Preferences/presentations/views/preferences/GeneralSection.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/Preferences/presentations/views/preferences/LayoutSection.tsx": {
         "eslint/max-lines-per-function": {
             "count": 1
@@ -13021,11 +12974,6 @@
             "count": 1
         }
     },
-    "src/modules/Setlist/presentations/views/SetlistPanel.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 2
-        }
-    },
     "src/modules/Setlist/useCases/setlist/addSetlistItem.ts": {
         "typescript/no-non-null-assertion": {
             "count": 1
@@ -13143,12 +13091,6 @@
         }
     },
     "src/modules/TimelineEditor/presentations/helpers/automationViewHelpers.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
         "eslint/max-params": {
             "count": 1
         },
@@ -13434,9 +13376,6 @@
     },
     "src/modules/TimelineEditor/presentations/views/Timeline/ScratchPadView.tsx": {
         "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
             "count": 1
         }
     },
@@ -14289,12 +14228,6 @@
     },
     "src/modules/WorkspaceShell/presentations/components/SourdawLogo.tsx": {
         "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
             "count": 1
         }
     },

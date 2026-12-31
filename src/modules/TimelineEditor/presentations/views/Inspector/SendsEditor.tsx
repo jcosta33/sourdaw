@@ -18,8 +18,9 @@ import { type Track } from '../../../models/TrackViewTypes';
 import { useTracks } from '../../hooks/useTracks';
 
 import { AddSendMenu } from './AddSendMenu';
+import { claimRemoveKey } from './claimRemoveKey';
 import { SendRow } from './SendRow';
-import { useSendRowFocus } from './useSendRowFocus';
+import { awaitCreatedBus, stopAwaitingCreatedBus, useSendRowFocus } from './useSendRowFocus';
 
 type SendsEditorProps = {
     track: Track;
@@ -88,11 +89,19 @@ function getEmptySendState(trackId: string, tracks: readonly Track[]): { title: 
     };
 }
 
+const CreateBusKey = ({ onCreateBus }: { onCreateBus: (byKeyboard: boolean) => void }): ReactElement => (
+    <Button variant="default" size="xs" onClick={(event) => onCreateBus(event.detail === 0)} onKeyDown={claimRemoveKey}>
+        <Plus className="size-3 mr-1" />
+        Create Bus
+    </Button>
+);
+
 export const SendsEditor = ({ track }: SendsEditorProps): ReactElement => {
     const { tracks: allTracks } = useTracks();
     const destinations = listSendDestinations(track.id, allTracks);
     const { fed, unfed } = splitDestinations(track, destinations);
     const { addKeyRef, rowsRef, awaitRow, stopAwaitingRow, noteFocusedRow, handleMenuCloseAutoFocus } = useSendRowFocus(
+        track.id,
         fed.map((row) => row.key)
     );
     const outputsToBus = allTracks.some((candidate) => candidate.id === track.outputId && candidate.kind === 'bus');
@@ -100,11 +109,22 @@ export const SendsEditor = ({ track }: SendsEditorProps): ReactElement => {
 
     // The registered bus-creation action, not the bare addTrack use case, so the
     // bus enters undo history (#4618) — the same gesture the empty-timeline
-    // menu's Add Bus Track takes.
-    const createBus = (): void => {
+    // menu's Add Bus Track takes. The id is chosen here so the new bus's own
+    // section can be told apart when it appears.
+    const createBus = (byKeyboard: boolean): void => {
+        const busId = `bus-${crypto.randomUUID()}`;
+        // A pointer must not leave focus on a key, where Space presses it instead of reaching transport.
+        if (byKeyboard) {
+            awaitCreatedBus(busId);
+        }
         void executeUserAppAction({
             type: 'createBus',
-            payload: { name: nextDefaultTrackName('bus', allTracks) },
+            payload: { busId, name: nextDefaultTrackName('bus', allTracks) },
+        }).finally(() => {
+            // A refused bus never appears.
+            if (!getTrackById(busId)) {
+                stopAwaitingCreatedBus(busId);
+            }
         });
     };
 
@@ -155,12 +175,7 @@ export const SendsEditor = ({ track }: SendsEditorProps): ReactElement => {
                     compact
                     plain
                     {...getEmptySendState(track.id, allTracks)}
-                    action={
-                        <Button variant="default" size="xs" onClick={createBus}>
-                            <Plus className="size-3 mr-1" />
-                            Create Bus
-                        </Button>
-                    }
+                    action={<CreateBusKey onCreateBus={createBus} />}
                 />
             ) : null}
         </div>

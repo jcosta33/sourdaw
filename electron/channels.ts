@@ -61,6 +61,12 @@ export const WINDOW_CLOSE_CHANNEL = 'sourdaw:window:close';
 export const WINDOW_IS_MAXIMIZED_CHANNEL = 'sourdaw:window:is-maximized';
 /** Main → renderer: the window entered or left the maximized state, as a boolean. */
 export const WINDOW_MAXIMIZED_CHANGED_CHANNEL = 'sourdaw:window:maximized-changed';
+/** Renderer → main, invoke: whether the calling window is in native full screen. */
+export const WINDOW_IS_FULL_SCREEN_CHANNEL = 'sourdaw:window:is-full-screen';
+/** Main → renderer: the window entered or left native full screen, as a boolean. */
+export const WINDOW_FULL_SCREEN_CHANGED_CHANNEL = 'sourdaw:window:full-screen-changed';
+/** Renderer → main, invoke: the page's zoom factor, which the native window buttons are placed against. */
+export const WINDOW_ZOOM_FACTOR_CHANNEL = 'sourdaw:window:zoom-factor';
 /** Renderer → main, invoke: whether the calling window is hidden or minimised. */
 export const WINDOW_IS_HIDDEN_CHANNEL = 'sourdaw:window:is-hidden';
 /** Main → renderer: the window entered or left the hidden or minimised state, as a boolean. */
@@ -230,9 +236,9 @@ export type SourdawBridge = {
         readonly listenTerminal: (sessionId: string, callback: (event: string, payload: unknown) => void) => () => void;
     };
     /**
-     * The frameless window chrome's controls (Linux). Each call resolves the
-     * calling window in main, so a recreated window is never driven through a
-     * stale reference.
+     * The window chrome's controls: the frameless Linux buttons and the window's
+     * own states. Each call resolves the calling window in main, so a recreated
+     * window is never driven through a stale reference.
      */
     windowControls: {
         readonly minimize: () => Promise<void>;
@@ -242,6 +248,9 @@ export type SourdawBridge = {
         readonly isMaximized: () => Promise<boolean>;
         /** Subscribe to maximize/restore transitions. Returns the unsubscribe function. */
         readonly listenMaximized: (callback: (maximized: boolean) => void) => () => void;
+        readonly isFullScreen: () => Promise<boolean>;
+        /** Subscribe to native full-screen transitions. Returns the unsubscribe function. */
+        readonly listenFullScreen: (callback: (fullScreen: boolean) => void) => () => void;
         readonly isHidden: () => Promise<boolean>;
         /** Subscribe to hide/show and minimise/restore transitions. Returns the unsubscribe function. */
         readonly listenHidden: (callback: (hidden: boolean) => void) => () => void;
