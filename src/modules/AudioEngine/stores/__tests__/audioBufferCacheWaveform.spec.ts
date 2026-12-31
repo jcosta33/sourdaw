@@ -238,6 +238,42 @@ describe('audioBufferCache waveform peaks', () => {
         expect(cached[0]).toBeCloseTo(0.8, 6);
     });
 
+    it('excludes the sample before an unaligned coarse window from its peak', () => {
+        const buffer = createAudioBuffer({ length: 1024, channels: 2 });
+        buffer.getChannelData(0).fill(0.25);
+        buffer.getChannelData(0)[127] = -0.875;
+        buffer.getChannelData(1).fill(0.9375);
+        audioBufferCache.set('buf', buffer);
+
+        const peaks = audioBufferCache.getWaveformPeaks('buf', 1, { startSample: 128, endSample: 640 });
+
+        expect(Array.from(peaks)).toEqual([0.25]);
+    });
+
+    it('includes the final sample inside an unaligned coarse window in its absolute peak', () => {
+        const buffer = createAudioBuffer({ length: 1024, channels: 2 });
+        buffer.getChannelData(0).fill(0.25);
+        buffer.getChannelData(0)[639] = -0.75;
+        buffer.getChannelData(1).fill(0.9375);
+        audioBufferCache.set('buf', buffer);
+
+        const peaks = audioBufferCache.getWaveformPeaks('buf', 1, { startSample: 128, endSample: 640 });
+
+        expect(Array.from(peaks)).toEqual([0.75]);
+    });
+
+    it('includes the final partial block of a full-range coarse peak', () => {
+        const buffer = createAudioBuffer({ length: 1025, channels: 2 });
+        buffer.getChannelData(0).fill(0.25);
+        buffer.getChannelData(0)[1024] = -0.625;
+        buffer.getChannelData(1).fill(0.9375);
+        audioBufferCache.set('buf', buffer);
+
+        const peaks = audioBufferCache.getWaveformPeaks('buf', 1);
+
+        expect(Array.from(peaks)).toEqual([0.625]);
+    });
+
     it('clamps the window to [0, totalSamples] and yields empty peaks when it collapses', () => {
         audioBufferCache.set('buf', createAudioBuffer({ length: 8, fill: () => 0.5 }));
         // endSample before startSample → window collapses to length 0 → empty peaks.
