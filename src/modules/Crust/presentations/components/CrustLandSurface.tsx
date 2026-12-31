@@ -120,7 +120,7 @@ const LandRows = ({
                             <path
                                 d={band}
                                 fill={`url(#${row.id}-tint)`}
-                                opacity={0.24 * row.tintStrength}
+                                opacity={row.tintStrength}
                                 className="forced-colors:fill-none"
                             />
                         )}

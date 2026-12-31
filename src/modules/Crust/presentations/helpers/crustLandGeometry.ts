@@ -17,6 +17,8 @@ const DEPTH = 1.15;
 const FIGURE_GAP = 44;
 /** How strong the last row's line is. Every line keeps 3:1 in both themes, with room for a darker light screen. */
 const FAINTEST_LINE = 0.82;
+/** How strong the front row's fill is, low enough that the next row's fill leaves every line at 3:1. */
+const STRONGEST_TINT = 0.18;
 
 const nearness = (ms: number): number => 1 / (1 + (DEPTH * ms) / CRUST_LAND_SPAN_MS);
 
@@ -82,7 +84,7 @@ export function crustLandRows(): CrustLandRow[] {
             ms: ((1 / near - 1) * CRUST_LAND_SPAN_MS) / DEPTH,
             near,
             lineStrength: FAINTEST_LINE + (1 - FAINTEST_LINE) * fade,
-            tintStrength: 0.2 + 0.8 * fade,
+            tintStrength: STRONGEST_TINT * (0.2 + 0.8 * fade),
         };
     });
 }
