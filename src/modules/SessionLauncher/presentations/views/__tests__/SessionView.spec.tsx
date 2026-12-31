@@ -153,6 +153,20 @@ describe('SessionView', () => {
         expect(clip).toHaveClass('daw-forced-on');
     });
 
+    it('draws a hover edge on a clip over its face, leaving the focus line to the key', () => {
+        render(<SessionView />);
+
+        const clip = screen.getByRole('button', { name: 'Audio 1 scene 1 - Intro' });
+
+        expect(clip).toHaveClass(
+            'before:absolute',
+            'before:inset-0',
+            'hover:before:inset-ring-1',
+            'hover:before:inset-ring-foreground/30',
+            'focus-visible:outline-ring'
+        );
+    });
+
     it('stops a launched clip when it is pressed again', () => {
         sessionLaunchStore.set({ activeSlots: { 'track-1': 0 } });
         render(<SessionView />);
