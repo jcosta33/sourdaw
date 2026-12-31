@@ -1,20 +1,17 @@
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { clipSelectionStore } from '#/modules/Arrangement/stores';
 import { selectClip } from '#/modules/Arrangement/useCases';
-import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
-import { executeUserAppAction } from '#/modules/Command/useCases';
-import { useGlobalKeyboardShortcuts } from '#/modules/CommandInterface/presentations/views';
 import { midiStore } from '#/modules/MIDI/stores';
 import { readPianoRollSelection, projectPianoRollTakeNotes } from '#/modules/MIDI/useCases';
-import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import { setWorkspaceMode } from '#/modules/WorkspaceShell/useCases';
 
-import { type Clip, type Track } from '../../../models/TrackViewTypes';
 import { useTracks } from '../../hooks/useTracks';
 import { ClipView } from '../ClipView';
+
+import { makeClip, makeTrack } from './clipViewTracks';
 
 vi.mock('#/components/ui/button', () => ({
     Button: ({ children, onClick, variant, size, className, ...props }: any) => (
@@ -55,11 +52,6 @@ vi.mock('../../hooks/useTracks', () => ({
 
 vi.mock('#/modules/WorkspaceShell/useCases', () => ({
     setWorkspaceMode: vi.fn(),
-}));
-
-vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
-    executeUserAppAction: vi.fn(),
 }));
 
 vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
@@ -205,74 +197,6 @@ vi.mock('../ClipEditorTray', () => ({
 
 const renderWithTooltip = (ui: React.ReactElement) => {
     return render(<TooltipProvider>{ui}</TooltipProvider>);
-};
-
-const makeClip = ({
-    id,
-    name,
-    type,
-    audioBufferId,
-    trackId,
-}: {
-    id: string;
-    name: string;
-    type: 'audio' | 'midi';
-    audioBufferId?: string;
-    trackId?: string;
-}): Clip => ({
-    id,
-    trackId: trackId ?? 'track-1',
-    name,
-    startBeat: 0,
-    endBeat: 4,
-    type,
-    audioBufferId,
-    fadeInBeats: 0,
-    fadeOutBeats: 0,
-    gain: 1,
-    color: '#7c3aed',
-    locked: false,
-    muted: false,
-});
-
-const makeTrack = ({ id, kind, clips }: { id: string; kind: Track['kind']; clips: Clip[] }): Track => ({
-    id,
-    name: `Track ${id}`,
-    kind,
-    muted: false,
-    soloed: false,
-    armed: false,
-    gain: 1,
-    pan: 0,
-    color: '#7c3aed',
-    clips,
-    devices: [],
-    midiFx: [],
-    sends: [],
-    frozen: false,
-    freezeState: { status: 'unfrozen' },
-    parentId: null,
-    collapsed: false,
-    inputMonitoring: 'auto',
-    hidden: false,
-    disabled: false,
-    height: 64,
-    outputId: 'master',
-    automationMode: 'read',
-    groupId: null,
-    soloSafe: false,
-    notes: '',
-    inputId: null,
-    activeAlternativeId: 'main',
-    alternatives: [],
-    vcaGroupId: null,
-    midiOutputTrackId: null,
-    followChordTrack: false,
-});
-
-const ClipViewWithShortcuts = (): React.ReactElement => {
-    useGlobalKeyboardShortcuts();
-    return <ClipView />;
 };
 
 /** The slot's name starts with the chosen clip's name. */
@@ -691,54 +615,6 @@ describe('ClipView', () => {
         const after = screen.getByRole('button', { name: /^Chorus / });
         await waitFor(() => expect(after).toHaveFocus());
         expectSlotNode(after, before);
-    });
-
-    it.each([
-        { from: 'midi' as const, to: 'audio' as const },
-        { from: 'audio' as const, to: 'midi' as const },
-    ])('leaves Space to the transport after the pointer chooses an $to clip from $from', async ({ from, to }) => {
-        const verse = makeClip({ id: 'verse', name: 'Verse', type: from });
-        const chorus = makeClip({ id: 'chorus', name: 'Chorus', type: to });
-        clipSelectionStore.set({ selectedClipId: 'verse', selectedClipIds: [], marqueeSelection: null });
-        vi.mocked(useTracks).mockReturnValue({
-            tracks: [makeTrack({ id: 'track-1', kind: 'midi', clips: [verse, chorus] })],
-            selectedTrackId: 'track-1',
-        });
-        vi.mocked(selectClip).mockImplementationOnce((clipId) => {
-            clipSelectionStore.set({ ...clipSelectionStore.value!, selectedClipId: clipId });
-        });
-        vi.mocked(executeUserAppAction).mockClear();
-        projectStore.set({ ...structuredClone(defaultProjectStoreState), loading: false, initialized: true });
-        registerHandlerMap({
-            togglePlayback: {
-                executionKind: 'runtime',
-                undoable: false,
-                execute: () => {},
-                describe: () => ({ label: 'togglePlayback' }),
-            },
-        });
-        onTestFinished(() => {
-            clearHandlerRegistry();
-            projectStore.set(structuredClone(defaultProjectStoreState));
-        });
-        renderWithTooltip(<ClipViewWithShortcuts />);
-
-        fireEvent.pointerDown(screen.getByRole('button', { name: /^Verse / }), { pointerId: 1 });
-        const menu = screen.getByRole('menu');
-        await waitFor(() => expect(menu.contains(document.activeElement)).toBe(true));
-        const row = screen.getByRole('menuitemradio', { name: /^Chorus / });
-        // A closed menu hands its focus back later, and says so on its own element when it does.
-        const focusHandedBack = new Promise<void>((resolve) => {
-            menu.addEventListener('focusScope.autoFocusOnUnmount', () => resolve(), { once: true });
-        });
-        fireEvent.pointerDown(row, { pointerId: 1 });
-        fireEvent.pointerUp(row, { pointerId: 1 });
-        fireEvent.click(row);
-        await act(() => focusHandedBack);
-        fireEvent.keyDown(document.activeElement ?? document.body, { key: ' ' });
-
-        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({ type: 'togglePlayback' });
-        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     });
 
     it('counts a written note in the slot without rendering the editor again', async () => {
