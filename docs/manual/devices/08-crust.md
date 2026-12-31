@@ -138,8 +138,9 @@ frequencies.
 
 The screen under the faders shows the output level over the last four seconds, newest at the top,
 against the **Ceiling**. What was shaved off shows in amber past the end of each row. A moment with
-no reading stays empty. With **Delta** on, the screen shows only what was shaved off. With **A=B**
-on, each row still includes the **Push** gain, so it is read against the ceiling.
+no reading stays empty. With **Delta** on, the rows leave out the output level and keep only what was
+shaved off; the ceiling line, loudness bars, and readouts stay. With **A=B** on, each row still
+includes the **Push** gain, so it is read against the ceiling.
 
 Under it, the **Momentary**, **Short-term**, and **Integrated** bars give loudness in LUFS on the
 same scale. The part of a bar past the Target is amber.
@@ -151,7 +152,8 @@ same scale. The part of a bar past the Target is amber.
 | **Shaved off**     | The deepest gain reduction in the last second, in dB                  |
 | **True peak**      | The held true-peak maximum, in dBTP. Amber when the ceiling is passed |
 
-While Crust is bypassed, the screen moves on empty and the readouts show no reading.
+While Crust is bypassed, or has no meter reading to show, the screen moves on empty and the readouts
+show no reading.
 
 ## Presets
 

@@ -50,9 +50,10 @@ export function createCrustFaderDrag() {
     }
 
     function cancel(): void {
-        // The press ends even with nothing written yet, or its pointer would go on dragging with no button held.
-        if (press !== null) {
+        // A press still down is over even with nothing written yet, or a later movement of it would write.
+        if (press !== null && !press.ended) {
             press.ended = true;
+            cancelled = true;
         }
         const gesture = live;
         if (gesture === null) {

@@ -138,6 +138,28 @@ describe('createCrustFaderDrag', () => {
         expect(to.set).not.toHaveBeenCalled();
     });
 
+    it.each([
+        ['the pointer is lost', (drag: ReturnType<typeof createCrustFaderDrag>) => drag.loseSliding(1)],
+        ['the window loses focus', (drag: ReturnType<typeof createCrustFaderDrag>) => drag.cancel()],
+    ])('ignores the slider for a cap press that had not moved when %s, until the next press', (_, end) => {
+        const drag = createCrustFaderDrag();
+        const to = writer();
+        drag.press(1, null);
+
+        end(drag);
+        // The slider goes on reporting a button still held.
+        drag.preview(4, to);
+        drag.commit(4, to);
+
+        expect(to.acquire).not.toHaveBeenCalled();
+        expect(to.set).not.toHaveBeenCalled();
+
+        drag.restart();
+        drag.press(1, null);
+        drag.preview(5, to);
+        expect(to.set).toHaveBeenCalledExactlyOnceWith(5, true);
+    });
+
     it('leaves a stored level between steps alone for a pointer that has not travelled', () => {
         const drag = createCrustFaderDrag();
         const to = writer();
