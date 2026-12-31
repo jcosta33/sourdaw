@@ -84,8 +84,8 @@ describe('SearchInstrumentCard', () => {
     });
 });
 
-// The browser panel's `aside` paints `bg-surface-tray`; its tabs, scroll area and sections add no fill of their own.
-const CARD_GROUNDS = ['--color-surface-tray'];
+// The browser panel is a plate shading between these two; its tabs, scroll area and sections add no fill of their own.
+const CARD_GROUNDS = ['--surface-plate-top', '--surface-base'];
 
 const tailwindTheme = readFileSync(resolve(process.cwd(), 'node_modules/tailwindcss/theme.css'), 'utf8');
 
@@ -240,16 +240,14 @@ function markShortfalls(theme: Theme): string[] {
         if (!icon || !iconBox) {
             throw new Error(`${name} draws no icon`);
         }
-        for (const ground of CARD_GROUNDS) {
-            const grounds = cardGrounds(theme, card, ground);
-            const iconRatio = lowestRatio(theme, icon, iconBox, grounds);
-            const badgeRatio = lowestRatio(theme, badge, badge, grounds);
-            if (iconRatio < 3) {
-                shortfalls.push(`${name} icon ${roundedDown(iconRatio)}`);
-            }
-            if (badgeRatio < 4.5) {
-                shortfalls.push(`${name} badge ${roundedDown(badgeRatio)}`);
-            }
+        const grounds = CARD_GROUNDS.flatMap((ground) => cardGrounds(theme, card, ground));
+        const iconRatio = lowestRatio(theme, icon, iconBox, grounds);
+        const badgeRatio = lowestRatio(theme, badge, badge, grounds);
+        if (iconRatio < 3) {
+            shortfalls.push(`${name} icon ${roundedDown(iconRatio)}`);
+        }
+        if (badgeRatio < 4.5) {
+            shortfalls.push(`${name} badge ${roundedDown(badgeRatio)}`);
         }
         unmount();
     }
@@ -260,11 +258,11 @@ function markShortfalls(theme: Theme): string[] {
 // They fall short until the accents or their tints change; the figure is the lowest over the card's gradient.
 const ACCENT_ON_ITS_OWN_TINT: Record<Theme, readonly string[]> = {
     dark: [
-        'SCORING_THEME icon 2.22',
-        'SCORING_THEME badge 2.55',
-        'YEAST_THEME icon 2.93',
-        'YEAST_THEME badge 3.58',
-        'CRUST_THEME badge 4.45',
+        'SCORING_THEME icon 2.20',
+        'SCORING_THEME badge 2.52',
+        'YEAST_THEME icon 2.89',
+        'YEAST_THEME badge 3.52',
+        'CRUST_THEME badge 4.33',
     ],
     light: ['LEVAIN_THEME badge 4.03', 'BACTERIA_THEME badge 3.79'],
 };
