@@ -123,7 +123,7 @@ function FolderTrackHeader({ track, isSelected, trackHeight, freezeErrorContent 
                 </span>
                 <DisabledTrackBadge disabled={track.disabled} />
                 <HiddenTrackBadge hidden={track.hidden} />
-                {freezeErrorContent}
+                <FreezeStatus track={track} freezeErrorContent={freezeErrorContent} />
                 {track.muted && shouldCreateLiveTrackStrip(track, hostsPadOutputs) ? (
                     <span title="Muted" className="flex shrink-0 text-text-secondary">
                         <VolumeX className="size-3" aria-hidden="true" />

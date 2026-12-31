@@ -535,18 +535,24 @@ describe('TrackHeader', () => {
         expect(soloTrack).toHaveBeenCalledWith('track1', true);
     });
 
-    it('renders the freeze progress bar while freezing', () => {
+    it.each([
+        ['channel', mockTrack],
+        ['folder', mockFolderTrack],
+    ])('renders the freeze progress bar in a freezing %s row', (_row, track) => {
         const freezingTrack = {
-            ...mockTrack,
+            ...track,
             freezeState: { status: 'freezing' as const, renderProgress: 0.5 },
         };
         renderWithTooltip(<TrackHeader track={freezingTrack} isSelected={false} />);
-        expect(screen.getByText('Freezing')).toBeInTheDocument();
+        expect(screen.getByTestId('track-freezing-badge')).toHaveTextContent('Freezing');
     });
 
-    it('renders the stale badge on a frozen track whose content changed', () => {
+    it.each([
+        ['channel', mockTrack],
+        ['folder', mockFolderTrack],
+    ])('renders the stale badge in a frozen %s row whose content changed', (_row, track) => {
         const staleTrack = {
-            ...mockTrack,
+            ...track,
             frozen: true,
             freezeState: { status: 'stale' as const },
         };
