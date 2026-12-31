@@ -84,8 +84,8 @@ describe('SearchInstrumentCard', () => {
     });
 });
 
-// The browser panel is a plate shading between these two; its tabs, scroll area and sections add no fill of their own.
-const CARD_GROUNDS = ['--surface-plate-top', '--surface-base'];
+// Each card paints its own tray ground and its own hover fill; the checks read both from the card's classes.
+const HOVER_FILL_CLASS = /^hover:bg-\[color-mix\(in_srgb,var\(--color-surface-raised\)_(\d+)%,var\((--[\w-]+)\)\)\]$/u;
 
 const tailwindTheme = readFileSync(resolve(process.cwd(), 'node_modules/tailwindcss/theme.css'), 'utf8');
 
@@ -154,17 +154,30 @@ function tintHex(theme: Theme, colour: string): string {
     return withLightnessAndChroma('#000000', Number(lightness) / 100, 0);
 }
 
-function hoverFill(theme: Theme, classNames: string[], ground: string): string {
-    const percent = classNames.join(' ').match(/(?:^| )hover:bg-surface-raised\/(\d+)(?: |$)/u)?.[1];
-    if (percent === undefined) {
-        throw new Error(`No hover fill in ${classNames.join(' ')}`);
+/** The tray a card paints under itself, read from its own classes. */
+function cardGround(theme: Theme, classNames: string[]): string {
+    if (!classNames.includes('bg-surface-tray')) {
+        throw new Error(`No ground of its own in ${classNames.join(' ')}`);
     }
-    return mix(readThemeToken(theme, '--color-surface-raised'), readThemeToken(theme, ground), Number(percent) / 100);
+    return readThemeToken(theme, '--color-surface-tray');
 }
 
-function focusLineRatio(theme: Theme, classNames: string[], ground: string): number {
+function hoverFill(theme: Theme, classNames: string[]): string {
+    for (const className of classNames) {
+        const match = HOVER_FILL_CLASS.exec(className);
+        if (match !== null) {
+            const [, percent = '', ground = ''] = match;
+            const raised = readThemeToken(theme, '--color-surface-raised');
+
+            return mix(raised, readThemeToken(theme, ground), Number(percent) / 100);
+        }
+    }
+    throw new Error(`No hover fill in ${classNames.join(' ')}`);
+}
+
+function focusLineRatio(theme: Theme, classNames: string[]): number {
     const { colour, alpha } = startTint(classNames, { focused: true, hovered: true });
-    const corner = mix(tintHex(theme, colour), hoverFill(theme, classNames, ground), alpha);
+    const corner = mix(tintHex(theme, colour), hoverFill(theme, classNames), alpha);
     return contrastRatio(readThemeToken(theme, '--color-ring'), corner);
 }
 
@@ -192,14 +205,14 @@ function tintOf(theme: Theme, element: Element, utility: 'bg' | 'from' | 'to'): 
 }
 
 /** The three stops of the card's gradient as painted, at rest and pointed at. */
-function cardGrounds(theme: Theme, card: Element, ground: string): string[] {
+function cardGrounds(theme: Theme, card: Element): string[] {
     const classNames = card.className.split(' ');
     expect(classNames).toContain('via-surface-raised');
     const end = tintOf(theme, card, 'to');
 
     return [false, true].flatMap((hovered) => {
         const start = startTint(classNames, { focused: false, hovered });
-        const under = hovered ? hoverFill(theme, classNames, ground) : readThemeToken(theme, ground);
+        const under = hovered ? hoverFill(theme, classNames) : cardGround(theme, classNames);
         return [
             mix(tintHex(theme, start.colour), under, start.alpha),
             readThemeToken(theme, '--color-surface-raised'),
@@ -240,7 +253,7 @@ function markShortfalls(theme: Theme): string[] {
         if (!icon || !iconBox) {
             throw new Error(`${name} draws no icon`);
         }
-        const grounds = CARD_GROUNDS.flatMap((ground) => cardGrounds(theme, card, ground));
+        const grounds = cardGrounds(theme, card);
         const iconRatio = lowestRatio(theme, icon, iconBox, grounds);
         const badgeRatio = lowestRatio(theme, badge, badge, grounds);
         if (iconRatio < 3) {
@@ -258,11 +271,11 @@ function markShortfalls(theme: Theme): string[] {
 // They fall short until the accents or their tints change; the figure is the lowest over the card's gradient.
 const ACCENT_ON_ITS_OWN_TINT: Record<Theme, readonly string[]> = {
     dark: [
-        'SCORING_THEME icon 2.20',
-        'SCORING_THEME badge 2.52',
-        'YEAST_THEME icon 2.89',
-        'YEAST_THEME badge 3.52',
-        'CRUST_THEME badge 4.33',
+        'SCORING_THEME icon 2.22',
+        'SCORING_THEME badge 2.55',
+        'YEAST_THEME icon 2.93',
+        'YEAST_THEME badge 3.58',
+        'CRUST_THEME badge 4.45',
     ],
     light: ['LEVAIN_THEME badge 4.03', 'BACTERIA_THEME badge 3.79'],
 };
@@ -275,11 +288,12 @@ describe('SearchInstrumentCard marks', () => {
 
 describe('SearchInstrumentCard focus line', () => {
     it.each(THEMES)('keeps 3:1 on every card focused and pointed at in %s', (theme) => {
-        const ratios = renderCardClassNames().flatMap(([name, classNames]) =>
-            CARD_GROUNDS.map((ground) => ({ name, ground, ratio: focusLineRatio(theme, classNames, ground) }))
-        );
+        const ratios = renderCardClassNames().map(([name, classNames]) => ({
+            name,
+            ratio: focusLineRatio(theme, classNames),
+        }));
 
-        expect(ratios).toHaveLength(14 * CARD_GROUNDS.length);
+        expect(ratios).toHaveLength(14);
         expect(ratios.filter(({ ratio }) => ratio < 3)).toEqual([]);
     });
 

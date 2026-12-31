@@ -150,7 +150,7 @@ function describeScrollAreaClassName({
     if (fillsHeight) {
         return '-mr-1.5 flex-1 [&>[data-slot=scroll-area-viewport]>div]:h-full';
     }
-    return usesInsetLayout ? '-mr-1.5 flex-1' : '-mx-2.5 flex-1';
+    return usesInsetLayout ? '-mr-1.5 flex-1' : '-mx-[9px] flex-1';
 }
 
 /** A shown view has no tab of its own to name the panel, so its title does. */
