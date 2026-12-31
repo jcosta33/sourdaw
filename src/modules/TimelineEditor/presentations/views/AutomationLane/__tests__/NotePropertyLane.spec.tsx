@@ -210,13 +210,13 @@ describe('NotePropertyLane', () => {
                 />
             );
 
-            expect(moveTo).toHaveBeenCalledWith(0, 134);
+            expect(moveTo).toHaveBeenCalledWith(0, expect.closeTo(134, 5));
             expect(lineTo.mock.calls).toEqual([
-                [40, 134],
-                [40, 54],
-                [120, 54],
-                [120, 124],
-                [160, 124],
+                [40, expect.closeTo(134, 5)],
+                [40, expect.closeTo(54, 5)],
+                [120, expect.closeTo(54, 5)],
+                [120, expect.closeTo(124, 5)],
+                [160, expect.closeTo(124, 5)],
             ]);
         });
 
@@ -1610,9 +1610,10 @@ describe('NotePropertyLane', () => {
                 const { rerender, unmount } = render(
                     <NotePropertyLane {...defaultProps} scrollRef={scrollRef} setValue={liveSetValue} />
                 );
+                const watched = [scrollRef.current, screen.getByRole('group')];
                 expect(addSpy).toHaveBeenCalledTimes(1);
                 expect(removeSpy).toHaveBeenCalledTimes(0);
-                expect(observeSpy).toHaveBeenCalledTimes(1);
+                expect(observeSpy.mock.calls.map(([target]) => target)).toEqual(watched);
                 expect(disconnectSpy).toHaveBeenCalledTimes(0);
 
                 seedNotes([makeNote('n1', 0, 42)]);
@@ -1626,7 +1627,7 @@ describe('NotePropertyLane', () => {
                 );
                 expect(addSpy).toHaveBeenCalledTimes(1);
                 expect(removeSpy).toHaveBeenCalledTimes(0);
-                expect(observeSpy).toHaveBeenCalledTimes(1);
+                expect(observeSpy).toHaveBeenCalledTimes(2);
                 expect(disconnectSpy).toHaveBeenCalledTimes(0);
 
                 const fillTextSpy = vi.spyOn(ctx2d, 'fillText');
