@@ -243,7 +243,7 @@ export const ChordTrackMenu = ({
     const handleBlur = useCloseOnFocusLeave({ surfaceRef: menuRef, pending, onLeave: onFocusLeave });
 
     // Uses createPortal + menuPositionStyle directly (escaping #main-content's contain: content and overflow: hidden):
-    // DawContextMenuSurface's unconditional unmount focus-return and blur close conflict with our focus, pending, and Tab contracts.
+    // the shared menu surface's unmount focus return and blur close conflict with our focus, pending and Tab contracts.
     return createPortal(
         <div
             ref={menuRef}

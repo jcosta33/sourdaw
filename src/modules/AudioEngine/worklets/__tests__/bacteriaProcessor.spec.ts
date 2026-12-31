@@ -324,6 +324,32 @@ describe('BacteriaProcessor message handling', () => {
         expect(paramCalls).toEqual(expected);
     });
 
+    it('delivers every band’s drive curve numbers to the engine under their own names', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+        initializeControl(proc);
+        resetRecording();
+
+        const expected: Array<{ name: string; value: number }> = [];
+        let sequence = 0;
+        for (let band = 0; band < 6; band++) {
+            for (const parameter of [
+                'driveCurveDrawn',
+                'driveCurveX1',
+                'driveCurveY1',
+                'driveCurveX2',
+                'driveCurveY2',
+            ]) {
+                const name = `band${band}_${parameter}`;
+                sequence++;
+                send(proc, control(name, 0.5, sequence));
+                expected.push({ name, value: 0.5 });
+            }
+        }
+
+        expect(paramCalls).toEqual(expected);
+    });
+
     it('rejects raw, malformed, expired, and exhausted controls while applying due scheduled commands', async () => {
         const proc = await loadProcessor();
         send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });

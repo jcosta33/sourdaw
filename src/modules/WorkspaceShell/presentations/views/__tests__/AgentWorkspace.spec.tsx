@@ -468,6 +468,7 @@ describe('AgentWorkspace', () => {
         rendered.rerender(<AgentWorkspace requestedRun={requestedRun} />);
         expect(screen.getAllByRole('option')[1]).toHaveAttribute('aria-selected', 'true');
         expect(screen.getByRole('heading', { name: 'Run summary' })).toHaveFocus();
+        expect(screen.getByRole('heading', { name: 'Run summary' })).toHaveClass('text-text-name');
         fireEvent.click(screen.getAllByRole('option')[0]!);
         rendered.rerender(<AgentWorkspace requestedRun={requestedRun} />);
         expect(screen.getAllByRole('option')[0]).toHaveAttribute('aria-selected', 'true');
@@ -1407,6 +1408,7 @@ describe('AgentWorkspace', () => {
             'Removed: Pan Guitar -20',
         ]);
         expect(within(changes).getByText('2 unchanged commands')).toBeInTheDocument();
+        expect(within(changes).getByText('Changes from the previous proposal')).toHaveClass('text-text-name');
         const commands = screen.getByRole('list', { name: 'Proposed actions' });
         expect(changes.compareDocumentPosition(commands) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });

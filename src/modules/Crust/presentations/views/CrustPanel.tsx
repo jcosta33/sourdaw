@@ -295,7 +295,7 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                     role="tabpanel"
                     id={panelId}
                     aria-labelledby={getDawTabId(tabsId, view)}
-                    className="flex flex-col gap-2"
+                    className="flex grow flex-col gap-2"
                 >
                     {view === 'routing' ? <CrustRoutingView patch={patch} setParam={handleSetParam} /> : limiterView}
                 </div>
