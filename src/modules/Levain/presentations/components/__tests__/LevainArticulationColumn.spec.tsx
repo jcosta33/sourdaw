@@ -107,6 +107,14 @@ describe('LevainArticulationColumn', () => {
         expect(within(column).queryByText('Recordings')).not.toBeInTheDocument();
     });
 
+    it('gives no row to a recorded articulation the patch does not list', () => {
+        const articulations = PATCH.articulations.filter((entry) => entry.type !== 'pizzicato');
+        const { column } = renderColumn({ articulations });
+
+        expect(within(column).queryByRole('button', { name: /pizzicato/iu })).not.toBeInTheDocument();
+        expect(within(column).getByRole('button', { name: 'Spiccato' })).toBeInTheDocument();
+    });
+
     it('leaves out an articulation the instrument does not offer, recorded or not', () => {
         const articulations = PATCH.articulations.map((entry) => ({
             ...entry,

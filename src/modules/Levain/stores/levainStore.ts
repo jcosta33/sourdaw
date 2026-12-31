@@ -10,7 +10,7 @@
 
 import { createStore } from '#/infra/store/createStore';
 
-import { type LevainBankSummary } from '../models/LevainBankSummary';
+import { type LevainBankSummary, type LevainLoadFailure } from '../models/LevainBankSummary';
 import {
     type LevainPatch,
     type ArticulationType,
@@ -33,6 +33,11 @@ export type LevainState = {
      * satisfy the type.
      */
     sampleLoadError?: string | null;
+    /**
+     * Non-null when the last export's or freeze's own copy of the bank failed to load. Only a later such load
+     * that succeeds clears it: the render goes on without the samples, so this is the musician's one notice.
+     */
+    offlineLoadError?: string | null;
     activeVoices: number;
     peakL: number;
     peakR: number;
@@ -58,6 +63,7 @@ export const defaultLevainState: LevainState = {
     engineReady: false,
     sampleLoadProgress: null,
     sampleLoadError: null,
+    offlineLoadError: null,
     activeVoices: 0,
     peakL: 0,
     peakR: 0,
@@ -67,6 +73,20 @@ export const defaultLevainState: LevainState = {
 };
 
 type LevainInstances = Record<string, LevainState>;
+
+/** The failure to report now. A render's waits while a live load runs or has failed. */
+export function shownLoadFailure(state: LevainState): LevainLoadFailure | null {
+    const liveError = state.sampleLoadError ?? null;
+    if (liveError !== null) {
+        return { of: 'live-bank', message: liveError };
+    }
+
+    const renderError = state.offlineLoadError ?? null;
+    if (renderError === null || state.sampleLoadProgress !== null) {
+        return null;
+    }
+    return { of: 'render', message: renderError };
+}
 
 export const levainStore = createStore<LevainInstances>({
     initialData: {},
@@ -107,6 +127,16 @@ export function setSampleLoadProgress(deviceId: string, progress: number | null)
     // Starting a fresh load (progress becomes a number) clears any prior error.
     const sampleLoadError = progress === null ? state.sampleLoadError : null;
     levainStore.set({ ...instances, [deviceId]: { ...state, sampleLoadProgress: progress, sampleLoadError } });
+}
+
+/** Leaves the live load's progress and error as they are. */
+export function setOfflineLoadError(deviceId: string, error: string | null): void {
+    const instances = levainStore.value ?? {};
+    const state = instances[deviceId];
+    if (!state || (state.offlineLoadError ?? null) === error) {
+        return;
+    }
+    levainStore.set({ ...instances, [deviceId]: { ...state, offlineLoadError: error } });
 }
 
 export function setSampleLoadError(deviceId: string, error: string | null): void {

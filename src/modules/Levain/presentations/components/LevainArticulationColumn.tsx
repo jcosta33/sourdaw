@@ -3,11 +3,11 @@ import { type ReactElement, useId } from 'react';
 import { CHOICE_HOVER_CLASS_NAME, FOCUS_ROW_CLASS_NAME, PICK_ONE_ROW_CLASS_NAMES } from '#/components/daw/rowState';
 import { cn } from '#/utils/Styles/cn';
 
+import { offeredArticulations, type ArticulationEntry, type ArticulationType } from '../../models/LevainPatch';
 import { buildLevainHallBlocks, type LevainHallBlockSpec } from '../helpers/levainHallBlocks';
 import { articulationPartClassName } from '../helpers/levainPartColours';
 
 import type { LevainBankSummary } from '../../models/LevainBankSummary';
-import type { ArticulationEntry, ArticulationType } from '../../models/LevainPatch';
 
 type LevainArticulationColumnProps = {
     /** The recordings of the chosen instrument; null while they are not known. */
@@ -116,10 +116,9 @@ function splitByRecording({ bank, articulations, current, dynamics }: LevainArti
         const input = { bank, articulations, currentArticulation: current, dynamics };
         blocks = buildLevainHallBlocks(input).blocks;
     }
-    const withheld = new Set(articulations.filter((entry) => !entry.enabled).map((entry) => entry.type));
-    const recorded = blocks.filter((block) => !withheld.has(block.type));
+    const offered = offeredArticulations(articulations);
+    const recorded = blocks.filter((block) => offered.some((entry) => entry.type === block.type));
     const listed = new Set(recorded.map((block) => block.type));
-    const offered = articulations.filter((entry) => entry.enabled);
 
     return { offered, recorded, unrecorded: offered.filter((entry) => !listed.has(entry.type)) };
 }

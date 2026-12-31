@@ -622,6 +622,103 @@ describe('LevainPanel', () => {
         }
     });
 
+    it('lets only the blocks the patch instrument offers be chosen', () => {
+        const patch = { ...createDefaultPatch('oboe'), currentArticulation: 'flutter-tongue' as const };
+        panelState = { ...baseState(), patch, loadedBank: VIOLIN_BANK };
+        render(<LevainPanel deviceId="test-device" />);
+        const hall = screen.getByRole('img', { name: VIOLIN_HALL_NAME });
+
+        fireEvent.click(within(hall).getByText('Pizzicato'));
+        expect(selectLevainArticulation).not.toHaveBeenCalled();
+
+        fireEvent.click(within(hall).getByText('Long'));
+        expect(vi.mocked(selectLevainArticulation).mock.calls).toEqual([['test-device', 'sustain']]);
+    });
+
+    it('fills the hall as far as the bank load has come', () => {
+        const high = { articulationId: 0, rootNote: 90, loKey: 90, hiKey: 91, loVel: 0, hiVel: 127, take: 0 };
+        const loadedBank = { ...VIOLIN_BANK, recordings: [...VIOLIN_BANK.recordings, high] };
+        panelState = { ...baseState(), loadedBank, sampleLoadProgress: 0.5 };
+        const { rerender } = render(<LevainPanel deviceId="test-device" />);
+        const hall = screen.getByRole('img', { name: /^4 recordings of Solo Violin/ });
+        const seats = () => hall.querySelectorAll('[data-seat]');
+
+        expect(seats()).toHaveLength(3);
+
+        panelState = { ...panelState, sampleLoadProgress: null };
+        rerender(<LevainPanel deviceId="test-device" />);
+
+        expect(seats()).toHaveLength(4);
+    });
+
+    it('lights the hall seats by the Dynamics macro', () => {
+        const patch = createDefaultPatch('violin-1');
+        const stateAt = (dynamics: number): PanelState => {
+            const macros = [dynamics, ...patch.macros.slice(1)];
+            return { ...baseState(), patch: { ...patch, macros }, loadedBank: VIOLIN_BANK };
+        };
+        panelState = stateAt(0);
+        const { rerender } = render(<LevainPanel deviceId="test-device" />);
+        const light = (seatId: string): number => {
+            const hall = screen.getByRole('img', { name: VIOLIN_HALL_NAME });
+            const seat = hall.querySelector(`[data-seat="${seatId}"] path`);
+            return Number(seat?.getAttribute('fill-opacity'));
+        };
+
+        expect(light('0:0:0:60')).toBeCloseTo(0.7);
+        expect(light('0:64:0:60')).toBeCloseTo(0);
+
+        panelState = stateAt(1);
+        rerender(<LevainPanel deviceId="test-device" />);
+
+        expect(light('0:0:0:60')).toBeCloseTo(0);
+        expect(light('0:64:0:60')).toBeCloseTo(0.7);
+    });
+
+    it.each([
+        ['Stage', 'Last render: Export bank rejected'],
+        ['Playing', 'Export bank rejected'],
+    ] as const)('says on %s that the load which failed was a render', (tab, reason) => {
+        panelState = { ...baseState(), loadedBank: VIOLIN_BANK, offlineLoadError: 'Export bank rejected' };
+        render(<LevainPanel deviceId="test-device" />);
+        openTab(tab);
+
+        const samples = screen.getByRole('status', { name: 'Samples' });
+        expect(samples).toHaveTextContent(/^Last render: samples failed$/);
+        expect(samples).toHaveAttribute('title', 'Export bank rejected');
+        expect(screen.getByText(reason)).toBeVisible();
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('keeps the chosen articulation and its count in the hall after a failed render', () => {
+        panelState = { ...baseState(), loadedBank: VIOLIN_BANK, offlineLoadError: 'Export bank rejected' };
+        render(<LevainPanel deviceId="test-device" />);
+
+        expect(screen.getByRole('img', { name: VIOLIN_HALL_NAME })).toHaveAccessibleDescription('2 of 3 recordings');
+    });
+
+    it('shows how far a bank load has come instead of a failed render', () => {
+        panelState = {
+            ...baseState(),
+            loadedBank: VIOLIN_BANK,
+            sampleLoadProgress: 0.27,
+            offlineLoadError: 'Export bank rejected',
+        };
+        render(<LevainPanel deviceId="test-device" />);
+
+        expect(screen.getByRole('status', { name: 'Samples' })).toHaveTextContent(/^Samples 27%$/);
+        expect(screen.queryByText(/Export bank rejected/)).not.toBeInTheDocument();
+    });
+
+    it('words a live load failure as before and shows it ahead of a failed render', () => {
+        panelState = { ...baseState(), sampleLoadError: 'Live failed', offlineLoadError: 'Export failed' };
+        render(<LevainPanel deviceId="test-device" />);
+
+        expect(screen.getByRole('status', { name: 'Samples' })).toHaveTextContent(/^Samples failed$/);
+        expect(screen.getByText('Live failed')).toBeInTheDocument();
+        expect(screen.queryByText(/Export failed/)).not.toBeInTheDocument();
+    });
+
     it.each(['Stage', 'Playing'] as const)('prints a load error once on %s', (tab) => {
         panelState = { ...baseState(), loadedBank: VIOLIN_BANK, sampleLoadError: 'Failed to fetch manifest' };
         render(<LevainPanel deviceId="test-device" />);

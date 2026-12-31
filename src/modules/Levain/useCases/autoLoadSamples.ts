@@ -7,7 +7,7 @@ import { WEB_LOD } from '../repositories/sampleLoader/helpers';
 import { loadInstrumentFromManifest } from '../repositories/sampleLoader/loadInstrumentFromManifest';
 import { resolveSampleBasePath } from '../repositories/sampleLoader/resolveSampleBasePath';
 import { isSharedBankOwnerEndedError } from '../repositories/sampleLoader/sharedBankOwnerEnded';
-import { setSampleLoadError, setSampleLoadProgress } from '../stores/levainStore';
+import { setOfflineLoadError, setSampleLoadError, setSampleLoadProgress } from '../stores/levainStore';
 
 /** Each device's pending clear of a finished load's progress, so that the next load can cancel it. */
 const pendingProgressClears = new Map<string, ReturnType<typeof setTimeout>>();
@@ -24,9 +24,13 @@ function startLoadProgress(loadBar: LoadBar, deviceId: string): void {
     setSampleLoadProgress(deviceId, 0.01);
 }
 
-function finishLoadProgress(loadBar: LoadBar, deviceId: string, signal?: AbortSignal): void {
+function reportLoadSuccess(loadBar: LoadBar, deviceId: string, signal?: AbortSignal): void {
     // A superseded load must not claim 100% over the newer load's progress.
-    if (loadBar === 'none' || signal?.aborted) {
+    if (signal?.aborted) {
+        return;
+    }
+    if (loadBar === 'none') {
+        setOfflineLoadError(deviceId, null);
         return;
     }
     setSampleLoadProgress(deviceId, 1.0);
@@ -37,6 +41,15 @@ function finishLoadProgress(loadBar: LoadBar, deviceId: string, signal?: AbortSi
         setSampleLoadProgress(deviceId, null);
     }, 300);
     pendingProgressClears.set(deviceId, pendingClear);
+}
+
+function reportLoadFailure(loadBar: LoadBar, deviceId: string, error: unknown): void {
+    const message = error instanceof Error ? error.message : 'Sample load failed';
+    if (loadBar === 'none') {
+        setOfflineLoadError(deviceId, message);
+        return;
+    }
+    setSampleLoadError(deviceId, message);
 }
 
 /**
@@ -89,8 +102,8 @@ async function loadAgainWhileOrphaned<Bank>(load: () => Promise<Bank>, signal?: 
  * superseded.
  *
  * An offline render passes `loadBar` as `'none'`: its load then leaves the
- * panel's progress, and any error already there, as they are. A failure of its
- * own is still recorded.
+ * panel's progress and a live load's error as they are. A failure of its own is
+ * recorded apart from them, and the next offline load that succeeds clears it.
  */
 export async function autoLoadLevainSamples(
     deviceId: string,
@@ -149,11 +162,11 @@ export async function autoLoadLevainSamples(
         logger.warn(`[Levain] Failed to load samples for ${instrumentId}:`, error);
         // Fallback sine tone will continue to work. Surface the failure instead
         // of flashing a synthetic 100% then "Ready".
-        setSampleLoadError(deviceId, error instanceof Error ? error.message : 'Sample load failed');
+        reportLoadFailure(loadBar, deviceId, error);
         throw error;
     }
 
-    finishLoadProgress(loadBar, deviceId, signal);
+    reportLoadSuccess(loadBar, deviceId, signal);
 
     return bank ? bank.micPositions : null;
 }

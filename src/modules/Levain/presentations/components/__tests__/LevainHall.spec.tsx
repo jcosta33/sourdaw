@@ -18,16 +18,19 @@ const BANK: LevainBankSummary = {
     recordedSlurs: false,
 };
 
+const ARTICULATIONS = createDefaultPatch('violin-1').articulations;
+
 function renderHall(overrides: Partial<LevainHallProps> = {}) {
     const onChooseArticulation = vi.fn();
     const view = render(
         <LevainHall
-            articulations={createDefaultPatch('violin-1').articulations}
+            articulations={ARTICULATIONS}
+            offered={ARTICULATIONS}
             bank={BANK}
             currentArticulation="sustain"
             dynamics={0.5}
             instrumentName="Solo Violin"
-            loadError={null}
+            loadFailure={null}
             loadProgress={null}
             status="Samples ready"
             onChooseArticulation={onChooseArticulation}
@@ -71,10 +74,33 @@ describe('LevainHall', () => {
     });
 
     it('shows a load error in place of the chosen articulation', () => {
-        renderHall({ loadError: 'Sample load failed' });
+        renderHall({ loadFailure: { of: 'live-bank', message: 'Sample load failed' } });
 
         expect(screen.getByRole('alert')).toHaveTextContent('Sample load failed');
         expect(screen.queryByText('2 of 3 recordings')).not.toBeInTheDocument();
+    });
+
+    it("keeps the chosen articulation and its count beside a render's load error", () => {
+        renderHall({ loadFailure: { of: 'render', message: 'Export bank rejected' } });
+
+        expect(screen.getByRole('img')).toHaveAccessibleDescription('2 of 3 recordings');
+        expect(screen.getByText('2 of 3 recordings')).toBeInTheDocument();
+    });
+
+    it("puts a render's load error under the hall, named as the render's and raising no alert", () => {
+        renderHall({ loadFailure: { of: 'render', message: 'Export bank rejected' } });
+        const notice = screen.getByText('Last render: Export bank rejected');
+
+        expect(notice).not.toHaveClass('absolute');
+        expect(notice).not.toHaveAttribute('style');
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it("still says there is no bank beside a render's load error", () => {
+        renderHall({ bank: null, loadFailure: { of: 'render', message: 'Export bank rejected' } });
+
+        expect(screen.getByText('No recordings loaded')).toBeInTheDocument();
+        expect(screen.getByText('Last render: Export bank rejected')).toBeInTheDocument();
     });
 
     it('says there is no bank and keeps the status', () => {
@@ -91,6 +117,34 @@ describe('LevainHall', () => {
         fireEvent.click(screen.getByText('Pizzicato'));
 
         expect(onChooseArticulation).toHaveBeenCalledExactlyOnceWith('pizzicato');
+    });
+
+    it('chooses the articulation of a seat that is clicked', () => {
+        const { container, onChooseArticulation } = renderHall();
+
+        fireEvent.click(container.querySelector('[data-seat^="10:"] path')!);
+
+        expect(onChooseArticulation).toHaveBeenCalledExactlyOnceWith('pizzicato');
+    });
+
+    it('neither invites nor takes a click on a block that is not offered', () => {
+        const offered = ARTICULATIONS.filter((articulation) => articulation.type !== 'pizzicato');
+        const { container, onChooseArticulation } = renderHall({ offered });
+        const name = screen.getByText('Pizzicato');
+        const seat = container.querySelector('[data-seat^="10:"] path')!;
+
+        fireEvent.click(name);
+        fireEvent.click(seat);
+
+        expect(onChooseArticulation).not.toHaveBeenCalled();
+        expect(seat.closest('.cursor-pointer')).toBeNull();
+        expect(container.querySelector('[data-seat^="0:"]')!.closest('.cursor-pointer')).not.toBeNull();
+    });
+
+    it('describes the picture with the recordings that stand in for the chosen articulation', () => {
+        renderHall({ currentArticulation: 'staccato' });
+
+        expect(screen.getByRole('img')).toHaveAccessibleDescription('Plays the Long recordings');
     });
 
     it('names the seat under the pointer until the pointer leaves it', () => {

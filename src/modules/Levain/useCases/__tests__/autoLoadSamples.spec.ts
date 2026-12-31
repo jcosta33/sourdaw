@@ -15,6 +15,7 @@ vi.mock('../../repositories/sampleLoader/loadInstrumentFromManifest', () => ({
 vi.mock('../../stores/levainStore', () => ({
     setSampleLoadProgress: vi.fn(),
     setSampleLoadError: vi.fn(),
+    setOfflineLoadError: vi.fn(),
 }));
 
 vi.mock('../../repositories/sampleLoader/resolveSampleBasePath', () => ({
@@ -26,7 +27,7 @@ import { logger } from '#/infra/logger/appLogger';
 import { configureLevainZoneTableBuilder } from '../../ports/configureLevainZoneTableBuilder';
 import { loadInstrumentFromManifest } from '../../repositories/sampleLoader/loadInstrumentFromManifest';
 import { SharedBankOwnerEndedError } from '../../repositories/sampleLoader/sharedBankOwnerEnded';
-import { setSampleLoadError, setSampleLoadProgress } from '../../stores/levainStore';
+import { setOfflineLoadError, setSampleLoadError, setSampleLoadProgress } from '../../stores/levainStore';
 import { autoLoadLevainSamples } from '../autoLoadSamples';
 
 describe('autoLoadLevainSamples', () => {
@@ -35,6 +36,7 @@ describe('autoLoadLevainSamples', () => {
         vi.mocked(loadInstrumentFromManifest).mockResolvedValue(undefined);
         vi.mocked(setSampleLoadProgress).mockClear();
         vi.mocked(setSampleLoadError).mockClear();
+        vi.mocked(setOfflineLoadError).mockClear();
         vi.mocked(logger.warn).mockClear();
         vi.useFakeTimers();
     });
@@ -74,6 +76,19 @@ describe('autoLoadLevainSamples', () => {
         vi.mocked(loadInstrumentFromManifest).mock.calls[0]![0].onBankSummary!(summary);
 
         expect(observed).toHaveBeenLastCalledWith({ type: 'bank', summary });
+    });
+
+    it('keeps an earlier offline failure when an offline load was aborted as it finished', async () => {
+        const controller = new AbortController();
+        vi.mocked(loadInstrumentFromManifest).mockImplementationOnce(() => {
+            controller.abort();
+            return Promise.resolve(undefined);
+        });
+
+        await autoLoadLevainSamples('d1', {} as MessagePort, 'violin-1', controller.signal, undefined, 'none');
+
+        expect(loadInstrumentFromManifest).toHaveBeenCalled();
+        expect(setOfflineLoadError).not.toHaveBeenCalled();
     });
 
     it('forwards real queued activity without changing UI progress and ignores it after abort', async () => {

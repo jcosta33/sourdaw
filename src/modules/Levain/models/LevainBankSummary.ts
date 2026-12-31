@@ -20,5 +20,8 @@ export type LevainBankSummary = {
     recordedSlurs: boolean;
 };
 
+/** A load failure to report: of the bank that plays, or of the copy an export or freeze loaded for itself. */
+export type LevainLoadFailure = { of: 'live-bank' | 'render'; message: string };
+
 /** What a bank load reports while it runs: the decoded share, a sign of life, or the recordings it is loading. */
 export type LevainLoadProgress = number | { type: 'activity' } | { type: 'bank'; summary: LevainBankSummary };

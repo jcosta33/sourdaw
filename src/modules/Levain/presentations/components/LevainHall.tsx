@@ -12,7 +12,7 @@ import {
 } from '../helpers/levainHallGeometry';
 import { articulationPartClassName } from '../helpers/levainPartColours';
 
-import type { LevainBankSummary } from '../../models/LevainBankSummary';
+import type { LevainBankSummary, LevainLoadFailure } from '../../models/LevainBankSummary';
 import type { ArticulationEntry, ArticulationType } from '../../models/LevainPatch';
 
 /** The width drawn until the screen has been measured. */
@@ -24,12 +24,14 @@ export type LevainHallProps = {
     /** The display name of the instrument those recordings belong to. */
     instrumentName: string;
     articulations: readonly ArticulationEntry[];
+    /** The articulations the patch's instrument offers; only their blocks can be chosen. */
+    offered: readonly ArticulationEntry[];
     currentArticulation: ArticulationType;
     /** The Dynamics macro, 0 to 1. */
     dynamics: number;
     /** 0 to 1 while a bank loads, otherwise null. */
     loadProgress: number | null;
-    loadError: string | null;
+    loadFailure: LevainLoadFailure | null;
     /** The load and engine state, shown in the top right corner. */
     status: ReactNode;
     onChooseArticulation: (articulation: ArticulationType) => void;
@@ -39,7 +41,8 @@ type BlockProps = {
     block: LevainHallBlock;
     nameId: string;
     loadProgress: number | null;
-    onChoose: () => void;
+    /** Absent for a block whose articulation cannot be chosen. */
+    onChoose: (() => void) | undefined;
     onPoint: (seatId: string | null) => void;
 };
 
@@ -55,7 +58,10 @@ function HallBlock({ block, nameId, loadProgress, onChoose, onPoint }: BlockProp
     }
 
     return (
-        <g className={cn('cursor-pointer', articulationPartClassName(block.type))} onClick={onChoose}>
+        <g
+            className={cn(onChoose ? 'cursor-pointer' : undefined, articulationPartClassName(block.type))}
+            onClick={onChoose}
+        >
             <path d={block.area} fill="transparent" />
             {block.namePath !== null && (
                 <>
@@ -82,12 +88,18 @@ function HallBlock({ block, nameId, loadProgress, onChoose, onPoint }: BlockProp
     );
 }
 
+type ScaleProps = { picture: LevainHallPicture; showChoice: boolean; detailId: string };
+
 /** The axis, the key and loudness labels, and the chosen articulation's name and count. */
-function HallScale({ picture, showChoice }: { picture: LevainHallPicture; showChoice: boolean }): ReactElement {
+function HallScale({ picture, showChoice, detailId }: ScaleProps): ReactElement {
     const { choice } = picture;
     return (
         <g className="pointer-events-none">
-            <path className="stroke-screen-grid-strong forced-colors:stroke-[CanvasText]" d={picture.axis} fill="none" />
+            <path
+                className="stroke-screen-grid-strong forced-colors:stroke-[CanvasText]"
+                d={picture.axis}
+                fill="none"
+            />
             {picture.keyLabels.concat(picture.loudnessWords.map((word) => ({ ...word, tick: null }))).map((label) => (
                 <g key={`${label.text}:${label.x}`}>
                     <text
@@ -114,6 +126,7 @@ function HallScale({ picture, showChoice }: { picture: LevainHallPicture; showCh
                     </text>
                     <text
                         className="fill-screen-label text-caption forced-colors:fill-[CanvasText]"
+                        id={detailId}
                         x={choice.x}
                         y={choice.detailY}
                     >
@@ -135,15 +148,28 @@ function HallTooltip({ seat, onDismiss }: { seat: LevainHallSeat; onDismiss: () 
     return (
         <Tooltip open onOpenChange={handleOpenChange}>
             <TooltipTrigger asChild>
-                <span className="pointer-events-none absolute size-px" style={{ left: seat.anchor.x, top: seat.anchor.y }} />
+                <span
+                    className="pointer-events-none absolute size-px"
+                    style={{ left: seat.anchor.x, top: seat.anchor.y }}
+                />
             </TooltipTrigger>
             <TooltipContent>{seat.label}</TooltipContent>
         </Tooltip>
     );
 }
 
-/** The load error, in the middle of the hall. */
-function HallError({ error, picture }: { error: string; picture: LevainHallPicture | null }): ReactElement {
+type ErrorProps = { failure: LevainLoadFailure; picture: LevainHallPicture | null };
+
+/** The load error: in the middle of the hall when the playing bank failed, under it when only a render's did. */
+function HallError({ failure, picture }: ErrorProps): ReactElement {
+    if (failure.of === 'render') {
+        return (
+            <p className="px-3 pb-2 text-center text-caption wrap-anywhere text-state-danger">
+                Last render: {failure.message}
+            </p>
+        );
+    }
+
     let top: number | string = '50%';
     if (picture) {
         top = picture.choice.nameY - 18;
@@ -155,7 +181,7 @@ function HallError({ error, picture }: { error: string; picture: LevainHallPictu
             role="alert"
             style={{ top }}
         >
-            {error}
+            {failure.message}
         </p>
     );
 }
@@ -186,14 +212,16 @@ export function LevainHall({
     bank,
     instrumentName,
     articulations,
+    offered,
     currentArticulation,
     dynamics,
     loadProgress,
-    loadError,
+    loadFailure,
     status,
     onChooseArticulation,
 }: LevainHallProps): ReactElement {
     const id = useId();
+    const detailId = `${id}-detail`;
     const { measureRef, width } = useMeasuredWidth();
     const [pointedId, setPointedId] = useState<string | null>(null);
 
@@ -208,6 +236,14 @@ export function LevainHall({
         });
     }
     const pointed = picture?.blocks.flatMap((block) => block.seats).find((seat) => seat.id === pointedId);
+    const bankFailed = loadFailure?.of === 'live-bank';
+
+    function chooserFor(type: ArticulationType): (() => void) | undefined {
+        if (!offered.some((articulation) => articulation.type === type)) {
+            return undefined;
+        }
+        return () => onChooseArticulation(type);
+    }
 
     return (
         <div
@@ -216,6 +252,7 @@ export function LevainHall({
         >
             {picture && bank ? (
                 <svg
+                    aria-describedby={detailId}
                     aria-label={`${bank.recordings.length} recordings of ${instrumentName} by key, articulation and dynamic layer`}
                     className="block"
                     height={picture.height}
@@ -229,22 +266,22 @@ export function LevainHall({
                             block={block}
                             loadProgress={loadProgress}
                             nameId={`${id}-${block.type}`}
-                            onChoose={() => onChooseArticulation(block.type)}
+                            onChoose={chooserFor(block.type)}
                             onPoint={setPointedId}
                         />
                     ))}
-                    <HallScale picture={picture} showChoice={loadError === null} />
+                    <HallScale detailId={detailId} picture={picture} showChoice={!bankFailed} />
                 </svg>
             ) : (
                 <div className="flex h-[400px] items-center justify-center text-caption text-screen-label">
-                    {loadError === null && loadProgress === null && 'No recordings loaded'}
+                    {!bankFailed && loadProgress === null && 'No recordings loaded'}
                 </div>
             )}
             <span className="pointer-events-none absolute top-2 left-3 text-caption text-screen-label">
                 Each seat is one recording
             </span>
             <div className="absolute top-2 right-3 text-caption text-screen-label">{status}</div>
-            {loadError !== null && <HallError error={loadError} picture={picture} />}
+            {loadFailure !== null && <HallError failure={loadFailure} picture={picture} />}
             {pointed && <HallTooltip key={pointed.id} seat={pointed} onDismiss={() => setPointedId(null)} />}
         </div>
     );
