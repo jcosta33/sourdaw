@@ -429,14 +429,6 @@ describe('StepSequencer keyboard shortcuts', () => {
         expect(onKeyDown).toHaveBeenCalledTimes(3);
     });
 });
-function queryStepCard(): HTMLElement | null {
-    return screen.queryByRole('menu', { name: 'Step Settings' });
-}
-
-function getCardChoice(group: string, choice: string): HTMLElement {
-    return within(screen.getByRole('group', { name: group })).getByRole('menuitemradio', { name: choice });
-}
-
 describe('StepSequencer — sound locks', () => {
     it('renders sound lock badge and accessible name with ", sound lock kick-808" when step has soundLock', () => {
         const pads = [makePad(0)];
