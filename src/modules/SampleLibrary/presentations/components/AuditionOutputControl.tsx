@@ -33,8 +33,11 @@ export function AuditionOutputControl({ output, availability, onChange }: Auditi
     const reason = CUE_UNAVAILABLE_REASONS[availability];
     // Why the output that is chosen cannot be used; undefined while it can.
     let chosenReason: string | undefined;
+    let cueNameInk = reason && UNAVAILABLE_INK_CLASS_NAME;
     if (output === 'cue') {
         chosenReason = reason;
+        // In the list too, the chosen output is a value.
+        cueNameInk = reason && 'text-text-secondary';
     }
     const handleValueChange = (value: string): void => {
         if (value === 'main') {
@@ -80,7 +83,7 @@ export function AuditionOutputControl({ output, availability, onChange }: Auditi
                         }}
                     >
                         <span className="block max-w-[13rem] whitespace-normal">
-                            <span className={cn('block', reason && UNAVAILABLE_INK_CLASS_NAME)}>
+                            <span className={cn('block', cueNameInk)}>
                                 {OUTPUT_NAMES.cue}
                             </span>
                             {reason === undefined ? null : (

@@ -1781,6 +1781,8 @@ describe('AgentWorkspace', () => {
         const unavailable = screen.getByRole('button', { name: 'Revert receipt work-1' });
         expect(unavailable).toBeDisabled();
         expect(unavailable).toHaveTextContent('Revert unavailable');
+        expect(within(unavailable).getByText('Revert unavailable')).toHaveClass('text-text-secondary!');
+        expect(unavailable).not.toHaveClass('text-text-secondary!');
     });
 
     it('reverts a history group and disables reverted or runtime groups', () => {

@@ -1943,6 +1943,36 @@ describe('ExportDialog', () => {
         await waitFor(() => expect(mocks.renderOffline).toHaveBeenCalledTimes(1));
     });
 
+    it('keeps the second words of the type and range keys readable while an export runs', async () => {
+        let finishRestore: (() => void) | undefined;
+        mocks.restoreCachedAudioBuffersFromIdb.mockImplementation(
+            () =>
+                new Promise<number>((resolve) => {
+                    finishRestore = () => resolve(0);
+                })
+        );
+        render(<ExportDialog open onClose={vi.fn()} />);
+        const range = screen.getByRole('radiogroup', { name: 'Render range' });
+        const details = () => [
+            ...['Whole loaf', 'Slices', 'Inline'].map((text) => screen.getByText(text)),
+            // The usable range's length: its own state leaves it on, the export turns it off.
+            within(range).getByRole('radio', { name: 'Whole project' }).querySelector('span'),
+        ];
+        for (const detail of details()) {
+            expect(detail).not.toHaveClass('text-text-secondary!');
+        }
+
+        fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
+        await waitFor(() => expect(mocks.restoreCachedAudioBuffersFromIdb).toHaveBeenCalledTimes(1));
+
+        for (const detail of details()) {
+            expect(detail).toHaveClass('text-text-secondary!');
+            expect(detail?.closest('button')).not.toHaveClass('text-text-secondary!');
+        }
+        finishRestore?.();
+        await waitFor(() => expect(mocks.renderOffline).toHaveBeenCalledTimes(1));
+    });
+
     it('quiets the names beside boxes that cannot be used while exporting', async () => {
         let finishRestore: (() => void) | undefined;
         mocks.restoreCachedAudioBuffersFromIdb.mockImplementation(
