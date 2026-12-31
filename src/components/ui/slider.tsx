@@ -19,6 +19,13 @@ type SliderLookProps =
           off?: boolean;
           orientation?: 'horizontal';
           inverted?: never;
+      }
+    | {
+          /** A level set by a cap lying across a groove, which shows no fill. */
+          look: 'fader';
+          off?: never;
+          orientation?: 'horizontal';
+          inverted?: never;
       };
 
 type SliderLook = NonNullable<SliderLookProps['look']>;
@@ -30,7 +37,12 @@ const CAP_ROOT_CLASS_NAME =
 const BAR_ROOT_CLASS_NAME =
     'h-[26px] cursor-pointer data-[disabled]:cursor-default outline-ring has-[[data-slot=slider-thumb]:focus-visible]:outline-1 has-[[data-slot=slider-thumb]:focus-visible]:-outline-offset-1';
 
+// The minimum width keeps the row wider than the cap: in a narrower one the travel, and so the values, would invert.
+const FADER_ROOT_CLASS_NAME =
+    'h-7 min-w-14 cursor-pointer data-[disabled]:cursor-default outline-ring has-[[data-slot=slider-thumb]:focus-visible]:outline-1 has-[[data-slot=slider-thumb]:focus-visible]:outline-offset-2';
+
 const CAP_TRACK_CLASS_NAME = cn(
+    'bg-slider-slot',
     'data-[orientation=horizontal]:h-[3px] data-[orientation=horizontal]:w-full data-[orientation=vertical]:h-full data-[orientation=vertical]:w-[3px]',
     // The 16px thumb box holds the 12px cap 2px in from each end, so the track ends there too.
     'data-[orientation=horizontal]:mx-0.5 data-[orientation=vertical]:my-0.5',
@@ -43,12 +55,37 @@ const CAP_TRACK_CLASS_NAME = cn(
 
 // Forced colours drop the slot's own colour, so there alone a 1px line marks the empty part.
 const BAR_TRACK_CLASS_NAME =
-    'h-[3px] w-full forced-colors:before:absolute forced-colors:before:inset-x-0 forced-colors:before:top-px forced-colors:before:h-px forced-colors:before:bg-[CanvasText]';
+    'h-[3px] w-full bg-slider-slot forced-colors:before:absolute forced-colors:before:inset-x-0 forced-colors:before:top-px forced-colors:before:h-px forced-colors:before:bg-[CanvasText]';
+
+const FADER_TRACK_CLASS_NAME =
+    'daw-fader-slot h-1 w-full rounded-micro forced-colors:data-[disabled]:border-[GrayText]';
+
+type SliderLookStyle = {
+    root: string;
+    track: string;
+    thumb: string;
+    /** The thumb's width where the whole row is the control; absent where only the drawn parts are. */
+    rowThumbWidth?: number;
+    /** Set where the cap must stay under the pointer that holds it, from one end of the travel to the other. */
+    thumbAlignment?: 'edge';
+};
 
 // A bar draws no cap: its thumb is the unseen target at the fill's end, 24px high.
-const LOOK_CLASS_NAMES: Record<SliderLook, { root: string; track: string; thumb: string }> = {
+const LOOKS: Record<SliderLook, SliderLookStyle> = {
     cap: { root: CAP_ROOT_CLASS_NAME, track: CAP_TRACK_CLASS_NAME, thumb: 'size-4' },
-    bar: { root: BAR_ROOT_CLASS_NAME, track: BAR_TRACK_CLASS_NAME, thumb: 'h-6 w-4 data-[disabled]:cursor-default' },
+    bar: {
+        root: BAR_ROOT_CLASS_NAME,
+        track: BAR_TRACK_CLASS_NAME,
+        thumb: 'h-6 w-4 data-[disabled]:cursor-default',
+        rowThumbWidth: 16,
+    },
+    fader: {
+        root: FADER_ROOT_CLASS_NAME,
+        track: FADER_TRACK_CLASS_NAME,
+        thumb: 'h-[22px] w-7 data-[disabled]:cursor-default',
+        rowThumbWidth: 28,
+        thumbAlignment: 'edge',
+    },
 };
 
 const FILL_CLASS_NAME = 'bg-control-fill-patina forced-colors:bg-[Highlight]';
@@ -66,18 +103,25 @@ function fillClassName({ look, off }: { look: SliderLook; off?: boolean }): stri
     return cn(FILL_CLASS_NAME, BAR_DISABLED_FILL_CLASS_NAME);
 }
 
-/** A disabled bar takes no typed value and no reset. The thumb and the root both carry the state. */
-function refusesEdits(look: SliderLook, element: Element | null): boolean {
-    return look === 'bar' && element?.hasAttribute('data-disabled') === true;
+function answersAcrossRow(look: SliderLook): boolean {
+    return LOOKS[look].rowThumbWidth !== undefined;
 }
 
 /**
- * Whether a press resets a bar: a Cmd or Ctrl press anywhere across it, taken before it can set the level under
- * the pointer. One inside the typed-value box belongs to the text there.
+ * A disabled slider that answers across its row takes no typed value and no reset. The thumb and the root both
+ * carry the state.
  */
-function takesBarResetPress(event: PointerEvent<HTMLElement>): boolean {
+function refusesEdits(look: SliderLook, element: Element | null): boolean {
+    return answersAcrossRow(look) && element?.hasAttribute('data-disabled') === true;
+}
+
+/**
+ * Whether a press resets the slider: a Cmd or Ctrl press anywhere across its row, taken before it can set the
+ * level under the pointer. One inside the typed-value box belongs to the text there.
+ */
+function takesRowResetPress(look: SliderLook, event: PointerEvent<HTMLElement>): boolean {
     const modified = event.metaKey || event.ctrlKey;
-    if (!modified || event.target instanceof HTMLInputElement) {
+    if (!answersAcrossRow(look) || !modified || event.target instanceof HTMLInputElement) {
         return false;
     }
     event.preventDefault();
@@ -86,7 +130,7 @@ function takesBarResetPress(event: PointerEvent<HTMLElement>): boolean {
     if (event.button > 0 || (event.ctrlKey && isMacPlatform())) {
         return false;
     }
-    return !refusesEdits('bar', event.currentTarget);
+    return !refusesEdits(look, event.currentTarget);
 }
 
 type SliderValues = { value?: number[]; defaultValue?: number[]; min: number; max: number };
@@ -199,17 +243,18 @@ function Slider({
             min={min}
             max={max}
             step={step}
+            thumbAlignment={LOOKS[look].thumbAlignment}
             className={cn(
                 'relative flex min-w-0 w-full touch-none items-center select-none data-[orientation=vertical]:h-full data-[orientation=vertical]:min-h-44 data-[orientation=vertical]:w-auto data-[orientation=vertical]:flex-col',
-                // The slot is 3px; the strip that answers a click is 6px across a cap slider, the whole row of a bar.
-                LOOK_CLASS_NAMES[look].root,
+                // A click is answered 6px across a cap slider, and over the whole row of a bar or a fader.
+                LOOKS[look].root,
                 className
             )}
             {...props}
             {...gesture.rootProps}
             onPointerDownCapture={(event) => {
                 props.onPointerDownCapture?.(event);
-                if (look === 'bar' && takesBarResetPress(event)) {
+                if (takesRowResetPress(look, event)) {
                     resetToDefault();
                 }
             }}
@@ -253,16 +298,18 @@ function SliderRail({
     return (
         <SliderPrimitive.Track
             data-slot="slider-track"
-            className={cn('relative grow overflow-hidden bg-slider-slot', LOOK_CLASS_NAMES[look].track, trackClassName)}
+            className={cn('relative grow overflow-hidden', LOOKS[look].track, trackClassName)}
         >
-            <SliderPrimitive.Range
-                data-slot="slider-range"
-                className={cn(
-                    'absolute data-[orientation=horizontal]:h-full data-[orientation=vertical]:w-full',
-                    fillClassName({ look, off }),
-                    rangeClassName
-                )}
-            />
+            {look === 'fader' ? null : (
+                <SliderPrimitive.Range
+                    data-slot="slider-range"
+                    className={cn(
+                        'absolute data-[orientation=horizontal]:h-full data-[orientation=vertical]:w-full',
+                        fillClassName({ look, off }),
+                        rangeClassName
+                    )}
+                />
+            )}
         </SliderPrimitive.Track>
     );
 }
@@ -335,7 +382,7 @@ function SliderThumbNode({
             aria-valuetext={ariaValueText}
             className={cn(
                 'group/thumb relative flex shrink-0 items-center justify-center cursor-pointer outline-none disabled:pointer-events-none disabled:opacity-50',
-                LOOK_CLASS_NAMES[look].thumb,
+                LOOKS[look].thumb,
                 thumbClassName
             )}
             onPointerDown={(event) => {
@@ -354,10 +401,16 @@ function SliderThumbNode({
             }}
         >
             {look === 'cap' ? <SliderCap vertical={vertical} /> : null}
+            {look === 'fader' ? <LyingFaderCap /> : null}
             {opening === null ? null : (
                 <SliderValueEntry
                     opening={opening}
-                    place={{ bar: look === 'bar', value: controlledValue ?? opening.value, min, max }}
+                    place={{
+                        rowThumbWidth: LOOKS[look].rowThumbWidth,
+                        value: controlledValue ?? opening.value,
+                        min,
+                        max,
+                    }}
                     read={typedReader(typedText, refusesTyped)}
                     onAccept={acceptTyped}
                     onClose={() => setOpening(null)}
@@ -383,6 +436,22 @@ function SliderCap({ vertical }: { vertical: boolean }) {
                 vertical
                     ? 'forced-colors:after:inset-x-0 forced-colors:after:top-[4.5px] forced-colors:after:h-px'
                     : 'forced-colors:after:inset-y-0 forced-colors:after:left-[4.5px] forced-colors:after:w-px'
+            )}
+        />
+    );
+}
+
+function LyingFaderCap() {
+    return (
+        <span
+            aria-hidden="true"
+            className={cn(
+                'daw-fader-cap-lying pointer-events-none relative block size-full rounded-micro',
+                // The thumb carries the state, which a disabled fieldset sets as well as the prop.
+                'group-data-[disabled]/thumb:[--fader-line:var(--color-fader-mark)]',
+                // Forced colours drop the gradients, so the line is drawn again as a fill, inside the border.
+                'forced-colors:bg-[Canvas] forced-colors:after:absolute forced-colors:after:inset-y-0 forced-colors:after:left-[12.5px] forced-colors:after:w-px forced-colors:after:bg-[CanvasText]',
+                'forced-colors:group-data-[disabled]/thumb:border-[GrayText] forced-colors:group-data-[disabled]/thumb:after:bg-[GrayText]'
             )}
         />
     );

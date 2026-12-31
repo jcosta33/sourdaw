@@ -248,6 +248,13 @@ describe('ControlGallery', () => {
         expect(titles.toSorted()).toEqual(expected.toSorted());
     });
 
+    it('shows a value readout that can be set and one that is locked', () => {
+        render(<ControlGallery tokenCss={tokenSource} />);
+
+        expect(screen.getByRole('spinbutton', { name: 'Level' })).toHaveAttribute('aria-readonly', 'false');
+        expect(screen.getByRole('spinbutton', { name: 'Locked level' })).toHaveAttribute('aria-readonly', 'true');
+    });
+
     it('keeps interactions local and exposes visible state changes', () => {
         render(<ControlGallery tokenCss={tokenSource} />);
         const toggle = screen.getByRole('button', { name: 'Gallery bypass' });

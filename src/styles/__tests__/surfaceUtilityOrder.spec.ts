@@ -56,6 +56,7 @@ const surfaces = [
     ['daw-knob-cap', 'shadowOnly'],
     // The fader draws these itself: a cap and marks painted as images, and a slot with a floor of its own.
     ['daw-fader-cap', 'shadowOnly'],
+    ['daw-fader-cap-lying', 'shadowOnly'],
     ['daw-fader-slot', 'recolouredBorderless'],
     ['daw-fader-tick', 'fullyRecoloured'],
     ['daw-fader-mark', 'fullyRecoloured'],

@@ -11817,9 +11817,6 @@
     "src/modules/Onboarding/presentations/views/__tests__/OnboardingTour.spec.tsx": {
         "sourdaw-craft/no-fixed-test-sleep": {
             "count": 3
-        },
-        "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 3
         }
     },
     "src/modules/Onboarding/stores/__tests__/onboardingStore.spec.ts": {
@@ -12110,11 +12107,6 @@
             "count": 1
         },
         "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
-    "src/modules/Project/presentations/views/TemplatePreviewThumb.tsx": {
-        "eslint/max-lines-per-function": {
             "count": 1
         }
     },
@@ -12866,11 +12858,6 @@
     "src/modules/Routing/models/SidechainRoute.ts": {
         "eslint/max-params": {
             "count": 1
-        }
-    },
-    "src/modules/Routing/presentations/views/RoutingMatrix.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 2
         }
     },
     "src/modules/Routing/stores/sidechainStore.ts": {
@@ -14030,11 +14017,8 @@
         }
     },
     "src/modules/Transport/useCases/tempoMap/planTempoMapEdit.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "typescript/no-non-null-assertion": {
-            "count": 7
+            "count": 2
         }
     },
     "src/modules/Transport/useCases/tempoMap/prepareTimelineMapStateRestore.ts": {
@@ -14209,16 +14193,6 @@
         },
         "sourdaw-craft/no-silent-catch": {
             "count": 2
-        }
-    },
-    "src/modules/WorkspaceShell/presentations/components/AlphaNoticeDialog.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
-    "src/modules/WorkspaceShell/presentations/components/MobileGate.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
         }
     },
     "src/modules/WorkspaceShell/presentations/components/ShortcutCheatSheet.tsx": {

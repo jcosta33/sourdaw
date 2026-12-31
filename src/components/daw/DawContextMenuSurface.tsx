@@ -145,8 +145,12 @@ const resetTypeahead = (state: TypeaheadState): void => {
     state.lastCharacter = '';
 };
 
-const isNavigationKey = (key: string): boolean =>
-    key === 'ArrowDown' || key === 'ArrowUp' || key === 'Home' || key === 'End';
+const isNavigationPress = ({ key, ctrlKey, metaKey, altKey }: KeyboardEvent<HTMLDivElement>): boolean => {
+    if (ctrlKey || metaKey || altKey) {
+        return false;
+    }
+    return key === 'ArrowDown' || key === 'ArrowUp' || key === 'Home' || key === 'End';
+};
 
 const moveMenuFocus = (event: KeyboardEvent<HTMLDivElement>, entries: HTMLElement[], currentIndex: number): void => {
     event.preventDefault();
@@ -217,7 +221,7 @@ const handleMenuKeyDown = (event: KeyboardEvent<HTMLDivElement>, typeahead: Type
         return;
     }
 
-    if (isNavigationKey(event.key)) {
+    if (isNavigationPress(event)) {
         resetTypeahead(typeahead);
         moveMenuFocus(event, entries, currentIndex);
         return;
