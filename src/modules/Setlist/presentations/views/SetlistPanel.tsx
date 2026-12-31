@@ -457,7 +457,7 @@ export const SetlistPanel = (): ReactElement => {
                                                 className={cn(
                                                     'size-5 rounded flex items-center justify-center text-[9px] font-bold transition-colors',
                                                     item.autoStop
-                                                        ? 'bg-accent-mint/20 text-accent-mint'
+                                                        ? 'bg-accent-mint/(--label-tint-share) text-accent-mint'
                                                         : 'text-muted-foreground hover:text-foreground'
                                                 )}
                                                 aria-pressed={item.autoStop}

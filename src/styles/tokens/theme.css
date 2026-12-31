@@ -209,6 +209,9 @@
     --card-tint-hover: 34%;
     /* A kind word's share of its device colour, the rest being black: all of it in dark. */
     --card-kind-share: 100%;
+    /* The fill under a label written in the fill's own colour, at rest and pointed at. */
+    --label-tint-share: 20%;
+    --label-tint-hover-share: 25%;
 
     /* == Layer 5: Borders, Text and Seams == */
     --color-border-hairline: rgba(255, 238, 214, 0.035);

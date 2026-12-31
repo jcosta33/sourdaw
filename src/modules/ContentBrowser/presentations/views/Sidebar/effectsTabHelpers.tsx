@@ -115,27 +115,27 @@ export const EFFECT_GROUPS: EffectGroup[] = [
 export const MODULATOR_SOURCE_META: Record<string, { icon: LucideIcon; color: string; label: string }> = {
     lfo: {
         icon: Waves,
-        color: 'bg-[var(--color-accent-lavender)]/20 text-[var(--color-accent-lavender)]',
+        color: 'bg-[var(--color-accent-lavender)]/(--label-tint-share) text-[var(--color-accent-lavender)]',
         label: 'LFO',
     },
     envelope: {
         icon: Activity,
-        color: 'bg-[var(--color-accent-peach)]/20 text-[var(--color-accent-peach)]',
+        color: 'bg-[var(--color-accent-peach)]/(--label-tint-share) text-[var(--color-accent-peach)]',
         label: 'Envelope',
     },
     random: {
         icon: Shuffle,
-        color: 'bg-[var(--color-accent-lavender)]/20 text-[var(--color-accent-lavender)]',
+        color: 'bg-[var(--color-accent-lavender)]/(--label-tint-share) text-[var(--color-accent-lavender)]',
         label: 'Random',
     },
     step: {
         icon: TriangleRight,
-        color: 'bg-[var(--color-accent-mint)]/20 text-[var(--color-accent-mint)]',
+        color: 'bg-[var(--color-accent-mint)]/(--label-tint-share) text-[var(--color-accent-mint)]',
         label: 'Step',
     },
     midi: {
         icon: GitBranch,
-        color: 'bg-[var(--color-accent-cyan)]/20 text-[var(--color-accent-cyan)]',
+        color: 'bg-[var(--color-accent-cyan)]/(--label-tint-share) text-[var(--color-accent-cyan)]',
         label: 'MIDI',
     },
 };

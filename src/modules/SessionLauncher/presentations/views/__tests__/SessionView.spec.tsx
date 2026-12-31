@@ -243,7 +243,7 @@ describe('SessionView', () => {
             expect(playIcon?.getAttribute('class')).toContain('fill-[var(--color-state-play)]');
 
             const badge = within(activeSlot).getByText('Clip');
-            expect(badge.className).toContain('bg-[var(--color-state-play)]/30');
+            expect(badge.className).toContain('bg-[var(--color-state-play)]/(--label-tint-share)');
             expect(badge.className).toContain('text-[var(--color-state-play)]');
             // No inline background-color on the active badge: the color
             // override yields undefined and React omits the property.

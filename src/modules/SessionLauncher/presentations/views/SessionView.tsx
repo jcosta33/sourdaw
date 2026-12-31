@@ -141,7 +141,7 @@ export const SessionView = (): ReactElement => {
                                                     className={cn(
                                                         'rounded px-1 py-0.5 text-[10px]',
                                                         isActive
-                                                            ? 'bg-[var(--color-state-play)]/30 text-[var(--color-state-play)]'
+                                                            ? 'bg-[var(--color-state-play)]/(--label-tint-share) text-[var(--color-state-play)]'
                                                             : 'bg-muted/30 text-muted-foreground'
                                                     )}
                                                     style={{
