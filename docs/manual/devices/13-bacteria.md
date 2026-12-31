@@ -129,7 +129,8 @@ Heading **Source dock**. Pills: **LFO 1**, **LFO 2**, **Env Follow**, **Lorenz**
 
 Choose **Modulation source** and **Modulation target**, set the depth from −100% to +100%,
 and click **Add**. Targets include **Master Mix** and each active band's **Drive** and
-**Cutoff**. Click **×** on an active assignment row to remove it; removing is one undo step.
+**Cutoff**. Click **×** on an active assignment row to remove it. Adding a route is one undo step,
+and so is removing one. Bacteria holds at most 64 routes.
 Source activity alone does not establish an audible change. Check the target and listen to the
 result.
 
@@ -386,6 +387,7 @@ row removes that route, as one undo step.
 
 **Add** opens **Motion** at **Source dock**, with the chosen band as the target: its **Cutoff** while
 **Filter** is chosen, otherwise its **Drive**. Choose the source and depth there, then press **Add**.
+The route you add is one undo step.
 
 ## Shapes
 

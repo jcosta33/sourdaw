@@ -6,7 +6,7 @@ import { type BacteriaModAssignment } from './BacteriaPatch';
  * Mirrors the live worklet's own refusal in `BacteriaNode.setModAssignments`
  * and the engine's own table capacity (`BacteriaEngine::MAX_MOD_ASSIGNMENTS`).
  */
-const MAX_MOD_ASSIGNMENTS = 64;
+export const MAX_MOD_ASSIGNMENTS = 64;
 
 /**
  * The string → numeric-id grammar for the engine's modulation matrix

@@ -64,7 +64,11 @@ const DRIVE = route('lfo1', 'band0_drive', 0.5);
 const CUTOFF = route('env', 'band0_filterCutoff', 0.25);
 const GAIN = route('macro1', 'band0_gain', -0.3);
 
-const DRIVE_KEY = 'Remove LFO 1 from Band 1 Drive';
+/** What the dock writes for these choices on the band it opens on. */
+const ADDED = route('lorenz', 'band0_drive', 0.75);
+const SECOND = route('lfo2', 'band0_drive', -0.5);
+
+const DRIVE_KEY ='Remove LFO 1 from Band 1 Drive';
 const CUTOFF_KEY = 'Remove Envelope from Band 1 Cutoff';
 const GAIN_KEY = 'Remove Macro 1 from Band 1 Gain';
 
@@ -119,6 +123,29 @@ async function expectRoutes(routes: BacteriaModAssignment[], steps: number): Pro
 }
 
 const removeKey = (name: string) => screen.getByRole('button', { name });
+const addKey = () => screen.getByRole('button', { name: 'Add' });
+const dockRemoveKeys = () => screen.getAllByRole('button', { name: '×' });
+
+/** Signal's Add opens the dock in Motion, aimed at the chosen band. */
+const openDock = () => fireEvent.click(addKey());
+
+function addFromDock({ sourceId, amount }: BacteriaModAssignment): void {
+    fireEvent.change(screen.getByLabelText('Modulation source'), { target: { value: sourceId } });
+    fireEvent.change(screen.getByLabelText('Modulation depth'), { target: { value: String(amount) } });
+    fireEvent.click(addKey());
+}
+
+function refuseWrites(): void {
+    agentProjectRepairStateStore.set({
+        audioGraphValid: false,
+        detectedRevision: 'repair-revision',
+        inspectionAvailable: true,
+        projectInvariantsValid: false,
+        rawProjectRetained: true,
+        repairCandidates: [],
+        status: 'repair-required',
+    });
+}
 
 const notices = vi.fn<(notice: NotifyPayload) => void>();
 const noticeBus = createEventBus<{
@@ -128,7 +155,7 @@ const noticeBus = createEventBus<{
 }>();
 noticeBus.on('ui.notify', notices);
 
-describe('Bacteria modulation removal', () => {
+describe('Bacteria modulation routes', () => {
     beforeEach(async () => {
         fillAudioEngineToken();
         notices.mockReset();
@@ -196,15 +223,7 @@ describe('Bacteria modulation removal', () => {
 
     it('keeps the saved routes and says so when the write is refused', async () => {
         open([DRIVE, CUTOFF]);
-        agentProjectRepairStateStore.set({
-            audioGraphValid: false,
-            detectedRevision: 'repair-revision',
-            inspectionAvailable: true,
-            projectInvariantsValid: false,
-            rawProjectRetained: true,
-            repairCandidates: [],
-            status: 'repair-required',
-        });
+        refuseWrites();
 
         fireEvent.click(removeKey(DRIVE_KEY));
 
@@ -228,5 +247,106 @@ describe('Bacteria modulation removal', () => {
         fireEvent.click(removeKey(GAIN_KEY));
 
         await waitFor(() => expect(screen.getByRole('button', { name: 'Add' })).toHaveFocus());
+    });
+
+    it('leaves focus alone once it has moved on before the row is gone', async () => {
+        open([DRIVE, CUTOFF]);
+
+        removeKey(CUTOFF_KEY).focus();
+        fireEvent.click(removeKey(CUTOFF_KEY));
+        act(() => addKey().focus());
+        await expectRoutes([DRIVE], 1);
+        act(() => addKey().blur());
+
+        await act(() => undo());
+        await expectRoutes([DRIVE, CUTOFF], 0);
+
+        expect(document.body).toHaveFocus();
+    });
+
+    it('takes every add and remove as its own step, undone and redone in order', async () => {
+        open([DRIVE, CUTOFF]);
+
+        fireEvent.click(removeKey(DRIVE_KEY));
+        await expectRoutes([CUTOFF], 1);
+        openDock();
+        addFromDock(ADDED);
+        await expectRoutes([CUTOFF, ADDED], 2);
+        fireEvent.click(dockRemoveKeys()[0]!);
+        await expectRoutes([ADDED], 3);
+
+        const history = [[DRIVE, CUTOFF], [CUTOFF], [CUTOFF, ADDED], [ADDED]];
+        for (const steps of [2, 1, 0]) {
+            await act(() => undo());
+            await expectRoutes(history[steps]!, steps);
+            expect(dockRemoveKeys()).toHaveLength(history[steps]!.length);
+        }
+        for (const steps of [1, 2, 3]) {
+            await act(() => redo());
+            await expectRoutes(history[steps]!, steps);
+            expect(dockRemoveKeys()).toHaveLength(history[steps]!.length);
+        }
+    });
+
+    it('keeps both routes when two adds come quickly, one step each', async () => {
+        open([DRIVE]);
+        openDock();
+
+        addFromDock(ADDED);
+        addFromDock(SECOND);
+        await expectRoutes([DRIVE, ADDED, SECOND], 2);
+
+        await act(() => undo());
+        await expectRoutes([DRIVE, ADDED], 1);
+    });
+
+    it.each([
+        { first: 'add', between: [DRIVE, ADDED] },
+        { first: 'remove', between: [] },
+    ])('takes both presses in order when $first is pressed first', async ({ first, between }) => {
+        open([DRIVE]);
+        openDock();
+        const remove = () => fireEvent.click(dockRemoveKeys()[0]!);
+        const add = () => addFromDock(ADDED);
+        const presses = first === 'add' ? [add, remove] : [remove, add];
+
+        for (const press of presses) {
+            press();
+        }
+        await expectRoutes([ADDED], 2);
+
+        await act(() => undo());
+        await expectRoutes(between, 1);
+    });
+
+    it('shows nothing unsaved and says so when an add is refused', async () => {
+        open([DRIVE]);
+        openDock();
+        refuseWrites();
+
+        addFromDock(ADDED);
+
+        await waitFor(() => expect(notices).toHaveBeenCalled());
+        expect(getBacteriaState(DEVICE_ID).patch.modAssignments).toEqual([DRIVE]);
+        expect(dockRemoveKeys()).toHaveLength(1);
+        expect(savedRoutes()).toEqual([DRIVE]);
+        expect(engineTables).toEqual([]);
+        expect(undoStore.value?.past.length ?? 0).toBe(0);
+    });
+
+    it('holds the table at 64 routes when two adds come quickly', async () => {
+        const nearlyFull = Array.from({ length: 63 }, () => DRIVE);
+        open(nearlyFull);
+        openDock();
+
+        addFromDock(ADDED);
+        addFromDock(SECOND);
+
+        await waitFor(() =>
+            expect(notices).toHaveBeenCalledWith(
+                expect.objectContaining({ message: 'Bacteria takes at most 64 modulation routes.' })
+            )
+        );
+        await expectRoutes([...nearlyFull, ADDED], 1);
     });
 });

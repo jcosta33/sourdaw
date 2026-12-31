@@ -113,6 +113,10 @@ export const BacteriaBandMoves = ({ panel, onAdd }: BandMovesProps): ReactElemen
                                 size="bare"
                                 aria-label={`Remove ${move.source} from Band ${band + 1} ${move.target}`}
                                 className="size-7 shrink-0 text-text-tertiary hover:text-text-primary focus-visible:daw-forced-focus"
+                                // Focus that moves on by itself cancels the move owed once the row is gone.
+                                onBlur={() => {
+                                    focusRowRef.current = null;
+                                }}
                                 onClick={() => {
                                     focusRowRef.current = row;
                                     panel.removeModAssignment(move.index);
