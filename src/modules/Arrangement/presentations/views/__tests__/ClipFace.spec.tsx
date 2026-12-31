@@ -223,9 +223,7 @@ describe('ClipFace', () => {
 
         const { container } = render(face());
 
-        expect(parts(container).path).toBe(
-            'M0 6h1v6h-1zM3 6h0.5v6h-0.5zM5.5 6h1v6h-1zM8.5 6h1v6h-1zM10.5 6h1v6h-1z'
-        );
+        expect(parts(container).path).toBe('M0 6h1v6h-1zM3 6h0.5v6h-0.5zM5.5 6h1v6h-1zM8.5 6h1v6h-1zM10.5 6h1v6h-1z');
     });
 
     it('keeps a fast run that starts right after a note', () => {

@@ -78,14 +78,15 @@ function separateStrokes(row: readonly Stroke[]): Stroke[] {
     for (const stroke of row.toSorted((first, second) => first.x - second.x)) {
         const previous = kept.at(-1);
         if (!previous) {
-            kept.push({ ...stroke });
+            kept.push(stroke);
             continue;
         }
 
         const clear = clearOfKept(stroke, previous);
         if (clear) {
-            previous.width = Math.min(previous.width, clear.x - previous.x - MIN_STROKE_GAP);
-            kept.push({ ...clear });
+            const width = Math.min(previous.width, clear.x - previous.x - MIN_STROKE_GAP);
+            kept[kept.length - 1] = { ...previous, width };
+            kept.push(clear);
         }
     }
     return kept;
