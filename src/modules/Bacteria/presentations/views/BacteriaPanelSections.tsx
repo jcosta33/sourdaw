@@ -108,7 +108,7 @@ export const BacteriaSignalSection = ({ panel, onAddModulation }: SectionContent
     <>
         <BacteriaSplitRow panel={panel} />
         <BacteriaSignalPath panel={panel} />
-        <div className="mt-1 flex flex-col gap-4 @[70rem]/bacteria-controls:flex-row @[70rem]/bacteria-controls:items-start @[70rem]/bacteria-controls:gap-5">
+        <div className="flex flex-col gap-4 @[70rem]/bacteria-controls:flex-row @[70rem]/bacteria-controls:items-start @[70rem]/bacteria-controls:gap-5">
             <div className="min-w-0 @[70rem]/bacteria-controls:flex-1">
                 <BandsDeck panel={panel} />
             </div>

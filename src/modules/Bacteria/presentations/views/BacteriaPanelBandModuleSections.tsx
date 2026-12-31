@@ -167,7 +167,8 @@ export const BandModuleControls = ({ panel, band }: BandModuleProps): ReactEleme
                     )}
                 </div>
                 <ModuleTypeRow panel={panel} band={band} />
-                <div className="flex flex-wrap gap-x-7 gap-y-3 pt-2 @xl/bacteria-controls:gap-x-[46px] @xl/bacteria-controls:pt-[23px]">
+                {/* Beside the routes, six fixed places share the width, so every module's knobs stand in the same ones. */}
+                <div className="flex flex-wrap gap-x-7 gap-y-3 pt-2 @xl/bacteria-controls:gap-x-[46px] @xl/bacteria-controls:pt-[23px] @[70rem]/bacteria-controls:grid @[70rem]/bacteria-controls:max-w-[566px] @[70rem]/bacteria-controls:grid-cols-[repeat(6,56px)] @[70rem]/bacteria-controls:justify-between @[70rem]/bacteria-controls:gap-x-0">
                     {knobs.map((knobKey) => {
                         const mountKey = `${panel.deviceId}:band${bandIndex}_${knobKey}`;
                         const knob = (
