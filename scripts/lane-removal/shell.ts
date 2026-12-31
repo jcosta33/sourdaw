@@ -79,7 +79,9 @@ export function capture(command: string, args: string[], options?: ShellCaptureO
         throw new Error(result.stderr.trim() || `${command} failed with exit ${result.status ?? 'signal'}`);
     }
     if (inspection && result.stderr.trim() !== '') {
-        fail('open-file inspection was incomplete');
+        fail(
+            `open-file inspection was incomplete: ${command} emitted diagnostics; preserve the lane until inspection completes without diagnostics`
+        );
     }
     if (options?.onInspectorPid !== undefined) {
         if (!Number.isSafeInteger(result.pid) || result.pid <= 0) {

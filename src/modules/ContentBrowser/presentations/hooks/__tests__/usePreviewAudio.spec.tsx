@@ -4,6 +4,7 @@ import { describe, expect, it, vi, beforeEach, afterEach, afterAll } from 'vites
 import { logger } from '#/infra/logger/appLogger';
 import * as barrelApi from '#/modules/AudioEngine/useCases';
 import { auditionOutputStore } from '#/modules/ControlRoom/stores';
+import { readSampleOutline } from '#/utils/sampleOutline';
 
 import { usePreviewAudio } from '../usePreviewAudio';
 
@@ -132,6 +133,11 @@ const webAudio = vi.hoisted(() => {
 
 function previewBuffer(): AudioBuffer {
     return webAudio.buffer();
+}
+
+/** A reading begun now finishes only after every earlier one has had the turn it was waiting for. */
+function readLaterOutline(): ReturnType<typeof readSampleOutline> {
+    return readSampleOutline('later', previewBuffer(), new AbortController().signal);
 }
 
 // The engine every test drives, built once over the spec's stubbed AudioContext and registered per test.
@@ -326,6 +332,99 @@ describe('usePreviewAudio', () => {
         expect(mockContext.gain.gain.setTargetAtTime).toHaveBeenCalledWith(0.8, 4.2, 0.005);
         expect(mockContext.gain.gain.setValueAtTime).toHaveBeenLastCalledWith(0.8, 4.25);
         expect(mockContext.source.start).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps the decoded audio's shape for the Library, and reports a position only while sounding", async () => {
+        const { result } = renderHook(() => usePreviewAudio());
+        const file = { arrayBuffer: () => Promise.resolve(new ArrayBuffer(4)) } as File;
+        const shape = { id: 'library', durationSec: 1, peaks: Array.from({ length: 200 }, () => Math.fround(0.1)) };
+        expect(result.current.library.auditioned).toBeNull();
+        await act(async () => {
+            await result.current.library.begin()?.playFile('library', file);
+        });
+        await waitFor(() => expect(result.current.library.auditioned).toEqual(shape));
+        mockContext.ctx.currentTime = 0.25;
+        expect(result.current.library.playheadSeconds()).toBeCloseTo(0.25);
+        act(() => result.current.library.stop());
+        expect(result.current.library.playheadSeconds()).toBeNull();
+        expect(result.current.library.auditioned).toEqual(shape);
+    });
+
+    it('reads the shape of an audition that played to its end before the reading did', async () => {
+        const { result } = renderHook(() => usePreviewAudio());
+
+        act(() => result.current.library.begin()?.play('short', previewBuffer()));
+        act(() => mockContext.source.onended?.());
+
+        await waitFor(() => expect(result.current.library.auditioned?.id).toBe('short'));
+    });
+
+    it('finishes reading the shape of an audition that is stopped before the reading ends', async () => {
+        const { result } = renderHook(() => usePreviewAudio());
+
+        act(() => result.current.library.begin()?.play('stopped', previewBuffer()));
+        act(() => result.current.library.stop());
+
+        await waitFor(() => expect(result.current.library.auditioned?.id).toBe('stopped'));
+    });
+
+    it.each<[string, (preview: ReturnType<typeof usePreviewAudio>) => void]>([
+        ['a tab switch', (preview) => preview.stop()],
+        [
+            'a tab switch after a stop',
+            (preview) => {
+                preview.library.stop();
+                preview.stop();
+            },
+        ],
+        ['an engine reset, as on a project switch', () => engineApi.audioEngine.resetGraph()],
+        [
+            'an engine reset after a stop',
+            (preview) => {
+                preview.library.stop();
+                engineApi.audioEngine.resetGraph();
+            },
+        ],
+        ['a newer audition that has not sounded yet', (preview) => preview.library.begin()],
+    ])('lets go of audio it has not read yet on %s', async (_cause, takeAway) => {
+        const { result } = renderHook(() => usePreviewAudio());
+        act(() => result.current.library.begin()?.play('gone', previewBuffer()));
+
+        act(() => takeAway(result.current));
+        const later = await act(readLaterOutline);
+
+        expect(later?.id).toBe('later');
+        expect(result.current.library.auditioned).toBeNull();
+    });
+
+    it('reads no more of audio it had not read when the sidebar unmounts', async () => {
+        const buffer = previewBuffer();
+        const columnReads = vi.spyOn(buffer.getChannelData(0), 'subarray');
+        const { result, unmount } = renderHook(() => usePreviewAudio());
+        act(() => result.current.library.begin()?.play('gone', buffer));
+        act(() => result.current.library.stop());
+
+        unmount();
+        const later = await act(readLaterOutline);
+
+        expect(later?.id).toBe('later');
+        expect(columnReads).not.toHaveBeenCalled();
+    });
+
+    it('keeps the shape of the newest audition only, even after the one before played out', async () => {
+        const published: (string | undefined)[] = [];
+        const { result } = renderHook(() => {
+            const preview = usePreviewAudio();
+            published.push(preview.library.auditioned?.id);
+            return preview;
+        });
+        act(() => result.current.library.begin()?.play('first', previewBuffer()));
+        act(() => mockContext.source.onended?.());
+
+        act(() => result.current.library.begin()?.play('second', previewBuffer()));
+
+        await waitFor(() => expect(result.current.library.auditioned?.id).toBe('second'));
+        expect(published).not.toContain('first');
     });
 
     it('does not start a stopped pending Library decode', async () => {

@@ -1,7 +1,5 @@
 import { type ReactElement } from 'react';
 
-import { KeyboardMusic } from 'lucide-react';
-
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { Row } from '#/components/layout';
 import { Separator } from '#/components/ui/separator';
@@ -20,7 +18,7 @@ type SectionProps = {
 };
 
 export const MidiSection = ({ prefs, update }: SectionProps): ReactElement => (
-    <PreferencesPage icon={<KeyboardMusic className="size-4" />} title="MIDI">
+    <PreferencesPage title="MIDI">
         <FieldGroup label="MIDI Input">
             <MidiDevicePicker />
         </FieldGroup>

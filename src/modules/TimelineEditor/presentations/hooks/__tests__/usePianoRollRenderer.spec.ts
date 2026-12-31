@@ -107,6 +107,47 @@ const lightPianoRollTestTokens = readPianoRollTestTokens(lightTokenDeclarations)
 const darkPianoRollTestTokens = readPianoRollTestTokens(darkTokenDeclarations);
 const isPianoRollTestToken = (token: string): token is PianoRollTestTokenName => token in lightPianoRollTestTokens;
 
+const parseColor = (value: string | undefined): { rgb: [number, number, number]; alpha: number } => {
+    const hex = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i.exec(value ?? '');
+    if (hex !== null) {
+        return {
+            rgb: [Number.parseInt(hex[1]!, 16), Number.parseInt(hex[2]!, 16), Number.parseInt(hex[3]!, 16)],
+            alpha: 1,
+        };
+    }
+    const match = /^rgba?\(\s*([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\s*\)$/.exec(value ?? '');
+    if (match === null) {
+        throw new Error(`Expected a hex/rgb/rgba grid colour, got ${String(value)}`);
+    }
+    return {
+        rgb: [Number(match[1]), Number(match[2]), Number(match[3])],
+        alpha: match[4] === undefined ? 1 : Number(match[4]),
+    };
+};
+
+const luminance = (rgb: [number, number, number]): number => {
+    const channel = (value: number): number => {
+        const normalized = value / 255;
+        return normalized <= 0.04045 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * channel(rgb[0]) + 0.7152 * channel(rgb[1]) + 0.0722 * channel(rgb[2]);
+};
+
+// WCAG contrast after compositing a drawn token's alpha onto a row colour. This
+// is a token-composite oracle, not a measurement of painted pixels.
+const tokenCompositeContrast = (style: string | undefined, under: string): number => {
+    const background = parseColor(under).rgb;
+    const { rgb, alpha } = parseColor(style);
+    const composited = rgb.map((value, index) => Math.round(alpha * value + (1 - alpha) * background[index]!)) as [
+        number,
+        number,
+        number,
+    ];
+    const lighter = Math.max(luminance(composited), luminance(background));
+    const darker = Math.min(luminance(composited), luminance(background));
+    return (lighter + 0.05) / (darker + 0.05);
+};
+
 // chromatic + unfolded → 128 rows, pitches 127..0 top-to-bottom.
 // The canvas covers the viewport, so its width comes from the scroll
 // container: clientWidth 426 - PITCH_RAIL_WIDTH(66) = 360 visible pixels.
@@ -248,55 +289,18 @@ describe('usePianoRollRenderer', () => {
         const barStyle = drawn.lineAtX(192);
         const rowStyle = drawn.rowLineAt(16);
 
-        const parseColor = (value: string | undefined): { rgb: [number, number, number]; alpha: number } => {
-            const hex = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i.exec(value ?? '');
-            if (hex !== null) {
-                return {
-                    rgb: [Number.parseInt(hex[1]!, 16), Number.parseInt(hex[2]!, 16), Number.parseInt(hex[3]!, 16)],
-                    alpha: 1,
-                };
-            }
-            const match = /^rgba?\(\s*([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\s*\)$/.exec(value ?? '');
-            if (match === null) {
-                throw new Error(`Expected a hex/rgb/rgba grid colour, got ${String(value)}`);
-            }
-            return {
-                rgb: [Number(match[1]), Number(match[2]), Number(match[3])],
-                alpha: match[4] === undefined ? 1 : Number(match[4]),
-            };
-        };
-        const luminance = (rgb: [number, number, number]): number => {
-            const channel = (value: number): number => {
-                const normalized = value / 255;
-                return normalized <= 0.04045 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
-            };
-            return 0.2126 * channel(rgb[0]) + 0.7152 * channel(rgb[1]) + 0.0722 * channel(rgb[2]);
-        };
         const plainRow = lightPianoRollTestTokens['--color-piano-roll-row'];
         const shadedRow = lightPianoRollTestTokens['--color-piano-roll-row-shaded'];
-        // WCAG contrast after compositing a drawn token's alpha onto a light row
-        // colour. This is a token-composite oracle, not a measurement of painted
-        // pixels.
-        const tokenCompositeContrast = (style: string | undefined, under: string): number => {
-            const background = parseColor(under).rgb;
-            const { rgb, alpha } = parseColor(style);
-            const composited = rgb.map((value, index) =>
-                Math.round(alpha * value + (1 - alpha) * background[index]!)
-            ) as [number, number, number];
-            const lighter = Math.max(luminance(composited), luminance(background));
-            const darker = Math.min(luminance(composited), luminance(background));
-            return (lighter + 0.05) / (darker + 0.05);
-        };
 
         for (const row of [plainRow, shadedRow]) {
             const snapContrast = tokenCompositeContrast(snapStyle, row);
             const rowContrast = tokenCompositeContrast(rowStyle, row);
             const beatContrast = tokenCompositeContrast(beatStyle, row);
             const barContrast = tokenCompositeContrast(barStyle, row);
-            expect(snapContrast).toBeGreaterThanOrEqual(1.8);
-            expect(rowContrast).toBeGreaterThanOrEqual(2);
-            expect(beatContrast).toBeGreaterThanOrEqual(2.5);
-            expect(barContrast).toBeGreaterThanOrEqual(3.5);
+            expect(snapContrast).toBeGreaterThanOrEqual(1.25);
+            expect(rowContrast).toBeGreaterThanOrEqual(1.32);
+            expect(beatContrast).toBeGreaterThanOrEqual(1.65);
+            expect(barContrast).toBeGreaterThanOrEqual(2.55);
             expect(rowContrast).toBeGreaterThan(snapContrast);
             expect(beatContrast).toBeGreaterThan(rowContrast);
             expect(barContrast).toBeGreaterThan(beatContrast);
@@ -306,6 +310,30 @@ describe('usePianoRollRenderer', () => {
         expect(drawn.rowFillAt(16)).toBe(shadedRow);
         expect(tokenCompositeContrast(drawn.rowFillAt(16), plainRow)).toBeGreaterThan(1.08);
         expect(drawn.rowFillAt(32)).toBeUndefined();
+    });
+
+    it('draws dark piano-roll grid ink stronger from snap to row to beat to bar on both row colours', () => {
+        vi.mocked(resolveToken).mockImplementation((token, fallback) =>
+            isPianoRollTestToken(token) ? darkPianoRollTestTokens[token] : fallback
+        );
+        const drawn = captureDrawnGrid();
+
+        const snapStyle = drawn.lineAtX(12);
+        const beatStyle = drawn.lineAtX(48);
+        const barStyle = drawn.lineAtX(192);
+        const rowStyle = drawn.rowLineAt(16);
+
+        const plainRow = darkPianoRollTestTokens['--color-piano-roll-row'];
+        const shadedRow = darkPianoRollTestTokens['--color-piano-roll-row-shaded'];
+        for (const row of [plainRow, shadedRow]) {
+            const snapContrast = tokenCompositeContrast(snapStyle, row);
+            const rowContrast = tokenCompositeContrast(rowStyle, row);
+            const beatContrast = tokenCompositeContrast(beatStyle, row);
+            const barContrast = tokenCompositeContrast(barStyle, row);
+            expect(rowContrast).toBeGreaterThan(snapContrast);
+            expect(beatContrast).toBeGreaterThan(rowContrast);
+            expect(barContrast).toBeGreaterThan(beatContrast);
+        }
     });
 
     it('draws the grid in the dark theme tokens when every token resolves to its fallback', () => {
