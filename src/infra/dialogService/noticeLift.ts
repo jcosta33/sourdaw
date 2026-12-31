@@ -36,7 +36,10 @@ export function findControlRise({ card, foot: box, viewportHeight }: NoticeLiftI
     const cardTop = Math.max(cardBottom - card.height, TOP_MARGIN);
     const beside = card.right <= box.left || card.left >= box.right;
     const clear = beside || box.bottom <= cardTop || box.top >= cardBottom;
-    return clear ? 0 : box.bottom - cardTop + GAP_ABOVE_FOOT;
+    if (clear) {
+        return 0;
+    }
+    return box.bottom - cardTop + GAP_ABOVE_FOOT;
 }
 
 /** Stands the card at the lifted offset and keeps it inside the window from there. */

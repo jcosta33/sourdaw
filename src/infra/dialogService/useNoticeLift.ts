@@ -6,7 +6,8 @@ import { DIALOG_CONTENT_SELECTOR } from './useModalDialogOpen';
 const DIALOG_FOOT_SELECTOR = '[data-slot="dialog-footer"]';
 // Controls only: a focused dialog, tab panel or scroll region is large enough to hide the card for good.
 const CONTROL_SELECTOR =
-    'input, textarea, select, button, a[href], summary, [contenteditable="true"], [role="slider"], [role="spinbutton"], [role="option"]';
+    'input, textarea, select, button, a[href], summary, [contenteditable="true"], ' +
+    '[role="slider"], [role="spinbutton"], [role="option"]';
 
 /** The card's lift over a dialog. A crowded card has no room beside the focused control, and is not drawn. */
 type NoticeLift = number | 'crowded' | undefined;
@@ -19,6 +20,14 @@ function measureAgainst(card: HTMLElement, element: Element): Parameters<typeof 
         foot: element.getBoundingClientRect(),
         viewportHeight: window.innerHeight,
     };
+}
+
+/** The lift that clears the dialog's foot, or nothing for a dialog without one. */
+function findFootLift(card: HTMLElement, foot: Element | null): number | undefined {
+    if (!foot) {
+        return undefined;
+    }
+    return findNoticeLift(measureAgainst(card, foot));
 }
 
 /** Where each box was last scrolled to from here, which tells that scroll from the musician's own. */
@@ -64,7 +73,7 @@ function watchDialogFoot(card: HTMLElement, onLift: (lift: NoticeLift) => void):
             }
         }
         contents.observe(dialog, { childList: true, subtree: true });
-        const lift = foot ? findNoticeLift(measureAgainst(card, foot)) : undefined;
+        const lift = findFootLift(card, foot);
         onLift(clearFocusedControl(card, dialog, lift, held) ? lift : 'crowded');
     };
     // A Tab press is followed by the focus moving, which takes the hand off again.
@@ -131,5 +140,8 @@ export function useNoticeLift({ cardRef, dialogOpen }: NoticeLiftOptions): CSSPr
         return undefined;
     }
     // Not hidden, so that it stays a Tab stop and the focus arriving brings it back.
-    return lift === 'crowded' ? { opacity: 0, pointerEvents: 'none' } : liftedNoticeStyle(lift);
+    if (lift === 'crowded') {
+        return { opacity: 0, pointerEvents: 'none' };
+    }
+    return liftedNoticeStyle(lift);
 }

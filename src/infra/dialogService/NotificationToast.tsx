@@ -4,6 +4,7 @@ import {
     type MouseEvent,
     type PointerEvent,
     type ReactElement,
+    type RefObject,
     useLayoutEffect,
     useRef,
     useState,
@@ -72,6 +73,17 @@ const handleCardKey = (event: KeyboardEvent<HTMLElement>, dismiss: () => void): 
     carryTab(event.nativeEvent, event.currentTarget, dialog);
 };
 
+/** Lets an open dialog reach the card for as long as the card is mounted. */
+const usePublishNoticeCard = (cardRef: RefObject<HTMLElement | null>): void => {
+    useLayoutEffect(() => {
+        const card = cardRef.current;
+        if (!card) {
+            return undefined;
+        }
+        return publishNoticeCard(card);
+    }, [cardRef]);
+};
+
 const NoticeToast = ({
     notice,
     waitingCount,
@@ -84,6 +96,7 @@ const NoticeToast = ({
     const returnFocusRef = useRef<HTMLElement | null>(null);
     const dialogOpen = useModalDialogOpen();
     const liftedStyle = useNoticeLift({ cardRef: toastRef, dialogOpen });
+    usePublishNoticeCard(toastRef);
 
     const enter = (event: FocusEvent<HTMLElement>): void => {
         const from = event.relatedTarget;
@@ -107,8 +120,6 @@ const NoticeToast = ({
         }
         onDismiss();
     };
-
-    useLayoutEffect(() => (toastRef.current ? publishNoticeCard(toastRef.current) : undefined), []);
 
     return (
         <section

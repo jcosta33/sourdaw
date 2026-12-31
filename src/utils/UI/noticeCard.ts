@@ -52,20 +52,30 @@ const readTabStops = (container: HTMLElement): HTMLElement[] =>
             isShown(element, container)
     );
 
+const pickEndStop = (stops: HTMLElement[], first: boolean): HTMLElement | undefined => {
+    if (first) {
+        return stops.at(0);
+    }
+    return stops.at(-1);
+};
+
+/** What a Tab leaves `from` by, which is `from` itself when it holds no stop. */
+const findLeavingEdge = (from: HTMLElement, backwards: boolean): HTMLElement =>
+    pickEndStop(readTabStops(from), backwards) ?? from;
+
+/** Where a Tab arrives in `to`. A dialog with no control of its own takes the focus back itself. */
+const findArrival = (to: HTMLElement, backwards: boolean): HTMLElement | undefined =>
+    pickEndStop(readTabStops(to), !backwards) ?? (to.hasAttribute('tabindex') ? to : undefined);
+
 /** Takes a Tab that would leave `from` at its end on to the matching end of `to`. */
 export function carryTab(event: KeyboardEvent, from: HTMLElement, to: HTMLElement): void {
     if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) {
         return;
     }
-    const stops = readTabStops(from);
-    const edge = (event.shiftKey ? stops[0] : stops.at(-1)) ?? from;
-    if (event.target !== edge) {
+    if (event.target !== findLeavingEdge(from, event.shiftKey)) {
         return;
     }
-    const arrivals = readTabStops(to);
-    const arrival = event.shiftKey ? arrivals.at(-1) : arrivals[0];
-    // A dialog with no control of its own takes the focus back itself.
-    const next = arrival ?? (to.hasAttribute('tabindex') ? to : undefined);
+    const next = findArrival(to, event.shiftKey);
     if (!next) {
         return;
     }
