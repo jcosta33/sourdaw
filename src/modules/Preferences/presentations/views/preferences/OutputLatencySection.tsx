@@ -83,7 +83,7 @@ const LatencyPath = ({ bufferMs, bufferSamples, deviceMs }: LatencyPathProps): R
 
     const columns = `minmax(max-content, ${String(bufferMs)}fr) minmax(max-content, ${String(deviceMs)}fr)`;
     return (
-        <div className="grid flex-[1_1_220px] gap-y-[9px]" style={{ gridTemplateColumns: columns }}>
+        <div className="grid flex-[1_1_220px] gap-x-4 gap-y-[9px]" style={{ gridTemplateColumns: columns }}>
             <span aria-hidden="true" className={cn(BAR_CLASS_NAME, 'forced-colors:bg-[Highlight]')} />
             <span aria-hidden="true" className={cn(BAR_CLASS_NAME, 'opacity-60 forced-colors:bg-[CanvasText]')} />
             {buffer}
