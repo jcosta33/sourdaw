@@ -1672,6 +1672,17 @@ describe('KneadEditor', () => {
                 __resetWarpStatesForTest();
             });
 
+            it('opens on the notes the trimmed clip shows, however high the hidden part was sung', () => {
+                installStores({
+                    blobs: [noteAt(1, 2, { pitchCenterCents: 9600, originalPitchCenterCents: 9600 }), noteAt(9, 12)],
+                });
+
+                render(<KneadEditor {...defaultProps} />);
+
+                // A4 across the middle of the 264 px of rows: 58.5 rows of 24 above it, less 132.
+                expect(getScroller().scrollTop).toBe(1272);
+            });
+
             it('scrolls over the whole clip window on a canvas no wider than the view', () => {
                 installStores();
                 render(<KneadEditor {...defaultProps} />);

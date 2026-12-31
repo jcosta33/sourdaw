@@ -37,7 +37,6 @@ function KneadNoteTip({ box, text, displayWidth }: KneadNoteTipProps): ReactElem
         <div
             ref={tipRef}
             data-knead-tip=""
-            // The readout beside the canvas says this to a screen reader.
             aria-hidden="true"
             className="absolute whitespace-nowrap rounded-sm border border-[var(--color-piano-roll-line-bar)] bg-[var(--color-piano-roll-ruler)] px-1.5 text-caption leading-4 text-[var(--color-piano-roll-ink)]"
             style={{ top: Math.max(0, box.y - TIP_GAP - TIP_HEIGHT), height: TIP_HEIGHT }}

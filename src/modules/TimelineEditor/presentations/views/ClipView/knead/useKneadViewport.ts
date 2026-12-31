@@ -3,7 +3,12 @@ import { type RefObject, useLayoutEffect, useRef, useState } from 'react';
 import { type NoteBlob } from '#/modules/Knead/stores';
 
 import { PITCH_RAIL_WIDTH, RULER_HEIGHT } from '../../../helpers/pianoRollConstants';
-import { getLogicalCanvasWidth, KNEAD_PIXELS_PER_SECOND, type SourceWindow } from '../kneadWindowGeometry';
+import {
+    getLogicalCanvasWidth,
+    getVisibleBlobSpan,
+    KNEAD_PIXELS_PER_SECOND,
+    type SourceWindow,
+} from '../kneadWindowGeometry';
 import { useScrollerSize } from '../waveform/useWaveformViewport';
 
 import {
@@ -38,6 +43,15 @@ export type KneadViewport = {
 /** The height of the rows between the ruler and the strip. */
 const rowsHeightOf = (viewportHeight: number): number => viewportHeight - RULER_HEIGHT - KNEAD_STRIP_HEIGHT;
 
+/** The view opens on the notes the clip shows, or on all of them where it shows none. */
+function openingRowOf(blobs: readonly NoteBlob[], window: SourceWindow, pixelsPerSecond: number): number {
+    const shown = blobs.filter((blob) => getVisibleBlobSpan(blob, window, pixelsPerSecond) !== null);
+    if (shown.length === 0) {
+        return resolveKneadOpeningRow(blobs);
+    }
+    return resolveKneadOpeningRow(shown);
+}
+
 /** Scrolls as little as it must, only along the directions in which the note is out of sight. */
 function scrollToBlob(scroller: HTMLElement, view: KneadView, blob: NoteBlob): void {
     const rowTop = kneadCentsToY(view, blob.pitchCenterCents) - view.rowHeight / 2;
@@ -55,6 +69,7 @@ function scrollToBlob(scroller: HTMLElement, view: KneadView, blob: NoteBlob): v
 
 export const useKneadViewport = (options: UseKneadViewportOptions): KneadViewport => {
     const { clipId, scrollerRef, blobs, zoom, window } = options;
+    const { startSeconds, endSeconds } = window;
     const size = useScrollerSize(scrollerRef);
     const [scroll, setScroll] = useState({ left: 0, top: 0 });
     // The truth of the view: the source second at its left edge, from the clip's start, and its middle row.
@@ -85,7 +100,7 @@ export const useKneadViewport = (options: UseKneadViewportOptions): KneadViewpor
         const hasNotes = blobs.length > 0;
         if (placed?.clipId !== clipId || (hasNotes && !placed.hasNotes)) {
             leftSecondsRef.current = 0;
-            middleRowRef.current = resolveKneadOpeningRow(blobs);
+            middleRowRef.current = openingRowOf(blobs, { startSeconds, endSeconds }, pixelsPerSecond);
             placedRef.current = { clipId, hasNotes };
         }
         scroller.scrollLeft = leftSecondsRef.current * pixelsPerSecond;
@@ -96,7 +111,7 @@ export const useKneadViewport = (options: UseKneadViewportOptions): KneadViewpor
             }
             return { left: scroller.scrollLeft, top: scroller.scrollTop };
         });
-    }, [clipId, blobs, pixelsPerSecond, rowHeight, size, scrollerRef]);
+    }, [clipId, blobs, startSeconds, endSeconds, pixelsPerSecond, rowHeight, size, scrollerRef]);
 
     const handleScroll = (): void => {
         const scroller = scrollerRef.current;
