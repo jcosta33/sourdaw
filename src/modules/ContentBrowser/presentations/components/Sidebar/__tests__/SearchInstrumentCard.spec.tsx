@@ -6,6 +6,7 @@ import { Piano } from 'lucide-react';
 import { describe, it, expect, vi } from 'vitest';
 
 import {
+    alphaOf,
     contrastRatio,
     mix,
     readThemeToken,
@@ -182,19 +183,6 @@ function classMatch(element: Element, pattern: RegExp): RegExpExecArray {
         }
     }
     throw new Error(`No class matching ${pattern.source} on ${element.outerHTML}`);
-}
-
-/** A fill's strength, written as a number or as a theme token holding a percentage. */
-function alphaOf(theme: Theme, strength: string): number {
-    const token = /^\((--[\w-]+)\)$/u.exec(strength)?.[1];
-    if (token === undefined) {
-        return Number(strength) / 100;
-    }
-    const percent = /^(\d+)%$/u.exec(readThemeToken(theme, token))?.[1];
-    if (percent === undefined) {
-        throw new Error(`${token} is not a whole percentage in ${theme}`);
-    }
-    return Number(percent) / 100;
 }
 
 function tintOf(theme: Theme, element: Element, utility: 'bg' | 'from' | 'to'): Tint {

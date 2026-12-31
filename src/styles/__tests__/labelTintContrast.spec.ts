@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { contrastRatio, mix, readThemeToken, THEMES, type Theme } from '../testing/themeTokens';
+import { alphaOf, contrastRatio, mix, readThemeToken, THEMES, type Theme } from '../testing/themeTokens';
 
 type Ground = (theme: Theme) => string;
 
@@ -49,40 +49,53 @@ const PLACES: readonly Place[] = [
     },
 ];
 
-const tintedColoursIn = (source: string): string[] => {
+// A fill behind a variant such as `hover:` is not at rest, and a solid fill is a dot or a bar, not a label's ground.
+const RESTING_FILL = /(?<![^\s'"`])bg-\[var\((--color-[\w-]+)\)\]\/([^\s'"`]+)/gu;
+
+const restingFillsIn = (source: string): { colour: string; strength: string }[] => {
     const text = readFileSync(resolve(process.cwd(), source), 'utf8');
-    const fills = text.matchAll(/bg-\[var\((--color-[\w-]+)\)\]\/\(--label-tint-share\)/gu);
-    return [...new Set(Array.from(fills, (match) => match[1] ?? ''))].sort();
+    const fills = new Map(
+        Array.from(text.matchAll(RESTING_FILL), ([className, colour = '', strength = '']) => {
+            if (!/^(?:\d+|\(--[\w-]+\))$/u.test(strength)) {
+                throw new Error(`Cannot read the strength of ${className} in ${source}`);
+            }
+            return [className, { colour, strength }];
+        })
+    );
+    return [...fills.values()];
 };
 
 const labels = PLACES.flatMap(({ source, grounds }) =>
-    tintedColoursIn(source).flatMap((colour) =>
+    restingFillsIn(source).flatMap((fill) =>
         Object.entries(grounds).map(([ground, readGround]) => ({
+            ...fill,
             file: source.slice(source.lastIndexOf('/') + 1),
-            colour,
             ground,
             readGround,
         }))
     )
 );
 
-const tintShare = (theme: Theme): number => Number.parseFloat(readThemeToken(theme, '--label-tint-share')) / 100;
-
 describe('tinted label contrast', () => {
     it.each(PLACES)('should find a tinted label in $source', ({ source }) => {
-        expect(tintedColoursIn(source)).not.toEqual([]);
+        expect(restingFillsIn(source)).not.toEqual([]);
     });
 
     it('should tint more faintly in light than in dark', () => {
-        expect(tintShare('light')).toBeLessThan(tintShare('dark'));
+        const share = '(--label-tint-share)';
+
+        expect(alphaOf('light', share)).toBeLessThan(alphaOf('dark', share));
     });
 
     describe.each(THEMES)('%s', (theme) => {
-        it.each(labels)('should keep $colour in $file at 4.5:1 on $ground', ({ colour, readGround }) => {
-            const text = readThemeToken(theme, colour);
-            const tinted = mix(text, readGround(theme), tintShare(theme));
+        it.each(labels)(
+            'should keep $colour/$strength in $file at 4.5:1 on $ground',
+            ({ colour, strength, readGround }) => {
+                const text = readThemeToken(theme, colour);
+                const tinted = mix(text, readGround(theme), alphaOf(theme, strength));
 
-            expect(contrastRatio(text, tinted)).toBeGreaterThanOrEqual(4.5);
-        });
+                expect(contrastRatio(text, tinted)).toBeGreaterThanOrEqual(4.5);
+            }
+        );
     });
 });
