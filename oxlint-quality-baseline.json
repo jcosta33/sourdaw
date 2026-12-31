@@ -12101,11 +12101,6 @@
             "count": 1
         }
     },
-    "src/modules/Preferences/presentations/views/preferences/GeneralSection.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/Preferences/presentations/views/preferences/LayoutSection.tsx": {
         "eslint/max-lines-per-function": {
             "count": 1
@@ -13138,12 +13133,6 @@
         }
     },
     "src/modules/TimelineEditor/presentations/helpers/automationViewHelpers.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
         "eslint/max-params": {
             "count": 1
         },

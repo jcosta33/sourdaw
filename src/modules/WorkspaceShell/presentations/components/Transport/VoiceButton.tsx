@@ -7,6 +7,8 @@ import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import { cn } from '#/utils/Styles/cn';
 
+const CLEARS_PROJECT_BAR_OFFSET = 13;
+
 /**
  * The setup phases the enable-voice affordance renders. Mirrors
  * AiRuntime's `VoiceModelSetupStatus` structurally — leaf components must not
@@ -64,7 +66,7 @@ const VoiceSetupAffordance = ({ status, onEnableVoice }: VoiceSetupAffordancePro
             </PopoverTrigger>
             <PopoverContent
                 align="center"
-                sideOffset={8}
+                sideOffset={CLEARS_PROJECT_BAR_OFFSET}
                 aria-label="Voice input setup"
                 data-command-field-popup
                 className="daw-floating-surface w-[260px] p-0 overflow-y-auto"
@@ -148,7 +150,9 @@ export const VoiceButton = ({
                     <Mic className={cn('size-3.5', active && 'animate-pulse')} aria-hidden="true" />
                 </Button>
             </TooltipTrigger>
-            <TooltipContent>{active ? 'Listening… click to stop' : 'Voice command (hold V)'}</TooltipContent>
+            <TooltipContent sideOffset={CLEARS_PROJECT_BAR_OFFSET}>
+                {active ? 'Listening… click to stop' : 'Voice command (hold V)'}
+            </TooltipContent>
         </Tooltip>
     );
 };
