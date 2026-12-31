@@ -60,7 +60,7 @@ describe('Dialog', () => {
 
         const dialog = screen.getByRole('dialog');
         expect(dialog).toHaveClass(
-            'h-[680px]',
+            'h-[640px]',
             'max-h-[calc(100dvh-4rem)]',
             'w-[920px]',
             'max-w-[calc(100vw-4rem)]',

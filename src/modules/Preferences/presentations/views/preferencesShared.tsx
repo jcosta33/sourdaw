@@ -4,12 +4,9 @@
 import { type ReactElement, useState, useEffect, useId, useRef } from 'react';
 
 import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
-import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { Stack } from '#/components/layout';
-import { Button } from '#/components/ui/button';
 import { Switch } from '#/components/ui/switch';
 
-import { GRID_SNAP_OPTIONS, type GridSnapOption } from '../../models/Preferences';
 import { CaptureKeyButton } from '../components/CaptureKeyButton';
 
 // ── FieldGroup ────────────────────────────────────────────────────────
@@ -25,27 +22,32 @@ export const FieldGroup = ({ label, children }: { label: string; children: React
     </Stack>
 );
 
+// ── SettingGroup ──────────────────────────────────────────────────────
+
+/** Rows that belong together. A hairline stands in the middle of the space between one group and the next. */
+export const SettingGroup = ({ children }: { children: React.ReactNode }): ReactElement => (
+    <div className="flex flex-col gap-4 not-first:mt-[26px] not-first:border-t not-first:border-border not-first:pt-[25px]">
+        {children}
+    </div>
+);
+
 // ── SettingRow ────────────────────────────────────────────────────────
 
-/** One setting: its name, its control and, where there is more to say, a caption. A narrow dialog stacks them. */
+/** One setting: its name, its control and, under the control, a caption where there is more to say. */
 export const SettingRow = ({
     label,
-    labelId,
     caption,
     children,
 }: {
     label: string;
-    labelId?: string;
     caption?: React.ReactNode;
     children: React.ReactNode;
 }): ReactElement => (
-    <div className="grid grid-cols-[140px_276px_minmax(0,1fr)] items-start gap-x-5 gap-y-1 @max-[780px]:grid-cols-[140px_minmax(0,1fr)] @max-[640px]:grid-cols-1">
-        <span id={labelId} className="text-xs leading-[26px] text-text-secondary">
-            {label}
-        </span>
+    <div className="grid grid-cols-[180px_minmax(0,1fr)] items-start gap-x-5 gap-y-1 @max-[640px]:grid-cols-1">
+        <span className="text-xs leading-[26px] text-text-secondary">{label}</span>
         <div className="flex min-h-[26px] min-w-0 items-center gap-2.5">{children}</div>
         {caption ? (
-            <div className="pt-[5.5px] text-caption leading-[15px] text-pretty text-text-tertiary @max-[780px]:col-start-2 @max-[780px]:pt-0 @max-[640px]:col-start-1">
+            <div className="col-start-2 text-caption leading-[15px] text-pretty text-text-tertiary @max-[640px]:col-start-1">
                 {caption}
             </div>
         ) : null}
@@ -56,17 +58,29 @@ export const SettingRow = ({
 
 export const ToggleRow = ({
     label,
+    description,
     value,
     onChange,
 }: {
     label: string;
+    description?: string;
     value: boolean;
     onChange: (v: boolean) => void;
-}): ReactElement => (
-    <SettingRow label={label}>
-        <Switch checked={value} onCheckedChange={onChange} aria-label={label} />
-    </SettingRow>
-);
+}): ReactElement => {
+    const descriptionId = useId();
+    const caption = description ? <p id={descriptionId}>{description}</p> : null;
+
+    return (
+        <SettingRow label={label} caption={caption}>
+            <Switch
+                checked={value}
+                onCheckedChange={onChange}
+                aria-label={label}
+                aria-describedby={description ? descriptionId : undefined}
+            />
+        </SettingRow>
+    );
+};
 
 // ── VoiceKeyEditor ────────────────────────────────────────────────────
 
@@ -102,6 +116,7 @@ export const VoiceKeyEditor = ({
         <SettingRow label="Voice Command Key" caption={listening ? 'Listening for keypress' : VOICE_KEY_IDLE_HINT}>
             <CaptureKeyButton
                 ref={ref}
+                recessed
                 listening={listening}
                 // The visible hint sits outside the button, so the button's own
                 // accessible name must carry it: assistive tech (and the
@@ -114,37 +129,6 @@ export const VoiceKeyEditor = ({
             >
                 {listening ? 'Press a key...' : currentKey.toUpperCase()}
             </CaptureKeyButton>
-        </SettingRow>
-    );
-};
-
-// ── GridSubdivisionSection ────────────────────────────────────────────
-
-export const GridSubdivisionSection = ({
-    value,
-    onChange,
-}: {
-    value: GridSnapOption;
-    onChange: (v: GridSnapOption) => void;
-}): ReactElement => {
-    const labelId = useId();
-
-    return (
-        <SettingRow label="Grid Snap" labelId={labelId} caption="Note values in 4/4. T is a triplet, D is dotted.">
-            <DawKeySlot size="panel" columns={{ most: 7, minWidth: 34 }} role="group" aria-labelledby={labelId}>
-                {GRID_SNAP_OPTIONS.map((option) => (
-                    <Button
-                        key={option.value}
-                        variant="segment"
-                        size="panel-segment"
-                        className="px-0"
-                        aria-pressed={value === option.value}
-                        onClick={() => onChange(option.value)}
-                    >
-                        {option.label}
-                    </Button>
-                ))}
-            </DawKeySlot>
         </SettingRow>
     );
 };
