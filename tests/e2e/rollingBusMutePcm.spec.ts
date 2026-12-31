@@ -162,8 +162,9 @@ async function prepareMixer(page: Page): Promise<Locator> {
     await send.focus();
     await page.keyboard.press('End');
     await expect.poll(async () => (await readFixture()).wetSend).toEqual({ level: 1, preFader: false });
-    await wet.getByRole('button', { name: 'Toggle send to Bus 1 pre-fader', exact: true }).click();
-    await expect(wet.getByRole('button', { name: 'Toggle send to Bus 1 post-fader', exact: true })).toHaveText('PRE');
+    await send.press('Shift+F10');
+    await page.getByRole('menuitemcheckbox', { name: 'Pre-fader' }).click();
+    await expect(wet.getByRole('group', { name: 'Bus 1, pre-fader', exact: true })).toBeVisible();
     await expect(dry.getByRole('slider', { name: 'Send to Bus 1', exact: true })).toHaveAttribute('aria-valuenow', '0');
 
     await expect.poll(readFixture).toEqual({

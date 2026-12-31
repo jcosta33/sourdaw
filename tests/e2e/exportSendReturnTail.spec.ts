@@ -122,7 +122,7 @@ async function prepareMixer(page: Page): Promise<{
     await expect(inspector.getByRole('button', { name: 'Add send', exact: true })).toBeVisible();
     await expect(committedSend).toHaveCount(0);
 
-    await expect(audio.getByRole('button', { name: /Toggle send to Bus 1 .*-fader/ })).toHaveText('POST');
+    await expect(audio.getByRole('group', { name: 'Bus 1', exact: true })).toBeVisible();
     return {
         committedSend,
         send: audio.getByRole('slider', { name: 'Send to Bus 1', exact: true }),

@@ -44,12 +44,17 @@ test.describe('Mixer channel width and sends', () => {
     test('Clap Reverb Plate send starts post-fader and latches to pre', async ({ page }) => {
         await showSends(page);
         const clap = page.getByRole('row', { name: 'Clap channel', exact: true });
-        const toggle = clap.getByRole('button', { name: 'Toggle send to Reverb Plate pre-fader', exact: true });
-        await toggle.scrollIntoViewIfNeeded();
-        await expect(toggle).toHaveAttribute('data-active', 'false');
-        await toggle.click();
-        await expect(
-            clap.getByRole('button', { name: 'Toggle send to Reverb Plate post-fader', exact: true })
-        ).toHaveAttribute('data-active', 'true');
+        const send = clap.getByRole('slider', { name: 'Send to Reverb Plate', exact: true });
+        const row = clap.getByRole('group', { name: /^Reverb Plate(, pre-fader)?$/ });
+        await row.scrollIntoViewIfNeeded();
+        await expect(row).toHaveAccessibleName('Reverb Plate');
+
+        // A right click on the row opens its menu and leaves the level where it was.
+        await row.click({ button: 'right' });
+        await expect(send).toHaveAttribute('aria-valuenow', '85');
+        await page.getByRole('menuitemcheckbox', { name: 'Pre-fader' }).click();
+
+        await expect(row).toHaveAccessibleName('Reverb Plate, pre-fader');
+        await expect(send).toHaveAttribute('aria-valuenow', '85');
     });
 });

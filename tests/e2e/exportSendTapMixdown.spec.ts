@@ -72,7 +72,7 @@ async function prepareMixer(page: Page): Promise<{
     trackGain: Locator;
     busGain: Locator;
     send: Locator;
-    latch: Locator;
+    sendRow: Locator;
     committedSend: Locator;
 }> {
     const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
@@ -126,7 +126,7 @@ async function prepareMixer(page: Page): Promise<{
         busGain,
         committedSend,
         send: audio.getByRole('slider', { name: 'Send to Bus 1', exact: true }),
-        latch: audio.getByRole('button', { name: /Toggle send to Bus 1 .*-fader/ }),
+        sendRow: audio.getByRole('group', { name: /^Bus 1(, pre-fader)?$/ }),
     };
 }
 
@@ -193,13 +193,13 @@ test('mixdown renders pre-fader sends independently of the source fader', async 
     await launch_new_project(page);
     const source = sourceChannels();
     await importSource(page, source);
-    const { trackGain, busGain, send, latch, committedSend } = await prepareMixer(page);
+    const { trackGain, busGain, send, sendRow, committedSend } = await prepareMixer(page);
 
     await expect(send).toHaveAttribute('aria-valuenow', '0');
     await send.focus();
     await page.keyboard.press('End');
     await expect(send).toHaveAttribute('aria-valuenow', '100');
-    await expect(latch).toHaveText('POST');
+    await expect(sendRow).toHaveAccessibleName('Bus 1');
     await expect(committedSend).toHaveAttribute('aria-valuenow', '100');
     await expect(trackGain).toHaveAttribute('aria-valuenow', '1');
     const postUnity = testInfo.outputPath('post-unity.wav');
@@ -215,7 +215,7 @@ test('mixdown renders pre-fader sends independently of the source fader', async 
     await expect(trackGain).toHaveAttribute('aria-valuenow', '1');
     await expect(send).toHaveAttribute('aria-valuenow', '100');
     await expect(committedSend).toHaveAttribute('aria-valuenow', '100');
-    await expect(latch).toHaveText('POST');
+    await expect(sendRow).toHaveAccessibleName('Bus 1');
     const postReturnClosed = testInfo.outputPath('post-return-closed.wav');
     await exportWav(page, postReturnClosed);
     await expectMix(postReturnClosed, source, 1);
@@ -223,14 +223,15 @@ test('mixdown renders pre-fader sends independently of the source fader', async 
     await setFader(page, busGain, 'Track', '0 dB');
     await setFader(page, trackGain, 'Track', '-∞');
     await expect(send).toHaveAttribute('aria-valuenow', '100');
-    await expect(latch).toHaveText('POST');
+    await expect(sendRow).toHaveAccessibleName('Bus 1');
     await expect(committedSend).toHaveAttribute('aria-valuenow', '100');
     const postSilent = testInfo.outputPath('post-silent.wav');
     await exportWav(page, postSilent);
     await expectMix(postSilent, source, 0);
 
-    await latch.click();
-    await expect(latch).toHaveText('PRE');
+    await send.press('Shift+F10');
+    await page.getByRole('menuitemcheckbox', { name: 'Pre-fader' }).click();
+    await expect(sendRow).toHaveAccessibleName('Bus 1, pre-fader');
     await expect(send).toHaveAttribute('aria-valuenow', '100');
     await expect(committedSend).toHaveAttribute('aria-valuenow', '100');
     await expect(trackGain).toHaveAttribute('aria-valuenow', '0');
@@ -242,7 +243,7 @@ test('mixdown renders pre-fader sends independently of the source fader', async 
     await page.keyboard.press('Home');
     await expect(send).toHaveAttribute('aria-valuenow', '0');
     await expect(committedSend).toHaveAttribute('aria-valuenow', '0');
-    await expect(latch).toHaveText('PRE');
+    await expect(sendRow).toHaveAccessibleName('Bus 1, pre-fader');
     await expect(trackGain).toHaveAttribute('aria-valuenow', '0');
     const preClosed = testInfo.outputPath('pre-closed.wav');
     await exportWav(page, preClosed);
