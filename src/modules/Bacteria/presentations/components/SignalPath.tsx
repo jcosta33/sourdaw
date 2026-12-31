@@ -4,7 +4,6 @@ import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { type BacteriaCrossoverMode } from '../../models/BacteriaPatch';
-import { engineCrossovers } from '../helpers/signalPathCrossover';
 import {
     BOX_HEIGHT,
     laneStates,
@@ -34,7 +33,8 @@ type SignalPathProps = Omit<SignalPathGridProps, 'states' | 'positions' | 'level
     crossoverType: BacteriaCrossoverMode;
     bypassed: boolean;
     onCrossoverChange: (index: number, frequency: number) => void;
-    onCrossoverGestureEnd: () => void;
+    onCrossoverCommit: () => void;
+    onCrossoverCancel: () => void;
 };
 
 export const SignalPath = ({
@@ -45,13 +45,13 @@ export const SignalPath = ({
     crossoverType,
     bypassed,
     onCrossoverChange,
-    onCrossoverGestureEnd,
+    onCrossoverCommit,
+    onCrossoverCancel,
     ...grid
 }: SignalPathProps): ReactElement => {
     const { width, routing, levels, chosenBand, onChooseBand } = grid;
     const shown = bands.slice(0, bandCount);
     const states = laneStates({ bands: shown, routing, bypassed });
-    const corners = engineCrossovers(crossoverFrequencies);
     const notes = midSideNotes(routing, shown).map((note) => <p key={note}>{note}</p>);
 
     if (width < narrowBelow(routing)) {
@@ -61,11 +61,12 @@ export const SignalPath = ({
                     {...grid}
                     bands={shown}
                     states={states}
-                    corners={corners}
+                    corners={crossoverFrequencies}
                     slope={slope}
                     crossoverType={crossoverType}
                     onCrossoverChange={onCrossoverChange}
-                    onCrossoverGestureEnd={onCrossoverGestureEnd}
+                    onCrossoverCommit={onCrossoverCommit}
+                    onCrossoverCancel={onCrossoverCancel}
                 />
                 <div className="px-2 pb-2 text-[11px] leading-[14px] text-text-tertiary">{notes}</div>
             </div>
@@ -81,7 +82,7 @@ export const SignalPath = ({
                 routing={routing}
                 states={states}
                 levels={levels}
-                corners={corners}
+                corners={crossoverFrequencies}
                 slope={slope}
                 crossoverType={crossoverType}
                 chosenBand={chosenBand}
@@ -104,10 +105,11 @@ export const SignalPath = ({
             <SignalPathGrid {...grid} bands={shown} states={states} positions={positions} />
             {routing === 'parallel' ? (
                 <SignalPathHandles
-                    frequencies={corners}
+                    frequencies={crossoverFrequencies}
                     bandCount={shown.length}
                     onChange={onCrossoverChange}
-                    onGestureEnd={onCrossoverGestureEnd}
+                    onCommit={onCrossoverCommit}
+                    onCancel={onCrossoverCancel}
                 />
             ) : null}
         </div>

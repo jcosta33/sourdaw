@@ -127,7 +127,8 @@ type SignalPathNarrowProps = NarrowLaneProps & {
     slope: number;
     crossoverType: BacteriaCrossoverMode;
     onCrossoverChange: (index: number, frequency: number) => void;
-    onCrossoverGestureEnd: () => void;
+    onCrossoverCommit: () => void;
+    onCrossoverCancel: () => void;
 };
 
 /** The crossover above the chosen band's lane, its curves as wide as the screen. */
@@ -136,7 +137,8 @@ export const SignalPathNarrow = ({
     slope,
     crossoverType,
     onCrossoverChange,
-    onCrossoverGestureEnd,
+    onCrossoverCommit,
+    onCrossoverCancel,
     ...lane
 }: SignalPathNarrowProps): ReactElement => {
     const { routing, bands, states, chosenBand, onChooseBand } = lane;
@@ -167,7 +169,8 @@ export const SignalPathNarrow = ({
                         labelLeft={NAME_LEFT}
                         peakX={peakX}
                         onChange={onCrossoverChange}
-                        onGestureEnd={onCrossoverGestureEnd}
+                        onCommit={onCrossoverCommit}
+                        onCancel={onCrossoverCancel}
                     />
                 </div>
             ) : null}

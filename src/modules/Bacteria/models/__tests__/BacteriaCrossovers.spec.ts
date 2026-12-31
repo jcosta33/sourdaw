@@ -66,6 +66,11 @@ describe('moveCrossover', () => {
         expect(moveCrossover(corners, 3, 1, 50)).toEqual([200, 200, 2500, 6000, 12000]);
     });
 
+    it('stops the outermost corners on screen at the ends of hearing', () => {
+        expect(moveCrossover(corners, 3, 0, 1)).toEqual([20, 800, 2500, 6000, 12000]);
+        expect(moveCrossover(corners, 3, 1, 30_000)).toEqual([200, 20_000, 20_000, 20_000, 20_000]);
+    });
+
     it('carries the corners beyond the band count along', () => {
         expect(moveCrossover(corners, 2, 0, 3000)).toEqual([3000, 3000, 3000, 6000, 12000]);
     });

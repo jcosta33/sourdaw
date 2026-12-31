@@ -40,7 +40,8 @@ const props = (values: Partial<Props> = {}): Props => ({
     onChooseBand: vi.fn(),
     onChooseStation: vi.fn(),
     onCrossoverChange: vi.fn(),
-    onCrossoverGestureEnd: vi.fn(),
+    onCrossoverCommit: vi.fn(),
+    onCrossoverCancel: vi.fn(),
     ...values,
 });
 
@@ -72,11 +73,12 @@ const Saving = (saved: Props): ReactElement => {
 
 const renderDraggable = (name: string) => {
     const onCrossoverChange = vi.fn();
-    const onCrossoverGestureEnd = vi.fn();
-    render(<Saving {...props({ onCrossoverChange, onCrossoverGestureEnd })} />);
+    const onCrossoverCommit = vi.fn();
+    const onCrossoverCancel = vi.fn();
+    const { unmount } = render(<Saving {...props({ onCrossoverChange, onCrossoverCommit, onCrossoverCancel })} />);
     const slider = screen.getByRole('slider', { name });
     slider.setPointerCapture = vi.fn();
-    return { slider, onCrossoverChange, onCrossoverGestureEnd };
+    return { slider, unmount, onCrossoverChange, onCrossoverCommit, onCrossoverCancel };
 };
 
 describe('SignalPath', () => {
@@ -348,8 +350,8 @@ describe('SignalPath', () => {
 
     it('moves a crossover by semitones, finely with Shift, to the ends with Home and End', () => {
         const onCrossoverChange = vi.fn();
-        const onCrossoverGestureEnd = vi.fn();
-        render(<SignalPath {...props({ onCrossoverChange, onCrossoverGestureEnd })} />);
+        const onCrossoverCommit = vi.fn();
+        render(<SignalPath {...props({ onCrossoverChange, onCrossoverCommit })} />);
         const slider = screen.getByRole('slider', { name: 'Crossover 1' });
 
         fireEvent.keyDown(slider, { key: 'ArrowUp' });
@@ -363,7 +365,7 @@ describe('SignalPath', () => {
             [0, 20],
             [0, 1200],
         ]);
-        expect(onCrossoverGestureEnd).toHaveBeenCalledTimes(4);
+        expect(onCrossoverCommit).toHaveBeenCalledTimes(4);
     });
 
     it('writes nothing for a key that would pass a neighbour, and says where each slider stops', () => {
@@ -406,7 +408,7 @@ describe('SignalPath', () => {
     });
 
     it('drags a crossover by how far the pointer goes, wherever on the handle it was grabbed', () => {
-        const { slider, onCrossoverChange, onCrossoverGestureEnd } = renderDraggable('Crossover 2');
+        const { slider, onCrossoverChange, onCrossoverCommit, onCrossoverCancel } = renderDraggable('Crossover 2');
 
         fireEvent.pointerDown(slider, { pointerId: 1, button: 0, clientY: 500 });
         fireEvent.pointerMove(slider, { pointerId: 1, clientY: -500 });
@@ -415,7 +417,8 @@ describe('SignalPath', () => {
         fireEvent.pointerMove(slider, { pointerId: 1, clientY: 500 });
 
         expect(onCrossoverChange.mock.calls).toEqual([[1, 200]]);
-        expect(onCrossoverGestureEnd).toHaveBeenCalledTimes(1);
+        expect(onCrossoverCommit).toHaveBeenCalledTimes(1);
+        expect(onCrossoverCancel).not.toHaveBeenCalled();
     });
 
     it('stops at the neighbour and comes back with the pointer within one drag', () => {
@@ -431,25 +434,46 @@ describe('SignalPath', () => {
         ]);
     });
 
-    it.each(['pointerCancel', 'lostPointerCapture'] as const)(
-        'puts the corners back before the gesture ends on %s',
+    it.each(['pointerCancel', 'lostPointerCapture', 'Escape', 'unmount'] as const)(
+        'gives the drag up, and commits nothing, on %s',
         (ending) => {
-            const { slider, onCrossoverChange, onCrossoverGestureEnd } = renderDraggable('Crossover 1');
+            const { slider, unmount, onCrossoverCommit, onCrossoverCancel } = renderDraggable('Crossover 1');
+            const endings = {
+                pointerCancel: () => fireEvent.pointerCancel(slider, { pointerId: 1 }),
+                lostPointerCapture: () => fireEvent.lostPointerCapture(slider, { pointerId: 1 }),
+                Escape: () => fireEvent.keyDown(window, { key: 'Escape' }),
+                unmount,
+            };
 
             fireEvent.pointerDown(slider, { pointerId: 1, button: 0, clientY: 100 });
             fireEvent.pointerMove(slider, { pointerId: 1, clientY: 250 });
-            fireEvent[ending](slider, { pointerId: 1 });
+            endings[ending]();
+            fireEvent.pointerUp(slider, { pointerId: 1 });
 
-            expect(onCrossoverChange.mock.calls.at(-1)).toEqual([0, 200]);
-            expect(onCrossoverGestureEnd).toHaveBeenCalledTimes(1);
-            expect(onCrossoverChange.mock.invocationCallOrder.at(-1)).toBeLessThan(
-                onCrossoverGestureEnd.mock.invocationCallOrder[0] ?? 0
-            );
+            expect(onCrossoverCancel).toHaveBeenCalledTimes(1);
+            expect(onCrossoverCommit).not.toHaveBeenCalled();
         }
     );
 
+    it('keeps a corner saved between whole hertz when the pointer only moves sideways or comes back', () => {
+        const onCrossoverChange = vi.fn();
+        const crossoverFrequencies = [200.4, 1200, 5000, 9000, 14_000];
+        render(<SignalPath {...props({ crossoverFrequencies, onCrossoverChange })} />);
+        const slider = screen.getByRole('slider', { name: 'Crossover 1' });
+        slider.setPointerCapture = vi.fn();
+
+        fireEvent.pointerDown(slider, { pointerId: 1, button: 0, clientX: 10, clientY: 100 });
+        fireEvent.pointerMove(slider, { pointerId: 1, clientX: 40, clientY: 100 });
+        expect(onCrossoverChange).not.toHaveBeenCalled();
+
+        fireEvent.pointerMove(slider, { pointerId: 1, clientX: 40, clientY: 120 });
+        fireEvent.pointerMove(slider, { pointerId: 1, clientX: 10, clientY: 100 });
+
+        expect(onCrossoverChange.mock.calls.at(-1)).toEqual([0, 200.4]);
+    });
+
     it('calls nothing for another button or a press that does not move', () => {
-        const { slider, onCrossoverChange, onCrossoverGestureEnd } = renderDraggable('Crossover 1');
+        const { slider, onCrossoverChange, onCrossoverCommit, onCrossoverCancel } = renderDraggable('Crossover 1');
 
         fireEvent.pointerDown(slider, { pointerId: 1, button: 2, clientY: 100 });
         fireEvent.pointerMove(slider, { pointerId: 1, clientY: 250 });
@@ -459,7 +483,8 @@ describe('SignalPath', () => {
         fireEvent.pointerUp(slider, { pointerId: 2 });
 
         expect(onCrossoverChange).not.toHaveBeenCalled();
-        expect(onCrossoverGestureEnd).not.toHaveBeenCalled();
+        expect(onCrossoverCommit).not.toHaveBeenCalled();
+        expect(onCrossoverCancel).not.toHaveBeenCalled();
     });
 
     it('chooses a band from its area in the crossover', () => {

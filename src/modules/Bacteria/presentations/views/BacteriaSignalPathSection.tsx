@@ -39,9 +39,6 @@ const movedModules = (assignments: readonly BacteriaModAssignment[]) =>
         return target === null || amount === 0 ? [] : [target];
     });
 
-/** Every move of a crossover is saved as it lands, so the end of a gesture has nothing left to do. */
-const endCrossoverGesture = (): void => undefined;
-
 type PathProps = { panel: BacteriaPanelModel; width: number };
 
 const Path = ({ panel, width }: PathProps): ReactElement => {
@@ -74,7 +71,8 @@ const Path = ({ panel, width }: PathProps): ReactElement => {
                 panel.setActiveModule(module);
             }}
             onCrossoverChange={panel.setCrossoverFreq}
-            onCrossoverGestureEnd={endCrossoverGesture}
+            onCrossoverCommit={panel.commitCrossoverFreq}
+            onCrossoverCancel={panel.cancelCrossoverFreq}
         />
     );
 };

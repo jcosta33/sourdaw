@@ -16,26 +16,6 @@ const LOWEST_LABEL_Y = LANES_BOTTOM + 6;
 
 const clampFrequency = (hz: number): number => Math.max(MIN_AUDIBLE_FREQ_HZ, Math.min(MAX_AUDIBLE_FREQ_HZ, hz));
 
-/** The corners as the engine holds them after a load: written in order, a lower one pulls the earlier ones down. */
-export const engineCrossovers = (frequencies: readonly number[]): number[] => {
-    const ordered = frequencies.map(clampFrequency);
-    for (let index = ordered.length - 2; index >= 0; index -= 1) {
-        ordered[index] = Math.min(ordered[index] ?? MIN_AUDIBLE_FREQ_HZ, ordered[index + 1] ?? MAX_AUDIBLE_FREQ_HZ);
-    }
-    return ordered;
-};
-
-/** The range one of the corners on screen can move in: up to its neighbours, or the ends of hearing. */
-export const crossoverStops = (corners: readonly number[], index: number): { lowest: number; highest: number } => ({
-    lowest: corners[index - 1] ?? MIN_AUDIBLE_FREQ_HZ,
-    highest: corners[index + 1] ?? MAX_AUDIBLE_FREQ_HZ,
-});
-
-export const stopAtNeighbours = (corners: readonly number[], index: number, hz: number): number => {
-    const { lowest, highest } = crossoverStops(corners, index);
-    return Math.max(lowest, Math.min(highest, Math.round(hz)));
-};
-
 /** Of the corners standing on one value, the one that is free to move that way. */
 export const cornerTakenBy = (corners: readonly number[], index: number, direction: number): number => {
     const hz = corners[index] ?? MIN_AUDIBLE_FREQ_HZ;
