@@ -537,6 +537,48 @@ describe('Bacteria panel parameter writes', () => {
         expect(engineWrites).toHaveBeenLastCalledWith(TRACK_ID, DEVICE_ID, parameter, 1);
     });
 
+    it.each([
+        { name: 'Solo band 1', parameter: 'band0_solo' },
+        { name: 'Mute band 1', parameter: 'band0_mute' },
+    ])('takes a press of $name back to the value a reopened project held', async ({ name, parameter }) => {
+        trackStore.set({ tracks: [bacteriaTrack({ [parameter]: 1 })], selectedTrackId: TRACK_ID, ghostClips: [] });
+        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        const key = screen.getByRole('button', { name });
+        const baseline = undoDepth();
+        expect(key).toHaveAttribute('aria-pressed', 'true');
+
+        fireEvent.click(key);
+        await waitFor(() => expect(undoDepth()).toBe(baseline + 1));
+        expect(rawParameterValues()).toHaveProperty(parameter, 0);
+
+        await act(undo);
+
+        expect(rawParameterValues()).toHaveProperty(parameter, 1);
+        expect(key).toHaveAttribute('aria-pressed', 'true');
+        expect(engineWrites).toHaveBeenLastCalledWith(TRACK_ID, DEVICE_ID, parameter, 1);
+    });
+
+    it.each([
+        { name: 'Band 1 gain', parameter: 'band0_gain' },
+        { name: 'Output', parameter: 'outputGain' },
+    ])('takes a step of $name back to the value a reopened project held', async ({ name, parameter }) => {
+        trackStore.set({ tracks: [bacteriaTrack({ [parameter]: -6 })], selectedTrackId: TRACK_ID, ghostClips: [] });
+        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        const knob = screen.getByRole('slider', { name });
+        const baseline = undoDepth();
+        expect(knob).toHaveAttribute('aria-valuenow', '-6');
+
+        fireEvent.keyDown(knob, { key: 'ArrowUp' });
+        await waitFor(() => expect(undoDepth()).toBe(baseline + 1));
+        expect(rawParameterValues()).toHaveProperty(parameter, -5.5);
+
+        await act(undo);
+
+        expect(rawParameterValues()).toHaveProperty(parameter, -6);
+        expect(knob).toHaveAttribute('aria-valuenow', '-6');
+        expect(engineWrites).toHaveBeenLastCalledWith(TRACK_ID, DEVICE_ID, parameter, -6);
+    });
+
     it('shows the device-wide gain on a band that saves none', () => {
         trackStore.set({ tracks: [bacteriaTrack({ gain: -6 })], selectedTrackId: TRACK_ID, ghostClips: [] });
 
