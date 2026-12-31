@@ -841,8 +841,10 @@ describe('AppShell', () => {
         const footer = screen.getByRole('contentinfo', { name: 'Application status' });
 
         expect(plates.lastElementChild).toBe(footer);
-        expect(footer).not.toHaveClass('daw-panel-surface');
-        expect(footer).not.toHaveClass('rounded-lg');
+        const fillBorderOrShadow = Array.from(footer.classList).filter((name) =>
+            /(^|:)(bg-|border|shadow|rounded|daw-)/.test(name)
+        );
+        expect(fillBorderOrShadow).toEqual([]);
     });
 
     it('lays the collaboration panel over the middle row, below the header, taking no place in it', async () => {

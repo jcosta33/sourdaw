@@ -283,8 +283,10 @@ describe('StatusBar', () => {
 
             const footer = statusFooter();
             expect(footer).toHaveClass('min-h-5', 'leading-4');
-            expect(footer).not.toHaveClass('daw-panel-surface');
-            expect(footer).not.toHaveClass('rounded-lg');
+            const fillBorderOrShadow = Array.from(footer.classList).filter((name) =>
+                /(^|:)(bg-|border|shadow|rounded|daw-)/.test(name)
+            );
+            expect(fillBorderOrShadow).toEqual([]);
             expect(footer).not.toHaveClass('h-5');
             expect(footer.firstElementChild).toHaveClass('min-h-5', '*:my-0.5');
         });
