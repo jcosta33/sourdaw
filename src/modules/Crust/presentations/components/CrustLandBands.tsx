@@ -8,6 +8,7 @@ import {
     crustBandSpans,
     type CrustLandLayout,
     crustLandMarks,
+    crustLandX,
     crustLinePath,
     type CrustPoint,
 } from '../helpers/crustLandGeometry';
@@ -19,7 +20,13 @@ import {
     crustIsTaking,
     crustLevelDb,
 } from '../helpers/crustPictureLabels';
-import { CRUST_FIGURE_CLASS_NAME, CRUST_LINE_CLASS_NAME } from '../helpers/crustScreenInk';
+import {
+    CRUST_FIGURE_CLASS_NAME,
+    CRUST_HALO_CLASS_NAME,
+    CRUST_LINE_CLASS_NAME,
+    CRUST_SPLIT_CLASS_NAME,
+    CRUST_UNDERLAY_CLASS_NAME,
+} from '../helpers/crustScreenInk';
 
 /** How far down the bands' part of the screen reaches. */
 const BAND_DEPTH_DB = 40;
@@ -81,7 +88,7 @@ const BandTakes = ({
     const spans = crustBandSpans(layout, splitsHz);
 
     return (
-        <>
+        <g className={CRUST_HALO_CLASS_NAME}>
             {bands.map((band, index) => {
                 const span = spans[index];
                 if (span === undefined || span[1] - span[0] < 1) {
@@ -102,6 +109,74 @@ const BandTakes = ({
                     </text>
                 );
             })}
+        </g>
+    );
+};
+
+/**
+ * The bands' fills, and over all of them each split's foot and each band's curve. Every underlay is drawn before
+ * any line, so that no underlay breaks a line.
+ */
+const BandShapes = ({
+    layout,
+    bands,
+    splitsHz,
+}: {
+    layout: CrustLandLayout;
+    bands: readonly Band[];
+    splitsHz: readonly number[];
+}): ReactElement => {
+    const floor = `L${layout.width - CRUST_LAND_MARGIN} ${layout.bandBase}H${CRUST_LAND_MARGIN}Z`;
+    const feet = splitsHz.map((hz) => ({
+        hz,
+        line: `M${crustLandX(layout, hz).toFixed(1)} ${layout.bandTop}V${layout.bandBase}`,
+    }));
+    const curves = bands.map((band) => {
+        const isCatching = crustIsTaking(band.takeDb);
+
+        return {
+            colour: band.colour,
+            line: crustLinePath(band.points),
+            isCatching,
+            width: isCatching ? 1.8 : 1.3,
+        };
+    });
+
+    return (
+        <>
+            {curves.map((curve) => (
+                <path
+                    key={curve.colour}
+                    data-slot="band-fill"
+                    d={`${curve.line}${floor}`}
+                    fill={curve.colour}
+                    opacity={curve.isCatching ? 0.3 : 0.14}
+                    className="forced-colors:fill-none"
+                />
+            ))}
+            <g data-slot="underlays" fill="none" className={CRUST_UNDERLAY_CLASS_NAME}>
+                {feet.map((foot) => (
+                    <path key={foot.hz} d={foot.line} strokeWidth={3} />
+                ))}
+                {curves.map((curve) => (
+                    <path key={curve.colour} d={curve.line} strokeWidth={curve.width + 2} />
+                ))}
+            </g>
+            {feet.map((foot) => (
+                <path key={foot.hz} data-slot="split-foot" d={foot.line} className={CRUST_SPLIT_CLASS_NAME} />
+            ))}
+            {curves.map((curve) => (
+                <path
+                    key={curve.colour}
+                    data-slot="band"
+                    data-catching={curve.isCatching}
+                    d={curve.line}
+                    fill="none"
+                    stroke={curve.colour}
+                    strokeWidth={curve.width}
+                    className={curve.isCatching ? 'forced-colors:stroke-[Highlight]' : CRUST_LINE_CLASS_NAME}
+                />
+            ))}
         </>
     );
 };
@@ -127,33 +202,11 @@ export const CrustLandBands = ({
         colour: crustBandColour(band, takesDb.length),
         points: bandCurve(layout, columns, band),
     }));
-    const floor = `L${layout.width - CRUST_LAND_MARGIN} ${layout.bandBase}H${CRUST_LAND_MARGIN}Z`;
 
     return (
         <>
             <g role="img" aria-label={crustBandsName(multiBand, splits.shown)}>
-                {bands.map((band) => {
-                    const line = crustLinePath(band.points);
-                    const isCatching = crustIsTaking(band.takeDb);
-
-                    return (
-                        <g key={band.colour} data-slot="band" data-catching={isCatching}>
-                            <path
-                                d={`${line}${floor}`}
-                                fill={band.colour}
-                                opacity={isCatching ? 0.3 : 0.14}
-                                className="forced-colors:fill-none"
-                            />
-                            <path
-                                d={line}
-                                fill="none"
-                                stroke={band.colour}
-                                strokeWidth={isCatching ? 1.8 : 1.3}
-                                className={isCatching ? 'forced-colors:stroke-[Highlight]' : CRUST_LINE_CLASS_NAME}
-                            />
-                        </g>
-                    );
-                })}
+                <BandShapes layout={layout} bands={bands} splitsHz={splits.shown} />
             </g>
             <BandTakes layout={layout} bands={bands} columns={columns} splitsHz={splits.all} />
             <FrequencyMarks layout={layout} splitsHz={splits.shown} />

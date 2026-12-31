@@ -15,7 +15,7 @@ import {
     type CrustPoint,
 } from '../helpers/crustLandGeometry';
 import { crustBandColour } from '../helpers/crustPictureLabels';
-import { CRUST_LINE_CLASS_NAME, CRUST_TICK_CLASS_NAME } from '../helpers/crustScreenInk';
+import { CRUST_LINE_CLASS_NAME, CRUST_SPLIT_CLASS_NAME, CRUST_TICK_CLASS_NAME } from '../helpers/crustScreenInk';
 
 const SPLIT_POINTS = 41;
 const TIME_MARKS_MS = [0, 100, 200, 400];
@@ -140,7 +140,7 @@ const LandRows = ({
     );
 };
 
-/** Each split, over the land, down its front and through the bands below it. */
+/** Each split, over the land and down its front to where the bands begin. The bands draw the rest over their fills. */
 const SplitLines = ({
     layout,
     run,
@@ -165,9 +165,9 @@ const SplitLines = ({
                 <path
                     key={hz}
                     data-slot="split-line"
-                    d={`${crustLinePath(along)}M${x.toFixed(1)} ${front.toFixed(1)}V${layout.bandBase}`}
+                    d={`${crustLinePath(along)}M${x.toFixed(1)} ${front.toFixed(1)}V${layout.bandTop}`}
                     fill="none"
-                    className="stroke-screen-reference forced-colors:stroke-[CanvasText]"
+                    className={CRUST_SPLIT_CLASS_NAME}
                 />
             );
         })}

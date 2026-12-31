@@ -6,6 +6,7 @@ import { contrastRatio, mix, readThemeToken, THEMES } from '#/styles/testing/the
 import { type CrustPatch, DEFAULT_CRUST_PATCH } from '../../../models/CrustPatch';
 import { crustCrossoverFrequencies } from '../../helpers/crustCrossoverFrequencies';
 import { crustHitRun } from '../../helpers/crustHitRun';
+import { CRUST_HALO_CLASS_NAME, CRUST_SPLIT_CLASS_NAME, CRUST_UNDERLAY_CLASS_NAME } from '../../helpers/crustScreenInk';
 import { CrustLandScreen } from '../CrustLandScreen';
 
 /** Punchy with 80% transient link, five bands, mid/side. */
@@ -85,6 +86,62 @@ describe('Crust land screen', () => {
         expect(slot('split-line')).toHaveLength(3);
         expect(slot('band')).toHaveLength(5);
         expect(slot('band-take')).toHaveLength(3);
+    });
+
+    it('draws the split feet and band curves after every fill, each over an underlay of the screen', () => {
+        const { slot, picture } = renderLand();
+        const fills = slot('band-fill');
+        const lines = [...slot('split-foot'), ...slot('band')];
+
+        expect(fills).toHaveLength(5);
+        expect(lines).toHaveLength(9);
+        for (const line of lines) {
+            const underlay = picture.querySelector(`[data-slot="underlays"] path[d="${line.getAttribute('d')}"]`);
+            const width = Number(line.getAttribute('stroke-width') ?? 1);
+
+            for (const fill of fills) {
+                expect(fill.compareDocumentPosition(line)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+                expect(fill.compareDocumentPosition(underlay?.parentElement ?? line)).toBe(
+                    Node.DOCUMENT_POSITION_FOLLOWING
+                );
+            }
+            expect(Number(underlay?.getAttribute('stroke-width'))).toBeGreaterThan(width);
+            expect(underlay?.compareDocumentPosition(line)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+            expect(underlay?.parentElement).toHaveClass(...CRUST_UNDERLAY_CLASS_NAME.split(' '));
+        }
+        // Each foot carries its split on from where the line over the land stops, down to the floor.
+        const stems = slot('split-line').map(
+            (line) => /M([\d.]+) [\d.]+V234$/u.exec(line.getAttribute('d') ?? '')?.[1]
+        );
+        expect(slot('split-foot').map((foot) => foot.getAttribute('d'))).toEqual(stems.map((x) => `M${x} 234V314`));
+        // A figure can lie where several fills cross, so it carries the screen's own ring.
+        for (const take of slot('band-take')) {
+            expect(take.parentElement).toHaveClass(...CRUST_HALO_CLASS_NAME.split(' '));
+        }
+    });
+
+    it.each(THEMES)('draws the split lines at 3:1 over the bed and the row tints in the %s theme', (theme) => {
+        const { slot, picture } = renderLand();
+        const lines = [...slot('split-line'), ...slot('split-foot')];
+        const inkPattern = /stroke-\[color-mix\(in_srgb,var\((--[\w-]+)\)_(\d+)%,var\((--[\w-]+)\)\)\]/u;
+        const [, top = '', share, base = ''] = inkPattern.exec(lines[0]?.getAttribute('class') ?? '') ?? [];
+        const ink = mix(readThemeToken(theme, top), readThemeToken(theme, base), Number(share) / 100);
+
+        const bed = readThemeToken(theme, '--color-screen');
+        const rowTints = Array.from(picture.querySelectorAll('[data-slot="land-rows"] path[fill^="url("]'));
+        const strongest = Math.max(...rowTints.map((tint) => Number(tint.getAttribute('opacity'))));
+        const tinted = stopTokens(picture.querySelectorAll('[id$="-tint"] stop')).map((token) =>
+            mix(readThemeToken(theme, token), bed, strongest)
+        );
+
+        expect(lines).toHaveLength(8);
+        for (const line of lines) {
+            expect(line).toHaveAttribute('class', CRUST_SPLIT_CLASS_NAME);
+        }
+        // Below the land the underlay is all a foot lies on, and it is the screen's bed.
+        for (const ground of [bed, ...tinted]) {
+            expect(contrastRatio(ink, ground), ground).toBeGreaterThanOrEqual(3);
+        }
     });
 
     it('draws the gain over time as rows from the back to the front', () => {
