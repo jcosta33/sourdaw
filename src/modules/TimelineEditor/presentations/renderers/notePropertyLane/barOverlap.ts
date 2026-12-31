@@ -117,8 +117,9 @@ type PlaceNumbersInput = {
 };
 
 /**
- * The numbers there is room for: none that would touch another bar's edge or a number already placed,
- * and one for equal values that start together. Selected bars choose first, then those drawn last.
+ * The numbers there is room for: none that would touch a number already placed, or that has a higher
+ * edge anywhere from its top down to its own edge, where it would read as that edge's value. Equal
+ * values that start together share one. Selected bars choose first, then those drawn last.
  */
 export const placeNumbers = ({ bars, neighbours, height, digitAdvance }: PlaceNumbersInput): BarNumber[] => {
     const byPriority = bars.toReversed().toSorted((alpha, beta) => Number(beta.selected) - Number(alpha.selected));
@@ -132,12 +133,14 @@ export const placeNumbers = ({ bars, neighbours, height, digitAdvance }: PlaceNu
         if (bar.width < NUMBER_MIN_BAR_WIDTH || shown.has(chordValue)) {
             continue;
         }
+        const room = { ...number.plate, bottom: edgeTopOf(bar, height) };
         const isCrowded = around.some((other) => {
             const otherNumber = placed.get(other);
             if (otherNumber !== undefined && touches(number.plate, otherNumber.plate)) {
                 return true;
             }
-            return touches(number.plate, edgeBox(other, height));
+            const edge = edgeBox(other, height);
+            return edge.top < room.bottom && touches(room, edge);
         });
         if (!isCrowded) {
             placed.set(bar, number);

@@ -52,9 +52,9 @@ const chordNote = (id: string, velocity: number): MidiNote => ({
     velocity,
 });
 
-type PaintInput = { notes: MidiNote[]; selected?: string[]; color?: string };
+type PaintInput = { notes: MidiNote[]; selected?: string[]; color?: string; height?: number };
 
-const paint = ({ notes, selected = [], color = '#ffffff' }: PaintInput): Picture => {
+const paint = ({ notes, selected = [], color = '#ffffff', height = LANE_HEIGHT }: PaintInput): Picture => {
     const ctx = context();
     const picture: Picture = { fills: [], glyphs: [] };
     const fillRect = vi.spyOn(ctx, 'fillRect').mockImplementation((x, y, width, height) => {
@@ -64,7 +64,7 @@ const paint = ({ notes, selected = [], color = '#ffffff' }: PaintInput): Picture
         picture.glyphs.push({ text, color: hexOf(ctx.fillStyle), x, y, fillsBefore: picture.fills.length });
     });
     const container = document.createElement('div');
-    container.getBoundingClientRect = () => new DOMRect(0, 0, 200, LANE_HEIGHT);
+    container.getBoundingClientRect = () => new DOMRect(0, 0, 200, height);
     const scrollElement = document.createElement('div');
     Object.defineProperty(scrollElement, 'clientWidth', { value: 200 });
 
@@ -156,17 +156,30 @@ describe.each(THEMES)('%s note property lane with overlapping bars', (theme) => 
         expect(written(picture)).toBe('100');
     });
 
-    it.each<[string[], string]>([
-        [[], '96'],
-        [['high'], '100'],
-    ])('gives close values one number, the selected or else the topmost, with %j selected', (selected, shown) => {
-        const picture = paint({ notes: [chordNote('high', 100), chordNote('low', 96)], selected });
+    it.each<[string[]]>([[[]], [['high']], [['low']]])(
+        'gives close values the higher number alone, with %j selected',
+        (selected) => {
+            const picture = paint({ notes: [chordNote('high', 100), chordNote('low', 96)], selected });
 
-        expect(written(picture)).toBe(shown);
-        for (const velocity of [100, 96]) {
-            const edge = edgeOf(picture, velocity);
-            expect(colorAt(picture.fills, SAMPLE_X, edge.y + 0.5)).toBe(edge.color);
+            expect(written(picture)).toBe('100');
+            for (const velocity of [100, 96]) {
+                const edge = edgeOf(picture, velocity);
+                expect(colorAt(picture.fills, SAMPLE_X, edge.y + 0.5)).toBe(edge.color);
+            }
         }
+    );
+
+    it.each([
+        { velocities: [100, 96, 92, 88], height: 86 },
+        { velocities: [100, 99], height: LANE_HEIGHT },
+    ])('writes only the highest value of $velocities, above its own edge', ({ velocities, height }) => {
+        const notes = velocities.map((velocity) => chordNote(`at-${velocity}`, velocity));
+
+        const picture = paint({ notes, height });
+
+        const baseline = laneYForValue(100, height) - 4;
+        expect(written(picture)).toBe('100');
+        expect(picture.glyphs.map((glyph) => glyph.y)).toEqual([baseline, baseline, baseline]);
     });
 
     it('draws a bar on its own as a gap, a body and an edge, with nothing over them', () => {
