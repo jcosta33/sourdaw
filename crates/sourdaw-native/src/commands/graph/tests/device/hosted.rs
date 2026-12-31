@@ -5,9 +5,9 @@ use crate::commands::graph::tests::device::{
 };
 use crate::commands::graph::tests::support::{
     attached, attached_as, batch, hosted_plugin_strip, inserted_effect_ids, map_bound_batch,
-    map_unbound_batch, midi_batch, only_control_op, only_note_op, registry_holding_a_bound_hosted_plugin,
-    registry_with_hosted_device, replacing_batch, sample_pool, send_midi_control_batch, strip_state,
-    track_strip, MIDI_DEVICE_EFFECT_ID,
+    map_unbound_batch, midi_batch, only_control_op, only_note_op,
+    registry_holding_a_bound_hosted_plugin, registry_with_hosted_device, replacing_batch,
+    sample_pool, send_midi_control_batch, strip_state, track_strip, MIDI_DEVICE_EFFECT_ID,
 };
 use crate::commands::graph::wire::*;
 use crate::state::TimelineSamplePool;
