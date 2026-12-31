@@ -268,6 +268,15 @@ describe('LevainPanel', () => {
         expect(screen.queryByTestId('legato-tuning')).not.toBeInTheDocument();
     });
 
+    it("keeps each tab's scrollbar clear of the window's width handle", () => {
+        render(<LevainPanel deviceId="test-device" />);
+        expect(screen.getByRole('tabpanel', { name: 'Stage' })).toHaveClass('device-window-scroller');
+
+        openTab('Playing');
+
+        expect(screen.getByRole('tabpanel', { name: 'Playing' })).toHaveClass('device-window-scroller');
+    });
+
     it('steps through the instruments in list order and wraps from the last to the first', () => {
         const { rerender } = render(<LevainPanel deviceId="test-device" />);
         const slot = screen.getByRole('group', { name: 'Instrument' });
