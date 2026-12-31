@@ -427,12 +427,15 @@ describe('lane publish', () => {
 
 describe('existing pull-request size advice', () => {
     it.each([
-        { scenario: 'growth', advice: 'PR size warning: existing PR grew' },
-        { scenario: 'unchanged', advice: undefined },
-        { scenario: 'smaller', advice: undefined },
-        { scenario: 'binary', advice: 'line counts incomplete.' },
-        { scenario: 'unavailable', advice: 'PR size advisory unavailable.' },
-        { scenario: 'different merge bases', advice: 'PR size advisory unavailable.' },
+        { scenario: 'growth', advice: ['PR size warning: existing PR grew to 1 production files, +1200/-0 lines.'] },
+        { scenario: 'unchanged', advice: [] },
+        { scenario: 'smaller', advice: [] },
+        {
+            scenario: 'binary',
+            advice: ['PR size warning: existing PR grew to 2 production files, line counts incomplete.'],
+        },
+        { scenario: 'unavailable', advice: ['PR size advisory unavailable. Publication will continue.'] },
+        { scenario: 'different merge bases', advice: ['PR size advisory unavailable. Publication will continue.'] },
     ] as const)('publishes with $scenario production evidence', ({ scenario, advice }) => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-update-size-'));
         const primary = join(root, 'primary');
@@ -469,11 +472,12 @@ describe('existing pull-request size advice', () => {
             git(lane, ['commit', '--no-gpg-sign', '-m', 'feat: existing change']);
             const previous = git(lane, ['rev-parse', 'HEAD']);
             if (scenario === 'different merge bases') {
-                writeFileSync(join(lane, 'integrated.md'), 'integrated\n');
-                git(lane, ['add', '.']);
-                git(lane, ['commit', '--no-gpg-sign', '-m', 'chore: advance comparison base']);
-                base = git(lane, ['rev-parse', 'HEAD']);
-                writeFileSync(join(lane, 'notes.md'), 'follow-up\n');
+                writeFileSync(join(primary, 'main.ts'), source(200));
+                git(primary, ['add', '.']);
+                git(primary, ['commit', '--no-gpg-sign', '-m', 'feat: advance main']);
+                base = git(primary, ['rev-parse', 'HEAD']);
+                git(lane, ['merge', '--no-ff', '--no-gpg-sign', base, '-m', 'chore: merge main']);
+                writeFileSync(join(lane, 'new.ts'), source(100));
             } else if (scenario === 'growth') {
                 writeFileSync(join(lane, 'large.ts'), source(1200));
             } else if (scenario === 'smaller') {
@@ -497,7 +501,12 @@ describe('existing pull-request size advice', () => {
                 existingOpenPullRequest: () => ({
                     number: 88,
                     title: 'feat(size): authored change',
-                    body: composePublishBody(12, 'feat(size): authored change', 'Explain the advisory.', TEST_INSTRUCTIONS),
+                    body: composePublishBody(
+                        12,
+                        'feat(size): authored change',
+                        'Explain the advisory.',
+                        TEST_INSTRUCTIONS
+                    ),
                     baseRefName: 'main',
                     headRefOid: previous,
                 }),
@@ -524,13 +533,11 @@ describe('existing pull-request size advice', () => {
                     event.startsWith('PR size warning: existing PR grew') ||
                     event.startsWith('PR size advisory unavailable.')
             );
-            if (advice === undefined) {
-                expect(adviceEvents).toEqual([]);
-            } else {
-                expect(adviceEvents).toHaveLength(1);
-                expect(adviceEvents[0]).toContain(advice);
-                expect(events.indexOf(adviceEvents[0]!)).toBeLessThan(events.indexOf('push'));
-            }
+            const adviceBeforePush = events.filter(
+                (event, index) => index < events.indexOf('push') && adviceEvents.includes(event)
+            );
+            expect(adviceEvents).toEqual(advice);
+            expect(adviceBeforePush).toEqual(advice);
             expect(events.join('\n')).not.toContain('private-measurement-sentinel');
         } finally {
             output.mockRestore();
