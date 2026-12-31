@@ -23,6 +23,7 @@ import {
     type BacteriaChoice,
     chooseBacteriaValueWithAudio,
 } from '../../useCases/bacteriaParamBridge/chooseBacteriaValueWithAudio';
+import { removeBacteriaModAssignment } from '../../useCases/bacteriaParamBridge/removeBacteriaModAssignment';
 import { setBacteriaBandParamWithAudio } from '../../useCases/bacteriaParamBridge/setBacteriaBandParamWithAudio';
 import { setBacteriaModAssignmentsWithAudio } from '../../useCases/bacteriaParamBridge/setBacteriaModAssignmentsWithAudio';
 import { setBacteriaParamWithAudio } from '../../useCases/bacteriaParamBridge/setBacteriaParamWithAudio';
@@ -118,10 +119,7 @@ function createBacteriaPanelDeviceActions(deviceId: string, state: BacteriaState
     };
 
     const removeModAssignment = (index: number): void => {
-        setBacteriaModAssignmentsWithAudio(
-            deviceId,
-            state.patch.modAssignments.filter((_, current) => current !== index)
-        );
+        void removeBacteriaModAssignment(deviceId, index);
     };
 
     return {

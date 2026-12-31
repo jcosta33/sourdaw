@@ -1,0 +1,232 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { TooltipProvider } from '#/components/ui/tooltip';
+import { createEventBus } from '#/infra/events/createEventBus';
+import {
+    configureAutomergeStoragePort,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
+import { type Track, trackStore } from '#/modules/Arrangement/stores';
+import { createTrack, getArrangementHandlers } from '#/modules/Arrangement/useCases';
+import { initEngineDeviceCollaborators, readAudioEngine } from '#/modules/AudioEngine/useCases';
+import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
+import {
+    clearUndoHistory,
+    redo,
+    resetActionReplayAuthority,
+    setActionHistoryMetadataPort,
+    undo,
+} from '#/modules/Command/useCases';
+import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
+import {
+    createCrdtDoc,
+    getCrdtDoc,
+    registerCrdtStorageRuntime,
+    removeCrdtDoc,
+    resetCrdtProjectAuthority,
+} from '#/modules/CrdtDocument/useCases';
+import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
+import {
+    type ConfirmPayload,
+    type NotifyPayload,
+    type PromptPayload,
+    setNotificationEventBus,
+} from '#/utils/Notification/notificationEventBus';
+
+import {
+    fromBacteriaModAssignmentsState,
+    toBacteriaModAssignmentsState,
+} from '../../../models/BacteriaModAssignmentsState';
+import { mapBacteriaModAssignments } from '../../../models/BacteriaModulationIds';
+import { type BacteriaModAssignment } from '../../../models/BacteriaPatch';
+import { bacteriaStore, getBacteriaState } from '../../../stores/bacteriaStore';
+import { getBacteriaHandlers } from '../../../useCases/getBacteriaHandlers';
+import { BacteriaPanel } from '../BacteriaPanel';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
+
+const DEVICE_ID = 'bacteria-routes';
+const TRACK_ID = 'routes-track';
+
+const route = (sourceId: string, targetParam: string, amount: number): BacteriaModAssignment => ({
+    sourceId,
+    targetParam,
+    amount,
+    bipolar: true,
+});
+
+const DRIVE = route('lfo1', 'band0_drive', 0.5);
+const CUTOFF = route('env', 'band0_filterCutoff', 0.25);
+const GAIN = route('macro1', 'band0_gain', -0.3);
+
+const DRIVE_KEY = 'Remove LFO 1 from Band 1 Drive';
+const CUTOFF_KEY = 'Remove Envelope from Band 1 Cutoff';
+const GAIN_KEY = 'Remove Macro 1 from Band 1 Gain';
+
+/** The tables the engine was handed, in order. */
+const engineTables: unknown[] = [];
+
+function observeEngine(): void {
+    const wire = vi.spyOn(readAudioEngine(), 'setUseCaseDeviceCollaborators');
+    initEngineDeviceCollaborators();
+    if (!wire.mock.calls[0]?.[0]) {
+        throw new Error('Expected the AudioEngine parameter receipt wiring');
+    }
+    vi.spyOn(readAudioEngine(), 'updateDevicePatch').mockImplementation((_trackId, _deviceId, patch) => {
+        if ('modAssignments' in patch) {
+            engineTables.push(patch.modAssignments);
+        }
+    });
+}
+
+/** Open a project that saves these routes. */
+function open(routes: BacteriaModAssignment[]): void {
+    const track: Track = createTrack({ id: TRACK_ID, name: 'Guitar', kind: 'audio' });
+    const devices = [
+        {
+            id: DEVICE_ID,
+            name: 'Bacteria',
+            type: 'bacteria',
+            bypassed: false,
+            parameterValues: {},
+            deviceState: toBacteriaModAssignmentsState(routes),
+        },
+    ];
+    trackStore.set({ tracks: [{ ...track, devices }], selectedTrackId: TRACK_ID, ghostClips: [] });
+    render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
+    engineTables.length = 0;
+}
+
+function savedRoutes(): BacteriaModAssignment[] | null {
+    flushAutomergeStorageWrites();
+    const root = getCrdtDoc<{ tracks: { tracks: Track[] } }>('root');
+    return fromBacteriaModAssignmentsState(root?.tracks.tracks[0]?.devices[0]?.deviceState);
+}
+
+/** Panel, project and engine all hold these routes, after this many undo steps. */
+async function expectRoutes(routes: BacteriaModAssignment[], steps: number): Promise<void> {
+    await waitFor(() => {
+        expect(undoStore.value?.past.length ?? 0).toBe(steps);
+        expect(getBacteriaState(DEVICE_ID).patch.modAssignments).toEqual(routes);
+        expect(savedRoutes()).toEqual(routes);
+        expect(engineTables.at(-1)).toEqual(mapBacteriaModAssignments(routes));
+    });
+}
+
+const removeKey = (name: string) => screen.getByRole('button', { name });
+
+const notices = vi.fn<(notice: NotifyPayload) => void>();
+const noticeBus = createEventBus<{
+    'ui.notify': NotifyPayload;
+    'ui.confirm': ConfirmPayload;
+    'ui.prompt': PromptPayload;
+}>();
+noticeBus.on('ui.notify', notices);
+
+describe('Bacteria modulation removal', () => {
+    beforeEach(async () => {
+        fillAudioEngineToken();
+        notices.mockReset();
+        setNotificationEventBus(noticeBus);
+        observeEngine();
+        setProjectIdentityTransitionDependencies({ leaveCollaborationSession: () => Promise.resolve() });
+        const project = runProjectLoadTransaction();
+        expect(await project.prepare()).toBe(true);
+        expect(project.activate()).toBe(true);
+        configureAutomergeStoragePort(null);
+        resetCrdtProjectAuthority('Bacteria modulation removal');
+        removeCrdtDoc('root');
+        createCrdtDoc('root');
+        registerCrdtStorageRuntime();
+        clearHandlerRegistry();
+        registerHandlerMap(getArrangementHandlers());
+        registerHandlerMap(getBacteriaHandlers());
+        clearUndoHistory();
+        resetActionReplayAuthority();
+        setActionHistoryMetadataPort({
+            record: () => [],
+            markReverted: () => ({ status: 'unavailable' }),
+            clear: () => undefined,
+        });
+        bacteriaStore.set({});
+    });
+
+    afterEach(() => {
+        cleanup();
+        agentProjectRepairStateStore.set(null);
+        readAudioEngine().setUseCaseDeviceCollaborators(null);
+        vi.restoreAllMocks();
+        clearHandlerRegistry();
+        clearUndoHistory();
+        resetActionReplayAuthority();
+        bacteriaStore.set({});
+        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        configureAutomergeStoragePort(null);
+        removeCrdtDoc('root');
+    });
+
+    it('removes the middle route in one step, and undoes and redoes it in its place', async () => {
+        open([DRIVE, CUTOFF, GAIN]);
+
+        fireEvent.click(removeKey(CUTOFF_KEY));
+        await expectRoutes([DRIVE, GAIN], 1);
+
+        await act(() => undo());
+        await expectRoutes([DRIVE, CUTOFF, GAIN], 0);
+
+        await act(() => redo());
+        await expectRoutes([DRIVE, GAIN], 1);
+    });
+
+    it('removes the two pressed routes in two steps when the presses come quickly', async () => {
+        open([DRIVE, CUTOFF, GAIN]);
+
+        fireEvent.click(removeKey(DRIVE_KEY));
+        fireEvent.click(removeKey(CUTOFF_KEY));
+        await expectRoutes([GAIN], 2);
+
+        await act(() => undo());
+        await expectRoutes([CUTOFF, GAIN], 1);
+    });
+
+    it('keeps the saved routes and says so when the write is refused', async () => {
+        open([DRIVE, CUTOFF]);
+        agentProjectRepairStateStore.set({
+            audioGraphValid: false,
+            detectedRevision: 'repair-revision',
+            inspectionAvailable: true,
+            projectInvariantsValid: false,
+            rawProjectRetained: true,
+            repairCandidates: [],
+            status: 'repair-required',
+        });
+
+        fireEvent.click(removeKey(DRIVE_KEY));
+
+        await waitFor(() => expect(notices).toHaveBeenCalled());
+        expect(getBacteriaState(DEVICE_ID).patch.modAssignments).toEqual([DRIVE, CUTOFF]);
+        expect(savedRoutes()).toEqual([DRIVE, CUTOFF]);
+        expect(engineTables).toEqual([]);
+        expect(undoStore.value?.past.length ?? 0).toBe(0);
+    });
+
+    it('moves focus to the next remove key, then to Add', async () => {
+        open([DRIVE, CUTOFF, GAIN]);
+        const list = () => screen.getByRole('list', { name: 'Moving band 1' });
+
+        removeKey(CUTOFF_KEY).focus();
+        fireEvent.click(removeKey(CUTOFF_KEY));
+
+        await waitFor(() => expect(removeKey(GAIN_KEY)).toHaveFocus());
+        expect(within(list()).getAllByRole('listitem')).toHaveLength(2);
+
+        fireEvent.click(removeKey(GAIN_KEY));
+
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Add' })).toHaveFocus());
+    });
+});

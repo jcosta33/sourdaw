@@ -68,7 +68,8 @@ export const BacteriaBandMoves = ({ panel, onAdd }: BandMovesProps): ReactElemen
 
     useEffect(() => {
         const row = focusRowRef.current;
-        if (row === null) {
+        // The write lands later, and focus is only lost once the pressed key itself is gone.
+        if (row === null || document.activeElement !== document.body) {
             return;
         }
         focusRowRef.current = null;

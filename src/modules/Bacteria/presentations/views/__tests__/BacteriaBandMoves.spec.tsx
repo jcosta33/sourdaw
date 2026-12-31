@@ -30,10 +30,6 @@ const rows = () =>
         .getAllByRole('listitem')
         .map((row) => row.textContent);
 
-const storedTargets = () => bacteriaStore.value?.['dev-1']?.patch.modAssignments.map((entry) => entry.targetParam);
-
-const removeKey = (name: string) => screen.getByRole('button', { name: `Remove ${name}` });
-
 describe('Bacteria moves of the chosen band', () => {
     beforeEach(() => {
         bacteriaStore.set({});
@@ -50,19 +46,6 @@ describe('Bacteria moves of the chosen band', () => {
 
         expect(screen.getByText('Nothing yet')).toBeInTheDocument();
         expect(screen.queryByRole('list', { name: 'Moving band 1' })).not.toBeInTheDocument();
-    });
-
-    it('removes the row’s own route and moves focus to the next remove key, then to Add', () => {
-        renderPanel(ROUTES);
-
-        fireEvent.click(removeKey('LFO 1 from Band 1 Drive'));
-
-        expect(storedTargets()).toEqual(['band1_filterCutoff', 'band0_gain', 'mix']);
-        expect(removeKey('Macro 6 from Band 1 Gain')).toHaveFocus();
-
-        fireEvent.click(removeKey('Macro 6 from Band 1 Gain'));
-
-        expect(screen.getByRole('button', { name: 'Add' })).toHaveFocus();
     });
 
     it.each([

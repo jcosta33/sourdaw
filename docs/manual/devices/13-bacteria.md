@@ -129,8 +129,9 @@ Heading **Source dock**. Pills: **LFO 1**, **LFO 2**, **Env Follow**, **Lorenz**
 
 Choose **Modulation source** and **Modulation target**, set the depth from −100% to +100%,
 and click **Add**. Targets include **Master Mix** and each active band's **Drive** and
-**Cutoff**. Click **×** on an active assignment row to remove it. Source activity alone does
-not establish an audible change. Check the target and listen to the result.
+**Cutoff**. Click **×** on an active assignment row to remove it; removing is one undo step.
+Source activity alone does not establish an audible change. Check the target and listen to the
+result.
 
 ## Signal: gain staging
 
@@ -381,7 +382,7 @@ The first choice of the top row.
 
 **Moving band N** lists every modulation route into the chosen band: the source, **to**, **Drive**,
 **Cutoff** or **Gain**, and the depth in percent. With none it says **Nothing yet**. The **×** on a
-row removes that route. Removing a route is not an undo step.
+row removes that route, as one undo step.
 
 **Add** opens **Motion** at **Source dock**, with the chosen band as the target: its **Cutoff** while
 **Filter** is chosen, otherwise its **Drive**. Choose the source and depth there, then press **Add**.
