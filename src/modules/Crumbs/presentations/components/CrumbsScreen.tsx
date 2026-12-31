@@ -90,7 +90,10 @@ export const CrumbsScreen = ({
         ) : null}
         <CrumbsScreenStatus status={status} activeVoices={activeVoices} />
         {recorderFailure ? (
-            <p role="alert" className="absolute top-[10px] left-3 text-[11px] leading-[14px] text-state-record">
+            <p
+                role="alert"
+                className="absolute top-[10px] left-3 right-[232px] text-[11px] leading-[14px] text-state-record"
+            >
                 {recorderFailure}
             </p>
         ) : null}
