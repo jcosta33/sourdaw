@@ -12,7 +12,6 @@ export async function publishCommittedLoopTake(take: LoopStationTakePublication)
         await executeAppAction(
             { type: 'editLoopStationSlot', payload: { kind: 'completeTake', slotId: take.slot.id, token } },
             {
-                skipUndo: true,
                 skipMacroRecording: true,
                 shouldCommit: () => {
                     if (captureProjectRootIdentity() !== root || !take.isCurrent()) {

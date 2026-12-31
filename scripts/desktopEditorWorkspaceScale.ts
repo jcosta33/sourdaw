@@ -36,7 +36,7 @@ export async function changeScale(page: Page, percent: number, row?: WorkspaceOb
         assert.equal(Number(await slider.getAttribute('aria-valuenow')), percent);
     });
     await run('preferences-dismiss', async () => {
-        await exactButton(preferences, 'Done').click();
+        await exactButton(preferences, 'Close').click();
         await preferences.waitFor({ state: 'detached' });
     });
 }

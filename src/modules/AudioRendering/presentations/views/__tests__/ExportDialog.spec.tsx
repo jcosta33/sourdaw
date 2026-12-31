@@ -3015,9 +3015,12 @@ describe('ExportDialog', () => {
         mocks.encodeWav.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
         let reportRender: (fraction: number) => void = () => {};
         let takeStem: (id: string, index: number) => void = () => {};
+        const stemsTaken: unknown[] = [];
         mocks.exportStems.mockImplementation(async (options) => {
             reportRender = (fraction) => options.onProgress?.(fraction);
-            takeStem = (id, index) => void options.onStem?.(id, MockAudioBuffer.create(2, 128, 44100), index, 2);
+            takeStem = (id, index) => {
+                stemsTaken.push(options.onStem?.(id, MockAudioBuffer.create(2, 128, 44100), index, 2));
+            };
             await options.onStemPlan?.(['bass', 'keys'], STEM_SHAPE);
             return stems.promise;
         });
@@ -3058,6 +3061,7 @@ describe('ExportDialog', () => {
         await act(async () => {
             second.resolve(new Uint8Array([2]));
             stems.resolve(new Map());
+            await Promise.all(stemsTaken);
         });
     });
 
@@ -3096,7 +3100,8 @@ describe('ExportDialog', () => {
         expect(fileName).toHaveAttribute('title', 'sourdaw-export.wav');
         expect(fileName).toHaveClass('truncate', 'text-screen-label');
         expect(screen.getByText('Encoding Custom (WAV)…')).toHaveClass('text-screen-lit');
-        expect(screen.getByRole('status')).toHaveTextContent('Encoding Custom (WAV)…sourdaw-export.wav');
+        const progress = screen.getByRole('group', { name: 'Export progress' });
+        expect(within(progress).getByRole('status')).toHaveTextContent('Encoding Custom (WAV)…sourdaw-export.wav');
 
         await act(async () => {
             encoding.resolve(new Uint8Array([1, 2, 3]));

@@ -420,13 +420,13 @@ describe('the timeline header items against the real shortcut listener and actio
                 act(() => optionsKey().focus());
                 await openLaneMenu();
                 await act(async () => {
-                    fireEvent.click(screen.getByRole('menuitem', { name: 'Clear all chords' }), { detail: 0 });
+                    fireEvent.click(screen.getByRole('menuitem', { name: 'Clear All Chords' }), { detail: 0 });
                 });
             },
             byPointer: async () => {
                 await openLaneMenu();
                 await act(async () => {
-                    fireEvent.click(screen.getByRole('menuitem', { name: 'Clear all chords' }), { detail: 1 });
+                    fireEvent.click(screen.getByRole('menuitem', { name: 'Clear All Chords' }), { detail: 1 });
                 });
             },
         },
@@ -438,13 +438,13 @@ describe('the timeline header items against the real shortcut listener and actio
             byKey: async () => {
                 act(() => optionsKey().focus());
                 await pressKey('Enter');
-                act(() => screen.getByRole('menuitem', { name: 'Clear all chords' }).focus());
+                act(() => screen.getByRole('menuitem', { name: 'Clear All Chords' }).focus());
                 await pressKey('Enter');
             },
             byPointer: async () => {
                 fireEvent.pointerDown(optionsKey(), { pointerId: 1, button: 0 });
                 await act(async () => {
-                    fireEvent.click(screen.getByRole('menuitem', { name: 'Clear all chords' }), { detail: 1 });
+                    fireEvent.click(screen.getByRole('menuitem', { name: 'Clear All Chords' }), { detail: 1 });
                 });
             },
         },
@@ -519,7 +519,7 @@ describe('the timeline header items against the real shortcut listener and actio
             fireEvent.pointerDown(optionsKey(), { pointerId: 1, button: 0 });
         }
         await act(async () => {
-            fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Harmonic following' }), { detail });
+            fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Harmonic Following' }), { detail });
         });
 
         await expect.poll(lane).toBeNull();
@@ -534,7 +534,7 @@ describe('the timeline header items against the real shortcut listener and actio
         await pressKey('Enter');
 
         await act(async () => {
-            fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Harmonic following' }), { detail: 0 });
+            fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Harmonic Following' }), { detail: 0 });
         });
 
         await expect.poll(() => chordTrackStore.value?.enabled).toBe(false);
@@ -1453,10 +1453,10 @@ describe('the timeline header items against the real shortcut listener and actio
     });
 
     it.each([
-        { from: 'row', opener: lift, item: 'Edit Parameters…', dialog: 'Adjustment Layer: Lift' },
-        { from: 'row', opener: lift, item: 'Affected Tracks…', dialog: 'Affected tracks for Lift' },
-        { from: 'region', opener: firstRegion, item: 'Edit Layer Parameters…', dialog: 'Adjustment Layer: Lift' },
-        { from: 'region', opener: firstRegion, item: 'Affected Tracks…', dialog: 'Affected tracks for Lift' },
+        { from: 'row', opener: lift, item: 'Edit Parameters…', dialog: 'Lift' },
+        { from: 'row', opener: lift, item: 'Affected Tracks…', dialog: 'Affected Tracks for Lift' },
+        { from: 'region', opener: firstRegion, item: 'Edit Layer Parameters…', dialog: 'Lift' },
+        { from: 'region', opener: firstRegion, item: 'Affected Tracks…', dialog: 'Affected Tracks for Lift' },
     ])('returns to the $from from the dialog that “$item” opened by key', async ({ opener, item, dialog }) => {
         renderColumn();
         await openMenuByKey(opener);
@@ -1620,7 +1620,7 @@ describe('the timeline header items against the real shortcut listener and actio
             hold: async () => {
                 focusOn(optionsKey);
                 await pressKey('Enter');
-                await activate(() => screen.getByRole('menuitem', { name: 'Add chord' }));
+                await activate(() => screen.getByRole('menuitem', { name: 'Add Chord' }));
                 await expect
                     .poll(() => document.activeElement?.closest('[role="menu"]')?.getAttribute('aria-label'))
                     .toBe('Choose a chord');
@@ -1692,7 +1692,7 @@ describe('the timeline header items against the real shortcut listener and actio
         renderChordRow(false);
         focusOn(optionsKey);
         await pressKey('Enter');
-        await activate(() => screen.getByRole('menuitem', { name: 'Add chord' }));
+        await activate(() => screen.getByRole('menuitem', { name: 'Add Chord' }));
         await expect
             .poll(() => document.activeElement?.closest('[role="menu"]')?.getAttribute('aria-label'))
             .toBe('Choose a chord');
