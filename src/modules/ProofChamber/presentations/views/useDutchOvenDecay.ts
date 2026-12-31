@@ -29,10 +29,11 @@ export function useDutchOvenDecay(parameterValues: Readonly<Record<string, numbe
         if (!requested) {
             return undefined;
         }
+        const values = requested;
         const controller = new AbortController();
         async function measure(): Promise<void> {
             try {
-                const decay = await measureDutchOvenDecay(requested, controller.signal);
+                const decay = await measureDutchOvenDecay(values, controller.signal);
                 if (controller.signal.aborted) {
                     return;
                 }

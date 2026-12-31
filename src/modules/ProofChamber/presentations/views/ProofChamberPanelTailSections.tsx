@@ -79,8 +79,9 @@ function useScreenWidth(): [RefObject<HTMLDivElement | null>, number] {
         if (!element) {
             return undefined;
         }
+        const screen = element;
         function measure(): void {
-            setWidth(element.clientWidth || DECAY_SCREEN_FULL_WIDTH);
+            setWidth(screen.clientWidth || DECAY_SCREEN_FULL_WIDTH);
         }
         measure();
         const observer = new ResizeObserver(measure);
