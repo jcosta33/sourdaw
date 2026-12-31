@@ -356,10 +356,18 @@ describe('exact row captures through real Command history and persistence (#5695
         expect(JSON.stringify(macroStore.value?.macros.at(-1))).toBe(serialized);
         expect(undoStore.value?.past).toHaveLength(2);
         expect((await undo()).headConsumed).toBe(true);
+        const forwardRows = structuredClone(tempoMapStore.value?.changes);
         expect((await undo()).headConsumed).toBe(true);
         expect(tempoMapStore.value?.changes).toEqual(original);
-        expect((await redo()).headConsumed).toBe(true);
-        expect((await redo()).headConsumed).toBe(true);
+        expect(undoStore.value?.past).toHaveLength(0);
+        expect(undoStore.value?.future).toHaveLength(2);
+        await redo();
+        expect(tempoMapStore.value?.changes).toEqual(forwardRows);
+        expect(undoStore.value?.past).toHaveLength(1);
+        expect(undoStore.value?.future).toHaveLength(1);
+        await redo();
+        expect(undoStore.value?.future).toHaveLength(0);
+        expect(undoStore.value?.past).toHaveLength(2);
         expect(tempoMapStore.value?.changes).toEqual(original);
     });
 
@@ -559,7 +567,10 @@ describe('exact row captures through real Command history and persistence (#5695
         expect(getCrdtDoc('root')).toMatchObject({ tempoMap: { changes: rows } });
         expect((await undo()).headConsumed).toBe(true);
         expect(tempoMapStore.value?.changes).toEqual([]);
-        expect((await redo()).headConsumed).toBe(true);
+        expect(undoStore.value?.future).toHaveLength(1);
+        await redo();
+        expect(undoStore.value?.future).toHaveLength(0);
+        expect(undoStore.value?.past).toHaveLength(1);
         expect(tempoMapStore.value?.changes).toEqual(rows);
         expect(getCrdtDoc('root')).toMatchObject({ tempoMap: { changes: rows } });
     });

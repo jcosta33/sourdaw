@@ -134,19 +134,19 @@ async function replayCapturedReverse(
     if (!target) {
         throw new AppActionConflictError(action.type, 'Missing replayed tempo target');
     }
-    let committed = false;
+    const witness: { committed: boolean } = { committed: false };
     await executeAppAction(
         { type: 'editTempoMap', payload: { ...actual.payload, edit: { type: 'remove', id: target.id } } },
         {
             ...options,
             replaysRecordedAction: true,
             onCommitted: () => {
-                committed = true;
+                witness.committed = true;
                 options.onCommitted?.();
             },
         }
     );
-    if (committed) {
+    if (witness.committed) {
         captures.splice(index, 1);
     }
 }
