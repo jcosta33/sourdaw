@@ -1478,11 +1478,6 @@
             "count": 1
         }
     },
-    "src/modules/AiRuntime/presentations/components/ChatComposer.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/AiRuntime/presentations/hooks/useVoiceRecording.ts": {
         "eslint/max-lines-per-function": {
             "count": 2
@@ -10278,11 +10273,6 @@
             "count": 1
         }
     },
-    "src/modules/Crust/presentations/components/CrustControlZone.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/Crust/presentations/components/CrustGainStrip.tsx": {
         "eslint/max-lines-per-function": {
             "count": 1
@@ -10583,14 +10573,6 @@
     "src/modules/Fermenter/models/FermenterPatchState.ts": {
         "typescript/no-non-null-assertion": {
             "count": 8
-        }
-    },
-    "src/modules/Fermenter/presentations/components/Oscilloscope.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
         }
     },
     "src/modules/Fermenter/presentations/components/__tests__/EffectsSection.spec.tsx": {
@@ -11838,14 +11820,6 @@
         },
         "sourdaw-craft/no-silent-catch": {
             "count": 4
-        }
-    },
-    "src/modules/MixerConsole/presentations/views/Mixer/DeviceChainSection.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-complex-ternary-branch": {
-            "count": 1
         }
     },
     "src/modules/MixerConsole/presentations/views/Mixer/MixHealthDialog.tsx": {
@@ -13169,12 +13143,6 @@
         }
     },
     "src/modules/TimelineEditor/presentations/helpers/automationViewHelpers.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
         "eslint/max-params": {
             "count": 1
         },
@@ -15174,7 +15142,7 @@
     },
     "tests/e2e/crustPresetSelectTestId.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 4
+            "count": 2
         }
     },
     "tests/e2e/deepInteractions.spec.ts": {

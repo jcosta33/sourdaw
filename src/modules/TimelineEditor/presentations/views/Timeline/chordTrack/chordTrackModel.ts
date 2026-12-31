@@ -55,9 +55,9 @@ export const ADD_MENU_QUALITIES: ChordQuality[] = ['major', 'minor', '7', 'maj7'
 export const PICKER_ATTRIBUTE = { 'data-chord-picker': true } as const;
 export const PICKER_SELECTOR = '[data-chord-picker]';
 
-/** The picker's `w-48`, and its `max-h-56`. */
-const PICKER_WIDTH = 192;
-const PICKER_HEIGHT = 224;
+/** The picker's `w-80`, and the height of its twelve 20px rows with their gaps, padding and line. */
+const PICKER_WIDTH = 320;
+const PICKER_HEIGHT = 272;
 const PICKER_GAP = 4;
 const PICKER_MARGIN = 8;
 
