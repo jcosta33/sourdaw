@@ -8,6 +8,7 @@
 import { type ReactElement } from 'react';
 
 import { BACTERIA_DRIVE_CURVE_SPAN } from '../../models/BacteriaPatch';
+import { DRIVE_CURVE_END, DRIVE_CURVE_START } from '../helpers/driveCurveLevels';
 import {
     ANCHOR_CLASS_NAME,
     GRID_CLASS_NAME,
@@ -38,9 +39,6 @@ type WaveshaperEditorProps = {
     onReset: () => void;
 };
 
-const START = { x: -1, y: -1 };
-const END = { x: 1, y: 1 };
-
 const HANDLE_NAMES: Record<DriveCurveHandle, string> = { first: 'First handle', second: 'Second handle' };
 
 // The lines start and end outside the plot, so they reach the screen's own edges.
@@ -53,7 +51,8 @@ function screenText(point: { x: number; y: number }): string {
 
 function curvePath(curve: DriveCurve): string {
     const { first, second } = handlePoints(curve);
-    return `M${screenText(START)}C${screenText(first)} ${screenText(second)} ${screenText(END)}`;
+    const from = screenText(DRIVE_CURVE_START);
+    return `M${from}C${screenText(first)} ${screenText(second)} ${screenText(DRIVE_CURVE_END)}`;
 }
 
 const SOFT_CLIP_SEGMENTS = 100;
@@ -73,8 +72,8 @@ const UNITY_PATH = `M${screenText({ x: -1 / BACTERIA_DRIVE_CURVE_SPAN, y: -1 })}
 /** The handle lines, control points and end points. They stay their CSS-pixel size on a screen of any shape. */
 const ControlPoints = ({ curve }: { curve: DriveCurve }): ReactElement => {
     const points = handlePoints(curve);
-    const start = toScreen(START);
-    const end = toScreen(END);
+    const start = toScreen(DRIVE_CURVE_START);
+    const end = toScreen(DRIVE_CURVE_END);
     const handles = [
         { name: 'first', from: start, to: toScreen(points.first) },
         { name: 'second', from: end, to: toScreen(points.second) },

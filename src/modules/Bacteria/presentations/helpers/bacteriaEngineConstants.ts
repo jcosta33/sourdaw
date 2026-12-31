@@ -11,6 +11,10 @@ export const TUBE_SATURATION_SHARE = 0.9;
 export const MAX_BIT_DEPTH = 24;
 export const MAX_RATE_DIVIDER = 64;
 
+/** The entries of the drive curve's lookup table, and the steps walked along the curve to fill it. */
+export const DRIVE_CURVE_TABLE_SIZE = 1024;
+export const DRIVE_CURVE_STEPS = 1024;
+
 export const SVF_RESONANCE_SCALE = 0.99;
 export const COMB_BUFFER_SECONDS = 0.05;
 

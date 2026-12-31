@@ -316,6 +316,29 @@ describe('Bacteria Drive curve in the project', () => {
         expect(savedValues()).toEqual({ ...drawnBefore, band0_driveCurveY1: -0.9 });
     });
 
+    it('draws the curve on the Signal tab once drawn, and soft clip again after a reset', async () => {
+        seedDevices({ bandCount: 1, band0_distortionMode: 8 });
+        render(<BacteriaPanel deviceId={DEVICE} />);
+        /** The line beside the Drive controls, which stand on the Signal tab. */
+        const driveLine = () => {
+            openSection('Signal');
+            const module = screen.getByRole('group', { name: 'Band 1 Drive' });
+            const line = module.querySelector('[data-module-screen] path[data-role="line"]')?.getAttribute('d');
+            openSection('Shapes');
+            return line;
+        };
+        const softClip = driveLine();
+
+        drawCurve();
+        await waitFor(() => expect(undoSteps()).toBe(1));
+        expect(driveLine()).toEqual(expect.any(String));
+        expect(driveLine()).not.toBe(softClip);
+
+        fireEvent.keyDown(within(driveCurve()).getByRole('slider', { name: 'First handle' }), { key: 'Delete' });
+        await waitFor(() => expect(undoSteps()).toBe(2));
+        expect(driveLine()).toBe(softClip);
+    });
+
     it('shows and draws each band its own curve', async () => {
         seedDevices({ bandCount: 2 });
         render(<BacteriaPanel deviceId={DEVICE} />);
