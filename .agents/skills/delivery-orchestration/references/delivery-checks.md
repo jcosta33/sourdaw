@@ -152,7 +152,7 @@ After a merge, once the delivery lock is released, `deliver` refreshes the commi
 primary's shared object store with `git commit-graph write --reachable --split`, bounded to 120 s.
 The default `--split` merges small layers by git's size ratio and removes the commit-graph layer
 files it replaced, which keeps the chain short; it never deletes objects, packs or refs. Git's own
-Git's own commit-graph lock serializes concurrent writers, and the loser is reported on one line. A
+commit-graph lock serializes concurrent writers, and the loser is reported on one line. A
 failure or timeout of that refresh is reported on one line and never fails a completed delivery.
 
 ### Manual test report
@@ -307,7 +307,7 @@ job rebuilds affected packages and compares the output with committed artifacts.
   the Grand Boule release inventory module reach outside the Grand Boule module into Transport MIDI
   scheduling, AudioEngine runtime and worklet files, and the command handler maps and argument
   keys. Two boundaries pin admitted bytes (`pinsAdmittedBytes`): the Grand Boule DSP source
-  and one recorded decision on admitted bytes. After committing an edit to either, run
+  and the Grand Boule readmission decision. After committing an edit to either, run
   `pnpm release:restamp:tracked-set`: it refuses uncommitted changes in those boundaries, prints
   `release inventory already current` or each moved digest, and rewrites the inventory for you to
   commit. Editing a file in any other boundary needs no inventory edit: the inventory records only

@@ -27,7 +27,7 @@ to reduce counts.
 
 ### 1. Cross-module imports only through contract-folder barrels
 
-A module exposes only these surfaces, and only the ones it needs, each imported as `#/modules/<Module>/<barrel>`:
+A module exposes only these surfaces, and only the ones it needs, each imported as `#/modules/<Module>/<barrel>` (the views barrel as `#/modules/<Module>/presentations/views`):
 
 - the module's `useCases` barrel — operations (functions/constants only; no type re-exports)
 - the module's `stores` barrel — **read** contract for domain/UI working state
@@ -75,7 +75,7 @@ presentations  →  useCases  →  repositories | stores | services
   in production module transformers, including literal bracket and global forms. It allows
   `new Date(recordedTimestamp)` and does not follow helpers or aliases, so review those separately.
 
-Modules follow the tier order and form no cycle. The module tier manifest places every module in a tier and says which tiers it may depend on. The `moduleTiers` gate in the dependency boundary check aggregates every production import, re-export, dynamic `import()` and type-only edge to module pairs, fails an upward cross-module edge, and reports every module-level cycle; edges with presentation code on either end, tests, and `testing/` helpers are outside it. The gate has no baseline: the manifest's `allowedCycles` and `acceptedTierEdges`, each with its reason, are its only accepted rows, and `--write-baseline` refuses it. A module's tier follows its role, never its current imports, so an upward or cyclic edge is either removed or argued in review as a reasoned manifest entry — never fixed by moving a module to the tier its imports want. Nightly runs the gate inside `pnpm deps:validate`, so an upward or cyclic module edge fails there.
+Modules follow the tier order and form no cycle. The module tier manifest places every module in a tier and says which tiers it may depend on. The `moduleTiers` gate in the dependency boundary check aggregates every production import, re-export, dynamic `import()` and type-only edge to module pairs, fails an upward cross-module edge, and reports every module-level cycle; edges with presentation code on either end, tests, and testing-folder helpers are outside it. The gate has no baseline: the manifest's `allowedCycles` and `acceptedTierEdges`, each with its reason, are its only accepted rows, and `--write-baseline` refuses it. A module's tier follows its role, never its current imports, so an upward or cyclic edge is either removed or argued in review as a reasoned manifest entry — never fixed by moving a module to the tier its imports want. Nightly runs the gate inside `pnpm deps:validate`, so an upward or cyclic module edge fails there.
 
 **Why:** reversing the arrow couples domain logic to React lifecycle and makes RT paths unknowable. File-level `no-circular` cannot see a cycle that runs through several modules, and a tier changed to fit today's imports erases the layering it encodes.
 

@@ -67,7 +67,7 @@ There is **no** binding-generation pipeline — Cargo does not regenerate fronte
 ### Node worker realms
 
 The inline Electron shutdown watchdog runs in a separate Node realm. Keep its dependencies limited
-to the literal `node:worker_threads` require; The shutdown watchdog spec checks
+to the literal `node:worker_threads` require; the shutdown watchdog spec checks
 the source passed to its constructor for that and rejects representative other loader syntax. That
 syntax check is not a sandbox or a general dependency-closure proof, so review new loading forms
 and capabilities explicitly. The shutdown spec exercises the real worker's

@@ -364,7 +364,7 @@ Keep earlier slices related with `--relates` until closure is warranted, and ver
 end-to-end outcome on the final combined head.
 
 When a merge fails without conflicts (for example a missing or corrupted object), synchronization
-leaves files untouched, records a bounded manifest under the lane-stacks folder naming each
+leaves files untouched, records a bounded manifest under `.agents/lane-stacks/` naming each
 materialized file's `(dev, ino, mode, size, sha256)` and Git state, and refuses subsequent syncs
 until recovered. When the manifest is marked recoverable (`HEAD` unchanged, no `MERGE_HEAD`, no
 unmerged paths, only verified regular untracked files), resolve the underlying fault first, then run

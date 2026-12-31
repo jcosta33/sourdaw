@@ -18,7 +18,7 @@ Look at and poke the running app without polluting the maintained E2E suite. Eph
 
 ### 1. Probe scripts live in the artifact workspace, never in the repository
 
-Write probe scripts and their screenshots in the artifact workspace on the checkout's drive (same drive as the primary checkout), in a UI-scripts folder there. Never place them in the repository — not in the lane's shared UI-scripts folder, whose only tracked module is the shared `utils` launcher and which ignores only PNG files, and never in the end-to-end test folder, which is reserved for maintained `@playwright/test` assertions. Delete scripts and screenshots once you no longer need them.
+Write probe scripts and their screenshots under the artifact workspace `<root>/.agents/artifacts/sourdaw/` on the checkout's drive (same drive as the primary checkout), for example `<root>/.agents/artifacts/sourdaw/ui-scripts/`. Never place them in the repository — not in the lane's shared UI-scripts folder, whose only tracked module is the shared `utils` launcher and which ignores only PNG files, and never in the end-to-end test folder, which is reserved for maintained `@playwright/test` assertions. Delete scripts and screenshots once you no longer need them.
 
 **Why:** throwaway probes and version-controlled gates have opposite lifecycles; a script written inside a checkout sits untracked in a tree other lanes share, and mixing probes into the suite makes it flaky and the probes unfindable. One-offs belong in the artifact workspace.
 
