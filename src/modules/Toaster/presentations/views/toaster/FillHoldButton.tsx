@@ -5,14 +5,14 @@ import { Button } from '#/components/ui/button';
 import { setFillActive } from '../../../useCases/setFillActive';
 
 function useFillHold(deviceId: string) {
-    const pointerIds = useRef(new Set<number>());
-    const keys = useRef(new Set<string>());
+    const pointerIdsRef = useRef(new Set<number>());
+    const keysRef = useRef(new Set<string>());
     const activeRef = useRef(false);
     const [active, setActive] = useState(false);
 
     useEffect(() => {
-        const heldPointers = pointerIds.current;
-        const heldKeys = keys.current;
+        const heldPointers = pointerIdsRef.current;
+        const heldKeys = keysRef.current;
         function releaseAll(): void {
             if (heldPointers.size === 0 && heldKeys.size === 0) {
                 return;
@@ -36,7 +36,7 @@ function useFillHold(deviceId: string) {
     }, [deviceId]);
 
     function updateActive(): void {
-        const next = pointerIds.current.size > 0 || keys.current.size > 0;
+        const next = pointerIdsRef.current.size > 0 || keysRef.current.size > 0;
         if (next !== activeRef.current) {
             activeRef.current = next;
             setFillActive(deviceId, next);
@@ -45,12 +45,12 @@ function useFillHold(deviceId: string) {
     }
 
     function releaseAll(): void {
-        pointerIds.current.clear();
-        keys.current.clear();
+        pointerIdsRef.current.clear();
+        keysRef.current.clear();
         updateActive();
     }
 
-    return { pointerIds, keys, active, updateActive, releaseAll };
+    return { pointerIds: pointerIdsRef, keys: keysRef, active, updateActive, releaseAll };
 }
 
 export function FillHoldButton({ deviceId }: { deviceId: string }): ReactElement {
