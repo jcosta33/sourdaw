@@ -95,7 +95,7 @@ export const AgentRouteSection = ({ route }: AgentRouteSectionProps): ReactEleme
     if (route === null) {
         return (
             <Stack as="section" gap={1} aria-label="Provider route">
-                <h4 className="text-xs font-semibold text-foreground">Provider route</h4>
+                <h4 className="text-xs font-semibold text-text-name">Provider route</h4>
                 <p className="text-xs text-muted-foreground">Route not resolved</p>
             </Stack>
         );
@@ -103,7 +103,7 @@ export const AgentRouteSection = ({ route }: AgentRouteSectionProps): ReactEleme
 
     return (
         <Stack as="section" gap={1} aria-label="Provider route">
-            <h4 className="text-xs font-semibold text-foreground">Provider route</h4>
+            <h4 className="text-xs font-semibold text-text-name">Provider route</h4>
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
                 {renderTerm('Requested route', `${route.requested.route} (${route.requested.locality})`)}
                 {renderTerm(

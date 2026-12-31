@@ -182,7 +182,7 @@ export const CollaborationPanel = (): ReactElement | null => {
                 className="rounded-t-lg px-3 py-2"
                 startSlot={<Users className="size-3.5 text-muted-foreground" />}
                 title="Collaborate"
-                titleClassName="text-xs font-medium normal-case tracking-normal text-foreground"
+                titleClassName="text-xs font-medium normal-case tracking-normal text-text-name"
                 actions={
                     <Button variant="ghost" size="icon-xs" onClick={closeCollaborationPanel} aria-label="Close">
                         <X className="size-3" />

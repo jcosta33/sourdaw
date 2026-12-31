@@ -30,6 +30,7 @@
 
     /* Text */
     --color-text-primary: #f0ece7;
+    --color-text-name: var(--color-text-secondary);
     --color-text-secondary: #c4bfb9;
     --color-text-tertiary: #a39e98;
     --color-text-disabled: #5f5a55;

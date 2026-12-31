@@ -22,7 +22,7 @@ export const AgentReferenceSection = ({
     onClear,
 }: AgentReferenceSectionProps): ReactElement => (
     <Stack as="section" gap={1} aria-label="Reference">
-        <h4 className="text-xs font-semibold text-foreground">Reference</h4>
+        <h4 className="text-xs font-semibold text-text-name">Reference</h4>
         {reference === null ? (
             <p className="text-xs text-muted-foreground">No reference loaded</p>
         ) : (

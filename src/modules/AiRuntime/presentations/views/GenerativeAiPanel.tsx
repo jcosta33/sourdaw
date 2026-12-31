@@ -116,7 +116,7 @@ export const GenerativeAiPanel = (): ReactElement | null => {
                 className="h-[38px] px-3"
                 startSlot={<Sparkles className="size-4 text-[var(--color-accent-lavender)]" />}
                 title="Generate"
-                titleClassName="text-xs font-semibold normal-case tracking-tight text-foreground"
+                titleClassName="text-xs font-semibold normal-case tracking-tight text-text-name"
                 actions={
                     <Button
                         variant="ghost"

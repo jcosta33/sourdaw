@@ -113,7 +113,7 @@ export const AgentComparisonSection = ({
             aria-label="Agent comparison"
             className="rounded border border-border/60 p-2 text-xs"
         >
-            <h4 className="text-xs font-semibold text-foreground">A/B comparison</h4>
+            <h4 className="text-xs font-semibold text-text-name">A/B comparison</h4>
             <p className="text-foreground">{prompt}</p>
             <Row gap={2} align="center">
                 <Button

@@ -1,7 +1,17 @@
+import { type ComponentProps, type ReactElement, useState } from 'react';
+
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { AutomationLane } from '../AutomationLane';
+import { AutomationLane as ControlledAutomationLane } from '../AutomationLane';
+
+/** The lane's choice is held by the clip editor around it. */
+function AutomationLane(
+    props: Omit<ComponentProps<typeof ControlledAutomationLane>, 'selectedLane' | 'onSelectedLaneChange'>
+): ReactElement {
+    const [lane, setLane] = useState('velocity');
+    return <ControlledAutomationLane {...props} selectedLane={lane} onSelectedLaneChange={setLane} />;
+}
 
 vi.mock('../../AutomationLane/VelocityLane', () => ({
     VelocityLane: () => <div data-testid="velocity-lane">Velocity Lane</div>,

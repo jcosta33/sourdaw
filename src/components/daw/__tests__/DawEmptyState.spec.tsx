@@ -47,6 +47,12 @@ describe('DawEmptyState', () => {
         expect(screen.getByText('Desc')).toHaveClass('text-xs');
     });
 
+    it('draws its title in the name tone', () => {
+        render(<DawEmptyState title="T" />);
+
+        expect(screen.getByText('T')).toHaveClass('text-text-name');
+    });
+
     it('draws its surface unless it is plain', () => {
         const { container } = render(<DawEmptyState title="T" />);
 

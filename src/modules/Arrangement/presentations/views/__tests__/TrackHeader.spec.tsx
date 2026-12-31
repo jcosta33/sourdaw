@@ -774,6 +774,17 @@ describe('TrackHeader', () => {
         expect(getHeader(name)).toHaveClass('daw-forced-on');
     });
 
+    it('names a channel row as the group its track name takes its hover and selected tone from', () => {
+        const { unmount } = renderWithTooltip(<TrackHeader track={mockTrack} isSelected={false} />);
+        expect(getHeader('Test Track')).toHaveClass('group/track-row');
+        expect(getHeader('Test Track')).not.toHaveAttribute('data-selected');
+        unmount();
+
+        renderWithTooltip(<TrackHeader track={mockTrack} isSelected={true} />);
+        expect(getHeader('Test Track')).toHaveClass('group/track-row');
+        expect(getHeader('Test Track')).toHaveAttribute('data-selected', 'true');
+    });
+
     it('renders a drum-machine folder like any other folder', () => {
         const drumFolder = {
             ...mockFolderTrack,
