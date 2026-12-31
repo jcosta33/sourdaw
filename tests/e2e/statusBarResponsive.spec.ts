@@ -83,7 +83,7 @@ async function setDisplayScale(app: FrameLocator, frame: Frame, scale: number): 
     }
     await expect(slider).toHaveAttribute('aria-valuenow', String(scale * 100));
     await expect.poll(() => frame.evaluate(() => window.innerWidth)).toBe(Math.round(OUTER_VIEWPORT.width / scale));
-    await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     // A key press does not wait, as a click does, for the closing dialog to get out of the way, and the dialog
     // still moves focus as it goes. Focus return runs after Radix unmounts the content and tries, in order, the
     // Preferences opener, the trigger of the popover that held it, then the workspace focus landmark. Slider
