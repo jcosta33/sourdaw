@@ -173,9 +173,9 @@ describe('SendsSection', () => {
     it.each([
         { typed: '-17.3', level: dbToGain(-17.3) },
         { typed: '−17.3', level: dbToGain(-17.3) },
-        // The floor of the send law is a level of its own; the bottom of the bar's travel is Off.
-        { typed: '-60', level: dbToGain(-60) },
-        { typed: '-80', level: dbToGain(-60) },
+        { typed: '-59.9', level: dbToGain(-59.9) },
+        { typed: '-60', level: 0 },
+        { typed: '-80', level: 0 },
         { typed: '0', level: 1 },
         { typed: '+3', level: 1 },
         { typed: 'off', level: 0 },

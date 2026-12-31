@@ -96,7 +96,7 @@ type SendSliderProps = {
 
 /**
  * The row's bar. A drag or a key moves it along the send control's travel. A typed level is written as it stands,
- * since the bottom of that travel is Off and the send law's floor is not.
+ * not rounded to a step of that travel.
  */
 const SendSlider = ({ busName, level, onPreview, onCommit }: SendSliderProps): ReactElement => {
     const isOff = level <= 0;

@@ -15,8 +15,8 @@ export function printSendLevel(level: number): string {
 }
 
 /**
- * The stored level that typed text asks for: decibels held to the send law's range, silence for `off` or minus
- * infinity, and `null` for text that is no level.
+ * The stored level that typed text asks for: decibels held to the send law's ceiling, silence for `off` or any
+ * figure at or below its floor, and `null` for text that is no level.
  */
 export function readSendLevel(text: string): number | null {
     if (/^off$/i.test(text.trim())) {
@@ -26,8 +26,9 @@ export function readSendLevel(text: string): number | null {
     if (db === null) {
         return null;
     }
-    if (db === Number.NEGATIVE_INFINITY) {
+    // The floor is where the bar's travel ends, and the bar reads that end as Off.
+    if (db <= SEND_LEVEL_LAW.floorDb) {
         return 0;
     }
-    return dbToGain(Math.min(SEND_LEVEL_LAW.ceilingDb, Math.max(SEND_LEVEL_LAW.floorDb, db)));
+    return dbToGain(Math.min(SEND_LEVEL_LAW.ceilingDb, db));
 }
