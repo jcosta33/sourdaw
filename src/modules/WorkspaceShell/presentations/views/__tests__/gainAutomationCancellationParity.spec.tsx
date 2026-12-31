@@ -52,6 +52,8 @@ import { PromptBar } from '../PromptBar';
 
 registerDeviceEnginePorts();
 
+const scrollIntoViewDescriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView');
+
 const prompt = 'Scale the Review track gain automation by 2.';
 const lane: AutomationLane = {
     id: 'review-gain',
@@ -168,6 +170,7 @@ function proposalResponse(discover: boolean) {
 describe('gain automation cancellation parity', () => {
     beforeEach(async () => {
         vi.clearAllMocks();
+        Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
         fillCommandRegisteredPorts();
         vi.stubGlobal('navigator', {
             ...navigator,
@@ -255,6 +258,11 @@ describe('gain automation cancellation parity', () => {
         await removeCloudProvider();
         setAiBackendPreference('auto');
         vi.restoreAllMocks();
+        if (scrollIntoViewDescriptor === undefined) {
+            Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+        } else {
+            Object.defineProperty(Element.prototype, 'scrollIntoView', scrollIntoViewDescriptor);
+        }
         vi.unstubAllGlobals();
         clearHandlerRegistry();
         flushAutomergeStorageWrites();
