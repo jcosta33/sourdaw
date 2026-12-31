@@ -63,33 +63,25 @@ export const EmptyArrangeOverlay = (): ReactElement => {
             onDrop={handleDrop}
         >
             <ArrangeEmptyStateShell data-onboarding="empty-arrange">
-                <p className="text-xs font-medium text-text-secondary">Add your first track</p>
-                <Row wrap justify="center" gap={2} className="w-full *:flex-auto">
+                <p className="text-center text-heading leading-[30px] text-text-primary">Add your first track</p>
+                <Row wrap gap={2} className="w-full *:grow *:basis-40">
                     <Button
-                        variant="ghost"
                         size="xl"
-                        className="group"
                         onClick={() => {
                             void requestAddTrack('audio');
                         }}
                     >
-                        <span className="inline-flex items-center gap-2 group-focus-visible:text-text-primary">
-                            <Headphones className="size-4" aria-hidden="true" />
-                            Audio <span className="sr-only">Record or import</span>
-                        </span>
+                        <Headphones className="size-4" aria-hidden="true" />
+                        Audio <span className="sr-only">Record or import</span>
                     </Button>
                     <Button
-                        variant="ghost"
                         size="xl"
-                        className="group"
                         onClick={() => {
                             void requestAddTrack('midi');
                         }}
                     >
-                        <span className="inline-flex items-center gap-2 group-focus-visible:text-text-primary">
-                            <Piano className="size-4" aria-hidden="true" />
-                            MIDI <span className="sr-only">Keys & synths</span>
-                        </span>
+                        <Piano className="size-4" aria-hidden="true" />
+                        MIDI <span className="sr-only">Keys & synths</span>
                     </Button>
                 </Row>
                 <Row

@@ -7,7 +7,7 @@ export const ArrangeEmptyStateShell = ({
     children,
     ...props
 }: HTMLAttributes<HTMLDivElement>): ReactElement => (
-    <div className={cn('mx-4 flex w-full max-w-xs flex-col items-center gap-3', className)} {...props}>
+    <div className={cn('mx-4 flex w-full max-w-[328px] flex-col items-center gap-4', className)} {...props}>
         {children}
     </div>
 );

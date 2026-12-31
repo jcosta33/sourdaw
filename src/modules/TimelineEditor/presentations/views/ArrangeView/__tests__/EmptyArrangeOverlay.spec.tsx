@@ -65,11 +65,13 @@ describe('EmptyArrangeOverlay', () => {
         trackStore.set({ ...defaultTrackState, tracks: [] });
     });
 
-    it.each([/^Audio/, /^MIDI/])('keeps an edge and a focus outline on the %s key under forced colours', (name) => {
+    it.each([/^Audio/, /^MIDI/])('draws the %s choice as the shared 40px key with its focus ring', (name) => {
         render(<EmptyArrangeOverlay />);
 
         const key = screen.getByRole('button', { name });
-        expect(key).toHaveClass('daw-ghost-edge', 'focus-visible:outline-hidden');
+        expect(key).toHaveAttribute('data-variant', 'default');
+        expect(key).toHaveAttribute('data-size', 'xl');
+        expect(key).toHaveClass('daw-key', 'focus-visible:ring-1', 'focus-visible:outline-hidden');
     });
 
     it('marks the whole timeline only while files are dragged over it', () => {
