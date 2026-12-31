@@ -114,11 +114,20 @@ const chooseFromMenu = (presetName: string, entry: string): void => {
     fireEvent.click(within(menu).getByRole('menuitem', { name: entry }));
 };
 
-// A real right click presses the pointer, focuses the pressed button, then asks for the context menu.
-const rightClick = (button: HTMLElement): void => {
-    fireEvent.pointerDown(button, { button: 2 });
-    fireEvent.mouseDown(button, { button: 2 });
+// A real press: the pointer goes down, then the pressed button takes focus if it lacks it.
+const pressPointer = (button: HTMLElement, mouseButton: number): void => {
+    fireEvent.pointerDown(button, { button: mouseButton });
+    fireEvent.mouseDown(button, { button: mouseButton });
     act(() => button.focus());
+};
+
+const leftClick = (button: HTMLElement): void => {
+    pressPointer(button, 0);
+    fireEvent.click(button, { detail: 1 });
+};
+
+const rightClick = (button: HTMLElement): void => {
+    pressPointer(button, 2);
     fireEvent.contextMenu(button);
 };
 
@@ -247,6 +256,35 @@ describe('saved presets in the Instruments tab', () => {
 
         expect(commandMocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith({ type: 'togglePlayback' });
         expect(arrangementMocks.compileLoadPresetActions).not.toHaveBeenCalled();
+    });
+
+    it('keeps Space on the transport after a left click on another row closes the menu', () => {
+        savePreset('Warm Keys');
+        const presetId = savePreset('Cold Keys');
+        renderBrowser();
+        openMyPresets();
+
+        rightClick(presetRow('Warm Keys'));
+        leftClick(presetRow('Cold Keys'));
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        pressSpace(presetRow('Cold Keys'));
+
+        expect(commandMocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith({ type: 'togglePlayback' });
+        expect(arrangementMocks.compileLoadPresetActions).toHaveBeenCalledExactlyOnceWith({ presetId });
+    });
+
+    it('keeps Space on the transport after Escape and then a left click on the same row', () => {
+        const presetId = savePreset('Warm Keys');
+        renderBrowser();
+        openMyPresets();
+
+        rightClick(presetRow('Warm Keys'));
+        pressEscape();
+        leftClick(presetRow('Warm Keys'));
+        pressSpace(presetRow('Warm Keys'));
+
+        expect(commandMocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith({ type: 'togglePlayback' });
+        expect(arrangementMocks.compileLoadPresetActions).toHaveBeenCalledExactlyOnceWith({ presetId });
     });
 
     it.each([

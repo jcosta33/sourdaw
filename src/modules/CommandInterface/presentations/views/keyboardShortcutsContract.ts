@@ -212,11 +212,16 @@ function pointerdownHandler(state: PointerFocusState, event: PointerEvent): void
     if (state.pointerPressedButton === state.restoredPointerOwner) {
         state.restoredPointerOwner = null;
     }
+    // A button that already holds focus gets no focusin, so the press itself marks it as the pointer's.
+    if (isFocusedButton(state.pointerPressedButton)) {
+        state.pointerFocusedButton = state.pointerPressedButton;
+    }
 }
 
 function focusinHandler(state: PointerFocusState, event: FocusEvent): void {
     const target = event.target;
-    state.pointerFocusedButton = target instanceof Element && target === state.pointerPressedButton ? target : null;
+    const pressedButton = state.pointerPressedButton;
+    state.pointerFocusedButton = target instanceof Element && target === pressedButton ? target : null;
     state.pointerPressedButton = null;
 
     if (state.pendingTrigger && target === state.pendingTrigger) {
@@ -233,7 +238,8 @@ function focusinHandler(state: PointerFocusState, event: FocusEvent): void {
     if (state.popup && target === state.popup.trigger && state.popup.trigger.getAttribute('aria-expanded') !== 'true') {
         state.restoredPointerOwner = state.popup.trigger;
         state.popup = null;
-        // The pending trigger stays: a press on another button may be what closed this popup.
+        // A press on another button may be what closed this popup, so that press still awaits its own focus.
+        state.pointerPressedButton = pressedButton;
         return;
     }
     if (state.popup && isWithinControlledPopup(state.popup.id, target)) {

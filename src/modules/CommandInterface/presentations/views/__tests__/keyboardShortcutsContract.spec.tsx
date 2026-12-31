@@ -549,26 +549,27 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
             expect(mocks.handleKeydown).not.toHaveBeenCalled();
         });
 
+        // Focus moves into the popup the trigger controls; closing it hands focus back to the trigger.
+        function openPopup(trigger: HTMLElement): () => void {
+            const popup = mount(document.createElement('div'));
+            popup.id = 'controlled-popup';
+            const entry = popup.appendChild(document.createElement('button'));
+            trigger.setAttribute('aria-expanded', 'true');
+            trigger.setAttribute('aria-controls', popup.id);
+            entry.focus();
+            return () => {
+                trigger.removeAttribute('aria-expanded');
+                popup.remove();
+                trigger.focus();
+            };
+        }
+
         it('routes Space from a second trigger whose press closed the first trigger popup', () => {
             openSessionWithCommandHandlers();
             mocks.handleKeydown.mockReturnValue(true);
             render(<Host />);
             const first = mount(document.createElement('button'));
             const second = mount(document.createElement('button'));
-            // Focus moves into the popup the trigger controls; closing it hands focus back to the trigger.
-            const openPopup = (trigger: HTMLElement): (() => void) => {
-                const popup = mount(document.createElement('div'));
-                popup.id = 'controlled-popup';
-                const entry = popup.appendChild(document.createElement('button'));
-                trigger.setAttribute('aria-expanded', 'true');
-                trigger.setAttribute('aria-controls', popup.id);
-                entry.focus();
-                return () => {
-                    trigger.removeAttribute('aria-expanded');
-                    popup.remove();
-                    trigger.focus();
-                };
-            };
 
             focusByPointer(first);
             const closeFirst = openPopup(first);
@@ -578,6 +579,40 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
             const closeSecond = openPopup(second);
             closeSecond();
             const event = dispatchKey(second, { key: ' ' });
+
+            expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: ' ' }));
+            expect(event.defaultPrevented).toBe(true);
+        });
+
+        it('routes Space from a button whose press closed another trigger popup', () => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(<Host />);
+            const trigger = mount(document.createElement('button'));
+            const other = mount(document.createElement('button'));
+
+            focusByPointer(trigger);
+            const close = openPopup(trigger);
+            other.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+            close();
+            other.focus();
+            const event = dispatchKey(other, { key: ' ' });
+
+            expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: ' ' }));
+            expect(event.defaultPrevented).toBe(true);
+        });
+
+        it('routes Space from a restored trigger the pointer presses again', () => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(<Host />);
+            const trigger = mount(document.createElement('button'));
+
+            focusByPointer(trigger);
+            const close = openPopup(trigger);
+            close();
+            trigger.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+            const event = dispatchKey(trigger, { key: ' ' });
 
             expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: ' ' }));
             expect(event.defaultPrevented).toBe(true);
@@ -654,6 +689,20 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
             const event = dispatchKey(button, { key: 'Enter' });
 
             expect(mocks.handleKeydown).toHaveBeenCalledOnce();
+            expect(event.defaultPrevented).toBe(true);
+        });
+
+        it('routes Space from a button focused by keyboard once the pointer presses it', () => {
+            openSessionWithCommandHandlers();
+            mocks.handleKeydown.mockReturnValue(true);
+            render(<Host />);
+            const button = mount(document.createElement('button'));
+            button.focus();
+            button.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+
+            const event = dispatchKey(button, { key: ' ' });
+
+            expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: ' ' }));
             expect(event.defaultPrevented).toBe(true);
         });
 
