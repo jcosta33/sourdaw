@@ -6,7 +6,7 @@ import { DEFAULT_EXPORT_TAIL_SECONDS } from './exportDialogDraft';
 import { IngredientsSection } from './ExportDialogIngredientsSection';
 import { ExportDialogRangeRow } from './ExportDialogRangeRow';
 import { type ExportDialogSessionView } from './exportDialogSessionTypes';
-import { resolveTailNotice, TAIL_NOTICE_ID } from './exportDialogText';
+import { resolveTailNotice } from './exportDialogText';
 import { ExportTypeSection, TargetTrackSection } from './ExportDialogTypeSections';
 import { type ExportDialogViewData } from './exportDialogViewData';
 import { LoweredFilesNotice } from './LoweredFilesNotice';
@@ -44,7 +44,7 @@ export const ExportDialogSections = ({
                 view={view}
                 exporting={session.exporting}
                 detectedTail={detectedTail}
-                noticeId={tailNotice ? TAIL_NOTICE_ID : undefined}
+                tailNotice={tailNotice}
             />
             {draft.mode === 'render-to-clip' ? (
                 <TargetTrackSection draft={draft} view={view} exporting={session.exporting} />

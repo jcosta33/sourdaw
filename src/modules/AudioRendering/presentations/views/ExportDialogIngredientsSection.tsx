@@ -9,7 +9,6 @@ import { cn } from '#/utils/Styles/cn';
 
 import { FidelitySettings } from './ExportDialogFidelitySection';
 import { FORMAT_OPTIONS, withMinusSignedNumbers } from './exportDialogText';
-import { ExportLoudnessHelp } from './ExportFidelityLoudness';
 import { type ExportDialogDraftModel } from './useExportDialogDraft';
 
 type IngredientsProps = {
@@ -95,7 +94,6 @@ export const IngredientsSection = ({ draft, exporting }: IngredientsProps): Reac
             </div>
             <div className="mt-3 flex flex-col gap-3 empty:hidden">
                 {podcast ? <PodcastMetadataFields draft={draft} exporting={exporting} /> : null}
-                <ExportLoudnessHelp draft={draft} />
                 {draft.activeFactory ? (
                     <Row justify="between" align="start" gap={3}>
                         <p className="text-caption leading-[15px] text-text-tertiary">

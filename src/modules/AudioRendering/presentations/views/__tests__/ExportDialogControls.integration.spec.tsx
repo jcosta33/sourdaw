@@ -229,13 +229,13 @@ describe('ExportDialog controls', () => {
         expect(tail).toHaveAccessibleDescription(
             'Extra seconds so reverb/delay can ring out. 2.00 s minimum (0.00 s detected)'
         );
-        // The notice stands above the foot, apart from the range row, and the field still points at it.
-        const notice = screen.getByText('2.00 s minimum (0.00 s detected)');
-        const rangeRow = screen.getByRole('radiogroup', { name: 'Render range' }).parentElement;
-        expect(rangeRow?.parentElement).not.toContainElement(notice);
-        const foot = screen.getByTestId('export-foot');
-        expect(notice.compareDocumentPosition(foot)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-        expect(tail.getAttribute('aria-describedby')?.split(' ')).toContain(notice.id);
+        // The minimum takes no line: a key beside Auto-detect states it, and the field still points at the words.
+        const notice = document.getElementById('export-tail-notice');
+        expect(notice).toHaveTextContent('2.00 s minimum (0.00 s detected)');
+        expect(notice).toHaveClass('sr-only');
+        const key = screen.getByRole('button', { name: 'About Auto-detect' });
+        expect(key.closest('label')).toBeNull();
+        expect(tail.getAttribute('aria-describedby')?.split(' ')).toContain('export-tail-notice');
         expect(autoDetect).toBeVisible();
         expect(autoDetect).toBeChecked();
 
@@ -244,6 +244,7 @@ describe('ExportDialog controls', () => {
         expect(tail).toBeEnabled();
         expect(tail).toHaveValue(2);
         expect(screen.queryByText(/s minimum/u)).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'About Auto-detect' })).not.toBeInTheDocument();
         expect(tail).toHaveAccessibleDescription('Extra seconds so reverb/delay can ring out.');
 
         fireEvent.change(tail, { target: { value: '5' } });

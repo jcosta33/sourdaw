@@ -35,14 +35,7 @@ const MP3_ROW_ORDER = [
     'MP3 quality',
     'True peak ceiling',
 ];
-const MP3_AS_MIXED_ROW_ORDER = [
-    'Sample rate',
-    'Channels',
-    'Bit depth',
-    'Loudness',
-    'Dither',
-    'MP3 quality',
-];
+const MP3_AS_MIXED_ROW_ORDER = ['Sample rate', 'Channels', 'Bit depth', 'Loudness', 'Dither', 'MP3 quality'];
 const LEFT_COLUMN_NAMES = ['Sample rate', 'Bit depth', 'Dither', 'MP3 quality'];
 const DITHER_BUTTONS = ['Random', 'Repeatable', 'Off'];
 const MP3_BITRATE_BUTTONS = ['96k', '128k', '192k', '320k'];
@@ -655,7 +648,13 @@ async function assertR128State(dialog: Locator, measurement: FidelityMeasurement
     expect
         .soft(ceiling.describedTexts.join(' '), 'R128: ceiling description includes the unit and copy')
         .toContain(R128_COPY);
-    expect.soft(measurement.paragraphs, 'R128: shows the state-accurate copy').toContain(R128_COPY);
+    expect
+        .soft(
+            measurement.paragraphs.filter((paragraph) => /loudness/iu.test(paragraph)),
+            'R128: the copy takes no line of its own'
+        )
+        .toEqual([]);
+    await expect(dialog.getByRole('button', { name: 'About Loudness', exact: true })).toBeVisible();
     expect.soft(target.min, 'Target loudness min').toBe('-70');
     expect.soft(target.max, 'Target loudness max').toBe('-1');
     expect.soft(target.value, 'Target loudness default').toBe('−14.0');

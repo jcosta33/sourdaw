@@ -256,6 +256,27 @@ for (const height of [800, 400]) {
     });
 }
 
+test('The loudness and tail info keys stay inside the window at 360px width', async ({ page }) => {
+    const dialog = await openExportDialog(page, 'light', { width: 420, height: 800 });
+    await page.setViewportSize({ width: 360, height: 800 });
+    await dialog.getByRole('radio', { name: '−14 LUFS', exact: true }).click();
+    const frame = await dialog.boundingBox();
+    if (frame === null) {
+        throw new Error('The export dialog has no box');
+    }
+
+    for (const name of ['About Loudness', 'About Auto-detect']) {
+        const key = dialog.getByRole('button', { name, exact: true });
+        await key.scrollIntoViewIfNeeded();
+        const box = await key.boundingBox();
+        if (box === null) {
+            throw new Error(`${name} has no box`);
+        }
+        expect(box.x, name).toBeGreaterThanOrEqual(frame.x - GEOMETRY_TOLERANCE);
+        expect(box.x + box.width, name).toBeLessThanOrEqual(frame.x + frame.width + GEOMETRY_TOLERANCE);
+    }
+});
+
 for (const width of [360, 400, 540]) {
     test(`Format names stay on one line with their info keys at ${String(width)}px width`, async ({ page }) => {
         const dialog = await openExportDialog(page, 'light', { width: 420, height: 800 });
@@ -514,8 +535,7 @@ for (const theme of THEMES) {
                 .soft(startContrast, `${theme} ${viewportLabel}: enabled Export mixdown text contrast`)
                 .toBeGreaterThanOrEqual(MINIMUM_CONTRAST);
 
-            const minimumOf = (samples: ContrastSample[]): number =>
-                Math.min(...samples.map((sample) => sample.label));
+            const minimumOf = (samples: ContrastSample[]): number => Math.min(...samples.map((sample) => sample.label));
             console.log(
                 `[export-dialog-readability] ${theme} ${viewportLabel}: selected format text min ${minimumOf(selectedSamples).toFixed(2)}:1; unselected format text min ${minimumOf(unselectedSamples).toFixed(2)}:1; enabled Export mixdown text min ${startContrast.toFixed(2)}:1`
             );

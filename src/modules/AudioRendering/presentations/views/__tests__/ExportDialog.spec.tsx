@@ -1754,7 +1754,7 @@ describe('ExportDialog', () => {
         try {
             render(<ExportDialog open={true} onClose={vi.fn()} />);
             // No engine yet: the figure has no rate to be read in.
-            expect(screen.getByText('2.00 s minimum (0.00 s detected)')).toBeInTheDocument();
+            expect(document.getElementById('export-tail-notice')).toHaveTextContent('2.00 s minimum (0.00 s detected)');
             expect(screen.getByRole('spinbutton', { name: /tail seconds/i })).toHaveValue(2);
 
             act(() => {
@@ -1818,7 +1818,7 @@ describe('ExportDialog', () => {
 
         await startMixdownExport();
 
-        expect(screen.getByText('2.00 s minimum (0.00 s detected)')).toBeInTheDocument();
+        expect(document.getElementById('export-tail-notice')).toHaveTextContent('2.00 s minimum (0.00 s detected)');
         expect(screen.getByRole('spinbutton', { name: /tail seconds/i })).toHaveValue(2);
         expect(mocks.renderOffline).toHaveBeenCalledWith(expect.objectContaining({ tailSeconds: 2 }));
     });
@@ -4901,7 +4901,8 @@ describe('ExportDialog', () => {
             expect(ceiling).toHaveAccessibleDescription(/dBTP/);
             expect(ceiling).toHaveAccessibleDescription(/reach −14 LUFS without exceeding −1\.0 dBTP/);
 
-            const copy = screen.getByText(/^Measures programme loudness and inter-sample peaks/);
+            const copy = document.getElementById('export-loudness-help');
+            expect(screen.getByRole('button', { name: 'About Loudness' }).closest('label')).toBeNull();
             expect(copy).toHaveTextContent(
                 'Measures programme loudness and inter-sample peaks, then applies one gain to reach −14 LUFS without exceeding −1.0 dBTP.'
             );
