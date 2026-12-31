@@ -269,11 +269,11 @@ export const ADSREnvelope = ({
         ctx.textAlign = 'right';
         ctx.fillText(`${(sustain * 100).toFixed(0)}%`, width - pad, sustainLabelY(sustainY, height));
 
-        // "drag to adjust" hint
+        // "Drag to adjust" hint
         if (isInteractive && !gestureRef.current) {
             ctx.font = visualizerFont('sans');
             ctx.textAlign = 'center';
-            ctx.fillText('drag to adjust', width / 2, pad + 10);
+            ctx.fillText('Drag to adjust', width / 2, pad + 10);
         }
     }, [attack, decay, sustain, release, color, width, height, isInteractive, fontRevision, themeRevision]);
 

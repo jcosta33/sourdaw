@@ -29,8 +29,8 @@ const PLACEMENT_CLASS_NAMES: Record<DawHeaderBandPlacement, string> = {
 const STICKY_CLASS_NAME = 'sticky top-0 z-10 bg-surface-panel';
 
 const TITLE_CLASS_NAMES: Record<DawHeaderBandTone, string> = {
-    muted: 'text-caption font-medium text-muted-foreground',
-    strong: 'text-xs font-medium text-foreground',
+    muted: 'text-caption text-muted-foreground',
+    strong: 'text-xs text-foreground',
 };
 
 const PADDING_CLASS_NAMES = {

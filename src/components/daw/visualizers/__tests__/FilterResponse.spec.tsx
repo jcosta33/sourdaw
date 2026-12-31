@@ -145,7 +145,7 @@ describe('FilterResponse', () => {
             { text: '1 kHz', fillStyle: '#4c4540' },
             { text: '10 kHz', fillStyle: '#4c4540' },
             { text: 'LP', fillStyle: '#4c4540' },
-            { text: 'drag to adjust', fillStyle: '#4c4540' },
+            { text: 'Drag to adjust', fillStyle: '#4c4540' },
         ]);
         expect(textStyles.some((entry) => entry.fillStyle === '#383838')).toBe(false);
     });
@@ -200,7 +200,7 @@ describe('FilterResponse', () => {
                 />
             );
             expect(addColorStopCalls[0]).toEqual([0, '#dfd9d0']);
-            expect(textStyles.at(-1)).toEqual({ text: 'drag to adjust', fillStyle: '#4c4540' });
+            expect(textStyles.at(-1)).toEqual({ text: 'Drag to adjust', fillStyle: '#4c4540' });
 
             addColorStopCalls.length = 0;
             textStyles.length = 0;
@@ -211,7 +211,7 @@ describe('FilterResponse', () => {
             await waitFor(() => {
                 expect(addColorStopCalls[0]).toEqual([0, '#0e0c0b']);
                 expect(addColorStopCalls[1]).toEqual([1, '#070503']);
-                expect(textStyles.at(-1)).toEqual({ text: 'drag to adjust', fillStyle: '#a3a3a3' });
+                expect(textStyles.at(-1)).toEqual({ text: 'Drag to adjust', fillStyle: '#a3a3a3' });
             });
         } finally {
             styleEl.remove();
@@ -257,7 +257,7 @@ describe('FilterResponse', () => {
         textStyles.length = 0;
         fireEvent.pointerUp(canvas, { pointerId: 1 });
 
-        expect(textStyles.some((entry) => entry.text === 'drag to adjust' && entry.fillStyle === '#4c4540')).toBe(true);
+        expect(textStyles.some((entry) => entry.text === 'Drag to adjust' && entry.fillStyle === '#4c4540')).toBe(true);
     });
 
     it.each(['pointerCancel', 'lostPointerCapture'] as const)(
@@ -296,7 +296,7 @@ describe('FilterResponse', () => {
             texts.length = 0;
             fireEvent[eventType](canvas, { pointerId: 1 });
 
-            expect(texts).toContain('drag to adjust');
+            expect(texts).toContain('Drag to adjust');
         }
     );
 });
