@@ -160,6 +160,9 @@ chips:
 A knob that the chosen type, body or **Freeze** does not use stays in place, dimmed. It can still be
 set, and it says what it needs.
 
+The picture beside the controls shows what the module does with its settings, drawn from the settings
+and not measured.
+
 One knob drag is one undo step. Pressing the module key, a type key, **Freeze**, or **Bypass** is one
 undo step each. Pressing the type that is already chosen changes nothing.
 

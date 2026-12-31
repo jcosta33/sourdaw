@@ -105,6 +105,20 @@ function moduleKey(module: string, name: string): HTMLElement {
     return within(moduleGroup(module)).getByRole('button', { name });
 }
 
+function moduleScreen(module: string): HTMLElement {
+    const picture = moduleGroup(module).querySelector<HTMLElement>('[data-module-screen]');
+    if (!picture) {
+        throw new Error(`Expected a picture beside ${module}`);
+    }
+    return picture;
+}
+
+/** The lines on the module's screen, to tell one picture from another. */
+function drawnLines(module: string): Array<string | null> {
+    const lines = moduleScreen(module).querySelectorAll('path[data-role="line"]');
+    return Array.from(lines, (line) => line.getAttribute('d'));
+}
+
 function startDrag(knob: HTMLElement): void {
     fireEvent.pointerDown(knob, { button: 0, pointerId: 1, clientY: 100 });
     fireEvent.pointerMove(knob, { pointerId: 1, clientY: 75 });
@@ -405,8 +419,53 @@ describe('Bacteria chosen module', () => {
 
         await waitFor(() => expect(notices).toHaveBeenCalledWith(expect.objectContaining({ level: 'warning' })));
         await waitFor(() => expect(drive).toHaveAttribute('aria-valuenow', '25'));
+        expect(engineWrites).toHaveBeenLastCalledWith('band0_drive', 25);
         expect(savedValues()).toEqual({});
         expect(undoDepth()).toBe(0);
+    });
+
+    it('redraws the picture for a type and for a knob while it is dragged', async () => {
+        render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
+        const softClip = drawnLines('Band 1 Drive');
+
+        fireEvent.click(moduleKey('Band 1 Drive', 'Hard clip'));
+
+        await waitFor(() => expect(savedValues()).toHaveProperty('band0_distortionMode', 1));
+        expect(drawnLines('Band 1 Drive')).not.toEqual(softClip);
+        const hardClip = drawnLines('Band 1 Drive');
+        const drive = moduleKnob('Band 1 Drive', 'Drive');
+
+        startDrag(drive);
+
+        expect(drawnLines('Band 1 Drive')).not.toEqual(hardClip);
+
+        fireEvent.pointerCancel(drive, { pointerId: 1 });
+
+        expect(drawnLines('Band 1 Drive')).toEqual(hardClip);
+    });
+
+    it('greys the picture while the module is off or Bacteria is bypassed', async () => {
+        render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
+        const line = () => moduleScreen('Band 1 Drive').querySelector('path[data-role="line"]');
+        expect(line()).toHaveClass('stroke-choice-idle');
+
+        fireEvent.click(moduleKey('Band 1 Drive', 'Drive'));
+
+        await waitFor(() => expect(line()).toHaveClass('stroke-device-bacteria'));
+
+        fireEvent.click(screen.getByRole('button', { name: 'Bypass' }));
+
+        await waitFor(() => expect(line()).toHaveClass('stroke-choice-idle'));
+    });
+
+    it('keeps the picture and its frequency labels away from screen readers', () => {
+        setBacteriaActiveModule(DEVICE_ID, 'filter');
+        render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
+
+        const picture = moduleScreen('Band 1 Filter');
+
+        expect(picture).toHaveAttribute('aria-hidden', 'true');
+        expect(picture).toHaveTextContent('201k20 kHz');
     });
 
     it('writes a drag to neither band when the band changes under it', async () => {

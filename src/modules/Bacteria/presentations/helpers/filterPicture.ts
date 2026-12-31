@@ -11,7 +11,8 @@ const TOOTH_SAMPLES = 3;
 
 const hzAt = (t: number): number => LOW_HZ * (HIGH_HZ / LOW_HZ) ** t;
 
-const positionOf = (hz: number): number => Math.log(hz / LOW_HZ) / Math.log(HIGH_HZ / LOW_HZ);
+/** Where a frequency stands on the picture's axis, from 0 at 20 Hz to 1 at 20 kHz. */
+export const filterAxisPosition = (hz: number): number => Math.log(hz / LOW_HZ) / Math.log(HIGH_HZ / LOW_HZ);
 
 // Numerator of each response over the shared denominator, at `w` times the cutoff.
 const NUMERATORS: Record<Exclude<BacteriaFilterMode, 'comb'>, (w: number) => number> = {
@@ -70,7 +71,7 @@ export const drawFilter = ({ band, width, height, size }: PictureInput): Picture
         return shapes;
     }
 
-    const decades = [100, 1000, 10_000].map((hz) => `M${(positionOf(hz) * width).toFixed(1)} 0V${height}`);
+    const decades = [100, 1000, 10_000].map((hz) => `M${(filterAxisPosition(hz) * width).toFixed(1)} 0V${height}`);
     const grid: PictureShape = { role: 'grid', d: `${decades.join('')}M0 ${yOfDb(0).toFixed(1)}H${width}` };
     return [grid, ...shapes];
 };
