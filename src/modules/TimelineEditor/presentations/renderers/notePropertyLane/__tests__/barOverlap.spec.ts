@@ -182,6 +182,33 @@ describe.each(THEMES)('%s note property lane with overlapping bars', (theme) => 
         expect(picture.glyphs.map((glyph) => glyph.y)).toEqual([baseline, baseline, baseline]);
     });
 
+    it.each([
+        { selectedVelocity: 100, otherVelocity: 100 },
+        { selectedVelocity: 99, otherVelocity: 100 },
+    ])(
+        'paints a selected bar of velocity $selectedVelocity over a later one of $otherVelocity',
+        ({ selectedVelocity, otherVelocity }) => {
+            // Under 24px a bar has no number, so its colours alone show the selection.
+            const first = { ...chordNote('first', selectedVelocity), duration: 0.5 };
+            const second = { ...chordNote('second', otherVelocity), duration: 0.5 };
+            const alone = paint({ notes: [first], selected: ['first'] });
+
+            const picture = paint({ notes: [first, second], selected: ['first'] });
+
+            const top = laneYForValue(selectedVelocity, LANE_HEIGHT);
+            for (const y of [top + 0.5, top + 10]) {
+                expect(colorAt(picture.fills, 10, y)).toBe(colorAt(alone.fills, 10, y));
+            }
+        }
+    );
+
+    it('paints overlapping bars in their stored order with nothing selected', () => {
+        const picture = paint({ notes: [chordNote('first', 99), chordNote('second', 100)] });
+
+        const edges = picture.fills.filter((fill) => fill.height === 2 && fill.width === BAR_WIDTH);
+        expect(edges.map((fill) => fill.y)).toEqual([99, 100].map((value) => laneYForValue(value, LANE_HEIGHT)));
+    });
+
     it('draws a bar on its own as a gap, a body and an edge, with nothing over them', () => {
         const picture = paint({ notes: [chordNote('only', 100)] });
         const height = LANE_HEIGHT - laneYForValue(100, LANE_HEIGHT);

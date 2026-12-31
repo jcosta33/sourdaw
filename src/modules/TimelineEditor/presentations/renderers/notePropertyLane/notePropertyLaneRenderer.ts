@@ -245,7 +245,9 @@ export const drawNotePropertyLane = ({
     }
 
     const bars = collectBars({ laneNotes, selectedNoteIds, beatWidth, getValue, colorForClip, ...surface });
-    for (const bar of bars) {
+    // Selected bars last, so that no other bar of the same stretch covers what shows the selection.
+    const paintOrder = bars.toSorted((alpha, beta) => Number(alpha.selected) - Number(beta.selected));
+    for (const bar of paintOrder) {
         drawBarBody({ ctx, bar, height, inks });
     }
 
@@ -253,16 +255,16 @@ export const drawNotePropertyLane = ({
     // edges, the numbers, the curves.
     const neighbours = findNeighbours(bars);
     ctx.fillStyle = inks.lane;
-    for (const bar of bars) {
+    for (const bar of paintOrder) {
         drawSeparators({ ctx, bar, neighbours: neighbours.get(bar) ?? [], height });
     }
-    for (const bar of bars) {
+    for (const bar of paintOrder) {
         drawBarEdge({ ctx, bar, height, inks });
     }
     if (height >= LANE_NUMBERS_MIN_HEIGHT) {
         drawNumbers({ ctx, bars, neighbours, height, inks });
     }
-    for (const bar of bars) {
+    for (const bar of paintOrder) {
         drawBarCurve({ ctx, bar, height, inks, beatWidth, getCurve });
     }
 };
@@ -272,10 +274,8 @@ export const hitNoteAtX = (
     mx: number,
     beatWidth: number
 ): LaneNoteEntry | null => {
-    // Walk in reverse paint order: the render loop above draws `laneNotes` in
-    // array order, so the last one painted — the topmost when notes overlap —
-    // is the highest index here. Forward iteration returned the first
-    // (bottommost) overlap instead of the one the user can see.
+    // Of overlapping notes a press takes the last in stored order. That is the one drawn on top,
+    // unless the selection has drawn another over it.
     for (let index = laneNotes.length - 1; index >= 0; index--) {
         const entry = laneNotes[index];
         if (entry === undefined) {
