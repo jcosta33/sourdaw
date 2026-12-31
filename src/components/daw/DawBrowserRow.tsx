@@ -72,14 +72,19 @@ type DawBrowserRowProps = ClosedProps<{
 
 type RowLook = Pick<DawBrowserRowProps, 'isQuiet' | 'isDimmed' | 'isPressed' | 'status'>;
 
+const rowBackgroundClassName = ({ isPressed }: RowLook): string | string[] => {
+    if (isPressed) {
+        return 'bg-choice-fill daw-forced-on';
+    }
+    return [BROWSER_ROW_HOVER_CLASS_NAME, 'group-hover/browser-row-host:bg-[var(--color-browser-row-hover)]'];
+};
+
 const rowClassName = ({ isQuiet, isPressed, status }: RowLook): string =>
     cn(
         'group/browser-row flex w-full min-w-0 items-center gap-3 text-left transition-colors',
         BROWSER_ROW_EDGE_CLASS_NAME,
         status === undefined ? [BROWSER_ROW_HEIGHT_CLASS_NAME, 'py-0'] : 'flex-wrap gap-y-0 py-[7.5px]',
-        isPressed
-            ? 'bg-choice-fill daw-forced-on'
-            : [BROWSER_ROW_HOVER_CLASS_NAME, 'group-hover/browser-row-host:bg-[var(--color-browser-row-hover)]'],
+        rowBackgroundClassName({ isPressed }),
         isQuiet ? 'text-text-secondary hover:text-foreground' : undefined,
         FOCUS_ROW_CLASS_NAME,
         FORCED_EDGE_CLASS_NAME

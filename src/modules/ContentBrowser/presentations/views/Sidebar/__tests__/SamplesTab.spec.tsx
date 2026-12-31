@@ -123,7 +123,7 @@ const clickPreviewButton = (sampleName: string) => {
 
 // No layout is computed here, so the classes that set a height stand for it.
 const heightClassNames = (element: Element | null): string[] =>
-    [...(element?.classList ?? [])].filter((name) => /^(?:h|min-h|max-h)-/.test(name));
+    Array.from(element?.classList ?? []).filter((name) => /^(?:h|min-h|max-h)-/.test(name));
 
 const cachedBuffer: AudioBuffer = {
     copyFromChannel: vi.fn<(destination: Float32Array, channelNumber: number, bufferOffset?: number) => void>(),
