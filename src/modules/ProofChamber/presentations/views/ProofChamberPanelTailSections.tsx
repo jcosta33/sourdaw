@@ -1,67 +1,79 @@
 import { type ReactElement } from 'react';
 
-import { DawPluginReadoutList } from '#/components/daw/DawPluginReadoutList';
-import { DawReadoutRow } from '#/components/daw/DawReadoutRow';
-import { Row, Stack } from '#/components/layout';
+import { Stack } from '#/components/layout';
+import { cn } from '#/utils/Styles/cn';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
-import { ALGORITHM_LABELS } from '../../models/ProofChamberAlgorithmGating';
-import { DecayEqOverlay } from '../components/DecayEqOverlay';
+import { PROOF_CHAMBER_DECAY_EQ_BANDS } from '../../models/ProofChamberState';
+import { DECAY_EQ_BAND_LABELS, DecayEqOverlay, MAX_MULT, MIN_MULT } from '../components/DecayEqOverlay';
 import { ReverbSpectrogram } from '../components/ReverbSpectrogram';
 
-import { formatValue } from './proofChamberPanelModel';
-import { ChamberLed, SectionCard, ShimmerStatusLed } from './ProofChamberPanelParts';
 import { type ProofChamberPanelModel } from './useProofChamberPanel';
 
 type SectionProps = { panel: ProofChamberPanelModel };
 
-export const ProofChamberTailSection = ({ panel }: SectionProps): ReactElement => (
-    <div className="grid min-w-0 content-start gap-2">
-        <Stack as="section" aria-label="Tail view" className="proof-chamber-window min-w-0">
-            <div className="px-3 py-2 text-[9px] uppercase tracking-[0.24em] text-text-secondary">Tail view</div>
-            <div className="relative min-h-32 flex-1 rounded-b-[17px] border-t border-white/6 @[56rem]:min-h-56">
-                <ReverbSpectrogram decay={panel.effectiveDecay} damping={panel.effectiveDamping} />
-                {panel.decayEqVisible ? (
-                    <DecayEqOverlay
-                        multipliers={panel.decayEqBandValues}
-                        onChange={panel.changeDecayEqBand}
+const ProofChamberDecayEqBands = ({ panel }: SectionProps): ReactElement => (
+    <div className="grid grid-cols-3 gap-x-3 gap-y-1 @[40rem]:grid-cols-6">
+        {PROOF_CHAMBER_DECAY_EQ_BANDS.map((band, index) => {
+            const label = DECAY_EQ_BAND_LABELS[index];
+            if (label === undefined) {
+                return null;
+            }
+            return (
+                <label key={band} className="flex min-w-0 flex-col gap-1 text-xs text-text-secondary">
+                    <span>
+                        {label}: {panel.params[band].toFixed(2)}×
+                    </span>
+                    <input
+                        type="range"
+                        aria-label={`Decay EQ ${label}`}
+                        aria-describedby={panel.decayEqGate.explanation ? panel.eqExplanationId : undefined}
+                        min={MIN_MULT}
+                        max={MAX_MULT}
+                        step={0.01}
+                        value={panel.params[band]}
                         disabled={panel.decayEqGate.isInert}
-                        width={600}
-                        height={120}
+                        className="w-full accent-[var(--color-accent-cyan)] disabled:opacity-45"
+                        onChange={(event) => panel.changeDecayEqBand(index, event.currentTarget.valueAsNumber)}
                     />
-                ) : null}
-            </div>
-        </Stack>
-        <SectionCard title="Quick read" detail={ALGORITHM_LABELS[panel.params.algorithm]}>
-            <DawPluginReadoutList>
-                <DawReadoutRow
-                    label="High cut"
-                    value={formatValue(panel.params.highCut, 'Hz')}
-                    labelClassName="text-text-secondary"
-                    valueClassName="text-text-primary"
-                />
-                <DawReadoutRow
-                    label="Low cut"
-                    value={formatValue(panel.params.lowCut, 'Hz')}
-                    labelClassName="text-text-secondary"
-                    valueClassName="text-text-primary"
-                />
-                <DawReadoutRow
-                    label="Damping"
-                    value={formatValue(panel.effectiveDamping, '%')}
-                    labelClassName="text-text-secondary"
-                    valueClassName="text-text-primary"
-                />
-                <DawReadoutRow
-                    label="Gravity"
-                    value={formatValue(panel.params.gravity, 'bipolar')}
-                    labelClassName="text-text-secondary"
-                    valueClassName="text-text-primary"
-                />
-            </DawPluginReadoutList>
-            <Row wrap gap={1}>
-                <ChamberLed>{panel.params.freeze ? 'Freeze on' : 'Freeze off'}</ChamberLed>
-                <ShimmerStatusLed active={panel.params.shimmer} gate={panel.shimmerGate} />
-            </Row>
-        </SectionCard>
+                </label>
+            );
+        })}
     </div>
 );
+
+export const ProofChamberTailSection = ({ panel }: SectionProps): ReactElement => {
+    const explanation = panel.decayEqGate.explanation;
+
+    return (
+        <Stack
+            as="section"
+            aria-label="Tail view"
+            aria-describedby={explanation ? panel.eqExplanationId : undefined}
+            gap={2}
+            className="mt-3 min-h-[276px] min-w-0"
+        >
+            <div
+                className={cn(
+                    'daw-screen relative min-h-32 flex-1 overflow-hidden rounded-[3px]',
+                    FORCED_EDGE_CLASS_NAME
+                )}
+            >
+                <ReverbSpectrogram decay={panel.effectiveDecay} damping={panel.effectiveDamping} />
+                <DecayEqOverlay
+                    multipliers={panel.decayEqBandValues}
+                    onChange={panel.changeDecayEqBand}
+                    disabled={panel.decayEqGate.isInert}
+                    width={600}
+                    height={120}
+                />
+            </div>
+            {explanation ? (
+                <p id={panel.eqExplanationId} className="text-xs leading-normal text-text-secondary">
+                    {explanation}
+                </p>
+            ) : null}
+            <ProofChamberDecayEqBands panel={panel} />
+        </Stack>
+    );
+};

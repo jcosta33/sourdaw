@@ -2343,14 +2343,15 @@ describe('declared parameter range agrees with the knob that drives it', () => {
         // Fermenter's Modulation tab adds four knobs: chaos amount and speed, drift and glide time.
         // Its Karplus controls add two: brightness and damping. Its Layers tab names two that were
         // already there: level and pan. Its Effects tab adds one: voice drive.
-        expect(CENSUS.compared.length).toBe(199);
-        expect(CENSUS.agree.length).toBe(198);
+        // Dutch Oven's vintage mode and shimmer pitch are keys rather than knobs, which removes two.
+        expect(CENSUS.compared.length).toBe(197);
+        expect(CENSUS.agree.length).toBe(196);
         expect(CENSUS.disagree.length).toBe(1);
         expect(CENSUS.ambiguous).toStrictEqual([]);
 
         // threeWay = the subset of `compared` that ALSO has a derivable engine
-        // clamp. 123 of 199 is the honest size of the three-way census; the
-        // other 76 are two-way only, for the shapes named in
+        // clamp. 123 of 197 is the honest size of the three-way census; the
+        // other 74 are two-way only, for the shapes named in
         // `ENGINE_CLAMP_COVERAGE.notDerivable`. Distribution is pinned
         // separately, by identity, in `threeWayPerDevice`.
         //
@@ -2402,7 +2403,7 @@ describe('declared parameter range agrees with the knob that drives it', () => {
 
     it('pins compared coverage per device, so a device at zero is stated not implied', () => {
         // **The most important assertion in this file**, and the one it shipped
-        // without. A total of 199 says nothing about distribution: the first
+        // without. A total of 197 says nothing about distribution: the first
         // revision reported "184 across 13 devices" while six of the thirteen
         // were at zero, and #1474's exact defect could be re-created on
         // `masterGain` in Toaster, Levain and GrandBoule simultaneously — three
@@ -2411,7 +2412,7 @@ describe('declared parameter range agrees with the knob that drives it', () => {
         // prevent, applied to itself.
         expect(Object.fromEntries(CENSUS.comparedPerDevice)).toStrictEqual({
             'builtin-crumbs': 13,
-            'dutch-oven': 17,
+            'dutch-oven': 15,
             fermenter: 66,
             gluten: 23,
             // Two fewer since #2076: the XY morph position is UI-resolved and
@@ -2750,9 +2751,9 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             // — it is the device #1474's three defects were on, so the mutation
             // that re-creates one of them cannot slip through a coverage hole.
             'builtin-crumbs': [],
-            // The booleans, the `saturation_type` selector and the six Decay EQ
-            // bands. Everything else on Dutch Oven resolves through the
-            // PARAM_MAP translation.
+            // The booleans, the `saturation_type`, `shimmer_pitch` and `vintage`
+            // selectors and the six Decay EQ bands. Everything else on Dutch Oven
+            // resolves through the PARAM_MAP translation.
             //
             // The `decay_eq_*` six are the one entry here that *does* have
             // travel — they are not booleans or selectors. Their control is a
@@ -2773,6 +2774,8 @@ describe('declared parameter range agrees with the knob that drives it', () => {
                 'saturation',
                 'saturation_type',
                 'shimmer',
+                'shimmer_pitch',
+                'vintage',
             ],
             // The Tuner panel drives `a4_hz` through a numeric field rather than
             // a knob, and `mute`/`tone` are toggles.

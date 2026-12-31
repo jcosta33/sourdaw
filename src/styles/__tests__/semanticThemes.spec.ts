@@ -88,6 +88,8 @@ const grinderPanelSource = [
 const proofChamberSource = [
     'src/modules/ProofChamber/presentations/views/ProofChamberPanel.tsx',
     'src/modules/ProofChamber/presentations/components/ReverbSpectrogram.tsx',
+    'src/modules/ProofChamber/presentations/components/SignalFlowDiagram.tsx',
+    'src/modules/ProofChamber/presentations/views/ProofChamberControls.tsx',
     'src/modules/ProofChamber/presentations/views/ProofChamberPanelSections.tsx',
     'src/modules/ProofChamber/presentations/views/ProofChamberPanelTailSections.tsx',
     'src/modules/ProofChamber/presentations/views/ProofChamberPanelParts.tsx',
