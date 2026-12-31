@@ -1,6 +1,8 @@
 import { isDrumDevice, isToasterDevice, resolveToasterPadBinding } from '#/modules/AudioEngine/useCases';
 
-type DrumNoteTrack = { id: string; parentId: string | null; devices: readonly { type: string }[] };
+import type { Track } from '../models/Track';
+
+type DrumNoteTrack = Pick<Track, 'id' | 'parentId' | 'devices'>;
 
 /** Whether a track's notes sound a drum instrument. */
 export function playsDrumNotes(tracks: readonly DrumNoteTrack[], track: DrumNoteTrack): boolean {
