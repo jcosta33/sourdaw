@@ -40,7 +40,7 @@ const countPictureRows = (templates: LaunchFlow['templates']): PictureRows => {
  */
 export const LaunchBoard = ({ flow }: { flow: LaunchFlow }): ReactElement => (
     <div className="flex h-full min-h-0 flex-col">
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div data-testid="launch-scroller" className="min-h-0 flex-1 overflow-y-auto">
             <div
                 data-testid="launch-board"
                 style={countPictureRows(flow.templates)}

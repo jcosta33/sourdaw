@@ -33,12 +33,12 @@ test.describe('Launch Screen & Project Entry', () => {
         test('keeps every home action reachable at 900 by 700', async ({ page }) => {
             await page.setViewportSize({ width: 900, height: 700 });
             await wait_for_launch_first_paint(page);
-            const launch_screen = page.getByLabel('Sourdaw — start a project');
+            const scroller = page.getByTestId('launch-scroller');
             const plate = page.getByTestId('launch-start-plate');
             await expect(plate).toBeVisible();
 
             // One column here, so the page itself scrolls and nothing spills sideways.
-            const overflow = await launch_screen.evaluate((element) => ({
+            const overflow = await scroller.evaluate((element) => ({
                 clientHeight: element.clientHeight,
                 clientWidth: element.clientWidth,
                 scrollHeight: element.scrollHeight,
@@ -61,11 +61,11 @@ test.describe('Launch Screen & Project Entry', () => {
         test('keeps the two plates within a wide window', async ({ page }) => {
             await page.setViewportSize({ width: 1440, height: 900 });
             await wait_for_launch_first_paint(page);
-            const launch_screen = page.getByLabel('Sourdaw — start a project');
+            const scroller = page.getByTestId('launch-scroller');
 
             const plate_box = await boxOf(page.getByTestId('launch-start-plate'), 'Start plate');
             expect(plate_box.width).toBe(320);
-            const overflow = await launch_screen.evaluate((element) => element.scrollHeight - element.clientHeight);
+            const overflow = await scroller.evaluate((element) => element.scrollHeight - element.clientHeight);
             expect(overflow).toBeLessThanOrEqual(0);
         });
 
@@ -73,7 +73,9 @@ test.describe('Launch Screen & Project Entry', () => {
             await page.setViewportSize({ width: 1000, height: 700 });
             await wait_for_launch_first_paint(page);
             const tab_list = page.getByRole('tablist', { name: 'Template category' });
-            const last_card = page.getByRole('tabpanel').getByRole('button').last();
+            // The workspace under the start screen has a tab panel of its own.
+            const shelf = page.getByRole('region', { name: 'Create a project' });
+            const last_card = shelf.getByRole('tabpanel').getByRole('button').last();
             const tabs_box = await boxOf(tab_list, 'Template category tabs');
 
             await last_card.scrollIntoViewIfNeeded();
@@ -100,7 +102,7 @@ test.describe('Launch Screen & Project Entry', () => {
         test('Template view keeps its place and card size under every category filter', async ({ page }) => {
             await page.getByLabel('Sourdaw — start a project').waitFor({ state: 'visible' });
 
-            const panel = page.getByRole('tabpanel');
+            const panel = page.getByRole('region', { name: 'Create a project' }).getByRole('tabpanel');
             const tab_list = page.getByRole('tablist', { name: 'Template category' });
             const card = page.getByRole('button', { name: 'Cinematic' });
             await expect(panel).toBeVisible();

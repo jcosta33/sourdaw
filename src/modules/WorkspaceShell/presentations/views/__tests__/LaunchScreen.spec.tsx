@@ -720,7 +720,7 @@ describe('LaunchScreen', () => {
         // `disabled` would blur this to <body> the instant the handler ran, so a
         // keyboard user would have to Tab from the top of the launch screen after
         // a picker that can stay up for minutes. `aria-disabled` keeps the element
-        // focusable and reachable, and re-entry is blocked by the handler's guard.
+        // focusable and reachable, and the unavailable key takes no click.
         expect(busyButton).toHaveFocus();
         expect(busyButton).not.toBeDisabled();
         expect(busyButton).toHaveAttribute('aria-disabled', 'true');
