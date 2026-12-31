@@ -10,7 +10,12 @@ import {
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { type Track, trackStore } from '#/modules/Arrangement/stores';
-import { createTrack, getArrangementHandlers, getAutomationParameterRange } from '#/modules/Arrangement/useCases';
+import {
+    createTrack,
+    getArrangementHandlers,
+    getAutomationParameterRange,
+    persistBridgedDeviceParameter,
+} from '#/modules/Arrangement/useCases';
 import * as engineApi from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import * as automationApi from '#/modules/Automation/useCases';
@@ -57,12 +62,14 @@ import { crustStore, getCrustState } from '../../stores/crustStore';
 import { createCrustParameterGesture } from '../createCrustParameterGesture';
 import { paramBatcher } from '../crustParamBridge/helpers';
 import { setCrustParamWithAudio } from '../crustParamBridge/setCrustParamWithAudio';
+import { crustParameterPersistencePort } from '../crustParameterPersistencePort';
 import { getCrustHandlers } from '../getCrustHandlers';
 import { selectCrustFactoryPreset } from '../selectCrustFactoryPreset';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
     fillTransportRegisteredPorts();
+    crustParameterPersistencePort.configure(persistBridgedDeviceParameter);
 });
 
 const audio = vi.hoisted(() => ({
