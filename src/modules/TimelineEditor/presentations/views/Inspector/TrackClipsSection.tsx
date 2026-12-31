@@ -102,7 +102,7 @@ export const TrackClipsSection = ({ track, onSelectClip }: TrackClipsSectionProp
                     ))}
                 </div>
             ) : (
-                <div className="mx-1">
+                <div>
                     <DawEmptyState
                         compact
                         title="No clips on this track"
