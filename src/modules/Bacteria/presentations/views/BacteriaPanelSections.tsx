@@ -20,11 +20,11 @@ import {
     ModDeck,
     ModulationDockSection,
     RouteDeck,
-    RouteHero,
+    SplitBandCards,
     SplitCrossoverControls,
-    SplitHero,
 } from './BacteriaPanelStageSections';
 import { BacteriaPresetMenu } from './BacteriaPresetMenu';
+import { BacteriaSignalPath } from './BacteriaSignalPathSection';
 
 const SECTIONS = ['Signal', 'Motion', 'Shapes'] as const;
 export type BacteriaSection = (typeof SECTIONS)[number];
@@ -164,20 +164,24 @@ const CardPair = ({ first, second }: { first: ReactNode; second: ReactNode }): R
 
 export const BacteriaSignalSection = ({ panel }: BacteriaPanelSectionProps): ReactElement => (
     <>
+        {/* The chips stand over the path, whose narrow form shows only the band they choose. */}
         <BandTabs panel={panel} />
+        <BacteriaSignalPath panel={panel} />
         <GainRow panel={panel} />
         <Card>
             <BandsDeck panel={panel} />
         </Card>
         <CardPair
-            first={<SplitHero panel={panel} />}
+            first={<SplitBandCards panel={panel} />}
             second={
                 <Stack className="p-2.5">
                     <SplitCrossoverControls panel={panel} />
                 </Stack>
             }
         />
-        <CardPair first={<RouteHero panel={panel} />} second={<RouteDeck panel={panel} />} />
+        <Card>
+            <RouteDeck panel={panel} />
+        </Card>
         <Metrics panel={panel} />
         <BandMeters state={panel.state} />
     </>

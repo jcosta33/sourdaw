@@ -166,6 +166,19 @@ export function resolveMappedBacteriaModAssignments(
     return mapBacteriaModAssignments(assignments as BacteriaModAssignment[]);
 }
 
+/** The band module a target moves, for the targets that belong to one. Gain and Mix move a level only. */
+export function bacteriaModTargetModule(targetParam: string): { band: number; module: 'distortion' | 'filter' } | null {
+    const bandMatch = BAND_TARGET_PATTERN.exec(targetParam);
+    if (!bandMatch) {
+        return null;
+    }
+    const band = Number(bandMatch[1]);
+    if (bandMatch[2] === 'drive') {
+        return { band, module: 'distortion' };
+    }
+    return bandMatch[2] === 'filterCutoff' ? { band, module: 'filter' } : null;
+}
+
 /** One selectable target in the dock's add flow, with its display label. */
 export type BacteriaModulationTargetChoice = { id: string; label: string };
 

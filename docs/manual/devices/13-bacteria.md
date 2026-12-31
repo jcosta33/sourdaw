@@ -15,8 +15,8 @@ The Effects card reads **Multi-band mangler · Distortion · Granular · Spectra
 ## At a glance
 
 - Three tabs: **Signal**, **Motion**, **Shapes**.
-- **Signal** holds the band chips, **Input**, **Output**, **Mix**, the selected band's chosen
-  module, the crossover, the routing, and the meters.
+- **Signal** holds the band chips, the signal path, **Input**, **Output**, **Mix**, the selected
+  band's chosen module, the band cards, the crossover controls, the routing, and the meters.
 - **Motion** holds the morph pad, the modulation settings, and the source dock.
 - Up to six bands, with serial, parallel, and mid-side routing.
 
@@ -36,7 +36,7 @@ Modules start off.
 
 | Tab        | What you get                                                                                                            |
 | ---------- | ----------------------------------------------------------------------------------------------------------------------- |
-| **Signal** | Band chips, gain staging, the chosen module, crossover, band cards, signal petri, routing, meters                       |
+| **Signal** | Band chips, signal path, gain staging, the chosen module, band cards, crossover controls, routing, meters               |
 | **Motion** | Morph field, snapshots, current broth, performance cluster, crosshair offsets, motion core, bench controls, source dock |
 | **Shapes** | Drive curve, Drawn LFO, Step pattern, Spectral gate                                                                     |
 
@@ -133,7 +133,7 @@ not establish an audible change. Check the target and listen to the result.
 
 ## Signal: gain staging
 
-The global **Input**, **Output**, and **Mix** controls sit under the band chips on **Signal**. The
+The global **Input**, **Output**, and **Mix** controls sit under the signal path on **Signal**. The
 dry tap is taken before **Input**. At an effective Mix of 0, neither trim changes the original dry
 signal, which is delay-aligned. A Master Mix modulation route can offset the knob value.
 
@@ -164,7 +164,9 @@ The picture beside the controls, or above them in a narrow window, shows what th
 settings, drawn from the settings and not measured. It leaves out **Mix**, **Feedback**, **Spread**,
 **Codec**, the filter's envelope and Drive's **Rate divide**, and shows **Offset** and **Pitch** only
 where they shorten a grain. Above a **Rate** of about 8 Hz, **Chorus** and **Phaser** draw no more
-cycles.
+cycles. The **Drive** curve always fills the box, so it doesn't show output level. Modulation and
+macros don't move the picture. Where many **Comb** teeth crowd together, fewer are drawn than there
+are.
 
 One knob drag is one undo step. Pressing the module key, a type key, **Freeze**, or **Bypass** is one
 undo step each. Pressing the type that is already chosen changes nothing.
@@ -242,7 +244,7 @@ Types: **Lowpass**, **Highpass**, **Bandpass**, **Notch**, **Formant**, **Comb**
 | **Pitch**        | −24 to +24 st | 0 st    | Grain transpose            |
 | **Mix**          | 0 to 100%     | 50%     | Module dry/wet             |
 
-An info icon beside **Offset** says when wet grains can run out of recorded audio.
+An info icon appears beside **Offset** when wet grains can run out of recorded audio.
 
 ### Spectral
 
@@ -295,12 +297,36 @@ between bodies keeps their current input history; choosing None and then a body 
 Re-enabling a skipped, muted or bypassed Spring starts fresh too, so an old frozen tail does not
 reappear. A normal transport stop leaves the effect tail free to decay.
 
+## Signal: signal path
+
+The signal path stands at the top of **Signal**, under the band chips. It has one lane for each live
+band, named **Band 1** …, with the nine modules in the order they run. A module that is on shows a
+picture of its settings. One that is off shows a ring. A dot on a picture's corner means a
+modulation route moves that module: **Drive** or **Cutoff**.
+
+The strand through a lane is thicker the louder the band, and the lane says its level, or **Muted**,
+**Off**, or **Not used**. The pictures of a lane that does not play are grey.
+
+- Press a lane's name to choose the band. Press a module to choose the band and the module.
+- One Tab stop covers the lanes. The arrow keys move between names and modules, and **Home** and
+  **End** go to the ends of a lane.
+
+In **Serial** the end of each lane leads to the start of the next. In **Mid/side**, **Band 1** is the
+mid and **Band 2** the side; with one band it says **Side passes direct**, and where a band is soloed
+it says **Solo ignored in M/S**. In **Parallel** the crossover stands at the left, 20 Hz at the top
+and 20 kHz at the bottom. Drag a handle up for a higher corner, or focus it and use the arrow keys (a
+semitone each, finer with **Shift**) and **Home** / **End**. A corner stops at its neighbour. Where
+two stand on one value, dragging toward 20 Hz takes the lower one and toward 20 kHz the upper one.
+A press on a band's area chooses that band.
+
+In a narrow window the path shows only the chosen band's lane, with its modules wrapped onto more
+rows and, in **Parallel**, the crossover above. The band chips choose which band.
+
 ## Signal: crossover
 
-### Crossover tray
+### Band cards
 
-Heading **Crossover tray**, badge **N bands**. Same analyser and split map as **Current broth**.
-**Band cards** sit under it: **Band 1** …, **S** / **M**, module dots (**DST**, **FLT**, **CHR**,
+**Band cards**: **Band 1** …, **S** / **M**, module dots (**DST**, **FLT**, **CHR**,
 **GRN**, **SPC**, **FSH**, **PHS**, **LFI**, **BDY**), and a gain knob.
 
 | Control   | Range         | Default | What it does                         |
@@ -332,13 +358,6 @@ Corners used as the count grows: 200 Hz, 800 Hz, 2500 Hz, 6000 Hz, 12 kHz. Each 
 20 kHz.
 
 ## Signal: routing
-
-### Signal petri
-
-Heading **Signal petri**. The diagram shows the selected global signal path and the enabled effects
-in processing order. Bypassed serial bands and silent parallel or mid-side paths are labeled. In
-mid-side mode, one band leaves the side direct; bands beyond the first two are unused. Solo is ignored
-in mid-side mode. The diagram is not a graph you rewire by dragging.
 
 ### Routing mode
 

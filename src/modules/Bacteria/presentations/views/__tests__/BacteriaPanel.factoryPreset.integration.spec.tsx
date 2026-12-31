@@ -260,8 +260,9 @@ describe('Bacteria factory preset history', () => {
         seedDevices(ROWS, { bandCount: 3 });
         render(<BacteriaPanel deviceId={DEVICE} />);
 
-        fireEvent.click(screen.getByRole('button', { name: 'Band 3' }));
-        expect(screen.getByRole('button', { name: 'Band 3' })).toHaveAttribute('aria-pressed', 'true');
+        // The chips are toggles; the signal path's lane of the same name is not.
+        fireEvent.click(screen.getByRole('button', { name: 'Band 3', pressed: false }));
+        expect(screen.getByRole('button', { name: 'Band 3', pressed: true })).toBeInTheDocument();
 
         fireEvent.click(screen.getByRole('button', { name: 'Presets' }));
         fireEvent.click(screen.getByRole('button', { name: 'Grain Cloud' }));
@@ -269,7 +270,7 @@ describe('Bacteria factory preset history', () => {
         await waitFor(() => expect(getBacteriaState(DEVICE).patch.name).toBe('Grain Cloud'));
         expect(getBacteriaState(DEVICE).patch.bandCount).toBe(1);
         expect(getBacteriaState(DEVICE).activeBand).toBe(0);
-        expect(screen.getByRole('button', { name: 'Band 1' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByRole('button', { name: 'Band 1', pressed: true })).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Band 3' })).not.toBeInTheDocument();
         expect(screen.queryByText('Band 3')).not.toBeInTheDocument();
     });
