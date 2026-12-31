@@ -226,6 +226,33 @@ describe('SendsSection', () => {
         expect(mocks.executeAppAction).not.toHaveBeenCalled();
     });
 
+    it.each([
+        { sends: [{ busId: 'bus-1', level: 0.2, preFader: false }], figure: '−14.0' },
+        { sends: [], figure: 'Off' },
+    ])('opens the typed box on $figure for a double click on the level, and writes nothing', ({ sends, figure }) => {
+        mocks.tracks = [makeBus({ id: 'bus-1', name: 'Reverb' })];
+        renderInProject({ ...baseTrack, id: 'track-9', sends });
+
+        fireEvent.doubleClick(screen.getByText(figure));
+        const box = screen.getByRole('textbox');
+        expect(box).toHaveValue(figure);
+        fireEvent.keyDown(box, { key: 'Escape' });
+
+        expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+        expect(screen.getByText(figure)).toBeInTheDocument();
+        expect(mocks.previewSend).not.toHaveBeenCalled();
+        expect(mocks.executeAppAction).not.toHaveBeenCalled();
+    });
+
+    it.each(['Reverb', '−6.0'])('opens the row’s menu for a right click on “%s”', (written) => {
+        mocks.tracks = [makeBus({ id: 'bus-1', name: 'Reverb' })];
+        render(<SendsSection track={{ ...baseTrack, sends: [{ busId: 'bus-1', level: 0.5, preFader: false }] }} />);
+
+        fireEvent.contextMenu(screen.getByText(written));
+
+        expect(screen.getByRole('menuitemcheckbox', { name: 'Pre-fader' })).toBeInTheDocument();
+    });
+
     it('commits addSend when the track has no send to that bus yet', async () => {
         mocks.tracks = [makeBus({ id: 'bus-1', name: 'Reverb' })];
         renderInProject({ ...baseTrack, id: 'track-9' });
@@ -384,17 +411,7 @@ describe('SendsSection', () => {
             releasePointerCapture: { configurable: true, value: () => (captured = false) },
             hasPointerCapture: { configurable: true, value: () => captured },
         });
-        vi.spyOn(root, 'getBoundingClientRect').mockReturnValue({
-            x: 0,
-            y: 0,
-            top: 0,
-            bottom: 20,
-            left: 0,
-            right: 100,
-            width: 100,
-            height: 20,
-            toJSON: () => ({}),
-        });
+        vi.spyOn(root, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 20));
 
         fireEvent.pointerDown(root, { pointerId: 1, button: 0, clientX: 40, clientY: 10 });
         fireEvent.pointerMove(root, { pointerId: 1, clientX: 50, clientY: 10 });
@@ -429,17 +446,7 @@ describe('SendsSection', () => {
             setPointerCapture: { configurable: true, value: vi.fn() },
             hasPointerCapture: { configurable: true, value: () => true },
         });
-        vi.spyOn(root, 'getBoundingClientRect').mockReturnValue({
-            x: 0,
-            y: 0,
-            top: 0,
-            bottom: 20,
-            left: 0,
-            right: 100,
-            width: 100,
-            height: 20,
-            toJSON: () => ({}),
-        });
+        vi.spyOn(root, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 20));
 
         fireEvent.pointerDown(root, { pointerId: 1, button: 0, clientX: 40, clientY: 10 });
         const previewedLevel = mocks.previewSend.mock.lastCall![2];

@@ -52,21 +52,31 @@ type SendRowTextProps = {
     isPreFader: boolean;
     isOff: boolean;
     levelText: string;
+    onLevelDoubleClick: (event: MouseEvent<HTMLSpanElement>) => void;
 };
 
-/** The name and level written over the row. A press on them reaches the slider beneath. */
-const SendRowText = ({ busName, isPreFader, isOff, levelText }: SendRowTextProps): ReactElement => (
-    <span className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between gap-1 text-[11px] leading-[14px]">
+/**
+ * The name and level written over the row. They take the pointer themselves, so a press on either sets no level,
+ * and the rest of the row presses and drags the bar beneath.
+ */
+const SendRowText = ({ busName, isPreFader, isOff, levelText, onLevelDoubleClick }: SendRowTextProps): ReactElement => (
+    <span className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-between gap-1 text-[11px] leading-[14px] select-none">
         <span
             className={cn(
-                'flex min-w-0 gap-[3px] group-hover/send:text-text-primary',
+                'pointer-events-auto flex min-w-0 gap-[3px] group-hover/send:text-text-primary',
                 isOff ? 'text-choice-idle' : 'text-text-secondary'
             )}
         >
             <span className="min-w-0 truncate">{busName}</span>
             {isPreFader ? <span className="shrink-0 text-text-tertiary">Pre</span> : null}
         </span>
-        <span className={cn('shrink-0 tabular-nums', isOff ? 'text-choice-idle' : 'text-text-primary')}>
+        <span
+            className={cn(
+                'pointer-events-auto shrink-0 tabular-nums',
+                isOff ? 'text-choice-idle' : 'text-text-primary'
+            )}
+            onDoubleClick={onLevelDoubleClick}
+        >
             {levelText}
         </span>
     </span>
@@ -120,6 +130,8 @@ const SendSlider = ({ busName, level, onPreview, onCommit }: SendSliderProps): R
             aria-label={`Send to ${busName}`}
             aria-valuetext={isOff ? levelText : `${levelText} dB`}
             typedText={{ print: () => levelText, write: writeTyped }}
+            // The box for a typed level sits in the thumb's wrapper, which has to paint over the name and level.
+            className="[&>span:has([data-pending-edit])]:z-20"
             // The bar lies under the name and level.
             trackClassName="mt-[17px] self-start"
         />
@@ -167,6 +179,13 @@ export const SendRow = ({ trackId, bus, send }: SendRowProps): ReactElement => {
         }
     };
 
+    // The slider opens its typed box for a double click of its own, so one on the level is handed to it.
+    const openTypedLevel = (event: MouseEvent<HTMLSpanElement>): void => {
+        event.stopPropagation();
+        const slider = event.currentTarget.closest('[role="group"]')?.querySelector('[role="slider"]');
+        slider?.dispatchEvent(new window.MouseEvent('dblclick', { bubbles: true }));
+    };
+
     const togglePreFader = (current: SendState): void => {
         void commitSendEdit(compileSendPreFaderAction(trackId, bus.id, current));
     };
@@ -176,7 +195,7 @@ export const SendRow = ({ trackId, bus, send }: SendRowProps): ReactElement => {
             role="group"
             aria-label={isPreFader ? `${bus.name}, pre-fader` : bus.name}
             title={send ? `${bus.name}, right-click for more actions` : bus.name}
-            className="group/send relative h-[26px] shrink-0"
+            className="group/send relative isolate h-[26px] shrink-0"
             onContextMenu={openMenuFromPointer}
             onKeyDown={openMenuFromKey}
         >
@@ -185,6 +204,7 @@ export const SendRow = ({ trackId, bus, send }: SendRowProps): ReactElement => {
                 isPreFader={isPreFader}
                 isOff={gesture.level <= 0}
                 levelText={printSendLevel(gesture.level)}
+                onLevelDoubleClick={openTypedLevel}
             />
             <SendSlider
                 busName={bus.name}
