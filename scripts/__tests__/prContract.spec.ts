@@ -1440,6 +1440,27 @@ describe('guard failure receipt contract', () => {
         }
     });
 
+    it('refuses guard failure evidence redirected through a symlink or a non-file entry', () => {
+        const primaryRoot = mkdtempSync(join(tmpdir(), 'sourdaw-prcontract-test-'));
+        const directory = join(primaryRoot, GUARD_FAILURES_DIR);
+        mkdirSync(directory, { recursive: true });
+        try {
+            const elsewhere = join(primaryRoot, 'elsewhere.json');
+            writeFileSync(elsewhere, JSON.stringify(validReceipt));
+            symlinkSync(elsewhere, guardFailureReceiptPath(primaryRoot, 'linked'));
+            expect(() => readGuardFailureReceipt(primaryRoot, 'linked')).toThrow(
+                'guard failure evidence is redirected'
+            );
+
+            mkdirSync(guardFailureReceiptPath(primaryRoot, 'nested'));
+            expect(() => readGuardFailureReceipt(primaryRoot, 'nested')).toThrow(
+                'guard failure evidence is redirected'
+            );
+        } finally {
+            rmSync(primaryRoot, { recursive: true, force: true });
+        }
+    });
+
     it('throws when receipt file exists but contains invalid JSON or schema violation', () => {
         const primaryRoot = mkdtempSync(join(tmpdir(), 'sourdaw-prcontract-test-'));
         const dir = join(primaryRoot, GUARD_FAILURES_DIR);

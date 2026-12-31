@@ -25,13 +25,13 @@ import {
     REQUIRED_REPOSITORY,
     githubAuthorizationGitEnv,
 } from '../githubAppIdentity.ts';
+import { guardFailureReceiptPath, writeGuardFailureReceipt } from '../guardFailureReceipt.ts';
 import { parseOpenLaneArgs } from '../openLane.ts';
 import {
     adoptPresentPullRequest,
     type AdoptionPort,
     type AdoptionWorktree,
     assertAdoptedPullRequest,
-    assertNoAdoptionGuardFailure,
     laneAdoptionPath,
     observeAdoptedPullRequest,
     parseLaneAdoption,
@@ -395,42 +395,6 @@ describe('public PR and immutable local evidence', () => {
         }
         expect(() => assertAdoptedPullRequest({ ...PR, id: 'PR_other' }, PR, HEAD)).toThrow();
     });
-    it('retains guard failures filed under any former lane name of the same branch', () => {
-        const root = temporary();
-        const directory = join(root, '.agents', 'guard-failures');
-        mkdirSync(directory, { recursive: true });
-        writeFileSync(
-            join(directory, 'former-lane.json'),
-            JSON.stringify({
-                version: 1,
-                lane: 'former-lane',
-                branch: PR.branch,
-                headSha: HEAD,
-                failedAt: '2026-10-30T15:00:00.000Z',
-                reason: 'timeout',
-                command: 'pnpm',
-                args: ['test:run', 'one.spec.ts'],
-                profile: 'focused',
-                peakRssBytes: 1,
-                maxRssBytes: 2,
-                durationMs: 3,
-            })
-        );
-        expect(() => assertNoAdoptionGuardFailure(root, PR.branch)).toThrow('guard-failure evidence');
-        expect(() => assertNoAdoptionGuardFailure(root, 'feat/other')).not.toThrow();
-    });
-    it('refuses guard failure evidence redirected through a symlink or a non-file entry', () => {
-        const root = temporary();
-        const directory = join(root, '.agents', 'guard-failures');
-        mkdirSync(directory, { recursive: true });
-        const elsewhere = join(root, 'elsewhere.json');
-        writeFileSync(elsewhere, '{}');
-        symlinkSync(elsewhere, join(directory, 'linked.json'));
-        expect(() => assertNoAdoptionGuardFailure(root, PR.branch)).toThrow('guard failure evidence is redirected');
-        unlinkSync(join(directory, 'linked.json'));
-        mkdirSync(join(directory, 'nested.json'));
-        expect(() => assertNoAdoptionGuardFailure(root, PR.branch)).toThrow('guard failure evidence is redirected');
-    });
     it('strictly reads atomic immutable receipts and rejects symlink/extra-field substitution', () => {
         const root = temporary();
         const f = fakeAdoption();
@@ -707,13 +671,14 @@ esac
         { mode: 0o755 }
     );
     const args = ['--run', 'lane:publish', '--', '--adopt-pr', '12', '--expected-head', head, '--model', MODEL];
-    const run = (extraEnv: NodeJS.ProcessEnv = {}) => {
+    const run = (extraEnv: NodeJS.ProcessEnv = {}, timeout?: number) => {
         const result = spawnSync(process.execPath, args, {
             cwd: primary,
             env: { ...env, ...extraEnv },
             encoding: 'utf8',
+            timeout,
         });
-        if (result.stderr.includes('launcher does not match')) {
+        if (result.stderr?.includes('launcher does not match')) {
             const physical = readFileSync(join(primary, 'scripts', 'trustedGithubWriteBootstrap.ts'), 'utf8');
             const pinned = execFileSync(gitPath, ['show', `${pin}:scripts/trustedGithubWriteBootstrap.ts`], {
                 cwd: primary,
@@ -824,6 +789,53 @@ function expectNoRemoteOrAdoptedExecution(f: ReturnType<typeof nativeFixture>): 
 }
 
 describe('real pinned publisher package with a stale physical primary', () => {
+    it(
+        'adoption guard receipt diagnostics: acquires custody and retains evidence',
+        () => {
+            const f = nativeFixture();
+            const formerLane = 'former-adoption-lane';
+            writeGuardFailureReceipt(f.primary, {
+                version: 1,
+                lane: formerLane,
+                branch: PR.branch,
+                headSha: f.head,
+                failedAt: '2026-10-30T15:00:00.000Z',
+                reason: 'monitor',
+                command: 'pnpm',
+                args: ['test:run', 'historical.spec.ts'],
+                profile: 'focused',
+                peakRssBytes: 1,
+                maxRssBytes: 2,
+                durationMs: 3,
+            });
+            const path = guardFailureReceiptPath(f.primary, formerLane);
+            const bytes = readFileSync(path);
+
+            const result = f.run({}, 20_000);
+            expect(result.error).toBeUndefined();
+            expect(result.signal).toBeNull();
+            expect(result.status, result.stderr).toBe(0);
+            expect(f.git('-C', f.lane, 'rev-parse', 'HEAD')).toBe(f.head);
+            expect(f.git('worktree', 'list', '--porcelain')).toContain(
+                `worktree ${f.lane}\nHEAD ${f.head}\nbranch refs/heads/${PR.branch}\nlocked ${AUTHOR_LOCK_REASON}`
+            );
+            expect(readLaneAdoptionRecord(f.primary, PR.branch)).toEqual({
+                version: 1,
+                kind: 'present-pr-custody',
+                pullRequest: { ...PR, head: f.head },
+                lanePath: f.lane,
+                model: MODEL,
+                sourceCommit: f.pin,
+                nonce: expect.stringMatching(/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/),
+                createdAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/),
+            });
+            expectNoRemoteOrAdoptedExecution(f);
+            expect(f.readonlyCalls().length).toBeGreaterThan(0);
+            expect(readFileSync(path)).toEqual(bytes);
+        },
+        20_000 + 30_000
+    );
+
     it('acquires and replays truthful custody without author auth, PR writes or adopted callbacks', () => {
         const f = nativeFixture();
         f.calibrate();

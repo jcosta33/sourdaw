@@ -91,7 +91,6 @@ export {
     laneAdoptionPath,
     readLaneAdoptionRecord,
     saveLaneAdoptionRecord,
-    assertNoAdoptionGuardFailure,
     readGuardFailureReceipt,
 } from './pr-contract/adoption-record.ts';
 

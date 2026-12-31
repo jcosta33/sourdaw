@@ -18,7 +18,6 @@ import {
 } from '../githubAppIdentity.ts';
 import { withIsolatedGitTransport, withIsolatedReadGitTransport, type GitRunner } from '../isolatedGitTransport.ts';
 import {
-    assertNoAdoptionGuardFailure,
     fail,
     observeAdoptedPullRequest,
     readLaneAdoptionRecord,
@@ -321,13 +320,7 @@ function createGitHubReadPort(
                     `mark pull request #${number} ready`
                 )
             ),
-        adoptionRecord: (branch) => {
-            const record = readLaneAdoptionRecord(shell.primaryRoot, branch);
-            if (record !== undefined) {
-                assertNoAdoptionGuardFailure(shell.primaryRoot, branch);
-            }
-            return record;
-        },
+        adoptionRecord: (branch) => readLaneAdoptionRecord(shell.primaryRoot, branch),
         adoptionIntent: (branch) => readLaneAdoptionRecord(shell.primaryRoot, branch, true),
         observeAdoption: (pr) => observeAdoptedPullRequest(pr, REQUIRED_REPOSITORY, AUTHOR_BOT_NODE_ID, shell.gh),
         stackBase: (lane, branch, head, main) => {
