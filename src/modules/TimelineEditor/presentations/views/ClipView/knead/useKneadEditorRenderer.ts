@@ -44,9 +44,6 @@ function useDevicePixelRatio(): number {
     const [ratio, setRatio] = useState(readDevicePixelRatio);
 
     useEffect(() => {
-        if (typeof window.matchMedia !== 'function') {
-            return undefined;
-        }
         // A query matches one ratio only, so each new ratio is watched with a new one.
         const query = window.matchMedia(`(resolution: ${String(ratio)}dppx)`);
         const handleChange = (): void => {
