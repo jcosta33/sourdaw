@@ -1000,8 +1000,22 @@ describe('saveProject snapshot continuation', () => {
                 expect(opened.projectStore.value?.dirty).toBe(false);
                 expect(savedTrackNames(indexedDb, opened)).toEqual(['Close Drums']);
 
-                opened.project.markDirty();
                 const savedRevision = captureProjectRevision();
+                await scope.track(
+                    executeAppAction({
+                        type: 'renameTrack',
+                        payload: { trackId: opened.track.id, name: 'Edited before background preparation' },
+                    })
+                );
+                opened.project.markDirty();
+                const initialEditRevision = captureProjectRevision();
+                expect(initialEditRevision).not.toBe(savedRevision);
+                expect(trackStore.value?.tracks.find((track) => track.id === opened.track.id)?.name).toBe(
+                    'Edited before background preparation'
+                );
+                expect(opened.projectStore.value?.dirty).toBe(true);
+                expect(savedTrackNames(indexedDb, opened)).toEqual(['Close Drums']);
+
                 const committedRevisions: string[] = [];
                 const edits: Promise<void>[] = [];
                 const worker = await stubSlowMaterializationWorker(
@@ -1010,18 +1024,19 @@ describe('saveProject snapshot continuation', () => {
                             signal,
                             afterTask,
                             () => {
+                                const name = `Edit during attempt ${attempt}`;
                                 const edit = scope.track(
                                     executeAppAction(
                                         {
                                             type: 'renameTrack',
-                                            payload: { trackId: opened.track.id, name: `Edit during attempt ${attempt}` },
+                                            payload: { trackId: opened.track.id, name },
                                         },
                                         {
                                             onCommitted: () => {
                                                 committedRevisions.push(captureProjectRevision());
                                             },
                                         }
-                                    ).then(() => undefined)
+                                    )
                                 );
                                 edits.push(edit);
                                 return edit;
@@ -1039,7 +1054,7 @@ describe('saveProject snapshot continuation', () => {
                 expect(worker.signals.map((signal) => signal.aborted)).toEqual([true, true, true]);
                 expect(worker.materializedAttempts()).toEqual([]);
                 expect(committedRevisions).toHaveLength(3);
-                expect(new Set([savedRevision, ...committedRevisions]).size).toBe(4);
+                expect(new Set([initialEditRevision, ...committedRevisions]).size).toBe(4);
                 expect(trackStore.value?.tracks.find((track) => track.id === opened.track.id)?.name).toBe(
                     'Edit during attempt 3'
                 );
