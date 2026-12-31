@@ -77,6 +77,7 @@ vi.mock('../../../fileDialog', () => ({ pickFiles: mocks.pickFiles }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+import { fillCommittedLoopSlotsPort } from '#/app/__tests__/fillCommittedLoopSlotsPort';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -107,6 +108,8 @@ import { newProject } from '../../newProject';
 import { type PreparedProjectDirectoryRead } from '../../projectDirectoryRead';
 import { setProjectIdentityTransitionDependencies } from '../../projectIdentityTransitionDependencies';
 import { initProjectDirtyTracking } from '../initProjectDirtyTracking';
+
+fillCommittedLoopSlotsPort();
 
 const reference = references.parsed.find((entry) => entry.id === 'mixed')!;
 

@@ -838,6 +838,141 @@ describe('DawTabStrip overflow affordance', () => {
     });
 });
 
+describe('DawTabStrip sizes', () => {
+    const row = (): HTMLElement | null => screen.getByRole('tablist').parentElement;
+
+    it.each([
+        { size: 'regular', box: ['h-[25px]', 'my-1', 'mx-px', 'px-[11px]', 'text-[12px]'], footLine: false },
+        { size: 'browser', box: ['h-[26px]', 'my-1', 'mx-px', 'px-[11px]', 'text-[12px]'], footLine: false },
+        { size: 'panel', box: ['h-[35px]', 'text-[12.5px]', 'leading-[1.3]'], footLine: true },
+        { size: 'title', box: ['h-[28px]', 'rounded-sm', 'px-3', 'text-[12.5px]', 'leading-[1.3]'], footLine: false },
+    ] as const)('draws the $size size', ({ size, box, footLine }) => {
+        renderStrip({ size });
+
+        expect(tab('Alpha')).toHaveClass(...box);
+        expect(row()?.classList.contains('border-b')).toBe(footLine);
+        expect(screen.getByRole('tablist')).toHaveClass('gap-0.5');
+    });
+
+    it('makes a title tab its own face, with no margin, stretched hit area or inner shape', () => {
+        renderStrip({ size: 'title' });
+
+        for (const className of ['my-1', 'mx-px', 'before:absolute']) {
+            expect(tab('Alpha')).not.toHaveClass(className);
+        }
+        expect(tab('Alpha').querySelector('[data-slot="tab-shape"]')).toBeNull();
+        expect(tab('Alpha')).toHaveClass('daw-recess', 'daw-forced-on', 'text-choice');
+        expect(tab('Beta')).toHaveClass('text-choice-idle', 'hover:text-choice');
+        expect(tab('Beta')).not.toHaveClass('daw-recess');
+    });
+
+    it('keeps a title tab focus line inside the tab, where the scroller cannot clip it', () => {
+        renderStrip({ size: 'title' });
+
+        expect(tab('Alpha')).toHaveClass(
+            'focus-visible:ring-1',
+            'focus-visible:ring-inset',
+            'focus-visible:ring-ring',
+            'focus-visible:daw-forced-focus'
+        );
+    });
+
+    it('scrolls, reveals and moves focus at the title size as the regular strip does', () => {
+        const metrics = mockScrollMetrics({ scrollWidth: 600, clientWidth: 300, scrollLeft: 0 });
+        mockTabPositions({ Beta: [320, 420] });
+        renderStrip({ size: 'title' });
+        act(() => tab('Alpha').focus());
+
+        fireEvent.keyDown(tab('Alpha'), { key: 'ArrowRight' });
+
+        expect(tab('Beta')).toHaveFocus();
+        // Beta ends at 420; it must clear the 36px fade at 264, so 156px of scroll.
+        expect(metrics.scrollLeft).toBe(156);
+        expect(screen.getByRole('tablist')).toHaveClass('overflow-x-auto', 'scrollbar-none!', 'scroll-px-9');
+    });
+});
+
+describe('DawTabStrip lamp', () => {
+    const lamp = (name: string | RegExp): HTMLElement | null =>
+        screen.getByRole('tab', { name }).querySelector('[data-slot="tab-lamp"]');
+    const lampItems = (on: boolean): DawTabStripItem<string>[] => [
+        { id: 'a', label: 'Alpha', lamp: { on, label: 'Modulated' } },
+        { id: 'b', label: 'Beta' },
+    ];
+
+    it('reads the lamp label after the tab label while the lamp is on', () => {
+        renderStrip({ items: lampItems(true) });
+
+        expect(screen.getByRole('tab', { name: 'Alpha, Modulated' })).toBeInTheDocument();
+        expect(screen.getByText(', Modulated')).toHaveClass('sr-only');
+    });
+
+    it('reads nothing extra while the lamp is off, and keeps its place', () => {
+        renderStrip({ items: lampItems(false) });
+
+        expect(tab('Alpha')).toHaveTextContent(/^Alpha$/u);
+        expect(lamp('Alpha')).toHaveClass('size-1', 'shrink-0', 'mr-[3px]');
+    });
+
+    it.each([
+        { on: true, name: 'First letter, Modulated' },
+        { on: false, name: 'First letter' },
+    ])('names a tab that has its own aria-label "$name" with the lamp on: $on', ({ on, name }) => {
+        renderStrip({
+            items: [
+                {
+                    id: 'a',
+                    label: 'Alpha',
+                    lamp: { on, label: 'Modulated' },
+                    attributes: { 'aria-label': 'First letter' },
+                },
+            ],
+        });
+
+        expect(screen.getByRole('tab')).toHaveAccessibleName(name);
+    });
+
+    it('lights the lamp amber while on and leaves it unlit while off, hidden from the reader', () => {
+        const { rerender } = renderStrip({ items: lampItems(true) });
+        expect(lamp(/^Alpha/u)).toHaveClass('daw-led', '[--lamp:var(--color-lamp)]');
+        expect(lamp(/^Alpha/u)).not.toHaveClass('bg-(--color-lamp-off)');
+        expect(lamp(/^Alpha/u)).toHaveAttribute('aria-hidden', 'true');
+
+        rerender({ items: lampItems(false) });
+        expect(lamp('Alpha')).toHaveClass('bg-(--color-lamp-off)');
+        expect(lamp('Alpha')).not.toHaveClass('daw-led');
+    });
+
+    it('tells off from on by shape under forced colours', () => {
+        const { rerender } = renderStrip({ items: lampItems(false) });
+
+        // `daw-led` fills a lit lamp with Highlight; an unlit one is a ring.
+        expect(lamp('Alpha')).toHaveClass(
+            'forced-colors:border',
+            'forced-colors:border-[CanvasText]',
+            'forced-colors:bg-[Canvas]'
+        );
+
+        rerender({ items: lampItems(true) });
+        expect(lamp(/^Alpha/u)).toHaveClass('daw-led');
+        expect(lamp(/^Alpha/u)).not.toHaveClass('forced-colors:border');
+        expect(lamp(/^Alpha/u)).not.toHaveClass('forced-colors:border-[CanvasText]');
+        expect(lamp(/^Alpha/u)).not.toHaveClass('forced-colors:bg-[Canvas]');
+    });
+
+    it('draws no lamp on a tab that has none', () => {
+        renderStrip({ items: lampItems(true) });
+
+        expect(lamp('Beta')).toBeNull();
+    });
+
+    it('draws the lamp inside the pressed shape of a panel tab', () => {
+        renderStrip({ items: lampItems(true), size: 'panel' });
+
+        expect(lamp(/^Alpha/u)?.parentElement).toHaveAttribute('data-slot', 'tab-shape');
+    });
+});
+
 describe('DawTabStrip panel size', () => {
     const shape = (name: string): HTMLElement | null => tab(name).querySelector('[data-slot="tab-shape"]');
 
