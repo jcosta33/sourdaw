@@ -25,19 +25,21 @@ type ApplyKneadBlobDragInput = {
     x: number;
     y: number;
     view: KneadView;
+    standingCents: number | undefined;
 };
 
-const applyKneadBlobDrag = ({ clipId, drag, x, y, view }: ApplyKneadBlobDragInput): void => {
+const applyKneadBlobDrag = ({ clipId, drag, x, y, view, standingCents }: ApplyKneadBlobDragInput): void => {
     const dx = x - drag.x;
     const dy = y - drag.y;
     if (drag.hotspot === 'CENTER_UPPER' || drag.hotspot === 'CENTER_LOWER') {
         const centsOffset = Math.round((-dy / view.rowHeight) * 100);
         const finalOffset = drag.hotspot === 'CENTER_UPPER' ? Math.round(centsOffset / 100) * 100 : centsOffset;
-        if (finalOffset !== 0) {
+        const wantedCents = drag.startCents + finalOffset;
+        if (wantedCents !== standingCents) {
             updateClipKneadState(clipId, (state) => ({
                 ...state,
                 blobs: state.blobs.map((blob) =>
-                    blob.id === drag.blobId ? { ...blob, pitchCenterCents: drag.startCents + finalOffset } : blob
+                    blob.id === drag.blobId ? { ...blob, pitchCenterCents: wantedCents } : blob
                 ),
             }));
         }
@@ -104,7 +106,7 @@ const readKneadGrab = (context: KneadGestureContext, { x, y }: KneadPointer): Kn
 const handleKneadPointerDown = (context: KneadGestureContext, event: PointerEvent<HTMLCanvasElement>): void => {
     const { canvasRef, view, dragStartRef, setIsDragging, setHoveredBlobId } = context;
     const canvas = canvasRef.current;
-    if (!canvas) {
+    if (!canvas || event.button !== 0) {
         return;
     }
     const pointer = readKneadPointer(canvas, event);
@@ -153,7 +155,14 @@ const handleKneadPointerMove = (context: KneadGestureContext, event: PointerEven
     if (!drag || !kneadState) {
         return;
     }
-    applyKneadBlobDrag({ clipId, drag, x: pointer.x + view.scrollLeft, y: pointer.y + view.scrollTop, view });
+    applyKneadBlobDrag({
+        clipId,
+        drag,
+        x: pointer.x + view.scrollLeft,
+        y: pointer.y + view.scrollTop,
+        view,
+        standingCents: kneadState.blobs.find((blob) => blob.id === drag.blobId)?.pitchCenterCents,
+    });
 };
 
 const handleKneadPointerUp = (context: KneadGestureContext): void => {

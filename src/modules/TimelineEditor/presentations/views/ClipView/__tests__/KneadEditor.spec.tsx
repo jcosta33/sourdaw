@@ -769,6 +769,42 @@ describe('KneadEditor', () => {
                 expect(next.blobs[0]?.pitchCenterCents).toBe(6100);
             });
 
+            it('writes the first pitch again when a note is dragged away and back', () => {
+                const { rerender } = render(<KneadEditor {...defaultProps} />);
+                const canvas = getCanvas();
+
+                fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 90, clientY: 148 });
+                fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 90, clientY: 124 });
+                const moved = lastUpdater()(makeClipState([makeBlob()]));
+                expect(moved.blobs[0]?.pitchCenterCents).toBe(6100);
+
+                installAnalyzedState(moved);
+                rerender(<KneadEditor {...defaultProps} />);
+                fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 90, clientY: 148 });
+
+                expect(lastUpdater()(moved).blobs[0]?.pitchCenterCents).toBe(6000);
+            });
+
+            it('writes nothing for a move of under half a semitone in the upper half', () => {
+                render(<KneadEditor {...defaultProps} />);
+                const canvas = getCanvas();
+
+                fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 90, clientY: 148 });
+                fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 90, clientY: 140 });
+
+                expect(updateClipKneadState).not.toHaveBeenCalled();
+            });
+
+            it('starts no drag from the right button', () => {
+                render(<KneadEditor {...defaultProps} />);
+                const canvas = getCanvas();
+
+                fireEvent.pointerDown(canvas, { pointerId: 1, button: 2, clientX: 90, clientY: 152 });
+                fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 90, clientY: 124 });
+
+                expect(updateClipKneadState).not.toHaveBeenCalled();
+            });
+
             it('counts a scroll during a drag as part of the drag', () => {
                 render(<KneadEditor {...defaultProps} />);
                 const canvas = getCanvas();
