@@ -842,6 +842,50 @@ describe('WaveformEditor grips', () => {
         expect(executeUserAppAction).not.toHaveBeenCalled();
     });
 
+    /** Picks up the marker heard on beat 8 where it stands at `fromX`, and draws it one beat later. */
+    const dragMarkerFrom = (fromX: number): HTMLElement => {
+        const canvas = screen.getByLabelText('Waveform editor');
+        fireEvent.pointerDown(canvas, { clientX: fromX, clientY: 60, pointerId: 8 });
+        fireEvent.pointerMove(canvas, { clientX: fromX + BEAT, clientY: 60, pointerId: 8 });
+        return canvas;
+    };
+
+    it('gives a marker drag up when the window loses focus, and takes the next one', () => {
+        warpAt(true, [4]);
+        renderClip();
+        const layer = grip('Clip start').parentElement as HTMLElement;
+        const canvas = dragMarkerFrom(8 * BEAT);
+        expect(layer.style.transform).toBe('translateX(40px)');
+
+        fireEvent.blur(window);
+
+        expect(document.documentElement).not.toHaveAttribute('data-drag-gesture-active');
+        expect(layer.style.transform).toBe('translateX(0px)');
+        fireEvent.pointerUp(canvas, { pointerId: 8 });
+        expect(commitWarpMarkerBeatDrag).not.toHaveBeenCalled();
+        // A preview left behind would have this drag start a beat further on.
+        fireEvent.pointerUp(dragMarkerFrom(8 * BEAT), { pointerId: 8 });
+        expect(commitWarpMarkerBeatDrag).toHaveBeenCalledExactlyOnceWith({
+            clipId: 'clip-a',
+            markerId: 'm1',
+            warpedBeat: 5,
+        });
+    });
+
+    it('leaves a released marker drag alone when the window loses focus', () => {
+        // The store has not answered, so the released preview is still what is drawn.
+        vi.mocked(commitWarpMarkerBeatDrag).mockReturnValueOnce(new Promise(() => {}));
+        warpAt(true, [4]);
+        renderClip();
+        fireEvent.pointerUp(dragMarkerFrom(8 * BEAT), { pointerId: 8 });
+
+        fireEvent.blur(window);
+
+        // The view stayed where the release left it, a beat before the song's start.
+        fireEvent.pointerUp(dragMarkerFrom(9 * BEAT), { pointerId: 8 });
+        expect(commitWarpMarkerBeatDrag).toHaveBeenLastCalledWith({ clipId: 'clip-a', markerId: 'm1', warpedBeat: 6 });
+    });
+
     it('starts no drag until the pointer has moved 4px', () => {
         renderClip();
 
