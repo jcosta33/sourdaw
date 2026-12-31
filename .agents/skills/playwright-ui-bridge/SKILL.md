@@ -18,7 +18,7 @@ Look at and poke the running app without polluting the maintained E2E suite. Eph
 
 ### 1. Probe scripts live in the artifact workspace, never in the repository
 
-Write probe scripts and their screenshots under the artifact workspace `<root>/.agents/artifacts/sourdaw/` on the checkout's drive (same drive as the primary checkout), for example `<root>/.agents/artifacts/sourdaw/ui-scripts/`. Never place them in the repository — not in the lane's shared UI-scripts folder, whose only tracked module is the shared `utils` launcher and which ignores only PNG files, and never in the end-to-end test folder, which is reserved for maintained `@playwright/test` assertions. Delete scripts and screenshots once you no longer need them.
+Write probe scripts and their screenshots under the artifact workspace `<root>/.agents/artifacts/sourdaw/` on the checkout's drive (same drive as the primary checkout), for example `<root>/.agents/artifacts/sourdaw/ui-scripts/`. Never place them in the repository — not in the lane's shared UI-scripts folder, whose only tracked module is the shared browser-setup launcher and which ignores only PNG files, and never in the end-to-end test folder, which is reserved for maintained `@playwright/test` assertions. Delete scripts and screenshots once you no longer need them.
 
 **Why:** throwaway probes and version-controlled gates have opposite lifecycles; a script written inside a checkout sits untracked in a tree other lanes share, and mixing probes into the suite makes it flaky and the probes unfindable. One-offs belong in the artifact workspace.
 
@@ -38,7 +38,7 @@ cannot verify under `untested` with its concrete reason.
 
 ### 3. Use `setupAgentBrowser` from the lane's shared launcher
 
-Import `setupAgentBrowser` from the shared `utils` launcher in the lane's UI-scripts folder, by absolute path, with the explicit `.ts` extension: Node type stripping does not resolve extensionless TypeScript imports. The launcher resolves `playwright` and its checkout identity from its own location, so the identity check binds to the lane whose launcher you import. It launches headless Chromium by default; use `setupAgentBrowser({ headless: false })` for real hardware probes. It navigates to `process.env.BASE_URL` or, absent that, the port `SOURDAW_E2E_PORT` selects (5173 by default, like e2e), and returns `{ browser, page }`. Before navigating it asserts the serving checkout's identity and refuses a dev server belonging to another checkout.
+Import `setupAgentBrowser` from the shared browser-setup launcher in the lane's UI-scripts folder (find it with `git grep "function setupAgentBrowser"`), by absolute path, with the explicit `.ts` extension: Node type stripping does not resolve extensionless TypeScript imports. The launcher resolves `playwright` and its checkout identity from its own location, so the identity check binds to the lane whose launcher you import. It launches headless Chromium by default; use `setupAgentBrowser({ headless: false })` for real hardware probes. It navigates to `process.env.BASE_URL` or, absent that, the port `SOURDAW_E2E_PORT` selects (5173 by default, like e2e), and returns `{ browser, page }`. Before navigating it asserts the serving checkout's identity and refuses a dev server belonging to another checkout.
 
 For cache-sized probes, `temporaryPersistentProfile: true` opts into a fresh, empty disk-backed profile created by the helper under resourceGuard-owned `TMPDIR`. It accepts no caller profile path or launch flags. The default remains a non-persistent context. Retain the returned profile metadata and close the real returned browser in `finally`; setup failure closes the persistent context. The guard owns profile reclamation after browser handles close. Reported storage quota is an observation, not usable-capacity admission.
 
@@ -69,7 +69,7 @@ Use `page.getByRole`, `page.getByTestId`, and `page.getByLabel` over CSS-path se
 ```typescript
 import type { Page } from 'playwright';
 
-import { setupAgentBrowser } from '<absolute path of the shared utils launcher in the lane under test>';
+import { setupAgentBrowser } from '<absolute path of the shared browser-setup launcher in the lane under test>';
 
 async function inspect(page: Page) {
     return { title: await page.title() };
