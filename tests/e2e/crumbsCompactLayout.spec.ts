@@ -193,7 +193,9 @@ for (const sampleState of ['empty', 'loaded']) {
         const keyRow = panel.getByRole('button', { name: 'Detect loop points' }).locator('..');
         const facts = panel.getByRole('tabpanel').locator('dl');
         await expect(facts).toContainText(sampleState === 'empty' ? 'Length—' : 'Length1.00 s');
-        await expect(screenBed.getByText('Drop a sample to begin')).toHaveCount(sampleState === 'empty' ? 1 : 0);
+        await expect(screenBed.getByText('Drop a sample to begin', { exact: true })).toHaveCount(
+            sampleState === 'empty' ? 1 : 0
+        );
 
         const firstGroup = panel.getByRole('region', { name: 'Pitch and stack', exact: true });
         const strip = await firstGroup.locator('..').boundingBox();

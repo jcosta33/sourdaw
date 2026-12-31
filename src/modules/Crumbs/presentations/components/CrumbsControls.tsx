@@ -13,10 +13,16 @@ import {
     formatCutoff,
     formatPan,
     formatPercent,
+    formatResonance,
     formatSeconds,
     formatSemitones,
+    formatSpokenCents,
     formatSpokenCutoff,
+    formatSpokenPan,
+    formatSpokenPercent,
+    formatSpokenResonance,
     formatSpokenSeconds,
+    formatSpokenSemitones,
 } from '../helpers/formatCrumbsValue';
 
 import type { CrumbsPersistedParamId } from '../../models/CrumbsParameterMap';
@@ -45,7 +51,7 @@ type CrumbsControlsProps = {
 };
 
 const SINGLE_VOICE_REASON = 'Detune and Spread need at least two voices.';
-const SLICE_RELEASE_REASON = 'Slices play to the end, so Release has no effect here.';
+const SLICE_RELEASE_REASON = 'Release has no effect on slices.';
 
 /** A knob in its cell, ringed in its group's part colour where the group has one. */
 const Knob = (knobProps: Omit<ComponentProps<typeof DeviceKnob>, 'arcColor'>): ReactElement => (
@@ -94,6 +100,7 @@ const PitchAndStackGroup = ({
                 name="Tune"
                 value={tune}
                 valueText={formatSemitones(tune)}
+                spokenText={formatSpokenSemitones(tune)}
                 min={-24}
                 max={24}
                 step={0.1}
@@ -117,6 +124,7 @@ const PitchAndStackGroup = ({
                 name="Detune"
                 value={voiceStack.detuneSpread}
                 valueText={formatCents(voiceStack.detuneSpread)}
+                spokenText={formatSpokenCents(voiceStack.detuneSpread)}
                 min={0}
                 max={100}
                 step={0.5}
@@ -130,6 +138,7 @@ const PitchAndStackGroup = ({
                 name="Spread"
                 value={voiceStack.stackSpread}
                 valueText={formatPercent(voiceStack.stackSpread)}
+                spokenText={formatSpokenPercent(voiceStack.stackSpread)}
                 min={0}
                 max={1}
                 step={0.01}
@@ -194,6 +203,7 @@ const EnvelopeGroup = ({
                 name="Sustain"
                 value={envelope.sustain}
                 valueText={formatPercent(envelope.sustain)}
+                spokenText={formatSpokenPercent(envelope.sustain)}
                 min={0}
                 max={1}
                 step={0.01}
@@ -242,7 +252,8 @@ const FilterGroup = ({
             size="panel"
             name="Resonance"
             value={filterResonance}
-            valueText={filterResonance.toFixed(1)}
+            valueText={formatResonance(filterResonance)}
+            spokenText={formatSpokenResonance(filterResonance)}
             min={0.5}
             max={20}
             step={0.1}
@@ -263,6 +274,7 @@ const OutputGroup = ({
             name="Gain"
             value={masterGain}
             valueText={formatPercent(masterGain)}
+            spokenText={formatSpokenPercent(masterGain)}
             min={0}
             max={2}
             step={0.01}
@@ -274,6 +286,7 @@ const OutputGroup = ({
             name="Pan"
             value={pan}
             valueText={formatPan(pan)}
+            spokenText={formatSpokenPan(pan)}
             min={-1}
             max={1}
             step={0.01}

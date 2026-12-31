@@ -262,6 +262,13 @@ const SliderRow = ({
 // ── Algorithm data ────────────────────────────────────────────────────────────
 
 const SAT_ALGORITHMS = ['soft', 'hard', 'tape', 'tube', 'fold'] as const;
+const SAT_ALGORITHM_LABELS: Record<(typeof SAT_ALGORITHMS)[number], string> = {
+    soft: 'Soft',
+    hard: 'Hard',
+    tape: 'Tape',
+    tube: 'Tube',
+    fold: 'Fold',
+};
 
 const ChannelLinkControls = ({ patch, setParam, gestureAuthority, onCancel }: SectionProps): ReactElement => (
     <Stack gap={1}>
@@ -433,7 +440,7 @@ const SaturationControls = ({ patch, setParam, gestureAuthority, onCancel }: Sec
                         disabled={!patch.satEnabled}
                         aria-pressed={patch.satAlgorithm === a}
                     >
-                        {a}
+                        {SAT_ALGORITHM_LABELS[a]}
                     </DawPluginChip>
                 ))}
             </Row>

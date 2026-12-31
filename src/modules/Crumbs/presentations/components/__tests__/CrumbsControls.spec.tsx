@@ -11,7 +11,7 @@ const ENVELOPE: EnvelopeParams = { attack: 0.01, hold: 0, decay: 0.3, sustain: 1
 const STACKED: VoiceStackParams = { stackCount: 3, detuneSpread: 12, stackSpread: 0.4 };
 const SINGLE: VoiceStackParams = { stackCount: 1, detuneSpread: 0, stackSpread: 0 };
 const STACK_REASON = 'Detune and Spread need at least two voices.';
-const RELEASE_REASON = 'Slices play to the end, so Release has no effect here.';
+const RELEASE_REASON = 'Release has no effect on slices.';
 
 function defaultProps(overrides: Partial<Props> = {}): Props {
     return {
@@ -107,6 +107,133 @@ const VALUE_TEXTS = [
     { name: 'Pan', text: 'R12', spoken: 'R12', overrides: { pan: 0.12 } },
 ] as const;
 
+type FineStep = {
+    name: string;
+    from: number;
+    key: 'ArrowUp' | 'ArrowDown';
+    at: (value: number) => Partial<Props>;
+    before: string;
+    after: string;
+    printed: string;
+};
+
+const envelopeAt =
+    (id: keyof EnvelopeParams) =>
+    (value: number): Partial<Props> => ({ envelope: { ...ENVELOPE, [id]: value } });
+const stackAt =
+    (id: keyof VoiceStackParams) =>
+    (value: number): Partial<Props> => ({ voiceStack: { ...STACKED, [id]: value } });
+const tuneAt = (tune: number): Partial<Props> => ({ tune });
+const panAt = (pan: number): Partial<Props> => ({ pan });
+
+/** One Shift+arrow press, a tenth of a knob's step, with what the knob says before and after it. */
+const FINE_STEPS: ReadonlyArray<FineStep> = [
+    { name: 'Tune', from: 0, key: 'ArrowUp', at: tuneAt, before: '0.0 st', after: '+0.01 st', printed: '0.0 st' },
+    { name: 'Tune', from: 0, key: 'ArrowDown', at: tuneAt, before: '0.0 st', after: '−0.01 st', printed: '0.0 st' },
+    {
+        name: 'Detune',
+        from: 3,
+        key: 'ArrowUp',
+        at: stackAt('detuneSpread'),
+        before: '3.0 ct',
+        after: '3.05 ct',
+        printed: '3.0 ct',
+    },
+    {
+        name: 'Spread',
+        from: 0.4,
+        key: 'ArrowUp',
+        at: stackAt('stackSpread'),
+        before: '40%',
+        after: '40.1%',
+        printed: '40%',
+    },
+    {
+        name: 'Attack',
+        from: 0.03,
+        key: 'ArrowUp',
+        at: envelopeAt('attack'),
+        before: '30 ms',
+        after: '30.1 ms',
+        printed: '30 ms',
+    },
+    {
+        name: 'Attack',
+        from: 0.5,
+        key: 'ArrowUp',
+        at: envelopeAt('attack'),
+        before: '0.500 s',
+        after: '0.5001 s',
+        printed: '0.50 s',
+    },
+    { name: 'Hold', from: 0, key: 'ArrowUp', at: envelopeAt('hold'), before: '0 ms', after: '0.1 ms', printed: '0 ms' },
+    {
+        name: 'Decay',
+        from: 0.3,
+        key: 'ArrowUp',
+        at: envelopeAt('decay'),
+        before: '0.300 s',
+        after: '0.3001 s',
+        printed: '0.30 s',
+    },
+    {
+        name: 'Sustain',
+        from: 1,
+        key: 'ArrowDown',
+        at: envelopeAt('sustain'),
+        before: '100%',
+        after: '99.9%',
+        printed: '100%',
+    },
+    {
+        name: 'Release',
+        from: 0.03,
+        key: 'ArrowDown',
+        at: envelopeAt('release'),
+        before: '30 ms',
+        after: '29.9 ms',
+        printed: '30 ms',
+    },
+    {
+        name: 'Release',
+        from: 2,
+        key: 'ArrowUp',
+        at: envelopeAt('release'),
+        before: '2.000 s',
+        after: '2.0001 s',
+        printed: '2.00 s',
+    },
+    {
+        name: 'Cutoff',
+        from: 8000,
+        key: 'ArrowUp',
+        at: (filterCutoff) => ({ filterCutoff }),
+        before: '8000 Hz',
+        after: '8001 Hz',
+        printed: '8.0 kHz',
+    },
+    {
+        name: 'Resonance',
+        from: 1,
+        key: 'ArrowUp',
+        at: (filterResonance) => ({ filterResonance }),
+        before: '1.0',
+        after: '1.01',
+        printed: '1.0',
+    },
+    {
+        name: 'Gain',
+        from: 0.8,
+        key: 'ArrowUp',
+        at: (masterGain) => ({ masterGain }),
+        before: '80%',
+        after: '80.1%',
+        printed: '80%',
+    },
+    { name: 'Pan', from: 0, key: 'ArrowUp', at: panAt, before: 'C', after: 'R0.1', printed: 'C' },
+    { name: 'Pan', from: 0, key: 'ArrowDown', at: panAt, before: 'C', after: 'L0.1', printed: 'C' },
+];
+
 /** Half of the knob's 150px sweep, up from the bottom of each range. */
 const HALF_SWEEP_DRAGS = [
     { name: 'Attack', paramId: 'attack', halfway: 0.045 },
@@ -139,6 +266,38 @@ describe('CrumbsControls — strip', () => {
 
         expect(knob(name)).toHaveAttribute('aria-valuetext', spoken);
         expect(knob(name).parentElement).toHaveTextContent(`${name}${text}`);
+    });
+
+    it.each(FINE_STEPS)(
+        'speaks $name as $after after Shift+$key from $before',
+        ({ name, from, key, at, before, after, printed }) => {
+            let edited = from;
+            const onParamChange: Props['onParamChange'] = (_paramId, value) => {
+                edited = value;
+            };
+            const onStackChange: Props['onStackChange'] = (updates) => {
+                [edited = from] = Object.values(updates);
+            };
+            const { rerender } = render(
+                <CrumbsControls {...defaultProps({ ...at(from), onParamChange, onStackChange })} />
+            );
+            expect(knob(name)).toHaveAttribute('aria-valuetext', before);
+
+            fireEvent.keyDown(knob(name), { key, shiftKey: true });
+            rerender(<CrumbsControls {...defaultProps(at(edited))} />);
+
+            expect(knob(name)).toHaveAttribute('aria-valuetext', after);
+            expect(knob(name).parentElement).toHaveTextContent(`${name}${printed}`);
+        }
+    );
+
+    it('leaves Voices at its whole count on a Shift arrow, so there is nothing new to speak', () => {
+        const onStackChange = vi.fn();
+        render(<CrumbsControls {...defaultProps({ onStackChange })} />);
+
+        fireEvent.keyDown(knob('Voices'), { key: 'ArrowUp', shiftKey: true });
+
+        expect(onStackChange).toHaveBeenCalledExactlyOnceWith({ stackCount: 3 }, false);
     });
 });
 

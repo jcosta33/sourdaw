@@ -79,7 +79,7 @@ export const AiChangeToast = (): ReactElement | null => {
                     <Row
                         justify="center"
                         shrink={false}
-                        className="mt-0.5 size-5 rounded-full bg-[var(--color-state-success)]/20"
+                        className="mt-0.5 size-5 rounded-full bg-[var(--color-state-success)]/(--label-tint-share)"
                     >
                         <Check className="size-3 text-[var(--color-state-success)]" />
                     </Row>

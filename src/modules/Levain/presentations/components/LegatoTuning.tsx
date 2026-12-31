@@ -127,7 +127,6 @@ export const LegatoTuning = ({ config, onChange }: LegatoTuningProps): ReactElem
                         pressed={config.adaptiveSpeed}
                         tone="amber"
                         size="xs"
-                        caps={false}
                         onClick={() => update({ adaptiveSpeed: !config.adaptiveSpeed })}
                     >
                         Adaptive {config.adaptiveSpeed ? 'On' : 'Off'}
