@@ -1,9 +1,8 @@
-import { type ReactElement, useState } from 'react';
-
-import { DawCompactInput } from '#/components/daw/DawCompactInput';
+import { type ReactElement } from 'react';
 
 import { type ExportNormalization, MAX_EXPORT_TARGET_LUFS, MIN_EXPORT_TARGET_LUFS } from '../../models/ExportSettings';
 
+import { ExportDecimalField } from './ExportDecimalField';
 import { ExportFieldUnit, ExportSegments, ExportSettingRow } from './ExportDialogSettingRow';
 import { padDecimal, withMinusSign } from './exportDialogText';
 import { type ExportDialogDraftModel } from './useExportDialogDraft';
@@ -30,35 +29,21 @@ const LoudnessField = ({
     value,
     disabled,
     onValueChange,
-}: LoudnessFieldProps): ReactElement => {
-    // The decimal is added only at rest: rewriting a field that is being typed in would fight the typing.
-    const [editing, setEditing] = useState(false);
-    return (
-        <ExportSettingRow column="right" name={<label htmlFor={id}>{label}</label>}>
-            <ExportFieldUnit unit={unit} unitId={`${id}-unit`}>
-                <DawCompactInput
-                    id={id}
-                    className="pr-12"
-                    type="number"
-                    min={min}
-                    max={max}
-                    step={0.1}
-                    value={editing ? value : padDecimal(value)}
-                    disabled={disabled}
-                    aria-describedby={`${id}-unit ${LOUDNESS_HELP_ID}`}
-                    onFocus={() => setEditing(true)}
-                    onBlur={() => setEditing(false)}
-                    onChange={(event) => {
-                        if (event.target.value === '') {
-                            return;
-                        }
-                        onValueChange(Number(event.target.value));
-                    }}
-                />
-            </ExportFieldUnit>
-        </ExportSettingRow>
-    );
-};
+}: LoudnessFieldProps): ReactElement => (
+    <ExportSettingRow column="right" name={<label htmlFor={id}>{label}</label>}>
+        <ExportFieldUnit unit={unit} unitId={`${id}-unit`}>
+            <ExportDecimalField
+                id={id}
+                min={min}
+                max={max}
+                value={value}
+                disabled={disabled}
+                describedBy={`${id}-unit ${LOUDNESS_HELP_ID}`}
+                onValueChange={onValueChange}
+            />
+        </ExportFieldUnit>
+    </ExportSettingRow>
+);
 
 type LoudnessProps = {
     draft: ExportDialogDraftModel;

@@ -1,5 +1,5 @@
 import { isDeviceReleaseAdmitted } from '#/infra/release/deviceReleaseAdmission';
-import { getPluginById } from '#/modules/Arrangement/useCases';
+import { getPluginById, TRACK_OUTPUT_ROUTING_LABELS } from '#/modules/Arrangement/useCases';
 import { AUDIO_EXPORT_LABELS } from '#/modules/AudioRendering/useCases';
 import { AUDIO_PROCESSING_PROFILE_GUIDANCE, SHORTCUT_PREFERENCES_LABELS } from '#/modules/Preferences/useCases';
 
@@ -27,6 +27,7 @@ import { getPlanningProviderToolSchemas } from '../getPlanningProviderToolSchema
 import { isBriefWritingRequest } from '../isBriefWritingRequest';
 import { projectDeclarativeTransformSnapshot } from '../projectDeclarativeTransformSnapshot';
 import { projectPlanningProviderToolSchemas } from '../projectPlanningProviderToolSchemas';
+import { readExplainVcaAssignments } from '../readExplainVcaAssignments';
 import { getArticulationTransferPromptScope } from '../workflowScopes/getArticulationTransferPromptScope';
 import { getBackingVocalPlatePromptScope } from '../workflowScopes/getBackingVocalPlatePromptScope';
 import { getBassProcessingCopyPromptScope } from '../workflowScopes/getBassProcessingCopyPromptScope';
@@ -168,8 +169,9 @@ function createPlanningContextBuilder(state: {
     scopes: ReturnType<typeof preparePromptScopes>;
     providerToolSchemas: ReturnType<typeof preparePromptCatalogs>['providerToolSchemas'];
     getPlanningSystemPrompt: () => string;
+    vcaAssignments: ReturnType<typeof readExplainVcaAssignments> | undefined;
 }): (receiptContext: string | null) => ReturnType<typeof buildAgentContext> {
-    const { input, readonly, scopes, providerToolSchemas, getPlanningSystemPrompt } = state;
+    const { input, readonly, scopes, providerToolSchemas, getPlanningSystemPrompt, vcaAssignments } = state;
     let crustUsage: Parameters<typeof buildAgentContext>[0]['crustUsage'];
     if (readonly && input.context.availableDeviceTypes?.some((device) => device.id === 'crust')) {
         const crust = getPluginById('crust');
@@ -226,6 +228,7 @@ function createPlanningContextBuilder(state: {
             capabilitySchemas,
             capabilityData,
             crustUsage,
+            vcaAssignments,
             crumbsBrowserAvailability,
             validationFailures: agentRun?.errors.map((error) => ({ code: error.code })),
             rejectionEvidence: input.correction?.rejectionEvidence,
@@ -342,9 +345,12 @@ export function preparePromptPlanning(
 
     const basePlanningSystemPrompt = createPlanningSystemPromptGetter(input, readonly);
     let getPlanningSystemPrompt = basePlanningSystemPrompt;
+    let vcaAssignments: ReturnType<typeof readExplainVcaAssignments> | undefined;
     if (readonly) {
+        vcaAssignments = readExplainVcaAssignments(input.context);
+        const outputRoutingGuidance = `In the channel strip, use Mixer ${TRACK_OUTPUT_ROUTING_LABELS.section} → ${TRACK_OUTPUT_ROUTING_LABELS.output} to choose ${TRACK_OUTPUT_ROUTING_LABELS.master} or one of the eligible existing buses in the ${TRACK_OUTPUT_ROUTING_LABELS.menu} menu.`;
         getPlanningSystemPrompt = () =>
-            `${basePlanningSystemPrompt()}\nIn the browser, use Preferences → ${AUDIO_PROCESSING_PROFILE_GUIDANCE.section} → ${AUDIO_PROCESSING_PROFILE_GUIDANCE.field}. ${AUDIO_PROCESSING_PROFILE_GUIDANCE.reloadNotice}`;
+            `${basePlanningSystemPrompt()}\nIn the browser, use Preferences → ${AUDIO_PROCESSING_PROFILE_GUIDANCE.section} → ${AUDIO_PROCESSING_PROFILE_GUIDANCE.field}. ${AUDIO_PROCESSING_PROFILE_GUIDANCE.reloadNotice}\n${outputRoutingGuidance}`;
     }
 
     const buildPlanningContext = createPlanningContextBuilder({
@@ -353,6 +359,7 @@ export function preparePromptPlanning(
         scopes,
         providerToolSchemas: catalogs.providerToolSchemas,
         getPlanningSystemPrompt,
+        vcaAssignments,
     });
     const initialPlanningContext = buildPlanningContext(null);
     if (!initialPlanningContext.authorityComplete) {
