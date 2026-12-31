@@ -1,5 +1,6 @@
 import { test, expect } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { choosePianoRollSnap, withPianoRollZoomSlider } from './helpers/pianoRollToolbar';
 
 async function openPianoRoll(page: import('@playwright/test').Page): Promise<void> {
     const emptyStateMidiButton = page.locator('button').filter({ hasText: 'MIDI' }).filter({ hasText: 'Keys' });
@@ -24,17 +25,12 @@ test.describe('Horizontal zoom & snap — test-id targeted', () => {
 
     test('clicking a snap button changes the active variant', async ({ page }) => {
         // 1/16 should be active by default (gridSnap 0.25 beats = 1/16 note).
-        const snap16 = page.getByRole('button', { name: '1/16', exact: true });
-        await expect(snap16).toBeVisible({ timeout: 5000 });
+        const snap = page.getByTestId('toolbar-snap');
+        await expect(snap).toHaveAccessibleName('Snap 1/16', { timeout: 5000 });
 
-        // Click 1/32 (gridSnap 0.125 beats).
-        const snap32 = page.getByRole('button', { name: '1/32', exact: true });
-        await snap32.click();
-        await expect(snap32).toHaveAttribute('aria-pressed', 'true');
-        await expect(snap16).toHaveAttribute('aria-pressed', 'false');
-        await expect(page.getByRole('slider', { name: 'Horizontal zoom' })).toBeVisible();
-        await snap16.click();
-        await expect(snap16).toHaveAttribute('aria-pressed', 'true');
-        await expect(snap32).toHaveAttribute('aria-pressed', 'false');
+        // Choose 1/32 (gridSnap 0.125 beats).
+        await choosePianoRollSnap(page, '1/32');
+        await withPianoRollZoomSlider(page, 'Horizontal zoom', (zoom) => expect(zoom).toBeVisible());
+        await choosePianoRollSnap(page, '1/16');
     });
 });

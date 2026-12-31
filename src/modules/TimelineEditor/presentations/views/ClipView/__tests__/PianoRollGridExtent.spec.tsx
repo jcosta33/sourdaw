@@ -14,6 +14,7 @@
 import { render, act } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 
+import { bareClipEditor } from '../../../../__tests__/pianoRollEditor';
 import { PianoRoll } from '../PianoRoll';
 
 type ProbeNote = { id: string; pitch: number; startBeat: number; duration: number; velocity: number };
@@ -138,6 +139,7 @@ vi.mock('#/components/daw/DawSideRail', () => ({
 
 describe('PianoRoll grid extent (real pianoRollConstants)', () => {
     const defaultProps = {
+        editor: bareClipEditor,
         clipId: 'clip-1',
         trackId: 'track-1',
         selectedNoteIds: new Set<string>(),

@@ -237,6 +237,14 @@ describe('a press on the ruler around the flags', () => {
         expect(screen.getByRole('button', { name: 'Add Marker at Beat 15' })).toBeInTheDocument();
     });
 
+    it('keeps the add menu’s panel inside the window near its right edge', () => {
+        render(<BeatRulerBar />);
+
+        openMenu(ruler(), window.innerWidth - 5);
+
+        expect(screen.getByRole('menu').style.left).toBe(`${String(window.innerWidth - 200)}px`);
+    });
+
     it('sets the loop with Shift from the beat where a flag stands, and leaves the marker alone', () => {
         render(<BeatRulerBar />);
 

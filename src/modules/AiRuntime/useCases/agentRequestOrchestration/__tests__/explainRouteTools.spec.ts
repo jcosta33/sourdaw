@@ -334,7 +334,7 @@ afterEach(async () => {
 
 describe('Explain reaches the shared answer kernel', () => {
     const stereoExportGuidance =
-        'In the desktop app, open Command Palette and choose Export Audio. For a stereo project mix, select Mixdown (Whole loaf), set Output channels to Stereo, and choose WAV.';
+        'In the desktop app, open Command Palette and choose Export Audio. For a stereo project mix, select Mixdown, set Output channels to Stereo, and choose WAV.';
 
     async function requestStereoExportGuidance(mode: 'explain' | 'plan') {
         await selectHostedFixture();

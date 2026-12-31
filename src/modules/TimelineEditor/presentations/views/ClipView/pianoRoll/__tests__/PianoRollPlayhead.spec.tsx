@@ -8,6 +8,7 @@ import { type Clip, defaultTrackState, trackStore } from '#/modules/Arrangement/
 import { createTrack } from '#/modules/Arrangement/useCases';
 import { defaultTransportState, playheadPositionRef, transportStore } from '#/modules/Transport/stores';
 
+import { bareClipEditor } from '../../../../../__tests__/pianoRollEditor';
 import { PianoRoll } from '../../PianoRoll';
 
 const toolbar = vi.hoisted((): { changeZoom: ((zoom: number) => void) | null } => ({ changeZoom: null }));
@@ -77,6 +78,7 @@ function stopAt(playheadPosition: number): void {
 function renderRoll(openedClipIds?: string[]) {
     const view = render(
         <PianoRoll
+            editor={bareClipEditor}
             clipId="clip-1"
             trackId="track-1"
             openedClipIds={openedClipIds}
@@ -176,6 +178,7 @@ describe('PianoRoll playhead', () => {
 
         rerender(
             <PianoRoll
+                editor={bareClipEditor}
                 clipId="clip-2"
                 trackId="track-1"
                 selectedNoteIds={new Set<string>()}
