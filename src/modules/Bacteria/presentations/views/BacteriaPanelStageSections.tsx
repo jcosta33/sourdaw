@@ -1,36 +1,13 @@
 import { type ReactElement } from 'react';
 
-import { DawPluginLed } from '#/components/daw/DawPluginLed';
 import { Row, Stack } from '#/components/layout';
 
 import { ModulationDock } from '../components/ModulationDock';
 import { type BacteriaPanelModel } from '../hooks/useBacteriaPanel';
 
-import { BandStrips, BChip, K, ROUTING_MODES, SectionHeader } from './BacteriaPanelParts';
+import { BChip, K, ROUTING_MODES, SectionHeader } from './BacteriaPanelParts';
 
 type StageSectionProps = { panel: BacteriaPanelModel };
-
-export const SplitBandCards = ({ panel }: StageSectionProps): ReactElement => {
-    const { state } = panel;
-    return (
-        <Stack gap={2} className="gap-2.5 p-2.5">
-            <Stack grow gap={3} className="bacteria-window min-h-0 p-3">
-                <Row justify="between" gap={2}>
-                    <Stack gap={1}>
-                        <div className="text-micro uppercase tracking-[0.24em] text-muted-foreground">Band cards</div>
-                        <div className="text-[12px] font-medium text-foreground">The organism split open</div>
-                    </Stack>
-                    <DawPluginLed tone="mint">{state.patch.crossoverMode}</DawPluginLed>
-                </Row>
-                <BandStrips
-                    state={state}
-                    onSelectBand={panel.setActiveBand}
-                    onParamChange={panel.setBandParamFromStrip}
-                />
-            </Stack>
-        </Stack>
-    );
-};
 
 export const ModulationDockSection = ({ panel }: StageSectionProps): ReactElement => (
     <Stack grow gap={2} className="bacteria-window min-w-0 p-3">

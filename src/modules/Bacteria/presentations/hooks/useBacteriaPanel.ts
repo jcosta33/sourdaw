@@ -27,13 +27,7 @@ import { setBacteriaBandParamWithAudio } from '../../useCases/bacteriaParamBridg
 import { setBacteriaModAssignmentsWithAudio } from '../../useCases/bacteriaParamBridge/setBacteriaModAssignmentsWithAudio';
 import { setBacteriaParamWithAudio } from '../../useCases/bacteriaParamBridge/setBacteriaParamWithAudio';
 import { hydrateBacteriaPatchFromProject } from '../../useCases/hydrateBacteriaPatchFromProject';
-import {
-    type BacteriaBand,
-    getModuleMeta,
-    isBandBooleanKey,
-    type NumericBandKey,
-    type NumericGlobalKey,
-} from '../views/BacteriaPanelParts';
+import { getModuleMeta, type NumericGlobalKey } from '../views/BacteriaPanelParts';
 
 const defaultTrackState = { tracks: [], selectedTrackId: null, ghostClips: [] };
 
@@ -84,22 +78,6 @@ function createBacteriaPanelParamActions(deviceId: string, state: BacteriaState)
         void chooseBacteriaValueWithAudio(deviceId, choice);
     };
 
-    /**
-     * Route a BandStrip param change to the typed band write. BandStrip's contract
-     * is `(key: string, value: number)` — it encodes the boolean solo/mute fields
-     * as 0/1 — so this boundary decodes those back to `boolean` and forwards the
-     * rest as numeric. Each branch hands a value whose type matches the field, so
-     * no unsound value cast is needed.
-     */
-    const setBandParamFromStrip = (bandIndex: number, key: string, value: number): void => {
-        const bandKey = key as keyof BacteriaBand;
-        if (isBandBooleanKey(bandKey)) {
-            setBacteriaBandParamWithAudio(deviceId, bandIndex, bandKey, value !== 0);
-            return;
-        }
-        setBacteriaBandParamWithAudio(deviceId, bandIndex, bandKey as NumericBandKey, value);
-    };
-
     const chooseBody = (body: BacteriaConvolutionIr): void => {
         chooseBacteriaBodyWithAudio(deviceId, state.activeBand, body);
     };
@@ -113,7 +91,6 @@ function createBacteriaPanelParamActions(deviceId: string, state: BacteriaState)
         setParam,
         setCrossoverFreq,
         choose,
-        setBandParamFromStrip,
         chooseBody,
         setBandRoutingMode,
     };

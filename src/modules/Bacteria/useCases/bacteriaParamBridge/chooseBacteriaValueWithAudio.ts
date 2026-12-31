@@ -27,7 +27,7 @@ export type BacteriaBandSwitchKey =
     | 'spectralFreeze';
 
 type BandChoice = { bandIndex: number } & (
-    | { key: BacteriaBandSwitchKey; value: boolean }
+    | { key: BacteriaBandSwitchKey | 'solo' | 'mute'; value: boolean }
     | { key: 'distortionMode'; value: BacteriaDistortionMode }
     | { key: 'filterMode'; value: BacteriaFilterMode }
     | { key: 'convolutionIr'; value: BacteriaConvolutionIr }

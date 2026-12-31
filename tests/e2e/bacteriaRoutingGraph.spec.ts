@@ -46,9 +46,9 @@ test('Bacteria routing shows the selected signal path and stored lane override',
     await expect
         .poll(() => strands.evaluateAll((paths) => paths.map((path) => path.getAttribute('d'))))
         .toEqual(before);
-    const band1 = page.getByRole('row', { name: 'Band 1', exact: true });
+    const band1 = signalPath.getByRole('button', { name: 'Band 1', exact: true });
     await band1.click();
-    await expect(band1).toHaveAttribute('aria-selected', 'true');
+    await expect(band1).toHaveAttribute('aria-current', 'true');
     await signalPath.getByRole('button', { name: /^Band 1 Phaser/ }).click();
     const enabled = page
         .getByRole('group', { name: 'Band 1 Phaser', exact: true })

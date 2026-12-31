@@ -73,7 +73,6 @@ function clickKnobByLabel(label: string, isKnobName: (node: HTMLElement) => bool
 }
 
 // The signal path prints some of the same words over its stations.
-const isStripKnobName = (node: HTMLElement): boolean => Boolean(node.getAttribute('class')?.includes('leading-none'));
 const isDeviceKnobName = (node: HTMLElement): boolean => node.parentElement?.dataset.slot === 'device-knob';
 
 describe('BacteriaPanel knob write routing', () => {
@@ -91,11 +90,10 @@ describe('BacteriaPanel knob write routing', () => {
         bacteriaStore.set({ 'dev-1': makeState({ uiLevel: 1 }) });
         render(<BacteriaPanel deviceId="dev-1" />);
 
-        clickKnobByLabel('Output', isStripKnobName);
+        clickKnobByLabel('Output', isDeviceKnobName);
 
-        expect(setBacteriaParamWithAudio).toHaveBeenCalledWith('dev-1', 'outputGain', SENTINEL_VALUE);
+        expect(changeControlValue.mock.calls).toEqual([['dev-1', 'outputGain', SENTINEL_VALUE]]);
         expect(setBacteriaBandParamWithAudio).not.toHaveBeenCalled();
-        expect(changeControlValue).not.toHaveBeenCalled();
     });
 
     it.each([0, 2])('routes band %i’s Drive knob to that band’s value and never a global write', (activeBand) => {

@@ -3,19 +3,15 @@ import { type ReactElement, type ReactNode } from 'react';
 import { DawTabStrip } from '#/components/daw/DawTabStrip';
 import { DevicePanelHeaderSlots } from '#/components/daw/DevicePanelHeader';
 import { DevicePresetSlot } from '#/components/daw/DevicePresetSlot';
-import { Grid, Stack } from '#/components/layout';
+import { Grid } from '#/components/layout';
 import { Button } from '#/components/ui/button';
-import { GAIN_TRIM_DB } from '#/utils/audioLevelLaw';
 
 import { stepBacteriaFactoryPreset } from '../../useCases/stepBacteriaFactoryPreset';
 import { type BacteriaPanelModel } from '../hooks/useBacteriaPanel';
 
-import { BacteriaInputGainKnob } from './BacteriaInputGainKnob';
-import { BacteriaMixKnob } from './BacteriaMixKnob';
 import { BandsDeck } from './BacteriaPanelBandSections';
 import { MorphDeck, MorphHero } from './BacteriaPanelMorphSections';
-import { BandMeters, K } from './BacteriaPanelParts';
-import { ModDeck, ModulationDockSection, RouteDeck, SplitBandCards } from './BacteriaPanelStageSections';
+import { ModDeck, ModulationDockSection, RouteDeck } from './BacteriaPanelStageSections';
 import { BacteriaPresetMenu } from './BacteriaPresetMenu';
 import { BacteriaSignalPath } from './BacteriaSignalPathSection';
 import { BacteriaSplitRow } from './BacteriaSplitRow';
@@ -88,34 +84,6 @@ export const BacteriaHeader = ({
     );
 };
 
-const GainRow = ({ panel }: BacteriaPanelSectionProps): ReactElement => (
-    <Stack gap={1} className="bacteria-window min-h-0 p-2">
-        <Grid gap={3} className="grid-cols-3 justify-items-center">
-            <BacteriaInputGainKnob
-                key={panel.deviceId}
-                deviceId={panel.deviceId}
-                committedValue={panel.state.patch.inputGain}
-            />
-            <K
-                v={panel.state.patch.outputGain}
-                k="outputGain"
-                label="Output"
-                min={GAIN_TRIM_DB.min}
-                max={GAIN_TRIM_DB.max}
-                step={0.5}
-                def={0}
-                unit="dB"
-                onGlobalChange={panel.setGlobalParam}
-            />
-            <BacteriaMixKnob
-                key={`${panel.deviceId}:mix`}
-                deviceId={panel.deviceId}
-                committedValue={panel.state.patch.mix}
-            />
-        </Grid>
-    </Stack>
-);
-
 const Card = ({ children }: { children: ReactNode }): ReactElement => (
     <section className="bacteria-window min-w-0">{children}</section>
 );
@@ -132,17 +100,12 @@ export const BacteriaSignalSection = ({ panel }: BacteriaPanelSectionProps): Rea
     <>
         <BacteriaSplitRow panel={panel} />
         <BacteriaSignalPath panel={panel} />
-        <GainRow panel={panel} />
         <Card>
             <BandsDeck panel={panel} />
         </Card>
         <Card>
-            <SplitBandCards panel={panel} />
-        </Card>
-        <Card>
             <RouteDeck panel={panel} />
         </Card>
-        <BandMeters state={panel.state} />
     </>
 );
 
