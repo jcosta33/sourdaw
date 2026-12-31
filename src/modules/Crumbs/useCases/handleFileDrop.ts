@@ -10,11 +10,14 @@ import { isAudioFile } from '#/utils/audioFileExtensions';
 import { getDroppedCrumbsFilePath } from '../repositories/get-dropped-crumbs-file-path';
 import { isCrumbsNativeAvailable } from '../repositories/is-crumbs-native-available';
 import { crumbsSampleProjectAccess } from '../stores/crumbsSampleProjectAccess';
+import { readLatestCrumbsSampleLoadSequence } from '../stores/sampleLoadGate';
 
 import { loadSampleFromPath } from './loadSample';
 import { switchCrumbsMode } from './setCrumbsMode';
 
 import type { SampleCategory, CrumbsMode } from '../models/CrumbsTypes';
+
+type CrumbsDropFeedback = 'load-failed' | 'unsupported';
 
 function categoryToMode(category: SampleCategory): CrumbsMode {
     switch (category) {
@@ -30,22 +33,41 @@ function categoryToMode(category: SampleCategory): CrumbsMode {
     }
 }
 
-async function loadDroppedCrumbsSample(instanceId: string, file: File): Promise<void> {
+async function loadDroppedCrumbsSample(instanceId: string, file: File): Promise<CrumbsDropFeedback | undefined> {
     const captureOwner = crumbsSampleProjectAccess.current;
     const owner = captureOwner?.(instanceId);
     if (!captureOwner || owner === null || owner === undefined) {
         return;
     }
     function isCurrentOwner(): boolean {
-        return crumbsSampleProjectAccess.current === captureOwner && captureOwner?.(instanceId) === owner;
-    }
-    const filePath = await getDroppedCrumbsFilePath({ file });
-
-    if (!filePath || !isCurrentOwner()) {
-        return;
+        return crumbsSampleProjectAccess.current === captureOwner && captureOwner(instanceId) === owner;
     }
 
-    const readAcceptedCategory = await loadSampleFromPath(instanceId, filePath);
+    let sequence = readLatestCrumbsSampleLoadSequence(instanceId);
+    const isCurrentDrop = (): boolean =>
+        isCurrentOwner() && readLatestCrumbsSampleLoadSequence(instanceId) === sequence;
+
+    let readAcceptedCategory: Awaited<ReturnType<typeof loadSampleFromPath>>;
+    try {
+        const filePath = await getDroppedCrumbsFilePath({ file });
+        if (!isCurrentOwner()) {
+            return;
+        }
+        if (!filePath) {
+            return isCurrentDrop() ? 'load-failed' : undefined;
+        }
+
+        const load = loadSampleFromPath(instanceId, filePath);
+        sequence = readLatestCrumbsSampleLoadSequence(instanceId);
+        readAcceptedCategory = await load;
+    } catch (error) {
+        if (!isCurrentDrop()) {
+            return;
+        }
+        logger.warn('[Crumbs] Could not load the dropped sample:', error);
+        return 'load-failed';
+    }
+
     if (!isCurrentOwner()) {
         return;
     }
@@ -55,7 +77,10 @@ async function loadDroppedCrumbsSample(instanceId: string, file: File): Promise<
     }
 }
 
-export async function handleCrumbsFileDrop(instanceId: string, event: DragEvent): Promise<void> {
+export async function handleCrumbsFileDrop(
+    instanceId: string,
+    event: DragEvent
+): Promise<CrumbsDropFeedback | undefined> {
     event.preventDefault();
     event.stopPropagation();
 
@@ -73,8 +98,8 @@ export async function handleCrumbsFileDrop(instanceId: string, event: DragEvent)
         logger.warn(
             '[Crumbs] File drop is only supported in the desktop app. Use the sample browser to load audio on web.'
         );
-        return;
+        return 'unsupported';
     }
 
-    await loadDroppedCrumbsSample(instanceId, file);
+    return loadDroppedCrumbsSample(instanceId, file);
 }

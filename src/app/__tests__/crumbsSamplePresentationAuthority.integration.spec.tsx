@@ -240,6 +240,9 @@ async function setupAuthorityFixture({
             if (input?.[2] !== undefined && (typeof input[0] !== 'string' || input[2] !== incarnations.get(input[0]))) {
                 throw new Error('Stale instance incarnation');
             }
+            if (sampleArgument === '/corrupt.wav') {
+                throw new Error('Invalid WAV header');
+            }
             let sampleId = 2;
             if (sampleArgument === '/a.wav') {
                 sampleId = 1;
@@ -369,6 +372,27 @@ afterEach(async () => {
 
 describe('Crumbs waveform authority from the actual application producer', () => {
     beforeEach(() => setupAuthorityFixture({ nativeEnabled: true }));
+
+    it('reports a failed panel drop without replacing the current sample', async () => {
+        const controls = within(panel);
+
+        drop('/corrupt.wav');
+        expect(await controls.findByRole('alert')).toHaveTextContent(
+            'Could not load the sample. Try another audio file.'
+        );
+        expect(controls.getByText('No sample', { exact: true })).toBeInTheDocument();
+
+        await finishCurrentDrop('/a.wav', 1);
+        expect(controls.queryByRole('alert')).not.toBeInTheDocument();
+
+        drop('/corrupt.wav');
+        expect(await controls.findByRole('alert')).toHaveTextContent(
+            'Could not load the sample. Try another audio file.'
+        );
+        expect(controls.getByText('a.wav', { exact: true })).toBeInTheDocument();
+        expect(rawDevice().deviceState).toMatchObject({ data: { activeSample: { filePath: '/a.wav' } } });
+    });
+
     it('clears the outgoing sample when an empty project reuses the device identity', async () => {
         const emptyProject = clone(root());
         await finishCurrentDrop('/a.wav', 1);
@@ -943,6 +967,19 @@ describe('Crumbs project replacement in the browser', () => {
             },
         })
     );
+
+    it('explains unsupported audio drops in the browser without reporting nonaudio drops', async () => {
+        const controls = within(panel);
+
+        await act(async () => drop('/notes.txt'));
+        expect(controls.queryByRole('alert')).not.toBeInTheDocument();
+
+        drop('/sample.wav');
+        expect(await controls.findByRole('alert')).toHaveTextContent(
+            'File drops require the desktop app. Use the sample browser to load audio.'
+        );
+        expect(controls.getByText('a.wav', { exact: true })).toBeInTheDocument();
+    });
 
     it.each([true, false])('clears a persisted sample with resetProjections=%s', async (resetProjections) => {
         expect(await screen.findByText('a.wav', { exact: true })).toBeInTheDocument();

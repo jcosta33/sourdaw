@@ -1,9 +1,14 @@
-import { type DragEvent, useState } from 'react';
+import { type DragEvent, useRef, useState } from 'react';
+
+import { logger } from '#/infra/logger/appLogger';
 
 import { handleCrumbsFileDrop } from '../../useCases/handleFileDrop';
 
+type DropFeedback = Awaited<ReturnType<typeof handleCrumbsFileDrop>>;
+
 type CrumbsFileDrop = {
     isDragOver: boolean;
+    dropFeedback: DropFeedback;
     dropHandlers: {
         onDragOver: (event: DragEvent) => void;
         onDragLeave: () => void;
@@ -14,9 +19,12 @@ type CrumbsFileDrop = {
 /** Takes a sample file dropped anywhere on the panel. */
 export function useCrumbsFileDrop(deviceId: string): CrumbsFileDrop {
     const [isDragOver, setIsDragOver] = useState(false);
+    const [dropFeedback, setDropFeedback] = useState<DropFeedback>();
+    const latestDrop = useRef(0);
 
     return {
         isDragOver,
+        dropFeedback,
         dropHandlers: {
             onDragOver: (event) => {
                 event.preventDefault();
@@ -26,7 +34,15 @@ export function useCrumbsFileDrop(deviceId: string): CrumbsFileDrop {
             onDragLeave: () => setIsDragOver(false),
             onDrop: (event) => {
                 setIsDragOver(false);
-                void handleCrumbsFileDrop(deviceId, event.nativeEvent);
+                setDropFeedback(undefined);
+                const request = ++latestDrop.current;
+                void handleCrumbsFileDrop(deviceId, event.nativeEvent)
+                    .then((feedback) => {
+                        if (request === latestDrop.current) {
+                            setDropFeedback(feedback);
+                        }
+                    })
+                    .catch((error: unknown) => logger.warn('[Crumbs] Could not finish the sample drop:', error));
             },
         },
     };
