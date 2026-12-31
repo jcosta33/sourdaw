@@ -6309,12 +6309,6 @@
         }
     },
     "src/modules/AudioEngine/presentations/views/PluginBrowser.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
         "sourdaw-craft/no-conditional-empty-spread": {
             "count": 1
         }
