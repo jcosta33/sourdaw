@@ -178,7 +178,7 @@ for (const height of [160, 120]) {
 }
 
 for (const sampleState of ['empty', 'loaded']) {
-    test(`sets the knob groups on one row above aligned waveform and sample cards when ${sampleState}`, async ({
+    test(`sets the knob groups on one row above the key row and the sample screen when ${sampleState}`, async ({
         page,
     }) => {
         await page.setViewportSize({ width: 1440, height: 600 });
@@ -189,10 +189,13 @@ for (const sampleState of ['empty', 'loaded']) {
         const groups = ['Pitch and stack', 'Envelope', 'Filter', 'Output'].map((name) =>
             panel.getByRole('region', { name, exact: true })
         );
-        const waveform = panel.getByRole('region', { name: 'Waveform' });
-        const sample = panel.getByRole('region', { name: 'Sample', exact: true });
-        const sampleText = sampleState === 'empty' ? 'Drop a sample to begin' : 'Rate';
-        await expect(sample.getByText(sampleText, { exact: true })).toBeVisible();
+        const screenBed = panel.getByRole('group', { name: 'Status' }).locator('..');
+        const keyRow = panel.getByRole('button', { name: 'Detect loop points' }).locator('..');
+        const facts = panel.getByRole('tabpanel').locator('dl');
+        await expect(facts).toContainText(sampleState === 'empty' ? 'Length—' : 'Length1.00 s');
+        await expect(screenBed.getByText('Drop a sample to begin', { exact: true })).toHaveCount(
+            sampleState === 'empty' ? 1 : 0
+        );
 
         const firstGroup = panel.getByRole('region', { name: 'Pitch and stack', exact: true });
         const strip = await firstGroup.locator('..').boundingBox();
@@ -206,13 +209,22 @@ for (const sampleState of ['empty', 'loaded']) {
             await expect(divider).toBeVisible();
         }
 
-        const [waveformBox, sampleBox] = await Promise.all([waveform.boundingBox(), sample.boundingBox()]);
-        if (!waveformBox || !sampleBox) {
-            throw new Error('Sampler card missing');
+        const [screenBox, keyRowBox, factsBox] = await Promise.all([
+            screenBed.boundingBox(),
+            keyRow.boundingBox(),
+            facts.boundingBox(),
+        ]);
+        if (!screenBox || !keyRowBox || !factsBox) {
+            throw new Error('Key row or sample screen missing');
         }
-        expect(waveformBox.x).toBeLessThan(sampleBox.x);
-        expect(sampleBox.y).toBe(waveformBox.y);
-        expect(sampleBox.y + sampleBox.height).toBe(waveformBox.y + waveformBox.height);
+        expect(keyRowBox.height).toBe(28);
+        expect(screenBox.height).toBe(373);
+        expect(screenBox.y).toBe(keyRowBox.y + keyRowBox.height + 12);
+        expect(screenBox.x).toBe(keyRowBox.x);
+        // The facts share the keys' row and end where the screen ends.
+        expect(factsBox.x + factsBox.width).toBe(screenBox.x + screenBox.width);
+        expect(factsBox.y).toBeGreaterThanOrEqual(keyRowBox.y);
+        expect(factsBox.y + factsBox.height).toBeLessThanOrEqual(keyRowBox.y + keyRowBox.height);
 
         await page.setViewportSize({ width: 720, height: 600 });
         for (const divider of await dividers.all()) {

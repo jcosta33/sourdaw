@@ -23,10 +23,12 @@ const SCREEN_COLOUR_TOKENS = [
     '--color-screen-meter-clip',
     '--color-screen-heat',
     '--color-screen-lit',
+    '--color-screen-crumbs',
 ];
 
 const TEXT_TOKENS = ['--color-screen-label', '--color-screen-lit'];
 const GRAPHIC_TOKENS = [
+    '--color-screen-crumbs',
     '--color-screen-trace',
     '--color-screen-trace-wave',
     '--color-screen-trace-stereo',
