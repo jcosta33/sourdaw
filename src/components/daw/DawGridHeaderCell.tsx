@@ -24,7 +24,7 @@ export const DawGridHeaderCell = ({
             align="center"
             justify="center"
             {...props}
-            className="daw-grid-header-cell truncate border-b border-border-hairline px-1 text-caption text-foreground"
+            className="daw-grid-header-cell truncate border-b border-border-hairline px-1 text-caption text-text-name"
             style={{ height, ...accentStyle }}
         >
             {children}

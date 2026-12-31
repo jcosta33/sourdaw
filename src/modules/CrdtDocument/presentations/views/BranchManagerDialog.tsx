@@ -180,7 +180,7 @@ export const BranchManagerDialog = ({ onClose }: BranchManagerDialogProps): Reac
                         className="px-4 py-3"
                         startSlot={<GitBranch className="size-3.5 text-muted-foreground" />}
                         title="Branches"
-                        titleClassName="text-[11px] text-foreground"
+                        titleClassName="text-[11px] text-text-name"
                         actions={
                             <Button variant="ghost" size="icon-xs" onClick={onClose} aria-label="Close branch manager">
                                 <X className="size-3" />

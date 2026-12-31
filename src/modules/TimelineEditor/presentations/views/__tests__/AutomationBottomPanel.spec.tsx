@@ -497,7 +497,7 @@ describe('AutomationBottomPanel', () => {
         mocks.trackStore.value = { tracks: [makeTrack({ name })], selectedTrackId: 'track-1' };
         render(<AutomationBottomPanel />);
         const label = screen.getByText(name);
-        expect(label).toHaveClass('break-words');
+        expect(label).toHaveClass('break-words', 'text-text-name');
         expect(label.closest('.h-7')).toBeNull();
         expect(screen.getByTestId('mode-control')).toHaveAttribute('data-count', '0');
     });
