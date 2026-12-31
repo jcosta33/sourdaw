@@ -30,7 +30,7 @@ import { getProjectContext } from './getProjectContext';
 import { handPromptRequestToChat } from './handPromptRequestToChat';
 import { notifyAiAnswer } from './notifyAiAnswer';
 import { notifyAiChange } from './notifyAiChange';
-import { parsePromptToActions } from './parsePromptToActions';
+import { type parsePromptToActions } from './parsePromptToActions';
 import { planAndRecordPromptBarRun } from './planAndRecordPromptBarRun';
 import { type PlannedPromptActions, planPromptActions } from './planPromptActions';
 import { planSelectedPresetRequest } from './planSelectedPresetRequest';
