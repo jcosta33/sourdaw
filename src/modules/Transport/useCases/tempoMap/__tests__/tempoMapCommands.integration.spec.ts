@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
+import { registerKernelPorts } from '#/app/registerKernelPorts';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
@@ -23,6 +24,7 @@ import {
     revertAction,
     startMacroRecording,
     stopMacroRecording,
+    setActionHistoryMetadataPort,
     isAppActionConflictError,
     redo,
     registerProductionCommandHandlers,
@@ -30,6 +32,10 @@ import {
 } from '#/modules/Command/useCases';
 import {
     createCrdtDoc,
+    clearActionHistory as clearCrdtActionHistory,
+    markActionHistoryEntryReverted,
+    recordActionHistoryEntry,
+    recordActionHistoryEntries,
     getCrdtDoc,
     getDrumPreviewBranchHandlers,
     registerCrdtStorageRuntime,
@@ -88,6 +94,13 @@ describe('public tempo-map musical commands', () => {
     let disposeProjection: (() => void) | undefined;
     beforeEach(() => {
         fillActionDispatchRegisteredPorts();
+        registerKernelPorts();
+        setActionHistoryMetadataPort({
+            record: recordActionHistoryEntry,
+            recordBatch: recordActionHistoryEntries,
+            markReverted: markActionHistoryEntryReverted,
+            clear: clearCrdtActionHistory,
+        });
         Container.clear();
         setNotificationEventBus(
             createEventBus<{ 'ui.notify': NotifyPayload; 'ui.confirm': ConfirmPayload; 'ui.prompt': PromptPayload }>()
@@ -384,7 +397,10 @@ describe('public tempo-map musical commands', () => {
             const entry = actionHistoryStore.value!.entries.at(-1)!;
             expect(await revertAction(entry.id)).toEqual({ status: 'executed' });
             stopMacroRecording('Tempo Add and revert');
-            const macro = macroStore.value!.macros.at(-1)!;
+            const recorded = macroStore.value!.macros.at(-1)!;
+            const serialized = JSON.stringify(recorded);
+            const macro: typeof recorded = JSON.parse(serialized);
+            macroStore.set({ macros: [macro], recording: false, currentRecording: [] });
             expect(macro.actions).toHaveLength(2);
 
             let original: { id: string; beat: number; tempo: number; curve: 'instant' }[] = [];
@@ -399,6 +415,8 @@ describe('public tempo-map musical commands', () => {
             await executeAppAction({ type: 'playMacro', payload: { macroId: macro.id } });
             expect(tempoMapStore.value!.changes).toEqual(original);
             expect(getCrdtDoc('root')).toMatchObject({ tempoMap: { changes: original } });
+            expect(JSON.stringify(macroStore.value!.macros.at(-1))).toBe(serialized);
+            expect(undoHistoryStore.value?.past).toHaveLength(destination === 'noop' ? 0 : 2);
             if (destination !== 'noop') {
                 expect((await undo()).headConsumed).toBe(true);
                 expect((await undo()).headConsumed).toBe(true);

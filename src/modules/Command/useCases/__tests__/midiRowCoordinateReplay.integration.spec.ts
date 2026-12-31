@@ -1035,7 +1035,7 @@ describe('exact row captures through real Command history and persistence (#5695
             await settleMirror();
             await executeAppAction({ type: 'startMacroRecording' });
             await executeAppAction({ type: 'editTempoMap', payload: { edit: { type: 'add', beat: 4, tempo: 90 } } });
-            const created = tempoMapStore.value?.changes[0];
+            const created = tempoMapStore.value?.changes.find((row) => row.beat === 4);
             if (!created) {
                 throw new Error('Expected actual recorded tempo row');
             }
@@ -1080,8 +1080,11 @@ describe('exact row captures through real Command history and persistence (#5695
                 const pastLength = undoStore.value?.past.length ?? 0;
                 await executeAppAction({ type: 'playMacro', payload: { macroId: saved.id } });
                 const after = tempoProduct();
-                expect(after.map?.changes).toEqual([{ id: expect.any(String), beat: 4, tempo: 75, curve: 'instant' }]);
-                expect(after.map?.changes[0]?.id).not.toBe(created.id);
+                expect(after.map?.changes).toEqual([
+                    { id: expect.any(String), beat: 0, tempo: 120, curve: 'instant' },
+                    { id: expect.any(String), beat: 4, tempo: 75, curve: 'instant' },
+                ]);
+                expect(after.map?.changes.find((row) => row.beat === 4)?.id).not.toBe(created.id);
                 expect(JSON.stringify(macroStore.value?.macros[0])).toBe(serialized);
                 await roundTripMacroHistory(before, after, pastLength);
             }
