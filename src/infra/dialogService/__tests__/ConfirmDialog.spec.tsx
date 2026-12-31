@@ -111,6 +111,52 @@ describe('ConfirmDialog', () => {
         expect(dialog).toHaveAccessibleDescription(/Removes.*The track.*2 clips.*Undo.*Brings it all back, until/);
     });
 
+    it('lists the first three names a line each, counts the rest, and describes itself with every name', async () => {
+        const fire = await renderAndGetHandler();
+        act(() => {
+            fire({
+                id: 'confirm-1',
+                title: 'Delete 5 branches?',
+                fate: { removes: { names: ['“A”', '“B”', '“C”', '“D”', '“E”'] }, undo: 'Not possible' },
+                resolve: vi.fn(),
+            });
+        });
+
+        const dialog = screen.getByRole('dialog', { name: 'Delete 5 branches?' });
+        const listed = dialog.querySelector('dd [aria-hidden="true"]');
+        expect([...(listed?.children ?? [])].map((line) => line.textContent)).toEqual([
+            '“A”',
+            '“B”',
+            '“C”',
+            'and 2 more',
+        ]);
+        expect(screen.getByText('“A”')).toHaveClass('truncate');
+        expect(screen.getByText('“A”, “B”, “C”, “D” and “E”')).toHaveClass('sr-only');
+        expect(dialog).toHaveAccessibleDescription(/Removes.*“A”, “B”, “C”, “D” and “E”.*Undo.*Not possible/);
+        expect(dialog).not.toHaveAccessibleDescription(/and 2 more/);
+    });
+
+    it('puts a second loss under the first, ahead of the undo line', async () => {
+        const fire = await renderAndGetHandler();
+        act(() => {
+            fire({
+                id: 'confirm-1',
+                title: 'Delete 1 branch?',
+                fate: {
+                    removes: { names: ['“Idea”'] },
+                    alsoRemoves: { what: 'Unsaved work in “Main”', detail: 'To keep it, cancel and save' },
+                    undo: 'Not possible',
+                },
+                resolve: vi.fn(),
+            });
+        });
+
+        const dialog = screen.getByRole('dialog', { name: 'Delete 1 branch?' });
+        expect([...dialog.querySelectorAll('dt')].map((term) => term.textContent)).toEqual(['Removes', 'Undo']);
+        expect(dialog.querySelectorAll('dd')).toHaveLength(3);
+        expect(dialog).toHaveAccessibleDescription(/“Idea”.*Unsaved work in “Main”.*cancel and save.*Undo/);
+    });
+
     it('renders default OK/Cancel labels when none are provided', async () => {
         const fire = await renderAndGetHandler();
         act(() => {

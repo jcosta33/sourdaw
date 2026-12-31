@@ -21,9 +21,14 @@ export type NotifyPayload = {
     action?: NotificationAction;
 };
 
+/** What goes: one thing in words, or several by name. */
+type ConfirmRemoval = { detail?: string } & ({ what: string; names?: never } | { what?: never; names: string[] });
+
 /** What an act takes away and whether undo brings it back: the two fixed lines of a confirmation. */
 export type ConfirmFate = {
-    removes: { what: string; detail?: string };
+    removes: ConfirmRemoval;
+    /** A second loss the same act brings, listed under the first. */
+    alsoRemoves?: { what: string; detail?: string };
     undo: string;
 };
 

@@ -88,10 +88,15 @@ describe('discardProjectChanges', () => {
 
         expect(confirmation.confirmUser).toHaveBeenCalledExactlyOnceWith(
             expect.objectContaining({
-                message: expect.stringContaining(
-                    'Anything in “Idea” that isn’t in the project’s last save will be lost too, ' +
-                        'and that save may be from another branch. To keep it, cancel and save.'
-                ),
+                fate: {
+                    removes: { names: ['“Main”'], detail: 'To keep it, switch to it and export it first' },
+                    alsoRemoves: {
+                        what: 'Unsaved work in “Idea”',
+                        detail:
+                            'Anything not in the project’s last save, which may be from another branch. To keep it, cancel and save',
+                    },
+                    undo: 'Not possible',
+                },
             })
         );
         expect(snapshot.readNamedProjectJson).not.toHaveBeenCalled();

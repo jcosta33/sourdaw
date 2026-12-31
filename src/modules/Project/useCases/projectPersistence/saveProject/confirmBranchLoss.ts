@@ -10,20 +10,12 @@ type ConfirmBranchLossOptions = {
     discardsUnsavedWork?: boolean;
 };
 
-function listBranchNames(names: string[]): string {
-    const quoted = names.map((name) => `“${name}”`);
-    const last = quoted.pop() ?? '';
-    if (quoted.length === 0) {
-        return last;
-    }
-    return `${quoted.join(', ')} and ${last}`;
-}
-
-function describeUnsavedWorkLoss(keptName: string): string {
-    return (
-        `Anything in “${keptName}” that isn’t in the project’s last save will be lost too, ` +
-        'and that save may be from another branch. To keep it, cancel and save.'
-    );
+function describeUnsavedWorkLoss(keptName: string): { what: string; detail: string } {
+    return {
+        what: `Unsaved work in “${keptName}”`,
+        detail:
+            'Anything not in the project’s last save, which may be from another branch. To keep it, cancel and save',
+    };
 }
 
 function describeBranchLoss(
@@ -33,16 +25,16 @@ function describeBranchLoss(
     const projectName = projectStore.value?.name ?? 'this project';
     const single = lost.length === 1;
     const count = single ? '1 branch' : `${String(lost.length)} branches`;
-    const names = listBranchNames(lost.map(({ name }) => name));
-    let message =
-        `${names} will be deleted. This can’t be undone. ` +
-        `To keep ${single ? 'it' : 'one'}, cancel, switch to it and use Export Project File.`;
-    if (discardsUnsavedWork && kept) {
-        message = `${message} ${describeUnsavedWorkLoss(kept.name)}`;
-    }
+    const howToKeep = single
+        ? 'To keep it, switch to it and export it first'
+        : 'To keep them, switch to each and export it first';
     return {
         title: `Leave “${projectName}” and delete ${count}?`,
-        message,
+        fate: {
+            removes: { names: lost.map(({ name }) => `“${name}”`), detail: howToKeep },
+            alsoRemoves: discardsUnsavedWork && kept ? describeUnsavedWorkLoss(kept.name) : undefined,
+            undo: 'Not possible',
+        },
         confirmLabel: single ? 'Delete branch' : 'Delete branches',
         cancelLabel: 'Cancel',
         variant: 'danger',
