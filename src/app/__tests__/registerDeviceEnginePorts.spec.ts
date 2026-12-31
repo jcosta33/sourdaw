@@ -394,6 +394,27 @@ describe('registerDeviceEnginePorts after registration', () => {
         ).toMatchObject({ eqLowFreq: 240, filterCutoff: 700, eqHighFreq: 8000 });
     });
 
+    it("admits Bacteria's undrawn values beside what the project stores", () => {
+        const { arrangement, audioEngine } = modules;
+
+        const admitted = audioEngine.engineParameterAdmissionRegistry.resolve({
+            type: 'Bacteria',
+            parameterValues: { band0_drive: 40, band1_driveCurveX1: 0.5 },
+        });
+
+        expect(admitted).toEqual({
+            ...arrangement.getPluginById('bacteria')?.undeclaredParameterDefaults,
+            band0_drive: 40,
+            band1_driveCurveX1: 0.5,
+        });
+        expect(admitted).toMatchObject({
+            band0_convolutionIr: -1,
+            band0_driveCurveDrawn: 0,
+            band5_driveCurveX1: -0.33,
+            band5_driveCurveY2: 0.33,
+        });
+    });
+
     it('keeps the parameterValues identity for a device type with no admission', () => {
         const { audioEngine } = modules;
         const parameterValues = { cutoff: 2400 };
