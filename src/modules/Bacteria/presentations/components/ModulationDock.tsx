@@ -137,7 +137,6 @@ function SourcePills({ patch, modValues }: { patch: BacteriaPatch; modValues: nu
     );
 }
 
-/** One row of the add flow: source → target with a depth of the target's usable range. */
 const DepthField = ({ amount, onChange }: { amount: number; onChange: (amount: number) => void }): ReactElement => (
     <>
         <input
@@ -157,6 +156,7 @@ const DepthField = ({ amount, onChange }: { amount: number; onChange: (amount: n
     </>
 );
 
+/** One row of the add flow: source → target with a depth of the target's usable range. */
 function AddAssignmentRow({
     targets,
     disabled,
