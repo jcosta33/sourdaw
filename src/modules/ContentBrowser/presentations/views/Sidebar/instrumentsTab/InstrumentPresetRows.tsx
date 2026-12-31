@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type ReactElement, useRef, useState } from 'react';
+import { type AriaAttributes, type KeyboardEvent, type ReactElement, useId, useRef, useState } from 'react';
 
 import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
 import { DawMenuButton, DawMenuSeparator } from '#/components/daw/DawMenuParts';
@@ -22,13 +22,23 @@ type PresetRowsView = {
 type SavedPresetMenuState = { preset: SoundPreset; x: number; y: number };
 
 type SavedPresetMenuProps = {
+    id: string;
     menu: SavedPresetMenuState;
     view: PresetRowsView;
     onDelete: (preset: SoundPreset) => void;
     onClose: () => void;
 };
 
-function SavedPresetMenu({ menu, view, onDelete, onClose }: SavedPresetMenuProps): ReactElement {
+// The shortcut layer reads these to keep Space on the transport when a pointer-opened menu hands focus back.
+function describeMenuOwner(menuId: string, isOpen: boolean): AriaAttributes {
+    return { 'aria-haspopup': 'menu', 'aria-expanded': isOpen, 'aria-controls': isOpen ? menuId : undefined };
+}
+
+function isPlainFirstPress({ repeat, metaKey, ctrlKey, altKey, shiftKey }: KeyboardEvent): boolean {
+    return !(repeat || metaKey || ctrlKey || altKey || shiftKey);
+}
+
+function SavedPresetMenu({ id, menu, view, onDelete, onClose }: SavedPresetMenuProps): ReactElement {
     const { favorites, onToggleFavorite, preview, actions } = view;
     const { preset, x, y } = menu;
     const menuRef = useRef<HTMLDivElement>(null);
@@ -50,6 +60,7 @@ function SavedPresetMenu({ menu, view, onDelete, onClose }: SavedPresetMenuProps
     return (
         <DawContextMenuSurface
             ref={menuRef}
+            id={id}
             aria-label={`${preset.name} actions`}
             x={x}
             y={y}
@@ -84,6 +95,7 @@ type InstrumentPresetRowsProps = {
 export function InstrumentPresetRows({ presets, view, hideCategory }: InstrumentPresetRowsProps): ReactElement {
     const { selectedTrackId, favorites, onToggleFavorite, preview, actions } = view;
     const [menu, setMenu] = useState<SavedPresetMenuState | null>(null);
+    const menuId = useId();
 
     // The row takes focus first, so whatever opens over it hands focus back to it on closing.
     const openMenu = (preset: SoundPreset, x: number, y: number): void => {
@@ -98,10 +110,10 @@ export function InstrumentPresetRows({ presets, view, hideCategory }: Instrument
     };
     const handleRowKey = (event: KeyboardEvent<HTMLElement>, preset: SoundPreset): void => {
         if (event.key === 'Delete' || event.key === 'Backspace') {
-            // Claimed on every preset row, held down or not, so the window's shortcut layer never deletes clips.
+            // Claimed on every preset row, whatever is held with it, so the shortcut layer never deletes clips.
             event.preventDefault();
             event.stopPropagation();
-            if (!preset.isFactory && !event.repeat) {
+            if (!preset.isFactory && isPlainFirstPress(event)) {
                 askToDelete(preset);
             }
             return;
@@ -132,12 +144,19 @@ export function InstrumentPresetRows({ presets, view, hideCategory }: Instrument
                         }
                     }}
                     onKeyDown={(event) => handleRowKey(event, preset)}
+                    menuOwner={preset.isFactory ? undefined : describeMenuOwner(menuId, menu?.preset.id === preset.id)}
                     preview={preview}
                     hideCategory={hideCategory}
                 />
             ))}
             {menu ? (
-                <SavedPresetMenu menu={menu} view={view} onDelete={askToDelete} onClose={() => setMenu(null)} />
+                <SavedPresetMenu
+                    id={menuId}
+                    menu={menu}
+                    view={view}
+                    onDelete={askToDelete}
+                    onClose={() => setMenu(null)}
+                />
             ) : null}
         </>
     );

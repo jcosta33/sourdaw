@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
@@ -29,6 +29,13 @@ const previewMocks = vi.hoisted(() => ({
     playTone: vi.fn(),
     playFile: vi.fn(() => Promise.resolve()),
     stop: vi.fn(),
+}));
+
+const commandMocks = vi.hoisted(() => ({ executeUserAppAction: vi.fn() }));
+
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
+    executeUserAppAction: commandMocks.executeUserAppAction,
 }));
 
 vi.mock('../../hooks/useTracks', () => ({
@@ -111,6 +118,33 @@ const chooseFromMenu = (presetName: string, entry: string): void => {
     fireEvent.click(within(menu).getByRole('menuitem', { name: entry }));
 };
 
+// A real right click presses the pointer on the row before the context menu is asked for.
+const rightClick = (row: HTMLElement): void => {
+    fireEvent.pointerDown(row, { button: 2 });
+    fireEvent.contextMenu(row);
+};
+
+const clickMenuEntry = (name: string): void => {
+    const entry = screen.getByRole('menuitem', { name });
+    fireEvent.pointerDown(entry);
+    act(() => entry.focus());
+    fireEvent.click(entry);
+};
+
+const pressEscape = (): void => {
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+};
+
+// jsdom performs no default action for a key, so this presses Space as a browser would: the focused button
+// activates on keyup unless something claimed the key.
+const pressSpace = (button: HTMLElement): void => {
+    const keyDownAllowed = fireEvent.keyDown(button, { key: ' ' });
+    const keyUpAllowed = fireEvent.keyUp(button, { key: ' ' });
+    if (keyDownAllowed && keyUpAllowed) {
+        fireEvent.click(button);
+    }
+};
+
 describe('saved presets in the Instruments tab', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -144,11 +178,62 @@ describe('saved presets in the Instruments tab', () => {
         expect(within(menu).getByRole('menuitem', { name: 'Delete' })).toHaveClass('text-destructive');
         expect(savedNames()).toEqual(['Warm Keys']);
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(presetRow('Warm Keys')).toHaveAttribute('aria-haspopup', 'menu');
+        expect(presetRow('Warm Keys')).toHaveAttribute('aria-expanded', 'true');
+        expect(presetRow('Warm Keys')).toHaveAttribute('aria-controls', menu.id);
 
-        fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+        pressEscape();
 
         expect(screen.queryByRole('menu')).not.toBeInTheDocument();
         expect(presetRow('Warm Keys')).toHaveFocus();
+        expect(presetRow('Warm Keys')).toHaveAttribute('aria-expanded', 'false');
+    });
+
+    it.each([
+        ['Escape', pressEscape],
+        ['Preview', () => clickMenuEntry('Preview')],
+        ['Add to favorites', () => clickMenuEntry('Add to favorites')],
+    ])('keeps Space on the transport after a right click and then %s', (_, closeMenu) => {
+        savePreset('Warm Keys');
+        renderBrowser();
+        openMyPresets();
+
+        rightClick(presetRow('Warm Keys'));
+        closeMenu();
+        expect(presetRow('Warm Keys')).toHaveFocus();
+        pressSpace(presetRow('Warm Keys'));
+
+        expect(commandMocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith({ type: 'togglePlayback' });
+        expect(arrangementMocks.compileLoadPresetActions).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        {
+            route: 'Shift+F10 and Escape',
+            openAndClose: async () => {
+                fireEvent.keyDown(presetRow('Warm Keys'), { key: 'F10', shiftKey: true });
+                pressEscape();
+            },
+        },
+        {
+            route: 'Delete and Cancel',
+            openAndClose: async () => {
+                fireEvent.keyDown(presetRow('Warm Keys'), { key: 'Delete' });
+                await answerDeleteQuestion('Warm Keys', 'Cancel');
+            },
+        },
+    ])('lets Space press a row reached by keyboard after $route', async ({ openAndClose }) => {
+        const presetId = savePreset('Warm Keys');
+        renderBrowser();
+        openMyPresets();
+        act(() => presetRow('Warm Keys').focus());
+
+        await openAndClose();
+        await waitFor(() => expect(presetRow('Warm Keys')).toHaveFocus());
+        pressSpace(presetRow('Warm Keys'));
+
+        expect(arrangementMocks.compileLoadPresetActions).toHaveBeenCalledExactlyOnceWith({ presetId });
+        expect(commandMocks.executeUserAppAction).not.toHaveBeenCalledWith({ type: 'togglePlayback' });
     });
 
     it('does what the row controls do from the menu and hands focus back to the row', () => {
@@ -259,6 +344,24 @@ describe('saved presets in the Instruments tab', () => {
     );
 
     it.each([
+        { chord: 'Cmd+Backspace', press: { key: 'Backspace', metaKey: true } },
+        { chord: 'Ctrl+Backspace', press: { key: 'Backspace', ctrlKey: true } },
+        { chord: 'Alt+Delete', press: { key: 'Delete', altKey: true } },
+        { chord: 'Shift+Delete', press: { key: 'Delete', shiftKey: true } },
+    ])('claims $chord on a saved preset row without asking', ({ press }) => {
+        savePreset('Warm Keys');
+        renderBrowser();
+        openMyPresets();
+
+        const passedOn = fireEvent.keyDown(presetRow('Warm Keys'), press);
+
+        expect(passedOn).toBe(false);
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(savedNames()).toEqual(['Warm Keys']);
+        expect(arrangementMocks.deleteTimeRange).not.toHaveBeenCalled();
+    });
+
+    it.each([
         { playing: 'Warm Keys', stops: 1 },
         { playing: 'Cold Keys', stops: 0 },
     ])('stops the preview $stops time(s) when Warm Keys is deleted as $playing plays', async ({ playing, stops }) => {
@@ -282,6 +385,7 @@ describe('saved presets in the Instruments tab', () => {
         renderBrowser();
         fireEvent.click(screen.getByRole('button', { name: /^Keys/ }));
         const factoryRow = presetRow('Factory Piano');
+        expect(factoryRow).not.toHaveAttribute('aria-haspopup');
 
         fireEvent.contextMenu(factoryRow);
         fireEvent.keyDown(factoryRow, { key: 'F10', shiftKey: true });

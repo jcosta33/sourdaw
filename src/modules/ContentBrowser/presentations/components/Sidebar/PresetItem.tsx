@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type MouseEvent, type ReactElement, useId } from 'react';
+import { type AriaAttributes, type KeyboardEvent, type MouseEvent, type ReactElement, useId } from 'react';
 
 import { Star, Piano, Waves } from 'lucide-react';
 
@@ -20,6 +20,8 @@ type PresetItemProps = {
     onClick: () => void;
     onContextMenu?: (e: MouseEvent) => void;
     onKeyDown?: (e: KeyboardEvent<HTMLElement>) => void;
+    /** Set on a row that has a context menu, for its main button. */
+    menuOwner?: Pick<AriaAttributes, 'aria-haspopup' | 'aria-expanded' | 'aria-controls'>;
     preview: PreviewHandle;
     /** Hide the category badge (when already inside that category's view) */
     hideCategory?: boolean;
@@ -40,6 +42,7 @@ export const PresetItem = ({
     onClick,
     onContextMenu,
     onKeyDown,
+    menuOwner,
     preview,
     hideCategory,
 }: PresetItemProps): ReactElement => {
@@ -78,6 +81,7 @@ export const PresetItem = ({
                 aria-label={preset.name}
                 aria-describedby={hideCategory ? `${kindId} ${chainId}` : `${categoryId} ${kindId} ${chainId}`}
                 title={selectedTrackId ? 'Click to load onto selected track' : 'Click to create a new track'}
+                {...menuOwner}
             >
                 <Stack gap={1.5} className="w-full min-w-0">
                     <Row gap={2} className="min-w-0">
