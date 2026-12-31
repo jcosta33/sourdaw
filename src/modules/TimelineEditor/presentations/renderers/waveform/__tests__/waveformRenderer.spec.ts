@@ -387,6 +387,7 @@ describe('drawWaveform detail', () => {
     });
 
     it('draws no grid line before the song begins', () => {
+        vi.mocked(getCachedAudioBufferWaveformPeaks).mockImplementation(({ numBins }) => new Float32Array(numBins));
         const recording = recordingCanvas();
 
         drawWaveform({ canvas: recording.canvas, frame: { ...FRAME, leftBeat: -2 }, scene: sceneFor(audioClip()) });

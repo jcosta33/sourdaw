@@ -35,16 +35,16 @@ export function isFadeGrip(kind: GripKind): boolean {
 }
 
 export function gripValue(kind: GripKind, clip: Clip): number {
-    switch (kind) {
-        case 'start':
-            return clip.startBeat;
-        case 'end':
-            return clip.endBeat;
-        case 'fadeIn':
-            return clip.fadeInBeats;
-        case 'fadeOut':
-            return clip.fadeOutBeats;
+    if (kind === 'start') {
+        return clip.startBeat;
     }
+    if (kind === 'end') {
+        return clip.endBeat;
+    }
+    if (kind === 'fadeIn') {
+        return clip.fadeInBeats;
+    }
+    return clip.fadeOutBeats;
 }
 
 /** The song beat a grip stands on while it holds `value`. */
@@ -64,17 +64,14 @@ export function gripBeat(kind: GripKind, clip: Clip, value: number): number {
  */
 export function gripRange(kind: GripKind, clip: Clip, endLimit: number | null): GripRange {
     const value = gripValue(kind, clip);
-    switch (kind) {
-        case 'start':
-            return { value, min: 0, max: Math.max(value, clip.endBeat - MIN_CLIP_BEATS) };
-        case 'end': {
-            const limit = Math.min(clip.startBeat + MAX_TRIM_BEATS, endLimit ?? Infinity);
-            return { value, min: Math.min(value, clip.startBeat + MIN_CLIP_BEATS), max: Math.max(value, limit) };
-        }
-        case 'fadeIn':
-        case 'fadeOut':
-            return { value, min: 0, max: Math.max(value, (clip.endBeat - clip.startBeat) / 2) };
+    if (kind === 'start') {
+        return { value, min: 0, max: Math.max(value, clip.endBeat - MIN_CLIP_BEATS) };
     }
+    if (kind === 'end') {
+        const limit = Math.min(clip.startBeat + MAX_TRIM_BEATS, endLimit ?? Infinity);
+        return { value, min: Math.min(value, clip.startBeat + MIN_CLIP_BEATS), max: Math.max(value, limit) };
+    }
+    return { value, min: 0, max: Math.max(value, (clip.endBeat - clip.startBeat) / 2) };
 }
 
 /** The step nearest to `value`, counted from the range's minimum, held inside the range. */
@@ -195,15 +192,13 @@ export function gripRect(kind: GripKind, { clip, beatWidth, layout }: GripPlace)
         height: EDGE_GRIP_HEIGHT,
     });
 
-    switch (kind) {
-        case 'start':
-            return edge(clip.startBeat * beatWidth);
-        case 'end':
-            return edge(clip.endBeat * beatWidth - EDGE_GRIP_WIDTH);
-        case 'fadeIn':
-        case 'fadeOut':
-            return fadeSquare(kind);
+    if (kind === 'start') {
+        return edge(clip.startBeat * beatWidth);
     }
+    if (kind === 'end') {
+        return edge(clip.endBeat * beatWidth - EDGE_GRIP_WIDTH);
+    }
+    return fadeSquare(kind);
 }
 
 /** A clip path that empties its element unless `amount`, a CSS length, is below zero. A scroll needs no render. */
