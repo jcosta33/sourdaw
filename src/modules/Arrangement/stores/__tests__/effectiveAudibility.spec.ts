@@ -115,6 +115,25 @@ describe('deriveEffectiveAudibility', () => {
         expect(map.get('disabled-soloed')).toBe(false);
     });
 
+    it('counts a kit folder that sends into a solo as heard only while a pad of it plays', () => {
+        const sends = [{ busId: 'verb', level: 0.5, preFader: false }];
+        const heardWith = (pads: Parameters<typeof audible>[0]) => {
+            const tracks = [
+                TrackDummy.create({ id: 'verb', kind: 'bus', soloed: true, soloSafe: true }),
+                TrackDummy.create({ id: 'kit', kind: 'folder', sends }),
+                ...pads,
+            ];
+            const stripTrackIds = new Set(tracks.map((track) => track.id));
+            return deriveEffectiveAudibility({ tracks, soloMode: 'sip', stripTrackIds }).heardWhileGatedTrackIds;
+        };
+        const pad = TrackDummy.create({ id: 'pad', kind: 'midi', parentId: 'kit', outputId: 'kit' });
+
+        expect(heardWith([pad])).toEqual(new Set());
+        expect(heardWith([{ ...pad, freezeState: { status: 'frozen', frozenBufferId: 'printed' } }])).toEqual(
+            new Set(['kit', 'pad'])
+        );
+    });
+
     it('excludes the master track from the audibility map', () => {
         const tracks = [TrackDummy.create({ id: 'master', kind: 'master' }), TrackDummy.create({ id: 'a' })];
 

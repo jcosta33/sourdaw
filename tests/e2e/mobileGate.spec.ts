@@ -22,6 +22,6 @@ test.describe('Mobile gate — device class, not window width', () => {
         // A fine-pointer device is never gated, whatever its window size: the
         // real app shell mounts, not the notice.
         await expectWorkspaceReady(page);
-        await expect(page.getByText('Desktop DAW')).toHaveCount(0);
+        await expect(page.getByText(/Open it on a larger screen/)).toHaveCount(0);
     });
 });

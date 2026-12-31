@@ -12,12 +12,8 @@ import { BrowserExportUnavailableNotice } from './BrowserExportUnavailableNotice
 import { ExportDialogFooter, type ExportDialogFooterProps } from './ExportDialogChrome';
 
 const ExportDialogHeader = (): ReactElement => (
-    <DialogHeader className="min-h-[58px] flex-row items-baseline gap-3 px-6 pt-[17px] pb-[15px] text-left max-[559px]:flex-col max-[559px]:items-start max-[559px]:gap-1">
+    <DialogHeader className="min-h-[58px] px-6 pt-[17px] pb-[15px] text-left">
         <DialogTitle className="text-xl leading-[26px] font-light whitespace-nowrap">Export audio</DialogTitle>
-        {/* The right padding keeps the line clear of the close key. */}
-        <p className="pr-8 text-caption leading-[15px] text-text-tertiary">
-            The Sourdaw bakery — fresh mixes, ready to share.
-        </p>
     </DialogHeader>
 );
 
@@ -49,7 +45,8 @@ export const ExportDialogLayout = (props: ExportDialogLayoutProps): ReactElement
             <DawDialogBody scrollable className="@container gap-4 px-6 pt-0 pb-5 scroll-pb-5">
                 {props.children}
             </DawDialogBody>
-            <div>
+            {/* The messages belong to the foot, so that a notice does not cover them. */}
+            <div data-slot="dialog-footer">
                 <BrowserExportUnavailableNotice unavailable={props.browserExportUnavailable} />
                 {props.messages}
                 <DawDialogFooter align="end" className="flex-wrap gap-3 px-6 py-4" data-testid="export-foot">

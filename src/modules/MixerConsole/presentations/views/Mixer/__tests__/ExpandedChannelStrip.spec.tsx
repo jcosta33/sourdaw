@@ -201,7 +201,7 @@ describe('ExpandedChannelStrip', () => {
         );
     });
 
-    it.each([true, false])('draws the solo safe and hidden marks only while there is no armed key (%s)', (armed) => {
+    it.each([true, false])('draws the first mark, solo safe, only while there is no armed key (%s)', (armed) => {
         renderWithTooltip(
             <ExpandedChannelStrip
                 track={{ ...mockTrack, armed, soloSafe: true, hidden: true }}
@@ -211,9 +211,7 @@ describe('ExpandedChannelStrip', () => {
         );
         const marks = [screen.getByRole('img', { name: 'Solo safe' }), screen.getByTestId('channel-hidden-track-1')];
 
-        for (const mark of marks) {
-            expect(mark.classList.contains('sr-only')).toBe(armed);
-        }
+        expect(marks.map((mark) => mark.classList.contains('sr-only'))).toEqual([armed, true]);
     });
 
     it.each([true, false])('marks input monitoring, read out only while the key stands there (armed: %s)', (armed) => {
@@ -238,7 +236,7 @@ describe('ExpandedChannelStrip', () => {
 
     it.each([
         { state: 'narrow', width: 'narrow', armed: false, seen: [true, false, false] },
-        { state: 'normal', width: 'normal', armed: false, seen: [true, true, false] },
+        { state: 'normal', width: 'normal', armed: false, seen: [true, false, false] },
         { state: 'armed', width: 'normal', armed: true, seen: [false, false, false] },
     ] as const)(
         'draws the marks that fit and names the others in the name’s title ($state)',
@@ -332,7 +330,7 @@ describe('ExpandedChannelStrip', () => {
         // The real gain law (`20 * log10(gain)`), not the old hand-rolled
         // `(gain - 0.8) * 40` formula that reported "0.0 dB" for this same
         // 0.8 default. True unity-relative level at 0.8 is about -1.9 dB.
-        expect(screen.getByText('-1.9')).toBeInTheDocument();
+        expect(screen.getByText('−1.9')).toBeInTheDocument();
         expect(screen.getByText('C')).toBeInTheDocument();
     });
 
@@ -378,7 +376,7 @@ describe('ExpandedChannelStrip', () => {
 
     it('renders the -∞ form at zero gain', () => {
         renderWithTooltip(<ExpandedChannelStrip track={{ ...mockTrack, gain: 0 }} isSelected={false} width="normal" />);
-        expect(screen.getByText('-∞')).toBeInTheDocument();
+        expect(screen.getByText('−∞')).toBeInTheDocument();
     });
 
     it('gives the fader real travel up to the +6 dB ceiling instead of dead space above unity', () => {
@@ -386,7 +384,7 @@ describe('ExpandedChannelStrip', () => {
         const fader = screen.getByRole('slider', { name: 'Track 1 gain' });
         expect(Number(fader.getAttribute('aria-valuemax'))).toBeCloseTo(FADER_MAX_GAIN, 5);
         expect(fader).toHaveAttribute('aria-valuenow', '0.8');
-        expect(fader).toHaveAttribute('aria-valuetext', '-1.9 dB');
+        expect(fader).toHaveAttribute('aria-valuetext', '−1.9 dB');
     });
 
     /**
@@ -450,7 +448,7 @@ describe('ExpandedChannelStrip', () => {
 
         expect(stripNameColor('dark', name)).toBe(readThemeToken('dark', '--color-text-secondary'));
         expect(stripNameColor('light', name)).toBe(readThemeToken('light', '--color-text-primary'));
-        expect(stripNameSize(name)).toEqual(['text-[10px]', 'leading-3']);
+        expect(stripNameSize(name)).toEqual(['text-[10px]', 'leading-[13px]']);
     });
 
     it.each(['audio', 'bus'] as const)('draws the name of a selected %s strip near-white', (kind) => {
@@ -459,7 +457,7 @@ describe('ExpandedChannelStrip', () => {
 
         expect(stripNameColor('dark', name)).toBe(readThemeToken('dark', '--color-text-primary'));
         expect(stripNameColor('light', name)).toBe(readThemeToken('light', '--color-text-primary'));
-        expect(stripNameSize(name)).toEqual(['text-[10px]', 'leading-3']);
+        expect(stripNameSize(name)).toEqual(['text-[10px]', 'leading-[13px]']);
     });
 
     it('renames in a field of the same size as the name', () => {
@@ -634,7 +632,7 @@ describe('ExpandedChannelStrip', () => {
         renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />);
         openContextMenu();
 
-        const swatchRow = screen.getAllByRole('button', { name: 'Set color' })[0]?.parentElement;
+        const swatchRow = screen.getAllByRole('button', { name: /^Set color / })[0]?.parentElement;
 
         expect(swatchRow?.parentElement).toHaveClass('pl-[26px]', 'pr-2', 'pt-1', 'pb-1.5');
     });

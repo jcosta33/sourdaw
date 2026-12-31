@@ -11,6 +11,7 @@ const SOURCES = [
     { name: 'Audio 3', position: 0, tap: 'POST' },
 ] as const;
 const INSPECTOR_TAP_LABELS = { PRE: 'Pre', POST: 'Post' } as const;
+const MIXER_ROW_NAMES = { PRE: 'Bus 1, pre-fader', POST: 'Bus 1' } as const;
 
 async function addAudioTrack(page: Page, count: number): Promise<void> {
     await page.keyboard.press(`${MOD}+k`);
@@ -75,7 +76,7 @@ async function expectSend(page: Page, id: string, position: number, tap: 'PRE' |
         'aria-valuenow',
         String(position)
     );
-    await expect(channel.getByRole('button', { name: /Toggle send to Bus 1 .*-fader/ })).toHaveText(tap);
+    await expect(channel.getByRole('group', { name: MIXER_ROW_NAMES[tap], exact: true })).toBeVisible();
 
     await selectSource(page, id);
     const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
@@ -127,7 +128,8 @@ test('startup reload restores distinct saved send levels and pre/post settings o
             );
         }
         if (source.tap === 'PRE') {
-            await channel.getByRole('button', { name: 'Toggle send to Bus 1 pre-fader', exact: true }).click();
+            await send.press('Shift+F10');
+            await page.getByRole('menuitemcheckbox', { name: 'Pre-fader' }).click();
         }
         await expectSend(page, source.id, source.position, source.tap);
     }

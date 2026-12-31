@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
@@ -343,7 +343,10 @@ describe('Toaster sections keep the real performance connected', () => {
         await waitFor(() => expect(selectedState().kit.patterns[1]?.tracks[0]?.steps[1]?.active).toBe(true));
         mark('B step edit observed');
         expect(selectedState().kit.patterns[0]?.tracks[0]?.steps[1]?.active).toBe(false);
-        expect(screen.getByRole('button', { name: 'Morph off' })).toBeDisabled();
+        const morphKey = screen.getByRole('button', { name: 'Morph off' });
+        expect(morphKey).toBeDisabled();
+        expect(within(morphKey).getByText('Off')).toHaveClass('text-text-secondary!');
+        expect(morphKey).not.toHaveClass('text-text-secondary!');
 
         mark('select A pending');
         await choosePattern('Pattern A1');

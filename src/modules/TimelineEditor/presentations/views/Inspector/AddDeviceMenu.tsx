@@ -19,6 +19,7 @@ import { isSupportedPluginFormat } from '#/modules/PluginHost/useCases';
 import { getPlatformCapabilities, DISABLED_REASONS } from '#/utils/platformCapabilities';
 import { cn } from '#/utils/Styles/cn';
 import { MENU_PANEL_CLASS_NAME } from '#/utils/Styles/menuShape';
+import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 import { menuBtnClass } from '#/utils/UI/contextMenuStyles';
 
 import { claimRemoveKey } from './claimRemoveKey';
@@ -35,7 +36,7 @@ const BuiltinDeviceItems = ({ trackId, label, plugins }: BuiltinDeviceItemsProps
         {plugins.map((plugin) => (
             <DropdownMenuItem
                 key={plugin.id}
-                className={cn(menuBtnClass, 'text-foreground')}
+                className={menuBtnClass}
                 onSelect={() => {
                     // The action boundary makes the add one undoable Automerge transaction, and it
                     // consumes the committed-degraded rejection of a runtime that cannot realize it.
@@ -60,7 +61,9 @@ const ExternalDeviceItems = ({ trackId }: { trackId: string }): ReactElement => 
                     <DawMenuDisabledRow
                         icon={<Monitor className="size-3 shrink-0 text-label-unavailable" aria-hidden="true" />}
                     >
-                        {hasNativePlugins ? 'No plugins found — scan first' : 'Desktop app required'}
+                        <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>
+                            {hasNativePlugins ? 'No plugins found — scan first' : 'Desktop app required'}
+                        </span>
                     </DawMenuDisabledRow>
                 </TooltipTrigger>
                 <TooltipContent side="left">
@@ -77,7 +80,7 @@ const ExternalDeviceItems = ({ trackId }: { trackId: string }): ReactElement => 
             {supportedPlugins.map((plugin) => (
                 <DropdownMenuItem
                     key={plugin.id}
-                    className={cn(menuBtnClass, 'justify-between text-foreground')}
+                    className={cn(menuBtnClass, 'justify-between')}
                     onSelect={() => {
                         void executeUserAppAction({
                             type: 'loadExternalPlugin',

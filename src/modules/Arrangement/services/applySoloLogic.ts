@@ -105,7 +105,7 @@ function isRoutedToSoloedTrack(track: Track, context: RoutingSoloContext, visite
  * The kit folder a track is a pad of. A folder only has a live strip when it
  * hosts pad outputs (`shouldCreateLiveTrackStrip`), so no device is read here.
  */
-function findKitFolder(
+export function findKitFolder(
     track: Track,
     allTracks: readonly Track[],
     liveStripTrackIds: ReadonlySet<string>

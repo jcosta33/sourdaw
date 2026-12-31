@@ -385,7 +385,7 @@ describe('RecentProjectsMenu', () => {
         choose();
 
         await waitFor(() =>
-            expect(confirmUser).toHaveBeenCalledWith(expect.objectContaining({ confirmLabel: 'Delete Branch' }))
+            expect(confirmUser).toHaveBeenCalledWith(expect.objectContaining({ confirmLabel: 'Delete branch' }))
         );
         await act(async () => {
             answer.resolve(false);

@@ -46,7 +46,7 @@ const ChordOptionsContent = ({
     onOpenAddMenu,
     onClear,
 }: ChordOptionsContentProps): ReactElement => {
-    /** Set by "Add Chord": the one way out of this menu that goes into the picker. */
+    /** Set by "Add Chord…": the one way out of this menu that goes into the picker. */
     const opensPickerRef = useRef(false);
     const handleAddChord = (): void => {
         opensPickerRef.current = true;
@@ -72,7 +72,7 @@ const ChordOptionsContent = ({
                 Harmonic Following
             </DropdownMenuCheckboxItem>
             <DropdownMenuItem disabled={pending} onClick={handleAddChord}>
-                Add Chord
+                Add Chord…
             </DropdownMenuItem>
             <DropdownMenuItem
                 disabled={pending || eventCount === 0}

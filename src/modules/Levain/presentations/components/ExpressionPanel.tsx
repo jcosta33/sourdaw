@@ -1,17 +1,14 @@
 import { type ReactElement } from 'react';
 
 import { DawPluginChip } from '#/components/daw/DawPluginChip';
-import { DawPluginToggle } from '#/components/daw/DawPluginToggle';
 import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Row, Stack } from '#/components/layout';
 
-import { type CcCurve, type ExpressionConfig, type LegatoConfig } from '../../models/LevainPatch';
+import { type CcCurve, type ExpressionConfig } from '../../models/LevainPatch';
 
 type ExpressionPanelProps = {
     expression: ExpressionConfig;
-    legato: LegatoConfig;
     onChangeExp: (partial: Partial<ExpressionConfig>) => void;
-    onChangeLeg: (partial: Partial<LegatoConfig>) => void;
 };
 
 const CURVE_LABELS: Record<CcCurve, string> = {
@@ -58,42 +55,23 @@ const DynamicsCurve = ({ curve }: { curve: CcCurve }): ReactElement => {
     );
 };
 
-export const ExpressionPanel = ({
-    expression,
-    legato,
-    onChangeExp,
-    onChangeLeg,
-}: ExpressionPanelProps): ReactElement => {
+export const ExpressionPanel = ({ expression, onChangeExp }: ExpressionPanelProps): ReactElement => {
     return (
         <Stack gap={3} className="w-full min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-                <span className="text-label font-medium text-text-primary">Expression</span>
-                <div className="flex flex-wrap gap-1">
-                    {(['linear', 's-curve', 'logarithmic'] as const).map((c) => (
-                        <DawPluginChip
-                            key={c}
-                            choice
-                            active={expression.cc1Curve === c}
-                            tone="amber"
-                            size="xs"
-                            caps={false}
-                            className="whitespace-nowrap"
-                            onClick={() => onChangeExp({ cc1Curve: c })}
-                        >
-                            {CURVE_LABELS[c]}
-                        </DawPluginChip>
-                    ))}
-                </div>
-                <DawPluginToggle
-                    pressed={legato.enabled}
-                    tone="mint"
-                    size="xs"
-                    caps={false}
-                    className="whitespace-nowrap"
-                    onClick={() => onChangeLeg({ enabled: !legato.enabled })}
-                >
-                    Legato {legato.enabled ? 'On' : 'Off'}
-                </DawPluginToggle>
+            <div className="flex flex-wrap gap-1">
+                {(['linear', 's-curve', 'logarithmic'] as const).map((c) => (
+                    <DawPluginChip
+                        key={c}
+                        choice
+                        active={expression.cc1Curve === c}
+                        tone="amber"
+                        size="xs"
+                        className="whitespace-nowrap"
+                        onClick={() => onChangeExp({ cc1Curve: c })}
+                    >
+                        {CURVE_LABELS[c]}
+                    </DawPluginChip>
+                ))}
             </div>
             <div className="grid min-w-0 gap-3 @[48rem]/levain:grid-cols-2">
                 <section aria-label="Dynamics" className="min-w-0">
@@ -111,7 +89,7 @@ export const ExpressionPanel = ({
                             size="lg"
                             tone="amber"
                         />
-                        <span className="text-caption text-text-secondary uppercase tracking-wider">Xfade</span>
+                        <span className="text-caption text-text-secondary">Xfade</span>
                         <span className="text-caption text-text-primary tabular-nums">
                             {Math.round(expression.dynamicCrossfadeTime * 1000)}ms
                         </span>
@@ -132,7 +110,7 @@ export const ExpressionPanel = ({
                                 size="lg"
                                 tone="amber"
                             />
-                            <span className="text-caption text-text-secondary uppercase tracking-wider">Vib Depth</span>
+                            <span className="text-caption text-text-secondary">Vib Depth</span>
                             <span className="text-caption text-text-primary tabular-nums">
                                 {expression.vibratoDepthMax.toFixed(0)}ct
                             </span>
@@ -157,7 +135,7 @@ export const ExpressionPanel = ({
                                 size="md"
                                 tone="amber"
                             />
-                            <span className="text-caption text-text-secondary uppercase tracking-wider">Rate Min</span>
+                            <span className="text-caption text-text-secondary">Rate Min</span>
                             <span className="text-caption text-text-primary tabular-nums">
                                 {expression.vibratoRateMin.toFixed(1)}Hz
                             </span>
@@ -176,7 +154,7 @@ export const ExpressionPanel = ({
                                 size="md"
                                 tone="amber"
                             />
-                            <span className="text-caption text-text-secondary uppercase tracking-wider">Rate Max</span>
+                            <span className="text-caption text-text-secondary">Rate Max</span>
                             <span className="text-caption text-text-primary tabular-nums">
                                 {expression.vibratoRateMax.toFixed(1)}Hz
                             </span>
@@ -194,7 +172,7 @@ export const ExpressionPanel = ({
                                 size="md"
                                 tone="amber"
                             />
-                            <span className="text-caption text-text-secondary uppercase tracking-wider">Onset</span>
+                            <span className="text-caption text-text-secondary">Onset</span>
                             <span className="text-caption text-text-primary tabular-nums">
                                 {Math.round(expression.vibratoOnsetDelay * 1000)}ms
                             </span>

@@ -240,7 +240,7 @@ describe('BranchManagerDialog', () => {
     });
 
     describe('deleting a branch', () => {
-        it('asks for confirmation that names the branch and warns its changes are permanently lost', async () => {
+        it('asks for confirmation that names the branch and says the version cannot be brought back', async () => {
             const confirmation = Promise.withResolvers<boolean>();
             mocks.confirmUser.mockReturnValueOnce(confirmation.promise);
             render(<BranchManagerDialog onClose={vi.fn()} />);
@@ -248,8 +248,11 @@ describe('BranchManagerDialog', () => {
             fireEvent.click(screen.getByRole('button', { name: 'Delete branch Feature X' }));
 
             expect(mocks.confirmUser).toHaveBeenCalledWith({
-                title: 'Delete branch "Feature X"?',
-                message: 'The changes on "Feature X" will be lost. Undo cannot bring them back.',
+                title: 'Delete the branch “Feature X”?',
+                fate: {
+                    removes: { what: 'This version of the song', detail: 'The other branches stay as they are' },
+                    undo: 'Not possible',
+                },
                 confirmLabel: 'Delete branch',
                 cancelLabel: 'Cancel',
                 variant: 'danger',

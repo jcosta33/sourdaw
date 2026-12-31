@@ -1,6 +1,6 @@
 import { inject } from '#/infra/di/inject';
 
-import { NotificationEventBus } from './notificationEventBus';
+import { type ConfirmQuestion, NotificationEventBus } from './notificationEventBus';
 
 /**
  * Async confirmation dialog. Replaces \`window.confirm\` (§183.1, §196.1)
@@ -17,27 +17,13 @@ import { NotificationEventBus } from './notificationEventBus';
  * button, \`false\` otherwise (cancel, dismiss, or close). It does not
  * reject — callers don't need a try/catch.
  */
-export type ConfirmUserOptions = {
-    message: string;
-    title?: string;
-    confirmLabel?: string;
-    cancelLabel?: string;
-    variant?: 'default' | 'danger';
-};
+export type ConfirmUserOptions = ConfirmQuestion;
 
 export const confirmUser = inject({ eventBus: NotificationEventBus })(
     ({ eventBus }) =>
         function confirmUser(options: ConfirmUserOptions): Promise<boolean> {
             return new Promise<boolean>((resolve) => {
-                void eventBus.emit('ui.confirm', {
-                    id: crypto.randomUUID(),
-                    message: options.message,
-                    title: options.title,
-                    confirmLabel: options.confirmLabel,
-                    cancelLabel: options.cancelLabel,
-                    variant: options.variant,
-                    resolve,
-                });
+                void eventBus.emit('ui.confirm', { ...options, id: crypto.randomUUID(), resolve });
             });
         }
 );

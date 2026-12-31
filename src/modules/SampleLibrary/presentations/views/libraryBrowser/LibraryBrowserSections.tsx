@@ -2,18 +2,19 @@ import { type ReactElement } from 'react';
 
 import { ChevronLeft, ChevronRight, Folder } from 'lucide-react';
 
+import { DawBrowserGroupTitle } from '#/components/daw/DawBrowserGroupTitle';
+import { DawBrowserRow } from '#/components/daw/DawBrowserRow';
 import { LatchButton } from '#/components/daw/LatchButton';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { basename_from_path } from '#/utils/path-basename';
-import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { type LibraryRoot, type SampleRecord } from '../../../models/LibraryTypes';
 import { setActiveRoot, setCurrentFolder } from '../../../stores/libraryStore';
 import { disconnectLibraryRoot } from '../../../useCases/connectFolder/disconnectLibraryRoot';
 import { rescanRoot } from '../../../useCases/connectFolder/rescanRoot';
 import { requestPermission } from '../../../useCases/requestPermission';
-import { LIBRARY_FOLDER_ICON_CLASS, LibraryRootCard } from '../../components/LibraryRootCard';
+import { LibraryRootCard } from '../../components/LibraryRootCard';
 import { SpatialMapRenderer } from '../SpatialMapRenderer';
 
 import { formatLibraryStatus, resultCountLabel, UMAP_UNAVAILABLE_LABEL } from './catalog';
@@ -29,7 +30,7 @@ function rootPermissionHandler(root: LibraryRoot): (() => void) | undefined {
 
 export function LibraryScanProgress({ scanProgress }: { scanProgress: number }): ReactElement {
     return (
-        <div className="px-2 pb-1 shrink-0">
+        <div className="px-1 pb-1 shrink-0">
             <div
                 role="progressbar"
                 aria-label="Scanning library folder"
@@ -58,7 +59,7 @@ export function LibraryRootsSection({
     activeRootId: string | null;
 }): ReactElement {
     return (
-        <Stack gap={0.5} shrink={false} className="pb-1">
+        <Stack shrink={false} className="pb-1">
             {roots.map((root) => (
                 <LibraryRootCard
                     key={root.id}
@@ -219,7 +220,7 @@ export function LibraryStatusLine({
     subfolderCount: number;
 }): ReactElement {
     return (
-        <div className="px-2 py-0.5 shrink-0">
+        <div className="px-1 py-0.5 shrink-0">
             <span className="text-[8px] text-muted-foreground/40">
                 {formatLibraryStatus({ searchQuery, fileCount, subfolderCount })}
             </span>
@@ -229,10 +230,11 @@ export function LibraryStatusLine({
 
 export function LibrarySamplesHeader({ fileCount }: { fileCount: number }): ReactElement {
     return (
-        <Row justify="between" className="px-1 pt-1.5 pb-0.5">
-            <span className="text-[11px] text-muted-foreground">Samples</span>
-            <span className="font-sans tabular-nums text-[11px] text-text-tertiary">{fileCount}</span>
-        </Row>
+        <div className="pt-[11px] pb-[7px]">
+            <DawBrowserGroupTitle tone="plain" count={fileCount}>
+                Samples
+            </DawBrowserGroupTitle>
+        </div>
     );
 }
 
@@ -249,20 +251,16 @@ export function LibraryFoldersList({
                 const name = basename_from_path(subPath);
                 const count = fileCountIndex.get(subPath) ?? 0;
                 return (
-                    <Button
-                        variant="bare"
-                        size="bare"
+                    <DawBrowserRow
                         key={subPath}
-                        type="button"
-                        aria-label={`Open folder ${name}, ${resultCountLabel(count, 'file')}`}
-                        className={`w-full flex items-center gap-2 px-1 h-7 rounded hover:bg-white/[0.04] text-left group ${FORCED_EDGE_CLASS_NAME}`}
+                        icon={Folder}
+                        glyphTone="folder"
+                        label={name}
+                        count={count}
+                        endMark={ChevronRight}
+                        accessibleName={`Open folder ${name}, ${resultCountLabel(count, 'file')}`}
                         onClick={() => setCurrentFolder(subPath)}
-                    >
-                        <Folder className={`size-3.5 shrink-0 ${LIBRARY_FOLDER_ICON_CLASS}`} aria-hidden="true" />
-                        <span className="min-w-0 flex-1 truncate text-xs text-foreground">{name}</span>
-                        <span className="shrink-0 font-sans tabular-nums text-[11px] text-text-tertiary">{count}</span>
-                        <ChevronRight className="size-3 shrink-0 text-text-tertiary group-hover:text-foreground transition-colors" />
-                    </Button>
+                    />
                 );
             })}
         </>
