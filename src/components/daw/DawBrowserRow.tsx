@@ -175,7 +175,7 @@ export const DawBrowserRow = ({
                 id={labelId}
                 className={cn(
                     'min-w-0 flex-1 truncate text-[13px] leading-[1.3]',
-                    isQuiet ? undefined : 'text-foreground'
+                    isQuiet ? undefined : 'text-text-name group-hover/browser-row:text-text-primary'
                 )}
             >
                 {label}

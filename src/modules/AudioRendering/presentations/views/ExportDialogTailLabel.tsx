@@ -1,21 +1,15 @@
 import { type ReactElement } from 'react';
 
-import { Info, TriangleAlert } from 'lucide-react';
+import { TriangleAlert } from 'lucide-react';
 
 import { Row } from '#/components/layout';
 
-import { type TailNotice } from './exportDialogText';
-
-export const ExportTailNotice = ({ id, notice }: { id: string; notice: TailNotice }): ReactElement => {
-    const Icon = notice.clamped ? TriangleAlert : Info;
-    const toneClassName = notice.clamped ? 'text-accent-amber' : 'text-text-tertiary';
-
-    return (
-        <Row gap={2.5} align="start" shrink={false} className={toneClassName}>
-            <Icon className="size-4 shrink-0" aria-hidden="true" />
-            <span id={id} className="text-caption">
-                {notice.text}
-            </span>
-        </Row>
-    );
-};
+/** A warning about the tail that has to stay on screen. */
+export const ExportTailNotice = ({ id, text }: { id: string; text: string }): ReactElement => (
+    <Row gap={2.5} align="start" shrink={false} className="text-accent-amber">
+        <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />
+        <span id={id} className="text-caption">
+            {text}
+        </span>
+    </Row>
+);

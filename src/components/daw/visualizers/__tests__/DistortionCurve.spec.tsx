@@ -40,7 +40,7 @@ describe('DistortionCurve', () => {
         expect(canvas.style.cursor).toBe('');
     });
 
-    it('writes IN and OUT in the two corners the curve does not reach', () => {
+    it('writes In and Out in the two corners the curve does not reach', () => {
         const ctx = document.createElement('canvas').getContext('2d')!;
         const written: [string, CanvasTextAlign, number, number][] = [];
         vi.spyOn(ctx, 'fillText').mockImplementation((text, x, y) => {
@@ -52,8 +52,8 @@ describe('DistortionCurve', () => {
         render(<DistortionCurve {...values} />);
 
         expect(written).toEqual([
-            ['IN', 'right', 192, 119],
-            ['OUT', 'left', 8, 9],
+            ['In', 'right', 192, 119],
+            ['Out', 'left', 8, 9],
         ]);
     });
 

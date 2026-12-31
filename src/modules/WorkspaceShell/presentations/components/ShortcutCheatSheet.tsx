@@ -224,7 +224,7 @@ export const ShortcutCheatSheet = ({
                 <DawHeaderBand
                     className="px-4 py-3"
                     title="Keyboard Shortcuts"
-                    titleClassName="text-[11px] text-foreground"
+                    titleClassName="text-[11px] text-text-name"
                     actions={
                         <Button
                             variant="ghost"

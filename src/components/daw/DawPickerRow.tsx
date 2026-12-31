@@ -54,9 +54,7 @@ export const DawPickerRow = ({
         <>
             {startSlot ? <div className="mt-0.5 shrink-0">{startSlot}</div> : null}
             <div className="min-w-0 flex-1">
-                <div className={cn(compact ? 'text-caption font-medium' : 'text-xs font-medium', 'truncate')}>
-                    {heading}
-                </div>
+                <div className={cn(compact ? 'text-caption' : 'text-xs', 'truncate')}>{heading}</div>
                 {description ? (
                     <div className="text-caption mt-0.5 leading-tight text-text-tertiary">{description}</div>
                 ) : null}

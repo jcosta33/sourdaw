@@ -182,11 +182,16 @@ function isWithinControlledPopup(id: string, target: EventTarget | null): boolea
     return target instanceof Node && document.getElementById(id)?.contains(target) === true;
 }
 
+// A button whose role cannot say it is expanded marks its open popup instead.
+function isPopupOpen(trigger: HTMLButtonElement): boolean {
+    return trigger.getAttribute('aria-expanded') === 'true' || trigger.hasAttribute('data-popup-open');
+}
+
 function getPointerOpenedPopup(
     trigger: HTMLButtonElement | null,
     target: EventTarget | null
 ): { trigger: HTMLButtonElement; id: string } | null {
-    if (!trigger || trigger.getAttribute('aria-expanded') !== 'true' || !(target instanceof Node)) {
+    if (!trigger || !isPopupOpen(trigger) || !(target instanceof Node)) {
         return null;
     }
     const id = trigger.getAttribute('aria-controls');
@@ -228,7 +233,7 @@ function focusinHandler(state: PointerFocusState, event: FocusEvent): void {
         state.restoredPointerOwner = null;
         return;
     }
-    if (state.popup && target === state.popup.trigger && state.popup.trigger.getAttribute('aria-expanded') !== 'true') {
+    if (state.popup && target === state.popup.trigger && !isPopupOpen(state.popup.trigger)) {
         state.restoredPointerOwner = state.popup.trigger;
         state.popup = null;
         state.pendingTrigger = null;

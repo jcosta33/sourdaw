@@ -55,7 +55,7 @@ const UndoHistoryList = (): ReactElement => {
             <DawHeaderBand
                 className="rounded-t-lg px-3 py-2"
                 title="Undo History"
-                titleClassName="text-xs font-medium normal-case tracking-normal text-foreground"
+                titleClassName="text-xs font-medium normal-case tracking-normal text-text-name"
                 actions={
                     <Button
                         ref={closeRef}

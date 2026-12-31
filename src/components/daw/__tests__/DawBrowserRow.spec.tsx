@@ -124,11 +124,14 @@ describe('DawBrowserRow', () => {
         expect(onClick).toHaveBeenCalledOnce();
     });
 
-    it('keeps the list name bright on the label', () => {
+    it('draws its name in the name tone at rest and in the primary tone under the pointer', () => {
         const { row } = renderRow();
+        const name = screen.getByText('Test Row');
 
-        expect(screen.getByText('Test Row')).toHaveClass('text-foreground');
+        expect(row).toHaveClass('group/browser-row');
         expect(row).not.toHaveClass('text-text-secondary');
+        expect(name).toHaveClass('text-text-name', 'group-hover/browser-row:text-text-primary');
+        expect(name).not.toHaveClass('text-foreground');
     });
 
     it('draws a quiet row on the same line, with a quieter name that brightens on hover', () => {
@@ -136,7 +139,7 @@ describe('DawBrowserRow', () => {
 
         expect(row).toHaveClass('h-8', 'gap-3', 'pl-3', 'rounded-[4px]');
         expect(row).toHaveClass('text-text-secondary', 'hover:text-foreground');
-        expect(screen.getByText('Test Row')).not.toHaveClass('text-foreground');
+        expect(screen.getByText('Test Row')).not.toHaveClass('text-text-name');
     });
 
     it('shows the description as a tooltip under the pointer and still describes the row once', async () => {
