@@ -1,4 +1,13 @@
-import { type CSSProperties, type Ref, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import {
+    type CSSProperties,
+    type Ref,
+    type RefObject,
+    useEffectEvent,
+    useImperativeHandle,
+    useLayoutEffect,
+    useRef,
+    useState,
+} from 'react';
 
 import { cn } from '#/utils/Styles/cn';
 
@@ -72,6 +81,40 @@ function useSingleEnding({
     };
 }
 
+/** Whether the box's own slider answers a press, as does the area round it that resets it on a modified press. */
+function isAnsweredBySlider(box: HTMLElement, { target, metaKey, ctrlKey }: PointerEvent): boolean {
+    if (!(target instanceof Node)) {
+        return false;
+    }
+    if (box.closest('[data-slot="slider"]')?.contains(target) === true) {
+        return true;
+    }
+    return (metaKey || ctrlKey) && box.closest('[data-reset-area]')?.contains(target) === true;
+}
+
+/**
+ * Calls back for a press anywhere else on the page before any other handler hears it: one may replace the slider, or
+ * point it at something else, before the box ever loses focus.
+ */
+function useOutsidePress(boxRef: RefObject<HTMLInputElement | null>, onPress: () => void): void {
+    const press = useEffectEvent(onPress);
+
+    useLayoutEffect(() => {
+        const box = boxRef.current;
+        if (box === null) {
+            return undefined;
+        }
+        const page = box.ownerDocument;
+        const hear = (event: PointerEvent): void => {
+            if (!isAnsweredBySlider(box, event)) {
+                press();
+            }
+        };
+        page.addEventListener('pointerdown', hear, true);
+        return () => page.removeEventListener('pointerdown', hear, true);
+    }, [boxRef]);
+}
+
 function SliderValueEntry({
     handleRef,
     opening,
@@ -107,6 +150,11 @@ function SliderValueEntry({
         onHandBack();
     };
     useImperativeHandle(handleRef, () => ({ end: endAndHandBack }));
+    const takeAndClose = (): void => {
+        end({ accept: true });
+        onClose();
+    };
+    useOutsidePress(inputRef, takeAndClose);
 
     useLayoutEffect(() => {
         inputRef.current?.select();
@@ -134,8 +182,7 @@ function SliderValueEntry({
             onBlur={(focusEvent) => {
                 // A window or tab that loses focus leaves the box as the focused element: typing goes on.
                 if (document.activeElement !== focusEvent.currentTarget) {
-                    end({ accept: true });
-                    onClose();
+                    takeAndClose();
                 }
             }}
             data-pending-edit=""

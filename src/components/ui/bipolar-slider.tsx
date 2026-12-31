@@ -114,7 +114,11 @@ export const BipolarSlider = ({
                     ) : null}
                 </Row>
             ) : null}
-            <Row className="relative h-6 px-1 pt-2 pb-1" onPointerDownCapture={handleResetPointerDown}>
+            <Row
+                className="relative h-6 px-1 pt-2 pb-1"
+                data-reset-area=""
+                onPointerDownCapture={handleResetPointerDown}
+            >
                 {/* Center tick */}
                 <div
                     className="absolute top-1 bottom-1 w-[2px] bg-border-active z-0 transform -translate-x-1/2 pointer-events-none"

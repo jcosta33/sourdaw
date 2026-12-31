@@ -20,6 +20,7 @@ const HeldSlider = ({
     typedText,
     defaultValue = [25],
     onPointerDown,
+    onPointerMove,
 }: {
     look: Look;
     start?: number;
@@ -28,6 +29,7 @@ const HeldSlider = ({
     /** `null` for a slider that nothing resets. */
     defaultValue?: number[] | null;
     onPointerDown?: () => void;
+    onPointerMove?: () => void;
 }) => {
     const [value, setValue] = useState([start]);
     return (
@@ -37,6 +39,7 @@ const HeldSlider = ({
                 value={value}
                 defaultValue={defaultValue ?? undefined}
                 onPointerDown={onPointerDown}
+                onPointerMove={onPointerMove}
                 onValueChange={(next) => {
                     writes.push(['change', next]);
                     setValue(next);
@@ -235,7 +238,7 @@ describe('a press on the slider while its box is open', () => {
         typeOver(openBox(), '80');
 
         fireEvent.pointerDown(rail, { pointerId: 1, button: 0, clientX: 60, clientY: 2 });
-        fireEvent.pointerMove(rail, { pointerId: 1, clientX: 90, clientY: 2 });
+        fireEvent.pointerMove(rail, { pointerId: 1, buttons: 1, clientX: 90, clientY: 2 });
         fireEvent.pointerUp(rail, { pointerId: 1 });
 
         expect(writes).toEqual(ONE_EDIT_OF_80);
@@ -280,6 +283,64 @@ describe('a press on the slider while its box is open', () => {
         expect(thumbOf()).toHaveFocus();
     });
 
+    it.each([
+        { look: 'bar', modifier: 'metaKey' },
+        { look: 'bar', modifier: 'ctrlKey' },
+        { look: 'fader', modifier: 'metaKey' },
+        { look: 'fader', modifier: 'ctrlKey' },
+    ] as const)('resets in one commit on a $modifier press on the rail of a $look slider', ({ look, modifier }) => {
+        const writes: Write[] = [];
+        render(<HeldSlider look={look} writes={writes} />);
+        const rail = capturedRail(layOutRow());
+        typeOver(openBox(), '80');
+
+        fireEvent.pointerDown(rail, { pointerId: 1, button: 0, [modifier]: true });
+
+        expect(screen.queryByRole('textbox')).toBeNull();
+        expect(writes).toEqual([
+            ['change', [25]],
+            ['commit', [25]],
+        ]);
+    });
+
+    it.each(EVERY_LOOK)('hears moves again on a %s slider after a release it never saw', (look) => {
+        const moved = vi.fn();
+        render(<HeldSlider look={look} writes={[]} onPointerMove={moved} />);
+        const root = layOutRow();
+        openBox();
+
+        fireEvent.pointerDown(root, { pointerId: 1, button: 0, clientX: 60, clientY: 2 });
+        fireEvent.pointerMove(root, { pointerId: 1, buttons: 1, clientX: 70, clientY: 2 });
+        expect(moved).not.toHaveBeenCalled();
+        fireEvent.pointerMove(root, { pointerId: 1, buttons: 0, clientX: 70, clientY: 2 });
+
+        expect(moved).toHaveBeenCalledTimes(1);
+    });
+
+    it('drops its text on a modified press beside a bipolar slider, where it still resets', () => {
+        const onValueCommit = vi.fn();
+        render(
+            <BipolarSlider
+                value={0.5}
+                onValueChange={vi.fn()}
+                onValueCommit={onValueCommit}
+                min={-1}
+                max={1}
+                aria-label="Level"
+            />
+        );
+        const area = thumbOf().closest('[data-reset-area]');
+        if (area === null) {
+            throw new TypeError('Missing reset area');
+        }
+        typeOver(openBox(), '1');
+
+        fireEvent.pointerDown(area, { pointerId: 1, button: 0, ctrlKey: true });
+
+        expect(screen.queryByRole('textbox')).toBeNull();
+        expect(onValueCommit.mock.calls).toEqual([[0]]);
+    });
+
     it('drops its text when a bipolar slider resets', () => {
         const onValueCommit = vi.fn();
         render(
@@ -298,6 +359,69 @@ describe('a press on the slider while its box is open', () => {
 
         expect(screen.queryByRole('textbox')).toBeNull();
         expect(onValueCommit.mock.calls).toEqual([[0]]);
+    });
+});
+
+/** A slider a press elsewhere takes away, or points at another target, before focus would move. */
+const SliderBesideALane = ({ takes, writes }: { takes: 'away' | 'elsewhere'; writes: string[] }) => {
+    const [target, setTarget] = useState<'first' | 'second' | null>('first');
+    const pickAnother = (): void => setTarget(takes === 'away' ? null : 'second');
+    return (
+        <>
+            <button type="button" data-testid="lane" onMouseDown={pickAnother} />
+            {target === null ? null : (
+                <Slider
+                    value={[30]}
+                    onValueChange={([value]) => writes.push(`change ${target} ${value}`)}
+                    onValueCommit={([value]) => writes.push(`commit ${target} ${value}`)}
+                    aria-label="Level"
+                />
+            )}
+        </>
+    );
+};
+
+describe('a press outside the slider while its box is open', () => {
+    it.each(['away', 'elsewhere'] as const)(
+        'writes the number once to the old target when the press takes the slider %s',
+        (takes) => {
+            const writes: string[] = [];
+            render(<SliderBesideALane takes={takes} writes={writes} />);
+            typeOver(openBox(), '50');
+
+            fireEvent.pointerDown(screen.getByTestId('lane'), { pointerId: 1, button: 0 });
+            fireEvent.mouseDown(screen.getByTestId('lane'));
+
+            expect(writes).toEqual(['change first 50', 'commit first 50']);
+            expect(screen.queryByRole('textbox')).toBeNull();
+        }
+    );
+
+    it.each([
+        { press: 'a right-button press', button: 2, prevented: false },
+        { press: 'a press whose default is prevented', button: 0, prevented: true },
+    ])('takes the number on $press', ({ button, prevented }) => {
+        const writes: Write[] = [];
+        render(
+            <>
+                <button
+                    type="button"
+                    data-testid="canvas"
+                    onPointerDown={(event) => {
+                        if (prevented) {
+                            event.preventDefault();
+                        }
+                    }}
+                />
+                <HeldSlider look="cap" writes={writes} />
+            </>
+        );
+        typeOver(openBox(), '80');
+
+        fireEvent.pointerDown(screen.getByTestId('canvas'), { pointerId: 1, button });
+
+        expect(writes).toEqual(ONE_EDIT_OF_80);
+        expect(screen.queryByRole('textbox')).toBeNull();
     });
 });
 

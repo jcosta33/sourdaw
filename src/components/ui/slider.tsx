@@ -207,6 +207,10 @@ function useSliderPress({
         },
         onPointerMoveCapture: (event) => {
             handlers.onPointerMoveCapture?.(event);
+            // A release outside the slider goes unheard: a move with no button held shows the press is over.
+            if (event.buttons === 0) {
+                spentPointerRef.current = null;
+            }
             if (spentPointerRef.current === event.pointerId) {
                 event.stopPropagation();
             }
