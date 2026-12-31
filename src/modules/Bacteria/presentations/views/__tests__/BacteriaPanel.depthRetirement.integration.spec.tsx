@@ -22,6 +22,7 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
+import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
 
 import { bacteriaStore, getBacteriaState } from '../../../stores/bacteriaStore';
 import { bacteriaParameterPersistencePort } from '../../../useCases/bacteriaParameterPersistencePort';
@@ -126,8 +127,13 @@ async function openShape(): Promise<void> {
 }
 
 describe('Bacteria Breakdown Depth retirement', () => {
-    beforeEach(() => {
+    beforeEach(async () => {
         bacteriaParameterPersistencePort.configure(persistBridgedDeviceParameter);
+        // A device is only ever on screen in an opened project, and a knob refuses a gesture without one.
+        setProjectIdentityTransitionDependencies({ leaveCollaborationSession: () => Promise.resolve() });
+        const project = runProjectLoadTransaction();
+        expect(await project.prepare()).toBe(true);
+        expect(project.activate()).toBe(true);
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('legacy Bacteria depth retirement');
         removeCrdtDoc('root');

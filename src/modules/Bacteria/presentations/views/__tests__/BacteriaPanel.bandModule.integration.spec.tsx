@@ -12,7 +12,7 @@ import {
 import { type Track, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, getArrangementHandlers, persistBridgedDeviceParameter } from '#/modules/Arrangement/useCases';
 import { initEngineDeviceCollaborators, readAudioEngine } from '#/modules/AudioEngine/useCases';
-import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
+import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore, undoStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
     executeAppAction,
@@ -122,13 +122,14 @@ function refuseProjectWrites(): void {
     });
 }
 
-type NoticeEvents = { 'ui.notify': NotifyPayload; 'ui.confirm': ConfirmPayload; 'ui.prompt': PromptPayload };
-
-function listenForNotices(listener: (notice: NotifyPayload) => void): void {
-    const bus = createEventBus<NoticeEvents>();
-    bus.on('ui.notify', listener);
-    setNotificationEventBus(bus);
-}
+const notices = vi.fn<(notice: NotifyPayload) => void>();
+// One bus for the whole file: `notifyUser` keeps the bus it resolved for its first notice.
+const noticeBus = createEventBus<{
+    'ui.notify': NotifyPayload;
+    'ui.confirm': ConfirmPayload;
+    'ui.prompt': PromptPayload;
+}>();
+noticeBus.on('ui.notify', notices);
 
 /** A later write that lands, so that a write wrongly started before it would have landed too. */
 async function landLaterWrite(driveModule: string, paramId: string): Promise<void> {
@@ -254,9 +255,8 @@ describe('Bacteria chosen module', () => {
         bacteriaParameterPersistencePort.configure(persistBridgedDeviceParameter);
         fillAudioEngineToken();
         engineWrites.mockClear();
-        setNotificationEventBus(
-            createEventBus<{ 'ui.notify': NotifyPayload; 'ui.confirm': ConfirmPayload; 'ui.prompt': PromptPayload }>()
-        );
+        notices.mockReset();
+        setNotificationEventBus(noticeBus);
         observeDeviceController();
         setProjectIdentityTransitionDependencies({ leaveCollaborationSession: () => Promise.resolve() });
         const project = runProjectLoadTransaction();
@@ -396,8 +396,6 @@ describe('Bacteria chosen module', () => {
     });
 
     it('restores a knob when the write is refused', async () => {
-        const warned = vi.fn();
-        listenForNotices(warned);
         render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
         const drive = moduleKnob('Band 1 Drive', 'Drive');
         startDrag(drive);
@@ -405,7 +403,7 @@ describe('Bacteria chosen module', () => {
 
         fireEvent.pointerUp(drive, { pointerId: 1 });
 
-        await waitFor(() => expect(warned).toHaveBeenCalledWith(expect.objectContaining({ level: 'warning' })));
+        await waitFor(() => expect(notices).toHaveBeenCalledWith(expect.objectContaining({ level: 'warning' })));
         await waitFor(() => expect(drive).toHaveAttribute('aria-valuenow', '25'));
         expect(savedValues()).toEqual({});
         expect(undoDepth()).toBe(0);
@@ -491,7 +489,7 @@ describe('Bacteria chosen module', () => {
             { type: 'setDeviceParameter', payload: { deviceId: DEVICE_ID, paramId: 'band0_drive', value: 40 } },
         ]);
 
-        expect(undoStore.value?.past.at(-1)).toMatchObject({
+        expect(undoHistoryStore.value?.past.at(-1)).toMatchObject({
             inverseAction: { payload: { paramId: 'band0_drive', value: 60, deleteParameter: true } },
         });
 
@@ -630,16 +628,15 @@ describe('Bacteria chosen module', () => {
     });
 
     it('puts a module key back when the write is refused', async () => {
-        const warned = vi.fn();
-        listenForNotices(warned);
         render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
         const drive = moduleKey('Band 1 Drive', 'Drive');
         refuseProjectWrites();
 
         fireEvent.click(drive);
 
+        expect(drive).toHaveAttribute('aria-pressed', 'true');
+        await waitFor(() => expect(notices).toHaveBeenCalledWith(expect.objectContaining({ level: 'warning' })));
         await waitFor(() => expect(drive).toHaveAttribute('aria-pressed', 'false'));
-        expect(warned).toHaveBeenCalledWith(expect.objectContaining({ level: 'warning' }));
         expect(savedValues()).toEqual({});
         expect(undoDepth()).toBe(0);
     });
@@ -658,7 +655,7 @@ describe('Bacteria chosen module', () => {
     });
 
     it('writes the second choice when the first is refused', async () => {
-        listenForNotices(() => agentProjectRepairStateStore.set(null));
+        notices.mockImplementation(() => agentProjectRepairStateStore.set(null));
         render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
         refuseProjectWrites();
 
