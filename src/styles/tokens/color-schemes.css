@@ -17,7 +17,7 @@
     --color-bg-tray: #cbc6bf;
     --color-bg-well: #c9c4bd;
     --color-bg-recess: #c9c4bd;
-    --color-bg-panelInset: #c9c4bd;
+    --color-bg-panelInset: #cdc8c1;
     --color-bg-scrim: rgba(58, 46, 34, 0.45);
     --color-accent: #d1cdc7;
 
@@ -111,6 +111,7 @@
     --lamp-chroma: 0.15;
 
     --color-accent-cyan: #084f52;
+    --color-cyan-on-shade: #0f343a;
     --color-accent-mint: #02522e;
     --color-accent-lavender: #4d3c65;
     --color-accent-peach: #653f12;

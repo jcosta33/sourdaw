@@ -173,6 +173,7 @@
 
     /* Tailwind Mappings */
     --color-accent-cyan: #7fb8c4;
+    --color-cyan-on-shade: var(--color-accent-cyan);
     --color-accent-mint: #7db8a0;
     --color-accent-lavender: #a89bc4;
     --color-accent-peach: #c9a07a;

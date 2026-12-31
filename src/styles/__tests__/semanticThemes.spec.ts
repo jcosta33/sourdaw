@@ -1296,6 +1296,17 @@ describe('semantic light theme', () => {
         }
     });
 
+    it('keeps the Grinder Snapshots heading readable on its black well in Light', () => {
+        const headingClass = /<div className="([^"]*)">Snapshots<\/div>/u.exec(grinderPanelSource)?.[1];
+        expect(headingClass?.split(' ')).toContain('text-[var(--color-cyan-on-shade)]');
+
+        const label = readLightColor('--color-cyan-on-shade');
+        for (const [stop, windowBackground] of Object.entries(grinderWindowStops())) {
+            const background = composite('#000000', windowBackground, 0.2);
+            expect(contrast(label, background), `Snapshots on black/20 over ${stop}`).toBeGreaterThanOrEqual(4.5);
+        }
+    });
+
     it('keeps every Grinder chip and toggle tone readable on the lit key in Light', () => {
         const grinderSource = grinderPanelSource;
         const toggleSource = readFileSync(resolve(process.cwd(), 'src/components/daw/DawPluginToggle.tsx'), 'utf8');
