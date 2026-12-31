@@ -64,6 +64,8 @@ const tokensWithoutMerging = [
     '--waveform-rest-share',
     '--master-bar-quiet-alpha',
     '--routing-selected-weight',
+    '--routing-line-min-lightness',
+    '--routing-line-max-lightness',
     '--pad-line-share',
     '--pad-line-ink',
     '--pad-edge-share',

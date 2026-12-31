@@ -17,5 +17,8 @@ export function getLineColor(trackColor: string): string {
     if (!hasTrackColor(trackColor)) {
         return NEUTRAL_COLOR;
     }
-    return `color-mix(in oklab, ${trackColor} 62%, var(--color-mixer-track-mark-mix))`;
+    const mixed = `color-mix(in oklab, ${trackColor} 62%, var(--color-mixer-track-mark-mix))`;
+    // Held so that a very bright or very dark track colour still stands off the floor and its own column tint.
+    const lightness = 'clamp(var(--routing-line-min-lightness), l, var(--routing-line-max-lightness))';
+    return `oklch(from ${mixed} ${lightness} c h)`;
 }

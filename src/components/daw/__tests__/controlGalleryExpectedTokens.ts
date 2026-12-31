@@ -536,6 +536,8 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     { name: '--color-routing-master-bottom', darkValue: '#74482e', lightValue: '#6b4027' },
     { name: '--color-routing-pointed', darkValue: '#ffeed6', lightValue: '#1d1208' },
     { name: '--routing-selected-weight', darkValue: '24%', lightValue: '20%' },
+    { name: '--routing-line-min-lightness', darkValue: '0.5', lightValue: '0' },
+    { name: '--routing-line-max-lightness', darkValue: '1', lightValue: '0.48' },
     { name: '--color-background', darkValue: 'var(--surface-deep)', lightValue: null },
     { name: '--color-foreground', darkValue: 'var(--color-text-primary)', lightValue: null },
     { name: '--color-card', darkValue: 'var(--surface-default)', lightValue: null },

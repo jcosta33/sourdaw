@@ -378,4 +378,6 @@
     --color-routing-master-bottom: #6b4027;
     --color-routing-pointed: #1d1208;
     --routing-selected-weight: 20%;
+    --routing-line-min-lightness: 0;
+    --routing-line-max-lightness: 0.48;
 }
