@@ -2,9 +2,9 @@ import { type RefObject, useLayoutEffect, useRef, useState } from 'react';
 
 import { type NoteBlob } from '#/modules/Knead/stores';
 
-import { PITCH_RAIL_WIDTH, RULER_HEIGHT } from '../../../../helpers/pianoRollConstants';
-import { getLogicalCanvasWidth, type SourceWindow } from '../../kneadWindowGeometry';
-import { useScrollerSize } from '../../waveform/useWaveformViewport';
+import { PITCH_RAIL_WIDTH, RULER_HEIGHT } from '../../../helpers/pianoRollConstants';
+import { getLogicalCanvasWidth, type SourceWindow } from '../kneadWindowGeometry';
+import { useScrollerSize } from '../waveform/useWaveformViewport';
 
 import {
     KNEAD_PIXELS_PER_SECOND,

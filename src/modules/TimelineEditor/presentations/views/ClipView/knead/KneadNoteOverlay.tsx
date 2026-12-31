@@ -2,8 +2,8 @@ import { type ReactElement, useLayoutEffect, useRef } from 'react';
 
 import { type NoteBlob } from '#/modules/Knead/stores';
 
-import { RULER_HEIGHT } from '../../../../helpers/pianoRollConstants';
-import { getBlobHandleVisibility } from '../../kneadWindowGeometry';
+import { RULER_HEIGHT } from '../../../helpers/pianoRollConstants';
+import { getBlobHandleVisibility } from '../kneadWindowGeometry';
 
 import {
     KNEAD_STRIP_HEIGHT,

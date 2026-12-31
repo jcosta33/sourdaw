@@ -1,8 +1,8 @@
 import { type ReactElement, useState } from 'react';
 
-import { PITCH_RAIL_WIDTH, TOTAL_ROWS } from '../../../../helpers/pianoRollConstants';
-import { createPianoRollPointedSignal } from '../../../../helpers/pianoRollPointedSignal';
-import { PianoRollKeyRail } from '../../pianoRoll/PianoRollKeyRail';
+import { PITCH_RAIL_WIDTH, TOTAL_ROWS } from '../../../helpers/pianoRollConstants';
+import { createPianoRollPointedSignal } from '../../../helpers/pianoRollPointedSignal';
+import { PianoRollKeyRail } from '../pianoRoll/PianoRollKeyRail';
 
 import { KNEAD_STRIP_HEIGHT } from './kneadEditorModel';
 

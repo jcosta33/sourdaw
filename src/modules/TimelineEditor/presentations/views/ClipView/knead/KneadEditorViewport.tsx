@@ -4,7 +4,7 @@ import { Row } from '#/components/layout';
 import { type NoteBlob } from '#/modules/Knead/stores';
 import { SongPlayhead } from '#/modules/Transport/presentations/views';
 
-import { PITCH_RAIL_WIDTH } from '../../../../helpers/pianoRollConstants';
+import { PITCH_RAIL_WIDTH } from '../../../helpers/pianoRollConstants';
 
 import { buildKneadBeatAxis, type KneadBeatAxisSource } from './kneadBeatAxis';
 import { KneadDisplayCanvas } from './KneadDisplayCanvas';

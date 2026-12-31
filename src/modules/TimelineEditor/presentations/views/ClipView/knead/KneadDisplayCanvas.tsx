@@ -1,6 +1,6 @@
 import { type ReactElement, type RefObject } from 'react';
 
-import { PITCH_RAIL_WIDTH } from '../../../../helpers/pianoRollConstants';
+import { PITCH_RAIL_WIDTH } from '../../../helpers/pianoRollConstants';
 
 import { type UseKneadEditorControllerResult } from './useKneadEditorController';
 
