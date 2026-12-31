@@ -695,6 +695,7 @@ describe('loadInstrumentFromManifest', () => {
         expect(onBankSummary).toHaveBeenCalledExactlyOnceWith({
             instrumentId: 'violin-1',
             recordings: [{ articulationId: 0, rootNote: 60, loKey: 0, hiKey: 127, loVel: 0, hiVel: 127, take: 0 }],
+            recordedSlurs: false,
         });
     });
 
