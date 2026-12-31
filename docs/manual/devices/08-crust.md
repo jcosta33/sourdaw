@@ -114,17 +114,43 @@ go dim while it is off.
 
 ## Multi-band, stereo, and dither
 
+The **Bands**, **Style**, **Stereo**, and **Dither** keys are on the **Routing** tab.
+
 | Control | Range | Default | What it does |
 |---|---|---|---|
-| **Wide · 3band · 5band** | those three | **Wide** | Wideband, three-band, or five-band limiting. |
-| **STEREO · MS** | those two | **STEREO** | Ordinary stereo, or mid-side. |
+| **Wideband · 3 bands · 5 bands** | those three | **Wideband** | Wideband, three-band, or five-band limiting. |
+| **Stereo · Mid/Side** | those two | **Stereo** | Ordinary stereo, or mid-side. |
 | **SC HPF** switch | On / Off | Off | High-pass on the detector so low end drives the limiter less. |
 | **HPF** | 20 to 200 Hz | 60 Hz | Detector cutoff. Shown only while **SC HPF** is on. |
-| **Dithering** | Off · TPDF 16-bit · TPDF 24-bit · POW-R 1 · POW-R 2 · POW-R 3 | Off | Dither before the true-peak safety stage. |
-| **16-bit · 24-bit · 32-bit** | those three | **24-bit** | TPDF 16-bit and TPDF 24-bit lock the matching depth. POW-R allows 16, 24, or 32 bits. Off hides the selection. |
+| **Dither** | Off · TPDF 16-bit · TPDF 24-bit · POW-R 1 · POW-R 2 · POW-R 3 | Off | Dither before the true-peak safety stage. The POW-R keys make the same noise as TPDF at the chosen bit depth. |
+| **Bit depth** | 16 · 24 · 32 | **24** | Always shown. Locked while **Dither** is off, and the locked keys say to choose a dither first. TPDF 16-bit and TPDF 24-bit lock the matching depth and say so. POW-R allows 16, 24, or 32 bits. |
 
-**3band** and **5band** split at 80 Hz and 2 kHz. There is no on-screen control for those
-frequencies.
+By default, **3 bands** splits at 80 Hz and 2 kHz, and **5 bands** splits at 32 Hz, 80 Hz, 2 kHz,
+and 8 kHz. There is no on-screen control for those frequencies.
+
+### Routing pictures
+
+The pictures on the **Routing** tab are computed from the settings. They are not measured from the
+audio, and they leave saturation out. While saturation is on, an info icon at the right end of the
+**Bands** row says so.
+
+The first three follow one 100 ms hit, 6 dB over the ceiling:
+
+- **The large picture** shows what the hit does across the spectrum and how long that lasts, above
+  the bands that catch it. Each band shows the most it takes, and **Final stage** shows what is taken
+  on top of the bands.
+- **Style** shows how each style lets go after the hit, and how long each takes to come back to
+  within 1 dB. If the algorithm is not one a style picks, it is added as its own curve.
+- **Stereo** shows what the hit does to the stereo field and how the field opens again, with what
+  Left and Right (or Mid and Side) lose.
+
+The **Dither** picture is separate from the hit. It shows a tone fading from full scale through the
+chosen dither, and the noise left at 16, 24, and 32 bits.
+
+Drag the white point on the large picture to try the hit at another frequency, or the one on the
+**Stereo** picture to move it between left and right. Each point also takes the keyboard: arrow keys
+move it in small steps, Page Up and Page Down in large ones, and Home and End go to the ends. Moving
+a point changes only the pictures, not the sound or the project.
 
 ## Monitoring controls
 
@@ -185,8 +211,8 @@ rendered result.
 
 **Lookahead** and **True peak** are available manually but do not have automation lanes because they
 can change processing latency. **Target**, **Style**, **Algorithm**, saturation type, **A=B**,
-**Wide / 3band / 5band**,
-**STEREO / MS**, **SC HPF** on/off, **Dithering**, and bit depth do not appear as lanes.
+**Wideband / 3 bands / 5 bands**,
+**Stereo / Mid/Side**, **SC HPF** on/off, **Dither**, and bit depth do not appear as lanes.
 
 Numeric control gestures create one undo entry when the settled value changes, including Gain,
 Ceiling, timing, links, Drive, Mix, HPF, oversampling and bit depth. Immediate choices and switches,
