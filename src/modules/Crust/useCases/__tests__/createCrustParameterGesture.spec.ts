@@ -1237,7 +1237,9 @@ describe('Crust numeric controller with real Command and CRDT', () => {
         expect(rawDevice().deviceState).toEqual({ version: 1, data: { streamingPreset: 'youtube' } });
         expect(audio.updateDeviceParam.mock.calls).toEqual([[TRACK, DEVICE, 'ceiling', -1, expect.any(Symbol)]]);
         expect(recording).not.toHaveBeenCalled();
-        expect(notices).toMatchObject([{ level: 'warning', message: 'The loudness target was saved, but Crust could not finish applying it.' }]);
+        expect(notices).toMatchObject([
+            { level: 'warning', message: 'The loudness target was saved, but Crust could not finish applying it.' },
+        ]);
     });
     it('sends one forward ceiling write and one suppressed write for each Target replay', async () => {
         registerHandlerMap(getCrustHandlers());

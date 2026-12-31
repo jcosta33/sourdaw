@@ -46,15 +46,11 @@ function validState(value: unknown): value is State {
 
 function matchesSelection(targetId: Payload['targetId'], before: State, after: State): boolean {
     return (
-        after.streamingPreset === targetId &&
-        after.ceiling === getCrustStreamingPresetCeiling(targetId, before.ceiling)
+        after.streamingPreset === targetId && after.ceiling === getCrustStreamingPresetCeiling(targetId, before.ceiling)
     );
 }
 
-function validCapture(payload: unknown): payload is Payload {
-    if (!isRecord(payload) || Object.keys(payload).length !== 9 || payload.kind !== 'streaming') {
-        return false;
-    }
+function validIdentity(payload: Record<string, unknown>): boolean {
     for (const key of ['deviceId', 'trackId', 'trackObjectId', 'deviceObjectId']) {
         const value = payload[key];
         if (typeof value !== 'string' || value.trim().length === 0) {
@@ -68,6 +64,16 @@ function validCapture(payload: unknown): payload is Payload {
         new Set(ids).size !== ids.length ||
         !ids.includes(payload.deviceId)
     ) {
+        return false;
+    }
+    return true;
+}
+
+function validCapture(payload: unknown): payload is Payload {
+    if (!isRecord(payload) || Object.keys(payload).length !== 9 || payload.kind !== 'streaming') {
+        return false;
+    }
+    if (!validIdentity(payload)) {
         return false;
     }
     return (
@@ -128,19 +134,66 @@ function inverse(payload: Payload): CrustStreamingPresetAction {
     return { type: 'setCrustFactoryPreset', payload: { ...payload, before: payload.after, after: payload.before } };
 }
 
+function syncCommittedTarget(
+    payload: Payload,
+    admission: Admission,
+    mutationOwner: object,
+    runtime: HandlerValidationContext['deviceParameterRuntimeAuthority'],
+    runtimeCurrent: () => boolean
+): void {
+    const next = { parameterValues: { ceiling: payload.after.ceiling } };
+    crustPresetPreviewAuthority.release(payload);
+    if (
+        !readOwnedProjectPublications(mutationOwner).some((publication) => publication.docId === 'root') ||
+        !admission.matchesCommittedParameters(next.parameterValues) ||
+        !matchesState(payload, payload.after)
+    ) {
+        return;
+    }
+    setCrustParam(
+        payload.deviceId,
+        'streamingPreset',
+        payload.after.streamingPreset ?? DEFAULT_CRUST_PATCH.streamingPreset
+    );
+    if (payload.before.ceiling !== payload.after.ceiling) {
+        setCrustParam(payload.deviceId, 'ceiling', payload.after.ceiling ?? DEFAULT_CRUST_PATCH.ceiling);
+        paramBatcher.cancel(`${payload.deviceId}:ceiling`);
+        if (runtimeCurrent()) {
+            const runtimeOwner: [] | [symbol] = runtime ? [runtime.owner] : [];
+            updateDeviceParam(
+                payload.trackId,
+                payload.deviceId,
+                'ceiling',
+                payload.after.ceiling ?? DEFAULT_CRUST_PATCH.ceiling,
+                ...runtimeOwner
+            );
+        }
+    }
+}
+
+function isRuntimeCurrent(runtime: HandlerValidationContext['deviceParameterRuntimeAuthority'], payload: Payload): boolean {
+    if (!runtime) {
+        return true;
+    }
+    return (
+        runtime.trackId === payload.trackId &&
+        runtime.deviceId === payload.deviceId &&
+        runtime.paramId === 'ceiling' &&
+        runtime.isCurrent()
+    );
+}
+
+function patchState(value: State) {
+    return {
+        parameterValues: { ceiling: value.ceiling },
+        deviceState:
+            value.streamingPreset === null ? null : { version: 1, data: { streamingPreset: value.streamingPreset } },
+    };
+}
+
 function execute(payload: Payload, context?: HandlerValidationContext): HandlerExecutionResult {
     const runtime = context?.deviceParameterRuntimeAuthority;
-    const runtimeCurrent = (): boolean => {
-        if (!runtime) {
-            return true;
-        }
-        return (
-            runtime.trackId === payload.trackId &&
-            runtime.deviceId === payload.deviceId &&
-            runtime.paramId === 'ceiling' &&
-            runtime.isCurrent()
-        );
-    };
+    const runtimeCurrent = () => isRuntimeCurrent(runtime, payload);
     const admission = admissions.get(payload);
     admissions.delete(payload);
     const owner = readOwner(payload);
@@ -159,12 +212,7 @@ function execute(payload: Payload, context?: HandlerValidationContext): HandlerE
     if (!proof) {
         return { status: 'conflict' };
     }
-    const state = (value: State) => ({
-        parameterValues: { ceiling: value.ceiling },
-        deviceState:
-            value.streamingPreset === null ? null : { version: 1, data: { streamingPreset: value.streamingPreset } },
-    });
-    const next = state(payload.after);
+    const next = patchState(payload.after);
     const versionFailure = (document: Readonly<Record<string, unknown>> | undefined) => {
         if (!runtimeCurrent()) {
             return 'Crust loudness target runtime changed';
@@ -177,7 +225,7 @@ function execute(payload: Payload, context?: HandlerValidationContext): HandlerE
         if (
             !applyDevicePatchState({
                 deviceId: payload.deviceId,
-                expected: state(payload.before),
+                expected: patchState(payload.before),
                 next,
                 deviceStateDataKeys: stateKeys,
             }) ||
@@ -185,35 +233,7 @@ function execute(payload: Payload, context?: HandlerValidationContext): HandlerE
         ) {
             return { status: 'conflict' };
         }
-        const sync = (): void => {
-            crustPresetPreviewAuthority.release(payload);
-            if (
-                !readOwnedProjectPublications(mutationOwner).some((publication) => publication.docId === 'root') ||
-                !admission.matchesCommittedParameters(next.parameterValues) ||
-                !matchesState(payload, payload.after)
-            ) {
-                return;
-            }
-            setCrustParam(
-                payload.deviceId,
-                'streamingPreset',
-                payload.after.streamingPreset ?? DEFAULT_CRUST_PATCH.streamingPreset
-            );
-            if (payload.before.ceiling !== payload.after.ceiling) {
-                setCrustParam(payload.deviceId, 'ceiling', payload.after.ceiling ?? DEFAULT_CRUST_PATCH.ceiling);
-                paramBatcher.cancel(`${payload.deviceId}:ceiling`);
-                if (runtimeCurrent()) {
-                    const runtimeOwner: [] | [symbol] = runtime ? [runtime.owner] : [];
-                    updateDeviceParam(
-                        payload.trackId,
-                        payload.deviceId,
-                        'ceiling',
-                        payload.after.ceiling ?? DEFAULT_CRUST_PATCH.ceiling,
-                        ...runtimeOwner
-                    );
-                }
-            }
-        };
+        const sync = () => syncCommittedTarget(payload, admission, mutationOwner, runtime, runtimeCurrent);
         const validation = proof.validation;
         transferred = true;
         return {

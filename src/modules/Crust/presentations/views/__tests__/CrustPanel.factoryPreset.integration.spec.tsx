@@ -494,7 +494,9 @@ describe('Crust factory preset history on the mounted panel', () => {
         fireEvent.click(presetRow('Punchy Bus'));
         await waitFor(() => expect(undoHistoryStore.value?.past).toHaveLength(1));
         const factory = structuredClone(rawTrack());
-        fireEvent.keyDown(screen.getByRole('button', { name: 'Loudness target: Spotify / Apple Music, -14 LUFS' }), { key: 'Enter' });
+        fireEvent.keyDown(screen.getByRole('button', { name: 'Loudness target: Spotify / Apple Music, -14 LUFS' }), {
+            key: 'Enter',
+        });
         await screen.findByRole('menu', { name: /^Loudness target:/ });
         fireEvent.click(screen.getByRole('menuitemradio', { name: /YouTube/ }));
         await waitFor(() => expect(screen.getByRole('spinbutton', { name: 'Output ceiling in dBTP' })).toHaveValue(-1));
@@ -589,6 +591,8 @@ describe('Crust factory preset history on the mounted panel', () => {
         const transaction = await entered.promise;
         const first = setCrustStreamingPreset('a', 'youtube');
         const second = setCrustStreamingPreset('a', 'amazon');
+        const transitionResults: boolean[] = [];
+        const expectedTransition = change === 'project' ? [true, true] : [];
         try {
             if (change === 'replacement') {
                 mutateCrdtDoc<Root>({ id: 'root', snapshotTransaction: transaction, changeFn: (doc) => {
@@ -597,9 +601,40 @@ describe('Crust factory preset history on the mounted panel', () => {
                 } });
             } else {
                 const transition = runProjectLoadTransaction();
-                expect(await transition.prepare()).toBe(true);
-                expect(transition.activate()).toBe(true);
+                transitionResults.push(await transition.prepare(), transition.activate());
             }
+        } finally {
+            release.resolve();
+            await snapshot;
+            trackStore.hydrate();
+        }
+        expect(transitionResults).toEqual(expectedTransition);
+        expect(await first).toBe(false);
+        expect(await second).toBe(false);
+        expect(rawTrack().devices[0]!.parameterValues.ceiling).toBe(-1.5);
+        expect(rawTrack().devices[0]!.deviceState?.data).not.toHaveProperty('streamingPreset');
+        expect(undoHistoryStore.value?.past).toEqual([]);
+    });
+    it('refuses a queued latest Target after a same-device peer write', async () => {
+        const entered = Promise.withResolvers<object>();
+        const release = Promise.withResolvers<void>();
+        const snapshot = transactSnapshot(async (transaction) => {
+            entered.resolve(transaction);
+            await release.promise;
+        });
+        const snapshotTransaction = await entered.promise;
+        const first = setCrustStreamingPreset('a', 'youtube');
+        const second = setCrustStreamingPreset('a', 'amazon');
+        try {
+            mutateCrdtDoc<Root>({
+                id: 'root',
+                snapshotTransaction,
+                changeFn: (doc) => {
+                    const device = doc.tracks.tracks[0]!.devices[0]!;
+                    device.parameterValues.ceiling = -0.1;
+                    device.deviceState!.data.streamingPreset = 'cd_master';
+                },
+            });
         } finally {
             release.resolve();
             await snapshot;
@@ -607,9 +642,10 @@ describe('Crust factory preset history on the mounted panel', () => {
         }
         expect(await first).toBe(false);
         expect(await second).toBe(false);
-        expect(rawTrack().devices[0]!.parameterValues.ceiling).toBe(-1.5);
-        expect(rawTrack().devices[0]!.deviceState?.data).not.toHaveProperty('streamingPreset');
+        expect(rawTrack().devices[0]!.parameterValues.ceiling).toBe(-0.1);
+        expect(rawTrack().devices[0]!.deviceState?.data.streamingPreset).toBe('cd_master');
         expect(undoHistoryStore.value?.past).toEqual([]);
+        expect(notifications).toMatchObject([{ level: 'warning' }]);
     });
     it('keeps the latest valid rapid Target pick on its original device', async () => {
         const first = setCrustStreamingPreset('a', 'youtube');

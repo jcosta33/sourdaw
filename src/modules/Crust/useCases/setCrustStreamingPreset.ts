@@ -17,11 +17,18 @@ import { crustPresetPreviewAuthority } from './createCrustParameterGesture';
 import { readCrustFactoryPresetTarget } from './readCrustFactoryPresetTarget';
 
 type CrustTargetOwner = NonNullable<ReturnType<typeof readCrustFactoryPresetTarget>>;
-type PendingStreamingPreset = { choice: symbol; promise: Promise<boolean> };
+type Selection = NonNullable<ReturnType<typeof readSelection>>;
+type CommittedSelection = { origin: Origin; selection: Selection };
+type PendingStreamingPreset = {
+    choice: symbol;
+    promise: Promise<boolean>;
+    committed: { value: CommittedSelection | null };
+};
 type Origin = {
     owner: CrustTargetOwner;
     identity: ReturnType<typeof captureProjectIdentity>;
     transition: ReturnType<typeof captureProjectTransitionAuthority>;
+    before: Selection['before'];
 };
 
 const latestChoiceByDevice = new Map<string, symbol>();
@@ -63,49 +70,47 @@ function readSelection(owner: CrustTargetOwner, presetId: CrustStreamingPreset) 
     return { before, after: { ceiling, streamingPreset: presetId } };
 }
 
-async function commitStreamingPreset(
+type DispatchStatus = { committed: boolean; observed: boolean; sampled: boolean };
+
+function releaseSelectionRuntime(
+    recording: ReturnType<typeof captureTouchAutomationRecordingAuthority> | null,
+    runtime: ReturnType<typeof captureDeviceParameterRuntimeWriteAuthority> | null,
+    status: DispatchStatus
+): void {
+    try {
+        if (recording) {
+            if (status.sampled) {
+                recording.release();
+            } else {
+                recording.discard();
+            }
+        }
+    } finally {
+        runtime?.release();
+    }
+}
+
+function prepareSelectionRuntime(
     deviceId: string,
     presetId: CrustStreamingPreset,
-    choice: symbol,
-    origin: Origin
-): Promise<boolean> {
-    const owner = currentOwner(deviceId, origin);
-    if (!owner) {
-        notifyUser('Could not change the loudness target. The Crust device is no longer editable.', 'warning');
-        return false;
-    }
-    const selection = readSelection(owner, presetId);
-    const authority = captureDevicePatchCommitValidation({
-        trackId: owner.trackId,
-        deviceId,
-        parameterIds: ['ceiling'],
-        deviceStateDataKeys: ['streamingPreset'],
-        requireCurrentProjection: true,
-    });
-    if (!selection || !authority) {
-        return false;
-    }
-    const payload: CrustStreamingPresetAction['payload'] = {
-        kind: 'streaming',
-        deviceId,
-        trackId: owner.trackId,
-        trackObjectId: owner.trackObjectId,
-        deviceObjectId: owner.deviceObjectId,
-        deviceIds: owner.deviceIds,
-        targetId: presetId,
-        ...selection,
-    };
+    origin: Origin,
+    owner: CrustTargetOwner,
+    selection: Selection,
+    status: DispatchStatus
+) {
     const changesCeiling = selection.before.ceiling !== selection.after.ceiling;
     const writesCeiling =
         presetId !== 'custom' && (changesCeiling || !crustPresetPreviewAuthority.hasPreview(deviceId, 'ceiling'));
-    const runtime = writesCeiling
-        ? captureDeviceParameterRuntimeWriteAuthority(owner.trackId, deviceId, 'ceiling')
-        : null;
-    const recording = writesCeiling
-        ? captureTouchAutomationRecordingAuthority(owner.trackId, createDeviceAutomationTargetId(deviceId, 'ceiling'))
-        : null;
-    const status = { committed: false, observed: false, sampled: false };
-    const sampleForward = (): void => {
+    let runtime: ReturnType<typeof captureDeviceParameterRuntimeWriteAuthority> | null = null;
+    let recording: ReturnType<typeof captureTouchAutomationRecordingAuthority> | null = null;
+    if (writesCeiling) {
+        runtime = captureDeviceParameterRuntimeWriteAuthority(owner.trackId, deviceId, 'ceiling');
+        recording = captureTouchAutomationRecordingAuthority(
+            owner.trackId,
+            createDeviceAutomationTargetId(deviceId, 'ceiling')
+        );
+    }
+    function sampleForward(): void {
         if (!runtime || !recording) {
             return;
         }
@@ -128,31 +133,113 @@ async function commitStreamingPreset(
             throw new Error('Crust loudness target runtime update was refused');
         }
         status.sampled = true;
+    }
+    function options() {
+        if (!runtime) {
+            return {};
+        }
+        const authority = runtime;
+        return {
+            deviceParameterRuntimeAuthority: {
+                trackId: owner.trackId,
+                deviceId,
+                paramId: 'ceiling',
+                owner: authority.owner,
+                isCurrent: () => !status.sampled && authority.canCommit(),
+            },
+        };
+    }
+    return {
+        sampleForward,
+        options: options(),
+        canCommit: () => runtime === null || runtime.canCommit(),
+        release: () => releaseSelectionRuntime(recording, runtime, status),
     };
-    const runtimeOptions =
-        runtime === null
-            ? {}
-            : {
-                  deviceParameterRuntimeAuthority: {
-                      trackId: owner.trackId,
-                      deviceId,
-                      paramId: 'ceiling',
-                      owner: runtime.owner,
-                      isCurrent: () => !status.sampled && runtime.canCommit(),
-                  },
-              };
+}
+
+function acceptsSelectionBaseline(selection: Selection, origin: Origin, predecessor: CommittedSelection | null): boolean {
+    const sameBaseline = valuesEqual(selection.before, origin.before);
+    const ownAdvance =
+        predecessor !== null &&
+        predecessor.origin.identity === origin.identity &&
+        predecessor.origin.transition.isCurrent() &&
+        predecessor.origin.owner.trackObjectId === origin.owner.trackObjectId &&
+        predecessor.origin.owner.deviceObjectId === origin.owner.deviceObjectId &&
+        valuesEqual(predecessor.selection.before, origin.before) &&
+        valuesEqual(predecessor.selection.after, selection.before);
+    return sameBaseline || ownAdvance;
+}
+
+function prepareTargetDispatch(
+    deviceId: string,
+    presetId: CrustStreamingPreset,
+    origin: Origin,
+    predecessor: CommittedSelection | null
+) {
+    const owner = currentOwner(deviceId, origin);
+    if (!owner) {
+        notifyUser('Could not change the loudness target. The Crust device is no longer editable.', 'warning');
+        return null;
+    }
+    const selection = readSelection(owner, presetId);
+    if (!selection) {
+        return null;
+    }
+    if (!acceptsSelectionBaseline(selection, origin, predecessor)) {
+        notifyUser('This Crust device changed before the loudness target could be saved. Try again.', 'warning');
+        return null;
+    }
+    const authority = captureDevicePatchCommitValidation({
+        trackId: owner.trackId,
+        deviceId,
+        parameterIds: ['ceiling'],
+        deviceStateDataKeys: ['streamingPreset'],
+        requireCurrentProjection: true,
+    });
+    if (!authority) {
+        return null;
+    }
+    const payload: CrustStreamingPresetAction['payload'] = {
+        kind: 'streaming',
+        deviceId,
+        trackId: owner.trackId,
+        trackObjectId: owner.trackObjectId,
+        deviceObjectId: owner.deviceObjectId,
+        deviceIds: owner.deviceIds,
+        targetId: presetId,
+        ...selection,
+    };
+    return { owner, selection, authority, payload };
+}
+
+async function commitStreamingPreset(
+    deviceId: string,
+    presetId: CrustStreamingPreset,
+    choice: symbol,
+    origin: Origin,
+    predecessor: CommittedSelection | null,
+    committed: PendingStreamingPreset['committed']
+): Promise<boolean> {
+    const prepared = prepareTargetDispatch(deviceId, presetId, origin, predecessor);
+    if (!prepared) {
+        return false;
+    }
+    const { owner, selection, authority, payload } = prepared;
+    const status: DispatchStatus = { committed: false, observed: false, sampled: false };
+    const runtime = prepareSelectionRuntime(deviceId, presetId, origin, owner, selection, status);
     try {
         await executeUserAppAction(
             { type: 'setCrustFactoryPreset', payload },
             {
                 skipMacroRecording: true,
-                ...runtimeOptions,
+                ...runtime.options,
                 observeMaterializedAction: () => {
                     status.observed = true;
                 },
                 onCommitted: () => {
                     status.committed = true;
-                    sampleForward();
+                    committed.value = { origin, selection };
+                    runtime.sampleForward();
                 },
                 shouldExecute: () => {
                     if (latestChoiceByDevice.get(deviceId) !== choice) {
@@ -165,7 +252,7 @@ async function commitStreamingPreset(
                         );
                         return false;
                     }
-                    return runtime === null || runtime.canCommit();
+                    return runtime.canCommit();
                 },
             }
         );
@@ -175,7 +262,7 @@ async function commitStreamingPreset(
             valuesEqual(selection.before, selection.after) &&
             authority.isCurrent()
         ) {
-            sampleForward();
+            runtime.sampleForward();
             return true;
         }
     } catch (error) {
@@ -186,17 +273,7 @@ async function commitStreamingPreset(
         notifyUser(message, isAppActionCommittedError(error) ? 'warning' : 'error');
         return false;
     } finally {
-        try {
-            if (recording) {
-                if (status.sampled) {
-                    recording.release();
-                } else {
-                    recording.discard();
-                }
-            }
-        } finally {
-            runtime?.release();
-        }
+        runtime.release();
     }
     return status.committed && latestChoiceByDevice.get(deviceId) === choice;
 }
@@ -210,19 +287,25 @@ export function setCrustStreamingPreset(deviceId: string, presetId: string): Pro
         notifyUser('Could not change the loudness target. The Crust device is no longer editable.', 'warning');
         return Promise.resolve(false);
     }
+    const selected = readSelection(owner, presetId);
+    if (!selected) {
+        return Promise.resolve(false);
+    }
     const origin: Origin = {
         owner,
+        before: selected.before,
         identity: captureProjectIdentity(),
         transition: captureProjectTransitionAuthority(),
     };
     const choice = Symbol();
     latestChoiceByDevice.set(deviceId, choice);
-    const previous = pendingByDevice.get(deviceId)?.promise;
+    const previous = pendingByDevice.get(deviceId);
+    const committed: PendingStreamingPreset['committed'] = { value: null };
     const task = (async (): Promise<boolean> => {
         try {
             if (previous) {
                 try {
-                    await previous;
+                    await previous.promise;
                 } catch (error) {
                     logger.error(new Error('Prior Crust loudness target write failed', { cause: error }));
                 }
@@ -230,7 +313,7 @@ export function setCrustStreamingPreset(deviceId: string, presetId: string): Pro
             if (latestChoiceByDevice.get(deviceId) !== choice) {
                 return false;
             }
-            return await commitStreamingPreset(deviceId, presetId, choice, origin);
+            return await commitStreamingPreset(deviceId, presetId, choice, origin, previous?.committed.value ?? null, committed);
         } finally {
             if (pendingByDevice.get(deviceId)?.choice === choice) {
                 pendingByDevice.delete(deviceId);
@@ -240,6 +323,6 @@ export function setCrustStreamingPreset(deviceId: string, presetId: string): Pro
             }
         }
     })();
-    pendingByDevice.set(deviceId, { choice, promise: task });
+    pendingByDevice.set(deviceId, { choice, promise: task, committed });
     return task;
 }
