@@ -112,28 +112,20 @@ const LIBRARY_SUB_TAB_ITEMS = [
 type LibrarySubTab = 'mine' | 'find' | 'folders';
 
 /**
- * The empty library state and the Imported list fill the panel's height: the list scrolls in its own
- * region and the drop hint sits at the bottom. Those states give the scroll viewport's implicit
+ * The Folders view and the Imported list fill the panel's height: each scrolls in its own region, with
+ * the sample player or the drop hint at the bottom. Those views give the scroll viewport's implicit
  * content wrapper a definite height so the tabpanel keeps the same wrapper while it fills the panel.
  */
 function libraryPanelFillsHeight({
     section,
     routeId,
     libSubTab,
-    rootCount,
 }: {
     section: SidebarSection;
     routeId: string;
     libSubTab: LibrarySubTab;
-    rootCount: number;
 }): boolean {
-    if (section !== 'library' || routeId !== 'library') {
-        return false;
-    }
-    if (libSubTab === 'mine') {
-        return true;
-    }
-    return libSubTab === 'folders' && rootCount === 0;
+    return section === 'library' && routeId === 'library' && libSubTab !== 'find';
 }
 
 function describeScrollAreaClassName({
@@ -383,12 +375,11 @@ const SidebarContent = ({
         section,
         routeId: currentRoute.id,
         libSubTab,
-        rootCount: libraryState.roots.length,
     });
     const renderLibrarySubTab = (): ReactElement => {
         if (libSubTab === 'folders') {
             return (
-                <div className="flex h-full min-h-0 flex-col px-1" data-testid="browser-folders-content">
+                <div className="flex min-h-0 flex-1 flex-col px-1" data-testid="browser-folders-content">
                     <LibraryBrowser preview={preview.library} onAddSample={(sample) => void addBrowserSample(sample)} />
                 </div>
             );
