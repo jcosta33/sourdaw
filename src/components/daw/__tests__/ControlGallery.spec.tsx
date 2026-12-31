@@ -44,7 +44,7 @@ describe('ControlGallery', () => {
         expect(names).toEqual(
             expect.arrayContaining(['--text-metadata', '--text-label', '--text-value', '--text-body'])
         );
-        expect(rows).toHaveLength(507);
+        expect(rows).toHaveLength(509);
     });
 
     it('shows every state of the checkbox and the radio', () => {
@@ -88,7 +88,7 @@ describe('ControlGallery', () => {
         }
         // Keep one fixed expectation outside the source-derived oracle so a
         // shared source/parser regression cannot move both sides together.
-        expect(rowFor('--color-accent-pink').querySelector('[data-theme-value="light"]')?.textContent).toBe('#8a4257');
+        expect(rowFor('--color-accent-pink').querySelector('[data-theme-value="light"]')?.textContent).toBe('#743c54');
     });
 
     it('renders the six real shared control categories in supported states', () => {

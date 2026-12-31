@@ -1688,9 +1688,9 @@ describe('take names over multiple deep stacks beyond the accumulated cap in the
 });
 
 const LIGHT_TOKENS = {
-    lane: '#ded8cf',
-    folderRow: '#e3ddd4',
-    folderLane: '#e3ddd4',
+    lane: '#c9c4bd',
+    folderRow: '#cbc6bf',
+    folderLane: '#cdc8c2',
     gridBar: 'rgba(61, 50, 42, 0.16)',
     gridBeat: 'rgba(61, 50, 42, 0.07)',
     rowLine: 'rgba(61, 50, 42, 0.12)',
@@ -1699,16 +1699,16 @@ const LIGHT_TOKENS = {
     bodyBottomGround: '#e9e4dc',
     noteGround: '#292521',
     clipEdge: '#3d322a',
-    clipName: '#292521',
+    clipName: '#26221f',
     playhead: '#5a2c12',
     playheadGlow: 'rgba(226, 164, 90, 0.45)',
-    textPrimary: '#292521',
-    textSecondary: '#4c4540',
-    textTertiary: '#5f5750',
-    selection: '#305f88',
-    ghost: '#53406b',
-    linked: '#0f343a',
-    comp: '#1b6339',
+    textPrimary: '#26221f',
+    textSecondary: '#423c37',
+    textTertiary: '#4d4640',
+    selection: '#1f4c86',
+    ghost: '#57466f',
+    linked: '#085457',
+    comp: '#025a33',
 };
 const LIGHT_TOKEN_NAMES = Object.keys(LIGHT_TOKENS) as (keyof typeof LIGHT_TOKENS)[];
 

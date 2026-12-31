@@ -16,6 +16,8 @@
     --color-bg-panelInset: #040303;
     --color-bg-scrim: rgba(0, 0, 0, 0.6);
     --color-accent: #24221f;
+    --color-strip-top: var(--color-bg-panelInset);
+    --color-strip-bottom: var(--color-bg-well);
 
     /* Text */
     --color-text-primary: #f0ece7;
