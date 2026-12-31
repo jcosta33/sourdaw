@@ -1,5 +1,6 @@
-import { render, screen } from '@testing-library/react';
 import { createRef, type ReactNode } from 'react';
+
+import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { type DrivenValueHandle } from '#/components/daw/drivenValueHandle';
@@ -58,9 +59,7 @@ describe('AutomatedStripValue', () => {
 
         expect(screen.getByTitle('Base pan L20. The ring on the knob shows the automated pan.')).toBeInTheDocument();
         expect(
-            screen.getByText(
-                'Automation drives this pan. Base pan L20. The ring on the knob shows the automated pan.'
-            )
+            screen.getByText('Automation drives this pan. Base pan L20. The ring on the knob shows the automated pan.')
         ).toHaveAttribute('id', DESCRIPTION_ID);
     });
 });

@@ -81,7 +81,9 @@ function DrivenStripValue({
         <>
             {/* The sign hangs off the number, so the number stands where it does on any other strip. */}
             <span className="relative">
-                <span role={role} aria-label={label} title={title}>{number}</span>
+                <span role={role} aria-label={label} title={title}>
+                    {number}
+                </span>
                 {reading === null ? null : (
                     <AutomationMark
                         data-testid="automation-sign"
@@ -96,7 +98,9 @@ function DrivenStripValue({
                 )}
             </span>
             {/* It stays while empty, so the control never names a missing element. */}
-            <span id={descriptionId} className="sr-only">{description}</span>
+            <span id={descriptionId} className="sr-only">
+                {description}
+            </span>
         </>
     );
 }
