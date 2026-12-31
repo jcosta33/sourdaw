@@ -100,6 +100,7 @@ export { getTimelineRulerGrid } from './transportQueries/getTimelineRulerGrid';
 export { updateTransportState } from './transportQueries/updateTransportState';
 export { formatBarBeatTick } from './transportQueries/formatBarBeatTick';
 export { formatMusicalPosition } from './transportQueries/formatMusicalPosition';
+export { projectAudioClipFadeSchedule } from './scheduling/projectAudioClipFadeSchedule';
 export { getBarNumberAtBeat } from './transportQueries/getBarNumberAtBeat';
 export { getMeterAtBeat } from './transportQueries/getMeterAtBeat';
 export { getLastBarNumberBeforeBeat } from './transportQueries/getLastBarNumberBeforeBeat';

@@ -151,10 +151,9 @@ export const ShortcutsSection = (): ReactElement => {
 
     return (
         <PreferencesPage
-            icon={<Keyboard className="size-4" />}
             title="Keyboard Shortcuts"
             actions={
-                <Button variant="ghost" size="xs" onClick={resetMappings}>
+                <Button size="sm" lamp={false} onClick={resetMappings}>
                     Reset to Defaults
                 </Button>
             }
