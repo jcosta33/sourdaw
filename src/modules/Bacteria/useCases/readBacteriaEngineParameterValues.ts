@@ -1,10 +1,22 @@
 import { getPluginById } from '#/modules/Arrangement/useCases';
 
+import { type BacteriaBand } from '../models/BacteriaPatch';
+
 type BacteriaProjectDevice = {
     parameterValues: Readonly<Record<string, number>>;
 };
 
-const BAND_PREFIX = /^band\d+_/;
+const BAND_PARAMETER = /^band\d+_(.+)$/;
+
+/** The band values that are drawn or chosen. */
+const DRAWN_OR_CHOSEN_BAND_KEYS: ReadonlySet<string> = new Set([
+    'convolutionIr',
+    'driveCurveDrawn',
+    'driveCurveX1',
+    'driveCurveY1',
+    'driveCurveX2',
+    'driveCurveY2',
+] satisfies (keyof BacteriaBand)[]);
 
 /**
  * The numeric record an engine needs for a Bacteria device: what the project
@@ -15,13 +27,16 @@ const BAND_PREFIX = /^band\d+_/;
 export function readBacteriaEngineParameterValues(device: BacteriaProjectDevice): Readonly<Record<string, number>> {
     const stored = device.parameterValues;
     const values = { ...stored };
-    const undrawn = getPluginById('bacteria')?.undeclaredParameterDefaults ?? {};
+    const absentDefaults = getPluginById('bacteria')?.undeclaredParameterDefaults ?? {};
 
-    for (const [parameterId, value] of Object.entries(undrawn)) {
+    for (const [parameterId, value] of Object.entries(absentDefaults)) {
+        const bandKey = BAND_PARAMETER.exec(parameterId)?.[1];
+        if (bandKey === undefined || !DRAWN_OR_CHOSEN_BAND_KEYS.has(bandKey)) {
+            continue;
+        }
         // A stored unprefixed value speaks for every band without its own, and
         // filling a band here would take its place.
-        const unprefixedId = parameterId.replace(BAND_PREFIX, '');
-        if (!Object.hasOwn(stored, parameterId) && !Object.hasOwn(stored, unprefixedId)) {
+        if (!Object.hasOwn(stored, parameterId) && !Object.hasOwn(stored, bandKey)) {
             values[parameterId] = value;
         }
     }

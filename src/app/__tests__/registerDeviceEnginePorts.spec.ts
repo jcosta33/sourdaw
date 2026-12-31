@@ -395,24 +395,27 @@ describe('registerDeviceEnginePorts after registration', () => {
     });
 
     it("admits Bacteria's undrawn values beside what the project stores", () => {
-        const { arrangement, audioEngine } = modules;
+        const { audioEngine } = modules;
+        const undrawnBand = {
+            convolutionIr: -1,
+            driveCurveDrawn: 0,
+            driveCurveX1: -0.33,
+            driveCurveY1: -0.33,
+            driveCurveX2: 0.33,
+            driveCurveY2: 0.33,
+        };
+        const undrawn = Object.fromEntries(
+            [0, 1, 2, 3, 4, 5].flatMap((band) =>
+                Object.entries(undrawnBand).map(([key, value]) => [`band${band}_${key}`, value] as const)
+            )
+        );
 
         const admitted = audioEngine.engineParameterAdmissionRegistry.resolve({
             type: 'Bacteria',
             parameterValues: { band0_drive: 40, band1_driveCurveX1: 0.5 },
         });
 
-        expect(admitted).toEqual({
-            ...arrangement.getPluginById('bacteria')?.undeclaredParameterDefaults,
-            band0_drive: 40,
-            band1_driveCurveX1: 0.5,
-        });
-        expect(admitted).toMatchObject({
-            band0_convolutionIr: -1,
-            band0_driveCurveDrawn: 0,
-            band5_driveCurveX1: -0.33,
-            band5_driveCurveY2: 0.33,
-        });
+        expect(admitted).toEqual({ ...undrawn, band0_drive: 40, band1_driveCurveX1: 0.5 });
     });
 
     it('keeps the parameterValues identity for a device type with no admission', () => {

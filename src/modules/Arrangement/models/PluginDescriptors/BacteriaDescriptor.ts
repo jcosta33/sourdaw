@@ -9,7 +9,6 @@
 import {
     BACTERIA_CORRECTED_LINEAR_CROSSOVER_REVISION,
     BACTERIA_LINEAR_CROSSOVER_REVISION_KEY,
-    BACTERIA_MAX_BANDS,
 } from '#/utils/bacteriaParameterReplay';
 
 import { type DeviceParameter, type PluginDescriptor, type PluginParamDef } from '../DeviceParameterTypes';
@@ -115,14 +114,74 @@ const BACTERIA_PARAMS: readonly PluginParamDef[] = [
     { id: 'gain', label: 'Band Gain', min: -24, max: 24, default: 0, unit: 'dB', step: 0.5 },
 ];
 
-const UNDECLARED_BAND_DEFAULTS: Readonly<Record<string, number>> = {
-    convolutionIr: -1,
+/**
+ * What each band's panel controls hold before they are first saved. The panel
+ * writes them as `bandN_key`, which no parameter declares.
+ */
+const BACTERIA_BAND_CONTROL_DEFAULTS: Readonly<Record<string, number>> = {
+    distortionEnabled: 0,
+    distortionMode: 0,
+    drive: 25,
+    asymmetry: 0,
+    foldbackThreshold: 0.7,
+    bitDepth: 16,
+    sampleRateReduce: 1,
+    tubeBias: 0.5,
+    // Not drawn, with the handles at rest.
     driveCurveDrawn: 0,
     driveCurveX1: -0.33,
     driveCurveY1: -0.33,
     driveCurveX2: 0.33,
     driveCurveY2: 0.33,
+    filterEnabled: 0,
+    filterMode: 0,
+    filterCutoff: 8000,
+    filterResonance: 0.3,
+    filterEnvAmount: 0,
+    filterEnvAttack: 5,
+    filterEnvRelease: 200,
+    chorusEnabled: 0,
+    chorusRate: 1.5,
+    chorusDepth: 0.4,
+    chorusFeedback: 0.2,
+    chorusMix: 0.5,
+    phaserEnabled: 0,
+    phaserRate: 0.5,
+    phaserDepth: 0.7,
+    phaserFeedback: 0.5,
+    phaserMix: 0.5,
+    granularEnabled: 0,
+    grainFreeze: 0,
+    grainSize: 80,
+    grainDensity: 15,
+    grainPosOffset: 100,
+    grainPitch: 0,
+    grainMix: 0.5,
+    spectralEnabled: 0,
+    spectralFreeze: 0,
+    spectralBlur: 0.5,
+    spectralMix: 0.5,
+    freqShiftEnabled: 0,
+    freqShiftHz: 0,
+    freqShiftMix: 0.5,
+    lofiEnabled: 0,
+    lofiAmount: 0,
+    codecArtifact: 0,
+    convolutionEnabled: 0,
+    // No body.
+    convolutionIr: -1,
+    convolutionMix: 0.3,
+    convolutionSeparation: 0.5,
 };
+
+const BACTERIA_BAND_INDICES = [0, 1, 2, 3, 4, 5];
+
+const BACTERIA_UNDECLARED_DEFAULTS: Readonly<Record<string, number>> = Object.fromEntries([
+    ['bypass', 0],
+    ...BACTERIA_BAND_INDICES.flatMap((band) =>
+        Object.entries(BACTERIA_BAND_CONTROL_DEFAULTS).map(([key, value]) => [`band${band}_${key}`, value] as const)
+    ),
+]);
 
 const BACTERIA_DESCRIPTOR_DATA: PluginDescriptor = {
     id: 'bacteria',
@@ -156,18 +215,9 @@ const BACTERIA_DESCRIPTOR_DATA: PluginDescriptor = {
         }
         return parameter;
     }),
-    // Each band's body and drive curve are panel choices rather than declared
-    // parameters. A band that has never had a body plays none, -1, and one that
-    // has never had a curve drawn holds the undrawn flag and resting handles,
-    // so undoing a first choice returns the record to having none.
-    undeclaredParameterDefaults: Object.fromEntries(
-        Array.from({ length: BACTERIA_MAX_BANDS }, (_value, band) => band).flatMap((band) =>
-            Object.entries(UNDECLARED_BAND_DEFAULTS).map(([name, value]): [string, number] => [
-                `band${band}_${name}`,
-                value,
-            ])
-        )
-    ),
+    // Undoing a control's first change returns the record to holding no value
+    // for it, which needs the value it held until then.
+    undeclaredParameterDefaults: BACTERIA_UNDECLARED_DEFAULTS,
 };
 
 export const BACTERIA_DESCRIPTOR = applySingleDescriptorGuidance(

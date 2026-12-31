@@ -86,6 +86,12 @@ describe('BacteriaPanel', () => {
         expect(controls.scrollTop).toBe(0);
     });
 
+    it('clears the window width handle with its scroller', () => {
+        render(<BacteriaPanel deviceId="dev-1" />);
+
+        expect(screen.getByRole('region', { name: 'Bacteria controls' })).toHaveClass('device-window-scroller');
+    });
+
     it('preserves Band 6 and Body across the tabs', () => {
         bacteriaStore.set({
             'dev-1': {
@@ -110,6 +116,10 @@ describe('BacteriaPanel', () => {
         expect(
             within(screen.getByRole('grid', { name: 'Bands' })).getByRole('row', { name: 'Band 6' })
         ).toHaveAttribute('aria-selected', 'true');
-        expect(screen.getByRole('button', { name: 'Body' })).toHaveAttribute('aria-pressed', 'true');
+        // The module's own key carries the same name, inside the module's group.
+        const module = screen.getByRole('group', { name: 'Band 6 Body' });
+        const chips = screen.getAllByRole('button', { name: 'Body' }).filter((key) => !module.contains(key));
+        expect(chips).toHaveLength(1);
+        expect(chips[0]).toHaveAttribute('aria-pressed', 'true');
     });
 });

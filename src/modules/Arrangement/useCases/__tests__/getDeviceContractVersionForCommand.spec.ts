@@ -50,8 +50,8 @@ const INTENTIONAL_DESCRIPTOR_VERSION_BUMPS: Readonly<Record<string, string>> = {
     // Gluten Lookahead is unavailable for latency-changing automation.
     gluten: 'descriptor-v1:03cf88ff',
     // Bacteria records its immutable Linear crossover revision at creation, and
-    // records what an absent drive curve holds.
-    bacteria: 'descriptor-v1:e5b1caa2',
+    // the value each panel control and drive curve holds before it is first saved.
+    bacteria: 'descriptor-v1:66e74851',
     // Crust True Peak and Lookahead are unavailable for latency-changing automation.
     crust: 'descriptor-v1:391f1e97',
     // The compressor declares its Auto Makeup switch (ADR 0064).
@@ -62,8 +62,9 @@ const INTENTIONAL_DESCRIPTOR_VERSION_BUMPS: Readonly<Record<string, string>> = {
     'native-scoring': 'descriptor-v1:52d4d0f1',
     // The stereo widener declares its Steep Mono Bass switch (ADR 0067).
     'builtin-stereo-widener': 'descriptor-v1:79aea814',
-    // Fermenter model 5 (SEM) uses Q damping (1/Q) rather than 2 - value.
-    fermenter: 'descriptor-v1:a35d1025',
+    // Fermenter model 5 (SEM) uses Q damping (1/Q) rather than 2 - value, and Grain
+    // Density reads in grains per second as "/s".
+    fermenter: 'descriptor-v1:c53c6646',
     // FM routing declares its four choices and preserves fractional selection.
     'faust-fm-synth': 'descriptor-v1:57b679d9',
     // #8748 documents the electric piano's 0.45 per-voice headroom scale in ELECTRIC_PIANO_GUIDANCE.

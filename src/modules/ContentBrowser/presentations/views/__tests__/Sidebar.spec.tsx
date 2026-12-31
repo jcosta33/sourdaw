@@ -418,6 +418,16 @@ describe('Sidebar', () => {
 
             expect(screen.getByRole('tab', { name: 'Folders' })).toHaveAttribute('aria-selected', 'true');
             expect(screen.getByRole('tab', { name: 'Folders' })).toHaveFocus();
+            // A connected folder still fills the panel, which keeps the player at its bottom.
+            const fillsPanel = screen.getByRole('tabpanel', { name: 'Library' });
+            expect(fillsPanel).toHaveClass('flex', 'h-full', 'min-h-0', 'flex-col');
+
+            const findTab = screen.getByRole('tab', { name: 'Find' });
+            findTab.focus();
+            fireEvent.click(findTab);
+
+            expect(screen.getByRole('tab', { name: 'Find' })).toHaveFocus();
+            expect(screen.getByRole('tabpanel', { name: 'Library' })).not.toHaveClass('flex-col');
         } finally {
             act(() => {
                 libraryStore.set(previousState);

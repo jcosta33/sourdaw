@@ -18,7 +18,7 @@
     --color-bg-well: #ded8cf;
     --color-bg-recess: #e3ddd4;
     --color-bg-panelInset: #d9d2c8;
-    --color-bg-scrim: rgba(40, 31, 24, 0.38);
+    --color-bg-scrim: rgba(58, 46, 34, 0.45);
     --color-accent: #e6dfd4;
 
     --color-browser-row-glyph: #5b4a33;
@@ -202,10 +202,10 @@
 
     --color-piano-roll-row: #cec9c2;
     --color-piano-roll-row-shaded: #c1bbb3;
-    --color-piano-roll-line-row: rgba(48, 42, 36, 0.4);
-    --color-piano-roll-line-snap: rgba(48, 42, 36, 0.35);
-    --color-piano-roll-line-beat: rgba(48, 42, 36, 0.51);
-    --color-piano-roll-line-bar: rgba(48, 42, 36, 0.66);
+    --color-piano-roll-line-row: rgba(48, 42, 36, 0.17);
+    --color-piano-roll-line-snap: rgba(48, 42, 36, 0.14);
+    --color-piano-roll-line-beat: rgba(48, 42, 36, 0.3);
+    --color-piano-roll-line-bar: rgba(48, 42, 36, 0.52);
     --color-piano-roll-ruler: #c5c0b8;
     --color-piano-roll-bar-number: #26221f;
     --color-piano-roll-beat-number: #4d4640;
@@ -214,10 +214,13 @@
     --color-piano-roll-note-selected: #1d1208;
     --piano-roll-note-edge-share: 100%;
     --piano-roll-ghost-share: 50%;
-    --piano-roll-fine-line-width: 0.5px;
     --color-piano-roll-ink: #26221f;
     --color-piano-roll-silent: #a39d94;
     --piano-roll-silent-share: 55%;
+    --color-piano-roll-lane: #c9c4bd;
+    --color-piano-roll-rail: #c5c0b8;
+    --color-piano-roll-gap: rgba(58, 46, 34, 0.34);
+    --waveform-rest-share: 32%;
 
     --color-control-rail-edge: #6b625a;
     /* The global scrollbar thumb: the light theme's grey, just over 3:1 against the hardest surface (deep). */
@@ -348,4 +351,21 @@
     --color-screen-before-key: #66605a;
     --color-screen-reduction: #7c4a12;
     --screen-dim-alpha: 0.85;
+
+    --color-virtual-key-near-top: #d8d0c4;
+    --color-virtual-key-near-bottom: #e9e2d7;
+    --color-virtual-key-near-front: #a99f92;
+    --color-virtual-key-far-top: #aaa195;
+    --color-virtual-key-far-bottom: #bab1a5;
+    --color-virtual-key-far-front: #8d8478;
+    --color-virtual-key-gap: #4d443b;
+    --color-virtual-key-black: #1a1715;
+    --color-virtual-key-black-front: #3a3531;
+    --color-virtual-key-black-ink: #d8d2ca;
+    --color-virtual-key-held-ink: #fffaf2;
+    --color-virtual-key-held-mix: #2a1a0e;
+    --virtual-key-held-min-lightness: 0;
+    --virtual-key-held-max-lightness: 0.48;
+    /* Patina is too faint on the light slot. */
+    --color-virtual-key-velocity-fill: var(--color-control-fill-lavender);
 }

@@ -85,6 +85,15 @@ export const BACTERIA_BAND_PARAMETER_IDS = [
     'routingMode',
 ] as const;
 
+/** The device-wide id a band's parameter plays while the band saves no value of its own. */
+export function getBacteriaBandBareParameterId(paramId: string): string | undefined {
+    const match = /^band(\d)_(.+)$/.exec(paramId);
+    if (!match || Number(match[1]) >= BACTERIA_MAX_BANDS) {
+        return undefined;
+    }
+    return BACTERIA_BAND_PARAMETER_IDS.find((parameterId) => parameterId === match[2]);
+}
+
 function resolveBandBroadcasts(replay: Map<string, number>): void {
     for (const parameterId of BACTERIA_BAND_PARAMETER_IDS) {
         const value = replay.get(parameterId);
