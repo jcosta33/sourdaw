@@ -10,7 +10,7 @@ import {
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { ChatPanel } from '#/modules/AiRuntime/presentations/views';
-import { agentRunStore, chatStore, pendingActionConfirmationStore } from '#/modules/AiRuntime/stores';
+import { agentRunStore, pendingActionConfirmationStore } from '#/modules/AiRuntime/stores';
 import {
     configureCloudProvider,
     getPendingGainAutomationPreviewSource,
@@ -86,7 +86,7 @@ function Surface({ route }: { route: Route }) {
 async function submit(route: Route) {
     if (route === 'chat') {
         fireEvent.change(screen.getByRole('combobox', { name: 'Agent execution mode' }), {
-            target: { value: 'plan' },
+            target: { value: 'apply' },
         });
         fireEvent.change(screen.getByRole('textbox', { name: 'Chat message input' }), {
             target: { value: prompt },
@@ -172,7 +172,6 @@ describe('gain automation cancellation parity', () => {
             locks: { request: (_name: string, _options: LockOptions, task: () => unknown) => Promise.resolve(task()) },
         });
         agentRunStore.set({ schemaVersion: 1, runs: [] });
-        chatStore.set({ messages: [], isGenerating: false, chatMode: 'chat', enableReasoning: false });
         pendingActionConfirmationStore.set({ confirmations: [] });
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('gain cancellation parity');
