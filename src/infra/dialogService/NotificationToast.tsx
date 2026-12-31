@@ -1,10 +1,20 @@
-import { type FocusEvent, type MouseEvent, type PointerEvent, type ReactElement, useRef, useState } from 'react';
+import {
+    type FocusEvent,
+    type KeyboardEvent,
+    type MouseEvent,
+    type PointerEvent,
+    type ReactElement,
+    useLayoutEffect,
+    useRef,
+    useState,
+} from 'react';
 
 import { cn } from '#/utils/Styles/cn';
+import { carryTab, publishNoticeCard } from '#/utils/UI/noticeCard';
 
 import { DIALOG_SERVICE_LAYER, NOTICE_LAYER } from './dialogServiceLayer';
 import { NoticeRow } from './NoticeRow';
-import { useModalDialogOpen } from './useModalDialogOpen';
+import { DIALOG_CONTENT_SELECTOR, useModalDialogOpen } from './useModalDialogOpen';
 import { useNoticeLift } from './useNoticeLift';
 import { useNotificationQueue } from './useNotificationQueue';
 
@@ -35,12 +45,31 @@ const keepPressFromDialog = (event: PointerEvent<HTMLElement>): void => {
 const describeWaiting = (waitingCount: number): string =>
     waitingCount === 1 ? '1 more notice waiting' : `${waitingCount} more notices waiting`;
 
-/** Puts the focus back where it came from, or on the workspace when that cannot take it. */
+const findTopDialog = (): HTMLElement | undefined =>
+    Array.from(document.querySelectorAll<HTMLElement>(DIALOG_CONTENT_SELECTOR)).at(-1);
+
+/** Puts the focus back where it came from, or on the dialog or the workspace when that cannot take it. */
 const returnFocus = (target: HTMLElement | null): void => {
     target?.focus();
     if (!target || document.activeElement !== target) {
-        document.querySelector<HTMLElement>('[data-focus-landmark]')?.focus();
+        (findTopDialog() ?? document.querySelector<HTMLElement>('[data-focus-landmark]'))?.focus();
     }
+};
+
+/** While a dialog is open, the card answers Escape and Tab itself. */
+const handleCardKey = (event: KeyboardEvent<HTMLElement>, dismiss: () => void): void => {
+    const dialog = findTopDialog();
+    if (!dialog) {
+        return;
+    }
+    // The card stands outside the dialog, so nothing else keeps its keys from the app behind.
+    event.stopPropagation();
+    if (event.key === 'Escape') {
+        event.preventDefault();
+        dismiss();
+        return;
+    }
+    carryTab(event.nativeEvent, event.currentTarget, dialog);
 };
 
 const NoticeToast = ({
@@ -79,12 +108,16 @@ const NoticeToast = ({
         onDismiss();
     };
 
+    useLayoutEffect(() => (toastRef.current ? publishNoticeCard(toastRef.current) : undefined), []);
+
     return (
         <section
             ref={toastRef}
             aria-label="Notice"
             data-testid="notification-toast"
             data-notice-toast=""
+            // Keeps the card exposed to a screen reader while a dialog hides the rest behind it.
+            data-radix-aria-hidden-exclude=""
             className={cn(
                 'daw-floating-surface pointer-events-auto fixed right-3 bottom-[38px] max-h-[calc(100dvh-50px)] w-80 max-w-[calc(100vw-24px)] overflow-y-auto rounded-[6px]',
                 'transition-opacity duration-120 motion-reduce:transition-none starting:opacity-0',
@@ -99,6 +132,7 @@ const NoticeToast = ({
             onPointerLeave={() => onPointerOverChange(false)}
             onFocus={enter}
             onBlur={leave}
+            onKeyDown={(event) => handleCardKey(event, dismiss)}
         >
             <NoticeRow
                 notice={notice}

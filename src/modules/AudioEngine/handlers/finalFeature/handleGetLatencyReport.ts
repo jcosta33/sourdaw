@@ -1,3 +1,4 @@
+import { trackStore } from '#/modules/Arrangement/stores';
 import { createHandler } from '#/utils/createHandler';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -18,9 +19,12 @@ export const handleGetLatencyReport = createHandler<'getLatencyReport'>({
         const deviceMs = report.contextOutputLatencyMs.toFixed(1);
         const outputMs = (report.contextBaseLatencyMs + report.contextOutputLatencyMs).toFixed(1);
         const summary = `Max: ${maxMs}ms, Output: ${outputMs}ms (context ${baseMs}ms + device ${deviceMs}ms)`;
+        const tracks = trackStore.value?.tracks ?? [];
+        const nameTrack = (trackId: string): string =>
+            tracks.find((candidate) => candidate.id === trackId)?.name ?? 'Unknown track';
         const trackLines = report.tracks
             .filter((track) => track.deviceLatencyMs > 0)
-            .map((track) => `${track.trackId}: ${track.totalLatencyMs.toFixed(1)}ms`)
+            .map((track) => `“${nameTrack(track.trackId)}”: ${track.totalLatencyMs.toFixed(1)}ms`)
             .join(', ');
         const detail = trackLines ? `${summary} — ${trackLines}` : `${summary} — no device latency`;
         notifyUser(`Latency Report: ${detail}`);
