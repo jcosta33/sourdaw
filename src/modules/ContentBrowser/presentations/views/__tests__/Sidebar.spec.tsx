@@ -476,14 +476,11 @@ describe('Sidebar', () => {
         expect(screen.getByPlaceholderText(/Search/)).toBeInTheDocument();
     });
 
-    it('closes the browser from its own header through the injected handler', () => {
-        const onClose = vi.fn();
-        render(<Sidebar onClose={onClose} />);
+    it('offers the search field with no close key beside it', () => {
+        render(<Sidebar />);
 
-        const closeButton = screen.getByRole('button', { name: 'Close browser' });
-        expect(closeButton).toBeInTheDocument();
-        fireEvent.click(closeButton);
-        expect(onClose).toHaveBeenCalledTimes(1);
+        expect(screen.queryByRole('button', { name: 'Close browser' })).not.toBeInTheDocument();
+        expect(screen.getByRole('searchbox', { name: 'Search browser' })).toBeInTheDocument();
     });
 
     it('should filter effects tab plugins by the search query, case-insensitively against the plugin name', () => {
