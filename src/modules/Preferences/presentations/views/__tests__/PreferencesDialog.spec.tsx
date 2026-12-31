@@ -94,6 +94,10 @@ vi.mock('../preferences/PerformanceSection', () => ({
     PerformanceSection: () => <div data-testid="processing-profile" />,
 }));
 
+vi.mock('../preferences/OutputLatencySection', () => ({
+    OutputLatencySection: () => <div data-testid="output-latency" />,
+}));
+
 vi.mock('../preferences/GeneralSection', () => ({
     GeneralSection: ({ update }: { update: (partial: { soloMode: 'pfl' }) => void }) => (
         <button type="button" onClick={() => update({ soloMode: 'pfl' })}>
@@ -281,6 +285,7 @@ describe('PreferencesDialog', () => {
 
         expect(audioButton).toHaveFocus();
         expect(screen.getByTestId('audio-device-picker')).toBeInTheDocument();
+        expect(screen.getByTestId('output-latency')).toBeInTheDocument();
         expect(screen.getByTestId('processing-profile')).toBeInTheDocument();
         expect(screen.getByTestId('plugin-scan-settings')).toBeInTheDocument();
     });

@@ -24,16 +24,21 @@ type EngineRtDiagnostics = Exclude<Awaited<ReturnType<typeof refreshEngineRtDiag
 
 type TickFn = (frameTime: DOMHighResTimeStamp, deltaMs: number) => void;
 
-vi.mock('#/modules/AudioEngine/useCases', () => ({
-    collectAudioDeadlineEvidence: vi.fn(),
-    getEngineDiagnostics: vi.fn(),
-    getEngineHealth: vi.fn(),
-    getEngineState: vi.fn(),
-    getMasterPeakLevel: vi.fn(),
-    readNativeEngineStatus: vi.fn(() => ({ audibleCarrier: false, diagnostics: null })),
-    readNativeOutputLatency: vi.fn(() => null),
-    refreshEngineRtDiagnostics: vi.fn(() => Promise.resolve()),
-}));
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
+    // The latency rule itself stays real: these cases assert the text it produces.
+    const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
+    return {
+        describeOutputLatency: actual.describeOutputLatency,
+        collectAudioDeadlineEvidence: vi.fn(),
+        getEngineDiagnostics: vi.fn(),
+        getEngineHealth: vi.fn(),
+        getEngineState: vi.fn(),
+        getMasterPeakLevel: vi.fn(),
+        readNativeEngineStatus: vi.fn(() => ({ audibleCarrier: false, diagnostics: null })),
+        readNativeOutputLatency: vi.fn(() => null),
+        refreshEngineRtDiagnostics: vi.fn(() => Promise.resolve()),
+    };
+});
 
 let capturedTick: TickFn | null = null;
 let capturedId: string | null = null;
