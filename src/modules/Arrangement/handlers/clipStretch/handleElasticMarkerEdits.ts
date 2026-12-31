@@ -5,7 +5,7 @@ import { type AppAction, type HandlerValidationContext } from '#/utils/handlerCo
 import { removeMarkersFromState, toggleMarkerLockInState } from '../../models/WarpMarkerEdits';
 import { normalizeWarpState } from '../../stores/clipSatelliteState';
 import { getStoredWarpState, getWarpState } from '../../stores/warpStates';
-import { prepareManualWarpMarker } from '../../useCases/warp/addManualWarpMarker';
+import { prepareManualWarpMarker } from '../../useCases/warp/prepareManualWarpMarker';
 
 import { handleSetClipWarpState } from './handleSetClipWarpState';
 
@@ -59,6 +59,9 @@ async function execute(action: MarkerAction, context?: HandlerValidationContext)
         next = removeMarkersFromState(before, [action.payload.markerId]);
     } else {
         next = toggleMarkerLockInState(before, action.payload.markerId);
+    }
+    if (next === before) {
+        return { status: 'no-write' as const };
     }
     const after = normalizeWarpState(next);
     const forward: SetAction = {

@@ -1,4 +1,4 @@
-import { resolveWarpMap, sourceAtWarpedBeat } from '#/utils/audioWarpMap';
+import { canInsertWarpMarker, resolveWarpMap, sourceAtWarpedBeat } from '#/utils/audioWarpMap';
 
 import { createWarpMarker, type WarpState } from './WarpMarker';
 
@@ -15,6 +15,10 @@ export function addManualMarkerToState(
     }
 
     const marker = createWarpMarker(originalBeat, warpedBeat, { origin: 'user' });
+    if (map !== null && !canInsertWarpMarker(state.markers, marker)) {
+        return state;
+    }
+
     const shouldStampOriginalTempo =
         state.originalTempo === null &&
         state.markers.length === 0 &&

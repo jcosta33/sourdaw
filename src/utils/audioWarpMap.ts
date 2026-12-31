@@ -119,6 +119,12 @@ function normaliseMarkers(markers: readonly WarpMarkerLike[]): WarpMarkerLike[] 
     return kept;
 }
 
+export function canInsertWarpMarker(markers: readonly WarpMarkerLike[], marker: WarpMarkerLike): boolean {
+    const previous = normaliseMarkers(markers);
+    const next = new Set(normaliseMarkers([...markers, marker]));
+    return next.size === previous.length + 1 && next.has(marker) && previous.every((anchor) => next.has(anchor));
+}
+
 function buildMap(markers: readonly WarpMarkerLike[], tempo: number): WarpMap | null {
     const survivors = normaliseMarkers(markers);
     if (survivors.length === 0) {

@@ -86,16 +86,18 @@ describe('registered elastic marker operations', () => {
         await redo();
         expect(getWarpState(clipId)).toEqual(state);
     });
-    it.each([
+    const insertions = [
         {
             route: 'registered action',
-            add: () => executeAppAction({ type: 'elasticAddMarker', payload: { clipId, localBeat: 6 } }),
+            add: (beat: number) => executeAppAction({ type: 'elasticAddMarker', payload: { clipId, localBeat: beat } }),
         },
         {
             route: 'editor owner operation',
-            add: () => addManualWarpMarker({ clipId, beat: 6 }),
+            add: (beat: number) => addManualWarpMarker({ clipId, beat }),
         },
-    ])('inserts on the existing warp segment through the $route', async ({ add }) => {
+    ];
+
+    it.each(insertions)('inserts on the existing warp segment through the $route', async ({ add }) => {
         const bent = {
             id: 'existing-bent-marker',
             originalBeat: 2,
@@ -121,7 +123,7 @@ describe('registered elastic marker operations', () => {
         flushAutomergeStorageWrites();
         expect(getCrdtDoc<Root>('root')?.warpStates?.states[clipId]).toEqual(before);
 
-        await add();
+        await add(6);
         flushAutomergeStorageWrites();
         const actual = getWarpState(clipId);
         const added = actual.markers[1];
@@ -143,6 +145,34 @@ describe('registered elastic marker operations', () => {
         await redo();
         expect(getWarpState(clipId)).toEqual(expected);
     });
+
+    it.each(insertions)('leaves a near-collision and Undo history unchanged through the $route', async ({ add }) => {
+        const before = {
+            enabled: true,
+            markers: [
+                { id: 'left', originalBeat: 1, warpedBeat: 2 },
+                { id: 'nearby', originalBeat: 1 + 1.5e-9, warpedBeat: 8 },
+                { id: 'right', originalBeat: 3, warpedBeat: 12 },
+            ],
+            stretchMode: 'repitch' as const,
+            originalTempo: 120,
+        };
+        setWarpState(clipId, before);
+        flushAutomergeStorageWrites();
+        const rootBefore = structuredClone(getCrdtDoc<Root>('root')?.warpStates);
+        const projectedBefore = structuredClone(getWarpState(clipId));
+        const historyBefore = structuredClone(undoHistoryStore.value);
+        const durableHistoryBefore = structuredClone(getCrdtDoc<Root>('root')?.actionHistory);
+
+        await add(7);
+        flushAutomergeStorageWrites();
+
+        expect(getWarpState(clipId)).toEqual(projectedBefore);
+        expect(getCrdtDoc<Root>('root')?.warpStates).toEqual(rootBefore);
+        expect(undoHistoryStore.value).toEqual(historyBefore);
+        expect(getCrdtDoc<Root>('root')?.actionHistory).toEqual(durableHistoryBefore);
+    });
+
     it('keeps legacy forward macro input while undo and redo carry the created identity', async () => {
         macroStore.set({ macros: [], recording: true, currentRecording: [] });
         const action = { type: 'elasticAddMarker' as const, payload: { clipId, localBeat: 2 } };
