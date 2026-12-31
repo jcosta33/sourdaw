@@ -198,10 +198,10 @@ export function readClipPreviewPath(source: ClipPreviewSource): string {
         path = waveformPath(source);
     }
     const { buffer, ...rest } = source;
-    paths.set(source.clip, {
-        ...rest,
-        buffer: buffer ? new WeakRef(buffer) : undefined,
-        path,
-    });
+    let weakBuffer: WeakRef<AudioBuffer> | undefined;
+    if (buffer) {
+        weakBuffer = new WeakRef(buffer);
+    }
+    paths.set(source.clip, { ...rest, buffer: weakBuffer, path });
     return path;
 }
