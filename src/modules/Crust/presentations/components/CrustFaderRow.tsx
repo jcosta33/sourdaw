@@ -11,15 +11,15 @@ import { CrustCeilingField, type CrustCeilingEntry } from './CrustCeilingField';
 import { CrustFader } from './CrustFader';
 import { type CrustKnobGestures, type CrustSetParam } from './CrustKnob';
 
-/** Half the slider's 16px thumb box, so that a cap's centre lies on its level. */
-const HALF_THUMB = 8;
+/** Half the shared fader's 28px thumb box, so that a cap's centre lies on its level. */
+const HALF_THUMB = 14;
 
 // Where the row is as wide as the wall needs, each part is placed on the wall's own ruler: a pixel of a cap's
 // travel is a pixel of level.
 const RULER_STYLE: CSSProperties & Record<`--crust-${string}`, string> = {
     '--crust-push-left': wallPlace(-30, -HALF_THUMB),
     '--crust-push-width': wallSpan(-30, -12, 2 * HALF_THUMB),
-    '--crust-ceiling-end': wallPlace(-6, -22),
+    '--crust-ceiling-end': wallPlace(-6, -18),
     '--crust-ceiling-left': wallPlace(-6, -HALF_THUMB),
     '--crust-ceiling-width': wallSpan(-6, 0, 2 * HALF_THUMB),
     '--crust-peak-left': wallPlace(0, 30),

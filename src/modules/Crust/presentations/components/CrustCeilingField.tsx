@@ -40,6 +40,10 @@ export const CrustCeilingField = ({ ceiling, entry }: { ceiling: number; entry: 
                     aria-label="Output ceiling in dBTP"
                     className="h-3.5 min-h-0 w-8 text-right tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
                     onFocus={() => {
+                        // A window that gets its focus back finds the field still open on what was typed.
+                        if (draft !== null) {
+                            return;
+                        }
                         entry.start();
                         setDraft(String(ceiling));
                     }}
@@ -53,7 +57,12 @@ export const CrustCeilingField = ({ ceiling, entry }: { ceiling: number; entry: 
                             entry.preview(Number(text));
                         }
                     }}
-                    onBlur={(event) => finish(event.currentTarget.value)}
+                    onBlur={(event) => {
+                        // A window or tab that loses focus leaves the field as the focused element: typing goes on.
+                        if (document.activeElement !== event.currentTarget) {
+                            finish(event.currentTarget.value);
+                        }
+                    }}
                     onKeyDown={(event) => {
                         if (event.key === 'Enter') {
                             event.preventDefault();
