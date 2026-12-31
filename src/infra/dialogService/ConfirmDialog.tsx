@@ -7,7 +7,7 @@ import { cn } from '#/utils/Styles/cn';
 
 import { DIALOG_SERVICE_LAYER } from './dialogServiceLayer';
 import { FateLines } from './FateLines';
-import { QUESTION_TITLE, QUESTION_WINDOW } from './questionWindow';
+import { QUESTION_TEXT, QUESTION_TITLE, QUESTION_WINDOW } from './questionWindow';
 import { useConfirmationDialog } from './useConfirmationDialog';
 import { useFocusEachRequest } from './useFocusEachRequest';
 
@@ -72,14 +72,16 @@ export const ConfirmDialog = (): ReactElement => {
                     overlayClassName={DIALOG_SERVICE_LAYER}
                     className={cn(QUESTION_WINDOW, DIALOG_SERVICE_LAYER)}
                 >
-                    {pending.title ? <DialogTitle className={QUESTION_TITLE}>{pending.title}</DialogTitle> : null}
-                    {pending.fate ? (
-                        <FateLines fate={pending.fate} />
-                    ) : (
-                        <DialogDescription className="mt-[10px] max-h-[50dvh] overflow-y-auto text-[13px] leading-[19px] text-text-secondary first:mt-0">
-                            {pending.message}
-                        </DialogDescription>
-                    )}
+                    <div className={QUESTION_TEXT}>
+                        {pending.title ? <DialogTitle className={QUESTION_TITLE}>{pending.title}</DialogTitle> : null}
+                        {pending.fate ? (
+                            <FateLines fate={pending.fate} />
+                        ) : (
+                            <DialogDescription className="mt-[10px] max-h-[50dvh] overflow-y-auto text-[13px] leading-[19px] text-text-secondary first:mt-0">
+                                {pending.message}
+                            </DialogDescription>
+                        )}
+                    </div>
                     <Row data-slot="dialog-footer" wrap justify="end" gap={3} className="mt-[22px]">
                         <Button
                             ref={cancelRef}

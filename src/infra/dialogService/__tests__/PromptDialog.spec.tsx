@@ -58,6 +58,21 @@ describe('PromptDialog', () => {
         expect(screen.getByRole('textbox')).toHaveValue('Old Track');
     });
 
+    // jsdom lays nothing out, so this pins what keeps a window with a long title on a small screen.
+    it('caps the window to the screen and scrolls the title with the message, above the field', async () => {
+        const fire = await renderAndGetHandler();
+        const title = `Rename ${'Bass'.repeat(80)}`;
+        act(() => {
+            fire(makePayload({ title }));
+        });
+
+        const text = screen.getByText(title).parentElement;
+        expect(screen.getByRole('dialog')).toHaveClass('flex', 'flex-col', 'max-h-[calc(100dvh-2rem)]');
+        expect(text).toHaveClass('min-h-0', 'overflow-y-auto');
+        expect(text).toContainElement(screen.getByText('New track name'));
+        expect(text).not.toContainElement(screen.getByRole('textbox'));
+    });
+
     it('submits the trimmed input value on Enter and closes', async () => {
         const fire = await renderAndGetHandler();
         const resolve = vi.fn();

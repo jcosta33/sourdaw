@@ -7,7 +7,7 @@ import { Input } from '#/components/ui/input';
 import { cn } from '#/utils/Styles/cn';
 
 import { DIALOG_SERVICE_LAYER } from './dialogServiceLayer';
-import { QUESTION_TITLE, QUESTION_WINDOW } from './questionWindow';
+import { QUESTION_TEXT, QUESTION_TITLE, QUESTION_WINDOW } from './questionWindow';
 import { useFocusEachRequest } from './useFocusEachRequest';
 import { usePromptDialog } from './usePromptDialog';
 
@@ -84,10 +84,12 @@ export const PromptDialog = (): ReactElement => {
                     overlayClassName={DIALOG_SERVICE_LAYER}
                     className={cn(QUESTION_WINDOW, DIALOG_SERVICE_LAYER)}
                 >
-                    {pending.title ? <DialogTitle className={QUESTION_TITLE}>{pending.title}</DialogTitle> : null}
-                    <DialogDescription className="mt-3 mb-[5px] text-[11px] leading-[15px] text-text-tertiary first:mt-0">
-                        {pending.message}
-                    </DialogDescription>
+                    <div className={QUESTION_TEXT}>
+                        {pending.title ? <DialogTitle className={QUESTION_TITLE}>{pending.title}</DialogTitle> : null}
+                        <DialogDescription className="mt-3 mb-[5px] text-[11px] leading-[15px] text-text-tertiary first:mt-0">
+                            {pending.message}
+                        </DialogDescription>
+                    </div>
                     {/* The field belongs to the foot, so that a notice does not cover it. */}
                     <Stack data-slot="dialog-footer">
                         <Input

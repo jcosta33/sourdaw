@@ -71,6 +71,21 @@ describe('ConfirmDialog', () => {
         expect(screen.getByText(message)).toHaveClass('max-h-[50dvh]', 'overflow-y-auto');
     });
 
+    // As above: jsdom lays nothing out, so this pins what keeps a window with a long name on a small screen.
+    it('caps the window to the screen and scrolls the title with the text, above the buttons', async () => {
+        const fire = await renderAndGetHandler();
+        const title = `Delete “${'Bass'.repeat(80)}”?`;
+        act(() => {
+            fire(makePayload({ title }));
+        });
+
+        const text = screen.getByText(title).parentElement;
+        expect(screen.getByRole('dialog')).toHaveClass('flex', 'flex-col', 'max-h-[calc(100dvh-2rem)]');
+        expect(text).toHaveClass('min-h-0', 'overflow-y-auto');
+        expect(text).toContainElement(screen.getByText('Are you sure?'));
+        expect(text).not.toContainElement(screen.getByRole('button', { name: 'Cancel' }));
+    });
+
     it('lists what goes and whether undo brings it back in two fixed lines, as the dialog description', async () => {
         const fire = await renderAndGetHandler();
         act(() => {
