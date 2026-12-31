@@ -176,7 +176,7 @@ function hydrateNumericGlobalFields(patch: BacteriaPatch, parameters: Record<str
     for (const field of NUMERIC_GLOBAL_FIELDS) {
         // Undo removes a parameter that was absent before the action; fall back to the default.
         let fallback: number | undefined;
-        if (field === 'inputGain' || field === 'mix') {
+        if (field === 'inputGain' || field === 'mix' || field === 'bandCount' || field === 'crossoverSlope') {
             fallback = DEFAULT_PATCH[field];
         }
         const stored = parameters[field] ?? fallback;
@@ -229,11 +229,14 @@ type FactoryProjection = {
 
 function hydrateGlobalModes(patch: BacteriaPatch, parameterValues: Record<string, number>): BacteriaPatch {
     let next = patch;
-    const crossoverMode = nameAt(CROSSOVER_MODE_NAMES, parameterValues.crossoverMode);
+    // As with the numbers, undo of a first choice leaves none saved.
+    const savedMode = parameterValues.crossoverMode ?? CROSSOVER_MODE_INDEX[DEFAULT_PATCH.crossoverMode];
+    const crossoverMode = nameAt(CROSSOVER_MODE_NAMES, savedMode);
     if (crossoverMode !== null && next.crossoverMode !== crossoverMode) {
         next = { ...next, crossoverMode: crossoverMode as BacteriaCrossoverMode };
     }
-    const globalRouting = nameAt(ROUTING_MODE_NAMES, parameterValues.globalRouting);
+    const savedRouting = parameterValues.globalRouting ?? ROUTING_MODE_INDEX[DEFAULT_PATCH.globalRouting];
+    const globalRouting = nameAt(ROUTING_MODE_NAMES, savedRouting);
     if (globalRouting !== null && next.globalRouting !== globalRouting) {
         next = { ...next, globalRouting: globalRouting as BacteriaRoutingMode };
     }

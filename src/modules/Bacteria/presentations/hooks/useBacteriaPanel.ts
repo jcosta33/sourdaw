@@ -6,7 +6,6 @@ import { trackStore } from '#/modules/Arrangement/stores';
 import {
     type BacteriaConvolutionIr,
     type BacteriaModAssignment,
-    type BacteriaPatch,
     type BacteriaRoutingMode,
 } from '../../models/BacteriaPatch';
 import {
@@ -65,10 +64,6 @@ function createBacteriaPanelParamActions(deviceId: string, state: BacteriaState)
         setBacteriaParamWithAudio(deviceId, key, value);
     };
 
-    const setParam = <TKey extends keyof BacteriaPatch>(key: TKey, value: BacteriaPatch[TKey]): void => {
-        setBacteriaParamWithAudio(deviceId, key, value);
-    };
-
     // A drag calls the first as it moves, then one of the other two.
     const setCrossoverFreq = (index: number, frequency: number): void => {
         moveBacteriaCrossover(deviceId, index, frequency);
@@ -110,7 +105,6 @@ function createBacteriaPanelParamActions(deviceId: string, state: BacteriaState)
 
     return {
         setGlobalParam,
-        setParam,
         setCrossoverFreq,
         commitCrossoverFreq,
         cancelCrossoverFreq,

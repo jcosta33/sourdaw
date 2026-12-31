@@ -100,7 +100,7 @@ export const SplitCrossoverControls = ({ panel }: StageSectionProps): ReactEleme
                         choice
                         active={state.patch.bandCount === count}
                         onClick={() => {
-                            panel.setGlobalParam('bandCount', count);
+                            panel.choose({ key: 'bandCount', value: count });
                             if (state.activeBand >= count) {
                                 panel.setActiveBand(count - 1);
                             }
@@ -116,7 +116,7 @@ export const SplitCrossoverControls = ({ panel }: StageSectionProps): ReactEleme
                         key={slope}
                         choice
                         active={state.patch.crossoverSlope === index}
-                        onClick={() => panel.setGlobalParam('crossoverSlope', index)}
+                        onClick={() => panel.choose({ key: 'crossoverSlope', value: index })}
                     >
                         {slope} dB
                     </BChip>
@@ -128,7 +128,7 @@ export const SplitCrossoverControls = ({ panel }: StageSectionProps): ReactEleme
                         key={mode}
                         choice
                         active={state.patch.crossoverMode === mode}
-                        onClick={() => panel.setParam('crossoverMode', mode)}
+                        onClick={() => panel.choose({ key: 'crossoverMode', value: mode })}
                     >
                         {mode === 'lr4' ? 'LR4' : 'Linear'}
                     </BChip>
@@ -210,7 +210,7 @@ export const RouteDeck = ({ panel }: StageSectionProps): ReactElement => {
                                 key={mode}
                                 choice
                                 active={state.patch.globalRouting === mode}
-                                onClick={() => panel.setParam('globalRouting', mode)}
+                                onClick={() => panel.choose({ key: 'globalRouting', value: mode })}
                             >
                                 {modeLabel}
                             </BChip>

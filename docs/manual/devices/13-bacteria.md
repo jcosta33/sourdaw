@@ -336,6 +336,9 @@ a frequency; drag down from there to move the lower one, up to move the upper on
 that the band count hides moves along when pushed. One drag is one undo step, and **Escape** during
 the drag gives it up. A saved project whose corners are out of order shows the corners that play.
 
+Choosing a band count, a slope, **LR4** or **Linear**, or a **Routing mode** is one undo step each.
+Pressing the one already chosen changes nothing.
+
 ## Signal: routing
 
 ### Signal petri

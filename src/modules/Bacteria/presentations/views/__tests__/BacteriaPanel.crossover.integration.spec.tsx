@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
@@ -187,7 +187,7 @@ const noticeBus = createEventBus<{
 }>();
 noticeBus.on('ui.notify', notices);
 
-describe('Bacteria crossover drag', () => {
+describe('Bacteria crossover controls', () => {
     beforeEach(async () => {
         bacteriaParameterPersistencePort.configure(persistBridgedDeviceParameter);
         fillAudioEngineToken();
@@ -389,5 +389,77 @@ describe('Bacteria crossover drag', () => {
 
         await savedAs(expected);
         expect(shownCorners()).toEqual(KEYS.map((key) => expected[key]));
+    });
+
+    it.each([
+        { chosen: '3 bands', before: '1 band', paramId: 'bandCount', value: 3 },
+        { chosen: '36 dB', before: '24 dB', paramId: 'crossoverSlope', value: 2 },
+        { chosen: 'Linear', before: 'LR4', paramId: 'crossoverMode', value: 1 },
+        { chosen: 'Parallel', before: 'Serial', paramId: 'globalRouting', value: 1 },
+    ])('makes $chosen one undo step, and pressing it again none', async ({ chosen, before, paramId, value }) => {
+        open({});
+        const key = screen.getByRole('button', { name: chosen });
+
+        fireEvent.click(key);
+        await savedAs({ [paramId]: value });
+
+        fireEvent.click(key);
+        await settle();
+        expect(undoDepth()).toBe(1);
+
+        await act(() => undo());
+
+        expect(savedValues()).toEqual({});
+        expect(screen.getByRole('button', { name: before })).toHaveAttribute('aria-pressed', 'true');
+        expect(key).toHaveAttribute('aria-pressed', 'false');
+
+        await act(() => redo());
+
+        expect(savedValues()).toEqual({ [paramId]: value });
+        expect(key).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('switches from LR4 to Linear and back on the panel’s own track and device', async () => {
+        const tracks = ['guitar', 'bass'].map((id) => {
+            const devices = [
+                { id: `${id}-bacteria`, name: 'Bacteria', type: 'bacteria', bypassed: false, parameterValues: {} },
+            ];
+            return { ...createTrack({ id, name: id, kind: 'audio' }), devices };
+        });
+        trackStore.set({ tracks, selectedTrackId: 'guitar', ghostClips: [] });
+        render(
+            <>
+                <section aria-label="Guitar effect">
+                    <BacteriaPanel deviceId="guitar-bacteria" />
+                </section>
+                <section aria-label="Bass effect">
+                    <BacteriaPanel deviceId="bass-bacteria" />
+                </section>
+            </>,
+            { wrapper: TooltipProvider }
+        );
+        const bass = within(screen.getByRole('region', { name: 'Bass effect' }));
+        const guitar = within(screen.getByRole('region', { name: 'Guitar effect' }));
+        const lr4 = bass.getByRole('button', { name: 'LR4', pressed: true });
+        const linear = bass.getByRole('button', { name: 'Linear', pressed: false });
+        const sent = () => vi.mocked(readAudioEngine().updateDeviceParam).mock.calls.map((call) => call.slice(0, 4));
+
+        fireEvent.click(linear);
+
+        expect(linear).toHaveAttribute('aria-pressed', 'true');
+        expect(lr4).toHaveAttribute('aria-pressed', 'false');
+        expect(guitar.getByRole('button', { name: 'LR4' })).toHaveAttribute('aria-pressed', 'true');
+        await waitFor(() => expect(sent()).toEqual([['bass', 'bass-bacteria', 'crossoverMode', 1]]));
+
+        fireEvent.click(lr4);
+
+        expect(lr4).toHaveAttribute('aria-pressed', 'true');
+        expect(linear).toHaveAttribute('aria-pressed', 'false');
+        await waitFor(() =>
+            expect(sent()).toEqual([
+                ['bass', 'bass-bacteria', 'crossoverMode', 1],
+                ['bass', 'bass-bacteria', 'crossoverMode', 0],
+            ])
+        );
     });
 });
