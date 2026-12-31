@@ -273,12 +273,15 @@ export function formatBeats(beats: number): string {
 
 /** A position written `17.1` or `17.1.240`, as it is said. */
 export function spokenPosition(position: string): string {
-    const [bar, beat, tick] = position.split('.');
-    const spoken = `bar ${bar}, beat ${beat}`;
-    if (tick === undefined) {
-        return spoken;
+    const [bar = position, beat, tick] = position.split('.');
+    let spoken = `bar ${bar}`;
+    if (beat !== undefined) {
+        spoken = `${spoken}, beat ${beat}`;
     }
-    return `${spoken}, tick ${Number(tick)}`;
+    if (tick !== undefined) {
+        spoken = `${spoken}, tick ${Number(tick)}`;
+    }
+    return spoken;
 }
 
 function measureLabel(text: string): number {

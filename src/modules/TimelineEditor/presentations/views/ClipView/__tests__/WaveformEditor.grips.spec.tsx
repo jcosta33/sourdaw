@@ -3,20 +3,15 @@ import { Profiler } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-    __resetWarpStatesForTest,
-    type Clip,
-    normalizeTrack,
-    setWarpState,
-    trackStore,
-} from '#/modules/Arrangement/stores';
+import { __resetWarpStatesForTest, type Clip, setWarpState, trackStore } from '#/modules/Arrangement/stores';
 import {
     addManualWarpMarker,
     commitWarpMarkerBeatDrag,
     getClipEndLimit,
+    normalizeTrack,
     removeWarpMarker,
 } from '#/modules/Arrangement/useCases';
-import { getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
+import { getCachedAudioBuffer, getCachedAudioBufferWaveformPeaks } from '#/modules/AudioEngine/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 
@@ -33,7 +28,7 @@ vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     getCachedAudioBuffer: vi.fn(),
-    getCachedAudioBufferWaveformPeaks: vi.fn(() => null),
+    getCachedAudioBufferWaveformPeaks: vi.fn(),
 }));
 
 vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
@@ -209,6 +204,8 @@ describe('WaveformEditor grips', () => {
             copyToChannel: () => {},
         });
         vi.mocked(getClipEndLimit).mockReturnValue(null);
+        // A silent recording, so the wave stays on its middle line, clear of the lines a case looks for.
+        vi.mocked(getCachedAudioBufferWaveformPeaks).mockImplementation(({ numBins }) => new Float32Array(numBins));
     });
 
     afterEach(() => {
@@ -846,14 +843,29 @@ describe('WaveformEditor grips', () => {
         expect(sentPayloads()).toEqual([expect.objectContaining({ fadeInBeats: 0.75, fadeOutBeats: 1.5 })]);
     });
 
-    it('draws the wave with the dragged fade before the release', () => {
+    it('draws the fade line to the dragged length before the release', () => {
         renderClip();
-        expect(lineTo).toHaveBeenCalledWith(5 * BEAT, expect.any(Number));
+        // A full gain stands 61.6 above the wave's middle at 95.
+        expect(lineTo).toHaveBeenCalledWith(5 * BEAT, expect.closeTo(33.4));
         lineTo.mockClear();
 
         dragTo('Fade in length', 5 * BEAT, 6 * BEAT, FADE_Y);
 
-        expect(lineTo).toHaveBeenCalledWith(6 * BEAT, expect.any(Number));
+        expect(lineTo).toHaveBeenCalledWith(6 * BEAT, expect.closeTo(33.4));
+    });
+
+    it('draws the wave with the dragged fade before the release', () => {
+        vi.mocked(getCachedAudioBufferWaveformPeaks).mockImplementation(({ numBins }) =>
+            new Float32Array(numBins).fill(1)
+        );
+        renderClip();
+        // Three quarters of a full peak: the gain half a beat before the end of a two beat fade.
+        const faded = expect.closeTo(48.8);
+        expect(lineTo).not.toHaveBeenCalledWith(5.5 * BEAT, faded);
+
+        dragTo('Fade in length', 5 * BEAT, 6 * BEAT, FADE_Y);
+
+        expect(lineTo).toHaveBeenCalledWith(5.5 * BEAT, faded);
     });
 
     it('moves the grips with the view while a marker drag shifts it', () => {
