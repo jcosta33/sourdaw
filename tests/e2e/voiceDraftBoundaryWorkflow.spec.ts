@@ -192,6 +192,8 @@ test('native transcript stays a draft until explicit submission and confirmation
                 close: () => Promise.resolve(),
                 isMaximized: () => Promise.resolve(false),
                 listenMaximized: () => () => undefined,
+                isFullScreen: () => Promise.resolve(false),
+                listenFullScreen: () => () => undefined,
                 isHidden: () => Promise.resolve(false),
                 listenHidden: () => () => undefined,
             },
