@@ -379,7 +379,7 @@ const TourDim = ({ spotlight, viewport }: { spotlight: Rect | null; viewport: Si
                 height={spotlight.height - 1}
                 rx={SPOTLIGHT_RADIUS - 0.5}
                 ry={SPOTLIGHT_RADIUS - 0.5}
-                className="fill-none stroke-lit"
+                className="fill-none stroke-tour-ring"
                 strokeWidth="1"
             />
         </svg>

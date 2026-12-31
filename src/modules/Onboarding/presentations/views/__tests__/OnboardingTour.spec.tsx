@@ -120,7 +120,7 @@ describe('OnboardingTour', () => {
             const spotlight = screen.getByTestId('onboarding-spotlight-ring');
             expect(spotlight).toHaveAttribute('x', '90.5');
             expect(spotlight).toHaveAttribute('width', '35');
-            expect(spotlight).toHaveClass('stroke-lit');
+            expect(spotlight).toHaveClass('stroke-tour-ring');
             expect(screen.getByTestId('onboarding-dim')).toHaveClass('fill-bg-scrim');
         } finally {
             hiddenAnchor.remove();

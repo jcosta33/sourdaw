@@ -26,7 +26,7 @@ function dimmed(theme: Theme, ground: string): string {
 }
 
 describe.each(THEMES)('the tour spotlight ring in the %s theme', (theme) => {
-    const ring = readThemeToken(theme, '--color-lit');
+    const ring = readThemeToken(theme, '--color-tour-ring');
 
     it.each(GROUNDS)('stands 3:1 from the dimmed side of %s', (ground) => {
         expect(contrastRatio(ring, dimmed(theme, ground))).toBeGreaterThanOrEqual(3);
