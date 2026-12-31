@@ -1,6 +1,6 @@
 import { type ReactElement } from 'react';
 
-import { type KeyedPoint, type LaneGeometry } from './rowGeometry';
+import { type KeyedPoint, type LaneGeometry, POINT_HIT_RADIUS } from './rowGeometry';
 import { type AutomationLanePointHandlers } from './useAutomationLaneInteractions';
 
 type LanePointsProps = {
@@ -35,7 +35,7 @@ export const LanePoints = ({
                         <circle
                             cx={cx}
                             cy={cy}
-                            r={12}
+                            r={POINT_HIT_RADIUS}
                             fill="transparent"
                             className="cursor-grab"
                             onMouseDown={(event) => handlers.onPointMouseDown(point, event)}

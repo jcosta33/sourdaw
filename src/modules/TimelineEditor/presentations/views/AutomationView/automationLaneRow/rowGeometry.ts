@@ -35,6 +35,8 @@ export type TensionDrag = { beat: number; initialTension: number };
 
 /** Room above the highest value and below the lowest, so a point on either edge stays whole. */
 const LANE_PADDING = 9;
+/** How far from a point's centre the pointer still reaches it. */
+export const POINT_HIT_RADIUS = 12;
 /** Beats beyond each edge of the view that still count as in it. */
 const VIEW_MARGIN_BEATS = 2;
 

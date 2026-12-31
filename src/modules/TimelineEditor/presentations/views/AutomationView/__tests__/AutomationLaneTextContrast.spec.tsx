@@ -21,7 +21,7 @@ function inkTokenOf(element: Element): string {
         (candidate) => candidate !== undefined
     );
     if (token === undefined) {
-        throw new Error(`No ink measured here colours ${element.getAttribute('class')}`);
+        throw new Error(`No ink measured here colours ${Array.from(element.classList).join(' ')}`);
     }
     return token;
 }

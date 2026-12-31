@@ -29,7 +29,9 @@ const makeLane = (points: AutomationPoint[]): AutomationLane => ({
     maxValue: 1,
 });
 
-const Harness = (): ReactElement | null => {
+type View = { scrollX?: number; containerWidth?: number };
+
+const Harness = ({ scrollX = 0, containerWidth = CONTAINER_WIDTH }: View): ReactElement | null => {
     const lane = useStore(automationStore, { lanes: [] }).lanes[0];
     if (!lane) {
         return null;
@@ -40,8 +42,8 @@ const Harness = (): ReactElement | null => {
                 lane={lane}
                 trackColor="#579aca"
                 pixelsPerBeat={PIXELS_PER_BEAT}
-                scrollX={0}
-                containerWidth={CONTAINER_WIDTH}
+                scrollX={scrollX}
+                containerWidth={containerWidth}
             />
         </TooltipProvider>
     );
@@ -54,14 +56,18 @@ const jumpPoints = (): AutomationPoint[] => [
     { id: 'end', beat: 8, value: 0.5, curve: 'linear', tension: 0 },
 ];
 
-const renderLane = (points: AutomationPoint[], view: Partial<AutomationLane> = {}): HTMLElement => {
-    automationStore.set({ lanes: [{ ...makeLane(points), ...view }] });
-    const { container } = render(<Harness />);
+/** The lane, and a way to move its view under a pointer that stays where it is. */
+const renderScrollingLane = (points: AutomationPoint[], lane: Partial<AutomationLane> = {}) => {
+    automationStore.set({ lanes: [{ ...makeLane(points), ...lane }] });
+    const { container, rerender } = render(<Harness />);
     for (const svg of container.querySelectorAll('svg')) {
         svg.getBoundingClientRect = () => new DOMRect(0, 0, CONTAINER_WIDTH, 100);
     }
-    return container;
+    return { container, show: (view: View) => rerender(<Harness {...view} />) };
 };
+
+const renderLane = (points: AutomationPoint[], lane: Partial<AutomationLane> = {}): HTMLElement =>
+    renderScrollingLane(points, lane).container;
 
 const hitTarget = (container: HTMLElement, selector: string, index: number): Element => {
     const element = container.querySelectorAll(`${selector} circle:first-child`)[index];
@@ -120,6 +126,45 @@ describe('AutomationLaneRow lifted label', () => {
 
         fireEvent.mouseMove(window, { clientX: 160, clientY: 50 });
         expect(liftedLabel(container)).toHaveTextContent('50R');
+    });
+
+    // The point is at x = 80: scrolled by 200 it is at -120, and a lane 60 wide ends 20 short of it.
+    it.each([
+        { edge: 'left', view: { scrollX: 200 } },
+        { edge: 'right', view: { containerWidth: 60 } },
+    ])('drops the value of a hovered point that left the view past the $edge edge', ({ view }) => {
+        const { container, show } = renderScrollingLane([
+            { id: 'only', beat: 4, value: 0.25, curve: 'linear', tension: 0 },
+        ]);
+        fireEvent.mouseEnter(hitTarget(container, '[data-auto-point]', 0));
+        expect(liftedLabel(container)).toHaveTextContent('25R');
+
+        show(view);
+
+        expect(container.querySelector('[data-point-value-label="lifted"]')).toBeNull();
+    });
+
+    it('keeps the value of a hovered point the pointer can still reach past the edge', () => {
+        const { container, show } = renderScrollingLane([
+            { id: 'only', beat: 4, value: 0.25, curve: 'linear', tension: 0 },
+        ]);
+        fireEvent.mouseEnter(hitTarget(container, '[data-auto-point]', 0));
+
+        // Its centre is now 10px left of the lane.
+        show({ scrollX: 90 });
+
+        expect(liftedLabel(container)).toHaveTextContent('25R');
+    });
+
+    it('keeps the value of a dragged point that left the view', () => {
+        const { container, show } = renderScrollingLane([
+            { id: 'only', beat: 4, value: 0.25, curve: 'linear', tension: 0 },
+        ]);
+        fireEvent.mouseDown(hitTarget(container, '[data-auto-point]', 0), { button: 0, clientX: 80, clientY: 70.5 });
+
+        show({ scrollX: 200 });
+
+        expect(liftedLabel(container)).toHaveTextContent('25R');
     });
 
     it('leaves out the resting label of the hovered point and no other on its beat', () => {

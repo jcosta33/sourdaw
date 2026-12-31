@@ -1,7 +1,7 @@
 import { type AutomationPoint } from '../../../../models/AutomationViewTypes';
 
 import { type LiftedLabel } from './LaneLiftedLabel';
-import { type LaneGeometry, type TensionHandle, keyPointsOnBeat } from './rowGeometry';
+import { type LaneGeometry, type TensionHandle, keyPointsOnBeat, POINT_HIT_RADIUS } from './rowGeometry';
 
 export type LiftedLabelInput = {
     /** The whole lane: a dragged point can leave the view and keeps its label. */
@@ -64,8 +64,15 @@ export const resolveLiftedLabel = (input: LiftedLabelInput): ResolvedLiftedLabel
     }
 
     const { point, key } = lifted;
+    const x = geometry.beatToX(point.beat);
+    // A scroll can take a hovered point away with no mouseleave to end the hover.
+    const laneWidth = geometry.beatToX(geometry.viewportEndBeat);
+    const isOutOfView = x < -POINT_HIT_RADIUS || x > laneWidth + POINT_HIT_RADIUS;
+    if (dragPointBeat === null && isOutOfView) {
+        return { label: null, pointKey: null };
+    }
     const label = {
-        x: geometry.beatToX(point.beat),
+        x,
         y: geometry.valueToY(point.value),
         text: formatValue(point.value),
     };
