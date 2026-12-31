@@ -155,7 +155,7 @@ describe('GeneralSection', () => {
             />
         );
 
-        const policy = /crash recovery still runs/i;
+        const policy = /crash recovery runs even when this is off/i;
         const autoSaveToggle = screen.getByRole('switch', { name: 'Auto Save' });
         const interval = screen.getByRole('combobox', { name: 'Auto-save interval' });
         expect(autoSaveToggle).toHaveAccessibleDescription(policy);
@@ -175,7 +175,7 @@ describe('GeneralSection', () => {
 
         fireEvent.click(toggle);
         expect(screen.queryByRole('combobox', { name: 'Auto-save interval' })).not.toBeInTheDocument();
-        expect(toggle).toHaveAccessibleDescription(/crash recovery still runs/i);
+        expect(toggle).toHaveAccessibleDescription(/crash recovery runs even when this is off/i);
 
         fireEvent.click(toggle);
         expect(screen.getByRole('combobox', { name: 'Auto-save interval' })).toHaveValue('120000');

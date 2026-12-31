@@ -65,7 +65,8 @@ const SOLO_MODE_FACTS: Record<SoloModePreference, string> = {
     pfl: 'Pre-Fader Listen: monitor at unity gain.',
 };
 
-const AUTO_SAVE_FACT = "Saves a copy you can reopen while playback is stopped. When it's off, crash recovery still runs.";
+const AUTO_SAVE_FACT =
+    'Saves a copy you can reopen, whenever playback is stopped. Crash recovery runs even when this is off.';
 const AUTO_SAVE_DESCRIPTION_ID = 'auto-save-policy-description';
 
 const SnapToGridRow = ({ prefs, update }: SectionProps): ReactElement => {
@@ -254,11 +255,7 @@ export const GeneralSection = ({ prefs, update }: SectionProps): ReactElement =>
                 </SettingGroup>
                 <RecordingRows prefs={prefs} update={update} />
                 <SettingGroup>
-                    <SettingRow
-                        label="Solo Mode"
-                        info={SOLO_MODE_FACTS[prefs.soloMode]}
-                        infoId={soloModeDescriptionId}
-                    >
+                    <SettingRow label="Solo Mode" info={SOLO_MODE_FACTS[prefs.soloMode]} infoId={soloModeDescriptionId}>
                         <div className="min-w-0 flex-1">
                             <DawSegmentGroup
                                 label="Solo Mode"
