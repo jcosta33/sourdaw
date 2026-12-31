@@ -8,6 +8,13 @@ import {
     open_timeline_clips,
     setupWorkspace,
 } from './e2eUtils';
+import {
+    choosePianoRollChordType,
+    choosePianoRollScaleRoot,
+    expectPianoRollOption,
+    pianoRollTool,
+    togglePianoRollOption,
+} from './helpers/pianoRollToolbar';
 
 async function openNewMidiClip(page: Page): Promise<void> {
     await add_midi_track(page);
@@ -58,44 +65,38 @@ test.describe('MIDI clip toolbar', () => {
     });
 
     test('double-clicking a created MIDI clip opens piano roll and changes scale root', async ({ page }) => {
-        const root = page.getByTestId('toolbar-scale-root');
-        await root.selectOption('0');
-        await expect(root).toHaveValue('0');
-        await root.selectOption('2');
-        await expect(root).toHaveValue('2');
+        await choosePianoRollScaleRoot(page, 'C');
+        await choosePianoRollScaleRoot(page, 'D');
     });
 
     test('paint mode round-trips', async ({ page }) => {
         const paint = page.getByTestId('toolbar-paint');
-        await expect(paint).toHaveAttribute('aria-pressed', 'false');
+        await expect(paint).toHaveAttribute('aria-checked', 'false');
         await paint.click();
-        await expect(paint).toHaveAttribute('aria-pressed', 'true');
-        await paint.click();
-        await expect(paint).toHaveAttribute('aria-pressed', 'false');
+        await expect(paint).toHaveAttribute('aria-checked', 'true');
+        await pianoRollTool(page, 'Select').click();
+        await expect(paint).toHaveAttribute('aria-checked', 'false');
     });
 
     test('ghost notes round-trip', async ({ page }) => {
-        const ghost = page.getByTestId('toolbar-ghost');
-        await expect(ghost).toHaveAttribute('aria-pressed', 'true');
-        await ghost.click();
-        await expect(ghost).toHaveAttribute('aria-pressed', 'false');
-        await ghost.click();
-        await expect(ghost).toHaveAttribute('aria-pressed', 'true');
+        const ghost = /^Ghost notes/;
+        await expectPianoRollOption(page, ghost, true);
+        await togglePianoRollOption(page, ghost);
+        await expectPianoRollOption(page, ghost, false);
+        await togglePianoRollOption(page, ghost);
+        await expectPianoRollOption(page, ghost, true);
     });
 
     test('chord stamp reveals and hides chord type', async ({ page }) => {
         const chord = page.getByTestId('toolbar-chord');
-        const chordType = page.getByTestId('toolbar-chord-type');
-        await expect(chord).toHaveAttribute('aria-pressed', 'false');
-        await expect(chordType).toHaveCount(0);
+        await expect(chord).toHaveAttribute('aria-checked', 'false');
+        await expect(chord).toHaveAccessibleName('Chord');
         await chord.click();
-        await expect(chord).toHaveAttribute('aria-pressed', 'true');
-        await expect(chordType).toBeVisible();
-        await expect(chordType).toHaveValue('major');
-        await chordType.selectOption('minor');
-        await expect(chordType).toHaveValue('minor');
-        await chord.click();
-        await expect(chord).toHaveAttribute('aria-pressed', 'false');
-        await expect(chordType).toHaveCount(0);
+        await expect(chord).toHaveAttribute('aria-checked', 'true');
+        await expect(chord).toHaveAccessibleName('Chord, major');
+        await choosePianoRollChordType(page, 'minor');
+        await pianoRollTool(page, 'Select').click();
+        await expect(chord).toHaveAttribute('aria-checked', 'false');
+        await expect(chord).toHaveAccessibleName('Chord');
     });
 });

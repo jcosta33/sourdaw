@@ -220,6 +220,27 @@ describe('AllProjectsDialog', () => {
         await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     });
 
+    it('keeps the last-edited time of a waiting row in its own colour while another project opens', async () => {
+        vi.mocked(listStoredProjects).mockResolvedValue([
+            readableEntry(1, { name: 'Slow Song' }),
+            readableEntry(2, { name: 'Other Song' }),
+        ]);
+        vi.mocked(openStoredProject).mockReturnValue(new Promise<never>(() => undefined));
+
+        render(<AllProjectsDialog open onClose={vi.fn()} />);
+        const opening = await screen.findByRole('button', { name: /Slow Song/ });
+        const waiting = screen.getByRole('button', { name: /Other Song/ });
+        const timeOf = (row: HTMLElement): Element | null => row.querySelector('.whitespace-nowrap');
+        expect(timeOf(waiting)).not.toHaveClass('text-text-tertiary!');
+
+        fireEvent.click(opening);
+
+        expect(waiting).toBeDisabled();
+        expect(timeOf(waiting)).toHaveClass('text-text-tertiary!', 'forced-colors:text-[CanvasText]!');
+        expect(timeOf(opening)).not.toHaveClass('text-text-tertiary!');
+        expect(waiting).not.toHaveClass('text-text-tertiary!');
+    });
+
     it('re-enables rows after failed or cancelled opens', async () => {
         const entry = readableEntry(1, { name: 'Retry Song' });
         vi.mocked(listStoredProjects).mockResolvedValue([entry]);

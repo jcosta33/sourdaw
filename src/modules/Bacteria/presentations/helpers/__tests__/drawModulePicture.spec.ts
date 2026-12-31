@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -7,6 +10,7 @@ import {
     type BacteriaDistortionMode,
     type BacteriaFilterMode,
 } from '../../../models/BacteriaPatch';
+import { DRIVE_CURVE_STEPS, DRIVE_CURVE_TABLE_SIZE } from '../bacteriaEngineConstants';
 import { drawModulePicture, type BacteriaModuleId } from '../drawModulePicture';
 import { type PictureRole, type PictureSize } from '../picturePath';
 
@@ -106,9 +110,74 @@ describe('drawModulePicture', () => {
     });
 
     it.each(['breakdown', 'custom', 'smudge'] as const)('draws %s as the soft clip the engine plays', (mode) => {
-        const drawn = pathsOf({ moduleId: 'distortion', settings: { distortionMode: mode } });
+        // Custom here has no drawn curve, so the handles it holds are not played.
+        const settings: Partial<BacteriaBand> = { distortionMode: mode, driveCurveY1: 0.8 };
+
+        const drawn = pathsOf({ moduleId: 'distortion', settings });
 
         expect(drawn).toEqual(pathsOf({ moduleId: 'distortion', settings: { distortionMode: 'soft-clip' } }));
+    });
+
+    // Each level is what the shipped engine gave that steady input at Drive 25, times the Drive gain of 6.
+    // The inputs from 0.75 up are louder than the curve's width.
+    const inputs = [-1, -0.3, -0.05, 0, 0.05, 0.2, 0.4, 0.75, 1];
+    const lifted = { driveCurveX1: -0.5, driveCurveY1: 0.8, driveCurveX2: 0.25, driveCurveY2: 0.9 };
+    const steep = { driveCurveX1: 1, driveCurveY1: -1, driveCurveX2: -1, driveCurveY2: 1 };
+
+    it.each([
+        {
+            name: 'a curve that is not zero at silence',
+            curve: lifted,
+            asymmetry: 0,
+            levels: [-1.7035, -0.91456, -0.08651, 0, 0.06979, 0.20538, 0.29116, 0.2965, 0.2965],
+        },
+        {
+            name: 'that curve with asymmetry',
+            curve: lifted,
+            asymmetry: 0.6,
+            levels: [-1.19245, -0.64019, -0.06055, 0, 0.09073, 0.267, 0.37851, 0.38546, 0.38546],
+        },
+        {
+            name: 'a curve that is upright in the middle',
+            curve: steep,
+            asymmetry: 0,
+            levels: [-1, -0.98442, -0.67986, 0, 0.67986, 0.93446, 0.99973, 1, 1],
+        },
+    ])('draws $name with the levels the engine plays', ({ curve, asymmetry, levels }) => {
+        const settings: Partial<BacteriaBand> = {
+            ...curve,
+            distortionMode: 'custom',
+            driveCurveDrawn: true,
+            drive: 25,
+            asymmetry,
+        };
+        const points = lineOf({ moduleId: 'distortion', settings });
+        /** The line's height at one input, read between the two points around it. */
+        const heightAt = (input: number): number => {
+            const x = ((input + 1) / 2) * WIDTH;
+            const after = points.findIndex((point) => point.x >= x - 0.05);
+            const right = points[after] ?? { x: 0, y: 0 };
+            const left = points[after - 1] ?? right;
+            let share = 0;
+            if (right.x > left.x) {
+                share = (x - left.x) / (right.x - left.x);
+            }
+            return left.y + share * (right.y - left.y);
+        };
+        // The picture puts its loudest level, here at one of the two ends, near the edge.
+        const top = Math.max(...levels.map((level) => Math.abs(level)));
+
+        for (const [index, input] of inputs.entries()) {
+            const expected = MIDDLE - ((levels[index] ?? 0) / top) * MIDDLE * 0.96;
+            expect(heightAt(input)).toBeCloseTo(expected, 0);
+        }
+    });
+
+    it('fills the drive curve table the way the engine does', () => {
+        const engine = readFileSync(resolve(process.cwd(), 'crates/daw-dsp/src/bacteria/waveshaper.rs'), 'utf8');
+
+        expect(Number(engine.match(/const LUT_SIZE: usize = (\d+);/)?.[1])).toBe(DRIVE_CURVE_TABLE_SIZE);
+        expect(Number(engine.match(/const CURVE_STEPS: usize = (\d+);/)?.[1])).toBe(DRIVE_CURVE_STEPS);
     });
 
     it('draws as many Bitcrush levels as the bits allow', () => {
@@ -463,6 +532,8 @@ const EXTREMES: Partial<BacteriaBand>[] = [
     { ...LOWEST, drive: 100, filterResonance: 1, lofiAmount: 100 },
     ...DISTORTION_MODES.map((distortionMode) => ({ ...HIGHEST, distortionMode })),
     ...DISTORTION_MODES.map((distortionMode) => ({ ...LOWEST, distortionMode })),
+    { ...HIGHEST, distortionMode: 'custom', driveCurveDrawn: true },
+    { ...LOWEST, distortionMode: 'custom', driveCurveDrawn: true },
     ...FILTER_MODES.map((filterMode) => ({ ...HIGHEST, filterMode })),
     ...FILTER_MODES.map((filterMode) => ({ ...LOWEST, filterMode })),
     ...BACTERIA_BUILTIN_BODIES.map((convolutionIr) => ({ ...HIGHEST, convolutionIr })),

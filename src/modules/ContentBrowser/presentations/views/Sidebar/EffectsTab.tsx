@@ -19,7 +19,15 @@ import { RouteGroup } from '../../components/Sidebar/RouteGroup';
 import { SearchSummary } from '../../components/Sidebar/SearchSummary';
 import { type PreviewHandle } from '../../hooks/usePreviewAudio';
 
-import { EffectItem, EFFECT_GROUPS, addDeviceThroughAction, type EffectPlugin, Music2 } from './effectsTabHelpers';
+import {
+    EffectDeviceList,
+    EFFECT_GROUPS,
+    OTHER_EFFECTS_ICON,
+    addDeviceThroughAction,
+    findEffectGroup,
+    type EffectPlugin,
+    Music2,
+} from './effectsTabHelpers';
 import { SearchPremiumEffectCard } from './searchInstrumentCards';
 import { type SidebarRoute, type SidebarPanelActions } from './SidebarTypes';
 import { useRouteReturnFocus } from './useRouteReturnFocus';
@@ -130,14 +138,7 @@ export const EffectsTab = ({
     const uncategorized: EffectPlugin[] = [];
 
     for (const plugin of effects) {
-        const fullId = plugin.id.toLowerCase();
-        const idKey = fullId.replace(/^builtin-/, '').replace(/^native-/, '');
-        // A category key may name the full catalog id (`native-scoring`), so
-        // the unstripped id joins the comparison; `builtin-` ids keep
-        // classifying by their stripped key.
-        const group = EFFECT_GROUPS.find((g) =>
-            g.categories.some((gc) => fullId === gc || fullId.includes(gc) || idKey === gc || idKey.includes(gc))
-        );
+        const group = findEffectGroup(plugin.id);
         if (group) {
             const existing = groupedEffects.get(group.id) ?? [];
             existing.push(plugin);
@@ -289,20 +290,12 @@ export const EffectsTab = ({
                 {total === 0 ? <EmptyState message="No effects found." /> : null}
                 {filteredEffects.length > 0 ? (
                     <BrowserRouteSection label="Audio FX" lineClassName="bg-border/15">
-                        {filteredEffects.map((plugin) => {
-                            const card = renderSearchPremiumCard(plugin.id);
-                            if (card) {
-                                return <Fragment key={plugin.id}>{card}</Fragment>;
-                            }
-                            return (
-                                <EffectItem
-                                    key={plugin.id}
-                                    plugin={plugin}
-                                    selectedTrackId={selectedTrackId}
-                                    panelActions={panelActions}
-                                />
-                            );
-                        })}
+                        <EffectDeviceList
+                            plugins={filteredEffects}
+                            renderCard={renderSearchPremiumCard}
+                            selectedTrackId={selectedTrackId}
+                            panelActions={panelActions}
+                        />
                     </BrowserRouteSection>
                 ) : null}
                 {searchMidiCards.length > 0 ? (
@@ -380,20 +373,12 @@ export const EffectsTab = ({
         return (
             <BrowserRouteBody>
                 {sortedItems.length === 0 ? <EmptyState message="Empty category." /> : null}
-                {sortedItems.map((plugin) => {
-                    const card = renderPremiumCard(plugin.id);
-                    if (card) {
-                        return <Fragment key={plugin.id}>{card}</Fragment>;
-                    }
-                    return (
-                        <EffectItem
-                            key={plugin.id}
-                            plugin={plugin}
-                            selectedTrackId={selectedTrackId}
-                            panelActions={panelActions}
-                        />
-                    );
-                })}
+                <EffectDeviceList
+                    plugins={sortedItems}
+                    renderCard={renderPremiumCard}
+                    selectedTrackId={selectedTrackId}
+                    panelActions={panelActions}
+                />
             </BrowserRouteBody>
         );
     }
@@ -421,7 +406,7 @@ export const EffectsTab = ({
                 })}
                 {uncategorized.length > 0 ? (
                     <DawBrowserRow
-                        icon={EFFECT_GROUPS[4]!.icon}
+                        icon={OTHER_EFFECTS_ICON}
                         label="Other"
                         description="Miscellaneous"
                         routeId="effects-audiofx-other"

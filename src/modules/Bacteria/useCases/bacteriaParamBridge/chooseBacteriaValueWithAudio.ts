@@ -5,8 +5,10 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import {
     type BacteriaConvolutionIr,
+    type BacteriaCrossoverMode,
     type BacteriaDistortionMode,
     type BacteriaFilterMode,
+    type BacteriaRoutingMode,
 } from '../../models/BacteriaPatch';
 import { getBacteriaState, setBacteriaBandParam, setBacteriaParam } from '../../stores/bacteriaStore';
 import { hydrateBacteriaPatchFromProject } from '../hydrateBacteriaPatchFromProject';
@@ -33,7 +35,14 @@ type BandChoice = { bandIndex: number } & (
     | { key: 'convolutionIr'; value: BacteriaConvolutionIr }
 );
 
-export type BacteriaChoice = BandChoice | { key: 'bypass'; value: boolean };
+type DeviceChoice =
+    | { key: 'bypass'; value: boolean }
+    | { key: 'bandCount'; value: number }
+    | { key: 'crossoverSlope'; value: number }
+    | { key: 'crossoverMode'; value: BacteriaCrossoverMode }
+    | { key: 'globalRouting'; value: BacteriaRoutingMode };
+
+export type BacteriaChoice = BandChoice | DeviceChoice;
 
 type ChoicePayload = { deviceId: string; paramId: string; value: number; automationRecordingPolicy?: 'suppressed' };
 
@@ -54,7 +63,7 @@ export async function chooseBacteriaValueWithAudio(deviceId: string, choice: Bac
     if (target.status !== 'eligible' || !hasChosenBand(deviceId, choice)) {
         return;
     }
-    const paramId = choice.key === 'bypass' ? choice.key : `band${choice.bandIndex}_${choice.key}`;
+    const paramId = parameterId(choice);
     const value = encodePatchValue(choice.key, choice.value);
     if (value === null) {
         return;
@@ -95,15 +104,22 @@ async function commitChoice(payload: ChoicePayload): Promise<void> {
     }
 }
 
+function parameterId(choice: BacteriaChoice): string {
+    if ('bandIndex' in choice) {
+        return `band${choice.bandIndex}_${choice.key}`;
+    }
+    return choice.key;
+}
+
 function hasChosenBand(deviceId: string, choice: BacteriaChoice): boolean {
-    if (choice.key === 'bypass') {
+    if (!('bandIndex' in choice)) {
         return true;
     }
     return choice.bandIndex >= 0 && choice.bandIndex < getBacteriaState(deviceId).patch.bands.length;
 }
 
 function showChoice(deviceId: string, choice: BacteriaChoice): void {
-    if (choice.key === 'bypass') {
+    if (!('bandIndex' in choice)) {
         setBacteriaParam(deviceId, choice.key, choice.value);
         return;
     }

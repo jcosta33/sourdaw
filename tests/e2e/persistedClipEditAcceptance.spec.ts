@@ -355,8 +355,9 @@ async function visibleTrackCount(page: Page, snapshot: Snapshot, trackName: stri
     }
     const count = page.getByTestId('selected-track-clip-count');
     await expect(count).toBeVisible();
-    await expect(count).toHaveAttribute('aria-label', `${track.clips.length} clips on ${trackName}`);
-    await expect(count).toHaveText(`${track.clips.length} clip${track.clips.length === 1 ? '' : 's'}`);
+    const clipCount = `${track.clips.length} clip${track.clips.length === 1 ? '' : 's'}`;
+    await expect(count).toHaveAttribute('aria-label', `${clipCount} on ${trackName}`);
+    await expect(count).toHaveText(clipCount);
 }
 
 async function evidence(page: Page, info: TestInfo, name: string, snapshot: Snapshot): Promise<void> {

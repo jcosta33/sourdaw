@@ -8,7 +8,7 @@ export const DisabledTrackBadge = ({ disabled }: { disabled: boolean }): ReactEl
         return null;
     }
     return (
-        <span title="Disabled" className="flex shrink-0 text-text-secondary">
+        <span title="Disabled" data-disabled-mark="" className="flex shrink-0 text-text-secondary">
             <PowerOff className="size-3" aria-hidden="true" />
             <span className="sr-only">Disabled</span>
         </span>

@@ -4,6 +4,7 @@ import { type ComponentProps, type PointerEvent, useRef, useState } from 'react'
 
 import { Slider as SliderPrimitive } from 'radix-ui';
 
+import { isMacPlatform } from '#/utils/platformCapabilities';
 import { cn } from '#/utils/Styles/cn';
 
 import { useSliderGesture } from './slider-gesture';
@@ -87,7 +88,7 @@ const LOOKS: Record<SliderLook, SliderLookStyle> = {
     },
 };
 
-const FILL_CLASS_NAME = 'bg-control-fill-patina forced-colors:bg-[Highlight]';
+const FILL_CLASS_NAME = 'bg-(--part-color,var(--color-control-fill-patina)) forced-colors:bg-[Highlight]';
 
 // A bar quiets by the state the primitive marks on it, which a disabled fieldset sets as well as the prop.
 const BAR_DISABLED_FILL_CLASS_NAME = 'data-[disabled]:bg-choice-idle forced-colors:data-[disabled]:bg-[GrayText]';
@@ -125,6 +126,10 @@ function takesRowResetPress(look: SliderLook, event: PointerEvent<HTMLElement>):
     }
     event.preventDefault();
     event.stopPropagation();
+    // A secondary button, and Ctrl on a Mac, ask for a menu: the level stays where it is.
+    if (event.button > 0 || (event.ctrlKey && isMacPlatform())) {
+        return false;
+    }
     return !refusesEdits(look, event.currentTarget);
 }
 
@@ -141,11 +146,32 @@ function computeValues({ value, defaultValue, min, max }: SliderValues): number[
     return [Math.round((min + max) / 2)];
 }
 
-/** How the typed-value box shows a value and reads it back; `read` returns null for text that writes nothing. */
-type SliderTypedText = {
-    print: (value: number) => string;
-    read: (text: string, openedText: string) => number | null;
-};
+type ReadTypedText = (text: string, openedText: string) => number | null;
+
+/** How the typed-value box shows a value and takes it back. */
+type SliderTypedText = { print: (value: number) => string } & (
+    | {
+          /** The slider value the text stands for, or null for text that writes nothing. */
+          read: ReadTypedText;
+          write?: never;
+      }
+    | {
+          /** For a value the slider's travel can't carry: the caller writes it, and the slider reports nothing. */
+          write: (text: string, openedText: string) => void;
+          read?: never;
+      }
+);
+
+/** The box's text, taken either way. A slider that refuses edits hands nothing to `write`. */
+function readTyped(typedText: SliderTypedText, refused: boolean, text: string, openedText: string): number | null {
+    if (typedText.write === undefined) {
+        return typedText.read(text, openedText);
+    }
+    if (!refused) {
+        typedText.write(text, openedText);
+    }
+    return null;
+}
 
 const PLAIN_NUMBER_TEXT: SliderTypedText = {
     print: String,
@@ -327,9 +353,11 @@ function SliderThumbNode({
     // An uncontrolled slider's `values` stay at their default, so the thumb is asked when typing opens.
     const [opening, setOpening] = useState<{ value: number; text: string } | null>(null);
 
+    // The box can outlive the state it was opened in, so the thumb is asked again.
+    const refusesTyped = (): boolean => !canEdit || refusesEdits(look, thumbRef.current);
+
     const acceptTyped = (typed: number): void => {
-        // The box can outlive the state it was opened in, so the thumb is asked again.
-        if (!canEdit || refusesEdits(look, thumbRef.current)) {
+        if (refusesTyped()) {
             return;
         }
         const newVals = [...values];
@@ -381,7 +409,7 @@ function SliderThumbNode({
                         min,
                         max,
                     }}
-                    read={typedText.read}
+                    read={(text, openedText) => readTyped(typedText, refusesTyped(), text, openedText)}
                     onAccept={acceptTyped}
                     onClose={() => setOpening(null)}
                     onEndByKey={endTypingByKey}

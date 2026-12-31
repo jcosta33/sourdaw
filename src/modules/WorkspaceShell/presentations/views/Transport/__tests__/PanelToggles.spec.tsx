@@ -1,3 +1,5 @@
+import { type ComponentProps } from 'react';
+
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -23,6 +25,16 @@ const mocks = vi.hoisted(() => ({
 vi.mock('#/infra/store/useStore', () => ({
     useStore: vi.fn(),
 }));
+
+// The menu's offset does not reach the DOM, so the drawn menu carries it.
+vi.mock('#/components/ui/dropdown-menu', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/components/ui/dropdown-menu')>();
+    const DropdownMenuContent = (props: ComponentProps<typeof actual.DropdownMenuContent>) => (
+        <actual.DropdownMenuContent data-asked-offset={props.sideOffset} {...props} />
+    );
+
+    return { ...actual, DropdownMenuContent };
+});
 
 vi.mock('#/modules/AiGeneration/useCases', () => ({
     toggleAiPanel: mocks.toggleAiPanel,
@@ -132,6 +144,14 @@ describe('PanelToggles', () => {
         expect(screen.getByTestId('toggle-bottom-dock')).toHaveAttribute('data-onboarding', 'mixer-button');
         expect(screen.getByTestId('toggle-inspector')).toHaveAttribute('data-onboarding', 'inspector-button');
         expect(screen.getByRole('button', { name: 'View' })).toHaveAttribute('data-onboarding', 'view-menu');
+    });
+
+    it('opens the View menu 4px under the project bar, which its 26px key stops 6px short of', () => {
+        renderToggles();
+
+        openViewMenu();
+
+        expect(screen.getByRole('menu', { name: 'View' })).toHaveAttribute('data-asked-offset', '10');
     });
 
     it('lists the View menu entries in the drawn order', () => {

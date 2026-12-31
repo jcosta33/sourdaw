@@ -34,13 +34,22 @@ const TYPES = {
     convolutionIr: DEFAULT_BAND.convolutionIr,
 };
 
+const DRIVE_CURVE = {
+    driveCurveDrawn: DEFAULT_BAND.driveCurveDrawn,
+    driveCurveX1: DEFAULT_BAND.driveCurveX1,
+    driveCurveY1: DEFAULT_BAND.driveCurveY1,
+    driveCurveX2: DEFAULT_BAND.driveCurveX2,
+    driveCurveY2: DEFAULT_BAND.driveCurveY2,
+};
+
 describe('Bacteria band defaults', () => {
-    it('records, for every value the panel writes to each band, what that band starts with', () => {
+    it('records, for every value the panel and the drive curve write to each band, what that band starts with', () => {
         const written: [string, unknown][] = [
             ...Object.entries(BACTERIA_BAND_KNOBS).map(([key, knob]): [string, unknown] => [key, knob.defaultValue]),
             ...Object.entries(SWITCHES),
             ...Object.entries(TYPES),
             ...Object.entries(STRIP_AND_ROUTING),
+            ...Object.entries(DRIVE_CURVE),
         ];
         const expected: Record<string, number | null> = { bypass: 0 };
         for (let band = 0; band < 6; band++) {

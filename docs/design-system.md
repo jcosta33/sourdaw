@@ -26,11 +26,11 @@ An idle key is one flat tone level with its sheet, inside a seam, with no gradie
 
 Pressing in is for few things. `daw-recess` is kept for holes (fields, dropdowns, readouts, screens, sliders and faders), for keys that are on, for the active tool, and for the main tabs of a window, panel or dock: one row of main tabs per window, panel or dock, never a second row inside it. Every other chosen item lies flat: `bg-choice-fill` behind a bright `text-choice` label, with no shadow, line, lamp or glow and the same corners. `bg-choice-fill-hover` is half that fill, and an unchosen item under the pointer takes it with a brighter (dark) or darker (light) label (`CHOICE_HOVER_CLASS_NAME` in `src/components/daw/rowState.ts`). Pick-one and multi-select rows use this flat choice; a multi-select row keeps its lamp or tick. The fill is `--color-choice-fill` (dark `rgb(255 238 214 / .06)`, light `rgb(60 40 20 / .08)`).
 
-`DawTabStrip` presses its chosen tab by default (`placement="main"`). A strip inside a tab passes `placement="nested"`, which lies the chosen tab flat on the choice fill.
+`DawTabStrip` presses its chosen tab by default (`placement="main"`). A strip inside a tab passes `placement="nested"`, which draws it as one 26px segmented group, with the group line round it and the chosen tab flat on the choice fill inside; it stays a tab list, with the arrows for a narrow panel.
 
 Picking one of several in a slot (the `segment` button) has no lamp and no tray. The chosen one lies flat, as above; the others draw no face and take `text-choice-idle`. `DawKeySlot` groups them and draws one line round the group; a slot with `outlined={false}` (tabs and lists) and a packed panel row (`keepKeyWidths`) have none.
 
-An entry that can't be used (a key, choice, row, menu item or menu row) turns quiet by colour only, never by opacity. Its label and icons take `text-label-unavailable`, at least 3:1 on every ground a key lies on. What is set in a control that can't be used, the chosen option included, is a value: it stays at 4.5:1 and takes no label colour (a disabled input or select takes `text-text-secondary`; a chosen option takes `daw-quiet-chosen`).
+An entry that can't be used (a key, choice, row, menu item or menu row) turns quiet by colour only, never by opacity. Its label and icons take `text-label-unavailable`, at least 3:1 on every ground a key lies on. What is set in a control that can't be used, the chosen option included, is a value: it stays at 4.5:1 and takes no label colour (a disabled input takes `text-text-secondary`; a chosen option takes `daw-quiet-chosen`). A ticked menu switch is not such a value: the text beside its tick is its name and turns quiet, and the tick shows its state. Under forced colours a key or menu item that can't be used is `GrayText`, and what is chosen stays `CanvasText`. A dropdown that can't be used (`DawCompactSelect`, `DawPickButton`) is the exception: it must not look usable, so its value, inline label and arrow take `text-label-unavailable`.
 
 A checkbox or radio (`DawCompactCheckbox`, drawn by `daw-choice-box`) is a 14px `daw-recess` with a flat line all round in `--color-choice-edge`, which holds 3:1 against its sheet so an empty one can be found; only these two parts use that colour. The tick, dot and mixed bar are `--color-choice`. Under the pointer the line takes `--color-choice-idle`, and under forced colours the system's own control takes over.
 
@@ -47,7 +47,7 @@ These rules bind shared tokens and new work. Older shared styles do not all foll
 - Device faceplates and windows in `main.css`: faceplates are filled a step lighter than a sheet with an outline all round, windows are lit along the top, and many carry coloured tints and glows.
 - Header bands: `DawHeaderBand` draws its own border and spacing with an optional sticky fill, and `TimelineChromeSurface` uses its own `border-b` and background tone classes. Neither uses `daw-header-band` or draws its gradient and light top edge.
 
-The slider slot keeps one contrasting line on purpose, so that its empty part stays visible. In light it runs along the upper edge, or the left one when the slider stands, and is read against the panel. In dark it runs along the middle and is read against the slot.
+The slider slot keeps one contrasting line on purpose, so that its empty part stays visible. In light it runs along the upper edge, or the left one when the slider stands, and is read against the panel. In dark it runs along the middle and is read against the slot. Inside a group that sets `--part-color`, a `Slider` fill takes that colour, unless the slider sets its own fill or is a bar that is off or can't be used. The lying fader has no fill, and the mixer faders, switches and lamps keep their own colours.
 
 A level drawn in a list row is the exception: `Slider` with `look="bar"` is a flat 3px bar across the whole row, with no cap and, outside forced colours, no line in its slot. Its fill takes `--color-choice-idle` when the level is `off` or the bar is disabled, and keyboard focus draws a 1px `--color-ring` line round the row.
 
@@ -63,6 +63,7 @@ Compose shadows from the colour tokens (`--color-recess-cut`, `--color-shadow-ed
 - `--color-ring` is focus. In the dark theme it is `#4a7f80`, a 1px outline at full strength with no opacity and no other colour (cyan, peach, lavender, purple or white). It measures at least 3:1 on every dark surface, keys and slot; the lowest is the lightest raised surface, at 3.80:1.
 - Resting borders and sheet edges in the dark theme are at most `rgb(255 238 214 / .055)` (`--color-border-soft`, `--color-light-edge`). An edge that is the only sign of a control or drop target keeps 3:1 with `--color-border-focus`. `--color-border-active` (0.25 cream, about 2.1:1 on the dark surfaces) is below 3:1, so it does not outline a control.
 - Record, clip, solo, mute, play and selection keep their own tokens and stay distinct from brass and from each other.
+- A label on a tint of its own colour takes the tint's strength from `--label-tint-share` at rest and `--label-tint-hover-share` pointed at, which each theme sets. On a search card, whose ground already has the colour, the badge takes the fainter `--card-label-tint-share`.
 
 State never rests on colour alone, nor on a change of weight, which no class can set.
 
@@ -76,7 +77,7 @@ If a smooth gradient bands on a target display, add a very low-opacity monochrom
 
 Use the existing control components and their real states:
 
-- `RotaryKnob` for rotary values and learn/mapping feedback.
+- `RotaryKnob` for rotary values and learn/mapping feedback. Inside a group that sets `--part-color`, only its value arc takes that colour, and a knob given its own `arcColor` keeps that one. The track, cap, rim, pointer, label, value, focus line, halos and learn marks don't follow.
 - `Fader` for vertical level controls.
 - `DawPluginToggle` for a pressed on/off action.
 - `Switch` for an on/off setting.

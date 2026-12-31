@@ -25,6 +25,7 @@ export const EFFECT_MODULES = [
 ] as const;
 
 const SOFT_CLIP_NOTE = 'Sounds like Soft clip for now.';
+const CUSTOM_NOTE = 'Plays the Drive curve from Shapes. Sounds like Soft clip until you draw one.';
 
 export const DISTORTION_CHOICES = [
     { id: 'soft-clip', label: 'Soft clip' },
@@ -35,7 +36,7 @@ export const DISTORTION_CHOICES = [
     { id: 'tube', label: 'Tube' },
     { id: 'breakdown', label: 'Breakdown', note: SOFT_CLIP_NOTE },
     { id: 'smudge', label: 'Smudge' },
-    { id: 'custom', label: 'Custom', note: SOFT_CLIP_NOTE },
+    { id: 'custom', label: 'Custom', note: CUSTOM_NOTE },
 ] as const satisfies ReadonlyArray<{ id: BacteriaDistortionMode; label: string; note?: string }>;
 export const FILTER_CHOICES = [
     { id: 'lowpass', label: 'Lowpass' },

@@ -24,6 +24,17 @@ function quietDeclarations(element: Element): ReadonlyMap<string, string> {
     );
 }
 
+/** The colour the disabled look gives an element under forced colours: its last matching rule wins. */
+function forcedColour(element: Element): string | undefined {
+    const matching = quietRules.filter(
+        (rule) =>
+            rule.conditional.includes('@media (forced-colors: active)') &&
+            !rule.selector.includes('::') &&
+            element.matches(rule.selector)
+    );
+    return matching.flatMap((rule) => rule.declarations).findLast(({ property }) => property === 'color')?.value;
+}
+
 /** Every `box-shadow` a lamp is given, by the lamp utilities and by the plain rules of a key's dot. */
 function lampShadows(): string[] {
     const css = readStylesheet('src/styles/main.css');
@@ -248,6 +259,34 @@ describe('a disabled key', () => {
         const icon = screen.getByTestId('icon');
         expect(greyed.some((rule) => button.matches(rule.selector))).toBe(true);
         expect(greyed.some((rule) => icon.matches(rule.selector))).toBe(true);
+    });
+
+    it('leaves what is chosen in the text colour under forced colours, its icon included', () => {
+        render(
+            <>
+                <Button type="button" variant="segment" disabled aria-pressed>
+                    <svg data-testid="chosen-icon" />
+                    Stereo
+                </Button>
+                <Button type="button" variant="row" disabled aria-current="page">
+                    Drum Bus
+                </Button>
+                <Button type="button" variant="ghost" disabled className="daw-quiet-chosen">
+                    Before
+                </Button>
+                <Button type="button" variant="segment" disabled aria-pressed={false}>
+                    <svg data-testid="idle-icon" />
+                    Mono
+                </Button>
+            </>
+        );
+
+        expect(forcedColour(screen.getByRole('button', { name: 'Stereo' }))).toBe('CanvasText');
+        expect(forcedColour(screen.getByTestId('chosen-icon'))).toBe('CanvasText');
+        expect(forcedColour(screen.getByRole('button', { name: 'Drum Bus' }))).toBe('CanvasText');
+        expect(forcedColour(screen.getByRole('button', { name: 'Before' }))).toBe('CanvasText');
+        expect(forcedColour(screen.getByRole('button', { name: 'Mono' }))).toBe('GrayText');
+        expect(forcedColour(screen.getByTestId('idle-icon'))).toBe('GrayText');
     });
 });
 

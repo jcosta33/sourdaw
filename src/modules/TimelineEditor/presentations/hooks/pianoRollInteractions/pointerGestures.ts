@@ -194,6 +194,13 @@ function beginPaintNoteGesture(ctx: PianoRollInteractionContext, x: number, pitc
         velocity,
     });
     if (inserted) {
+        // The take writes its row later, under an id of its own, so the held note is known by its cell.
+        args.dragPreviewRef.current = {
+            noteIds: new Set(),
+            beatDelta: 0,
+            pitchDelta: 0,
+            isHeld: (held) => isStampedCell(held, { pitch, beat }),
+        };
         args.setSelectedNoteIds(new Set());
         return;
     }
