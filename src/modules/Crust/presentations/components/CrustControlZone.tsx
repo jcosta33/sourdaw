@@ -111,10 +111,6 @@ const Knob = ({
     </Stack>
 );
 
-// A timing knob (Attack/Release) paired with its own Auto toggle. The knob and
-// the toggle write independent fields, so `auto=false` with a literal 0 ms is a
-// reachable state — dialing 0 no longer forces auto, and auto no longer hides
-// the manual value.
 const AutoKnob = ({
     auto,
     onAutoChange,
@@ -126,6 +122,7 @@ const AutoKnob = ({
     step,
     def,
     toggleId,
+    zeroMeansAuto = false,
     gestureAuthority,
     onGestureCancel,
 }: {
@@ -141,37 +138,48 @@ const AutoKnob = ({
     step: number;
     def: number;
     toggleId: string;
-}): ReactElement => (
-    <Stack align="center" gap={0.5}>
-        <RotaryKnob
-            aria-label={label}
-            value={value}
-            onChange={onChange}
-            gestureAuthority={gestureAuthority}
-            onGestureCancel={onGestureCancel}
-            min={min}
-            max={max}
-            step={step}
-            defaultValue={def}
-            size="sm"
-            tone="copper"
-        />
-        <span className="text-micro text-muted-foreground leading-none">{label}</span>
-        <span className="text-micro font-mono text-muted-foreground">{auto ? 'Auto' : fmtKnob(value, 'ms')}</span>
-        <DawPluginToggle
-            id={toggleId}
-            pressed={auto}
-            tone="steel"
-            size="xs"
-            onLabel="AUTO"
-            offLabel="AUTO"
-            role="switch"
-            aria-checked={auto}
-            aria-label={`${label} auto`}
-            onClick={() => onAutoChange(!auto)}
-        />
-    </Stack>
-);
+    zeroMeansAuto?: boolean;
+}): ReactElement => {
+    let readout = fmtKnob(value, 'ms');
+    if (zeroMeansAuto && value === 0) {
+        readout = 'Auto (0 ms)';
+    }
+    if (auto) {
+        readout = 'Auto';
+    }
+
+    return (
+        <Stack align="center" gap={0.5}>
+            <RotaryKnob
+                aria-label={label}
+                value={value}
+                onChange={onChange}
+                gestureAuthority={gestureAuthority}
+                onGestureCancel={onGestureCancel}
+                min={min}
+                max={max}
+                step={step}
+                defaultValue={def}
+                size="sm"
+                tone="copper"
+            />
+            <span className="text-micro text-muted-foreground leading-none">{label}</span>
+            <span className="text-micro font-mono text-muted-foreground">{readout}</span>
+            <DawPluginToggle
+                id={toggleId}
+                pressed={auto}
+                tone="steel"
+                size="xs"
+                onLabel="AUTO"
+                offLabel="AUTO"
+                role="switch"
+                aria-checked={auto}
+                aria-label={`${label} auto`}
+                onClick={() => onAutoChange(!auto)}
+            />
+        </Stack>
+    );
+};
 
 const SliderRow = ({
     label,
@@ -353,6 +361,7 @@ const LimiterControls = ({ patch, setParam, gestureAuthority, onCancel }: Sectio
                 step={5}
                 def={0}
                 toggleId="crust-release-auto"
+                zeroMeansAuto
             />
         </Row>
 

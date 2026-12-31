@@ -5,7 +5,7 @@ import { act, cleanup, render, within } from '@testing-library/react';
 import { afterEach, beforeAll, expect, it } from 'vitest';
 
 import { GlutenInstance, initSync } from '../../../../../../public/wasm/daw-dsp/daw_dsp.js';
-import { glutenMeterStore, glutenStore, updateGlutenMeters } from '../../../stores';
+import { glutenMeterStore, glutenStore, updateGlutenMeters } from '../../../stores/glutenStore';
 import { GlutenPanel } from '../GlutenPanel';
 
 const RATE = 48_000;

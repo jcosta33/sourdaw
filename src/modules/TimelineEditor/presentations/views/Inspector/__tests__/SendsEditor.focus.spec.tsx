@@ -1,9 +1,10 @@
-import { type ReactElement } from 'react';
+import { type ReactElement, useLayoutEffect, useRef } from 'react';
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { trackStore } from '#/modules/Arrangement/stores';
+import { dbToGain } from '#/utils/audioLevelLaw';
 
 import { useTracks } from '../../../hooks/useTracks';
 import { SendsEditor } from '../SendsEditor';
@@ -87,6 +88,29 @@ const InspectedSends = (): ReactElement | null => {
     const { tracks } = useTracks();
     const track = tracks.find((candidate) => candidate.id === source.id);
     return track ? <SendsEditor track={track} /> : null;
+};
+
+const FieldTakingFocus = (): ReactElement => {
+    const fieldRef = useRef<HTMLInputElement>(null);
+    useLayoutEffect(() => {
+        fieldRef.current?.focus();
+    }, []);
+    return <input ref={fieldRef} aria-label="Elsewhere" />;
+};
+
+/** The sends, with a field that takes focus in the same commit that takes the last send away. */
+const SendsBesideNewField = (): ReactElement | null => {
+    const { tracks } = useTracks();
+    const track = tracks.find((candidate) => candidate.id === source.id);
+    if (!track) {
+        return null;
+    }
+    return (
+        <>
+            {track.sends.length === 0 ? <FieldTakingFocus /> : null}
+            <SendsEditor track={track} />
+        </>
+    );
 };
 
 const addKey = (): HTMLElement => screen.getByRole('button', { name: 'Add send' });
@@ -216,6 +240,16 @@ describe('SendsEditor focus and presses', () => {
         expect(elsewhere).toHaveFocus();
     });
 
+    it('leaves focus with what took it in the commit that removed the focused row', () => {
+        writeProject([silentSend]);
+        render(<SendsBesideNewField />);
+        act(() => sendSlider().focus());
+
+        act(() => writeProject([]));
+
+        expect(screen.getByRole('textbox', { name: 'Elsewhere' })).toHaveFocus();
+    });
+
     it('opens the row menu from the focused slider and hands focus back to it', () => {
         writeProject([silentSend]);
         render(<InspectedSends />);
@@ -229,6 +263,19 @@ describe('SendsEditor focus and presses', () => {
         });
 
         expect(sendSlider()).toHaveFocus();
+    });
+
+    it('keeps the Post key drawn while the row menu holds focus', () => {
+        writeProject([silentSend]);
+        render(<InspectedSends />);
+        const key = screen.getByRole('button', { name: 'Toggle send to Reverb pre-fader' });
+        act(() => sendSlider().focus());
+        expect(key.parentElement).toHaveClass('opacity-0');
+
+        fireEvent.keyDown(sendSlider(), { key: 'F10', shiftKey: true });
+
+        expect(screen.getByRole('menuitemcheckbox', { name: 'Pre-fader' })).toHaveFocus();
+        expect(key.parentElement).not.toHaveClass('opacity-0');
     });
 
     it('moves focus to the add key when the row goes while its menu holds focus', () => {
@@ -253,9 +300,9 @@ describe('SendsEditor focus and presses', () => {
         );
         act(() => sendSlider().focus());
         fireEvent.doubleClick(sendSlider());
-        const field = screen.getByDisplayValue('0');
+        const field = screen.getByDisplayValue('-∞');
         expect(field).toHaveFocus();
-        fireEvent.change(field, { target: { value: '60' } });
+        fireEvent.change(field, { target: { value: '-6' } });
         await act(async () => {
             fireEvent.keyDown(field, { key: 'Enter' });
         });
@@ -267,6 +314,75 @@ describe('SendsEditor focus and presses', () => {
 
         expect(screen.queryByRole('slider')).not.toBeInTheDocument();
         expect(elsewhere).toHaveFocus();
+    });
+
+    const typeLevel = async (text: string): Promise<void> => {
+        fireEvent.doubleClick(sendSlider());
+        fireEvent.change(screen.getByRole('textbox'), { target: { value: text } });
+        await act(async () => {
+            fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+        });
+    };
+
+    it.each([
+        { typed: '-6', level: dbToGain(-6) },
+        { typed: '-12.5 dB', level: dbToGain(-12.5) },
+        { typed: '-inf', level: 0 },
+        { typed: '-70', level: 0 },
+        { typed: '+6', level: 1 },
+        { typed: '-6,5', level: dbToGain(-6.5) },
+        { typed: '\u22126', level: dbToGain(-6) },
+    ])('reads a typed $typed as decibels and writes it once', async ({ typed, level }) => {
+        writeProject([{ ...silentSend, level: 0.5 }]);
+        render(<InspectedSends />);
+
+        await typeLevel(typed);
+
+        expect(mockExecuteAppAction.mock.calls).toEqual([
+            [
+                {
+                    type: 'setSend',
+                    payload: {
+                        trackId: 'track-1',
+                        busId: 'bus-1',
+                        level: expect.closeTo(level, 8),
+                        expectedLevel: 0.5,
+                        expectedPreFader: false,
+                    },
+                },
+            ],
+        ]);
+        expect(sendSlider()).toHaveFocus();
+    });
+
+    it.each(['', 'loud', '-6 dBFS', '1e3', '-6.0'])('writes nothing for %j over a -6.0 dB send', async (typed) => {
+        writeProject([{ ...silentSend, level: 0.5 }]);
+        render(<InspectedSends />);
+        fireEvent.doubleClick(sendSlider());
+        expect(screen.getByRole('textbox')).toHaveValue('-6.0');
+        fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape' });
+
+        await typeLevel(typed);
+
+        expect(mockExecuteAppAction).not.toHaveBeenCalled();
+        expect(mockPreviewSend).not.toHaveBeenCalled();
+    });
+
+    it('writes nothing for a field left as it opened after the level changed elsewhere', async () => {
+        writeProject([{ ...silentSend, level: 0.5 }]);
+        render(<InspectedSends />);
+        fireEvent.doubleClick(sendSlider());
+        act(() => writeProject([{ ...silentSend, level: 0.25 }]));
+        const field = screen.getByRole('textbox');
+        expect(screen.getByText('-12.0 dB')).toBeInTheDocument();
+        expect(field).toHaveValue('-6.0');
+
+        await act(async () => {
+            fireEvent.keyDown(field, { key: 'Enter' });
+        });
+
+        expect(mockExecuteAppAction).not.toHaveBeenCalled();
+        expect(mockPreviewSend).not.toHaveBeenCalled();
     });
 
     it('does not move the level on a Ctrl-click on a Mac, and still does on a plain press', () => {
