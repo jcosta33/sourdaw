@@ -15,6 +15,11 @@ type ExternalPluginWaysOutProps = {
     device: Device;
 };
 
+/** A key here goes away once it works, so the view takes focus first, and Delete stays in it. */
+function focusView(key: Element): void {
+    key.closest<HTMLElement>('[role="group"]')?.focus({ preventScroll: true });
+}
+
 /** The keys that get a plugin out of a failed load or a rejected saved state. */
 export const ExternalPluginWaysOut = ({ trackId, device }: ExternalPluginWaysOutProps): ReactElement | null => {
     const hostState = useDeviceHostState();
@@ -40,7 +45,8 @@ export const ExternalPluginWaysOut = ({ trackId, device }: ExternalPluginWaysOut
                     type="button"
                     size="bar"
                     lamp={false}
-                    onClick={() => {
+                    onClick={(event) => {
+                        focusView(event.currentTarget);
                         projectTrackToLiveStrip({ trackId, activateDormantExternalPlugins: true });
                     }}
                 >

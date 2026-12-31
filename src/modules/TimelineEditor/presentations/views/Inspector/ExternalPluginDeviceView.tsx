@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type ReactElement } from 'react';
+import { type KeyboardEvent, type PointerEvent, type ReactElement } from 'react';
 
 import { ExternalLink } from 'lucide-react';
 
@@ -33,6 +33,21 @@ function keepRemoveKeysFromApp(event: KeyboardEvent): void {
         return;
     }
     claimRemoveKey(event);
+}
+
+/**
+ * A slider keeps the browser from moving focus on a press, and focuses itself only when its value changes,
+ * so the view takes focus on a press from outside it, and Delete stays here.
+ */
+function keepFocusInView(event: PointerEvent<HTMLElement>): void {
+    const { currentTarget, target } = event;
+    // A portal's events reach here through React though its elements lie outside the view.
+    if (!(target instanceof Node) || !currentTarget.contains(target)) {
+        return;
+    }
+    if (!currentTarget.contains(document.activeElement)) {
+        currentTarget.focus({ preventScroll: true });
+    }
 }
 
 const EditorKey = ({ deviceName, editor }: { deviceName: string; editor: DeviceEditor }): ReactElement => (
@@ -132,6 +147,7 @@ export const ExternalPluginDeviceView = ({
             tabIndex={-1}
             className="outline-hidden"
             onKeyDown={keepRemoveKeysFromApp}
+            onPointerDownCapture={keepFocusInView}
         >
             <InspectorBody className="@container">
                 <DeviceViewHeader deviceName={device.name} track={track} kind={format} onBack={onBack}>
