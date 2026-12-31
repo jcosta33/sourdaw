@@ -7,6 +7,7 @@ import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover';
 import { cn } from '#/utils/Styles/cn';
+import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 
 import { DIALOG_SERVICE_LAYER } from './dialogServiceLayer';
 import { type AppNotification, useNotificationQueue } from './useNotificationQueue';
@@ -50,7 +51,11 @@ const NotificationEntryAction = ({
                         void runAction(entry.id);
                     }}
                 >
-                    {entry.actionStatus === 'running' ? `${entry.action.label}…` : entry.action.label}
+                    {entry.actionStatus === 'running' ? (
+                        <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>{`${entry.action.label}…`}</span>
+                    ) : (
+                        entry.action.label
+                    )}
                 </Button>
             </div>
         ) : null}

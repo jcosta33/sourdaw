@@ -153,7 +153,7 @@ const WaveformAiMenuActions = ({
                     {/* While the entry can't be used, the badge is what says why. */}
                     <span
                         className={cn(
-                            'text-[11px] border border-current rounded px-1 ml-2',
+                            'text-[9px] border border-current rounded px-1 ml-2',
                             disabled ? READABLE_WHEN_UNAVAILABLE_CLASS_NAME : 'opacity-60'
                         )}
                     >

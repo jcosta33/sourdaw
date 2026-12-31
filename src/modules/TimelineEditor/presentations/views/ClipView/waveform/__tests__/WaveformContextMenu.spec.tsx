@@ -39,7 +39,7 @@ describe('WaveformContextMenu AI Denoise badge', () => {
         const badge = within(entry).getByText('Web');
 
         expect(entry).toBeDisabled();
-        expect(badge).toHaveClass('text-text-secondary!', 'forced-colors:text-[CanvasText]!', 'text-[11px]');
+        expect(badge).toHaveClass('text-text-secondary!', 'forced-colors:text-[CanvasText]!', 'text-[9px]');
         expect(badge).not.toHaveClass('opacity-60');
     });
 

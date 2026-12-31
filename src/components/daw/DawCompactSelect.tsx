@@ -2,6 +2,7 @@ import { type ComponentProps, type MouseEvent, type ReactElement, useId } from '
 
 import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
+import { UNAVAILABLE_SELECT_CLASS_NAME } from '#/utils/Styles/unavailableSelect';
 
 type SelectSize = 'micro' | 'sm' | 'md' | 'panel' | 'sidebar' | 'slot';
 
@@ -58,10 +59,6 @@ const SURFACE_CLASS_NAME = cn(
     FORCED_EDGE_CLASS_NAME
 );
 
-// The arrow is a background image, which no text colour reaches. Forced colours swap in the system arrow.
-const DISABLED_VALUE_CLASS_NAME =
-    'disabled:text-label-unavailable disabled:[--select-chevron-ink:var(--color-label-unavailable)] forced-colors:disabled:text-[GrayText]';
-
 // The recess of a labelled select wraps the focused element, so it reads focus and disabled from the select.
 // Naming the select keeps a disabled option from counting.
 const LABELLED_RECESS_CLASS_NAME = cn(
@@ -117,7 +114,7 @@ const LabelledSelect = ({
                 aria-labelledby={isNamedByCaller ? props['aria-labelledby'] : labelId}
                 className={cn(
                     'min-w-0 flex-1 cursor-pointer bg-transparent text-foreground outline-none',
-                    DISABLED_VALUE_CLASS_NAME,
+                    UNAVAILABLE_SELECT_CLASS_NAME,
                     ALIGN_CLASS_NAMES[align],
                     CHEVRON_CLASS_NAMES.slot
                 )}
@@ -151,7 +148,7 @@ export const DawCompactSelect = ({
                 'text-foreground',
                 SURFACE_CLASS_NAME,
                 'focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none',
-                DISABLED_VALUE_CLASS_NAME,
+                UNAVAILABLE_SELECT_CLASS_NAME,
                 SIZE_CLASS_NAMES[size],
                 TONE_CLASS_NAMES[tone],
                 ALIGN_CLASS_NAMES[align],

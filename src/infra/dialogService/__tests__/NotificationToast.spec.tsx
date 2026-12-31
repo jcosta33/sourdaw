@@ -220,6 +220,20 @@ describe('NotificationToast', () => {
         expect(within(toast).getByRole('status')).toHaveTextContent('Bounced to a new track.');
     });
 
+    it('keeps the progress words readable while the action runs', async () => {
+        const toast = await showNotice({
+            label: 'Bounce to new track',
+            isValid: () => true,
+            execute: () => new Promise<never>(() => undefined),
+        });
+
+        await act(async () => {
+            fireEvent.click(within(toast).getByRole('button', { name: 'Bounce to new track' }));
+        });
+
+        expect(within(toast).getByText('Bounce to new track…')).toHaveClass('text-text-secondary!');
+    });
+
     it('says a stale action from the toast is no longer offered, without running it', async () => {
         const execute = vi.fn().mockResolvedValue(true);
         const toast = await showNotice({
