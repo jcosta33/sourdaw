@@ -485,6 +485,36 @@ describe('DawInfoTip', () => {
         expect(windowKey).toHaveBeenCalledTimes(1);
     });
 
+    it('lets Space reach the window after a pointer click that is all the icon got of the press', () => {
+        const windowKey = vi.fn();
+        renderTip(<div onPointerDown={(event) => event.preventDefault()}>{tip}</div>);
+        // A prevented pointerdown leaves the browser to send no mousedown and to move no focus.
+        fireEvent.pointerDown(icon(), { pointerType: 'mouse', pointerId: 1 });
+        fireEvent.pointerUp(icon(), { pointerType: 'mouse', pointerId: 1 });
+        fireEvent.click(icon(), { detail: 1 });
+        window.addEventListener('keydown', windowKey);
+
+        fireEvent.keyDown(icon(), { key: ' ' });
+        window.removeEventListener('keydown', windowKey);
+
+        expect(windowKey).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps Space from the row after a click without a pointer focused the icon', () => {
+        const rowKey = vi.fn();
+        renderTip(
+            <div role="row" tabIndex={0} onKeyDown={(event) => rowKey(event.key)}>
+                {tip}
+            </div>
+        );
+
+        fireEvent.click(icon(), { detail: 0 });
+        expect(icon()).toHaveFocus();
+        fireEvent.keyDown(icon(), { key: ' ' });
+
+        expect(rowKey).not.toHaveBeenCalled();
+    });
+
     it('keeps a double press on the icon or on the tip text from reaching the row', () => {
         const openRow = vi.fn();
         renderTip(

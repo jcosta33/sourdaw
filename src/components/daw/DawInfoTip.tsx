@@ -82,8 +82,12 @@ function useIconFocus(iconRef: RefObject<HTMLButtonElement | null>) {
             }
         },
         // Not every browser focuses a clicked button, and tabbing on closes the tip only from a focused one.
-        takeFocus: () => {
+        takeFocus: (click: MouseEvent) => {
             if (document.activeElement !== iconRef.current) {
+                // A pointer's click counts its presses. It may be all that arrives of one.
+                if (click.detail > 0) {
+                    isPointerFocusedRef.current = true;
+                }
                 iconRef.current?.focus({ preventScroll: true });
             }
         },
@@ -137,7 +141,7 @@ export function DawInfoTip({ about, children }: { about: string; children: strin
     const handleClick = (event: MouseEvent) => {
         stopAtTip(event);
         isMainButtonHeldRef.current = false;
-        takeFocus();
+        takeFocus(event);
         setTip(tip === 'pinned' ? 'closed' : 'pinned');
     };
 
