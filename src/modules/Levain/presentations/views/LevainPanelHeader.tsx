@@ -6,7 +6,6 @@ import { DevicePresetMenu } from '#/components/daw/DevicePresetMenu';
 import { DevicePresetSlot } from '#/components/daw/DevicePresetSlot';
 
 import { type InstrumentId } from '../../models/LevainPatch';
-import { loadInstrument } from '../../useCases/loadPreset';
 
 export type LevainTab = 'Stage' | 'Playing';
 
@@ -88,7 +87,7 @@ function steppedIndex(instrumentId: InstrumentId, offset: -1 | 1): number {
 }
 
 type LevainPanelHeaderProps = {
-    deviceId: string;
+    onChooseInstrument: (id: InstrumentId, name: string) => void;
     instrumentId: InstrumentId;
     tab: LevainTab;
     tabsId: string;
@@ -97,7 +96,7 @@ type LevainPanelHeaderProps = {
 };
 
 export const LevainPanelHeader = ({
-    deviceId,
+    onChooseInstrument,
     instrumentId,
     tab,
     tabsId,
@@ -108,7 +107,7 @@ export const LevainPanelHeader = ({
     const name = listedName ?? NAMES_WITHOUT_RECORDINGS[instrumentId] ?? instrumentId;
     const choose = (instrument: LevainInstrument | undefined): void => {
         if (instrument) {
-            void loadInstrument(deviceId, instrument.id, instrument.name);
+            onChooseInstrument(instrument.id, instrument.name);
         }
     };
     const step = (offset: -1 | 1): void => choose(INSTRUMENTS[steppedIndex(instrumentId, offset)]);

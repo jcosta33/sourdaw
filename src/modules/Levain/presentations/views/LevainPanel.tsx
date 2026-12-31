@@ -18,6 +18,7 @@ import { defaultLevainState, type LevainState, levainStore, updateMicPosition } 
 import { sendMicParamToEngine } from '../../useCases/levainParamBridge/sendMicParamToEngine';
 import { setLevainParamWithAudio } from '../../useCases/levainParamBridge/setLevainParamWithAudio';
 import { setMacroWithAudio } from '../../useCases/levainParamBridge/setMacroWithAudio';
+import { loadInstrument } from '../../useCases/loadPreset';
 import { selectLevainArticulation } from '../../useCases/selectLevainArticulation';
 import { ArticulationList } from '../components/ArticulationList';
 import { ExpressionPanel } from '../components/ExpressionPanel';
@@ -344,7 +345,9 @@ export const LevainPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
     return (
         <Stack as="section" aria-label="Levain editor" className="h-full min-h-0 min-w-0">
             <LevainPanelHeader
-                deviceId={deviceId}
+                onChooseInstrument={(id, name) => {
+                    void loadInstrument(deviceId, id, name);
+                }}
                 instrumentId={patch.instrumentId}
                 tab={tab}
                 tabsId={tabsId}
