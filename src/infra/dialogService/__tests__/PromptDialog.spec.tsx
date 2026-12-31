@@ -59,7 +59,7 @@ describe('PromptDialog', () => {
     });
 
     // jsdom lays nothing out, so this pins what keeps a window with a long title on a small screen.
-    it('caps the window to the screen and scrolls the title with the message, above the field', async () => {
+    it('caps the window and the title, and scrolls the title with the message above the field', async () => {
         const fire = await renderAndGetHandler();
         const title = `Rename ${'Bass'.repeat(80)}`;
         act(() => {
@@ -68,6 +68,8 @@ describe('PromptDialog', () => {
 
         const text = screen.getByText(title).parentElement;
         expect(screen.getByRole('dialog')).toHaveClass('flex', 'flex-col', 'max-h-[calc(100dvh-2rem)]');
+        expect(screen.getByText(title)).toHaveClass('line-clamp-3');
+        expect(screen.getByRole('dialog')).toHaveAccessibleName(title);
         expect(text).toHaveClass('min-h-0', 'overflow-y-auto');
         expect(text).toContainElement(screen.getByText('New track name'));
         expect(text).not.toContainElement(screen.getByRole('textbox'));

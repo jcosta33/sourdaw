@@ -9,4 +9,5 @@ export const QUESTION_WINDOW =
 /** The title and what stands under it. A block, so that a long title cannot squeeze the message away. */
 export const QUESTION_TEXT = 'min-h-0 overflow-y-auto';
 
-export const QUESTION_TITLE = 'leading-6';
+/** Three lines, so that a long name leaves the lines under it on a small screen. The window is still named in full. */
+export const QUESTION_TITLE = 'line-clamp-3 leading-6';
