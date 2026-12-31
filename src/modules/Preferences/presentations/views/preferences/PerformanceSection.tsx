@@ -17,7 +17,12 @@ type SectionProps = {
     update: (partial: Partial<Preferences>) => void;
 };
 
-const PROFILE_FACT = `Low latency prioritizes response for live playing and recording. High capacity gives dense sessions more output headroom. Chrome chooses the actual device latency. ${AUDIO_PROCESSING_PROFILE_GUIDANCE.reloadNotice}`;
+const PROFILE_FACT = [
+    'Low latency prioritizes response for live playing and recording.',
+    'High capacity gives dense sessions more output headroom.',
+    'Chrome chooses the actual device latency.',
+    AUDIO_PROCESSING_PROFILE_GUIDANCE.reloadNotice,
+].join(' ');
 
 /** The processing profile's group on the Audio page. */
 export const PerformanceSection = ({ prefs, update }: SectionProps): ReactElement => {

@@ -29,14 +29,24 @@ type DeviceSelectProps = {
     describedBy?: string;
 };
 
-const DeviceSelect = ({
-    label,
-    value,
-    devices,
-    loading,
-    onChange,
-    describedBy,
-}: DeviceSelectProps): ReactElement => (
+/** The field's choices, or the one line that stands in for them while the devices are being read. */
+const DeviceOptions = ({ value, devices, loading }: Pick<DeviceSelectProps, 'value' | 'devices' | 'loading'>) => {
+    if (loading) {
+        return <option value={value}>Detecting devices...</option>;
+    }
+    return (
+        <>
+            <option value="">Default</option>
+            {devices.map((device) => (
+                <option key={device.id} value={device.id}>
+                    {device.label}
+                </option>
+            ))}
+        </>
+    );
+};
+
+const DeviceSelect = ({ label, value, devices, loading, onChange, describedBy }: DeviceSelectProps): ReactElement => (
     <DawCompactSelect
         value={value}
         onChange={(event) => onChange(event.target.value)}
@@ -47,18 +57,7 @@ const DeviceSelect = ({
         aria-describedby={describedBy}
         disabled={loading}
     >
-        {loading ? (
-            <option value={value}>Detecting devices...</option>
-        ) : (
-            <>
-                <option value="">Default</option>
-                {devices.map((device) => (
-                    <option key={device.id} value={device.id}>
-                        {device.label}
-                    </option>
-                ))}
-            </>
-        )}
+        <DeviceOptions value={value} devices={devices} loading={loading} />
     </DawCompactSelect>
 );
 
