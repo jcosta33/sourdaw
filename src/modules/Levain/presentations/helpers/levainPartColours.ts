@@ -3,9 +3,9 @@ import { type ArticulationType } from '../../models/LevainPatch';
 /** The class that sets a part's colour, which the knob rings, seats and row marks inside it take. */
 export const LEVAIN_PART_CLASS_NAMES = {
     main: '[--part-color:var(--color-device-levain)]',
-    held: '[--part-color:var(--color-levain-held)]',
-    plucked: '[--part-color:var(--color-levain-pluck)]',
-    shape: '[--part-color:var(--color-levain-shape)]',
+    held: '[--part-color:var(--color-part-sage)]',
+    plucked: '[--part-color:var(--color-part-amber)]',
+    shape: '[--part-color:var(--color-part-peach)]',
 } as const;
 
 /** The knob ring's colour: the part it stands in, or Levain's own. */

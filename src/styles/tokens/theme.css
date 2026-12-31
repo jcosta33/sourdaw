@@ -185,11 +185,8 @@
     --color-device-yeast: #e09aa6;
     --color-device-scoring: #a9b8ec;
 
-    /* Levain's parts beside its own colour: held notes, plucked strings and the knobs that shape each note. A
-       part's quiet tone, such as an unlit seat, is its colour at this share over the screen. */
-    --color-levain-held: #9dbb9d;
-    --color-levain-pluck: #cda75a;
-    --color-levain-shape: #d1a87f;
+    /* A part's quiet tone in Levain's picture, such as an unlit seat, is its colour at this share over the
+       screen. */
     --levain-rest-mix: 68%;
 
     /* Browser device cards: floor and how far the device colour tints it. */

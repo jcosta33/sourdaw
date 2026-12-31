@@ -65,9 +65,9 @@ describe('LevainHall', () => {
             ])
         );
 
-        expect(classes.get('Long')).toContain('[--part-color:var(--color-levain-held)]');
+        expect(classes.get('Long')).toContain('[--part-color:var(--color-part-sage)]');
         expect(classes.get('Spiccato')).toContain('[--part-color:var(--color-device-levain)]');
-        expect(classes.get('Pizzicato')).toContain('[--part-color:var(--color-levain-pluck)]');
+        expect(classes.get('Pizzicato')).toContain('[--part-color:var(--color-part-amber)]');
     });
 
     it('shows a load error in place of the chosen articulation', () => {

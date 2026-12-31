@@ -110,9 +110,9 @@ describe('a device screen', () => {
 
         for (const part of [
             '--color-device-levain',
-            '--color-levain-held',
-            '--color-levain-pluck',
-            '--color-levain-shape',
+            '--color-part-sage',
+            '--color-part-amber',
+            '--color-part-peach',
         ]) {
             const resting = mix(readThemeToken(theme, part), bed, restShare);
 
