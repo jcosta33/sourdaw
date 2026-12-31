@@ -1,8 +1,9 @@
 import { type ReactElement, useState } from 'react';
 
 import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { SIGNAL_SECTION_TINT_CLASS } from '#/components/daw/signalTintStyle';
 import { scratchPadStore } from '#/modules/Arrangement/stores';
 import { FILLED_SHAPE_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
 import { liftSignalColor } from '#/utils/UI/signalInk';
@@ -101,6 +102,34 @@ describe('ScratchPadView', () => {
         expect(screen.getByText(/Click "Capture" to snapshot/)).toBeInTheDocument();
         expect(screen.queryByTitle('Apply scratch pad to main arrangement')).not.toBeInTheDocument();
         expect(screen.queryByLabelText('Clear scratch pad')).not.toBeInTheDocument();
+    });
+
+    it('tells an empty pad how to fill it without promising a drag', () => {
+        render(<ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />);
+
+        expect(screen.getByText('Click "Capture" to snapshot the current arrangement')).toBeInTheDocument();
+        expect(screen.queryByText(/drag/i)).not.toBeInTheDocument();
+    });
+
+    it('titles the panel in the shared header band, in mixed case and with no grip', () => {
+        const { container } = render(
+            <ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />
+        );
+        const title = screen.getByText('Scratch Pad');
+
+        expect(title.closest('[data-slot="header-band"]')).not.toBeNull();
+        expect(title).not.toHaveClass('uppercase');
+        expect(title).not.toHaveClass('tracking-wider');
+        expect(container.querySelector('.lucide-grip-horizontal')).toBeNull();
+    });
+
+    it('draws a section block as a square section box with no brightness hover', () => {
+        mockScratchPadState = { sections: [sectionA] };
+        render(<ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />);
+        const block = sectionBlock('s1');
+
+        expect(block).toHaveClass(...SIGNAL_SECTION_TINT_CLASS.split(' '));
+        expect(block.className).not.toMatch(/rounded|brightness/);
     });
 
     it('dispatches captureScratchPad through the command bus when Capture is clicked', () => {
@@ -265,7 +294,7 @@ describe('ScratchPadView', () => {
         render(<ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />);
         fireEvent.contextMenu(screen.getByText('Verse'));
 
-        expect(screen.getByText('Rename')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Rename…' })).toBeInTheDocument();
         expect(screen.getByText('Color')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Move Left' })).toBeDisabled();
         expect(screen.getByRole('button', { name: 'Move Right' })).not.toBeDisabled();
@@ -276,13 +305,42 @@ describe('ScratchPadView', () => {
         mockScratchPadState = { sections: [sectionA] };
         render(<ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />);
         fireEvent.contextMenu(screen.getByText('Verse'));
-        fireEvent.click(screen.getByLabelText('Set color oklch(0.40 0.08 150)'));
+        fireEvent.click(screen.getByLabelText('Set color sage'));
 
         expect(executeUserAppAction).toHaveBeenCalledWith({
             type: 'setScratchPadSectionColor',
             payload: { sectionId: 's1', color: 'oklch(0.40 0.08 150)' },
         });
         expect(screen.queryByText('Color')).not.toBeInTheDocument();
+    });
+
+    it.each([
+        ['blue', 'oklch(0.40 0.08 260)'],
+        ['sage', 'oklch(0.40 0.08 150)'],
+        ['coral', 'oklch(0.40 0.08 30)'],
+        ['rose', 'oklch(0.40 0.08 330)'],
+        ['teal', 'oklch(0.40 0.08 200)'],
+        ['amber', 'oklch(0.40 0.08 80)'],
+    ])('names the %s chip by its colour and stores that colour unchanged', (name, color) => {
+        mockScratchPadState = { sections: [sectionA] };
+        render(<ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />);
+        fireEvent.contextMenu(screen.getByText('Verse'));
+
+        fireEvent.click(screen.getByRole('button', { name: `Set color ${name}` }));
+
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'setScratchPadSectionColor',
+            payload: { sectionId: 's1', color },
+        });
+    });
+
+    it('marks only the chip of the stored colour as chosen', () => {
+        mockScratchPadState = { sections: [{ ...sectionA, color: 'oklch(0.40 0.08 150)' }] };
+        render(<ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />);
+        fireEvent.contextMenu(screen.getByText('Verse'));
+
+        expect(screen.getByRole('button', { name: 'Set color sage' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByRole('button', { name: 'Set color blue' })).toHaveAttribute('aria-pressed', 'false');
     });
 
     it('reorders sections left/right from the context menu, respecting the disabled edges', () => {
@@ -307,7 +365,7 @@ describe('ScratchPadView', () => {
         mockScratchPadState = { sections: [sectionA] };
         render(<ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />);
         fireEvent.contextMenu(screen.getByText('Verse'));
-        fireEvent.click(screen.getByText('Rename'));
+        fireEvent.click(screen.getByText('Rename…'));
 
         expect(screen.getByDisplayValue('Verse')).toBeInTheDocument();
         expect(screen.queryByText('Color')).not.toBeInTheDocument();
@@ -372,7 +430,7 @@ describe('ScratchPadView', () => {
 
     it('returns focus to where it was when the context menu closes', () => {
         const { opener } = openSectionMenu();
-        const rename = screen.getByText('Rename').closest('button')!;
+        const rename = screen.getByText('Rename…').closest('button')!;
         rename.focus();
 
         fireEvent.keyDown(rename, { key: 'Escape' });
@@ -390,7 +448,7 @@ describe('ScratchPadView', () => {
 
     it('leaves focus in the name field after Rename, not on the opener', () => {
         openSectionMenu();
-        const rename = screen.getByText('Rename').closest('button')!;
+        const rename = screen.getByText('Rename…').closest('button')!;
         rename.focus();
 
         fireEvent.click(rename);
@@ -561,5 +619,51 @@ describe('ScratchPadView', () => {
         });
         expect(elsewhere).toHaveFocus();
         expect(sectionBlock('s1')).not.toHaveFocus();
+    });
+
+    // The global shortcut layer listens on `window` and leaves alone a key that
+    // was prevented; unclaimed, Delete removes the selected timeline clips.
+    describe('keys on a section block', () => {
+        const windowKeydown = vi.fn();
+
+        beforeEach(() => {
+            mockScratchPadState = { sections: [sectionA] };
+            window.addEventListener('keydown', windowKeydown);
+        });
+
+        afterEach(() => {
+            window.removeEventListener('keydown', windowKeydown);
+        });
+
+        it.each(['Delete', 'Backspace'])('keeps %s from the shortcuts behind the pad', (key) => {
+            render(<ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />);
+
+            const notPrevented = fireEvent.keyDown(sectionBlock('s1'), { key });
+
+            expect(notPrevented).toBe(false);
+            expect(windowKeydown).not.toHaveBeenCalled();
+            expect(executeUserAppAction).not.toHaveBeenCalled();
+        });
+
+        const otherShortcutKeys = [{ key: ' ' }, { key: 'z', metaKey: true }, { key: 's', ctrlKey: true }];
+
+        it.each(otherShortcutKeys)('lets $key through to the shortcuts', (init) => {
+            render(<ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />);
+
+            const notPrevented = fireEvent.keyDown(sectionBlock('s1'), init);
+
+            expect(notPrevented).toBe(true);
+            expect(windowKeydown).toHaveBeenCalledOnce();
+        });
+
+        it.each(['Delete', 'Backspace'])('leaves %s to the name field for editing text', (key) => {
+            render(<ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />);
+            fireEvent.doubleClick(screen.getByText('Verse'));
+
+            const notPrevented = fireEvent.keyDown(screen.getByRole('textbox'), { key });
+
+            expect(notPrevented).toBe(true);
+            expect(screen.getByRole('textbox')).toHaveValue('Verse');
+        });
     });
 });
