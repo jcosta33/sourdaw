@@ -396,21 +396,31 @@ describe('chat change line after the change is applied', () => {
         expect(within(line).queryByText(CHANGED_SINCE)).not.toBeInTheDocument();
     });
 
-    it('takes the Undo off cleared solos while one is pressed again, and brings the solo back after', async () => {
+    it('draws no line under a request that clears every solo, which the history records alone', async () => {
         await applyInChat([{ type: 'clearSolos' }]);
         render(<ThreadHarness />);
+
+        expect(readTrack('track-drums')?.soloed).toBe(false);
+        expect(undoHistoryStore.value?.past.map((entry) => entry.groupId)).toEqual([undefined]);
+        expect(screen.getByText(/Executed:/)).toBeInTheDocument();
+        expect(screen.queryByRole('group', { name: /^Change/ })).not.toBeInTheDocument();
+    });
+
+    it('takes the Undo off an applied solo once every solo is cleared', async () => {
+        await applyInChat([
+            { type: 'soloTrack', payload: { trackId: 'track-bass', soloed: true, expectedSoloed: false } },
+        ]);
+        render(<ThreadHarness />);
         const line = screen.getByRole('group', { name: 'Change applied' });
+        expect(within(line).getByRole('button', { name: 'Undo Bass, Soloed' })).toBeInTheDocument();
 
-        act(() => soloTrackExclusive('track-drums'));
+        await act(async () => {
+            await executeUserAppAction({ type: 'clearSolos' });
+        });
 
+        expect(readTrack('track-bass')?.soloed).toBe(false);
         expect(within(line).getByText(CHANGED_SINCE)).toBeInTheDocument();
         expect(within(line).queryByRole('button', { name: /^Undo/ })).not.toBeInTheDocument();
-
-        act(() => soloTrackExclusive('track-drums'));
-        fireEvent.click(within(line).getByRole('button', { name: /^Undo/ }));
-
-        expect(await screen.findByText('Undone')).toBeInTheDocument();
-        expect(readTrack('track-drums')?.soloed).toBe(true);
     });
 
     it('takes the Undo off an applied send level moved by hand, and gives it back with the value', async () => {

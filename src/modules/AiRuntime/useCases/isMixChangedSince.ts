@@ -35,7 +35,7 @@ function readLevelWrites({ inverseAction }: ActionEntry): MixerWrite[] {
     return [];
 }
 
-/** A mute or solo change, or the solos a request cleared. */
+/** A mute or solo change. */
 function readSwitchWrites({ action, inverseAction }: ActionEntry): MixerWrite[] {
     if (inverseAction?.type === 'muteTrack') {
         const { trackId, expectedMuted } = inverseAction.payload;
@@ -44,13 +44,6 @@ function readSwitchWrites({ action, inverseAction }: ActionEntry): MixerWrite[] 
     if (action.type === 'soloTrack' && inverseAction?.type === 'soloTrack') {
         const { trackId, soloed } = action.payload;
         return [{ trackId, control: 'soloed', left: soloed }];
-    }
-    if (inverseAction?.type === 'restoreTrackSoloStates') {
-        return inverseAction.payload.expected.map(({ trackId, soloed }): MixerWrite => ({
-            trackId,
-            control: 'soloed',
-            left: soloed,
-        }));
     }
     return [];
 }
