@@ -137,6 +137,60 @@ describe('DawContextMenuSurface', () => {
         expect(last).toHaveFocus();
     });
 
+    const renderThreeEntries = (): HTMLElement => {
+        render(
+            <DawContextMenuSurface role="menu" x={10} y={20}>
+                <button role="menuitem" type="button">
+                    First
+                </button>
+                <button role="menuitem" type="button">
+                    Middle
+                </button>
+                <button role="menuitem" type="button">
+                    Last
+                </button>
+            </DawContextMenuSurface>
+        );
+
+        const middle = screen.getByRole('menuitem', { name: 'Middle' });
+        middle.focus();
+        return middle;
+    };
+
+    const navigationKeys = ['ArrowUp', 'ArrowDown', 'Home', 'End'];
+    const chords = navigationKeys.flatMap((key) =>
+        ['metaKey', 'ctrlKey', 'altKey'].map((modifier) => ({ key, modifier }))
+    );
+
+    it.each(chords)('leaves $key with $modifier to the app and the browser', ({ key, modifier }) => {
+        const middle = renderThreeEntries();
+        const handle_ancestor_key_down = vi.fn();
+        window.addEventListener('keydown', handle_ancestor_key_down);
+
+        const notPrevented = fireEvent.keyDown(middle, { key, [modifier]: true });
+        window.removeEventListener('keydown', handle_ancestor_key_down);
+
+        expect(notPrevented).toBe(true);
+        expect(handle_ancestor_key_down).toHaveBeenCalledOnce();
+        expect(middle).toHaveFocus();
+    });
+
+    it.each([
+        { key: 'ArrowUp', shiftKey: false, target: 'First' },
+        { key: 'ArrowDown', shiftKey: false, target: 'Last' },
+        { key: 'Home', shiftKey: false, target: 'First' },
+        { key: 'End', shiftKey: false, target: 'Last' },
+        { key: 'ArrowUp', shiftKey: true, target: 'First' },
+        { key: 'ArrowDown', shiftKey: true, target: 'Last' },
+        { key: 'Home', shiftKey: true, target: 'First' },
+        { key: 'End', shiftKey: true, target: 'Last' },
+    ])('moves the focus with $key (Shift held: $shiftKey) and keeps the key', ({ key, shiftKey, target }) => {
+        const middle = renderThreeEntries();
+
+        expect(fireEvent.keyDown(middle, { key, shiftKey })).toBe(false);
+        expect(screen.getByRole('menuitem', { name: target })).toHaveFocus();
+    });
+
     it('moves to the next matching enabled entry on typeahead', () => {
         render(
             <DawContextMenuSurface role="menu" x={10} y={20}>
