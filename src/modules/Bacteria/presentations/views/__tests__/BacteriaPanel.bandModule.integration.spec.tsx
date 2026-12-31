@@ -585,15 +585,18 @@ describe('Bacteria chosen module', () => {
         expect(control).toHaveAttribute('aria-pressed', 'true');
     });
 
-    it.each(['Breakdown', 'Custom'])('says %s sounds like Soft clip when the keyboard reaches it', async (name) => {
+    it.each([
+        { name: 'Breakdown', note: 'Sounds like Soft clip for now.' },
+        { name: 'Custom', note: 'Plays the Drive curve from Shapes. Sounds like Soft clip until you draw one.' },
+    ])('gives $name its note when the keyboard reaches it', async ({ name, note }) => {
         render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
         const segment = moduleKey('Band 1 Drive', name);
         expect(screen.queryByRole('tooltip')).toBeNull();
 
         fireEvent.focus(segment);
 
-        expect(await screen.findByRole('tooltip')).toHaveTextContent('Sounds like Soft clip for now.');
-        expect(segment).toHaveAccessibleDescription('Sounds like Soft clip for now.');
+        expect(await screen.findByRole('tooltip')).toHaveTextContent(note);
+        expect(segment).toHaveAccessibleDescription(note);
     });
 
     it('gives Soft clip no note', () => {

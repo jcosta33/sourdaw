@@ -183,10 +183,8 @@ Types: **Soft clip**, **Hard clip**, **Foldback**, **Wavefold**, **Bitcrush**, *
 > projects keep their saved breakdown depth values, though the inert control is no longer shown.
 > [#2392](https://github.com/jcosta33/sourdaw/issues/2392)
 
-> [!WARNING]
-> **Not yet active.** **Custom** is in the type row and still sounds like **Soft clip**. The custom curve is not
-> applied to the sound.
-> [#2390](https://github.com/jcosta33/sourdaw/issues/2390)
+**Custom** shapes the band with the **Drive curve** drawn for it on **Shapes**. Until that band has a
+drawn curve, **Custom** sounds like **Soft clip**.
 
 ### Filter
 
@@ -353,13 +351,25 @@ Heading **Lane overrides**, marked **Stored only**. One row per configured band:
 
 ## Shapes
 
-### Drive curve, Drawn LFO, Step pattern, Spectral gate
+### Drive curve
 
-Headings **Drive curve**, **Drawn LFO**, **Step pattern** (with **N steps** at its right), **Spectral gate**.
+Heading **Drive curve**, with **Band N** at its right when there is more than one band. It is the
+curve that the selected band's **Drive** plays when its type is **Custom**, and an info icon beside
+the heading says so.
+
+The curve runs between two fixed end points and is bent by two handles. Drag a handle with the
+mouse; the change is made when you let go. Where the handles lie on top of each other, the drag takes
+one of them, and the other is free once it has moved away. The Drive curve has no keyboard editing.
+
+Each band has its own curve. It saves with the project, and one drag is one undo step.
+
+### Drawn LFO, Step pattern, Spectral gate
+
+Headings **Drawn LFO**, **Step pattern** (with **N steps** at its right), **Spectral gate**.
 An info icon beside each heading says that the drawing doesn't change the sound yet and isn't kept.
 
 > [!WARNING]
-> **Not yet active.** The four editors draw, but the strokes do not save and do not reach the
+> **Not yet active.** These three editors draw, but the strokes do not save and do not reach the
 > sound. **Step pattern**'s step count follows **Steps**; the drawn values do not.
 > [#2390](https://github.com/jcosta33/sourdaw/issues/2390)
 

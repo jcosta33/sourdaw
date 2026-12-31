@@ -23,6 +23,7 @@ import {
     type BacteriaChoice,
     chooseBacteriaValueWithAudio,
 } from '../../useCases/bacteriaParamBridge/chooseBacteriaValueWithAudio';
+import { drawBacteriaDriveCurveWithAudio } from '../../useCases/bacteriaParamBridge/drawBacteriaDriveCurveWithAudio';
 import { setBacteriaBandParamWithAudio } from '../../useCases/bacteriaParamBridge/setBacteriaBandParamWithAudio';
 import { setBacteriaModAssignmentsWithAudio } from '../../useCases/bacteriaParamBridge/setBacteriaModAssignmentsWithAudio';
 import { setBacteriaParamWithAudio } from '../../useCases/bacteriaParamBridge/setBacteriaParamWithAudio';
@@ -108,7 +109,12 @@ function createBacteriaPanelParamActions(deviceId: string, state: BacteriaState)
         setBacteriaBandParamWithAudio(deviceId, bandIndex, 'routingMode', mode);
     };
 
+    const drawDriveCurve = (curve: { x1: number; y1: number; x2: number; y2: number }): void => {
+        drawBacteriaDriveCurveWithAudio(deviceId, state.activeBand, curve);
+    };
+
     return {
+        drawDriveCurve,
         setGlobalParam,
         setParam,
         setCrossoverFreq,

@@ -9,10 +9,13 @@ type ShapePointerHandlers = {
     onPointerMove: PointerEventHandler<HTMLDivElement>;
     onPointerUp: PointerEventHandler<HTMLDivElement>;
     onPointerCancel: PointerEventHandler<HTMLDivElement>;
+    onLostPointerCapture?: PointerEventHandler<HTMLDivElement>;
 };
 
 type ShapeEditorFrameProps = {
     title: string;
+    /** What the info icon beside the title says. */
+    tip?: string;
     /** Stands at the right end of the heading. */
     detail?: string;
     pointer: ShapePointerHandlers;
@@ -21,7 +24,13 @@ type ShapeEditorFrameProps = {
 };
 
 /** A heading over a recessed screen that takes the rest of the height it is given. */
-export const ShapeEditorFrame = ({ title, detail, pointer, children }: ShapeEditorFrameProps): ReactElement => {
+export const ShapeEditorFrame = ({
+    title,
+    tip = "Doesn't change the sound yet, and your drawing isn't kept.",
+    detail,
+    pointer,
+    children,
+}: ShapeEditorFrameProps): ReactElement => {
     const headingId = useId();
 
     const pressWithPrimaryButton: ShapePointerHandlers['onPointerDown'] = (event) => {
@@ -38,9 +47,7 @@ export const ShapeEditorFrame = ({ title, detail, pointer, children }: ShapeEdit
                     <h3 id={headingId} className="text-[13px] font-medium text-text-secondary">
                         {title}
                     </h3>
-                    <DawInfoTip about={title}>
-                        Doesn&apos;t change the sound yet, and your drawing isn&apos;t kept.
-                    </DawInfoTip>
+                    <DawInfoTip about={title}>{tip}</DawInfoTip>
                 </div>
                 {detail === undefined ? null : (
                     <span className="text-[11px] tabular-nums text-text-secondary">{detail}</span>
