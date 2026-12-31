@@ -13,13 +13,7 @@ export type CrustCeilingEntry = {
 const isNumberText = (text: string): boolean => text.trim() !== '' && Number.isFinite(Number(text));
 
 /** The ceiling's value under its label, which can be typed over. */
-export const CrustCeilingField = ({
-    ceiling,
-    entry,
-}: {
-    ceiling: number;
-    entry: CrustCeilingEntry;
-}): ReactElement => {
+export const CrustCeilingField = ({ ceiling, entry }: { ceiling: number; entry: CrustCeilingEntry }): ReactElement => {
     const [draft, setDraft] = useState<string | null>(null);
 
     function finish(text: string): void {
