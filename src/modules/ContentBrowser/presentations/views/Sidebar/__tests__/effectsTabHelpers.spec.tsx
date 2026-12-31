@@ -49,12 +49,15 @@ const createPlugin = (overrides?: Partial<PluginDescriptor>): PluginDescriptor =
 });
 
 // This environment presses no button for a key, so this does what a browser does with the key events: Enter presses
-// on keydown and Space at its release, unless the default was prevented.
+// on keydown and Space at its release, unless the default was prevented. A Space whose keydown was prevented presses
+// nothing at its release either.
 const pressKey = (button: HTMLElement, key: 'Enter' | ' '): void => {
-    if (fireEvent.keyDown(button, { key }) && key === 'Enter') {
+    const isPressUnclaimed = fireEvent.keyDown(button, { key });
+    if (isPressUnclaimed && key === 'Enter') {
         fireEvent.click(button);
     }
-    if (fireEvent.keyUp(button, { key }) && key === ' ') {
+    const isReleaseUnclaimed = fireEvent.keyUp(button, { key });
+    if (isPressUnclaimed && isReleaseUnclaimed && key === ' ') {
         fireEvent.click(button);
     }
 };

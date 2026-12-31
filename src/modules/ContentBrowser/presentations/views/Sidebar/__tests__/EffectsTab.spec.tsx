@@ -93,15 +93,21 @@ const renderWithTooltip = (ui: React.ReactElement) => {
 };
 
 // This environment presses no button for a key, so this does what a browser does with the key events: Enter presses
-// on every keydown, repeats included, and Space once at its release, unless the default was prevented.
+// on every keydown, repeats included, and Space once at its release, unless the default was prevented. A Space whose
+// first keydown was prevented presses nothing at its release either.
 const holdKey = (button: HTMLElement, key: 'Enter' | ' ', repeats = 0): void => {
+    let isPressUnclaimed = true;
     for (let held = 0; held <= repeats; held += 1) {
         const isUnclaimed = fireEvent.keyDown(button, { key, repeat: held > 0 });
+        if (held === 0) {
+            isPressUnclaimed = isUnclaimed;
+        }
         if (isUnclaimed && key === 'Enter') {
             fireEvent.click(button);
         }
     }
-    if (fireEvent.keyUp(button, { key }) && key === ' ') {
+    const isReleaseUnclaimed = fireEvent.keyUp(button, { key });
+    if (isPressUnclaimed && isReleaseUnclaimed && key === ' ') {
         fireEvent.click(button);
     }
 };
