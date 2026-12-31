@@ -1255,7 +1255,7 @@ describe('mixer strip writes reach the project through the recorded path', () =>
         render(<MixerStripRow />);
 
         openStripMenu();
-        const swatches = screen.getAllByLabelText('Set color');
+        const swatches = screen.getAllByLabelText(/^Set color /);
         fireEvent.click(swatches[1]!);
 
         await vi.waitFor(() => {
@@ -1270,14 +1270,14 @@ describe('mixer strip writes reach the project through the recorded path', () =>
         const chosen = 2;
         render(<MixerStripRow />);
         openStripMenu();
-        fireEvent.click(screen.getAllByRole('button', { name: 'Set color' })[chosen]!);
+        fireEvent.click(screen.getAllByRole('button', { name: /^Set color / })[chosen]!);
         await vi.waitFor(() => {
             expect(undoLabels()).toEqual(['Set track color']);
         });
 
         openStripMenu();
         const pressed = screen
-            .getAllByRole('button', { name: 'Set color' })
+            .getAllByRole('button', { name: /^Set color / })
             .map((chip) => chip.getAttribute('aria-pressed'));
 
         expect(pressed).toEqual(pressed.map((_, index) => String(index === chosen)));

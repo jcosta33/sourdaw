@@ -19,6 +19,12 @@ export const NAMED_TRACK_COLORS = [
 
 export const TRACK_COLOR_PRESETS = NAMED_TRACK_COLORS.map((color) => color.value);
 
+/** The track colours as a menu's chips, each named after its colour. */
+export const TRACK_COLOR_SWATCHES = NAMED_TRACK_COLORS.map(({ name, value }) => ({
+    value,
+    label: `Set color ${name}`,
+}));
+
 export const CLIP_COLOR_PRESETS = [
     'oklch(0.42 0.07 250)', // steel blue
     'oklch(0.40 0.07 20)', // muted coral

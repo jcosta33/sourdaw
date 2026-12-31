@@ -604,7 +604,7 @@ describe('ExpandedChannelStrip', () => {
         renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />);
         openContextMenu();
 
-        const swatchRow = screen.getAllByRole('button', { name: 'Set color' })[0]?.parentElement;
+        const swatchRow = screen.getAllByRole('button', { name: /^Set color / })[0]?.parentElement;
 
         expect(swatchRow?.parentElement).toHaveClass('pl-[26px]', 'pr-2', 'pt-1', 'pb-1.5');
     });

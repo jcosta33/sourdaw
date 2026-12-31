@@ -249,4 +249,27 @@ describe('ChannelStripContextMenu', () => {
         expect(onRename).toHaveBeenCalledTimes(1);
         expect(onClose).toHaveBeenCalledTimes(2);
     });
+
+    it('names each colour chip after the colour it sets', () => {
+        const actions = createActions();
+
+        render(
+            <ChannelStripContextMenu
+                track={createViewTrack()}
+                actions={actions}
+                position={{ x: 120, y: 120, keyboardOpen: false }}
+                menuRef={createRef<HTMLDivElement | null>()}
+                onClose={vi.fn()}
+                onRename={vi.fn()}
+            />
+        );
+
+        const names = screen
+            .getAllByRole('button', { name: /^Set color / })
+            .map((chip) => chip.getAttribute('aria-label'));
+        expect(new Set(names).size).toBe(12);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Set color muted coral' }));
+        expect(actions.setColor).toHaveBeenCalledExactlyOnceWith('oklch(0.40 0.07 20)');
+    });
 });

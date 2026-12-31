@@ -1,6 +1,6 @@
 import { type ReactElement, type MouseEvent, type ReactNode, useState, useRef, useEffect } from 'react';
 
-import { NAMED_TRACK_COLORS } from '#/components/daw/colorPresets';
+import { TRACK_COLOR_SWATCHES } from '#/components/daw/colorPresets';
 import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
 import { DawMenuInlineEditor } from '#/components/daw/DawMenuInlineEditor';
 import { DawMenuButton, DawMenuMutedRow, DawMenuSeparator } from '#/components/daw/DawMenuParts';
@@ -42,8 +42,6 @@ const TRACK_KIND_NAME: Record<Track['kind'], string> = {
     folder: 'Folder',
     vca: 'VCA',
 };
-
-const TRACK_COLOR_SWATCHES = NAMED_TRACK_COLORS.map(({ name, value }) => ({ value, label: `Set color ${name}` }));
 
 /** Only an audio track takes an input device. */
 function getAudioInputItems(track: Track, open: () => void): MenuItem[] {
