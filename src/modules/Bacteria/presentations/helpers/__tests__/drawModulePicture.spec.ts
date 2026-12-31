@@ -225,6 +225,25 @@ describe('drawModulePicture', () => {
         expect(line.split('M')).toHaveLength(4 + 1);
     });
 
+    it.each([
+        { grainPosOffset: 0, grainPitch: 7 },
+        { grainPosOffset: 0, grainFreeze: true },
+    ])('draws silent grains as a flat line along the floor for %j', (settings) => {
+        const shapes = draw({ moduleId: 'granular', settings });
+
+        expect(shapes.map((shape) => shape.role)).toEqual(['line']);
+        expect(lineOf({ moduleId: 'granular', settings })).toEqual([
+            { x: 0, y: HEIGHT - 1 },
+            { x: WIDTH, y: HEIGHT - 1 },
+        ]);
+    });
+
+    it('draws grains that have room to sound', () => {
+        const curve = lineOf({ moduleId: 'granular', settings: { grainPosOffset: 100, grainPitch: 7 } });
+
+        expect(distinct(curve.map((point) => point.y))).toBeGreaterThan(1);
+    });
+
     it('keeps the fastest movement cheap on a tile', () => {
         const grains = lineOf({ moduleId: 'granular', settings: { grainDensity: 100 }, size: 'tile' });
         const chorus = lineOf({ moduleId: 'chorus', settings: { chorusRate: 20 }, size: 'tile' });
