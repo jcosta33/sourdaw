@@ -1,5 +1,6 @@
 import { type ReactElement } from 'react';
 
+import { DawInfoTip } from '#/components/daw/DawInfoTip';
 import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { Button } from '#/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
@@ -167,25 +168,40 @@ export const BandModuleControls = ({ panel, band }: BandModuleProps): ReactEleme
                 </div>
                 <ModuleTypeRow panel={panel} band={band} />
                 <div className="flex flex-wrap gap-x-7 gap-y-3 pt-2 @xl/bacteria-controls:gap-x-[46px] @xl/bacteria-controls:pt-[23px]">
-                    {knobs.map((knobKey) => (
-                        <BacteriaBandKnob
-                            key={`${panel.deviceId}:band${bandIndex}_${knobKey}`}
-                            deviceId={panel.deviceId}
-                            bandIndex={bandIndex}
-                            knobKey={knobKey}
-                            committedValue={band[knobKey]}
-                            reason={getBacteriaBandKnobReason(id, knobKey, band)}
-                            onPreview={(value) => showPreview(knobKey, value)}
-                        />
-                    ))}
+                    {knobs.map((knobKey) => {
+                        const mountKey = `${panel.deviceId}:band${bandIndex}_${knobKey}`;
+                        const knob = (
+                            <BacteriaBandKnob
+                                key={mountKey}
+                                deviceId={panel.deviceId}
+                                bandIndex={bandIndex}
+                                knobKey={knobKey}
+                                committedValue={band[knobKey]}
+                                reason={getBacteriaBandKnobReason(id, knobKey, band)}
+                                onPreview={(value) => showPreview(knobKey, value)}
+                            />
+                        );
+                        if (knobKey !== 'grainPosOffset') {
+                            return knob;
+                        }
+                        // The wrapper stays with or without the note, so the knob keeps its drag and focus.
+                        return (
+                            <div key={mountKey} className="relative">
+                                {knob}
+                                {needsRecordedAudio ? (
+                                    // Level with the ring, in the gap to the next knob, so no knob moves.
+                                    <span className="absolute top-[21px] left-[59px] flex">
+                                        <DawInfoTip about="Offset">
+                                            At 0 ms, positive Pitch or Freeze can leave too little recorded audio for
+                                            wet grains. Increase Offset.
+                                        </DawInfoTip>
+                                    </span>
+                                ) : null}
+                            </div>
+                        );
+                    })}
                 </div>
             </div>
-            {needsRecordedAudio ? (
-                <p className="text-xs text-text-tertiary">
-                    At 0 ms, positive Pitch or Freeze can leave too little recorded audio for wet grains. Increase
-                    Offset.
-                </p>
-            ) : null}
         </div>
     );
 };

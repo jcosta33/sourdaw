@@ -241,6 +241,8 @@ Types: **Lowpass**, **Highpass**, **Bandpass**, **Notch**, **Formant**, **Comb**
 | **Pitch**        | −24 to +24 st | 0 st    | Grain transpose            |
 | **Mix**          | 0 to 100%     | 50%     | Module dry/wet             |
 
+An info icon beside **Offset** says when wet grains can run out of recorded audio.
+
 ### Spectral
 
 | Control          | Range     | Default | What it does             |

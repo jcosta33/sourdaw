@@ -337,17 +337,21 @@ describe('Bacteria chosen module', () => {
         return moduleGroup('Band 1 Granular');
     }
 
+    const GRANULAR_NOTE =
+        'At 0 ms, positive Pitch or Freeze can leave too little recorded audio for wet grains. Increase Offset.';
+
     it.each([
         { enabled: 1, offset: 0, pitch: 7, freeze: 0 },
         { enabled: 1, offset: 0, pitch: 0, freeze: 1 },
     ])('shows the granular note for %j', ({ enabled, offset, pitch, freeze }) => {
         const group = renderGranularCase(enabled, offset, pitch, freeze);
+        const icon = within(group).getByRole('button', { name: 'About Offset' });
 
-        expect(
-            within(group).getByText(
-                'At 0 ms, positive Pitch or Freeze can leave too little recorded audio for wet grains. Increase Offset.'
-            )
-        ).toBeVisible();
+        fireEvent.keyDown(document.body, { key: 'Tab' });
+        act(() => icon.focus());
+
+        expect(icon).toHaveFocus();
+        expect(screen.getByRole('tooltip')).toHaveTextContent(GRANULAR_NOTE);
     });
 
     it.each([
@@ -358,10 +362,23 @@ describe('Bacteria chosen module', () => {
     ])('omits the granular note for %j', ({ enabled, offset, pitch, freeze }) => {
         const group = renderGranularCase(enabled, offset, pitch, freeze);
 
-        const note = within(group).queryByText(
-            'At 0 ms, positive Pitch or Freeze can leave too little recorded audio for wet grains. Increase Offset.'
-        );
-        expect(note).toBeNull();
+        expect(within(group).queryByRole('button', { name: 'About Offset' })).toBeNull();
+        expect(screen.queryByText(GRANULAR_NOTE)).toBeNull();
+    });
+
+    it('keeps the Offset knob focused when releasing its drag takes the note away', async () => {
+        const group = renderGranularCase(1, 0, 7, 0);
+        const offset = moduleKnob('Band 1 Granular', 'Offset');
+        act(() => offset.focus());
+        startDrag(offset);
+        expect(within(group).getByRole('button', { name: 'About Offset' })).toBeInTheDocument();
+
+        fireEvent.pointerUp(offset, { pointerId: 1 });
+
+        await waitFor(() => expect(within(group).queryByRole('button', { name: 'About Offset' })).toBeNull());
+        expect(savedValues().band0_grainPosOffset).toBeGreaterThan(0);
+        expect(offset).toHaveFocus();
+        expect(undoDepth()).toBe(1);
     });
 
     it('dims a Drive knob its type does not use, says why, and still sets it', async () => {
