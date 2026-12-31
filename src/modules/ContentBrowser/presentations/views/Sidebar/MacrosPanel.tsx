@@ -157,7 +157,7 @@ export const MacrosPanel = (): ReactElement => {
                                         <span className="flex-1 text-[10px] text-foreground/80 truncate">
                                             {macro.name}
                                         </span>
-                                        <span className="text-[8px] text-muted-foreground/30 mr-1">
+                                        <span className="text-[8px] text-muted-foreground/40 mr-1">
                                             {macro.actions.length} actions
                                         </span>
                                     </>
@@ -173,7 +173,7 @@ export const MacrosPanel = (): ReactElement => {
                                             variant="bare"
                                             size="bare"
                                             type="button"
-                                            className="size-4 rounded flex items-center justify-center text-muted-foreground/40 hover:text-[var(--color-state-success)] hover:bg-[var(--color-state-success)]/10 transition-colors"
+                                            className="size-4 rounded flex items-center justify-center text-muted-foreground/50 hover:text-[var(--color-state-success)] hover:bg-[var(--color-state-success)]/10 transition-colors"
                                             onClick={() => {
                                                 void executeUserAppAction({
                                                     type: 'playMacro',
@@ -189,7 +189,7 @@ export const MacrosPanel = (): ReactElement => {
                                             variant="bare"
                                             size="bare"
                                             type="button"
-                                            className="size-4 rounded flex items-center justify-center text-muted-foreground/40 hover:text-foreground/70 hover:bg-white/5 transition-colors"
+                                            className="size-4 rounded flex items-center justify-center text-muted-foreground/50 hover:text-foreground/70 hover:bg-white/5 transition-colors"
                                             onClick={() => {
                                                 setEditingId(macro.id);
                                                 setEditName(macro.name);

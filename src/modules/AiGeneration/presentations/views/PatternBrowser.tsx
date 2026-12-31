@@ -147,7 +147,7 @@ const ParamSlider = ({
     <Stack gap={0.5}>
         <Row justify="between">
             <DawEyebrowLabel>{label}</DawEyebrowLabel>
-            <span className="text-[9px] text-muted-foreground/50 tabular-nums">{value}</span>
+            <span className="text-[9px] text-muted-foreground/60 tabular-nums">{value}</span>
         </Row>
         <Slider
             value={[value]}
@@ -349,7 +349,7 @@ export const PatternBrowser = (): ReactElement => {
             {/* Search + controls toggle */}
             <Row align="stretch" gap={1}>
                 <div className="relative flex-1">
-                    <Search className="absolute left-2 top-1/2 -translate-y-1/2 size-3 text-muted-foreground/50" />
+                    <Search className="absolute left-2 top-1/2 -translate-y-1/2 size-3 text-muted-foreground/60" />
                     <DawCompactInput
                         type="text"
                         value={searchQuery}
@@ -437,13 +437,13 @@ export const PatternBrowser = (): ReactElement => {
                         {cat.label}
                     </Button>
                 ))}
-                <span className="text-[9px] text-muted-foreground/40 self-center ml-auto">
+                <span className="text-[9px] text-muted-foreground/50 self-center ml-auto">
                     {filteredTemplates.length}/{PATTERN_TEMPLATES.length}
                 </span>
             </Row>
             {/* Template grid */}
             {filteredTemplates.length === 0 ? (
-                <Stack align="center" justify="center" className="py-8 text-muted-foreground opacity-60">
+                <Stack align="center" justify="center" className="py-8 text-muted-foreground opacity-70">
                     <Music className="size-6 mb-2 opacity-50" />
                     <span className="text-[11px]">No patterns match your filters</span>
                 </Stack>

@@ -284,7 +284,7 @@ export const UnimplementedBadge = (): ReactElement => (
 export const SoonBadge = (): ReactElement => (
     <DawMicroBadge
         tone="peach"
-        className="border-transparent bg-transparent px-0 text-[var(--color-accent-peach)]/60 shadow-none"
+        className="border-transparent bg-transparent px-0 text-[var(--color-accent-peach)]/80 shadow-none"
     >
         soon
     </DawMicroBadge>

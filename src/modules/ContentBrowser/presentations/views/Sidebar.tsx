@@ -434,7 +434,7 @@ const SidebarContent = ({ style, panelActions, requestedTab, onRequestedTabShown
                     activeId={libSubTab}
                     items={LIBRARY_SUB_TAB_ITEMS}
                     onChange={setLibSubTab}
-                    className="shrink-0 pb-2"
+                    className="shrink-0 pb-2 [--daw-tab-strip-arrow-ground:var(--surface-plate-top)]"
                     size="browser"
                     equalWidth
                     placement="nested"
@@ -489,7 +489,7 @@ const SidebarContent = ({ style, panelActions, requestedTab, onRequestedTabShown
                     setShownView(null);
                     setActiveTab(tab);
                 }}
-                className="shrink-0"
+                className="shrink-0 [--daw-tab-strip-arrow-ground:var(--surface-plate-top)]"
                 scrollerClassName="w-full py-[3px]"
                 size="browser"
                 tabClassName="mx-0 my-0 px-0"

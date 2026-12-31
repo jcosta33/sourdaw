@@ -7,7 +7,7 @@ type EmptyStateProps = {
 };
 
 export const EmptyState = ({ message }: EmptyStateProps): ReactElement => (
-    <Stack align="center" justify="center" className="py-10 opacity-60">
+    <Stack align="center" justify="center" className="py-10 opacity-70">
         <span className="text-xs text-muted-foreground">{message}</span>
     </Stack>
 );
