@@ -19,6 +19,7 @@ import { AppearanceSection } from './preferences/AppearanceSection';
 import { GeneralSection } from './preferences/GeneralSection';
 import { LayoutSection } from './preferences/LayoutSection';
 import { MidiSection } from './preferences/MidiSection';
+import { OutputLatencySection } from './preferences/OutputLatencySection';
 import { PerformanceSection } from './preferences/PerformanceSection';
 import { PreferencesIndex } from './PreferencesIndex';
 import { PreferencesPage } from './PreferencesPage';
@@ -122,6 +123,7 @@ export const PreferencesDialog = ({ open, onClose, requestedSection }: Preferenc
 
 const AudioSection = ({ prefs, update }: SectionProps): ReactElement => (
     <PreferencesPage title="Audio">
+        <OutputLatencySection />
         {/* One wrapper, so that the groups are siblings and draw their own spacing. */}
         <div>
             <AudioDevicePicker />

@@ -143,6 +143,8 @@ export { isEngineAudioAvailable } from './engineAccess/isEngineAudioAvailable';
 export { refreshEngineRtDiagnostics } from './engineAccess/refreshEngineRtDiagnostics';
 export { readNativeOutputLatency } from './engineAccess/readNativeOutputLatency';
 export { readNativeEngineStatus } from './engineAccess/readNativeEngineStatus';
+export { describeOutputLatency } from './engineAccess/describeOutputLatency';
+export { readOutputFigures } from './engineAccess/readOutputFigures';
 export { resumeEngine } from './engineAccess/resumeEngine';
 export { waitForDevices } from './engineAccess/waitForDevices';
 export { resetAudioGraph } from './engineAccess/resetAudioGraph';

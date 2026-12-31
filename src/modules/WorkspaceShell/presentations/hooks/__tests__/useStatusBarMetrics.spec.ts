@@ -24,7 +24,10 @@ type EngineRtDiagnostics = Exclude<Awaited<ReturnType<typeof refreshEngineRtDiag
 
 type TickFn = (frameTime: DOMHighResTimeStamp, deltaMs: number) => void;
 
-vi.mock('#/modules/AudioEngine/useCases', () => ({
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    // The latency rule itself stays real: these cases assert the text it produces.
+    describeOutputLatency: (await importOriginal<typeof import('#/modules/AudioEngine/useCases')>())
+        .describeOutputLatency,
     collectAudioDeadlineEvidence: vi.fn(),
     getEngineDiagnostics: vi.fn(),
     getEngineHealth: vi.fn(),
