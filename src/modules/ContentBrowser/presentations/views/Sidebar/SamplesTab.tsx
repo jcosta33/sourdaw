@@ -2,7 +2,11 @@ import { type DragEvent, type ReactElement } from 'react';
 
 import { Star, Upload } from 'lucide-react';
 
-import { BROWSER_ROW_EDGE_CLASS_NAME, BROWSER_ROW_HOVER_CLASS_NAME } from '#/components/daw/DawBrowserRow';
+import {
+    BROWSER_ROW_EDGE_CLASS_NAME,
+    BROWSER_ROW_HEIGHT_CLASS_NAME,
+    BROWSER_ROW_HOVER_CLASS_NAME,
+} from '#/components/daw/DawBrowserRow';
 import { DawEmptyState } from '#/components/daw/DawEmptyState';
 import { LatchButton } from '#/components/daw/LatchButton';
 import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
@@ -65,7 +69,7 @@ const SampleRow = ({ sample, isFavorite, onToggleFavorite, preview }: SampleRowP
         onDragStart={(event) => writeSampleDragData(event, sample)}
         title="Drag to timeline or click to add"
     >
-        <Row gap={2} className="h-7 cursor-grab active:cursor-grabbing">
+        <Row gap={2} className={cn(BROWSER_ROW_HEIGHT_CLASS_NAME, 'cursor-grab active:cursor-grabbing')}>
             <PreviewButton
                 isPlaying={preview.playingId === sample.id}
                 itemName={sample.name}

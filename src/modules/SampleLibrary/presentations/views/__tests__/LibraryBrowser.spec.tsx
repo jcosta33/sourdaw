@@ -655,6 +655,24 @@ describe('LibraryBrowser', () => {
         expect(screen.getByRole('listbox', { name: 'Samples' }).previousElementSibling).toHaveTextContent(title);
     });
 
+    it('keeps the sample count of a folder beside a subfolder when favorites only hides all its samples', () => {
+        const state = createLibraryState({
+            provider: 'desktop',
+            ext: 'wav',
+            rootRef: '/Samples',
+            relativePath: 'Kick.wav',
+            displayName: 'Kick',
+        });
+        const base = state.samples[0]!;
+        state.samples = [base, { ...base, id: 'sample2', folder: 'Drums' }];
+        state.favoritesOnly = true;
+        mocks.libraryState = state;
+
+        render(<LibraryBrowser preview={mocks.preview} />);
+
+        expect(screen.getByRole('listbox', { name: 'Samples' }).previousElementSibling).toHaveTextContent('Samples0');
+    });
+
     it('inside a folder hides the root list and its back control steps one level up', () => {
         const state = createLibraryState({
             provider: 'desktop',

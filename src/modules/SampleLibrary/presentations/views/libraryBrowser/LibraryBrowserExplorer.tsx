@@ -249,9 +249,7 @@ function ActiveLibraryPanel({
     onPickSample,
     onAddSample,
 }: ActiveLibraryPanelProps): ReactElement {
-    // A folder of folders has no samples to count. An empty folder keeps the header, so it still says something.
-    const holdsFoldersOnly = visible.files.length === 0 && visible.subfolders.length > 0;
-    const showsSamplesHeader = folderView && !holdsFoldersOnly;
+    const showsSamplesHeader = folderView && !visible.holdsFoldersOnly;
 
     return (
         // In a short window the list keeps two rows and the whole column scrolls, so the player stays reachable.
