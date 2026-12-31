@@ -111,6 +111,22 @@ export type NativeGraphWireClipSource = Readonly<{
     materialVersion?: string;
 }>;
 
+type NativeGraphWireLegacyFade = Readonly<{
+    fadeIn?: Readonly<{ reachesFullAt?: number }>;
+    fadeOut?: Readonly<{ beginsAt?: number }>;
+    microFadeSeconds: number;
+}>;
+type NativeGraphWireFadeInterval = Readonly<{ startTime: number; endTime: number; startGain: number; endGain: number }>;
+type NativeGraphWireClipFade =
+    | NativeGraphWireLegacyFade
+    | Readonly<{
+          fractionalIntervals: Readonly<{
+              legacy: NativeGraphWireLegacyFade;
+              fadeIn?: NativeGraphWireFadeInterval;
+              fadeOut?: NativeGraphWireFadeInterval;
+          }>;
+      }>;
+
 /** `ClipPlaybackPayload` in `graph.rs`. */
 export type NativeGraphWireClipPlayback = Readonly<{
     trackId: string;
@@ -120,7 +136,7 @@ export type NativeGraphWireClipPlayback = Readonly<{
     durationSeconds: number;
     playbackRate: number;
     gain: number;
-    fade: AudioGraphClipFade;
+    fade: NativeGraphWireClipFade;
     /** Absent means every pass, the mirror's default. */
     passScope?: AudioGraphClipPassScope;
     /** Absent means the whole playback, the mirror's default. */
@@ -310,8 +326,8 @@ function serializeDevice(device: AudioGraphDevice): NativeGraphWireDevice {
     return wire;
 }
 
-function serializeFade(fade: AudioGraphClipFade): AudioGraphClipFade {
-    return {
+function serializeFade(fade: AudioGraphClipFade): NativeGraphWireClipFade {
+    const legacy: NativeGraphWireLegacyFade = {
         ...(fade.fadeIn
             ? { fadeIn: fade.fadeIn.reachesFullAt !== undefined ? { reachesFullAt: fade.fadeIn.reachesFullAt } : {} }
             : {}),
@@ -319,6 +335,24 @@ function serializeFade(fade: AudioGraphClipFade): AudioGraphClipFade {
             ? { fadeOut: fade.fadeOut.beginsAt !== undefined ? { beginsAt: fade.fadeOut.beginsAt } : {} }
             : {}),
         microFadeSeconds: fade.microFadeSeconds,
+    };
+    if (fade.fractionalIntervals === undefined) return legacy;
+    const { fadeIn, fadeOut } = fade.fractionalIntervals;
+    return {
+        fractionalIntervals: {
+            legacy,
+            ...(fadeIn === undefined ? {} : { fadeIn: serializeFadeInterval(fadeIn) }),
+            ...(fadeOut === undefined ? {} : { fadeOut: serializeFadeInterval(fadeOut) }),
+        },
+    };
+}
+
+function serializeFadeInterval(interval: NativeGraphWireFadeInterval): NativeGraphWireFadeInterval {
+    return {
+        startTime: interval.startTime,
+        endTime: interval.endTime,
+        startGain: interval.startGain,
+        endGain: interval.endGain,
     };
 }
 

@@ -72,18 +72,23 @@ type FadedClip = {
 /** A fade node that records its ramps in plain arrays: a sweep creating a `vi.fn` per node runs out of memory. */
 function recordingGain() {
     const ramps: Array<{ gain: number; time: number }> = [];
+    const events: Array<{ kind: 'set' | 'linear'; gain: number; time: number }> = [];
     const ignore = () => {};
     return {
         ramps,
+        events,
         connect: ignore,
         disconnect: ignore,
         gain: {
             value: 1,
             cancelScheduledValues: ignore,
-            setValueAtTime: ignore,
+            setValueAtTime: (gain: number, time: number) => {
+                events.push({ kind: 'set', gain, time });
+            },
             exponentialRampToValueAtTime: ignore,
             linearRampToValueAtTime: (gain: number, time: number) => {
                 ramps.push({ gain, time });
+                events.push({ kind: 'linear', gain, time });
             },
         },
     };
@@ -207,6 +212,58 @@ describe('scheduleAudioClips fades on a looped clip', () => {
 
     afterEach(() => {
         vi.mocked(getCurrentTime).mockReturnValue(0);
+    });
+
+    it('keeps a drawn release continuous across repeat sources', () => {
+        const sources = rollThroughClip({
+            startBeat: 0,
+            endBeat: 9,
+            loopLengthBeats: 4,
+            fadeInBeats: 0,
+            fadeOutBeats: 2,
+        });
+        expect(sources).toHaveLength(3);
+        const outgoing = sources[1]!.fadeGain!.events;
+        const incoming = sources[2]!.fadeGain!.events;
+
+        expect(outgoing).toContainEqual({ kind: 'set', gain: 1, time: 3.5 });
+        expect(outgoing).toContainEqual({ kind: 'linear', gain: 0.5, time: 4 });
+        expect(incoming[0]).toEqual({ kind: 'set', gain: 0.5, time: 4 });
+        expect(incoming).toContainEqual({ kind: 'linear', gain: 0, time: 4.5 });
+    });
+
+    it('keeps a drawn attack continuous and retains the actual clip-end micro-fade', () => {
+        const sources = rollThroughClip({
+            startBeat: 0,
+            endBeat: 9,
+            loopLengthBeats: 4,
+            fadeInBeats: 4.5,
+            fadeOutBeats: 0,
+        });
+        expect(sources).toHaveLength(3);
+        const outgoing = sources[0]!.fadeGain!.events;
+        const incoming = sources[1]!.fadeGain!.events;
+        expect(outgoing.at(-1)?.kind).toBe('linear');
+        expect(outgoing.at(-1)?.time).toBe(2);
+        expect(outgoing.at(-1)?.gain).toBeCloseTo(8 / 9, 10);
+        expect(incoming[0]?.kind).toBe('set');
+        expect(incoming[0]?.time).toBe(2);
+        expect(incoming[0]?.gain).toBeCloseTo(8 / 9, 10);
+        expect(incoming).toContainEqual({ kind: 'linear', gain: 1, time: 2.25 });
+        expect(sources[2]!.fadeGain!.events).toContainEqual({ kind: 'linear', gain: 0, time: 4.5 });
+    });
+
+    it('keeps a contained release and the clip-head micro-fade', () => {
+        const sources = rollThroughClip({
+            startBeat: 0,
+            endBeat: 9,
+            loopLengthBeats: 4,
+            fadeInBeats: 0,
+            fadeOutBeats: 0.75,
+        });
+        expect(sources[0]!.fadeGain!.events).toContainEqual({ kind: 'linear', gain: 1, time: 0.003 });
+        expect(sources[2]!.fadeGain!.events).toContainEqual({ kind: 'set', gain: 1, time: 4.25 });
+        expect(sources[2]!.fadeGain!.events).toContainEqual({ kind: 'linear', gain: 0, time: 4.5 });
     });
 
     it('fades out the sixth and last pass of a clip 0 to 10 looping every five thirds of a beat', () => {

@@ -1,13 +1,15 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { desktopInvoke, invokeForBinaryResponse } from '#/utils/desktopBridge';
+import { desktopInvoke, invokeForBinaryResponse, isDesktopRuntime } from '#/utils/desktopBridge';
 
 import { createDesktopNativeGraphTransport, type NativeLevainBankLayout } from '../nativeGraphTransport';
+import { probeNativeGraphTransport } from '../probeNativeGraphTransport';
 import { type NativeGraphWireBatch } from '../serializeAudioGraphCommand';
 
 vi.mock('#/utils/desktopBridge', () => ({
     desktopInvoke: vi.fn(),
     invokeForBinaryResponse: vi.fn(),
+    isDesktopRuntime: vi.fn(),
 }));
 
 const BATCH: NativeGraphWireBatch = {
@@ -265,6 +267,75 @@ describe('createDesktopNativeGraphTransport', () => {
             sampleRate: 48_000,
             channels: 1,
             pcm,
+        });
+    });
+});
+
+describe('probeNativeGraphTransport', () => {
+    beforeEach(() => {
+        vi.resetAllMocks();
+    });
+
+    it.each([
+        ['true capability', { fractionalClipFadeIntervals: true }, 'accepted', 'applied', true, true],
+        ['absent capability', undefined, 'accepted', 'applied', true, false],
+        ['false capability', { fractionalClipFadeIntervals: false }, 'accepted', 'applied', true, false],
+        ['malformed capability', 'true', 'accepted', 'applied', true, false],
+        ['mismatched correlation', { fractionalClipFadeIntervals: true }, 'accepted', 'applied', false, false],
+        ['rejected', { fractionalClipFadeIntervals: true }, 'rejected', 'not-applied', true, false],
+        ['not applied', { fractionalClipFadeIntervals: true }, 'accepted', 'needs-reconcile', true, false],
+    ])('recognizes %s only when trusted', async (_name, graphCapabilities, acceptance, application, echo, expected) => {
+        vi.mocked(isDesktopRuntime).mockReturnValue(true);
+        vi.mocked(desktopInvoke).mockImplementation(async (_command, args) => {
+            const request = args as { batch: { correlation: { appRevision: number; projectRevision: string } } };
+            return {
+                acceptance,
+                application,
+                correlation: echo ? request.batch.correlation : { appRevision: 0, projectRevision: 'other' },
+                graphCapabilities,
+            };
+        });
+        const result = await probeNativeGraphTransport();
+        expect(result.available).toBe(true);
+        if (!result.available) throw new Error('expected availability');
+        expect(result.graphCapabilities?.fractionalClipFadeIntervals === true).toBe(expected);
+        expect(desktopInvoke).toHaveBeenLastCalledWith('map_graph_batch', {
+            prior: [],
+            batch: {
+                schemaVersion: 1,
+                commands: [],
+                correlation: { appRevision: 0, projectRevision: expect.any(String) },
+            },
+            sampleRate: 48_000,
+            session: null,
+        });
+    });
+
+    it('retains legacy availability for an uncorrelated reply', async () => {
+        vi.mocked(isDesktopRuntime).mockReturnValue(true);
+        vi.mocked(desktopInvoke).mockResolvedValue({ acceptance: 'accepted', application: 'applied' });
+        expect(await probeNativeGraphTransport()).toMatchObject({ available: true });
+    });
+
+    it('retains legacy availability for malformed fulfilled responses', async () => {
+        vi.mocked(isDesktopRuntime).mockReturnValue(true);
+        vi.mocked(desktopInvoke).mockResolvedValue(null);
+        expect(await probeNativeGraphTransport()).toMatchObject({ available: true });
+    });
+
+    it('reports browser runtime without invoking the bridge', async () => {
+        vi.mocked(isDesktopRuntime).mockReturnValue(false);
+        expect(await probeNativeGraphTransport()).toMatchObject({ available: false, runtime: 'browser' });
+        expect(desktopInvoke).not.toHaveBeenCalled();
+    });
+
+    it('reports a thrown desktop invocation', async () => {
+        vi.mocked(isDesktopRuntime).mockReturnValue(true);
+        vi.mocked(desktopInvoke).mockRejectedValue(new Error('missing addon'));
+        expect(await probeNativeGraphTransport()).toMatchObject({
+            available: false,
+            runtime: 'desktop',
+            reason: 'native graph commands unavailable: missing addon',
         });
     });
 });

@@ -1801,10 +1801,20 @@ describe('renderOfflineWithNativeEngine — audio clips end at the region end', 
             sampleRate: 48_000,
             defaultTempo: 120,
             projectPpqEndpoints: halfSecondPerBeat,
-        }
+        },
+        options: {
+            capability?: 'supported' | 'mismatched';
+            contributes?: boolean;
+            decline?: boolean;
+            frameCount?: number;
+            gain?: number;
+        } = {}
     ) {
-        const frameCount = timeline.sampleRate * 8;
+        const frameCount = options.frameCount ?? timeline.sampleRate * 8;
         const { transport, commands } = capturingTransport(frameCount, { acceptsSamples: true });
+        const registerSample = vi.spyOn(transport, 'registerTimelineSample');
+        const mapBatch = vi.spyOn(transport, 'mapGraphBatch');
+        const render = vi.spyOn(transport, 'renderGraphOffline');
         const audio = createTrack({
             id: 'audio-1',
             name: 'Vocals',
@@ -1816,7 +1826,7 @@ describe('renderOfflineWithNativeEngine — audio clips end at the region end', 
                     type: 'audio',
                     audioBufferId: BUFFER_ID,
                     ...clipFields,
-                    gain: 1,
+                    gain: options.gain ?? 1,
                     color: '#00ff00',
                     locked: false,
                     muted: false,
@@ -1825,20 +1835,39 @@ describe('renderOfflineWithNativeEngine — audio clips end at the region end', 
         });
         const result = await renderOfflineWithNativeEngine({
             transport,
+            receipt: options.capability
+                ? {
+                      available: true,
+                      transport:
+                          options.capability === 'supported' ? transport : capturingTransport(frameCount).transport,
+                      graphCapabilities: { fractionalClipFadeIntervals: true },
+                  }
+                : undefined,
             ...timeline,
             frameCount,
-            durationSeconds: frameCount / timeline.sampleRate,
+            durationSeconds: 8,
             regionEndSeconds,
             masterGainValue: 1,
             changes: [],
             resolveTempoAtBeat: ({ defaultTempo }) => defaultTempo,
             renderableTracks: [audio],
             scheduledTracks: [audio],
-            contributingTrackIds: new Set(['audio-1']),
+            contributingTrackIds: new Set(options.contributes === false ? [] : ['audio-1']),
             soloGatedByTrackId: new Map(),
             vcaMultiplierByTrackId: new Map(),
         });
-        expect(result.outcome === 'declined' ? result.reason : result.outcome).toBe('rendered');
+        if (options.decline) {
+            expect(result).toEqual({
+                outcome: 'declined',
+                reason: 'clip "clip-audio" on track "Vocals" has a loop-spanning fade; update the native addon to a version matching the app',
+            });
+            expect(commands).toEqual([]);
+            expect(registerSample).not.toHaveBeenCalled();
+            expect(mapBatch).not.toHaveBeenCalled();
+            expect(render).not.toHaveBeenCalled();
+        } else {
+            expect(result.outcome === 'declined' ? result.reason : result.outcome).toBe('rendered');
+        }
         return commands.flatMap((command) => (command.kind === 'schedule-clip' ? [command.playback] : []));
     }
 
@@ -1902,6 +1931,53 @@ describe('renderOfflineWithNativeEngine — audio clips end at the region end', 
             undefined,
             { fromFrame: 0, toFrame: 12_000, atFrame: 48_000, sampleRate: 48_000, closingFadeFrames: 144 },
         ]);
+    });
+
+    it('sends absolute crossing intervals and keeps the region cut independent', async () => {
+        const playbacks = await scheduledPlaybacks(
+            3.25,
+            { startBeat: 0, endBeat: 8, fadeInBeats: 3.00001, fadeOutBeats: 3.00001, loopEnabled: true, loopLength: 1 },
+            undefined,
+            { capability: 'supported' }
+        );
+        expect(playbacks[0]?.fade).toMatchObject({
+            fractionalIntervals: { fadeIn: { startTime: 0, endTime: 3.00001 * 0.5, startGain: 0, endGain: 1 } },
+        });
+        expect(playbacks[5]?.fade).toMatchObject({
+            fractionalIntervals: {
+                legacy: { microFadeSeconds: 0.003 },
+                fadeOut: { startTime: (8 - 3.00001) * 0.5, endTime: 4, startGain: 1, endGain: 0 },
+            },
+        });
+        expect(playbacks[6]?.window).toMatchObject({ toFrame: 12_000, closingFadeFrames: 144 });
+    });
+
+    it.each([undefined, 'mismatched'] as const)(
+        'declines a crossing without the matching capability (%s) before native writes',
+        async (capability) => {
+            await scheduledPlaybacks(
+                3.25,
+                { startBeat: 0, endBeat: 8, fadeInBeats: 3, fadeOutBeats: 3, loopEnabled: true, loopLength: 1 },
+                undefined,
+                { capability, decline: true }
+            );
+        }
+    );
+
+    it('keeps inaudible crossings and noncontributing tracks on the legacy path', async () => {
+        const clip = { startBeat: 0, endBeat: 8, fadeInBeats: 0, fadeOutBeats: 3, loopEnabled: true, loopLength: 1 };
+        const early = await scheduledPlaybacks(1, clip);
+        expect(early.every((playback) => !('fractionalIntervals' in playback.fade))).toBe(true);
+        const silent = await scheduledPlaybacks(4, clip, undefined, { contributes: false });
+        expect(silent.every((playback) => !('fractionalIntervals' in playback.fade))).toBe(true);
+    });
+
+    it('keeps a crossing beyond the rendered frames and a zero-gain crossing on the legacy path', async () => {
+        const release = { startBeat: 0, endBeat: 8, fadeInBeats: 0, fadeOutBeats: 3, loopEnabled: true, loopLength: 1 };
+        const bounded = await scheduledPlaybacks(4, release, undefined, { frameCount: 48_000 });
+        expect(bounded.every((playback) => !('fractionalIntervals' in playback.fade))).toBe(true);
+        const silent = await scheduledPlaybacks(4, { ...release, fadeInBeats: 3 }, undefined, { gain: 0 });
+        expect(silent.every((playback) => !('fractionalIntervals' in playback.fade))).toBe(true);
     });
 
     it('sends no window for a playback under half a frame at the region end', async () => {

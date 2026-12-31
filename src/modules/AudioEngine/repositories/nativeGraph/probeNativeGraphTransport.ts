@@ -7,7 +7,11 @@ import { isNativeGraphRuntime } from './isNativeGraphRuntime';
 import { createDesktopNativeGraphTransport, type NativeGraphTransport } from './nativeGraphTransport';
 
 export type NativeGraphAvailability =
-    | Readonly<{ available: true; transport: NativeGraphTransport }>
+    | Readonly<{
+          available: true;
+          transport: NativeGraphTransport;
+          graphCapabilities?: Readonly<{ fractionalClipFadeIntervals: true }>;
+      }>
     | Readonly<{
           available: false;
           reason: string;
@@ -34,14 +38,46 @@ export async function probeNativeGraphTransport(): Promise<NativeGraphAvailabili
     }
     const transport = createDesktopNativeGraphTransport();
     try {
-        await transport.mapGraphBatch({
+        const correlation = { appRevision: 0, projectRevision: crypto.randomUUID() };
+        const response = await transport.mapGraphBatch({
             prior: [],
-            batch: { schemaVersion: 1, commands: [] },
+            batch: { schemaVersion: 1, correlation, commands: [] },
             sampleRate: 48_000,
         });
+        if (isTrustedFractionalFadeCapability(response, correlation)) {
+            return { available: true, transport, graphCapabilities: { fractionalClipFadeIntervals: true } };
+        }
     } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
         return { available: false, reason: `native graph commands unavailable: ${reason}`, runtime: 'desktop' };
     }
     return { available: true, transport };
+}
+
+function isTrustedFractionalFadeCapability(
+    response: unknown,
+    correlation: Readonly<{ appRevision: number; projectRevision: string }>
+): boolean {
+    if (typeof response !== 'object' || response === null) return false;
+    if (!('acceptance' in response) || response.acceptance !== 'accepted') return false;
+    if (!('application' in response) || response.application !== 'applied') return false;
+    if (!('correlation' in response) || typeof response.correlation !== 'object' || response.correlation === null)
+        return false;
+    if (!('appRevision' in response.correlation) || response.correlation.appRevision !== correlation.appRevision)
+        return false;
+    if (
+        !('projectRevision' in response.correlation) ||
+        response.correlation.projectRevision !== correlation.projectRevision
+    )
+        return false;
+    if (
+        !('graphCapabilities' in response) ||
+        typeof response.graphCapabilities !== 'object' ||
+        response.graphCapabilities === null
+    )
+        return false;
+    return (
+        'fractionalClipFadeIntervals' in response.graphCapabilities &&
+        response.graphCapabilities.fractionalClipFadeIntervals === true
+    );
 }

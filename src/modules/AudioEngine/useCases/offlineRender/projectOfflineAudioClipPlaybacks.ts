@@ -1,14 +1,21 @@
 import { type GainEnvelopeSeriesPoint, type Track } from '#/modules/Arrangement/stores';
 import { projectAudioPlaybackPassSegments } from '#/utils/audioSourceTime';
-import { fadeSuppressesEdgeMicroFadeIn, fadeSuppressesEdgeMicroFadeOut } from '#/utils/clipFadeEnvelope';
+import {
+    FADE_BOUNDARY_TOLERANCE_SECONDS,
+    fadeSuppressesEdgeMicroFadeIn,
+    fadeSuppressesEdgeMicroFadeOut,
+    hasPartialFadeEndpoints,
+} from '#/utils/clipFadeEnvelope';
 // Not `#/modules/Arrangement/useCases` — same cycle law as `scheduleTrackClips`.
 import { envelopeGainDbToLinear } from '#/utils/clipGainEnvelopeSchedule';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 import { boundStretchRatio } from '#/utils/stretchRatioBound';
+import { projectLoopedClipFadeEnvelope } from '#/utils/projectLoopedClipFadeEnvelope';
 
 import { resolveOfflineTrimmedClipFades } from './resolveOfflineTrimmedClipFades';
 import {
     type OfflineClipEnvelopeAnchor,
+    type OfflineCrossingFades,
     type OfflineClipFadeIn,
     type OfflineClipFadeOut,
 } from './scheduleOfflineClipSource';
@@ -72,6 +79,7 @@ export type ProjectOfflineAudioClipPlaybacksInput = Readonly<{
      * at, so a tempo change inside the offset span must not move it.
      */
     resolveTempoAtBeat: (beat: number) => number;
+    projectWebAudioFades?: boolean;
     /**
      * Reads a clip's enabled gain-envelope series over an iteration's beat
      * span (#2865). Supplied by the Web Audio scheduler, whose render applies
@@ -118,6 +126,7 @@ export type OfflineAudioClipPlaybackProjection = Readonly<{
     envelope?: readonly OfflineClipEnvelopeAnchor[];
     fadeIn?: OfflineClipFadeIn;
     fadeOut?: OfflineClipFadeOut;
+    webAudioFades?: OfflineCrossingFades;
     /**
      * This playback's uncropped end on the raw (region-unshifted) timeline —
      * the boundary the schedule tally compares against, kept here so the tally
@@ -540,6 +549,30 @@ export function projectOfflineAudioClipPlaybacks(
         configuredLoopLengthBeats: clip.loopLength,
         loopEnabled: clip.loopEnabled ?? false,
     });
+    const crossingFades = input.projectWebAudioFades
+        ? projectLoopedClipFadeEnvelope({
+              clip,
+              loop: loopProjection,
+              beatToSeconds: (beat) => input.projectBeatToSeconds(beat) + compensationDelay - input.regionStartSec,
+          })
+        : undefined;
+    let finalSegment: OfflineAudioClipPlaybackProjection | undefined;
+    const attachWebAudioFades = (bounded: OfflineAudioClipPlaybackProjection[]) => {
+        if (!crossingFades?.fadeIn && !crossingFades?.fadeOut) {
+            return bounded;
+        }
+        return bounded.map((playback) => ({
+            ...playback,
+            webAudioFades: {
+                ...crossingFades,
+                partial: hasPartialFadeEndpoints(clip),
+                isLastSegment:
+                    finalSegment !== undefined &&
+                    playback.startSec === finalSegment.startSec &&
+                    playback.rawIterEndSec === finalSegment.rawIterEndSec,
+            },
+        }));
+    };
     const safeStretchRatio =
         clip.stretchMode && clip.stretchMode !== 'off' ? boundStretchRatio(clip.stretchRatio ?? 1) : 1;
     const clipTempo = resolveTempoAtBeat(clip.startBeat);
@@ -547,6 +580,7 @@ export function projectOfflineAudioClipPlaybacks(
     let emittedPlayback = false;
     let finalPlaybackWithoutEndMicroFade: OfflineAudioClipPlaybackProjection | undefined;
     for (let iter = 0; iter < loopProjection.iterationCount; iter++) {
+        const previousCount = playbacks.length;
         const result = projectIterationPlaybacks({
             base: input,
             loopLen: loopProjection.loopLengthBeats,
@@ -560,12 +594,21 @@ export function projectOfflineAudioClipPlaybacks(
             emittedPlayback,
         });
         if (result.stopped) {
-            return boundPlaybacks(playbacks, startBoundSeconds, delayedRegionEndSeconds);
+            return attachWebAudioFades(boundPlaybacks(playbacks, startBoundSeconds, delayedRegionEndSeconds));
         }
         emittedPlayback = result.emittedPlayback;
+        if (iter === loopProjection.iterationCount - 1 && playbacks.length > previousCount) {
+            const last = playbacks[playbacks.length - 1]!;
+            const clipEnd = input.projectBeatToSeconds(clip.endBeat) + compensationDelay;
+            if (Math.abs(last.rawIterEndSec - clipEnd) <= FADE_BOUNDARY_TOLERANCE_SECONDS) {
+                finalSegment = last;
+            }
+        }
         if (result.skippedEndPlayback) {
             finalPlaybackWithoutEndMicroFade = result.skippedEndPlayback;
         }
     }
-    return boundPlaybacks(playbacks, startBoundSeconds, delayedRegionEndSeconds, finalPlaybackWithoutEndMicroFade);
+    return attachWebAudioFades(
+        boundPlaybacks(playbacks, startBoundSeconds, delayedRegionEndSeconds, finalPlaybackWithoutEndMicroFade)
+    );
 }

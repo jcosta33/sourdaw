@@ -1094,6 +1094,7 @@ export async function scheduleTrackClips({
                 compensationDelay,
                 projectBeatToSeconds,
                 resolveTempoAtBeat: resolveClipTempo,
+                projectWebAudioFades: true,
                 readGainEnvelopeSeries: (clipId, start, end) =>
                     getGainEnvelopeSeries(clipId, start, end, captured?.gainEnvelopes),
             });
@@ -1112,6 +1113,7 @@ export async function scheduleTrackClips({
                     envelope: playback.envelope,
                     fadeIn: playback.fadeIn,
                     fadeOut: playback.fadeOut,
+                    crossingFades: playback.webAudioFades,
                     microFadeSeconds: MICRO_FADE_SECONDS,
                 });
                 if (playback.rawIterEndSec > tallyStartSeconds) {

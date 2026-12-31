@@ -70,7 +70,10 @@ import { clipHasActiveGainEnvelope, type GainEnvelopeStoreState, type Track } fr
 import { hasPartialFadeEndpoints } from '#/utils/clipFadeEnvelope';
 
 import { type NativeGraphTransport } from '../../repositories/nativeGraph/nativeGraphTransport';
-import { probeNativeGraphTransport } from '../../repositories/nativeGraph/probeNativeGraphTransport';
+import {
+    probeNativeGraphTransport,
+    type NativeGraphAvailability,
+} from '../../repositories/nativeGraph/probeNativeGraphTransport';
 import { nativeBuiltinBody } from '../livePlayback/nativeBuiltinBodies';
 
 import { collectDisabledOutputSinks } from './collectDisabledOutputSinks';
@@ -85,6 +88,7 @@ import { resolveOutputTarget } from './resolveOutputTarget';
 
 export type OfflineRenderEngineSelection =
     | Readonly<{ engine: 'native/offline'; transport: NativeGraphTransport }>
+    | Readonly<{ engine: 'native/offline'; receipt: Extract<NativeGraphAvailability, { available: true }> }>
     | Readonly<{
           engine: 'web-audio/offline';
           reason: string;
@@ -369,9 +373,10 @@ function contentGateReason(input: SelectOfflineRenderEngineInput): string | null
  * empty mapping probe, or it does not.
  */
 export async function selectOfflineRenderEngine(
-    input: SelectOfflineRenderEngineInput
+    input: SelectOfflineRenderEngineInput,
+    probedAvailability?: NativeGraphAvailability
 ): Promise<OfflineRenderEngineSelection> {
-    const availability = await probeNativeGraphTransport();
+    const availability = probedAvailability ?? (await probeNativeGraphTransport());
     if (!availability.available) {
         return {
             engine: 'web-audio/offline',
@@ -382,6 +387,9 @@ export async function selectOfflineRenderEngine(
     const gate = frameCountGateReason(input.frameCount) ?? contentGateReason(input);
     if (gate !== null) {
         return { engine: 'web-audio/offline', reason: gate, degraded: true };
+    }
+    if (availability.graphCapabilities?.fractionalClipFadeIntervals) {
+        return { engine: 'native/offline', receipt: availability };
     }
     return { engine: 'native/offline', transport: availability.transport };
 }

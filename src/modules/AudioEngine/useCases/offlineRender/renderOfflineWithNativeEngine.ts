@@ -89,6 +89,7 @@ import {
 import { createNativeOfflineGraphBackend } from '../../repositories/nativeGraph/createNativeOfflineGraphBackend';
 import { type PlanarStereo } from '../../repositories/nativeGraph/deinterleaveStereoPcm';
 import { type NativeGraphTransport } from '../../repositories/nativeGraph/nativeGraphTransport';
+import { type NativeGraphAvailability } from '../../repositories/nativeGraph/probeNativeGraphTransport';
 import { offlineDeviceParameterLawState } from '../../repositories/offlineScheduler/offlineDeviceParameterLawState';
 import {
     type OfflinePpqEndpointProjector,
@@ -123,7 +124,7 @@ import { resolveNativeOfflineGraphCommands } from './resolveNativeOfflineGraphCo
 import { resolveNativeProgrammeHooks, type NativeProgrammeHooksInput } from './resolveNativeProgrammeHooks';
 import { resolveNativeStripLanes, type NativeStripLanePolicy } from './resolveNativeStripLanes';
 import { resolveTrackClipsWithComping } from './resolveTrackClipsWithComping';
-import { scheduleNativeClipCommand } from './scheduleNativeClipCommand';
+import { audibleFractionalFades, scheduleNativeClipCommand } from './scheduleNativeClipCommand';
 
 type NativeOfflineCapturedInput = Pick<
     ReturnType<typeof captureOfflineRenderInput>,
@@ -142,6 +143,7 @@ export type NativeOfflineRenderInput = Readonly<{
     /** Per-track lane filter for target mixer/automation exclusion without losing leader lanes. */
     stripLanePolicy?: NativeStripLanePolicy;
     transport: NativeGraphTransport;
+    receipt?: Extract<NativeGraphAvailability, { available: true }>;
     sampleRate: number;
     frameCount: number;
     durationSeconds: number;
@@ -260,6 +262,9 @@ export async function renderOfflineWithNativeEngine(
     } = input;
     const programmeHooks = resolveNativeProgrammeHooks(input.programmeHooks);
     const cancelOptions = { cancelOnExportFlag: input.cancelOnExportFlag };
+    const audibleDurationSeconds = Math.min(durationSeconds, frameCount / sampleRate);
+    const supportsFractionalFades =
+        input.receipt?.transport === transport && input.receipt.graphCapabilities?.fractionalClipFadeIntervals === true;
 
     const bufferedWarnings: string[] = [];
     const warn = (message: string): void => {
@@ -469,6 +474,7 @@ export async function renderOfflineWithNativeEngine(
                 compensationDelay,
                 projectBeatToSeconds,
                 resolveTempoAtBeat: resolveClipTempo,
+                projectWebAudioFades: true,
             });
             const expansion = admitNativeClipExpansion({ iterations: playbacks.length, remainingClipSlots });
             if (!expansion.admitted) {
@@ -478,11 +484,24 @@ export async function renderOfflineWithNativeEngine(
                 );
                 continue;
             }
+            const fractionalFades = playbacks.map((playback) =>
+                contributingTrackIds.has(track.id)
+                    ? audibleFractionalFades(playback, audibleDurationSeconds)
+                    : undefined
+            );
+            if (!supportsFractionalFades && fractionalFades.some((fade) => fade !== undefined)) {
+                return {
+                    outcome: 'declined',
+                    reason: `clip "${clip.name || clip.id}" on track "${track.name}" has a loop-spanning fade; update the native addon to a version matching the app`,
+                };
+            }
             remainingClipSlots -= playbacks.length;
             programmeHooks.onBufferScheduled(source.buffer, playbacks);
 
             commands.push(
-                ...playbacks.map((playback) => scheduleNativeClipCommand(track.id, source, playback, sampleRate))
+                ...playbacks.map((playback, index) =>
+                    scheduleNativeClipCommand(track.id, source, playback, sampleRate, fractionalFades[index])
+                )
             );
         }
         return { outcome: 'converted', commands };

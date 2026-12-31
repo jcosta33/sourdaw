@@ -1,4 +1,5 @@
 import { FADE_BOUNDARY_TOLERANCE_SECONDS } from '#/utils/clipFadeEnvelope';
+import { type LoopedClipFadeRamp, windowLoopedClipFadeRamp } from '#/utils/projectLoopedClipFadeEnvelope';
 import {
     MICRO_FADE_SECONDS,
     clampClipFadeInDurationSeconds,
@@ -22,6 +23,9 @@ type FadeInput = {
     fadeOut: { endTime: number; duration: number; startGain?: number; endGain?: number } | null;
     microFadeIn: boolean;
     microFadeOut: boolean;
+    crossingFades?: { fadeIn?: LoopedClipFadeRamp; fadeOut?: LoopedClipFadeRamp };
+    isLastIteration?: boolean;
+    crossingHasPartialFade?: boolean;
 };
 
 function hasPartialFade(input: FadeInput): boolean {
@@ -34,6 +38,10 @@ function hasPartialFade(input: FadeInput): boolean {
 }
 
 function resolvePartialFadeInEnd(input: FadeInput): number {
+    if (input.crossingFades?.fadeIn) {
+        const soundEnd = input.last.soundStartTime + input.last.playDuration;
+        return Math.max(input.first.soundStartTime, Math.min(soundEnd, input.crossingFades.fadeIn.endTime));
+    }
     if (input.fadeInEndTime === null) {
         return input.first.soundStartTime;
     }
@@ -46,6 +54,9 @@ function resolvePartialHeadPlateauGain(input: FadeInput): number {
 }
 
 function resolvePartialTailPlateauGain(input: FadeInput): number {
+    if (input.crossingFades?.fadeIn) {
+        return input.crossingFades.fadeIn.endGain * input.clipGain;
+    }
     if (input.fadeInEndTime === null) {
         return input.clipGain;
     }
@@ -118,7 +129,7 @@ function partialReleaseEvents(input: FadeInput, effectiveStart: number): FadeEve
     }
     if (
         !input.microFadeOut ||
-        (input.fadeInEndTime !== null &&
+        ((input.fadeInEndTime !== null || input.crossingFades?.fadeIn !== undefined) &&
             resolvePartialFadeInEnd(input) >= last.soundStartTime + last.playDuration - FADE_BOUNDARY_TOLERANCE_SECONDS)
     ) {
         return [];
@@ -181,13 +192,51 @@ function releaseEvents(input: FadeInput, effectiveStart: number): FadeEvent[] {
 /** One ordered fade law supplies both its pre-event seed and its later automation. */
 export function projectAudioClipFadeSchedule(input: FadeInput) {
     const effectiveStart = Math.max(input.first.audibleStartTime, input.now);
-    const isPartial = hasPartialFade(input);
-    let events: FadeEvent[];
-    if (isPartial) {
-        events = [...partialAttackEvents(input, effectiveStart), ...partialReleaseEvents(input, effectiveStart)];
-    } else {
-        events = [...attackEvents(input, effectiveStart), ...releaseEvents(input, effectiveStart)];
+    const crossingIn = input.crossingFades?.fadeIn;
+    const crossingOut = input.crossingFades?.fadeOut;
+    const isPartial =
+        hasPartialFade(input) ||
+        (input.crossingHasPartialFade === true && (crossingIn !== undefined || crossingOut !== undefined));
+    const legacyInput = crossingOut ? { ...input, fadeOut: null } : input;
+    let attack = isPartial
+        ? partialAttackEvents(legacyInput, effectiveStart)
+        : attackEvents(legacyInput, effectiveStart);
+    let release = isPartial ? partialReleaseEvents(input, effectiveStart) : releaseEvents(input, effectiveStart);
+
+    if (crossingIn || crossingOut) {
+        const soundEnd = input.last.soundStartTime + input.last.playDuration;
+        if (crossingIn) {
+            attack = windowLoopedClipFadeRamp(crossingIn, effectiveStart, soundEnd).map((point) => ({
+                ...point,
+                gain: point.gain * input.clipGain,
+            }));
+        } else if (crossingOut && input.fadeInEndTime === null) {
+            attack = attack.map((event) => ({ ...event, gain: event.gain * crossingOut.startGain }));
+        }
+
+        if (crossingOut) {
+            let releaseEnd = soundEnd;
+            if (
+                input.isLastIteration &&
+                soundEnd < crossingOut.endTime &&
+                crossingOut.endTime - soundEnd <= FADE_BOUNDARY_TOLERANCE_SECONDS
+            ) {
+                releaseEnd = crossingOut.endTime;
+            }
+            const points = windowLoopedClipFadeRamp(crossingOut, effectiveStart, releaseEnd).map((point) => ({
+                ...point,
+                gain: point.gain * input.clipGain,
+            }));
+            if (crossingOut.startTime <= effectiveStart) {
+                attack = [];
+                release = points;
+            } else {
+                release = points.slice(1);
+            }
+        }
     }
+
+    const events = [...attack, ...release];
     let initialGain = events[0]!.gain;
     // A later plateau at the same instant replaces the attack, including on
     // legal sub-microfade durations. Seeding only the first call would mute it.

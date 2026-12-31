@@ -3094,7 +3094,13 @@ describe('renderTrackSubgraphOffline', () => {
 
         it('bounces a track with a loaded hosted effect and its Level automation through native render', async () => {
             const { transport, commands, renderGraphOffline } = createNativeCaptureTransport();
-            mocks.probeNativeGraphTransport.mockResolvedValue({ available: true, transport });
+            mocks.probeNativeGraphTransport
+                .mockResolvedValue({ available: false, reason: 'changed probe', runtime: 'desktop' })
+                .mockResolvedValueOnce({
+                    available: true,
+                    transport,
+                    graphCapabilities: { fractionalClipFadeIntervals: true },
+                });
             automationStore.set({ lanes: [levelLane] });
             const track = TrackDummy.create({
                 id: 'track-1',
@@ -3119,6 +3125,7 @@ describe('renderTrackSubgraphOffline', () => {
             expect(buffer!.length).toBe(SAMPLE_RATE * 2);
             expect(buffer!.getChannelData(0)[100]).toBe(0.25);
             expect(renderGraphOffline).toHaveBeenCalledTimes(1);
+            expect(mocks.probeNativeGraphTransport).toHaveBeenCalledTimes(1);
             expect(mocks.buildDeviceChain).not.toHaveBeenCalled();
 
             const strip = commands.find(

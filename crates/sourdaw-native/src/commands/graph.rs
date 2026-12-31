@@ -188,10 +188,10 @@ use daw_engine::scheduler::{
 };
 use daw_engine::timeline::{
     AutomationEvent, AutomationTarget, AutomationWrite, BuiltinParamName, ChainEntry,
-    ClapAuxReturnReadiness, ClapAuxReturnRoute, ClipFade, ClipPassScope, ClipPlacement,
-    ClipPlayback, ClipWindow, DetectorPort, DetectorRoute, DetectorSourceChannel, DeviceKind,
-    DeviceParam, DeviceParamTarget, InitialStripGates, RampShape, RouteTarget, TimelineBus,
-    TimelineClip, TimelineRtDiagnosticsSnapshot, TimelineTrack, TimelineVca,
+    ClapAuxReturnReadiness, ClapAuxReturnRoute, ClipFade, ClipFadeInterval, ClipPassScope,
+    ClipPlacement, ClipPlayback, ClipWindow, DetectorPort, DetectorRoute, DetectorSourceChannel,
+    DeviceKind, DeviceParam, DeviceParamTarget, InitialStripGates, RampShape, RouteTarget,
+    TimelineBus, TimelineClip, TimelineRtDiagnosticsSnapshot, TimelineTrack, TimelineVca,
     AUTOMATION_QUEUE_CAPACITY, DEVICE_PARAM_QUEUE_CAPACITY, MAX_BUS_DEVICES, MAX_TIMELINE_BUSES,
     MAX_TIMELINE_TRACKS, MAX_TIMELINE_VCAS, MAX_TRACK_CLIPS, MAX_TRACK_DEVICES, MAX_TRACK_SENDS,
 };
@@ -1412,9 +1412,15 @@ pub struct ClipSourcePayload {
     pub material_version: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug)]
 pub struct ClipFadePayload {
+    legacy: LegacyClipFadePayload,
+    intervals: Option<FractionalFadeIntervals>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LegacyClipFadePayload {
     #[serde(default)]
     pub fade_in: Option<FadeInPayload>,
     #[serde(default)]
@@ -1423,13 +1429,108 @@ pub struct ClipFadePayload {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct FractionalFadeIntervals {
+    legacy: LegacyClipFadePayload,
+    #[serde(default)]
+    fade_in: Option<FractionalFadeInterval>,
+    #[serde(default)]
+    fade_out: Option<FractionalFadeInterval>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct FractionalFadeInterval {
+    start_time: f64,
+    end_time: f64,
+    start_gain: f64,
+    end_gain: f64,
+}
+
+impl<'de> Deserialize<'de> for ClipFadePayload {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = Value::deserialize(deserializer)?;
+        let object = value
+            .as_object()
+            .ok_or_else(|| serde::de::Error::custom("fade must be an object"))?;
+        if let Some(intervals) = object.get("fractionalIntervals") {
+            if object.keys().any(|key| key != "fractionalIntervals") {
+                return Err(serde::de::Error::custom(
+                    "fractionalIntervals cannot be mixed with other fade fields",
+                ));
+            }
+            if let Some(legacy_value) = intervals.get("legacy") {
+                let legacy = legacy_value.as_object().ok_or_else(|| {
+                    serde::de::Error::custom("fractionalIntervals legacy must be an object")
+                })?;
+                if legacy
+                    .keys()
+                    .any(|key| !["fadeIn", "fadeOut", "microFadeSeconds"].contains(&key.as_str()))
+                {
+                    return Err(serde::de::Error::custom(
+                        "unknown fractionalIntervals legacy field",
+                    ));
+                }
+                for (name, allowed) in [("fadeIn", "reachesFullAt"), ("fadeOut", "beginsAt")] {
+                    if let Some(side_value) = legacy.get(name).filter(|value| !value.is_null()) {
+                        let side = side_value.as_object().ok_or_else(|| {
+                            serde::de::Error::custom(format!(
+                                "fractionalIntervals legacy {name} must be an object"
+                            ))
+                        })?;
+                        if side.keys().any(|key| key != allowed) {
+                            return Err(serde::de::Error::custom(format!(
+                                "unknown fractionalIntervals legacy {name} field"
+                            )));
+                        }
+                    }
+                }
+            }
+            let intervals: FractionalFadeIntervals =
+                serde_json::from_value(intervals.clone()).map_err(serde::de::Error::custom)?;
+            if intervals.fade_in.is_none() && intervals.fade_out.is_none() {
+                return Err(serde::de::Error::custom(
+                    "fractionalIntervals requires a fade side",
+                ));
+            }
+            for side in [&intervals.fade_in, &intervals.fade_out]
+                .into_iter()
+                .flatten()
+            {
+                if !side.start_time.is_finite()
+                    || !side.end_time.is_finite()
+                    || side.start_time >= side.end_time
+                    || !side.start_gain.is_finite()
+                    || !side.end_gain.is_finite()
+                    || !(0.0..=1.0).contains(&side.start_gain)
+                    || !(0.0..=1.0).contains(&side.end_gain)
+                {
+                    return Err(serde::de::Error::custom("invalid fractional fade interval"));
+                }
+            }
+            let legacy = intervals.legacy.clone();
+            Ok(Self {
+                legacy,
+                intervals: Some(intervals),
+            })
+        } else {
+            let legacy = serde_json::from_value(value).map_err(serde::de::Error::custom)?;
+            Ok(Self {
+                legacy,
+                intervals: None,
+            })
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FadeInPayload {
     #[serde(default)]
     pub reaches_full_at: Option<f64>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FadeOutPayload {
     #[serde(default)]
@@ -1458,6 +1559,8 @@ pub struct GrandBoulePreviewTargetPayload {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GraphApplyResultPayload {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub graph_capabilities: Option<GraphCapabilitiesPayload>,
     pub acceptance: &'static str,
     pub application: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1622,9 +1725,16 @@ pub struct AttachedCrumbsPayload {
     pub instance_id: String,
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GraphCapabilitiesPayload {
+    pub fractional_clip_fade_intervals: bool,
+}
+
 impl GraphApplyResultPayload {
     fn rejected(reason: String) -> Self {
         Self {
+            graph_capabilities: None,
             acceptance: "rejected",
             application: "not-applied",
             reason: Some(reason),
@@ -1673,6 +1783,7 @@ impl GraphApplyResultPayload {
         attached_plugins: Vec<AttachedPluginPayload>,
     ) -> Self {
         Self {
+            graph_capabilities: None,
             acceptance: "accepted",
             application: "applied",
             reason: None,
@@ -1698,6 +1809,7 @@ impl GraphApplyResultPayload {
     /// mapping.
     fn mapped(correlation: Option<Value>, reports: Vec<StripReportPayload>) -> Self {
         Self {
+            graph_capabilities: None,
             acceptance: "accepted",
             application: "applied",
             reason: None,
@@ -1722,6 +1834,7 @@ impl GraphApplyResultPayload {
         reports: Vec<StripReportPayload>,
     ) -> Self {
         Self {
+            graph_capabilities: None,
             acceptance: "accepted",
             application: "needs-reconcile",
             reason: Some(reason),
@@ -1763,6 +1876,8 @@ struct RealizedClip {
     placement: ClipPlacement,
     window: ClipWindow,
     fade: ClipFade,
+    fade_in_interval: Option<ClipFadeInterval>,
+    fade_out_interval: Option<ClipFadeInterval>,
     scope: ClipPassScope,
     rate: u32,
     gain: u32,
@@ -1777,6 +1892,8 @@ impl RealizedClip {
             && self.placement == other.placement
             && self.window == other.window
             && self.fade == other.fade
+            && self.fade_in_interval == other.fade_in_interval
+            && self.fade_out_interval == other.fade_out_interval
             && self.scope == other.scope
             && self.rate == other.rate
             && self.gain == other.gain
@@ -7423,13 +7540,13 @@ fn map_schedule_clip(
 
     let micro_fade_frames = frames_u32(
         seconds_to_frames(
-            playback.fade.micro_fade_seconds,
+            playback.fade.legacy.micro_fade_seconds,
             sample_rate,
             "microFadeSeconds",
         )?,
         "microFadeSeconds",
     )?;
-    let fade_in_frames = match &playback.fade.fade_in {
+    let mut fade_in_frames = match &playback.fade.legacy.fade_in {
         None => None,
         Some(FadeInPayload {
             reaches_full_at: None,
@@ -7445,7 +7562,7 @@ fn map_schedule_clip(
         }
     };
     let clip_end_frame = start_frame.saturating_add(length_frames);
-    let fade_out_frames = match &playback.fade.fade_out {
+    let mut fade_out_frames = match &playback.fade.legacy.fade_out {
         None => None,
         Some(FadeOutPayload { begins_at: None }) => Some(0),
         Some(FadeOutPayload {
@@ -7467,6 +7584,29 @@ fn map_schedule_clip(
                 clip_end_frame.saturating_sub(at),
                 "fadeOut span",
             )?)
+        }
+    };
+
+    let (fade_in_interval, fade_out_interval) = match &playback.fade.intervals {
+        None => (None, None),
+        Some(intervals) => {
+            let fade_in = intervals
+                .fade_in
+                .as_ref()
+                .map(|side| map_fade_interval(side, sample_rate, start_frame))
+                .transpose()?;
+            let fade_out = intervals
+                .fade_out
+                .as_ref()
+                .map(|side| map_fade_interval(side, sample_rate, start_frame))
+                .transpose()?;
+            if fade_in.is_some() {
+                fade_in_frames = None;
+            }
+            if fade_out.is_some() {
+                fade_out_frames = None;
+            }
+            (fade_in, fade_out)
         }
     };
 
@@ -7511,6 +7651,8 @@ fn map_schedule_clip(
         placement,
         window,
         fade: actual_playback.fade,
+        fade_in_interval,
+        fade_out_interval,
         scope,
         rate: actual_playback.playback_rate.to_bits(),
         gain: actual_playback.gain.to_bits(),
@@ -7524,6 +7666,7 @@ fn map_schedule_clip(
         placement,
         actual_playback,
     )
+    .with_fade_intervals(fade_in_interval, fade_out_interval)
     .with_pass_scope(scope)
     .with_window(window)
     .ok_or(GraphRefusal::ClipWindowPastParent {
@@ -7540,6 +7683,34 @@ fn map_schedule_clip(
     )
     .push(realized);
     Ok(())
+}
+
+fn map_fade_interval(
+    side: &FractionalFadeInterval,
+    sample_rate: f32,
+    parent_start: u64,
+) -> Result<ClipFadeInterval, ValueRefusal> {
+    const MAX_EXACT_FRAME: f64 = 9_007_199_254_740_992.0;
+    let refusal = || ValueRefusal::ExceedsFrameRange {
+        what: "fractional fade interval".to_string(),
+    };
+    let start = side.start_time * f64::from(sample_rate);
+    let end = side.end_time * f64::from(sample_rate);
+    if parent_start > MAX_EXACT_FRAME as u64
+        || !start.is_finite()
+        || !end.is_finite()
+        || start.abs() > MAX_EXACT_FRAME
+        || end.abs() > MAX_EXACT_FRAME
+    {
+        return Err(refusal());
+    }
+    ClipFadeInterval::new(
+        start - parent_start as f64,
+        end - parent_start as f64,
+        side.start_gain as f32,
+        side.end_gain as f32,
+    )
+    .ok_or_else(refusal)
 }
 
 /// One window frame as the whole engine frame it must already be. A frame
@@ -8877,6 +9048,27 @@ fn map_probe_batch(
         return result_json(&GraphApplyResultPayload::rejected(
             TRANSPORT_MAPS_LIVE_ONLY.into(),
         ));
+    }
+    let probe_correlation = batch.correlation.as_ref().is_some_and(|correlation| {
+        correlation.get("appRevision").and_then(Value::as_u64) == Some(0)
+            && correlation
+                .get("projectRevision")
+                .and_then(Value::as_str)
+                .is_some_and(|revision| !revision.is_empty())
+    });
+    if prior_commands.is_empty()
+        && batch.commands.is_empty()
+        && batch.schema_version == 1
+        && probe_correlation
+        && batch.timeline_lease.is_none()
+        && !batch.replace_topology
+        && session_key.is_none()
+    {
+        let mut result = GraphApplyResultPayload::mapped(batch.correlation, Vec::new());
+        result.graph_capabilities = Some(GraphCapabilitiesPayload {
+            fractional_clip_fade_intervals: true,
+        });
+        return result_json(&result);
     }
     let prior_len = prior_commands.len() as u64;
 
@@ -10636,6 +10828,92 @@ mod tests {
                 _ => None,
             })
             .expect("the batch must add its clip"))
+    }
+
+    fn fractional_fade() -> Value {
+        json!({"fractionalIntervals": {
+            "legacy": {"fadeIn": {}, "fadeOut": {"beginsAt": 1.4}, "microFadeSeconds": 0.001},
+            "fadeIn": {"startTime": -0.00003125, "endTime": 1.00003125, "startGain": 0.2, "endGain": 1.0}
+        }})
+    }
+
+    #[test]
+    fn fractional_fade_wire_dispatch_refuses_invalid_and_legacy_readers() {
+        let legacy = json!({"fadeIn": {"futureEdge": true}, "fadeOut": {"futureEdge": true}, "microFadeSeconds": 0.0, "futureField": true});
+        assert!(serde_json::from_value::<ClipFadePayload>(legacy).is_ok());
+        let extended = fractional_fade();
+        assert!(serde_json::from_value::<ClipFadePayload>(extended.clone()).is_ok());
+        assert!(serde_json::from_value::<LegacyClipFadePayload>(extended.clone()).is_err());
+        let mut mixed = extended.clone();
+        mixed["microFadeSeconds"] = json!(0);
+        let mut bad_gain = extended.clone();
+        bad_gain["fractionalIntervals"]["fadeIn"]["startGain"] = json!(1.1);
+        let mut inverted = extended.clone();
+        inverted["fractionalIntervals"]["fadeIn"]["endTime"] = json!(-1);
+        let mut nested_marker = extended.clone();
+        nested_marker["fractionalIntervals"]["legacy"]["fractionalIntervals"] = json!({});
+        let mut in_unknown = extended.clone();
+        in_unknown["fractionalIntervals"]["legacy"]["fadeIn"]["unknown"] = json!(true);
+        let mut out_unknown = extended.clone();
+        out_unknown["fractionalIntervals"]["legacy"]["fadeOut"]["unknown"] = json!(true);
+        let mut in_wrong_shape = extended.clone();
+        in_wrong_shape["fractionalIntervals"]["legacy"]["fadeIn"] = json!([]);
+        let mut out_wrong_shape = extended.clone();
+        out_wrong_shape["fractionalIntervals"]["legacy"]["fadeOut"] = json!(42);
+        for invalid in [
+            mixed,
+            bad_gain,
+            inverted,
+            nested_marker,
+            in_unknown,
+            out_unknown,
+            in_wrong_shape,
+            out_wrong_shape,
+            json!({"fractionalIntervals": null}),
+            json!({"fractionalIntervals": {"legacy": {"microFadeSeconds": 0}}}),
+            json!({"fractionalIntervals": {"legacy": {"microFadeSeconds": 0}, "fadeIn": {}}}),
+        ] {
+            assert!(serde_json::from_value::<ClipFadePayload>(invalid).is_err());
+        }
+    }
+
+    #[test]
+    fn fractional_fade_maps_parent_relative_and_controls_replacement_identity() {
+        let side = FractionalFadeInterval {
+            start_time: -0.00003125,
+            end_time: 1.00003125,
+            start_gain: 0.2,
+            end_gain: 1.0,
+        };
+        assert_eq!(
+            map_fade_interval(&side, 48_000.0, 48_000).unwrap(),
+            ClipFadeInterval::new(-48_001.5, 1.5, 0.2, 1.0).unwrap()
+        );
+        assert!(map_fade_interval(&side, 48_000.0, 9_007_199_254_740_993).is_err());
+
+        let samples = sample_pool();
+        let mut first = GraphRegistry::default();
+        let mut second = GraphRegistry::default();
+        let mut changed = GraphRegistry::default();
+        let batch = parse_batch(windowed_clip_batch(json!({"fade": fractional_fade()}))).unwrap();
+        map_unbound_batch(&batch, &mut first, &samples, 48_000.0).unwrap();
+        map_unbound_batch(&batch, &mut second, &samples, 48_000.0).unwrap();
+        let identity = Arc::new(());
+        Arc::make_mut(&mut first.strips.get_mut("t1").unwrap().clips)[0].material =
+            Some(Arc::clone(&identity));
+        Arc::make_mut(&mut second.strips.get_mut("t1").unwrap().clips)[0].material =
+            Some(Arc::clone(&identity));
+        let original = &first.strips["t1"].clips[0];
+        assert!(original.identical(&second.strips["t1"].clips[0]));
+        assert_eq!(original.fade.fade_in_frames, None);
+        assert_eq!(original.fade.fade_out_frames, Some(4_800));
+        let mut different = fractional_fade();
+        different["fractionalIntervals"]["fadeIn"]["startGain"] = json!(0.3);
+        let batch = parse_batch(windowed_clip_batch(json!({"fade": different}))).unwrap();
+        map_unbound_batch(&batch, &mut changed, &samples, 48_000.0).unwrap();
+        Arc::make_mut(&mut changed.strips.get_mut("t1").unwrap().clips)[0].material =
+            Some(identity);
+        assert!(!original.identical(&changed.strips["t1"].clips[0]));
     }
 
     #[test]
@@ -14373,6 +14651,179 @@ mod tests {
         assert!(
             reason.to_string().contains("correlation-stale"),
             "got: {reason}"
+        );
+    }
+
+    #[test]
+    fn map_graph_batch_advertises_fractional_fades_only_on_correlated_stateless_empty_probe() {
+        let state = AppState::default();
+        let correlation = json!({ "appRevision": 0, "projectRevision": "probe" });
+        let probe = json!({ "schemaVersion": 1, "correlation": correlation, "commands": [] });
+        let run = |prior: Value, batch: Value, session: Option<Value>| {
+            block_on_test(map_graph_batch(prior, batch, 48_000.0, session, &state))
+                .expect("mapping resolves")
+        };
+        let accepted = run(json!([]), probe.clone(), None);
+        assert_eq!(accepted["acceptance"], "accepted");
+        assert_eq!(accepted["application"], "applied");
+        assert_eq!(accepted["correlation"], correlation);
+        assert_eq!(
+            accepted["graphCapabilities"],
+            json!({ "fractionalClipFadeIntervals": true })
+        );
+        for (prior, batch, session) in [
+            (
+                json!([]),
+                json!({ "schemaVersion": 1, "commands": [] }),
+                None,
+            ),
+            (json!([track_strip("t1")]), probe.clone(), None),
+            (
+                json!([]),
+                json!({ "schemaVersion": 1, "correlation": correlation, "commands": [track_strip("t1")] }),
+                None,
+            ),
+            (
+                json!([]),
+                json!({ "schemaVersion": 2, "correlation": correlation, "commands": [] }),
+                None,
+            ),
+            (
+                json!([]),
+                json!({ "schemaVersion": 1, "correlation": correlation, "replaceTopology": true, "commands": [] }),
+                None,
+            ),
+            (
+                json!([]),
+                json!({ "schemaVersion": 1, "correlation": correlation, "timelineLease": "unknown", "commands": [] }),
+                None,
+            ),
+            (
+                json!([]),
+                probe.clone(),
+                Some(json!({ "sessionId": "probe", "revision": 0 })),
+            ),
+        ] {
+            assert!(run(prior, batch, session)
+                .get("graphCapabilities")
+                .is_none());
+        }
+    }
+
+    #[test]
+    fn map_graph_batch_advertises_on_warm_material_runtime() {
+        use crate::commands::timeline_sample_lifecycle::timeline_sample_lifecycle;
+
+        let state = AppState::default();
+        let correlation =
+            json!({ "appRevision": 0, "projectRevision": "8d978bbf-604c-4b18-9102-d4322145f050" });
+        let probe = json!({ "schemaVersion": 1, "correlation": correlation, "commands": [] });
+        let run = || {
+            block_on_test(map_graph_batch(
+                json!([]),
+                probe.clone(),
+                48_000.0,
+                None,
+                &state,
+            ))
+            .expect("mapping resolves")
+        };
+        let assert_probe = |reply: &Value| {
+            assert_eq!(reply["acceptance"], "accepted", "reply: {reply:#}");
+            assert_eq!(reply["application"], "applied", "reply: {reply:#}");
+            assert_eq!(reply["correlation"], correlation, "reply: {reply:#}");
+            assert_eq!(
+                reply["graphCapabilities"],
+                json!({ "fractionalClipFadeIntervals": true }),
+                "reply: {reply:#}"
+            );
+        };
+        assert_probe(&run());
+
+        let opened = block_on_test(timeline_sample_lifecycle(
+            json!({ "action": "open" }),
+            &state,
+        ))
+        .expect("timeline owner opens");
+        let owner = opened["owner"].as_str().expect("owner returned");
+        let lease = prepare_versioned_native_test_sample(&state, owner, 1.0);
+        let prepared = block_on_test(timeline_sample_lifecycle(
+            json!({ "action": "prepare", "owner": owner, "materials": [{
+                "sourceId": "take", "version": "v1", "frames": 4,
+                "channels": 1, "sampleRate": 48000
+            }] }),
+            &state,
+        ))
+        .expect("resident material is reusable");
+        assert_eq!(prepared["missing"], json!([]));
+        let samples = state.timeline_samples.lock().unwrap();
+        assert_eq!(samples.timeline_lease_owner(&lease).unwrap(), owner);
+        let before_bytes = samples.total_bytes();
+        let (material, _) = samples
+            .resolve_timeline_sample(Some(&lease), "take", Some("v1"))
+            .unwrap();
+        let before_left = material.left.clone();
+        let before_right = material.right.clone();
+        let before_rate = material.sample_rate;
+        drop(samples);
+        let before_revision = state.graph.lock().unwrap().runtime_revision;
+        let before_sessions = {
+            let sessions = state.graph_mapping_sessions.lock().unwrap();
+            (sessions.sessions.len(), sessions.touch_counter)
+        };
+
+        assert_probe(&run());
+
+        let operational = |batch: Value| {
+            block_on_test(map_graph_batch(json!([]), batch, 48_000.0, None, &state))
+                .expect("mapping resolves")
+        };
+        let leased = operational(
+            json!({ "schemaVersion": 1, "timelineLease": lease, "commands": [track_strip("t1")] }),
+        );
+        assert_eq!(leased["acceptance"], "accepted", "reply: {leased:#}");
+        assert_eq!(leased["application"], "applied", "reply: {leased:#}");
+        assert!(leased.get("graphCapabilities").is_none());
+        let unleased = operational(json!({ "schemaVersion": 1, "commands": [track_strip("t1")] }));
+        assert_eq!(unleased["acceptance"], "rejected", "reply: {unleased:#}");
+        assert_eq!(
+            unleased["application"], "not-applied",
+            "reply: {unleased:#}"
+        );
+        assert_eq!(
+            unleased["reason"],
+            "Graph batch requires a timeline material lease"
+        );
+        assert!(unleased.get("graphCapabilities").is_none());
+        for invalid in [
+            json!(null),
+            json!({"appRevision": 1, "projectRevision": "p"}),
+            json!({"appRevision": 0, "projectRevision": ""}),
+            json!({"appRevision": "0", "projectRevision": "p"}),
+        ] {
+            let reply =
+                operational(json!({ "schemaVersion": 1, "correlation": invalid, "commands": [] }));
+            assert!(reply.get("graphCapabilities").is_none(), "reply: {reply:#}");
+            assert_eq!(reply["acceptance"], "rejected", "reply: {reply:#}");
+        }
+        let samples = state.timeline_samples.lock().unwrap();
+        assert_eq!(samples.total_bytes(), before_bytes);
+        assert_eq!(samples.timeline_lease_owner(&lease).unwrap(), owner);
+        let (material, _) = samples
+            .resolve_timeline_sample(Some(&lease), "take", Some("v1"))
+            .unwrap();
+        assert_eq!(material.left, before_left);
+        assert_eq!(material.right, before_right);
+        assert_eq!(material.sample_rate, before_rate);
+        drop(samples);
+        assert_eq!(
+            state.graph.lock().unwrap().runtime_revision,
+            before_revision
+        );
+        let sessions = state.graph_mapping_sessions.lock().unwrap();
+        assert_eq!(
+            (sessions.sessions.len(), sessions.touch_counter),
+            before_sessions
         );
     }
 
@@ -24253,6 +24704,166 @@ mod tests {
             )),
             "a display-cased device type registered something other than the drum machine"
         );
+    }
+
+    #[tokio::test]
+    async fn leased_fractional_live_clip_replacement_elides_only_unchanged_programme() {
+        use crate::commands::timeline_sample_lifecycle::{
+            register_timeline_material, timeline_sample_lifecycle,
+        };
+
+        let state = AppState::default();
+        let (engine, mut rx, _retired) =
+            daw_engine::engine_handle_for_command_capture(128).unwrap();
+        *state.engine.lock().unwrap() = Some(engine);
+        let opened = timeline_sample_lifecycle(json!({"action": "open"}), &state)
+            .await
+            .unwrap();
+        let owner = opened["owner"].as_str().unwrap();
+        let request = json!({"action": "prepare", "owner": owner,
+            "materials": [{"sourceId": "take", "version": "v1", "frames": 4,
+                "channels": 1, "sampleRate": 48000}]});
+        let prepared = timeline_sample_lifecycle(request.clone(), &state)
+            .await
+            .unwrap();
+        let lease = prepared["lease"].as_str().unwrap();
+        register_timeline_material(
+            lease.into(),
+            "take".into(),
+            "v1".into(),
+            48000.0,
+            1,
+            [1.0f32; 4]
+                .iter()
+                .flat_map(|sample| sample.to_le_bytes())
+                .collect(),
+            &state,
+        )
+        .await
+        .unwrap();
+        let reused = timeline_sample_lifecycle(request, &state).await.unwrap();
+        let second_lease = reused["lease"].as_str().unwrap();
+        assert_ne!(lease, second_lease);
+        assert!(reused["missing"].as_array().unwrap().is_empty());
+        {
+            let samples = state.timeline_samples.lock().unwrap();
+            assert_eq!(
+                samples.timeline_lease_owner(lease).unwrap(),
+                samples.timeline_lease_owner(second_lease).unwrap()
+            );
+        }
+
+        let mut clip = json!({"kind": "schedule-clip", "playback": {"trackId": "t1",
+            "source": {"sourceId": "take", "materialVersion": "v1"}, "startTime": 32.0 / 48000.0,
+            "sourceOffsetSeconds": 0, "durationSeconds": 4.0 / 48000.0,
+            "playbackRate": 1, "gain": 1, "fade": {"fractionalIntervals": {
+                "legacy": {"microFadeSeconds": 0},
+                "fadeIn": {"startTime": 32.5 / 48000.0, "endTime": 34.5 / 48000.0,
+                    "startGain": 0, "endGain": 1}}}}});
+        let crumbs = CrumbsState::default();
+        let first = apply_graph_commands(
+            json!({"schemaVersion": 1, "timelineLease": lease,
+            "commands": [track_strip("t1"), clip.clone()]}),
+            &state,
+            &crumbs,
+        )
+        .await
+        .unwrap();
+        assert_eq!(first["application"], "applied");
+        assert!(first["admittedBatch"].as_u64().is_some());
+        let mut adds = 0;
+        while let Ok(op) = rx.pop() {
+            if let GraphCommand::AddClip(_, emitted) = op {
+                assert_eq!(emitted.placement().start_frame, 32);
+                adds += 1;
+            }
+        }
+        assert_eq!(adds, 1);
+        let (original, allocator, revision) = {
+            let registry = state.graph.lock().unwrap();
+            (
+                registry.strips["t1"].clips[0].clone(),
+                registry.next_node_id,
+                registry.runtime_revision,
+            )
+        };
+        assert_eq!(
+            original.fade_in_interval,
+            ClipFadeInterval::new(0.5, 2.5, 0.0, 1.0)
+        );
+        let material = original.material.as_ref().unwrap().clone();
+
+        let replacement = json!([{"kind": "clear-clips", "trackId": "t1"}, clip.clone()]);
+        let second = apply_graph_commands(
+            json!({"schemaVersion": 1, "timelineLease": second_lease,
+            "commands": replacement}),
+            &state,
+            &crumbs,
+        )
+        .await
+        .unwrap();
+        assert_eq!(second["application"], "applied");
+        assert_eq!(
+            second["admittedBatch"].as_u64(),
+            first["admittedBatch"].as_u64().map(|n| n + 1)
+        );
+        assert!(matches!(
+            rx.pop(),
+            Ok(GraphCommand::BeginBatch { commands: 0 })
+        ));
+        assert!(rx.pop().is_err());
+        {
+            let registry = state.graph.lock().unwrap();
+            let current = &registry.strips["t1"].clips[0];
+            assert_eq!(registry.runtime_revision, revision + 1);
+            assert_eq!(registry.next_node_id, allocator);
+            assert_eq!(current.id, original.id);
+            assert_eq!(current.placement, original.placement);
+            assert_eq!(current.fade_in_interval, original.fade_in_interval);
+            assert!(Arc::ptr_eq(current.material.as_ref().unwrap(), &material));
+        }
+
+        clip["playback"]["fade"]["fractionalIntervals"]["fadeIn"]["endTime"] =
+            json!(34.25 / 48000.0);
+        let changed = apply_graph_commands(
+            json!({"schemaVersion": 1, "timelineLease": second_lease,
+            "commands": [{"kind": "clear-clips", "trackId": "t1"}, clip]}),
+            &state,
+            &crumbs,
+        )
+        .await
+        .unwrap();
+        assert_eq!(changed["application"], "applied");
+        assert_eq!(
+            changed["admittedBatch"].as_u64(),
+            second["admittedBatch"].as_u64().map(|n| n + 1)
+        );
+        assert!(matches!(
+            rx.pop(),
+            Ok(GraphCommand::BeginBatch { commands: 2 })
+        ));
+        assert!(matches!(rx.pop(), Ok(GraphCommand::RemoveClip(_, id)) if id == original.id));
+        let emitted_id = match rx.pop().unwrap() {
+            GraphCommand::AddClip(_, emitted) => {
+                assert_eq!(emitted.placement(), original.placement);
+                emitted.clip_id()
+            }
+            _ => panic!("changed fractional interval must add a clip"),
+        };
+        assert!(rx.pop().is_err());
+        {
+            let registry = state.graph.lock().unwrap();
+            let current = &registry.strips["t1"].clips[0];
+            assert_eq!(registry.runtime_revision, revision + 2);
+            assert_ne!(registry.next_node_id, allocator);
+            assert_ne!(current.id, original.id);
+            assert_eq!(current.id, emitted_id);
+            assert_eq!(
+                current.fade_in_interval,
+                ClipFadeInterval::new(0.5, 2.25, 0.0, 1.0)
+            );
+            assert!(Arc::ptr_eq(current.material.as_ref().unwrap(), &material));
+        }
     }
 
     #[tokio::test]

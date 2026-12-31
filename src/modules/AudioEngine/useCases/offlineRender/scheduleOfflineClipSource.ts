@@ -20,6 +20,7 @@ import {
     type GainCurveAnchor,
 } from '#/utils/clipGainEnvelopeSchedule';
 import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
+import { type LoopedClipFadeRamp, windowLoopedClipFadeRamp } from '#/utils/projectLoopedClipFadeEnvelope';
 
 export type OfflineClipFadeIn = {
     /**
@@ -50,6 +51,13 @@ export type OfflineClipEnvelopeAnchor = Readonly<{
     timeSec: number;
     gain: number;
 }>;
+
+export type OfflineCrossingFades = {
+    fadeIn?: LoopedClipFadeRamp;
+    fadeOut?: LoopedClipFadeRamp;
+    partial: boolean;
+    isLastSegment: boolean;
+};
 
 export type ScheduleOfflineClipSourceInput = {
     context: BaseAudioContext;
@@ -83,6 +91,7 @@ export type ScheduleOfflineClipSourceInput = {
     fadeIn?: OfflineClipFadeIn;
     /** Absent when the sound continues past this playback. */
     fadeOut?: OfflineClipFadeOut;
+    crossingFades?: OfflineCrossingFades;
     /**
      * The clip's gain-envelope curve over this playback, in destination
      * seconds (#2865). Absent when the clip carries no envelope the render
@@ -228,6 +237,79 @@ function scheduleStandardFades(input: FadeScheduleInput): void {
     }
 }
 
+function scheduleCrossingFades(input: FadeScheduleInput, crossing: OfflineCrossingFades): void {
+    const { fadeGain, startSec, endSec, playDuration, clipGainValue, fadeIn, fadeOut, microFadeSeconds } = input;
+    const { fadeIn: crossingIn, fadeOut: crossingOut } = crossing;
+    const setPoints = (points: ReturnType<typeof windowLoopedClipFadeRamp>) => {
+        for (const point of points) {
+            const gain = point.gain * clipGainValue;
+            if (point.kind === 'set') {
+                fadeGain.gain.setValueAtTime(gain, point.time);
+            } else {
+                fadeGain.gain.linearRampToValueAtTime(gain, point.time);
+            }
+        }
+    };
+
+    let attackEnd = startSec;
+    if (crossingIn) {
+        setPoints(windowLoopedClipFadeRamp(crossingIn, startSec, endSec));
+        attackEnd = Math.max(startSec, Math.min(endSec, crossingIn.endTime));
+    } else if (!crossingOut || crossingOut.startTime > startSec) {
+        const plateau = (crossingOut?.startGain ?? fadeOut?.startGain ?? 1) * clipGainValue;
+        if (fadeIn?.userEndSec !== undefined) {
+            if (crossing.partial) {
+                attackEnd = schedulePartialFadeIn({ ...input, fadeOut: undefined });
+            } else {
+                attackEnd =
+                    startSec +
+                    clampClipFadeInDurationSeconds(fadeIn.userEndSec - startSec, playDuration, microFadeSeconds);
+                fadeGain.gain.setValueAtTime(0, startSec);
+                fadeGain.gain.linearRampToValueAtTime(clipGainValue, attackEnd);
+            }
+        } else if (fadeIn) {
+            fadeGain.gain.setValueAtTime(0, startSec);
+            fadeGain.gain.linearRampToValueAtTime(plateau, startSec + microFadeSeconds);
+        } else {
+            fadeGain.gain.setValueAtTime(plateau, startSec);
+        }
+    }
+
+    if (crossingOut) {
+        let releaseEnd = endSec;
+        if (
+            crossing.isLastSegment &&
+            endSec < crossingOut.endTime &&
+            crossingOut.endTime - endSec <= FADE_BOUNDARY_TOLERANCE_SECONDS
+        ) {
+            releaseEnd = crossingOut.endTime;
+        }
+        const points = windowLoopedClipFadeRamp(crossingOut, startSec, releaseEnd);
+        setPoints(crossingOut.startTime <= startSec ? points : points.slice(1));
+        return;
+    }
+    if (!fadeOut) {
+        return;
+    }
+    if (crossing.partial) {
+        const partialInput = crossingIn
+            ? { ...input, fadeIn: { userEndSec: crossingIn.endTime, endGain: crossingIn.endGain } }
+            : input;
+        schedulePartialFadeOut(partialInput, attackEnd);
+        return;
+    }
+    let releaseStart = Math.max(startSec, endSec - microFadeSeconds);
+    if (fadeOut.userStartSec !== undefined) {
+        releaseStart = clampClipFadeOutStartSeconds(
+            Math.min(fadeOut.userStartSec, releaseStart),
+            startSec,
+            playDuration
+        );
+    }
+    fadeGain.gain.setValueAtTime(clipGainValue, releaseStart);
+    fadeGain.gain.linearRampToValueAtTime(0, endSec);
+}
+
 export function scheduleOfflineClipSource(input: ScheduleOfflineClipSourceInput): AudioBufferSourceNode {
     const {
         context,
@@ -295,7 +377,9 @@ export function scheduleOfflineClipSource(input: ScheduleOfflineClipSourceInput)
         fadeOut,
         microFadeSeconds,
     };
-    if (isPartialFadeSchedule(fadeIn, fadeOut)) {
+    if (input.crossingFades) {
+        scheduleCrossingFades(fadeScheduleInput, input.crossingFades);
+    } else if (isPartialFadeSchedule(fadeIn, fadeOut)) {
         schedulePartialFades(fadeScheduleInput);
     } else {
         scheduleStandardFades(fadeScheduleInput);

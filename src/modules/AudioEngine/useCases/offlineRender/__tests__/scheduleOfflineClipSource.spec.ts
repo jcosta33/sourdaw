@@ -265,6 +265,79 @@ function automationOf(node: FakeGain) {
     return { set: node.gain.setValueAtTime.mock.calls, ramp: node.gain.linearRampToValueAtTime.mock.calls };
 }
 
+describe('scheduleOfflineClipSource crossing fade programme', () => {
+    it('keeps a partial crossing attack ahead of an overlapping contained release', () => {
+        const { fadeNode } = scheduleRecorded({
+            startSec: 4,
+            playDuration: 2,
+            clipGainValue: 1,
+            fadeIn: undefined,
+            fadeOut: { userStartSec: 3.5, startGain: 0.9, endGain: 0.1 },
+            crossingFades: {
+                fadeIn: { startTime: 3, endTime: 5, startGain: 0.2, endGain: 0.8 },
+                partial: true,
+                isLastSegment: true,
+            },
+        });
+        expect(automationOf(fadeNode).set).toEqual([
+            [expect.closeTo(0.5, 10), 4],
+            [expect.closeTo(0.42, 10), 5],
+        ]);
+        expect(automationOf(fadeNode).ramp).toEqual([
+            [0.8, 5],
+            [0.1, 6],
+        ]);
+    });
+
+    it('ends at the authored endpoint only for the real final segment within tolerance', () => {
+        const crossing = { fadeOut: { startTime: 4, endTime: 6, startGain: 1, endGain: 0 }, partial: false };
+        const final = scheduleRecorded({
+            startSec: 4,
+            playDuration: 2 - 5e-10,
+            fadeIn: undefined,
+            fadeOut: undefined,
+            crossingFades: { ...crossing, isLastSegment: true },
+        });
+        expect(automationOf(final.fadeNode).ramp.at(-1)).toEqual([0, 6]);
+
+        const earlier = scheduleRecorded({
+            startSec: 4,
+            playDuration: 2 - 5e-10,
+            fadeIn: undefined,
+            fadeOut: undefined,
+            crossingFades: { ...crossing, isLastSegment: false },
+        });
+        expect(automationOf(earlier.fadeNode).ramp.at(-1)![1]).toBeLessThan(6);
+        expect(automationOf(earlier.fadeNode).ramp.at(-1)![0]).toBeGreaterThan(0);
+
+        const short = scheduleRecorded({
+            startSec: 4,
+            playDuration: 1.5,
+            fadeIn: undefined,
+            fadeOut: undefined,
+            crossingFades: { ...crossing, isLastSegment: true },
+        });
+        expect(automationOf(short.fadeNode).ramp.at(-1)).toEqual([0.2, 5.5]);
+    });
+
+    it('keeps the crossing attack plateau once through the true-tail microfade', () => {
+        const { fadeNode } = scheduleRecorded({
+            startSec: 4,
+            playDuration: 2,
+            clipGainValue: 1,
+            fadeIn: undefined,
+            fadeOut: {},
+            crossingFades: {
+                fadeIn: { startTime: 3, endTime: 5, startGain: 0.2, endGain: 0.5 },
+                partial: true,
+                isLastSegment: true,
+            },
+        });
+        expect(automationOf(fadeNode).set.at(-1)).toEqual([0.5, 5.997]);
+        expect(automationOf(fadeNode).ramp.at(-1)).toEqual([0, 6]);
+    });
+});
+
 describe('scheduleOfflineClipSource — a playback the region end cuts', () => {
     it('ramps the drawn fades of the uncut clip and closes on a node of its own over the last 3 ms', () => {
         const { source, fadeNode, afterFadeNode } = scheduleRecorded({ cutAfterSec: 6 });

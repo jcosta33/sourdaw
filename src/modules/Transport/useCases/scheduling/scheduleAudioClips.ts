@@ -9,6 +9,7 @@ import {
     getCurrentTime,
 } from '#/modules/AudioEngine/useCases';
 import { projectAudioPlaybackPassSegments } from '#/utils/audioSourceTime';
+import { hasPartialFadeEndpoints } from '#/utils/clipFadeEnvelope';
 import {
     applyGainCurveAnchorsToParam,
     envelopeGainDbToLinear,
@@ -16,6 +17,7 @@ import {
 } from '#/utils/clipGainEnvelopeSchedule';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 import { notifyUser } from '#/utils/Notification/notifyUser';
+import { projectLoopedClipFadeEnvelope } from '#/utils/projectLoopedClipFadeEnvelope';
 import { boundStretchRatio } from '#/utils/stretchRatioBound';
 import { valuesEqual } from '#/utils/structuralEquality';
 
@@ -589,6 +591,12 @@ function emitAudioPart(
                     };
                 }
                 const firstPlan = plans[0]!;
+                const crossingFades = projectLoopedClipFadeEnvelope({
+                    clip,
+                    loop: loopProjection,
+                    beatToSeconds: (beat) =>
+                        iterStartTime + secondsBetweenBeats(changes, iterStartBeat, beat, transport.tempo),
+                });
                 const microFades = resolveScheduledMicroFades({
                     clip,
                     firstPlan,
@@ -605,6 +613,9 @@ function emitAudioPart(
                     fadeInEndTime,
                     fadeIn,
                     fadeOut,
+                    crossingFades,
+                    crossingHasPartialFade: hasPartialFadeEndpoints(clip),
+                    isLastIteration: isLastIter,
                     ...microFades,
                 });
                 // Only this acquired FREE fade node is reset. Cancel its entire

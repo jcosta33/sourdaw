@@ -1,6 +1,10 @@
 import { MICRO_FADE_SECONDS } from '#/utils/clipFadeScheduleClamp';
 
-import { type AudioGraphClipWindow, type AudioGraphCommand } from '../../models/AudioGraphBackend';
+import {
+    type AudioGraphClipWindow,
+    type AudioGraphCommand,
+    type AudioGraphFractionalFadeIntervals,
+} from '../../models/AudioGraphBackend';
 import { secondsToFrames } from '../livePlayback/secondsToFrames';
 
 import { projectNativeClipFade } from './projectNativeClipFade';
@@ -34,12 +38,52 @@ function regionCutWindow(playback: ClipPlaybackProjection, sampleRate: number): 
     };
 }
 
+export function audibleFractionalFades(
+    playback: ClipPlaybackProjection,
+    durationSeconds: number
+): AudioGraphFractionalFadeIntervals | undefined {
+    const crossing = playback.webAudioFades;
+    if (!crossing || crossing.partial || playback.clipGainValue === 0) {
+        return undefined;
+    }
+    const audibleStart = Math.max(0, playback.startSec);
+    const audibleEnd = Math.min(durationSeconds, playback.startSec + (playback.cutAfterSec ?? playback.playDuration));
+    if (audibleStart >= audibleEnd) {
+        return undefined;
+    }
+    const fadeIn = crossing.fadeIn && audibleStart < crossing.fadeIn.endTime ? crossing.fadeIn : undefined;
+    const fadeOut = crossing.fadeOut && audibleEnd > crossing.fadeOut.startTime ? crossing.fadeOut : undefined;
+    if (fadeIn && fadeOut) {
+        return { fadeIn, fadeOut };
+    }
+    if (fadeIn) {
+        return { fadeIn };
+    }
+    if (fadeOut) {
+        return { fadeOut };
+    }
+    return undefined;
+}
+
 export function scheduleNativeClipCommand(
     trackId: string,
     source: PlayableClipSource,
     playback: ClipPlaybackProjection,
-    sampleRate: number
+    sampleRate: number,
+    fractionalIntervals?: AudioGraphFractionalFadeIntervals
 ): AudioGraphCommand {
+    const legacy = projectNativeClipFade(playback);
+    let fade = legacy;
+    if (fractionalIntervals) {
+        const releaseUnderway =
+            fractionalIntervals.fadeOut !== undefined && fractionalIntervals.fadeOut.startTime <= playback.startSec;
+        fade = {
+            ...legacy,
+            fadeIn: fractionalIntervals.fadeIn || releaseUnderway ? undefined : legacy.fadeIn,
+            fadeOut: fractionalIntervals.fadeOut ? undefined : legacy.fadeOut,
+            fractionalIntervals,
+        };
+    }
     return {
         kind: 'schedule-clip',
         playback: {
@@ -50,7 +94,7 @@ export function scheduleNativeClipCommand(
             durationSeconds: playback.playDuration,
             playbackRate: playback.playbackRate,
             gain: playback.clipGainValue,
-            fade: projectNativeClipFade(playback),
+            fade,
             ...regionCutWindow(playback, sampleRate),
         },
     };

@@ -29,8 +29,8 @@ pub use automation::{
     AUTOMATION_QUEUE_CAPACITY, BUILTIN_PARAM_NAME_CAPACITY, DEVICE_PARAM_QUEUE_CAPACITY,
 };
 pub use clips::{
-    ClipFade, ClipPassScope, ClipPlacement, ClipPlayback, ClipWindow, LoopPass, TimelineClip,
-    MAX_TRACK_CLIPS,
+    ClipFade, ClipFadeInterval, ClipPassScope, ClipPlacement, ClipPlayback, ClipWindow, LoopPass,
+    TimelineClip, MAX_TRACK_CLIPS,
 };
 pub use compensation::{ClapAuxReturnReadiness, ClapAuxReturnRoute, ClapAuxReturnRoutes};
 pub use diagnostics::{TimelineRtDiagnostics, TimelineRtDiagnosticsSnapshot};
