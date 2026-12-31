@@ -171,6 +171,12 @@ function undoDepth(): number {
     return undoStore.value?.past.length ?? 0;
 }
 
+/** A key of the whole device: each band's routing row offers some of the same words as the global one. */
+function deviceKey(name: string): HTMLElement {
+    const routing = within(screen.getByRole('group', { name: 'Routing mode' }));
+    return routing.queryByRole('button', { name }) ?? screen.getByRole('button', { name });
+}
+
 function xOf(frequency: number): number {
     return (Math.log10(frequency / 20) / 3) * WIDTH;
 }
@@ -580,7 +586,7 @@ describe('Bacteria crossover controls', () => {
         { chosen: 'Parallel', before: 'Serial', paramId: 'globalRouting', value: 1 },
     ])('makes $chosen one undo step, and pressing it again none', async ({ chosen, before, paramId, value }) => {
         open({});
-        const key = screen.getByRole('button', { name: chosen });
+        const key = deviceKey(chosen);
 
         fireEvent.click(key);
         await savedAs({ [paramId]: value });
@@ -592,7 +598,7 @@ describe('Bacteria crossover controls', () => {
         await act(() => undo());
 
         expect(savedValues()).toEqual({});
-        expect(screen.getByRole('button', { name: before })).toHaveAttribute('aria-pressed', 'true');
+        expect(deviceKey(before)).toHaveAttribute('aria-pressed', 'true');
         expect(key).toHaveAttribute('aria-pressed', 'false');
 
         await act(() => redo());

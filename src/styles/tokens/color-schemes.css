@@ -154,6 +154,8 @@
     --card-tint: 11%;
     --card-tint-hover: 18%;
     --card-kind-share: 90%;
+    --label-tint-share: 10%;
+    --label-tint-hover-share: 15%;
 
     --color-state-record: #af1d24;
     --color-state-clip: #8c2a6c;
@@ -296,6 +298,14 @@
     --color-fader-cap-chamfer: #895436;
     --color-fader-cap-heel: #5d3822;
     --color-fader-cap-foot: #492a19;
+    --color-fader-cap-lying-edge-light: rgba(255, 224, 196, 0.3);
+    --color-fader-cap-lying-edge-shade: rgba(48, 24, 10, 0.4);
+    --color-fader-cap-lying-start: #643c25;
+    --color-fader-cap-lying-bevel: #a5673f;
+    --color-fader-cap-lying-shoulder: #835033;
+    --color-fader-cap-lying-mid: #9c6240;
+    --color-fader-cap-lying-chamfer: #8f5838;
+    --color-fader-cap-lying-foot: #4d2d1b;
     --shadow-fader-slot:
         inset 0 1.5px 0.5px rgba(38, 28, 20, 0.7), 0 -0.5px 0 rgba(58, 46, 34, 0.2), 0 0.5px 0 rgba(255, 254, 250, 0.4);
     --shadow-fader-cap: 0 2px 2px -0.5px rgba(48, 30, 16, 0.55);

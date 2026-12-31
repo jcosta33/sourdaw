@@ -227,11 +227,11 @@ export const CompressorCurve = ({
         ctx.fillStyle = labelColor;
         ctx.font = visualizerFont('sans');
         ctx.textAlign = 'center';
-        ctx.fillText('IN', width / 2, height - 1);
+        ctx.fillText('In', width / 2, height - 1);
         ctx.save();
         ctx.translate(10, height / 2);
         ctx.rotate(-Math.PI / 2);
-        ctx.fillText('OUT', 0, 0);
+        ctx.fillText('Out', 0, 0);
         ctx.restore();
 
         // Ratio text
@@ -240,11 +240,11 @@ export const CompressorCurve = ({
         ctx.textAlign = 'right';
         ctx.fillText(`${ratio.toFixed(1)}:1`, width - pad, height - pad - 2);
 
-        // "drag to adjust" hint
+        // "Drag to adjust" hint
         if (isInteractive && !gestureRef.current) {
             ctx.font = visualizerFont('sans');
             ctx.textAlign = 'left';
-            ctx.fillText('drag to adjust', pad, pad + 10);
+            ctx.fillText('Drag to adjust', pad, pad + 10);
         }
     }, [threshold, ratio, knee, makeup, width, height, isInteractive, fontRevision]);
 
