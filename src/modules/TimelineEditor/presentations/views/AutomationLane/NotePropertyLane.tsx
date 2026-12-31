@@ -127,6 +127,7 @@ export const NotePropertyLane = ({
         containerRef,
         scrollRef,
         laneNotes,
+        selectedNoteIds,
         selectedEntries,
         sortedSelected,
         beatWidth,

@@ -108,7 +108,7 @@ describe.each(THEMES)('%s note property lane with overlapping bars', (theme) => 
             if (property.startsWith('--color-') || property.startsWith('--piano-roll-')) {
                 return readThemeToken(theme, property);
             }
-            return fallback ?? '';
+            return fallback;
         });
         Object.defineProperty(context(), 'measureText', { configurable: true, value: () => ({ width: DIGIT_WIDTH }) });
     });
@@ -223,7 +223,20 @@ describe.each(THEMES)('%s note property lane with overlapping bars', (theme) => 
 
 describe('hitNoteAtX', () => {
     const hits = (duration: number, x: number): boolean =>
-        hitNoteAtX([{ note: { ...chordNote('n', 100), duration }, clipId: 'clip' }], x, 40) !== null;
+        hitNoteAtX([{ note: { ...chordNote('n', 100), duration }, clipId: 'clip' }], x, 40, new Set()) !== null;
+
+    const takenOf = (selected: string[]): string | undefined => {
+        const chord = ['first', 'second', 'third'].map((id) => ({ note: chordNote(id, 100), clipId: 'clip' }));
+        return hitNoteAtX(chord, SAMPLE_X, 40, new Set(selected))?.note.id;
+    };
+
+    it.each<[string[], string]>([
+        [[], 'third'],
+        [['first'], 'first'],
+        [['first', 'second'], 'second'],
+    ])('takes the bar painted on top of a chord with %j selected', (selected, taken) => {
+        expect(takenOf(selected)).toBe(taken);
+    });
 
     it('finds a note where its bar is painted', () => {
         expect([0.4, 0.5, 0.5 + BAR_WIDTH, 0.6 + BAR_WIDTH].map((x) => hits(3, x))).toEqual([false, true, true, false]);

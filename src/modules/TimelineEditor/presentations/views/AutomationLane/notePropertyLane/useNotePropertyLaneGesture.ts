@@ -30,6 +30,7 @@ type NotePropertyLaneGestureBase = {
     containerRef: RefObject<HTMLDivElement | null>;
     scrollRef: RefObject<HTMLElement | null>;
     laneNotes: LaneNoteEntry[];
+    selectedNoteIds: ReadonlySet<string>;
     selectedEntries: LaneNoteEntry[];
     sortedSelected: LaneNoteEntry[];
     beatWidth: number;
@@ -174,7 +175,7 @@ const startPaintDrag = ({ context, event, canvas, valueAt, height, pressedEntry 
     const onMove = (position: LanePointerPosition): void => {
         const point = toLanePoint(context, position.clientX, position.clientY);
         // Paint the note currently under the cursor (horizontal movement)
-        const entryAtX = hitNoteAtX(context.laneNotes, point.x, context.beatWidth);
+        const entryAtX = hitNoteAtX(context.laneNotes, point.x, context.beatWidth, context.selectedNoteIds);
         if (entryAtX) {
             context.frozen.writeValue(entryAtX.clipId, entryAtX.note.id, valueFromLaneY(point.y, height));
         }
@@ -211,7 +212,8 @@ const onCanvasPointerDown = (base: GestureBaseContext, event: PointerEvent<HTMLC
     const hitNote = hitNoteAtX(
         context.laneNotes,
         toLanePoint(context, event.clientX, event.clientY).x,
-        context.beatWidth
+        context.beatWidth,
+        context.selectedNoteIds
     );
 
     // A paint drag can reach any lane note and a shift ramp every selected one.

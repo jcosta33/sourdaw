@@ -392,6 +392,34 @@ describe('NotePropertyLane', () => {
             expect(pushUndoEntry).toHaveBeenCalledWith('Change velocity', expect.any(Function), expect.any(Function));
         });
 
+        it.each([
+            { selected: ['n1'], written: 'n1', expected: { n1: 63, n2: 100 } },
+            { selected: [], written: 'n2', expected: { n1: 100, n2: 63 } },
+        ])(
+            'press and stroke on a chord with $selected selected write $written alone, undone in one step',
+            ({ selected, written, expected }) => {
+                seedNotes([makeNote('n1', 0, 100), makeNote('n2', 0, 100)]);
+                render(
+                    <NotePropertyLane {...defaultProps} setValue={liveSetValue} selectedNoteIds={new Set(selected)} />
+                );
+                const canvas = getCanvas();
+                const velocities = (): Record<string, number> =>
+                    Object.fromEntries(
+                        (laneMocks.midiState.notesByClipId['clip-1'] ?? []).map((note) => [note.id, note.velocity])
+                    );
+
+                fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 10, clientY: 2 });
+                expect(liveSetValue.mock.calls).toEqual([['clip-1', written, 127]]);
+                fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 20, clientY: 81 });
+                fireEvent.pointerUp(canvas, { pointerId: 1, clientX: 20, clientY: 81 });
+                expect(velocities()).toEqual(expected);
+
+                expect(pushUndoEntry).toHaveBeenCalledTimes(1);
+                act(() => vi.mocked(pushUndoEntry).mock.lastCall?.[1]());
+                expect(velocities()).toEqual({ n1: 100, n2: 100 });
+            }
+        );
+
         it('shift+drag with a multi-selection applies a linear ramp across the selected notes', () => {
             seedNotes([makeNote('n1', 0, 100), makeNote('n2', 2, 100), makeNote('n3', 4, 100)]);
             render(

@@ -39,6 +39,29 @@ type BarNumber = {
     selected: boolean;
 };
 
+// From the bottom up, by whether a bar is selected: painting goes through the layers in turn and a press
+// searches them from the top, each in stored order. The selection is on top, so that no other bar of the
+// same stretch covers what shows it.
+const SELECTED_LAYERS = [false, true] as const;
+
+export const inPaintOrder = (bars: readonly LaneBar[]): LaneBar[] =>
+    SELECTED_LAYERS.flatMap((layer) => bars.filter((bar) => bar.selected === layer));
+
+/** The item painted over every other that matches, found without ordering them all. */
+export const findPaintedOnTop = <TItem>(
+    items: readonly TItem[],
+    isSelected: (item: TItem) => boolean,
+    matches: (item: TItem) => boolean
+): TItem | null => {
+    for (const layer of SELECTED_LAYERS.toReversed()) {
+        const found = items.findLast((item) => isSelected(item) === layer && matches(item));
+        if (found !== undefined) {
+            return found;
+        }
+    }
+    return null;
+};
+
 // A value of 0 has no body, so its edge stays inside the lane to show the note.
 export const edgeTopOf = (bar: LaneBar, height: number): number => Math.min(bar.top, height - CAP_HEIGHT);
 
@@ -122,7 +145,7 @@ type PlaceNumbersInput = {
  * values that start together share one. Selected bars choose first, then those drawn last.
  */
 export const placeNumbers = ({ bars, neighbours, height, digitAdvance }: PlaceNumbersInput): BarNumber[] => {
-    const byPriority = bars.toReversed().toSorted((alpha, beta) => Number(beta.selected) - Number(alpha.selected));
+    const byPriority = inPaintOrder(bars).toReversed();
     const placed = new Map<LaneBar, BarNumber>();
     const shown = new Set<string>();
 

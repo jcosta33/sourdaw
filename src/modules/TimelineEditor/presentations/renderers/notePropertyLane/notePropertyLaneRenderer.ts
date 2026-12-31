@@ -18,6 +18,8 @@ import {
     drawSeparators,
     edgeTopOf,
     findNeighbours,
+    findPaintedOnTop,
+    inPaintOrder,
     placeNumbers,
 } from './barOverlap';
 import { type LaneCanvasTarget, drawLaneGround, prepareLaneCanvas } from './laneCanvas';
@@ -245,8 +247,7 @@ export const drawNotePropertyLane = ({
     }
 
     const bars = collectBars({ laneNotes, selectedNoteIds, beatWidth, getValue, colorForClip, ...surface });
-    // Selected bars last, so that no other bar of the same stretch covers what shows the selection.
-    const paintOrder = bars.toSorted((alpha, beta) => Number(alpha.selected) - Number(beta.selected));
+    const paintOrder = inPaintOrder(bars);
     for (const bar of paintOrder) {
         drawBarBody({ ctx, bar, height, inks });
     }
@@ -272,20 +273,16 @@ export const drawNotePropertyLane = ({
 export const hitNoteAtX = (
     laneNotes: readonly LaneNoteEntry[],
     mx: number,
-    beatWidth: number
-): LaneNoteEntry | null => {
-    // Of overlapping notes a press takes the last in stored order. That is the one drawn on top,
-    // unless the selection has drawn another over it.
-    for (let index = laneNotes.length - 1; index >= 0; index--) {
-        const entry = laneNotes[index];
-        if (entry === undefined) {
-            continue;
+    beatWidth: number,
+    selectedNoteIds: ReadonlySet<string>
+): LaneNoteEntry | null =>
+    // Of overlapping notes a press edits the bar painted on top, the one the user can see.
+    findPaintedOnTop(
+        laneNotes,
+        (entry) => selectedNoteIds.has(entry.note.id),
+        (entry) => {
+            const left = getPaintedNoteLeft(entry.note.startBeat, beatWidth);
+            const width = Math.max(HIT_MIN_WIDTH, getPaintedNoteWidth(entry.note.duration * beatWidth));
+            return mx >= left && mx <= left + width;
         }
-        const left = getPaintedNoteLeft(entry.note.startBeat, beatWidth);
-        const width = Math.max(HIT_MIN_WIDTH, getPaintedNoteWidth(entry.note.duration * beatWidth));
-        if (mx >= left && mx <= left + width) {
-            return entry;
-        }
-    }
-    return null;
-};
+    );
