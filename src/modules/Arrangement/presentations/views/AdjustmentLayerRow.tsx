@@ -7,7 +7,7 @@ import {
     useState,
 } from 'react';
 
-import { SIGNAL_TINT_CLASS, SIGNAL_TOP_LINE_CLASS, signalColorStyle } from '#/components/daw/signalTintStyle';
+import { SIGNAL_SECTION_TINT_CLASS, signalColorStyle } from '#/components/daw/signalTintStyle';
 import { type LongPressPoint, useLongPress } from '#/components/daw/useLongPress';
 import { cn } from '#/utils/Styles/cn';
 import { FILLED_SHAPE_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
@@ -129,10 +129,9 @@ function AdjustmentLayerBandList({
                             key={`${layer.id}-full`}
                             data-full-range=""
                             className={cn(
-                                'pointer-events-none absolute top-px bottom-px rounded-sm forced-colors:-outline-offset-1',
+                                'pointer-events-none absolute top-px bottom-px forced-colors:-outline-offset-1',
                                 FILLED_SHAPE_EDGE_CLASS_NAME,
-                                SIGNAL_TINT_CLASS,
-                                SIGNAL_TOP_LINE_CLASS
+                                SIGNAL_SECTION_TINT_CLASS
                             )}
                             style={{ ...bandStyle, opacity: layer.enabled ? 0.5 : DISABLED_BAND_OPACITY / 2 }}
                         />
