@@ -1,4 +1,4 @@
-import { type Dispatch, type RefObject, type SetStateAction, useEffect, useLayoutEffect, useRef } from 'react';
+import { type Dispatch, type RefObject, type SetStateAction, useEffect, useLayoutEffect } from 'react';
 
 import { type KneadClipState, type NoteBlob, type PitchContour } from '#/modules/Knead/stores';
 
@@ -7,7 +7,7 @@ import { type KneadDragState } from '../kneadWindowGeometry';
 
 import { createKneadEditorGestures } from './kneadEditorGestures';
 import { type KneadView } from './kneadEditorModel';
-import { createKneadEditorNavigation, type KneadEditorNavigation } from './kneadEditorNavigation';
+import { type KneadEditorNavigation, useKneadEditorNavigation } from './kneadEditorNavigation';
 import { useKneadEditorAnalysis, type UseKneadEditorAnalysisResult } from './useKneadEditorAnalysis';
 
 type KneadEditorControllerOptions = {
@@ -68,7 +68,6 @@ export const useKneadEditorController = (options: KneadEditorControllerOptions):
             setIsDragging(false);
         }
     }, [clipId, editableState, dragStartRef, setIsDragging]);
-    const heldFocusRef = useRef(false);
 
     const { pointed } = options;
     const { scrollTop, rowHeight, height } = options.view;
@@ -89,14 +88,13 @@ export const useKneadEditorController = (options: KneadEditorControllerOptions):
             setHoveredBlobId: options.setHoveredBlobId,
             pointed,
         }),
-        ...createKneadEditorNavigation({
+        ...useKneadEditorNavigation({
             canvasRef: options.canvasRef,
             kneadState: editableState,
             visibleSourceWindow: options.view.window,
             pixelsPerSecond: options.view.pixelsPerSecond,
             hoveredBlobId: options.hoveredBlobId,
             isDragging: options.isDragging,
-            heldFocusRef,
             setHoveredBlobId: options.setHoveredBlobId,
             revealBlob: options.revealBlob,
             pointed,

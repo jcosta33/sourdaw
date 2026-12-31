@@ -1,4 +1,4 @@
-import { type ReactElement, useRef, useState } from 'react';
+import { type ReactElement, type RefCallback, useRef, useState } from 'react';
 
 import { Stack } from '#/components/layout';
 import { type NoteBlob } from '#/modules/Knead/stores';
@@ -50,7 +50,7 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
         pointed,
     });
 
-    const focusReturnRef = returnFocusToDisplay(canvasRef);
+    const focusReturnRef: RefCallback<HTMLButtonElement> = (button) => () => returnFocusToDisplay(button, canvasRef);
 
     return (
         <Stack grow className="w-full relative bg-surface-sunken overflow-hidden">

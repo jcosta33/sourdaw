@@ -14,11 +14,7 @@ describe('returnFocusToDisplay', () => {
         document.body.append(display, button);
         button.focus();
 
-        const release = returnFocusToDisplay({ current: display })(button);
-        if (typeof release !== 'function') {
-            throw new TypeError('expected the ref to hand back its cleanup');
-        }
-        release();
+        returnFocusToDisplay(button, { current: display });
         await Promise.resolve();
 
         expect(document.activeElement).toBe(button);

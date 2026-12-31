@@ -4,6 +4,7 @@ import {
     type KeyboardEventHandler,
     type RefObject,
     type SetStateAction,
+    useRef,
 } from 'react';
 
 import { type KneadClipState, type NoteBlob } from '#/modules/Knead/stores';
@@ -11,15 +12,13 @@ import { type KneadClipState, type NoteBlob } from '#/modules/Knead/stores';
 import { type PianoRollPointedSignal } from '../../../helpers/pianoRollPointedSignal';
 import { type SourceWindow, getVisibleBlobSpan } from '../kneadWindowGeometry';
 
-type CreateKneadEditorNavigationOptions = {
+type UseKneadEditorNavigationOptions = {
     canvasRef: RefObject<HTMLCanvasElement | null>;
     kneadState: KneadClipState | undefined;
     visibleSourceWindow: SourceWindow;
     pixelsPerSecond: number;
     hoveredBlobId: string | null;
     isDragging: boolean;
-    /** Set while the display is still the focused element of a window that lost the focus. */
-    heldFocusRef: RefObject<boolean>;
     setHoveredBlobId: Dispatch<SetStateAction<string | null>>;
     /** Scrolls a note into view when the keyboard walks to it. */
     revealBlob: (blob: NoteBlob) => void;
@@ -68,18 +67,19 @@ const getNextKneadBlobId = (
     return visibleBlobs[nextIndex]?.id ?? currentBlobId;
 };
 
-export const createKneadEditorNavigation = ({
+export const useKneadEditorNavigation = ({
     canvasRef,
     kneadState,
     visibleSourceWindow,
     pixelsPerSecond,
     hoveredBlobId,
     isDragging,
-    heldFocusRef,
     setHoveredBlobId,
     revealBlob,
     pointed,
-}: CreateKneadEditorNavigationOptions): KneadEditorNavigation => {
+}: UseKneadEditorNavigationOptions): KneadEditorNavigation => {
+    // Set while the display is still the focused element of a window that lost the focus.
+    const heldFocusRef = useRef(false);
     const visibleBlobs = getVisibleKneadBlobs(kneadState, visibleSourceWindow, pixelsPerSecond);
     const firstVisibleBlobId = visibleBlobs[0]?.id ?? null;
     const activeBlob = visibleBlobs.find((blob) => blob.id === hoveredBlobId);
