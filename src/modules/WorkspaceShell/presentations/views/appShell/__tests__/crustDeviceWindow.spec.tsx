@@ -3,6 +3,11 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { ActiveDeviceEditor } from '../deviceEditors';
 
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
+    getAudioSampleRate: () => 48_000,
+}));
+
 function openWindow(): { onClose: () => void; window: ReturnType<typeof within> } {
     const onClose = vi.fn<() => void>();
     render(
