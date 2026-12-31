@@ -45,4 +45,18 @@ describe('Tooltip', () => {
         );
         expect(document.querySelector('[data-slot="tooltip-content"]')).toHaveClass('max-w-60');
     });
+
+    it('lets its text fill a box that is only as wide as it needs, up to the cap', () => {
+        render(
+            <TooltipProvider delayDuration={0}>
+                <Tooltip open>
+                    <TooltipTrigger>Target</TooltipTrigger>
+                    <TooltipContent>Tooltip copy</TooltipContent>
+                </Tooltip>
+            </TooltipProvider>
+        );
+        const content = document.querySelector('[data-slot="tooltip-content"]');
+        expect(content).not.toHaveClass('text-balance');
+        expect(content).toHaveClass('w-fit', 'max-w-60');
+    });
 });

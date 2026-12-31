@@ -30,8 +30,8 @@ type PluginBrowserProps = {
 // VST is a registered trademark of Steinberg Media Technologies GmbH. The badge
 // carries the wire format name only, never Steinberg's logo.
 const FORMAT_COLORS: Record<string, string> = {
-    clap: 'bg-[var(--color-accent-mint)]/20 text-[var(--color-accent-mint)]',
-    vst3: 'bg-[var(--color-accent-indigo)]/20 text-[var(--color-accent-indigo)]',
+    clap: 'bg-[var(--color-accent-mint)]/(--label-tint-share) text-[var(--color-accent-mint)]',
+    vst3: 'bg-[var(--color-accent-indigo)]/(--label-tint-share) text-[var(--color-accent-indigo)]',
 };
 
 // Grouping follows the host's own supported set, so a format the host gains is

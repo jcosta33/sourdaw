@@ -14014,11 +14014,8 @@
         }
     },
     "src/modules/Transport/useCases/tempoMap/planTempoMapEdit.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "typescript/no-non-null-assertion": {
-            "count": 7
+            "count": 2
         }
     },
     "src/modules/Transport/useCases/tempoMap/prepareTimelineMapStateRestore.ts": {
