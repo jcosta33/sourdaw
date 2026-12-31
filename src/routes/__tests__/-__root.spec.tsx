@@ -29,7 +29,7 @@ describe('RootLayout', () => {
 
         // The gate has to own the shell's mount: hooks cannot be conditional, so a
         // viewport check inside AppShell still runs engine init, project load, MIDI
-        // start and autosave behind the "Desktop DAW" notice. Only being a descendant
+        // start and autosave behind the small-screen notice. Only being a descendant
         // of the gate stops that.
         expect(screen.getByTestId('app-shell').closest('[data-testid="mobile-gate"]')).not.toBeNull();
     });
