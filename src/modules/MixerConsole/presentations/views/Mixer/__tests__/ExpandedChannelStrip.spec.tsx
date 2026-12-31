@@ -448,7 +448,7 @@ describe('ExpandedChannelStrip', () => {
 
         expect(stripNameColor('dark', name)).toBe(readThemeToken('dark', '--color-text-secondary'));
         expect(stripNameColor('light', name)).toBe(readThemeToken('light', '--color-text-primary'));
-        expect(stripNameSize(name)).toEqual(['text-[10px]', 'leading-3']);
+        expect(stripNameSize(name)).toEqual(['text-[10px]', 'leading-[13px]']);
     });
 
     it.each(['audio', 'bus'] as const)('draws the name of a selected %s strip near-white', (kind) => {
@@ -457,7 +457,7 @@ describe('ExpandedChannelStrip', () => {
 
         expect(stripNameColor('dark', name)).toBe(readThemeToken('dark', '--color-text-primary'));
         expect(stripNameColor('light', name)).toBe(readThemeToken('light', '--color-text-primary'));
-        expect(stripNameSize(name)).toEqual(['text-[10px]', 'leading-3']);
+        expect(stripNameSize(name)).toEqual(['text-[10px]', 'leading-[13px]']);
     });
 
     it('renames in a field of the same size as the name', () => {
