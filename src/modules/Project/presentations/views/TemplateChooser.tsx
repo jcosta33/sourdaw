@@ -249,22 +249,16 @@ const ChooserBody = ({
         );
     }
 
+    // The right padding keeps the tabs clear of the dialog's close button.
     return (
-        <>
-            {/* The right padding keeps the tabs clear of the dialog's close button. */}
-            <TemplateGallery
-                templates={templates}
-                initialCategory={initialCategory}
-                onSelect={onSelect}
-                disabled={isLoading}
-                heading={header}
-                className="flex-1 pr-4"
-            />
-
-            <p className="text-center text-[11px] leading-[15px] text-text-tertiary">
-                You can also drop audio or MIDI files onto the timeline to get started
-            </p>
-        </>
+        <TemplateGallery
+            templates={templates}
+            initialCategory={initialCategory}
+            onSelect={onSelect}
+            disabled={isLoading}
+            heading={header}
+            className="flex-1 pr-4"
+        />
     );
 };
 

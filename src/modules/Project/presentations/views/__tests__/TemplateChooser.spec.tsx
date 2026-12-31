@@ -85,6 +85,7 @@ describe('TemplateChooser', () => {
         expect(dialog).not.toHaveAttribute('aria-describedby');
         expect(screen.queryByText(/Pick a recipe|start from scratch|Every great loaf/)).not.toBeInTheDocument();
         expect(screen.queryByText('Pre-baked recipes')).not.toBeInTheDocument();
+        expect(screen.queryByText(/drop audio or MIDI/i)).not.toBeInTheDocument();
     });
 
     it('names the templates for a screen reader only, so the pictures stand under the tabs', () => {
