@@ -87,7 +87,7 @@ const PlacementPicture = ({ prefs }: { prefs: Preferences }): ReactElement => {
         <div
             role="img"
             aria-label={[...describeSide(left, 'left'), ...describeSide(right, 'right')].join(' ')}
-            className="flex min-h-[134px] w-full max-w-[224px] gap-[3px] self-stretchrounded-sm daw-screen p-1.5 forced-colors:border forced-colors:border-[CanvasText]"
+            className="flex min-h-[134px] w-full max-w-[224px] gap-[3px] self-stretch rounded-sm daw-screen p-1.5 forced-colors:border forced-colors:border-[CanvasText]"
         >
             <DockedPanels panels={left} />
             <span className="flex min-w-0 flex-1 flex-col justify-center gap-[15px] px-[7px]">
