@@ -3,6 +3,7 @@ import { type RefObject, useEffect, useId, useRef, useState } from 'react';
 import { getTrackPeakLevel, getMasterPeakLevel } from '#/modules/AudioEngine/useCases';
 import { formatDecibels, METER_FLOOR_DB } from '#/utils/audioLevelLaw';
 import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
+import { withMinusSign } from '#/utils/withMinusSign';
 
 const MIN_DB = METER_FLOOR_DB;
 export const UNMEASURED_TITLE = 'Peak n/a';
@@ -18,7 +19,7 @@ const formatPeakDb = (db: number): string => {
     if (db === Number.POSITIVE_INFINITY) {
         return '+∞';
     }
-    return formatDecibels(db <= MIN_DB ? Number.NEGATIVE_INFINITY : db);
+    return withMinusSign(formatDecibels(db <= MIN_DB ? Number.NEGATIVE_INFINITY : db));
 };
 
 /**

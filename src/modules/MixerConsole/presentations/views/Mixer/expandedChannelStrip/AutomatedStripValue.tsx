@@ -4,6 +4,7 @@ import { AutomationMark } from '#/components/daw/AutomationMark';
 import { type DrivenValueHandle } from '#/components/daw/drivenValueHandle';
 import { PlayingMixerReading } from '#/modules/Transport/presentations/views';
 import { cn } from '#/utils/Styles/cn';
+import { withMinusSign } from '#/utils/withMinusSign';
 
 type ReadingSource = Omit<ComponentProps<typeof PlayingMixerReading>, 'children'>;
 
@@ -64,7 +65,7 @@ function DrivenStripValue({
         title = `Base ${parameter} ${baseValue}. ${DRIVEN_LINE_NOTES[parameter]}`;
         description = `Automation drives this ${parameter}. ${title}`;
         if (followsPlaying) {
-            number = reading.text;
+            number = withMinusSign(reading.text);
             label = `Playing ${parameter}`;
         }
     }

@@ -17,8 +17,9 @@ import { FADER_MAX_GAIN, formatGainDb, TRACK_FADER_LAW } from '#/utils/audioLeve
 import { notifyUser } from '#/utils/Notification/notifyUser';
 import { promptUser } from '#/utils/Notification/promptUser';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
+import { withMinusSign } from '#/utils/withMinusSign';
 
-import { parseMasterGainEntry } from './parseMasterGainEntry';
+import { isUnchangedEntry, parseMasterGainEntry } from './parseMasterGainEntry';
 
 type MasterGainControlProps = {
     value: number;
@@ -209,11 +210,11 @@ function useMasterGainActions(
         onInvalidatePendingValue();
         const request = latestPrompt.current;
         const authority = captureProjectTransitionAuthority();
-        const initialValue = `${formatGainDb(value)} dB`;
+        const initialValue = withMinusSign(`${formatGainDb(value)} dB`);
         closeMenu();
         const input = await promptUser({
             title: 'Enter Master Gain',
-            message: `Enter master gain from ${TRACK_FADER_LAW.floorDb} to +${TRACK_FADER_LAW.ceilingDb} dB; -∞ for silence.`,
+            message: `Enter master gain from ${withMinusSign(TRACK_FADER_LAW.floorDb)} to +${TRACK_FADER_LAW.ceilingDb} dB; −∞ for silence.`,
             initialValue,
             confirmLabel: 'Set Gain',
         });
@@ -221,13 +222,13 @@ function useMasterGainActions(
             return;
         }
         restoreFocus(request, authority);
-        if (input === null || input === initialValue) {
+        if (input === null || isUnchangedEntry(input, initialValue)) {
             return;
         }
         const gain = parseMasterGainEntry(input);
         if (gain === null) {
             notifyUser(
-                `Enter a valid master gain from ${TRACK_FADER_LAW.floorDb} to +${TRACK_FADER_LAW.ceilingDb} dB, or -∞ for silence.`,
+                `Enter a valid master gain from ${withMinusSign(TRACK_FADER_LAW.floorDb)} to +${TRACK_FADER_LAW.ceilingDb} dB, or −∞ for silence.`,
                 'error'
             );
             return;

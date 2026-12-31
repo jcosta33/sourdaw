@@ -14,10 +14,11 @@ import { FADER_MAX_GAIN, formatGainDb, TRACK_FADER_LAW } from '#/utils/audioLeve
 import { notifyUser } from '#/utils/Notification/notifyUser';
 import { promptUser } from '#/utils/Notification/promptUser';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
+import { withMinusSign } from '#/utils/withMinusSign';
 
 import { type Track } from '../../../../models/TrackViewTypes';
 import { type ChannelStripActions } from '../../../hooks/useChannelStripActions';
-import { parseMasterGainEntry } from '../parseMasterGainEntry';
+import { isUnchangedEntry, parseMasterGainEntry } from '../parseMasterGainEntry';
 
 import { focusFirstMenuItem, isContextMenuKey } from './menuKeyboard';
 
@@ -73,15 +74,15 @@ const VALUE_MENU_SPECS: Record<ValueMenuKind, ValueMenuSpec> = {
         prefix: 'gain',
         resetValue: 1,
         getValue: (track) => track.gain,
-        initialValue: (value) => `${formatGainDb(value)} dB`,
+        initialValue: (value) => withMinusSign(`${formatGainDb(value)} dB`),
         parseEntry: parseMasterGainEntry,
         isInRange: (value) => value >= 0 && value <= FADER_MAX_GAIN,
         prompt: {
             title: 'Enter Track Gain',
-            message: `Enter track gain from ${TRACK_FADER_LAW.floorDb} to +${TRACK_FADER_LAW.ceilingDb} dB; -∞ for silence.`,
+            message: `Enter track gain from ${withMinusSign(TRACK_FADER_LAW.floorDb)} to +${TRACK_FADER_LAW.ceilingDb} dB; −∞ for silence.`,
             confirmLabel: 'Set Gain',
         },
-        entryErrorMessage: 'Enter a valid track gain in dB, or -∞ for silence.',
+        entryErrorMessage: 'Enter a valid track gain in dB, or −∞ for silence.',
         copyErrorMessage: 'Could not copy track gain to the clipboard.',
         readErrorMessage: 'Could not read track gain from the clipboard.',
         clipboardErrorMessage: 'Clipboard does not contain a valid track gain value.',
@@ -255,7 +256,7 @@ async function enterValueMenu(context: ValueMenuContext): Promise<void> {
         return;
     }
     restoreValueMenuFocus(context, receipt);
-    if (input === null || input === initialValue) {
+    if (input === null || isUnchangedEntry(input, initialValue)) {
         return;
     }
     const value = context.spec.parseEntry(input);

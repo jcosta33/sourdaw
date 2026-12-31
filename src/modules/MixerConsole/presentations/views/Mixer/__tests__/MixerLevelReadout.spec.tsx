@@ -97,12 +97,12 @@ describe('MixerLevelReadout', () => {
         tick();
         expect(mocks.getTrackPeakLevel).toHaveBeenCalledWith('track-1', 0);
         expect(mocks.getMasterPeakLevel).not.toHaveBeenCalled();
-        expect(getPeakColumn()).toHaveAttribute('title', 'Peak -6.0 dB. Click to reset');
+        expect(getPeakColumn()).toHaveAttribute('title', 'Peak −6.0 dB. Click to reset');
 
         // A quieter follow-up sample must not pull a held peak back down.
         mocks.getTrackPeakLevel.mockReturnValue(0.1);
         tick();
-        expect(getPeakColumn()).toHaveAttribute('title', 'Peak -6.0 dB. Click to reset');
+        expect(getPeakColumn()).toHaveAttribute('title', 'Peak −6.0 dB. Click to reset');
     });
 
     it('exposes the held peak on a focusable reset button', () => {
@@ -116,8 +116,8 @@ describe('MixerLevelReadout', () => {
         expect(control).toBeEnabled();
         expect(control.tabIndex).toBe(0);
         expect(control).toHaveAccessibleName('Reset peak on Kick');
-        expect(control).toHaveAttribute('title', 'Peak -6.0 dB. Click to reset');
-        expect(control).toHaveAccessibleDescription('Peak -6.0 dB. Click to reset');
+        expect(control).toHaveAttribute('title', 'Peak −6.0 dB. Click to reset');
+        expect(control).toHaveAccessibleDescription('Peak −6.0 dB. Click to reset');
         expect(getPeakColumn()).toBe(control);
 
         control.focus();
@@ -178,8 +178,8 @@ describe('MixerLevelReadout', () => {
         mocks.getMasterPeakLevel.mockReturnValue(0);
         tick(32);
 
-        expect(getPeakColumn()).toHaveAttribute('title', 'Peak -∞ dB. Click to reset');
-        expect(getPeakControl()).toHaveAccessibleDescription('Peak -∞ dB. Click to reset');
+        expect(getPeakColumn()).toHaveAttribute('title', 'Peak −∞ dB. Click to reset');
+        expect(getPeakControl()).toHaveAccessibleDescription('Peak −∞ dB. Click to reset');
     });
 
     it('reads "n/a" before the first tick, not a dB value', () => {
@@ -195,8 +195,8 @@ describe('MixerLevelReadout', () => {
 
         tick();
 
-        expect(getPeakColumn()).toHaveAttribute('title', 'Peak -∞ dB. Click to reset');
-        expect(getPeakControl()).toHaveAccessibleDescription('Peak -∞ dB. Click to reset');
+        expect(getPeakColumn()).toHaveAttribute('title', 'Peak −∞ dB. Click to reset');
+        expect(getPeakControl()).toHaveAccessibleDescription('Peak −∞ dB. Click to reset');
     });
 
     it('shows no clip mark or status at exactly 0.0 dB', () => {
@@ -252,8 +252,8 @@ describe('MixerLevelReadout', () => {
 
         expect(queryClearMark()).not.toBeInTheDocument();
         expect(screen.getByText('0.0 dB')).toBeInTheDocument();
-        expect(getPeakColumn()).toHaveAttribute('title', 'Peak -∞ dB. Click to reset');
-        expect(getPeakControl()).toHaveAccessibleDescription('Peak -∞ dB. Click to reset');
+        expect(getPeakColumn()).toHaveAttribute('title', 'Peak −∞ dB. Click to reset');
+        expect(getPeakControl()).toHaveAccessibleDescription('Peak −∞ dB. Click to reset');
     });
 
     it('clears from the clip mark and moves focus to the gain slider', () => {
@@ -267,8 +267,8 @@ describe('MixerLevelReadout', () => {
 
         expect(mark).not.toBeInTheDocument();
         expect(screen.getByRole('slider', { name: 'Gain' })).toHaveFocus();
-        expect(getPeakColumn()).toHaveAttribute('title', 'Peak -∞ dB. Click to reset');
-        expect(getPeakControl()).toHaveAccessibleDescription('Peak -∞ dB. Click to reset');
+        expect(getPeakColumn()).toHaveAttribute('title', 'Peak −∞ dB. Click to reset');
+        expect(getPeakControl()).toHaveAccessibleDescription('Peak −∞ dB. Click to reset');
     });
 
     it('reads an infinite peak as "+∞ over", and clearing it lets the next level through', () => {
@@ -283,8 +283,8 @@ describe('MixerLevelReadout', () => {
         mocks.getTrackPeakLevel.mockReturnValue(0.5);
         fireEvent.click(getPeakColumn());
         tick(16);
-        expect(getPeakColumn()).toHaveAttribute('title', 'Peak -6.0 dB. Click to reset');
-        expect(getPeakControl()).toHaveAccessibleDescription('Peak -6.0 dB. Click to reset');
+        expect(getPeakColumn()).toHaveAttribute('title', 'Peak −6.0 dB. Click to reset');
+        expect(getPeakControl()).toHaveAccessibleDescription('Peak −6.0 dB. Click to reset');
     });
 
     it('drops the word “over” on a normal strip when a mark stands before a clipped value', () => {

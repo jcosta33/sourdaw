@@ -977,7 +977,7 @@ describe('mixer strip writes reach the project through the recorded path', () =>
         // nonetheless followed the thumb down to -14.0.
         expect(storedTrack()?.gain).toBeCloseTo(0.8, 5);
         expect(undoLabels()).toEqual([]);
-        expect(within(strip()).getByText('-14.0')).toBeTruthy();
+        expect(within(strip()).getByText('−14.0')).toBeTruthy();
         // The fader itself, not only the readout beside it: `aria-valuenow` is
         // what a screen reader is told the control is currently set to.
         expect(Number(fader.getAttribute('aria-valuenow'))).toBeCloseTo(0.2, 5);
@@ -1036,7 +1036,7 @@ describe('mixer strip writes reach the project through the recorded path', () =>
 
         const fader = screen.getByRole('slider', { name: 'Lead Vocal gain' });
         expect(storedTrack()?.gain).toBeCloseTo(0.8, 5);
-        expect(within(strip()).getByText('-1.9')).toBeTruthy();
+        expect(within(strip()).getByText('−1.9')).toBeTruthy();
 
         fireEvent.doubleClick(fader);
 
@@ -1048,7 +1048,7 @@ describe('mixer strip writes reach the project through the recorded path', () =>
 
         await undo();
         expect(storedTrack()?.gain).toBeCloseTo(0.8, 5);
-        expect(within(strip()).getByText('-1.9')).toBeTruthy();
+        expect(within(strip()).getByText('−1.9')).toBeTruthy();
     });
 
     it('draws the pan gesture while it is in flight and commits it once', async () => {
@@ -1182,7 +1182,7 @@ describe('mixer strip writes reach the project through the recorded path', () =>
         // releasing the fader and the write landing.
         expect(storedTrack()?.gain).toBeCloseTo(0.8, 5);
         expect(Number(fader.getAttribute('aria-valuenow'))).toBeCloseTo(0.4, 5);
-        expect(within(strip()).getByText('-8.0')).toBeTruthy();
+        expect(within(strip()).getByText('−8.0')).toBeTruthy();
 
         await vi.waitFor(() => {
             expect(storedTrack()?.gain).toBeCloseTo(0.4, 5);

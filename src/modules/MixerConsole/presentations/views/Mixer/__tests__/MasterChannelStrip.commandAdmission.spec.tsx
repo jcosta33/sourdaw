@@ -203,7 +203,7 @@ function expectCommitted(project: { read: () => RawProject }, percent: number, e
     expect(project.read().transport.masterGain).toBeCloseTo(percent);
     expect(transportStore.value?.masterGain).toBeCloseTo(percent);
     expect(screen.getByRole('slider', { name: 'Master gain' })).toHaveAttribute('aria-valuenow', String(percent / 100));
-    expect(screen.getByText(formatGainDb(percent / 100))).toHaveTextContent(formatGainDb(percent / 100));
+    expect(screen.getByText(formatGainDb(percent / 100).replace('-', '−'))).toBeVisible();
     expect(external.setMasterGainValue).toHaveBeenLastCalledWith(percent / 100);
     expect(undoHistoryStore.value?.past).toHaveLength(entries);
     expect(project.read().actionHistory.entries).toHaveLength(entries);

@@ -332,7 +332,7 @@ describe('ExpandedChannelStrip', () => {
         // The real gain law (`20 * log10(gain)`), not the old hand-rolled
         // `(gain - 0.8) * 40` formula that reported "0.0 dB" for this same
         // 0.8 default. True unity-relative level at 0.8 is about -1.9 dB.
-        expect(screen.getByText('-1.9')).toBeInTheDocument();
+        expect(screen.getByText('−1.9')).toBeInTheDocument();
         expect(screen.getByText('C')).toBeInTheDocument();
     });
 
@@ -378,7 +378,7 @@ describe('ExpandedChannelStrip', () => {
 
     it('renders the -∞ form at zero gain', () => {
         renderWithTooltip(<ExpandedChannelStrip track={{ ...mockTrack, gain: 0 }} isSelected={false} width="normal" />);
-        expect(screen.getByText('-∞')).toBeInTheDocument();
+        expect(screen.getByText('−∞')).toBeInTheDocument();
     });
 
     it('gives the fader real travel up to the +6 dB ceiling instead of dead space above unity', () => {

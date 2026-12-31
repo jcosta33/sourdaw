@@ -3,6 +3,7 @@ import { type CSSProperties, type ReactElement, type RefObject, useEffect, useRe
 import { getTrackPeakLevel, getMasterStereoPeak, VUMeter } from '#/modules/AudioEngine/useCases';
 import { METER_CLIP_DB, METER_FLOOR_DB, METER_HOT_DB } from '#/utils/audioLevelLaw';
 import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
+import { withMinusSign } from '#/utils/withMinusSign';
 
 /** A track's level, or one side of the master bus. */
 type LevelMeterProps = { trackId: string; side?: never } | { trackId?: never; side: 'left' | 'right' };
@@ -160,7 +161,10 @@ function useMeterFrame(source: LevelMeterProps, schedulerId: string, refs: Meter
             const trueDb = linearToDb(rawPeak);
             const peak = Math.min(rawPeak, FULL_SCALE_LINEAR);
             const peakDb = linearToDb(peak);
-            announceMeterValue(trueDb === Number.POSITIVE_INFINITY ? '+∞ dB' : `${trueDb.toFixed(1)} dB`, peakDb);
+            announceMeterValue(
+                trueDb === Number.POSITIVE_INFINITY ? '+∞ dB' : withMinusSign(`${trueDb.toFixed(1)} dB`),
+                peakDb
+            );
             paintBar(`${((1 - toScaleShare(peakDb)) * 100).toFixed(1)}%`);
 
             vuSample[0] = peak;

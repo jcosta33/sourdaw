@@ -7,6 +7,7 @@ import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Row } from '#/components/layout';
 import { FADER_MAX_GAIN, formatGainDb } from '#/utils/audioLevelLaw';
 import { cn } from '#/utils/Styles/cn';
+import { withMinusSign } from '#/utils/withMinusSign';
 
 import { type Track } from '../../../../models/TrackViewTypes';
 import { type ChannelStripActions } from '../../../hooks/useChannelStripActions';
@@ -112,14 +113,14 @@ function GainControl({
                     />
                 </div>
             }
-            value={formatGainDb(actions.displayGain)}
+            value={withMinusSign(formatGainDb(actions.displayGain))}
             wrapValue={(shown, clipped) => (
                 <AutomatedStripValue
                     trackId={track.id}
                     automationMode={track.automationMode}
                     parameter="gain"
                     value={shown}
-                    baseValue={`${formatGainDb(actions.displayGain)} dB`}
+                    baseValue={withMinusSign(`${formatGainDb(actions.displayGain)} dB`)}
                     followsPlaying={!clipped && !actions.isSettingGain && !stepping.isStepping}
                     descriptionId={descriptionId}
                     drivenValueRef={drivenFaderRef}

@@ -5,6 +5,7 @@ import { MixerStripValue } from '#/components/daw/MixerStripValue';
 import { Row } from '#/components/layout';
 import { FADER_MAX_GAIN, formatGainDb } from '#/utils/audioLevelLaw';
 import { handleRovingRowKeyDown } from '#/utils/UI/rovingRowKeyboard';
+import { withMinusSign } from '#/utils/withMinusSign';
 
 import { type Track } from '../../../models/TrackViewTypes';
 import { useChannelStripActions } from '../../hooks/useChannelStripActions';
@@ -69,7 +70,7 @@ function VcaFaderSection({
             </div>
             <Row justify="center" shrink={false} className="h-3.5 gap-[5px]">
                 <HiddenChannelBadge hidden={track.hidden} trackId={track.id} />
-                <MixerStripValue>{formatGainDb(actions.displayGain)}</MixerStripValue>
+                <MixerStripValue>{withMinusSign(formatGainDb(actions.displayGain))}</MixerStripValue>
             </Row>
         </>
     );
