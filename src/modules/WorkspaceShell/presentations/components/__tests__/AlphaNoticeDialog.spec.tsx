@@ -58,7 +58,9 @@ describe('AlphaNoticeDialog', () => {
         expect(screen.getByRole('button', { name: /Let me cook/ })).toHaveAttribute('data-variant', 'primary');
         expect(screen.getByRole('button', { name: /Let me cook/ })).toHaveAttribute('data-size', 'xl');
         expect(screen.getByRole('heading', { name: /Alpha version/ })).toHaveClass('text-heading', 'text-text-primary');
-        expect(screen.getByText('This is an early alpha, and features will change.')).toHaveClass('text-text-secondary');
+        expect(screen.getByText('This is an early alpha, and features will change.')).toHaveClass(
+            'text-text-secondary'
+        );
         // The same dim as every other dialog, so it follows the theme.
         expect(document.querySelector('[data-slot="dialog-overlay"]')).toHaveClass('bg-bg-scrim');
     });
