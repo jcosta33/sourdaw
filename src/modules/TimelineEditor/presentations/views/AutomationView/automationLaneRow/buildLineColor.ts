@@ -1,3 +1,12 @@
-/** A lane or track colour as the graph draws it: pulled toward the theme's mark ink so it reads on the lane. */
+import { getDrawableColor, mixTrackMarkColor } from '#/utils/UI/trackMarkColor';
+
+/**
+ * A lane or track colour as the graph draws it, held in lightness so it reads on the lane. A colour that cannot
+ * be read here, such as a `var()`, is mixed as it stands.
+ */
 export const buildLineColor = (color: string): string =>
-    `color-mix(in oklab, ${color} 62%, var(--color-mixer-track-mark-mix))`;
+    mixTrackMarkColor(
+        getDrawableColor(color) ?? color,
+        '--automation-line-min-lightness',
+        '--automation-line-max-lightness'
+    );

@@ -205,6 +205,8 @@
     --color-automation-label-edge: rgba(58, 46, 34, 0.34);
     --color-automation-value: #423b36;
     --automation-fill-alpha: 0.2;
+    --automation-line-min-lightness: 0;
+    --automation-line-max-lightness: 0.46;
     --color-master-corner-wash: color-mix(in oklab, #a8622a 14%, #d7d3cd);
     --color-master-corner-end: #d9d5cf;
     --color-master-bar-top: #5e3608;

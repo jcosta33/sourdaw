@@ -114,6 +114,8 @@
     --color-automation-label-edge: #000000;
     --color-automation-value: #c4bfb9;
     --automation-fill-alpha: 0.15;
+    --automation-line-min-lightness: 0.53;
+    --automation-line-max-lightness: 1;
     --shadow-automation-label: 0 2px 4px -1px rgb(0 0 0 / 0.4);
     /* The master display in the corner over the track list: the fill while the master is selected, its
        bars then from top to low, and the single colour and share they rest in otherwise. */

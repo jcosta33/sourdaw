@@ -248,7 +248,7 @@ export const buildTensionHandles = ({ lane, keyedPoints, geometry }: RowCurveInp
             cx: geometry.beatToX(middleBeat),
             cy: Math.min(LANE_HEIGHT - LANE_PADDING, Math.max(LANE_PADDING, geometry.valueToY(value))),
             beat: point.beat,
-            tension: point.tension ?? 0,
+            tension: point.tension,
         });
     }
     return tensionHandles;

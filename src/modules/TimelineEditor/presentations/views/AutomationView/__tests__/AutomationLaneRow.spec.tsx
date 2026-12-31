@@ -763,9 +763,17 @@ describe('AutomationLaneRow', () => {
         expect(container.querySelector('[data-point-value-label="lifted"]')).toHaveTextContent(/^-0\.50$/);
     });
 
-    it.each(['oklch(68% 0.2 35)', '#579aca', 'var(--color-palette-steel)'])(
+    const laneColors: [string, string][] = [
+        ['oklch(68% 0.2 35)', 'color(srgb 0.9820864704176763 0.36405267377489753 0.20998414195420012)'],
+        ['#579aca', 'color(srgb 0.3411764705882353 0.6039215686274509 0.792156862745098)'],
+        ['var(--color-palette-steel)', 'var(--color-palette-steel)'],
+    ];
+    const asDrawn = (drawn: string): string =>
+        `oklch(from color-mix(in oklab, ${drawn} 62%, var(--color-mixer-track-mark-mix)) clamp(var(--automation-line-min-lightness), l, var(--automation-line-max-lightness)) c h)`;
+
+    it.each(laneColors)(
         'paints a bounded automation object with its lane color %s at the original opacity',
-        (trackColor) => {
+        (trackColor, drawn) => {
             const lane = {
                 ...defaultProps.lane,
                 objects: [
@@ -783,7 +791,7 @@ describe('AutomationLaneRow', () => {
             render(<AutomationLaneRow {...defaultProps} lane={lane} trackColor={trackColor} />);
 
             const region = screen.getByText('Bounded gain').closest('g')?.querySelector('rect');
-            const lineColor = `color-mix(in oklab, ${trackColor} 62%, var(--color-mixer-track-mark-mix))`;
+            const lineColor = asDrawn(drawn);
             expect(region).toHaveAttribute('fill', lineColor);
             expect(Number(region?.getAttribute('fill-opacity'))).toBeCloseTo(8 / 255, 10);
             expect(region).toHaveAttribute('stroke', lineColor);
@@ -794,9 +802,9 @@ describe('AutomationLaneRow', () => {
         }
     );
 
-    it.each(['oklch(68% 0.2 35)', '#579aca', 'var(--color-palette-steel)'])(
+    it.each(laneColors)(
         'paints the marquee with its lane color %s and a translucent interior',
-        (trackColor) => {
+        (trackColor, drawn) => {
             vi.mocked(onRubberBandStart).mockImplementationOnce((_event, _lane, changeBand) => {
                 changeBand({ x1: 40, y1: 45, x2: 15, y2: 10 });
                 return () => undefined;
@@ -804,10 +812,7 @@ describe('AutomationLaneRow', () => {
             const { container } = render(<AutomationLaneRow {...defaultProps} trackColor={trackColor} />);
             fireEvent.mouseDown(container.querySelector('svg')!, { button: 0 });
             const band = container.querySelector('[data-rubber-band]');
-            expect(band).toHaveAttribute(
-                'fill',
-                `color-mix(in oklab, ${trackColor} 62%, var(--color-mixer-track-mark-mix))`
-            );
+            expect(band).toHaveAttribute('fill', asDrawn(drawn));
             expect(band).toHaveAttribute('fill-opacity', '0.1');
             expect(band).not.toHaveAttribute('stroke-dasharray');
         }
