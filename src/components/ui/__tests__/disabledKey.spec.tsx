@@ -307,6 +307,26 @@ describe('an unavailable key', () => {
         expect(onClick).toHaveBeenCalledOnce();
     });
 
+    it('keeps a thin foot under forced colours, so that pressing it does not look like an answer', () => {
+        render(
+            <Button type="button" unavailable>
+                Export
+            </Button>
+        );
+
+        const button = screen.getByRole('button', { name: 'Export' });
+        const forced = quietRules.filter(
+            (rule) =>
+                rule.conditional.includes('@media (forced-colors: active)') &&
+                !rule.selector.includes('::') &&
+                button.matches(rule.selector)
+        );
+        const feet = forced
+            .flatMap((rule) => rule.declarations)
+            .filter(({ property }) => property === 'border-bottom-width');
+        expect(feet.map(({ value }) => value)).toEqual(['1px']);
+    });
+
     it('is drawn as a disabled key is: quiet, and flat on its sheet', () => {
         render(
             <>

@@ -305,6 +305,7 @@ button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='ghost'
     }
 
     /* A held Space still makes it `:active`, and the pressed look would thicken its foot. */
+    button.daw-key-quiet[data-unavailable],
     button.daw-key-quiet.daw-quiet-focusable[aria-disabled='true'] {
         border-bottom-width: 1px;
     }
