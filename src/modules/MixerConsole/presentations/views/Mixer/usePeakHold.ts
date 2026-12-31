@@ -3,6 +3,7 @@ import { type RefObject, useEffect, useId, useRef, useState } from 'react';
 import { getTrackPeakLevel, getMasterPeakLevel } from '#/modules/AudioEngine/useCases';
 import { formatMeterDb, METER_FLOOR_DB } from '#/utils/audioLevelLaw';
 import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
+import { withMinusSign } from '#/utils/withMinusSign';
 
 const MIN_DB = METER_FLOOR_DB;
 export const UNMEASURED_TITLE = 'Peak n/a';
@@ -31,7 +32,7 @@ const writePeakText = (control: HTMLElement | null, description: HTMLElement | n
     }
 };
 
-const peakTitle = (db: number): string => `Peak ${formatMeterDb(db)} dB. Click to reset`;
+const peakTitle = (db: number): string => `Peak ${withMinusSign(formatMeterDb(db))} dB. Click to reset`;
 
 type PeakHold = {
     /** The button whose title and hidden description read the held peak. */

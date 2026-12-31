@@ -23,7 +23,7 @@ const EMPTY_TRACKS: readonly Track[] = [];
 
 const VcaMembersSection = ({ assignedTracks }: { assignedTracks: readonly Track[] }): ReactElement => (
     <div data-testid="vca-members-section">
-        <DawHeaderBand compact className="mb-2 rounded-sm" title="Assigned Tracks" />
+        <DawHeaderBand compact placement="inPanel" title="Assigned Tracks" />
         <SurfaceCard>
             {assignedTracks.length === 0 ? (
                 <span className="text-[10px] text-muted-foreground">No tracks assigned to this VCA.</span>

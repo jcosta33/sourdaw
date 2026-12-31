@@ -66,7 +66,10 @@
     }
 }
 
-/* The fader's cap lying down, for travel from side to side. A caller's state sets `--fader-line`. */
+/*
+ * The fader's cap lying down, for travel from side to side. A caller's state sets `--fader-line`, and `--fader-veil`
+ * to fade the shading beneath the line.
+ */
 @utility daw-fader-cap-lying {
     background:
         linear-gradient(
@@ -75,6 +78,7 @@
             var(--fader-line, var(--color-fader-cap-line)) 0 14.5px,
             transparent 0
         ),
+        linear-gradient(var(--fader-veil, transparent), var(--fader-veil, transparent)),
         linear-gradient(
             180deg,
             var(--color-fader-cap-lying-edge-light),

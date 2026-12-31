@@ -484,7 +484,7 @@ async function selectReopenedSampler(
             await page.getByRole('button', { name: 'Toggle inspector', exact: true }).click();
         }
         await inspector.waitFor({ state: 'visible' });
-        const back = inspector.getByRole('button', { name: 'Back to track', exact: true });
+        const back = inspector.getByRole('button', { name: /^Back to track /u });
         if (await back.isVisible()) {
             await back.click();
         }
@@ -492,6 +492,17 @@ async function selectReopenedSampler(
         await card.waitFor({ state: 'visible' });
         observations.reopenedDeviceId = cardDeviceId(await card.getAttribute('data-testid'));
     });
+}
+
+// A reopened sample is restored without waveform peaks, so its panel says so and shows no status word.
+async function waitForLoadedSampler(editor: Locator, phase: 'fresh' | 'reopened'): Promise<void> {
+    if (phase === 'fresh') {
+        await editor.getByText('Ready', { exact: true }).waitFor();
+        return;
+    }
+    await editor.getByText("The waveform can't be shown", { exact: true }).waitFor();
+    const status = editor.getByRole('group', { name: 'Status', exact: true }).getByRole('status');
+    await status.filter({ hasText: /^$/u }).waitFor({ state: 'attached' });
 }
 
 async function drivePhase(
@@ -561,7 +572,7 @@ async function drivePhase(
             .getByTestId(`device-card-${observations.deviceId}`)
             .getByText('Sampler', { exact: true })
             .click();
-        await editor.getByText('Ready', { exact: true }).waitFor();
+        await waitForLoadedSampler(editor, phase);
         await editor.getByText(FILE, { exact: true }).waitFor();
         await startTrials(page, observer, observations, phase);
         if (phase === 'fresh') {

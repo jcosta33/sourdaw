@@ -33,6 +33,17 @@ it('offers no search key: the panel search field is the one search', () => {
     expect(screen.queryByRole('button', { name: 'Search library' })).not.toBeInTheDocument();
 });
 
+// No layout engine here: these are the classes that let the keys wrap before the title truncates.
+it('lets the keys wrap under a title that needs the row, keeping them at the right edge', () => {
+    toolbar(true);
+    const titleBox = screen.getByText('Folders').parentElement;
+    const keys = screen.getByRole('button', { name: 'Connect Folder' }).parentElement;
+
+    expect(titleBox).toHaveClass('flex-auto', 'min-w-0');
+    expect(titleBox?.parentElement).toHaveClass('flex-wrap');
+    expect(keys).toHaveClass('ml-auto', 'shrink-0');
+});
+
 it('forwards a supported folder activation once', () => {
     const { button, connect } = toolbar(true);
     fireEvent.click(button);

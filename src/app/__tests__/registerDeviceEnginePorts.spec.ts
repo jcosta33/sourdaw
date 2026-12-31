@@ -394,9 +394,12 @@ describe('registerDeviceEnginePorts after registration', () => {
         ).toMatchObject({ eqLowFreq: 240, filterCutoff: 700, eqHighFreq: 8000 });
     });
 
-    it("admits Bacteria's undrawn values beside what the project stores", () => {
+    it("admits Bacteria's resting band values beside what the project stores", () => {
         const { audioEngine } = modules;
-        const undrawnBand = {
+        const restingBand = {
+            gain: 0,
+            solo: 0,
+            mute: 0,
             convolutionIr: -1,
             driveCurveDrawn: 0,
             driveCurveX1: 0.21,
@@ -404,9 +407,9 @@ describe('registerDeviceEnginePorts after registration', () => {
             driveCurveX2: -0.21,
             driveCurveY2: 1,
         };
-        const undrawn = Object.fromEntries(
+        const resting = Object.fromEntries(
             [0, 1, 2, 3, 4, 5].flatMap((band) =>
-                Object.entries(undrawnBand).map(([key, value]) => [`band${band}_${key}`, value] as const)
+                Object.entries(restingBand).map(([key, value]) => [`band${band}_${key}`, value] as const)
             )
         );
 
@@ -415,7 +418,7 @@ describe('registerDeviceEnginePorts after registration', () => {
             parameterValues: { band0_drive: 40, band1_driveCurveX1: 0.5 },
         });
 
-        expect(admitted).toEqual({ ...undrawn, band0_drive: 40, band1_driveCurveX1: 0.5 });
+        expect(admitted).toEqual({ ...resting, band0_drive: 40, band1_driveCurveX1: 0.5 });
     });
 
     it('keeps the parameterValues identity for a device type with no admission', () => {

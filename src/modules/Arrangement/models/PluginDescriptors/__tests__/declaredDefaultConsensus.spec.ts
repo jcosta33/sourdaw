@@ -673,9 +673,7 @@ const DEFAULT_SOURCES: Record<NativeDspDeviceType, DeviceDefaults> = {
             },
         ],
         noPatchReason: '',
-        noPanelReason:
-            '`CrustControlZone` declares two reset literals and both forward a prop (`defaultValue={def}`) from a ' +
-            'shared knob wrapper, so neither is a literal at the call site this scanner reads.',
+        noPanelReason: '',
     },
     bacteria: {
         moduleDir: 'src/modules/Bacteria',
@@ -1217,12 +1215,18 @@ const PANEL_FILES: readonly { readonly file: string; readonly declared?: number;
     { file: 'src/modules/Bacteria/presentations/components/BandStrip.tsx', declared: 1, readable: 1 },
     // Draws every band knob from the typed knob table, so it writes no literal.
     { file: 'src/modules/Bacteria/presentations/views/BacteriaBandKnob.tsx', readable: 0 },
-    { file: 'src/modules/Bacteria/presentations/views/BacteriaInputGainKnob.tsx', declared: 1, readable: 1 },
+    { file: 'src/modules/Bacteria/presentations/views/BacteriaBandStrip.tsx', declared: 1, readable: 1 },
+    // The input and output trims.
+    { file: 'src/modules/Bacteria/presentations/views/BacteriaInputGainKnob.tsx', declared: 2, readable: 2 },
     { file: 'src/modules/Bacteria/presentations/views/BacteriaMixKnob.tsx', declared: 1, readable: 1 },
     { file: 'src/modules/Bacteria/presentations/views/BacteriaPanelMorphSections.tsx', readable: 0 },
     { file: 'src/modules/Bacteria/presentations/views/BacteriaPanelParts.tsx', readable: 0 },
     { file: 'src/modules/Crumbs/presentations/components/CrumbsControls.tsx', declared: 13, readable: 10 },
     { file: 'src/modules/Crust/presentations/components/CrustControlZone.tsx', readable: 0 },
+    { file: 'src/modules/Crust/presentations/components/CrustDetectorSection.tsx', declared: 3, readable: 3 },
+    { file: 'src/modules/Crust/presentations/components/CrustKnob.tsx', readable: 0 },
+    { file: 'src/modules/Crust/presentations/components/CrustSaturationSection.tsx', declared: 2, readable: 2 },
+    { file: 'src/modules/Crust/presentations/components/CrustTimingSection.tsx', declared: 3, readable: 3 },
     { file: 'src/modules/Fermenter/presentations/components/AdditiveSection.tsx', readable: 0 },
     { file: 'src/modules/Fermenter/presentations/components/CrumbsSection.tsx', readable: 0 },
     { file: 'src/modules/Fermenter/presentations/components/EffectKnobs.tsx', readable: 0 },

@@ -37,6 +37,7 @@
     --color-border-soft: rgba(61, 50, 42, 0.16);
     --color-border-focus: #0f6478;
     --color-border-active: rgba(61, 50, 42, 0.35);
+    --color-border-tile: rgba(58, 46, 34, 0.3);
     --color-tour-ring: var(--color-accent-cyan);
     --color-light-edge: rgba(255, 255, 255, 0.65);
     --color-shadow-edge: rgba(70, 55, 40, 0.24);
@@ -133,6 +134,8 @@
     --color-device-proof: #1e546c;
     --color-device-yeast: #72303f;
     --color-device-scoring: #36437b;
+
+    --color-screen-crumbs: #825a00;
 
     --color-part-yellow-green: #4d5203;
     --color-part-mint: #025a33;

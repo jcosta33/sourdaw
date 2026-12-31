@@ -1,19 +1,15 @@
 import { type ReactElement, useLayoutEffect, useState } from 'react';
 
-import { RotaryKnob } from '#/components/daw/RotaryKnob';
-import { Stack } from '#/components/layout';
-import { formatDecibels, GAIN_TRIM_DB } from '#/utils/audioLevelLaw';
+import { DeviceKnob } from '#/components/daw/DeviceKnob';
+import { GAIN_TRIM_DB } from '#/utils/audioLevelLaw';
 
 import { DEFAULT_PATCH } from '../../models/BacteriaPatch';
 import { createBacteriaParameterControl } from '../../useCases/bacteriaParamBridge/createBacteriaParameterControl';
+import { formatLevel } from '../helpers/signalPathLayout';
 
-export function BacteriaInputGainKnob({
-    deviceId,
-    committedValue,
-}: {
-    deviceId: string;
-    committedValue: number;
-}): ReactElement {
+type TrimKnobProps = { deviceId: string; committedValue: number };
+
+export function BacteriaInputGainKnob({ deviceId, committedValue }: TrimKnobProps): ReactElement {
     const [preview, setPreview] = useState<number>();
     const [control] = useState(() =>
         createBacteriaParameterControl(
@@ -25,31 +21,54 @@ export function BacteriaInputGainKnob({
     useLayoutEffect(() => control.connect(), [control]);
     const value = preview ?? committedValue;
     return (
-        <Stack
-            align="center"
-            gap={1}
-            className="min-w-[58px]"
-            onPointerCancelCapture={control.cancel}
-            onLostPointerCaptureCapture={control.cancel}
-        >
-            <RotaryKnob
+        <div onPointerCancelCapture={control.cancel} onLostPointerCaptureCapture={control.cancel}>
+            <DeviceKnob
+                size="panel"
+                name="Input"
                 value={value}
+                valueText={formatLevel(value)}
                 onChange={control.change}
                 gestureAuthority={control.gestureAuthority}
                 min={GAIN_TRIM_DB.min}
                 max={GAIN_TRIM_DB.max}
                 step={0.5}
                 defaultValue={DEFAULT_PATCH.inputGain}
-                size="sm"
-                tone="mint"
+                bipolar
+                arcColor="var(--color-part-ivory)"
                 paramId="inputGain"
-                aria-label="Input"
             />
-            <span className="text-micro leading-none text-muted-foreground">Input</span>
-            <span className="font-mono text-nano text-muted-foreground">
-                {value > 0 ? '+' : ''}
-                {formatDecibels(value)}
-            </span>
-        </Stack>
+        </div>
+    );
+}
+
+export function BacteriaOutputGainKnob({ deviceId, committedValue }: TrimKnobProps): ReactElement {
+    const [preview, setPreview] = useState<number>();
+    const [control] = useState(() =>
+        createBacteriaParameterControl(
+            deviceId,
+            { id: 'outputGain', defaultValue: DEFAULT_PATCH.outputGain, name: 'Output gain' },
+            setPreview
+        )
+    );
+    useLayoutEffect(() => control.connect(), [control]);
+    const value = preview ?? committedValue;
+    return (
+        <div onPointerCancelCapture={control.cancel} onLostPointerCaptureCapture={control.cancel}>
+            <DeviceKnob
+                size="panel"
+                name="Output"
+                value={value}
+                valueText={formatLevel(value)}
+                onChange={control.change}
+                gestureAuthority={control.gestureAuthority}
+                min={GAIN_TRIM_DB.min}
+                max={GAIN_TRIM_DB.max}
+                step={0.5}
+                defaultValue={DEFAULT_PATCH.outputGain}
+                bipolar
+                arcColor="var(--color-part-ivory)"
+                paramId="outputGain"
+            />
+        </div>
     );
 }

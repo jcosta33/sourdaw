@@ -23,10 +23,12 @@ const SCREEN_COLOUR_TOKENS = [
     '--color-screen-meter-clip',
     '--color-screen-heat',
     '--color-screen-lit',
+    '--color-screen-crumbs',
 ];
 
 const TEXT_TOKENS = ['--color-screen-label', '--color-screen-lit'];
 const GRAPHIC_TOKENS = [
+    '--color-screen-crumbs',
     '--color-screen-trace',
     '--color-screen-trace-wave',
     '--color-screen-trace-stereo',
@@ -124,6 +126,11 @@ describe('a device screen', () => {
     it.each(THEMES)("shows Gluten's curve and its level dot in the %s theme", (theme) => {
         expect(contrastOnScreen(theme, '--color-device-gluten')).toBeGreaterThanOrEqual(3);
         expect(contrastOnScreen(theme, '--color-lit')).toBeGreaterThanOrEqual(3);
+    });
+
+    it.each(THEMES)("shows Crust's device colour and its idle saturation curve in the %s theme", (theme) => {
+        expect(contrastOnScreen(theme, '--color-device-crust')).toBeGreaterThanOrEqual(3);
+        expect(contrastOnScreen(theme, '--color-choice-idle')).toBeGreaterThanOrEqual(3);
     });
 
     // The figures and the name are 11px text; the needle and both arcs are marks.

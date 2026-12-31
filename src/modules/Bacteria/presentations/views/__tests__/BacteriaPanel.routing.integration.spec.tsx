@@ -45,17 +45,10 @@ function renderPanels() {
     };
 }
 
-function bandControls(panel: ReturnType<typeof renderPanels>['bass'], bandNumber: number) {
-    // The band strips carry the same label; the routing row is the one that offers a routing mode.
-    const rows = panel
-        .getAllByText(`Band ${bandNumber}`, { selector: 'span' })
-        .flatMap((label) => label.parentElement ?? [])
-        .filter((candidate) => within(candidate).queryByRole('button', { name: 'Serial' }) !== null);
-    const row = rows[0];
-    if (rows.length !== 1 || !row) {
-        throw new Error(`Band ${bandNumber} must have one set of routing controls`);
-    }
-    return within(row);
+/** Chooses a band in the signal path and returns its routing choice. */
+function bandRouting(panel: ReturnType<typeof renderPanels>['bass'], bandNumber: number) {
+    fireEvent.click(panel.getByRole('button', { name: `Band ${bandNumber}` }));
+    return within(panel.getByRole('group', { name: `Band ${bandNumber} routing` }));
 }
 
 async function flushScheduledWrites(): Promise<void> {
@@ -97,30 +90,31 @@ describe('Bacteria band routing', () => {
         trackStore.set(null);
     });
 
-    it('changes only the chosen band’s Route override and sends its zero-based parameter to the engine', async () => {
+    it('changes only the chosen band’s routing and sends its zero-based parameter to the engine', async () => {
         const { bass, guitar } = renderPanels();
-        const bassBand = bandControls(bass, 2);
+        const bassBand = bandRouting(bass, 2);
         const serial = bassBand.getByRole('button', { name: 'Serial', pressed: true });
-        const midSide = bassBand.getByRole('button', { name: 'M/S', pressed: false });
+        const midSide = bassBand.getByRole('button', { name: 'Mid/side', pressed: false });
 
         fireEvent.click(midSide);
 
         expect(midSide).toHaveAttribute('aria-pressed', 'true');
         expect(serial).toHaveAttribute('aria-pressed', 'false');
-        expect(bandControls(bass, 1).getByRole('button', { name: 'Serial' })).toHaveAttribute('aria-pressed', 'true');
-        expect(bandControls(bass, 3).getByRole('button', { name: 'Parallel' })).toHaveAttribute('aria-pressed', 'true');
-        expect(bandControls(guitar, 2).getByRole('button', { name: 'Parallel' })).toHaveAttribute(
+        expect(bandRouting(bass, 1).getByRole('button', { name: 'Serial' })).toHaveAttribute('aria-pressed', 'true');
+        expect(bandRouting(bass, 3).getByRole('button', { name: 'Parallel' })).toHaveAttribute('aria-pressed', 'true');
+        expect(bandRouting(guitar, 2).getByRole('button', { name: 'Parallel' })).toHaveAttribute(
             'aria-pressed',
             'true'
         );
-        expect(bass.getByRole('button', { name: 'Mid/side' })).toHaveAttribute('aria-pressed', 'false');
+        const globalRouting = within(bass.getByRole('group', { name: 'Routing' }));
+        expect(globalRouting.getByRole('button', { name: 'Mid/side' })).toHaveAttribute('aria-pressed', 'false');
         await flushScheduledWrites();
         expect(ports.updateDeviceParam.mock.calls).toEqual([[TRACK_ID, DEVICE_ID, 'band1_routingMode', 2]]);
     });
 
-    it('names the global routing chips apart from a band’s, and a band chip leaves the global routing alone', async () => {
+    it('names the global routing keys apart from a band’s, and a band key leaves the global routing alone', async () => {
         const { bass } = renderPanels();
-        const global = within(bass.getByRole('group', { name: 'Routing mode' }));
+        const global = within(bass.getByRole('group', { name: 'Routing' }));
         const band1 = within(bass.getByRole('group', { name: 'Band 1 routing' }));
 
         expect(global.getAllByRole('button', { name: 'Serial' })).toHaveLength(1);

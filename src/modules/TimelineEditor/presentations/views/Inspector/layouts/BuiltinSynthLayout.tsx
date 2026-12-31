@@ -15,7 +15,12 @@ import { OscillatorWaveform } from '#/components/daw/visualizers/OscillatorWavef
 import { Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { setDeviceParameter } from '#/modules/Arrangement/useCases';
+import { cn } from '#/utils/Styles/cn';
 
+import {
+    CLOSED_CHEVRON_CLASS_NAME,
+    OPEN_CHEVRON_CLASS_NAME,
+} from '../../../components/Inspector/disclosureChevronClassNames';
 import { SurfaceCard } from '../../../components/Inspector/SurfaceCard';
 import { useDeviceParameterGesture } from '../../../hooks/useDeviceParameterGesture';
 import { type DeviceLayoutProps, filterParams, registerDeviceLayout } from '../deviceLayoutRegistry';
@@ -72,17 +77,22 @@ const Collapsible = ({
     const [open, setOpen] = useState(defaultOpen);
     return (
         <div>
-            <DawHeaderBand compact placement="inPanel" className="rounded-sm hover:bg-surface-raised/50">
+            {/* The hover fill reaches 4px past the chevron and the title, which stay on the panel's edge. */}
+            <DawHeaderBand compact placement="inPanel" className="-mx-1 rounded-sm px-1 hover:bg-surface-raised/50">
                 <Button
                     variant="bare"
                     size="bare"
                     type="button"
-                    className="flex w-full items-center gap-1"
+                    className="-ml-1 flex w-full items-center justify-start gap-1 pl-1"
                     onClick={() => setOpen(!open)}
                     aria-expanded={open}
                 >
                     <ChevronDown
-                        className={`size-3 text-muted-foreground transition-transform ${open ? '' : '-rotate-90'}`}
+                        className={cn(
+                            'size-3 text-muted-foreground transition-transform',
+                            open ? OPEN_CHEVRON_CLASS_NAME : CLOSED_CHEVRON_CLASS_NAME,
+                            !open && '-rotate-90'
+                        )}
                     />
                     <span className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">
                         {title}

@@ -57,7 +57,8 @@ export const drawSpectral = ({ band, width, height, size }: PictureInput): Pictu
 
     const d = Array.from({ length: bars }, (_, index) => {
         const level = held ** (index * framesPerBar);
-        const top = height - height * 0.92 * level;
+        // A silent bar keeps a pixel, so the screen still shows where each one stands.
+        const top = Math.min(height - 1, height - height * 0.92 * level);
         return `M${at({ x: ((index + 0.5) * width) / bars, y: height })}V${top.toFixed(1)}`;
     });
     return [{ role: 'line', d: d.join('') }];

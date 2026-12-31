@@ -161,12 +161,9 @@ const BOOLEAN_BAND_FIELDS = [
  * other one is a control whose undo removes the value it first saved.
  */
 const KEPT_WHEN_ABSENT = new Set<keyof BacteriaBand>([
-    'gain',
     'oversampling',
     'breakdownDepth',
     'enabled',
-    'solo',
-    'mute',
     'modulationEnabled',
 ]);
 
@@ -184,7 +181,13 @@ function hydrateNumericGlobalFields(patch: BacteriaPatch, parameters: Record<str
     for (const field of NUMERIC_GLOBAL_FIELDS) {
         // Undo removes a parameter that was absent before the action; fall back to the default.
         let fallback: number | undefined;
-        if (field === 'inputGain' || field === 'mix' || field === 'bandCount' || field === 'crossoverSlope') {
+        if (
+            field === 'inputGain' ||
+            field === 'mix' ||
+            field === 'outputGain' ||
+            field === 'bandCount' ||
+            field === 'crossoverSlope'
+        ) {
             fallback = DEFAULT_PATCH[field];
         }
         const stored = parameters[field] ?? fallback;
