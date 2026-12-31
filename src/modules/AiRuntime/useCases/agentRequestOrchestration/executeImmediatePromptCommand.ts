@@ -70,6 +70,14 @@ function tryRecordCommittedAgentRunWork(input: {
     }
 }
 
+/** A reply's content while it is still the plain apply report, which a change line can stand in for. */
+function readPlainApplyReport(content: string, appliedReport: string): string | undefined {
+    if (content === appliedReport) {
+        return content;
+    }
+    return undefined;
+}
+
 function tryRecordTerminalFailure(input: Parameters<typeof agentRunLifecycle.recordError>[0]): void {
     try {
         agentRunLifecycle.recordError(input);
@@ -264,7 +272,7 @@ export async function executeImmediatePromptCommand(
             isStreaming: false,
             error: warningSummary || undefined,
             content,
-            plainApplyReport: content === appliedReport ? content : undefined,
+            plainApplyReport: readPlainApplyReport(content, appliedReport),
             agentRunId: runId,
             agentBatchId: parsedCommandBatch.envelope.batchId,
         });

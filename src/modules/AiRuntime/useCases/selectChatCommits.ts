@@ -46,29 +46,24 @@ function mayBeRecordedUngrouped(commandIds: readonly string[], rows: ActionHisto
     return row?.groupId === undefined;
 }
 
-/** `null` where the reply says nothing of its change. */
-function readCommit(commit: Commit, input: SelectChatCommitsInput): ChatCommit | null {
-    const run = input.runs.find((candidate) => candidate.runId === commit.runId);
-    const receipt = run?.receipts.find((candidate) => candidate.workId === commit.batchId);
-    const groupId = receipt?.revertGroupId ?? null;
-
-    if (commit.standing === 'unknown') {
-        const batch = run?.batches.find((candidate) => candidate.batchId === commit.batchId);
-        if (batch !== undefined && mayBeRecordedUngrouped(batch.commandIds, input.actionHistory)) {
-            return null;
-        }
-        const listed = [...input.history.past, ...input.history.future];
-        if (listed.some((entry) => entry.groupId === groupId)) {
-            return { state: 'unpaired' };
-        }
-        return { state: 'unlisted' };
+/** A change the undo history does not hold on one side as one group. */
+function readUnknownStanding(
+    commandIds: readonly string[] | undefined,
+    groupId: string | null,
+    input: SelectChatCommitsInput
+): ChatCommit | null {
+    if (commandIds !== undefined && mayBeRecordedUngrouped(commandIds, input.actionHistory)) {
+        return null;
     }
-
-    const commandCount = commit.commands.length;
-    if (commit.standing === 'undone') {
-        const undoneEntries = input.history.future.filter((entry) => entry.groupId === groupId);
-        return { state: 'undone', entries: undoneEntries, commandCount };
+    const listed = [...input.history.past, ...input.history.future];
+    if (listed.some((entry) => entry.groupId === groupId)) {
+        return { state: 'unpaired' };
     }
+    return { state: 'unlisted' };
+}
+
+/** A change whose group the undo history holds applied. */
+function readStandingCommit(groupId: string | null, commandCount: number, input: SelectChatCommitsInput): ChatCommit {
     const entries = input.history.past.filter((entry) => entry.groupId === groupId);
 
     // Only a change's history rows say one was reverted from there, and they keep saying it after that
@@ -86,6 +81,25 @@ function readCommit(commit: Commit, input: SelectChatCommitsInput): ChatCommit |
     }
     const group = input.actionGroups.find((candidate) => candidate.groupId === groupId) ?? null;
     return { state: 'applied', entries, commandCount, group };
+}
+
+/** `null` where the reply says nothing of its change. */
+function readCommit(commit: Commit, input: SelectChatCommitsInput): ChatCommit | null {
+    const run = input.runs.find((candidate) => candidate.runId === commit.runId);
+    const receipt = run?.receipts.find((candidate) => candidate.workId === commit.batchId);
+    const groupId = receipt?.revertGroupId ?? null;
+
+    if (commit.standing === 'unknown') {
+        const batch = run?.batches.find((candidate) => candidate.batchId === commit.batchId);
+        return readUnknownStanding(batch?.commandIds, groupId, input);
+    }
+
+    const commandCount = commit.commands.length;
+    if (commit.standing === 'undone') {
+        const undoneEntries = input.history.future.filter((entry) => entry.groupId === groupId);
+        return { state: 'undone', entries: undoneEntries, commandCount };
+    }
+    return readStandingCommit(groupId, commandCount, input);
 }
 
 /**

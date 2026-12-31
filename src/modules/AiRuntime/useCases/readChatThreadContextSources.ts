@@ -9,13 +9,27 @@ import { type ThreadContextSources } from '../transformers/buildThreadContext';
 
 import { assembleThreadContextSources } from './assembleThreadContextSources';
 
-export function readChatThreadContextSources(only?: { confirmationId: string; runId: string }): ThreadContextSources {
+function readStoredConfirmations(onlyId: string | undefined) {
     const confirmations = pendingActionConfirmationStore.value?.confirmations ?? [];
+    if (onlyId === undefined) {
+        return confirmations;
+    }
+    return confirmations.filter(({ id }) => id === onlyId);
+}
+
+function readStoredRuns(onlyRunId: string | undefined) {
     const runs = agentRunStore.value?.runs ?? [];
+    if (onlyRunId === undefined) {
+        return runs;
+    }
+    return runs.filter(({ runId }) => runId === onlyRunId);
+}
+
+export function readChatThreadContextSources(only?: { confirmationId: string; runId: string }): ThreadContextSources {
     return assembleThreadContextSources({
         messages: chatStore.value?.messages ?? [],
-        confirmations: only ? confirmations.filter(({ id }) => id === only.confirmationId) : confirmations,
-        runs: only ? runs.filter(({ runId }) => runId === only.runId) : runs,
+        confirmations: readStoredConfirmations(only?.confirmationId),
+        runs: readStoredRuns(only?.runId),
         actionGroups: aiActionHistoryStore.value?.groups ?? [],
         history: undoHistoryStore.value ?? { past: [], future: [] },
         projectId: captureProjectIdentity(),

@@ -23,8 +23,8 @@ type MixerWrite =
           restored: number | boolean;
       };
 
-/** The level, pan, mute and solo changes of one entry, read from what its undo expects to find and puts back. */
-function readMixerWrites({ action, inverseAction }: ActionEntry): MixerWrite[] {
+/** A level or pan change of a track or of the master, read from what its undo expects to find and puts back. */
+function readLevelWrites({ inverseAction }: ActionEntry): MixerWrite[] {
     if (inverseAction?.type === 'setTrackGain') {
         const { trackId, expectedGain, gain } = inverseAction.payload;
         if (gain === undefined) {
@@ -36,6 +36,15 @@ function readMixerWrites({ action, inverseAction }: ActionEntry): MixerWrite[] {
         const { trackId, expectedPan, pan } = inverseAction.payload;
         return [{ trackId, control: 'pan', left: expectedPan, restored: pan }];
     }
+    if (inverseAction?.type === 'restoreMasterGain') {
+        const { expectedPercent, replacementPercent } = inverseAction.payload;
+        return [{ control: 'masterGain', left: expectedPercent, restored: replacementPercent }];
+    }
+    return [];
+}
+
+/** A mute or solo change, or the solos a request cleared, read the same way. */
+function readSwitchWrites({ action, inverseAction }: ActionEntry): MixerWrite[] {
     if (inverseAction?.type === 'muteTrack') {
         const { trackId, expectedMuted, muted } = inverseAction.payload;
         return [{ trackId, control: 'muted', left: expectedMuted, restored: muted }];
@@ -54,11 +63,12 @@ function readMixerWrites({ action, inverseAction }: ActionEntry): MixerWrite[] {
             return [{ trackId, control: 'soloed', left: cleared.soloed, restored: soloed }];
         });
     }
-    if (inverseAction?.type === 'restoreMasterGain') {
-        const { expectedPercent, replacementPercent } = inverseAction.payload;
-        return [{ control: 'masterGain', left: expectedPercent, restored: replacementPercent }];
-    }
     return [];
+}
+
+/** The mixer changes of one entry. */
+function readMixerWrites(entry: ActionEntry): MixerWrite[] {
+    return [...readLevelWrites(entry), ...readSwitchWrites(entry)];
 }
 
 /** The track an action takes out of the song. */
