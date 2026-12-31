@@ -204,8 +204,11 @@ export const ScratchPadView = ({
 
     const requestRemoveSection = async (sectionId: string): Promise<void> => {
         const index = sections.findIndex((section) => section.id === sectionId);
-        const neighbour = sections[index + 1] ?? sections[index - 1];
-        removalRef.current = { sectionId, neighbourId: neighbour?.id };
+        // A block can leave under its open menu, and then there is no place to move focus from.
+        if (index !== -1) {
+            const neighbour = sections[index + 1] ?? sections[index - 1];
+            removalRef.current = { sectionId, neighbourId: neighbour?.id };
+        }
 
         try {
             await executeUserAppAction({ type: 'removeScratchPadSection', payload: { sectionId } });

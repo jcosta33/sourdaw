@@ -439,7 +439,12 @@ describe('ScratchPadView', () => {
             scratchPadStore.set({ sections: [sectionB] });
             return Promise.resolve();
         });
-        const { rerender } = render(<ScratchPadUnmountHarness open />);
+        const { rerender } = render(
+            <>
+                <ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />
+                <button type="button">Elsewhere</button>
+            </>
+        );
         const menuTarget = sectionBlock('s1');
         menuTarget.focus();
         fireEvent.contextMenu(menuTarget);
@@ -449,10 +454,43 @@ describe('ScratchPadView', () => {
         await executeUserAppAction.mock.results.at(-1)?.value;
 
         mockScratchPadState = { sections: [sectionB] };
-        rerender(<ScratchPadUnmountHarness open />);
+        rerender(
+            <>
+                <ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />
+                <button type="button">Elsewhere</button>
+            </>
+        );
 
         expect(menuTarget).not.toBeInTheDocument();
         expect(elsewhere).toHaveFocus();
+    });
+
+    it('arms no focus move for a delete of a block that has already left', async () => {
+        mockScratchPadState = { sections: [sectionA, sectionB] };
+        scratchPadStore.set({ sections: [sectionA, sectionB] });
+        const { rerender } = render(
+            <ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />
+        );
+        const menuTarget = sectionBlock('s1');
+        menuTarget.focus();
+        fireEvent.contextMenu(menuTarget);
+
+        // The block leaves under its open menu, as when a collaborator deletes it.
+        mockScratchPadState = { sections: [sectionB] };
+        scratchPadStore.set({ sections: [sectionB] });
+        rerender(<ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+        await executeUserAppAction.mock.results.at(-1)?.value;
+
+        // A later change to the pad is what an armed move would act on.
+        mockScratchPadState = { sections: [sectionB] };
+        rerender(<ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />);
+
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'removeScratchPadSection',
+            payload: { sectionId: 's1' },
+        });
+        expect(document.activeElement).toBe(document.body);
     });
 
     it('does not move focus when a refused delete is followed by the block leaving another way', async () => {
