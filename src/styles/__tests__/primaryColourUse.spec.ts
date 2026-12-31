@@ -12,7 +12,6 @@ const filesAllowedToUsePrimary = [
     'components/ui/button.tsx',
     'modules/GrandBoule/presentations/components/GrandBouleControls.tsx',
     'modules/Grinder/presentations/views/GrinderPanel.tsx',
-    'modules/WorkspaceShell/presentations/components/ErrorBoundary.tsx',
     'modules/WorkspaceShell/presentations/views/AppShell.tsx',
     'styles/main/controls-keys.css',
 ];
@@ -117,7 +116,7 @@ describe('primary colour use', () => {
         expect(readers).toEqual(['styles/main/controls-keys.css']);
     }, 60_000);
 
-    it('keeps primary to the button and the listed skip links and error screen', () => {
+    it('keeps primary to the button and the listed skip links', () => {
         const filesUsingPrimary = listPresentationSources().filter((path) => primaryUse.test(heldSource(path)));
 
         expect(filesUsingPrimary.sort()).toEqual(filesAllowedToUsePrimary);

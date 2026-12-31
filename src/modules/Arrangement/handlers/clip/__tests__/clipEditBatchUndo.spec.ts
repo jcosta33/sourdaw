@@ -801,6 +801,92 @@ async function observeAdmission(
     };
 }
 
+function seedLoopedAudioClipWithNoStoredLoop(): void {
+    seedAudioClip();
+    const track = trackStore.value?.tracks[0];
+    const clip = clipA();
+    if (!track || !clip) {
+        throw new Error('Expected the seeded audio clip');
+    }
+    const looped = { ...clip, loopEnabled: true };
+    delete looped.loopLength;
+    delete looped.loopOriginBeat;
+    trackStore.set({ ...trackStore.value!, tracks: [{ ...track, clips: [looped] }] });
+    flushAutomergeStorageWrites();
+}
+
+/**
+ * Leaves the project as it was before the trim, with a keyless leftward trim from old history and
+ * the recorded redo of the MIDI split that followed it waiting to be redone. Returns the split's id.
+ */
+async function seedLegacyTrimAndSplitRedo(group?: { groupId: string; groupLabel: string }): Promise<string> {
+    seedMidiClip({ startBeat: 6, endBeat: 12, loopEnabled: true, loopLength: LOOP_LENGTH_BEATS });
+    const clip = clipA();
+    if (!clip) {
+        throw new Error('Expected the seeded MIDI clip');
+    }
+    delete clip.loopOriginBeat;
+    midiStore.set({
+        probabilitySeed: 1,
+        notesByClipId: {
+            [CLIP_ID]: [
+                { id: 'legacy-note-one', pitch: 60, startBeat: 3, duration: 1, velocity: 80 },
+                { id: 'legacy-note-two', pitch: 64, startBeat: 5, duration: 1, velocity: 90 },
+            ],
+        },
+        ccByClipId: {},
+        pitchBendByClipId: {},
+    });
+    flushAutomergeStorageWrites();
+    const beforeTracks = structuredClone(trackStore.value);
+    const beforeMidi = structuredClone(midiStore.value);
+
+    const trimResult = await executeAppActionBatch([trimStartTo(4)], {
+        ...ATOMIC_OPTIONS,
+        undoEntryIds: ['legacy-trim-source'],
+        skipUndo: true,
+    });
+    if (trimResult.status !== 'committed') {
+        throw new Error(`Expected the source trim to commit, got ${trimResult.status}`);
+    }
+    flushAutomergeStorageWrites();
+
+    await executeAppAction({ type: 'splitClip', payload: { clipId: CLIP_ID, beat: 8 } });
+    flushAutomergeStorageWrites();
+    const capturedSplit = undoHistoryStore.value?.past.at(-1);
+    if (capturedSplit?.kind !== 'action' || capturedSplit.redoAction?.type !== 'restoreClipSplitState') {
+        throw new Error('Expected the split redo snapshot');
+    }
+    const splitEntry = structuredClone(capturedSplit);
+
+    clearUndoHistory();
+    if (!beforeTracks || !beforeMidi) {
+        throw new Error('Expected the pre-trim project state');
+    }
+    trackStore.set(structuredClone(beforeTracks));
+    midiStore.set(structuredClone(beforeMidi));
+    flushAutomergeStorageWrites();
+
+    undoHistoryStore.set({
+        past: [],
+        future: [
+            {
+                kind: 'action',
+                id: 'legacy-leftward-trim',
+                label: 'Trim clip start',
+                timestamp: 1,
+                source: 'manual',
+                ...group,
+                action: trimStartTo(4),
+                inverseAction: trimStartTo(6),
+                redoAction: trimStartTo(4),
+            },
+            { ...splitEntry, ...group },
+        ],
+    });
+    return splitEntry.id;
+}
+
 describe('clip edits batched with actions the plan does not project', () => {
     beforeEach(() => {
         fillActionDispatchRegisteredPorts();
@@ -1052,18 +1138,24 @@ describe('clip edits batched with actions the plan does not project', () => {
         expect(clipA()).toMatchObject({ startBeat: 0, endBeat: 3 });
     });
 
-    it('replays a grouped legacy no-loopChange trim then audio split without minting loop fields', async () => {
-        seedAudioClip();
-        const track = trackStore.value?.tracks[0];
-        const clip = clipA();
-        if (!track || !clip) {
-            throw new Error('Expected the seeded audio clip');
-        }
-        const looped = { ...clip, loopEnabled: true };
-        delete looped.loopLength;
-        delete looped.loopOriginBeat;
-        trackStore.set({ ...trackStore.value!, tracks: [{ ...track, clips: [looped] }] });
-        flushAutomergeStorageWrites();
+    it('replays a legacy no-loopChange end trim without minting loop fields', async () => {
+        seedLoopedAudioClipWithNoStoredLoop();
+        const trim: AppAction = { type: 'trimClipEnd', payload: { clipId: CLIP_ID, newEndBeat: 5 } };
+
+        const result = await executeAppActionBatch([trim], {
+            ...ATOMIC_OPTIONS,
+            undoEntryIds: ['legacy-trim'],
+            skipUndo: true,
+        });
+
+        expect(result.status).toBe('committed');
+        expect(clipA()).toMatchObject({ startBeat: 0, endBeat: 5, loopEnabled: true });
+        expect(Object.hasOwn(clipA() ?? {}, 'loopLength')).toBe(false);
+        expect(Object.hasOwn(clipA() ?? {}, 'loopOriginBeat')).toBe(false);
+    });
+
+    it('splits after a grouped legacy end trim with the loop the trimmed clip played', async () => {
+        seedLoopedAudioClipWithNoStoredLoop();
 
         const result = await executeAppActionBatch(
             [
@@ -1076,89 +1168,38 @@ describe('clip edits batched with actions the plan does not project', () => {
         expect(result.status).toBe('committed');
         const left = clipA();
         const right = trackStore.value?.tracks[0]?.clips.find((clip) => clip.id !== CLIP_ID);
-        expect(left).toMatchObject({ startBeat: 0, endBeat: 3, loopEnabled: true });
-        expect(Object.hasOwn(left ?? {}, 'loopLength')).toBe(false);
-        expect(Object.hasOwn(left ?? {}, 'loopOriginBeat')).toBe(false);
-        expect(right).toMatchObject({ startBeat: 3, endBeat: 5, loopEnabled: true });
-        expect(Object.hasOwn(right ?? {}, 'loopLength')).toBe(false);
-        expect(Object.hasOwn(right ?? {}, 'loopOriginBeat')).toBe(false);
+        // An audio split stores the repeat grid on both fragments. A trim that had minted the
+        // pre-trim loop would leave a length of 8 here.
+        expect(left).toMatchObject({ startBeat: 0, endBeat: 3, loopEnabled: true, loopLength: 5, loopOriginBeat: 0 });
+        expect(right).toMatchObject({ startBeat: 3, endBeat: 5, loopEnabled: true, loopLength: 5, loopOriginBeat: 0 });
     });
 
-    it('redoes a grouped legacy keyless leftward trim before a MIDI split with no minted anchor', async () => {
-        seedMidiClip({ startBeat: 6, endBeat: 12, loopEnabled: true, loopLength: LOOP_LENGTH_BEATS });
-        const clip = clipA();
-        if (!clip) {
-            throw new Error('Expected the seeded MIDI clip');
-        }
-        delete clip.loopOriginBeat;
-        midiStore.set({
-            probabilitySeed: 1,
-            notesByClipId: {
-                [CLIP_ID]: [
-                    { id: 'legacy-note-one', pitch: 60, startBeat: 3, duration: 1, velocity: 80 },
-                    { id: 'legacy-note-two', pitch: 64, startBeat: 5, duration: 1, velocity: 90 },
-                ],
-            },
-            ccByClipId: {},
-            pitchBendByClipId: {},
-        });
-        flushAutomergeStorageWrites();
-        const beforeTracks = structuredClone(trackStore.value);
-        const beforeMidi = structuredClone(midiStore.value);
+    it('redoes a legacy keyless leftward trim and then its MIDI split with no minted anchor', async () => {
+        await seedLegacyTrimAndSplitRedo();
 
-        const trimResult = await executeAppActionBatch([trimStartTo(4)], {
-            ...ATOMIC_OPTIONS,
-            undoEntryIds: ['legacy-trim-source'],
-            skipUndo: true,
-        });
-        expect(trimResult.status).toBe('committed');
-        flushAutomergeStorageWrites();
-
-        await executeAppAction({ type: 'splitClip', payload: { clipId: CLIP_ID, beat: 8 } });
-        flushAutomergeStorageWrites();
-        const capturedSplit = undoHistoryStore.value?.past.at(-1);
-        if (capturedSplit?.kind !== 'action' || capturedSplit.redoAction?.type !== 'restoreClipSplitState') {
-            throw new Error('Expected the split redo snapshot');
-        }
-        const splitEntry = structuredClone(capturedSplit);
-
-        clearUndoHistory();
-        if (!beforeTracks || !beforeMidi) {
-            throw new Error('Expected the pre-trim project state');
-        }
-        trackStore.set(structuredClone(beforeTracks));
-        midiStore.set(structuredClone(beforeMidi));
-        flushAutomergeStorageWrites();
-
-        const groupId = 'legacy-leftward-split-group';
-        const groupLabel = 'Legacy leftward trim then split';
-        undoHistoryStore.set({
-            past: [],
-            future: [
-                {
-                    kind: 'action',
-                    id: 'legacy-leftward-trim',
-                    label: 'Trim clip start',
-                    timestamp: 1,
-                    source: 'manual',
-                    groupId,
-                    groupLabel,
-                    action: trimStartTo(4),
-                    inverseAction: trimStartTo(6),
-                    redoAction: trimStartTo(4),
-                },
-                { ...splitEntry, groupId, groupLabel },
-            ],
-        });
-
+        await redo();
         await redo();
 
         const left = clipA();
         const right = trackStore.value?.tracks[0]?.clips.find((candidate) => candidate.id !== CLIP_ID);
         expect(left).toMatchObject({ startBeat: 4, endBeat: 8, loopEnabled: true });
         expect(Object.hasOwn(left ?? {}, 'loopOriginBeat')).toBe(false);
-        expect(right).toMatchObject({ startBeat: 8, endBeat: 12, loopEnabled: true });
-        expect(Object.hasOwn(right ?? {}, 'loopOriginBeat')).toBe(false);
+        // A split of a looped MIDI clip anchors its right fragment at the source's start.
+        expect(right).toMatchObject({ startBeat: 8, endBeat: 12, loopEnabled: true, loopOriginBeat: 4 });
+    });
+
+    it('refuses to redo that trim and split as one group, writing nothing', async () => {
+        const splitEntryId = await seedLegacyTrimAndSplitRedo({
+            groupId: 'legacy-leftward-split-group',
+            groupLabel: 'Legacy leftward trim then split',
+        });
+        const before = captureProject();
+
+        await redo();
+
+        expect(captureProject()).toEqual(before);
+        expect(undoHistoryStore.value?.past).toEqual([]);
+        expect(undoHistoryStore.value?.future.map((entry) => entry.id)).toEqual(['legacy-leftward-trim', splitEntryId]);
     });
 
     it('undoes a grouped recorded keyless leftward trim after an earlier anchor-minting trim restores it', async () => {

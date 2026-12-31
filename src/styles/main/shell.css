@@ -54,16 +54,15 @@
     app-region: no-drag;
 }
 
-/*
- * macOS only: the native traffic lights are drawn over the app's own titlebar
- * band, so the row starts where the overlay ends. The `titlebar-area-*` env
- * values are populated whenever an overlay is present; the fallbacks cover a
- * context without one, such as the browser build sharing this stylesheet.
- */
 .desktop-titlebar-region--overlay {
-    /* The env values count from the window's edge; the row starts 6px in from it. */
-    margin-left: max(0px, env(titlebar-area-x, 0px) - 6px);
-    width: min(env(titlebar-area-width, 100%), 100% - max(0px, env(titlebar-area-x, 0px) - 6px));
+    /*
+     * The system draws the window buttons: they end 80px from the window's edge at every interface size, and only
+     * the page scales.
+     */
+    --window-buttons-inset: calc(80px / var(--display-scale, 1));
+
+    margin-left: var(--window-buttons-inset);
+    width: calc(min(env(titlebar-area-x, 0px) + env(titlebar-area-width, 100%), 100%) - var(--window-buttons-inset));
 }
 
 /* The transport header owns its fit modes. These are container, not viewport,
@@ -92,11 +91,13 @@
 
 .transport-bar__project-plate {
     flex: none;
-    height: 28px;
+    height: 38px;
 }
 
 .transport-bar__title-row {
     height: 100%;
+    /* With the plate's 1px border, the drawn 8px from its edge. */
+    padding-inline: 7px;
     column-gap: 14px;
 }
 
@@ -130,6 +131,11 @@
     min-width: 0;
 }
 
+/* The command field's text is drawn larger than the shared inline field's. */
+.transport-bar__prompt-field input {
+    font-size: 13px;
+}
+
 /* Where the field is too narrow to centre its opened window on, the window spans the project plate instead. */
 @container (max-width: 727px) {
     .transport-bar__project-plate {
@@ -141,6 +147,8 @@
     }
 
     .transport-bar__prompt-window {
+        /* Hung from the plate's inner edge here, not from the field, so less clears the bar. */
+        margin-top: 5px;
         left: 0.5rem;
         right: 0.5rem;
         width: auto;
@@ -150,7 +158,7 @@
 
 .transport-bar__action-row {
     flex: none;
-    height: 38px;
+    height: 58px;
     /* With the plate's 1px border, the drawn 12px from its edge. */
     padding-inline: 11px;
     column-gap: 18px;
