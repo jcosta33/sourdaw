@@ -12113,11 +12113,6 @@
             "count": 1
         }
     },
-    "src/modules/Project/presentations/views/TemplatePreviewThumb.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/Project/presentations/views/__tests__/ArrangementSelector.spec.tsx": {
         "vitest/no-conditional-expect": {
             "count": 2

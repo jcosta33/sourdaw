@@ -256,6 +256,14 @@
     /* A device's screen: its near-black bed is told from the sheet by a dark line all round the recess. */
     --shadow-screen: inset 0 0 0 1px var(--color-shadow-edge), var(--shadow-recess);
 
+    /* A template picture: the ground it is drawn on, what its colour is mixed with, its beat lines and the
+     * recess it sits in. */
+    --color-picture-ground: #040303;
+    --color-picture-mix: #fff0d6;
+    --color-picture-beat: rgb(255 240 218 / 0.09);
+    --picture-tint: 13%;
+    --shadow-picture: var(--shadow-recess);
+
     /* For picking one of several (tools, tabs, segments): the label of the chosen one and of the others. */
     --color-choice: #f0ece7;
     --color-choice-idle: #88837d;
