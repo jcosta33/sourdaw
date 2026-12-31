@@ -122,7 +122,8 @@ test.describe('Setlist — list mutations', () => {
 
     test('Add setlist item creates a list, removes the empty state, names items sequentially', async ({ page }) => {
         // Before: empty state, no list.
-        await expect(page.getByText('No setlist items')).toBeVisible();
+        await expect(page.getByText('No songs yet')).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Add setlist item' })).toHaveCount(1);
         await expect(page.getByRole('grid', { name: 'Setlist items' })).toHaveCount(0);
 
         await page.getByRole('button', { name: 'Add setlist item' }).click();
@@ -145,14 +146,17 @@ test.describe('Setlist — list mutations', () => {
         const items = page.getByRole('grid', { name: 'Setlist items' });
         expect(await items.getByRole('row').count()).toBe(2);
 
+        // A row shows its move and remove keys once it is pointed at.
+        await items.getByRole('row').first().hover();
         await page.getByLabel('Remove Song 1').click();
 
         expect(await items.getByRole('row').count()).toBe(1);
         await expect(items.getByText('Song 2')).toBeVisible();
 
         // Remove the last one → empty state returns.
+        await items.getByRole('row').first().hover();
         await page.getByLabel('Remove Song 2').click();
-        await expect(page.getByText('No setlist items')).toBeVisible();
+        await expect(page.getByText('No songs yet')).toBeVisible();
         await expect(items).toHaveCount(0);
     });
 
@@ -167,8 +171,9 @@ test.describe('Setlist — list mutations', () => {
         const before_first = await name_of(0);
         const before_second = await name_of(1);
 
-        // Move-down on the first item (buttons are opacity-0 until hover; still in the DOM).
-        await items.getByRole('button', { name: 'Move down' }).first().click({ force: true });
+        // Move-down on the first item, whose row shows its keys once it is pointed at.
+        await rows.first().hover();
+        await rows.first().getByRole('button', { name: 'Move down' }).click();
 
         const after_first = await name_of(0);
         const after_second = await name_of(1);
