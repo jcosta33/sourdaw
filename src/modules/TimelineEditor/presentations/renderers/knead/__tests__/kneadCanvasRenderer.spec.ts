@@ -71,6 +71,10 @@ const paint = (blobs: NoteBlob[], scrollLeft = 0, overrides: Partial<KneadScene>
     vi.spyOn(ctx, 'fillRect').mockImplementation((x, y, width, height) => {
         rects.push({ color: textStyle(ctx.fillStyle), box: [x, y, width, height] });
     });
+    const fills: string[] = [];
+    vi.spyOn(ctx, 'fill').mockImplementation(() => {
+        fills.push(textStyle(ctx.fillStyle));
+    });
     const strokes: string[] = [];
     vi.spyOn(ctx, 'stroke').mockImplementation(() => {
         strokes.push(textStyle(ctx.strokeStyle));
@@ -85,6 +89,7 @@ const paint = (blobs: NoteBlob[], scrollLeft = 0, overrides: Partial<KneadScene>
         ctx,
         boxes,
         rects,
+        fills,
         strokes,
         texts: () => texts.mock.calls.map(([text]) => text),
         textSpots: () => texts.mock.calls.map(([text, x]) => [text, x]),
@@ -175,6 +180,36 @@ describe('drawKneadCanvas', () => {
         const [, flatTop, , flatHeight] = barOf(6162);
         expect(flatTop).toBe(307);
         expect(flatHeight).toBeGreaterThan(1);
+    });
+
+    it('paints every bar of the strip before the first number, so that no bar covers one', () => {
+        // The second note begins inside the room the first one's number takes.
+        const { ctx } = paint([
+            pitched(6033, { startTime: 1, endTime: 1.008 }),
+            pitched(6033, { id: 'blob-2', startTime: 1.01, endTime: 2 }),
+        ]);
+        const rects = vi.mocked(ctx.fillRect).mock;
+        // The strip starts at 282; what is narrower than the display there is a note's bar.
+        const barOrders = rects.invocationCallOrder.filter((_order, index) => {
+            const [, y, width] = rects.calls[index]!;
+            return y > 282 && width < 800;
+        });
+        const numberOrders = vi.mocked(ctx.fillText).mock.invocationCallOrder;
+
+        expect(barOrders).toHaveLength(2);
+        expect(Math.max(...barOrders)).toBeLessThan(Math.min(...numberOrders));
+    });
+
+    it('fills a note more the further it stands from its target', () => {
+        const palette = getKneadPalette(NOTE_COLOR);
+        const bodyFillOf = (cents: number): string[] => paint([pitched(cents)]).fills;
+
+        // Hollow up to 8 cents off, halfway at 27 and full at 46.
+        expect(bodyFillOf(6008)).toEqual([palette.fill(0.1)]);
+        vi.restoreAllMocks();
+        expect(bodyFillOf(6027)).toEqual([palette.fill(0.55)]);
+        vi.restoreAllMocks();
+        expect(bodyFillOf(6046)).toEqual([palette.fill(1)]);
     });
 
     it('paints neither a note nor its bar outside the view', () => {

@@ -115,34 +115,40 @@ function drawSungBar(paint: StripPaint, layout: StripLayout, box: KneadNoteBox, 
     ctx.setLineDash([]);
 }
 
-function drawBar(paint: StripPaint, layout: StripLayout, blob: NoteBlob, ends: NumberEnds): void {
-    const { ctx, view, palette, scale } = paint;
-    const box = getKneadNoteBox(blob, blob.pitchCenterCents, view);
-    if (!box) {
+type StripNote = { blob: NoteBlob; box: KneadNoteBox; off: number };
+
+/** The notes the clip's window holds, in the order they are sung. */
+function readStripNotes({ view, scale }: StripPaint, blobs: readonly NoteBlob[]): StripNote[] {
+    const notes: StripNote[] = [];
+    for (const blob of blobs.toSorted((left, right) => left.startTime - right.startTime)) {
+        const box = getKneadNoteBox(blob, blob.pitchCenterCents, view);
+        if (box) {
+            notes.push({ blob, box, off: kneadOffCents(blob.pitchCenterCents, scale) });
+        }
+    }
+    return notes;
+}
+
+const isOutOfTune = (off: number): boolean => Math.abs(off) >= KNEAD_OUT_OF_TUNE_CENTS;
+
+function drawBar(paint: StripPaint, layout: StripLayout, { blob, box, off }: StripNote): void {
+    const { ctx, view, palette } = paint;
+    if (box.x + box.width < 0 || box.x > view.width) {
         return;
     }
-    const off = kneadOffCents(blob.pitchCenterCents, scale);
-    const isOut = Math.abs(off) >= KNEAD_OUT_OF_TUNE_CENTS;
-    const barHeight = Math.max(1, Math.min(Math.abs(off), STRIP_REACH_CENTS) * layout.pixelsPerCent);
-
-    const isBarInView = box.x + box.width >= 0 && box.x <= view.width;
-    if (isBarInView && isMovedKneadBlob(blob)) {
+    if (isMovedKneadBlob(blob)) {
         const target = blob.pitchCenterCents - off;
         drawSungBar(paint, layout, box, sungCentsOf(blob) - target);
     }
 
-    if (isBarInView) {
-        // A sharp note's bar rises from the zero line and a flat one's hangs under it.
-        let barTop = layout.zero - barHeight;
-        if (off < 0) {
-            barTop = layout.zero + 1;
-        }
-        ctx.fillStyle = isOut ? palette.line : palette.softOnLane;
-        ctx.fillRect(box.x, barTop, box.width, barHeight);
+    // A sharp note's bar rises from the zero line and a flat one's hangs under it.
+    const barHeight = Math.max(1, Math.min(Math.abs(off), STRIP_REACH_CENTS) * layout.pixelsPerCent);
+    let barTop = layout.zero - barHeight;
+    if (off < 0) {
+        barTop = layout.zero + 1;
     }
-    if (isOut) {
-        drawNumber(paint, layout, { off, middle: box.x + box.width / 2 }, ends);
-    }
+    ctx.fillStyle = isOutOfTune(off) ? palette.line : palette.softOnLane;
+    ctx.fillRect(box.x, barTop, box.width, barHeight);
 }
 
 export function drawKneadStrip(paint: StripPaint, blobs: readonly NoteBlob[]): void {
@@ -150,11 +156,19 @@ export function drawKneadStrip(paint: StripPaint, blobs: readonly NoteBlob[]): v
     const layout = resolveLayout(view.height);
     drawStripGrid(paint, layout);
 
+    const notes = readStripNotes(paint, blobs);
+    for (const note of notes) {
+        drawBar(paint, layout, note);
+    }
+
+    // Numbers go on after every bar, so the bar of the note that follows a short one covers none.
     ctx.font = canvasFont({ family: 'sans', sizePx: 11 });
     ctx.textAlign = 'center';
     const ends: NumberEnds = { above: -Infinity, below: -Infinity };
-    for (const blob of blobs.toSorted((left, right) => left.startTime - right.startTime)) {
-        drawBar(paint, layout, blob, ends);
+    for (const { box, off } of notes) {
+        if (isOutOfTune(off)) {
+            drawNumber(paint, layout, { off, middle: box.x + box.width / 2 }, ends);
+        }
     }
 
     drawStripGap(paint, layout);
