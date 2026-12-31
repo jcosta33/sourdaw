@@ -9,4 +9,11 @@ describe('select chevron contrast', () => {
 
         expect(contrastRatio(arrow, fill)).toBeGreaterThanOrEqual(3);
     });
+
+    it.each(THEMES)('keeps the arrow of an unavailable select at least 3:1 on the recess floor (%s)', (theme) => {
+        const arrow = readThemeToken(theme, '--color-label-unavailable');
+        const fill = readThemeToken(theme, '--color-recess-floor');
+
+        expect(contrastRatio(arrow, fill)).toBeGreaterThanOrEqual(3);
+    });
 });

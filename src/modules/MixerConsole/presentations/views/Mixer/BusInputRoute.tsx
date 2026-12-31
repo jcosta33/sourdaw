@@ -46,10 +46,16 @@ function outputMenuItems(choices: Choice[] | null, select: (choice: Choice) => v
     }
     return choices.map((choice) => (
         <DropdownMenuItem key={choice.key} disabled={choice.reason !== null} onSelect={() => select(choice)}>
-            {/* One flex item, so that the spaces round the dot are kept. */}
+            {/* One flex item, so that the space before the dot is kept. It stays outside the reason's span, whose
+                ends an accessible name trims. */}
             <span>
                 {choice.label}
-                {choice.reason && <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}> · {choice.reason}</span>}
+                {choice.reason && (
+                    <>
+                        {' '}
+                        <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>· {choice.reason}</span>
+                    </>
+                )}
             </span>
         </DropdownMenuItem>
     ));

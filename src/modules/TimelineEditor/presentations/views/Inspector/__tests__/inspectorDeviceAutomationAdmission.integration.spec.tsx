@@ -276,8 +276,9 @@ describe('Inspector device automation target admission', () => {
         automationStore.set({ lanes: [retainedLane] });
         render(<Inspector />);
         fireEvent.click(screen.getByRole('button', { name: 'Add automation lane' }));
-        expect(screen.getByRole('menuitem', { name: new RegExp(`Lookahead.*Unavailable: ${reason}`) })).toBeDisabled();
-        expect(screen.getAllByText(`Unavailable: ${reason}`)[0]).toHaveClass('text-text-secondary!');
+        const refused = screen.getByRole('menuitem', { name: new RegExp(`Lookahead.*Unavailable: ${reason}`) });
+        expect(refused).toBeDisabled();
+        expect(within(refused).getByText(`Unavailable: ${reason}`)).toHaveClass('text-text-secondary!');
         expect(document.getElementById('automation-unavailable-legacy-proof-lim_lookahead')).toHaveTextContent(reason);
         await commandUseCases.executeAppAction({
             type: 'addAutomationLane',
