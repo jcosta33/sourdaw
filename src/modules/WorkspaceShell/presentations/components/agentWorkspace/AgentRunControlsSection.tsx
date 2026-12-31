@@ -2,6 +2,7 @@ import { type ReactElement } from 'react';
 
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
+import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 
 /** The run projection fields this section renders, as a leaf-owned structural shape. */
 type AgentRunControlsView = {
@@ -81,7 +82,13 @@ export const AgentRunControlsSection = ({
                                             className="motion-reduce:transition-none"
                                             onClick={() => onRevertGroup(revertGroupId)}
                                         >
-                                            {revertable ? 'Revert' : 'Revert unavailable'}
+                                            {revertable ? (
+                                                'Revert'
+                                            ) : (
+                                                <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>
+                                                    Revert unavailable
+                                                </span>
+                                            )}
                                         </Button>
                                     )}
                                 </Row>

@@ -141,9 +141,9 @@ async function prepareCrust(page: Page): Promise<string> {
     const masterGain = page.getByTestId('master-gain').getByRole('slider', { name: 'Master gain', exact: true });
     await masterGain.locator('[data-role="fader-cap"]').click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Enter Value', exact: true }).click();
-    const prompt = page.getByRole('dialog', { name: 'Enter Master Gain' });
-    await prompt.getByRole('textbox', { name: 'Enter Master Gain' }).fill('0 dB');
-    await prompt.getByRole('button', { name: 'Set Gain', exact: true }).click();
+    const prompt = page.getByRole('dialog', { name: 'Enter master gain' });
+    await prompt.getByRole('textbox', { name: 'Enter master gain' }).fill('0 dB');
+    await prompt.getByRole('button', { name: 'Set gain', exact: true }).click();
     await expect.poll(async () => Number(await masterGain.getAttribute('aria-valuenow'))).toBeCloseTo(1, 5);
     await dock.click();
     await expect(dock).toHaveAttribute('aria-pressed', 'false');

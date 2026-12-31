@@ -4,6 +4,7 @@ import { AlertTriangle, Loader2 } from 'lucide-react';
 
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
+import { cn } from '#/utils/Styles/cn';
 
 import type {
     ReadableStoredProjectEntry,
@@ -117,7 +118,13 @@ const ReadableStoredProjectRow = ({
                             aria-hidden="true"
                         />
                     ) : null}
-                    <span className="shrink-0 text-caption whitespace-nowrap text-text-tertiary">
+                    <span
+                        className={cn(
+                            'shrink-0 text-caption whitespace-nowrap text-text-tertiary',
+                            // The time is not the row's name, so it keeps its own colour while the row waits.
+                            isWaiting && 'text-text-tertiary! forced-colors:text-[CanvasText]!'
+                        )}
+                    >
                         {formatRelativeTime(entry.updatedAt)}
                     </span>
                 </span>

@@ -14,6 +14,7 @@ describe('ControlGallery sidebar controls', () => {
         expect(section.getByRole('combobox', { name: 'Disabled sidebar dropdown' })).toBeDisabled();
 
         expect(section.getByRole('combobox', { name: 'Slot dropdown' })).toHaveValue('repitch');
+        expect(section.getByRole('combobox', { name: 'Disabled slot dropdown' })).toBeDisabled();
         expect(section.getByRole('combobox', { name: 'Mode' })).toHaveValue('repitch');
         expect(section.getByRole('combobox', { name: 'Model' })).toBeDisabled();
 

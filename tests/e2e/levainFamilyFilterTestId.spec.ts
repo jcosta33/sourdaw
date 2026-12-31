@@ -18,34 +18,36 @@ test.describe('Levain family filter', () => {
         await setupWorkspace(page);
         await launch_new_project(page);
         await openLevain(page);
-        await page.getByRole('button', { name: 'Browse instruments' }).click();
+        const deviceWindow = page.getByRole('dialog', { name: 'Levain', exact: true });
+        await deviceWindow.getByRole('button', { name: 'Instruments', exact: true }).click();
     });
 
     test('Brass hides Solo Violin and Flutes, keeps Trumpets, and All restores Solo Violin', async ({ page }) => {
-        const families = page.getByRole('radiogroup', { name: 'Filter instruments by family' });
-        const lineup = page.getByRole('region', { name: 'Instrument results' });
-        const all = families.getByRole('radio', { name: 'All', exact: true });
-        const brass = families.getByRole('radio', { name: 'Brass', exact: true });
+        const list = page.getByRole('dialog', { name: 'Levain instruments', exact: true });
+        const families = list.getByRole('group', { name: 'Filter instruments by family' });
+        const lineup = list.getByRole('group', { name: 'Instruments', exact: true });
+        const all = families.getByRole('button', { name: 'All', exact: true });
+        const brass = families.getByRole('button', { name: 'Brass', exact: true });
         const soloViolin = lineup.getByRole('button', { name: /Solo Violin/ });
         const trumpets = lineup.getByRole('button', { name: /Trumpets/ });
         const flutes = lineup.getByRole('button', { name: /Flutes/ });
 
-        await expect(all).toHaveAttribute('aria-checked', 'true');
+        await expect(all).toHaveAttribute('aria-pressed', 'true');
         await expect(soloViolin).toBeVisible();
         await expect(trumpets).toBeVisible();
         await expect(flutes).toBeVisible();
 
         await brass.click();
 
-        await expect(brass).toHaveAttribute('aria-checked', 'true');
-        await expect(all).not.toHaveAttribute('aria-checked', 'true');
+        await expect(brass).toHaveAttribute('aria-pressed', 'true');
+        await expect(all).not.toHaveAttribute('aria-pressed', 'true');
         await expect(trumpets).toBeVisible();
         await expect(soloViolin).toHaveCount(0);
         await expect(flutes).toHaveCount(0);
 
         await all.click();
 
-        await expect(all).toHaveAttribute('aria-checked', 'true');
+        await expect(all).toHaveAttribute('aria-pressed', 'true');
         await expect(soloViolin).toBeVisible();
         await expect(trumpets).toBeVisible();
         await expect(flutes).toBeVisible();

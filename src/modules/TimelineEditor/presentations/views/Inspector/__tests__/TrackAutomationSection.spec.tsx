@@ -197,6 +197,7 @@ describe('TrackAutomationSection', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Add automation lane' }));
         const existing = screen.getByRole('menuitem', { name: /Gain.*existing lane/i });
         expect(existing).toBeDisabled();
+        expect(screen.getByText('Existing lane')).toHaveClass('text-text-secondary!');
         fireEvent.click(existing);
         expect(executeUserAppAction).not.toHaveBeenCalled();
     });

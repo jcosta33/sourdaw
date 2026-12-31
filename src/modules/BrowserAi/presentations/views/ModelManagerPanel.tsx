@@ -9,6 +9,7 @@ import { Button } from '#/components/ui/button';
 import { logger } from '#/infra/logger/appLogger';
 import { MODEL_RELEASE_ADMISSION } from '#/infra/release/modelReleaseAdmission';
 import { useStore } from '#/infra/store/useStore';
+import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 
 import { DDSP_INSTRUMENT_CATALOG, type DdspInstrumentId } from '../../models/DdspInstrumentCatalog';
 import { modelRegistryStore } from '../../stores/modelRegistryStore';
@@ -88,7 +89,7 @@ function DdspModelAction({ id, name, sizeBytes, status, downloadProgress }: Ddsp
     if (pendingAction === 'remove') {
         return (
             <Button variant="link" size="inline" type="button" disabled aria-label={`Removing ${name} from storage`}>
-                Removing…
+                <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>Removing…</span>
             </Button>
         );
     }

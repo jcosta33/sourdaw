@@ -139,8 +139,11 @@ export const BranchManagerDialog = ({ onClose }: BranchManagerDialogProps): Reac
     const handleDelete = async (branchId: string) => {
         const branchName = findBranchName(branchId);
         const confirmed = await confirmUser({
-            title: `Delete branch "${branchName}"?`,
-            message: `The changes on "${branchName}" will be lost. Undo cannot bring them back.`,
+            title: `Delete the branch “${branchName}”?`,
+            fate: {
+                removes: { what: 'This version of the song', detail: 'The other branches stay as they are' },
+                undo: 'Not possible',
+            },
             confirmLabel: 'Delete branch',
             cancelLabel: 'Cancel',
             variant: 'danger',

@@ -30,7 +30,7 @@ Pressing in is for few things. `daw-recess` is kept for holes (fields, dropdowns
 
 Picking one of several in a slot (the `segment` button) has no lamp and no tray. The chosen one lies flat, as above; the others draw no face and take `text-choice-idle`. `DawKeySlot` groups them and draws one line round the group; a slot with `outlined={false}` (tabs and lists) and a packed panel row (`keepKeyWidths`) have none.
 
-An entry that can't be used (a key, choice, row, menu item or menu row) turns quiet by colour only, never by opacity. Its label and icons take `text-label-unavailable`, at least 3:1 on every ground a key lies on. What is set in a control that can't be used, the chosen option included, is a value: it stays at 4.5:1 and takes no label colour (a disabled input or select takes `text-text-secondary`; a chosen option takes `daw-quiet-chosen`).
+An entry that can't be used (a key, choice, row, menu item or menu row) turns quiet by colour only, never by opacity. Its label and icons take `text-label-unavailable`, at least 3:1 on every ground a key lies on. What is set in a control that can't be used, the chosen option included, is a value: it stays at 4.5:1 and takes no label colour (a disabled input takes `text-text-secondary`; a chosen option takes `daw-quiet-chosen`). A ticked menu switch is not such a value: the text beside its tick is its name and turns quiet, and the tick shows its state. Under forced colours a key or menu item that can't be used is `GrayText`, and what is chosen stays `CanvasText`. A dropdown that can't be used (`DawCompactSelect`, `DawPickButton`) is the exception: it must not look usable, so its value, inline label and arrow take `text-label-unavailable`.
 
 A checkbox or radio (`DawCompactCheckbox`, drawn by `daw-choice-box`) is a 14px `daw-recess` with a flat line all round in `--color-choice-edge`, which holds 3:1 against its sheet so an empty one can be found; only these two parts use that colour. The tick, dot and mixed bar are `--color-choice`. Under the pointer the line takes `--color-choice-idle`, and under forced colours the system's own control takes over.
 
@@ -47,7 +47,7 @@ These rules bind shared tokens and new work. Older shared styles do not all foll
 - Device faceplates and windows in `main.css`: faceplates are filled a step lighter than a sheet with an outline all round, windows are lit along the top, and many carry coloured tints and glows.
 - Header bands: `DawHeaderBand` draws its own border and spacing with an optional sticky fill, and `TimelineChromeSurface` uses its own `border-b` and background tone classes. Neither uses `daw-header-band` or draws its gradient and light top edge.
 
-The slider slot keeps one contrasting line on purpose, so that its empty part stays visible. In light it runs along the upper edge, or the left one when the slider stands, and is read against the panel. In dark it runs along the middle and is read against the slot.
+The slider slot keeps one contrasting line on purpose, so that its empty part stays visible. In light it runs along the upper edge, or the left one when the slider stands, and is read against the panel. In dark it runs along the middle and is read against the slot. Inside a group that sets `--part-color`, a `Slider` fill takes that colour, unless the slider sets its own fill or is a bar that is off or can't be used. The lying fader has no fill, and the mixer faders, switches and lamps keep their own colours.
 
 A level drawn in a list row is the exception: `Slider` with `look="bar"` is a flat 3px bar across the whole row, with no cap and, outside forced colours, no line in its slot. Its fill takes `--color-choice-idle` when the level is `off` or the bar is disabled, and keyboard focus draws a 1px `--color-ring` line round the row.
 
@@ -77,7 +77,7 @@ If a smooth gradient bands on a target display, add a very low-opacity monochrom
 
 Use the existing control components and their real states:
 
-- `RotaryKnob` for rotary values and learn/mapping feedback.
+- `RotaryKnob` for rotary values and learn/mapping feedback. Inside a group that sets `--part-color`, only its value arc takes that colour, and a knob given its own `arcColor` keeps that one. The track, cap, rim, pointer, label, value, focus line, halos and learn marks don't follow.
 - `Fader` for vertical level controls.
 - `DawPluginToggle` for a pressed on/off action.
 - `Switch` for an on/off setting.

@@ -88,7 +88,7 @@ const LOOKS: Record<SliderLook, SliderLookStyle> = {
     },
 };
 
-const FILL_CLASS_NAME = 'bg-control-fill-patina forced-colors:bg-[Highlight]';
+const FILL_CLASS_NAME = 'bg-(--part-color,var(--color-control-fill-patina)) forced-colors:bg-[Highlight]';
 
 // A bar quiets by the state the primitive marks on it, which a disabled fieldset sets as well as the prop.
 const BAR_DISABLED_FILL_CLASS_NAME = 'data-[disabled]:bg-choice-idle forced-colors:data-[disabled]:bg-[GrayText]';
