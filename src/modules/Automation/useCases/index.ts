@@ -74,6 +74,7 @@ export { getAutomationHandlers } from './getAutomationHandlers';
 export { findFollowerLaneRefusal } from './automation/findFollowerLaneRefusal';
 
 export { deleteSelectedPoints } from './automationSelection/deleteSelectedPoints';
+export { getSelectionBounds } from './automationSelection/getSelectionBounds';
 export { adjustYZoom } from './automationZoom/adjustYZoom';
 export { zoomToUsedRange } from './automationZoom/zoomToUsedRange';
 
