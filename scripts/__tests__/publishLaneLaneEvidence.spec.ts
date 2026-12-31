@@ -459,7 +459,8 @@ describe('existing pull-request size advice', () => {
                     },
                     encoding: 'utf8',
                 }).trim();
-            const source = (lines: number) => Array.from({ length: lines }, (_, index) => `// authored ${index}\n`).join('');
+            const source = (lines: number) =>
+                Array.from({ length: lines }, (_, index) => `// authored ${index}\n`).join('');
             try {
                 mkdirSync(primary);
                 git(primary, ['init', '-b', 'main']);
