@@ -6,6 +6,7 @@ import {
     resolveLevelArgument,
     TRACK_FADER_LAW,
 } from '#/utils/audioLevelLaw';
+import { readTypedDecibels } from '#/utils/typedDecibels';
 
 /** Top of the level controls' travel; their value is a position on the fader law, not a gain. */
 export const GAIN_POSITION_MAX = 100;
@@ -25,15 +26,14 @@ export const UNITY_GAIN_POSITION = gainToPosition(1);
 
 /** A typed level in dB, or `-inf` for silence, as a position on the travel; `null` refuses it. */
 export function parseGainEntry(input: string): number | null {
-    const text = input.trim();
-    if (/^-(?:inf|infinity|∞)(?:\s*dB)?$/iu.test(text)) {
-        return 0;
-    }
-    const match = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+))(?:\s*dB)?$/iu.exec(text);
-    if (!match) {
+    const decibels = readTypedDecibels(input);
+    if (decibels === null) {
         return null;
     }
-    const result = resolveLevelArgument({ absoluteDb: Number(match[1]) }, 0, TRACK_FADER_LAW);
+    if (decibels === Number.NEGATIVE_INFINITY) {
+        return 0;
+    }
+    const result = resolveLevelArgument({ absoluteDb: decibels }, 0, TRACK_FADER_LAW);
     if (!result.ok) {
         return null;
     }

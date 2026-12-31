@@ -103,7 +103,7 @@ const MidiLearnMenu = ({ label, position, target, mapping, isLearning, onClose }
     useContextMenuDismiss(menuRef, onClose);
 
     const { hasMidiInput, degradations } = getPlatformCapabilities();
-    const reason = degradations.find((entry) => entry.feature === 'midi-input')?.message;
+    const reason = new Map(degradations.map((entry) => [entry.feature, entry.message])).get('midi-input');
     const reasonReference = reason ? reasonId : undefined;
 
     const run = (command: () => void): void => {

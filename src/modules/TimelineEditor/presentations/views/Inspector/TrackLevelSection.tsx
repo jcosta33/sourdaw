@@ -22,6 +22,8 @@ import {
     UNITY_GAIN_POSITION,
 } from '../../helpers/trackLevelReadout';
 
+import { claimRemoveKey } from './claimRemoveKey';
+
 type TrackLevelSectionProps = {
     track: Track;
 };
@@ -169,6 +171,7 @@ const VcaLevelSlider = ({
     <div
         role="presentation"
         onPointerUp={onRelease}
+        onKeyDown={claimRemoveKey}
         onKeyUp={onRelease}
         onDoubleClickCapture={(event) => event.stopPropagation()}
     >

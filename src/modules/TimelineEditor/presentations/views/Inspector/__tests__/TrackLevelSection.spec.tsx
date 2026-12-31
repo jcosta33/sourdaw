@@ -324,6 +324,8 @@ describe('TrackLevelSection', () => {
             ['0 dB', 1],
             ['-inf', 0],
             ['-∞', 0],
+            ['-6,5', expect.closeTo(0.473_151, 5)],
+            ['−6', expect.closeTo(0.501_187, 5)],
         ])('writes typed %s as gain %s', (text, gain) => {
             render(<TrackLevelSection track={mockTrack} />);
 
@@ -602,6 +604,18 @@ describe('TrackLevelSection', () => {
             fireEvent.keyUp(vcaSlider(), { key: 'ArrowUp' });
 
             expect(mockReleaseTouchAutomation).toHaveBeenCalledWith('track-1', 'gain');
+            expect(mockExecuteAppAction).not.toHaveBeenCalled();
+        });
+
+        it.each(['Delete', 'Backspace'])('keeps %s on the slider from the app’s own Delete', (key) => {
+            const appKeyDown = vi.fn();
+            window.addEventListener('keydown', appKeyDown);
+            onTestFinished(() => window.removeEventListener('keydown', appKeyDown));
+            render(<TrackLevelSection track={vca} />);
+
+            expect(fireEvent.keyDown(vcaSlider(), { key })).toBe(false);
+
+            expect(appKeyDown).not.toHaveBeenCalled();
             expect(mockExecuteAppAction).not.toHaveBeenCalled();
         });
 

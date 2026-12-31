@@ -1,7 +1,7 @@
 import { type ComponentProps, type ReactNode, useState } from 'react';
 
 import { act, fireEvent, render, screen, type RenderResult } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { utilityBody } from '#/styles/testing/controlSurfaces';
 
@@ -176,6 +176,51 @@ describe('Slider', () => {
         const thumb = screen.getByRole('slider', { name: 'Pan' });
         fireEvent.pointerDown(thumb, { pointerId: 1, metaKey: true });
         expect(onValueChange).toHaveBeenCalledWith([25]);
+    });
+
+    it.each([
+        { press: 'Cmd on a Mac', platform: 'MacIntel', init: { button: 0, metaKey: true } },
+        { press: 'Ctrl off a Mac', platform: 'Win32', init: { button: 0, ctrlKey: true } },
+    ])('resets on a thumb press with $press', ({ platform, init }) => {
+        const platformSpy = vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue(platform);
+        onTestFinished(() => platformSpy.mockRestore());
+        const onValueChange = vi.fn();
+        render(
+            <Slider value={[50]} defaultValue={[25]} min={0} max={100} onValueChange={onValueChange} aria-label="Pan" />
+        );
+
+        fireEvent.pointerDown(screen.getByRole('slider', { name: 'Pan' }), { pointerId: 1, ...init });
+
+        expect(onValueChange).toHaveBeenCalledExactlyOnceWith([25]);
+    });
+
+    it.each([
+        { press: 'a Ctrl press on a Mac', platform: 'MacIntel', init: { button: 0, ctrlKey: true } },
+        { press: 'a secondary press with Cmd', platform: 'MacIntel', init: { button: 2, metaKey: true } },
+        { press: 'a secondary press with Ctrl', platform: 'Win32', init: { button: 2, ctrlKey: true } },
+    ])('leaves the level alone on $press on the thumb', ({ platform, init }) => {
+        const platformSpy = vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue(platform);
+        onTestFinished(() => platformSpy.mockRestore());
+        const onValueChange = vi.fn();
+        const onValueCommit = vi.fn();
+        render(
+            <Slider
+                value={[50]}
+                defaultValue={[25]}
+                min={0}
+                max={100}
+                onValueChange={onValueChange}
+                onValueCommit={onValueCommit}
+                aria-label="Pan"
+            />
+        );
+        const thumb = screen.getByRole('slider', { name: 'Pan' });
+
+        expect(fireEvent.pointerDown(thumb, { pointerId: 1, ...init })).toBe(false);
+        fireEvent.pointerUp(thumb, { pointerId: 1 });
+
+        expect(onValueChange).not.toHaveBeenCalled();
+        expect(onValueCommit).not.toHaveBeenCalled();
     });
 
     it('commits a typed value when numeric editing accepts it', () => {

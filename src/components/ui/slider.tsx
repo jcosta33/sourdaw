@@ -115,6 +115,11 @@ function refusesEdits(look: SliderLook, element: Element | null): boolean {
     return answersAcrossRow(look) && element?.hasAttribute('data-disabled') === true;
 }
 
+/** A secondary button, and Ctrl on a Mac, ask for a menu: the level stays where it is. */
+function asksForMenu(event: PointerEvent<HTMLElement>): boolean {
+    return event.button > 0 || (event.ctrlKey && isMacPlatform());
+}
+
 /**
  * Whether a press resets the slider: a Cmd or Ctrl press anywhere across its row, taken before it can set the
  * level under the pointer. One inside the typed-value box belongs to the text there.
@@ -126,25 +131,33 @@ function takesRowResetPress(look: SliderLook, event: PointerEvent<HTMLElement>):
     }
     event.preventDefault();
     event.stopPropagation();
-    // A secondary button, and Ctrl on a Mac, ask for a menu: the level stays where it is.
-    if (event.button > 0 || (event.ctrlKey && isMacPlatform())) {
+    if (asksForMenu(event)) {
         return false;
     }
     return !refusesEdits(look, event.currentTarget);
 }
 
-/** Whether a Cmd or Ctrl press landed on a thumb, which resets every look. */
+/** Whether a Cmd or Ctrl press that asks for no menu landed on a thumb, which resets every look. */
 function pressesThumbToReset(event: PointerEvent<HTMLElement>): boolean {
     const modified = event.metaKey || event.ctrlKey;
     const { target } = event;
-    return modified && target instanceof Element && target.closest('[data-slot="slider-thumb"]') !== null;
+    if (!modified || asksForMenu(event)) {
+        return false;
+    }
+    return target instanceof Element && target.closest('[data-slot="slider-thumb"]') !== null;
 }
 
-/** A Cmd or Ctrl press on the thumb resets, and reaches neither the drag nor the rest of the slider. */
+/**
+ * A Cmd or Ctrl press on the thumb reaches neither the drag nor the rest of the slider, and resets unless it asks
+ * for a menu.
+ */
 function resetOnThumbPress(event: PointerEvent<HTMLElement>, reset: () => void): void {
-    if (event.metaKey || event.ctrlKey) {
-        event.preventDefault();
-        event.stopPropagation();
+    if (!event.metaKey && !event.ctrlKey) {
+        return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    if (!asksForMenu(event)) {
         reset();
     }
 }
