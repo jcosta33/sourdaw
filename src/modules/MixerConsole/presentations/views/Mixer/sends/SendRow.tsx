@@ -153,6 +153,11 @@ export const SendRow = ({ trackId, bus, send }: SendRowProps): ReactElement => {
     const menu = useStripMenu();
     const isPreFader = send?.preFader ?? false;
 
+    // A send that goes takes its menu with it. Left open, the menu would come back with the send.
+    if (!send && menu.position) {
+        menu.close();
+    }
+
     const openMenuFromPointer = (event: MouseEvent<HTMLDivElement>): void => {
         // The box for a typed level keeps the browser's own menu, for paste.
         if (event.target instanceof HTMLInputElement) {
