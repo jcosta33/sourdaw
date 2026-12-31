@@ -133,6 +133,8 @@ export const SignalPathLane = ({
                         moved={movedModules.includes(station.id)}
                         live={state === 'live'}
                         ring={state !== 'unused'}
+                        moduleId={station.id}
+                        band={band}
                         handlers={cellHandlers(column)}
                     />
                 ) : null

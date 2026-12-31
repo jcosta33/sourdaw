@@ -4,8 +4,14 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type BacteriaBand, DEFAULT_BAND } from '../../../models/BacteriaPatch';
+import { drawModulePicture } from '../../helpers/drawModulePicture';
 import { crossoverCurve } from '../../helpers/signalPathCrossover';
 import { SignalPath } from '../SignalPath';
+
+vi.mock('../../helpers/drawModulePicture', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../helpers/drawModulePicture')>();
+    return { ...actual, drawModulePicture: vi.fn(actual.drawModulePicture) };
+});
 
 vi.mock('../../helpers/signalPathCrossover', async (importOriginal) => {
     const actual = await importOriginal<typeof import('../../helpers/signalPathCrossover')>();
@@ -76,6 +82,7 @@ const renderDraggable = (name: string) => {
 describe('SignalPath', () => {
     beforeEach(() => {
         vi.mocked(crossoverCurve).mockClear();
+        vi.mocked(drawModulePicture).mockClear();
     });
 
     it('gives each of six bands its own part colour', () => {
@@ -134,6 +141,38 @@ describe('SignalPath', () => {
 
         expect(station('Band 2 Filter, on, moved')).toHaveAttribute('aria-current', 'true');
         expect(station('Band 1 Filter, off')).not.toHaveAttribute('aria-current');
+    });
+
+    it('pictures the modules that are on, in colour while the band plays and grey at half strength when not', () => {
+        const bands = sixBands();
+        bands[0] = band({ filterEnabled: true });
+        bands[1] = band({ filterEnabled: true, mute: true });
+        render(<SignalPath {...props({ bands })} />);
+
+        const playing = station('Band 1 Filter, on').querySelector('svg');
+        const muted = station('Band 2 Filter, on').querySelector('svg');
+
+        expect(playing).toHaveAttribute('width', '40');
+        expect(playing).toHaveAttribute('height', '24');
+        expect(playing?.querySelector('[data-role="line"]')).not.toHaveClass('stroke-choice-idle');
+        expect(playing?.parentElement).not.toHaveClass('opacity-50');
+        expect(muted?.querySelector('[data-role="line"]')).toHaveClass('stroke-choice-idle');
+        expect(muted?.parentElement).toHaveClass('opacity-50');
+        expect(station('Band 3 Filter, off').querySelector('svg')).not.toBeInTheDocument();
+    });
+
+    it('keeps the pictures as they are when only a level changes', () => {
+        const bands = sixBands();
+        bands[0] = band({ filterEnabled: true });
+        const first = props({ bands });
+        const { container, rerender } = render(<SignalPath {...first} />);
+        expect(drawModulePicture).toHaveBeenCalledTimes(1);
+        vi.mocked(drawModulePicture).mockClear();
+
+        rerender(<SignalPath {...first} levels={[0, -39.3, -19.8, -17.6, -12, -54]} />);
+
+        expect(strandOf(container, 0)).toHaveAttribute('stroke-width', '12.0');
+        expect(drawModulePicture).not.toHaveBeenCalled();
     });
 
     it('chooses a station, and a band by its name', () => {

@@ -2,8 +2,16 @@ import { type ReactElement } from 'react';
 
 import { cn } from '#/utils/Styles/cn';
 
+import { type BacteriaBand } from '../../models/BacteriaPatch';
+import { type BacteriaModuleId } from '../helpers/drawModulePicture';
 import { TILE_WIDTH } from '../helpers/signalPathLayout';
 import { type CellHandlers } from '../hooks/useSignalPathGrid';
+
+import { ModulePicture } from './ModulePicture';
+
+const PICTURE_WIDTH = 40;
+/** What a tile keeps clear above and below its picture together. */
+const PICTURE_INSET = 10;
 
 export const CELL_FOCUS_CLASS_NAME =
     'outline-none focus-visible:outline-1 focus-visible:outline-solid focus-visible:outline-ring forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-[CanvasText]';
@@ -15,10 +23,14 @@ type Look = {
     live: boolean;
     /** A band the routing doesn't play shows no rings. */
     ring: boolean;
+    moduleId: BacteriaModuleId;
+    band: BacteriaBand;
+    /** The tile's height. */
+    height: number;
 };
 
-/** Inside the button: a tile's ground and dot, or the ring of a module that is off. */
-const StationMarks = ({ on, chosen, moved, live, ring }: Look): ReactElement => (
+/** Inside the button: a tile's ground, picture and dot, or the ring of a module that is off. */
+const StationMarks = ({ on, chosen, moved, live, ring, moduleId, band, height }: Look): ReactElement => (
     <>
         {on || chosen ? (
             <span
@@ -29,6 +41,18 @@ const StationMarks = ({ on, chosen, moved, live, ring }: Look): ReactElement => 
                     live ? null : 'opacity-50'
                 )}
             />
+        ) : null}
+        {on ? (
+            <span className={cn('relative flex', live ? null : 'opacity-50')}>
+                <ModulePicture
+                    moduleId={moduleId}
+                    band={band}
+                    width={PICTURE_WIDTH}
+                    height={height - PICTURE_INSET}
+                    size="tile"
+                    enabled={live}
+                />
+            </span>
         ) : null}
         {!on && ring ? (
             <span
@@ -51,19 +75,11 @@ type SignalPathStationProps = Look & {
     name: string;
     x: number;
     top: number;
-    height: number;
     handlers: CellHandlers;
 };
 
-export const SignalPathStation = ({
-    name,
-    x,
-    top,
-    height,
-    handlers,
-    ...look
-}: SignalPathStationProps): ReactElement => {
-    const { on, chosen, moved } = look;
+export const SignalPathStation = ({ name, x, top, handlers, ...look }: SignalPathStationProps): ReactElement => {
+    const { on, chosen, moved, height } = look;
     const state = on ? 'on' : 'off';
 
     return (

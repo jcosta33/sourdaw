@@ -1,5 +1,7 @@
 import { type BacteriaBand, type BacteriaRoutingMode } from '../../models/BacteriaPatch';
 
+import { type BacteriaModuleId } from './drawModulePicture';
+
 export const BOX_HEIGHT = 332;
 export const LANES_TOP = 34;
 export const LANES_BOTTOM = 322;
@@ -19,7 +21,7 @@ export const SIGNAL_MODULES = [
     { id: 'freqShift', label: 'Shift', flag: 'freqShiftEnabled' },
     { id: 'lofi', label: 'Lo-Fi', flag: 'lofiEnabled' },
     { id: 'convolution', label: 'Body', flag: 'convolutionEnabled' },
-] as const satisfies readonly { id: string; label: string; flag: keyof BacteriaBand }[];
+] as const satisfies readonly { id: BacteriaModuleId; label: string; flag: keyof BacteriaBand }[];
 
 export type SignalModuleId = (typeof SIGNAL_MODULES)[number]['id'];
 
