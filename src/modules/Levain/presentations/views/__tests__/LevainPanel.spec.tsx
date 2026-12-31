@@ -273,7 +273,7 @@ describe('LevainPanel', () => {
 
         it('switches legato and writes each of its three settings', () => {
             render(<LevainPanel deviceId="test-device" />);
-            const key = within(section()).getByRole('button', { name: 'Legato' });
+            const key = within(section()).getByRole('button', { name: 'Legato transitions' });
 
             expect(key).toHaveAttribute('aria-pressed', 'false');
             fireEvent.click(key);
@@ -314,8 +314,37 @@ describe('LevainPanel', () => {
             );
         });
 
+        const switchedOn = (): PanelState => {
+            const patch = createDefaultPatch('violin-1');
+            return { ...baseState(), patch: { ...patch, legato: { ...patch.legato, enabled: true } } };
+        };
+
+        it('names the switch apart from the Legato articulation', () => {
+            render(<LevainPanel deviceId="test-device" />);
+
+            const articulation = screen.getByRole('button', { name: 'Legato' });
+            const transitions = screen.getByRole('button', { name: 'Legato transitions' });
+
+            expect(articulationSection()).toContainElement(articulation);
+            expect(section()).toContainElement(transitions);
+            expect(transitions).toHaveTextContent(/^Legato$/);
+        });
+
+        it.each([
+            { bank: 'without recorded slurs', recordedSlurs: false, caption: 'Glide' },
+            { bank: 'with recorded slurs', recordedSlurs: true, caption: 'Slurs' },
+        ])('reads Off while legato is off, for a bank $bank', ({ recordedSlurs, caption }) => {
+            panelState = { ...baseState(), loadedBank: { ...VIOLIN_BANK, recordedSlurs } };
+            render(<LevainPanel deviceId="test-device" />);
+
+            expect(within(section()).getByText(caption)).toBeInTheDocument();
+            expect(within(section()).getByText('Off')).toBeInTheDocument();
+            expect(within(section()).queryByText('30 to 80 ms')).not.toBeInTheDocument();
+            expect(within(section()).queryByText('Recorded')).not.toBeInTheDocument();
+        });
+
         it('names the glide and says why Portamento is dimmed when the bank has no recorded slurs', () => {
-            panelState = { ...baseState(), loadedBank: VIOLIN_BANK };
+            panelState = { ...switchedOn(), loadedBank: VIOLIN_BANK };
             render(<LevainPanel deviceId="test-device" />);
             const portamento = knob('Portamento velocity threshold');
 
@@ -327,11 +356,12 @@ describe('LevainPanel', () => {
         });
 
         it('says the slurs are recorded and leaves Portamento undimmed when the bank has them', () => {
-            panelState = { ...baseState(), loadedBank: { ...VIOLIN_BANK, recordedSlurs: true } };
+            panelState = { ...switchedOn(), loadedBank: { ...VIOLIN_BANK, recordedSlurs: true } };
             render(<LevainPanel deviceId="test-device" />);
             const portamento = knob('Portamento velocity threshold');
 
             expect(within(section()).getByText('Slurs')).toBeInTheDocument();
+            expect(within(section()).getByText('Recorded')).toBeInTheDocument();
             expect(within(section()).queryByText('30 to 80 ms')).not.toBeInTheDocument();
             expect(portamento).not.toHaveAttribute('aria-describedby');
             expect(portamento.querySelector('[style*="conic-gradient"]')).not.toHaveClass('opacity-45');
@@ -1015,7 +1045,7 @@ it.each([1, 6])('reaches every section and keeps the original macro routes at le
     openTab('Stage');
     expect(within(articulationSection()).getByRole('button', { name: 'Long' })).toBeVisible();
     const legato = screen.getByRole('region', { name: 'Legato' });
-    expect(within(legato).getByRole('button', { name: 'Legato' })).toBeVisible();
+    expect(within(legato).getByRole('button', { name: 'Legato transitions' })).toBeVisible();
 
     const output = screen.getByRole('region', { name: 'Output' });
     expect(within(output).getByRole('slider', { name: 'Master' })).toBeVisible();

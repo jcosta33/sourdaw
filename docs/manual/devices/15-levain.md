@@ -130,16 +130,17 @@ crossfade time as `Nms xfade`.
 
 Recorded slurs are transition samples from one note to the next. The shipped banks carry none, so
 the engine glides between held notes on the **Long** recordings, and the panel reads **Glide 30 to
-80 ms**. A bank with recorded slurs reads **Slurs Recorded**.
+80 ms**. A bank with recorded slurs reads **Slurs Recorded**. With the **Legato** key off, notes
+neither glide nor slur, and the reading is **Off**.
 
-| Control        | Range         | Default | What it does                                        |
-| -------------- | ------------- | ------- | --------------------------------------------------- |
-| **Slow above** | 150 to 500 ms | 300 ms  | Notes held longer than this use the slow transition |
-| **Fast below** | 30 to 200 ms  | 100 ms  | Notes closer than this use the fast transition      |
-| **Portamento** | 0 to 127      | 64      | Velocity at and above this can portamento           |
+| Control        | Range         | Default | What it does                                                |
+| -------------- | ------------- | ------- | ----------------------------------------------------------- |
+| **Slow above** | 150 to 500 ms | 300 ms  | Notes held longer than this use the slow transition         |
+| **Fast below** | 30 to 200 ms  | 100 ms  | Notes closer than this use the fast transition              |
+| **Portamento** | 0 to 127      | 64      | Notes with a velocity below this take a recorded portamento |
 
-**Portamento** picks between recorded slurs, so it is dimmed for a bank without them. It can still be
-set.
+**Portamento** chooses between a recorded portamento and a recorded slur, so it is dimmed for a bank
+without recorded slurs. It can still be set.
 
 > [!WARNING]
 > **Not yet active.** Turning **Adaptive legato** off remembers the click. Transition timing still

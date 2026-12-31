@@ -30,19 +30,25 @@ const PortamentoDial: RotaryKnobComponent = (props) => (
 
 /** The legato key, and what the engine does between held notes. */
 function LegatoSwitch({ config, recordedSlurs, onChange }: LevainLegatoControlsProps): ReactElement {
+    let reading = recordedSlurs ? 'Recorded' : '30 to 80 ms';
+    if (!config.enabled) {
+        reading = 'Off';
+    }
+
     return (
         <div className="flex w-[88px] flex-col items-start text-[11px] leading-[14px] whitespace-nowrap">
             <Button
                 type="button"
                 size="panel"
                 className="w-20"
+                aria-label="Legato transitions"
                 aria-pressed={config.enabled}
                 onClick={() => onChange({ enabled: !config.enabled })}
             >
                 Legato
             </Button>
             <span className="mt-[21px] text-text-tertiary">{recordedSlurs ? 'Slurs' : 'Glide'}</span>
-            <span className="text-text-primary">{recordedSlurs ? 'Recorded' : '30 to 80 ms'}</span>
+            <span className="text-text-primary">{reading}</span>
         </div>
     );
 }

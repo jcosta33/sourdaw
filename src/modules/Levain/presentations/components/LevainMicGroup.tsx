@@ -171,7 +171,9 @@ type MicColumnProps = MicWrites &
 
 /** Which mic the knobs beside it set, and how many are loaded. */
 function MicColumn({ shown, positions, loading, onSelectMic, ...writes }: MicColumnProps): ReactElement {
-    const count = positions.filter((mic) => mic !== null).length;
+    // A mic is known by its engine slot: two loaded mics can be of one type.
+    const loaded = positions.flatMap((mic, engineIndex) => (mic ? [{ mic, engineIndex }] : []));
+    const count = loaded.length;
     let control = (
         <p role="status" className="text-text-tertiary">
             {loading ? 'Loading microphones…' : 'No microphones available.'}
@@ -188,14 +190,11 @@ function MicColumn({ shown, positions, loading, onSelectMic, ...writes }: MicCol
                 value={shown.index}
                 onChange={(event) => onSelectMic(Number(event.target.value))}
             >
-                {positions.map(
-                    (mic, index) =>
-                        mic && (
-                            <option key={mic.type} value={index}>
-                                {mic.name}
-                            </option>
-                        )
-                )}
+                {loaded.map(({ mic, engineIndex }) => (
+                    <option key={engineIndex} value={engineIndex}>
+                        {mic.name}
+                    </option>
+                ))}
             </DawCompactSelect>
         );
     }
