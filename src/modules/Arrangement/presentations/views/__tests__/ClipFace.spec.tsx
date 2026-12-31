@@ -9,7 +9,7 @@ import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 
 import { SECTION_COLORS, TRACK_COLOR_PALETTE } from '../../../models/ColorPalette';
 import { forEachMidiPreviewShape } from '../../../models/MidiPreviewGeometry';
-import { type Clip, createTrack } from '../../../models/Track';
+import { type Clip, createTrack, type Device } from '../../../models/Track';
 import { trackStore } from '../../../stores/trackStore';
 import { readTimelinePalette } from '../../renderers/timelinePalette';
 import { ClipFace } from '../ClipFace';
@@ -55,14 +55,14 @@ function applyTheme(theme: Theme): void {
     resetResolvedTokenCache();
 }
 
-function showClip(clip: Partial<Clip> = {}, trackColor = '#3355aa', muted = false): void {
+function showClip(clip: Partial<Clip> = {}, trackColor = '#3355aa', muted = false, devices: Device[] = []): void {
     const track = createTrack({ id: 'track-1', name: 'Keys', kind: 'midi', color: trackColor });
     trackStore.set({
         tracks: [
             {
                 ...track,
                 muted,
-                devices: [],
+                devices,
                 clips: [
                     {
                         id: 'clip-1',
@@ -223,7 +223,55 @@ describe('ClipFace', () => {
 
         const { container } = render(face());
 
-        expect(parts(container).path).toBe('M0 6h1v6h-1zM3 6h0.5v6h-0.5zM5.5 6h1v6h-1zM8.5 6h1v6h-1z');
+        expect(parts(container).path).toBe(
+            'M0 6h1v6h-1zM3 6h0.5v6h-0.5zM5.5 6h1v6h-1zM8.5 6h1v6h-1zM10.5 6h1v6h-1z'
+        );
+    });
+
+    it('keeps a fast run that starts right after a note', () => {
+        // The run's notes start under a pixel apart, so they arrive as one wide stroke.
+        const run = Array.from({ length: 32 }, (_, step) => ({
+            id: `run${step}`,
+            pitch: 60,
+            startBeat: 1 / 16 + step / 32,
+            duration: 1 / 32,
+            velocity: 100,
+        }));
+        setNotes([{ id: 'n0', pitch: 60, startBeat: 0, duration: 1 / 16, velocity: 100 }, ...run]);
+
+        const { container } = render(face());
+
+        expect(parts(container).path).toBe('M0 6h1v6h-1zM2 6h22.5v6h-22.5z');
+    });
+
+    it('keeps a held note whole when a shorter one of its pitch starts just inside it', () => {
+        setNotes([
+            { id: 'long', pitch: 60, startBeat: 0, duration: 2, velocity: 100 },
+            { id: 'short', pitch: 60, startBeat: 1 / 16, duration: 1 / 2, velocity: 100 },
+        ]);
+
+        const { container } = render(face());
+
+        expect(parts(container).path).toBe('M0 6h45v6h-45z');
+    });
+
+    it('thins drum hits of different velocity against one another', () => {
+        const toaster = { id: 'drums', name: 'Toaster', type: 'toaster', bypassed: false, parameterValues: {} };
+        showClip({}, '#3355aa', false, [toaster]);
+        // Loud and soft in turn, about 1.4 px apart.
+        setNotes(
+            [127, 64, 127, 64].map((velocity, step) => ({
+                id: `hit${step}`,
+                pitch: 36,
+                startBeat: step / 16,
+                duration: 1 / 16,
+                velocity,
+            }))
+        );
+
+        const { container } = render(face());
+
+        expect(parts(container).path).toBe('M0 0h1v12h-1zM3 0h0.5v12h-0.5z');
     });
 
     it('thins and trims each pitch row without regard to the others', () => {

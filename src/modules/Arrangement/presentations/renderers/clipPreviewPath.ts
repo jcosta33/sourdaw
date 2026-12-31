@@ -28,6 +28,7 @@ const OPENING_BEATS = 16;
 /** In picture pixels: strokes of one row any closer than these read as one held note. */
 const MIN_STROKE_START_SPACING = 2;
 const MIN_STROKE_GAP = 1;
+const MIN_MOVED_STROKE_WIDTH = 1;
 
 type Stroke = { x: number; y: number; width: number; height: number };
 
@@ -56,17 +57,36 @@ function renderClip({ clip, notes, drumNotes, warp }: ClipPreviewSource): ClipRe
     return { ...clip, midiNotes: projectMidiNotes(notes), drumNotes, warp };
 }
 
+/** A stroke as it can be drawn after the kept one: moved clear of it if crowded, null if too little is left. */
+function clearOfKept(stroke: Stroke, kept: Stroke): Stroke | null {
+    const earliest = kept.x + MIN_STROKE_START_SPACING;
+    if (stroke.x >= earliest) {
+        return stroke;
+    }
+
+    const end = stroke.x + stroke.width;
+    const width = end - earliest;
+    // One that ends inside the kept stroke is already pictured, and moving it would cut a held note short.
+    if (end <= kept.x + kept.width || width < MIN_MOVED_STROKE_WIDTH) {
+        return null;
+    }
+    return { ...stroke, x: earliest, width };
+}
+
 function separateStrokes(row: readonly Stroke[]): Stroke[] {
     const kept: Stroke[] = [];
     for (const stroke of row.toSorted((first, second) => first.x - second.x)) {
         const previous = kept.at(-1);
-        if (previous && stroke.x - previous.x < MIN_STROKE_START_SPACING) {
+        if (!previous) {
+            kept.push({ ...stroke });
             continue;
         }
-        if (previous) {
-            previous.width = Math.min(previous.width, stroke.x - previous.x - MIN_STROKE_GAP);
+
+        const clear = clearOfKept(stroke, previous);
+        if (clear) {
+            previous.width = Math.min(previous.width, clear.x - previous.x - MIN_STROKE_GAP);
+            kept.push({ ...clear });
         }
-        kept.push({ ...stroke });
     }
     return kept;
 }
@@ -87,14 +107,16 @@ function shapesPath(clip: ClipRenderModel, pitches: ReturnType<typeof resolveMid
     const area = { frame, window: pitches };
     const rows = new Map<number, Stroke[]>();
     forEachMidiPreviewShape(clip, area, { pixelScale: PIXEL_SCALE }, ({ x, y, width, height }) => {
-        const row = rows.get(y) ?? [];
+        // A row is what stands on one foot: drum hits of one row differ in height.
+        const foot = y + height;
+        const row = rows.get(foot) ?? [];
         row.push({
             x: x / PIXEL_SCALE,
             y: y / PIXEL_SCALE,
             width: width / PIXEL_SCALE,
             height: height / PIXEL_SCALE,
         });
-        rows.set(y, row);
+        rows.set(foot, row);
     });
     return Array.from(rows.values())
         .flatMap((row) => separateStrokes(row))
