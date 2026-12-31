@@ -1312,7 +1312,10 @@ describe('KneadEditor', () => {
                 vi.stubGlobal(
                     'ResizeObserver',
                     class {
-                        constructor(private readonly measure: () => void) {}
+                        readonly measure: () => void;
+                        constructor(measure: () => void) {
+                            this.measure = measure;
+                        }
                         observe(element: Element): void {
                             if (element.hasAttribute('data-knead-scroller')) {
                                 measures.push(this.measure);

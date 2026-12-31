@@ -81,9 +81,10 @@ function resolveStretches(axis: KneadBeatAxis): BeatStretch[] {
         const restarts = axis.restartBeats.filter(
             (restart) => restart > lowBeat + END_EPSILON_BEATS && restart < highBeat - END_EPSILON_BEATS
         );
-        const edges = [lowBeat, ...restarts, highBeat];
-        for (let index = 1; index < edges.length; index++) {
-            stretches.push({ beat, lowBeat: edges[index - 1]!, highBeat: edges[index]! });
+        let from = lowBeat;
+        for (const edge of [...restarts, highBeat]) {
+            stretches.push({ beat, lowBeat: from, highBeat: edge });
+            from = edge;
         }
     }
     return stretches;
