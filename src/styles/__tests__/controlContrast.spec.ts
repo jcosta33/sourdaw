@@ -777,9 +777,21 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
         if (token === undefined) {
             throw new Error('A disabled lying cap sets no line of its own');
         }
+        const veil = /\[--fader-veil:color-mix\(in_srgb,var\((--[\w-]+)\)_(\d+)%,transparent\)\]/u.exec(
+            face.getAttribute('class') ?? ''
+        );
+        const [, veilToken, veilShare] = veil ?? [];
+        if (veilToken === undefined || veilShare === undefined) {
+            throw new Error('A disabled lying cap draws no veil');
+        }
+        const ground = readThemeToken(theme, veilToken);
         const { surfaces } = lyingFaderCapLine(theme, face);
+        const veiled = surfaces.map(({ name, color }) => ({
+            name,
+            color: mix(ground, color, Number(veilShare) / 100),
+        }));
 
-        expect(shortfalls(theme, tokenColor(theme, token), surfaces, 2)).toEqual([]);
+        expect(shortfalls(theme, tokenColor(theme, token), veiled, 2)).toEqual([]);
     });
 });
 

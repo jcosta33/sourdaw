@@ -66,7 +66,6 @@ export function BacteriaBandKnob({
                         defaultValue={defaultValue}
                         scale={scale}
                         bipolar={bipolar}
-                        tone="mint"
                         dimmed={reason !== null}
                         aria-describedby={reasonId}
                     />

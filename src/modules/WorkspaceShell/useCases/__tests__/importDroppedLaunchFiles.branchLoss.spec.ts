@@ -65,4 +65,27 @@ describe('importDroppedLaunchFiles with other branches', () => {
 
         expect(confirmUser).not.toHaveBeenCalled();
     });
+
+    it('never reports a drop it cannot import as started', async () => {
+        const onReplacementApproved = vi.fn();
+
+        await importDroppedLaunchFiles({ files: [new File(['x'], 'notes.txt')], onReplacementApproved });
+
+        expect(onReplacementApproved).not.toHaveBeenCalled();
+        expect(mocks.newProject).not.toHaveBeenCalled();
+    });
+
+    it('replaces the project only once the start of the import has been taken in', async () => {
+        vi.mocked(confirmUser).mockResolvedValue(true);
+        const shown = Promise.withResolvers<void>();
+        const onReplacementApproved = vi.fn(() => shown.promise);
+
+        const outcome = importDroppedLaunchFiles({ files: [droppedFile()], onReplacementApproved });
+        await vi.waitFor(() => expect(onReplacementApproved).toHaveBeenCalledOnce());
+        expect(mocks.newProject).not.toHaveBeenCalled();
+
+        shown.resolve();
+        await outcome;
+        expect(mocks.newProject).toHaveBeenCalledOnce();
+    });
 });

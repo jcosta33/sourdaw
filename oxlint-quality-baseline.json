@@ -958,11 +958,6 @@
             "count": 1
         }
     },
-    "src/components/daw/DawPickerRow.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/components/daw/Fader.tsx": {
         "eslint/complexity": {
             "count": 2
@@ -6305,11 +6300,6 @@
             "count": 1
         }
     },
-    "src/modules/AudioEngine/presentations/views/AudioDevicePicker.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/AudioEngine/presentations/views/MidiDevicePicker.tsx": {
         "eslint/complexity": {
             "count": 1
@@ -6326,11 +6316,6 @@
             "count": 1
         },
         "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
-        }
-    },
-    "src/modules/AudioEngine/presentations/views/PluginScanSettings.tsx": {
-        "eslint/max-lines-per-function": {
             "count": 1
         }
     },
@@ -10100,24 +10085,8 @@
             "count": 1
         }
     },
-    "src/modules/Crumbs/presentations/components/SliceOverlay.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/Crumbs/presentations/components/WaveformDisplay.tsx": {
         "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
-    "src/modules/Crumbs/presentations/views/CrumbsPanel.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-complex-ternary-branch": {
             "count": 1
         }
     },
@@ -12048,16 +12017,6 @@
             "count": 1
         }
     },
-    "src/modules/Preferences/presentations/views/preferences/LayoutSection.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
-    "src/modules/Preferences/presentations/views/preferences/__tests__/LayoutSection.spec.tsx": {
-        "sourdaw-craft/no-complex-ternary-branch": {
-            "count": 1
-        }
-    },
     "src/modules/Preferences/stores/__tests__/validateStoredPreferences.spec.ts": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
@@ -12933,11 +12892,6 @@
     "src/modules/SampleLibrary/useCases/resolveMappedLibraryAssetCandidate.ts": {
         "eslint/complexity": {
             "count": 1
-        }
-    },
-    "src/modules/SessionLauncher/presentations/views/LoopStationPanel.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 2
         }
     },
     "src/modules/SessionLauncher/useCases/sessionLaunch/toggleSessionSlot.ts": {

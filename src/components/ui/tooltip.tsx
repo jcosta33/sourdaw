@@ -70,6 +70,8 @@ function TooltipContent({
 }: ClosedProps<ComponentProps<typeof TooltipPrimitive.Content>>) {
     const barOffset = use(BarClearanceContext)?.offset ?? null;
 
+    // A tip's trigger can stand on any layer the app draws, the start screen and the notices included, so the
+    // tip paints above all of them.
     return (
         <TooltipPrimitive.Portal>
             <TooltipPrimitive.Content
@@ -77,7 +79,7 @@ function TooltipContent({
                 side={barOffset === null ? side : 'bottom'}
                 sideOffset={barOffset ?? sideOffset}
                 {...props}
-                className="daw-floating-surface z-50 w-fit max-w-60 rounded-[5px] [--sheet-edge:var(--color-edge-sheet)] [--sheet-shadow:var(--shadow-sheet-tooltip)] px-[7px] py-1 text-caption leading-[14px] wrap-anywhere text-text-primary"
+                className="daw-floating-surface z-[10002] w-fit max-w-60 rounded-[5px] [--sheet-edge:var(--color-edge-sheet)] [--sheet-shadow:var(--shadow-sheet-tooltip)] px-[7px] py-1 text-caption leading-[14px] wrap-anywhere text-text-primary"
             />
         </TooltipPrimitive.Portal>
     );

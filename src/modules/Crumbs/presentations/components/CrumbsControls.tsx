@@ -53,10 +53,10 @@ type CrumbsControlsProps = {
 const SINGLE_VOICE_REASON = 'Detune and Spread need at least two voices.';
 const SLICE_RELEASE_REASON = 'Release has no effect on slices.';
 
-/** A knob in its cell, ringed in its group's part colour where the group has one. */
-const Knob = (knobProps: Omit<ComponentProps<typeof DeviceKnob>, 'arcColor'>): ReactElement => (
+/** A knob in its cell. */
+const Knob = (knobProps: ComponentProps<typeof DeviceKnob>): ReactElement => (
     <div className={cn('flex justify-center', knobProps.size === 'panel-lg' ? 'w-[100px]' : 'w-[72px]')}>
-        <DeviceKnob {...knobProps} arcColor="var(--part-color, var(--color-device-crumbs))" />
+        <DeviceKnob {...knobProps} />
     </div>
 );
 
@@ -94,7 +94,7 @@ const PitchAndStackGroup = ({
     const stackReason = singleVoice ? SINGLE_VOICE_REASON : undefined;
 
     return (
-        <KnobGroup name="Pitch and stack">
+        <KnobGroup name="Pitch and stack" className="[--part-color:var(--color-device-crumbs)]">
             <Knob
                 size="panel-lg"
                 name="Tune"
@@ -268,7 +268,7 @@ const OutputGroup = ({
     pan,
     onParamChange,
 }: Pick<CrumbsControlsProps, 'masterGain' | 'pan' | 'onParamChange'>): ReactElement => (
-    <KnobGroup name="Output">
+    <KnobGroup name="Output" className="[--part-color:var(--color-device-crumbs)]">
         <Knob
             size="panel-lg"
             name="Gain"

@@ -292,7 +292,7 @@ describe('sample waveform publication ownership', () => {
         }
 
         expect(bridge.telemetry).toHaveBeenCalledTimes(1);
-        expect(bridge.peaks).toHaveBeenCalledExactlyOnceWith(DEVICE, 2, 0);
+        expect(bridge.peaks).toHaveBeenCalledExactlyOnceWith(DEVICE, 2, 0, 0);
         expect(state().activeSample?.filePath).toBe('/b.wav');
         expect(state().waveformPeaks).toEqual(SECOND_PEAKS);
     });
@@ -329,6 +329,24 @@ describe('sample waveform publication ownership', () => {
         expect(loadingAfterFirst).toBe(true);
         expect(state().activeSample?.filePath).toBe('/b.wav');
         expect(state().waveformPeaks).toEqual(SECOND_PEAKS);
+    });
+
+    it.each(['finish', 'fail'] as const)('reads the waveform as pending until the peak request can %s', async (end) => {
+        const first = await holdFirstPeaks();
+        const readingWhileHeld = state().isReadingWaveform;
+        await first[end]();
+
+        expect(readingWhileHeld).toBe(true);
+        expect(state().isReadingWaveform).toBe(false);
+    });
+
+    it('ends the pending read for a sample its load no longer owns', async () => {
+        const first = await holdFirstPeaks();
+        owner = 2;
+        await first.finish();
+
+        expect(state().waveformPeaks).toEqual([]);
+        expect(state().isReadingWaveform).toBe(false);
     });
 
     it('keeps a current peak failure accepted with empty new-sample peaks', async () => {

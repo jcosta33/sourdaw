@@ -736,6 +736,17 @@ describe('Bacteria chosen module', () => {
         expect(segment).toHaveAccessibleDescription(note);
     });
 
+    it('gives the chosen module the chosen band’s colour', () => {
+        seed({ bandCount: 2 });
+        render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
+        expect(moduleGroup('Band 1 Drive')).toHaveClass('[--part-color:var(--color-part-yellow-green)]');
+
+        act(() => setBacteriaActiveBand(DEVICE_ID, 1));
+
+        expect(moduleGroup('Band 2 Drive')).toHaveClass('[--part-color:var(--color-part-mint)]');
+        expect(moduleGroup('Band 2 Drive')).not.toHaveClass('[--part-color:var(--color-part-yellow-green)]');
+    });
+
     it('gives Soft clip no note', () => {
         render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
         const softClip = moduleKey('Band 1 Drive', 'Soft clip');

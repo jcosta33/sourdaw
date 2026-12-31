@@ -37,6 +37,8 @@ export type CrumbsState = {
     tune: number;
     pan: number;
     isLoading: boolean;
+    /** The waveform of `activeSample` has been asked for and not yet answered. */
+    isReadingWaveform: boolean;
     activeVoices: number;
     peakLeft: number;
     peakRight: number;
@@ -66,6 +68,7 @@ export const defaultCrumbsState: CrumbsState = {
     tune: 0,
     pan: 0,
     isLoading: false,
+    isReadingWaveform: false,
     activeVoices: 0,
     peakLeft: 0,
     peakRight: 0,
@@ -134,7 +137,20 @@ export function setActiveSample(instanceId: string, sample: SampleMeta): void {
                 waveformPeaks,
                 rootNote: sample.detectedRoot ?? 60,
                 isLoading: false,
+                isReadingWaveform: false,
             },
+        };
+    });
+}
+
+export function setReadingWaveform(instanceId: string, isReadingWaveform: boolean): void {
+    crumbsStore.update((s) => {
+        if (!s || !s[instanceId]) {
+            return s;
+        }
+        return {
+            ...s,
+            [instanceId]: { ...s[instanceId], isReadingWaveform },
         };
     });
 }

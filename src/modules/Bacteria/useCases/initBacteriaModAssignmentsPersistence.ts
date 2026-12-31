@@ -315,10 +315,10 @@ function handleBacteriaStoreChange(
 /**
  * Mirror every Bacteria modulation-routing and morph-snapshot edit into project truth.
  *
- * The panel's routing and snapshot-capture gestures update the session store before this
- * subscriber writes their chunk. Factory presets write the table inside their project
- * action (while preserving existing `deviceState.data` keys) and then hydrate the session
- * store from the published chunk.
+ * A snapshot capture updates the session store before this subscriber writes its chunk.
+ * Adding and removing a route, and factory presets, write the table inside their project
+ * action (while preserving existing `deviceState.data` keys); the session store is then
+ * hydrated from the published chunk.
  *
  * Change is detected by **`modAssignments` and `snapshots` object identity**, not the
  * whole patch or state: `updateBacteriaMeters` rewrites `inputDb`/`outputDb`/`bandLevels`/`latency`

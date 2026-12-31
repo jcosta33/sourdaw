@@ -31,9 +31,11 @@ export const MixerStripFrame = ({
     side,
     className,
     children,
+    'aria-describedby': describedBy,
     ...props
 }: MixerStripFrameProps): ReactElement => {
     const descriptionId = useId();
+    const describers = [description ? descriptionId : undefined, describedBy].filter(Boolean).join(' ');
     const widths = WIDTHS[width];
     // React writes a custom property through `style` as it stands.
     const style: CSSProperties & { '--track-color'?: string } = { '--track-color': trackColor };
@@ -42,7 +44,7 @@ export const MixerStripFrame = ({
             {...props}
             role="row"
             aria-selected={selected}
-            aria-describedby={description ? descriptionId : undefined}
+            aria-describedby={describers || undefined}
             data-selected={selected || undefined}
             className={cn(
                 'mixer-strip mixer-strip-ground relative flex shrink-0 cursor-pointer',

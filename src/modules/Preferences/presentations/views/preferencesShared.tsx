@@ -4,7 +4,7 @@
 import { type ReactElement, useState, useEffect, useRef } from 'react';
 
 import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
-import { DawInfoTip } from '#/components/daw/DawInfoTip';
+import { DawSettingGroup, DawSettingRow } from '#/components/daw/DawSettingRow';
 import { Stack } from '#/components/layout';
 import { Switch } from '#/components/ui/switch';
 
@@ -23,52 +23,9 @@ export const FieldGroup = ({ label, children }: { label: string; children: React
     </Stack>
 );
 
-// ── SettingGroup ──────────────────────────────────────────────────────
+// ── Rows ──────────────────────────────────────────────────────────────
 
-/** Rows that belong together. A hairline stands in the middle of the space between one group and the next. */
-export const SettingGroup = ({ children }: { children: React.ReactNode }): ReactElement => (
-    <div className="flex flex-col gap-4 not-first:mt-[26px] not-first:border-t not-first:border-border not-first:pt-[25px]">
-        {children}
-    </div>
-);
-
-// ── SettingRow ────────────────────────────────────────────────────────
-
-/**
- * One setting: its name, its control and, under the control, a status where there is one. `info` is a fact
- * behind an icon after the name, and its `id` lets a control be described by it.
- */
-export const SettingRow = ({
-    label,
-    info,
-    caption,
-    children,
-}: {
-    label: string;
-    info?: { id: string; text: string };
-    caption?: React.ReactNode;
-    children: React.ReactNode;
-}): ReactElement => (
-    <div className="grid grid-cols-[180px_minmax(0,1fr)] items-start gap-x-5 gap-y-1 @max-[640px]:grid-cols-1">
-        <div className="flex min-h-[26px] min-w-0 items-center gap-1.5">
-            <span className="text-xs leading-[26px] text-text-secondary">{label}</span>
-            {info ? (
-                <>
-                    <DawInfoTip about={label}>{info.text}</DawInfoTip>
-                    <span id={info.id} hidden>
-                        {info.text}
-                    </span>
-                </>
-            ) : null}
-        </div>
-        <div className="flex min-h-[26px] min-w-0 items-center gap-2.5">{children}</div>
-        {caption ? (
-            <div className="col-start-2 text-caption leading-[15px] text-pretty text-text-tertiary @max-[640px]:col-start-1">
-                {caption}
-            </div>
-        ) : null}
-    </div>
-);
+export { DawSettingGroup as SettingGroup, DawSettingRow as SettingRow };
 
 // ── ToggleRow ─────────────────────────────────────────────────────────
 
@@ -81,9 +38,9 @@ export const ToggleRow = ({
     value: boolean;
     onChange: (v: boolean) => void;
 }): ReactElement => (
-    <SettingRow label={label}>
+    <DawSettingRow label={label}>
         <Switch checked={value} onCheckedChange={onChange} aria-label={label} />
-    </SettingRow>
+    </DawSettingRow>
 );
 
 // ── VoiceKeyEditor ────────────────────────────────────────────────────
@@ -115,7 +72,7 @@ export const VoiceKeyEditor = ({
     }, [listening, onChange]);
 
     return (
-        <SettingRow label="Voice Command Key" caption={listening ? 'Listening for keypress' : null}>
+        <DawSettingRow label="Voice Command Key" caption={listening ? 'Listening for keypress' : null}>
             <CaptureKeyButton
                 ref={ref}
                 recessed
@@ -126,6 +83,6 @@ export const VoiceKeyEditor = ({
             >
                 {listening ? 'Press a key...' : currentKey.toUpperCase()}
             </CaptureKeyButton>
-        </SettingRow>
+        </DawSettingRow>
     );
 };

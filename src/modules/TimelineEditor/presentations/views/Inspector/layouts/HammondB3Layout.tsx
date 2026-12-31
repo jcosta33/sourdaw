@@ -39,7 +39,7 @@ export const HammondB3Layout = ({ device, trackId, parameters }: DeviceLayoutPro
     return (
         <Stack gap={6}>
             <Stack gap={2}>
-                <h3 className="text-xs font-semibold text-foreground/80 uppercase px-1">Drawbars</h3>
+                <h3 className="text-xs font-semibold text-foreground/80 uppercase">Drawbars</h3>
                 <Row
                     wrap
                     align="stretch"
@@ -82,7 +82,7 @@ export const HammondB3Layout = ({ device, trackId, parameters }: DeviceLayoutPro
             </Stack>
             {otherParams.length > 0 ? (
                 <Stack gap={2} className="border-t border-border/40 pt-4">
-                    <h3 className="text-xs font-semibold text-foreground/80 uppercase px-1">Controls</h3>
+                    <h3 className="text-xs font-semibold text-foreground/80 uppercase">Controls</h3>
                     <ParamCardGrid gap={4}>
                         {otherParams.map((param) => (
                             <SurfaceCard key={param.id} className="p-2">

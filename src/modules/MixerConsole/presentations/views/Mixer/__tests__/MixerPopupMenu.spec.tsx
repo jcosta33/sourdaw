@@ -63,6 +63,17 @@ describe('MixerPopupOption', () => {
         expect(screen.getByRole('button', { name: 'Selected' })).toHaveClass('text-[var(--color-accent-cyan)]');
     });
 
+    it('keeps a checked active option in its accent at rest and on focus', () => {
+        render(
+            <MixerPopupOption active aria-checked>
+                Selected
+            </MixerPopupOption>
+        );
+        const row = screen.getByRole('button', { name: 'Selected' });
+        expect(row).toHaveClass('text-[var(--color-accent-cyan)]', 'focus-visible:text-[var(--color-accent-cyan)]');
+        expect(row).not.toHaveClass('text-text-primary', 'focus-visible:text-text-primary');
+    });
+
     it('does not apply the active accent styling when inactive', () => {
         render(<MixerPopupOption>Unselected</MixerPopupOption>);
         expect(screen.getByRole('button', { name: 'Unselected' })).not.toHaveClass('text-[var(--color-accent-cyan)]');

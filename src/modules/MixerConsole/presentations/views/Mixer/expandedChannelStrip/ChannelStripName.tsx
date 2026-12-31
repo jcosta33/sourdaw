@@ -55,7 +55,6 @@ export const ChannelStripName = ({
         rename(next);
         setIsRenaming(false);
     };
-    // The bottom padding keeps descenders inside the line-clamp box; the negative margin keeps the layout unchanged.
     return (
         <div ref={nameRef} className="mixer-strip-name grid h-[29px] w-full shrink-0 place-items-center pt-[3px]">
             {isRenaming ? (
@@ -82,7 +81,8 @@ export const ChannelStripName = ({
                 />
             ) : (
                 <span
-                    className="-mb-0.5 line-clamp-2 w-full cursor-text break-words pb-0.5 text-center text-[10px] leading-3"
+                    // Padding here would let the top of a third line show; the line height holds the descenders.
+                    className="line-clamp-2 w-full cursor-text break-words text-center text-[10px] leading-[13px]"
                     onDoubleClick={() => setIsRenaming(true)}
                     title={title}
                 >

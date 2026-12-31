@@ -12,9 +12,6 @@ type DawPickerRowProps = RowChoice & {
     endSlot?: ReactNode;
     compact?: boolean;
     className?: string;
-    href?: string;
-    target?: string;
-    rel?: string;
     onClick?: () => void;
     title?: string;
     role?: string;
@@ -31,9 +28,6 @@ export const DawPickerRow = ({
     active = false,
     compact = true,
     className,
-    href,
-    target,
-    rel,
     onClick,
     title,
     role,
@@ -62,26 +56,6 @@ export const DawPickerRow = ({
             {endSlot ? <div className="shrink-0">{endSlot}</div> : null}
         </>
     );
-
-    if (href) {
-        return (
-            <Row
-                as="a"
-                href={href}
-                target={target}
-                rel={rel}
-                align="start"
-                gap={2}
-                className={sharedClassName}
-                title={title}
-                role={role}
-                tabIndex={tabIndex}
-                onKeyDown={onKeyDown}
-            >
-                {content}
-            </Row>
-        );
-    }
 
     if (onClick) {
         return (

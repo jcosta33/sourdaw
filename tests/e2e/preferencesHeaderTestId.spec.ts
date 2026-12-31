@@ -12,10 +12,8 @@ const PHONE_WINDOW = { width: 360, height: 740 };
 const PAGES = [
     { nav: 'General', title: 'General' },
     { nav: 'Appearance', title: 'Appearance' },
-    { nav: 'Layout', title: 'Layout' },
     { nav: 'Audio', title: 'Audio' },
     { nav: 'MIDI', title: 'MIDI' },
-    { nav: 'Performance', title: 'Performance' },
     { nav: 'AI', title: 'AI' },
     { nav: 'Shortcuts', title: 'Keyboard Shortcuts' },
 ] as const;

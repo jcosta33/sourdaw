@@ -119,6 +119,10 @@ const BACTERIA_PARAMS: readonly PluginParamDef[] = [
  * writes them as `bandN_key`, which no parameter declares.
  */
 const BACTERIA_BAND_CONTROL_DEFAULTS: Readonly<Record<string, number>> = {
+    solo: 0,
+    mute: 0,
+    gain: 0,
+    routingMode: 0,
     distortionEnabled: 0,
     distortionMode: 0,
     drive: 25,

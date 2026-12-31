@@ -23,10 +23,12 @@ const SCREEN_COLOUR_TOKENS = [
     '--color-screen-meter-clip',
     '--color-screen-heat',
     '--color-screen-lit',
+    '--color-screen-crumbs',
 ];
 
 const TEXT_TOKENS = ['--color-screen-label', '--color-screen-lit'];
 const GRAPHIC_TOKENS = [
+    '--color-screen-crumbs',
     '--color-screen-trace',
     '--color-screen-trace-wave',
     '--color-screen-trace-stereo',
@@ -104,9 +106,26 @@ describe('a device screen', () => {
         expect(contrastOnScreen(theme, '--color-screen-label')).toBeGreaterThanOrEqual(4.5);
     });
 
+    it.each(THEMES)("shows the sample hall's lit and unlit seats in every part colour in the %s theme", (theme) => {
+        const bed = readThemeToken(theme, '--color-screen');
+        const restShare = Number.parseFloat(readThemeToken(theme, '--levain-rest-mix')) / 100;
+
+        for (const part of ['--color-device-levain', '--color-part-sage', '--color-part-amber']) {
+            const resting = mix(readThemeToken(theme, part), bed, restShare);
+
+            expect(contrastOnScreen(theme, part), `${part} lit`).toBeGreaterThanOrEqual(3);
+            expect(contrastRatio(resting, bed), `${part} resting`).toBeGreaterThanOrEqual(3);
+        }
+    });
+
     it.each(THEMES)("shows Gluten's curve and its level dot in the %s theme", (theme) => {
         expect(contrastOnScreen(theme, '--color-device-gluten')).toBeGreaterThanOrEqual(3);
         expect(contrastOnScreen(theme, '--color-lit')).toBeGreaterThanOrEqual(3);
+    });
+
+    it.each(THEMES)("shows Crust's device colour and its idle saturation curve in the %s theme", (theme) => {
+        expect(contrastOnScreen(theme, '--color-device-crust')).toBeGreaterThanOrEqual(3);
+        expect(contrastOnScreen(theme, '--color-choice-idle')).toBeGreaterThanOrEqual(3);
     });
 
     // The figures and the name are 11px text; the needle and both arcs are marks.
