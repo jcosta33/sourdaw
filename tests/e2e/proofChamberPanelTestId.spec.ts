@@ -47,7 +47,7 @@ test.describe('ProofChamber (Dutch Oven) panel — add device and drive a knob',
         const width = panel.getByRole('slider', { name: 'Width' });
         await expect(panel.getByRole('group', { name: 'Reverb algorithm' })).toBeVisible();
         await expect(width).toBeVisible();
-        const sections = panel.getByRole('navigation', { name: 'Dutch Oven sections' });
+        const sections = panel.getByRole('navigation', { name: 'Dutch Oven settings' });
         const motion = sections.getByRole('button', { name: 'Motion' });
         await motion.press('Space');
         await expect(motion).toHaveAttribute('aria-pressed', 'true');
@@ -68,13 +68,22 @@ test.describe('ProofChamber (Dutch Oven) panel — add device and drive a knob',
         await inspector.getByRole('button', { name: 'Add device' }).click();
         await page.getByRole('menuitem', { name: /^Dutch Oven$/ }).click();
         await inspector.getByText('Dutch Oven', { exact: false }).first().click();
+        const deviceWindow = page.getByRole('dialog', { name: 'Dutch Oven', exact: true });
         const panel = page.getByRole('region', { name: 'Dutch Oven controls' });
         const algorithm = panel.getByRole('group', { name: 'Reverb algorithm' });
-        const presets = panel.getByRole('group', { name: 'Space presets' });
+        const presetsKey = deviceWindow
+            .getByRole('group', { name: 'Preset', exact: true })
+            .getByRole('button', { name: 'Presets', exact: true });
         await expect(algorithm.getByRole('button', { name: 'Plate', exact: true })).toBeVisible();
-        await expect(presets.getByRole('button', { name: /^Plate / })).toBeVisible();
-        await expect(panel.getByText('Algorithm', { exact: true })).toBeVisible();
-        await expect(panel.getByText('Load space preset', { exact: true })).toBeVisible();
+        await expect(deviceWindow.getByRole('tab', { name: 'Reverb', exact: true })).toHaveAttribute(
+            'aria-selected',
+            'true'
+        );
+        await presetsKey.click();
+        const presetList = page.getByRole('dialog', { name: 'Dutch Oven presets', exact: true });
+        await expect(presetList.getByRole('button', { name: 'Plate', exact: true })).toBeVisible();
+        await presetsKey.click();
+        await expect(presetList).toHaveCount(0);
         await expect(panel.getByText('12.0 kHz', { exact: true })).toHaveCount(2);
         await expect(panel.getByText('80 Hz', { exact: true })).toHaveCount(2);
         const core = panel.getByRole('slider', { name: 'Size' });
