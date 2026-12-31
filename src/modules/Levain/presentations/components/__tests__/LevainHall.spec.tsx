@@ -15,6 +15,7 @@ const BANK: LevainBankSummary = {
         { articulationId: 0, ...KEYS, loVel: 64, hiVel: 127 },
         { articulationId: 10, ...KEYS, loVel: 0, hiVel: 127 },
     ],
+    recordedSlurs: false,
 };
 
 function renderHall(overrides: Partial<LevainHallProps> = {}) {

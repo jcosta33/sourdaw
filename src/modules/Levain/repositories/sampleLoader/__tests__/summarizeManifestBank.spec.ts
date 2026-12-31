@@ -60,7 +60,23 @@ describe('summarizeManifestBank', () => {
                 { articulationId: 0, rootNote: 60, loKey: 59, hiKey: 61, loVel: 0, hiVel: 127, take: 0 },
                 { articulationId: 0, rootNote: 64, loKey: 59, hiKey: 61, loVel: 0, hiVel: 127, take: 2 },
             ],
+            recordedSlurs: false,
         });
+    });
+
+    it.each([
+        ['a slur shared by every mic', undefined, true],
+        ['a slur of a mic with notes', 0, true],
+        ['a slur of a mic the load leaves out', 2, false],
+    ] as const)('says whether the load plays %s', (_case, micId, recordedSlurs) => {
+        const manifest: SampleManifest = {
+            ...manifestOf([zone({})]),
+            legatoTransitions: [
+                { file: 'slur.wav', interval: 2, transitionType: 0, dynamic: 0, crossfadeOutMs: 80, micId },
+            ],
+        };
+
+        expect(summarizeManifestBank(manifest, WEB_LOD).recordedSlurs).toBe(recordedSlurs);
     });
 
     it('counts the shipped Solo Violin bank by articulation', async () => {

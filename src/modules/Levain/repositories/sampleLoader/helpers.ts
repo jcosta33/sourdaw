@@ -1,4 +1,4 @@
-import type { ManifestZone } from './sampleManifest';
+import type { ManifestLegatoTransition, ManifestZone } from './sampleManifest';
 
 // ---------------------------------------------------------------------------
 // LOD configuration
@@ -15,6 +15,14 @@ export const WEB_LOD: SampleLodConfig = {
     maxMics: 2,
     maxRoundRobins: 3,
 };
+
+/** Whether a load plays a recorded slur: one tagged for a microphone needs that microphone to have notes. */
+export function isTransitionPlayable(
+    { micId }: ManifestLegatoTransition,
+    playableMicIds: ReadonlySet<number>
+): boolean {
+    return micId === undefined || playableMicIds.has(micId);
+}
 
 /** Whether a load at this level of detail keeps the zone. */
 export function isZoneWithinLod({ micId, rrPos }: ManifestZone, { maxMics, maxRoundRobins }: SampleLodConfig): boolean {

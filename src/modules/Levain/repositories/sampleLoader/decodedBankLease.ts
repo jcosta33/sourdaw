@@ -11,7 +11,7 @@ import {
     type DecodedBankZone,
     type LoadDecodedBankInput,
 } from './decodedBankResourceState';
-import { isZoneWithinLod } from './helpers';
+import { isTransitionPlayable, isZoneWithinLod } from './helpers';
 
 import type { MicPositionType } from '../../models/LevainPatch';
 import type { createDecodedBankAdmission } from './decodedBankAdmission';
@@ -91,9 +91,7 @@ function selectDecodedBankTransitions(
     plan: DecodedBankZonePlan
 ): readonly ManifestLegatoTransition[] {
     return Object.freeze(
-        manifest.legatoTransitions.filter(
-            (transition) => transition.micId === undefined || plan.playableMicIds.has(transition.micId)
-        )
+        manifest.legatoTransitions.filter((transition) => isTransitionPlayable(transition, plan.playableMicIds))
     );
 }
 

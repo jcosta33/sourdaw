@@ -68,7 +68,7 @@ describe('autoLoadLevainSamples', () => {
 
     it('hands the recordings being loaded to the progress observer', async () => {
         const observed = vi.fn();
-        const summary = { instrumentId: 'violin-1', recordings: [] };
+        const summary = { instrumentId: 'violin-1', recordings: [], recordedSlurs: false };
 
         await autoLoadLevainSamples('d1', {} as MessagePort, 'violin-1', undefined, observed);
         vi.mocked(loadInstrumentFromManifest).mock.calls[0]![0].onBankSummary!(summary);
