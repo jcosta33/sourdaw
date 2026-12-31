@@ -18,6 +18,10 @@ type CrumbsScreenStatusProps = {
     activeVoices: number;
 };
 
+function describeVoiceCount(count: number): string {
+    return count === 1 ? '1 voice' : `${count} voices`;
+}
+
 export const CrumbsScreenStatus = ({ status, activeVoices }: CrumbsScreenStatusProps): ReactElement => (
     <Row
         role="group"
@@ -25,7 +29,7 @@ export const CrumbsScreenStatus = ({ status, activeVoices }: CrumbsScreenStatusP
         gap={3}
         className="absolute top-[10px] right-3 text-[11px] leading-[14px] text-screen-label"
     >
-        {activeVoices > 0 ? <span>{activeVoices} voices</span> : null}
+        {activeVoices > 0 ? <span>{describeVoiceCount(activeVoices)}</span> : null}
         <span role="status" className={TONE_CLASS_NAMES[status.tone]}>
             {status.label}
         </span>

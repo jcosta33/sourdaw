@@ -10,7 +10,8 @@ The window's title row reads **Crumbs** and holds the loaded file's name, or **N
 the mode tabs **Quick**, **Drum**, **Slice**, **Warp**, and **Record**. The panel is labelled
 **Crumbs controls**. Under the title row, the knobs stand in four groups: **Pitch and stack**,
 **Envelope**, **Filter**, and **Output**. Below them are the key row, with the sample's facts at its
-right end, and the screen. In **Drum** the pads stand under the screen.
+right end, and the screen. In **Drum** the pads stand to the right of the screen, or under it in a
+narrow panel.
 
 Each Crumbs on a track keeps its own sample, mode, and knobs. A second Crumbs is not a second view
 of the first.
@@ -120,10 +121,10 @@ These knobs save with the project and appear as automation lanes.
 
 ## Pads
 
-Visible in **Drum**, under the screen. Sixteen pads, **Pad 1** … **Pad 16**. Pad 1 is MIDI
-**C2**; each next pad is one semitone up. Drag a pad onto another to reorder. Reorder stays with
-this session. Clicking a pad selects and auditions it. It does not record a MIDI note into the
-arrangement.
+Visible in **Drum**, to the right of the screen, or under it in a narrow panel. Sixteen pads,
+**Pad 1** … **Pad 16**. Pad 1 is MIDI **C2**; each next pad is one semitone up. Drag a pad onto
+another to reorder. Reorder stays with this session. Clicking a pad selects and auditions it. It
+does not record a MIDI note into the arrangement.
 
 ## Slices
 

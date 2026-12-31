@@ -8,6 +8,8 @@ import type { SliceMarker } from '../../models/CrumbsTypes';
 
 const WAVEFORM_HEIGHT = 224;
 const MARKER_HEIGHT = 229;
+const EMPTY_MESSAGE_CLASS_NAME =
+    'absolute inset-x-0 top-[157px] text-center text-[18px] leading-6 font-light text-text-primary';
 
 export type CrumbsScreenSlices = {
     markers: SliceMarker[];
@@ -54,10 +56,7 @@ export const CrumbsScreen = ({
 }: CrumbsScreenProps): ReactElement => (
     <div className="daw-screen relative h-[373px] shrink-0 overflow-hidden rounded-sm font-medium tabular-nums">
         {totalFrames === null ? (
-            <p
-                id={emptyMessageId}
-                className="absolute inset-x-0 top-[157px] text-center text-[18px] leading-6 font-light text-text-primary"
-            >
+            <p id={emptyMessageId} className={EMPTY_MESSAGE_CLASS_NAME}>
                 Drop a sample to begin
             </p>
         ) : (

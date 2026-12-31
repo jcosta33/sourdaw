@@ -2,7 +2,7 @@
 
 import { type ReactElement, useId } from 'react';
 
-import { Stack } from '#/components/layout';
+import { Row, Stack } from '#/components/layout';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
 
 import { defaultPadState, padStore, reorderPad, selectPad } from '../../stores/padStore';
@@ -60,7 +60,7 @@ export const CrumbsSampleStage = ({ deviceId, panelId, tabId, state }: CrumbsSam
             aria-labelledby={tabId}
             shrink={false}
             gap={3}
-            className="device-window-content pt-3 pb-4"
+            className="device-window-content pt-3 pb-[15px]"
         >
             <CrumbsKeyRow
                 sample={activeSample}
@@ -69,29 +69,33 @@ export const CrumbsSampleStage = ({ deviceId, panelId, tabId, state }: CrumbsSam
                 recorder={recorderShown ? recorderKeys : null}
                 onDetectLoopPoints={() => detectAndApplyLoopPoints(deviceId)}
             />
-            <CrumbsScreen
-                instanceId={deviceId}
-                peaks={waveformPeaks}
-                totalFrames={activeSample?.frameCount ?? null}
-                onPositionSubscribe={subscribeToPosition}
-                slices={mode === 'slice' ? screenSlices : null}
-                status={describeCrumbsStatus({ engineReady, isLoading, recorderPhase })}
-                activeVoices={activeVoices}
-                recorderFailure={recorderShown ? recorder.failure : null}
-                emptyMessageId={emptyMessageId}
-            />
-            {mode === 'drum' ? (
-                <div role="group" aria-label="Pads" className="w-full max-w-[373px]">
-                    <PadGrid
-                        key={deviceId}
-                        pads={pads.pads}
-                        selectedIndex={pads.selectedPadIndex}
-                        onSelectPad={(index) => selectPad(deviceId, index)}
-                        onTriggerPad={(index) => triggerPadOn(deviceId, index, 100)}
-                        onReorderPad={(from, to) => reorderPad(deviceId, from, to)}
+            <Row wrap align="start" className="gap-x-[27px] gap-y-3">
+                <div className="min-w-0 flex-[1_1_373px]">
+                    <CrumbsScreen
+                        instanceId={deviceId}
+                        peaks={waveformPeaks}
+                        totalFrames={activeSample?.frameCount ?? null}
+                        onPositionSubscribe={subscribeToPosition}
+                        slices={mode === 'slice' ? screenSlices : null}
+                        status={describeCrumbsStatus({ engineReady, isLoading, recorderPhase })}
+                        activeVoices={activeVoices}
+                        recorderFailure={recorderShown ? recorder.failure : null}
+                        emptyMessageId={emptyMessageId}
                     />
                 </div>
-            ) : null}
+                {mode === 'drum' ? (
+                    <div role="group" aria-label="Pads" className="w-[373px] max-w-full">
+                        <PadGrid
+                            key={deviceId}
+                            pads={pads.pads}
+                            selectedIndex={pads.selectedPadIndex}
+                            onSelectPad={(index) => selectPad(deviceId, index)}
+                            onTriggerPad={(index) => triggerPadOn(deviceId, index, 100)}
+                            onReorderPad={(from, to) => reorderPad(deviceId, from, to)}
+                        />
+                    </div>
+                ) : null}
+            </Row>
         </Stack>
     );
 };

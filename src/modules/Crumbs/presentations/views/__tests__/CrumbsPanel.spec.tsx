@@ -136,7 +136,7 @@ function seedSample(overrides: Partial<SampleMeta> = {}): SampleMeta {
 function factValue(term: string): HTMLElement {
     const value = within(screen.getByRole('tabpanel')).getByText(term).nextElementSibling;
     if (!(value instanceof HTMLElement)) {
-        throw new Error(`No value beside ${term}`);
+        throw new TypeError(`No value beside ${term}`);
     }
     return value;
 }
@@ -617,20 +617,23 @@ describe('CrumbsPanel', () => {
         expect(screen.queryByRole('button', { name: 'Detect slices' })).not.toBeInTheDocument();
     });
 
-    it('surfaces the active-voice count from store state', () => {
+    it.each([
+        { activeVoices: 1, readout: '1 voice' },
+        { activeVoices: 3, readout: '3 voices' },
+    ])('surfaces the active-voice count from store state as "$readout"', ({ activeVoices, readout }) => {
         crumbsStore.update((s) => ({
             ...s,
-            [DEVICE]: { ...s![DEVICE]!, activeVoices: 3 },
+            [DEVICE]: { ...s![DEVICE]!, activeVoices },
         }));
         render(<CrumbsPanel deviceId={DEVICE} />);
 
-        expect(within(screen.getByRole('group', { name: 'Status' })).getByText('3 voices')).toBeInTheDocument();
+        expect(within(screen.getByRole('group', { name: 'Status' })).getByText(readout)).toBeInTheDocument();
     });
 
     it('shows no voice count while no voice is counted', () => {
         render(<CrumbsPanel deviceId={DEVICE} />);
 
-        expect(screen.getByRole('group', { name: 'Status' })).not.toHaveTextContent('voices');
+        expect(screen.getByRole('group', { name: 'Status' })).not.toHaveTextContent('voice');
     });
 
     it('keeps the gain control keyboard-operable inside the named region', () => {
