@@ -84,6 +84,7 @@ export const ChamberLampKey = ({
                 <Button
                     type="button"
                     size="panel"
+                    fullWidth
                     className="flex daw-quiet-focusable"
                     aria-pressed={reason === null && isOn}
                     aria-disabled={reason !== null || undefined}
