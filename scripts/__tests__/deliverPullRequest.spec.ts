@@ -5063,6 +5063,35 @@ describe('pull-request delivery', () => {
         });
     });
 
+    it('retargets the dependent and completes the issue on a merged retry after a run stops while armed', () => {
+        const closes = relationshipBody('Closes #2372');
+        const child = stacked();
+        const { port, calls, tracker, persistedReceiptAuthority } = fakePort({
+            primary: [
+                pullRequest({ body: closes }),
+                new Error('PR #42 final snapshot read failed'),
+                pullRequest({ state: 'MERGED', body: closes, mergedByActorNodeId: AUTHOR_BOT_NODE_ID }),
+                pullRequest({ state: 'MERGED', body: closes, mergedByActorNodeId: AUTHOR_BOT_NODE_ID }),
+            ],
+            dependentSets: [[child], [child], []],
+        });
+
+        expect(() => deliverPullRequest(42, port, tracker)).toThrow(/final snapshot read failed/);
+        expect(persistedReceiptAuthority()).toMatchObject({
+            phase: 'prepared',
+            postMergeValidation: persistedPostMergeValidation('head', closes, 2372),
+        });
+        expect(calls).not.toContain('retarget:43:main');
+
+        deliverPullRequest(42, port, tracker);
+
+        expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(1);
+        expect(calls).not.toContain('merge:42:head');
+        expect(calls).toContain('retarget:43:main');
+        expect(calls).toContain('complete:2372');
+        expect(persistedReceiptAuthority()?.phase).toBe('terminal');
+    });
+
     it('retains the armed receipt authority after an OPEN UNKNOWN merge-rejection refresh resolves to an unrecognized state, then recovers on merged retry', () => {
         const closes = relationshipBody('Closes #2372');
         const { port, calls, tracker, persistedReceiptAuthority } = fakePort({
@@ -11746,6 +11775,7 @@ describe('delivery author authentication', () => {
             'deliver:42',
             'ledger-ref-port',
             'head-refs:contents+pull_requests',
+            'mutate-attempt',
             `delete-ref:contents+pull_requests:${'d'.repeat(40)}`,
             'dispose',
             'dispose',
@@ -11792,14 +11822,65 @@ describe('delivery author authentication', () => {
             'mint:ledger-dispatch',
             'ledger-ref-port',
             'head-refs:actions+contents',
+            'mutate-attempt',
             `delete-ref:actions+contents:${'d'.repeat(40)}`,
+            'mutate-attempt',
             `create-ref:actions+contents:${main}`,
+            'mutate-attempt',
             'dispatch:actions+contents',
             'dispose',
             'dispose',
             'dispose',
         ]);
     }, 30_000);
+
+    const loseAnswer = (): never => {
+        throw new Error('the answer was lost');
+    };
+    const measurementWrites: Array<[string, Partial<LedgerMeasurementRefPort>, boolean, RegExp]> = [
+        ['every write is answered', {}, false, /is dispatched; rerun deliver/],
+        ['the branch deletion answer is lost', { deleteRef: loseAnswer }, true, /the answer was lost/],
+        ['the branch creation answer is lost', { createRef: loseAnswer }, true, /the answer was lost/],
+        ['the dispatch answer is lost', { dispatch: loseAnswer }, true, /the answer was lost/],
+    ];
+
+    it.each(measurementWrites)(
+        'holds the delivery lock only while a measurement write is in doubt: %s',
+        async (_answer, lost, keepsLock, refusal) => {
+            const root = mkdtempSync(join(tmpdir(), 'sourdaw-deliver-measurement-lock-'));
+            const events: string[] = [];
+            const head = 'b'.repeat(40);
+            const main = 'c'.repeat(40);
+            const required = new LedgerMeasurementDispatchRequired(
+                PR_NUMBER,
+                { main, mergeBase: 'merge-base', paths: ['src/a.ts'] },
+                { head, main }
+            );
+            const range = commitRange(root, 'scripts/deliverPullRequest.ts');
+            const restorePs = writeTrustedPsFixture(root);
+            try {
+                const { dependencies } = classificationDependencies({
+                    root,
+                    ...range,
+                    events,
+                    authorMints: [],
+                    deliverError: required,
+                    ledgerRefPort: (authentication) => ({
+                        ...recordingLedgerRefPort(events, authentication),
+                        ...lost,
+                    }),
+                });
+                dependencies.serializeDelivery = withPullRequestDeliveryLock;
+
+                await expect(coordinateDelivery(PR_NUMBER, dependencies)).rejects.toThrow(refusal);
+                expect(deliveryLockExists(root, PR_NUMBER)).toBe(keepsLock);
+            } finally {
+                restorePs();
+                removeTemporaryGitRepository(root);
+            }
+        },
+        30_000
+    );
 
     it('mints the deliver workflow set through the real author role when the coordinator classifies a workflow diff', async () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-deliver-classification-'));
@@ -16177,8 +16258,18 @@ describe('delivery while main moves', () => {
     });
 
     const interruptions: Array<[string, (port: DeliveryPort, move: () => void) => void]> = [
-        ['a refused merge', (port, move) => void refuseMerges(port, 1, move)],
-        ['three refused merges', (port, move) => void refuseMerges(port, 3, move)],
+        [
+            'a refused merge',
+            (port, move) => {
+                refuseMerges(port, 1, move);
+            },
+        ],
+        [
+            'three refused merges',
+            (port, move) => {
+                refuseMerges(port, 3, move);
+            },
+        ],
         ['a move during the final proof', (port, move) => moveDuringFirstFinalProof(port, move)],
     ];
 

@@ -3,6 +3,7 @@ import {
     dispatchRequiredLedgerMeasurement,
     LedgerMeasurementDispatchRequired,
     sweepLedgerMeasurementRefsAfterDelivery,
+    type LedgerMeasurementCoordination,
 } from '../deliverLedgerMeasurement.ts';
 import { ledgerMeasurementRefShellPort } from '../deliverLedgerMeasurementShell.ts';
 import { refreshCommitGraph, trustedDeliveryGitEnv } from '../deliveryGit.ts';
@@ -129,6 +130,35 @@ function markTrackerMutationAttempts(
     };
 }
 
+/** A write that throws stays counted: nothing here can tell a refusal from a lost answer. */
+function countLedgerMeasurementWrites(
+    dependencies: DeliveryCoordinatorDependencies,
+    writes: DeliveryWriteMarkers
+): LedgerMeasurementCoordination<DeliveryAuthentication> {
+    const refPort = dependencies.ledgerMeasurementRefPort;
+    if (refPort === undefined) {
+        return dependencies;
+    }
+    const counted = <Result>(write: () => Result): Result => {
+        writes.markRemoteMutationAttempt();
+        const result = write();
+        writes.markRemoteMutationSettled();
+        return result;
+    };
+    return {
+        ...dependencies,
+        ledgerMeasurementRefPort: (repository, authentication, primaryRoot) => {
+            const port = refPort(repository, authentication, primaryRoot);
+            return {
+                ...port,
+                createRef: (ref, sha) => counted(() => port.createRef(ref, sha)),
+                deleteRef: (ref) => counted(() => port.deleteRef(ref)),
+                dispatch: (branch, head) => counted(() => port.dispatch(branch, head)),
+            };
+        },
+    };
+}
+
 export async function coordinateDelivery(
     number: number,
     dependencies: DeliveryCoordinatorDependencies = defaultDeliveryCoordinatorDependencies(process.cwd()),
@@ -163,6 +193,7 @@ export async function coordinateDelivery(
                     dependencies.trackerPort(authenticatedTracker.session),
                     writes.markRemoteMutationAttempt
                 );
+                const ledger = countLedgerMeasurementWrites(dependencies, writes);
                 let verifiedHead: string;
                 try {
                     verifiedHead = dependencies.deliver(
@@ -188,15 +219,9 @@ export async function coordinateDelivery(
                     if (!(error instanceof LedgerMeasurementDispatchRequired)) {
                         throw error;
                     }
-                    return await dispatchRequiredLedgerMeasurement(error, repository, primaryRoot, dependencies);
+                    return await dispatchRequiredLedgerMeasurement(error, repository, primaryRoot, ledger);
                 }
-                sweepLedgerMeasurementRefsAfterDelivery(
-                    verifiedHead,
-                    repository,
-                    authorAuth,
-                    primaryRoot,
-                    dependencies
-                );
+                sweepLedgerMeasurementRefsAfterDelivery(verifiedHead, repository, authorAuth, primaryRoot, ledger);
                 return verifiedHead;
             } finally {
                 trackerAuth?.session.dispose();

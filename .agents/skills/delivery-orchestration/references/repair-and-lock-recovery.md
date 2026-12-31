@@ -89,9 +89,10 @@ leave the ref; only `deliver --recover-lock` clears it.
 
 A failing `deliver` releases its own lock only when no remote write is in doubt: none was attempted,
 or every attempted one was definitively refused or answered. Each attempt is counted on its own, so
-a later answer never clears an earlier write that went unanswered. Only a posted receipt and a merge
-refused because `main` moved count as answered. A lost or ambiguous answer keeps the lock, and so
-does any failure after a successful merge, a retarget or a tracker write.
+a later answer never clears an earlier write that went unanswered. Only a posted receipt, a returned
+ledger-measurement branch write or dispatch, and a merge refused because `main` moved count as
+answered. A lost or ambiguous answer keeps the lock, and so does any failure after a successful
+merge, a retarget or a tracker write.
 
 `pr:supersede` and `pr:retire` use this same per-PR owner for every live PR read, replay, comment,
 delete, close and compensation. A pre-close refusal releases only after verified

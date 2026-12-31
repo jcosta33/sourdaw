@@ -130,7 +130,8 @@ for the shadow status, that would erase the reason it exists.
 confirm the immutable reviewer Bot `APPROVED` the current head, with its recorded delivery
 authorization binding that live reviewer approval, and all threads resolved. Approval counts or
 matching logins cannot substitute for that actor identity. Merge executes as the immutable author
-App; receipt and tracker writes retain their author App identities.
+App; receipt and tracker writes retain their author App identities. The receipt is posted before the
+merge request because recovery of an already merged pull request reads it.
 
 At both validation points `deliver` also holds the live pull-request title to the subject contract
 `lane:publish` enforces (`assertConventionalSubject` in `scripts/prContract.ts`): it refuses a title
