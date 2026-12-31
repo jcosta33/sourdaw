@@ -36,6 +36,9 @@ export function reduceSamplePeaks(request: PeaksWorkerRequest): Promise<number[]
         };
         worker.onerror = fail;
         worker.onmessageerror = fail;
-        worker.postMessage(request, request.sounds.flatMap((channels) => channels.map((channel) => channel.buffer)));
+        worker.postMessage(
+            request,
+            request.sounds.flatMap((channels) => channels.map((channel) => channel.buffer))
+        );
     });
 }
