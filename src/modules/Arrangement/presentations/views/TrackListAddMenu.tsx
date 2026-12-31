@@ -86,7 +86,7 @@ const HeaderRowItems = ({ onChooseChord }: { onChooseChord?: () => void }): Reac
         </DropdownMenuItem>
         {onChooseChord ? (
             <DropdownMenuItem onClick={onChooseChord} className={MENU_ITEM_CLASS}>
-                Add Chord
+                Add Chord…
             </DropdownMenuItem>
         ) : null}
     </>

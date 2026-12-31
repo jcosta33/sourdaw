@@ -174,7 +174,7 @@ test.describe('Arrangement track controls', () => {
         await expect(page.getByRole('button', { name: 'Add track' })).toBeVisible();
         await page.getByRole('button', { name: 'Track options', exact: true }).click();
         await expect(page.getByRole('menuitem', { name: 'Add Folder' })).toBeVisible();
-        await expect(page.getByRole('menuitem', { name: 'Auto-Organize with AI' })).toBeVisible();
+        await expect(page.getByRole('menuitem', { name: 'Auto-Organize with AI…' })).toBeVisible();
     });
 
     test('Creating an alternative from the inspector reveals delete buttons', async ({ page }) => {

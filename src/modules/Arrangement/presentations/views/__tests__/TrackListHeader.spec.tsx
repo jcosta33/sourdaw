@@ -85,7 +85,7 @@ describe('TrackListHeader', () => {
         openMenu('Track options');
 
         expect(screen.getByRole('menuitemcheckbox', { name: 'Show Hidden Tracks (0)' })).toBeInTheDocument();
-        for (const name of [/^Track Height:/, 'Auto-Organize with AI', 'Add Folder', 'Select Master Track']) {
+        for (const name of [/^Track Height:/, 'Auto-Organize with AI…', 'Add Folder', 'Select Master Track']) {
             expect(screen.getByRole('menuitem', { name })).toBeInTheDocument();
         }
     });
@@ -344,7 +344,7 @@ describe('TrackListHeader', () => {
         const addKey = screen.getByRole('button', { name: 'Add track' });
 
         openMenu('Add track');
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Add Chord' }));
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Add Chord…' }));
 
         await vi.waitFor(() => expect(onAddChord).toHaveBeenCalledWith(addKey));
         expect(executeUserAppAction).not.toHaveBeenCalled();
@@ -357,7 +357,7 @@ describe('TrackListHeader', () => {
         });
 
         openMenu('Add track');
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Add Chord' }));
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Add Chord…' }));
 
         await vi.waitFor(() => expect(menuWhenAsked).toBeNull());
     });
@@ -374,7 +374,7 @@ describe('TrackListHeader', () => {
         );
 
         openMenu('Track options');
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Auto-Organize with AI' }));
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Auto-Organize with AI…' }));
 
         await vi.waitFor(() => expect(injectPromptDraft).toHaveBeenCalledOnce());
         await vi.waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
@@ -393,7 +393,7 @@ describe('TrackListHeader', () => {
         const options = screen.getByRole('button', { name: 'Track options' });
 
         openMenu('Track options');
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Auto-Organize with AI' }));
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Auto-Organize with AI…' }));
 
         await vi.waitFor(() => expect(injectPromptDraft).toHaveBeenCalledOnce());
         await vi.waitFor(() => expect(options).toHaveFocus());

@@ -1272,7 +1272,7 @@ describe('TrackListView', () => {
         const { injectPromptDraft, submitAdmittedPromptRequest } = await import('#/modules/AiRuntime/useCases');
         renderWithTooltip(<TrackListView />);
         openTrackOptions();
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Auto-Organize with AI' }));
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Auto-Organize with AI…' }));
         await waitFor(() => {
             expect(injectPromptDraft).toHaveBeenCalledWith(expect.stringContaining('Auto-organize'));
         });
