@@ -1,9 +1,10 @@
 /**
  * Shared presentational primitives used across all preferences sections.
  */
-import { type ReactElement, useState, useEffect, useId, useRef } from 'react';
+import { type ReactElement, useState, useEffect, useRef } from 'react';
 
 import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
+import { DawInfoTip } from '#/components/daw/DawInfoTip';
 import { Stack } from '#/components/layout';
 import { Switch } from '#/components/ui/switch';
 
@@ -33,18 +34,33 @@ export const SettingGroup = ({ children }: { children: React.ReactNode }): React
 
 // ── SettingRow ────────────────────────────────────────────────────────
 
-/** One setting: its name, its control and, under the control, a caption where there is more to say. */
+/**
+ * One setting: its name, its control and, under the control, a status where there is one. `info` is a fact
+ * behind an icon after the name; with `infoId` it is also there for a control to be described by.
+ */
 export const SettingRow = ({
     label,
+    info,
+    infoId,
     caption,
     children,
 }: {
     label: string;
+    info?: string;
+    infoId?: string;
     caption?: React.ReactNode;
     children: React.ReactNode;
 }): ReactElement => (
     <div className="grid grid-cols-[180px_minmax(0,1fr)] items-start gap-x-5 gap-y-1 @max-[640px]:grid-cols-1">
-        <span className="text-xs leading-[26px] text-text-secondary">{label}</span>
+        <div className="flex min-h-[26px] min-w-0 items-center gap-1.5">
+            <span className="text-xs leading-[26px] text-text-secondary">{label}</span>
+            {info ? <DawInfoTip about={label}>{info}</DawInfoTip> : null}
+            {info && infoId ? (
+                <span id={infoId} hidden>
+                    {info}
+                </span>
+            ) : null}
+        </div>
         <div className="flex min-h-[26px] min-w-0 items-center gap-2.5">{children}</div>
         {caption ? (
             <div className="col-start-2 text-caption leading-[15px] text-pretty text-text-tertiary @max-[640px]:col-start-1">
@@ -58,29 +74,17 @@ export const SettingRow = ({
 
 export const ToggleRow = ({
     label,
-    description,
     value,
     onChange,
 }: {
     label: string;
-    description?: string;
     value: boolean;
     onChange: (v: boolean) => void;
-}): ReactElement => {
-    const descriptionId = useId();
-    const caption = description ? <p id={descriptionId}>{description}</p> : null;
-
-    return (
-        <SettingRow label={label} caption={caption}>
-            <Switch
-                checked={value}
-                onCheckedChange={onChange}
-                aria-label={label}
-                aria-describedby={description ? descriptionId : undefined}
-            />
-        </SettingRow>
-    );
-};
+}): ReactElement => (
+    <SettingRow label={label}>
+        <Switch checked={value} onCheckedChange={onChange} aria-label={label} />
+    </SettingRow>
+);
 
 // ── VoiceKeyEditor ────────────────────────────────────────────────────
 
@@ -113,12 +117,16 @@ export const VoiceKeyEditor = ({
     }, [listening, onChange]);
 
     return (
-        <SettingRow label="Voice Command Key" caption={listening ? 'Listening for keypress' : VOICE_KEY_IDLE_HINT}>
+        <SettingRow
+            label="Voice Command Key"
+            info={VOICE_KEY_IDLE_HINT}
+            caption={listening ? 'Listening for keypress' : null}
+        >
             <CaptureKeyButton
                 ref={ref}
                 recessed
                 listening={listening}
-                // The visible hint sits outside the button, so the button's own
+                // The hint sits outside the button, so the button's own
                 // accessible name must carry it: assistive tech (and the
                 // display-scale E2E) address this control by that hint.
                 aria-label={

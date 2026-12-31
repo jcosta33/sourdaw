@@ -29,6 +29,24 @@ describe('GeneralSection', () => {
         expect(update).toHaveBeenCalledWith({ trackHeight: 'large' });
     });
 
+    it('puts an info icon after the names that have more to say, outside any label', () => {
+        render(<GeneralSection prefs={defaultPreferences} update={vi.fn()} />);
+
+        const icons = screen.getAllByRole('button', { name: /^About / });
+
+        expect(icons.map((icon) => icon.getAttribute('aria-label'))).toEqual([
+            'About Auto Save',
+            'About Solo Mode',
+            'About Voice Command Key',
+        ]);
+        expect(icons.map((icon) => icon.previousElementSibling?.textContent)).toEqual([
+            'Auto Save',
+            'Solo Mode',
+            'Voice Command Key',
+        ]);
+        expect(icons.filter((icon) => icon.closest('label') !== null)).toEqual([]);
+    });
+
     it('calls update with the stored value of the chosen grid snap', () => {
         const update = vi.fn();
         render(<GeneralSection prefs={{ ...defaultPreferences, gridSubdivision: '1/4' }} update={update} />);
@@ -137,7 +155,7 @@ describe('GeneralSection', () => {
             />
         );
 
-        const policy = /crash-recovery data still updates/i;
+        const policy = /crash recovery still runs/i;
         const autoSaveToggle = screen.getByRole('switch', { name: 'Auto Save' });
         const interval = screen.getByRole('combobox', { name: 'Auto-save interval' });
         expect(autoSaveToggle).toHaveAccessibleDescription(policy);
@@ -157,7 +175,7 @@ describe('GeneralSection', () => {
 
         fireEvent.click(toggle);
         expect(screen.queryByRole('combobox', { name: 'Auto-save interval' })).not.toBeInTheDocument();
-        expect(toggle).toHaveAccessibleDescription(/crash-recovery data still updates/i);
+        expect(toggle).toHaveAccessibleDescription(/crash recovery still runs/i);
 
         fireEvent.click(toggle);
         expect(screen.getByRole('combobox', { name: 'Auto-save interval' })).toHaveValue('120000');

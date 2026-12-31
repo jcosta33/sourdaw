@@ -40,12 +40,6 @@ describe('ToggleRow', () => {
 
         expect(onChange).toHaveBeenCalledWith(false);
     });
-
-    it('describes the switch with the text under it', () => {
-        render(<ToggleRow label="Colorblind Mode" description="No effect yet." value={true} onChange={vi.fn()} />);
-
-        expect(screen.getByRole('switch')).toHaveAccessibleDescription('No effect yet.');
-    });
 });
 
 describe('VoiceKeyEditor', () => {

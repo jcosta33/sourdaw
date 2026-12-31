@@ -60,11 +60,12 @@ const SOLO_MODE_OPTIONS: { value: SoloModePreference; label: string }[] = [
     { value: 'pfl', label: 'PFL' },
 ];
 
-const SOLO_MODE_CAPTIONS: Record<SoloModePreference, string> = {
+const SOLO_MODE_FACTS: Record<SoloModePreference, string> = {
     sip: 'Solo In Place: mute all others. This is the standard.',
     pfl: 'Pre-Fader Listen: monitor at unity gain.',
 };
 
+const AUTO_SAVE_FACT = "Saves a copy you can reopen while playback is stopped. When it's off, crash recovery still runs.";
 const AUTO_SAVE_DESCRIPTION_ID = 'auto-save-policy-description';
 
 const SnapToGridRow = ({ prefs, update }: SectionProps): ReactElement => {
@@ -127,7 +128,6 @@ const TimelineRows = ({ prefs, update }: SectionProps): ReactElement => (
         <SnapToGridRow prefs={prefs} update={update} />
         <ToggleRow
             label="Snap to Zero Crossing"
-            description="Audio is cut where the wave is at zero."
             value={prefs.snapToZeroCrossing}
             onChange={(snapToZeroCrossing) => update({ snapToZeroCrossing })}
         />
@@ -145,15 +145,7 @@ const AutoSaveRow = ({ prefs, update }: SectionProps): ReactElement => {
     };
 
     return (
-        <SettingRow
-            label="Auto Save"
-            caption={
-                <p id={AUTO_SAVE_DESCRIPTION_ID}>
-                    Auto Save creates a reopenable local project snapshot while playback is stopped. Turning it off
-                    stops scheduled snapshots; crash-recovery data still updates in the background.
-                </p>
-            }
-        >
+        <SettingRow label="Auto Save" info={AUTO_SAVE_FACT} infoId={AUTO_SAVE_DESCRIPTION_ID}>
             <Switch
                 checked={prefs.autoSave}
                 onCheckedChange={(autoSave) => update({ autoSave })}
@@ -264,7 +256,8 @@ export const GeneralSection = ({ prefs, update }: SectionProps): ReactElement =>
                 <SettingGroup>
                     <SettingRow
                         label="Solo Mode"
-                        caption={<p id={soloModeDescriptionId}>{SOLO_MODE_CAPTIONS[prefs.soloMode]}</p>}
+                        info={SOLO_MODE_FACTS[prefs.soloMode]}
+                        infoId={soloModeDescriptionId}
                     >
                         <div className="min-w-0 flex-1">
                             <DawSegmentGroup
