@@ -47,6 +47,7 @@ vi.mock('#/components/ui/slider', () => ({
         max,
         step,
         className,
+        'aria-label': ariaLabel,
     }: {
         value: number[];
         onValueChange: (v: number[]) => void;
@@ -54,9 +55,11 @@ vi.mock('#/components/ui/slider', () => ({
         max?: number;
         step?: number;
         className?: string;
+        'aria-label'?: string;
     }) => (
         <input
             type="range"
+            aria-label={ariaLabel}
             value={value[0]}
             min={min}
             max={max}
@@ -428,6 +431,12 @@ describe('KneadEditor', () => {
 
                 fireEvent.change(sliders[1]!, { target: { value: '70' } });
                 expect(lastUpdater()(makeClipState([makeBlob()])).humanizePercent).toBe(70);
+            });
+
+            it.each(['Retune speed', 'Humanize', 'Zoom'])('names the %s slider', (name) => {
+                render(<KneadEditor {...defaultProps} />);
+
+                expect(screen.getByRole('slider', { name })).toBeInTheDocument();
             });
 
             it('lists each scale by its label while the option value stays the identifier', () => {
@@ -992,6 +1001,39 @@ describe('KneadEditor', () => {
                 expect(updateClipKneadState).not.toHaveBeenCalled();
                 expect(document.querySelector('[data-pitch]')).toBeNull();
                 expect(screen.queryByText('Out of tune')).not.toBeInTheDocument();
+            });
+
+            // The display is 800 x 329: the ruler is 18 high and the strip starts at 282. Time lines run the
+            // whole height; row lines, the zero line and the gap line run the whole width, 1 high.
+            const paintedGrid = (devices: (typeof kneadTrack)['devices']) => {
+                vi.mocked(useTracks).mockReturnValue({ tracks: [{ ...kneadTrack, devices }] } as never);
+                const fillRectSpy = vi.spyOn(captureCanvasContext(), 'fillRect');
+                render(<KneadEditor {...defaultProps} />);
+                const rects = fillRectSpy.mock.calls;
+
+                return {
+                    hasRuler: rects.some(
+                        ([x, y, width, height]) => x === 0 && y === 0 && width === 800 && height === 18
+                    ),
+                    timeLines: rects.filter(([, , width, height]) => width < 800 && height === 329),
+                    acrossTops: rects.filter(([, , width, height]) => width === 800 && height === 1).map(([, y]) => y),
+                };
+            };
+
+            it('paints the grounds and the ruler behind a message, with no row or beat lines', () => {
+                const { hasRuler, timeLines, acrossTops } = paintedGrid([]);
+
+                expect(hasRuler).toBe(true);
+                expect(timeLines).toEqual([]);
+                expect([...new Set(acrossTops)]).toEqual([282]);
+            });
+
+            it('paints row and beat lines behind the notes', () => {
+                const { hasRuler, timeLines, acrossTops } = paintedGrid(kneadTrack.devices);
+
+                expect(hasRuler).toBe(true);
+                expect(timeLines.length).toBeGreaterThan(0);
+                expect(new Set(acrossTops).size).toBeGreaterThan(1);
             });
 
             it('reports analysis progress on a progress bar', () => {

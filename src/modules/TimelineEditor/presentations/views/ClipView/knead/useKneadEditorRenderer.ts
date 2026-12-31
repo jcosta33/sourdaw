@@ -67,6 +67,8 @@ export const useKneadEditorRenderer = (options: KneadRenderOptions): void => {
                 window: { startSeconds, endSeconds },
             },
             blobs,
+            // With no notes to show, the display carries a message that lines must not cross.
+            showsNotes: blobs.length > 0,
             color,
             scale: { keyRoot, scaleName },
             beatAxis: buildKneadBeatAxis({ clip, warpState, sourceDurationSeconds, clock: { tempo, changes } }),

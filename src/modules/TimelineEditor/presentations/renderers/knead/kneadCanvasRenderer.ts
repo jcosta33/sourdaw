@@ -9,11 +9,13 @@ import { prepareCanvas } from '../waveform/waveformRenderer';
 
 import { type KneadScale, drawKneadNote, isShadedKneadPitch } from './kneadNotePaint';
 import { type KneadPalette, getKneadPalette } from './kneadPalette';
-import { drawKneadStrip } from './kneadStripPaint';
+import { drawKneadStrip, drawKneadStripGround } from './kneadStripPaint';
 
 export type KneadScene = {
     view: KneadView;
     blobs: readonly NoteBlob[];
+    /** Without them only the grounds and the ruler are painted. */
+    showsNotes: boolean;
     color: string;
     scale: KneadScale;
     beatAxis: KneadBeatAxis | null;
@@ -38,9 +40,6 @@ function drawRows({ ctx, scene, palette }: ScenePaint): void {
     const { view, scale, devicePixelRatio } = scene;
     const { tokens } = palette;
     const lineWidth = resolveRowLineWidth(tokens.fineLineWidth, devicePixelRatio);
-    ctx.fillStyle = tokens.row;
-    ctx.fillRect(0, 0, view.width, view.height);
-
     const firstRow = Math.max(0, Math.floor(view.scrollTop / view.rowHeight));
     for (let row = firstRow; row < TOTAL_ROWS; row++) {
         const y = RULER_HEIGHT + row * view.rowHeight - view.scrollTop;
@@ -54,6 +53,11 @@ function drawRows({ ctx, scene, palette }: ScenePaint): void {
         ctx.fillStyle = tokens.lineRow;
         ctx.fillRect(0, toDevicePixel(y + view.rowHeight - lineWidth, devicePixelRatio), view.width, lineWidth);
     }
+}
+
+function drawGround({ ctx, scene, palette }: ScenePaint): void {
+    ctx.fillStyle = palette.tokens.row;
+    ctx.fillRect(0, 0, scene.view.width, scene.view.height);
 }
 
 function drawTimeLines({ ctx, scene, palette, beatCells }: ScenePaint): void {
@@ -72,6 +76,18 @@ function drawTimeLines({ ctx, scene, palette, beatCells }: ScenePaint): void {
             ctx.fillRect(toDevicePixel(cell.fromX, devicePixelRatio), 0, lineWidth, view.height);
         }
     }
+}
+
+function drawNotesAndLines(paint: ScenePaint): void {
+    const { ctx, scene, palette, beatCells } = paint;
+    const { view, blobs, scale, devicePixelRatio } = scene;
+
+    drawRows(paint);
+    drawTimeLines(paint);
+    for (const blob of blobs) {
+        drawKneadNote({ ctx, view, palette, scale }, blob);
+    }
+    drawKneadStrip({ ctx, view, palette, scale, beatCells, devicePixelRatio }, blobs);
 }
 
 type RulerStretch = {
@@ -140,7 +156,7 @@ function drawRuler(paint: ScenePaint): void {
 }
 
 export function drawKneadCanvas(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D, scene: KneadScene): void {
-    const { view, blobs, scale, devicePixelRatio } = scene;
+    const { view, devicePixelRatio } = scene;
     if (view.width <= 0 || view.height <= 0) {
         return;
     }
@@ -149,11 +165,11 @@ export function drawKneadCanvas(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
     const beatCells = resolveKneadBeatCells(scene.beatAxis, view);
     const paint: ScenePaint = { ctx, scene, palette, beatCells };
 
-    drawRows(paint);
-    drawTimeLines(paint);
-    for (const blob of blobs) {
-        drawKneadNote({ ctx, view, palette, scale }, blob);
+    drawGround(paint);
+    if (scene.showsNotes) {
+        drawNotesAndLines(paint);
+    } else {
+        drawKneadStripGround({ ctx, view, palette });
     }
-    drawKneadStrip({ ctx, view, palette, scale, beatCells, devicePixelRatio }, blobs);
     drawRuler(paint);
 }

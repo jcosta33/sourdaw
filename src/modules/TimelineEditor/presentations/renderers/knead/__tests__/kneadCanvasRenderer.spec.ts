@@ -44,6 +44,7 @@ const makeScene = (blobs: NoteBlob[]): KneadScene => ({
         window: { startSeconds: 0, endSeconds: 8 },
     },
     blobs,
+    showsNotes: true,
     color: NOTE_COLOR,
     scale: { keyRoot: 0, scaleName: 'major' },
     beatAxis: null,

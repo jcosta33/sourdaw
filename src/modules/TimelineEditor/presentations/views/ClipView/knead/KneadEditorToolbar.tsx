@@ -64,6 +64,7 @@ const KneadRetuneControl = ({ clipId, kneadState }: KneadStateControlProps): Rea
         <span className="text-[10px] uppercase font-bold text-muted-foreground w-12 text-right">Retune</span>
         <Slider
             className="w-24"
+            aria-label="Retune speed"
             value={[kneadState.retuneSpeedMs ?? 25]}
             min={0}
             max={200}
@@ -120,6 +121,7 @@ const KneadHumanizeControls = ({ clipId, kneadState }: KneadStateControlProps): 
             <span className="text-[10px] uppercase font-bold text-muted-foreground w-12 text-right">Human</span>
             <Slider
                 className="w-24"
+                aria-label="Humanize"
                 value={[kneadState.humanizePercent ?? 40]}
                 min={0}
                 max={100}
@@ -200,6 +202,7 @@ const KneadEditorCommitControls = ({
             <span className="text-[10px] uppercase font-bold text-muted-foreground">Zoom</span>
             <Slider
                 className="w-24"
+                aria-label="Zoom"
                 value={[zoom * 100]}
                 min={50}
                 max={400}

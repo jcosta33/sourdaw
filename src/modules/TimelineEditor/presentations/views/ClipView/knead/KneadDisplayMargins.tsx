@@ -51,7 +51,7 @@ export function KneadStripLabel({ top }: { top: number }): ReactElement {
     return (
         <div
             aria-hidden="true"
-            className="absolute left-0 z-20 flex flex-col justify-center bg-[var(--color-piano-roll-rail)] px-2 text-caption leading-4 text-[var(--color-text-secondary)]"
+            className="absolute left-0 z-20 flex flex-col justify-center whitespace-nowrap bg-[var(--color-piano-roll-rail)] px-1 text-caption leading-4 text-[var(--color-text-secondary)]"
             style={{ top, width: PITCH_RAIL_WIDTH, height: KNEAD_STRIP_HEIGHT }}
         >
             <span>Out of tune</span>

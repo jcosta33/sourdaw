@@ -38,10 +38,28 @@ function resolveLayout(height: number): StripLayout {
     };
 }
 
-function drawStripGround(paint: StripPaint, layout: StripLayout): void {
-    const { ctx, view, palette, beatCells, devicePixelRatio } = paint;
+type StripSurface = Pick<KneadNotePaint, 'ctx' | 'view' | 'palette'>;
+
+function fillStripLane({ ctx, view, palette }: StripSurface, layout: StripLayout): void {
     ctx.fillStyle = palette.tokens.lane;
     ctx.fillRect(0, layout.top, view.width, KNEAD_STRIP_HEIGHT);
+}
+
+function drawStripGap({ ctx, view, palette }: StripSurface, layout: StripLayout): void {
+    ctx.fillStyle = palette.tokens.gap;
+    ctx.fillRect(0, layout.top, view.width, 1);
+}
+
+/** The strip with nothing to report on it. */
+export function drawKneadStripGround(surface: StripSurface): void {
+    const layout = resolveLayout(surface.view.height);
+    fillStripLane(surface, layout);
+    drawStripGap(surface, layout);
+}
+
+function drawStripGrid(paint: StripPaint, layout: StripLayout): void {
+    const { ctx, view, palette, beatCells, devicePixelRatio } = paint;
+    fillStripLane(paint, layout);
     const lineWidth = resolveTimeLineWidth(devicePixelRatio);
     for (const cell of beatCells) {
         if (cell.lowBeat !== cell.beat) {
@@ -117,9 +135,9 @@ function drawBar(paint: StripPaint, layout: StripLayout, blob: NoteBlob, ends: N
 }
 
 export function drawKneadStrip(paint: StripPaint, blobs: readonly NoteBlob[]): void {
-    const { ctx, view, palette } = paint;
+    const { ctx, view } = paint;
     const layout = resolveLayout(view.height);
-    drawStripGround(paint, layout);
+    drawStripGrid(paint, layout);
 
     ctx.font = canvasFont({ family: 'sans', sizePx: 11 });
     ctx.textAlign = 'center';
@@ -128,6 +146,5 @@ export function drawKneadStrip(paint: StripPaint, blobs: readonly NoteBlob[]): v
         drawBar(paint, layout, blob, ends);
     }
 
-    ctx.fillStyle = palette.tokens.gap;
-    ctx.fillRect(0, layout.top, view.width, 1);
+    drawStripGap(paint, layout);
 }
