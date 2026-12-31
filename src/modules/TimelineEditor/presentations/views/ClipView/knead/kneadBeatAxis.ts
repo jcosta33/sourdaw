@@ -119,8 +119,7 @@ function snapXs(axis: KneadBeatAxis, view: KneadView, stretch: BeatStretch, beat
             continue;
         }
         // Where the sound ends on the line, nothing is heard just inside it, so the line's own beat is read.
-        const seconds =
-            axis.heardSourceSecondsAt(snapBeat + END_EPSILON_BEATS) ?? axis.heardSourceSecondsAt(snapBeat);
+        const seconds = axis.heardSourceSecondsAt(snapBeat + END_EPSILON_BEATS) ?? axis.heardSourceSecondsAt(snapBeat);
         if (seconds !== null) {
             xs.push(kneadSecondsToX(view, seconds));
         }

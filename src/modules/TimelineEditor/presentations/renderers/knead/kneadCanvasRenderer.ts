@@ -1,7 +1,11 @@
 import { type NoteBlob } from '#/modules/Knead/stores';
 
 import { RULER_HEIGHT, TOTAL_ROWS } from '../../helpers/pianoRollConstants';
-import { type KneadBeatAxis, type KneadBeatCell, resolveKneadBeatCells } from '../../views/ClipView/knead/kneadBeatAxis';
+import {
+    type KneadBeatAxis,
+    type KneadBeatCell,
+    resolveKneadBeatCells,
+} from '../../views/ClipView/knead/kneadBeatAxis';
 import { type KneadView } from '../../views/ClipView/knead/kneadEditorModel';
 import { BEATS_PER_BAR, resolveTimeLineWidth, toDevicePixel } from '../pianoRoll/gridRenderer';
 import { drawBeatRuler } from '../pianoRoll/rulerRenderer';
