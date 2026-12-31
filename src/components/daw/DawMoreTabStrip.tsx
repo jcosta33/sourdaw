@@ -120,8 +120,11 @@ export const DawMoreTabStrip = <TId extends string>({
             });
         }
 
+        // Within one measurement the reserved width only grows: a label whose width changes with its count
+        // cannot flip the hidden count back and forth. Measuring again starts from none.
         const keyElement = keyRef.current;
-        const keyWidth = keyElement ? outerWidth(keyElement) : layout.keyWidth;
+        const rememberedKeyWidth = showAll ? 0 : layout.keyWidth;
+        const keyWidth = keyElement ? Math.max(rememberedKeyWidth, outerWidth(keyElement)) : rememberedKeyWidth;
         const tabWidths = items.map((item) => widthsRef.current.get(item.id) ?? 0);
         const hiddenIndexes = computeHiddenTabIndexes({
             tabWidths,
@@ -158,6 +161,13 @@ export const DawMoreTabStrip = <TId extends string>({
         chosenTab?.focus();
     });
 
+    // A menu that closes without a choice, or a key that unmounted after one, must not leave the flag set.
+    const handleMenuOpenChange = (open: boolean): void => {
+        if (open) {
+            choseTabRef.current = false;
+        }
+    };
+
     const chooseTab = (id: TId): void => {
         pendingFocusRef.current = id;
         choseTabRef.current = true;
@@ -189,7 +199,7 @@ export const DawMoreTabStrip = <TId extends string>({
             </div>
 
             {hiddenItems.length > 0 ? (
-                <DropdownMenu>
+                <DropdownMenu onOpenChange={handleMenuOpenChange}>
                     <DropdownMenuTrigger asChild>
                         <Button
                             ref={keyRef}
@@ -197,12 +207,12 @@ export const DawMoreTabStrip = <TId extends string>({
                             variant="bare"
                             size="bare"
                             aria-haspopup="menu"
-                            aria-label={`${hiddenItems.length} more tabs`}
+                            aria-label={`${hiddenItems.length} more ${hiddenItems.length === 1 ? 'tab' : 'tabs'}`}
                             className={cn(
                                 TAB_BOX_CLASS_NAMES.regular,
                                 TAB_HEIGHT_CLASS_NAMES.regular,
                                 tabStateClassName(false, 'regular', 'main'),
-                                'shrink-0 focus-visible:daw-forced-focus'
+                                'shrink-0 tabular-nums focus-visible:daw-forced-focus'
                             )}
                         >
                             {`${hiddenItems.length} more`}

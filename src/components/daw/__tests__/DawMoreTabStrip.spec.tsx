@@ -12,10 +12,10 @@ const ITEMS: DawTabStripItem<string>[] = [
     { id: 'd', label: 'Delta' },
 ];
 
-// Every tab measures 100px and the "N more" key 60px; the row's width is the one the test sets.
+// Every tab measures 100px and the "N more" key 60px unless a case gives its count another width.
 const TAB_WIDTH = 100;
 const KEY_WIDTH = 60;
-const layoutState = { width: 500 };
+const layoutState: { width: number; keyWidths: Record<number, number> } = { width: 500, keyWidths: {} };
 const resizeCallbacks: (() => void)[] = [];
 
 const restorers: (() => void)[] = [];
@@ -29,7 +29,11 @@ const mockLayout = () => {
             if (this.getAttribute('role') === 'tab') {
                 return TAB_WIDTH;
             }
-            return /^\d+ more$/.test(this.textContent ?? '') ? KEY_WIDTH : 0;
+            const count = /^(\d+) more$/.exec(this.textContent ?? '')?.[1];
+            if (count === undefined) {
+                return 0;
+            }
+            return layoutState.keyWidths[Number(count)] ?? KEY_WIDTH;
         },
     });
     Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
@@ -83,7 +87,7 @@ const renderStrip = (activeId = 'a') => {
 
 // Hidden tabs are asked for too, because the tests check that they are hidden.
 const tab = (name: string): HTMLElement => screen.getByRole('tab', { name, hidden: true });
-const moreKey = (): HTMLElement => screen.getByRole('button', { name: /more tabs$/ });
+const moreKey = (): HTMLElement => screen.getByRole('button', { name: /more tabs?$/ });
 const openMenu = (): void => {
     fireEvent.pointerDown(moreKey(), { pointerId: 1 });
 };
@@ -100,6 +104,7 @@ const resizeRow = (width: number): void => {
 
 beforeEach(() => {
     layoutState.width = 500;
+    layoutState.keyWidths = {};
     vi.stubGlobal('ResizeObserver', TestResizeObserver);
     mockLayout();
 });
@@ -118,7 +123,7 @@ describe('DawMoreTabStrip', () => {
 
         expect(screen.getByRole('tablist', { name: 'Bottom dock' })).toBeInTheDocument();
         expect(screen.getAllByRole('tab')).toHaveLength(4);
-        expect(screen.queryByRole('button', { name: /more tabs$/ })).toBeNull();
+        expect(screen.queryByRole('button', { name: /more tabs?$/ })).toBeNull();
     });
 
     it('takes the tabs that do not fit out of the row and counts them on the more key', () => {
@@ -131,6 +136,26 @@ describe('DawMoreTabStrip', () => {
         expect(tab('Delta')).toHaveAttribute('hidden');
         expect(moreKey()).toHaveAttribute('aria-haspopup', 'menu');
         expect(moreKey()).toHaveTextContent('2 more');
+    });
+
+    it('names a single hidden tab in the singular', () => {
+        layoutState.width = 390;
+        renderStrip();
+
+        expect(screen.getByRole('button', { name: '1 more tab' })).toHaveTextContent('1 more');
+    });
+
+    it('settles when the key width depends on its count, instead of flipping the hidden tabs', () => {
+        // With "2 more" wider than the others, a width taken fresh each pass would hide 2, then 3, then 2 again.
+        layoutState.width = 300;
+        layoutState.keyWidths = { 2: 150 };
+        renderStrip();
+
+        expect(tab('Alpha')).not.toHaveAttribute('hidden');
+        expect(tab('Beta')).toHaveAttribute('hidden');
+        expect(tab('Gamma')).toHaveAttribute('hidden');
+        expect(tab('Delta')).toHaveAttribute('hidden');
+        expect(screen.getByRole('button', { name: '3 more tabs' })).toBeInTheDocument();
     });
 
     it('lists the hidden tabs in their normal order and chooses one', () => {
