@@ -26,8 +26,8 @@ const Tooltips = ({ children }: { children: ReactNode }): ReactElement => (
     <TooltipProvider delayDuration={0}>{children}</TooltipProvider>
 );
 
-function renderOpenList(currentName = 'Tape', onChoose: (id: string) => void = () => {}): HTMLElement {
-    render(<DevicePresetMenu deviceName="Sample" groups={GROUPS} currentName={currentName} onChoose={onChoose} />, {
+function renderOpenList(currentName = 'Tape', onChoose: (id: string) => void = () => {}, groups = GROUPS): HTMLElement {
+    render(<DevicePresetMenu deviceName="Sample" groups={groups} currentName={currentName} onChoose={onChoose} />, {
         wrapper: Tooltips,
     });
     fireEvent.click(screen.getByRole('button', { name: 'Presets' }));
@@ -125,6 +125,16 @@ describe('DevicePresetMenu', () => {
         expect(escape.defaultPrevented).toBe(true);
     });
 
+    it('draws no category keys for one group, so the first row is next after the search field', () => {
+        const list = renderOpenList('Tape', () => {}, GROUPS.slice(0, 1));
+        const field = within(list).getByRole('searchbox', { name: 'Search Sample presets' });
+        const focusable = list.querySelectorAll('input, button, [tabindex]:not([tabindex="-1"])');
+
+        expect(within(list).queryByRole('group', { name: 'Preset categories' })).not.toBeInTheDocument();
+        expect(rowNames(list)).toEqual(['Tape', 'Tube']);
+        expect(Array.from(focusable)).toEqual([field, row(list, 'Tape'), row(list, 'Tube')]);
+    });
+
     it('searches by category as well as by name, and counts what is left', () => {
         const list = renderOpenList();
 
@@ -136,6 +146,91 @@ describe('DevicePresetMenu', () => {
         search(list, 'tu');
 
         expect(rowNames(list)).toEqual(['Tube']);
+    });
+
+    it('calls what it offers presets when the caller passes no words', () => {
+        const list = renderOpenList();
+        const field = within(list).getByRole('searchbox', { name: 'Search Sample presets' });
+
+        expect(field).toHaveAttribute('placeholder', 'Search presets');
+        expect(within(list).getByRole('group', { name: 'Preset categories' })).toBeVisible();
+        expect(within(list).getByText('4 presets')).toBeVisible();
+
+        search(list, 'no such row');
+
+        expect(within(list).getByRole('status')).toHaveTextContent('No presets match your search.');
+        expect(within(list).getByText('0 presets')).toBeVisible();
+    });
+
+    it('says the caller’s words on the key, the search, the count and the list', () => {
+        const words = {
+            openKey: 'Voices',
+            searchPlaceholder: 'Find a voice',
+            searchLabel: 'Search Sample voices',
+            one: 'voice',
+            many: 'voices',
+            empty: 'No voices match.',
+            popoverLabel: 'Sample voices',
+            categoriesLabel: 'Voice families',
+            rowsLabel: 'Voices',
+        };
+        render(
+            <DevicePresetMenu
+                deviceName="Sample"
+                groups={GROUPS}
+                currentName="Tape"
+                onChoose={() => {}}
+                words={words}
+            />,
+            { wrapper: Tooltips }
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'Voices' }));
+        const list = screen.getByRole('dialog', { name: 'Sample voices' });
+        const field = within(list).getByRole('searchbox', { name: 'Search Sample voices' });
+
+        expect(field).toHaveAttribute('placeholder', 'Find a voice');
+        expect(within(list).getByRole('group', { name: 'Voice families' })).toBeVisible();
+        expect(within(list).getByRole('group', { name: 'Voices' })).toBeVisible();
+        expect(within(list).getByText('4 voices')).toBeVisible();
+
+        fireEvent.change(field, { target: { value: 'fold' } });
+        expect(within(list).getByText('1 voice')).toBeVisible();
+
+        fireEvent.change(field, { target: { value: 'no such row' } });
+        expect(within(list).getByRole('status')).toHaveTextContent('No voices match.');
+    });
+
+    it("holds the count at the width the caller's words ask for", () => {
+        const words = {
+            openKey: 'Voices',
+            searchPlaceholder: 'Find a voice',
+            searchLabel: 'Search Sample voices',
+            one: 'voice',
+            many: 'voices',
+            empty: 'No voices match.',
+            popoverLabel: 'Sample voices',
+            categoriesLabel: 'Voice families',
+            rowsLabel: 'Voices',
+            countWidth: 'w-24',
+        };
+        render(
+            <DevicePresetMenu
+                deviceName="Sample"
+                groups={GROUPS}
+                currentName="Tape"
+                onChoose={() => {}}
+                words={words}
+            />,
+            { wrapper: Tooltips }
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'Voices' }));
+        const list = screen.getByRole('dialog', { name: 'Sample voices' });
+        const count = within(list).getByText('4 voices');
+
+        expect(count).toHaveClass('w-24');
+        expect(count).not.toHaveClass('w-[4.5rem]');
     });
 
     it('reports the chosen row by its id and stays open', () => {

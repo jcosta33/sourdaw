@@ -15,6 +15,24 @@ describe('DeviceKnob', () => {
         expect(screen.getByText('4.0:1')).toHaveAttribute('aria-hidden', 'true');
     });
 
+    it('puts a value control in the printed value’s place, with the line’s look and in reach', () => {
+        render(
+            <DeviceKnob
+                size="panel"
+                name="Ratio"
+                valueText="4.0:1"
+                value={40}
+                onChange={vi.fn()}
+                valueControl={<button type="button">Type it</button>}
+            />
+        );
+        const line = screen.getByRole('button', { name: 'Type it' }).parentElement;
+
+        expect(line).not.toHaveAttribute('aria-hidden');
+        expect(line).toHaveClass('mt-0.5', 'font-mono', 'tabular-nums');
+        expect(screen.queryByText('4.0:1')).not.toBeInTheDocument();
+    });
+
     it('prints the name under the knob and the value under the name, each on one line', () => {
         render(<DeviceKnob size="panel" name="Ratio" valueText="4.0:1" value={40} onChange={vi.fn()} />);
 

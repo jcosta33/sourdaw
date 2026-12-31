@@ -57,7 +57,7 @@ export const AutomationLaneHeader = ({
                         variant="bare"
                         size="bare"
                         type="button"
-                        className="size-5 flex items-center justify-center rounded bg-surface-base/90 text-muted-foreground backdrop-blur-sm transition-colors hover:bg-surface-raised/80 hover:text-foreground"
+                        className="size-5 flex items-center justify-center rounded bg-surface-base text-muted-foreground transition-colors hover:bg-surface-raised/80 hover:text-foreground"
                         onClick={onCollapse}
                         aria-expanded={true}
                         aria-label={`Collapse ${parameterName} lane`}
@@ -69,24 +69,30 @@ export const AutomationLaneHeader = ({
             </Tooltip>
         ) : null}
         <div className="size-2 rounded-full" style={{ backgroundColor: curveColor }} />
-        <DawMicroBadge className="border-border/20 bg-surface-base/90 text-muted-foreground backdrop-blur-sm">
+        <DawMicroBadge className="border-border/20 bg-surface-base text-muted-foreground">
             {parameterName}
         </DawMicroBadge>
         {currentValue !== null ? (
             <DawMicroBadge
                 ref={currentValueRef}
-                className="border-border/20 bg-surface-base/80 font-mono text-foreground/60"
+                className="border-border/20 bg-surface-base font-mono text-muted-foreground"
             >
                 {formatParameterValue(currentValue, parameterId, parameterUnit, parameterRange)}
             </DawMicroBadge>
         ) : null}
         {isDrawMode ? (
-            <DawMicroBadge tone="peach" className="font-mono text-[var(--color-accent-peach)]/(--label-soft-share)">
+            <DawMicroBadge
+                tone="peach"
+                className="bg-[color-mix(in_srgb,var(--color-accent-peach)_12%,var(--color-surface-base))] font-mono"
+            >
                 DRAW
             </DawMicroBadge>
         ) : null}
         {isYZoomed ? (
-            <DawMicroBadge tone="cyan" className="font-mono text-[var(--color-accent-cyan)]/(--label-soft-share)">
+            <DawMicroBadge
+                tone="cyan"
+                className="bg-[color-mix(in_srgb,var(--color-accent-cyan)_12%,var(--color-surface-base))] font-mono"
+            >
                 Y:{formatParameterRange(viewMin, viewMax, parameterId, { unit: parameterUnit, parameterRange })}
             </DawMicroBadge>
         ) : null}

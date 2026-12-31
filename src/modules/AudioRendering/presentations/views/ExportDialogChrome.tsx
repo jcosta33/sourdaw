@@ -11,7 +11,7 @@ import { resolveTailNotice, TAIL_NOTICE_ID } from './exportDialogText';
 import { type ExportDialogViewData } from './exportDialogViewData';
 import { type DetectedTail } from './useDetectedTail';
 
-/** What the foot's figures need said about them: the tail's minimum or cap, and why the last export stopped. */
+/** What the foot's figures need said about them: that the tail is capped, and why the last export stopped. */
 export const ExportDialogMessages = ({
     detectedTail,
     session,
@@ -22,9 +22,9 @@ export const ExportDialogMessages = ({
     const tailNotice = resolveTailNotice(detectedTail, DEFAULT_EXPORT_TAIL_SECONDS);
     return (
         <>
-            {tailNotice ? (
+            {tailNotice?.clamped ? (
                 <div className="shrink-0 px-6 pb-4">
-                    <ExportTailNotice id={TAIL_NOTICE_ID} notice={tailNotice} />
+                    <ExportTailNotice id={TAIL_NOTICE_ID} text={tailNotice.text} />
                 </div>
             ) : null}
             <ExportErrorMessage session={session} />

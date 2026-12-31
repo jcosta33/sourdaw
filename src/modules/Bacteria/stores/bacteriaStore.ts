@@ -27,7 +27,7 @@ export const DEFAULT_BACTERIA_STATE: BacteriaState = {
     patch: DEFAULT_PATCH,
     inputDb: -100,
     outputDb: -100,
-    bandLevels: [0, 0, 0, 0, 0, 0],
+    bandLevels: [-100, -100, -100, -100, -100, -100],
     latency: 0,
     activeBand: 0,
     uiLevel: 1,

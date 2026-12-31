@@ -252,6 +252,23 @@ describe('ChannelStripContextMenu', () => {
         expect(onClose).toHaveBeenCalledTimes(2);
     });
 
+    it('draws Remove from VCA in the shared row tone', () => {
+        render(
+            <ChannelStripContextMenu
+                track={createViewTrack({ vcaGroupId: 'vca-1' })}
+                actions={createActions()}
+                position={{ x: 120, y: 120, keyboardOpen: false }}
+                menuRef={createRef<HTMLDivElement | null>()}
+                onClose={vi.fn()}
+                onRename={vi.fn()}
+            />
+        );
+
+        const row = screen.getByRole('menuitem', { name: 'Remove from VCA' });
+        expect(row).toHaveClass('text-text-secondary', 'focus-visible:text-text-primary');
+        expect(row).not.toHaveClass('text-muted-foreground');
+    });
+
     it('names each colour chip after the colour it sets', () => {
         const actions = createActions();
 

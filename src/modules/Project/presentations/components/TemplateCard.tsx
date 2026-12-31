@@ -1,4 +1,4 @@
-import { type ReactElement, type ReactNode } from 'react';
+import { type ReactElement, type ReactNode, useId } from 'react';
 
 import { cn } from '#/utils/Styles/cn';
 
@@ -26,44 +26,46 @@ type TemplateCardProps = {
 export const TemplateCard = ({ template, preview, onSelect, disabled = false }: TemplateCardProps): ReactElement => {
     const summary = getTemplatePicture(template.id)?.summary ?? template.description;
     const categoryWord = TEMPLATE_CATEGORY_WORDS[template.category];
+    const descriptionId = useId();
 
     return (
         <button
             type="button"
             aria-label={template.name}
+            aria-describedby={categoryWord ? descriptionId : undefined}
             title={template.description}
             disabled={disabled}
             onClick={() => onSelect(template.id)}
             className={cn(
-                'group relative flex w-full min-w-0 cursor-pointer flex-col text-left disabled:cursor-default',
+                'group @container relative flex w-full min-w-0 cursor-pointer flex-col text-left disabled:cursor-default',
                 'before:absolute before:-inset-2 before:rounded-[6px] enabled:hover:before:bg-choice-fill-hover',
                 'focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-border-focus'
             )}
         >
-            <span className="relative block">{preview}</span>
-            <span className="relative mt-[9px] flex items-baseline justify-between gap-2.5">
-                <span
-                    className={cn(
-                        'min-w-0 truncate text-[13px] leading-[18px] text-foreground',
-                        'group-disabled:text-label-unavailable'
-                    )}
-                >
-                    {template.name}
-                </span>
-                {categoryWord ? (
-                    <span
-                        className={cn(
-                            'shrink-0 text-[11px] leading-[15px] text-text-tertiary',
-                            'group-disabled:text-label-unavailable'
-                        )}
-                    >
-                        {categoryWord}
-                    </span>
-                ) : null}
-            </span>
+            {/* A narrow card has no room for its text in two lines. The third one comes out of its picture, so that
+                every card keeps its height. */}
+            <span className="relative block @max-[188px]:[--summary-third-line:15px]">{preview}</span>
             <span
                 className={cn(
-                    'relative line-clamp-2 text-[11px] leading-[15px] text-pretty text-text-tertiary',
+                    'relative mt-[9px] truncate text-[13px] leading-[18px] text-text-name',
+                    'group-enabled:group-hover:text-foreground group-focus-visible:text-foreground',
+                    'group-disabled:text-label-unavailable'
+                )}
+            >
+                {template.name}
+            </span>
+            {/* Heard and not seen: on screen the tabs already sort the cards by category. */}
+            {categoryWord ? (
+                <span id={descriptionId} className="sr-only">
+                    {`${categoryWord}. ${template.description}`}
+                </span>
+            ) : null}
+            <span
+                className={cn(
+                    // The measure of the narrowest card that has room to spare: a wider one still breaks the text
+                    // over two lines, so that the last row of a gallery ends where it is sized to end.
+                    'relative line-clamp-2 h-[30px] max-w-[260px] text-[11px] leading-[15px] text-pretty text-text-tertiary',
+                    '@max-[188px]:line-clamp-3 @max-[188px]:h-[45px]',
                     'group-disabled:text-label-unavailable'
                 )}
             >

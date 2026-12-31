@@ -109,6 +109,20 @@
     --timeline-flag-pole-share: 0%;
     --color-timeline-flag-pole-ground: var(--color-timeline-ruler-bar);
     --shadow-timeline-header: 0 3px 6px rgba(0, 0, 0, 0.6);
+    /* Automation lanes: the ground, its grid, the chosen point, the label lifted over the graph, and
+       how strongly a curve's fill takes its line colour. */
+    --color-automation-lane: #0d0c0b;
+    --color-automation-grid: rgba(255, 240, 218, 0.05);
+    --color-automation-grid-strong: rgba(255, 240, 218, 0.1);
+    --color-automation-zero: rgba(255, 240, 218, 0.13);
+    --color-automation-point-chosen: #ffeed6;
+    --color-automation-label: #1a1817;
+    --color-automation-label-edge: #000000;
+    --color-automation-value: #c4bfb9;
+    --automation-fill-alpha: 0.15;
+    --automation-line-min-lightness: 0.53;
+    --automation-line-max-lightness: 1;
+    --shadow-automation-label: 0 2px 4px -1px rgb(0 0 0 / 0.4);
     /* The master display in the corner over the track list: the fill while the master is selected, its
        bars then from top to low, and the single colour and share they rest in otherwise. */
     --color-master-corner-wash: color-mix(in oklab, #cf9a5a 13%, #121110);
@@ -183,13 +197,16 @@
     --color-device-levain: #e58a7f;
     --color-device-crumbs: #cfb568;
     --color-device-grand-boule: #cfc4b6;
-    --color-device-dutch-oven: #cfb568;
+    --color-device-dutch-oven: #bd9478;
     --color-device-grinder: #eda654;
     --color-device-bacteria: #88c4ab;
     --color-device-crust: #cf9c9c;
     --color-device-proof: #8ac2ce;
     --color-device-yeast: #e09aa6;
     --color-device-scoring: #a9b8ec;
+
+    /* A device's colour for fills and lines on its screen, where light keeps it brighter than its ink. */
+    --color-screen-crumbs: #cfb568;
 
     /* The colours the parts of a device panel are told apart by: a stage, a band, a source. */
     --color-part-yellow-green: #a9b073;
@@ -207,6 +224,10 @@
     --color-part-orange: #dc9558;
     --color-part-red: #eb7e63;
     --color-part-ivory: #f3dfca;
+
+    /* A part's quiet tone in Levain's picture, such as an unlit seat, is its colour at this share over the
+       screen. */
+    --levain-rest-mix: 68%;
 
     /* Browser device cards: floor and how far the device colour tints it. */
     --color-card-floor: #070606;
@@ -226,10 +247,13 @@
     --color-border-soft: rgba(255, 238, 214, 0.055);
     --color-border-focus: #4a7f80;
     --color-border-active: rgba(255, 238, 214, 0.25);
+    /* The thin edge of a tile that is on but not the chosen one. */
+    --color-border-tile: rgba(255, 238, 214, 0.12);
     /* The line round what the welcome tour lights. It stands against the dim as well as the lit control. */
     --color-tour-ring: var(--color-border-focus);
 
     --color-text-primary: #f0ece7;
+    --color-text-name: var(--color-text-secondary);
     --color-text-secondary: #c4bfb9;
     --color-text-tertiary: #a39e98;
     --color-text-disabled: #5f5a55;
@@ -285,8 +309,8 @@
     /* For picking one of several (tools, tabs, segments): the label of the chosen one and of the others. */
     --color-choice: #f0ece7;
     --color-choice-idle: #88837d;
-    /* The label and icons of a key, choice or row that can't be used. Never a value. */
-    --color-label-unavailable: #88837d;
+    /* The label and icons of a key, choice or row that can't be used. */
+    --color-label-unavailable: #6f6963;
     /* The flat line round an empty checkbox or radio, so it can be found; only those two use it. */
     --color-choice-edge: #76716c;
     /* The ring of the chosen colour swatch: in each theme the faintest that keeps 3:1 on a menu. */
@@ -355,6 +379,11 @@
     --color-piano-roll-gap: #000000;
     /* How much of its colour the recorded wave keeps over its row. */
     --waveform-rest-share: 30%;
+    /* How much of its colour a pitch note's quiet line keeps over what it lies on. */
+    --knead-soft-share: 58%;
+    --knead-note-edge-share: 82%;
+    /* The voice's line where it crosses a filled pitch note. */
+    --color-knead-curve-on-fill: #0b0908;
 
     /* Control rail: the edge that identifies Crust's meters and the nodes of Fermenter's signal view (WCAG 1.4.11).
        controlRailContrast.spec.ts holds it at 3:1 on the base, default, raised, overlay and dialog surfaces and on the floating-surface composite. */

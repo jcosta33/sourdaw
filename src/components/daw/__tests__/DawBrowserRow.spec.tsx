@@ -1,13 +1,13 @@
 import { type ComponentProps } from 'react';
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { Music2 } from 'lucide-react';
+import { ChevronRight, Music2 } from 'lucide-react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
-import { DawBrowserRow } from '../DawBrowserRow';
+import { DawBrowserLinkRow, DawBrowserRow } from '../DawBrowserRow';
 import { FOCUS_ROW_CLASS_NAME } from '../rowState';
 
 // The shared setup stubs the tooltip out; these cases observe the real one.
@@ -124,11 +124,14 @@ describe('DawBrowserRow', () => {
         expect(onClick).toHaveBeenCalledOnce();
     });
 
-    it('keeps the list name bright on the label', () => {
+    it('draws its name in the name tone at rest and in the primary tone under the pointer', () => {
         const { row } = renderRow();
+        const name = screen.getByText('Test Row');
 
-        expect(screen.getByText('Test Row')).toHaveClass('text-foreground');
+        expect(row).toHaveClass('group/browser-row');
         expect(row).not.toHaveClass('text-text-secondary');
+        expect(name).toHaveClass('text-text-name', 'group-hover/browser-row:text-text-primary');
+        expect(name).not.toHaveClass('text-foreground');
     });
 
     it('draws a quiet row on the same line, with a quieter name that brightens on hover', () => {
@@ -136,7 +139,7 @@ describe('DawBrowserRow', () => {
 
         expect(row).toHaveClass('h-8', 'gap-3', 'pl-3', 'rounded-[4px]');
         expect(row).toHaveClass('text-text-secondary', 'hover:text-foreground');
-        expect(screen.getByText('Test Row')).not.toHaveClass('text-foreground');
+        expect(screen.getByText('Test Row')).not.toHaveClass('text-text-name');
     });
 
     it('shows the description as a tooltip under the pointer and still describes the row once', async () => {
@@ -204,5 +207,201 @@ describe('DawBrowserRow', () => {
         expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
         expect(row).not.toHaveAttribute('title');
         expect(row).toHaveAccessibleDescription('Test Description');
+    });
+
+    it('leaves a row with neither drag nor single press as a plain button', () => {
+        const { row } = renderRow();
+
+        expect(row).not.toHaveAttribute('draggable');
+        expect(row).not.toHaveClass('cursor-grab');
+        expect(fireEvent.keyDown(row, { key: 'Enter', repeat: true })).toBe(true);
+    });
+
+    it('drags with the handler it is given', () => {
+        const onDragStart = vi.fn();
+        const { row } = renderRow({ onDragStart });
+
+        fireEvent.dragStart(row);
+
+        expect(row).toHaveAttribute('draggable', 'true');
+        expect(row).toHaveClass('cursor-grab', 'active:cursor-grabbing');
+        expect(onDragStart).toHaveBeenCalledOnce();
+    });
+
+    it('takes one press from a held Enter on a single-press row', () => {
+        const { row } = renderRow({ isSinglePress: true });
+
+        // False means the default, which is what presses the button, was prevented.
+        expect(fireEvent.keyDown(row, { key: 'Enter' })).toBe(true);
+        expect(fireEvent.keyDown(row, { key: 'Enter', repeat: true })).toBe(false);
+    });
+
+    it('shows its hover mark at the right edge, hidden until the pointer or keyboard focus is on the row', () => {
+        const { row, container } = renderRow({ count: undefined, hoverMark: Music2 });
+
+        const [glyph, mark] = container.querySelectorAll('svg');
+
+        expect(row).toHaveClass('group/browser-row');
+        expect(glyph).not.toHaveClass('opacity-0');
+        expect(mark).toHaveAttribute('aria-hidden', 'true');
+        expect(mark).toHaveClass(
+            'opacity-0',
+            'group-hover/browser-row:opacity-100',
+            'group-focus-visible/browser-row:opacity-100'
+        );
+        expect(row).toHaveAccessibleName('Test Row');
+    });
+
+    it('draws no description, tooltip or description reference for a row that has none', async () => {
+        const { row } = renderRow({ description: undefined });
+
+        fireEvent.pointerMove(row, { pointerType: 'mouse' });
+        focusRow(row, true);
+        await nextFrame();
+
+        expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+        expect(row).not.toHaveAttribute('aria-describedby');
+    });
+
+    it('adds a second line under the name only when it has a status', () => {
+        const { row } = renderRow({ status: 'Scanning...', count: undefined });
+
+        expect(screen.getByText('Scanning...').parentElement).toBe(row);
+        expect(screen.getByText('Scanning...')).toHaveClass('basis-full', 'pl-7');
+        expect(row).toHaveClass('flex-wrap');
+        expect(row).not.toHaveClass('h-8');
+    });
+
+    it('takes a toggle state only where it is given one', () => {
+        const { row } = renderRow();
+
+        expect(row).not.toHaveAttribute('aria-pressed');
+        expect(row).toHaveClass('hover:bg-[var(--color-browser-row-hover)]');
+    });
+
+    it('draws a pressed row with the choice fill and label in place of the hover fill', () => {
+        const { row } = renderRow({ isPressed: true });
+
+        expect(row).toHaveAttribute('aria-pressed', 'true');
+        expect(row).toHaveClass('bg-choice-fill', 'daw-forced-on');
+        expect(row).not.toHaveClass('hover:bg-[var(--color-browser-row-hover)]');
+        expect(screen.getByText('Test Row')).toHaveClass('text-choice');
+    });
+
+    it('mutes the name of a dimmed row', () => {
+        renderRow({ isDimmed: true });
+
+        expect(screen.getByText('Test Row')).toHaveClass('text-muted-foreground');
+        expect(screen.getByText('Test Row')).not.toHaveClass('text-text-name');
+    });
+
+    it('gives a folder glyph its warm colour and every other glyph the quiet one', () => {
+        const folder = renderRow({ glyphTone: 'folder' });
+        expect(folder.container.querySelector('svg')).toHaveClass('text-[#cbb594]');
+        folder.unmount();
+
+        const plain = renderRow();
+        expect(plain.container.querySelector('svg')).toHaveClass('text-[var(--color-browser-row-glyph)]');
+    });
+
+    it('keeps its end mark showing when no control takes its place', () => {
+        const { container } = renderRow({ endMark: ChevronRight });
+
+        const mark = container.querySelector('svg.lucide-chevron-right');
+
+        expect(mark).toHaveAttribute('aria-hidden', 'true');
+        expect(mark).not.toHaveClass('[@media(hover:none)]:opacity-0');
+        expect(mark).not.toHaveClass('group-hover/browser-row-host:opacity-0');
+    });
+
+    it('hands its end mark over to a control under the pointer, on focus, while open and on touch', () => {
+        const onClick = vi.fn();
+        const onControlClick = vi.fn();
+        const { container } = render(
+            <DawBrowserRow
+                icon={Music2}
+                label="Test Row"
+                endMark={ChevronRight}
+                endMarkControl={
+                    <button type="button" onClick={onControlClick}>
+                        Options
+                    </button>
+                }
+                onClick={onClick}
+            />
+        );
+        const control = screen.getByRole('button', { name: 'Options' });
+
+        expect(container.querySelector('svg.lucide-chevron-right')).toHaveClass(
+            'group-hover/browser-row-host:opacity-0',
+            'group-focus-within/browser-row-host:opacity-0',
+            'group-has-[[aria-expanded=true]]/browser-row-host:opacity-0',
+            '[@media(hover:none)]:opacity-0'
+        );
+        expect(control.parentElement).toHaveClass(
+            'opacity-0',
+            'group-hover/browser-row-host:opacity-100',
+            'group-focus-within/browser-row-host:opacity-100',
+            'has-[[aria-expanded=true]]:opacity-100',
+            '[@media(hover:none)]:opacity-100'
+        );
+        expect(screen.getByRole('button', { name: 'Test Row' })).not.toContainElement(control);
+
+        fireEvent.click(control);
+        expect(onControlClick).toHaveBeenCalledOnce();
+        expect(onClick).not.toHaveBeenCalled();
+    });
+});
+
+describe('DawBrowserLinkRow', () => {
+    const renderLinkRow = () =>
+        render(
+            <TooltipProvider delayDuration={0}>
+                <DawBrowserLinkRow
+                    label="Test Source"
+                    description="Test Description"
+                    href="https://example.com/samples"
+                />
+            </TooltipProvider>
+        );
+
+    it('is a link that opens another site in a new tab', () => {
+        renderLinkRow();
+
+        const link = screen.getByRole('link', { name: 'Test Source' });
+
+        expect(link).toHaveAttribute('href', 'https://example.com/samples');
+        expect(link).toHaveAttribute('target', '_blank');
+        expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+        expect(link).toHaveAccessibleDescription('Test Description');
+        expect(link).not.toHaveAttribute('title');
+    });
+
+    it('shows a tooltip carrying the full name and the description, and still describes the link once', async () => {
+        renderLinkRow();
+        const link = screen.getByRole('link');
+
+        fireEvent.pointerMove(link, { pointerType: 'mouse' });
+
+        expect(await screen.findByRole('tooltip')).toHaveTextContent('Test Source: Test Description');
+        expect(link).toHaveAccessibleDescription('Test Description');
+    });
+
+    it('draws no glyph: the name comes first and the only mark says it leaves the app', () => {
+        const { container } = renderLinkRow();
+
+        const marks = container.querySelectorAll('svg');
+
+        expect(screen.getByRole('link').firstElementChild).toHaveTextContent('Test Source');
+        expect(marks).toHaveLength(1);
+        expect(marks[0]).toHaveClass('lucide-external-link');
+        expect(marks[0]).toHaveAttribute('aria-hidden', 'true');
+    });
+
+    it('wears exactly the classes of a button row', () => {
+        renderLinkRow();
+        const { row } = renderRow({ count: undefined });
+
+        expect(screen.getByRole('link').className).toBe(row.className);
     });
 });

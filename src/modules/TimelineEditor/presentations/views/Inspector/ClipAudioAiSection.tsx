@@ -19,6 +19,7 @@ import {
 } from '#/modules/AudioAnalysis/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
+import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 
 import { type Clip } from '../../../models/TrackViewTypes';
 import { ControlHeader } from '../../components/Inspector/ControlHeader';
@@ -203,7 +204,8 @@ export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): 
                     >
                         {isDenoising ? (
                             <>
-                                <Loader2 className="size-3 mr-1 animate-spin" /> Denoising…
+                                <Loader2 className="size-3 mr-1 animate-spin" />
+                                <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>Denoising…</span>
                             </>
                         ) : (
                             <>
@@ -250,7 +252,8 @@ export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): 
                     >
                         {isConvertingPoly ? (
                             <>
-                                <Loader2 className="size-3 mr-1 animate-spin" /> Converting…
+                                <Loader2 className="size-3 mr-1 animate-spin" />
+                                <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>Converting…</span>
                             </>
                         ) : (
                             <>
@@ -274,7 +277,8 @@ export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): 
                     >
                         {isAnalyzing ? (
                             <>
-                                <Loader2 className="size-3 mr-1 animate-spin" /> Analyzing…
+                                <Loader2 className="size-3 mr-1 animate-spin" />
+                                <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>Analyzing…</span>
                             </>
                         ) : (
                             <>

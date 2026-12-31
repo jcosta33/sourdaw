@@ -303,7 +303,7 @@ describe('Fader', () => {
 
         it('should announce a unit-qualified value when a unit is supplied', () => {
             render(<Fader value={-10} onChange={vi.fn()} min={-70} max={6} unit="dB" />);
-            expect(screen.getByRole('slider')).toHaveAttribute('aria-valuetext', '-10 dB');
+            expect(screen.getByRole('slider')).toHaveAttribute('aria-valuetext', '−10 dB');
         });
 
         it('announces truthful decibels for mapped amplitude while retaining the raw slider value', () => {
@@ -324,14 +324,14 @@ describe('Fader', () => {
 
         it('announces silence as negative infinity for mapped amplitude', () => {
             render(<Fader value={0} onChange={vi.fn()} min={0} max={FADER_MAX_GAIN} valueScale="gain" />);
-            expect(screen.getByRole('slider')).toHaveAttribute('aria-valuetext', '-∞ dB');
+            expect(screen.getByRole('slider')).toHaveAttribute('aria-valuetext', '−∞ dB');
         });
 
         it('announces a mapped decibel value without changing its raw aria-valuenow', () => {
             render(<Fader value={-70} onChange={vi.fn()} min={-70} max={6} valueScale="decibels" />);
             const slider = screen.getByRole('slider');
             expect(slider).toHaveAttribute('aria-valuenow', '-70');
-            expect(slider).toHaveAttribute('aria-valuetext', '-70.0 dB');
+            expect(slider).toHaveAttribute('aria-valuetext', '−70.0 dB');
         });
 
         it('should omit aria-valuetext when no unit is supplied', () => {

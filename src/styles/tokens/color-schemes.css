@@ -33,7 +33,8 @@
     --color-browser-heading-play-dough: #733d18;
     --color-device-glyph: #5b4a33;
 
-    --color-text-primary: #26221f;
+    --color-text-primary: #292521;
+    --color-text-name: var(--color-text-primary);
     --color-text-secondary: #423c37;
     --color-text-tertiary: #4d4640;
     --color-text-disabled: #7b736b;
@@ -42,6 +43,7 @@
     --color-border-soft: rgba(61, 50, 42, 0.16);
     --color-border-focus: #02494e;
     --color-border-active: rgba(61, 50, 42, 0.35);
+    --color-border-tile: rgba(58, 46, 34, 0.3);
     /* The accent is too light to stand 3:1 off the dimmed sheets. */
     --color-tour-ring: #013438;
     --color-light-edge: rgba(255, 253, 249, 0.27);
@@ -140,6 +142,8 @@
     --color-device-yeast: #72303f;
     --color-device-scoring: #36437b;
 
+    --color-screen-crumbs: #825a00;
+
     --color-part-yellow-green: #4d5203;
     --color-part-mint: #025a33;
     --color-part-cyan: #085457;
@@ -155,6 +159,8 @@
     --color-part-orange: #733d18;
     --color-part-red: #942301;
     --color-part-ivory: #3b2d22;
+
+    --levain-rest-mix: 76%;
 
     --color-card-floor: #c9c4bd;
     --color-card-floor-hover: #cdc8c2;
@@ -210,6 +216,17 @@
     --timeline-flag-pole-share: 40%;
     --color-timeline-flag-pole-ground: transparent;
     --shadow-timeline-header: 0 2px 4px rgba(48, 40, 32, 0.25);
+    --color-automation-lane: #cec9c2;
+    --color-automation-grid: rgba(48, 42, 36, 0.08);
+    --color-automation-grid-strong: rgba(48, 42, 36, 0.17);
+    --color-automation-zero: rgba(48, 42, 36, 0.24);
+    --color-automation-point-chosen: #1d1208;
+    --color-automation-label: #dfdbd6;
+    --color-automation-label-edge: rgba(58, 46, 34, 0.34);
+    --color-automation-value: #3d3631;
+    --automation-fill-alpha: 0.2;
+    --automation-line-min-lightness: 0.32;
+    --automation-line-max-lightness: 0.46;
     --color-master-corner-wash: color-mix(in oklab, #a8622a 14%, #d7d3cd);
     --color-master-corner-end: #d9d5cf;
     --color-master-bar-top: #5e3608;
@@ -258,6 +275,9 @@
     --color-piano-roll-rail: #c5c0b8;
     --color-piano-roll-gap: rgba(58, 46, 34, 0.34);
     --waveform-rest-share: 32%;
+    --knead-soft-share: 88%;
+    --knead-note-edge-share: 100%;
+    --color-knead-curve-on-fill: #f1ede8;
 
     --color-control-rail-edge: #6b625a;
     /* The global scrollbar thumb: the light theme's grey, just over 3:1 against the hardest surface (deep). */
@@ -379,6 +399,8 @@
     --track-strip-weight: 62%;
     --track-strip-min-lightness: 0;
     --track-strip-max-lightness: 0.56;
+    --color-loop-record: var(--color-record-outline);
+    --loop-play-tint: 16%;
     --color-meter-unlit: rgba(190, 184, 176, 0.86);
 
     /* Screens sit on the light well here: ink is dark warm, and meter tints use a higher alpha to keep 3:1 on the well. */

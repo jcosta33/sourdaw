@@ -231,11 +231,10 @@ const ChooserBody = ({
                 <SourdawLogo className="h-7 opacity-80" paused />
                 <div className="min-w-0">
                     <DialogTitle>{isLoading ? 'Warming up...' : 'Start a new project'}</DialogTitle>
-                    <DialogDescription>
-                        {isLoading
-                            ? 'Setting up tracks, instruments, and effects'
-                            : 'Pick a recipe or start from scratch. Every great loaf begins here.'}
-                    </DialogDescription>
+                    {/* Over the gallery the title stands alone; only the wait has a note to be described by. */}
+                    {isLoading ? (
+                        <DialogDescription>Setting up tracks, instruments, and effects</DialogDescription>
+                    ) : null}
                 </div>
             </Row>
         </DialogHeader>
@@ -250,22 +249,16 @@ const ChooserBody = ({
         );
     }
 
+    // The right padding keeps the tabs clear of the dialog's close button.
     return (
-        <>
-            {/* The right padding keeps the tabs clear of the dialog's close button. */}
-            <TemplateGallery
-                templates={templates}
-                initialCategory={initialCategory}
-                onSelect={onSelect}
-                disabled={isLoading}
-                heading={header}
-                className="flex-1 pr-4"
-            />
-
-            <p className="text-center text-[11px] leading-[15px] text-text-tertiary">
-                You can also drop audio or MIDI files onto the timeline to get started
-            </p>
-        </>
+        <TemplateGallery
+            templates={templates}
+            initialCategory={initialCategory}
+            onSelect={onSelect}
+            disabled={isLoading}
+            heading={header}
+            className="flex-1 pr-4"
+        />
     );
 };
 

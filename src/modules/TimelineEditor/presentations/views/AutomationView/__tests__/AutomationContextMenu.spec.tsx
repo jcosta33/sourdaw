@@ -57,6 +57,16 @@ describe('AutomationContextMenu', () => {
         expect(defaultProps.onCurveSelect).toHaveBeenCalledWith('step');
     });
 
+    it('keeps the current curve row lit on focus and the other rows quiet', () => {
+        const points = [{ beat: 4, value: 0, curve: 'step' as const, tension: 0 }];
+        renderWithTooltip(<AutomationContextMenu {...defaultProps} points={points} />);
+
+        const current = screen.getByRole('button', { name: /Step/ });
+        expect(current).toHaveClass('text-lit');
+        expect(current).not.toHaveClass('focus-visible:text-text-primary');
+        expect(screen.getByRole('button', { name: 'Linear' })).toHaveClass('text-text-secondary');
+    });
+
     it('should call onShapeInsert when shape option is clicked', () => {
         renderWithTooltip(<AutomationContextMenu {...defaultProps} />);
         const sineOption = screen.getByText(/Sine/i);

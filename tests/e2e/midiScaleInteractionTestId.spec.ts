@@ -2,6 +2,13 @@ import { type Page } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
+import {
+    choosePianoRollScaleRoot,
+    expectPianoRollOption,
+    pianoRollTool,
+    togglePianoRollOption,
+    withPianoRollScaleWindow,
+} from './helpers/pianoRollToolbar';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -41,39 +48,39 @@ test.describe('Piano roll scale root and remaining toolbar modes', () => {
     });
 
     test('scale root changes from C to D', async ({ page }) => {
-        const root = page.getByRole('combobox', { name: 'Scale root note', exact: true });
-        await expect(root).toHaveValue('0');
-        await root.selectOption({ label: 'D' });
-        await expect(root).toHaveValue('2');
+        await withPianoRollScaleWindow(page, (scale) =>
+            expect(scale.getByRole('radio', { name: 'C', exact: true })).toHaveAttribute('aria-checked', 'true')
+        );
+        await choosePianoRollScaleRoot(page, 'D');
     });
 
     test('Preview starts on and Step input round-trips', async ({ page }) => {
-        const preview = page.getByRole('button', { name: 'Toggle note hover preview', exact: true });
-        const step = page.getByRole('button', { name: 'Toggle step input mode', exact: true });
+        const preview = /^Preview on hover/;
+        const step = pianoRollTool(page, 'Step input');
 
-        await expect(preview).toHaveAttribute('aria-pressed', 'true');
-        await preview.click();
-        await expect(preview).not.toHaveAttribute('aria-pressed', 'true');
+        await expectPianoRollOption(page, preview, true);
+        await togglePianoRollOption(page, preview);
+        await expectPianoRollOption(page, preview, false);
 
-        await expect(step).not.toHaveAttribute('aria-pressed', 'true');
+        await expect(step).not.toHaveAttribute('aria-checked', 'true');
         await step.click();
-        await expect(step).toHaveAttribute('aria-pressed', 'true');
-        await step.click();
-        await expect(step).not.toHaveAttribute('aria-pressed', 'true');
+        await expect(step).toHaveAttribute('aria-checked', 'true');
+        await pianoRollTool(page, 'Select').click();
+        await expect(step).not.toHaveAttribute('aria-checked', 'true');
     });
 
-    test('Lasso can stay pressed after Paint turns on', async ({ page }) => {
-        const lasso = page.getByRole('button', { name: 'Toggle magic lasso selection', exact: true });
-        const paint = page.getByRole('button', { name: 'Toggle paint mode', exact: true });
+    test('Paint takes over from Lasso', async ({ page }) => {
+        const lasso = pianoRollTool(page, 'Lasso');
+        const paint = pianoRollTool(page, 'Paint');
 
-        await expect(lasso).not.toHaveAttribute('aria-pressed', 'true');
-        await expect(paint).not.toHaveAttribute('aria-pressed', 'true');
+        await expect(lasso).not.toHaveAttribute('aria-checked', 'true');
+        await expect(paint).not.toHaveAttribute('aria-checked', 'true');
 
         await lasso.click();
-        await expect(lasso).toHaveAttribute('aria-pressed', 'true');
+        await expect(lasso).toHaveAttribute('aria-checked', 'true');
 
         await paint.click();
-        await expect(paint).toHaveAttribute('aria-pressed', 'true');
-        await expect(lasso).toHaveAttribute('aria-pressed', 'true');
+        await expect(paint).toHaveAttribute('aria-checked', 'true');
+        await expect(lasso).toHaveAttribute('aria-checked', 'false');
     });
 });

@@ -12,7 +12,6 @@ import { DawDiagramFrame } from '#/components/daw/DawDiagramFrame';
 import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
 import { DawPluginChip } from '#/components/daw/DawPluginChip';
 import { DawPluginLed } from '#/components/daw/DawPluginLed';
-import { DawPluginMetricTile } from '#/components/daw/DawPluginMetricTile';
 import { DawSearchInput } from '#/components/daw/DawSearchInput';
 import { Button } from '#/components/ui/button';
 import { Input } from '#/components/ui/input';
@@ -20,8 +19,8 @@ import { Input } from '#/components/ui/input';
 import { backgroundPaint } from '../testing/backgroundPaint';
 import { flatSurface, gradientSurfaces, litKeySurface, textColor, tokenColor } from '../testing/controlSurfaces';
 import { readStylesheet } from '../testing/readStylesheet';
-import { surfaceBackdrops } from '../testing/surfaceBackdrops';
-import { THEMES } from '../testing/themeTokens';
+import { readColour, surfaceBackdrops } from '../testing/surfaceBackdrops';
+import { readThemeToken, THEMES } from '../testing/themeTokens';
 
 const tokens = readStylesheet('src/styles/tokens.css');
 const indexHtml = readFileSync(resolve(process.cwd(), 'index.html'), 'utf8');
@@ -48,25 +47,79 @@ const bacteriaSources = [
     'src/modules/Bacteria/presentations/components/ShapeEditorFrame.tsx',
     'src/modules/Bacteria/presentations/views/BacteriaShapesSections.tsx',
     'src/modules/Bacteria/presentations/components/XYMorphPad.tsx',
+    'src/modules/Bacteria/presentations/components/BacteriaPickOne.tsx',
+    'src/modules/Bacteria/presentations/components/SignalPath.tsx',
+    'src/modules/Bacteria/presentations/components/SignalPathCrossover.tsx',
+    'src/modules/Bacteria/presentations/components/SignalPathDrawing.tsx',
+    'src/modules/Bacteria/presentations/components/SignalPathGrid.tsx',
+    'src/modules/Bacteria/presentations/components/SignalPathLane.tsx',
+    'src/modules/Bacteria/presentations/components/SignalPathNarrow.tsx',
+    'src/modules/Bacteria/presentations/components/SignalPathStation.tsx',
+    'src/modules/Bacteria/presentations/components/SignalPathStrand.tsx',
+    'src/modules/Bacteria/presentations/helpers/signalPathLayout.ts',
+    'src/modules/Bacteria/presentations/views/BacteriaBandKnob.tsx',
+    'src/modules/Bacteria/presentations/views/BacteriaBandMoves.tsx',
+    'src/modules/Bacteria/presentations/views/BacteriaBandStrip.tsx',
+    'src/modules/Bacteria/presentations/views/BacteriaInputGainKnob.tsx',
+    'src/modules/Bacteria/presentations/views/BacteriaLevels.tsx',
+    'src/modules/Bacteria/presentations/views/BacteriaMixKnob.tsx',
+    'src/modules/Bacteria/presentations/views/BacteriaSignalPathSection.tsx',
+    'src/modules/Bacteria/presentations/views/BacteriaSplitRow.tsx',
 ].map((path) => ({ path, source: readFileSync(resolve(process.cwd(), path), 'utf8') }));
 const gainSource = readFileSync(
     resolve(process.cwd(), 'src/modules/Crust/presentations/components/CrustGainStrip.tsx'),
-    'utf8'
-);
-const controlZoneSource = readFileSync(
-    resolve(process.cwd(), 'src/modules/Crust/presentations/components/CrustControlZone.tsx'),
     'utf8'
 );
 const crustPanelSource = readFileSync(
     resolve(process.cwd(), 'src/modules/Crust/presentations/views/CrustPanel.tsx'),
     'utf8'
 );
-const crustLimiterModeSource = readFileSync(
-    resolve(process.cwd(), 'src/modules/Crust/presentations/components/CrustLimiterModeControls.tsx'),
-    'utf8'
-);
+const readCrustPresentation = (path: string): string =>
+    readFileSync(resolve(process.cwd(), 'src/modules/Crust/presentations', path), 'utf8');
+/** The Push and Ceiling rows over the wall, which lie on the window's sheet. */
+const crustFaderRowSource = [
+    'components/CrustFaderRow.tsx',
+    'components/CrustCeilingField.tsx',
+    'components/CrustFader.tsx',
+]
+    .map(readCrustPresentation)
+    .join('\n');
+/** Everything written on the limiter's screen. */
+const crustWallScreenSource = [
+    'components/CrustWallScreen.tsx',
+    'components/CrustWallPlot.tsx',
+    'components/CrustLoudnessBars.tsx',
+    'components/CrustReadouts.tsx',
+]
+    .map(readCrustPresentation)
+    .join('\n');
+/** Every text colour a source sets, with any alpha it is tinted to. */
+const textColourClasses = (source: string): string[] => {
+    const colour = /\btext-(?:muted-foreground|foreground|text-[a-z]+|screen-[a-z]+|\[var\(--color-[a-z-]+\)\])/u;
+    const tinted = new RegExp(`${colour.source}(?:\\/\\d+)?`, 'gu');
+    return [...new Set(source.match(tinted))].toSorted();
+};
+const crustLimiterViewSources = [
+    'components/CrustAlgorithmList.tsx',
+    'components/CrustDetectorSection.tsx',
+    'components/CrustKnob.tsx',
+    'components/CrustLimiterView.tsx',
+    'components/CrustPickOne.tsx',
+    'components/CrustSaturationCurve.tsx',
+    'components/CrustSaturationSection.tsx',
+    'components/CrustTimingSection.tsx',
+    'helpers/crustHeadingClassName.ts',
+].map((path) => readFileSync(resolve(process.cwd(), 'src/modules/Crust/presentations', path), 'utf8'));
 const crustRoutingSource = readFileSync(
     resolve(process.cwd(), 'src/modules/Crust/presentations/components/CrustRoutingView.tsx'),
+    'utf8'
+);
+const crustCurveRowsSource = readFileSync(
+    resolve(process.cwd(), 'src/modules/Crust/presentations/components/CrustCurveRows.tsx'),
+    'utf8'
+);
+const crustBandsDisplaySource = readFileSync(
+    resolve(process.cwd(), 'src/modules/Crust/presentations/components/CrustBandsDisplay.tsx'),
     'utf8'
 );
 const crustTargetMenuSource = readFileSync(
@@ -285,7 +338,6 @@ const mainWindowStops = (utility: string, readColor: ThemeColorReader = readLigh
 
 const grinderWindowStops = (readColor: ThemeColorReader = readLightColor): MainWindowStops =>
     mainWindowStops('grinder-window', readColor);
-const crustWindowStops = (): MainWindowStops => mainWindowStops('crust-window');
 
 const grinderFaceplateStops = (readColor: ThemeColorReader = readLightColor): Record<string, string> => {
     const layers = Array.from(
@@ -656,10 +708,7 @@ describe('semantic light theme', () => {
             'utf8'
         );
         const dialogSource = readFileSync(resolve(process.cwd(), 'src/components/ui/dialog.tsx'), 'utf8');
-        const preferencesSharedSource = readFileSync(
-            resolve(process.cwd(), 'src/modules/Preferences/presentations/views/preferencesShared.tsx'),
-            'utf8'
-        );
+        const settingRowSource = readFileSync(resolve(process.cwd(), 'src/components/daw/DawSettingRow.tsx'), 'utf8');
         expect(preferencesSource).toMatch(/<DialogContent\b[^>]*\bsize="workspace"/u);
         const workspaceClass = /workspace:\s*'([^']*)'/u.exec(dialogSource)?.[1] ?? '';
         expect(workspaceClass).not.toContain('bg-surface-raised');
@@ -667,8 +716,8 @@ describe('semantic light theme', () => {
         expect(sheetClass).toContain('daw-floating-surface');
         const bodyClass = /<DawDialogBody\b[^>]*className="([^"]*)"/u.exec(preferencesSource)?.[1] ?? '';
         expect(bodyClass, 'the Preferences body paints no fill of its own').not.toMatch(/\bbg-surface-/u);
-        const nameClass = /<span id=\{labelId\} className="([^"]*)">/u.exec(preferencesSharedSource)?.[1];
-        const captionClass = /\{caption \? \(\s*<div className="([^"]*)">/u.exec(preferencesSharedSource)?.[1];
+        const nameClass = /<span className="([^"]*)">\{label\}<\/span>/u.exec(settingRowSource)?.[1];
+        const captionClass = /\{caption \? \(\s*<div className="([^"]*)">/u.exec(settingRowSource)?.[1];
         expect(nameClass?.split(' '), 'a setting name is opaque and calm').toContain('text-text-secondary');
         expect(captionClass?.split(' '), 'a caption is opaque').toContain('text-text-tertiary');
 
@@ -717,59 +766,30 @@ describe('semantic light theme', () => {
         }
     );
 
-    it('keeps Crust metric rows and captions readable on every real gradient stop', () => {
-        const metricWrapper =
-            /<DawPluginMetricTile\s+compact\s+className="([^"]+)"\s+label=\{label\}\s+value=\{value\}\s+detail=\{detail\}[\s\S]*?\/>/u.exec(
-                crustPanelSource
-            )?.[0] ?? '';
-        expect(metricWrapper).toContain('crust-window');
-        expect(metricWrapper).not.toMatch(/labelClassName/u);
-        expect(metricWrapper).not.toMatch(/detailClassName="[^"]*text-/u);
-        for (const label of ['Push', 'Shave', 'Target', 'Penalty']) {
-            expect(crustPanelSource).toMatch(new RegExp(`<MetricTile\\s+label="${label}"`, 'u'));
+    it.each(THEMES)('keeps the Crust fader captions and values readable on the window sheet in %s', (theme) => {
+        // Captions are muted and figures full ink, both opaque, and nothing else is tinted.
+        expect(textColourClasses(crustFaderRowSource)).toEqual(['text-foreground', 'text-muted-foreground']);
+        expect(textColourClasses(crustPanelSource)).toEqual(['text-foreground']);
+        const captions = crustFaderRowSource.matchAll(/<span className="text-muted-foreground">([^<]+)<\/span>/gu);
+        expect(Array.from(captions, (match) => match[1])).toEqual(['Push', 'Ceiling']);
+        expect(crustFaderRowSource).toContain('<span className="text-foreground">{pushText}</span>');
+        expect(crustFaderRowSource).toMatch(
+            /<span className="[^"]*\btext-foreground">\s*<Input\b[\s\S]*?<span>dBTP<\/span>/u
+        );
+        // The typed ceiling takes the ink of the line it stands in.
+        const field = parseActiveHtml(renderToStaticMarkup(createElement(Input, { variant: 'inline' })));
+        expect(field.querySelector('input')?.classList.contains('text-inherit')).toBe(true);
+        expect(crustFaderRowSource).not.toMatch(/\bopacity-\d/u);
+
+        // The rows paint no ground, nor does the view that holds them, so they lie on the window's sheet.
+        for (const source of [crustFaderRowSource, readCrustPresentation('components/CrustLimiterView.tsx')]) {
+            expect(source).not.toMatch(/\bbg-|-faceplate\b|-window\b|\bdaw-/u);
         }
-
-        const markup = renderToStaticMarkup(
-            createElement(DawPluginMetricTile, {
-                compact: true,
-                className: 'crust-window',
-                label: 'Push',
-                value: '1.0 dB',
-                detail: 'Input shove',
-            })
-        );
-        const spans = [...parseActiveHtml(markup).querySelectorAll('span')];
-        const rows = [
-            { role: 'Metric label', className: spans[0]?.getAttribute('class') ?? '' },
-            { role: 'Metric detail', className: spans[2]?.getAttribute('class') ?? '' },
-        ];
-        const captions = Array.from(
-            crustPanelSource.matchAll(/className="([^"]*)">\s*(Ceiling|dBTP)\s*<\/(?:div|span)>/gu),
-            (match) => ({
-                role: match[2] ?? '',
-                className: match[1] ?? '',
-            })
-        );
-        expect(captions.map((caption) => caption.role)).toEqual(['Ceiling', 'dBTP']);
-
-        for (const { role, className } of [...rows, ...captions]) {
-            const foregroundClass = className
-                .split(/\s+/u)
-                .findLast((name) => /^text-(?:muted-foreground|text-secondary)(?:\/\d+)?$/u.test(name));
-            if (foregroundClass === undefined) {
-                throw new Error(`Missing ${role} foreground class`);
-            }
-            const token = foregroundClass.startsWith('text-muted-foreground')
-                ? '--color-muted-foreground'
-                : '--color-text-secondary';
-            const alphaSource = /\/(\d+)$/u.exec(foregroundClass)?.[1];
-            const baseForeground = readLightColor(token);
-            for (const [stop, background] of Object.entries(crustWindowStops())) {
-                let foreground = baseForeground;
-                if (alphaSource !== undefined) {
-                    foreground = composite(baseForeground, background, Number(alphaSource) / 100);
-                }
-                expect(contrast(foreground, background), `${role} on Crust ${stop}`).toBeGreaterThanOrEqual(4.5);
+        const readColor = theme === 'light' ? readLightColor : readDarkColor;
+        for (const token of ['--color-muted-foreground', '--color-foreground']) {
+            const foreground = readColor(token);
+            for (const background of surfaceBackdrops(theme, 'daw-floating-surface')) {
+                expect(contrast(foreground, background), `${token} on ${background}`).toBeGreaterThanOrEqual(4.5);
             }
         }
     });
@@ -802,48 +822,56 @@ describe('semantic light theme', () => {
         }
     });
 
-    it('keeps all six loudness statistics labels readable on both real Crust window stops', () => {
-        const statisticsSource =
-            /const LoudnessStatistics =[\s\S]*?\n\};\n\nconst SECTIONS/u.exec(controlZoneSource)?.[0] ?? '';
-        const labels = Array.from(statisticsSource.matchAll(/\['([^']+)',/gu), (match) => match[1]);
-        expect(labels).toEqual(['Integrated', 'ST Live', 'MOM Live', 'LRA', 'TP Max', 'GR Live']);
-        const labelClass = /labelClassName="([^"]*)"/u.exec(statisticsSource)?.[1] ?? '';
-        expect(labelClass).toContain('text-muted-foreground');
-        expect(labelClass).not.toContain('text-muted-foreground/');
-
-        const secondary = readToken(lightBlock, '--color-text-secondary');
-        for (const [stop, background] of Object.entries(crustWindowStops())) {
-            expect(contrast(secondary, background), `loudness statistics labels on ${stop}`).toBeGreaterThanOrEqual(
-                4.5
+    it.each(THEMES)('keeps the Crust limiter view text opaque and readable on the window sheet in %s', (theme) => {
+        for (const source of crustLimiterViewSources) {
+            expect(source).not.toMatch(
+                /\btext-(?:muted-foreground|foreground|text-[a-z]+|\[var\(--color-[a-z-]+\)\])\/\d+/u
             );
         }
-    });
+        // Headings are primary ink and the quiet notes tertiary; the view uses no other ink step.
+        const viewSource = crustLimiterViewSources.join('\n');
+        const colours = viewSource.match(/\btext-(?:muted-foreground|foreground|text-[a-z]+)\b/gu);
+        expect([...new Set(colours)].toSorted()).toEqual(['text-text-primary', 'text-text-tertiary']);
 
-    it('keeps every remaining Crust control label and value opaque and readable on real window stops', () => {
-        expect(controlZoneSource).not.toMatch(/\btext-(?:muted-foreground|foreground)\/\d+/u);
-        expect(controlZoneSource).toContain('valueClassName="text-micro text-foreground tabular-nums"');
-
-        for (const token of ['--color-text-primary', '--color-text-secondary']) {
-            const foreground = readLightColor(token);
-            for (const [stop, background] of Object.entries(crustWindowStops())) {
-                expect(contrast(foreground, background), `${token} on Crust ${stop}`).toBeGreaterThanOrEqual(4.5);
+        const readColor = theme === 'light' ? readLightColor : readDarkColor;
+        for (const token of ['--color-text-primary', '--color-text-tertiary']) {
+            const foreground = readColor(token);
+            for (const background of surfaceBackdrops(theme, 'daw-floating-surface')) {
+                expect(contrast(foreground, background), `${token} on ${background}`).toBeGreaterThanOrEqual(4.5);
             }
         }
     });
 
-    it('keeps the Crust desk and section headings opaque and readable on real window stops', () => {
-        for (const source of [crustPanelSource, controlZoneSource, crustLimiterModeSource]) {
-            expect(source).not.toMatch(/text-\[var\(--color-accent-copper\)\]\/\d+/u);
-            expect(source).not.toMatch(/\btext-(?:muted-foreground|foreground)\/\d+/u);
-        }
-        expect(crustPanelSource).toContain('titleClassName="text-muted-foreground"');
-        expect(controlZoneSource).toContain('titleClassName="text-[var(--color-accent-copper)]"');
+    it.each(THEMES)('keeps the Crust wall screen captions and figures readable on the screen in %s', (theme) => {
+        // Captions take the screen's label ink, figures full ink or the reduction's amber, all opaque.
+        expect(textColourClasses(crustWallScreenSource)).toEqual([
+            'text-foreground',
+            'text-screen-label',
+            'text-screen-reduction',
+        ]);
+        expect(crustWallScreenSource).not.toMatch(/\bopacity-\d/u);
+        const readouts = crustWallScreenSource.matchAll(/<Readout label="([^"]+)">/gu);
+        expect(Array.from(readouts, (match) => match[1])).toEqual([
+            'Over target',
+            'Loudness range',
+            'Shaved off',
+            'True peak',
+        ]);
+        expect(crustWallScreenSource).toContain('<dt id={labelId}>{label}</dt>');
 
-        for (const token of ['--color-accent-copper', '--color-text-secondary']) {
-            const foreground = readLightColor(token);
-            for (const [stop, background] of Object.entries(crustWindowStops())) {
-                expect(contrast(foreground, background), `${token} on Crust ${stop}`).toBeGreaterThanOrEqual(4.5);
-            }
+        // Nothing but the screen and its own colour lies behind any of them.
+        const grounds = crustWallScreenSource.match(/\bbg-[a-z-]+|\bdaw-[a-z-]+/gu);
+        expect([...new Set(grounds)].toSorted()).toEqual(['bg-screen', 'daw-screen']);
+        expect(utilityBlock('daw-screen')).toContain('background-color: var(--color-screen);');
+
+        const bed = readThemeToken(theme, '--color-screen');
+        const readColor = theme === 'light' ? readLightColor : readDarkColor;
+        for (const { token, foreground } of [
+            { token: '--color-screen-label', foreground: readThemeToken(theme, '--color-screen-label') },
+            { token: '--color-foreground', foreground: readColor('--color-foreground') },
+            { token: '--color-screen-reduction', foreground: readThemeToken(theme, '--color-screen-reduction') },
+        ]) {
+            expect(contrast(foreground, bed), `${token} on ${bed}`).toBeGreaterThanOrEqual(4.5);
         }
     });
 
@@ -875,12 +903,42 @@ describe('semantic light theme', () => {
         }
     });
 
+    it.each(THEMES)('keeps the Crust style rows and bands display readable in %s', (theme) => {
+        for (const source of [crustCurveRowsSource, crustBandsDisplaySource]) {
+            expect(source).not.toMatch(/\btext-(?:[a-z-]+|\[var\(--color-[a-z-]+\)\])\/\d+/u);
+        }
+        expect(crustCurveRowsSource).toContain('stroke-screen-reduction');
+        expect(crustCurveRowsSource).toContain('stroke-choice-idle');
+        expect(crustBandsDisplaySource).toContain('daw-screen');
+        expect(crustBandsDisplaySource).toContain('text-screen-label');
+
+        const fill = readColour(theme, 'var(--color-choice-fill)');
+        const hoverFill = readColour(theme, 'var(--color-choice-fill-hover)');
+        for (const sheet of surfaceBackdrops(theme, 'daw-floating-surface')) {
+            const chosenRow = composite(fill.hex, sheet, fill.alpha);
+            const hoveredRow = composite(hoverFill.hex, sheet, hoverFill.alpha);
+            for (const [token, ground, floor] of [
+                ['--color-choice-idle', sheet, 4.5],
+                ['--color-choice', hoveredRow, 4.5],
+                ['--color-choice', chosenRow, 4.5],
+                ['--color-screen-reduction', chosenRow, 3],
+            ] as const) {
+                expect(contrast(readThemeToken(theme, token), ground), `${token} on ${ground}`).toBeGreaterThanOrEqual(
+                    floor
+                );
+            }
+        }
+        expect(
+            contrast(readThemeToken(theme, '--color-screen-label'), readThemeToken(theme, '--color-screen'))
+        ).toBeGreaterThanOrEqual(4.5);
+    });
+
     it('keeps the shared choice row detail text opaque', () => {
         const choiceRowSource = readFileSync(
             resolve(process.cwd(), 'src/components/daw/DawPluginChoiceRow.tsx'),
             'utf8'
         );
-        const detailClass = /<span className="([^"]*tracking-\[0\.2em\][^"]*)">/u.exec(choiceRowSource)?.[1] ?? '';
+        const detailClass = /<span className="([^"]*)">\{detail\}<\/span>/u.exec(choiceRowSource)?.[1] ?? '';
         expect(detailClass).toContain('text-muted-foreground');
         expect(detailClass).not.toMatch(/text-muted-foreground\//u);
     });

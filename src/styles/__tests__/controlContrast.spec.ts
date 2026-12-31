@@ -17,6 +17,7 @@ import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Button } from '#/components/ui/button';
 import { Slider } from '#/components/ui/slider';
 import { Switch } from '#/components/ui/switch';
+import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 
 import { backgroundPaint } from '../testing/backgroundPaint';
 import {
@@ -775,9 +776,21 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
         if (token === undefined) {
             throw new Error('A disabled lying cap sets no line of its own');
         }
+        const veil = /\[--fader-veil:color-mix\(in_srgb,var\((--[\w-]+)\)_(\d+)%,transparent\)\]/u.exec(
+            face.getAttribute('class') ?? ''
+        );
+        const [, veilToken, veilShare] = veil ?? [];
+        if (veilToken === undefined || veilShare === undefined) {
+            throw new Error('A disabled lying cap draws no veil');
+        }
+        const ground = readThemeToken(theme, veilToken);
         const { surfaces } = lyingFaderCapLine(theme, face);
+        const veiled = surfaces.map(({ name, color }) => ({
+            name,
+            color: mix(ground, color, Number(veilShare) / 100),
+        }));
 
-        expect(shortfalls(theme, tokenColor(theme, token), surfaces, 2)).toEqual([]);
+        expect(shortfalls(theme, tokenColor(theme, token), veiled, 2)).toEqual([]);
     });
 });
 
@@ -787,6 +800,33 @@ const rowGrounds = (theme: Theme): Painted[] => [
     ...gradientSurfaces(theme, 'daw-floating-surface'),
     tokenColor(theme, '--surface-raised'),
 ];
+
+// The accent highlight is not one of the unavailable colour's grounds: in dark it falls short of 3:1 there.
+describe.each(THEMES)('unavailable label contrast in %s', (theme) => {
+    it('is quieter than the idle choice and still 3:1 on the grounds of segments, menus and raised keys', () => {
+        const unavailable = tokenColor(theme, '--color-label-unavailable');
+        const idle = tokenColor(theme, '--color-choice-idle');
+        const grounds = [
+            ...rowGrounds(theme),
+            tokenColor(theme, '--color-popover'),
+            ...gradientSurfaces(theme, 'daw-key'),
+            ...gradientSurfaces(theme, 'daw-key-hover'),
+        ];
+        const asLoud = grounds.filter(
+            ({ color }) => contrastRatio(unavailable.color, color) >= contrastRatio(idle.color, color)
+        );
+
+        expect(asLoud).toEqual([]);
+        expect(shortfalls(theme, unavailable, grounds, 3)).toEqual([]);
+    });
+
+    it('keeps what stays readable in an unavailable menu entry at 4.5:1 or better on the menu', () => {
+        expect(READABLE_WHEN_UNAVAILABLE_CLASS_NAME.split(' ')).toContain('text-text-secondary!');
+        const readable = tokenColor(theme, '--color-text-secondary');
+
+        expect(shortfalls(theme, readable, choiceGrounds(theme), 4.5)).toEqual([]);
+    });
+});
 
 describe.each(THEMES)('list row lamp contrast in %s', (theme) => {
     // Dark reads the lamp itself against the row; light reads its dark socket, and the lamp inside that.
@@ -807,6 +847,12 @@ describe.each(THEMES)('list row lamp contrast in %s', (theme) => {
     });
 });
 
+/** The token each bar fill paints where no group sets a part colour. */
+const BAR_FILL_TOKENS: Record<string, string | undefined> = {
+    'bg-(--part-color,var(--color-control-fill-patina))': '--color-control-fill-patina',
+    'bg-choice-idle': '--color-choice-idle',
+};
+
 describe.each(THEMES)('list row level bar contrast in %s', (theme) => {
     // The row's ground, not the slot, is what both fills are held to: light's slot is a mid tone near the fills.
     it.each([
@@ -819,10 +865,11 @@ describe.each(THEMES)('list row level bar contrast in %s', (theme) => {
             throw new Error('The Slider draws no fill');
         }
         const name = Array.from(fill.classList).find((className) => className.startsWith('bg-'));
-        if (name === undefined) {
+        const token = BAR_FILL_TOKENS[name ?? ''];
+        if (token === undefined) {
             throw new Error(`No fill among: ${fill.className}`);
         }
-        const color = tokenColor(theme, `--color-${name.slice('bg-'.length)}`);
+        const color = tokenColor(theme, token);
 
         expect(shortfalls(theme, color, rowGrounds(theme), 3)).toEqual([]);
     });

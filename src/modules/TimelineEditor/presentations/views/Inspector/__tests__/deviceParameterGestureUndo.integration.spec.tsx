@@ -2758,7 +2758,7 @@ describe('Inspector continuous parameter gestures through real history', () => {
                 fireEvent.keyDown(control, { key: 'End' });
             } else if (finish === 'numeric') {
                 fireEvent.doubleClick(control);
-                fireEvent.change(screen.getByRole('textbox'), { target: { value: '50' } });
+                fireEvent.change(screen.getByRole('textbox'), { target: { value: '-30' } });
                 fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
             } else if (finish === 'ctrlKey' || finish === 'metaKey') {
                 fireEvent.pointerDown(root, { button: 0, pointerId: 2, [finish]: true });

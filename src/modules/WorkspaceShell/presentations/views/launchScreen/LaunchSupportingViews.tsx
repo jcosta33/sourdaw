@@ -34,14 +34,7 @@ export const LaunchTemplateGalleryView = ({ flow }: LaunchTemplateViewProps): Re
             <p className="text-xs text-white/50 font-medium">Start a new project</p>
         </Row>
 
-        <TemplateGallery
-            templates={flow.templates}
-            initialCategory={flow.galleryCategory}
-            onSelect={flow.handleTemplateSelect}
-            templatesAcross={3}
-            demosAcross={2}
-            className="flex-1"
-        />
+        <TemplateGallery templates={flow.templates} onSelect={flow.handleTemplateSelect} className="flex-1" />
 
         <p className="text-[9px] text-white/15 text-center">
             Or drop audio / MIDI files on the home screen to import instantly

@@ -13,7 +13,6 @@ const groundOf = (token: string) => (theme: Theme) => readThemeToken(theme, toke
 const emptyStateStop = (sheen: number) => (theme: Theme) =>
     mix('#fff9f2', readThemeToken(theme, '--color-bg-recess'), sheen);
 
-const panel = groundOf('--color-surface-base');
 const inspector = groundOf('--color-surface-tray');
 const card = groundOf('--color-surface-base');
 const hoveredCard = groundOf('--color-surface-raised');
@@ -27,10 +26,6 @@ const emptyState = {
 const INSPECTOR = 'src/modules/TimelineEditor/presentations/views/Inspector';
 
 const PLACES: readonly Place[] = [
-    {
-        source: 'src/modules/SessionLauncher/presentations/views/SessionView.tsx',
-        grounds: { 'the Session panel': panel },
-    },
     {
         source: `${INSPECTOR}/ClipAudioAiSection.tsx`,
         grounds: { 'an audio AI card': audioAiCard },

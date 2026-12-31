@@ -108,10 +108,10 @@ describe('DelayTaps', () => {
         spyOnGetContext(ctx);
 
         const { rerender, container } = render(<DelayTaps {...defaultProps} />);
-        expect(fillTextSpy).not.toHaveBeenCalledWith('drag to adjust', expect.any(Number), expect.any(Number));
+        expect(fillTextSpy).not.toHaveBeenCalledWith('Drag to adjust', expect.any(Number), expect.any(Number));
 
         rerender(<DelayTaps {...defaultProps} onParamChange={vi.fn()} />);
-        expect(fillTextSpy).toHaveBeenCalledWith('drag to adjust', expect.any(Number), expect.any(Number));
+        expect(fillTextSpy).toHaveBeenCalledWith('Drag to adjust', expect.any(Number), expect.any(Number));
 
         expect(container.querySelector('canvas')).toHaveAttribute('aria-label', 'Delay tap pattern');
         vi.restoreAllMocks();
@@ -351,7 +351,7 @@ describe('DelayTaps', () => {
         expect(textStyles).toEqual([
             { text: 'D', fillStyle: '#4c4540' },
             { text: '250ms', fillStyle: '#4c4540' },
-            { text: 'drag to adjust', fillStyle: '#4c4540' },
+            { text: 'Drag to adjust', fillStyle: '#4c4540' },
         ]);
 
         const wetGradientStops = addColorStopCalls.slice(2).map(([, color]) => color);
@@ -386,7 +386,7 @@ describe('DelayTaps', () => {
 
         render(<DelayTaps {...defaultProps} onParamChange={vi.fn()} />);
         expect(addColorStopCalls[0]).toEqual([0, '#dfd9d0']);
-        expect(textStyles.at(-1)).toEqual({ text: 'drag to adjust', fillStyle: '#4c4540' });
+        expect(textStyles.at(-1)).toEqual({ text: 'Drag to adjust', fillStyle: '#4c4540' });
 
         addColorStopCalls.length = 0;
         textStyles.length = 0;
@@ -401,7 +401,7 @@ describe('DelayTaps', () => {
             expect(textStyles).toEqual([
                 { text: 'D', fillStyle: '#a3a3a3' },
                 { text: '250ms', fillStyle: '#a3a3a3' },
-                { text: 'drag to adjust', fillStyle: '#a3a3a3' },
+                { text: 'Drag to adjust', fillStyle: '#a3a3a3' },
             ]);
         });
     });

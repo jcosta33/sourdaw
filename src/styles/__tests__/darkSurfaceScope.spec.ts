@@ -4,13 +4,12 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { readStylesheet } from '../testing/readStylesheet';
-import { contrastRatio, mix, readThemeToken } from '../testing/themeTokens';
+import { contrastRatio, readThemeToken } from '../testing/themeTokens';
 
 const tokensStylesheet = readStylesheet('src/styles/tokens.css').replaceAll(/\/\*[\s\S]*?\*\//gu, '');
 
-const launchScreenSource = readFileSync(
-    resolve(process.cwd(), 'src/modules/WorkspaceShell/presentations/views/LaunchScreen.tsx'),
-    'utf8'
+const darkDisplaySources = ['CompressorCurve', 'DistortionCurve', 'OscillatorWaveform'].map((name) =>
+    readFileSync(resolve(process.cwd(), `src/components/daw/visualizers/${name}.tsx`), 'utf8')
 );
 
 const parseDarkSurfaceScope = (): ReadonlyMap<string, string> => {
@@ -37,14 +36,16 @@ const resolveScopedToken = (name: string): string => {
     return reference === undefined ? value : resolveScopedToken(reference);
 };
 
-const LAUNCH_CANVAS_BASE = '#0b0c0e';
-const LAUNCH_CANVAS_GLOW_PEAK = mix('#d97706', LAUNCH_CANVAS_BASE, 0.1);
+/** Every sheet the scope paints, from the deepest ground to a raised one. */
+const SCOPE_GROUNDS = ['--surface-deep', '--surface-base', '--surface-default', '--surface-raised'] as const;
 
 const REQUIRED_TOKENS = [
+    '--color-background',
     '--color-foreground',
     '--color-muted-foreground',
     '--color-text-primary',
     '--color-text-secondary',
+    '--color-text-name',
     '--color-choice',
     '--color-choice-idle',
     '--color-choice-fill',
@@ -70,6 +71,7 @@ const REQUIRED_TOKENS = [
 const TEXT_CONTRAST_TOKENS = [
     '--color-foreground',
     '--color-muted-foreground',
+    '--color-text-name',
     '--color-choice',
     '--color-choice-idle',
     '--color-accent-cyan',
@@ -94,23 +96,38 @@ describe('dark surface scope', () => {
         }
     });
 
-    it('keeps text, choice, and accent tokens at 4.5:1 or higher on the launch canvas', () => {
+    it('draws names in the secondary tone in Dark and in a dark scope, and in the primary tone in Light', () => {
+        const darkSecondary = readThemeToken('dark', '--color-text-secondary');
+
+        expect(readThemeToken('dark', '--color-text-name')).toBe(darkSecondary);
+        expect(resolveScopedToken('--color-text-name')).toBe(darkSecondary);
+        expect(darkSecondary).not.toBe(readThemeToken('dark', '--color-text-primary'));
+        expect(readThemeToken('light', '--color-text-name')).toBe(readThemeToken('light', '--color-text-primary'));
+    });
+
+    it('keeps text, choice, and accent tokens at 4.5:1 or higher on the scoped sheets', () => {
         for (const token of TEXT_CONTRAST_TOKENS) {
             const color = resolveScopedToken(token);
-            expect(contrastRatio(color, LAUNCH_CANVAS_BASE), `${token} on base`).toBeGreaterThanOrEqual(4.5);
-            expect(contrastRatio(color, LAUNCH_CANVAS_GLOW_PEAK), `${token} on glow peak`).toBeGreaterThanOrEqual(4.5);
+            for (const ground of SCOPE_GROUNDS) {
+                const ratio = contrastRatio(color, resolveScopedToken(ground));
+                expect(ratio, `${token} on ${ground}`).toBeGreaterThanOrEqual(4.5);
+            }
         }
     });
 
-    it('keeps focus ring tokens at 3:1 or higher on the launch canvas', () => {
+    it('keeps focus ring tokens at 3:1 or higher on the scoped sheets', () => {
         for (const token of FOCUS_CONTRAST_TOKENS) {
             const color = resolveScopedToken(token);
-            expect(contrastRatio(color, LAUNCH_CANVAS_BASE), `${token} on base`).toBeGreaterThanOrEqual(3);
-            expect(contrastRatio(color, LAUNCH_CANVAS_GLOW_PEAK), `${token} on glow peak`).toBeGreaterThanOrEqual(3);
+            for (const ground of SCOPE_GROUNDS) {
+                const ratio = contrastRatio(color, resolveScopedToken(ground));
+                expect(ratio, `${token} on ${ground}`).toBeGreaterThanOrEqual(3);
+            }
         }
     });
 
-    it('is applied to the LaunchScreen canvas', () => {
-        expect(launchScreenSource).toContain('data-surface-theme="dark"');
+    it('is applied to the curve displays, which stay dark in either theme', () => {
+        for (const source of darkDisplaySources) {
+            expect(source).toContain('data-surface-theme="dark"');
+        }
     });
 });
