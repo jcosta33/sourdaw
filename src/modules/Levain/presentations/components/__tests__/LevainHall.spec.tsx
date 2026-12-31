@@ -103,7 +103,7 @@ describe('LevainHall', () => {
     it("keeps the chosen articulation and its count beside a render's load error", () => {
         renderHall({ loadFailure: { of: 'render', message: 'Export bank rejected' } });
 
-        expect(screen.getByRole('img')).toHaveAccessibleDescription('2 of 3 recordings');
+        expect(screen.getByRole('img')).toHaveAccessibleDescription('Long 2 of 3 recordings');
         expect(screen.getByText('2 of 3 recordings')).toBeInTheDocument();
     });
 
@@ -164,7 +164,24 @@ describe('LevainHall', () => {
     it('describes the picture with the recordings that stand in for the chosen articulation', () => {
         renderHall({ currentArticulation: 'staccato' });
 
-        expect(screen.getByRole('img')).toHaveAccessibleDescription('Plays the Long recordings');
+        expect(screen.getByRole('img')).toHaveAccessibleDescription('Staccato Plays the Long recordings');
+    });
+
+    it('points the picture at no description while a load error stands in its middle', () => {
+        renderHall({ loadFailure: { of: 'live-bank', message: 'Sample load failed' } });
+
+        expect(screen.getByRole('img')).not.toHaveAttribute('aria-describedby');
+    });
+
+    it('lays the caption and the readings in one row, where the caption gives way', () => {
+        renderHall();
+        const caption = screen.getByText('Each seat is one recording');
+        const readings = screen.getByText('Samples ready');
+
+        expect(readings.parentElement).toBe(caption.parentElement);
+        expect(caption.parentElement).toHaveClass('flex', 'gap-3');
+        expect(caption).toHaveClass('min-w-0', 'truncate');
+        expect(readings).toHaveClass('shrink-0');
     });
 
     it('names the seat under the pointer until the pointer leaves it', () => {

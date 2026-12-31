@@ -84,6 +84,7 @@ function baseState(): PanelState {
         currentArticulationDisplay: 'Long',
         loadedMicPositions: null,
         loadedBank: null,
+        loadedBankSounds: false,
     };
 }
 
@@ -574,6 +575,17 @@ describe('LevainPanel', () => {
         expect(seats()).toHaveLength(4);
     });
 
+    it('shows every seat of the sounding bank, under its own name, while another instrument loads', () => {
+        const high = { articulationId: 0, rootNote: 90, loKey: 90, hiKey: 91, loVel: 0, hiVel: 127, take: 0 };
+        const loadedBank = { ...VIOLIN_BANK, recordings: [...VIOLIN_BANK.recordings, high] };
+        panelState = { ...stateFor('cello'), loadedBank, loadedBankSounds: true, sampleLoadProgress: 0.5 };
+        render(<LevainPanel deviceId="test-device" />);
+
+        const hall = screen.getByRole('img', { name: /^4 recordings of Solo Violin/ });
+
+        expect(hall.querySelectorAll('[data-seat]')).toHaveLength(4);
+    });
+
     it('lights the hall seats by the Dynamics macro', () => {
         const patch = createDefaultPatch('violin-1');
         const stateAt = (dynamics: number): PanelState => {
@@ -617,7 +629,9 @@ describe('LevainPanel', () => {
         panelState = { ...baseState(), loadedBank: VIOLIN_BANK, offlineLoadError: 'Export bank rejected' };
         render(<LevainPanel deviceId="test-device" />);
 
-        expect(screen.getByRole('img', { name: VIOLIN_HALL_NAME })).toHaveAccessibleDescription('2 of 3 recordings');
+        expect(screen.getByRole('img', { name: VIOLIN_HALL_NAME })).toHaveAccessibleDescription(
+            'Long 2 of 3 recordings'
+        );
     });
 
     it('shows how far a bank load has come instead of a failed render', () => {
