@@ -2,6 +2,8 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { type ReactElement, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { isDeviceEditorControlTarget } from '#/utils/UI/isDeviceEditorControlTarget';
+
 import { type CrustPatch, DEFAULT_CRUST_PATCH } from '../../../models/CrustPatch';
 import { CRUST_HIT_AT_REST } from '../../helpers/crustHitMoves';
 import { CrustRoutingView } from '../CrustRoutingView';
@@ -13,7 +15,7 @@ const Routing = ({ patch, setParam }: { patch: Partial<CrustPatch>; setParam: Se
     const [hit, setHit] = useState(CRUST_HIT_AT_REST);
 
     return (
-        <div data-device-editor="" tabIndex={-1}>
+        <div role="dialog" aria-modal="false" data-device-editor="">
             <CrustRoutingView
                 patch={{ ...DEFAULT_CRUST_PATCH, ...patch }}
                 setParam={setParam}
@@ -151,6 +153,18 @@ describe('Crust Routing view', () => {
             'POW-R 2',
             'POW-R 3',
         ]);
+    });
+
+    it('leaves a key press on any of its controls to the device window', () => {
+        const { container } = renderRouting();
+
+        const controls = Array.from(container.querySelectorAll('button, [role="slider"]'));
+
+        expect(controls).toHaveLength(19);
+        for (const control of controls) {
+            // What the shortcuts ask, so that Delete and Backspace here never reach the timeline's clips.
+            expect(isDeviceEditorControlTarget(control), control.outerHTML).toBe(true);
+        }
     });
 
     it.each([

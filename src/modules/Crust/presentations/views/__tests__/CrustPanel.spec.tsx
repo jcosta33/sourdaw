@@ -398,7 +398,8 @@ describe('CrustPanel', () => {
         fireEvent.click(screen.getByRole('tab', { name: 'Limiter' }));
         fireEvent.click(screen.getByRole('tab', { name: 'Routing' }));
 
-        expect(screen.getByRole('slider', { name: 'Frequency of the hit' })).toHaveAttribute('aria-valuetext', '400 Hz');
+        const moved = screen.getByRole('slider', { name: 'Frequency of the hit' });
+        expect(moved).toHaveAttribute('aria-valuetext', '400 Hz');
         expect(useCaseMocks.setCrustParamWithAudio).not.toHaveBeenCalled();
     });
 

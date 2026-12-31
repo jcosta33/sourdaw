@@ -1,0 +1,53 @@
+import { render, screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+
+import { type CrustPatch } from '../../../models/CrustPatch';
+import { CrustDitherScreen } from '../CrustDitherScreen';
+
+function renderDither(dither: CrustPatch['dither'], outputBitDepth: CrustPatch['outputBitDepth'] = 24) {
+    const { container } = render(
+        <CrustDitherScreen dither={dither} outputBitDepth={outputBitDepth} sampleRate={48_000} />
+    );
+    const rows = () => Array.from(container.querySelectorAll('[data-slot="noise-floor"]'));
+
+    return {
+        picture: screen.getByRole('img', { name: /^A tone fading/u }),
+        rows,
+        chosen: () => rows().filter((row) => row.getAttribute('data-chosen') === 'true'),
+        noise: () => container.querySelector('[data-slot="fade-noise"]')?.getAttribute('d'),
+    };
+}
+
+describe('Crust dither screen', () => {
+    it('lists the noise each word length leaves', () => {
+        const { rows } = renderDither('off');
+
+        expect(rows().map((row) => row.textContent)).toEqual(['16-bit−93 dB', '24-bit−141 dB', '32-bit−190 dB']);
+    });
+
+    it('fades to silence with no noise and no word length lit when dither is off', () => {
+        const { picture, chosen, noise } = renderDither('off');
+
+        expect(picture).toHaveAccessibleName('A tone fading to silence with no dither, which adds no noise');
+        expect(chosen()).toHaveLength(0);
+        expect(noise()).toBe('');
+    });
+
+    it.each<[CrustPatch['dither'], CrustPatch['outputBitDepth'], string]>([
+        ['tpdf16', 24, '16-bit output, −93 dB'],
+        ['tpdf24', 16, '24-bit output, −141 dB'],
+        ['powr2', 32, '32-bit output, −190 dB'],
+    ])('ends %s with %i stored in the noise of the depth it runs', (dither, stored, ending) => {
+        const { picture, chosen } = renderDither(dither, stored);
+
+        expect(picture).toHaveAccessibleName(`A tone fading into the noise of a ${ending}`);
+        expect(chosen()).toHaveLength(1);
+        expect(chosen()[0]).toHaveTextContent(ending.slice(0, 6));
+    });
+
+    it('draws the noise the dither adds around the fading tone', () => {
+        const { noise } = renderDither('tpdf16');
+
+        expect(noise()).not.toBe('');
+    });
+});
