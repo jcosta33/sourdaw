@@ -148,6 +148,17 @@ describe('Slider', () => {
         expect(screen.getByRole('slider', { name: 'Gain' })).toHaveAttribute('aria-valuenow', '20');
     });
 
+    it('puts a description on the thumb, which takes focus', () => {
+        render(
+            <>
+                <span id="gain-fact">Applies at once.</span>
+                <Slider value={[10]} aria-label="Gain" aria-describedby="gain-fact" />
+            </>
+        );
+
+        expect(screen.getByRole('slider', { name: 'Gain' })).toHaveAccessibleDescription('Applies at once.');
+    });
+
     it('should reset to default when meta+pointer down on thumb with handlers', () => {
         const onValueChange = vi.fn();
         render(

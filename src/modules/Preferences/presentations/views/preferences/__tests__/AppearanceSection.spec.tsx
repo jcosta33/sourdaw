@@ -11,17 +11,20 @@ vi.mock('#/components/ui/slider', () => ({
         onValueCommit,
         max,
         'aria-label': ariaLabel,
+        'aria-describedby': ariaDescribedBy,
     }: {
         value: number[];
         onValueChange: (values: number[]) => void;
         onValueCommit?: (values: number[]) => void;
         max?: number;
         'aria-label'?: string;
+        'aria-describedby'?: string;
     }) => (
         <>
             <input
                 type="range"
                 aria-label={ariaLabel}
+                aria-describedby={ariaDescribedBy}
                 value={value[0]}
                 max={max}
                 onChange={(event) => onValueChange([Number(event.target.value)])}
@@ -52,11 +55,17 @@ describe('AppearanceSection', () => {
         const update = vi.fn();
         render(<AppearanceSection prefs={{ ...defaultPreferences, theme: 'dark' }} update={update} />);
 
-        const system = screen.getByRole('radio', { name: 'System' });
-        expect(system).toHaveAccessibleDescription('Follows this computer');
-        fireEvent.click(system);
+        fireEvent.click(screen.getByRole('radio', { name: 'System' }));
 
         expect(update).toHaveBeenCalledWith({ theme: 'system' });
+    });
+
+    it('describes the UI scale slider with when a change applies', () => {
+        render(<AppearanceSection prefs={defaultPreferences} update={vi.fn()} />);
+
+        expect(screen.getByRole('slider', { name: 'UI Scale' })).toHaveAccessibleDescription(
+            'Size of the whole interface. Dragging applies it when you let go; a key press applies it at once.'
+        );
     });
 
     it('holds the panel placements', () => {

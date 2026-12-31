@@ -1,9 +1,9 @@
 import { type ReactElement, useId } from 'react';
 
+import { DawInfoTip } from '#/components/daw/DawInfoTip';
 import { DawSegmentGroup } from '#/components/daw/DawSegmentGroup';
-import { Stack } from '#/components/layout';
 
-import { SettingRow } from '../preferencesShared';
+import { SettingGroup, SettingRow } from '../preferencesShared';
 
 import type { Preferences } from '../../../models/Preferences';
 
@@ -49,6 +49,8 @@ const PANELS: readonly Panel[] = [
         patch: (panelPlacementAi) => ({ panelPlacementAi }),
     },
 ];
+
+const PLACEMENT_FACT = 'The side of the screen each panel docks to.';
 
 const SIDE_OPTIONS: { value: Side; label: string }[] = [
     { value: 'left', label: 'Left' },
@@ -100,33 +102,39 @@ const PlacementPicture = ({ prefs }: { prefs: Preferences }): ReactElement => {
 /** Where each side panel docks, with a picture that follows the choices. */
 export const LayoutSection = ({ prefs, update }: SectionProps): ReactElement => {
     const headingId = useId();
+    const factId = useId();
 
     return (
-        <section aria-labelledby={headingId}>
-            <div className="mb-2.5 grid grid-cols-[140px_minmax(0,1fr)] items-baseline gap-x-5 gap-y-1 @max-[640px]:grid-cols-1">
-                <h3 id={headingId} className="text-[13px] text-text-secondary">
-                    Panel Placement
-                </h3>
-                <p className="text-caption text-text-tertiary">The side of the screen each panel docks to.</p>
-            </div>
+        <SettingGroup>
+            <section aria-labelledby={headingId} aria-describedby={factId}>
+                <div className="mb-3 flex items-center gap-1.5">
+                    <h3 id={headingId} className="text-[13px] leading-[18px] text-text-secondary">
+                        Panel Placement
+                    </h3>
+                    <DawInfoTip about="Panel Placement">{PLACEMENT_FACT}</DawInfoTip>
+                    <span id={factId} hidden>
+                        {PLACEMENT_FACT}
+                    </span>
+                </div>
 
-            <div className="grid grid-cols-[456px_minmax(0,1fr)] items-start gap-y-4 @max-[900px]:grid-cols-1">
-                <Stack gap={2.5}>
-                    {PANELS.map((panel) => (
-                        <SettingRow key={panel.label} label={panel.label}>
-                            <div className="min-w-0 flex-1">
-                                <DawSegmentGroup
-                                    label={panel.label}
-                                    options={SIDE_OPTIONS}
-                                    value={panel.sideOf(prefs)}
-                                    onChange={(side) => update(panel.patch(side))}
-                                />
-                            </div>
-                        </SettingRow>
-                    ))}
-                </Stack>
-                <PlacementPicture prefs={prefs} />
-            </div>
-        </section>
+                <div className="grid grid-cols-[minmax(0,1fr)_224px] items-start gap-5 @max-[780px]:grid-cols-1">
+                    <div className="flex flex-col gap-4">
+                        {PANELS.map((panel) => (
+                            <SettingRow key={panel.label} label={panel.label}>
+                                <div className="min-w-0 flex-1">
+                                    <DawSegmentGroup
+                                        label={panel.label}
+                                        options={SIDE_OPTIONS}
+                                        value={panel.sideOf(prefs)}
+                                        onChange={(side) => update(panel.patch(side))}
+                                    />
+                                </div>
+                            </SettingRow>
+                        ))}
+                    </div>
+                    <PlacementPicture prefs={prefs} />
+                </div>
+            </section>
+        </SettingGroup>
     );
 };
