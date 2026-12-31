@@ -749,6 +749,11 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     { name: '--color-track-strip-mix', darkValue: '#131211', lightValue: '#2a1a0e' },
     { name: '--color-loop-record', darkValue: 'var(--color-lamp-record)', lightValue: 'var(--color-record-outline)' },
     { name: '--loop-play-tint', darkValue: '9%', lightValue: '16%' },
+    { name: '--loop-sound-stopped-weight', darkValue: '67%', lightValue: '92%' },
+    { name: '--loop-sound-playing-min-lightness', darkValue: '0.5', lightValue: '0.45' },
+    { name: '--loop-sound-playing-max-lightness', darkValue: '1', lightValue: '0.45' },
+    { name: '--loop-sound-stopped-min-lightness', darkValue: '0.5', lightValue: '0.52' },
+    { name: '--loop-sound-stopped-max-lightness', darkValue: '1', lightValue: '0.52' },
     { name: '--color-mixer-strip-line', darkValue: '#000000', lightValue: 'rgba(58, 46, 34, 0.3)' },
     {
         name: '--mixer-strip-light',

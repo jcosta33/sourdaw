@@ -58,7 +58,7 @@ function FixedLoopLengthField({ bars }: { bars: number }): ReactElement {
                         commit(event.currentTarget);
                     }
                 }}
-                className="h-[26px] w-[58px] px-[9px] text-dense placeholder:text-text-primary [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
+                className="h-[26px] w-[58px] px-[9px] pt-0 pb-px text-dense placeholder:text-text-primary [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
                 aria-label="Fixed loop length in bars (0 = Auto)"
             />
             <span>bars</span>
