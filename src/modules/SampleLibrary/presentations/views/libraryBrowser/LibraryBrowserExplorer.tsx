@@ -30,6 +30,7 @@ import {
 import { LibraryPlayerSection } from './LibraryPlayerSection';
 import { useLibraryBrowserPreview, type LibraryBrowserPreviewController } from './useLibraryBrowserPreview';
 import { useLibraryPick } from './useLibraryPick';
+import { useSampleWaveform } from './useSampleWaveform';
 import { useSongFitReader } from './useSongFit';
 
 export type AddSamplePlacement = (sample: { id: string; name: string; path: string; libraryRootId: string }) => void;
@@ -106,6 +107,7 @@ function LibrarySampleRow({
     onKeyDown,
     readSongFit,
 }: LibrarySampleRowProps): ReactElement {
+    const { peaks, peaksRequest } = useSampleWaveform(sample);
     const handleClick = (): void => {
         setActiveIndex(index);
         if (previewController.isAuditioning(sample.id)) {
@@ -118,6 +120,8 @@ function LibrarySampleRow({
         <SampleRow
             sample={sample}
             songFit={readSongFit(sample.analysis)}
+            peaks={peaks}
+            peaksRequest={peaksRequest}
             isPlaying={previewController.isAuditioning(sample.id)}
             isShownInPlayer={sample.id === playerSampleId}
             sourceBpmStatus={previewController.sourceBpmStatus(sample)}
