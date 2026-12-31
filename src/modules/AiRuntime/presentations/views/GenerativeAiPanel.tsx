@@ -242,6 +242,7 @@ export const GenerativeAiPanel = (): ReactElement | null => {
                                 <Button
                                     variant="default"
                                     fullWidth
+                                    className="disabled:bg-surface-tray!"
                                     onClick={handleGenerate}
                                     disabled={!prompt.trim() && !midiGenre && !midiInstrument && !midiMood}
                                 >

@@ -66,7 +66,7 @@ export const MacrosPanel = (): ReactElement => {
     };
 
     return (
-        <DawPanelSurface>
+        <DawPanelSurface className="bg-transparent">
             {/* Header */}
             <DawHeaderBand
                 className="px-3 py-1.5"

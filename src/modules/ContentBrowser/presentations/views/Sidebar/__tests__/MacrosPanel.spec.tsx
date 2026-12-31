@@ -33,8 +33,9 @@ describe('MacrosPanel', () => {
     });
 
     it('should render without crashing', () => {
-        render(<MacrosPanel />);
+        const { container } = render(<MacrosPanel />);
         expect(document.body).toBeTruthy();
+        expect(container.firstChild).toHaveClass('bg-transparent');
     });
 
     it('should render the recorded macros from the store', () => {

@@ -198,6 +198,7 @@ describe('GenerativeAiPanel — option grid semantics', () => {
 
         expect(generateMidi).toHaveAttribute('data-variant', 'default');
         expect(generateMidi).toBeDisabled();
+        expect(generateMidi).toHaveClass('disabled:bg-surface-tray!');
 
         fireEvent.click(within(screen.getByTestId('genre-grid')).getByRole('button', { name: 'Lo-Fi' }));
         expect(generateMidi).toBeEnabled();
