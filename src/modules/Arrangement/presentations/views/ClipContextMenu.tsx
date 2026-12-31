@@ -184,9 +184,7 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
             </DawMenuButton>
             <DawMenuSeparator />
             <DawMenuMutedRow tone="strong">
-                <span className={MENU_MARGIN_SLOT_CLASS_NAME}>
-                    <span className="inline-block size-2.5 rounded-full bg-[var(--color-accent-cyan)]/60" />
-                </span>
+                <span className={MENU_MARGIN_SLOT_CLASS_NAME} />
                 AI
             </DawMenuMutedRow>
             <DawMenuButton
@@ -309,9 +307,7 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
             </span>
             <DawMenuSeparator />
             <DawMenuMutedRow tone="strong">
-                <span className={MENU_MARGIN_SLOT_CLASS_NAME}>
-                    <span className="inline-block size-2.5 rounded-full bg-[var(--color-accent-cyan)]/60" />
-                </span>
+                <span className={MENU_MARGIN_SLOT_CLASS_NAME} />
                 AI
             </DawMenuMutedRow>
             <DawMenuButton
@@ -395,7 +391,7 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
             onClose={onClose}
             x={x}
             y={y}
-            xClampOffset={200}
+            xClampOffset={260}
             yClampOffset={400}
             className="max-h-[80vh] min-w-[180px] overflow-y-auto"
             role="menu"

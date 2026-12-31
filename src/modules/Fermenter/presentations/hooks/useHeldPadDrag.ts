@@ -4,7 +4,8 @@
  */
 import { useEffect, useRef } from 'react';
 
-import { watchDragEscape } from './watchDragEscape';
+import { watchDragEscape } from '#/utils/UI/watchDragEscape';
+
 import { watchPageLeave } from './watchPageLeave';
 
 type HeldPadDrag = {

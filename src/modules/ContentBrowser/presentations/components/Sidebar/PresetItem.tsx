@@ -77,7 +77,7 @@ export const PresetItem = ({
             >
                 <Stack gap={1.5} className="w-full min-w-0">
                     <Row gap={2} className="min-w-0">
-                        <span className="flex-1 text-[12px] font-semibold text-foreground/90 truncate drop-shadow-sm">
+                        <span className="flex-1 text-[12px] font-semibold text-text-name group-hover:text-text-primary truncate drop-shadow-sm">
                             {preset.name}
                         </span>
                         {!hideCategory ? (
