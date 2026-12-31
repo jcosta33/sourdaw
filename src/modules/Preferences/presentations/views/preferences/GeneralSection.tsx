@@ -66,7 +66,7 @@ const SOLO_MODE_FACTS: Record<SoloModePreference, string> = {
 };
 
 const AUTO_SAVE_FACT =
-    'Saves a copy you can reopen at the chosen interval, while playback is stopped. Crash recovery runs even when this is off.';
+    'Saves the project over your last save, at the chosen interval while playback is stopped. Crash recovery runs even when this is off.';
 const AUTO_SAVE_DESCRIPTION_ID = 'auto-save-policy-description';
 
 const SnapToGridRow = ({ prefs, update }: SectionProps): ReactElement => {
