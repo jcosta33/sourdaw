@@ -128,17 +128,6 @@ function libraryPanelFillsHeight({
     return section === 'library' && routeId === 'library' && libSubTab !== 'find';
 }
 
-/**
- * Library always, and Instruments and Effects at rest, share one inset, so their rows share both edges. The
- * menu-opened views and active Instruments or Effects searches cancel it.
- */
-function usesSharedInset({ section, searchQuery }: { section: SidebarSection; searchQuery: string }): boolean {
-    if (section === 'library') {
-        return true;
-    }
-    return (section === 'instruments' || section === 'effects') && searchQuery.trim() === '';
-}
-
 function describeScrollAreaClassName({
     fillsHeight,
     usesInsetLayout,
@@ -286,7 +275,8 @@ const SidebarContent = ({
     };
 
     const [searchQuery, setSearchQuery] = useState('');
-    const usesInsetLayout = usesSharedInset({ section, searchQuery });
+    // The tabs' content shares one inset, so its rows share both edges; a menu-opened view cancels it.
+    const usesInsetLayout = shownView === null;
     const nonFillTabPanelClassName = usesInsetLayout ? 'h-full pr-1.5' : 'h-full pl-1 pr-0.5';
     // On the Library Folders view the one field drives the library's own search, the store every
     // other writer (the agent's searchSamples action included) also uses.

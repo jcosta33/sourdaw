@@ -24,7 +24,7 @@ export const PreviewButton = ({ isPlaying, itemName, onPlay, onStop, menuOwner }
         type="button"
         className={cn(
             'size-4 shrink-0 flex items-center justify-center rounded transition-colors',
-            isPlaying ? 'text-lit hover:text-lit/80' : 'text-muted-foreground/60 hover:text-foreground'
+            isPlaying ? 'text-lit hover:text-lit/80' : 'text-[var(--color-browser-row-glyph)] hover:text-foreground'
         )}
         onClick={(event) => {
             event.stopPropagation();

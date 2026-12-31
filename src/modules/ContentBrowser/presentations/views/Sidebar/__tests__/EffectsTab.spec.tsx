@@ -355,6 +355,38 @@ describe('EffectsTab', () => {
         expect(screen.getByText('No effects found.')).toBeInTheDocument();
     });
 
+    it.each([
+        { place: 'search results', currentRoute: { id: 'effects', title: 'Effects' }, searchQuery: 'vocal' },
+        { place: 'the chain list', currentRoute: { id: 'effects-fxpresets', title: 'Effect Chains' }, searchQuery: '' },
+    ])('claims Delete and Backspace on a chain preset row in $place', ({ currentRoute, searchQuery }) => {
+        renderWithTooltip(<EffectsTab {...defaultProps} currentRoute={currentRoute} searchQuery={searchQuery} />);
+        const row = screen.getByRole('button', { name: 'Vocal Chain' });
+
+        // False means the key was claimed, so the shortcut layer leaves the timeline's clips alone.
+        expect(fireEvent.keyDown(row, { key: 'Delete' })).toBe(false);
+        expect(fireEvent.keyDown(row, { key: 'Backspace' })).toBe(false);
+        expect(fireEvent.keyDown(row, { key: 'z' })).toBe(true);
+    });
+
+    it('draws a premium device in search results as the pressed-in card of the tab root', () => {
+        renderWithTooltip(<EffectsTab {...defaultProps} plugins={premiumPlugins} searchQuery="crust" />);
+
+        const group = within(screen.getByRole('group', { name: 'Audio FX' }));
+        const card = group.getByRole('button', { name: 'Crust Limiter' });
+
+        expect(card).toHaveClass('h-[58px]', 'shadow-[var(--shadow-recess)]');
+    });
+
+    it('titles the MIDI and chain preset results as the root titles its groups', () => {
+        renderWithTooltip(<EffectsTab {...defaultProps} searchQuery="arpeggiator" />);
+
+        const midi = screen.getByRole('group', { name: 'MIDI FX' });
+        const chains = screen.getByRole('group', { name: 'FX Chain Presets' });
+
+        expect(midi).toContainElement(screen.getByRole('button', { name: 'Yeast MIDI FX' }));
+        expect(chains).toContainElement(screen.getByRole('button', { name: 'Vocal Chain' }));
+    });
+
     it('opens Yeast only after addDevice commits the catalog id', async () => {
         const panelActions = createPanelActions();
 

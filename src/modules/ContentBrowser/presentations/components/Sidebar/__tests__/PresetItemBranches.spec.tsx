@@ -1,5 +1,12 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { type ReactElement } from 'react';
+
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+import { TooltipProvider } from '#/components/ui/tooltip';
+
+// The shared setup stubs the tooltip out; these cases observe the real one.
+vi.unmock('#/components/ui/tooltip');
 
 vi.mock('../PreviewButton', () => ({
     PreviewButton: ({ onPlay }: { onPlay: () => void }) => (
@@ -38,10 +45,12 @@ function makePreview(overrides: Record<string, unknown> = {}) {
     };
 }
 
+const renderWithTooltip = (ui: ReactElement) => render(<TooltipProvider delayDuration={0}>{ui}</TooltipProvider>);
+
 function renderItem(overrides: Record<string, unknown> = {}) {
     const onClick = vi.fn();
     const onToggleFavorite = vi.fn();
-    render(
+    renderWithTooltip(
         <PresetItem
             preset={makePreset()}
             selectedTrackId="track-1"
@@ -55,6 +64,24 @@ function renderItem(overrides: Record<string, unknown> = {}) {
     return { onClick, onToggleFavorite };
 }
 
+// This environment does not work out `:focus-visible`, so the case says the focus arrived by keyboard.
+const focusByKeyboard = (row: HTMLElement): void => {
+    const matches = row.matches.bind(row);
+    vi.spyOn(row, 'matches').mockImplementation((selectors: string) => {
+        if (selectors === ':focus-visible') {
+            return true;
+        }
+        return matches(selectors);
+    });
+    act(() => row.focus());
+};
+
+/** The parts of a button's description, in order: the text of each element it refers to. */
+function describedBy(button: HTMLElement): string[] {
+    const ids = button.getAttribute('aria-describedby') ?? '';
+    return ids.split(' ').map((id) => document.getElementById(id)?.textContent ?? '');
+}
+
 beforeEach(() => {
     vi.clearAllMocks();
 });
@@ -66,13 +93,17 @@ describe('PresetItem — device chain summary', () => {
     });
 });
 
-describe('PresetItem — category badge', () => {
-    it('renders category badge when hideCategory is false', () => {
+describe('PresetItem — category', () => {
+    it('shows the category as title-case meta text, with no tag, when hideCategory is false', () => {
         renderItem();
-        expect(screen.getByText('synth')).toBeInTheDocument();
+        const [shown, described] = screen.getAllByText('synth');
+        expect(shown).toBeVisible();
+        expect(shown).toHaveClass('capitalize', 'text-[11px]', 'text-[var(--color-browser-row-meta)]');
+        expect(shown).not.toHaveClass('uppercase');
+        expect(described).not.toBeVisible();
     });
 
-    it('hides category badge when hideCategory is true', () => {
+    it('leaves the category out when hideCategory is true', () => {
         renderItem({ hideCategory: true });
         expect(screen.queryByText('synth')).toBeNull();
     });
@@ -99,7 +130,7 @@ describe('PresetItem — favorite toggle', () => {
 
 describe('PresetItem — per-row names', () => {
     it('names each row preview and favorite button after its own preset', () => {
-        render(
+        renderWithTooltip(
             <>
                 <PresetItem
                     preset={makePreset({ id: 'p1', name: 'Warm Pad' })}
@@ -124,30 +155,95 @@ describe('PresetItem — per-row names', () => {
     });
 });
 
-describe('PresetItem — track kind icon', () => {
-    it('renders MIDI track icon for midi trackKind', () => {
+describe('PresetItem — track kind', () => {
+    it('describes a midi preset as a MIDI track', () => {
         renderItem({ preset: makePreset({ trackKind: 'midi' }) });
-        expect(screen.getByLabelText('MIDI track')).toBeInTheDocument();
+        expect(describedBy(screen.getByRole('button', { name: 'Warm Pad' }))).toContain('MIDI track');
     });
 
-    it('renders Audio track icon for audio trackKind', () => {
+    it('describes an audio preset as an audio track', () => {
         renderItem({ preset: makePreset({ trackKind: 'audio' }) });
-        expect(screen.getByLabelText('Audio track')).toBeInTheDocument();
+        expect(describedBy(screen.getByRole('button', { name: 'Warm Pad' }))).toContain('Audio track');
     });
 });
 
-describe('PresetItem — title tooltip', () => {
-    it('shows "load onto selected track" when a track is selected', () => {
+describe('PresetItem — tooltip', () => {
+    it('shows the chain and "load onto selected track" on keyboard focus, and describes the row once', () => {
         renderItem({ selectedTrackId: 'track-1' });
-        expect(screen.getByText('Warm Pad').closest('[title]')).toHaveAttribute(
-            'title',
-            'Click to load onto selected track'
+        const row = screen.getByRole('button', { name: 'Warm Pad' });
+
+        focusByKeyboard(row);
+
+        const tooltip = screen.getByRole('tooltip');
+        expect(tooltip).toHaveTextContent('Fermenter → Gluten. Click to load onto selected track');
+        expect(row.getAttribute('aria-describedby')?.split(' ')).not.toContain(tooltip.id);
+        expect(describedBy(row)).toEqual(['synth', 'MIDI track', 'Fermenter → Gluten']);
+        expect(row).not.toHaveAttribute('title');
+    });
+
+    it('says a click creates a new track when no track is selected', () => {
+        renderItem({ selectedTrackId: null });
+
+        focusByKeyboard(screen.getByRole('button', { name: 'Warm Pad' }));
+
+        expect(screen.getByRole('tooltip')).toHaveTextContent('Fermenter → Gluten. Click to create a new track');
+    });
+
+    it('says only what a click does for a preset with no devices', () => {
+        renderItem({ preset: makePreset({ devices: [] }), selectedTrackId: null });
+
+        focusByKeyboard(screen.getByRole('button', { name: 'Warm Pad' }));
+
+        expect(screen.getByRole('tooltip').textContent).toBe('Click to create a new track');
+    });
+});
+
+describe('PresetItem — held Enter', () => {
+    it('presses the row once however long Enter is held', () => {
+        const { onClick } = renderItem();
+        const row = screen.getByRole('button', { name: 'Warm Pad' });
+
+        // jsdom presses no button for a key, so this does what a browser does: each keydown of Enter presses,
+        // unless its default was prevented.
+        for (const repeat of [false, true, true]) {
+            if (fireEvent.keyDown(row, { key: 'Enter', repeat })) {
+                fireEvent.click(row);
+            }
+        }
+
+        expect(onClick).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('PresetItem — keys over the row', () => {
+    const previewKey = (): HTMLElement | null => screen.getByTestId('preview-btn').parentElement;
+
+    it('takes no pointer press while a key is out of sight', () => {
+        renderItem();
+
+        expect(previewKey()).toHaveClass('pointer-events-none', 'opacity-0', 'group-focus-within:opacity-100');
+        expect(screen.getByRole('button', { name: 'Add Warm Pad to favorites' })).toHaveClass(
+            'pointer-events-none',
+            'opacity-0',
+            'group-focus-within:opacity-100'
         );
     });
 
-    it('shows "create a new track" when no track is selected', () => {
-        renderItem({ selectedTrackId: null });
-        expect(screen.getByText('Warm Pad').closest('[title]')).toHaveAttribute('title', 'Click to create a new track');
+    it('keeps the star of a favorite in sight', () => {
+        renderItem({ favorites: new Set(['p1']) });
+        const star = screen.getByRole('button', { name: 'Remove Warm Pad from favorites' });
+
+        expect(star).toHaveClass('pointer-events-auto', 'opacity-100');
+        expect(star).not.toHaveClass('opacity-0');
+    });
+
+    it('keeps the preview key over the glyph while the preset plays', () => {
+        renderItem({ preview: makePreview({ playingId: 'p1' }) });
+        const glyph = screen.getByRole('button', { name: 'Warm Pad' }).querySelector('svg');
+
+        expect(previewKey()).toHaveClass('pointer-events-auto', 'opacity-100');
+        expect(previewKey()).not.toHaveClass('opacity-0');
+        expect(glyph).toHaveClass('opacity-0');
     });
 });
 
@@ -171,18 +267,6 @@ describe('PresetItem — card click', () => {
         expect(onClick).toHaveBeenCalledTimes(1);
     });
 });
-
-/**
- * The parts of a button's description, in order. A browser reads a referenced
- * element's aria-label, which jsdom's accessible-description computation does
- * not, so each referenced element's label or text is resolved here.
- */
-function describedBy(button: HTMLElement): string[] {
-    return (button.getAttribute('aria-describedby') ?? '')
-        .split(' ')
-        .map((id) => document.getElementById(id))
-        .map((part) => part?.getAttribute('aria-label') ?? part?.textContent ?? '');
-}
 
 describe('PresetItem — keyboard reachability', () => {
     it('exposes the card action as a focusable native button named for the preset', () => {

@@ -334,6 +334,17 @@ describe('Sidebar', () => {
         expect(screen.queryByRole('button', { name: /back$/i })).not.toBeInTheDocument();
     });
 
+    it.each(['Instruments', 'Effects'])('keeps the %s tab at the same edges while a search is typed', (name) => {
+        render(<Sidebar />);
+        fireEvent.click(screen.getByRole('tab', { name }));
+
+        fireEvent.change(screen.getByPlaceholderText(/Search/), { target: { value: 'pad' } });
+
+        const panel = screen.getByRole('tabpanel', { name });
+        expect(panel).toHaveClass('pr-1.5');
+        expect(panel).not.toHaveClass('pl-1');
+    });
+
     it('should expose the sections as tabs that control a panel labelled by the selected tab', () => {
         render(<Sidebar />);
 

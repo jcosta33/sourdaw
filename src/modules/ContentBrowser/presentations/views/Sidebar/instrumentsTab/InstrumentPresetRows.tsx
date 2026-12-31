@@ -127,9 +127,6 @@ export function InstrumentPresetRows({ presets, view, hideCategory }: Instrument
     };
     const handleRowKey = (event: KeyboardEvent<HTMLElement>, preset: SoundPreset): void => {
         if (event.key === 'Delete' || event.key === 'Backspace') {
-            // Claimed on every preset row, whatever is held with it, so the shortcut layer never deletes clips.
-            event.preventDefault();
-            event.stopPropagation();
             if (!preset.isFactory && isPlainFirstPress(event)) {
                 askToDelete(preset, findPressedOpener(event.target));
             }
@@ -146,26 +143,29 @@ export function InstrumentPresetRows({ presets, view, hideCategory }: Instrument
 
     return (
         <>
-            {presets.map((preset) => (
-                <PresetItem
-                    key={preset.id}
-                    preset={preset}
-                    selectedTrackId={selectedTrackId}
-                    favorites={favorites}
-                    onToggleFavorite={onToggleFavorite}
-                    onClick={() => actions.handlePresetClick(preset)}
-                    onContextMenu={(event) => {
-                        if (!preset.isFactory) {
-                            event.preventDefault();
-                            openMenu(preset, event.clientX, event.clientY, findPressedOpener(event.target));
-                        }
-                    }}
-                    onKeyDown={(event) => handleRowKey(event, preset)}
-                    menuOwner={menu?.preset.id === preset.id ? { control: menu.control, menuId } : undefined}
-                    preview={preview}
-                    hideCategory={hideCategory}
-                />
-            ))}
+            {/* Flat rows lie against each other, without the gap a route leaves between its parts. */}
+            <div className="flex flex-col">
+                {presets.map((preset) => (
+                    <PresetItem
+                        key={preset.id}
+                        preset={preset}
+                        selectedTrackId={selectedTrackId}
+                        favorites={favorites}
+                        onToggleFavorite={onToggleFavorite}
+                        onClick={() => actions.handlePresetClick(preset)}
+                        onContextMenu={(event) => {
+                            if (!preset.isFactory) {
+                                event.preventDefault();
+                                openMenu(preset, event.clientX, event.clientY, findPressedOpener(event.target));
+                            }
+                        }}
+                        onKeyDown={(event) => handleRowKey(event, preset)}
+                        menuOwner={menu?.preset.id === preset.id ? { control: menu.control, menuId } : undefined}
+                        preview={preview}
+                        hideCategory={hideCategory}
+                    />
+                ))}
+            </div>
             {menu ? (
                 <SavedPresetMenu
                     id={menuId}

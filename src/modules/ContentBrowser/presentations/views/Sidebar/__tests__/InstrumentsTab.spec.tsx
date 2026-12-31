@@ -1000,7 +1000,9 @@ describe('InstrumentsTab', () => {
                 />
             );
 
-        it('pads the filtered category view on a category route during an active search', () => {
+        const paddingClass = /(^|\s)p[xytblr]?-/;
+
+        it('filters the category view on a category route with no inset of its own', () => {
             arrangementMocks.getFactoryPresets.mockReturnValue([
                 preset('synth-warm-saw', 'Warm Saw', 'synth', 'factory'),
                 preset('synth-cold-saw', 'Cold Saw', 'synth', 'factory'),
@@ -1012,10 +1014,10 @@ describe('InstrumentsTab', () => {
             expect(within(body).getByText('Warm Saw')).toBeInTheDocument();
             expect(within(body).queryByText('Cold Saw')).not.toBeInTheDocument();
             expect(within(body).queryByText(/result for/i)).not.toBeInTheDocument();
-            expect(body).toHaveClass('px-1.5', 'pt-1.5', 'pb-4');
+            expect(body.className).not.toMatch(paddingClass);
         });
 
-        it('pads the filtered My Presets view during an active search', () => {
+        it('filters the My Presets view during an active search with no inset of its own', () => {
             arrangementMocks.getUserPresets.mockReturnValue([
                 preset('user-warm-keys', 'Warm Keys', 'keys', 'user'),
                 preset('user-cold-keys', 'Cold Keys', 'keys', 'user'),
@@ -1027,16 +1029,26 @@ describe('InstrumentsTab', () => {
             expect(within(body).getByText('Warm Keys')).toBeInTheDocument();
             expect(within(body).queryByText('Cold Keys')).not.toBeInTheDocument();
             expect(within(body).queryByText(/result for/i)).not.toBeInTheDocument();
-            expect(body).toHaveClass('px-1.5', 'pt-1.5', 'pb-4');
+            expect(body.className).not.toMatch(paddingClass);
         });
 
-        it('pads the root fallback view while its search is active', () => {
+        it('keeps the root fallback view at the root’s edges while its search is active', () => {
             renderAt('instrumentsLegacy', '  warm  ');
 
             const body = screen.getByTestId('browser-route-body');
             expect(within(body).getByText('Play Dough')).toBeInTheDocument();
             expect(within(body).queryByText('No instruments found.')).not.toBeInTheDocument();
-            expect(body).toHaveClass('px-1.5', 'pt-1.5', 'pb-4');
+            expect(body.className).not.toMatch(paddingClass);
+        });
+
+        it('draws a premium match as the pressed-in card of the root, in the same card gap', () => {
+            arrangementMocks.getFactoryPresets.mockReturnValue([]);
+
+            renderAt('instruments', 'fermenter');
+
+            const card = screen.getByRole('button', { name: 'Fermenter Synth' });
+            expect(card).toHaveClass('h-[58px]', 'shadow-[var(--shadow-recess)]');
+            expect(card.parentElement).toHaveClass('flex-col', 'gap-[7px]');
         });
     });
 });

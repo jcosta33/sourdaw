@@ -202,7 +202,10 @@ const RowWithControl = ({ control, children }: { control: ReactElement; children
     </div>
 );
 
-type RowButtonProps = ComponentProps<'button'> & { descriptionId: string | undefined; isSinglePress?: boolean };
+type DawBrowserRowButtonProps = ComponentProps<'button'> & {
+    descriptionId: string | undefined;
+    isSinglePress?: boolean;
+};
 
 // The browser presses a button on every repeat of a held Enter, and on Space only once, at its release.
 const ignoreRepeatedEnter = (event: KeyboardEvent<HTMLButtonElement>): void => {
@@ -215,7 +218,7 @@ const ignoreRepeatedEnter = (event: KeyboardEvent<HTMLButtonElement>): void => {
  * The row's button. It drops the description an open tooltip adds: the row already describes itself with the same
  * text, which would be read twice.
  */
-const RowButton = ({
+export const DawBrowserRowButton = ({
     descriptionId,
     isSinglePress,
     onDragStart,
@@ -223,7 +226,7 @@ const RowButton = ({
     'aria-describedby': _tooltipDescription,
     children,
     ...props
-}: RowButtonProps): ReactElement => {
+}: DawBrowserRowButtonProps): ReactElement => {
     const isDraggable = onDragStart !== undefined;
 
     return (
@@ -256,7 +259,8 @@ const RowLink = ({
     </a>
 );
 
-const RowTooltip = ({ text, children }: { text: string; children: ReactElement }): ReactElement => {
+/** The row's tooltip. It stays open through the scroll that keyboard focus on a row out of view causes. */
+export const DawBrowserRowTooltip = ({ text, children }: { text: string; children: ReactElement }): ReactElement => {
     const [isOpen, setIsOpen] = useState(false);
     const focusScrollHold = useFocusScrollHold();
 
@@ -321,7 +325,7 @@ export const DawBrowserRow = ({
     const look = { isQuiet, isDimmed, isPressed, status };
 
     let row = (
-        <RowButton
+        <DawBrowserRowButton
             descriptionId={description === undefined ? undefined : descriptionId}
             data-route-id={routeId}
             aria-label={accessibleName}
@@ -350,11 +354,11 @@ export const DawBrowserRow = ({
                     isEndMarkCovered={endMarkControl !== undefined}
                 />
             </RowContent>
-        </RowButton>
+        </DawBrowserRowButton>
     );
 
     if (hasTooltip && description !== undefined) {
-        row = <RowTooltip text={description}>{row}</RowTooltip>;
+        row = <DawBrowserRowTooltip text={description}>{row}</DawBrowserRowTooltip>;
     }
     if (endMarkControl !== undefined) {
         row = <RowWithControl control={endMarkControl}>{row}</RowWithControl>;
@@ -375,7 +379,7 @@ export const DawBrowserLinkRow = ({ label, description, href }: DawBrowserLinkRo
     const descriptionId = useId();
 
     return (
-        <RowTooltip text={`${label}: ${description}`}>
+        <DawBrowserRowTooltip text={`${label}: ${description}`}>
             <RowLink href={href} descriptionId={descriptionId} aria-labelledby={labelId} className={rowClassName({})}>
                 <RowContent
                     label={label}
@@ -387,6 +391,6 @@ export const DawBrowserLinkRow = ({ label, description, href }: DawBrowserLinkRo
                     <RowEnd endMark={ExternalLink} />
                 </RowContent>
             </RowLink>
-        </RowTooltip>
+        </DawBrowserRowTooltip>
     );
 };

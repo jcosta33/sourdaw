@@ -9585,11 +9585,6 @@
             "count": 1
         }
     },
-    "src/modules/ContentBrowser/presentations/components/Sidebar/PresetItem.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/ContentBrowser/presentations/hooks/__tests__/usePreviewAudio.spec.tsx": {
         "sourdaw-craft/no-silent-catch": {
             "count": 3
