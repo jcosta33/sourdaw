@@ -35,17 +35,21 @@ function categoryToMode(category: SampleCategory): CrumbsMode {
 
 async function loadDroppedCrumbsSample(instanceId: string, file: File): Promise<CrumbsDropFeedback | undefined> {
     const captureOwner = crumbsSampleProjectAccess.current;
-    const owner = captureOwner?.(instanceId);
-    if (!captureOwner || owner === null || owner === undefined) {
+    if (!captureOwner) {
+        return;
+    }
+    const owner = captureOwner(instanceId);
+    if (owner === null) {
         return;
     }
     function isCurrentOwner(): boolean {
-        return crumbsSampleProjectAccess.current === captureOwner && captureOwner(instanceId) === owner;
+        return crumbsSampleProjectAccess.current === captureOwner && captureOwner?.(instanceId) === owner;
     }
 
     let sequence = readLatestCrumbsSampleLoadSequence(instanceId);
-    const isCurrentDrop = (): boolean =>
-        isCurrentOwner() && readLatestCrumbsSampleLoadSequence(instanceId) === sequence;
+    function isCurrentDrop(): boolean {
+        return isCurrentOwner() && readLatestCrumbsSampleLoadSequence(instanceId) === sequence;
+    }
 
     let readAcceptedCategory: Awaited<ReturnType<typeof loadSampleFromPath>>;
     try {

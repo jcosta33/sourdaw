@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { beginCrumbsSampleLoad } from '../../stores/sampleLoadGate';
-
 import { configureCrumbsSampleProjectAccess } from '../configureCrumbsSampleProjectAccess';
 import { handleCrumbsFileDrop } from '../handleFileDrop';
 

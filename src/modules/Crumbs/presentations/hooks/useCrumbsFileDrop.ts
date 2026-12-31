@@ -41,6 +41,7 @@ export function useCrumbsFileDrop(deviceId: string): CrumbsFileDrop {
                         if (request === latestDrop.current) {
                             setDropFeedback(feedback);
                         }
+                        return undefined;
                     })
                     .catch((error: unknown) => logger.warn('[Crumbs] Could not finish the sample drop:', error));
             },
