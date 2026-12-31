@@ -12,10 +12,11 @@ The window's title row shows the instrument between **Previous instrument** and
 keys walk the instruments with samples in list order and wrap at both ends.
 
 Both tabs report sample and engine status: in the hall's top right corner on **Stage**, and in a row
-at the top of **Playing**. **Stage** shows the hall with **Articulations** and **Legato** beside it
-(under it in a narrow window), then the eight performance knobs, **Mics**, and **Output**.
-**Playing** shows **Expression**, **Humanize**, **Release tails**, and **Dynamic tails**. The pressed
-articulation is the patch selection. It does not indicate which articulation is currently sounding.
+above **Playing** that stays put while the tab scrolls. **Stage** shows the hall with
+**Articulations** and **Legato** beside it (under it in a narrow window), then the eight performance
+knobs, **Mics**, and **Output**. **Playing** shows **Expression**, **Humanize**, **Release tails**,
+and **Dynamic tails**. The pressed articulation is the patch selection. It does not indicate which
+articulation is currently sounding.
 
 Each Levain on a track keeps its own instrument, knobs, and sound. A second Levain is not a second
 view of the first.
@@ -206,10 +207,11 @@ control again.
 > not follow them.
 > [#2420](https://github.com/jcosta33/sourdaw/issues/2420)
 
-## Selection detail
+## Status and articulation
 
-The title row reports the instrument. Both tabs report engine and sample loading status, and
-**Stage** reports the selected patch articulation.
+The title row reports the instrument. Sample and engine loading status is in the hall on **Stage** and
+above the scrolling content on **Playing**. **Stage** reports the selected patch articulation in
+**Articulations**.
 
 ## Presets
 

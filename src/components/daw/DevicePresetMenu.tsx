@@ -256,6 +256,8 @@ type DevicePresetMenuWords = {
     popoverLabel: string;
     categoriesLabel: string;
     rowsLabel: string;
+    /** For words whose count does not fit the width the presets' count takes. */
+    countWidth?: string;
 };
 
 const presetWords = (deviceName: string): DevicePresetMenuWords => ({
@@ -291,7 +293,12 @@ const PresetSearch = ({ words, search, onSearchChange, presetCount }: PresetSear
                 aria-label={words.searchLabel}
                 className="flex-1"
             />
-            <span className="min-w-[4.5rem] shrink-0 whitespace-nowrap text-right text-compact tabular-nums text-muted-foreground">
+            <span
+                className={cn(
+                    'w-[4.5rem] shrink-0 whitespace-nowrap text-right text-compact tabular-nums text-muted-foreground',
+                    words.countWidth
+                )}
+            >
                 {presetCount} {presetCount === 1 ? words.one : words.many}
             </span>
         </Row>

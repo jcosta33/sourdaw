@@ -841,7 +841,7 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         'src/modules/Levain/useCases/loadPreset.ts': 1,
         // Named import, module specifier and call load the committed bank into the registered runtime.
         'src/modules/Levain/useCases/reconcileLevainDeviceStateFromProject.ts': 3,
-        'src/modules/Levain/presentations/views/LevainPanelHeader.tsx': 2,
+        'src/modules/Levain/presentations/views/LevainPanel.tsx': 2,
         // Count provenance: the helper declaration and the caller's import
         // identifier, import path, declaration, and invocation compile Faust
         // runtime voice/mixer factories. They hydrate the runtime module cache,

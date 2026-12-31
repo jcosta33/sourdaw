@@ -284,6 +284,15 @@ describe('LevainPanel', () => {
         expect(screen.queryByTestId('legato-tuning')).not.toBeInTheDocument();
     });
 
+    it("keeps each tab's scrollbar clear of the window's width handle", () => {
+        render(<LevainPanel deviceId="test-device" />);
+        expect(screen.getByRole('tabpanel', { name: 'Stage' })).toHaveClass('device-window-scroller');
+
+        openTab('Playing');
+
+        expect(screen.getByRole('tabpanel', { name: 'Playing' })).toHaveClass('device-window-scroller');
+    });
+
     it('steps through the instruments in list order and wraps from the last to the first', () => {
         const { rerender } = render(<LevainPanel deviceId="test-device" />);
         const slot = screen.getByRole('group', { name: 'Instrument' });
@@ -414,10 +423,32 @@ describe('LevainPanel', () => {
         panelState = { ...panelState, sampleLoadError: 'Failed to fetch manifest' };
         rerender(<LevainPanel deviceId="test-device" />);
 
+        expect(screen.getByRole('status', { name: 'Samples' })).toHaveTextContent('Samples failed');
+        expect(screen.getByRole('status', { name: 'Engine ready' })).toHaveTextContent('Ready');
+        expect(screen.getByText('Failed to fetch manifest')).toBeVisible();
+    });
+
+    it('shows the status once, in the hall on Stage and above the scrolling body on Playing', () => {
+        panelState = { ...baseState(), loadedBank: VIOLIN_BANK, sampleLoadError: 'Failed to fetch manifest' };
+        render(<LevainPanel deviceId="test-device" />);
+        const shownStatus = (): HTMLElement[] => [
+            screen.getByRole('status', { name: 'Samples' }),
+            screen.getByRole('status', { name: 'Engine ready' }),
+            screen.getByText('Failed to fetch manifest'),
+        ];
+        const hall = screen.getByRole('img', { name: VIOLIN_HALL_NAME }).parentElement;
+
+        for (const shown of shownStatus()) {
+            expect(hall).toContainElement(shown);
+        }
+
+        openTab('Playing');
+
         const playing = screen.getByRole('tabpanel', { name: 'Playing' });
-        expect(within(playing).getByRole('status', { name: 'Samples' })).toHaveTextContent('Samples failed');
-        expect(within(playing).getByRole('status', { name: 'Engine ready' })).toHaveTextContent('Ready');
-        expect(within(playing).getByText('Failed to fetch manifest')).toBeVisible();
+        for (const shown of shownStatus()) {
+            expect(playing).not.toContainElement(shown);
+            expect(shown.compareDocumentPosition(playing)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+        }
     });
 
     it('keeps the title row, macros, list and search mounted across load and empty search', () => {
@@ -526,12 +557,11 @@ describe('LevainPanel', () => {
         panelState = { ...baseState(), engineReady: false };
         const { rerender } = render(<LevainPanel deviceId="test-device" />);
         openTab(tab);
-        const panel = screen.getByRole('tabpanel', { name: tab });
 
-        const samples = within(panel).getByRole('status', { name: 'Samples' });
+        const samples = screen.getByRole('status', { name: 'Samples' });
         expect(samples).toHaveAttribute('aria-live', 'polite');
         expect(samples).toHaveTextContent('No bank');
-        const loading = within(panel).getByRole('status', { name: 'Engine loading' });
+        const loading = screen.getByRole('status', { name: 'Engine loading' });
         expect(loading).toHaveAttribute('aria-live', 'polite');
         expect(loading).toHaveTextContent('Engine loading');
         expect(loading).not.toHaveClass('sr-only');
@@ -539,7 +569,7 @@ describe('LevainPanel', () => {
         panelState = { ...panelState, engineReady: true };
         rerender(<LevainPanel deviceId="test-device" />);
 
-        const ready = within(panel).getByRole('status', { name: 'Engine ready' });
+        const ready = screen.getByRole('status', { name: 'Engine ready' });
         expect(ready).toHaveAttribute('aria-live', 'polite');
         expect(ready).toHaveTextContent('Ready');
         expect(ready).toHaveClass('sr-only');

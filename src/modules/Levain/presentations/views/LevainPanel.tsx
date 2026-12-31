@@ -20,6 +20,7 @@ import { defaultLevainState, type LevainState, levainStore, updateMicPosition } 
 import { sendMicParamToEngine } from '../../useCases/levainParamBridge/sendMicParamToEngine';
 import { setLevainParamWithAudio } from '../../useCases/levainParamBridge/setLevainParamWithAudio';
 import { setMacroWithAudio } from '../../useCases/levainParamBridge/setMacroWithAudio';
+import { loadInstrument } from '../../useCases/loadPreset';
 import { selectLevainArticulation } from '../../useCases/selectLevainArticulation';
 import { ArticulationList } from '../components/ArticulationList';
 import { ExpressionPanel } from '../components/ExpressionPanel';
@@ -355,7 +356,6 @@ const LevainPlaying = ({ deviceId, state }: { deviceId: string; state: LevainSta
     const { patch } = state;
     return (
         <>
-            <LevainStatus state={state} />
             <LevainSection title="Expression">
                 <ExpressionPanel
                     expression={patch.expression}
@@ -390,20 +390,27 @@ export const LevainPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
     return (
         <Stack as="section" aria-label="Levain editor" className="h-full min-h-0 min-w-0">
             <LevainPanelHeader
-                deviceId={deviceId}
+                onChooseInstrument={(id, name) => {
+                    void loadInstrument(deviceId, id, name);
+                }}
                 instrumentId={patch.instrumentId}
                 tab={tab}
                 tabsId={tabsId}
                 panelId={panelId}
                 onSelectTab={setTab}
             />
+            {tab === 'Playing' ? (
+                <div className="device-window-content shrink-0 pt-3.5">
+                    <LevainStatus state={state} />
+                </div>
+            ) : null}
             <div
                 key={tab}
                 id={panelId}
                 role="tabpanel"
                 aria-labelledby={getDawTabId(tabsId, tab)}
                 tabIndex={0}
-                className="@container/levain min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain scroll-py-2 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring focus-visible:outline-solid"
+                className="device-window-scroller @container/levain min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain scroll-py-2 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring focus-visible:outline-solid"
             >
                 <Stack gap={4} className="device-window-content py-3.5">
                     {tab === 'Stage' ? (
