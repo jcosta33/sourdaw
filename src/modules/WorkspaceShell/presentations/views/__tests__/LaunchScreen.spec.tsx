@@ -416,9 +416,26 @@ describe('LaunchScreen', () => {
     const levelWithPictures =
         '[@media(min-width:960px)_and_(min-height:780px)]:mt-[calc(35px+var(--picture-growth,clamp(0px,(100dvh-900px)/3,72px)))]';
 
-    it('starts the drop field level with the second row of pictures on a first visit', () => {
+    it('starts the drop field level with the second row of pictures on a first visit', async () => {
+        render(<LaunchScreen exiting={false} />);
+        await act(async () => {});
+
+        expect(screen.getByTestId('launch-drop-field')).toHaveClass(levelWithPictures);
+    });
+
+    it('keeps All projects… up until the stored projects are known to be none', async () => {
+        const listed = Promise.withResolvers<readonly StoredProjectFixture[]>();
+        mocks.listStoredProjects.mockReturnValue(listed.promise);
         render(<LaunchScreen exiting={false} />);
 
+        expect(screen.getByRole('button', { name: 'All projects…' })).toBeInTheDocument();
+        expect(screen.getByTestId('launch-drop-field')).not.toHaveClass(levelWithPictures);
+
+        await act(async () => {
+            listed.resolve([]);
+        });
+
+        expect(screen.queryByRole('button', { name: 'All projects…' })).not.toBeInTheDocument();
         expect(screen.getByTestId('launch-drop-field')).toHaveClass(levelWithPictures);
     });
 
@@ -936,7 +953,8 @@ describe('LaunchScreen', () => {
 
     it('returns the focus to New Project when only the menu opened All projects', async () => {
         render(<LaunchScreen exiting={false} />);
-        act(() => {
+        // The list is in, and empty, before the view is left: only then is there no key that opens it.
+        await act(async () => {
             eventBus.fire('dialog.openAllProjects');
         });
         const back = await screen.findByRole('button', { name: 'Back to home' });
@@ -1165,8 +1183,10 @@ describe('LaunchScreen', () => {
         mocks.loadRecentProject.mockResolvedValue('committed');
 
         render(<LaunchScreen exiting={false} />);
+        // With the list in, the key is there for what the list holds and not only because it is loading.
+        await act(async () => {});
 
-        const allProjectsButton = await screen.findByRole('button', { name: 'All projects…' });
+        const allProjectsButton = screen.getByRole('button', { name: 'All projects…' });
         fireEvent.click(allProjectsButton);
 
         expect(await screen.findByRole('heading', { name: 'All projects' })).toBeInTheDocument();
@@ -1213,12 +1233,16 @@ describe('LaunchScreen', () => {
             ]);
 
         render(<LaunchScreen exiting={false} />);
+        // With the first load failed, the key is there for the failure and not only because it is loading.
+        await act(async () => {});
 
-        const allProjectsButton = await screen.findByRole('button', { name: 'All projects…' });
+        const allProjectsButton = screen.getByRole('button', { name: 'All projects…' });
         fireEvent.click(allProjectsButton);
 
         expect(await screen.findByRole('alert')).toHaveTextContent('Could not load stored projects.');
         fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+        // The list being asked for again is not yet known to be empty, so the way to it stays.
+        expect(screen.getByRole('button', { name: 'All projects…' })).toBeInTheDocument();
         expect(await screen.findByRole('button', { name: /Recovered Launch Song/ })).toBeInTheDocument();
     });
 

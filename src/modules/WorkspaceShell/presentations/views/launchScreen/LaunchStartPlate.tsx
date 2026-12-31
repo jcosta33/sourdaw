@@ -86,8 +86,12 @@ const RecentRow = ({ entry, onOpen }: RecentRowProps): ReactElement => (
 const DROP_LEVEL_WITH_PICTURES =
     '[@media(min-width:960px)_and_(min-height:780px)]:mt-[calc(35px+var(--picture-growth,clamp(0px,(100dvh-900px)/3,72px)))]';
 
+// A list still loading, or one that failed to, may yet hold projects, so only a loaded empty one counts.
 const hasNoProjects = (flow: LaunchFlow): boolean =>
-    flow.recentProjects.length === 0 && flow.storedProjects.length === 0 && flow.storedProjectsError === null;
+    flow.recentProjects.length === 0 &&
+    flow.storedProjects.length === 0 &&
+    !flow.storedProjectsLoading &&
+    flow.storedProjectsError === null;
 
 /** The recent projects and the way to all of them. A first visit has neither, so it shows nothing. */
 const LaunchRecents = ({ flow }: FlowProps): ReactElement | null => {
