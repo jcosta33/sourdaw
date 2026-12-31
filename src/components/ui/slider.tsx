@@ -280,7 +280,7 @@ const PLAIN_NUMBER_TEXT: SliderTypedText = {
         if (text.trim() === '') {
             return null;
         }
-        const num = Number(text);
+        const num = Number(text.replaceAll('−', '-'));
         return isNaN(num) ? null : num;
     },
 };
