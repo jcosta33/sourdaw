@@ -28,6 +28,7 @@
     --color-device-glyph: #5b4a33;
 
     --color-text-primary: #292521;
+    --color-text-name: var(--color-text-primary);
     --color-text-secondary: #4c4540;
     --color-text-tertiary: #5f5750;
     --color-text-disabled: #8a8076;
@@ -36,6 +37,7 @@
     --color-border-soft: rgba(61, 50, 42, 0.16);
     --color-border-focus: #0f6478;
     --color-border-active: rgba(61, 50, 42, 0.35);
+    --color-tour-ring: var(--color-accent-cyan);
     --color-light-edge: rgba(255, 255, 255, 0.65);
     --color-shadow-edge: rgba(70, 55, 40, 0.24);
     --color-edge-sheet: rgba(61, 50, 42, 0.14);
@@ -61,6 +63,18 @@
         0 -0.5px 0 rgba(58, 44, 30, 0.16), 0 0.5px 0 rgba(255, 253, 249, 0.48);
     --shadow-seam: inset 0 0 0 1px rgba(58, 46, 34, 0.34), 0 0.5px 0 rgba(255, 254, 250, 0.35);
     --shadow-screen: var(--shadow-recess);
+
+    --color-lift-top: #e6e3de;
+    --color-lift-bottom: #dedad4;
+    --shadow-lifted: 0 0 0 1px rgb(70 55 40 / 0.24), 0 12px 32px rgb(70 55 40 / 0.28);
+
+    --color-picture-ground: #c9c4bd;
+    --color-picture-mix: #2a1a0e;
+    --color-picture-beat: rgb(48 42 36 / 0.16);
+    --picture-tint: 9%;
+    --shadow-picture:
+        inset 0 1.55px 0.5px rgba(58, 44, 30, 0.38), inset 0 1.2px 0 rgba(58, 44, 30, 0.32),
+        0 -0.5px 0 rgba(58, 44, 30, 0.16), 0 0.5px 0 rgba(255, 253, 249, 0.27);
 
     --color-choice: #14110f;
     --color-choice-idle: #5f5750;
@@ -141,6 +155,8 @@
     --card-tint: 11%;
     --card-tint-hover: 18%;
     --card-kind-share: 90%;
+    --label-tint-share: 10%;
+    --label-tint-hover-share: 15%;
 
     --color-state-record: #af1d24;
     --color-state-clip: #8c2a6c;
@@ -283,6 +299,14 @@
     --color-fader-cap-chamfer: #895436;
     --color-fader-cap-heel: #5d3822;
     --color-fader-cap-foot: #492a19;
+    --color-fader-cap-lying-edge-light: rgba(255, 224, 196, 0.3);
+    --color-fader-cap-lying-edge-shade: rgba(48, 24, 10, 0.4);
+    --color-fader-cap-lying-start: #643c25;
+    --color-fader-cap-lying-bevel: #a5673f;
+    --color-fader-cap-lying-shoulder: #835033;
+    --color-fader-cap-lying-mid: #9c6240;
+    --color-fader-cap-lying-chamfer: #8f5838;
+    --color-fader-cap-lying-foot: #4d2d1b;
     --shadow-fader-slot:
         inset 0 1.5px 0.5px rgba(38, 28, 20, 0.7), 0 -0.5px 0 rgba(58, 46, 34, 0.2), 0 0.5px 0 rgba(255, 254, 250, 0.4);
     --shadow-fader-cap: 0 2px 2px -0.5px rgba(48, 30, 16, 0.55);
@@ -385,4 +409,16 @@
     --virtual-key-held-max-lightness: 0.48;
     /* Patina is too faint on the light slot. */
     --color-virtual-key-velocity-fill: var(--color-control-fill-lavender);
+
+    --color-routing-floor: #c9c4bd;
+    --color-routing-rail: #c5c0b8;
+    --color-routing-bar-line: rgba(48, 42, 36, 0.3);
+    --color-routing-gap: rgba(58, 46, 34, 0.34);
+    --color-routing-master-top: #a86c47;
+    --color-routing-master-mid: #8a5534;
+    --color-routing-master-bottom: #6b4027;
+    --color-routing-pointed: #1d1208;
+    --routing-selected-weight: 20%;
+    --routing-line-min-lightness: 0;
+    --routing-line-max-lightness: 0.475;
 }

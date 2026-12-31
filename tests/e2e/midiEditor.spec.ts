@@ -1,5 +1,6 @@
 import { test, expect } from './e2eTest';
 import { launch_new_project, open_undo_history, setupWorkspace } from './e2eUtils';
+import { pianoRollTool } from './helpers/pianoRollToolbar';
 
 test.describe('MIDI Editor & Piano Roll', () => {
     test.beforeEach(async ({ page }) => {
@@ -41,7 +42,7 @@ test.describe('MIDI Editor & Piano Roll', () => {
         await expect(pianoRoll).toBeVisible();
 
         // Check for the Piano Roll toolbar
-        const toolBarItem = page.getByRole('button', { name: /Chord/i });
+        const toolBarItem = pianoRollTool(page, 'Chord');
         await expect(toolBarItem).toBeVisible();
 
         // Ensure piano roll canvas bounds are ready

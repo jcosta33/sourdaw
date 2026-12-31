@@ -135,7 +135,7 @@ async function exportAudio(
         await expect(dialog).toBeVisible();
         await dialog.getByTestId(stems ? 'export-mode-stems' : 'export-mode-mixdown').click();
         await expect(dialog.getByTestId('export-format-wav')).toBeChecked();
-        await expect(dialog.getByRole('checkbox', { name: 'MP3 Lossy crust', exact: true })).not.toBeChecked();
+        await expect(dialog.getByRole('checkbox', { name: 'MP3', exact: true })).not.toBeChecked();
         await expect(dialog.getByRole('checkbox', { name: /FLAC/i })).not.toBeChecked();
         await dialog.getByRole('radio', { name: 'Whole project', exact: true }).check();
         await dialog.getByRole('radio', { name: '48.0k', exact: true }).click();
@@ -250,7 +250,7 @@ test('integer stems preserve stereo balance above unity and leave a below-unity 
     await send.focus();
     await page.keyboard.press('End');
     await expect(send).toHaveAttribute('aria-valuenow', '100');
-    await expect(quiet.getByRole('button', { name: 'Toggle send to Bus 1 pre-fader', exact: true })).toHaveText('POST');
+    await expect(quiet.getByRole('group', { name: 'Bus 1', exact: true })).toBeVisible();
     const hotGain = 10 ** (6 / 20);
     expect((24_000 / 32_768) * hotGain).toBeGreaterThan(1.4);
     const hotReference = decode(

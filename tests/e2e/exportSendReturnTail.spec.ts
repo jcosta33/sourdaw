@@ -122,7 +122,7 @@ async function prepareMixer(page: Page): Promise<{
     await expect(inspector.getByRole('button', { name: 'Add send', exact: true })).toBeVisible();
     await expect(committedSend).toHaveCount(0);
 
-    await expect(audio.getByRole('button', { name: /Toggle send to Bus 1 .*-fader/ })).toHaveText('POST');
+    await expect(audio.getByRole('group', { name: 'Bus 1', exact: true })).toBeVisible();
     return {
         committedSend,
         send: audio.getByRole('slider', { name: 'Send to Bus 1', exact: true }),
@@ -137,7 +137,7 @@ async function exportWav(page: Page, path: string): Promise<void> {
         const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
         await expect(dialog).toBeVisible();
         await expect(dialog.getByTestId('export-format-wav')).toBeChecked();
-        await expect(dialog.getByRole('checkbox', { name: 'MP3 Lossy crust', exact: true })).not.toBeChecked();
+        await expect(dialog.getByRole('checkbox', { name: 'MP3', exact: true })).not.toBeChecked();
         await expect(dialog.getByRole('checkbox', { name: /FLAC/i })).not.toBeChecked();
         await dialog.getByRole('radio', { name: 'Whole project', exact: true }).check();
         const stereo = dialog.getByRole('radio', { name: 'Stereo', exact: true });

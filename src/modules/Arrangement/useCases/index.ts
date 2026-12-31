@@ -295,6 +295,7 @@ export { setShowHiddenTracks } from './timelineEditing/setShowHiddenTracks';
 export { getInlineAutomationLaneIds } from './getInlineAutomationLaneIds';
 export { getTracksShownInViews } from './getTracksShownInViews';
 export { getHiddenTrackIds } from './getHiddenTrackIds';
+export { getOutermostCollapsedFolderIds } from './getOutermostCollapsedFolderIds';
 export { selectTrackRevealingHidden } from './toggleTrackState/selectTrackRevealingHidden';
 
 // ── Track View / Zoom ─────────────────────────────────────────────────────────

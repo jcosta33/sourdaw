@@ -7,12 +7,13 @@ import { AUDIO_EXPORT_LABELS } from '../../useCases/audioExportLabels';
 import { BROWSER_EXPORT_UNAVAILABLE_ID } from './BrowserExportUnavailableNotice';
 import { type ExportMode } from './exportDialogDraft';
 
-export const FORMAT_OPTIONS: { value: ExportFormat; label: string; desc: string }[] = [
-    { value: 'wav', label: AUDIO_EXPORT_LABELS.wav, desc: 'Crisp, lossless' },
-    { value: 'mp3', label: 'MP3', desc: 'Lossy crust' },
-    { value: 'flac', label: 'FLAC', desc: 'Gluten-free lossless' },
-    { value: 'ogg', label: 'Ogg Vorbis', desc: 'Variable quality 4' },
-    { value: 'opus', label: 'Opus', desc: '128 kbps VBR · 48 kHz' },
+/** `info` is a fixed encoder setting that no control on screen states. */
+export const FORMAT_OPTIONS: { value: ExportFormat; label: string; info?: string }[] = [
+    { value: 'wav', label: AUDIO_EXPORT_LABELS.wav },
+    { value: 'mp3', label: 'MP3' },
+    { value: 'flac', label: 'FLAC' },
+    { value: 'ogg', label: 'Ogg Vorbis', info: 'Variable quality 4' },
+    { value: 'opus', label: 'Opus', info: '128 kbps VBR, 48 kHz' },
 ];
 
 export const DITHER_OPTIONS: readonly { value: ExportDither; label: string }[] = [
@@ -27,9 +28,6 @@ export const MP3_BIT_RATES: readonly Mp3BitRate[] = [96, 128, 192, 320];
 export const padDecimal = (value: number): string => (Number.isInteger(value) ? value.toFixed(1) : String(value));
 
 export { withMinusSign } from '#/utils/withMinusSign';
-
-/** Prose as it is read, with a true minus sign before each negative number and other hyphens kept. */
-export const withMinusSignedNumbers = (prose: string): string => prose.replaceAll(/(?<!\w)-(?=\d)/g, '−');
 
 export const isBrowserExportUnavailable = (mode: ExportMode): boolean =>
     mode !== 'render-to-clip' && !isNativeProjectRuntimeAvailable() && !isBrowserExportAvailable();

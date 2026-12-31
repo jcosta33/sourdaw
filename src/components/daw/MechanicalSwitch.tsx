@@ -69,9 +69,7 @@ export function MechanicalSwitch({ checked, onChange, label, size = 'md' }: Mech
                     )}
                 />
             </button>
-            {label ? (
-                <span className="text-[11px] leading-[13.5px] font-medium uppercase text-text-secondary">{label}</span>
-            ) : null}
+            {label ? <span className="text-caption leading-tight text-text-secondary">{label}</span> : null}
         </div>
     );
 }

@@ -59,7 +59,8 @@ describe('reconcileLevainDeviceStatesFromProject', () => {
         expect(mocks.loadSamplesForInstrument).toHaveBeenCalledWith(DEVICE_ID, 'cello');
         expect(mocks.applyPatchToEngine).toHaveBeenCalledWith(
             DEVICE_ID,
-            expect.objectContaining({ instrumentId: 'cello', currentArticulation: 'pizzicato' })
+            expect.objectContaining({ instrumentId: 'cello', currentArticulation: 'pizzicato' }),
+            {}
         );
         expect(mocks.setLevainParamWithAudio).not.toHaveBeenCalled();
         expect(levainStore.value?.[DEVICE_ID]?.patch.instrumentId).toBe('cello');

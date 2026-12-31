@@ -2,6 +2,7 @@ import { type Page } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { pianoRollTool, withPianoRollZoomSlider } from './helpers/pianoRollToolbar';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -31,12 +32,13 @@ async function stampEligibleGrooveClip(page: Page): Promise<void> {
     const pianoRoll = page.getByLabel('Piano roll editor');
     await expect(pianoRoll).toBeVisible();
 
-    const zoom = page.getByTestId('toolbar-zoom').getByRole('slider');
-    await expect(zoom).toHaveAttribute('aria-valuenow', '100');
-    const paint = page.getByRole('button', { name: 'Toggle paint mode' });
-    await expect(paint).not.toHaveAttribute('aria-pressed', 'true');
+    await withPianoRollZoomSlider(page, 'Horizontal zoom', (zoom) =>
+        expect(zoom).toHaveAttribute('aria-valuenow', '100')
+    );
+    const paint = pianoRollTool(page, 'Paint');
+    await expect(paint).not.toHaveAttribute('aria-checked', 'true');
     await paint.click();
-    await expect(paint).toHaveAttribute('aria-pressed', 'true');
+    await expect(paint).toHaveAttribute('aria-checked', 'true');
 
     const noteCount = page.getByLabel(/notes? in /i);
     await expect(noteCount).toHaveText('0 notes');
