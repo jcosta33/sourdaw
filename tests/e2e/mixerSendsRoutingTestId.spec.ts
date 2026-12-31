@@ -69,6 +69,7 @@ test.describe('Mixer sends + output routing — state changes', () => {
         // A bus at zero level has no send yet, and only a send has a menu.
         await send.press('ArrowUp');
         await expect(send).toHaveAttribute('aria-valuetext', /dB$/);
+        await expect(row).toHaveAttribute('title', 'Bus 1, right-click for more actions');
         await expect(row).toHaveAccessibleName('Bus 1');
 
         await send.press('Shift+F10');

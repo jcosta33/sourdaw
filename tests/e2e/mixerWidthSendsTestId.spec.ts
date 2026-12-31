@@ -41,7 +41,7 @@ test.describe('Mixer channel width and sends', () => {
         await expect(send).toHaveAttribute('aria-valuenow', '86');
     });
 
-    test('Clap Reverb Plate send starts post-fader and latches to pre', async ({ page }) => {
+    test('Clap Reverb Plate send starts post-fader and moves to pre from its row menu', async ({ page }) => {
         await showSends(page);
         const clap = page.getByRole('row', { name: 'Clap channel', exact: true });
         const send = clap.getByRole('slider', { name: 'Send to Reverb Plate', exact: true });

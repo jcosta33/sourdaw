@@ -186,7 +186,12 @@ export const SendRow = ({ trackId, bus, send }: SendRowProps): ReactElement => {
                 isOff={gesture.level <= 0}
                 levelText={printSendLevel(gesture.level)}
             />
-            <SendSlider busName={bus.name} level={gesture.level} onPreview={gesture.preview} onCommit={gesture.commit} />
+            <SendSlider
+                busName={bus.name}
+                level={gesture.level}
+                onPreview={gesture.preview}
+                onCommit={gesture.commit}
+            />
             {send && menu.position ? (
                 <SendRowMenu
                     busName={bus.name}
