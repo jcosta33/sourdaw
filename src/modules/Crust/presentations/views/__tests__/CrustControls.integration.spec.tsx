@@ -61,6 +61,7 @@ const audioEngine = vi.hoisted(() => ({ updateDeviceParam: vi.fn(), updateDevice
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
+    getAudioSampleRate: () => 48_000,
     updateDeviceParam: audioEngine.updateDeviceParam,
     updateDeviceBypass: audioEngine.updateDeviceBypass,
     // The Routing pictures are computed at the session's rate, and no engine is composed here.

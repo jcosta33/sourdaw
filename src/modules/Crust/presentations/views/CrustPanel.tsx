@@ -138,7 +138,12 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                             onMoveHit={setHit}
                         />
                     ) : (
-                        <CrustLimiterView patch={patch} setParam={handleSetParam} gestures={numeric}>
+                        <CrustLimiterView
+                            patch={patch}
+                            setParam={handleSetParam}
+                            gestures={numeric}
+                            sampleRate={getAudioSampleRate()}
+                        >
                             {levelReadings}
                         </CrustLimiterView>
                     )}

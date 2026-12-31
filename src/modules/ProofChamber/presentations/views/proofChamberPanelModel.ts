@@ -45,10 +45,12 @@ export const SATURATION_CURVES = [
     { id: 2, label: 'Clip' },
 ] as const;
 
-export const ALGORITHMS = PROOF_CHAMBER_ALGORITHMS.map((id) => ({ id, label: ALGORITHM_LABELS[id] }));
+export const SHIMMER_PITCHES = [
+    { id: 0, label: 'Fifth' },
+    { id: 1, label: 'Octave' },
+] as const;
 
-export const CHAMBER_SECTIONS = ['Tone', 'Decay EQ', 'Shimmer', 'Motion', 'Advanced'] as const;
-export type ChamberSection = (typeof CHAMBER_SECTIONS)[number];
+export const ALGORITHMS = PROOF_CHAMBER_ALGORITHMS.map((id) => ({ id, label: ALGORITHM_LABELS[id] }));
 
 export const CHAMBER_VIEWS = [
     { id: 'reverb', label: 'Reverb' },
@@ -61,13 +63,14 @@ export function formatValue(value: number, unit: string): string {
         return `${Math.round(value * 100)}%`;
     }
     if (unit === 'ms') {
-        return `${Math.round(value)}ms`;
+        return `${Math.round(value)} ms`;
     }
     if (unit === 'Hz') {
         return value >= 1000 ? `${(value / 1000).toFixed(1)} kHz` : `${Math.round(value)} Hz`;
     }
     if (unit === 'bipolar') {
-        return `${value > 0 ? '+' : ''}${value.toFixed(2)}`;
+        const printed = value.toFixed(2).replaceAll('-', '−');
+        return value > 0 ? `+${printed}` : printed;
     }
     return value.toFixed(2);
 }
@@ -80,7 +83,7 @@ export function formatValue(value: number, unit: string): string {
  */
 export function formatDecayReadout(decay: number, algorithm: ProofChamberAlgorithm): string {
     if (usesRt60DecayLaw(algorithm)) {
-        return `${decayToRt60Seconds(decay).toFixed(1)}s`;
+        return `${decayToRt60Seconds(decay).toFixed(1)} s`;
     }
     return decay.toFixed(3);
 }

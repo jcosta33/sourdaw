@@ -4,11 +4,12 @@ import { Button } from '#/components/ui/button';
 
 import { CRUST_PARAM_IDS } from '../../models/CrustParamIds';
 import { type CrustPatch } from '../../models/CrustPatch';
+import { getCrustPatchEffectiveAttackMs } from '../../models/getCrustEffectiveAttackMs';
 import { CRUST_HEADING_CLASS_NAME } from '../helpers/crustHeadingClassName';
 
 import { CrustKnob, type CrustKnobGestures, type CrustSetParam } from './CrustKnob';
 
-type TimingProps = { patch: CrustPatch; setParam: CrustSetParam; gestures: CrustKnobGestures };
+type TimingProps = { sampleRate?: number; patch: CrustPatch; setParam: CrustSetParam; gestures: CrustKnobGestures };
 
 const SET_BY_ALGORITHM = 'Set by the algorithm. Turn Auto off to use it';
 
@@ -19,8 +20,19 @@ const SPOKEN_DECIMALS = 2;
 
 const millisecondsText = (value: number, decimals: number): string => `${Number(value.toFixed(decimals))} ms`;
 
-const attackText = ({ attack, attackAuto }: CrustPatch, decimals: number): string =>
-    attackAuto ? 'Auto' : millisecondsText(attack, decimals);
+const attackText = (patch: CrustPatch, decimals: number, sampleRate?: number): string => {
+    if (patch.attackAuto) {
+        return 'Auto';
+    }
+
+    const requested = millisecondsText(patch.attack, decimals);
+    const effective = getCrustPatchEffectiveAttackMs(patch, sampleRate);
+    if (effective === undefined || millisecondsText(effective, decimals) === requested) {
+        return requested;
+    }
+
+    return `${requested} · Effective ${millisecondsText(effective, decimals)}`;
+};
 
 const releaseText = ({ release, releaseAuto }: CrustPatch, decimals: number): string => {
     if (releaseAuto) {
@@ -61,7 +73,7 @@ const TimingHead = ({ patch, setParam }: Omit<TimingProps, 'gestures'>): ReactEl
     </div>
 );
 
-const TimingKnobs = ({ patch, setParam, gestures }: TimingProps): ReactElement => (
+const TimingKnobs = ({ patch, setParam, gestures, sampleRate }: TimingProps): ReactElement => (
     <div className={`${COLUMNS_CLASS_NAME} @[720px]:col-start-1 @[720px]:row-start-7`}>
         <div className="justify-self-start">
             <CrustKnob
@@ -83,8 +95,8 @@ const TimingKnobs = ({ patch, setParam, gestures }: TimingProps): ReactElement =
                 param={CRUST_PARAM_IDS.attack}
                 name="Attack"
                 value={patch.attack}
-                valueText={attackText(patch, PRINTED_DECIMALS)}
-                spokenText={attackText(patch, SPOKEN_DECIMALS)}
+                valueText={attackText(patch, PRINTED_DECIMALS, sampleRate)}
+                spokenText={attackText(patch, SPOKEN_DECIMALS, sampleRate)}
                 min={0}
                 max={100}
                 step={0.5}
@@ -114,9 +126,9 @@ const TimingKnobs = ({ patch, setParam, gestures }: TimingProps): ReactElement =
 );
 
 /** How far ahead the limiter looks, and how fast it catches and lets go. */
-export const CrustTimingSection = ({ patch, setParam, gestures }: TimingProps): ReactElement => (
+export const CrustTimingSection = ({ patch, setParam, gestures, sampleRate }: TimingProps): ReactElement => (
     <div className="flex flex-col gap-2 [--part-color:var(--color-part-lavender)] @[720px]:contents">
         <TimingHead patch={patch} setParam={setParam} />
-        <TimingKnobs patch={patch} setParam={setParam} gestures={gestures} />
+        <TimingKnobs patch={patch} setParam={setParam} gestures={gestures} sampleRate={sampleRate} />
     </div>
 );

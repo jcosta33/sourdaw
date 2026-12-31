@@ -157,6 +157,8 @@ const grinderPanelSource = [
 const proofChamberSource = [
     'src/modules/ProofChamber/presentations/views/ProofChamberPanel.tsx',
     'src/modules/ProofChamber/presentations/components/ReverbSpectrogram.tsx',
+    'src/modules/ProofChamber/presentations/components/SignalFlowDiagram.tsx',
+    'src/modules/ProofChamber/presentations/views/ProofChamberControls.tsx',
     'src/modules/ProofChamber/presentations/views/ProofChamberPanelSections.tsx',
     'src/modules/ProofChamber/presentations/views/ProofChamberPanelTailSections.tsx',
     'src/modules/ProofChamber/presentations/views/ProofChamberPanelParts.tsx',
@@ -1165,6 +1167,7 @@ describe('semantic light theme', () => {
             utility: 'proof-chamber-window',
             accents: ['--color-accent-amber', '--color-accent-cyan', '--color-accent-peach', '--color-accent-lavender'],
             preservedDisplay: "ctx.fillStyle = 'rgb(3,3,5)';",
+            headingTone: 'text-text-name',
         },
         {
             route: 'Tuner',
@@ -1172,14 +1175,15 @@ describe('semantic light theme', () => {
             utility: 'scoring-window',
             accents: ['--color-accent-indigo', '--color-accent-mint', '--color-state-warning', '--color-state-danger'],
             preservedDisplay: "ctx.fillStyle = 'white';",
+            headingTone: 'text-text-primary',
         },
     ])(
         'keeps $route semantic text readable on its real Light windows and nested wells',
-        ({ source, utility, accents, preservedDisplay }) => {
+        ({ source, utility, accents, preservedDisplay, headingTone }) => {
             expect(source).not.toMatch(/\btext-white\//u);
             expect(source).not.toMatch(/text-\[var\(--color-accent-[^\]]+\)\]\/\d+/u);
             expect(source).not.toMatch(/\btext-(?:emerald|yellow|red)-400\b/u);
-            expect(source).toContain('text-text-primary');
+            expect(source).toContain(headingTone);
             expect(source).toContain('text-text-secondary');
             expect(source).toContain(preservedDisplay);
 
