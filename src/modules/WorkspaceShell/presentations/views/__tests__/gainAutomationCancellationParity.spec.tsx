@@ -123,7 +123,12 @@ function proposalResponse(discover: boolean) {
             semantic: { classification: 'simple', uncertainty: [] },
             objective: prompt,
             constraints: [],
-            scope: { targetIds: [lane.id, lane.trackId], targetRanges: [], protectedTargetIds: [], protectedRanges: [] },
+            scope: {
+                targetIds: [lane.id, lane.trackId],
+                targetRanges: [],
+                protectedTargetIds: [],
+                protectedRanges: [],
+            },
             capabilityIds: ['scaleAutomation'],
             assetIds: [],
             alternatives: [],
