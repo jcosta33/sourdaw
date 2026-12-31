@@ -29,7 +29,16 @@ const DialogSurface = ({ children, onEscapeKeyDown }: SurfaceProps) => (
     </Dialog>
 );
 
+/** The fill of a level that applies: the colour its group sets, else the patina. */
+const PART_FILL_CLASS_NAME = 'bg-(--part-color,var(--color-control-fill-patina))';
+
 describe('Slider', () => {
+    it.each(['cap', 'bar'] as const)('fills a %s slider in the part colour, else the patina', (look) => {
+        const { container } = render(<Slider look={look} value={[30]} aria-label="Level" />);
+
+        expect(container.querySelector('[data-slot="slider-range"]')).toHaveClass(PART_FILL_CLASS_NAME);
+    });
+
     it('should render a slider with one thumb by default', () => {
         render(<Slider min={0} max={100} aria-label="Level" />);
         expect(screen.getByRole('slider', { name: 'Level' })).toBeInTheDocument();
@@ -347,6 +356,7 @@ describe('Slider', () => {
             expect(root).not.toHaveClass('data-[disabled]:opacity-50');
             expect(partOf(container, 'slider-range')).toHaveAttribute('data-disabled');
             expect(partOf(container, 'slider-range')).toHaveClass(
+                PART_FILL_CLASS_NAME,
                 'data-[disabled]:bg-choice-idle',
                 'forced-colors:data-[disabled]:bg-[GrayText]'
             );
@@ -456,6 +466,7 @@ describe('Slider', () => {
 
             expect(thumb).toHaveAttribute('aria-valuenow', '30');
             expect(partOf(container, 'slider-range')).toHaveClass('bg-choice-idle', 'forced-colors:bg-[GrayText]');
+            expect(partOf(container, 'slider-range')).not.toHaveClass(PART_FILL_CLASS_NAME);
 
             fireEvent.keyDown(thumb, { key: 'ArrowRight' });
             fireEvent.doubleClick(thumb);
@@ -470,7 +481,7 @@ describe('Slider', () => {
             const { container } = render(<Slider look="bar" value={[30]} aria-label="Send" />);
             const fill = partOf(container, 'slider-range');
 
-            expect(fill).toHaveClass('bg-control-fill-patina', 'forced-colors:bg-[Highlight]');
+            expect(fill).toHaveClass(PART_FILL_CLASS_NAME, 'forced-colors:bg-[Highlight]');
             expect(fill).not.toHaveClass('bg-choice-idle');
         });
 

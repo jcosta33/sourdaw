@@ -136,7 +136,11 @@ describe('DawPickButton', () => {
         expect(button).not.toHaveFocus();
         expect(button).toHaveAttribute('aria-expanded', 'false');
         expect(screen.queryByText('Patch list')).not.toBeInTheDocument();
-        expect(button).toHaveClass('disabled:text-text-secondary', 'forced-colors:disabled:text-[GrayText]');
+        expect(button).toHaveClass('disabled:text-label-unavailable', 'forced-colors:disabled:text-[GrayText]');
+        expect(button.querySelector('svg')).toHaveClass(
+            'group-disabled/pick:text-label-unavailable',
+            'forced-colors:group-disabled/pick:text-[GrayText]'
+        );
         expect(button.className).not.toMatch(/opacity-/u);
     });
 });

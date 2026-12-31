@@ -160,7 +160,7 @@ describe('PreferencesDialog', () => {
         expect(dialog).toHaveAccessibleName('Preferences');
         expect(dialog).toHaveClass(
             '@container',
-            'h-[680px]',
+            'h-[640px]',
             'max-h-[calc(100dvh-4rem)]',
             'w-[920px]',
             'max-w-[calc(100vw-4rem)]',

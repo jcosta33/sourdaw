@@ -11,6 +11,7 @@ import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { KokoroVoiceSelector, AiRenderClipPreview } from '#/modules/BrowserAi/presentations/views';
 import { openPreferencesDialog } from '#/modules/WorkspaceShell/useCases';
+import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 
 import { type ClipMidiAiActions } from './clipMidiAiActions';
 import { QUALITY_OPTIONS, type RenderResult } from './clipMidiAiModel';
@@ -159,7 +160,8 @@ const ClipMidiAiSpokenForm = ({ panel, actions }: ClipMidiAiVocalsSectionProps):
         >
             {panel.isRenderingTts ? (
                 <>
-                    <Loader2 className="size-3 mr-1 animate-spin" aria-hidden="true" /> Rendering…
+                    <Loader2 className="size-3 mr-1 animate-spin" aria-hidden="true" />
+                    <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>Rendering…</span>
                 </>
             ) : (
                 <>
@@ -209,7 +211,8 @@ const ClipMidiAiSungControls = ({ panel, actions }: ClipMidiAiVocalsSectionProps
         >
             {panel.isRenderingSvs ? (
                 <>
-                    <Loader2 className="size-3 mr-1 animate-spin" aria-hidden="true" /> Rendering…
+                    <Loader2 className="size-3 mr-1 animate-spin" aria-hidden="true" />
+                    <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>Rendering…</span>
                 </>
             ) : (
                 <>

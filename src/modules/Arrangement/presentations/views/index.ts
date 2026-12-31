@@ -6,6 +6,7 @@ export { ArrangementBar } from './ArrangementBar';
 export { getArrangementBarHeight } from './arrangementBarHeight';
 export { BeatRulerBar, BEAT_RULER_HEIGHT } from './BeatRulerBar';
 export { ClipContextMenu } from './ClipContextMenu';
+export { ClipFace } from './ClipFace';
 export { TimelineChromeSurface } from './TimelineChromeSurface';
 export { TimelineClipNavigator } from './TimelineClipNavigator';
 export { TimelineMinimap } from './TimelineMinimap';

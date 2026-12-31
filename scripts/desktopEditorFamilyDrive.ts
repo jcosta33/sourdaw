@@ -102,7 +102,9 @@ function renderedControl(body: Locator, row: DeviceObservation): Locator {
 async function observeEditor(dialog: Locator, row: DeviceObservation, instanceId: string): Promise<void> {
     const body = dialog.getByTestId('floating-device-panel-body');
     if (row.device === 'Levain') {
-        await exactButton(body, 'Browse instruments').click();
+        // The instrument list proves nothing about the editor, so wait for one of the editor's own controls first.
+        await body.getByRole('slider', { name: 'Master', exact: true }).waitFor({ state: 'visible' });
+        await exactButton(dialog, 'Instruments').click();
     } else if (row.device === 'Toaster') {
         // The view tabs sit in the window's title row, outside the panel body.
         // Pattern is chosen when the panel opens, so leave it first: only then does choosing it prove anything.
@@ -115,9 +117,13 @@ async function observeEditor(dialog: Locator, row: DeviceObservation, instanceId
         await body.getByRole('slider', { name: 'Threshold', exact: true }).waitFor({ state: 'visible' });
         await exactButton(dialog, 'Presets').click();
     }
-    // Gluten's preset list opens over the page, outside the editor.
-    const surface =
-        row.device === 'Gluten' ? dialog.page().getByRole('dialog', { name: 'Gluten presets', exact: true }) : body;
+    // A preset or instrument list opens over the page, outside the editor.
+    let surface = body;
+    if (row.device === 'Gluten') {
+        surface = dialog.page().getByRole('dialog', { name: 'Gluten presets', exact: true });
+    } else if (row.device === 'Levain') {
+        surface = dialog.page().getByRole('dialog', { name: 'Levain instruments', exact: true });
+    }
     const control = renderedControl(surface, row);
     if (row.device === 'Crumbs') {
         const unavailable = body.getByText('Engine unavailable', { exact: true });
