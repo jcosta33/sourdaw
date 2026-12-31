@@ -142,6 +142,9 @@ export function resolveShortcut(
         if (!admitsDefinition(def, desc.keyTarget, loopStationArmed)) {
             continue;
         }
+        if (desc.blocksSelectionDeletion && def.id === 'editing.deleteSelection') {
+            return { kind: 'stop' };
+        }
         if (desc.repeat && !REPEATABLE_ON_HOLD_SHORTCUT_IDS.has(def.id)) {
             return { kind: 'consume' };
         }

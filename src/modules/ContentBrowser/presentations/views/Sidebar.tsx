@@ -449,14 +449,7 @@ const SidebarContent = ({ style, panelActions, requestedTab, onRequestedTabShown
             role="tabpanel"
             id={browserPanelId}
             {...describeBrowserPanelName({ shownView, viewTitle: currentRoute.title, activeTab })}
-            onKeyDown={(event) => {
-                if (section !== 'effects' || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
-                    return;
-                }
-                if (event.key === 'Delete' || event.key === 'Backspace') {
-                    event.stopPropagation();
-                }
-            }}
+            data-block-selection-delete={section === 'effects' ? '' : undefined}
             className={libraryFillsPanel ? 'flex h-full min-h-0 flex-col pr-1.5' : nonFillTabPanelClassName}
         >
             {renderLibraryTab()}

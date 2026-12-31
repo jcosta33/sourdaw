@@ -1054,6 +1054,37 @@ describe('handleKeydown', () => {
             expect(toggleWorkspaceMode).toHaveBeenCalledTimes(1);
         });
 
+        it('blocks rebound selection deletion in a marked panel while admitting other rebound commands', () => {
+            shortcutStoreMock.value.definitions = [
+                callbackDefinition({ id: 'editing.deleteSelection', key: 'Delete', callbackId: 'deleteSelection' }),
+                {
+                    id: 'transport.togglePlayback',
+                    defaultKeys: ['Space'],
+                    action: { type: 'appAction', action: { type: 'togglePlayback' } },
+                },
+            ];
+            clipSelectionStoreMock.value.selectedClipIds = ['clip-1'];
+            trackStoreMock.value.tracks = [{ id: 't1', clips: [{ id: 'clip-1', startBeat: 0, endBeat: 2 }] }];
+            shortcutStoreMock.value.customMappings = {
+                'editing.deleteSelection': ['mod+shift+Delete'],
+                'transport.togglePlayback': ['Backspace', 'mod+shift+F6'],
+            };
+            const deletion = descriptor({ key: 'Delete', mod: true, shift: true });
+
+            expect(handleKeydown({ ...deletion, blocksSelectionDeletion: true })).toBe(false);
+            expect(deleteClips).not.toHaveBeenCalled();
+
+            expect(handleKeydown(descriptor({ key: 'Backspace', blocksSelectionDeletion: true }))).toBe(true);
+            expect(
+                handleKeydown(descriptor({ key: 'F6', mod: true, shift: true, blocksSelectionDeletion: true }))
+            ).toBe(true);
+            expect(executeUserAppAction).toHaveBeenCalledTimes(2);
+            expect(executeUserAppAction).toHaveBeenCalledWith({ type: 'togglePlayback' });
+
+            expect(handleKeydown(deletion)).toBe(true);
+            expect(deleteClips).toHaveBeenCalledExactlyOnceWith(['clip-1']);
+        });
+
         it('resolves deleteSelection to a marquee delete, a clip delete, or a no-op', async () => {
             shortcutStoreMock.value.definitions = [
                 callbackDefinition({ id: 'editing.deleteSelection', key: 'F1', callbackId: 'deleteSelection' }),
