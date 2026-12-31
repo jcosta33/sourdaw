@@ -6,7 +6,11 @@ import { trackStore } from '#/modules/Arrangement/stores';
 
 import { POINT_LANE_LEAD } from '../../../helpers/pianoRollConstants';
 import { type LaneCanvasHandle, useLaneCanvas } from '../../../hooks/useLaneCanvas';
-import { type LaneCanvasTarget, drawLaneGround, prepareLaneCanvas } from '../../../renderers/notePropertyLane/laneCanvas';
+import {
+    type LaneCanvasTarget,
+    drawLaneGround,
+    prepareLaneCanvas,
+} from '../../../renderers/notePropertyLane/laneCanvas';
 import { getNotePalette } from '../../../renderers/pianoRoll/notePalette';
 import {
     type NotePropertyTrackState,
