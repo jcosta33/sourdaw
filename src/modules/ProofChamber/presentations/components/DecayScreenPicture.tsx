@@ -27,7 +27,7 @@ const ALL_FREQUENCY_LABELS = [
     [10_000, '10k'],
     [20_000, '20 kHz'],
 ] as const;
-const FEW_FREQUENCY_LABELS = ALL_FREQUENCY_LABELS.filter(([hz]) => [20, 100, 1000, 10_000, 20_000].includes(hz));
+const FEW_FREQUENCY_LABELS = ALL_FREQUENCY_LABELS.filter(([hz]) => [20, 100, 1000, 20_000].includes(hz));
 
 type PictureProps = { plot: DecayPlot; content: DecayScreenContent };
 
