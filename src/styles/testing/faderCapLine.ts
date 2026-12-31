@@ -115,9 +115,9 @@ export function faderCapLine(theme: Theme, face: Element): { line: Painted; surf
  * edges are thin bands at the line's two ends, and are not among them.
  */
 export function lyingFaderCapLine(theme: Theme, face: Element): { line: Painted; surfaces: Surface[] } {
-    const [lineLayer, , faceLayer, ...rest] = capLayers('daw-fader-cap-lying', face);
+    const [lineLayer, veilLayer, , faceLayer, ...rest] = capLayers('daw-fader-cap-lying', face);
     const painted = lineOf(lineLayer);
-    if (faceLayer === undefined || rest.length > 0) {
+    if (veilLayer?.includes('var(--fader-veil, transparent)') !== true || faceLayer === undefined || rest.length > 0) {
         throw new Error('Cannot tell the layers of the lying fader cap apart');
     }
     // The disabled state's own line is measured apart; any other class on the cap would repaint this one unread.

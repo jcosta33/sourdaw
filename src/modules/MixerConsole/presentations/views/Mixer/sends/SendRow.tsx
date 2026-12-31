@@ -193,7 +193,9 @@ export const SendRow = ({ trackId, bus, send }: SendRowProps): ReactElement => {
     const openTypedLevel = (event: MouseEvent<HTMLSpanElement>): void => {
         event.stopPropagation();
         const slider = event.currentTarget.closest('[role="group"]')?.querySelector('[role="slider"]');
-        slider?.dispatchEvent(new window.MouseEvent('dblclick', { bubbles: true }));
+        slider?.dispatchEvent(
+            new window.MouseEvent('dblclick', { bubbles: true, metaKey: event.metaKey, ctrlKey: event.ctrlKey })
+        );
     };
 
     const togglePreFader = (current: SendState): void => {

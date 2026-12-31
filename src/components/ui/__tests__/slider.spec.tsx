@@ -943,7 +943,7 @@ describe('Slider', () => {
         );
         const accepts = [
             (box: HTMLElement) => fireEvent.keyDown(box, { key: 'Enter' }),
-            (box: HTMLElement) => fireEvent.blur(box),
+            (box: HTMLElement) => act(() => box.blur()),
         ];
 
         for (const text of ['', '   ']) {
