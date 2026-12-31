@@ -1,4 +1,4 @@
-import { type ReactElement, useId, useRef } from 'react';
+import { type ReactElement, type ReactNode, useId, useRef } from 'react';
 
 import { type DrivenValueHandle } from '#/components/daw/drivenValueHandle';
 import { Fader } from '#/components/daw/Fader';
@@ -16,7 +16,7 @@ import { MixerLevelReadout } from '../MixerLevelReadout';
 import { type ChannelStripWidth } from '../MixerStripFrame';
 
 import { AutomatedStripValue } from './AutomatedStripValue';
-import { ChannelStripMarks, hasStripMarks, visibleStripMarks } from './ChannelStripToggles';
+import { ArmKey, ChannelStripMarks, hasStripMarks, StripArmRow } from './ChannelStripToggles';
 import { type ChannelValueMenuController } from './useChannelValueMenu';
 import { useKeyStepping } from './useKeyStepping';
 
@@ -49,13 +49,40 @@ function formatPanReadout(pan: number): string {
     return `L${Math.abs(rounded)}`;
 }
 
+type ValueSurroundInput = ValueControlProps & {
+    width: ChannelStripWidth;
+    setting: boolean;
+    level: string;
+};
+
+/** The keys and marks that stand around the value, which depend on the strip's width. */
+function valueSurround({ track, actions, width, setting, level }: ValueSurroundInput) {
+    let keyRow: ReactNode;
+    if (width === 'narrow') {
+        keyRow = <StripArmRow track={track} actions={actions} setting={setting} level={level} />;
+    }
+    let besideKey: ReactNode;
+    let signPlace: 'open' | 'besideArmedKey' = 'open';
+    if (track.armed && width === 'normal') {
+        // Disarming removes the key that stands beside the value.
+        besideKey = <ArmKey track={track} actions={actions} leavesOnDisarm />;
+        signPlace = 'besideArmedKey';
+    }
+    let marks: ReactNode;
+    if (hasStripMarks(track)) {
+        marks = <ChannelStripMarks track={track} width={width} />;
+    }
+    return { keyRow, besideKey, marks, signPlace };
+}
+
 function GainControl({ track, actions, width, menu, silent }: GainControlProps): ReactElement {
     const { controlRef, onControlContextMenu, onControlKeyDown, invalidate } = menu;
     const descriptionId = useId();
     const stepping = useKeyStepping();
     const drivenFaderRef = useRef<DrivenValueHandle>(null);
-    // Beside the armed key a narrow line has no room for the automation sign unless it is closed up.
-    const armedOnNarrow = track.armed && width === 'narrow';
+    const level = withMinusSign(formatGainDb(actions.displayGain));
+    const setting = actions.isSettingGain || stepping.isStepping;
+    const { signPlace, ...surround } = valueSurround({ track, actions, width, setting, level });
     return (
         <MixerLevelReadout
             trackId={track.id}
@@ -117,24 +144,21 @@ function GainControl({ track, actions, width, menu, silent }: GainControlProps):
                     />
                 </div>
             }
-            value={withMinusSign(formatGainDb(actions.displayGain))}
+            value={level}
             wrapValue={(shown, clipped) => (
                 <AutomatedStripValue
                     trackId={track.id}
                     automationMode={track.automationMode}
                     parameter="gain"
                     value={shown}
-                    baseValue={withMinusSign(`${formatGainDb(actions.displayGain)} dB`)}
-                    followsPlaying={!clipped && !actions.isSettingGain && !stepping.isStepping}
+                    baseValue={`${level} dB`}
+                    followsPlaying={!clipped && !setting}
                     descriptionId={descriptionId}
                     drivenValueRef={drivenFaderRef}
-                    signPlace={armedOnNarrow ? 'besideArmedKey' : 'open'}
+                    signPlace={signPlace}
                 />
             )}
-            marks={
-                hasStripMarks(track) ? <ChannelStripMarks track={track} actions={actions} width={width} /> : undefined
-            }
-            tightMarks={armedOnNarrow || visibleStripMarks(track, width).length > 0}
+            {...surround}
         />
     );
 }

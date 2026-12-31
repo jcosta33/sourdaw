@@ -306,6 +306,24 @@ describe('MixerLevelReadout', () => {
         expect(screen.getByRole('status')).toHaveTextContent('Kick clipped');
     });
 
+    it('drops the word “over” on a normal strip when a key stands beside a clipped value', () => {
+        mocks.getTrackPeakLevel.mockReturnValue(10 ** (3.5 / 20));
+        render(
+            <MixerLevelReadout
+                channelName="Kick"
+                trackId="track-1"
+                control={null}
+                value="0.0"
+                besideKey={<button type="button">Disarm</button>}
+            />
+        );
+
+        tick();
+
+        expect(screen.getByText('+3.5')).toHaveClass('text-state-danger');
+        expect(screen.queryByText(/over/)).not.toBeInTheDocument();
+    });
+
     it('keeps the word “over” on a wide strip with a mark and drops it again on a narrow strip', () => {
         mocks.getTrackPeakLevel.mockReturnValue(10 ** (3.5 / 20));
         const marks = <button type="button">Disarm</button>;

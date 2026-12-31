@@ -201,7 +201,7 @@ describe('ExpandedChannelStrip', () => {
         );
     });
 
-    it.each([true, false])('draws the solo safe and hidden marks only while there is no armed key (%s)', (armed) => {
+    it.each([true, false])('draws the first mark, solo safe, only while there is no armed key (%s)', (armed) => {
         renderWithTooltip(
             <ExpandedChannelStrip
                 track={{ ...mockTrack, armed, soloSafe: true, hidden: true }}
@@ -211,9 +211,7 @@ describe('ExpandedChannelStrip', () => {
         );
         const marks = [screen.getByRole('img', { name: 'Solo safe' }), screen.getByTestId('channel-hidden-track-1')];
 
-        for (const mark of marks) {
-            expect(mark.classList.contains('sr-only')).toBe(armed);
-        }
+        expect(marks.map((mark) => mark.classList.contains('sr-only'))).toEqual([armed, true]);
     });
 
     it.each([true, false])('marks input monitoring, read out only while the key stands there (armed: %s)', (armed) => {
@@ -238,7 +236,7 @@ describe('ExpandedChannelStrip', () => {
 
     it.each([
         { state: 'narrow', width: 'narrow', armed: false, seen: [true, false, false] },
-        { state: 'normal', width: 'normal', armed: false, seen: [true, true, false] },
+        { state: 'normal', width: 'normal', armed: false, seen: [true, false, false] },
         { state: 'armed', width: 'normal', armed: true, seen: [false, false, false] },
     ] as const)(
         'draws the marks that fit and names the others in the name’s title ($state)',

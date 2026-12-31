@@ -1,10 +1,11 @@
-import { type ReactElement } from 'react';
+import { type ReactElement, type ReactNode } from 'react';
 
 import { Ear, ShieldCheck } from 'lucide-react';
 
 import { LatchButton } from '#/components/daw/LatchButton';
 import { Row } from '#/components/layout';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
+import { getTrackEligibility } from '#/modules/Arrangement/stores';
 import { cn } from '#/utils/Styles/cn';
 
 import { type Track } from '../../../../models/TrackViewTypes';
@@ -17,7 +18,7 @@ type ToggleProps = {
     actions: ChannelStripActions;
 };
 
-type MarksProps = ToggleProps & { width: ChannelStripWidth };
+type MarksProps = { track: Track; width: ChannelStripWidth };
 
 /** M and S are drawn 20 by 18 and 8 apart: each takes 2 to either side and 3 above and below. */
 const KEY_HIT_AREA = 'after:-inset-x-0.5 after:-inset-y-[3px]';
@@ -83,36 +84,104 @@ function SoloToggle({ track, actions }: ToggleProps): ReactElement {
     );
 }
 
-/** The red key that stands beside the value while the track is armed. */
-function DisarmKey({ actions }: { actions: ChannelStripActions }): ReactElement {
+/** A bus shows the key only while armed; other strips that can arm keep it where their width has room. */
+const keepsUnarmedKey = (track: Track): boolean => track.kind !== 'bus' && getTrackEligibility(track.kind).acceptsArm;
+
+/** An armed track always has its key, wherever its width draws one. */
+const showsArmKey = (track: Track): boolean => track.armed || keepsUnarmedKey(track);
+
+/** The stylesheet sets this on a key that a short dock draws only while armed. */
+const isLeftOutWhenOff = (key: HTMLElement): boolean =>
+    window.getComputedStyle(key).getPropertyValue('--mixer-arm-left-out') !== '';
+
+type ArmKeyProps = ToggleProps & {
+    /** Whether disarming leaves no key where this one stands. */
+    leavesOnDisarm: boolean;
+    /** What the tooltip says after the key's name. */
+    note?: string;
+};
+
+/** The record key: a ring while off, lit while the track is armed. */
+export function ArmKey({ track, actions, leavesOnDisarm, note }: ArmKeyProps): ReactElement {
+    let name = 'Arm';
+    // A border, so that forced colours still draw the ring.
+    let dotClassName = 'border-[1.2px] border-current';
+    if (track.armed) {
+        name = 'Disarm';
+        dotClassName = 'bg-current';
+    }
+    const tooltip = [name, note].filter(Boolean).join(', ');
+
     return (
         <Tooltip>
             <TooltipTrigger asChild>
                 <LatchButton
-                    active
+                    active={track.armed}
                     variant="record"
                     size="icon-sm"
-                    aria-label="Disarm"
+                    aria-label={name}
                     className={KEY_HIT_AREA}
                     onClick={(event) => {
                         event.stopPropagation();
-                        // Disarming removes this key.
-                        focusStrip(event.currentTarget);
+                        const key = event.currentTarget;
+                        if (track.armed && (leavesOnDisarm || isLeftOutWhenOff(key))) {
+                            focusStrip(key);
+                        }
                         actions.toggleArm();
                     }}
                 >
-                    <span aria-hidden="true" className="size-[7px] rounded-full bg-current" />
+                    <span aria-hidden="true" className={cn('size-[7px] rounded-full', dotClassName)} />
                 </LatchButton>
             </TooltipTrigger>
-            <TooltipContent>Disarm</TooltipContent>
+            <TooltipContent>{tooltip}</TooltipContent>
         </Tooltip>
     );
 }
 
+type ArmRowProps = {
+    children?: ReactNode;
+    armed?: boolean;
+    /** A level is being set, so a short dock shows it instead of the key. */
+    setting?: boolean;
+};
+
+/** The row a narrow strip keeps above its value, empty on a strip with no key so all faders are one length. */
+export const ArmRow = ({ children, armed = false, setting = false }: ArmRowProps): ReactElement => (
+    <div
+        className="mixer-arm-row relative flex w-full shrink-0 justify-center"
+        data-armed={armed || undefined}
+        data-setting={setting || undefined}
+    >
+        {children}
+    </div>
+);
+
+type StripArmRowProps = ToggleProps & {
+    setting: boolean;
+    /** The set level as written, for the tooltip of a key that may stand in its place. */
+    level: string;
+};
+
+/** A narrow strip's Arm row, with the key on a track that can be armed. */
+export const StripArmRow = ({ track, actions, setting, level }: StripArmRowProps): ReactElement => {
+    let note: string | undefined;
+    if (track.armed) {
+        note = `gain ${level} dB`;
+    }
+    let key: ReactNode = null;
+    if (showsArmKey(track)) {
+        key = <ArmKey track={track} actions={actions} leavesOnDisarm={!keepsUnarmedKey(track)} note={note} />;
+    }
+    return (
+        <ArmRow armed={track.armed} setting={setting}>
+            {key}
+        </ArmRow>
+    );
+};
+
 const isMonitoringOn = (track: Track): boolean => track.inputMonitoring === 'on';
 
-export const hasStripMarks = (track: Track): boolean =>
-    track.armed || track.soloSafe || track.hidden || isMonitoringOn(track);
+export const hasStripMarks = (track: Track): boolean => track.soloSafe || track.hidden || isMonitoringOn(track);
 
 export type StripMark = 'soloSafe' | 'monitoring' | 'hidden';
 
@@ -138,14 +207,15 @@ function trackMarks(track: Track): StripMark[] {
 }
 
 /**
- * The marks drawn before the value; the others are only read out. The line has room beside "-12.3" for one
- * mark on a narrow strip and two on a wider one, and for none beside the armed key.
+ * The marks drawn before the value; the others are only read out. They hang off a number centred on the strip,
+ * so the room beside "−12.3" is one mark on a narrow or normal strip and two on a wide one, and none on a
+ * normal strip whose armed key stands there.
  */
 export function visibleStripMarks(track: Track, width: ChannelStripWidth): StripMark[] {
-    if (track.armed) {
+    if (track.armed && width === 'normal') {
         return [];
     }
-    const room = width === 'narrow' ? 1 : 2;
+    const room = width === 'wide' ? 2 : 1;
     return trackMarks(track).slice(0, room);
 }
 
@@ -157,8 +227,8 @@ export function describeUnseenMarks(track: Track, width: ChannelStripWidth): str
         .map((mark) => MARK_NAMES[mark]);
 }
 
-/** What stands before the value: the armed key, solo safe, input monitoring and hidden. */
-export const ChannelStripMarks = ({ track, actions, width }: MarksProps): ReactElement => {
+/** What hangs before the value: solo safe, input monitoring and hidden. */
+export const ChannelStripMarks = ({ track, width }: MarksProps): ReactElement => {
     const visible = visibleStripMarks(track, width);
     const markClassName = (mark: StripMark): string =>
         visible.includes(mark) ? 'size-[11px] shrink-0 text-state-active' : 'sr-only';
@@ -171,7 +241,6 @@ export const ChannelStripMarks = ({ track, actions, width }: MarksProps): ReactE
 
     return (
         <>
-            {track.armed ? <DisarmKey actions={actions} /> : null}
             {track.soloSafe ? (
                 <ShieldCheck role="img" aria-label={MARK_NAMES.soloSafe} className={shieldClassName} />
             ) : null}
@@ -187,9 +256,17 @@ export const ChannelStripMarks = ({ track, actions, width }: MarksProps): ReactE
     );
 };
 
-export const ChannelStripMuteSolo = ({ track, actions }: ToggleProps): ReactElement => (
+type MuteSoloProps = ToggleProps & {
+    /** A wide strip has room for its Arm key after M and S. */
+    width: ChannelStripWidth;
+};
+
+export const ChannelStripMuteSolo = ({ track, actions, width }: MuteSoloProps): ReactElement => (
     <Row justify="center" gap={2} className="shrink-0">
         <MuteToggle track={track} actions={actions} />
         <SoloToggle track={track} actions={actions} />
+        {width === 'wide' && showsArmKey(track) ? (
+            <ArmKey track={track} actions={actions} leavesOnDisarm={!keepsUnarmedKey(track)} />
+        ) : null}
     </Row>
 );

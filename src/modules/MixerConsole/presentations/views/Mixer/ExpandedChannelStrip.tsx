@@ -91,7 +91,7 @@ export const ExpandedChannelStrip = ({
                 gainMenu={valueMenus.gain}
                 panMenu={valueMenus.pan}
             />
-            <ChannelStripMuteSolo track={track} actions={actions} />
+            <ChannelStripMuteSolo track={track} actions={actions} width={width} />
             <ChannelStripName
                 name={track.name}
                 title={title}

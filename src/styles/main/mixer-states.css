@@ -10,4 +10,38 @@
     .mixer-strip[data-silent][data-selected] .mixer-strip-name {
         color: var(--color-text-secondary);
     }
+
+    /* The strips' own height decides what a short dock leaves out. */
+    .mixer-strips {
+        container: mixer-strips / size;
+    }
+
+    .mixer-arm-row {
+        height: 18px;
+        margin-bottom: -3px;
+    }
+
+    /* A narrow strip keeps the row only while the dock is about 230px high or more. Below that the row
+     * gives its height and its gap back to the fader, and the armed key stands in the value's place. */
+    @container mixer-strips (height < 196px) {
+        .mixer-arm-row {
+            z-index: 1;
+            height: 0;
+            margin-bottom: -8px;
+        }
+
+        .mixer-arm-row button {
+            margin-top: -2px;
+            --mixer-arm-left-out: 1;
+        }
+
+        .mixer-arm-row:not([data-armed]),
+        .mixer-arm-row[data-setting] {
+            visibility: hidden;
+        }
+
+        .mixer-arm-row[data-armed]:not([data-setting]) + .mixer-value-line .mixer-strip-number {
+            opacity: 0;
+        }
+    }
 }
