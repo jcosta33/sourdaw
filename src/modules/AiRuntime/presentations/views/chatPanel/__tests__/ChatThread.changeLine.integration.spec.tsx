@@ -48,6 +48,9 @@ function failGainFollowUp(): void {
                 if (result instanceof Promise || result?.status !== 'written') {
                     return result;
                 }
+                if (result.afterRuntimeExecution !== undefined) {
+                    return result;
+                }
                 return { ...result, afterCommit: failFollowUp, afterAmbiguousCommit: failFollowUp };
             },
         },

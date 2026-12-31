@@ -22,7 +22,10 @@ const mocks = vi.hoisted(() => ({
     project: vi.fn(),
     pushHistory: vi.fn(),
     recordExecution: vi.fn(),
-    recordReceipt: vi.fn(() => ({ warning: null, effectsPending: false })),
+    recordReceipt: vi.fn((): { warning: string | null; effectsPending: boolean } => ({
+        warning: null,
+        effectsPending: false,
+    })),
     requireManualRepair: vi.fn((..._args: unknown[]): string | null => null),
     updateConfirmation: vi.fn(),
     updateFollowUp: vi.fn(),

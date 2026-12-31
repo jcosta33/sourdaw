@@ -2,7 +2,6 @@ import { type ReactElement } from 'react';
 
 import { vi } from 'vitest';
 
-import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import {
@@ -16,7 +15,6 @@ import { automationStore } from '#/modules/Automation/stores';
 import { clearHandlerRegistry, macroStore, registerHandlerMap } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
-    commandProjectRevisionPort,
     compileVersionedCommandBatchEnvelope,
     generateGroupId,
     migrateLegacyAppActionToVersionedCommandEnvelope,
@@ -88,15 +86,14 @@ let requestCount = 0;
 /** A project of four tracks with the real command, history and document route behind the thread. */
 export function setUpChangeLineThread(): void {
     vi.clearAllMocks();
-    fillCommandRegisteredPorts();
+    configureAiWorkflowCommandPreflightFixture();
+    // Filled last: the preflight setup installs a history port that records nothing.
     setActionHistoryMetadataPort({
         record: recordActionHistoryEntry,
         recordBatch: recordActionHistoryEntries,
         markReverted: markActionHistoryEntryReverted,
         clear: clearActionHistory,
     });
-    commandProjectRevisionPort.setProvider(captureProjectRevision);
-    configureAiWorkflowCommandPreflightFixture();
     configureAutomergeStoragePort(null);
     resetCrdtProjectAuthority('chat change line test');
     removeCrdtDoc('root');
@@ -175,12 +172,15 @@ function compileBatch(input: {
     projectRevision: string;
     actions: readonly AppAction[];
     groupId?: string;
+    autoCommitApproval?: () => { status: 'valid' };
 }) {
     let options: { groupId: string; groupLabel: string; source: 'prompt' } | undefined;
     if (input.groupId) {
         options = { groupId: input.groupId, groupLabel: input.prompt, source: 'prompt' };
     }
     return compileVersionedCommandBatchEnvelope({
+        autoCommit: input.autoCommitApproval !== undefined,
+        autoCommitApproval: input.autoCommitApproval,
         runId: input.runId,
         batchId: input.batchId,
         projectId: captureProjectIdentity(),
@@ -232,6 +232,7 @@ export async function applyInChat(actions: readonly AppAction[], unplannedChordN
     const runId = `run-${requestCount}`;
     const assistantMessageId = `assistant-${requestCount}`;
     const prompt = `Request ${requestCount}`;
+    const group = generateGroupId(prompt);
 
     flushAutomergeStorageWrites();
     const projectRevision = captureProjectRevision();
@@ -239,12 +240,14 @@ export async function applyInChat(actions: readonly AppAction[], unplannedChordN
 
     agentRunLifecycle.create({ runId, request: prompt, mode: 'apply', createdRevision: projectRevision });
     agentRunLifecycle.transitionPhase({ runId, phase: 'planning' });
+    // A planned batch takes its group's id, which is where the apply route looks for its undo entries.
     const commandBatch = compileBatch({
         runId,
-        batchId: `batch-${requestCount}`,
+        batchId: group.groupId,
         prompt,
         projectRevision,
         actions,
+        autoCommitApproval: () => ({ status: 'valid' }),
     });
     const parsedCommandBatch = parseVersionedCommandBatchEnvelope(commandBatch.serialized, commandBatch.authority);
     if (parsedCommandBatch.status === 'invalid') {
@@ -268,7 +271,7 @@ export async function applyInChat(actions: readonly AppAction[], unplannedChordN
         abortController: new AbortController(),
         projectRevision,
         executionMode: undefined,
-        group: generateGroupId(prompt),
+        group,
         unplannedChordNotice,
         commandBatch,
         parsedCommandBatch,
