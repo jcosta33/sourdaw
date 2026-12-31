@@ -137,6 +137,7 @@ const PromptFrame = ({
         >
             <Row
                 as="form"
+                data-onboarding="command-field"
                 gap={2}
                 className={
                     reviewing

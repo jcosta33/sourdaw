@@ -135,7 +135,7 @@ async function exportAudio(
         await expect(dialog).toBeVisible();
         await dialog.getByTestId(stems ? 'export-mode-stems' : 'export-mode-mixdown').click();
         await expect(dialog.getByTestId('export-format-wav')).toBeChecked();
-        await expect(dialog.getByRole('checkbox', { name: 'MP3 Lossy crust', exact: true })).not.toBeChecked();
+        await expect(dialog.getByRole('checkbox', { name: 'MP3', exact: true })).not.toBeChecked();
         await expect(dialog.getByRole('checkbox', { name: /FLAC/i })).not.toBeChecked();
         await dialog.getByRole('radio', { name: 'Whole project', exact: true }).check();
         await dialog.getByRole('radio', { name: '48.0k', exact: true }).click();
@@ -237,7 +237,7 @@ test('integer stems preserve stereo balance above unity and leave a below-unity 
         0
     );
     await page.getByRole('button', { name: 'Track options', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Select master track', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Select Master Track', exact: true }).click();
     const masterTrack = page.getByTestId('inspector-track-gain').getByRole('slider');
     await masterTrack.dblclick();
     await masterTrack.getByRole('textbox').fill('100');

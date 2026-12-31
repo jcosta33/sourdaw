@@ -45,7 +45,7 @@ describe('CompressorCurve — text positions', () => {
         render(<CompressorCurve threshold={-20} ratio={4} knee={6} makeup={0} onParamChange={vi.fn()} />);
 
         expect(written).toContainEqual(['4.0:1', 'right', 116, 114]);
-        expect(written).toContainEqual(['drag to adjust', 'left', 4, 14]);
+        expect(written).toContainEqual(['Drag to adjust', 'left', 4, 14]);
     });
 });
 

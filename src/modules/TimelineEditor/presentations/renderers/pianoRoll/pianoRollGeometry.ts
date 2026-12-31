@@ -18,6 +18,8 @@ export type PianoRollDragPreview = {
     pitchDelta: number;
     durationOverride?: Map<string, number>;
     beatOverride?: Map<string, { beat: number; duration: number }>;
+    /** A held note whose id the gesture cannot know yet. */
+    isHeld?: (note: Pick<MidiNote, 'pitch' | 'startBeat'>) => boolean;
 } | null;
 
 type RenderClip = {

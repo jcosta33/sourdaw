@@ -5,6 +5,7 @@ import { Ear, ShieldCheck } from 'lucide-react';
 import { LatchButton } from '#/components/daw/LatchButton';
 import { Row } from '#/components/layout';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
+import { cn } from '#/utils/Styles/cn';
 
 import { type Track } from '../../../../models/TrackViewTypes';
 import { type ChannelStripActions } from '../../../hooks/useChannelStripActions';
@@ -161,12 +162,18 @@ export const ChannelStripMarks = ({ track, actions, width }: MarksProps): ReactE
     const visible = visibleStripMarks(track, width);
     const markClassName = (mark: StripMark): string =>
         visible.includes(mark) ? 'size-[11px] shrink-0 text-state-active' : 'sr-only';
+    // The shield is drawn in the number's tone. Alone it is what stands beside the number, and its drawing
+    // sits far enough inside its box to need a pixel closer.
+    let shieldClassName = markClassName('soloSafe');
+    if (visible.includes('soloSafe')) {
+        shieldClassName = cn(shieldClassName, 'text-text-secondary', visible.length === 1 && 'translate-x-px');
+    }
 
     return (
         <>
             {track.armed ? <DisarmKey actions={actions} /> : null}
             {track.soloSafe ? (
-                <ShieldCheck role="img" aria-label={MARK_NAMES.soloSafe} className={markClassName('soloSafe')} />
+                <ShieldCheck role="img" aria-label={MARK_NAMES.soloSafe} className={shieldClassName} />
             ) : null}
             {isMonitoringOn(track) ? (
                 <Ear role="img" aria-label={MARK_NAMES.monitoring} className={markClassName('monitoring')} />

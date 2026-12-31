@@ -2,6 +2,7 @@ import { type Locator, type Page } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { pianoRollTool } from './helpers/pianoRollToolbar';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -91,11 +92,9 @@ test.describe('Transport toggles — test-id targeted', () => {
         const noteCount = page.getByTestId('selected-clip-note-count');
         await expect(noteCount).toHaveText('0 notes');
 
-        const paint = page.getByRole('button', { name: 'Toggle paint mode' });
-        if ((await paint.getAttribute('aria-pressed')) !== 'true') {
-            await paint.click();
-        }
-        await expect(paint).toHaveAttribute('aria-pressed', 'true');
+        const paint = pianoRollTool(page, 'Paint');
+        await paint.click();
+        await expect(paint).toHaveAttribute('aria-checked', 'true');
         await pianoRoll.click({ position: { x: 200, y: 130 } });
         await expect(noteCount).toHaveText('1 note');
 

@@ -58,6 +58,7 @@ describe('ErrorBoundary', () => {
         );
 
         const fallback = screen.getByText('Something went wrong').parentElement;
+        expect(screen.getByRole('heading', { name: 'Something went wrong' })).toHaveClass('text-text-name');
         expect(fallback?.style.height).toBe('100%');
         expect(screen.getByRole('button', { name: 'Try Again' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Reload App' })).toBeInTheDocument();

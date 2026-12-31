@@ -69,7 +69,6 @@ function BrowserSnapshots({
                         pressed={appliedSnapshot === index}
                         tone="cyan"
                         size="sm"
-                        caps={false}
                         onClick={() => recallGrinderSnapshotWithAudio(deviceId, index)}
                     >
                         {snapshot.name}
