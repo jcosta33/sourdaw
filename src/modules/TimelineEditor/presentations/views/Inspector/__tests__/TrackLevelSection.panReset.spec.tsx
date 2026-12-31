@@ -43,11 +43,6 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     setTrackPan: vi.fn(),
 }));
 
-vi.mock('#/modules/ControlSurface/presentations/views', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('#/modules/ControlSurface/presentations/views')>()),
-    MidiLearnButton: () => <button type="button">Learn</button>,
-}));
-
 type RawDocument = { tracks: { tracks: ArrangementTrack[] } };
 
 const TRACK_ID = 'inspector-pan-track';

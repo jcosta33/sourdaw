@@ -22,10 +22,6 @@ vi.mock('#/modules/Automation/useCases', async (importOriginal) => {
     return { ...actual, recordAutomationValue: vi.fn(actual.recordAutomationValue) };
 });
 
-vi.mock('#/modules/ControlSurface/presentations/views', () => ({
-    MidiLearnButton: () => <button type="button">Learn</button>,
-}));
-
 const CONTROLS = [
     { name: 'volume', parameterId: 'gain', engine: setTrackGain, dragged: 1, recorded: 1, saved: 0.75 },
     { name: 'pan', parameterId: 'pan', engine: setTrackPan, dragged: 20, recorded: 0.4, saved: 10 },

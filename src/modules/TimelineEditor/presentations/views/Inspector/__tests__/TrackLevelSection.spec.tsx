@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { logger } from '#/infra/logger/appLogger';
+import { midiLearnStore, sanitizeMidiLearnState } from '#/modules/ControlSurface/stores';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
 import { TrackLevelSection } from '../TrackLevelSection';
@@ -77,13 +78,13 @@ vi.mock('#/modules/Automation/useCases', async (importOriginal) => {
     };
 });
 
-vi.mock('#/modules/ControlSurface/presentations/views', () => ({
-    MidiLearnButton: ({ targetType }: { targetType: string }) => (
-        <button type="button" data-testid="midi-learn-btn" data-target={targetType}>
-            Learn
-        </button>
-    ),
-}));
+vi.mock('#/utils/platformCapabilities', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/utils/platformCapabilities')>();
+    return {
+        ...actual,
+        getPlatformCapabilities: () => ({ ...actual.getPlatformCapabilities(), hasMidiInput: true, degradations: [] }),
+    };
+});
 
 const mockTrack: Track = {
     id: 'track-1',
@@ -177,6 +178,7 @@ describe('TrackLevelSection', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mockExecuteAppAction.mockResolvedValue(undefined);
+        midiLearnStore.set(sanitizeMidiLearnState(undefined));
     });
 
     describe('what it shows', () => {
@@ -206,13 +208,90 @@ describe('TrackLevelSection', () => {
             expect(panControl()).toHaveAttribute('aria-valuetext', text);
         });
 
-        it('keeps a MIDI learn key for gain and one for pan', () => {
+        it('draws no MIDI learn key, and says on both readouts that there is a menu', () => {
             render(<TrackLevelSection track={mockTrack} />);
 
-            const keys = screen.getAllByTestId('midi-learn-btn');
-            expect(keys).toHaveLength(2);
-            expect(keys[0]).toHaveAttribute('data-target', 'trackGain');
-            expect(keys[1]).toHaveAttribute('data-target', 'trackPan');
+            expect(screen.queryByRole('button')).not.toBeInTheDocument();
+            expect(screen.queryByRole('status')).not.toBeInTheDocument();
+            expect(gainControl()).toHaveAccessibleDescription(/MIDI Learn menu/);
+            expect(panControl()).toHaveAccessibleDescription(/MIDI Learn menu/);
+        });
+    });
+
+    describe('MIDI Learn', () => {
+        const readouts = [
+            { name: 'volume', find: gainControl, targetType: 'trackGain' },
+            { name: 'pan', find: panControl, targetType: 'trackPan' },
+        ];
+
+        it.each(readouts)('arms $name from the right-click menu of its readout', ({ find, targetType }) => {
+            render(<TrackLevelSection track={mockTrack} />);
+
+            fireEvent.contextMenu(find());
+            fireEvent.click(screen.getByRole('menuitem', { name: 'MIDI Learn' }));
+
+            expect(midiLearnStore.value?.learningTarget).toEqual({ targetType, trackId: 'track-1' });
+            expect(find()).toHaveFocus();
+            expect(screen.getByRole('status')).toHaveTextContent('Listening…');
+        });
+
+        it.each(readouts)(
+            'opens the $name menu on Shift+F10 without typed entry or a write, and returns focus',
+            ({ find }) => {
+                render(<TrackLevelSection track={mockTrack} />);
+                act(() => find().focus());
+
+                fireEvent.keyDown(find(), { key: 'F10', shiftKey: true });
+                const item = screen.getByRole('menuitem', { name: 'MIDI Learn' });
+                expect(item).toHaveFocus();
+                expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+                fireEvent.keyDown(item, { key: 'Escape' });
+
+                expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+                expect(find()).toHaveFocus();
+                expect(mockExecuteAppAction).not.toHaveBeenCalled();
+            }
+        );
+
+        it.each(readouts)('starts no drag on a right press of the $name readout', ({ find }) => {
+            render(<TrackLevelSection track={mockTrack} />);
+            const control = find();
+
+            fireEvent.pointerDown(control, { button: 2, pointerId: 1, clientY: 100 });
+            fireEvent.pointerMove(control, { pointerId: 1, clientY: 80 });
+            fireEvent.pointerUp(control, { button: 2, pointerId: 1 });
+
+            expect(mockSetTrackGain).not.toHaveBeenCalled();
+            expect(mockSetTrackPan).not.toHaveBeenCalled();
+            expect(mockExecuteAppAction).not.toHaveBeenCalled();
+        });
+
+        it('shows a mapping under its own readout, and offers to remove it', () => {
+            midiLearnStore.set({
+                ...sanitizeMidiLearnState(undefined),
+                mappings: [
+                    {
+                        id: 'pan-map',
+                        channel: 0,
+                        cc: 10,
+                        targetType: 'trackPan',
+                        trackId: 'track-1',
+                        minValue: -50,
+                        maxValue: 50,
+                    },
+                ],
+            });
+            render(<TrackLevelSection track={mockTrack} />);
+
+            expect(screen.getByRole('status', { name: 'Test Track pan MIDI CC 10, channel 1' })).toHaveTextContent(
+                'CC 10'
+            );
+            expect(panControl()).toHaveAccessibleDescription(/CC 10/);
+            expect(gainControl()).not.toHaveAccessibleDescription(/CC 10/);
+
+            fireEvent.contextMenu(panControl());
+
+            expect(screen.getByRole('menuitem', { name: 'Remove MIDI CC 10 (ch 1)' })).toBeInTheDocument();
         });
     });
 
@@ -444,7 +523,33 @@ describe('TrackLevelSection', () => {
             expect(vcaSlider()).toHaveAttribute('aria-valuetext', '-2.5 dB');
             expect(screen.queryByRole('spinbutton', { name: 'Test Track pan' })).not.toBeInTheDocument();
             expect(screen.queryByText('Pan')).not.toBeInTheDocument();
-            expect(screen.getAllByTestId('midi-learn-btn')).toHaveLength(1);
+            expect(vcaControl()).toHaveAccessibleDescription(/MIDI Learn menu/);
+            expect(vcaSlider()).toHaveAccessibleDescription(/MIDI Learn menu/);
+        });
+
+        it('offers gain MIDI Learn from the slider too, by right-click and by the context-menu key', () => {
+            render(<TrackLevelSection track={vca} />);
+
+            fireEvent.contextMenu(vcaSlider());
+            fireEvent.click(screen.getByRole('menuitem', { name: 'MIDI Learn' }));
+            expect(midiLearnStore.value?.learningTarget).toEqual({ targetType: 'trackGain', trackId: 'track-1' });
+
+            act(() => vcaSlider().focus());
+            fireEvent.keyDown(vcaSlider(), { key: 'ContextMenu' });
+            fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Stop MIDI Learn' }), { key: 'Escape' });
+            expect(vcaSlider()).toHaveFocus();
+            expect(mockExecuteAppAction).not.toHaveBeenCalled();
+        });
+
+        it('keeps a right press on the slider from moving the level', () => {
+            render(<TrackLevelSection track={vca} />);
+            const root = readSliderRoot();
+
+            fireEvent.pointerDown(root, { pointerId: 1, button: 2, clientX: 70, clientY: 10 });
+            fireEvent.pointerUp(root, { pointerId: 1, button: 2, clientX: 70, clientY: 10 });
+
+            expect(mockSetTrackGain).not.toHaveBeenCalled();
+            expect(mockExecuteAppAction).not.toHaveBeenCalled();
         });
 
         it('previews a slider drag and writes it once on release', () => {

@@ -1,3 +1,5 @@
+import { type ReactNode } from 'react';
+
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -64,7 +66,13 @@ vi.mock('#/modules/Automation/useCases', () => ({
     isRecordingIntoPlayingLane: vi.fn(() => false),
     releaseTouchAutomation: vi.fn(),
 }));
-vi.mock('#/modules/ControlSurface/presentations/views', () => ({ MidiLearnButton: () => null }));
+vi.mock('#/modules/ControlSurface/presentations/views', () => ({
+    MidiLearnContextMenu: ({
+        children,
+    }: {
+        children: (learn: { describedBy: string; mappingStatus: null }) => ReactNode;
+    }) => children({ describedBy: '', mappingStatus: null }),
+}));
 vi.mock('../Inspector/ClipInspector', () => ({ ClipInspector: () => null }));
 vi.mock('../Inspector/DeviceInspector', () => ({ DeviceInspector: () => null }));
 // The real TrackInspector mounts a dozen store-backed sections; the level

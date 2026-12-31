@@ -16,10 +16,6 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     executeAppAction: (action: unknown) => mockExecuteAppAction(action),
 }));
 
-vi.mock('#/modules/ControlSurface/presentations/views', () => ({
-    MidiLearnButton: () => <button type="button">Learn</button>,
-}));
-
 const PAD_PARENT_ID = 'track-toaster';
 const PAD_CHILD_ID = 'track-pad-kick';
 const PLAIN_ID = 'track-plain';

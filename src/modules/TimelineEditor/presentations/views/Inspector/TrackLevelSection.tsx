@@ -7,7 +7,7 @@ import { trackStore } from '#/modules/Arrangement/stores';
 import { setTrackGain, setTrackPan } from '#/modules/Arrangement/useCases';
 import { isRecordingIntoPlayingLane, releaseTouchAutomation } from '#/modules/Automation/useCases';
 import { executeAppAction } from '#/modules/Command/useCases';
-import { MidiLearnButton } from '#/modules/ControlSurface/presentations/views';
+import { MidiLearnContextMenu } from '#/modules/ControlSurface/presentations/views';
 import { PlayingMixerValue } from '#/modules/Transport/presentations/views';
 import { formatGainDb, PAN_SCALE_MAX } from '#/utils/audioLevelLaw';
 
@@ -122,8 +122,33 @@ function useLevelGesture(track: Track, parameterId: LevelParameter) {
     };
 }
 
+/** The gain gesture, and how the fader travel its controls work in reads as a level. */
+function useGainTravel(track: Track) {
+    const gesture = useLevelGesture(track, 'gain');
+    const position = gainToPosition(gesture.value);
+    const savedPosition = gainToPosition(track.gain);
+
+    // A gesture that ends where the saved level sits means that level, even one above the travel.
+    const gainAt = (at: number): number => {
+        if (at === savedPosition) {
+            return track.gain;
+        }
+        return positionToGain(at);
+    };
+    const printPosition = (at: number) => {
+        let gain = positionToGain(at);
+        if (at === position) {
+            gain = gesture.value;
+        }
+        return { text: formatGainDb(gain), unit: 'dB' };
+    };
+
+    return { gesture, position, gainAt, printPosition };
+}
+
 type VcaLevelSliderProps = {
     label: string;
+    describedBy: string;
     gain: number;
     gainAt: (position: number) => number;
     onPreview: (gain: number) => void;
@@ -133,6 +158,7 @@ type VcaLevelSliderProps = {
 
 const VcaLevelSlider = ({
     label,
+    describedBy,
     gain,
     gainAt,
     onPreview,
@@ -162,75 +188,69 @@ const VcaLevelSlider = ({
                 }
             }}
             aria-label={label}
+            aria-describedby={describedBy}
             aria-valuetext={`${formatGainDb(gain)} dB`}
         />
     </div>
 );
 
 const GainControl = ({ track }: TrackLevelSectionProps): ReactElement => {
-    const gesture = useLevelGesture(track, 'gain');
-    const position = gainToPosition(gesture.value);
-    const savedPosition = gainToPosition(track.gain);
+    const { gesture, position, gainAt, printPosition } = useGainTravel(track);
     const isVca = track.kind === 'vca';
     const caption = isVca ? 'Level' : 'Volume';
     const accessibleName = `${track.name} ${caption.toLowerCase()}`;
 
-    // A gesture that ends where the saved level sits means that level, even one above the travel.
-    const gainAt = (at: number): number => {
-        if (at === savedPosition) {
-            return track.gain;
-        }
-        return positionToGain(at);
-    };
-    const printPosition = (at: number) => {
-        let gain = positionToGain(at);
-        if (at === position) {
-            gain = gesture.value;
-        }
-        return { text: formatGainDb(gain), unit: 'dB' };
-    };
-
     return (
         <div className="flex min-w-0 flex-1 flex-col gap-2">
-            <div className="flex items-start gap-1">
-                <div
-                    role="presentation"
-                    data-testid="inspector-track-gain-release"
-                    onPointerUp={gesture.release}
-                    onKeyUp={gesture.release}
-                >
-                    <div data-testid="inspector-track-gain">
-                        <DawValueReadout
-                            label={caption}
-                            ariaLabel={accessibleName}
-                            value={position}
-                            min={0}
-                            max={GAIN_POSITION_MAX}
-                            step={1}
-                            format={printPosition}
-                            parse={parseGainEntry}
-                            onChange={(at) => gesture.commit(gainAt(at))}
-                            onPreview={(at) => gesture.preview(gainAt(at))}
-                            onPreviewCancel={gesture.abandon}
-                            dragBasis={`${track.id}:${track.gain}`}
-                            resetValue={UNITY_GAIN_POSITION}
-                        />
-                    </div>
-                </div>
-                <div className="-mt-1">
-                    <MidiLearnButton targetType="trackGain" trackId={track.id} />
-                </div>
-            </div>
-            {isVca ? (
-                <VcaLevelSlider
-                    label={accessibleName}
-                    gain={gesture.value}
-                    gainAt={gainAt}
-                    onPreview={gesture.preview}
-                    onCommit={gesture.commit}
-                    onRelease={gesture.release}
-                />
-            ) : null}
+            <MidiLearnContextMenu
+                targetType="trackGain"
+                trackId={track.id}
+                label={accessibleName}
+                className="flex flex-col gap-2"
+            >
+                {({ describedBy, mappingStatus }) => (
+                    <>
+                        <div
+                            role="presentation"
+                            className="w-fit"
+                            data-testid="inspector-track-gain-release"
+                            onPointerUp={gesture.release}
+                            onKeyUp={gesture.release}
+                        >
+                            <div data-testid="inspector-track-gain">
+                                <DawValueReadout
+                                    label={caption}
+                                    ariaLabel={accessibleName}
+                                    aria-describedby={describedBy}
+                                    value={position}
+                                    min={0}
+                                    max={GAIN_POSITION_MAX}
+                                    step={1}
+                                    format={printPosition}
+                                    parse={parseGainEntry}
+                                    onChange={(at) => gesture.commit(gainAt(at))}
+                                    onPreview={(at) => gesture.preview(gainAt(at))}
+                                    onPreviewCancel={gesture.abandon}
+                                    dragBasis={`${track.id}:${track.gain}`}
+                                    resetValue={UNITY_GAIN_POSITION}
+                                />
+                            </div>
+                        </div>
+                        {mappingStatus}
+                        {isVca ? (
+                            <VcaLevelSlider
+                                label={accessibleName}
+                                describedBy={describedBy}
+                                gain={gesture.value}
+                                gainAt={gainAt}
+                                onPreview={gesture.preview}
+                                onCommit={gesture.commit}
+                                onRelease={gesture.release}
+                            />
+                        ) : null}
+                    </>
+                )}
+            </MidiLearnContextMenu>
             <PlayingMixerValue
                 trackId={track.id}
                 automationMode={track.automationMode}
@@ -243,37 +263,46 @@ const GainControl = ({ track }: TrackLevelSectionProps): ReactElement => {
 
 const PanControl = ({ track }: TrackLevelSectionProps): ReactElement => {
     const gesture = useLevelGesture(track, 'pan');
+    const accessibleName = `${track.name} pan`;
 
     return (
         <div className="flex min-w-0 flex-col items-end gap-2">
-            <div className="flex items-start gap-1">
-                <div className="-mt-1">
-                    <MidiLearnButton targetType="trackPan" trackId={track.id} />
-                </div>
-                <div
-                    role="presentation"
-                    data-testid="inspector-track-pan"
-                    onPointerUp={gesture.release}
-                    onKeyUp={gesture.release}
-                >
-                    <DawValueReadout
-                        label="Pan"
-                        ariaLabel={`${track.name} pan`}
-                        align="right"
-                        value={gesture.value}
-                        min={-PAN_SCALE_MAX}
-                        max={PAN_SCALE_MAX}
-                        step={1}
-                        format={(pan) => ({ text: formatPan(pan) })}
-                        parse={parsePanEntry}
-                        onChange={gesture.commit}
-                        onPreview={gesture.preview}
-                        onPreviewCancel={gesture.abandon}
-                        dragBasis={`${track.id}:${track.pan}`}
-                        resetValue={0}
-                    />
-                </div>
-            </div>
+            <MidiLearnContextMenu
+                targetType="trackPan"
+                trackId={track.id}
+                label={accessibleName}
+                className="flex flex-col items-end gap-2"
+            >
+                {({ describedBy, mappingStatus }) => (
+                    <>
+                        <div
+                            role="presentation"
+                            data-testid="inspector-track-pan"
+                            onPointerUp={gesture.release}
+                            onKeyUp={gesture.release}
+                        >
+                            <DawValueReadout
+                                label="Pan"
+                                ariaLabel={accessibleName}
+                                aria-describedby={describedBy}
+                                align="right"
+                                value={gesture.value}
+                                min={-PAN_SCALE_MAX}
+                                max={PAN_SCALE_MAX}
+                                step={1}
+                                format={(pan) => ({ text: formatPan(pan) })}
+                                parse={parsePanEntry}
+                                onChange={gesture.commit}
+                                onPreview={gesture.preview}
+                                onPreviewCancel={gesture.abandon}
+                                dragBasis={`${track.id}:${track.pan}`}
+                                resetValue={0}
+                            />
+                        </div>
+                        {mappingStatus}
+                    </>
+                )}
+            </MidiLearnContextMenu>
             <PlayingMixerValue
                 trackId={track.id}
                 automationMode={track.automationMode}
