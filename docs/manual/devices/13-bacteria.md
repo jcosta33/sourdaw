@@ -316,10 +316,8 @@ The strand through a lane is thicker the louder the band, and the lane says its 
 In **Serial** the end of each lane leads to the start of the next. In **Mid/side**, **Band 1** is the
 mid and **Band 2** the side; with one band it says **Side passes direct**, and where a band is soloed
 it says **Solo ignored in M/S**. In **Parallel** the crossover stands at the left, 20 Hz at the top
-and 20 kHz at the bottom. Drag a handle up for a higher corner, or focus it and use the arrow keys (a
-semitone each, finer with **Shift**) and **Home** / **End**. A corner stops at its neighbour. Where
-two stand on one value, dragging toward 20 Hz takes the lower one and toward 20 kHz the upper one.
-A press on a band's area chooses that band.
+and 20 kHz at the bottom, with a handle for each corner. A press on a band's area chooses that band.
+Moving a corner is described under **Signal: crossover**.
 
 In a narrow window the path shows only the chosen band's lane, with its modules in even rows and,
 in **Parallel**, the crossover above. The **Band** keys over the path choose which band.
@@ -358,10 +356,18 @@ content can land predominantly in the higher band.
 Corners used as the count grows: 200 Hz, 800 Hz, 2500 Hz, 6000 Hz, 12 kHz. Each is 20 Hz to
 20 kHz.
 
-To move a corner, drag its split on the map. It stops at the splits beside it, and the two can share
-a frequency; drag down from there to move the lower one, up to move the upper one. A higher corner
-that the band count hides moves along when pushed. One drag is one undo step, and **Escape** during
-the drag gives it up. A saved project whose corners are out of order shows the corners that play.
+To move a corner, drag its handle in the signal path: down for a higher frequency, up for a lower
+one. It stops at the corners beside it, and two can share a frequency; from there, drag up to move
+the lower one and down to move the upper one. A higher corner that the band count hides moves along
+when pushed. One drag is one undo step, **Escape** during the drag gives it up, and a drag that ends
+where it began changes nothing.
+
+From the keyboard, **Tab** to a handle. **↑** and **→** raise the frequency and **↓** and **←** lower
+it, a semitone each and finer with **Shift**; **Home** and **End** take it as far as its neighbours
+allow. Each press is one undo step.
+
+The split on **Motion**'s map moves the same corners: drag it left or right. A saved project whose
+corners are out of order shows the corners that play.
 
 Choosing a band count, a slope, **LR4** or **Linear**, or a **Routing mode** is one undo step each.
 Pressing the one already chosen changes nothing.
