@@ -18,20 +18,21 @@ import { cn } from '#/utils/Styles/cn';
 /** A `hint` follows the pointer and keyboard focus; a `pinned` tip was pressed and stays until dismissed. */
 type TipState = 'closed' | 'hint' | 'pinned';
 
-type PinnedDismissal = {
-    pinned: boolean;
+type OutsideDismissal = {
+    tip: TipState;
     iconRef: RefObject<HTMLButtonElement | null>;
     textRef: RefObject<HTMLDivElement | null>;
     dismiss: () => void;
 };
 
 /**
- * Listens in the capture phase, so that a control which stops its own `pointerdown` still dismisses. A scroll is
- * watched here too, because the tooltip's close request does not say why it was made.
+ * Closes a showing tip on a press elsewhere. It listens in the capture phase, so that a control which stops or
+ * prevents its own `pointerdown` still dismisses. It also closes a pinned tip when the icon scrolls, because the
+ * tooltip's close request does not say why it was made. A hint is left to the tooltip there.
  */
-function usePinnedDismissal({ pinned, iconRef, textRef, dismiss }: PinnedDismissal): void {
+function useOutsideDismissal({ tip, iconRef, textRef, dismiss }: OutsideDismissal): void {
     useEffect(() => {
-        if (!pinned) {
+        if (tip === 'closed') {
             return undefined;
         }
 
@@ -50,12 +51,14 @@ function usePinnedDismissal({ pinned, iconRef, textRef, dismiss }: PinnedDismiss
         };
 
         document.addEventListener('pointerdown', handlePointerDown, true);
-        document.addEventListener('scroll', handleScroll, true);
+        if (tip === 'pinned') {
+            document.addEventListener('scroll', handleScroll, true);
+        }
         return () => {
             document.removeEventListener('pointerdown', handlePointerDown, true);
             document.removeEventListener('scroll', handleScroll, true);
         };
-    }, [pinned, iconRef, textRef, dismiss]);
+    }, [tip, iconRef, textRef, dismiss]);
 }
 
 /** Keeps a press on the tip from also acting on whatever surrounds its icon. */
@@ -112,7 +115,7 @@ export function DawInfoTip({ about, children }: { about: string; children: strin
     const open = tip !== 'closed';
     const dismiss = () => setTip('closed');
 
-    usePinnedDismissal({ pinned: tip === 'pinned', iconRef, textRef, dismiss });
+    useOutsideDismissal({ tip, iconRef, textRef, dismiss });
     const { noteMouseDown, notePointerLeave, takeFocus, forgetFocus, stopKeyboardActivation } = useIconFocus(iconRef);
 
     // The tooltip also asks to close when its icon is pressed and when the pointer leaves. A held press ignores

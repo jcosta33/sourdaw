@@ -1,3 +1,5 @@
+import { type PointerEvent } from 'react';
+
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -257,22 +259,68 @@ describe('DawInfoTip', () => {
         expect(icon()).toHaveFocus();
     });
 
-    it('closes on a press on a control that stops its own pointerdown', async () => {
-        renderTip(
-            <>
-                {tip}
-                <button type="button" onPointerDown={(event) => event.stopPropagation()}>
-                    Fader
-                </button>
-            </>
-        );
-        press(icon());
-        await nextTask();
+    const openings = [
+        { opening: 'hover', delayDuration: 0, open: () => hover(icon()) },
+        { opening: 'keyboard focus', delayDuration: NEVER_BY_HOVER, open: () => tabTo(icon()) },
+        { opening: 'a press', delayDuration: NEVER_BY_HOVER, open: () => press(icon()) },
+        { opening: 'a tap', delayDuration: NEVER_BY_HOVER, open: () => tap(icon()) },
+    ];
+    const pressElsewhere = () => {
+        fireEvent.pointerDown(screen.getByRole('button', { name: 'Elsewhere' }), { pointerType: 'mouse' });
+    };
+    const closings = [
+        { closing: 'a plain press elsewhere', onPointerDown: undefined, close: pressElsewhere },
+        {
+            closing: 'a press on a control that stops its pointerdown',
+            onPointerDown: (event: PointerEvent) => event.stopPropagation(),
+            close: pressElsewhere,
+        },
+        {
+            closing: 'a press on a control that stops and prevents its pointerdown',
+            onPointerDown: (event: PointerEvent) => {
+                event.stopPropagation();
+                event.preventDefault();
+            },
+            close: pressElsewhere,
+        },
+        { closing: 'Escape', onPointerDown: undefined, close: () => fireEvent.keyDown(icon(), { key: 'Escape' }) },
+    ];
 
-        fireEvent.pointerDown(screen.getByRole('button', { name: 'Fader' }), { pointerType: 'mouse' });
+    it.each(openings.flatMap((opened) => closings.map((closed) => ({ ...opened, ...closed }))))(
+        'closes a tip opened by $opening on $closing',
+        async ({ delayDuration, open, onPointerDown, close }) => {
+            renderTip(
+                <>
+                    {tip}
+                    <button type="button" onPointerDown={onPointerDown}>
+                        Elsewhere
+                    </button>
+                </>,
+                delayDuration
+            );
+            await open();
+            await nextTask();
+            expect(shown()).toHaveTextContent(FACT);
 
-        expect(shown()).toBeNull();
-    });
+            close();
+
+            expect(shown()).toBeNull();
+        }
+    );
+
+    it.each(openings)(
+        'keeps a tip opened by $opening on a press on its icon or its text',
+        async ({ delayDuration, open }) => {
+            renderTip(tip, delayDuration);
+            await open();
+            await nextTask();
+
+            fireEvent.pointerDown(icon(), { pointerType: 'mouse', pointerId: 1 });
+            fireEvent.pointerDown(screen.getByRole('tooltip'), { pointerType: 'mouse', pointerId: 1 });
+
+            expect(shown()).toHaveTextContent(FACT);
+        }
+    );
 
     it('closes when a container of the icon scrolls, and not when something else does', async () => {
         renderTip(
