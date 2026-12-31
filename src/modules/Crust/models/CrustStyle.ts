@@ -3,11 +3,15 @@ import { type CrustAlgorithm, type CrustPatch } from './CrustPatch';
 export type CrustStyle = CrustPatch['style'];
 
 /** PLAY `style` → SHAPE `algorithm`, matching `Algorithm::from_style_index`. */
-export const STYLE_TO_ALGORITHM = {
+const STYLE_TO_ALGORITHM = {
     transparent: 'transparent',
     punchy: 'punchy',
     loud: 'wall',
 } as const satisfies Record<CrustStyle, CrustAlgorithm>;
+
+export function algorithmOfStyle(style: CrustStyle): (typeof STYLE_TO_ALGORITHM)[CrustStyle] {
+    return STYLE_TO_ALGORITHM[style];
+}
 
 export function isCrustStyle(value: string): value is CrustStyle {
     return Object.hasOwn(STYLE_TO_ALGORITHM, value);

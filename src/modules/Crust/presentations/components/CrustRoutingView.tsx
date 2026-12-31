@@ -14,7 +14,7 @@ import {
     effectiveCrustOutputBitDepth,
     impliedCrustDitherBitDepth,
 } from '../../models/CrustPatch';
-import { STYLE_TO_ALGORITHM, styleFromAlgorithm } from '../../models/CrustStyle';
+import { algorithmOfStyle, styleFromAlgorithm } from '../../models/CrustStyle';
 import { crustReleaseCurve } from '../helpers/crustReleaseCurve';
 
 import { CrustBandsDisplay } from './CrustBandsDisplay';
@@ -137,7 +137,7 @@ const StyleSection = ({ patch, setParam }: ViewProps): ReactElement => {
         value: option.value,
         label: option.label,
         gainsDb: crustReleaseCurve({
-            algorithm: STYLE_TO_ALGORITHM[option.value],
+            algorithm: algorithmOfStyle(option.value),
             lookahead: patch.lookahead,
             attack: patch.attack,
             attackAuto: patch.attackAuto,
