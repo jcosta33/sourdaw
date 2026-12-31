@@ -14,16 +14,22 @@ const SET_BY_ALGORITHM = 'Set by the algorithm. Turn Auto off to use it';
 
 const COLUMNS_CLASS_NAME = 'grid grid-cols-[66px_138px_76px]';
 
-const millisecondsText = (value: number): string => `${Number(value.toFixed(1))} ms`;
+const PRINTED_DECIMALS = 1;
+const SPOKEN_DECIMALS = 2;
 
-const releaseText = ({ release, releaseAuto }: CrustPatch): string => {
+const millisecondsText = (value: number, decimals: number): string => `${Number(value.toFixed(decimals))} ms`;
+
+const attackText = ({ attack, attackAuto }: CrustPatch, decimals: number): string =>
+    attackAuto ? 'Auto' : millisecondsText(attack, decimals);
+
+const releaseText = ({ release, releaseAuto }: CrustPatch, decimals: number): string => {
     if (releaseAuto) {
         return 'Auto';
     }
     if (release === 0) {
         return 'Auto (0 ms)';
     }
-    return millisecondsText(release);
+    return millisecondsText(release, decimals);
 };
 
 const AutoKey = ({ name, isOn, onToggle }: { name: string; isOn: boolean; onToggle: () => void }): ReactElement => (
@@ -62,7 +68,8 @@ const TimingKnobs = ({ patch, setParam, gestures }: TimingProps): ReactElement =
                 param={CRUST_PARAM_IDS.lookahead}
                 name="Lookahead"
                 value={patch.lookahead}
-                valueText={millisecondsText(patch.lookahead)}
+                valueText={millisecondsText(patch.lookahead, PRINTED_DECIMALS)}
+                spokenText={millisecondsText(patch.lookahead, SPOKEN_DECIMALS)}
                 min={0}
                 max={10}
                 step={0.1}
@@ -76,7 +83,8 @@ const TimingKnobs = ({ patch, setParam, gestures }: TimingProps): ReactElement =
                 param={CRUST_PARAM_IDS.attack}
                 name="Attack"
                 value={patch.attack}
-                valueText={patch.attackAuto ? 'Auto' : millisecondsText(patch.attack)}
+                valueText={attackText(patch, PRINTED_DECIMALS)}
+                spokenText={attackText(patch, SPOKEN_DECIMALS)}
                 min={0}
                 max={100}
                 step={0.5}
@@ -91,7 +99,8 @@ const TimingKnobs = ({ patch, setParam, gestures }: TimingProps): ReactElement =
                 param={CRUST_PARAM_IDS.release}
                 name="Release"
                 value={patch.release}
-                valueText={releaseText(patch)}
+                valueText={releaseText(patch, PRINTED_DECIMALS)}
+                spokenText={releaseText(patch, SPOKEN_DECIMALS)}
                 min={0}
                 max={1000}
                 step={5}

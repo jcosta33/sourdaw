@@ -91,7 +91,7 @@ describe('Crust saturation', () => {
     it('says Drive and Mix with their units', () => {
         renderSaturation({ ...ON, satDrive: 4, satMix: 30 });
 
-        expect(knob('Drive')).toHaveAttribute('aria-valuetext', '4.0 dB');
+        expect(knob('Drive')).toHaveAttribute('aria-valuetext', '4 dB');
         expect(knob('Mix')).toHaveAttribute('aria-valuetext', '30%');
     });
 
