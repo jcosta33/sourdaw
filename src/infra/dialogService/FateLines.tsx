@@ -48,7 +48,7 @@ const QuietLine = ({ text }: { text: string }): ReactElement => (
 export const FateLines = ({ fate }: { fate: ConfirmFate }): ReactElement => (
     <DialogDescription
         asChild
-        className="mt-[14px] grid max-h-[50dvh] grid-cols-[76px_minmax(0,1fr)] gap-y-[10px] overflow-y-auto text-[13px] leading-[18px] text-text-secondary"
+        className="mt-[14px] grid grid-cols-[76px_minmax(0,1fr)] gap-y-[10px] text-[13px] leading-[18px] text-text-secondary"
     >
         <dl>
             <dt className="text-text-tertiary">Removes</dt>
