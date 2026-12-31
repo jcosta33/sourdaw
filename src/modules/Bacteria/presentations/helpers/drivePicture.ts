@@ -8,7 +8,7 @@ import {
     TUBE_BIAS_SCALE,
     TUBE_SATURATION_SHARE,
 } from './bacteriaEngineConstants';
-import { across, clampTo, linePath, type PictureInput, type PictureShape } from './picturePath';
+import { acrossWith, clampTo, linePath, type PictureInput, type PictureShape } from './picturePath';
 
 type Shaper = (driven: number, band: BacteriaBand) => number;
 
@@ -48,8 +48,25 @@ const SHAPERS: Record<BacteriaDistortionMode, Shaper> = {
     custom: softClip,
 };
 
+const driveGain = (band: BacteriaBand): number => 1 + Math.max(band.drive, 0) * DRIVE_GAIN_PER_STEP;
+
+/** Inputs where a curve turns too sharply for an even grid: Foldback's corners and Wavefold's crests. */
+const turningInputs = (band: BacteriaBand): number[] => {
+    const gain = driveGain(band);
+    if (band.distortionMode === 'foldback') {
+        const corner = Math.max(band.foldbackThreshold, 0.01) / gain;
+        return [-corner, corner];
+    }
+    if (band.distortionMode === 'wavefold') {
+        // The sine crests wherever the driven input is half a turn past a whole one.
+        const crests = Array.from({ length: Math.floor(gain + 0.5) }, (_, index) => (index + 0.5) / gain);
+        return crests.flatMap((crest) => [-crest, crest]);
+    }
+    return [];
+};
+
 const transfer = (band: BacteriaBand, input: number): number => {
-    const driven = input * (1 + Math.max(band.drive, 0) * DRIVE_GAIN_PER_STEP);
+    const driven = input * driveGain(band);
     const shaped = SHAPERS[band.distortionMode](driven, band);
     if (Math.abs(band.asymmetry) <= ASYMMETRY_FLOOR) {
         return shaped;
@@ -60,7 +77,8 @@ const transfer = (band: BacteriaBand, input: number): number => {
 
 export const drawDrive = ({ band, width, height, size }: PictureInput): PictureShape[] => {
     const segments = size === 'large' ? 194 : 80;
-    const outputs = across(segments).map((t) => ({ t, value: transfer(band, t * 2 - 1) }));
+    const turns = turningInputs(band).map((input) => (input + 1) / 2);
+    const outputs = acrossWith(segments, turns, width).map((t) => ({ t, value: transfer(band, t * 2 - 1) }));
     const top = Math.max(1e-6, ...outputs.map(({ value }) => Math.abs(value)));
     const middle = height / 2;
 

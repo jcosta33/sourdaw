@@ -193,6 +193,38 @@ describe('drawModulePicture', () => {
         expect(above - below).toBeGreaterThan(5);
     });
 
+    it('draws every single tooth of the Comb from its true peak to its true trough', () => {
+        const settings: Partial<BacteriaBand> = { filterMode: 'comb', filterCutoff: 100, filterResonance: 0.9 };
+
+        const curve = lineOf({ moduleId: 'filter', settings });
+        const yAt = (hz: number) => {
+            const x = (Math.log(hz / 20) / Math.log(1000)) * WIDTH;
+            const nearest = curve.reduce((best, next) => (Math.abs(next.x - x) < Math.abs(best.x - x) ? next : best));
+            return nearest.y;
+        };
+        // Its teeth are 100 Hz apart. A peak stands at 20 dB, past the picture's top.
+        const trough = (HEIGHT * (18 - 20 * Math.log10(1 / 1.9))) / 54;
+
+        for (const tooth of [1, 2, 3, 4, 5, 6, 7]) {
+            expect(yAt(tooth * 100)).toBe(0);
+            expect(yAt(tooth * 100 - 50)).toBeCloseTo(trough, 0);
+        }
+    });
+
+    it('draws Comb teeth closer than the grid between their two true heights', () => {
+        const settings: Partial<BacteriaBand> = { filterMode: 'comb', filterCutoff: 100, filterResonance: 0.9 };
+        const from = (Math.log(800 / 20) / Math.log(1000)) * WIDTH;
+
+        const heights = lineOf({ moduleId: 'filter', settings })
+            .filter((point) => point.x > from)
+            .map((point) => point.y);
+        const trough = (HEIGHT * (18 - 20 * Math.log10(1 / 1.9))) / 54;
+
+        expect(distinct(heights)).toBe(2);
+        expect(Math.min(...heights)).toBe(0);
+        expect(Math.max(...heights)).toBeCloseTo(trough, 0);
+    });
+
     it('swings Chorus by its depth, two cycles for each hertz of its rate', () => {
         const curve = lineOf({ moduleId: 'chorus', settings: { chorusRate: 1.5, chorusDepth: 0.5 } });
 

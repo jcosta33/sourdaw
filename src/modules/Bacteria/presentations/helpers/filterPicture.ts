@@ -1,7 +1,7 @@
 import { type BacteriaBand, type BacteriaFilterMode } from '../../models/BacteriaPatch';
 
 import { COMB_BUFFER_SECONDS, PICTURE_SAMPLE_RATE, SVF_RESONANCE_SCALE } from './bacteriaEngineConstants';
-import { across, clampTo, linePath, type PictureInput, type PictureShape } from './picturePath';
+import { across, acrossWith, clampTo, linePath, type PictureInput, type PictureShape } from './picturePath';
 
 const LOW_HZ = 20;
 const HIGH_HZ = 20_000;
@@ -23,62 +23,71 @@ const NUMERATORS: Record<Exclude<BacteriaFilterMode, 'comb'>, (w: number) => num
     formant: (w) => 2 * w,
 };
 
-type CurvePoint = { t: number; index: number; segments: number };
+type Grid = { width: number; segments: number };
 
-const combGain = (band: BacteriaBand, { t, index, segments }: CurvePoint): number => {
+type Reading = { t: number; gain: number };
+
+/**
+ * The Comb read at each tooth's peak and trough while the grid can follow the teeth, and past that
+ * alternating between the two heights.
+ */
+const combReadings = (band: BacteriaBand, { width, segments }: Grid): Reading[] => {
     const cutoff = clampTo(band.filterCutoff, LOW_HZ, HIGH_HZ);
     const longest = Math.floor(PICTURE_SAMPLE_RATE * COMB_BUFFER_SECONDS) - 1;
     const delay = clampTo(Math.floor(PICTURE_SAMPLE_RATE / cutoff), 1, longest);
     const feedback = clampTo(band.filterResonance, 0, 1);
+    // From a peak to the trough after it.
+    const halfTooth = PICTURE_SAMPLE_RATE / delay / 2;
+    const gainAt = (hz: number): number => {
+        const phase = (Math.PI * hz) / halfTooth;
+        return 1 / Math.max(Math.hypot(1 - feedback * Math.cos(phase), feedback * Math.sin(phase)), 1e-9);
+    };
 
-    // Teeth closer together than the points can follow are drawn between their true peak and trough.
-    const step = hzAt(t + 1 / segments) - hzAt(t);
-    if (step * 4 > PICTURE_SAMPLE_RATE / delay) {
-        const isTrough = Math.floor(index / TOOTH_SAMPLES) % 2 === 1;
-        const sign = isTrough ? 1 : -1;
-        return 1 / Math.max(1 + sign * feedback, 1e-9);
-    }
+    // Past here a tooth spans fewer than four grid steps. The change falls on a trough, an odd number of
+    // half teeth, so no tooth is cut short.
+    const crowdedHz = halfTooth / (2 * (hzAt(1 / segments) / LOW_HZ - 1));
+    const halfTeeth = Math.ceil(crowdedHz / halfTooth);
+    const singles = halfTeeth % 2 === 0 ? halfTeeth + 1 : halfTeeth;
+    const changeAt = filterAxisPosition(singles * halfTooth);
+    const turns = Array.from({ length: singles }, (_, index) => filterAxisPosition((index + 1) * halfTooth));
+    const apart = acrossWith(segments, turns, width)
+        .filter((t) => t <= changeAt)
+        .map((t) => ({ t, gain: gainAt(hzAt(t)) }));
 
-    const phase = (2 * Math.PI * hzAt(t) * delay) / PICTURE_SAMPLE_RATE;
-    return 1 / Math.max(Math.hypot(1 - feedback * Math.cos(phase), feedback * Math.sin(phase)), 1e-9);
+    const peak = gainAt(0);
+    const trough = gainAt(halfTooth);
+    const crowded = across(segments)
+        .filter((t) => (t - changeAt) * width >= 0.1)
+        .map((t, index) => ({ t, gain: Math.floor(index / TOOTH_SAMPLES) % 2 === 0 ? peak : trough }));
+    return [...apart, ...crowded];
 };
 
-const gainAt = (band: BacteriaBand, point: CurvePoint): number => {
-    if (band.filterMode === 'comb') {
-        return combGain(band, point);
+/** The response where it is read: on an even grid, and wherever something narrower than the grid stands. */
+const readingsOf = (band: BacteriaBand, grid: Grid): Reading[] => {
+    const mode = band.filterMode;
+    if (mode === 'comb') {
+        return combReadings(band, grid);
     }
 
-    const warp = (hz: number): number => Math.tan((Math.PI * hz) / PICTURE_SAMPLE_RATE);
-    const w = warp(hzAt(point.t)) / warp(clampTo(band.filterCutoff, LOW_HZ, HIGH_HZ));
+    const cutoff = clampTo(band.filterCutoff, LOW_HZ, HIGH_HZ);
     const damping = 2 - 2 * clampTo(band.filterResonance, 0, 1) * SVF_RESONANCE_SCALE;
-    return NUMERATORS[band.filterMode](w) / Math.hypot(1 - w * w, damping * w);
-};
+    const warp = (hz: number): number => Math.tan((Math.PI * hz) / PICTURE_SAMPLE_RATE);
 
-type Grid = { width: number; segments: number };
-
-/**
- * Where the response is read. A null or a peak at the cutoff can be narrower than the grid, so the cutoff
- * is always read. The Comb's teeth are drawn by their place in the grid, which stays even.
- */
-const positionsFor = (band: BacteriaBand, { width, segments }: Grid): number[] => {
-    const grid = across(segments);
-    if (band.filterMode === 'comb') {
-        return grid;
-    }
-    const cutoff = filterAxisPosition(clampTo(band.filterCutoff, LOW_HZ, HIGH_HZ));
-    // A grid point that would print on top of the cutoff's gives way to it.
-    const others = grid.filter((t) => Math.abs(t - cutoff) * width >= 0.1);
-    return [...others, cutoff].sort((first, second) => first - second);
+    // A null or a peak at the cutoff can be narrower than the grid.
+    return acrossWith(grid.segments, [filterAxisPosition(cutoff)], grid.width).map((t) => {
+        const w = warp(hzAt(t)) / warp(cutoff);
+        return { t, gain: NUMERATORS[mode](w) / Math.hypot(1 - w * w, damping * w) };
+    });
 };
 
 export const drawFilter = ({ band, width, height, size }: PictureInput): PictureShape[] => {
     const yOfDb = (db: number): number => clampTo((height * (TOP_DB - db)) / RANGE_DB, 0, height);
     const segments = size === 'large' ? 194 : 80;
 
-    const curve = positionsFor(band, { width, segments }).map((t, index) => {
-        const gain = gainAt(band, { t, index, segments });
-        return { x: t * width, y: yOfDb(20 * Math.log10(Math.max(gain, 1e-6))) };
-    });
+    const curve = readingsOf(band, { width, segments }).map(({ t, gain }) => ({
+        x: t * width,
+        y: yOfDb(20 * Math.log10(Math.max(gain, 1e-6))),
+    }));
     const d = linePath(curve);
     const shapes: PictureShape[] = [
         { role: 'area', d: `${d}V${height}H0Z` },

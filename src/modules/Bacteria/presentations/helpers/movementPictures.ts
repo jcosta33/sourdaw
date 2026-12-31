@@ -3,12 +3,15 @@ import { across, at, clampTo, linePath, type PictureInput, type PictureShape, ty
 
 const CYCLE_WIDTH: Record<PictureSize, number> = { tile: 8, large: 10 };
 
+/** Enough that a crest of the large picture's widest swing is missed by less than a pixel. */
+const POINTS_PER_CYCLE: Record<PictureSize, number> = { tile: 16, large: 24 };
+
 type Wave = { cycles: number; segments: number };
 
 /** Two seconds of an LFO, or as many cycles as stay apart when it is faster than that. */
 const waveOver = (rate: number, { width, size }: PictureInput): Wave => {
     const cycles = Math.min(2 * rate, width / CYCLE_WIDTH[size]);
-    return { cycles, segments: Math.max(24, Math.ceil(cycles * 16)) };
+    return { cycles, segments: Math.max(24, Math.ceil(cycles * POINTS_PER_CYCLE[size])) };
 };
 
 export const drawChorus = (input: PictureInput): PictureShape[] => {

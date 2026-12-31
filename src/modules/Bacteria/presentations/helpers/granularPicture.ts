@@ -1,7 +1,7 @@
 import { type BacteriaBand } from '../../models/BacteriaPatch';
 
 import { GAUSSIAN_GRAIN_WIDTH, GRAIN_BUFFER_MS, PICTURE_SAMPLE_RATE } from './bacteriaEngineConstants';
-import { across, at, clampTo, linePath, type PictureInput, type PictureShape } from './picturePath';
+import { acrossWith, at, clampTo, linePath, type PictureInput, type PictureShape } from './picturePath';
 
 /** Grains that start closer than this are thinned, so a dense cloud stays readable. */
 const ONSET_SPACING = 3;
@@ -46,8 +46,10 @@ export const drawGranular = ({ band, width, height, size }: PictureInput): Pictu
     const grains = Array.from({ length: Math.ceil(span / gap - 1e-9) }, (_, index) => {
         const start = index * gap;
         const part = Math.min(1, (span - start) / length);
-        const segments = clampTo(Math.round((part * length * width) / span / 2), 4, 16);
-        const points = across(segments).map((u) => ({
+        const drawnWidth = (part * length * width) / span;
+        const segments = clampTo(Math.round(drawnWidth / 2), 4, 24);
+        // The window's crest is read exactly, or a grain of few segments would be drawn short of its height.
+        const points = acrossWith(segments, [0.5 / part], drawnWidth).map((u) => ({
             x: ((start + u * part * length) / span) * width,
             y: floor - envelope(band, Math.min(u * part, lastPhase)) * height * 0.86,
         }));
