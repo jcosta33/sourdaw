@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { trackStore } from '#/modules/Arrangement/stores';
-import { executeAppAction, executeUserAppAction, redo, undo } from '#/modules/Command/useCases';
+import { executeAppAction, executeAppActionBatch, executeUserAppAction, redo, undo } from '#/modules/Command/useCases';
 import { sidechainStore } from '#/modules/Routing/stores';
 
 import { registerCommandPorts } from '../registerCommandPorts';
@@ -49,6 +49,31 @@ async function seedSidechainTarget() {
     expect(target?.clips.map((clip) => clip.id)).toEqual(['removed-undo-clip']);
     expect(target?.devices.map((device) => device.id)).toContain(targetDeviceId);
     expect(seeded.routes.map((route) => route.id)).toEqual(['removed-undo-route']);
+    return seeded;
+}
+
+async function seedEqualizers() {
+    await executeAppAction({ type: 'addTrack', payload: { id: targetTrackId, name: 'Bass', kind: 'audio' } });
+    for (const [deviceId, frequency] of [
+        ['removed-undo-first-eq', 700],
+        ['removed-undo-second-eq', 2400],
+    ] as const) {
+        await executeAppAction({
+            type: 'addDevice',
+            payload: { trackId: targetTrackId, deviceId, deviceType: 'builtin-eq' },
+        });
+        await executeAppAction({
+            type: 'setDeviceParameter',
+            payload: { deviceId, paramId: 'eq-mid-freq', value: frequency },
+        });
+    }
+
+    const seeded = readProject();
+    const target = seeded.tracks.find((track) => track.id === targetTrackId);
+    expect(target?.devices.map((device) => [device.id, device.parameterValues['eq-mid-freq']])).toEqual([
+        ['removed-undo-first-eq', 700],
+        ['removed-undo-second-eq', 2400],
+    ]);
     return seeded;
 }
 
@@ -103,5 +128,53 @@ describe('undo of a removal that takes a sidechain target with it', () => {
 
         await redo();
         expect(readProject()).toEqual(removed);
+    });
+
+    it('restores one removed EQ while preserving the other EQ and replays the removal', async () => {
+        const seeded = await seedEqualizers();
+
+        await executeUserAppAction({ type: 'removeDevice', payload: { deviceId: 'removed-undo-first-eq' } });
+        const removed = readProject();
+        expect(removed.tracks.find((track) => track.id === targetTrackId)?.devices.map((device) => device.id)).toEqual([
+            'removed-undo-second-eq',
+        ]);
+
+        await undo();
+        expect(readProject()).toEqual(seeded);
+
+        await redo();
+        expect(readProject()).toEqual(removed);
+    });
+
+    it('restores both EQs removed in one batch, preserves preceding history, and replays the group', async () => {
+        const seeded = await seedEqualizers();
+        await executeAppAction({ type: 'renameTrack', payload: { trackId: targetTrackId, name: 'Renamed bass' } });
+        const renamed = readProject();
+
+        const result = await executeAppActionBatch(
+            [
+                { type: 'removeDevice', payload: { deviceId: 'removed-undo-first-eq' } },
+                { type: 'removeDevice', payload: { deviceId: 'removed-undo-second-eq' } },
+            ],
+            { groupId: 'remove-both-stock-eqs' }
+        );
+        expect(result.status).toBe('committed');
+        const removed = readProject();
+        expect(removed.tracks.find((track) => track.id === targetTrackId)?.devices).toEqual([]);
+
+        await undo();
+        expect(readProject()).toEqual(renamed);
+
+        await undo();
+        expect(readProject()).toEqual(seeded);
+
+        await redo();
+        expect(readProject()).toEqual(renamed);
+
+        await redo();
+        expect(readProject()).toEqual(removed);
+
+        await undo();
+        expect(readProject()).toEqual(renamed);
     });
 });
