@@ -59,6 +59,13 @@ const REQUIRED_TOKENS = [
     '--color-border-focus',
     '--color-ring',
     '--color-border',
+    '--color-recess-floor',
+    '--shadow-recess',
+    '--color-picture-ground',
+    '--color-picture-mix',
+    '--color-picture-beat',
+    '--picture-tint',
+    '--shadow-picture',
 ] as const;
 
 const TEXT_CONTRAST_TOKENS = [

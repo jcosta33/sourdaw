@@ -53,6 +53,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     removeWarpMarker: vi.fn(),
     commitWarpMarkerBeatDrag: vi.fn(() => Promise.resolve()),
     addManualWarpMarker: vi.fn(),
+    getClipEndLimit: () => null,
 }));
 
 vi.mock('#/modules/AiGeneration/useCases', () => ({
