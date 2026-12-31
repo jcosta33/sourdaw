@@ -141,6 +141,9 @@ export const BandModuleControls = ({ panel, band }: BandModuleProps): ReactEleme
     const { id, label } = panel.moduleMeta;
     const { switchKey, freezeKey, knobs } = BAND_MODULES[id];
     const bandIndex = panel.state.activeBand;
+    const needsRecordedAudio =
+        id === 'granular' && band.granularEnabled && band.grainPosOffset === 0 && (band.grainPitch > 0 || band.grainFreeze);
+
     return (
         <div role="group" aria-label={`Band ${bandIndex + 1} ${label}`} className="flex flex-col gap-3 px-1 py-2">
             <div className="flex max-w-[566px] items-center gap-2.5">
@@ -163,6 +166,11 @@ export const BandModuleControls = ({ panel, band }: BandModuleProps): ReactEleme
                     />
                 ))}
             </div>
+            {needsRecordedAudio ? (
+                <p className="text-xs text-text-tertiary">
+                    At 0 ms, positive Pitch or Freeze can leave too little recorded audio for wet grains. Increase Offset.
+                </p>
+            ) : null}
         </div>
     );
 };

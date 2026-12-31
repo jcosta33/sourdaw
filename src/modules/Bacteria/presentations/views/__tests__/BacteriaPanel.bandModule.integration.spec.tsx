@@ -306,6 +306,37 @@ describe('Bacteria chosen module', () => {
         expect(drawn).toEqual(knobs);
     });
 
+    it.each([
+        { enabled: 1, offset: 0, pitch: 7, freeze: 0, shown: true },
+        { enabled: 1, offset: 0, pitch: 0, freeze: 1, shown: true },
+        { enabled: 1, offset: 100, pitch: 7, freeze: 1, shown: false },
+        { enabled: 1, offset: 0, pitch: 0, freeze: 0, shown: false },
+        { enabled: 1, offset: 0, pitch: -7, freeze: 0, shown: false },
+        { enabled: 0, offset: 0, pitch: 7, freeze: 1, shown: false },
+    ])('projects the granular note for %j', ({ enabled, offset, pitch, freeze, shown }) => {
+        const values = {
+            band0_granularEnabled: enabled,
+            band0_grainPosOffset: offset,
+            band0_grainPitch: pitch,
+            band0_grainFreeze: freeze,
+        };
+        seed(values);
+        setBacteriaActiveModule(DEVICE_ID, 'granular');
+        render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
+
+        const note = within(moduleGroup('Band 1 Granular')).queryByText(
+            'At 0 ms, positive Pitch or Freeze can leave too little recorded audio for wet grains. Increase Offset.'
+        );
+        if (shown) {
+            expect(note).toBeVisible();
+        } else {
+            expect(note).toBeNull();
+        }
+        expect(savedValues()).toEqual(values);
+        expect(undoDepth()).toBe(0);
+        expect(engineWrites).not.toHaveBeenCalled();
+    });
+
     it('dims a Drive knob its type does not use, says why, and still sets it', async () => {
         render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
 
