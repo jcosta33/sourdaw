@@ -21,7 +21,6 @@ import {
 } from '../helpers/crustPictureLabels';
 import {
     CRUST_FIGURE_CLASS_NAME,
-    CRUST_HALO_CLASS_NAME,
     CRUST_LINE_CLASS_NAME,
     CRUST_SPLIT_CLASS_NAME,
     CRUST_UNDERLAY_CLASS_NAME,
@@ -88,7 +87,7 @@ const BandTakes = ({
     const figures = crustBandFigures(layout, curves, columnXs, splitsHz, takesDb);
 
     return (
-        <g className={CRUST_HALO_CLASS_NAME}>
+        <>
             {figures.map((figure) => (
                 <text
                     key={figure.band}
@@ -101,7 +100,7 @@ const BandTakes = ({
                     {crustGainFigure(figure.takeDb)}
                 </text>
             ))}
-        </g>
+        </>
     );
 };
 
@@ -142,7 +141,7 @@ const BandShapes = ({
                     data-slot="band-fill"
                     d={`${curve.line}${floor}`}
                     fill={curve.colour}
-                    opacity={curve.isCatching ? 0.3 : 0.14}
+                    opacity={curve.isCatching ? 0.24 : 0.1}
                     className="forced-colors:fill-none"
                 />
             ))}

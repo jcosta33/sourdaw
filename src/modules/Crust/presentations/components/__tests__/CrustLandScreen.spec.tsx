@@ -7,7 +7,7 @@ import { stubCrustScreenSize } from '../../../__tests__/stubCrustScreenSize';
 import { type CrustPatch, DEFAULT_CRUST_PATCH } from '../../../models/CrustPatch';
 import { crustCrossoverFrequencies } from '../../helpers/crustCrossoverFrequencies';
 import { crustHitRun } from '../../helpers/crustHitRun';
-import { CRUST_HALO_CLASS_NAME, CRUST_SPLIT_CLASS_NAME, CRUST_UNDERLAY_CLASS_NAME } from '../../helpers/crustScreenInk';
+import { CRUST_SPLIT_CLASS_NAME, CRUST_UNDERLAY_CLASS_NAME } from '../../helpers/crustScreenInk';
 import { CrustLandScreen } from '../CrustLandScreen';
 
 /** Punchy with 80% transient link, five bands, mid/side. */
@@ -152,9 +152,34 @@ describe('Crust land screen', () => {
             return `M${stem} 234V314`;
         });
         expect(slot('split-foot').map((foot) => foot.getAttribute('d'))).toEqual(feet);
-        // A figure can lie where several fills cross, so it carries the screen's own ring.
-        for (const take of slot('band-take')) {
-            expect(take.parentElement).toHaveClass(...CRUST_HALO_CLASS_NAME.split(' '));
+    });
+
+    it.each(THEMES)('keeps a band figure at 4.5:1 where four fills cross under it in the %s theme', (theme) => {
+        const { slot } = renderLand();
+        const fills = slot('band-fill').map((fill) => ({
+            colour: readThemeToken(theme, fill.getAttribute('fill')?.slice(4, -1) ?? ''),
+            opacity: Number(fill.getAttribute('opacity')),
+        }));
+        const strong = Math.max(...fills.map((fill) => fill.opacity));
+        const faint = Math.min(...fills.map((fill) => fill.opacity));
+        const bed = readThemeToken(theme, '--color-screen');
+        const ink = readThemeToken(theme, '--color-text-primary');
+
+        // Only one band can take anything from a hit at one frequency, so only one of the four fills is strong.
+        const grounds = [0, 1].flatMap((lowest) => {
+            const crossing = fills.slice(lowest, lowest + 4);
+
+            return crossing.map((_, catching) =>
+                crossing.reduce(
+                    (under, fill, band) => mix(fill.colour, under, band === catching ? strong : faint),
+                    bed
+                )
+            );
+        });
+
+        expect(grounds).toHaveLength(8);
+        for (const ground of grounds) {
+            expect(contrastRatio(ink, ground), ground).toBeGreaterThanOrEqual(4.5);
         }
     });
 

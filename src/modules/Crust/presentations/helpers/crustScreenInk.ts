@@ -19,7 +19,3 @@ export const CRUST_SPLIT_CLASS_NAME =
 
 /** The screen's colour, drawn wider under a line so that the fills beneath do not wash the line out. */
 export const CRUST_UNDERLAY_CLASS_NAME = 'stroke-screen forced-colors:stroke-[Canvas]';
-
-/** A ring of the screen's colour round each glyph, so that a curve under the text breaks around it. */
-export const CRUST_HALO_CLASS_NAME =
-    'stroke-screen [paint-order:stroke] [stroke-linejoin:round] [stroke-width:4px] forced-colors:stroke-[Canvas]';

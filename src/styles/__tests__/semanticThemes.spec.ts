@@ -968,7 +968,7 @@ describe('semantic light theme', () => {
             expect(contrast(band, bed), `${token} mark`).toBeGreaterThanOrEqual(3);
 
             // A band's figure can lie where two bands' fills cross, at their strongest.
-            const crossed = composite(band, composite(band, bed, 0.3), 0.3);
+            const crossed = composite(band, composite(band, bed, 0.24), 0.24);
             expect(contrast(text, crossed), `figure over ${token}`).toBeGreaterThanOrEqual(4.5);
         }
     });
