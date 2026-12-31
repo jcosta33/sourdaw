@@ -18,9 +18,8 @@ of the first.
 
 ## At a glance
 
-- Drop an audio file on the window. Before that, the name box reads **No sample** and the
-  **Sample** card reads **Drop a sample to begin**. While you drag, the overlay reads **Drop sample
-  here**.
+- Drop an audio file on the panel. Before that, the name box reads **No sample** and the **Sample**
+  card reads **Drop a sample to begin**. While you drag, the overlay reads **Drop sample here**.
 - Modes: **Quick**, **Drum**, **Slice**, **Warp**, **Record**. A fresh Crumbs is **Quick**.
 - Play MIDI on the track. **Quick** maps the sample chromatically. **Status** shows **Ready**,
   **Loading...**, or **Engine unavailable**, and the voice count while voices are counted.

@@ -85,25 +85,26 @@ const STACK_INTERACTIONS = [
 ] as const;
 
 const VALUE_TEXTS = [
-    { name: 'Tune', text: '−2.0 st', overrides: { tune: -2 } },
-    { name: 'Tune', text: '0.0 st', overrides: { tune: 0 } },
-    { name: 'Tune', text: '+2.0 st', overrides: { tune: 2 } },
-    { name: 'Voices', text: '3', overrides: {} },
-    { name: 'Detune', text: '12.0 ct', overrides: {} },
-    { name: 'Spread', text: '40%', overrides: {} },
-    { name: 'Attack', text: '1 ms', overrides: { envelope: { ...ENVELOPE, attack: 0.001 } } },
-    { name: 'Hold', text: '30 ms', overrides: { envelope: { ...ENVELOPE, hold: 0.03 } } },
-    { name: 'Hold', text: '0 ms', overrides: {} },
-    { name: 'Decay', text: '0.15 s', overrides: { envelope: { ...ENVELOPE, decay: 0.15 } } },
-    { name: 'Sustain', text: '25%', overrides: { envelope: { ...ENVELOPE, sustain: 0.25 } } },
-    { name: 'Release', text: '0.10 s', overrides: {} },
-    { name: 'Cutoff', text: '9.4 kHz', overrides: { filterCutoff: 9400 } },
-    { name: 'Cutoff', text: '850 Hz', overrides: { filterCutoff: 850 } },
-    { name: 'Resonance', text: '1.4', overrides: { filterResonance: 1.4 } },
-    { name: 'Gain', text: '80%', overrides: { masterGain: 0.8 } },
-    { name: 'Pan', text: 'C', overrides: { pan: 0 } },
-    { name: 'Pan', text: 'L12', overrides: { pan: -0.12 } },
-    { name: 'Pan', text: 'R12', overrides: { pan: 0.12 } },
+    { name: 'Tune', text: '−2.0 st', spoken: '−2.0 st', overrides: { tune: -2 } },
+    { name: 'Tune', text: '0.0 st', spoken: '0.0 st', overrides: { tune: 0 } },
+    { name: 'Tune', text: '+2.0 st', spoken: '+2.0 st', overrides: { tune: 2 } },
+    { name: 'Voices', text: '3', spoken: '3', overrides: {} },
+    { name: 'Detune', text: '12.0 ct', spoken: '12.0 ct', overrides: {} },
+    { name: 'Spread', text: '40%', spoken: '40%', overrides: {} },
+    { name: 'Attack', text: '1 ms', spoken: '1 ms', overrides: { envelope: { ...ENVELOPE, attack: 0.001 } } },
+    { name: 'Hold', text: '30 ms', spoken: '30 ms', overrides: { envelope: { ...ENVELOPE, hold: 0.03 } } },
+    { name: 'Hold', text: '0 ms', spoken: '0 ms', overrides: {} },
+    { name: 'Decay', text: '0.15 s', spoken: '0.150 s', overrides: { envelope: { ...ENVELOPE, decay: 0.15 } } },
+    { name: 'Sustain', text: '25%', spoken: '25%', overrides: { envelope: { ...ENVELOPE, sustain: 0.25 } } },
+    { name: 'Release', text: '0.10 s', spoken: '0.100 s', overrides: {} },
+    { name: 'Cutoff', text: '9.4 kHz', spoken: '9400 Hz', overrides: { filterCutoff: 9400 } },
+    { name: 'Cutoff', text: '9.4 kHz', spoken: '9410 Hz', overrides: { filterCutoff: 9410 } },
+    { name: 'Cutoff', text: '850 Hz', spoken: '850 Hz', overrides: { filterCutoff: 850 } },
+    { name: 'Resonance', text: '1.4', spoken: '1.4', overrides: { filterResonance: 1.4 } },
+    { name: 'Gain', text: '80%', spoken: '80%', overrides: { masterGain: 0.8 } },
+    { name: 'Pan', text: 'C', spoken: 'C', overrides: { pan: 0 } },
+    { name: 'Pan', text: 'L12', spoken: 'L12', overrides: { pan: -0.12 } },
+    { name: 'Pan', text: 'R12', spoken: 'R12', overrides: { pan: 0.12 } },
 ] as const;
 
 /** Half of the knob's 150px sweep, up from the bottom of each range. */
@@ -133,10 +134,10 @@ describe('CrumbsControls — strip', () => {
         expect(names).toEqual(knobs);
     });
 
-    it.each(VALUE_TEXTS)('prints and speaks $name as $text', ({ name, text, overrides }) => {
+    it.each(VALUE_TEXTS)('prints $name as $text and speaks it as $spoken', ({ name, text, spoken, overrides }) => {
         render(<CrumbsControls {...defaultProps(overrides)} />);
 
-        expect(knob(name)).toHaveAttribute('aria-valuetext', text);
+        expect(knob(name)).toHaveAttribute('aria-valuetext', spoken);
         expect(knob(name).parentElement).toHaveTextContent(`${name}${text}`);
     });
 });

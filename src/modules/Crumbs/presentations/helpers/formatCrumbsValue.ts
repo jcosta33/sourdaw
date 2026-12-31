@@ -27,10 +27,23 @@ export function formatSeconds(seconds: number): string {
     return `${seconds.toFixed(2)} s`;
 }
 
+/** Seconds for a screen reader: the printed value's steps, so a knob arrow press is heard. */
+export function formatSpokenSeconds(seconds: number): string {
+    if (seconds < 0.1) {
+        return formatSeconds(seconds);
+    }
+    return `${seconds.toFixed(3)} s`;
+}
+
 export function formatCutoff(hertz: number): string {
     if (hertz >= 1000) {
         return `${(hertz / 1000).toFixed(1)} kHz`;
     }
+    return `${Math.round(hertz)} Hz`;
+}
+
+/** Cutoff for a screen reader, in whole hertz. */
+export function formatSpokenCutoff(hertz: number): string {
     return `${Math.round(hertz)} Hz`;
 }
 

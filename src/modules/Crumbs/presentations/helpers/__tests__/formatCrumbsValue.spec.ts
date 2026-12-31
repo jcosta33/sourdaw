@@ -7,6 +7,8 @@ import {
     formatPercent,
     formatSeconds,
     formatSemitones,
+    formatSpokenCutoff,
+    formatSpokenSeconds,
 } from '../formatCrumbsValue';
 
 describe('formatSemitones', () => {
@@ -35,6 +37,19 @@ describe('formatSeconds', () => {
     });
 });
 
+describe('formatSpokenSeconds', () => {
+    it.each([
+        { seconds: 0, text: '0 ms' },
+        { seconds: 0.03, text: '30 ms' },
+        { seconds: 0.099, text: '99 ms' },
+        { seconds: 0.1, text: '0.100 s' },
+        { seconds: 0.15, text: '0.150 s' },
+        { seconds: 0.304, text: '0.304 s' },
+    ])('speaks $seconds s as $text', ({ seconds, text }) => {
+        expect(formatSpokenSeconds(seconds)).toBe(text);
+    });
+});
+
 describe('formatCutoff', () => {
     it.each([
         { hertz: 20, text: '20 Hz' },
@@ -43,6 +58,16 @@ describe('formatCutoff', () => {
         { hertz: 9400, text: '9.4 kHz' },
     ])('prints $hertz Hz as $text', ({ hertz, text }) => {
         expect(formatCutoff(hertz)).toBe(text);
+    });
+});
+
+describe('formatSpokenCutoff', () => {
+    it.each([
+        { hertz: 850, text: '850 Hz' },
+        { hertz: 9400, text: '9400 Hz' },
+        { hertz: 9410, text: '9410 Hz' },
+    ])('speaks $hertz Hz as $text', ({ hertz, text }) => {
+        expect(formatSpokenCutoff(hertz)).toBe(text);
     });
 });
 

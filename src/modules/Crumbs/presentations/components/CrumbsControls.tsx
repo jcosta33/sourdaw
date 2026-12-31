@@ -15,6 +15,8 @@ import {
     formatPercent,
     formatSeconds,
     formatSemitones,
+    formatSpokenCutoff,
+    formatSpokenSeconds,
 } from '../helpers/formatCrumbsValue';
 
 import type { CrumbsPersistedParamId } from '../../models/CrumbsParameterMap';
@@ -154,6 +156,7 @@ const EnvelopeGroup = ({
                 name="Attack"
                 value={envelope.attack}
                 valueText={formatSeconds(envelope.attack)}
+                spokenText={formatSpokenSeconds(envelope.attack)}
                 min={0.001}
                 max={2}
                 step={0.001}
@@ -166,6 +169,7 @@ const EnvelopeGroup = ({
                 name="Hold"
                 value={envelope.hold}
                 valueText={formatSeconds(envelope.hold)}
+                spokenText={formatSpokenSeconds(envelope.hold)}
                 min={0}
                 max={2}
                 step={0.001}
@@ -177,6 +181,7 @@ const EnvelopeGroup = ({
                 name="Decay"
                 value={envelope.decay}
                 valueText={formatSeconds(envelope.decay)}
+                spokenText={formatSpokenSeconds(envelope.decay)}
                 min={0.001}
                 max={5}
                 step={0.001}
@@ -200,6 +205,7 @@ const EnvelopeGroup = ({
                 name="Release"
                 value={envelope.release}
                 valueText={formatSeconds(envelope.release)}
+                spokenText={formatSpokenSeconds(envelope.release)}
                 min={0.001}
                 max={10}
                 step={0.001}
@@ -224,6 +230,7 @@ const FilterGroup = ({
             name="Cutoff"
             value={filterCutoff}
             valueText={formatCutoff(filterCutoff)}
+            spokenText={formatSpokenCutoff(filterCutoff)}
             min={MIN_AUDIBLE_FREQ_HZ}
             max={MAX_AUDIBLE_FREQ_HZ}
             step={10}
