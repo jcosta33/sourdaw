@@ -292,6 +292,18 @@ describe('drawModulePicture', () => {
         expect(distinct(tops(false).map((point) => point.y))).toBeGreaterThan(1);
     });
 
+    it.each([
+        { size: 'large' as const, bars: 24, floor: HEIGHT },
+        { size: 'tile' as const, bars: 10, floor: 24 },
+    ])('keeps a pixel of every silent spectral bar at Blur 0 on the $size picture', ({ size, bars, floor }) => {
+        const points = lineOf({ moduleId: 'spectral', settings: { spectralBlur: 0 }, size });
+
+        const tops = points.filter((point) => point.y < floor);
+
+        expect(tops).toHaveLength(bars);
+        expect(Math.max(...tops.map((point) => point.y))).toBe(floor - 1);
+    });
+
     it('moves the shifted partials by the shift, down for a negative one', () => {
         const settings: Partial<BacteriaBand> = { freqShiftHz: -500 };
 
@@ -354,6 +366,15 @@ describe('drawModulePicture', () => {
         const heights = lineOf({ moduleId: 'lofi', settings }).map((point) => point.y);
 
         expect(distinct(heights)).toBe(2);
+        expect(Math.min(...heights)).toBeLessThan(MIDDLE);
+        expect(Math.max(...heights)).toBeGreaterThan(MIDDLE);
+    });
+
+    it('reads a hold the turn cuts short at the middle of what is left of it', () => {
+        const settings: Partial<BacteriaBand> = { lofiAmount: 40, sampleRateReduce: 64 };
+
+        const heights = lineOf({ moduleId: 'lofi', settings }).map((point) => point.y);
+
         expect(Math.min(...heights)).toBeLessThan(MIDDLE);
         expect(Math.max(...heights)).toBeGreaterThan(MIDDLE);
     });
