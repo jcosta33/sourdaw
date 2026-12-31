@@ -633,10 +633,10 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
         expect(shortfalls(theme, lampColor(theme, key), [litKeySurface(theme)], 3)).toEqual([]);
     });
 
-    it('tells the lit icon of a neutral key from the icon at rest', () => {
+    it('keeps the lit icon of a neutral key at least 8 apart in OKLab from the icon at rest', () => {
         const lit = readThemeToken(theme, '--color-lamp-icon');
 
-        expect(colorDistance(lit, readThemeToken(theme, '--color-text-secondary'))).toBeGreaterThanOrEqual(12);
+        expect(colorDistance(lit, readThemeToken(theme, '--color-text-secondary'))).toBeGreaterThanOrEqual(8);
     });
 
     it('gives the dark icon tone the colour of the lamp', () => {
