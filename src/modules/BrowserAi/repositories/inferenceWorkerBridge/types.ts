@@ -1,7 +1,7 @@
 import { type DdspArtifact } from '../../models/DdspArtifactManifest';
 import { type WorkerRequest, type WorkerResponse } from '../../models/InferenceRequest';
 
-export type PendingRequest = {
+type PendingRequest = {
     resolve: (value: WorkerResponse) => void;
     reject: (reason: unknown) => void;
 };

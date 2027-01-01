@@ -115,11 +115,15 @@ function installFailureHandlersWithCallback(
     };
 }
 
+type WorkerRequestTarget = {
+    worker: Worker;
+    state: WorkerState;
+    onWorkerStopped: (state: WorkerState) => void;
+};
+
 function sendWorkerRequest(
-    worker: Worker,
-    state: WorkerState,
+    { worker, state, onWorkerStopped }: WorkerRequestTarget,
     request: WorkerRequest,
-    onWorkerStopped: (state: WorkerState) => void,
     transferable?: Transferable[]
 ): Promise<WorkerResponse> {
     return new Promise<WorkerResponse>((resolve, reject) => {
@@ -173,7 +177,7 @@ export function createInferenceWorkerTransport(onWorkerStopped: (state: WorkerSt
         request: WorkerRequest,
         transferable?: Transferable[]
     ): Promise<WorkerResponse> {
-        return sendWorkerRequest(worker, state, request, onWorkerStopped, transferable);
+        return sendWorkerRequest({ worker, state, onWorkerStopped }, request, transferable);
     }
 
     return {
