@@ -10,8 +10,7 @@ import { getProofFactoryPreset } from '../proofPresets';
 
 import { getRestoredProofParameterValues } from './getRestoredProofParameterValues';
 import { loadProofPatchWithAudio } from './loadProofPatchWithAudio';
-import { proofLimiterCeiling, proofLimiterLookahead } from './proofLimiterCeiling';
-import { proofParamCommit } from './proofParamCommit';
+import { proofLimiterCeiling } from './proofLimiterCeiling';
 import { rehydrateRestoredPatch } from './rehydrateRestoredPatch';
 
 function matchingPresetId(patch: ProofPatch, presetId: string | null): string | undefined {
@@ -57,7 +56,5 @@ export function syncProofPatchSelection(
     const patch = getRestoredProofPatch(parameters, DEFAULT_PATCH);
     const presetId = matchingPresetId(patch, snapshot.presetId);
     proofLimiterCeiling.cancelHeld(deviceId);
-    proofLimiterLookahead.cancelHeld(deviceId);
-    proofParamCommit.cancelHeld(deviceId);
     loadProofPatchWithAudio({ deviceId, patch: { ...patch, name: snapshot.name, presetId } });
 }

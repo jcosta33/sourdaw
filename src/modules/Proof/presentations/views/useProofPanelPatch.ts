@@ -11,7 +11,6 @@ import {
     proofLimiterCeilingProjection,
     proofLimiterLookaheadProjection,
 } from '../../useCases/proofParamBridge/reconcileProofLimiterCeiling';
-import { proofPatchProjection } from '../../useCases/proofParamBridge/reconcileProofPatch';
 import { rehydrateRestoredPatch } from '../../useCases/proofParamBridge/rehydrateRestoredPatch';
 
 export function useProofPanelPatch(deviceId: string): ProofPatch {
@@ -46,7 +45,6 @@ export function useProofPanelPatch(deviceId: string): ProofPatch {
             }
             proofLimiterCeilingProjection.ensure(deviceId);
             proofLimiterLookaheadProjection.ensure(deviceId);
-            proofPatchProjection.ensure(deviceId);
         }
         if (projectLevel !== null && projectLevel !== uiLevel) {
             hydrateProofDisclosureFromProject(deviceId);
