@@ -68,6 +68,7 @@ const mocks = vi.hoisted(() => ({
     notifyUser: vi.fn(),
     loadProjectDirectoryBinding: vi.fn<() => Promise<ProjectDirectoryBinding | null>>(() => Promise.resolve(null)),
     rememberProjectDirectoryRoot: vi.fn(),
+    forgetProjectDirectoryRootForSession: vi.fn(),
     detachProjectDirectoryLinks: vi.fn(() =>
         Promise.resolve({ removedProjectLink: true, restore: () => Promise.resolve() })
     ),
@@ -159,6 +160,7 @@ vi.mock('../../../repositories/project/projectDirectoryBinding', () => ({
     projectDirectoryBinding: {
         loadProjectDirectoryBinding: mocks.loadProjectDirectoryBinding,
         rememberProjectDirectoryRoot: mocks.rememberProjectDirectoryRoot,
+        forgetProjectDirectoryRootForSession: mocks.forgetProjectDirectoryRootForSession,
         detachProjectDirectoryLinks: mocks.detachProjectDirectoryLinks,
     },
 }));
@@ -175,9 +177,7 @@ vi.mock('../../../repositories/projectBackups/writeProjectBackupRecord', async (
     };
 });
 
-function makeDirectoryRead(
-    overrides: Partial<PreparedProjectDirectoryRead> = {}
-): PreparedProjectDirectoryRead {
+function makeDirectoryRead(overrides: Partial<PreparedProjectDirectoryRead> = {}): PreparedProjectDirectoryRead {
     return {
         projectId: CANONICAL_PROJECT_ID,
         projectName: 'Folder Song',
@@ -188,7 +188,10 @@ function makeDirectoryRead(
         media: new Map(),
         commitDocument: vi.fn((input?: { onAuthorityReplaced?: () => void }) => {
             input?.onAuthorityReplaced?.();
-            return Promise.resolve({ status: 'replaced' as const, finalize: () => Promise.resolve('finalized' as const) });
+            return Promise.resolve({
+                status: 'replaced' as const,
+                finalize: () => Promise.resolve('finalized' as const),
+            });
         }),
         ...overrides,
     };
@@ -503,13 +506,72 @@ describe('loadProject boot folder reopen reconciliation', () => {
         expect(mocks.loadCrdtProject).toHaveBeenCalledOnce();
         expect(projectStore.value?.dirty).toBe(true);
         expect(mocks.detachProjectDirectoryLinks).toHaveBeenCalledWith(CANONICAL_PROJECT_ID, 'sourdaw:project:1000');
-        expect(mocks.notifyUser).toHaveBeenCalledWith(
-            'Could not back up the browser copy, so the browser copy was opened instead and the project folder was left untouched.',
+        expect(mocks.notifyUser).toHaveBeenCalledExactlyOnceWith(
+            'Could not back up the browser copy, so the browser copy was opened instead and the project folder was left untouched and unlinked.',
             'warning'
         );
-        expect(mocks.notifyUser).toHaveBeenCalledWith(
-            'Opened the browser copy. The project folder was left untouched and unlinked so its edits are preserved.',
-            'info'
+    });
+
+    it('excludes deferred folder durability sources without decoded buffers from importCachedAudioBuffers', async () => {
+        const rootHandle = { name: 'Folder Song' } as FileSystemDirectoryHandle;
+        mocks.loadProjectDirectoryBinding.mockResolvedValue({
+            projectId: CANONICAL_PROJECT_ID,
+            recentKey: 'sourdaw:project:1000',
+            root: rootHandle,
+        });
+        const deferredSource = {
+            channelBytes: 16,
+            numberOfChannels: 1,
+            sampleRate: 48_000,
+            readChannel: vi.fn(async () => undefined),
+        };
+        const directory = makeDirectoryRead({
+            decodedAudioBuffers: {},
+            decodedDurabilitySources: {
+                'buf-deferred': deferredSource,
+            },
+            compareWithStored: vi.fn(async () => ({ status: 'stored-ahead' as const, contentDiffers: true })),
+        });
+        mocks.prepareProjectDirectoryRead.mockResolvedValue(directory);
+        mocks.getCrdtDoc.mockReturnValue({
+            tracks: {
+                tracks: [{ id: 't1', clips: [{ id: 'c1', audioBufferId: 'buf-deferred' }] }],
+            },
+        });
+
+        await expect(loadProject({ transaction: runProjectLoadTransaction() })).resolves.toBe(true);
+
+        expect(mocks.importCachedAudioBuffers).not.toHaveBeenCalled();
+        expect(projectStore.value?.dirty).toBe(true);
+        expect(projectStore.value?.loading).toBe(false);
+    });
+
+    it('forgets the session folder handle and warns when detachProjectDirectoryLinks rejects on divergent browser choice', async () => {
+        const rootHandle = { name: 'Folder Song' } as FileSystemDirectoryHandle;
+        mocks.loadProjectDirectoryBinding.mockResolvedValue({
+            projectId: CANONICAL_PROJECT_ID,
+            recentKey: 'sourdaw:project:1000',
+            root: rootHandle,
+        });
+        const directory = makeDirectoryRead({
+            compareWithStored: vi.fn(async () => ({
+                status: 'divergent' as const,
+                contentDiffers: true,
+                storedRootBytes: new Uint8Array([10, 20, 30]),
+                storedProjectName: 'Browser Song',
+            })),
+        });
+        mocks.prepareProjectDirectoryRead.mockResolvedValue(directory);
+        mocks.confirmUser.mockResolvedValueOnce(false);
+        mocks.detachProjectDirectoryLinks.mockRejectedValueOnce(new Error('IDB delete failed'));
+
+        await expect(loadProject({ transaction: runProjectLoadTransaction() })).resolves.toBe(true);
+
+        expect(mocks.forgetProjectDirectoryRootForSession).toHaveBeenCalledWith(CANONICAL_PROJECT_ID);
+        expect(mocks.rememberProjectDirectoryRoot).not.toHaveBeenCalled();
+        expect(mocks.notifyUser).toHaveBeenCalledExactlyOnceWith(
+            'Opened the browser copy, but this browser could not clear its saved folder link. The folder was unlinked for this session so its edits are preserved.',
+            'warning'
         );
     });
 

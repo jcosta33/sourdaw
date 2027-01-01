@@ -1,19 +1,67 @@
 import { logger } from '#/infra/logger/appLogger';
 import { inspectCheckpointRootMedia } from '#/modules/CrdtDocument/useCases';
 import { confirmUser } from '#/utils/Notification/confirmUser';
-import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { type ProjectBackupRecord } from '../../../repositories/projectBackups/projectBackupTypes';
 import { writeProjectBackupRecord } from '../../../repositories/projectBackups/writeProjectBackupRecord';
 import { hashBackupBytes } from '../../projectBackups/hashBackupBytes';
-import { pinnedProjectBackups } from '../../projectBackups/pinnedProjectBackups';
 import { readProjectBackup } from '../../projectBackups/readProjectBackup';
 import { type PreparedProjectDirectoryRead } from '../projectDirectoryRead';
 
 export type BootDirectorySourceDecision =
     | { mode: 'aborted' }
     | { mode: 'folder'; preservedBrowserBackupId?: string }
-    | { mode: 'browser'; markDirty: boolean; detachFolderLink: boolean };
+    | { mode: 'browser'; markDirty: boolean; detachFolderLink: boolean; backupFailed?: boolean };
+
+async function preserveDivergentBrowserBackup({
+    directory,
+    storedRootBytes,
+    storedProjectName,
+    canProceedBeforeSwitch,
+}: {
+    directory: PreparedProjectDirectoryRead;
+    storedRootBytes: Uint8Array;
+    storedProjectName: string;
+    canProceedBeforeSwitch: () => boolean;
+}): Promise<BootDirectorySourceDecision> {
+    try {
+        const sha256 = await hashBackupBytes(storedRootBytes);
+        const { audioBufferIds } = await inspectCheckpointRootMedia({ rootBytes: storedRootBytes });
+        if (!canProceedBeforeSwitch()) {
+            return { mode: 'aborted' };
+        }
+
+        const backupId = crypto.randomUUID();
+        const record: ProjectBackupRecord = {
+            backupId,
+            projectId: directory.projectId,
+            projectName: storedProjectName,
+            createdAt: Date.now(),
+            projectRevision: '',
+            byteLength: storedRootBytes.byteLength,
+            sha256,
+            audioBufferIds,
+            audioOwnershipToken: '',
+            storageLocation: 'browser',
+            rootBytes: storedRootBytes,
+        };
+        await writeProjectBackupRecord(record);
+        const verified = await readProjectBackup(backupId);
+        if (!verified) {
+            throw new Error('Stored project backup could not be verified');
+        }
+        if (!canProceedBeforeSwitch()) {
+            return { mode: 'aborted' };
+        }
+        return { mode: 'folder', preservedBrowserBackupId: backupId };
+    } catch (error) {
+        if (!canProceedBeforeSwitch()) {
+            return { mode: 'aborted' };
+        }
+        logger.warn('[resolveBootDirectorySource] Failed to preserve browser copy before opening folder:', error);
+        return { mode: 'browser', markDirty: true, detachFolderLink: true, backupFailed: true };
+    }
+}
 
 /** Decide whether boot directory reopen should use the folder copy, keep the browser copy, or prompt on divergence. */
 export async function resolveBootDirectorySource({
@@ -58,55 +106,15 @@ export async function resolveBootDirectorySource({
             if (!canProceedBeforeSwitch()) {
                 return { mode: 'aborted' };
             }
-
             if (!openFolderCopy) {
                 return { mode: 'browser', markDirty: true, detachFolderLink: true };
             }
-
-            try {
-                const sha256 = await hashBackupBytes(comparison.storedRootBytes);
-                const { audioBufferIds } = await inspectCheckpointRootMedia({
-                    rootBytes: comparison.storedRootBytes,
-                });
-                if (!canProceedBeforeSwitch()) {
-                    return { mode: 'aborted' };
-                }
-
-                const backupId = crypto.randomUUID();
-                const record: ProjectBackupRecord = {
-                    backupId,
-                    projectId: directory.projectId,
-                    projectName: comparison.storedProjectName,
-                    createdAt: Date.now(),
-                    projectRevision: '',
-                    byteLength: comparison.storedRootBytes.byteLength,
-                    sha256,
-                    audioBufferIds,
-                    audioOwnershipToken: '',
-                    storageLocation: 'browser',
-                    rootBytes: comparison.storedRootBytes,
-                };
-                await writeProjectBackupRecord(record);
-                const verified = await readProjectBackup(backupId);
-                if (!verified) {
-                    throw new Error('Stored project backup could not be verified');
-                }
-                pinnedProjectBackups.pin(backupId);
-                if (!canProceedBeforeSwitch()) {
-                    return { mode: 'aborted' };
-                }
-                return { mode: 'folder', preservedBrowserBackupId: backupId };
-            } catch (error) {
-                if (!canProceedBeforeSwitch()) {
-                    return { mode: 'aborted' };
-                }
-                logger.warn('[resolveBootDirectorySource] Failed to preserve browser copy before opening folder:', error);
-                notifyUser(
-                    'Could not back up the browser copy, so the browser copy was opened instead and the project folder was left untouched.',
-                    'warning'
-                );
-                return { mode: 'browser', markDirty: true, detachFolderLink: true };
-            }
+            return preserveDivergentBrowserBackup({
+                directory,
+                storedRootBytes: comparison.storedRootBytes,
+                storedProjectName: comparison.storedProjectName,
+                canProceedBeforeSwitch,
+            });
         }
     }
 }

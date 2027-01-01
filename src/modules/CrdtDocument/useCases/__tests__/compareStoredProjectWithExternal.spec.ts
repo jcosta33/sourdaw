@@ -1,4 +1,4 @@
-import { change, clone, from, getLastLocalChange, save } from '@automerge/automerge';
+import { change, clone, from, getLastLocalChange, load, merge, save } from '@automerge/automerge';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DOC_PREFIX_ROOT } from '../../models/CrdtDocumentTypes';
@@ -215,8 +215,12 @@ describe('compareStoredProjectWithExternal', () => {
         if (result.status !== 'divergent') {
             throw new Error('Expected divergent result');
         }
-        expect(result.storedRootBytes).toBeInstanceOf(Uint8Array);
-        expect(result.storedRootBytes.byteLength).toBeGreaterThan(0);
+        const loaded = load<TestRootDoc>(result.storedRootBytes);
+        expect(loaded.projectMeta.projectId).toBe(PROJECT_ID);
+        expect(loaded.tracks?.tracks).toEqual([
+            { id: 'track-1', name: 'Drums' },
+            { id: 'track-browser', name: 'Browser Lead' },
+        ]);
     });
 
     it('returns divergent with contentDiffers=true when history was discarded on unrelated docs sharing projectId', async () => {
@@ -269,5 +273,71 @@ describe('compareStoredProjectWithExternal', () => {
             caught = error;
         }
         expect(isNewerDocumentVersionError(caught)).toBe(true);
+    });
+
+    it('returns different-project when an unrelated newer-version project is stored in IDB', async () => {
+        const unrelatedNewerDoc = createBaseRoot({
+            version: 99,
+            projectMeta: { projectId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', name: 'Future Other', updatedAt: 1000 },
+        });
+        setStoredBundle(new Map([[DOC_PREFIX_ROOT, save(unrelatedNewerDoc)]]));
+        const externalBytes = packageRootDocument(save(createBaseRoot())).sdaw;
+
+        await expect(
+            compareStoredProjectWithExternal(externalBytes, PROJECT_ID, { maxSupportedDocumentVersion: 3 })
+        ).resolves.toEqual({ status: 'different-project' });
+    });
+
+    it('assembles multiple out-of-order incremental IDB chunks in sequence order', async () => {
+        const base = createBaseRoot();
+        const baseBytes = save(base);
+        const step1 = change(clone(base), (draft) => {
+            draft.tracks?.tracks.push({ id: 'track-2', name: 'Bass' });
+        });
+        const chunk1 = getLastLocalChange(step1);
+        const step2 = change(clone(step1), (draft) => {
+            draft.tracks?.tracks.push({ id: 'track-3', name: 'Lead' });
+        });
+        const chunk2 = getLastLocalChange(step2);
+        if (!chunk1 || !chunk2) {
+            throw new Error('Expected incremental Automerge changes');
+        }
+        setStoredBundle(
+            new Map([
+                [DOC_PREFIX_ROOT, baseBytes],
+                [`${DOC_PREFIX_ROOT}:incremental:1000-a`, chunk2],
+                [`${DOC_PREFIX_ROOT}:incremental:1000-2`, chunk1],
+            ])
+        );
+        const externalBytes = packageRootDocument(save(step2)).sdaw;
+
+        await expect(compareStoredProjectWithExternal(externalBytes, PROJECT_ID)).resolves.toEqual({
+            status: 'equal',
+        });
+    });
+
+    it('classifies multi-head concurrent frontiers as equal or divergent accurately', async () => {
+        const base = createBaseRoot();
+        const branchA = change(clone(base), (draft) => {
+            draft.tracks?.tracks.push({ id: 'track-a', name: 'Branch A' });
+        });
+        const branchB = change(clone(base), (draft) => {
+            draft.tracks?.tracks.push({ id: 'track-b', name: 'Branch B' });
+        });
+        const branchC = change(clone(base), (draft) => {
+            draft.tracks?.tracks.push({ id: 'track-c', name: 'Branch C' });
+        });
+
+        const mergedAB = merge(clone(branchA), branchB);
+        const mergedBA = merge(clone(branchB), branchA);
+        setStoredBundle(new Map([[DOC_PREFIX_ROOT, save(mergedAB)]]));
+        await expect(
+            compareStoredProjectWithExternal(packageRootDocument(save(mergedBA)).sdaw, PROJECT_ID)
+        ).resolves.toEqual({ status: 'equal' });
+
+        const mergedAC = merge(clone(branchA), branchC);
+        await expect(
+            compareStoredProjectWithExternal(packageRootDocument(save(mergedAC)).sdaw, PROJECT_ID)
+        ).resolves.toMatchObject({ status: 'divergent', contentDiffers: true });
     });
 });

@@ -1,4 +1,4 @@
-import { type Doc, type Heads, getHeads, load, save } from '@automerge/automerge';
+import { type Doc, type Heads, getHeads, load, save, toJS } from '@automerge/automerge';
 
 import { createNewerDocumentVersionError } from '../errors/NewerDocumentVersionError';
 import { DOC_PREFIX_ROOT } from '../models/CrdtDocumentTypes';
@@ -9,6 +9,14 @@ import { retainsActiveFrontier } from '../repositories/retainsActiveFrontier';
 
 import { projectDocumentWithoutCommandCheckpointOrSaveWrites } from './projectDocumentWithoutCommandCheckpointOrSaveWrites';
 import { decodeSdawFile } from './sdawFileFormat/decodeSdawFile';
+
+type StoredExternalComparison =
+    | { status: 'no-stored-project' }
+    | { status: 'different-project' }
+    | { status: 'equal' }
+    | { status: 'stored-ahead'; contentDiffers: boolean }
+    | { status: 'external-ahead' }
+    | { status: 'divergent'; contentDiffers: boolean; storedRootBytes: Uint8Array; storedProjectName: string };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -37,11 +45,11 @@ function headsEqual(left: Heads, right: Heads): boolean {
 }
 
 function projectComparableContent(document: Doc<Record<string, unknown>>): unknown {
-    const parsed: unknown = JSON.parse(JSON.stringify(document));
-    if (!isRecord(parsed)) {
-        return parsed;
+    const plain = toJS(document);
+    if (!isRecord(plain)) {
+        return plain;
     }
-    const projected = projectDocumentWithoutCommandCheckpointOrSaveWrites(parsed);
+    const projected = projectDocumentWithoutCommandCheckpointOrSaveWrites(plain);
     const { actionHistory: _actionHistory, ...withoutHistory } = projected;
     return normalizeJsonValue(withoutHistory);
 }
@@ -54,6 +62,21 @@ function documentsContentDiffer(
         JSON.stringify(projectComparableContent(storedRoot)) !==
         JSON.stringify(projectComparableContent(externalRoot))
     );
+}
+
+function assertSupportedVersion(root: unknown, maxSupportedDocumentVersion: number | undefined): void {
+    if (maxSupportedDocumentVersion === undefined || !isRecord(root)) {
+        return;
+    }
+    if (
+        typeof root.version === 'number' &&
+        Number.isInteger(root.version) &&
+        root.version > maxSupportedDocumentVersion
+    ) {
+        throw createNewerDocumentVersionError(
+            `Project document version ${root.version} requires a newer version of Sourdaw`
+        );
+    }
 }
 
 function readCombinedStoredRootBytes(bundle: ReadonlyMap<string, Uint8Array>): Uint8Array | null {
@@ -79,18 +102,13 @@ function readCombinedStoredRootBytes(bundle: ReadonlyMap<string, Uint8Array>): U
     return concatPersistenceBytes(rootBytes, incrementalChunks);
 }
 
-/** Compare the stored browser project in IndexedDB against an external `.sdaw` project bundle without mutating either. */
-export async function compareStoredProjectWithExternal(
-    externalBytes: Uint8Array,
+async function loadStoredRoot(
     projectId: string,
-    options?: { maxSupportedDocumentVersion?: number }
+    maxSupportedDocumentVersion: number | undefined
 ): Promise<
     | { status: 'no-stored-project' }
     | { status: 'different-project' }
-    | { status: 'equal' }
-    | { status: 'stored-ahead'; contentDiffers: boolean }
-    | { status: 'external-ahead' }
-    | { status: 'divergent'; contentDiffers: boolean; storedRootBytes: Uint8Array; storedProjectName: string }
+    | { status: 'ok'; doc: Doc<Record<string, unknown>> }
 > {
     const snapshot = await loadPersistenceSnapshotFromIdb();
     if (snapshot === null || snapshot.bundle === null || !snapshot.bundle.has(DOC_PREFIX_ROOT)) {
@@ -109,28 +127,48 @@ export async function compareStoredProjectWithExternal(
     }
 
     if (
-        options?.maxSupportedDocumentVersion !== undefined &&
         isRecord(storedRoot) &&
-        typeof storedRoot.version === 'number' &&
-        Number.isInteger(storedRoot.version) &&
-        storedRoot.version > options.maxSupportedDocumentVersion
+        isRecord(storedRoot.projectMeta) &&
+        typeof storedRoot.projectMeta.projectId === 'string' &&
+        storedRoot.projectMeta.projectId !== projectId
     ) {
-        throw createNewerDocumentVersionError(
-            `Project document version ${storedRoot.version} requires a newer version of Sourdaw`
-        );
+        return { status: 'different-project' };
     }
+
+    assertSupportedVersion(storedRoot, maxSupportedDocumentVersion);
 
     if (!isRecord(storedRoot) || !isRecord(storedRoot.projectMeta) || storedRoot.projectMeta.projectId !== projectId) {
         return { status: 'different-project' };
     }
+    return { status: 'ok', doc: storedRoot };
+}
 
+function loadExternalRoot(
+    externalBytes: Uint8Array,
+    projectId: string,
+    maxSupportedDocumentVersion: number | undefined
+): Doc<Record<string, unknown>> {
     const externalBundle = decodeSdawFile(externalBytes);
     const externalRootBytes = externalBundle.get(DOC_PREFIX_ROOT);
     if (!externalRootBytes) {
         throw new Error('Project directory document has no root');
     }
     const externalRoot = load<Record<string, unknown>>(externalRootBytes);
+    assertSupportedVersion(externalRoot, maxSupportedDocumentVersion);
+    if (
+        !isRecord(externalRoot) ||
+        !isRecord(externalRoot.projectMeta) ||
+        externalRoot.projectMeta.projectId !== projectId
+    ) {
+        throw new Error('Project directory document identity differs from its manifest');
+    }
+    return externalRoot;
+}
 
+function classifyDocumentRelation(
+    storedRoot: Doc<Record<string, unknown>>,
+    externalRoot: Doc<Record<string, unknown>>
+): StoredExternalComparison {
     const storedHeads = getHeads(storedRoot);
     const externalHeads = getHeads(externalRoot);
     if (headsEqual(storedHeads, externalHeads)) {
@@ -142,7 +180,6 @@ export async function compareStoredProjectWithExternal(
     if (storedContainsExternal && externalContainsStored) {
         return { status: 'equal' };
     }
-
     if (storedContainsExternal) {
         return { status: 'stored-ahead', contentDiffers: documentsContentDiffer(storedRoot, externalRoot) };
     }
@@ -151,14 +188,29 @@ export async function compareStoredProjectWithExternal(
     }
 
     const storedRootBytes = save(storedRoot);
+    const metaName = isRecord(storedRoot.projectMeta) ? storedRoot.projectMeta.name : undefined;
     const storedProjectName =
-        typeof storedRoot.projectMeta.name === 'string' && storedRoot.projectMeta.name.trim().length > 0
-            ? storedRoot.projectMeta.name
-            : 'Untitled Project';
+        typeof metaName === 'string' && metaName.trim().length > 0 ? metaName : 'Untitled Project';
     return {
         status: 'divergent',
         contentDiffers: documentsContentDiffer(storedRoot, externalRoot),
         storedRootBytes,
         storedProjectName,
     };
+}
+
+/**
+ * Compare the stored browser project in IndexedDB against an external `.sdaw` project bundle without mutating either.
+ */
+export async function compareStoredProjectWithExternal(
+    externalBytes: Uint8Array,
+    projectId: string,
+    options?: { maxSupportedDocumentVersion?: number }
+): Promise<StoredExternalComparison> {
+    const stored = await loadStoredRoot(projectId, options?.maxSupportedDocumentVersion);
+    if (stored.status !== 'ok') {
+        return stored;
+    }
+    const externalRoot = loadExternalRoot(externalBytes, projectId, options?.maxSupportedDocumentVersion);
+    return classifyDocumentRelation(stored.doc, externalRoot);
 }

@@ -12,7 +12,10 @@ type PreparedBrowserFallbackAudio =
     | { publish: () => number; cancel: () => void }
     | { publish: () => number; cancel: () => void; persist: () => Promise<boolean> };
 
-function pickMissingEntries<T>(record: Record<string, T> | undefined, missingIds: ReadonlySet<string>): Record<string, T> {
+function pickMissingEntries<T>(
+    record: Record<string, T> | undefined,
+    missingIds: ReadonlySet<string>
+): Record<string, T> {
     if (!record) {
         return {};
     }
@@ -65,7 +68,8 @@ export async function prepareBrowserAudioWithFolderFallback({
     preparedIdb.publish();
     const missingIds = new Set(referencedBufferIds.filter((id) => !getCachedAudioBuffer({ bufferId: id })));
     const fallbackDecoded = pickMissingEntries(directory.decodedAudioBuffers, missingIds);
-    const fallbackSources = pickMissingEntries(directory.decodedDurabilitySources, missingIds);
+    const decodedIds = new Set(Object.keys(fallbackDecoded));
+    const fallbackSources = pickMissingEntries(directory.decodedDurabilitySources, decodedIds);
     const fallbackFrozen = pickMissingEntries(directory.frozenAudioBuffers, missingIds);
 
     const hasFallback =
