@@ -5,11 +5,13 @@
  * exactly one of five outcomes:
  * affected (a non-empty bounded selection with no coverage gap), partial (a non-empty bounded
  * subset because the complete affected set exceeds the budget, a changed input is uncovered,
- * or an existing-runner-excluded spec also changed),
- * full (an explicit guaranteed-full safety fallback), not-applicable (no v1 unit coverage was
+ * an existing-runner-excluded spec also changed, or an individually over-budget changed v1
+ * spec is deferred to Nightly),
+ * full (an explicit guaranteed-full safety fallback, including when only individually over-budget
+ * changed v1 specs were affected), not-applicable (no v1 unit coverage was
  * selected), or error (fail closed, including when affected specs exist but none fits the
- * budget or a changed v1 spec is omitted by the bounded selection). Full and not-applicable
- * run no tests here; Nightly owns the complete unit suite.
+ * budget or an individually fitting changed v1 spec is omitted by the bounded selection). Full
+ * and not-applicable run no tests here; Nightly owns the complete unit suite.
  * Execution validates the sealed manifest and runs only affected or partial selections.
  */
 
@@ -18,6 +20,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
+    MAX_SELECTED_UNIT_ESTIMATED_MS,
     PLAN_FILE_NAME,
     SCOPE_MANIFEST_FILE_NAME,
     compareText,
@@ -49,6 +52,7 @@ import {
 import {
     boundAffectedUnitSelection,
     classifyAffectedUnitChanges,
+    estimateAffectedUnitCostMs,
     type AffectedUnitChangeClassification,
 } from './prAffectedUnitRules.ts';
 import { git } from './prValidationScopeCheckout.ts';
@@ -82,10 +86,10 @@ function errorRun(state: AffectedUnitPlanState, reason: AffectedUnitReason): Aff
 }
 
 type BoundedAffectedSelection = {
-    outcome: 'affected' | 'partial' | 'error';
+    outcome: 'affected' | 'partial' | 'full' | 'error';
     reasons: AffectedUnitReason[];
     selectedSpecs: string[];
-    affectedCount: number;
+    affectedCount: number | null;
 };
 
 function selectBoundedAffectedUnits(
@@ -97,19 +101,47 @@ function selectBoundedAffectedUnits(
     const completeAffected = [...affected].sort(compareText);
     const bounded = boundAffectedUnitSelection(completeAffected, classification.changedSpecs);
     const selectedSet = new Set(bounded.selectedSpecs);
-    const omittedChangedSpecs = classification.changedSpecs.filter(
-        (path) => affected.has(path) && !selectedSet.has(path)
-    );
-    const omittedChangedReasons = omittedChangedSpecs.map((path): AffectedUnitReason => ({
-        code: 'changed-spec-budget-omitted',
-        path,
-    }));
+    const omittedChangedReasons: AffectedUnitReason[] = [];
+    const overBudgetChangedReasons: AffectedUnitReason[] = [];
+    for (const path of classification.changedSpecs) {
+        if (!affected.has(path) || selectedSet.has(path)) {
+            continue;
+        }
+        const estimatedMs = estimateAffectedUnitCostMs([path]);
+        if (estimatedMs > MAX_SELECTED_UNIT_ESTIMATED_MS) {
+            overBudgetChangedReasons.push({
+                code: 'changed-spec-exceeds-budget',
+                path,
+                detail: `estimatedMs ${estimatedMs} exceeds ${MAX_SELECTED_UNIT_ESTIMATED_MS}`,
+            });
+        } else {
+            omittedChangedReasons.push({
+                code: 'changed-spec-budget-omitted',
+                path,
+            });
+        }
+    }
     if (bounded.selectedSpecs.length === 0) {
+        if (omittedChangedReasons.length === 0 && overBudgetChangedReasons.length > 0) {
+            return {
+                outcome: 'full',
+                reasons: [
+                    ...bounded.reasons,
+                    ...overBudgetChangedReasons,
+                    ...coverageGaps,
+                    ...classification.excludedSpecReasons,
+                    ...classification.outsideV1Reasons,
+                ],
+                selectedSpecs: [],
+                affectedCount: null,
+            };
+        }
         return {
             outcome: 'error',
             reasons: [
                 ...bounded.reasons,
                 ...omittedChangedReasons,
+                ...overBudgetChangedReasons,
                 { code: 'budget-subset-empty' },
                 ...coverageGaps,
                 ...classification.excludedSpecReasons,
@@ -126,6 +158,7 @@ function selectBoundedAffectedUnits(
             reasons: [
                 ...bounded.reasons,
                 ...omittedChangedReasons,
+                ...overBudgetChangedReasons,
                 ...coverageGaps,
                 ...classification.excludedSpecReasons,
                 ...classification.outsideV1Reasons,
@@ -137,6 +170,7 @@ function selectBoundedAffectedUnits(
 
     const reasons: AffectedUnitReason[] = [
         ...bounded.reasons,
+        ...overBudgetChangedReasons,
         ...coverageGaps,
         ...classification.excludedSpecReasons,
         ...classification.outsideV1Reasons,
@@ -146,7 +180,10 @@ function selectBoundedAffectedUnits(
             .map((path): AffectedUnitReason => ({ code: 'changed-spec-selected', path })),
     ];
     const outcome =
-        bounded.reasons.length > 0 || coverageGaps.length > 0 || classification.excludedSpecReasons.length > 0
+        bounded.reasons.length > 0 ||
+        overBudgetChangedReasons.length > 0 ||
+        coverageGaps.length > 0 ||
+        classification.excludedSpecReasons.length > 0
             ? 'partial'
             : 'affected';
     return { outcome, reasons, selectedSpecs: bounded.selectedSpecs, affectedCount: bounded.affectedCount };
