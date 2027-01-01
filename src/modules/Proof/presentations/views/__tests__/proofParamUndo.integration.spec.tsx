@@ -628,8 +628,9 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
         fireEvent.keyUp(macroDyn, { key: 'ArrowUp' });
         await waitFor(() => expect(historyLength()).toBe(baseHistory + 3));
         for (let band = 0; band < 4; band++) {
-            expect(rawParameter('a', `dyn_band${band}_threshold`)).toBe(
-                DEFAULT_PATCH.dynBands[band]!.threshold + (band === 0 ? 0.6 : 0.1)
+            expect(rawParameter('a', `dyn_band${band}_threshold`)).toBeCloseTo(
+                DEFAULT_PATCH.dynBands[band]!.threshold + (band === 0 ? 0.6 : 0.1),
+                10
             );
         }
 
@@ -749,7 +750,7 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
 
         await waitFor(() => expect(historyLength()).toBe(baseHistory + 1));
         expect(getProofState('a').patch.chainOrder).toEqual([1, 0, 2, 3, 4]);
-        expect(screen.getByRole('status')).toHaveTextContent(
+        expect(within(screen.getByRole('region', { name: 'Chain controls' })).getByRole('status')).toHaveTextContent(
             'Signal chain order: Dynamics, EQ, Imager, Exciter, Limiter'
         );
         expect(rawParameter('a', 'chain_order_0')).toBe(1);
@@ -774,7 +775,7 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
         expect(rawParameter('a', 'chain_order_1')).toBeUndefined();
         expect(rawParameter('a', 'chain_order_4')).toBeUndefined();
         expect(getProofState('a').patch.chainOrder).toEqual([0, 1, 2, 3, 4]);
-        expect(screen.getByRole('status')).toHaveTextContent(
+        expect(within(screen.getByRole('region', { name: 'Chain controls' })).getByRole('status')).toHaveTextContent(
             'Signal chain order: EQ, Dynamics, Imager, Exciter, Limiter'
         );
         expect(audioEngine.updateDevicePatch).toHaveBeenCalledWith('track', 'a', {
