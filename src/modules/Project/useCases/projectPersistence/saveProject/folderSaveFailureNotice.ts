@@ -71,7 +71,9 @@ function collectErrorChain(error: unknown): unknown[] {
         }
         const nested: unknown = Reflect.get(current, 'errors');
         if (Array.isArray(nested)) {
-            queue.push(...nested);
+            for (const entry of nested) {
+                queue.push(entry);
+            }
         }
     }
     return chain;
@@ -102,9 +104,11 @@ function classifyReason(error: unknown): ProjectFolderFailureReason {
 }
 
 function isProjectStillOpen(projectId: string): boolean {
+    const project = projectStore.value;
     return (
-        projectStore.value?.projectId === projectId &&
-        projectStore.value?.loading === false &&
+        project !== null &&
+        project.projectId === projectId &&
+        project.loading === false &&
         projectLoadFailureStore.value === null
     );
 }
