@@ -40,7 +40,9 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
                         size="xs"
                         type="button"
                         disabled={retryCheck.disabled}
-                        title={retryCheck.disabled ? retryCheck.disabledTitle : 'Check graphics card availability again'}
+                        title={
+                            retryCheck.disabled ? retryCheck.disabledTitle : 'Check graphics card availability again'
+                        }
                         onClick={retryCheck.onRetry}
                         className="h-6 px-2 font-medium text-text-secondary hover:text-text-primary hover:bg-accent transition-all"
                     >
