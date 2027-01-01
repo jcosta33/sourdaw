@@ -5,6 +5,7 @@ import { Plus } from 'lucide-react';
 import { DawInfoTip } from '#/components/daw/DawInfoTip';
 import { SourdawMark } from '#/components/daw/SourdawMark';
 import { Button } from '#/components/ui/button';
+import { SAVED_PROJECT_NAVIGATION_LABELS } from '#/modules/Project/useCases';
 import { cn } from '#/utils/Styles/cn';
 
 import { LaunchDropField } from './LaunchDropField';
@@ -52,7 +53,7 @@ const AllProjectsLink = ({ flow, className }: FlowProps & { className?: string }
         className={className}
         onClick={flow.handleOpenAllProjects}
     >
-        All projects…
+        {SAVED_PROJECT_NAVIGATION_LABELS.allProjects}
     </Button>
 );
 
@@ -104,7 +105,7 @@ const LaunchRecents = ({ flow }: FlowProps): ReactElement | null => {
     return (
         <div className="mt-5">
             <div className="flex items-center justify-between gap-2">
-                <h2 className="leading-[18px] text-text-secondary">Recent Projects</h2>
+                <h2 className="leading-[18px] text-text-secondary">{SAVED_PROJECT_NAVIGATION_LABELS.launchRecent}</h2>
                 <AllProjectsLink flow={flow} />
             </div>
             <ul aria-label="Recent projects" className="-mx-2 mt-1">
