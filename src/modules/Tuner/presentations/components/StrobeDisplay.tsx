@@ -74,11 +74,17 @@ function StrobeBackdropSvg(): ReactElement {
     );
 }
 
+type StrobeRuntimeRefs = {
+    phaseRef: { current: number };
+    historyRef: { current: NeedleHistoryEntry[] };
+    lastTimeRef: { current: number | null };
+    centsRef: { current: number };
+    activeRef: { current: boolean };
+    confidenceRef: { current: number };
+    reducedMotionRef: { current: boolean };
+};
+
 function subscribeReducedMotion(onChange: (matches: boolean) => void): () => void {
-    if (typeof window.matchMedia !== 'function') {
-        onChange(false);
-        return () => {};
-    }
     const mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
     onChange(mediaQuery.matches);
     const handleChange = (event: MediaQueryListEvent): void => {
@@ -88,6 +94,38 @@ function subscribeReducedMotion(onChange: (matches: boolean) => void): () => voi
     return () => {
         mediaQuery.removeEventListener('change', handleChange);
     };
+}
+
+function stepStrobeFrame(ctx: CanvasRenderingContext2D, refs: StrobeRuntimeRefs, timestamp: number): void {
+    let nowMs = timestamp;
+    if (!Number.isFinite(nowMs)) {
+        nowMs = performance.now();
+    }
+    let dtMs = 0;
+    if (refs.lastTimeRef.current !== null) {
+        dtMs = Math.max(0, nowMs - refs.lastTimeRef.current);
+    }
+    refs.lastTimeRef.current = nowMs;
+
+    refs.phaseRef.current = advanceStrobePhase(refs.phaseRef.current, {
+        cents: refs.centsRef.current,
+        active: refs.activeRef.current,
+        dtMs,
+        reducedMotion: refs.reducedMotionRef.current,
+    });
+    recordNeedleSample(refs.historyRef.current, {
+        timeMs: nowMs,
+        active: refs.activeRef.current,
+        cents: refs.centsRef.current,
+        confidence: refs.confidenceRef.current,
+    });
+    paintStrobeCanvas(ctx, {
+        entries: refs.historyRef.current,
+        nowMs,
+        cents: refs.centsRef.current,
+        active: refs.activeRef.current,
+        phase: refs.phaseRef.current,
+    });
 }
 
 function useStrobeCanvas({ cents, active, confidence }: Pick<ScoringDialProps, 'cents' | 'active' | 'confidence'>) {
@@ -121,37 +159,18 @@ function useStrobeCanvas({ cents, active, confidence }: Pick<ScoringDialProps, '
         const observer = new ResizeObserver(() => resizeDialCanvas(canvas, ctx));
         observer.observe(canvas);
 
+        const refs: StrobeRuntimeRefs = {
+            phaseRef,
+            historyRef,
+            lastTimeRef,
+            centsRef,
+            activeRef,
+            confidenceRef,
+            reducedMotionRef,
+        };
         let rafId = 0;
         const draw = (timestamp: number): void => {
-            let nowMs = timestamp;
-            if (!Number.isFinite(nowMs)) {
-                nowMs = performance.now();
-            }
-            let dtMs = 0;
-            if (lastTimeRef.current !== null) {
-                dtMs = Math.max(0, nowMs - lastTimeRef.current);
-            }
-            lastTimeRef.current = nowMs;
-
-            phaseRef.current = advanceStrobePhase(phaseRef.current, {
-                cents: centsRef.current,
-                active: activeRef.current,
-                dtMs,
-                reducedMotion: reducedMotionRef.current,
-            });
-            recordNeedleSample(historyRef.current, {
-                timeMs: nowMs,
-                active: activeRef.current,
-                cents: centsRef.current,
-                confidence: confidenceRef.current,
-            });
-            paintStrobeCanvas(ctx, {
-                entries: historyRef.current,
-                nowMs,
-                cents: centsRef.current,
-                active: activeRef.current,
-                phase: phaseRef.current,
-            });
+            stepStrobeFrame(ctx, refs, timestamp);
             rafId = requestAnimationFrame(draw);
         };
 

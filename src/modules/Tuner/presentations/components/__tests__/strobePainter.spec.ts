@@ -153,7 +153,7 @@ describe('strobePainter', () => {
         });
 
         const entries: NeedleHistoryEntry[] = [];
-        recordNeedleSample(entries, { timeMs: 0, active: true, cents: -5, confidence: 0.9 });
+        recordNeedleSample(entries, { timeMs: 900, active: true, cents: -5, confidence: 0.9 });
         recordNeedleSample(entries, { timeMs: 1000, active: true, cents: 0.5, confidence: 0.9 });
 
         paintStrobeCanvas(ctx, {

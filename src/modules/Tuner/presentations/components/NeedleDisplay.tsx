@@ -59,6 +59,66 @@ const TIME_RINGS = [1, 2, 3, 4].map((seconds) => {
     };
 });
 
+function DialBackdropSvg(): ReactElement {
+    return (
+        <svg viewBox="0 0 1168 584" className="block h-full w-full" fill="none" aria-hidden="true">
+            <path d={USABLE_WEDGE_PATH} fill="var(--color-scoring-usable)" />
+            <path d={TIGHT_WEDGE_PATH} fill="var(--color-scoring-tight)" />
+            <path d={BOUNDARY_RAYS_PATH} stroke="var(--color-screen-grid-strong)" />
+            <path d={MINOR_TICKS_PATH} stroke="var(--color-scoring-tick)" />
+            <path d={MAJOR_TICKS_PATH} stroke="var(--color-text-tertiary)" />
+            {SCALE_LABELS.map((entry) => (
+                <text
+                    key={entry.key}
+                    x={entry.x}
+                    y={entry.y}
+                    textAnchor="middle"
+                    fill="var(--color-text-tertiary)"
+                    fontSize={11}
+                    fontWeight={500}
+                    className="tabular-nums"
+                >
+                    {entry.text}
+                </text>
+            ))}
+            <text
+                x={NEEDLE_CX - 557}
+                y={NEEDLE_CY - 45}
+                fill="var(--color-text-tertiary)"
+                fontSize={11}
+                fontWeight={500}
+            >
+                Flat
+            </text>
+            <text
+                x={NEEDLE_CX + 557}
+                y={NEEDLE_CY - 45}
+                textAnchor="end"
+                fill="var(--color-text-tertiary)"
+                fontSize={11}
+                fontWeight={500}
+            >
+                Sharp
+            </text>
+            {TIME_RINGS.map((ring) => (
+                <g key={ring.seconds}>
+                    <path d={ring.path} stroke="var(--color-screen-grid)" fill="none" />
+                    <text
+                        x={ring.labelX}
+                        y={ring.labelY}
+                        fill="var(--color-text-tertiary)"
+                        fontSize={11}
+                        fontWeight={500}
+                        className="tabular-nums"
+                    >
+                        {`${ring.seconds} s`}
+                    </text>
+                </g>
+            ))}
+        </svg>
+    );
+}
+
 function useNeedleCanvas({ cents, active, confidence }: Pick<ScoringDialProps, 'cents' | 'active' | 'confidence'>) {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const historyRef = useRef<NeedleHistoryEntry[]>([]);
