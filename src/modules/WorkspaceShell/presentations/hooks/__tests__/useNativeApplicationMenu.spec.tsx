@@ -1233,13 +1233,15 @@ describe('useNativeApplicationMenu', () => {
         });
 
         await vi.waitFor(() => expect(projectActions.discardProjectChanges).toHaveBeenCalledTimes(1));
-        expect(desktop.saveResult).toHaveBeenCalledWith({
-            requestId: 7,
-            saved: true,
-            dirty: false,
-            projectKey: 'sourdaw:project:1',
-            revision: 'revision-1',
-        });
+        await vi.waitFor(() =>
+            expect(desktop.saveResult).toHaveBeenCalledWith({
+                requestId: 7,
+                saved: true,
+                dirty: false,
+                projectKey: 'sourdaw:project:1',
+                revision: 'revision-1',
+            })
+        );
     });
 
     it('rejects a discard request whose renderer revision has changed before it begins', async () => {

@@ -167,7 +167,7 @@ export function startCrdtAutoSave(): () => void {
         try {
             persistPromise = persistCrdtProject();
         } catch (error) {
-            persistPromise = Promise.reject(error);
+            persistPromise = Promise.reject(error instanceof Error ? error : new Error(String(error)));
         }
         persistPromise
             .then(() => {

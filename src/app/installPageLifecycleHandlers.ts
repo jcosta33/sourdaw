@@ -89,7 +89,7 @@ function createWebUnloadGuard(): { sync: () => void; dispose: () => void } {
             window.removeEventListener('beforeunload', handleBeforeUnload);
             attached = false;
         }
-        import.meta.hot?.off?.('vite:beforeFullReload', handleBeforeFullReload);
+        import.meta.hot?.off('vite:beforeFullReload', handleBeforeFullReload);
     }
 
     return { sync, dispose };

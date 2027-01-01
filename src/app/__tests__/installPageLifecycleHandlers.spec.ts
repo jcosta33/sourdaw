@@ -146,10 +146,14 @@ const createLogger = (): Logger => ({
     info: vi.fn(),
     warn: vi.fn(),
     error: vi.fn(),
+    setWriters: vi.fn(),
 });
 
-const createBeforeUnloadEvent = (): { event: BeforeUnloadEvent; getReturnValue: () => unknown } => {
-    const event = new Event('beforeunload', { cancelable: true }) as BeforeUnloadEvent;
+const countEventListenerCalls = (calls: readonly (readonly unknown[])[], eventType: string): number =>
+    calls.filter(([type]) => type === eventType).length;
+
+const createBeforeUnloadEvent = (): { event: Event; getReturnValue: () => unknown } => {
+    const event = new Event('beforeunload', { cancelable: true });
     let assignedReturnValue: unknown = undefined;
     Object.defineProperty(event, 'returnValue', {
         configurable: true,
@@ -273,11 +277,11 @@ describe('installPageLifecycleHandlers', () => {
             logger: createLogger(),
         });
 
-        expect(addSpy.mock.calls.some(([type]) => type === 'beforeunload')).toBe(false);
+        expect(countEventListenerCalls(addSpy.mock.calls, 'beforeunload')).toBe(0);
 
         const stores = getTestStores();
         stores.recordingStartStore.set(true);
-        expect(addSpy.mock.calls.filter(([type]) => type === 'beforeunload')).toHaveLength(1);
+        expect(countEventListenerCalls(addSpy.mock.calls, 'beforeunload')).toBe(1);
 
         const recordingUnload = createBeforeUnloadEvent();
         window.dispatchEvent(recordingUnload.event);
@@ -289,10 +293,10 @@ describe('installPageLifecycleHandlers', () => {
         );
 
         stores.recordingStartStore.set(false);
-        expect(removeSpy.mock.calls.filter(([type]) => type === 'beforeunload')).toHaveLength(1);
+        expect(countEventListenerCalls(removeSpy.mock.calls, 'beforeunload')).toBe(1);
 
         stores.crdtAutoSavePendingStore.set(true);
-        expect(addSpy.mock.calls.filter(([type]) => type === 'beforeunload')).toHaveLength(2);
+        expect(countEventListenerCalls(addSpy.mock.calls, 'beforeunload')).toBe(2);
 
         mocks.notifyUser.mockClear();
         const saveUnload = createBeforeUnloadEvent();
@@ -305,15 +309,15 @@ describe('installPageLifecycleHandlers', () => {
         );
 
         stores.crdtAutoSavePendingStore.set(false);
-        expect(removeSpy.mock.calls.filter(([type]) => type === 'beforeunload')).toHaveLength(2);
+        expect(countEventListenerCalls(removeSpy.mock.calls, 'beforeunload')).toBe(2);
 
         stores.loopStationStore.set({
             slots: [createRecordingLoopSlot()],
         });
-        expect(addSpy.mock.calls.filter(([type]) => type === 'beforeunload')).toHaveLength(3);
+        expect(countEventListenerCalls(addSpy.mock.calls, 'beforeunload')).toBe(3);
 
         stores.loopStationStore.set({ slots: [] });
-        expect(removeSpy.mock.calls.filter(([type]) => type === 'beforeunload')).toHaveLength(3);
+        expect(countEventListenerCalls(removeSpy.mock.calls, 'beforeunload')).toBe(3);
     });
 
     it('never attaches web beforeunload in the desktop runtime', () => {
@@ -330,7 +334,7 @@ describe('installPageLifecycleHandlers', () => {
         stores.transportStore.set({ isRecording: true });
         stores.crdtAutoSavePendingStore.set(true);
 
-        expect(addSpy.mock.calls.some(([type]) => type === 'beforeunload')).toBe(false);
+        expect(countEventListenerCalls(addSpy.mock.calls, 'beforeunload')).toBe(0);
     });
 
     it('treats repeated pagehide events as idempotent and ignores non-persisted pageshow', () => {
@@ -371,7 +375,7 @@ describe('installPageLifecycleHandlers', () => {
         disposeLifecycle();
         disposeLifecycle = undefined;
 
-        expect(removeSpy.mock.calls.some(([type]) => type === 'beforeunload')).toBe(true);
+        expect(countEventListenerCalls(removeSpy.mock.calls, 'beforeunload')).toBe(1);
         expect(disposeProcessor).toHaveBeenCalledOnce();
         expect(mocks.teardownYeastRuntime).toHaveBeenCalledOnce();
     });
