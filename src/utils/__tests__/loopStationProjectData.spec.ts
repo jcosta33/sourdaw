@@ -3,6 +3,7 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
     type CommittedLoopLayer,
     type CommittedLoopSlot,
+    discardRetiredLoopStationRawFields,
     isCommittedLoopSlot,
     isCommittedLoopStation,
     readCommittedLoopSlot,
@@ -199,5 +200,65 @@ describe('loopStationProjectData', () => {
         expect(() => readCommittedLoopStation({ slots: [slot] })).toThrow(
             'Invalid committed Loop Station project data'
         );
+    });
+
+    it('discards only valid retired fields from raw CRDT data so canonical projection matches', () => {
+        const legacyStation = {
+            slots: [
+                slotWith({
+                    recordedBeatsPerBar: 3,
+                    audioBufferId: 'layer-2',
+                    fadeBeats: 0.125,
+                    layers: [
+                        {
+                            id: 'layer-1',
+                            layerIndex: 0,
+                            recordedAt: '2026-12-10T12:00:00.000Z',
+                            muted: false,
+                            volume: 1,
+                        },
+                        {
+                            id: 'layer-2',
+                            layerIndex: 1,
+                            recordedAt: '2026-12-10T12:01:00.000Z',
+                            muted: true,
+                            volume: 0.25,
+                            mixedOverdub: true,
+                        },
+                    ],
+                }),
+            ],
+        };
+
+        expect(discardRetiredLoopStationRawFields(legacyStation)).toEqual(readCommittedLoopStation(legacyStation));
+
+        const canonicalStation = readCommittedLoopStation(legacyStation);
+        expect(discardRetiredLoopStationRawFields(canonicalStation)).toBe(canonicalStation);
+        expect(discardRetiredLoopStationRawFields(undefined)).toBeUndefined();
+        expect(discardRetiredLoopStationRawFields({ slots: 'invalid' })).toEqual({ slots: 'invalid' });
+    });
+
+    it('preserves unknown keys and invalid legacy values in discardRetiredLoopStationRawFields', () => {
+        const invalidAndUnknown = {
+            extraStationKey: 'keep-me',
+            slots: [
+                slotWith({
+                    fadeBeats: -1,
+                    extraSlotKey: 'keep-slot',
+                    layers: [
+                        {
+                            id: 'layer-1',
+                            layerIndex: 0,
+                            recordedAt: '2026-12-10T12:00:00.000Z',
+                            muted: 'false',
+                            volume: 1.5,
+                            extraLayerKey: 'keep-layer',
+                        },
+                    ],
+                }),
+            ],
+        };
+
+        expect(discardRetiredLoopStationRawFields(invalidAndUnknown)).toBe(invalidAndUnknown);
     });
 });

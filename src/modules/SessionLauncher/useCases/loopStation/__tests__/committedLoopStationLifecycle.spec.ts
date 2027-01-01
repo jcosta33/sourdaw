@@ -519,4 +519,54 @@ describe('committed Loop Station ownership lifecycle', () => {
             volume: 0.75,
         });
     });
+
+    it('reconciles a legacy restore action without retired fields and increments the revision store', async () => {
+        const empty = createEmptyLoopSlot({ id: 'legacy-restore', trackId: 'track-a', row: 0, column: 0 });
+        setPads(empty);
+        const legacyCommitted = {
+            id: 'legacy-restore',
+            trackId: 'track-a',
+            row: 0,
+            column: 0,
+            lengthBeats: 4,
+            audioBufferId: 'pcm-legacy-restore',
+            layers: [
+                {
+                    id: 'pcm-legacy-restore',
+                    layerIndex: 0,
+                    recordedAt: '2026-12-10T12:00:00.000Z',
+                    muted: true,
+                    volume: 0.25,
+                },
+            ],
+            volume: 0.8,
+            quantize: false,
+            fadeBeats: 0.125,
+        };
+        const restore: Edit = {
+            type: 'editLoopStationSlot',
+            payload: {
+                kind: 'restore',
+                pad: pad(empty),
+                committed: legacyCommitted as unknown as CommittedLoopSlot,
+            },
+        };
+
+        const publishRestore = await written(restore, history(restore));
+        await publishRestore();
+
+        const committedSlot = committedLoopStationStore.value?.slots.find((slot) => slot.id === 'legacy-restore');
+        const projectedSlot = loopStationStore.value?.slots.find((slot) => slot.id === 'legacy-restore');
+        expect(committedSlot).toBeDefined();
+        expect('fadeBeats' in committedSlot!).toBe(false);
+        expect('muted' in committedSlot!.layers[0]!).toBe(false);
+        expect('volume' in committedSlot!.layers[0]!).toBe(false);
+        expect(projectedSlot).toBeDefined();
+        expect('fadeBeats' in projectedSlot!).toBe(false);
+        expect('muted' in projectedSlot!.layers[0]!).toBe(false);
+        expect('volume' in projectedSlot!.layers[0]!).toBe(false);
+        expect(projectedSlot?.state).toBe('stopped');
+        expect(projectedSlot?.volume).toBe(0.8);
+        expect(loopStationProjectRevisionStore.value).toBe(1);
+    });
 });

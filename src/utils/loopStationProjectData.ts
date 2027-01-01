@@ -217,3 +217,69 @@ export function readCommittedLoopStation(value: unknown): CommittedLoopStation {
     }
     return { slots: value.slots.map(normalizeCommittedLoopSlot) };
 }
+
+function discardRetiredLoopLayerRawFields(layer: unknown): unknown {
+    if (!isRecord(layer)) {
+        return layer;
+    }
+    const dropMuted = Object.hasOwn(layer, 'muted') && typeof layer.muted === 'boolean';
+    const dropVolume = Object.hasOwn(layer, 'volume') && isUnitGain(layer.volume);
+    if (!dropMuted && !dropVolume) {
+        return layer;
+    }
+    const next: Record<string, unknown> = { ...layer };
+    if (dropMuted) {
+        delete next.muted;
+    }
+    if (dropVolume) {
+        delete next.volume;
+    }
+    return next;
+}
+
+function discardRetiredLoopSlotRawFields(slot: unknown): unknown {
+    if (!isRecord(slot)) {
+        return slot;
+    }
+    const dropFadeBeats = Object.hasOwn(slot, 'fadeBeats') && isNonnegativeNumber(slot.fadeBeats);
+    let nextLayers: unknown[] | undefined;
+    if (Array.isArray(slot.layers)) {
+        let layersChanged = false;
+        const mapped = slot.layers.map((layer) => {
+            const cleaned = discardRetiredLoopLayerRawFields(layer);
+            if (cleaned !== layer) {
+                layersChanged = true;
+            }
+            return cleaned;
+        });
+        if (layersChanged) {
+            nextLayers = mapped;
+        }
+    }
+    if (!dropFadeBeats && nextLayers === undefined) {
+        return slot;
+    }
+    const next: Record<string, unknown> = { ...slot };
+    if (dropFadeBeats) {
+        delete next.fadeBeats;
+    }
+    if (nextLayers !== undefined) {
+        next.layers = nextLayers;
+    }
+    return next;
+}
+
+export function discardRetiredLoopStationRawFields(raw: unknown): unknown {
+    if (!isRecord(raw) || !Array.isArray(raw.slots)) {
+        return raw;
+    }
+    let changed = false;
+    const slots = raw.slots.map((slot) => {
+        const cleaned = discardRetiredLoopSlotRawFields(slot);
+        if (cleaned !== slot) {
+            changed = true;
+        }
+        return cleaned;
+    });
+    return changed ? { ...raw, slots } : raw;
+}
