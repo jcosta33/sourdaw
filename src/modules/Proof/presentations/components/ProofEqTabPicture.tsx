@@ -83,33 +83,8 @@ const BandHandlesOverlay = ({
     </div>
 );
 
-/** Interactive 8-band EQ response canvas with Mid/Side curves, handle drag, and scale lock. */
-export const ProofEqTabPicture = ({
-    patch,
-    selectedBandIndex,
-    width,
-    height,
-    gestureOwner,
-    gestureAuthority,
-    onPatchChange,
-    onSelectBand,
-}: ProofEqTabPictureProps): ReactElement => {
-    const canvasRef = useRef<HTMLCanvasElement>(null);
-    const fontRevision = useFontRevision();
+function useThemeRevision(): number {
     const [themeRevision, setThemeRevision] = useState(0);
-    const scaleRange = computeEqScaleRange(patch.eqBands);
-
-    const { handlers, activeScale } = useProofEqTabDrag({
-        patch,
-        width,
-        height,
-        scaleRange,
-        gestureOwner,
-        gestureAuthority,
-        onPatchChange,
-        onSelectBand,
-        canvasRef,
-    });
 
     useEffect(() => {
         if (typeof MutationObserver === 'undefined') {
@@ -126,6 +101,37 @@ export const ProofEqTabPicture = ({
             observer.disconnect();
         };
     }, []);
+
+    return themeRevision;
+}
+
+/** Interactive 8-band EQ response canvas with Mid/Side curves, handle drag, and scale lock. */
+export const ProofEqTabPicture = ({
+    patch,
+    selectedBandIndex,
+    width,
+    height,
+    gestureOwner,
+    gestureAuthority,
+    onPatchChange,
+    onSelectBand,
+}: ProofEqTabPictureProps): ReactElement => {
+    const canvasRef = useRef<HTMLCanvasElement>(null);
+    const fontRevision = useFontRevision();
+    const themeRevision = useThemeRevision();
+    const scaleRange = computeEqScaleRange(patch.eqBands);
+
+    const { handlers, activeScale } = useProofEqTabDrag({
+        patch,
+        width,
+        height,
+        scaleRange,
+        gestureOwner,
+        gestureAuthority,
+        onPatchChange,
+        onSelectBand,
+        canvasRef,
+    });
 
     useEffect(() => {
         const canvas = canvasRef.current;

@@ -66,6 +66,78 @@ type IntegratedMenuProps = {
     onResetLoudness: () => void;
 };
 
+type IntegratedMenuContentProps = {
+    target: ProofTarget;
+    targetLufs: number;
+    onSelectTarget: (target: ProofTarget) => void;
+    onResetLoudness: () => void;
+    onClose: () => void;
+};
+
+const IntegratedMenuContent = ({
+    target,
+    targetLufs,
+    onSelectTarget,
+    onResetLoudness,
+    onClose,
+}: IntegratedMenuContentProps): ReactElement => {
+    const radioRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+    const handleTargetKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number): void => {
+        const nextIndex = getNextTargetIndex(event.key, index, PROOF_LOUDNESS_TARGETS.length);
+        if (nextIndex === null) {
+            return;
+        }
+        event.preventDefault();
+        radioRefs.current[nextIndex]?.focus();
+    };
+
+    return (
+        <>
+            <div role="radiogroup" aria-label="Target" className="flex flex-col">
+                {PROOF_LOUDNESS_TARGETS.map((item, index) => (
+                    <button
+                        key={item.id}
+                        ref={(node) => {
+                            radioRefs.current[index] = node;
+                        }}
+                        type="button"
+                        role="radio"
+                        aria-checked={target === item.id}
+                        className="proof-strip-target-row"
+                        onClick={() => {
+                            onSelectTarget(item.id);
+                            onClose();
+                        }}
+                        onKeyDown={(event) => handleTargetKeyDown(event, index)}
+                    >
+                        <span>{item.label}</span>
+                        <span>{formatTargetLufsValue(item.lufs)}</span>
+                    </button>
+                ))}
+                {target === 'custom' ? (
+                    <div className="proof-strip-custom-row">
+                        <span>Custom</span>
+                        <span>{`${formatTargetLufsValue(targetLufs)} LUFS`}</span>
+                    </div>
+                ) : null}
+            </div>
+            <hr aria-hidden="true" className="proof-strip-divider" />
+            <button
+                type="button"
+                className="proof-strip-reset"
+                title="Resets Integrated, Peak and LRA"
+                onClick={() => {
+                    onResetLoudness();
+                    onClose();
+                }}
+            >
+                Reset loudness
+            </button>
+        </>
+    );
+};
+
 const IntegratedTargetPopover = ({
     integratedLufs,
     target,
@@ -76,20 +148,10 @@ const IntegratedTargetPopover = ({
     const [isOpen, setIsOpen] = useState(false);
     const [belongsToDeviceEditor, setBelongsToDeviceEditor] = useState(false);
     const triggerRef = useRef<HTMLButtonElement>(null);
-    const radioRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
     const handleOpenChange = (open: boolean): void => {
         setBelongsToDeviceEditor(open && Boolean(triggerRef.current?.closest(DEVICE_EDITOR_SELECTOR)));
         setIsOpen(open);
-    };
-
-    const handleTargetKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number): void => {
-        const nextIndex = getNextTargetIndex(event.key, index, PROOF_LOUDNESS_TARGETS.length);
-        if (nextIndex === null) {
-            return;
-        }
-        event.preventDefault();
-        radioRefs.current[nextIndex]?.focus();
     };
 
     return (
@@ -127,46 +189,13 @@ const IntegratedTargetPopover = ({
                 data-device-editor-popover={belongsToDeviceEditor ? '' : undefined}
                 className="w-[178px] p-1.5"
             >
-                <div role="radiogroup" aria-label="Target" className="flex flex-col">
-                    {PROOF_LOUDNESS_TARGETS.map((item, index) => (
-                        <button
-                            key={item.id}
-                            ref={(node) => {
-                                radioRefs.current[index] = node;
-                            }}
-                            type="button"
-                            role="radio"
-                            aria-checked={target === item.id}
-                            className="proof-strip-target-row"
-                            onClick={() => {
-                                onSelectTarget(item.id);
-                                setIsOpen(false);
-                            }}
-                            onKeyDown={(event) => handleTargetKeyDown(event, index)}
-                        >
-                            <span>{item.label}</span>
-                            <span>{formatTargetLufsValue(item.lufs)}</span>
-                        </button>
-                    ))}
-                    {target === 'custom' ? (
-                        <div className="proof-strip-custom-row">
-                            <span>Custom</span>
-                            <span>{`${formatTargetLufsValue(targetLufs)} LUFS`}</span>
-                        </div>
-                    ) : null}
-                </div>
-                <hr aria-hidden="true" className="proof-strip-divider" />
-                <button
-                    type="button"
-                    className="proof-strip-reset"
-                    title="Resets Integrated, Peak and LRA"
-                    onClick={() => {
-                        onResetLoudness();
-                        setIsOpen(false);
-                    }}
-                >
-                    Reset loudness
-                </button>
+                <IntegratedMenuContent
+                    target={target}
+                    targetLufs={targetLufs}
+                    onSelectTarget={onSelectTarget}
+                    onResetLoudness={onResetLoudness}
+                    onClose={() => setIsOpen(false)}
+                />
             </PopoverContent>
         </Popover>
     );

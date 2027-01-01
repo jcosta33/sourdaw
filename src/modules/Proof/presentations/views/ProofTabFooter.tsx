@@ -28,7 +28,10 @@ export const ProofTabFooter = ({ deviceId, patch, onSelectTarget }: ProofTabFoot
         targetLufs: patch.targetLufs,
         integratedLufs,
     });
-    const alertText = alert === null ? null : `${alert.message} ${alert.advice}`;
+    let alertText: string | null = null;
+    if (alert !== null) {
+        alertText = `${alert.message} ${alert.advice}`;
+    }
     const absReduction = Math.abs(limiterGrDb);
     const reductionDb = patch.limBypassed ? 0 : absReduction;
 

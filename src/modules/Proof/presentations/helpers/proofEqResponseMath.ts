@@ -224,6 +224,44 @@ export function computeEqScaleRange(bands: ProofPatch['eqBands']): EqScaleRange 
     return { range: 6, full: 7 };
 }
 
+function accumulateBandResponse({
+    band,
+    freqs,
+    mags,
+    mid,
+    side,
+}: {
+    band: ProofPatch['eqBands'][number];
+    freqs: readonly number[];
+    mags: number[];
+    mid: number[];
+    side: number[];
+}): void {
+    const addsMid = band.channel === 0 || band.channel === 1;
+    const addsSide = band.channel === 0 || band.channel === 2;
+
+    for (let i = 0; i < freqs.length; i += 1) {
+        const freq = freqs[i];
+        if (freq === undefined) {
+            continue;
+        }
+        const mag = computeEqBandMag({
+            type: band.type,
+            f: freq,
+            fc: band.freq,
+            gainDb: band.gain,
+            Q: band.q,
+        });
+        mags[i] = mag;
+        if (addsMid) {
+            mid[i] = (mid[i] ?? 0) + mag;
+        }
+        if (addsSide) {
+            side[i] = (side[i] ?? 0) + mag;
+        }
+    }
+}
+
 export function computeEqChannelResponses(bands: ProofPatch['eqBands'], freqs: readonly number[]): EqChannelResponses {
     const mid = Array.from({ length: freqs.length }, () => 0);
     const side = Array.from({ length: freqs.length }, () => 0);
@@ -235,29 +273,7 @@ export function computeEqChannelResponses(bands: ProofPatch['eqBands'], freqs: r
         if (!band || !mags || !band.enabled) {
             continue;
         }
-        const addsMid = band.channel === 0 || band.channel === 1;
-        const addsSide = band.channel === 0 || band.channel === 2;
-
-        for (let i = 0; i < freqs.length; i += 1) {
-            const freq = freqs[i];
-            if (freq === undefined) {
-                continue;
-            }
-            const mag = computeEqBandMag({
-                type: band.type,
-                f: freq,
-                fc: band.freq,
-                gainDb: band.gain,
-                Q: band.q,
-            });
-            mags[i] = mag;
-            if (addsMid) {
-                mid[i] = (mid[i] ?? 0) + mag;
-            }
-            if (addsSide) {
-                side[i] = (side[i] ?? 0) + mag;
-            }
-        }
+        accumulateBandResponse({ band, freqs, mags, mid, side });
     }
 
     return { mid, side, bandMags };
@@ -310,7 +326,5 @@ export function formatEqShortHz(freq: number): string {
 export function formatEqGain(gain: number, showPlus = false): string {
     const normalized = Math.abs(gain) < 0.05 ? 0 : gain;
     const prefix = showPlus && normalized > 0.04 ? '+' : '';
-    return `${prefix}${normalized.toFixed(1)}`
-        .replace(/^-0\.0$/, '0.0')
-        .replaceAll('-', '−');
+    return `${prefix}${normalized.toFixed(1)}`.replace(/^-0\.0$/, '0.0').replaceAll('-', '−');
 }

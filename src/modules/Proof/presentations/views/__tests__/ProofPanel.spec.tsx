@@ -589,7 +589,14 @@ describe('ProofPanel', () => {
     it.each([
         [
             'Chain',
-            ['Dynamics Threshold', 'Imager Width', 'Exciter Drive', 'Input gain', 'Output gain', 'Master limiter ceiling'],
+            [
+                'Dynamics Threshold',
+                'Imager Width',
+                'Exciter Drive',
+                'Input gain',
+                'Output gain',
+                'Master limiter ceiling',
+            ],
         ],
         ['EQ', ['EQ Low-Mid frequency', 'EQ Low-Mid gain', 'EQ Low-Mid Q']],
         ['Dynamics', ['Dynamics Sub threshold', 'Master limiter ceiling']],

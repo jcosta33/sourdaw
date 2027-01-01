@@ -1070,10 +1070,12 @@ describe('Proof cumulative disclosure in project truth', () => {
         for (const module of modules) {
             selectSection(module.label);
             const controls = screen.getByRole('region', { name: `${module.label} controls` });
-            const toggle =
-                module.label === 'EQ'
-                    ? screen.getByRole('button', { name: 'EQ module' })
-                    : within(controls).getByRole('button', { name: `${module.label} module` });
+            let toggle: HTMLElement;
+            if (module.label === 'EQ') {
+                toggle = screen.getByRole('button', { name: 'EQ module' });
+            } else {
+                toggle = within(controls).getByRole('button', { name: `${module.label} module` });
+            }
             const expectedText = (bypassed: boolean): string => {
                 if (module.label === 'EQ') {
                     return 'EQ';

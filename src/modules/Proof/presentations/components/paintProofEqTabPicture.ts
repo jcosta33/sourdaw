@@ -251,55 +251,69 @@ function paintEqSumsAndAxis(paintCtx: EqPaintContext): void {
     ctx.restore();
 }
 
-function paintEqHandles(paintCtx: EqPaintContext): void {
-    const { ctx, patch, selectedBandIndex, scaleRange, width, height, palette } = paintCtx;
+function paintSingleEqHandle({
+    paintCtx,
+    band,
+    bandIndex,
+}: {
+    paintCtx: EqPaintContext;
+    band: ProofPatch['eqBands'][number];
+    bandIndex: number;
+}): void {
+    const { ctx, selectedBandIndex, scaleRange, width, height, palette } = paintCtx;
     const plotHeight = eqPlotHeight(height);
-    const bypassed = patch.eqBypassed;
+    const bypassed = paintCtx.patch.eqBypassed;
     const bypassAlpha = bypassed ? 0.4 : 1;
+    const x = eqFreqToX(band.freq, width);
+    const y = eqGainToY(eqBandHandleDb(band), height, scaleRange.full);
+    const isSelected = bandIndex === selectedBandIndex;
+
+    let color = palette.quiet;
+    if (band.enabled) {
+        color = palette.bands[bandIndex >> 1] ?? palette.bands[0];
+    }
+
+    if (isSelected) {
+        ctx.globalAlpha = bypassAlpha;
+        ctx.strokeStyle = palette.lead;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x, y + 11);
+        ctx.lineTo(x, plotHeight);
+        ctx.stroke();
+    }
+
+    ctx.globalAlpha = bypassAlpha;
+    ctx.beginPath();
+    ctx.arc(x, y, 10, 0, Math.PI * 2);
+    ctx.fillStyle = isSelected && band.enabled ? color : palette.screen;
+    ctx.fill();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    ctx.globalAlpha = 1;
+    let labelColor = palette.textTertiary;
+    if (isSelected && band.enabled && !bypassed) {
+        labelColor = palette.screen;
+    } else if (band.enabled) {
+        labelColor = palette.textPrimary;
+    }
+    ctx.fillStyle = labelColor;
+    ctx.fillText(String(bandIndex + 1), Number(x.toFixed(1)), Number((y + 4).toFixed(1)));
+}
+
+function paintEqHandles(paintCtx: EqPaintContext): void {
+    const { ctx, patch } = paintCtx;
     ctx.font = canvasFont({ family: 'sans', sizePx: 11 });
     ctx.textAlign = 'center';
 
-    for (let i = 0; i < patch.eqBands.length; i += 1) {
-        const band = patch.eqBands[i];
+    for (let bandIndex = 0; bandIndex < patch.eqBands.length; bandIndex += 1) {
+        const band = patch.eqBands[bandIndex];
         if (!band) {
             continue;
         }
-        const x = eqFreqToX(band.freq, width);
-        const y = eqGainToY(eqBandHandleDb(band), height, scaleRange.full);
-        const isSelected = i === selectedBandIndex;
-        let color = palette.quiet;
-        if (band.enabled) {
-            color = palette.bands[i >> 1] ?? palette.bands[0];
-        }
-
-        if (isSelected) {
-            ctx.globalAlpha = bypassAlpha;
-            ctx.strokeStyle = palette.lead;
-            ctx.lineWidth = 1;
-            ctx.beginPath();
-            ctx.moveTo(x, y + 11);
-            ctx.lineTo(x, plotHeight);
-            ctx.stroke();
-        }
-
-        ctx.globalAlpha = bypassAlpha;
-        ctx.beginPath();
-        ctx.arc(x, y, 10, 0, Math.PI * 2);
-        ctx.fillStyle = isSelected && band.enabled ? color : palette.screen;
-        ctx.fill();
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 1.4;
-        ctx.stroke();
-
-        ctx.globalAlpha = 1;
-        let labelColor = palette.textTertiary;
-        if (isSelected && band.enabled && !bypassed) {
-            labelColor = palette.screen;
-        } else if (band.enabled) {
-            labelColor = palette.textPrimary;
-        }
-        ctx.fillStyle = labelColor;
-        ctx.fillText(String(i + 1), Number(x.toFixed(1)), Number((y + 4).toFixed(1)));
+        paintSingleEqHandle({ paintCtx, band, bandIndex });
     }
 }
 

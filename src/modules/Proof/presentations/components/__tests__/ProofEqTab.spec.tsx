@@ -17,7 +17,7 @@ function renderEqTab(overrides: Partial<ProofEqTabProps> = {}) {
             hasAlert={false}
             gestureOwner={0}
             onPatchChange={onPatchChange}
-            ...overrides
+            {...overrides}
         />
     );
     return { ...utils, onPatchChange };
