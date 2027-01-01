@@ -85,7 +85,7 @@ describe('UndoRedoButtons failure notification integration', () => {
         expect(loggerErrorSpy).toHaveBeenCalledTimes(1);
         const logged = loggerErrorSpy.mock.calls[0]?.[0];
         if (!(logged instanceof Error)) {
-            throw new Error('Expected logger.error to receive an Error instance');
+            throw new TypeError('Expected logger.error to receive an Error instance');
         }
         expect(logged.message).toBe('Undo failed');
         expect(logged.cause).toBe(failure);
@@ -131,7 +131,7 @@ describe('UndoRedoButtons failure notification integration', () => {
         expect(loggerErrorSpy).toHaveBeenCalledTimes(1);
         const logged = loggerErrorSpy.mock.calls[0]?.[0];
         if (!(logged instanceof Error)) {
-            throw new Error('Expected logger.error to receive an Error instance');
+            throw new TypeError('Expected logger.error to receive an Error instance');
         }
         expect(logged.message).toBe('Redo failed');
         expect(logged.cause).toBe(failure);

@@ -34,7 +34,7 @@ function expectLoggedErrorWithCause(expectedMessage: string, expectedCause: unkn
     expect(logger.error).toHaveBeenCalledTimes(1);
     const logged = vi.mocked(logger.error).mock.calls[0]?.[0];
     if (!(logged instanceof Error)) {
-        throw new Error('Expected logger.error to receive an Error instance');
+        throw new TypeError('Expected logger.error to receive an Error instance');
     }
     expect(logged.message).toBe(expectedMessage);
     expect(logged.cause).toBe(expectedCause);
@@ -241,11 +241,11 @@ describe('executeUserUndo and executeUserRedo', () => {
         expect(logger.error).toHaveBeenCalledTimes(1);
         const logged = vi.mocked(logger.error).mock.calls[0]?.[0];
         if (!(logged instanceof Error)) {
-            throw new Error('Expected logger.error to receive an Error instance');
+            throw new TypeError('Expected logger.error to receive an Error instance');
         }
         expect(logged.message).toBe('Undo failed');
         if (!(logged.cause instanceof AppActionCommittedError)) {
-            throw new Error('Expected cause to be AppActionCommittedError');
+            throw new TypeError('Expected cause to be AppActionCommittedError');
         }
         expect(logged.cause.cause).toBe(observerError);
         expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
@@ -271,11 +271,11 @@ describe('executeUserUndo and executeUserRedo', () => {
         expect(logger.error).toHaveBeenCalledTimes(1);
         const logged = vi.mocked(logger.error).mock.calls[0]?.[0];
         if (!(logged instanceof Error)) {
-            throw new Error('Expected logger.error to receive an Error instance');
+            throw new TypeError('Expected logger.error to receive an Error instance');
         }
         expect(logged.message).toBe('Redo failed');
         if (!(logged.cause instanceof AppActionCommittedError)) {
-            throw new Error('Expected cause to be AppActionCommittedError');
+            throw new TypeError('Expected cause to be AppActionCommittedError');
         }
         expect(logged.cause.cause).toBe(observerError);
         expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
