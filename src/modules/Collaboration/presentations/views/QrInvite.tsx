@@ -13,14 +13,15 @@ type QrInviteProps = {
  */
 export const QrInvite = ({ inviteString }: QrInviteProps): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
-    const [tooLong, setTooLong] = useState(false);
+    const [failedInvite, setFailedInvite] = useState<string | null>(null);
+    const tooLong = failedInvite === inviteString;
 
     useEffect(() => {
         const canvas = canvasRef.current;
         if (!canvas || !inviteString) {
-            return;
+            return undefined;
         }
-        setTooLong(false);
+        let cancelled = false;
         const inkColor = getComputedStyle(canvas).getPropertyValue('--collab-qr-ink').trim() || '#0b0a09';
         QRCode.toCanvas(canvas, inviteString, {
             width: 225,
@@ -30,8 +31,13 @@ export const QrInvite = ({ inviteString }: QrInviteProps): ReactElement => {
                 light: '#00000000',
             },
         }).catch(() => {
-            setTooLong(true);
+            if (!cancelled) {
+                setFailedInvite(inviteString);
+            }
         });
+        return () => {
+            cancelled = true;
+        };
     }, [inviteString]);
 
     if (tooLong) {

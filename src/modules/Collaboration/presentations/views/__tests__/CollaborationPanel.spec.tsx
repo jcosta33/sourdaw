@@ -461,7 +461,7 @@ describe('CollaborationPanel', () => {
             fireEvent.click(screen.getByRole('button', { name: 'QR code' }));
 
             await waitFor(() => expect(screen.getByTestId('qr-invite')).toHaveTextContent('invite-qr'));
-            expect(screen.getByText('invite-qr')).toBeInTheDocument();
+            expect(screen.getByLabelText('invite-qr')).toBeInTheDocument();
         });
 
         it('accepts a pasted answer and resets the answer and invite fields on success', async () => {
