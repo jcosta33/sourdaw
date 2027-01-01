@@ -74,7 +74,7 @@ function ModulatorCardHeader({
                         payload: { modulatorId: modulator.id, patch: { name: event.target.value } },
                     });
                 }}
-                aria-label={`Rename modulator ${modulator.name}`}
+                aria-label={`Rename modulator ${modulator.name.trim() || modulator.id}`}
                 className="max-w-[160px]"
             />
             <span className="rounded-sm bg-surface-inset px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-muted-foreground">

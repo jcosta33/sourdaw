@@ -216,6 +216,14 @@ describe('ModulationMatrix', () => {
         view.rerender(<ModulationMatrix />);
         expect(screen.getByLabelText('Rename modulator Renamed LFO')).toBeInTheDocument();
         expect(screen.queryByLabelText('Rename modulator LFO 1')).not.toBeInTheDocument();
+        mocks.modState = {
+            modulators: [
+                { ...originalModState.modulators[0]!, name: '   ' },
+                ...originalModState.modulators.slice(1),
+            ],
+        };
+        view.rerender(<ModulationMatrix />);
+        expect(screen.getByLabelText('Rename modulator mod-1')).toBeInTheDocument();
         mocks.modState = originalModState;
         view.rerender(<ModulationMatrix />);
         expect(screen.getByRole('button', { name: 'Drag modulator LFO 1 to a parameter' })).toHaveAttribute(
@@ -538,6 +546,9 @@ describe('ModulationMatrix', () => {
         mocks.trackState = { tracks: [makeTrack('track-1', 'Lead')] };
         render(<ModulationMatrix />);
 
+        expect(screen.getByText('Lead · Filter · Cutoff')).toBeInTheDocument();
+        expect(screen.getByText('Lead · Filter · Resonance')).toBeInTheDocument();
+
         const sliderCutoff = screen.getByLabelText(/Amount for .* Cutoff$/);
         const sliderResonance = screen.getByLabelText(/Amount for .* Resonance$/);
 
@@ -563,6 +574,8 @@ describe('ModulationMatrix', () => {
         mocks.modState = { modulators: [makeModulatorWithMapping(0.2)] };
         const view = render(<ModulationMatrix />);
 
+        expect(screen.getByText('track-1 · device-1 · cutoff (unresolved)')).toBeInTheDocument();
+
         const slider = screen.getByLabelText(/Amount for /);
         fireEvent.pointerDown(slider);
         fireEvent.change(slider, { target: { value: '0.7' } });
@@ -583,6 +596,9 @@ describe('ModulationMatrix', () => {
         mocks.modState = { modulators: [makeModulatorWithTwoMappings(0.2, 0.4)] };
         mocks.trackState = { tracks: [makeTrack('track-1', 'Lead')] };
         render(<ModulationMatrix />);
+
+        expect(screen.getByText('Lead · Filter · Cutoff')).toBeInTheDocument();
+        expect(screen.getByText('Lead · Filter · Resonance')).toBeInTheDocument();
 
         const sliderCutoff = screen.getByLabelText(/Amount for .* Cutoff$/);
         const sliderResonance = screen.getByLabelText(/Amount for .* Resonance$/);

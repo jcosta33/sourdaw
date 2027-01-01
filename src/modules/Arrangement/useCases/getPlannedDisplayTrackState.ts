@@ -14,7 +14,21 @@ function affectsDisplayTrack(action: AppAction, trackId: string): boolean {
                 restore.batchRestoreTracks?.some((sibling) => sibling.trackId === trackId) === true
         );
     }
-    if (action.type === 'loadPreset' || action.type === 'loadExternalPlugin' || action.type === 'discardCreatedTrack') {
+    if (action.type === 'autoOrganizeProject') {
+        return (
+            action.payload.tracks.some((entry) => entry.trackId === trackId && Boolean(entry.newName)) ||
+            action.payload.replacementTracks?.some((entry) => entry.trackId === trackId) === true ||
+            action.payload.removeFolderIds?.includes(trackId) === true ||
+            action.payload.restoreFolders?.some((entry) => entry.folderId === trackId) === true
+        );
+    }
+    if (
+        action.type === 'loadPreset' ||
+        action.type === 'loadExternalPlugin' ||
+        action.type === 'discardCreatedTrack' ||
+        action.type === 'flattenTrack' ||
+        action.type === 'bounceInPlace'
+    ) {
         return action.payload.trackId === trackId;
     }
     if (action.type === 'discardCreatedTracks') {

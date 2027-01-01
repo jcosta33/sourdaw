@@ -126,6 +126,12 @@ describe('modulation mapping history labels', () => {
         const affected = { ...restore, trackId: 'track-1' };
         const related = { type: 'restoreTracks', payload: { restores: [affected] } } as const;
         expect(labelAfter(related)).toBe('Map Filter wobble to track-1 · device-1 · filter-cutoff (unresolved)');
+        const siblingRestore = {
+            ...restore,
+            batchRestoreTracks: [{ trackId: 'track-1', trackIndex: 0 }],
+        };
+        const viaBatchSibling = { type: 'restoreTracks', payload: { restores: [siblingRestore] } } as const;
+        expect(labelAfter(viaBatchSibling)).toBe('Map Filter wobble to track-1 · device-1 · filter-cutoff (unresolved)');
     });
 
     it('names the source and destination on add and remove while preserving the mapping in replay actions', () => {
@@ -159,6 +165,105 @@ describe('modulation mapping history labels', () => {
             type: 'addMapping',
             payload: { modulatorId: 'mod-1', mapping, expectedAbsent: true },
         });
+    });
+
+    it('uses the batch-projected track state and unresolved fallback when removing a mapping', () => {
+        modulationStore.set({ modulators: [{ ...modulator, mappings: [mapping] }] });
+        const target = {
+            targetTrackId: mapping.targetTrackId,
+            targetDeviceId: mapping.targetDeviceId,
+            targetParamId: mapping.targetParamId,
+        };
+        const removeAction = { type: 'removeMapping', payload: { modulatorId: 'mod-1', target } } as const;
+        const rename = { type: 'renameTrack', payload: { trackId: 'track-1', name: 'Sub bass' } } as const;
+        expect(handleRemoveMapping.describe(removeAction, { actions: [rename, removeAction], actionIndex: 1 }).label).toBe(
+            'Remove Filter wobble mapping to Sub bass · Warm filter · Cutoff'
+        );
+        const remove = { type: 'removeTrack', payload: { trackId: 'track-1' } } as const;
+        expect(handleRemoveMapping.describe(removeAction, { actions: [remove, removeAction], actionIndex: 1 }).label).toBe(
+            'Remove Filter wobble mapping to track-1 · device-1 · filter-cutoff (unresolved)'
+        );
+    });
+
+    it('falls back to modulator id when modulator name is blank or whitespace-only', () => {
+        for (const blankName of ['', '   ']) {
+            modulationStore.set({ modulators: [{ ...modulator, name: blankName, mappings: [] }] });
+            const added = handleAddMapping.describe({
+                type: 'addMapping',
+                payload: { modulatorId: 'mod-1', mapping },
+            });
+            expect(added.label).toBe('Map mod-1 to Bass · Warm filter · Cutoff');
+
+            modulationStore.set({ modulators: [{ ...modulator, name: blankName, mappings: [mapping] }] });
+            const removed = handleRemoveMapping.describe({
+                type: 'removeMapping',
+                payload: {
+                    modulatorId: 'mod-1',
+                    target: {
+                        targetTrackId: mapping.targetTrackId,
+                        targetDeviceId: mapping.targetDeviceId,
+                        targetParamId: mapping.targetParamId,
+                    },
+                },
+            });
+            expect(removed.label).toBe('Remove mod-1 mapping to Bass · Warm filter · Cutoff');
+        }
+    });
+
+    it('uses an unresolved label after unprojected organize, flatten, and bounce actions', () => {
+        const organizeRename = {
+            type: 'autoOrganizeProject',
+            payload: { tracks: [{ trackId: 'track-1', newName: 'Organized Bass' }] },
+        } as const;
+        const organizeReplacement = {
+            type: 'autoOrganizeProject',
+            payload: {
+                tracks: [],
+                replacementTracks: [{ trackId: 'track-1', name: 'Replaced', color: '#fff', parentId: null }],
+            },
+        } as const;
+        const organizeRemoveFolder = {
+            type: 'autoOrganizeProject',
+            payload: { tracks: [], removeFolderIds: ['track-1'] },
+        } as const;
+        const organizeRestoreFolder = {
+            type: 'autoOrganizeProject',
+            payload: {
+                tracks: [],
+                restoreFolders: [{ folderId: 'track-1', index: 0, trackJson: '{}' }],
+            },
+        } as const;
+        const flatten = { type: 'flattenTrack', payload: { trackId: 'track-1' } } as const;
+        const bounce = { type: 'bounceInPlace', payload: { trackId: 'track-1' } } as const;
+        for (const affected of [
+            organizeRename,
+            organizeReplacement,
+            organizeRemoveFolder,
+            organizeRestoreFolder,
+            flatten,
+            bounce,
+        ]) {
+            expect(labelAfter(affected)).toBe('Map Filter wobble to track-1 · device-1 · filter-cutoff (unresolved)');
+        }
+
+        const organizeOther = {
+            type: 'autoOrganizeProject',
+            payload: {
+                tracks: [{ trackId: 'other', newName: 'Other' }],
+                replacementTracks: [{ trackId: 'other', name: 'Other', color: '#fff', parentId: null }],
+                removeFolderIds: ['other'],
+                restoreFolders: [{ folderId: 'other', index: 0, trackJson: '{}' }],
+            },
+        } as const;
+        const organizeColorOnly = {
+            type: 'autoOrganizeProject',
+            payload: { tracks: [{ trackId: 'track-1', color: '#123456' }] },
+        } as const;
+        const flattenOther = { type: 'flattenTrack', payload: { trackId: 'other' } } as const;
+        const bounceOther = { type: 'bounceInPlace', payload: { trackId: 'other' } } as const;
+        for (const unrelated of [organizeOther, organizeColorOnly, flattenOther, bounceOther]) {
+            expect(labelAfter(unrelated)).toBe('Map Filter wobble to Bass · Warm filter · Cutoff');
+        }
     });
 
     it('uses an unresolved label after an unprojected preset replacement', () => {
