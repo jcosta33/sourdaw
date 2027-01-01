@@ -46,4 +46,32 @@ describe('DisabledFeatureWrapper', () => {
         expect(wrapper?.className ?? '').not.toMatch(/\bopacity-/u);
         expect(document.querySelector('[data-slot="tooltip-content"]')).toHaveTextContent('Not on web');
     });
+
+    it('preserves the wrapped control DOM node and toggles tooltip content when disabled changes', () => {
+        const renderWrapper = (isDisabled: boolean) => (
+            <DisabledFeatureWrapper disabled={isDisabled} reason="Arm the track to record">
+                {(disabled) => (
+                    <button type="button" disabled={disabled}>
+                        Record
+                    </button>
+                )}
+            </DisabledFeatureWrapper>
+        );
+        const view = render(renderWrapper(false));
+        const before = screen.getByRole('button', { name: 'Record' });
+        expect(before).toBeEnabled();
+        expect(document.querySelector('[data-slot="tooltip-content"]')).toBeNull();
+
+        view.rerender(renderWrapper(true));
+        const whileDisabled = screen.getByRole('button', { name: 'Record' });
+        expect(whileDisabled).toBe(before);
+        expect(whileDisabled).toBeDisabled();
+        expect(document.querySelector('[data-slot="tooltip-content"]')).toHaveTextContent('Arm the track to record');
+
+        view.rerender(renderWrapper(false));
+        const after = screen.getByRole('button', { name: 'Record' });
+        expect(after).toBe(before);
+        expect(after).toBeEnabled();
+        expect(document.querySelector('[data-slot="tooltip-content"]')).toBeNull();
+    });
 });

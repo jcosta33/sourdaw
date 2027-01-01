@@ -301,6 +301,21 @@ describe('LoopStationPanel', () => {
         expect(screen.getByRole('group', { name: 'Slot 2 on Keys' })).toBeEmptyDOMElement();
     });
 
+    it('disables Record on an empty slot in a non-audio track column with the non-audio reason', () => {
+        mocks.trackState.tracks = [{ id: 'keys', name: 'Keys', color: '#808080', kind: 'midi' }];
+        mocks.loopState.slots = [
+            loopSlot('keys-recorded', 'keys', 'stopped', 1),
+            { ...loopSlot('keys-empty', 'keys', 'empty', 0), row: 1 },
+        ];
+        renderPanel();
+
+        const recordKey = screen.getByRole('button', { name: 'Record or overdub slot 2 on Keys' });
+        expect(recordKey).toBeDisabled();
+        expect(screen.getByText('Loops record from audio tracks')).toBeInTheDocument();
+        fireEvent.click(recordKey);
+        expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
+    });
+
     it('drops a non-audio column when its last loop goes, leaving the audio columns in place', () => {
         mocks.trackState.tracks = [
             { id: 'keys', name: 'Keys', color: '#808080', kind: 'midi' },

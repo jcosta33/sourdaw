@@ -70,7 +70,7 @@ function disc(slot: LoopSlot) {
     return (
         <LoopSlotDisc
             slot={slot}
-            disc={describeLoopSlotCell(slot, true).disc}
+            disc={describeLoopSlotCell(slot, 'ready').disc}
             lit={false}
             label="Disc"
             keyShortcuts={undefined}

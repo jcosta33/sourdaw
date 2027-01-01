@@ -14,6 +14,7 @@ import { setSlotOverdubFeedback } from '../../useCases/loopStation/setSlotOverdu
 import { stopSlot } from '../../useCases/loopStation/stopSlot';
 import { triggerSlot } from '../../useCases/loopStation/triggerSlot';
 import {
+    type CaptureAvailability,
     type CellFocusTarget,
     describeLoopSlotCell,
     type LoopSlotCellDescription,
@@ -38,7 +39,7 @@ type LoopSlotCellProps = LoopSlotTiming & {
     trackId: string;
     trackName: string;
     takesNewSlot: boolean;
-    canStartCapture: boolean;
+    captureAvailability: CaptureAvailability;
     row: number;
     slot: LoopSlot | undefined;
     /** The computer key that plays this pad while the keys are armed, or null where none does. */
@@ -218,7 +219,11 @@ function NewSlotKey({ isOffered, label, onPress }: NewSlotKeyProps): ReactElemen
             size="bare"
             className="absolute inset-0 gap-[7px] text-dense text-choice-idle hover:text-text-primary focus-visible:ring-inset"
             aria-label={label}
-            onClick={onPress}
+            onClick={(event) => {
+                if (event.detail <= 1) {
+                    onPress();
+                }
+            }}
         >
             <Plus aria-hidden="true" className="size-3" />
             New slot
@@ -231,7 +236,7 @@ export const LoopSlotCell = ({
     trackId,
     trackName,
     takesNewSlot,
-    canStartCapture,
+    captureAvailability,
     row,
     slot,
     padKey,
@@ -243,7 +248,7 @@ export const LoopSlotCell = ({
     const moreRef = useRef<HTMLButtonElement>(null);
     const focusTargetRef = useRef<CellFocusTarget | null>(null);
     const slotNumber = row + 1;
-    const description = slot ? describeLoopSlotCell(slot, canStartCapture) : null;
+    const description = slot ? describeLoopSlotCell(slot, captureAvailability) : null;
     const feedback = slot?.overdubFeedback ?? DEFAULT_OVERDUB_FEEDBACK;
 
     useLayoutEffect(() => {

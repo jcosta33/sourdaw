@@ -18,7 +18,10 @@ export const LoopSlotRecordKey = ({ recordKey, label, onPress }: LoopSlotRecordK
 
     return (
         <div className="absolute top-[5px] left-[146px]">
-            <DisabledFeatureWrapper disabled={recordKey.needsArm} reason="Arm the track to record">
+            <DisabledFeatureWrapper
+                disabled={recordKey.disabledReason !== null}
+                reason={recordKey.disabledReason ?? ''}
+            >
                 {() => (
                     <Button
                         size="panel"
@@ -27,7 +30,16 @@ export const LoopSlotRecordKey = ({ recordKey, label, onPress }: LoopSlotRecordK
                         className="w-[74px] px-0 data-[finish]:daw-key-on data-[finish]:[--key-text:var(--color-text-primary)]"
                         aria-label={label}
                         disabled={recordKey.disabled}
-                        onClick={onPress}
+                        onClick={(event) => {
+                            if (event.detail <= 1) {
+                                onPress();
+                            }
+                        }}
+                        onKeyDown={(event) => {
+                            if (event.repeat && (event.key === 'Enter' || event.key === ' ')) {
+                                event.preventDefault();
+                            }
+                        }}
                     >
                         <span
                             aria-hidden="true"
