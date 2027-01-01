@@ -6,7 +6,7 @@ import { type Page, type TestInfo } from '@playwright/test';
 import { JANK_TASK_CEILING_MS } from '../../scripts/e2eNativeTaskBudget';
 
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace, wait_for_workspace_ready } from './e2eUtils';
+import { launch_new_project, select_dock_tab, setupWorkspace, wait_for_workspace_ready } from './e2eUtils';
 import {
     attach_first_paint_console,
     CAPABILITIES_MARKER,
@@ -858,7 +858,7 @@ async function openElasticPanel(page: Page) {
     if ((await dock.getAttribute('aria-pressed')) !== 'true') {
         await dock.click();
     }
-    await page.locator('#bottom-dock-tab-elastic').click();
+    await select_dock_tab(page, 'Elastic');
     const panel = page.getByTestId('elastic-editor-panel');
     await expect(panel).toBeVisible();
     await expect(panel.getByTestId('elastic-detect-button')).toBeEnabled();
@@ -1452,7 +1452,7 @@ async function importPreferenceClip(page: Page, name: string): Promise<string> {
     if ((await dock.getAttribute('aria-pressed')) !== 'true') {
         await dock.click();
     }
-    await page.locator('#bottom-dock-tab-elastic').click();
+    await select_dock_tab(page, 'Elastic');
     await expect(page.getByTestId('elastic-editor-panel')).toBeVisible();
     return state.clipId;
 }

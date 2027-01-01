@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { launch_new_project, select_dock_tab, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -14,7 +14,7 @@ test.describe('Bottom Dock — Modulation, Automation & Elastic', () => {
     });
 
     test('Modulation tab shows modulation matrix region', async ({ page }) => {
-        await page.locator('#bottom-dock-tab-modulation').click();
+        await select_dock_tab(page, 'Modulation');
         const matrix = page.getByRole('region', { name: 'Modulation matrix' });
         await expect(matrix).toBeVisible({ timeout: 5000 });
     });
@@ -40,7 +40,7 @@ test.describe('Bottom Dock — Modulation, Automation & Elastic', () => {
     });
 
     test('Can switch modulation → automation → mixer with content each time', async ({ page }) => {
-        await page.locator('#bottom-dock-tab-modulation').click();
+        await select_dock_tab(page, 'Modulation');
         await expect(page.locator('#bottom-dock-tabpanel')).toBeVisible();
         await expect(page.getByRole('region', { name: 'Modulation matrix' })).toBeVisible({ timeout: 5000 });
 
@@ -52,7 +52,7 @@ test.describe('Bottom Dock — Modulation, Automation & Elastic', () => {
     });
 
     test('Can close bottom dock from modulation tab', async ({ page }) => {
-        await page.locator('#bottom-dock-tab-modulation').click();
+        await select_dock_tab(page, 'Modulation');
         await page.getByRole('button', { name: 'Toggle bottom dock' }).click();
         await expect(page.locator('#bottom-dock-tabpanel')).toBeHidden();
     });
