@@ -1474,10 +1474,9 @@ describe('repository canonical Worker candidate adoption', () => {
                 for (const callback of callbacks) {
                     callback(0);
                 }
-                expect(countPendingAutomergeStorageWrites()).toBe(0);
-            } else {
-                expect(countPendingAutomergeStorageWrites()).toBe(1);
             }
+            const expectedPendingBeforeReset = ordering === 'deferred-after-raf' ? 0 : 1;
+            expect(countPendingAutomergeStorageWrites()).toBe(expectedPendingBeforeReset);
 
             resetAutomergeStorageProjections('root');
             expect(countPendingAutomergeStorageWrites()).toBe(0);
