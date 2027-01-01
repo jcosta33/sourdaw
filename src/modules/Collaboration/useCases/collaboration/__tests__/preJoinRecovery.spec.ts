@@ -20,6 +20,7 @@ import { collaborationStore } from '../../../stores/collaborationStore';
 import { preJoinRecoveryStore } from '../../../stores/preJoinRecoveryStore';
 import { installFakeDurableAssetIndexedDb } from '../../__tests__/fakeDurableAssetIndexedDb';
 import { acceptAnswer } from '../acceptAnswer';
+import { clearRemovedPeerRecoveries } from '../clearRemovedPeerRecoveries';
 import { createSession } from '../createSession';
 import { dismissRemovedPeerRecovery } from '../dismissRemovedPeerRecovery';
 import { generateInvite } from '../generateInvite';
@@ -81,14 +82,16 @@ vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => ({
             await operation({
                 persistCurrentProject: (expectedRootHeads) => {
                     const durable = { write: 'noop', authority: { epoch: 'test', revision: 1, rootLineage: 'main' } };
-                    result = expectedRootHeads
-                        ? {
-                              status: 'settled',
-                              mode: 'exact',
-                              expectedRootHeads: [...expectedRootHeads],
-                              durable,
-                          }
-                        : { status: 'settled', mode: 'ordinary', durable };
+                    if (expectedRootHeads) {
+                        result = {
+                            status: 'settled',
+                            mode: 'exact',
+                            expectedRootHeads: [...expectedRootHeads],
+                            durable,
+                        };
+                    } else {
+                        result = { status: 'settled', mode: 'ordinary', durable };
+                    }
                     return Promise.resolve(result);
                 },
             });
@@ -399,9 +402,29 @@ describe('pre-join recovery', () => {
         expect(preJoinRecoveryStore.value).toEqual([]);
         expect(releasePreJoinBackupPin).toHaveBeenCalledExactlyOnceWith('backup-ada');
         expect(notifyUserMock).toHaveBeenCalledWith(
-            'Opened "Studio Take (Before Ada joined)". Your previous project was saved.',
+            'Opened "Studio Take (Before Ada joined)" as a separate copy.',
             'info'
         );
+    });
+
+    it('catches thrown errors in openRemovedPeerPreJoinCopy, notifies error, and keeps recovery intact', async () => {
+        capturePreJoinBackup.mockResolvedValueOnce({
+            status: 'captured',
+            backupId: 'backup-ada',
+            capturedAt: 1_700_000_004_500,
+        });
+
+        await createSession('Host');
+        const manager = currentManager();
+        await admitJoiner(manager, 'peer-a', 'Ada');
+        await removePeerFromSession('peer-a');
+
+        openPreJoinBackupAsCopy.mockRejectedValueOnce(new Error('Storage exploded'));
+
+        await expect(openRemovedPeerPreJoinCopy('peer-a')).resolves.toEqual({ status: 'failed' });
+        expect(notifyUserMock).toHaveBeenCalledWith('Could not open the pre-join copy for Ada.', 'error');
+        expect(preJoinRecoveryStore.value).toHaveLength(1);
+        expect(releasePreJoinBackupPin).not.toHaveBeenCalled();
     });
 
     it('dismissRemovedPeerRecovery removes the entry and releases its pin', async () => {
@@ -422,7 +445,7 @@ describe('pre-join recovery', () => {
         expect(releasePreJoinBackupPin).toHaveBeenCalledExactlyOnceWith('backup-ada');
     });
 
-    it('leaveSessionForProjectSwitch clears recoveries and releases pins both when active and when already left', async () => {
+    it('preserves recoveries across leaveSessionForProjectSwitch and clears them on clearRemovedPeerRecoveries', async () => {
         capturePreJoinBackup.mockResolvedValueOnce({
             status: 'captured',
             backupId: 'backup-ada',
@@ -434,28 +457,15 @@ describe('pre-join recovery', () => {
         await admitJoiner(manager, 'peer-a', 'Ada');
         await removePeerFromSession('peer-a');
 
-        // Survives normal leaveSession, then cleared when switching projects afterwards.
-        await leaveSession({ announceKeptProject: false });
-        expect(preJoinRecoveryStore.value).toHaveLength(1);
-
+        // Leaving for a project switch before commit must keep recovery intact if the switch cancels or fails.
         await leaveSessionForProjectSwitch();
+        expect(collaborationStore.value?.isEnabled).toBe(false);
+        expect(preJoinRecoveryStore.value).toHaveLength(1);
+        expect(releasePreJoinBackupPin).not.toHaveBeenCalled();
+
+        clearRemovedPeerRecoveries();
         expect(preJoinRecoveryStore.value).toEqual([]);
         expect(releasePreJoinBackupPin).toHaveBeenCalledExactlyOnceWith('backup-ada');
-
-        // Also clears when switching projects while a session is still active.
-        capturePreJoinBackup.mockResolvedValueOnce({
-            status: 'captured',
-            backupId: 'backup-bea',
-            capturedAt: 1_700_000_007_000,
-        });
-        await createSession('Host');
-        await admitJoiner(currentManager(), 'peer-b', 'Bea');
-        await removePeerFromSession('peer-b');
-        expect(preJoinRecoveryStore.value).toHaveLength(1);
-
-        await leaveSessionForProjectSwitch();
-        expect(preJoinRecoveryStore.value).toEqual([]);
-        expect(releasePreJoinBackupPin).toHaveBeenCalledWith('backup-bea');
     });
 
     it('tracks per-peer pre-join backups independently across multiple peers', async () => {

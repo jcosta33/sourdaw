@@ -337,6 +337,69 @@ function recordPeerPreJoinBackup(
     );
 }
 
+async function finalizeAcceptedPeer({
+    owner,
+    activePendingId,
+    activePendingPeer,
+    answer,
+    captureResult,
+    isCurrentAcceptance,
+    onOwnershipTransferred,
+}: {
+    owner: ReturnType<typeof runtime.captureOwner>;
+    activePendingId: string;
+    activePendingPeer: NonNullable<PendingPeer>;
+    answer: Extract<SignalingMessage, { type: 'answer' }>;
+    captureResult: PreJoinBackupCaptureResult;
+    isCurrentAcceptance: () => boolean;
+    onOwnershipTransferred: () => void;
+}): Promise<void> {
+    await activePendingPeer.acceptAnswer(answer.sdp);
+    if (!isCurrentAcceptance()) {
+        throw createSupersededOperationError();
+    }
+    if (runtime.state.pendingInviteId === activePendingId) {
+        runtime.state.pendingInviteId = null;
+    }
+
+    onOwnershipTransferred();
+    recordPeerPreJoinBackup(owner, answer, captureResult);
+    appendAnsweredPeer(answer);
+}
+
+function admitConfirmedPeer({
+    owner,
+    peerManager,
+    pendingId,
+    pendingPeer,
+    admittedAcceptance,
+    answer,
+}: {
+    owner: ReturnType<typeof runtime.captureOwner>;
+    peerManager: PeerManager;
+    pendingId: string;
+    pendingPeer: NonNullable<PendingPeer>;
+    admittedAcceptance: ActiveAcceptance;
+    answer: Extract<SignalingMessage, { type: 'answer' }>;
+}): { ok: true } | { ok: false; removedCurrentPeer: boolean } {
+    const rekeyResult = rekeyAdmittedPeer({
+        peerManager,
+        pendingId,
+        pendingPeer,
+        answer,
+        state: collaborationStore.value,
+    });
+    if (!rekeyResult.ok) {
+        return rekeyResult;
+    }
+    admittedAcceptance.confirmedPeerId = answer.peerId;
+    owner?.peerInviteIds.set(answer.peerId, answer.pendingPeerId);
+    if (!ownsActivePeer(peerManager, admittedAcceptance)) {
+        throw createSupersededOperationError();
+    }
+    return { ok: true };
+}
+
 export async function acceptAnswer(answerString: string): Promise<void> {
     const owner = runtime.captureOwner();
     const requestWitness = joinAttemptAuthority.capture();
@@ -376,12 +439,13 @@ export async function acceptAnswer(answerString: string): Promise<void> {
             throw createSupersededOperationError();
         }
 
-        const rekeyResult = rekeyAdmittedPeer({
+        const rekeyResult = admitConfirmedPeer({
+            owner,
             peerManager: activePeerManager,
             pendingId: activePendingId,
             pendingPeer: activePendingPeer,
+            admittedAcceptance,
             answer,
-            state: collaborationStore.value,
         });
         if (!rekeyResult.ok) {
             removedCurrentPeer = rekeyResult.removedCurrentPeer;
@@ -389,23 +453,18 @@ export async function acceptAnswer(answerString: string): Promise<void> {
                 'Invalid answer — peer ID is already in use by another session peer or the host'
             );
         }
-        admittedAcceptance.confirmedPeerId = answer.peerId;
-        owner?.peerInviteIds.set(answer.peerId, answer.pendingPeerId);
-        if (!ownsActivePeer(activePeerManager, admittedAcceptance)) {
-            throw createSupersededOperationError();
-        }
 
-        await activePendingPeer.acceptAnswer(answer.sdp);
-        if (!isCurrentAcceptance()) {
-            throw createSupersededOperationError();
-        }
-        if (runtime.state.pendingInviteId === activePendingId) {
-            runtime.state.pendingInviteId = null;
-        }
-
-        capturedBackupId = null;
-        recordPeerPreJoinBackup(owner, answer, captureResult);
-        appendAnsweredPeer(answer);
+        await finalizeAcceptedPeer({
+            owner,
+            activePendingId,
+            activePendingPeer,
+            answer,
+            captureResult,
+            isCurrentAcceptance,
+            onOwnershipTransferred: () => {
+                capturedBackupId = null;
+            },
+        });
         acceptAttemptAuthority.settle(acceptAttempt);
     } catch (error) {
         if (capturedBackupId !== null) {

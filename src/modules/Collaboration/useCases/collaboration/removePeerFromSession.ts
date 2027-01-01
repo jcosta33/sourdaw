@@ -60,6 +60,31 @@ async function notifyPeerRemoved(peerManager: InstalledSessionOwner['peerManager
     }
 }
 
+function buildRemovedPeerRecovery(
+    peerId: PeerId,
+    peerName: string,
+    preJoinRecord: PeerPreJoinBackupRecord
+): RemovedPeerRecovery {
+    const removedAt = Date.now();
+    if (preJoinRecord.status === 'captured') {
+        return {
+            peerId,
+            peerName,
+            removedAt,
+            status: 'available',
+            backupId: preJoinRecord.backupId,
+            capturedAt: preJoinRecord.capturedAt,
+        };
+    }
+    return {
+        peerId,
+        peerName,
+        removedAt,
+        status: 'unavailable',
+        reason: preJoinRecord.reason,
+    };
+}
+
 function recordRemovedPeerRecovery(
     peerId: PeerId,
     peerName: string,
@@ -68,24 +93,7 @@ function recordRemovedPeerRecovery(
     if (!preJoinRecord) {
         return;
     }
-    const removedAt = Date.now();
-    const nextEntry: RemovedPeerRecovery =
-        preJoinRecord.status === 'captured'
-            ? {
-                  peerId,
-                  peerName,
-                  removedAt,
-                  status: 'available',
-                  backupId: preJoinRecord.backupId,
-                  capturedAt: preJoinRecord.capturedAt,
-              }
-            : {
-                  peerId,
-                  peerName,
-                  removedAt,
-                  status: 'unavailable',
-                  reason: preJoinRecord.reason,
-              };
+    const nextEntry = buildRemovedPeerRecovery(peerId, peerName, preJoinRecord);
     const existing = preJoinRecoveryStore.value;
     const previous = existing.find((entry) => entry.peerId === peerId);
     if (previous?.status === 'available') {

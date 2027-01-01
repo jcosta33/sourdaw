@@ -278,6 +278,7 @@ const {
     isTunerTelemetryNativelyOwnedMock,
     updateTunerTelemetryMock,
     canExecuteCommandBatchMock,
+    clearRemovedPeerRecoveriesMock,
     configureCollaborationAssetOwnerMock,
     configurePreJoinBackupPortMock,
     configureSharedProjectOpenerMock,
@@ -375,6 +376,7 @@ const {
         initToasterSubscribersMock: vi.fn(),
         configureCommandBatchIdempotencyMock: vi.fn(),
         canExecuteCommandBatchMock: vi.fn(() => true),
+        clearRemovedPeerRecoveriesMock: vi.fn(),
         configureCollaborationAssetOwnerMock: vi.fn(),
         configurePreJoinBackupPortMock: vi.fn<typeof configurePreJoinBackupPort>(),
         configureSharedProjectOpenerMock: vi.fn(),
@@ -697,6 +699,7 @@ vi.mock('#/modules/Collaboration/useCases', () => ({
     canExecuteCommandBatch: canExecuteCommandBatchMock,
     canMutateBranchMetadata: () => true,
     captureProjectOriginalMedia: originalMediaMocks.capture,
+    clearRemovedPeerRecoveries: clearRemovedPeerRecoveriesMock,
     configureDurableAssetCommitProof: configureDurableAssetCommitProofMock,
     getCollaborationHandlers: sentinelHandlers('Collaboration'),
     getAssetTransfer: getAssetTransferMock,
@@ -1206,7 +1209,7 @@ describe('bootstrap', () => {
         );
     });
 
-    it('retires Loop Station audio on a new root epoch while ignoring duplicate installations', () => {
+    it('retires Loop Station audio and pre-join recoveries on a new root epoch while ignoring duplicate installations', () => {
         const [onInstallation] = loopStationWiring.subscribeToActiveRootInstallations.mock.calls[0] ?? [];
         if (!onInstallation) {
             throw new Error('Loop Station did not observe active root installations');
@@ -1215,10 +1218,12 @@ describe('bootstrap', () => {
         try {
             onInstallation({ kind: 'installed', document: undefined });
             expect(loopStationWiring.resetLoopStationForProject).not.toHaveBeenCalled();
+            expect(clearRemovedPeerRecoveriesMock).not.toHaveBeenCalled();
             captureProjectRootIdentityMock.mockReturnValue('branch-root');
             onInstallation({ kind: 'installed', document: undefined });
             onInstallation({ kind: 'installed', document: undefined });
             expect(loopStationWiring.resetLoopStationForProject).toHaveBeenCalledTimes(1);
+            expect(clearRemovedPeerRecoveriesMock).toHaveBeenCalledTimes(1);
         } finally {
             captureProjectRootIdentityMock.mockReturnValue('root-identity');
         }

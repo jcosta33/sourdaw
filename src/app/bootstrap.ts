@@ -67,14 +67,11 @@ import {
 } from '#/modules/Automation/useCases';
 import { initBacteriaModAssignmentsPersistence, initBacteriaSubscribers } from '#/modules/Bacteria/useCases';
 import { initBrowserAi, initRaveModels } from '#/modules/BrowserAi/useCases';
-import {
-    configureCollaborationAssetOwner,
-    configurePreJoinBackupPort,
-    configureSharedProjectOpener,
-} from '#/modules/Collaboration/ports';
+import { configureCollaborationAssetOwner, configureSharedProjectOpener } from '#/modules/Collaboration/ports';
 import {
     canExecuteCommandBatch,
     canMutateBranchMetadata,
+    clearRemovedPeerRecoveries,
     configureDurableAssetCommitProof,
     getAssetTransfer,
     leaveSessionForProjectSwitch,
@@ -123,15 +120,12 @@ import { registerReleasedStripReportSink } from '#/modules/PluginHost/useCases';
 import { getSettledProjectId, projectStore } from '#/modules/Project/stores';
 import {
     agentCapabilityDiscoveryPort,
-    createProjectBackup,
     getDurableProjectOwnerId,
     initGrooveTemplateDirtyTracking,
     initMissingMediaTracking,
     initPluginStateDirtyTracking,
     initProjectDirtyTracking,
-    openProjectBackupAsCopy,
     openSharedProject,
-    releaseProjectBackupPin,
     setProjectIdentityTransitionDependencies,
 } from '#/modules/Project/useCases';
 import { loopStationProjectRevisionStore } from '#/modules/SessionLauncher/stores';
@@ -165,6 +159,7 @@ import { setNotificationEventBus } from '#/utils/Notification/notificationEventB
 import { captureCommandBatchPreflightState } from './captureCommandBatchPreflightState';
 import { composeGrandBoule } from './composeGrandBoule';
 import { configureAudioEngineRuntime } from './configureAudioEngineRuntime';
+import { configureCollaborationPreJoinBackupPort } from './configureCollaborationPreJoinBackupPort';
 import { configureDeviceRuntimeSink } from './configureDeviceRuntimeSink';
 import { configureOfflineRenderProjections } from './configureOfflineRenderProjections';
 import { configureProjectOriginalMediaPort } from './configureProjectOriginalMediaPort';
@@ -188,25 +183,6 @@ import { registerLiveMidiInputPorts } from './registerLiveMidiInputPorts';
 import { registerProjectLifecycle } from './registerProjectLifecycle';
 import { registerProjectSlotProjections } from './registerProjectSlotProjections';
 import { registerSupportingServicePorts } from './registerSupportingServicePorts';
-
-function formatPreJoinBackupSkipReason(
-    reason: 'load-failed' | 'no-project' | 'loading' | 'recording' | 'unchanged' | 'superseded'
-): string {
-    switch (reason) {
-        case 'recording':
-            return 'recording was in progress';
-        case 'loading':
-            return 'the project was still loading';
-        case 'no-project':
-            return 'no project was open';
-        case 'load-failed':
-            return 'the project failed to load';
-        case 'superseded':
-            return 'the project changed while saving the snapshot';
-        case 'unchanged':
-            return 'no previous snapshot could be reused';
-    }
-}
 
 function registerCorePorts(): void {
     // First, and before anything can read a branch id. Recovering the pre-session
@@ -251,30 +227,7 @@ function registerCorePorts(): void {
         getDisposition: getVersionedCommandBatchCommitDisposition,
     });
     configureSharedProjectOpener({ openSharedProject });
-    configurePreJoinBackupPort({
-        capturePreJoinBackup: async () => {
-            const result = await createProjectBackup({
-                reuseIfUnchanged: true,
-                pinFromAutoPrune: true,
-                notifyOnFailure: false,
-            });
-            if (result.status === 'created') {
-                return {
-                    status: 'captured',
-                    backupId: result.backup.backupId,
-                    capturedAt: result.backup.createdAt,
-                };
-            }
-            if (result.status === 'failed') {
-                return { status: 'unavailable', reason: result.message };
-            }
-            return { status: 'unavailable', reason: formatPreJoinBackupSkipReason(result.reason) };
-        },
-        openPreJoinBackupAsCopy: ({ backupId, copyLabel }) => openProjectBackupAsCopy(backupId, { copyLabel }),
-        releasePreJoinBackupPin: (backupId) => {
-            releaseProjectBackupPin(backupId);
-        },
-    });
+    configureCollaborationPreJoinBackupPort();
 }
 
 function recoverInterruptedAgentWork(): void {
@@ -534,6 +487,7 @@ function startProjectObservers(): void {
         if (installedRoot !== loopStationRoot) {
             loopStationRoot = installedRoot;
             resetLoopStationForProject();
+            clearRemovedPeerRecoveries();
         }
     });
     projectStore.subscribe((state) => {

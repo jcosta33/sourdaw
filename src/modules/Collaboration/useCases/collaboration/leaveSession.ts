@@ -4,22 +4,17 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { type PeerMessage } from '../../models/CollaborationTypes';
 import { collaborationStore } from '../../stores/collaborationStore';
 
-import { clearRemovedPeerRecoveries } from './clearRemovedPeerRecoveries';
 import { joinAttemptAuthority } from './joinAttemptAuthority';
 import { sessionRuntimePrimitives as runtime } from './sessionManagement';
 
 export async function leaveSession({
     announceKeptProject = true,
-    clearRecoveries = false,
-}: { announceKeptProject?: boolean; clearRecoveries?: boolean } = {}): Promise<void> {
+}: { announceKeptProject?: boolean } = {}): Promise<void> {
     return runtime.runLifecycle(async () => {
         const owner = runtime.captureOwner();
         const state = collaborationStore.value;
         if (!owner && !state?.isEnabled) {
             runtime.state.openedSharedProject = null;
-            if (clearRecoveries) {
-                clearRemovedPeerRecoveries();
-            }
             await runtime.settleRetainedTeardown();
             return;
         }
@@ -68,9 +63,6 @@ export async function leaveSession({
             quarantinedPeerIds: [],
         });
         announceSharedProjectKept(openedShared, announceKeptProject);
-        if (clearRecoveries) {
-            clearRemovedPeerRecoveries();
-        }
         await runtime.settleRetainedTeardown();
     });
 }

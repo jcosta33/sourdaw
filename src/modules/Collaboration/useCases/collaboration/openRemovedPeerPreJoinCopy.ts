@@ -1,3 +1,4 @@
+import { logger } from '#/infra/logger/appLogger';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { preJoinBackup, type PreJoinBackupOpenResult } from '../../ports/preJoinBackupPort';
@@ -15,10 +16,17 @@ export async function openRemovedPeerPreJoinCopy(peerId: string): Promise<OpenRe
         return { status: 'unavailable' };
     }
 
-    const result = await preJoinBackup.openPreJoinBackupAsCopy({
-        backupId: entry.backupId,
-        copyLabel: `Before ${entry.peerName} joined`,
-    });
+    let result: PreJoinBackupOpenResult;
+    try {
+        result = await preJoinBackup.openPreJoinBackupAsCopy({
+            backupId: entry.backupId,
+            copyLabel: `Before ${entry.peerName} joined`,
+        });
+    } catch (error) {
+        logger.warn('[Collaboration] Failed to open pre-join recovery copy:', error);
+        notifyUser(`Could not open the pre-join copy for ${entry.peerName}.`, 'error');
+        return { status: 'failed' };
+    }
 
     if (result.status === 'committed') {
         const stillPresent = preJoinRecoveryStore.value.some(
@@ -28,7 +36,7 @@ export async function openRemovedPeerPreJoinCopy(peerId: string): Promise<OpenRe
             preJoinRecoveryStore.set(preJoinRecoveryStore.value.filter((item) => item.peerId !== peerId));
             preJoinBackup.releasePreJoinBackupPin(entry.backupId);
         }
-        notifyUser(`Opened "${result.projectName}". Your previous project was saved.`, 'info');
+        notifyUser(`Opened "${result.projectName}" as a separate copy.`, 'info');
         return result;
     }
 

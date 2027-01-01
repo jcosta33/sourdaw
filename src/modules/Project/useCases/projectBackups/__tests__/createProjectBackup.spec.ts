@@ -679,6 +679,47 @@ describe('createProjectBackup', () => {
         });
     });
 
+    it('refcounts duplicate pins when reuseIfUnchanged and pinFromAutoPrune are both true twice', async () => {
+        const first = await createProjectBackup({
+            maxCount: 1,
+            reuseIfUnchanged: true,
+            pinFromAutoPrune: true,
+            now: () => 1_700_000_000_000,
+        });
+        const second = await createProjectBackup({
+            maxCount: 1,
+            reuseIfUnchanged: true,
+            pinFromAutoPrune: true,
+            now: () => 1_700_000_030_000,
+        });
+        if (first.status !== 'created' || second.status !== 'created') {
+            throw new Error('Expected both pinned backups to succeed');
+        }
+        expect(second.backup.backupId).toBe(first.backup.backupId);
+
+        // First release decrements refcount from 2 to 1; backup stays protected.
+        releaseProjectBackupPin(first.backup.backupId);
+
+        mocks.currentRevision = 'rev-2';
+        mocks.rootBytesByRevision.set('rev-2', new Uint8Array([2, 2, 2]));
+        await createProjectBackup({ maxCount: 1, now: () => 1_700_000_060_000 });
+
+        const stillPinned = await listProjectBackups('project-1');
+        expect(stillPinned).toHaveLength(2);
+        expect(stillPinned.some((entry) => entry.backupId === first.backup.backupId)).toBe(true);
+
+        // Second release decrements refcount from 1 to 0; next backup prunes it.
+        releaseProjectBackupPin(first.backup.backupId);
+
+        mocks.currentRevision = 'rev-3';
+        mocks.rootBytesByRevision.set('rev-3', new Uint8Array([3, 3, 3]));
+        await createProjectBackup({ maxCount: 1, now: () => 1_700_000_120_000 });
+
+        const afterFinalRelease = await listProjectBackups('project-1');
+        expect(afterFinalRelease).toHaveLength(1);
+        expect(afterFinalRelease.some((entry) => entry.backupId === first.backup.backupId)).toBe(false);
+    });
+
     it('suppresses notifyUser on failure when notifyOnFailure is false while still returning failed', async () => {
         mocks.ensureDurable.mockResolvedValueOnce({ status: 'failed', failedIds: ['buf-missing'] });
         const durabilityFailure = await createProjectBackup({ notifyOnFailure: false });
