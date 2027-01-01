@@ -408,7 +408,7 @@ describe('Bacteria factory publication version race', () => {
                 }
                 return result.commitValidation;
             });
-            if (transaction.status !== 'returned' || !transaction.value) {
+            if (transaction.status !== 'returned') {
                 throw new Error('Expected a prepared transaction');
             }
             const guard = transaction.value;
