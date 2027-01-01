@@ -216,13 +216,27 @@ export function ClipFollowActionRow({ clip }: { clip: Clip }): ReactElement {
                     });
                 }}
             >
-                <option className="bg-bg-overlay" value="none">None</option>
-                <option className="bg-bg-overlay" value="stop">Stop</option>
-                <option className="bg-bg-overlay" value="play_next">Play Next</option>
-                <option className="bg-bg-overlay" value="play_previous">Play Previous</option>
-                <option className="bg-bg-overlay" value="play_first">Play First</option>
-                <option className="bg-bg-overlay" value="play_last">Play Last</option>
-                <option className="bg-bg-overlay" value="play_random">Play Random</option>
+                <option className="bg-bg-overlay" value="none">
+                    None
+                </option>
+                <option className="bg-bg-overlay" value="stop">
+                    Stop
+                </option>
+                <option className="bg-bg-overlay" value="play_next">
+                    Play Next
+                </option>
+                <option className="bg-bg-overlay" value="play_previous">
+                    Play Previous
+                </option>
+                <option className="bg-bg-overlay" value="play_first">
+                    Play First
+                </option>
+                <option className="bg-bg-overlay" value="play_last">
+                    Play Last
+                </option>
+                <option className="bg-bg-overlay" value="play_random">
+                    Play Random
+                </option>
             </DawCompactSelect>
         </div>
     );
@@ -246,9 +260,15 @@ export function ClipStretchModeRow({ clip }: { clip: Clip }): ReactElement {
                     });
                 }}
             >
-                <option className="bg-bg-overlay" value="off">Off</option>
-                <option className="bg-bg-overlay" value="repitch">Repitch</option>
-                <option className="bg-bg-overlay" value="timestretch">Timestretch</option>
+                <option className="bg-bg-overlay" value="off">
+                    Off
+                </option>
+                <option className="bg-bg-overlay" value="repitch">
+                    Repitch
+                </option>
+                <option className="bg-bg-overlay" value="timestretch">
+                    Timestretch
+                </option>
             </DawCompactSelect>
         </div>
     );
