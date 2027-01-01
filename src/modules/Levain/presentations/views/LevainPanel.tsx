@@ -1,6 +1,5 @@
-import { type ReactElement, type ReactNode, useId, useState } from 'react';
+import { type ReactElement, useId, useState } from 'react';
 
-import { DawPluginChip } from '#/components/daw/DawPluginChip';
 import { getDawTabId } from '#/components/daw/DawTabStrip';
 import { Row, Stack } from '#/components/layout';
 import { useStore } from '#/infra/store/useStore';
@@ -27,15 +26,16 @@ import { setLevainParamWithAudio } from '../../useCases/levainParamBridge/setLev
 import { setMacroWithAudio } from '../../useCases/levainParamBridge/setMacroWithAudio';
 import { loadInstrument } from '../../useCases/loadPreset';
 import { selectLevainArticulation } from '../../useCases/selectLevainArticulation';
-import { ExpressionPanel } from '../components/ExpressionPanel';
-import { HumanizePanel } from '../components/HumanizePanel';
 import { LevainArticulationColumn } from '../components/LevainArticulationColumn';
+import { LevainDynamicsRow } from '../components/LevainDynamicsRow';
 import { LevainHall } from '../components/LevainHall';
+import { LevainHumanizeRow } from '../components/LevainHumanizeRow';
 import { LevainLegatoControls } from '../components/LevainLegatoControls';
 import { LevainPlayGroup, LevainShapeGroup, LevainSpaceKnob } from '../components/LevainMacroKnobs';
 import { LevainMicGroup } from '../components/LevainMicGroup';
 import { LevainOutputGroup } from '../components/LevainOutputGroup';
 import { LevainStrip } from '../components/LevainStripGroup';
+import { LevainVibratoRow } from '../components/LevainVibratoRow';
 import { useLevainMasterGesture } from '../hooks/useLevainMasterGesture';
 
 import { levainInstrumentName, LevainPanelHeader, type LevainTab } from './LevainPanelHeader';
@@ -97,18 +97,6 @@ const LevainStatus = ({ state }: { state: LevainState }): ReactElement => {
     );
 };
 
-const LevainSection = ({ title, children }: { title: string; children: ReactNode }): ReactElement => {
-    const headingId = useId();
-    return (
-        <Stack as="section" gap={2} aria-labelledby={headingId}>
-            <h3 id={headingId} className="text-xs text-text-secondary">
-                {title}
-            </h3>
-            {children}
-        </Stack>
-    );
-};
-
 function useLevainMicSelection(deviceId: string, patch: LevainPatch, bank: LevainState['loadedMicPositions']) {
     const [selection, setSelection] = useState<{
         deviceId: string;
@@ -142,53 +130,6 @@ function useLevainMicSelection(deviceId: string, patch: LevainPatch, bank: Levai
         select: (index: number) => setSelection({ deviceId, instrumentId: patch.instrumentId, bank, index }),
     };
 }
-
-const LevainPlayingKeys = ({ deviceId, patch }: { deviceId: string; patch: LevainPatch }): ReactElement => {
-    const { releaseTriggers, legato } = patch;
-    return (
-        <Row wrap gap={3}>
-            <DawPluginChip
-                active={releaseTriggers.enabled}
-                tone="amber"
-                size="sm"
-                onClick={() =>
-                    setLevainParamWithAudio(deviceId, 'releaseTriggers', {
-                        ...releaseTriggers,
-                        enabled: !releaseTriggers.enabled,
-                    })
-                }
-            >
-                Release tails
-            </DawPluginChip>
-            <DawPluginChip
-                active={releaseTriggers.dynamicScale}
-                tone="amber"
-                size="sm"
-                onClick={() =>
-                    setLevainParamWithAudio(deviceId, 'releaseTriggers', {
-                        ...releaseTriggers,
-                        dynamicScale: !releaseTriggers.dynamicScale,
-                    })
-                }
-            >
-                Dynamic tails
-            </DawPluginChip>
-            <DawPluginChip
-                active={legato.adaptiveSpeed}
-                tone="amber"
-                size="sm"
-                onClick={() =>
-                    setLevainParamWithAudio(deviceId, 'legato', {
-                        ...legato,
-                        adaptiveSpeed: !legato.adaptiveSpeed,
-                    })
-                }
-            >
-                Adaptive legato
-            </DawPluginChip>
-        </Row>
-    );
-};
 
 // A bank still sounding after the patch moved on keeps its own instrument's names and order.
 function hallArticulations(patch: LevainPatch, picturedId: InstrumentId): readonly ArticulationEntry[] {
@@ -302,26 +243,34 @@ const LevainStage = (props: LevainStageProps): ReactElement => (
     </>
 );
 
+const LevainPlayingGroove = (): ReactElement => <div aria-hidden="true" className="daw-groove-x h-0.5 shrink-0" />;
+
 const LevainPlaying = ({ deviceId, patch }: { deviceId: string; patch: LevainPatch }): ReactElement => {
+    const { expression, releaseTriggers, legato, humanize } = patch;
+    const writeExpression = (partial: Partial<LevainPatch['expression']>): void => {
+        setLevainParamWithAudio(deviceId, 'expression', { ...expression, ...partial });
+    };
     return (
         <>
-            <LevainSection title="Expression">
-                <ExpressionPanel
-                    expression={patch.expression}
-                    onChangeExp={(partial) =>
-                        setLevainParamWithAudio(deviceId, 'expression', { ...patch.expression, ...partial })
-                    }
-                />
-            </LevainSection>
-            <LevainSection title="Humanize">
-                <HumanizePanel
-                    config={patch.humanize}
-                    onChange={(partial) =>
-                        setLevainParamWithAudio(deviceId, 'humanize', { ...patch.humanize, ...partial })
-                    }
-                />
-            </LevainSection>
-            <LevainPlayingKeys deviceId={deviceId} patch={patch} />
+            <LevainDynamicsRow
+                articulation={patch.currentArticulation}
+                dynamics={patch.macros[0]}
+                expression={expression}
+                releaseTriggers={releaseTriggers}
+                legato={legato}
+                onChangeExpression={writeExpression}
+                onChangeReleaseTriggers={(partial) =>
+                    setLevainParamWithAudio(deviceId, 'releaseTriggers', { ...releaseTriggers, ...partial })
+                }
+                onChangeLegato={(partial) => setLevainParamWithAudio(deviceId, 'legato', { ...legato, ...partial })}
+            />
+            <LevainPlayingGroove />
+            <LevainVibratoRow knob={patch.macros[2]} expression={expression} onChange={writeExpression} />
+            <LevainPlayingGroove />
+            <LevainHumanizeRow
+                config={humanize}
+                onChange={(partial) => setLevainParamWithAudio(deviceId, 'humanize', { ...humanize, ...partial })}
+            />
         </>
     );
 };
@@ -349,7 +298,7 @@ export const LevainPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                 onSelectTab={setTab}
             />
             {tab === 'Playing' ? (
-                <div className="device-window-content shrink-0 pt-3.5">
+                <div className="device-window-content shrink-0 pt-1.5">
                     <LevainStatus state={state} />
                 </div>
             ) : null}
@@ -364,7 +313,7 @@ export const LevainPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                 {tab === 'Stage' ? (
                     <LevainStage deviceId={deviceId} state={state} mics={mics} master={master} />
                 ) : (
-                    <Stack gap={4} className="device-window-content py-3.5">
+                    <Stack gap={3} className="device-window-content py-2">
                         <LevainPlaying deviceId={deviceId} patch={patch} />
                     </Stack>
                 )}

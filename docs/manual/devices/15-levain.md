@@ -14,8 +14,8 @@ keys walk the instruments with samples in list order and wrap at both ends.
 Both tabs report sample and engine status: in the hall's top right corner on **Stage**, and in a row
 above **Playing** that stays put while the tab scrolls. **Stage** shows the hall with
 **Articulation** and **Legato** beside it (under it in a narrow window), and a strip below them with
-**Play**, **Shape**, **Mics**, and **Output**. **Playing** shows **Expression**, **Humanize**,
-**Release tails**, **Dynamic tails**, and **Adaptive legato**. The pressed articulation is the patch
+**Play**, **Shape**, **Mics**, and **Output**. **Playing** shows **Dynamics** (**Crossfade**, the curve segments, **Release tails**,
+**Dynamic tails**, and **Adaptive legato**), **Vibrato**, and **Humanize**. The pressed articulation is the patch
 selection. It does not indicate which articulation is currently sounding.
 
 Each Levain on a track keeps its own instrument, knobs, and sound. A second Levain is not a second
@@ -105,31 +105,48 @@ and **Col legno**. Brass offers **Long**, **Long (nv)**, **Staccato**, **Marcato
 
 A technique the loaded bank has no zones for plays its **Long** recordings.
 
-## Expression
+## Playing
 
-Section **Expression** on **Playing**. Curve chips **Linear**, **S-Curve**,
-**Logarithmic**. Default **S-Curve**.
+The **Playing** tab has three rows, **Dynamics**, **Vibrato**, and **Humanize**, each with its controls
+on the left and a picture of what they do beside them. The pictures show settings, not the sound
+being played.
 
-The picture is labelled **CC1 → Dynamics**, with **pp** **p** **mp** **mf** **f** **ff**, and the
-crossfade time as `Nms xfade`.
+## Dynamics
 
-| Control       | Range         | Default | What it does                                        |
-| ------------- | ------------- | ------- | --------------------------------------------------- |
-| **Xfade**     | 20 to 300 ms  | 100 ms  | How long a CC1 move takes to change dynamic layer   |
-| **Vib Depth** | 0 to 50 ct    | 40 ct   | Maximum vibrato depth                               |
-| **Rate Min**  | 2.0 to 7.0 Hz | 4.0 Hz  | Slowest vibrato rate. Cannot go above **Rate Max**. |
-| **Rate Max**  | 2.0 to 9.0 Hz | 7.0 Hz  | Fastest vibrato rate. Cannot go below **Rate Min**. |
-| **Onset**     | 0 to 500 ms   | 200 ms  | Delay before vibrato starts on a new note           |
+**Dynamics** on **Playing** has a **Crossfade** knob, the curve segments **Linear**, **S-curve**, and
+**Log** (default **S-curve**), and the keys **Release tails**, **Dynamic tails**, and **Adaptive
+legato**. The row takes the colour of the chosen articulation's family.
+
+The picture shows the level of the soft and of the loud layer across the **Dynamics** knob of
+**Play**, and marks where that knob stands. It always draws the S-curve, which is what plays.
+
+| Control       | Range        | Default | What it does                                      |
+| ------------- | ------------ | ------- | ------------------------------------------------- |
+| **Crossfade** | 20 to 300 ms | 100 ms  | How long a CC1 move takes to change dynamic layer |
 
 > [!WARNING]
-> **Not yet active.** **Linear**, **S-Curve**, and **Logarithmic** redraw the picture. Playback stays
-> on **S-Curve**. The chips stay with this session.
+> **Not yet active.** **Linear** and **Log** remember the choice for this session only. Playback stays
+> on **S-curve**.
 > [#2418](https://github.com/jcosta33/sourdaw/issues/2418)
+
+## Vibrato
+
+The picture follows the pitch of one held note over three seconds: in front with the **Vibrato** knob
+of **Play** where it stands, and behind with that knob at the top.
+
+| Control     | Range         | Default | What it does                                       |
+| ----------- | ------------- | ------- | -------------------------------------------------- |
+| **Depth**   | 0 to 50 ct    | 40 ct   | Maximum vibrato depth                              |
+| **Slowest** | 2.0 to 7.0 Hz | 4.0 Hz  | Slowest vibrato rate. Cannot go above **Fastest**. |
+| **Fastest** | 2.0 to 9.0 Hz | 7.0 Hz  | Fastest vibrato rate. Cannot go below **Slowest**. |
+| **Fade-in** | 0 to 500 ms   | 200 ms  | Time the vibrato takes to reach its depth          |
+
+With **Depth** at 0, the other three are dimmed; they can still be set.
 
 ## Legato
 
 **Legato** stands under **Articulation** on **Stage**: a **Legato** key, default on, and three knobs.
-**Adaptive legato**, default on, is a key on **Playing**.
+**Adaptive legato**, default on, is a key in the **Dynamics** row of **Playing**.
 
 Recorded slurs are transition samples from one note to the next. The shipped banks carry none, so
 the engine glides between held notes on the **Long** recordings, and the panel reads **Glide 30 to
@@ -152,15 +169,19 @@ without recorded slurs. It can still be set.
 
 ## Humanize
 
-Section **Humanize** on **Playing**.
+**Humanize** on **Playing**. The picture shows 64 example notes, each with its own error in start,
+pitch, level, and vibrato. They are not the notes of your song. A lane spans its knob's whole range,
+and the brighter band inside it is what **Amount** lets through.
 
-| Control      | Range        | Default | What it does                    |
-| ------------ | ------------ | ------- | ------------------------------- |
-| **Humanize** | 0 to 100%    | 50%     | How much the detail knobs apply |
-| **Timing**   | ±0 to ±25 ms | ±15 ms  | Start-time scatter              |
-| **Tuning**   | ±0 to ±10 ct | ±5 ct   | Pitch scatter                   |
-| **Dynamic**  | ±0 to ±15%   | ±8%     | Level scatter                   |
-| **Vib Var**  | ±0 to ±30%   | ±15%    | Vibrato scatter                 |
+| Control      | Range        | Default | What it does                  |
+| ------------ | ------------ | ------- | ----------------------------- |
+| **Amount**   | 0 to 100%    | 50%     | How much of the spreads apply |
+| **Timing**   | ±0 to ±25 ms | ±15 ms  | Start-time scatter            |
+| **Tuning**   | ±0 to ±10 ct | ±5 ct   | Pitch scatter                 |
+| **Loudness** | ±0 to ±15%   | ±8%     | Level scatter                 |
+| **Vibrato**  | ±0 to ±30%   | ±15%    | Vibrato scatter               |
+
+With **Amount** at 0%, the four spreads are dimmed; they can still be set.
 
 ## Mics
 
@@ -181,7 +202,7 @@ A fresh patch has **Expression** at the top, **Vibrato** at the bottom, and the 
 | -------------- | ------ | --------------------- | ---------------------------------------- |
 | **Dynamics**   | 50%    | 0 to 100%             | Sends MIDI CC1                           |
 | **Expression** | 100%   | 0 to 100%             | Sends MIDI CC11                          |
-| **Vibrato**    | 0 ct   | 0 ct to **Vib Depth** | Sends MIDI CC2                           |
+| **Vibrato**    | 0 ct   | 0 ct to **Depth**     | Sends MIDI CC2                           |
 | **Tone**       | 0.0 dB | −6 to +6 dB of tilt   | Lifts the highs and lowers the lows      |
 | **Attack**     | 1.0×   | 0.3× to 4.0× the time | Envelope attack scale                    |
 | **Release**    | 1.0×   | 0.3× to 4.0× the time | Envelope release scale                   |
@@ -196,7 +217,7 @@ controls can disagree with the last **Tightness** or **Space** move until you tu
 ## Output
 
 **Master** is in **Output**, at the end of the strip on **Stage**. **Release tails** and **Dynamic
-tails** are on **Playing**.
+tails** are in the **Dynamics** row of **Playing**.
 
 | Control           | Range     | Default | What it does              |
 | ----------------- | --------- | ------- | ------------------------- |
@@ -217,11 +238,12 @@ above the scrolling content on **Playing**. **Stage** reports the selected patch
 
 ## Presets
 
-Levain has no factory-preset drawer on this panel. Instrument, current articulation, Expression knobs,
-Legato knobs, Humanize knobs, Mics, and Output **Master** save with the project, per Levain.
+Levain has no factory-preset drawer on this panel. Instrument, current articulation, **Crossfade** and
+the **Vibrato** row's knobs, Legato knobs, Humanize knobs, Mics, and Output **Master** save with the
+project, per Levain.
 
-The performance knobs, **Find an instrument**, the family keys, and the **Linear** / **S-Curve** /
-**Logarithmic** chips stay with this session.
+The performance knobs, **Find an instrument**, the family keys, and the **Linear** / **S-curve** /
+**Log** segments stay with this session.
 
 <!-- ac: SPEC-levain-multi-instance/AC-010 -->
 
@@ -230,10 +252,10 @@ The performance knobs, **Find an instrument**, the family keys, and the **Linear
 **Master**, **Humanize**, **Vibrato**, and **Legato** appear as automation lanes.
 
 **Master**, **Humanize**, and **Legato** follow the **Output** **Master** knob, the **Humanize**
-**Humanize** knob, and the **Legato** key.
+**Amount** knob, and the **Legato** key.
 
-**Vibrato** is 0 to 1 and drives vibrato depth as a CC-style amount. It is not the **Vib Depth**
-cents knob on **Expression**.
+**Vibrato** is 0 to 1 and drives vibrato depth as a CC-style amount. It is not the **Depth** cents knob
+of the **Vibrato** row.
 
 ## See also
 
