@@ -62,6 +62,54 @@ function estimateReservedWidthCh(
     return maxCh;
 }
 
+function resolveDeviceKnobReadout({
+    valueText,
+    spokenText,
+    formatValue,
+    hasValueControl,
+    value,
+    min,
+    max,
+    step,
+    fineStep: fineStepProp,
+}: {
+    valueText?: string;
+    spokenText?: string;
+    formatValue?: (value: number, fineDecimals: number) => string;
+    hasValueControl: boolean;
+    value: number;
+    min?: number;
+    max?: number;
+    step?: number;
+    fineStep?: number;
+}): {
+    displayedText: string;
+    ariaValueText: string;
+    valueStyle: { minWidth: string } | undefined;
+} {
+    if (formatValue === undefined) {
+        const displayedText = valueText ?? '';
+        return {
+            displayedText,
+            ariaValueText: spokenText ?? displayedText,
+            valueStyle: undefined,
+        };
+    }
+
+    const { fineStep } = resolveKnobSteps({ min, max, step, fineStep: fineStepProp });
+    const fineDecimals = knobFineDecimals(fineStep);
+    const displayedText = formatValue(value, fineDecimals);
+    const valueStyle = hasValueControl
+        ? undefined
+        : { minWidth: `${estimateReservedWidthCh(formatValue, { value, min, max, fineStep, fineDecimals })}ch` };
+
+    return {
+        displayedText,
+        ariaValueText: displayedText,
+        valueStyle,
+    };
+}
+
 /**
  * A device panel's knob with its name and value under it. The knob says both to a screen reader, so the
  * printed copies are hidden from it. A value control is not a copy, and stays in reach.
@@ -78,33 +126,17 @@ export const DeviceKnob = ({
     // Only the knob fades. The text of a dimmed or disabled knob keeps its contrast, with a quieter value.
     const valueColor = knobProps.dimmed || knobProps.disabled ? 'text-text-tertiary' : 'text-text-primary';
     const lines = knobProps.size === 'card' ? CARD_LINES : PANEL_LINES;
-
-    let displayedText = valueText ?? '';
-    let ariaValueText = spokenText ?? displayedText;
-    let reservedCh: number | undefined;
-    if (formatValue !== undefined) {
-        const { fineStep } = resolveKnobSteps({
-            min: knobProps.min,
-            max: knobProps.max,
-            step: knobProps.step,
-            fineStep: knobProps.fineStep,
-        });
-        const fineDecimals = knobFineDecimals(fineStep);
-        displayedText = formatValue(knobProps.value, fineDecimals);
-        ariaValueText = displayedText;
-        if (valueControl === undefined) {
-            reservedCh = estimateReservedWidthCh(formatValue, {
-                value: knobProps.value,
-                min: knobProps.min,
-                max: knobProps.max,
-                fineStep,
-                fineDecimals,
-            });
-        }
-    }
-
-    const valueStyle =
-        reservedCh !== undefined && valueControl === undefined ? { minWidth: `${reservedCh}ch` } : undefined;
+    const { displayedText, ariaValueText, valueStyle } = resolveDeviceKnobReadout({
+        valueText,
+        spokenText,
+        formatValue,
+        hasValueControl: valueControl !== undefined,
+        value: knobProps.value,
+        min: knobProps.min,
+        max: knobProps.max,
+        step: knobProps.step,
+        fineStep: knobProps.fineStep,
+    });
 
     return (
         <div data-slot="device-knob" className="flex flex-col items-center">

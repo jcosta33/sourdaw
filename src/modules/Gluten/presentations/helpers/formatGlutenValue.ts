@@ -16,7 +16,12 @@ function formatKnobMilliseconds(value: number, fineDecimals: number): string {
         }
         return `${micro} µs`;
     }
-    const ms = value < 2 ? Number(value.toFixed(Math.max(2, fineDecimals))) : Number(value.toFixed(fineDecimals));
+    let ms: number;
+    if (value < 2) {
+        ms = Number(value.toFixed(Math.max(2, fineDecimals)));
+    } else {
+        ms = Number(value.toFixed(fineDecimals));
+    }
     if (ms >= 1000) {
         return `${formatStepDecimals(value / 1000, 2, fineDecimals + 3)} s`;
     }
