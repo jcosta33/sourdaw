@@ -13,7 +13,7 @@ const SECTION_MARKER: Record<string, RegExp> = {
     Appearance: /Panel Placement/i,
     Audio: /Processing Profile/i,
     MIDI: /MIDI Input/i,
-    AI: /AI execution backend/i,
+    AI: /Active Backend/i,
 };
 
 async function navTo(page: import('@playwright/test').Page, label: string): Promise<void> {

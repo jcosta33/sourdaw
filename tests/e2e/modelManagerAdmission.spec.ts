@@ -12,7 +12,7 @@ async function open_preferences_ai_section(page: Page): Promise<void> {
     const dialog = page.getByRole('dialog');
     await dialog.waitFor({ state: 'visible' });
     await dialog.getByRole('button', { name: 'AI', exact: true }).click();
-    await expect(dialog.getByText('AI execution backend').first()).toBeVisible();
+    await expect(dialog.getByRole('combobox', { name: 'AI execution backend' })).toBeVisible();
     await expect(dialog.getByLabel('AI Model Manager')).toBeVisible();
 }
 

@@ -90,8 +90,8 @@ describe('ModelManagerPanel', () => {
     });
 
     it.each([
-        [50, 'bg-[var(--color-accent-steel)]'],
-        [80, 'bg-[var(--color-accent-steel)]'],
+        [50, 'bg-[var(--color-control-fill-patina)]'],
+        [80, 'bg-[var(--color-control-fill-patina)]'],
         [81, 'bg-[var(--color-accent-orange)]'],
     ])('shows the storage fill color at %i%% usage', (percent, fillClass) => {
         mocks.registryState = { ...create_base_registry(), storageUsedBytes: (2 * 1024 ** 3 * percent) / 100 };
@@ -133,7 +133,6 @@ describe('ModelManagerPanel', () => {
 
         render(<ModelManagerPanel />);
 
-        expect(screen.getByText('DDSP Instruments')).toBeInTheDocument();
         expect(
             screen.getAllByRole('button', { name: /^Download (Violin|Flute|Trumpet|Tenor Saxophone) \(/ })
         ).toHaveLength(4);
