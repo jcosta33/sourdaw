@@ -1657,40 +1657,6 @@ impl SourdawNative {
     }
 
     #[napi]
-    pub async fn enable_link(&self) -> Result<Value> {
-        json(reason(
-            commands::link::enable_link(&self.singletons.link).await,
-        )?)
-    }
-
-    #[napi]
-    pub async fn disable_link(&self) -> Result<()> {
-        reason(commands::link::disable_link(&self.singletons.link).await)
-    }
-
-    #[napi]
-    pub async fn set_link_tempo(&self, tempo: f64) -> Result<()> {
-        reason(commands::link::set_link_tempo(tempo, &self.singletons.link).await)
-    }
-
-    #[napi]
-    pub async fn get_link_status(&self) -> Result<Value> {
-        json(reason(
-            commands::link::get_link_status(&self.singletons.link).await,
-        )?)
-    }
-
-    #[napi]
-    pub async fn link_start_playing(&self) -> Result<()> {
-        reason(commands::link::link_start_playing(&self.singletons.link).await)
-    }
-
-    #[napi]
-    pub async fn link_stop_playing(&self) -> Result<()> {
-        reason(commands::link::link_stop_playing(&self.singletons.link).await)
-    }
-
-    #[napi]
     pub fn collab_create_project(&self, name: String, sample_rate: u32) -> Result<bool> {
         reason(commands::collab::collab_create_project(
             &self.singletons.collab,
@@ -2081,7 +2047,6 @@ mod project_take_wire_tests {
         let singletons = Arc::new(crate::NativeSingletons {
             app_state: Default::default(),
             collab: Default::default(),
-            link: Default::default(),
             midi: Default::default(),
             push: Default::default(),
             dictation: Default::default(),

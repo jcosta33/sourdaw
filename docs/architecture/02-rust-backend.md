@@ -760,7 +760,6 @@ NativeSingletons
       - decoded timeline sample pool (and Levain sample banks)
       - retired engine-owned runtimes awaiting off-callback release
   - collaboration state
-  - LAN link state
   - MIDI state
   - push state
   - dictation state
