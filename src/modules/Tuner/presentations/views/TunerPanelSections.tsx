@@ -123,7 +123,7 @@ const ConcertACorner = ({ panel }: TunerPanelSectionProps): ReactElement => (
 const ZonesLegend = (): ReactElement => (
     <div
         aria-label="Guide"
-        className="grid grid-cols-[8px_auto_auto] items-center gap-x-[8px] gap-y-[4px] text-[11px] leading-[14px] text-text-tertiary"
+        className="grid w-fit grid-cols-[8px_auto_auto] items-center gap-x-[8px] gap-y-[4px] text-[11px] leading-[14px] text-text-tertiary"
     >
         <i aria-hidden="true" className="size-2 rounded-[1px] bg-(--color-device-scoring)" />
         <span>Tight zone</span>
@@ -205,7 +205,7 @@ export const TunerStage = ({ panel }: TunerPanelSectionProps): ReactElement => {
 
     return (
         <div className="relative mx-auto my-auto flex w-full max-w-[1168px] flex-col gap-3 @[760px]:block @[760px]:aspect-[2/1]">
-            <div className="relative order-2 aspect-[2/1] w-full overflow-hidden rounded-t-full rounded-b-[5px] bg-screen shadow-screen @[760px]:order-none @[760px]:absolute @[760px]:inset-0">
+            <div className="relative order-2 aspect-[2/1] w-full overflow-hidden [border-radius:50%_50%_5px_5px/100%_100%_5px_5px] bg-screen shadow-screen @[760px]:order-none @[760px]:absolute @[760px]:inset-0">
                 {displayComponent}
             </div>
             <div className="order-1 flex flex-wrap items-start justify-between gap-4 @[760px]:contents">
