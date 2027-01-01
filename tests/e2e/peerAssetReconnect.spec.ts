@@ -231,16 +231,16 @@ async function panel(page: Page) {
 
 async function join(host: Page, guest: Page) {
     const hostPanel = await panel(host);
-    await hostPanel.getByRole('button', { name: 'Copy Invite', exact: true }).click();
+    await hostPanel.getByRole('button', { name: 'Create invite', exact: true }).click();
     const invite = await hostPanel.locator('code[aria-label]').getAttribute('aria-label');
     expect(invite).toBeTruthy();
     const guestPanel = await panel(guest);
-    await guestPanel.getByPlaceholder('Paste invite', { exact: true }).fill(invite!);
-    await guestPanel.getByRole('button', { name: 'Join Session', exact: true }).click();
+    await guestPanel.getByPlaceholder('Paste their invite', { exact: true }).fill(invite!);
+    await guestPanel.getByRole('button', { name: 'Join', exact: true }).click();
     const answer = await guestPanel.locator('code[aria-label]').getAttribute('aria-label');
     expect(answer).toBeTruthy();
-    await hostPanel.getByPlaceholder('Paste answer here', { exact: true }).fill(answer!);
-    await hostPanel.getByRole('button', { name: 'Accept Answer', exact: true }).click();
+    await hostPanel.getByPlaceholder('Answer', { exact: true }).fill(answer!);
+    await hostPanel.getByRole('button', { name: 'Accept', exact: true }).click();
     const expected = await state(host);
     expect(expected.session).toBeTruthy();
     expect(expected.project).toBeTruthy();
@@ -292,7 +292,7 @@ test('guest resumes only the missing asset chunk after Leave and rejoin to the l
                 await launch_new_project_via_ui(page);
             }
             const hostPanel = await panel(host);
-            await hostPanel.getByRole('button', { name: 'Start Session', exact: true }).click();
+            await hostPanel.getByRole('button', { name: 'Start session', exact: true }).click();
             await host.getByTestId('toggle-collaboration').click();
             const initial = await join(host, guest);
             await importFixture(host);
@@ -335,7 +335,7 @@ test('guest resumes only the missing asset chunk after Leave and rejoin to the l
             expect(firstRequests[0]).toMatchObject({ hash: HASH, missingChunks: [] });
             await guest.getByTestId('transport-stop').click();
             const guestPanel = await panel(guest);
-            await guestPanel.getByRole('button', { name: 'Leave Session', exact: true }).click();
+            await guestPanel.getByRole('button', { name: 'Leave session', exact: true }).click();
             await expect.poll(async () => (await state(guest)).status).toBe('disconnected');
             expect(await state(guest)).toMatchObject({
                 project: initial.project,

@@ -2,7 +2,7 @@ import { type ReactElement } from 'react';
 
 import { cn } from '#/utils/Styles/cn';
 
-import { type CollaborationStatusDot } from '../helpers/collaborationPanelModel';
+import { type CollaborationStatusDot } from './collaborationDisplayTypes';
 
 type CollaborationStatusRowProps = {
     dot: CollaborationStatusDot;

@@ -3,8 +3,7 @@ import { type ReactElement, useState } from 'react';
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
 
-import { type WirePerson } from '../helpers/collaborationPanelModel';
-
+import { type WirePerson } from './collaborationDisplayTypes';
 import { PeerPresenceRow } from './PeerPresenceRow';
 
 type PeerListBlockProps = {

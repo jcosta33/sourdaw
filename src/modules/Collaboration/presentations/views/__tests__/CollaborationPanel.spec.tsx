@@ -289,7 +289,7 @@ describe('CollaborationPanel', () => {
             expect(screen.getByRole('status')).toHaveTextContent('Connection error');
         });
 
-        it('maps the expired-answer error string to plainer wording', () => {
+        it('maps the expired-answer error string to plainer wording directly below the status row', () => {
             setState({
                 isEnabled: true,
                 isHost: true,
@@ -298,9 +298,18 @@ describe('CollaborationPanel', () => {
                 error: 'No pending peer connection matches this answer — the invite may have expired',
             });
             render(<CollaborationPanel />);
-            expect(screen.getByRole('alert')).toHaveTextContent(
+            const status = screen.getByRole('status');
+            const alert = screen.getByRole('alert');
+            const list = screen.getByRole('list', { name: 'People' });
+            expect(alert).toHaveTextContent(
                 'This answer does not match your invite. It may have expired: create a new one.'
             );
+            expect(
+                Boolean(status.compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING)
+            ).toBe(true);
+            expect(
+                Boolean(alert.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING)
+            ).toBe(true);
         });
 
         it('names a quarantined peer in its own alert alongside a transient error', () => {

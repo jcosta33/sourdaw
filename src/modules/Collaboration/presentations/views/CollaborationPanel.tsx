@@ -231,6 +231,7 @@ export const CollaborationPanel = (): ReactElement | null => {
         >
             <CollaborationHeader />
             <CollaborationStatusRow dot={status.dot} title={status.title} subtitle={status.subtitle} />
+            {inlineError !== null ? <AlertBanner message={inlineError} /> : null}
             {body}
             <RemovedPeerRecoveryBlock
                 recoveries={recoveries}
@@ -239,7 +240,6 @@ export const CollaborationPanel = (): ReactElement | null => {
                 onDismiss={dismissRemovedPeerRecovery}
             />
             {quarantinedNotice !== null ? <AlertBanner message={quarantinedNotice} /> : null}
-            {inlineError !== null ? <AlertBanner message={inlineError} /> : null}
         </section>
     );
 };

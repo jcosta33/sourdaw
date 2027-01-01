@@ -1,25 +1,12 @@
-import { PEER_COLORS } from '../../models/CollaborationTypes';
-import { type CollaborationPeer, type CollaborationState } from '../../useCases/collaborationQueries';
+import { type CollaborationState, PEER_COLORS, type PeerInfo } from '../../models/CollaborationTypes';
+import { type CollaborationStatusDot, type WirePerson } from '../components/collaborationDisplayTypes';
 
-export type CollaborationStatusDot = 'live' | 'open' | 'work' | 'bad' | 'none';
+export type { CollaborationStatusDot, WirePerson };
 
 export type CollaborationPanelStatus = {
     dot: CollaborationStatusDot;
     title: string;
     subtitle: string | null;
-};
-
-export type WirePerson = {
-    key: string;
-    id: string;
-    name: string;
-    color: string;
-    subtitle: string;
-    wireVariant: 'live' | 'wait' | 'off';
-    statusDot?: CollaborationStatusDot;
-    statusLabel?: string;
-    isLocal: boolean;
-    isHost: boolean;
 };
 
 const EXPIRED_ANSWER_ERROR = 'No pending peer connection matches this answer — the invite may have expired';
@@ -40,7 +27,7 @@ export function isGuestConnectionLost(state: CollaborationState): boolean {
     return state.connectionStatus === 'disconnected' || state.connectionStatus === 'error';
 }
 
-export function findHostPeer(state: CollaborationState): CollaborationPeer | undefined {
+export function findHostPeer(state: CollaborationState): PeerInfo | undefined {
     return state.peers.find((peer) => peer.isHost);
 }
 
@@ -128,7 +115,7 @@ function buildLocalWirePerson(state: CollaborationState): WirePerson {
     };
 }
 
-function buildRemoteWirePerson(peer: CollaborationPeer, state: CollaborationState): WirePerson {
+function buildRemoteWirePerson(peer: PeerInfo, state: CollaborationState): WirePerson {
     const base = {
         key: peer.id,
         id: peer.id,

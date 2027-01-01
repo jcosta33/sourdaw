@@ -664,21 +664,21 @@ test.describe('connected peer Sync placement', () => {
             expect(peerBeforeJoin.workingProjectId).toBeTruthy();
             expect(peerBeforeJoin.workingProjectId).not.toBe(hostBeforeJoin.workingProjectId);
             const hostPanel = await openCollaboration(host);
-            await hostPanel.getByRole('button', { name: 'Start Session', exact: true }).click();
+            await hostPanel.getByRole('button', { name: 'Start session', exact: true }).click();
             const peerPanel = await openCollaboration(peer);
-            await hostPanel.getByRole('button', { name: 'Copy Invite', exact: true }).click();
+            await hostPanel.getByRole('button', { name: 'Create invite', exact: true }).click();
             const invite = await hostPanel.locator('code[aria-label]').getAttribute('aria-label');
             if (!invite) {
                 throw new Error('Host invite was absent');
             }
-            await peerPanel.getByPlaceholder('Paste invite', { exact: true }).fill(invite);
-            await peerPanel.getByRole('button', { name: 'Join Session', exact: true }).click();
+            await peerPanel.getByPlaceholder('Paste their invite', { exact: true }).fill(invite);
+            await peerPanel.getByRole('button', { name: 'Join', exact: true }).click();
             const answer = await peerPanel.locator('code[aria-label]').getAttribute('aria-label');
             if (!answer) {
                 throw new Error('Peer answer was absent');
             }
-            await hostPanel.getByPlaceholder('Paste answer here', { exact: true }).fill(answer);
-            await hostPanel.getByRole('button', { name: 'Accept Answer', exact: true }).click();
+            await hostPanel.getByPlaceholder('Answer', { exact: true }).fill(answer);
+            await hostPanel.getByRole('button', { name: 'Accept', exact: true }).click();
             for (const page of [host, peer]) {
                 await expect
                     .poll(
