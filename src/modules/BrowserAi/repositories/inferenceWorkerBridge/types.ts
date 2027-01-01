@@ -13,8 +13,7 @@ export type WorkerState = {
 };
 
 export type LoadSessionInput =
-    | { modelId: string; modelData: ArrayBuffer }
-    | { modelId: string; modelDataPort: MessagePort };
+    { modelId: string; modelData: ArrayBuffer } | { modelId: string; modelDataPort: MessagePort };
 
 export type RunKokoroInput = {
     requestId: string;

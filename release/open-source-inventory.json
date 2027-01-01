@@ -343,7 +343,7 @@
                 "sha256:45259c508c8dad298d975a2559fc2f8e0b0d707a18ccc501e74f3aa889cd281d:src/modules/BrowserAi/models/InferenceRequest.ts",
                 "sha256:e64dfa8ebc38f5d79d223386a0161d7a7852cb5e5bce8c2a909adfba476481f1:src/modules/BrowserAi/repositories/inferenceWorkerBridge.ts",
                 "sha256:24d778fce4abde478e9ec3d3241d05d9aefc03a1a38479be81036e3d2fd95745:src/modules/BrowserAi/repositories/inferenceWorkerBridge/readDdspArtifacts.ts",
-                "sha256:eb993f259703e2fcc939027adb97247f7bec60d22352bbcb8ca320d4dff84bcf:src/modules/BrowserAi/repositories/inferenceWorkerBridge/types.ts",
+                "sha256:53e4d27551ef65ff20b1a387e57a9dcf4004a1567de203a12f82c0ec3a15e074:src/modules/BrowserAi/repositories/inferenceWorkerBridge/types.ts",
                 "sha256:ff4ce7c7b82229606441f857b406d0d3443ccd8f08d08a4d7fc882f02d2ab632:src/modules/BrowserAi/repositories/inferenceWorkerBridge/workerTransport.ts",
                 "sha256:7e5f06c67a7824cf43f307d7e1c92d8de1c1396759c52f43d7564f05c17a8848:src/modules/BrowserAi/services/computeDdspSessionKey.ts",
                 "sha256:7ec2006854879a204f107d749a6e8a07b4f5ed50be66b70e14756cab334ed0a7:src/modules/BrowserAi/workers/tfjsInferenceWorker.ts",
