@@ -148,10 +148,11 @@ export const createWindowCloseCoordinator = ({
         phase = 'deciding';
         let decision: CloseDecision;
         try {
-            decision =
-                expectedProject.recording === true
-                    ? await ask(project.title, { recording: true })
-                    : await ask(project.title);
+            if (expectedProject.recording === true) {
+                decision = await ask(project.title, { recording: true });
+            } else {
+                decision = await ask(project.title);
+            }
         } catch {
             if (requestGeneration !== generation) {
                 return false;

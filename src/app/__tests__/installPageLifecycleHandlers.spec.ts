@@ -333,4 +333,47 @@ describe('installPageLifecycleHandlers', () => {
 
         expect(addSpy.mock.calls.some(([type]) => type === 'beforeunload')).toBe(false);
     });
+
+    it('treats repeated pagehide events as idempotent and ignores non-persisted pageshow', () => {
+        disposeLifecycle = installPageLifecycleHandlers({
+            disposeWebMidiRealtimeProcessor: disposeProcessor,
+            reattachWebMidiRealtimeProcessor,
+            logger: createLogger(),
+        });
+
+        window.dispatchEvent(Object.assign(new Event('pagehide'), { persisted: true }));
+        window.dispatchEvent(new Event('pagehide'));
+
+        expect(mocks.destroyWebMidi).toHaveBeenCalledOnce();
+        expect(disposeProcessor).toHaveBeenCalledOnce();
+        expect(mocks.teardownYeastRuntime).toHaveBeenCalledOnce();
+        expect(mocks.cleanupUnusedFreezeFiles).not.toHaveBeenCalled();
+
+        window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: false }));
+
+        expect(reattachWebMidiRealtimeProcessor).not.toHaveBeenCalled();
+        expect(mocks.initWebMidi).not.toHaveBeenCalled();
+    });
+
+    it('detaches an active beforeunload listener on dispose and avoids double-disposing after pagehide', () => {
+        const removeSpy = vi.spyOn(window, 'removeEventListener');
+        getTestStores().transportStore.set({ isRecording: true });
+
+        disposeLifecycle = installPageLifecycleHandlers({
+            disposeWebMidiRealtimeProcessor: disposeProcessor,
+            reattachWebMidiRealtimeProcessor,
+            logger: createLogger(),
+        });
+
+        window.dispatchEvent(Object.assign(new Event('pagehide'), { persisted: true }));
+        expect(disposeProcessor).toHaveBeenCalledOnce();
+        expect(mocks.teardownYeastRuntime).toHaveBeenCalledOnce();
+
+        disposeLifecycle();
+        disposeLifecycle = undefined;
+
+        expect(removeSpy.mock.calls.some(([type]) => type === 'beforeunload')).toBe(true);
+        expect(disposeProcessor).toHaveBeenCalledOnce();
+        expect(mocks.teardownYeastRuntime).toHaveBeenCalledOnce();
+    });
 });

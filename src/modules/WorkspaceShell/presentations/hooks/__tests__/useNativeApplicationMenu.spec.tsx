@@ -1966,6 +1966,16 @@ describe('useNativeApplicationMenu', () => {
                 revision: 'revision-2',
             })
         );
+        expect(desktop.projectState).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                recording: false,
+                projectKey: 'sourdaw:project:1',
+                revision: 'revision-2',
+            })
+        );
+        const lastProjectStateOrder = desktop.projectState.mock.invocationCallOrder.at(-1) ?? 0;
+        const saveResultOrder = desktop.saveResult.mock.invocationCallOrder.at(-1) ?? 0;
+        expect(lastProjectStateOrder).toBeLessThan(saveResultOrder);
         expect(callOrder).toEqual(['stopPlayback', 'saveProject']);
         expect(projectActions.saveProject).toHaveBeenCalledWith({ requestFolderSelection: true });
     });
@@ -2073,5 +2083,45 @@ describe('useNativeApplicationMenu', () => {
         );
         expect(transportActions.stopPlayback).not.toHaveBeenCalled();
         expect(projectActions.saveProject).not.toHaveBeenCalled();
+    });
+
+    it('reports dirty: true on close-save if recording starts while saveProject is running', async () => {
+        projectActions.saveProject.mockImplementationOnce(async () => {
+            getRecordingStores().transportStore.set({ isRecording: true });
+            return true;
+        });
+
+        renderHook(() =>
+            useNativeApplicationMenu({
+                projectId: 'project',
+                name: 'Song',
+                createdAt: 1,
+                updatedAt: 2,
+                dirty: true,
+                loading: false,
+                keyRoot: 0,
+                scaleName: 'chromatic',
+                tuning: { name: 'Equal Temperament', frequencies: [] },
+                productionBrief: emptyProductionBrief,
+                initialized: true,
+            })
+        );
+
+        desktop.listener?.({
+            action: 'project:save',
+            requestId: 16,
+            projectKey: 'sourdaw:project:1',
+            revision: 'revision-1',
+        });
+
+        await vi.waitFor(() =>
+            expect(desktop.saveResult).toHaveBeenCalledWith({
+                requestId: 16,
+                saved: true,
+                dirty: true,
+                projectKey: 'sourdaw:project:1',
+                revision: 'revision-1',
+            })
+        );
     });
 });

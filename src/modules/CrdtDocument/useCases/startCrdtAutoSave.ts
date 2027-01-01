@@ -163,7 +163,13 @@ export function startCrdtAutoSave(): () => void {
         }
         incrementalPersistRunning = true;
         syncPendingState();
-        persistCrdtProject()
+        let persistPromise: Promise<void>;
+        try {
+            persistPromise = persistCrdtProject();
+        } catch (error) {
+            persistPromise = Promise.reject(error);
+        }
+        persistPromise
             .then(() => {
                 autoSaveHealth.consecutiveFailures = 0;
                 incrementalRetryMs = INITIAL_INCREMENTAL_RETRY_MS;

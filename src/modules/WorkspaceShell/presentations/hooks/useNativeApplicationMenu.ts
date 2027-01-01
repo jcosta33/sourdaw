@@ -82,14 +82,47 @@ const nativeProjectKey = (project: Pick<ProjectStoreState, 'createdAt'>): string
 
 const isRecordingActive = (): boolean => readRecordingEngaged() || readLoopStationRecordingEngaged();
 
+const buildNativeMenuProjectState = (): Parameters<NativeMenu['projectState']>[0] => {
+    const currentProject = projectStore.value;
+    if (currentProject === null) {
+        return {
+            title: 'Sourdaw',
+            dirty: true,
+            durabilityPending: true,
+            recording: false,
+            projectKey: 'sourdaw:project:unavailable',
+            revision: captureProjectRevision(),
+            rendererReady: false,
+            recentProjects: getRecentProjects().map(({ key, name }) => ({ key, name })),
+        };
+    }
+    return {
+        title: currentProject.name,
+        dirty: currentProject.dirty,
+        durabilityPending: currentProject.identityPersistencePending === true,
+        recording: isRecordingActive(),
+        projectKey: nativeProjectKey(currentProject),
+        revision: captureProjectRevision(),
+        rendererReady: currentProject.loading !== true,
+        recentProjects: getRecentProjects().map(({ key, name }) => ({ key, name })),
+    };
+};
+
 const reportCloseResult = async (
     requestId: number,
     saved: boolean,
     fallbackProjectKey: string,
     dirty = false
 ): Promise<void> => {
+    const menu = nativeApplicationMenu();
+    if (menu === undefined) {
+        return;
+    }
+    if (saved) {
+        await menu.projectState(buildNativeMenuProjectState());
+    }
     const current = projectStore.value;
-    await nativeApplicationMenu()?.saveResult({
+    await menu.saveResult({
         requestId,
         saved,
         dirty:
@@ -100,6 +133,34 @@ const reportCloseResult = async (
         projectKey: current === null ? fallbackProjectKey : nativeProjectKey(current),
         revision: captureProjectRevision(),
     });
+};
+
+const stopRecordingBeforeCloseSave = async (requestId: number, projectKey: string): Promise<boolean> => {
+    if (readLoopStationRecordingEngaged()) {
+        notifyUser('Stop Loop Station recording before saving and closing.', 'warning');
+        await reportCloseResult(requestId, false, projectKey, true);
+        return false;
+    }
+    if (readRecordingEngaged()) {
+        try {
+            await stopPlayback();
+        } catch {
+            notifyUser('Could not stop recording before saving and closing.', 'warning');
+            await reportCloseResult(requestId, false, projectKey, true);
+            return false;
+        }
+        if (readRecordingEngaged()) {
+            notifyUser('Could not stop recording before saving and closing.', 'warning');
+            await reportCloseResult(requestId, false, projectKey, true);
+            return false;
+        }
+        if (readLoopStationRecordingEngaged()) {
+            notifyUser('Stop Loop Station recording before saving and closing.', 'warning');
+            await reportCloseResult(requestId, false, projectKey, true);
+            return false;
+        }
+    }
+    return true;
 };
 
 /** Choosing the open project withdraws a pending replacement; any other project opens after a clean save or Don't Save. */
@@ -197,25 +258,12 @@ const runMenuAction = async (intent: NativeMenuIntent): Promise<void> => {
                 }
                 return;
             }
-            if (intent.requestId !== undefined && intent.projectKey !== undefined) {
-                if (readLoopStationRecordingEngaged()) {
-                    notifyUser('Stop Loop Station recording before saving and closing.', 'warning');
-                    await reportCloseResult(intent.requestId, false, intent.projectKey, true);
-                    return;
-                }
-                if (readRecordingEngaged()) {
-                    try {
-                        await stopPlayback();
-                    } catch {
-                        notifyUser('Could not stop recording before saving and closing.', 'warning');
-                        await reportCloseResult(intent.requestId, false, intent.projectKey, true);
-                        return;
-                    }
-                    if (readRecordingEngaged()) {
-                        await reportCloseResult(intent.requestId, false, intent.projectKey, true);
-                        return;
-                    }
-                }
+            if (
+                intent.requestId !== undefined &&
+                intent.projectKey !== undefined &&
+                !(await stopRecordingBeforeCloseSave(intent.requestId, intent.projectKey))
+            ) {
+                return;
             }
             const saved = await saveProject({ requestFolderSelection: true });
             if (intent.requestId !== undefined && intent.projectKey !== undefined) {
@@ -290,30 +338,7 @@ export const useNativeApplicationMenu = (project: ProjectStoreState): void => {
             return undefined;
         }
         const publishProjectState = (): void => {
-            const currentProject = projectStore.value;
-            if (currentProject === null) {
-                void menu.projectState({
-                    title: 'Sourdaw',
-                    dirty: true,
-                    durabilityPending: true,
-                    recording: false,
-                    projectKey: 'sourdaw:project:unavailable',
-                    revision: captureProjectRevision(),
-                    rendererReady: false,
-                    recentProjects: getRecentProjects().map(({ key, name }) => ({ key, name })),
-                });
-                return;
-            }
-            void menu.projectState({
-                title: currentProject.name,
-                dirty: currentProject.dirty,
-                durabilityPending: currentProject.identityPersistencePending === true,
-                recording: isRecordingActive(),
-                projectKey: nativeProjectKey(currentProject),
-                revision: captureProjectRevision(),
-                rendererReady: currentProject.loading !== true,
-                recentProjects: getRecentProjects().map(({ key, name }) => ({ key, name })),
-            });
+            void menu.projectState(buildNativeMenuProjectState());
         };
         publishProjectState();
         const unlisten = menu.listen((intent) => {

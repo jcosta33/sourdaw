@@ -69,7 +69,7 @@ const nativeMenuProjectState = (value: unknown): NativeMenuProjectState => {
         title: state.title,
         dirty: state.dirty,
         durabilityPending: state.durabilityPending,
-        ...(recording !== undefined ? { recording } : {}),
+        recording,
         projectKey: state.projectKey,
         revision: state.revision,
         rendererReady,

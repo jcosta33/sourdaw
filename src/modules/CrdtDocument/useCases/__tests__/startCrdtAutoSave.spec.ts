@@ -568,7 +568,7 @@ describe('startCrdtAutoSave', () => {
         if (!failedPersist) {
             throw new Error('Expected the incremental persist');
         }
-        await failedPersist.catch(() => undefined);
+        await expect(failedPersist).rejects.toThrow('transient persist failure');
         expect(crdtAutoSavePendingStore.value).toBe(true);
 
         await vi.advanceTimersByTimeAsync(250);

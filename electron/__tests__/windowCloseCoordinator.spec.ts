@@ -666,4 +666,85 @@ describe('window close coordinator', () => {
         await expect(close).resolves.toBe(true);
         expect(coordinator.permitsClose()).toBe(true);
     });
+
+    it('revokes an already-approved close when the same project revision starts recording', async () => {
+        const onApprovalRevoked = vi.fn();
+        const coordinator = createWindowCloseCoordinator({
+            ask: async () => 'cancel',
+            send: vi.fn(),
+            onApprovalRevoked,
+        });
+        coordinator.updateProject({
+            title: 'Song',
+            dirty: false,
+            durabilityPending: false,
+            recording: false,
+            projectKey: 'project-a',
+            revision: 'revision-1',
+        });
+
+        await expect(coordinator.requestClose()).resolves.toBe(true);
+        expect(coordinator.permitsClose()).toBe(true);
+
+        coordinator.updateProject({
+            title: 'Song',
+            dirty: false,
+            durabilityPending: false,
+            recording: true,
+            projectKey: 'project-a',
+            revision: 'revision-1',
+        });
+
+        expect(coordinator.permitsClose()).toBe(false);
+        expect(onApprovalRevoked).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['discard', 'cancel'] as const)(
+        'handles %s while recording is active on an otherwise clean project',
+        async (decision) => {
+            const ask = vi.fn(async () => decision);
+            const send = vi.fn();
+            const coordinator = createWindowCloseCoordinator({ ask, send });
+            coordinator.updateProject({
+                title: 'Live take',
+                dirty: false,
+                durabilityPending: false,
+                recording: true,
+                projectKey: 'project-a',
+                revision: 'revision-1',
+            });
+
+            const close = coordinator.requestClose();
+            if (decision === 'cancel') {
+                await expect(close).resolves.toBe(false);
+                expect(ask).toHaveBeenCalledWith('Live take', { recording: true });
+                expect(send).not.toHaveBeenCalled();
+                expect(coordinator.permitsClose()).toBe(false);
+                return;
+            }
+
+            await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+            expect(ask).toHaveBeenCalledWith('Live take', { recording: true });
+            expect(send).toHaveBeenCalledWith(
+                'discard',
+                1,
+                expect.objectContaining({
+                    title: 'Live take',
+                    recording: true,
+                    projectKey: 'project-a',
+                    revision: 'revision-1',
+                })
+            );
+            coordinator.resolveSave({
+                requestId: 1,
+                saved: true,
+                dirty: false,
+                projectKey: 'project-a',
+                revision: 'revision-1',
+            });
+
+            await expect(close).resolves.toBe(true);
+            expect(coordinator.permitsClose()).toBe(true);
+        }
+    );
 });

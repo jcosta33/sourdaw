@@ -23,28 +23,16 @@ const isRecordingActive = (): boolean => readRecordingEngaged() || readLoopStati
 
 const hasPendingBackgroundSave = (): boolean => crdtAutoSavePendingStore.value === true;
 
-/**
- * Installs page lifecycle teardown (`pagehide`), bfcache restore (`pageshow`),
- * and the dynamic web `beforeunload` guard when recording or persistence is active.
- */
-export function installPageLifecycleHandlers(input: InstallPageLifecycleHandlersInput): () => void {
-    const stopWindowVisibility = startWindowVisibilityObservation();
-    const disposeExternalFileDropGuard = installExternalFileDropGuard();
-    // Funnel otherwise-silent fire-and-forget promise rejections into the logger.
-    const disposeGlobalErrorHandlers = registerGlobalErrorHandlers({ logger: input.logger });
+const shouldGuardWebUnload = (hmrReloading: boolean): boolean =>
+    !isDesktopRuntime() && !hmrReloading && (isRecordingActive() || hasPendingBackgroundSave());
 
+function createWebUnloadGuard(): { sync: () => void; dispose: () => void } {
     let disposed = false;
-    let pageHidden = false;
-    let beforeUnloadAttached = false;
+    let attached = false;
     let hmrReloading = false;
-    let disposeRealtimeProcessor = input.disposeWebMidiRealtimeProcessor;
-
-    function shouldGuardUnload(): boolean {
-        return !isDesktopRuntime() && !hmrReloading && (isRecordingActive() || hasPendingBackgroundSave());
-    }
 
     function handleBeforeUnload(event: BeforeUnloadEvent): void {
-        if (!shouldGuardUnload()) {
+        if (!shouldGuardWebUnload(hmrReloading)) {
             return;
         }
         event.preventDefault();
@@ -56,21 +44,63 @@ export function installPageLifecycleHandlers(input: InstallPageLifecycleHandlers
         }
     }
 
-    function syncBeforeUnloadGuard(): void {
+    function sync(): void {
         if (disposed) {
             return;
         }
-        const guardRequired = shouldGuardUnload();
-        if (guardRequired && !beforeUnloadAttached) {
+        const guardRequired = shouldGuardWebUnload(hmrReloading);
+        if (guardRequired && !attached) {
             window.addEventListener('beforeunload', handleBeforeUnload);
-            beforeUnloadAttached = true;
+            attached = true;
             return;
         }
-        if (!guardRequired && beforeUnloadAttached) {
+        if (!guardRequired && attached) {
             window.removeEventListener('beforeunload', handleBeforeUnload);
-            beforeUnloadAttached = false;
+            attached = false;
         }
     }
+
+    function handleBeforeFullReload(): void {
+        if (disposed) {
+            return;
+        }
+        hmrReloading = true;
+        sync();
+    }
+
+    const unsubscribers = [
+        transportStore.subscribe(sync),
+        recordingStartStore.subscribe(sync),
+        loopStationStore.subscribe(sync),
+        crdtAutoSavePendingStore.subscribe(sync),
+    ];
+    sync();
+    import.meta.hot?.on('vite:beforeFullReload', handleBeforeFullReload);
+
+    function dispose(): void {
+        if (disposed) {
+            return;
+        }
+        disposed = true;
+        for (const unsubscribe of unsubscribers) {
+            unsubscribe();
+        }
+        if (attached) {
+            window.removeEventListener('beforeunload', handleBeforeUnload);
+            attached = false;
+        }
+        import.meta.hot?.off?.('vite:beforeFullReload', handleBeforeFullReload);
+    }
+
+    return { sync, dispose };
+}
+
+function createPageTransitionLifecycle(
+    input: InstallPageLifecycleHandlersInput & { readonly syncUnloadGuard: () => void }
+): () => void {
+    let disposed = false;
+    let pageHidden = false;
+    let disposeRealtimeProcessor = input.disposeWebMidiRealtimeProcessor;
 
     function disposeYeastRealtimeBridge(): void {
         disposeRealtimeProcessor();
@@ -90,7 +120,9 @@ export function installPageLifecycleHandlers(input: InstallPageLifecycleHandlers
         if (!persisted) {
             // Attempt GC on window close. `cleanupUnusedFreezeFiles` stands down on its
             // own when the track store is not authoritative — see the guard there.
-            cleanupUnusedFreezeFiles().catch(() => {});
+            cleanupUnusedFreezeFiles().catch((error: unknown) => {
+                input.logger.warn('[PageLifecycle] Unused freeze-file cleanup failed on pagehide', error);
+            });
         }
     }
 
@@ -105,48 +137,45 @@ export function installPageLifecycleHandlers(input: InstallPageLifecycleHandlers
         pageHidden = false;
         disposeRealtimeProcessor = input.reattachWebMidiRealtimeProcessor();
         void initWebMidi();
-        syncBeforeUnloadGuard();
+        input.syncUnloadGuard();
     }
-
-    function handleBeforeFullReload(): void {
-        if (disposed) {
-            return;
-        }
-        hmrReloading = true;
-        syncBeforeUnloadGuard();
-    }
-
-    const unsubscribeTransport = transportStore.subscribe(syncBeforeUnloadGuard);
-    const unsubscribeRecordingStart = recordingStartStore.subscribe(syncBeforeUnloadGuard);
-    const unsubscribeLoopStation = loopStationStore.subscribe(syncBeforeUnloadGuard);
-    const unsubscribeCrdtAutoSavePending = crdtAutoSavePendingStore.subscribe(syncBeforeUnloadGuard);
 
     window.addEventListener('pagehide', handlePageHide);
     window.addEventListener('pageshow', handlePageShow);
-    syncBeforeUnloadGuard();
-    import.meta.hot?.on('vite:beforeFullReload', handleBeforeFullReload);
 
     return () => {
         if (disposed) {
             return;
         }
         disposed = true;
-        unsubscribeTransport();
-        unsubscribeRecordingStart();
-        unsubscribeLoopStation();
-        unsubscribeCrdtAutoSavePending();
-        if (beforeUnloadAttached) {
-            window.removeEventListener('beforeunload', handleBeforeUnload);
-            beforeUnloadAttached = false;
-        }
         window.removeEventListener('pagehide', handlePageHide);
         window.removeEventListener('pageshow', handlePageShow);
-        import.meta.hot?.off?.('vite:beforeFullReload', handleBeforeFullReload);
-        stopWindowVisibility();
-        disposeExternalFileDropGuard();
-        disposeGlobalErrorHandlers();
         if (!pageHidden) {
             disposeYeastRealtimeBridge();
         }
+    };
+}
+
+/**
+ * Installs page lifecycle teardown (`pagehide`), bfcache restore (`pageshow`),
+ * and the dynamic web `beforeunload` guard when recording or persistence is active.
+ */
+export function installPageLifecycleHandlers(input: InstallPageLifecycleHandlersInput): () => void {
+    const stopWindowVisibility = startWindowVisibilityObservation();
+    const disposeExternalFileDropGuard = installExternalFileDropGuard();
+    // Funnel otherwise-silent fire-and-forget promise rejections into the logger.
+    const disposeGlobalErrorHandlers = registerGlobalErrorHandlers({ logger: input.logger });
+    const unloadGuard = createWebUnloadGuard();
+    const disposePageTransition = createPageTransitionLifecycle({
+        ...input,
+        syncUnloadGuard: unloadGuard.sync,
+    });
+
+    return () => {
+        unloadGuard.dispose();
+        disposePageTransition();
+        stopWindowVisibility();
+        disposeExternalFileDropGuard();
+        disposeGlobalErrorHandlers();
     };
 }
