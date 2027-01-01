@@ -322,6 +322,7 @@ describe('stopped rebuild on genuine live-strip mismatch', () => {
             throw new Error('Expected warm Fermenter strip');
         }
         node.parameterIds = ['foreign-parameter'];
+        const updateDeviceParamSpy = vi.spyOn(readAudioEngine(), 'updateDeviceParam');
 
         await expect(
             executeAppAction({
@@ -338,6 +339,7 @@ describe('stopped rebuild on genuine live-strip mismatch', () => {
         }
         expect(rebuiltFermenter.parameterIds).toEqual(FERMENTER_PARAMETER_IDS);
         expect(phaser.parameterIds).toEqual(declaredEffectParameterIds('builtin-phaser'));
+        expect(updateDeviceParamSpy).toHaveBeenCalledWith('midi', 'fermenter', 'ampAttack', 0.003);
         expect(audio.edges.get(rebuiltStrip.gainNode)).toEqual(new Set([rebuiltFermenter.inputNode]));
         expect(audio.edges.get(rebuiltFermenter.outputNode)).toEqual(new Set([phaser.inputNode]));
         expect(audio.edges.get(phaser.outputNode)).toEqual(new Set([rebuiltStrip.preFaderTap]));
@@ -370,6 +372,7 @@ describe('stopped rebuild on genuine live-strip mismatch', () => {
             throw new Error('Expected warm Grand Boule node');
         }
         node.parameterIds = ['foreign-parameter'];
+        const updateDeviceParamSpy = vi.spyOn(readAudioEngine(), 'updateDeviceParam');
 
         await expect(
             executeAppAction({
@@ -386,6 +389,8 @@ describe('stopped rebuild on genuine live-strip mismatch', () => {
         }
         expect(grandBoule.parameterIds).toEqual(GRAND_BOULE_PARAMETER_IDS);
         expect(chorus.parameterIds).toEqual(declaredEffectParameterIds('builtin-chorus'));
+        expect(updateDeviceParamSpy).toHaveBeenCalledWith('midi', 'grand-boule', 'lidPosition', 0.5);
+        expect(updateDeviceParamSpy).toHaveBeenCalledWith('midi', 'grand-boule', 'masterGain', 0.4);
         expect(audio.edges.get(strip.gainNode)).toEqual(new Set([grandBoule.inputNode]));
         expect(audio.edges.get(grandBoule.outputNode)).toEqual(new Set([chorus.inputNode]));
         expect(audio.edges.get(chorus.outputNode)).toEqual(new Set([strip.preFaderTap]));
@@ -418,6 +423,7 @@ describe('stopped rebuild on genuine live-strip mismatch', () => {
             throw new Error('Expected warm Grand Boule strip');
         }
         node.parameterIds = ['z-param', 'a-param'];
+        const updateDeviceParamSpy = vi.spyOn(readAudioEngine(), 'updateDeviceParam');
 
         await expect(
             executeAppAction({
@@ -435,6 +441,14 @@ describe('stopped rebuild on genuine live-strip mismatch', () => {
         expect(rebuiltStrip).not.toBe(initialStrip);
         expect(grandBoule.parameterIds).toEqual(GRAND_BOULE_PARAMETER_IDS);
         expect(chorus.parameterIds).toEqual(declaredEffectParameterIds('builtin-chorus'));
+        expect(updateDeviceParamSpy).toHaveBeenCalledWith('midi', 'grand-boule', 'lidPosition', 0.5);
+        expect(updateDeviceParamSpy).toHaveBeenCalledWith('midi', 'grand-boule', 'masterGain', 0.4);
+        expect(
+            vi
+                .mocked(mirrorDeviceChainDelta)
+                .mock.calls.at(-1)?.[0]
+                .after.devices.map((device) => device.id)
+        ).toEqual(['grand-boule', 'effect']);
         expect(audio.edges.get(rebuiltStrip.gainNode)).toEqual(new Set([grandBoule.inputNode]));
         expect(audio.edges.get(grandBoule.outputNode)).toEqual(new Set([chorus.inputNode]));
         expect(audio.edges.get(chorus.outputNode)).toEqual(new Set([rebuiltStrip.preFaderTap]));
@@ -451,6 +465,7 @@ describe('stopped rebuild on genuine live-strip mismatch', () => {
             throw new Error('Expected warm Grand Boule node');
         }
         node.parameterIds = ['foreign-parameter'];
+        const updateDeviceParamSpy = vi.spyOn(readAudioEngine(), 'updateDeviceParam');
 
         await expect(
             executeAppAction({
@@ -462,6 +477,8 @@ describe('stopped rebuild on genuine live-strip mismatch', () => {
         const strip = readAudioEngine().getTrackStrip(track.id);
         expect(strip?.deviceNodes).toHaveLength(1);
         expect(strip?.deviceNodes[0]?.parameterIds).toEqual(GRAND_BOULE_PARAMETER_IDS);
+        expect(updateDeviceParamSpy).toHaveBeenCalledWith('midi', 'grand-boule', 'lidPosition', 0.5);
+        expect(updateDeviceParamSpy).toHaveBeenCalledWith('midi', 'grand-boule', 'masterGain', 0.4);
         expect(currentTrack().devices.map((device) => device.id)).toEqual(['grand-boule', 'yeast']);
         expect(
             vi

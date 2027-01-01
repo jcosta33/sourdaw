@@ -3,10 +3,13 @@ import {
     applyRuntimeGraphDelta,
     createRuntimeGraphTopologyFingerprint,
     deactivateTrackStrip,
+    ensureBusStrip,
     getRuntimeGraphRevision,
     getTrackStrip,
+    isMidiTransformDevice,
     matchesRuntimeDeviceChainTopology,
     mirrorDeviceChainDelta,
+    setTrackOutput,
 } from '#/modules/AudioEngine/useCases';
 import { captureProjectRevision } from '#/modules/CrdtDocument/useCases';
 import { transportStore } from '#/modules/Transport/stores';
@@ -24,6 +27,9 @@ import type { Track } from '../../stores/trackStore';
 const LIVE_SOURCE_STRIP_MISMATCH_REASON = 'Live source strip does not match the compiled device-chain delta';
 const PLAYBACK_LIVE_SOURCE_STRIP_MISMATCH_REASON =
     'Live source strip does not match the compiled device-chain delta during playback. Stop playback and retry to rebuild the track strip from the project.';
+const MAX_ID_LENGTH = 128;
+const MAX_DEVICE_COUNT = 64;
+const MAX_PARAMETER_ID_COUNT = 128;
 
 type ApplyDeviceChainRuntimeDeltaInput = Readonly<{
     before: Track;
@@ -139,11 +145,28 @@ function isTransportActive(): boolean {
     return transportStore.value?.isPlaying === true || transportStore.value?.isRecording === true;
 }
 
-function isStrictlySortedUniqueNonEmptyIds(values: readonly string[]): boolean {
-    return values.every(
-        (value, index) =>
-            typeof value === 'string' && value.length > 0 && (index === 0 || values[index - 1]!.localeCompare(value) < 0)
-    );
+function isBoundedNonEmptyId(value: unknown): value is string {
+    return typeof value === 'string' && value.length > 0 && value.length <= MAX_ID_LENGTH;
+}
+
+function isStrictlySortedUniqueBoundedIds(values: unknown, deviceType: string): boolean {
+    if (!Array.isArray(values)) {
+        return false;
+    }
+    const entries: readonly unknown[] = values;
+    if (entries.length > MAX_PARAMETER_ID_COUNT && deviceType !== 'bacteria') {
+        return false;
+    }
+    return entries.every((value, index) => {
+        if (!isBoundedNonEmptyId(value)) {
+            return false;
+        }
+        if (index === 0) {
+            return true;
+        }
+        const previous = entries[index - 1];
+        return typeof previous === 'string' && previous.localeCompare(value) < 0;
+    });
 }
 
 type LiveStripDevice = NonNullable<ReturnType<typeof getTrackStrip>>['deviceNodes'][number];
@@ -152,22 +175,16 @@ function buildLiveStripTopologyDevice(
     device: LiveStripDevice,
     seenDeviceIds: Set<string>
 ): RuntimeGraphTopologyNode['devices'][number] | undefined {
-    if (typeof device.deviceId !== 'string' || device.deviceId.length === 0 || seenDeviceIds.has(device.deviceId)) {
+    if (!isBoundedNonEmptyId(device.deviceId) || seenDeviceIds.has(device.deviceId)) {
         return undefined;
     }
-    if (typeof device.type !== 'string' || device.type.length === 0) {
+    if (!isBoundedNonEmptyId(device.type)) {
         return undefined;
     }
-    if (
-        device.externalInstanceId !== undefined &&
-        (typeof device.externalInstanceId !== 'string' || device.externalInstanceId.length === 0)
-    ) {
+    if (device.externalInstanceId !== undefined && !isBoundedNonEmptyId(device.externalInstanceId)) {
         return undefined;
     }
-    if (
-        device.parameterIds !== undefined &&
-        (!Array.isArray(device.parameterIds) || !isStrictlySortedUniqueNonEmptyIds(device.parameterIds))
-    ) {
+    if (device.parameterIds !== undefined && !isStrictlySortedUniqueBoundedIds(device.parameterIds, device.type)) {
         return undefined;
     }
 
@@ -185,7 +202,14 @@ function buildLiveStripTopologyNode(
     kind: Track['kind'],
     strip: NonNullable<ReturnType<typeof getTrackStrip>>
 ): RuntimeGraphTopologyNode | undefined {
-    if (!Array.isArray(strip.deviceNodes)) {
+    if (!isBoundedNonEmptyId(trackId)) {
+        return undefined;
+    }
+    const stripTrackId: unknown = strip.trackId;
+    if (stripTrackId !== undefined && stripTrackId !== trackId) {
+        return undefined;
+    }
+    if (!Array.isArray(strip.deviceNodes) || strip.deviceNodes.length > MAX_DEVICE_COUNT) {
         return undefined;
     }
 
@@ -222,6 +246,53 @@ function initializeRebuiltTrackStrip(before: Track, authoritativeTrack: Track): 
     return initialized;
 }
 
+function replayNonMidiTransformDeviceControls(track: Track): void {
+    for (const device of track.devices) {
+        if (!isMidiTransformDevice(device.type)) {
+            projectTrackToLiveStrip({
+                mode: 'device-controls',
+                trackId: track.id,
+                deviceId: device.id,
+            });
+        }
+    }
+}
+
+function restoreIncomingRoutesAfterDeactivation(rebuiltTrack: Track): void {
+    if (rebuiltTrack.kind === 'bus') {
+        ensureBusStrip(rebuiltTrack.id);
+    }
+    const tracks = getAllTracks();
+    for (const candidate of tracks) {
+        if (candidate.id === rebuiltTrack.id) {
+            continue;
+        }
+        if (candidate.outputId === rebuiltTrack.id && getTrackStrip(candidate.id) !== undefined) {
+            setTrackOutput(candidate.id, rebuiltTrack.id);
+        }
+        if (candidate.sends.some((send) => send.busId === rebuiltTrack.id)) {
+            projectTrackToLiveStrip({ mode: 'sends', trackId: candidate.id });
+        }
+    }
+}
+
+function canReplaceMismatchedStrip(
+    liveBefore: RuntimeGraphTopologyNode | undefined,
+    authoritativeAfter: RuntimeGraphTopologyNode,
+    liveStrip: NonNullable<ReturnType<typeof getTrackStrip>>,
+    authoritativeTrack: Track
+): liveBefore is RuntimeGraphTopologyNode {
+    if (liveBefore === undefined) {
+        return false;
+    }
+    if (liveStrip.outputId !== undefined && liveStrip.outputId !== authoritativeTrack.outputId) {
+        return false;
+    }
+    return (
+        createRuntimeGraphTopologyFingerprint(liveBefore) !== createRuntimeGraphTopologyFingerprint(authoritativeAfter)
+    );
+}
+
 function reconcileStoppedMismatchedStrip(
     before: Track,
     authoritativeTrack: Track,
@@ -229,7 +300,7 @@ function reconcileStoppedMismatchedStrip(
     liveStrip: NonNullable<ReturnType<typeof getTrackStrip>>
 ): ApplyDeviceChainRuntimeDeltaResult {
     const liveBefore = buildLiveStripTopologyNode(authoritativeTrack.id, authoritativeAfter.kind, liveStrip);
-    if (liveBefore !== undefined) {
+    if (canReplaceMismatchedStrip(liveBefore, authoritativeAfter, liveStrip, authoritativeTrack)) {
         const replaceResult = applyRuntimeGraphDelta({
             schemaVersion: 1,
             command: 'replace-track-device-chain',
@@ -245,11 +316,99 @@ function reconcileStoppedMismatchedStrip(
         if (replaceResult.acceptance !== 'accepted' || replaceResult.application !== 'applied') {
             return replaceResult;
         }
-        return initializeRebuiltTrackStrip(before, authoritativeTrack);
+        const initialized = initializeRebuiltTrackStrip(before, authoritativeTrack);
+        if (initialized.acceptance !== 'accepted' || initialized.application !== 'applied') {
+            replayNonMidiTransformDeviceControls(authoritativeTrack);
+        }
+        return initialized;
     }
 
     deactivateTrackStrip(authoritativeTrack.id);
-    return initializeRebuiltTrackStrip(before, authoritativeTrack);
+    const initialized = initializeRebuiltTrackStrip(before, authoritativeTrack);
+    if (initialized.acceptance === 'accepted' && initialized.application === 'applied') {
+        restoreIncomingRoutesAfterDeactivation(authoritativeTrack);
+    }
+    return initialized;
+}
+
+function handleLiveSourceStripMismatch(
+    before: Track,
+    authoritativeTrack: Track,
+    authoritativeAfter: RuntimeGraphTopologyNode,
+    liveStrip: NonNullable<ReturnType<typeof getTrackStrip>>
+): ApplyDeviceChainRuntimeDeltaResult {
+    if (isTransportActive()) {
+        return rejectLiveSourceMismatchDuringPlayback();
+    }
+    return reconcileStoppedMismatchedStrip(before, authoritativeTrack, authoritativeAfter, liveStrip);
+}
+
+function handleUnchangedProjectedChain(
+    before: Track,
+    trackId: string,
+    authoritativeTrack: Track | undefined,
+    authoritativeAfter: RuntimeGraphTopologyNode,
+    liveStrip: ReturnType<typeof getTrackStrip>,
+    liveMatches: boolean
+): ApplyDeviceChainRuntimeDeltaResult {
+    if (authoritativeTrack === undefined) {
+        return Object.freeze({
+            acceptance: 'rejected' as const,
+            application: 'not-applied' as const,
+            reason: 'Runtime graph delta does not match the current project topology',
+        });
+    }
+    if (!liveMatches) {
+        if (liveStrip === undefined) {
+            return rejectLiveSourceMismatchDuringPlayback();
+        }
+        return handleLiveSourceStripMismatch(before, authoritativeTrack, authoritativeAfter, liveStrip);
+    }
+    mirrorNativeDeviceChain(before, authoritativeTrack);
+    return Object.freeze({
+        acceptance: 'superseded' as const,
+        application: 'discharged' as const,
+        reason: `Web Audio device chain is unchanged for track ${trackId}`,
+    });
+}
+
+function submitDeviceChainRuntimeDelta(
+    before: Track,
+    operation: ApplyDeviceChainRuntimeDeltaInput['operation'],
+    compiledBefore: RuntimeGraphTopologyNode,
+    authoritativeAfter: RuntimeGraphTopologyNode,
+    authoritativeTrack: Track | undefined,
+    liveStrip: ReturnType<typeof getTrackStrip>,
+    mayComposeGroupedFinal: boolean
+): ApplyDeviceChainRuntimeDeltaResult {
+    const result = applyRuntimeGraphDelta({
+        schemaVersion: 1,
+        command: 'replace-track-device-chain',
+        correlation: {
+            appRevision: getRuntimeGraphRevision(),
+            projectRevision: captureProjectRevision(),
+        },
+        operation: mayComposeGroupedFinal ? 'replace-device-chain' : operation,
+        before: compiledBefore,
+        after: authoritativeAfter,
+        parameters: [],
+    });
+    if (
+        result.acceptance === 'rejected' &&
+        result.reason === LIVE_SOURCE_STRIP_MISMATCH_REASON &&
+        authoritativeTrack !== undefined &&
+        liveStrip !== undefined
+    ) {
+        return handleLiveSourceStripMismatch(before, authoritativeTrack, authoritativeAfter, liveStrip);
+    }
+    // Only a delta Web Audio actually applied: a rejected or half-applied one
+    // leaves the two carriers to be reconciled by the repair the result already
+    // asks for, and mirroring it would put a chain on the native engine that
+    // the Web Audio graph does not have.
+    if (result.acceptance === 'accepted' && result.application === 'applied' && authoritativeTrack !== undefined) {
+        mirrorNativeDeviceChain(before, authoritativeTrack);
+    }
+    return result;
 }
 
 function applyProjectedDeviceChainRuntimeDelta({
@@ -280,28 +439,14 @@ function applyProjectedDeviceChainRuntimeDelta({
     // exists, but a divergent strip must still reject during playback or
     // reconcile while stopped.
     if (projectedChainUnchanged) {
-        if (authoritativeTrack === undefined) {
-            return Object.freeze({
-                acceptance: 'rejected' as const,
-                application: 'not-applied' as const,
-                reason: 'Runtime graph delta does not match the current project topology',
-            });
-        }
-        if (!liveMatches) {
-            if (isTransportActive()) {
-                return rejectLiveSourceMismatchDuringPlayback();
-            }
-            if (liveStrip !== undefined) {
-                return reconcileStoppedMismatchedStrip(before, authoritativeTrack, authoritativeAfter, liveStrip);
-            }
-            return rejectLiveSourceMismatchDuringPlayback();
-        }
-        mirrorNativeDeviceChain(before, authoritativeTrack);
-        return Object.freeze({
-            acceptance: 'superseded' as const,
-            application: 'discharged' as const,
-            reason: `Web Audio device chain is unchanged for track ${after.id}`,
-        });
+        return handleUnchangedProjectedChain(
+            before,
+            after.id,
+            authoritativeTrack,
+            authoritativeAfter,
+            liveStrip,
+            liveMatches
+        );
     }
 
     if (liveMatches && authoritativeTrack !== undefined) {
@@ -313,35 +458,13 @@ function applyProjectedDeviceChainRuntimeDelta({
         });
     }
 
-    const result = applyRuntimeGraphDelta({
-        schemaVersion: 1,
-        command: 'replace-track-device-chain',
-        correlation: {
-            appRevision: getRuntimeGraphRevision(),
-            projectRevision: captureProjectRevision(),
-        },
-        operation: mayComposeGroupedFinal ? 'replace-device-chain' : operation,
-        before: compiledBefore,
-        after: authoritativeAfter,
-        parameters: [],
-    });
-    if (
-        result.acceptance === 'rejected' &&
-        result.reason === LIVE_SOURCE_STRIP_MISMATCH_REASON &&
-        authoritativeTrack !== undefined &&
-        liveStrip !== undefined
-    ) {
-        if (isTransportActive()) {
-            return rejectLiveSourceMismatchDuringPlayback();
-        }
-        return reconcileStoppedMismatchedStrip(before, authoritativeTrack, authoritativeAfter, liveStrip);
-    }
-    // Only a delta Web Audio actually applied: a rejected or half-applied one
-    // leaves the two carriers to be reconciled by the repair the result already
-    // asks for, and mirroring it would put a chain on the native engine that
-    // the Web Audio graph does not have.
-    if (result.acceptance === 'accepted' && result.application === 'applied' && authoritativeTrack !== undefined) {
-        mirrorNativeDeviceChain(before, authoritativeTrack);
-    }
-    return result;
+    return submitDeviceChainRuntimeDelta(
+        before,
+        operation,
+        compiledBefore,
+        authoritativeAfter,
+        authoritativeTrack,
+        liveStrip,
+        mayComposeGroupedFinal
+    );
 }

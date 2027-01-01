@@ -25,6 +25,8 @@ const mocks = vi.hoisted(() => ({
     getTrackStrip: vi.fn<
         (trackId: string) =>
             | {
+                  trackId?: string;
+                  outputId?: string;
                   deviceNodes?: readonly {
                       deviceId: string;
                       type: string;
@@ -35,6 +37,8 @@ const mocks = vi.hoisted(() => ({
             | undefined
     >(() => ({})),
     deactivateTrackStrip: vi.fn<(trackId: string) => void>(),
+    ensureBusStrip: vi.fn<(busId: string) => void>(),
+    setTrackOutput: vi.fn<(trackId: string, outputId: string) => void>(),
     projectTrackToLiveStrip: vi.fn<typeof projectTrackToLiveStrip>(),
     matchesRuntimeDeviceChainTopology: vi.fn(() => false),
     captureProjectRevision: vi.fn(() => 'project-1'),
@@ -55,11 +59,13 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isMidiTransformDevice: actual.isMidiTransformDevice,
         applyRuntimeGraphDelta: mocks.applyRuntimeGraphDelta,
         deactivateTrackStrip: mocks.deactivateTrackStrip,
+        ensureBusStrip: mocks.ensureBusStrip,
         getRuntimeGraphRevision: mocks.getRuntimeGraphRevision,
         getTrackStrip: mocks.getTrackStrip,
         matchesRuntimeDeviceChainTopology: mocks.matchesRuntimeDeviceChainTopology,
         createRuntimeGraphTopologyFingerprint: (node: unknown) => JSON.stringify(node),
         mirrorDeviceChainDelta: mocks.mirrorDeviceChainDelta,
+        setTrackOutput: mocks.setTrackOutput,
         isBuiltinSynthDevice: actual.isBuiltinSynthDevice,
         isDrumDevice: actual.isDrumDevice,
     };
@@ -1098,4 +1104,113 @@ describe('applyDeviceChainRuntimeDelta', () => {
             expect(mocks.mirrorDeviceChainDelta).not.toHaveBeenCalled();
         }
     );
+
+    it.each([
+        {
+            name: 'rejected',
+            outcome: {
+                acceptance: 'rejected' as const,
+                application: 'not-applied' as const,
+                reason: 'Track audio-1 could not construct device chorus-1',
+            },
+        },
+        {
+            name: 'needs-reconcile',
+            outcome: {
+                acceptance: 'accepted' as const,
+                application: 'needs-reconcile' as const,
+                compensation: 'failed' as const,
+                correlation: { appRevision: 7, projectRevision: 'project-1' },
+                reason: 'partial graph failure',
+                runtimeRevision: 8,
+            },
+        },
+    ])(
+        'returns $name from replace-device-chain without projecting, deactivating, or mirroring',
+        ({ outcome }) => {
+            const before = seedTrack();
+            const chorus = {
+                id: 'chorus-1',
+                name: 'Chorus',
+                type: 'builtin-chorus',
+                bypassed: false,
+                parameterValues: {},
+            };
+            const after = { ...before, devices: [...before.devices, chorus] };
+            trackStore.set({ tracks: [after], selectedTrackId: after.id, ghostClips: [] });
+            mocks.getTrackStrip.mockReturnValue({
+                deviceNodes: [{ deviceId: 'device-1', type: 'builtin-eq', parameterIds: ['foreign-param'] }],
+            });
+            mocks.applyRuntimeGraphDelta
+                .mockReturnValueOnce({
+                    acceptance: 'rejected',
+                    application: 'not-applied',
+                    reason: 'Live source strip does not match the compiled device-chain delta',
+                })
+                .mockReturnValueOnce(outcome);
+
+            const result = applyDeviceChainRuntimeDelta({ before, after, operation: 'add-device' });
+
+            expect(result).toEqual(outcome);
+            expect(mocks.applyRuntimeGraphDelta).toHaveBeenCalledTimes(2);
+            expect(mocks.projectTrackToLiveStrip).not.toHaveBeenCalled();
+            expect(mocks.deactivateTrackStrip).not.toHaveBeenCalled();
+            expect(mocks.mirrorDeviceChainDelta).not.toHaveBeenCalled();
+        }
+    );
+
+    it('restores bus facade and incoming child output and send routes after deactivateTrackStrip fallback', () => {
+        const busBase = createTrack({ id: 'bus-1', kind: 'bus', name: 'Bus', withoutDefaultDevice: true });
+        const eq = {
+            id: 'eq-1',
+            name: 'EQ',
+            type: 'builtin-eq',
+            bypassed: false,
+            parameterValues: { frequency: 1000 },
+        };
+        const chorus = {
+            id: 'chorus-1',
+            name: 'Chorus',
+            type: 'builtin-chorus',
+            bypassed: false,
+            parameterValues: {},
+        };
+        const busBefore = { ...busBase, devices: [eq] };
+        const busAfter = { ...busBase, devices: [eq, chorus] };
+        const childBase = createTrack({ id: 'child-1', kind: 'audio', name: 'Child', withoutDefaultDevice: true });
+        const child = {
+            ...childBase,
+            outputId: busAfter.id,
+            sends: [{ busId: busAfter.id, level: 0.5, preFader: false }],
+        };
+        trackStore.set({ tracks: [busAfter, child], selectedTrackId: busAfter.id, ghostClips: [] });
+        mocks.getTrackStrip.mockImplementation((trackId) =>
+            trackId === busAfter.id
+                ? { deviceNodes: [{ deviceId: 'eq-1', type: 'builtin-eq', parameterIds: ['z', 'a'] }] }
+                : {}
+        );
+        mocks.applyRuntimeGraphDelta.mockReturnValueOnce({
+            acceptance: 'rejected',
+            application: 'not-applied',
+            reason: 'Live source strip does not match the compiled device-chain delta',
+        });
+
+        const result = applyDeviceChainRuntimeDelta({ before: busBefore, after: busAfter, operation: 'add-device' });
+
+        expect(result).toMatchObject({ acceptance: 'accepted', application: 'applied' });
+        expect(mocks.deactivateTrackStrip).toHaveBeenCalledExactlyOnceWith(busAfter.id);
+        expect(mocks.ensureBusStrip).toHaveBeenCalledExactlyOnceWith(busAfter.id);
+        expect(mocks.setTrackOutput).toHaveBeenCalledExactlyOnceWith(child.id, busAfter.id);
+        expect(mocks.projectTrackToLiveStrip).toHaveBeenNthCalledWith(1, { trackId: busAfter.id });
+        expect(mocks.projectTrackToLiveStrip).toHaveBeenNthCalledWith(2, { mode: 'sends', trackId: child.id });
+        expect(mocks.projectTrackToLiveStrip.mock.invocationCallOrder[0]).toBeLessThan(
+            mocks.ensureBusStrip.mock.invocationCallOrder[0]!
+        );
+        expect(mocks.projectTrackToLiveStrip.mock.invocationCallOrder[0]).toBeLessThan(
+            mocks.setTrackOutput.mock.invocationCallOrder[0]!
+        );
+        expect(mocks.projectTrackToLiveStrip.mock.invocationCallOrder[0]).toBeLessThan(
+            mocks.projectTrackToLiveStrip.mock.invocationCallOrder[1]!
+        );
+    });
 });
