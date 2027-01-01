@@ -228,11 +228,6 @@
       "count": 1
     }
   },
-  "src/modules/CrdtDocument/presentations/views/BranchManagerDialog.tsx": {
-    "no-void": {
-      "count": 3
-    }
-  },
   "src/modules/CrdtDocument/repositories/__tests__/branchStateHarness.ts": {
     "no-restricted-syntax": {
       "count": 3

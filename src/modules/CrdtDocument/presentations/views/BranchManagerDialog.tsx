@@ -1,26 +1,25 @@
-import { type ReactElement, useState } from 'react';
+import { type KeyboardEvent, type ReactElement, type RefObject, useRef, useState } from 'react';
 
-import { AlertTriangle, GitBranch, Plus, Merge, Trash2, Check, X } from 'lucide-react';
-
-import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
-import { DawMicroBadge } from '#/components/daw/DawMicroBadge';
-import { DawUtilityPanel } from '#/components/daw/DawUtilityPanel';
-import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Dialog, DialogContent } from '#/components/ui/dialog';
 import { Input } from '#/components/ui/input';
-import { logger } from '#/infra/logger/appLogger';
 import { useStore } from '#/infra/store/useStore';
-import { confirmUser } from '#/utils/Notification/confirmUser';
+import { collaborationStore } from '#/modules/Collaboration/stores';
+import { cn } from '#/utils/Styles/cn';
 
 import { type UnreadableStoredDocument } from '../../models/UnreadableStoredDocument';
 import { branchStore, type BranchRecord, type BranchStoreState, MAIN_BRANCH_ID } from '../../stores/branchStore';
 import { unreadableStoredDocumentsStore } from '../../stores/unreadableStoredDocumentsStore';
-import { deleteBranch } from '../../useCases/crdtBranching/deleteBranch';
-import { forkProjectBranch } from '../../useCases/crdtBranching/forkProjectBranch';
-import { getBranchBackingDocId } from '../../useCases/crdtBranching/getBranchBackingDocId';
-import { mergeBranch } from '../../useCases/crdtBranching/mergeBranch';
-import { switchBranch } from '../../useCases/crdtBranching/switchBranch';
+import { type BranchLaneItem, BranchLaneList } from '../components/BranchLaneList';
+import { buildBranchLineageGraph, formatBranchSubtitle } from '../helpers/branchLineageLayout';
+import {
+    createBranchActionHandlers,
+    type FailureReporter,
+    findBranchName,
+    formatUnreadableBannerMessage,
+    isBranchUnreadable,
+    reportBranchFailure,
+} from '../helpers/branchManagerActions';
 
 const defaultState: BranchStoreState = {
     branches: [],
@@ -29,32 +28,263 @@ const defaultState: BranchStoreState = {
 
 const EMPTY_UNREADABLE_DOCS: readonly UnreadableStoredDocument[] = [];
 
-function formatUnreadableBannerMessage(
-    unreadableDocs: readonly UnreadableStoredDocument[],
-    branches: readonly BranchRecord[]
-): string {
-    const listedNames: string[] = [];
-    let unlistedCount = 0;
-    for (const entry of unreadableDocs) {
-        const matched = branches.find(
-            (candidate) => candidate.rootDocId === entry.docId || getBranchBackingDocId(candidate) === entry.docId
+const SVG_CLOSE_PATH = 'M4 4 12 12M12 4 4 12';
+const SVG_FAIL_PATH = 'M1.9 8A6.1 6.1 0 1 0 14.1 8A6.1 6.1 0 1 0 1.9 8M5.8 5.8 10.2 10.2M10.2 5.8 5.8 10.2';
+
+function focusInitialBranchControl(input: {
+    event: Event;
+    content: HTMLDivElement | null;
+    newBranchInput: HTMLInputElement | null;
+    closeButton: HTMLButtonElement | null;
+}): void {
+    const switchButton = input.content?.querySelector<HTMLButtonElement>('button[data-branch-switch]:not(:disabled)');
+    const target = switchButton ?? input.newBranchInput ?? input.closeButton;
+    if (target) {
+        input.event.preventDefault();
+        target.focus();
+    }
+}
+
+function guardDeleteKeyPropagation(event: KeyboardEvent<HTMLDivElement>): void {
+    if (event.key === 'Delete' || event.key === 'Backspace') {
+        event.stopPropagation();
+    }
+}
+
+function buildBranchLaneItems(
+    branches: readonly BranchRecord[],
+    activeBranchId: string,
+    unreadableDocIds: ReadonlySet<string>
+): BranchLaneItem[] {
+    return branches.map((branch) => {
+        const isActive = branch.branchId === activeBranchId;
+        return {
+            branchId: branch.branchId,
+            name: branch.name,
+            subtitle: formatBranchSubtitle(branch, branches),
+            isMain: branch.branchId === MAIN_BRANCH_ID,
+            isActive,
+            isUnreadable: isBranchUnreadable(branch, isActive, unreadableDocIds),
+        };
+    });
+}
+
+type BranchHeaderProps = {
+    closeRef: RefObject<HTMLButtonElement | null>;
+    onClose: () => void;
+};
+
+const BranchHeader = ({ closeRef, onClose }: BranchHeaderProps): ReactElement => (
+    <header className="branches-header">
+        <h1 className="branches-title">Branches</h1>
+        <button
+            ref={closeRef}
+            type="button"
+            onClick={onClose}
+            aria-label="Close branch manager"
+            title="Close branch manager"
+            className={cn(
+                'grid size-[26px] shrink-0 cursor-pointer place-items-center rounded-[4px] text-text-tertiary',
+                'hover:text-text-primary focus-visible:outline-1 focus-visible:outline-offset-2',
+                'focus-visible:outline-border-focus'
+            )}
+        >
+            <svg
+                className="block size-3.5 shrink-0 fill-none stroke-current"
+                viewBox="0 0 16 16"
+                strokeWidth={1.37}
+                strokeLinejoin="round"
+                aria-hidden="true"
+            >
+                <path d={SVG_CLOSE_PATH} />
+            </svg>
+        </button>
+    </header>
+);
+
+type BranchFooterProps = {
+    inputRef: RefObject<HTMLInputElement | null>;
+    newBranchName: string;
+    activeBranchName: string;
+    creating: boolean;
+    isSwitching: boolean;
+    onNameChange: (value: string) => void;
+    onCreate: () => void;
+};
+
+const BranchFooter = ({
+    inputRef,
+    newBranchName,
+    activeBranchName,
+    creating,
+    isSwitching,
+    onNameChange,
+    onCreate,
+}: BranchFooterProps): ReactElement => {
+    const createUnavailable = newBranchName.trim().length === 0 || creating || isSwitching;
+
+    return (
+        <>
+            <div className="branches-hair" />
+            <div className="branches-footer">
+                <div data-slot="dialog-footer" className="flex items-center gap-2">
+                    <Input
+                        ref={inputRef}
+                        aria-label="New branch name"
+                        value={newBranchName}
+                        onChange={(event) => onNameChange(event.target.value)}
+                        placeholder="New branch name"
+                        disabled={isSwitching}
+                        className="h-[26px] flex-1 rounded-[4px] px-[9px] py-0 text-xs leading-4"
+                        onKeyDown={(event) => {
+                            if (event.key === 'Enter') {
+                                onCreate();
+                            }
+                        }}
+                    />
+                    <Button
+                        size="sm"
+                        className="px-2.5 text-xs leading-4"
+                        onClick={onCreate}
+                        unavailable={createUnavailable}
+                    >
+                        Create branch
+                    </Button>
+                </div>
+                <p className="mt-2 text-[11px] leading-[15px] text-text-tertiary">
+                    Copies {activeBranchName} as it is now and takes you there.
+                </p>
+            </div>
+        </>
+    );
+};
+
+const BranchNote = ({
+    isGuest,
+    branchCount,
+    activeBranchName,
+}: {
+    isGuest: boolean;
+    branchCount: number;
+    activeBranchName: string;
+}): ReactElement => {
+    if (isGuest) {
+        return <p className="branches-note">Only the host can change branches.</p>;
+    }
+    if (branchCount > 1) {
+        return (
+            <p className="branches-note">
+                Switching stops playback and empties the undo history.
+                <br />
+                Merging brings that branch’s changes into {activeBranchName} and cannot be undone.
+            </p>
         );
-        if (matched) {
-            if (!listedNames.includes(matched.name)) {
-                listedNames.push(matched.name);
-            }
-        } else {
-            unlistedCount += 1;
-        }
     }
-    const quotedNames = listedNames.map((name) => `"${name}"`).join(', ');
-    if (listedNames.length > 0 && unlistedCount > 0) {
-        return `Could not read stored data for ${quotedNames} (and ${unlistedCount} unlisted). Damaged data was left untouched in storage until deleted.`;
-    }
-    if (listedNames.length > 0) {
-        return `Could not read stored data for ${quotedNames}. Damaged data was left untouched in storage until deleted.`;
-    }
-    return `Could not read stored data (${unlistedCount} unlisted). Damaged data was left untouched in storage until deleted.`;
+    return <div className="h-4" aria-hidden="true" />;
+};
+
+const BranchStatusBanners = ({
+    unreadableDocs,
+    branches,
+    operationError,
+    failureSeq,
+}: {
+    unreadableDocs: readonly UnreadableStoredDocument[];
+    branches: readonly BranchRecord[];
+    operationError: string | null;
+    failureSeq: number;
+}): ReactElement => (
+    <>
+        {unreadableDocs.length > 0 ? (
+            <div role="status" className="px-6 pb-[14px]">
+                <div
+                    className={cn(
+                        'flex items-start gap-2 rounded-[4px] border border-[var(--color-state-danger)]/30',
+                        'bg-[var(--color-state-danger)]/10 px-2.5 py-2 text-[11px] leading-[15px]',
+                        'text-[var(--color-state-danger)]'
+                    )}
+                >
+                    <p>{formatUnreadableBannerMessage(unreadableDocs, branches)}</p>
+                </div>
+            </div>
+        ) : null}
+
+        {operationError === null ? null : (
+            <p
+                key={failureSeq}
+                role="alert"
+                className="flex items-start gap-2.5 px-6 pb-[14px] text-xs leading-[17px] text-text-primary"
+            >
+                <span className="mt-px shrink-0 text-state-danger">
+                    <svg
+                        className="block size-4 fill-none stroke-current"
+                        viewBox="0 0 16 16"
+                        strokeWidth={1.2}
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                    >
+                        <path d={SVG_FAIL_PATH} />
+                    </svg>
+                </span>
+                <span>{operationError}</span>
+            </p>
+        )}
+    </>
+);
+
+function useBranchManagerController() {
+    const state = useStore(branchStore, defaultState);
+    const unreadableDocs = useStore(unreadableStoredDocumentsStore, EMPTY_UNREADABLE_DOCS);
+    const collaborationState = useStore(collaborationStore);
+
+    const [newBranchName, setNewBranchName] = useState('');
+    const [creating, setCreating] = useState(false);
+    const [switchingBranchId, setSwitchingBranchId] = useState<string | null>(null);
+    const [mergingBranchId, setMergingBranchId] = useState<string | null>(null);
+    const [operationError, setOperationError] = useState<string | null>(null);
+    const [failureSeq, setFailureSeq] = useState(0);
+
+    const isSwitching = switchingBranchId !== null;
+    const isMerging = mergingBranchId !== null;
+    const activeBranchName = findBranchName(state.branches, state.activeBranchId);
+    const reportFailure: FailureReporter = (verb, branchName, error) =>
+        reportBranchFailure(verb, branchName, error, (message) => {
+            setOperationError(message);
+            setFailureSeq((current) => current + 1);
+        });
+    const unreadableDocIds = new Set(unreadableDocs.map((entry) => entry.docId));
+    const handlers = createBranchActionHandlers({
+        branches: state.branches,
+        activeBranchId: state.activeBranchId,
+        activeBranchName,
+        newBranchName,
+        creating,
+        isSwitching,
+        isMerging,
+        setNewBranchName,
+        setCreating,
+        setSwitchingBranchId,
+        setMergingBranchId,
+        clearError: () => setOperationError(null),
+        reportFailure,
+    });
+
+    return {
+        state,
+        unreadableDocs,
+        laneItems: buildBranchLaneItems(state.branches, state.activeBranchId, unreadableDocIds),
+        isGuest: collaborationState.isEnabled && !collaborationState.isHost,
+        newBranchName,
+        setNewBranchName,
+        creating,
+        switchingBranchId,
+        isSwitching,
+        isMerging,
+        activeBranchName,
+        operationError,
+        failureSeq,
+        ...handlers,
+    };
 }
 
 type BranchManagerDialogProps = {
@@ -62,102 +292,11 @@ type BranchManagerDialogProps = {
 };
 
 export const BranchManagerDialog = ({ onClose }: BranchManagerDialogProps): ReactElement => {
-    const state = useStore(branchStore, defaultState);
-    const unreadableDocs = useStore(unreadableStoredDocumentsStore, EMPTY_UNREADABLE_DOCS);
-    const unreadableDocIds = new Set(unreadableDocs.map((entry) => entry.docId));
-    const [newBranchName, setNewBranchName] = useState('');
-    const [creating, setCreating] = useState(false);
-    // Every branch operation could fail — a rejected persistence write, a full
-    // `localStorage` quota — and until #1557 all four caught into `logger.warn`
-    // and rendered nothing. That made the whole dialog a silent no-op under a
-    // sealed origin: click Delete, the row stays, nothing is said. "The user can
-    // try again" only works if the user is told there is anything to retry.
-    //
-    // Carries a sequence number, not just the text. `setOperationError(null)`
-    // followed by `setOperationError(message)` in one handler batches into a
-    // single render, so retrying the same failing operation produced identical
-    // text, zero DOM mutations, and no re-announcement — the alert spoke once
-    // and then went quiet for every subsequent failure. The sequence keys the
-    // element, so each failure remounts it and is announced.
-    const [operationError, setOperationError] = useState<string | null>(null);
-    // Counted separately from the message, and never reset. Every handler calls
-    // `setOperationError(null)` before it starts, so a counter derived from the
-    // message state would see `null` and restart at 1 on every failure — which
-    // is the batching trap this exists to escape, one level down.
-    const [failureSeq, setFailureSeq] = useState(0);
-
-    const reportFailure = (verb: string, branchName: string, error: unknown): void => {
-        logger.warn(`Failed to ${verb} branch:`, error);
-        // Names the branch as well as the operation: with four operations over a
-        // list of rows, "Failed to delete branch" does not say which row, and it
-        // names an action so the message is not just a statement of loss.
-        setOperationError(
-            `Could not ${verb} branch "${branchName}" — try again, or free up storage space if the problem persists.`
-        );
-        setFailureSeq((current) => current + 1);
-    };
-
-    const findBranchName = (branchId: string): string => {
-        return state.branches.find((branch) => branch.branchId === branchId)?.name ?? branchId;
-    };
-
-    const handleCreate = async () => {
-        const requestedName = newBranchName.trim();
-        if (!requestedName || creating) {
-            return;
-        }
-        setCreating(true);
-        setOperationError(null);
-        try {
-            await forkProjectBranch(requestedName);
-            setNewBranchName('');
-        } catch (error) {
-            reportFailure('create', requestedName, error);
-        }
-        setCreating(false);
-    };
-
-    const handleSwitch = (branchId: string) => {
-        if (branchId === state.activeBranchId) {
-            return;
-        }
-        setOperationError(null);
-        switchBranch(branchId).catch((error) => {
-            reportFailure('switch to', findBranchName(branchId), error);
-        });
-    };
-
-    const handleMerge = async (sourceBranchId: string) => {
-        setOperationError(null);
-        try {
-            await mergeBranch(sourceBranchId);
-        } catch (error) {
-            reportFailure('merge', findBranchName(sourceBranchId), error);
-        }
-    };
-
-    const handleDelete = async (branchId: string) => {
-        const branchName = findBranchName(branchId);
-        const confirmed = await confirmUser({
-            title: `Delete the branch “${branchName}”?`,
-            fate: {
-                removes: { what: 'This version of the song', detail: 'The other branches stay as they are' },
-                undo: 'Not possible',
-            },
-            confirmLabel: 'Delete branch',
-            cancelLabel: 'Cancel',
-            variant: 'danger',
-        });
-        if (!confirmed) {
-            return;
-        }
-        setOperationError(null);
-        try {
-            await deleteBranch(branchId);
-        } catch (error) {
-            reportFailure('delete', branchName, error);
-        }
-    };
+    const controller = useBranchManagerController();
+    const contentRef = useRef<HTMLDivElement>(null);
+    const inputRef = useRef<HTMLInputElement>(null);
+    const closeRef = useRef<HTMLButtonElement>(null);
+    const graph = buildBranchLineageGraph(controller.state.branches, controller.state.activeBranchId);
 
     return (
         <Dialog
@@ -169,159 +308,59 @@ export const BranchManagerDialog = ({ onClose }: BranchManagerDialogProps): Reac
             }}
         >
             <DialogContent
+                ref={contentRef}
                 showCloseButton={false}
                 frame="none"
                 aria-modal="true"
                 aria-label="Branches"
-                className="w-full max-w-sm sm:max-w-sm"
+                onOpenAutoFocus={(event) =>
+                    focusInitialBranchControl({
+                        event,
+                        content: contentRef.current,
+                        newBranchInput: inputRef.current,
+                        closeButton: closeRef.current,
+                    })
+                }
+                onKeyDown={guardDeleteKeyPropagation}
+                className="w-auto max-w-[calc(100vw-2rem)] sm:max-w-[640px]"
             >
-                <DawUtilityPanel className="w-full">
-                    <DawHeaderBand
-                        className="px-4 py-3"
-                        startSlot={<GitBranch className="size-3.5 text-muted-foreground" />}
-                        title="Branches"
-                        titleClassName="text-[11px] text-text-name"
-                        actions={
-                            <Button variant="ghost" size="icon-xs" onClick={onClose} aria-label="Close branch manager">
-                                <X className="size-3" />
-                            </Button>
-                        }
+                <div className="branches-dialog-surface">
+                    <BranchHeader closeRef={closeRef} onClose={onClose} />
+                    <BranchStatusBanners
+                        unreadableDocs={controller.unreadableDocs}
+                        branches={controller.state.branches}
+                        operationError={controller.operationError}
+                        failureSeq={controller.failureSeq}
                     />
-
-                    <Stack gap={4} className="px-4 py-4">
-                        {unreadableDocs.length > 0 ? (
-                            <div
-                                role="status"
-                                className="flex items-start gap-2 rounded border border-[var(--color-state-danger)]/30 bg-[var(--color-state-danger)]/10 px-2.5 py-2 text-[11px] text-[var(--color-state-danger)]"
-                            >
-                                <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
-                                <p>{formatUnreadableBannerMessage(unreadableDocs, state.branches)}</p>
-                            </div>
-                        ) : null}
-
-                        {operationError === null ? null : (
-                            <p key={failureSeq} role="alert" className="text-[11px] text-[var(--color-state-danger)]">
-                                {operationError}
-                            </p>
-                        )}
-
-                        <Stack gap={1} className="max-h-60 overflow-y-auto">
-                            {state.branches.map((branch) => {
-                                const isActive = branch.branchId === state.activeBranchId;
-                                const backingDocId = getBranchBackingDocId(branch);
-                                const isUnreadable =
-                                    !isActive &&
-                                    (unreadableDocIds.has(branch.rootDocId) || unreadableDocIds.has(backingDocId));
-                                return (
-                                    <BranchRow
-                                        key={branch.branchId}
-                                        branch={branch}
-                                        isActive={isActive}
-                                        isUnreadable={isUnreadable}
-                                        onSwitch={() => handleSwitch(branch.branchId)}
-                                        onMerge={() => void handleMerge(branch.branchId)}
-                                        onDelete={() => void handleDelete(branch.branchId)}
-                                    />
-                                );
-                            })}
-                        </Stack>
-
-                        <Row data-slot="dialog-footer" align="stretch" gap={1.5}>
-                            <Input
-                                aria-label="New branch name"
-                                value={newBranchName}
-                                onChange={(event) => setNewBranchName(event.target.value)}
-                                placeholder="New branch name"
-                                className="h-7 flex-1 text-xs"
-                                onKeyDown={(event) => {
-                                    if (event.nativeEvent.isComposing) {
-                                        return;
-                                    }
-                                    if (event.key === 'Enter') {
-                                        void handleCreate();
-                                    }
-                                }}
-                            />
-                            <Button
-                                variant="default"
-                                size="xs"
-                                onClick={() => void handleCreate()}
-                                disabled={!newBranchName.trim() || creating}
-                                className="gap-1"
-                            >
-                                <Plus className="size-3" />
-                                Fork
-                            </Button>
-                        </Row>
-                    </Stack>
-                </DawUtilityPanel>
+                    <BranchLaneList
+                        items={controller.laneItems}
+                        activeBranchName={controller.activeBranchName}
+                        graph={graph}
+                        isGuest={controller.isGuest}
+                        switchingBranchId={controller.switchingBranchId}
+                        isMerging={controller.isMerging}
+                        onSwitch={controller.handleSwitch}
+                        onMerge={controller.handleMerge}
+                        onDelete={controller.handleDelete}
+                    />
+                    <BranchNote
+                        isGuest={controller.isGuest}
+                        branchCount={controller.state.branches.length}
+                        activeBranchName={controller.activeBranchName}
+                    />
+                    {!controller.isGuest ? (
+                        <BranchFooter
+                            inputRef={inputRef}
+                            newBranchName={controller.newBranchName}
+                            activeBranchName={controller.activeBranchName}
+                            creating={controller.creating}
+                            isSwitching={controller.isSwitching}
+                            onNameChange={controller.setNewBranchName}
+                            onCreate={controller.handleCreate}
+                        />
+                    ) : null}
+                </div>
             </DialogContent>
         </Dialog>
-    );
-};
-
-type BranchRowProps = {
-    branch: BranchRecord;
-    isActive: boolean;
-    isUnreadable: boolean;
-    onSwitch: () => void;
-    onMerge: () => void;
-    onDelete: () => void;
-};
-
-const BranchRow = ({ branch, isActive, isUnreadable, onSwitch, onMerge, onDelete }: BranchRowProps): ReactElement => {
-    const switchLabel = isUnreadable
-        ? `Switch to branch ${branch.name} (unreadable)`
-        : `Switch to branch ${branch.name}`;
-    const mergeLabel = isUnreadable
-        ? `Merge branch ${branch.name} into current branch (unreadable)`
-        : `Merge branch ${branch.name} into current branch`;
-
-    return (
-        <div
-            className={`flex items-center gap-2 rounded px-2 py-1.5 text-xs ${isActive ? 'bg-muted/30' : 'hover:bg-muted/10'}`}
-        >
-            <GitBranch className="size-3 shrink-0 text-muted-foreground" />
-            <Button
-                variant="bare"
-                size="bare"
-                onClick={onSwitch}
-                disabled={isUnreadable}
-                title={isUnreadable ? 'Branch could not be read from storage' : undefined}
-                className="flex-1 text-left min-w-0"
-                aria-label={switchLabel}
-                aria-current={isActive ? 'true' : undefined}
-            >
-                <span className="truncate text-foreground">{branch.name}</span>
-            </Button>
-            {isUnreadable ? <DawMicroBadge tone="danger">Unreadable</DawMicroBadge> : null}
-            {isActive ? (
-                <Check className="size-3 text-[var(--color-state-success)] shrink-0" />
-            ) : (
-                <>
-                    <Button
-                        variant="ghost"
-                        size="icon-xs"
-                        onClick={onMerge}
-                        disabled={isUnreadable}
-                        title={isUnreadable ? 'Branch could not be read from storage' : 'Merge into current branch'}
-                        aria-label={mergeLabel}
-                    >
-                        <Merge className="size-3" />
-                    </Button>
-                    {branch.branchId !== MAIN_BRANCH_ID ? (
-                        <Button
-                            variant="ghost"
-                            size="icon-xs"
-                            onClick={onDelete}
-                            title="Delete branch"
-                            aria-label={`Delete branch ${branch.name}`}
-                        >
-                            <Trash2 className="size-3" />
-                        </Button>
-                    ) : null}
-                </>
-            )}
-        </div>
     );
 };

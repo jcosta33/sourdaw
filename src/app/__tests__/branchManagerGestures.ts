@@ -27,7 +27,7 @@ export function closeBranchManager(): void {
 /** Forking lands on the new branch. */
 export async function forkInBranchManager(name: string): Promise<void> {
     fireEvent.change(screen.getByLabelText('New branch name'), { target: { value: name } });
-    fireEvent.click(screen.getByRole('button', { name: 'Fork' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create branch' }));
     // The store changes before the fork transition finishes, and another
     // transition is refused until it does. The cleared field also waits for
     // the dialog's operation to complete.
@@ -41,6 +41,6 @@ export async function forkInBranchManager(name: string): Promise<void> {
 }
 
 export async function switchInBranchManager(name: string): Promise<void> {
-    fireEvent.click(screen.getByRole('button', { name: `Switch to branch ${name}` }));
+    fireEvent.click(screen.getByRole('button', { name: `Switch to ${name}` }));
     await vi.waitFor(() => expect(activeBranchName()).toBe(name), { timeout: 4_000 });
 }

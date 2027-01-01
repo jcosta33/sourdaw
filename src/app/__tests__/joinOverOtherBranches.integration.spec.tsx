@@ -200,7 +200,7 @@ async function forkInDialog(name: string): Promise<string> {
     try {
         const nameField = screen.getByRole('textbox', { name: 'New branch name' });
         fireEvent.change(nameField, { target: { value: name } });
-        fireEvent.click(screen.getByRole('button', { name: 'Fork' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Create branch' }));
         await waitFor(
             () => {
                 expect(runtime.branchStore.value?.activeBranchId).not.toBe('main');
@@ -220,12 +220,12 @@ async function forkInDialog(name: string): Promise<string> {
 
 /** Click a branch row and wait until that branch is the open one and `expectTracks` holds. */
 async function switchInDialog(name: string, branchId: string, expectTracks: () => void): Promise<void> {
-    const rowName = `Switch to branch ${name}`;
-    fireEvent.click(screen.getByRole('button', { name: rowName }));
+    fireEvent.click(screen.getByRole('button', { name: `Switch to ${name}` }));
     await waitFor(
         () => {
             expect(runtime.branchStore.value?.activeBranchId).toBe(branchId);
-            expect(screen.getByRole('button', { name: rowName })).toHaveAttribute('aria-current', 'true');
+            const activeLane = screen.getByText('You hear this one').closest('[aria-current="true"]');
+            expect(activeLane).toHaveTextContent(name);
             expectTracks();
         },
         { timeout: 10_000 }
