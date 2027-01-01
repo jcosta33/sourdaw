@@ -79,8 +79,8 @@ describe('ShellSidePanels', () => {
             const panels = shownWidth('sidebar') + shownWidth('inspector') + shownWidth('chat');
             const handles = screen.getAllByRole('separator');
             expect(handles).toHaveLength(3);
-            // The style serialises each width to about six figures, so the remainder is exact to 0.001px.
-            expect(viewportWidth - 2 * 6 - handles.length * 6 - panels).toBeCloseTo(centre, 3);
+            // The style serialises each width to six figures (<= 0.0005px each, <= 0.0015px across three panels).
+            expect(viewportWidth - 2 * 6 - handles.length * 6 - panels).toBeCloseTo(centre, 2);
         }
     );
 
