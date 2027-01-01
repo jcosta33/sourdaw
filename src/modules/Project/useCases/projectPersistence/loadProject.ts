@@ -21,6 +21,7 @@ import {
 import { migrateAbsoluteMidiNotes, readLegacyChordTrackMigration } from '#/modules/MIDI/useCases';
 import { ensureTrackStrips, isTransportIdle } from '#/modules/Transport/useCases';
 import { readCommittedLoopStation } from '#/utils/loopStationProjectData';
+import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { projectOriginalMediaPort } from '../../ports/projectOriginalMediaPort';
 import {
@@ -33,6 +34,7 @@ import { projectStore } from '../../stores/projectStore';
 import { getDurableProjectOwnerId } from '../getDurableProjectOwnerId';
 import { reportProjectLoadFailure } from '../reportProjectLoadFailure';
 
+import { getProjectSnapshotKey } from './getProjectSnapshotKey';
 import { setAutoSaveHandle } from './helpers/autoSaveHandle';
 import { collectTrackStateAudioBufferIds } from './helpers/collectTrackStateAudioBufferIds';
 import {
@@ -42,6 +44,7 @@ import {
 } from './helpers/loadIncomingProjectSource';
 import { markProjectDurabilityPending } from './helpers/markProjectDurabilityPending';
 import { migrateLoadedLegacyVcaGroups } from './helpers/migrateLoadedLegacyVcaGroups';
+import { prepareBrowserAudioWithFolderFallback } from './helpers/prepareBrowserAudioWithFolderFallback';
 import {
     type OutgoingProjectDisposition,
     type ReplacedProject,
@@ -53,9 +56,11 @@ import { verifyAudioBufferReferences } from './helpers/verifyAudioBufferReferenc
 import { migrateActiveProjectIdentity } from './migrateActiveProjectIdentity';
 import { prepareProjectDirectoryRead, type PreparedProjectDirectoryRead } from './projectDirectoryRead';
 import { readProjectIdentityTransitionDependencies } from './readProjectIdentityTransitionDependencies';
+import { markDirty } from './saveProject/markDirty';
 import { whenProjectIdentityTransitionDependenciesConfigured } from './whenProjectIdentityTransitionDependenciesConfigured';
 
-const { loadProjectDirectoryBinding, rememberProjectDirectoryRoot } = projectDirectoryBinding;
+const { detachProjectDirectoryLinks, loadProjectDirectoryBinding, rememberProjectDirectoryRoot } =
+    projectDirectoryBinding;
 
 type LoadProjectInput = {
     directory?: PreparedProjectDirectoryRead;
@@ -70,7 +75,25 @@ type LoadProjectInput = {
 };
 
 type PreparedBuffers =
-    PreparedDirectoryAudio | NonNullable<Awaited<ReturnType<typeof prepareCachedAudioBuffersFromIdb>>>;
+    | PreparedDirectoryAudio
+    | NonNullable<Awaited<ReturnType<typeof prepareCachedAudioBuffersFromIdb>>>
+    | NonNullable<Awaited<ReturnType<typeof prepareBrowserAudioWithFolderFallback>>>;
+
+function resolveDetachTarget(
+    bootBinding: ProjectDirectoryBinding | null,
+    browserFallbackDirectory: PreparedProjectDirectoryRead | undefined
+): { projectId: string; recentKey: string } | null {
+    if (bootBinding) {
+        return { projectId: bootBinding.projectId, recentKey: bootBinding.recentKey };
+    }
+    if (browserFallbackDirectory) {
+        return {
+            projectId: browserFallbackDirectory.projectId,
+            recentKey: getProjectSnapshotKey(browserFallbackDirectory.createdAt),
+        };
+    }
+    return null;
+}
 
 async function restoreIncomingAudioGraph(
     directory: PreparedProjectDirectoryRead | undefined,
@@ -372,6 +395,11 @@ export async function loadProject({
     const incomingRootIdentity = captureProjectRootIdentity();
     const preparedDirectoryAudio: PreparedDirectoryAudio | null = sourceOutcome.preparedDirectoryAudio;
     const replacedDirectory: ReplacedProject | null = sourceOutcome.replacedDirectory;
+    const browserFallbackDirectory = sourceOutcome.browserFallbackDirectory;
+    const markDirtyAfterLoad = sourceOutcome.markDirtyAfterLoad === true;
+    const detachFolderLink = sourceOutcome.detachFolderLink === true;
+    const preservedBrowserBackupId = sourceOutcome.preservedBrowserBackupId;
+    const activeDirectory = browserFallbackDirectory ? undefined : directory;
     let directoryResetFinalized = false;
     let loadingSetByThisLoad = sourceOutcome.loadingSetByThisLoad;
 
@@ -404,9 +432,15 @@ export async function loadProject({
     try {
         const rootDoc = getCrdtDoc<{ chordTrack?: unknown; tracks?: unknown; loopStation?: unknown }>(DOC_PREFIX_ROOT);
         const referencedBufferIds = collectRootAudioBufferIds(rootDoc);
-        const preparedBuffers =
-            preparedDirectoryAudio ??
-            (await prepareStoredProjectAudio(directory, referencedBufferIds, isTransactionCurrent));
+        const preparedBuffers = browserFallbackDirectory
+            ? await prepareBrowserAudioWithFolderFallback({
+                  directory: browserFallbackDirectory,
+                  referencedBufferIds,
+                  signal: transaction.signal,
+                  isTransactionCurrent,
+              })
+            : (preparedDirectoryAudio ??
+              (await prepareStoredProjectAudio(activeDirectory, referencedBufferIds, isTransactionCurrent)));
         if (!preparedBuffers || !isTransactionCurrent()) {
             if (preparedBuffers && 'cancel' in preparedBuffers) {
                 preparedBuffers.cancel();
@@ -416,7 +450,7 @@ export async function loadProject({
         }
 
         const hydrated = await hydrateLoadedProject({
-            directory,
+            directory: activeDirectory,
             explicit,
             preparedBuffers,
             isCurrent: isTransactionCurrent,
@@ -429,7 +463,17 @@ export async function loadProject({
             return false;
         }
 
-        if (directory) {
+        if (browserFallbackDirectory) {
+            if ('persist' in preparedBuffers && preparedBuffers.persist) {
+                const persisted = await preparedBuffers.persist();
+                if (!isTransactionCurrent()) {
+                    return false;
+                }
+                if (!persisted) {
+                    logger.warn('[loadProject] Fallback folder PCM could not be persisted');
+                }
+            }
+        } else if (activeDirectory) {
             const persisted = await persistDirectorySnapshot(
                 preparedBuffers,
                 finalizeDirectoryReset,
@@ -453,11 +497,18 @@ export async function loadProject({
         projectLoadFailureStore.set(null);
         const project = projectStore.value;
         if (project?.loading) {
-            projectStore.set({ ...project, loading: false, initialized: true });
+            projectStore.set({
+                ...project,
+                loading: false,
+                initialized: true,
+                dirty: markDirtyAfterLoad ? true : project.dirty,
+            });
+        } else if (markDirtyAfterLoad) {
+            markDirty();
         }
 
         const durableOwnerId = getDurableProjectOwnerId();
-        if (!isTransactionCurrent() || (!durableOwnerId && (!directory || directoryDurable))) {
+        if (!isTransactionCurrent() || (!durableOwnerId && (!activeDirectory || directoryDurable))) {
             return false;
         }
         if (durableOwnerId) {
@@ -471,10 +522,13 @@ export async function loadProject({
             }
         }
 
-        if (directory) {
+        const mediaDir =
+            activeDirectory ??
+            (browserFallbackDirectory && browserFallbackDirectory.media.size > 0 ? browserFallbackDirectory : undefined);
+        if (mediaDir) {
             await projectOriginalMediaPort.activate(
-                directory.projectId,
-                [...directory.media.keys()],
+                mediaDir.projectId,
+                [...mediaDir.media.keys()],
                 isTransactionCurrent
             );
             if (!isTransactionCurrent()) {
@@ -485,20 +539,40 @@ export async function loadProject({
         // Legacy chord migration writes to CRDT persistence, and autosave
         // begins incremental persistence; both wait until a directory load has
         // finalized its replacement durability.
-        if (!directory || directoryDurable) {
+        if (!activeDirectory || directoryDurable) {
             if (!(await runLegacyChordTrackMigration(rootDoc, isTransactionCurrent))) {
                 return false;
             }
             stopActiveAutoSave();
             setAutoSaveHandle(startCrdtAutoSave());
         }
-        if (bootBinding) {
+        const detachTarget = detachFolderLink ? resolveDetachTarget(bootBinding, browserFallbackDirectory) : null;
+        if (detachTarget) {
+            try {
+                await detachProjectDirectoryLinks(detachTarget.projectId, detachTarget.recentKey);
+            } catch (detachError) {
+                logger.warn('[loadProject] Failed to detach divergent project folder link:', detachError);
+            }
+            if (!isTransactionCurrent()) {
+                return false;
+            }
+            notifyUser(
+                'Opened the browser copy. The project folder was left untouched and unlinked so its edits are preserved.',
+                'info'
+            );
+        } else if (bootBinding) {
             // The durable bookmark already owns this folder; a later Save uses it
             // instead of asking for the folder again.
             rememberProjectDirectoryRoot(bootBinding.projectId, bootBinding.root);
         }
+        if (preservedBrowserBackupId) {
+            notifyUser(
+                'Opened the folder copy. The browser copy was saved in Project Backups so you can open it as a copy.',
+                'info'
+            );
+        }
 
-        void restoreIncomingAudioGraph(directory, explicit, incomingRootIdentity, isTransactionCurrent);
+        void restoreIncomingAudioGraph(activeDirectory, explicit, incomingRootIdentity, isTransactionCurrent);
 
         return true;
     } catch (error) {

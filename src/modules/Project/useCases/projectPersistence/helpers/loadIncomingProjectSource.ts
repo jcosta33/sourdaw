@@ -9,6 +9,10 @@ import { type PreparedProjectDirectoryRead } from '../projectDirectoryRead';
 
 import { markOutgoingProjectDirtyAfterAbort } from './markOutgoingProjectDirtyAfterAbort';
 import { type OutgoingProjectDisposition, type ReplacedProject } from './replaceCrdtProjectWithTransportStopped';
+import {
+    type BootDirectorySourceDecision,
+    resolveBootDirectorySource,
+} from './resolveBootDirectorySource';
 import { retainedProjectTransition } from './retainedProjectTransition';
 import { type ProjectLoadTransaction } from './runProjectLoadTransaction';
 import { switchToDirectoryDocument } from './switchToDirectoryDocument';
@@ -34,6 +38,10 @@ export type IncomingProjectSourceResult =
           preparedDirectoryAudio: PreparedDirectoryAudio | null;
           replacedDirectory: ReplacedProject | null;
           loadingSetByThisLoad: boolean;
+          browserFallbackDirectory?: PreparedProjectDirectoryRead;
+          markDirtyAfterLoad?: boolean;
+          detachFolderLink?: boolean;
+          preservedBrowserBackupId?: string;
       };
 
 function restoreRetainedProjectOnAbort(transaction: ProjectLoadTransaction): void {
@@ -241,7 +249,45 @@ export async function loadIncomingProjectSource({
         return { status: 'aborted' };
     }
     if (directory) {
-        return loadIncomingDirectorySource({
+        let decision: BootDirectorySourceDecision;
+        try {
+            decision = await resolveBootDirectorySource({
+                directory,
+                explicit,
+                canProceedBeforeSwitch,
+            });
+        } catch (error) {
+            restoreRetainedProjectOnAbort(transaction);
+            if (!canProceedBeforeSwitch()) {
+                return { status: 'aborted' };
+            }
+            throw error;
+        }
+        if (decision.mode === 'aborted') {
+            restoreRetainedProjectOnAbort(transaction);
+            return { status: 'aborted' };
+        }
+        if (decision.mode === 'browser') {
+            const fallbackLoaded = await loadIncomingCrdtFallback({
+                outgoingProject,
+                canProceedBeforeSwitch,
+                isTransactionCurrent,
+                transaction,
+            });
+            if (!fallbackLoaded) {
+                return { status: 'aborted' };
+            }
+            return {
+                status: 'ready',
+                preparedDirectoryAudio: null,
+                replacedDirectory: null,
+                loadingSetByThisLoad: false,
+                browserFallbackDirectory: directory,
+                markDirtyAfterLoad: decision.markDirty,
+                detachFolderLink: decision.detachFolderLink,
+            };
+        }
+        const outcome = await loadIncomingDirectorySource({
             directory,
             explicit,
             outgoingProject,
@@ -249,6 +295,12 @@ export async function loadIncomingProjectSource({
             isTransactionCurrent,
             transaction,
         });
+        if (outcome.status !== 'ready') {
+            return outcome;
+        }
+        return decision.preservedBrowserBackupId !== undefined
+            ? { ...outcome, preservedBrowserBackupId: decision.preservedBrowserBackupId }
+            : outcome;
     }
     const fallbackLoaded = await loadIncomingCrdtFallback({
         outgoingProject,
