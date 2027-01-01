@@ -17,9 +17,9 @@ function requestUrl(input: RequestInfo | URL): string {
 
 /**
  * Refuses fetch, XMLHttpRequest and WebSocket to every non-local network origin, recording each
- * attempt: no acceptance run may reach a real model, whatever host a provider, artifact manifest or
- * user configuration names. Local hosts, non-network schemes and relative URLs pass through to the
- * transport that was installed before the guard.
+ * attempt: no unit or acceptance test may reach a remote host, whatever origin a provider,
+ * artifact manifest or user configuration names. Local hosts, non-network schemes and relative
+ * URLs pass through to the transport that was installed before the guard.
  */
 export function installProviderHostGuard(): ProviderHostGuard {
     const attempts: string[] = [];
@@ -34,14 +34,16 @@ export function installProviderHostGuard(): ProviderHostGuard {
             return null;
         }
         attempts.push(url);
-        return new TypeError(`An acceptance run reached the remote host ${parsed.host}.`);
+        return new TypeError(`A test reached the remote host ${parsed.host}.`);
     };
 
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = (input, init) => {
-        const refused = refusal(requestUrl(input));
-        return refused === null ? originalFetch(input, init) : Promise.reject(refused);
-    };
+    const originalFetch = typeof globalThis.fetch === 'function' ? globalThis.fetch : null;
+    if (originalFetch !== null) {
+        globalThis.fetch = (input, init) => {
+            const refused = refusal(requestUrl(input));
+            return refused === null ? originalFetch(input, init) : Promise.reject(refused);
+        };
+    }
 
     const originalOpen = typeof XMLHttpRequest === 'undefined' ? null : XMLHttpRequest.prototype.open;
     if (originalOpen !== null) {
@@ -70,7 +72,9 @@ export function installProviderHostGuard(): ProviderHostGuard {
     return {
         attempts: () => [...attempts],
         restore: () => {
-            globalThis.fetch = originalFetch;
+            if (originalFetch !== null) {
+                globalThis.fetch = originalFetch;
+            }
             if (originalOpen !== null) {
                 XMLHttpRequest.prototype.open = originalOpen;
             }
