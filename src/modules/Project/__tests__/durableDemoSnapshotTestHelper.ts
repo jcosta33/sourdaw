@@ -54,7 +54,15 @@ export type DurableTransportState = Omit<
 >;
 export type DurableProjectState = Pick<
     ProjectStoreState,
-    'projectId' | 'name' | 'createdAt' | 'updatedAt' | 'keyRoot' | 'scaleName' | 'tuning' | 'panLawDb' | 'productionBrief'
+    | 'projectId'
+    | 'name'
+    | 'createdAt'
+    | 'updatedAt'
+    | 'keyRoot'
+    | 'scaleName'
+    | 'tuning'
+    | 'panLawDb'
+    | 'productionBrief'
 >;
 export type RawCrdtEntity<Value> = { deleted: boolean; value: Value };
 export type RawGrooveTemplateState = {

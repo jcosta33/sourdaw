@@ -12,7 +12,7 @@ import { clearUndoHistory } from '#/modules/Command/useCases';
 import { compactProject, projectActionHistoryToStore, startCrdtAutoSave } from '#/modules/CrdtDocument/useCases';
 import { settleProjectSwitchPluginTeardown, unloadPluginsBeforeProjectSwitch } from '#/modules/PluginHost/useCases';
 import { ensureTrackStrips, stopPlayback } from '#/modules/Transport/useCases';
-import { DEFAULT_PAN_LAW_DB, isPanLawDb } from '#/utils/audioLevelLaw';
+import { normalizePanLawDb } from '#/utils/audioLevelLaw';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { createDefaultProductionBrief } from '../../../models/ProductionBrief';
@@ -155,11 +155,7 @@ async function commitHydratedProjectStores(
                     keyRoot: data.meta.keyRoot,
                     scaleName: data.meta.scaleName,
                     tuning: data.meta.tuning,
-                    panLawDb: isPanLawDb(data.meta.panLawDb)
-                        ? data.meta.panLawDb === 0
-                            ? 0
-                            : data.meta.panLawDb
-                        : DEFAULT_PAN_LAW_DB,
+                    panLawDb: normalizePanLawDb(data.meta.panLawDb),
                     productionBrief: data.meta.productionBrief ?? createDefaultProductionBrief(data.meta.createdAt),
                     dirty: false,
                     identityMigrationPending: false,

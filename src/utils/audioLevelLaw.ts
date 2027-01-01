@@ -607,6 +607,14 @@ export function isPanLawDb(value: unknown): value is PanLawDb {
     return typeof value === 'number' && (value === 0 || value === -3 || value === -4.5 || value === -6);
 }
 
+/** Normalize an untrusted pan law value to a supported `PanLawDb`, collapsing `-0` to `0`. */
+export function normalizePanLawDb(value: unknown): PanLawDb {
+    if (!isPanLawDb(value)) {
+        return DEFAULT_PAN_LAW_DB;
+    }
+    return value === 0 ? 0 : value;
+}
+
 /**
  * Multiplicative compensation gain applied after `StereoPannerNode` (whose
  * stereo-input baseline is −3 dB at center) to realize `panLawDb`.

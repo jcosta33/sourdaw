@@ -1,3 +1,5 @@
+import { logger } from '#/infra/logger/appLogger';
+
 import { panLawState } from '../engineAccess/panLawState';
 
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeLiveGraphSessionState';
@@ -16,5 +18,7 @@ export function forwardPanLawToNativeLiveGraphSession(): void {
             schemaVersion: 1,
             commands: [{ kind: 'set-pan-law', panLawDb: panLawState.panLawDb, smoothed: true }],
         });
-    }).catch(() => undefined);
+    }).catch((error: unknown) => {
+        logger.debug('Failed to forward pan law to native live graph session', { error });
+    });
 }

@@ -150,7 +150,7 @@ import {
 import { setWorkspaceEventBus } from '#/modules/WorkspaceShell/useCases';
 import { setYeastEventBus } from '#/modules/Yeast/stores';
 import { configureYeastRuntime, processRealtimeMidiInput } from '#/modules/Yeast/useCases';
-import { DEFAULT_PAN_LAW_DB, isPanLawDb } from '#/utils/audioLevelLaw';
+import { normalizePanLawDb } from '#/utils/audioLevelLaw';
 import { logCapabilities } from '#/utils/capabilities';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
@@ -501,8 +501,7 @@ function startProjectObservers(): void {
     // so no store changes and neither subscription above sees them.
     initPluginStateDirtyTracking();
     projectStore.subscribe((state) => {
-        const nextPanLawDb =
-            state && isPanLawDb(state.panLawDb) ? (state.panLawDb === 0 ? 0 : state.panLawDb) : DEFAULT_PAN_LAW_DB;
+        const nextPanLawDb = normalizePanLawDb(state?.panLawDb);
         if (nextPanLawDb !== getPanLawValue()) {
             setPanLawValue(nextPanLawDb);
         }

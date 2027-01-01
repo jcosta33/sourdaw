@@ -246,11 +246,7 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
         }
     }
 
-    function applyPanLawParameterWrite(
-        param: AudioParam,
-        write: AudioGraphParameterWrite,
-        startPan: number
-    ): void {
+    function applyPanLawParameterWrite(param: AudioParam, write: AudioGraphParameterWrite, startPan: number): void {
         switch (write.shape) {
             case 'step':
                 param.setValueAtTime(panLawCompensationGain(toStereoPan(write.value), panLawDb), write.time);
@@ -476,12 +472,13 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
                 }
                 const isTrackPan = command.target.kind === 'track-pan';
                 const panTrackId = isTrackPan ? command.target.trackId : undefined;
-                const startPan =
-                    panTrackId !== undefined
-                        ? (lastScheduledStereoPanByTrack.get(panTrackId) ??
-                          trackStrips.get(panTrackId)?.panNode.pan.value ??
-                          0)
-                        : 0;
+                let startPan = 0;
+                if (panTrackId !== undefined) {
+                    startPan =
+                        lastScheduledStereoPanByTrack.get(panTrackId) ??
+                        trackStrips.get(panTrackId)?.panNode.pan.value ??
+                        0;
+                }
                 applyParameterWrite(resolved.param, command.write, resolved.toNodeValue);
                 if (panTrackId !== undefined && command.write.shape !== 'hold') {
                     lastScheduledStereoPanByTrack.set(panTrackId, toStereoPan(command.write.value));

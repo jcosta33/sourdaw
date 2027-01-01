@@ -113,9 +113,7 @@ export const handleSetProjectPanLaw = createHandler<'setProjectPanLaw'>({
         ) {
             return false;
         }
-        if (
-            normalizePanLawDb(entry.redoAction.payload.panLawDb) !== normalizePanLawDb(entry.action.payload.panLawDb)
-        ) {
+        if (normalizePanLawDb(entry.redoAction.payload.panLawDb) !== normalizePanLawDb(entry.action.payload.panLawDb)) {
             return false;
         }
         const actionExpected = entry.action.payload.expectedPanLawDb;

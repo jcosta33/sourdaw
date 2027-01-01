@@ -519,7 +519,9 @@ describe('isHydratableProjectData', () => {
     it('accepts legacy meta without panLawDb and valid panLawDb values, while rejecting invalid panLawDb', () => {
         expect(isHydratableProjectData({ ...buildValidProjectData(), meta: validMeta })).toBe(true);
         for (const panLawDb of [0, -3, -4.5, -6] as const) {
-            expect(isHydratableProjectData({ ...buildValidProjectData(), meta: { ...validMeta, panLawDb } })).toBe(true);
+            expect(
+                isHydratableProjectData({ ...buildValidProjectData(), meta: { ...validMeta, panLawDb } })
+            ).toBe(true);
         }
         for (const bad of [-2, 3, '-3', null, Number.NaN]) {
             expect(

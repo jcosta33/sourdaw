@@ -820,10 +820,7 @@ describe('web offline backend pan law handling', () => {
         expect(writeResult).toMatchObject({ acceptance: 'accepted', application: 'applied' });
 
         // Moving t-normal pan to -0.5 writes the -6 dB pan law compensation at t=0.25.
-        expect(normalStrip.panLawGain.gain.setValueAtTime).toHaveBeenCalledWith(
-            panLawCompensationGain(-0.5, -6),
-            0.25
-        );
+        expect(normalStrip.panLawGain.gain.setValueAtTime).toHaveBeenCalledWith(panLawCompensationGain(-0.5, -6), 0.25);
         // Bypassed strip's panLawGain is not modulated by track-pan writes.
         expect(bypassedStrip.panLawGain.gain.setValueAtTime).not.toHaveBeenCalled();
 

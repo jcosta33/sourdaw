@@ -38,7 +38,7 @@ import {
 } from '#/modules/Transport/useCases';
 import { resetTunerForProject } from '#/modules/Tuner/useCases';
 import { hydrateYeastState } from '#/modules/Yeast/useCases';
-import { DEFAULT_PAN_LAW_DB, isPanLawDb } from '#/utils/audioLevelLaw';
+import { DEFAULT_PAN_LAW_DB, normalizePanLawDb } from '#/utils/audioLevelLaw';
 
 type ProjectLifecycleParticipants = Parameters<typeof projectLifecycleRegistry.configure>[0];
 
@@ -197,13 +197,7 @@ function buildProductionParticipants(): ProjectLifecycleParticipants {
                 setPanLawValue(DEFAULT_PAN_LAW_DB);
             },
             hydrateFromProjectData: (data) => {
-                setPanLawValue(
-                    isPanLawDb(data.meta.panLawDb)
-                        ? data.meta.panLawDb === 0
-                            ? 0
-                            : data.meta.panLawDb
-                        : DEFAULT_PAN_LAW_DB
-                );
+                setPanLawValue(normalizePanLawDb(data.meta.panLawDb));
             },
         },
         {

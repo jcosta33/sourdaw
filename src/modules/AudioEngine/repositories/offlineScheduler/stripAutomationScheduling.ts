@@ -105,7 +105,10 @@ function schedulePanLawGainFromEvents(
     if (events.length === 0) {
         return;
     }
-    const seed = events[0]!;
+    const seed = events[0];
+    if (!seed) {
+        return;
+    }
     if (compensationDelaySec > 0 && seed.type === 'set' && seed.timeSeconds === 0) {
         param.setValueAtTime(panLawCompensationGain(seed.value, panLawDb), 0);
     }

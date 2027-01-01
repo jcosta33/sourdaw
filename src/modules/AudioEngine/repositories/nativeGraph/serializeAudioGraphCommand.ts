@@ -667,25 +667,12 @@ function isVcaCommand(command: AudioGraphCommand): command is AudioGraphVcaComma
     return VCA_COMMAND_SET.has(command.kind);
 }
 
-export function serializeAudioGraphCommand(command: AudioGraphCommand): NativeGraphWireCommand {
-    if (isSessionCommand(command)) {
-        return serializeSessionCommand(command);
-    }
-    if (isVcaCommand(command)) {
-        return serializeVcaCommand(command);
-    }
-    if (isDeviceWriteCommand(command)) {
-        return serializeDeviceWrite(command);
-    }
-    if (isLiveInputCommand(command)) {
-        return serializeLiveInput(command);
-    }
-    if (isTimelineMaterialCommand(command)) {
-        return serializeTimelineMaterial(command);
-    }
-    if (isRoutingCommand(command)) {
-        return serializeRoutingCommand(command);
-    }
+type StripOrDeviceCommand = Extract<
+    AudioGraphCommand,
+    { kind: 'create-track-strip' | 'create-bus-strip' | 'insert-device' | 'remove-device' }
+>;
+
+function serializeStripOrDeviceCommand(command: StripOrDeviceCommand): NativeGraphWireCommand {
     switch (command.kind) {
         case 'create-track-strip':
         case 'create-bus-strip': {
@@ -714,6 +701,26 @@ export function serializeAudioGraphCommand(command: AudioGraphCommand): NativeGr
         case 'remove-device':
             return { kind: 'remove-device', trackId: command.trackId, deviceId: command.deviceId };
     }
-    const unhandled: never = command;
-    throw new Error(`unhandled command: ${JSON.stringify(unhandled)}`);
+}
+
+export function serializeAudioGraphCommand(command: AudioGraphCommand): NativeGraphWireCommand {
+    if (isSessionCommand(command)) {
+        return serializeSessionCommand(command);
+    }
+    if (isVcaCommand(command)) {
+        return serializeVcaCommand(command);
+    }
+    if (isDeviceWriteCommand(command)) {
+        return serializeDeviceWrite(command);
+    }
+    if (isLiveInputCommand(command)) {
+        return serializeLiveInput(command);
+    }
+    if (isTimelineMaterialCommand(command)) {
+        return serializeTimelineMaterial(command);
+    }
+    if (isRoutingCommand(command)) {
+        return serializeRoutingCommand(command);
+    }
+    return serializeStripOrDeviceCommand(command);
 }

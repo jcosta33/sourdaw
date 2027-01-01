@@ -118,11 +118,7 @@ function createOwnerEntryReplayContract(
 
 function createReversibleReplayContract(
     actionType:
-        | 'relinkClipAudioSources'
-        | 'setClapAuxReturn'
-        | 'setClipDenoiseAudio'
-        | 'setProjectPanLaw'
-        | 'setProjectTuning'
+        'relinkClipAudioSources' | 'setClapAuxReturn' | 'setClipDenoiseAudio' | 'setProjectPanLaw' | 'setProjectTuning'
 ): SessionActionContract {
     return {
         actionType,
