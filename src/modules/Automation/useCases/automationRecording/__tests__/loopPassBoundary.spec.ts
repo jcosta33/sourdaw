@@ -1,14 +1,37 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { Container } from '#/infra/di/Container';
+import {
+    configureAutomergeStoragePort,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
+import {
+    createCrdtDoc,
+    getCrdtDoc,
+    registerCrdtStorageRuntime,
+    removeCrdtDoc,
+    resetCrdtProjectAuthority,
+} from '#/modules/CrdtDocument/useCases';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
+import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
-import { createAutomationLane } from '../../../models/Automation';
-import { automationStore } from '../../../stores/automationStore';
+import { type AutomationPoint, type AutomationWritePassComp, createAutomationLane } from '../../../models/Automation';
+import { automationStore, type AutomationStoreState } from '../../../stores/automationStore';
 import { recordAutomationValue } from '../recordAutomationValue';
 import { setAutomationRecordingDependencies } from '../recordingDependencies';
-import { activeRecording, laneBaselines, pendingOwners, pendingPoints, touchActive } from '../recordingSessionState';
+import {
+    activeRecording,
+    laneBaselines,
+    ordinaryGainHistory,
+    pendingOrdinaryGainHistory,
+    pendingOwners,
+    pendingPoints,
+    touchActive,
+} from '../recordingSessionState';
+import { retainedGainWritePasses } from '../retainedGainWritePasses';
 import { stopAutomationRecording } from '../stopAutomationRecording';
+import { ordinaryGainRecordingWrites, writePassCompBaselines } from '../writePassCompBaselines';
 
 vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
@@ -41,6 +64,44 @@ function getZeroCompensationDelay(): number {
 }
 
 const TRACK_ID = 'looped-track';
+
+type RootDoc = {
+    automation: AutomationStoreState;
+};
+
+const unexpectedNotifications: Array<{ event: string; payload: unknown }> = [];
+const recordingUnexpectedNotificationBus: Parameters<typeof setNotificationEventBus>[0] = {
+    emit: (event, payload) => {
+        unexpectedNotifications.push({ event, payload });
+        return Promise.resolve();
+    },
+    on: () => () => undefined,
+};
+
+function linearPoint(beat: number, value: number, id?: string): AutomationPoint {
+    if (id === undefined) {
+        return { beat, value, curve: 'linear', tension: 0 };
+    }
+    return { id, beat, value, curve: 'linear', tension: 0 };
+}
+
+function expectCommittedGainPass(): {
+    points: AutomationPoint[];
+    writePassComp: AutomationWritePassComp;
+} {
+    flushAutomergeStorageWrites();
+    const rawLane = getCrdtDoc<RootDoc>('root')?.automation.lanes[0];
+    const storeLane = automationStore.value?.lanes[0];
+    expect(rawLane).toBeDefined();
+    expect(storeLane).toBeDefined();
+    expect(rawLane).toStrictEqual(storeLane);
+    const writePassComp = storeLane?.writePassComp;
+    expect(writePassComp).toBeDefined();
+    if (!storeLane || !writePassComp) {
+        throw new Error('Expected committed gain lane with writePassComp');
+    }
+    return { points: storeLane.points, writePassComp };
+}
 
 function seedWriteModeTrack(): void {
     // Local structural literal rather than Arrangement's `TrackDummy`: a spec in
@@ -86,6 +147,7 @@ function seedWriteModeTrack(): void {
         ghostClips: [],
     });
     automationStore.set({ lanes: [createAutomationLane(TRACK_ID, 'gain', 'Gain')] });
+    flushAutomergeStorageWrites();
 }
 
 function recordedPoints(): Array<{ beat: number; value: number }> {
@@ -108,12 +170,45 @@ describe('automation recording across a loop boundary', () => {
         pendingOwners.clear();
         touchActive.clear();
         laneBaselines.clear();
+        writePassCompBaselines.clear();
+        ordinaryGainRecordingWrites.clear();
+        ordinaryGainHistory.clear();
+        pendingOrdinaryGainHistory.clear();
+        retainedGainWritePasses.clear();
+        unexpectedNotifications.length = 0;
+        Container.clear();
+        setNotificationEventBus(recordingUnexpectedNotificationBus);
+        configureAutomergeStoragePort(null);
+        resetCrdtProjectAuthority('loop pass boundary');
+        removeCrdtDoc('root');
+        createCrdtDoc('root');
+        registerCrdtStorageRuntime();
         setAutomationRecordingDependencies({
             getAudioContext: getZeroLatencyContext,
             getCompensationDelay: getZeroCompensationDelay,
         });
         transportStore.set({ ...defaultTransportState, isPlaying: true, tempo: 120, playheadPosition: 0 });
         seedWriteModeTrack();
+    });
+
+    afterEach(() => {
+        const retainedCount = retainedGainWritePasses.size;
+        const notifications = [...unexpectedNotifications];
+        try {
+            stopAutomationRecording();
+        } finally {
+            retainedGainWritePasses.clear();
+            unexpectedNotifications.length = 0;
+            trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+            automationStore.set({ lanes: [] });
+            transportStore.set(defaultTransportState);
+            flushAutomergeStorageWrites();
+            configureAutomergeStoragePort(null);
+            removeCrdtDoc('root');
+            Container.clear();
+        }
+        expect(retainedCount).toBe(0);
+        expect(notifications).toEqual([]);
     });
 
     it('replaces the first pass when the playhead wraps, rather than splicing the two', () => {
@@ -139,6 +234,32 @@ describe('automation recording across a loop boundary', () => {
         // user overwrote, and nothing from lap one may outlive it.
         expect(points.every((point) => point.value === 0.3)).toBe(true);
         expect(points.map((point) => point.beat)).toEqual([0, 2]);
+
+        const { points: fullPoints, writePassComp } = expectCommittedGainPass();
+        expect(writePassComp.passes).toHaveLength(2);
+        const [firstPass, secondPass] = writePassComp.passes;
+        const pass1 = firstPass!.id;
+        const pass2 = secondPass!.id;
+        expect(pass1.length).toBeGreaterThan(0);
+        expect(pass2.length).toBeGreaterThan(0);
+        expect(pass1).not.toBe(pass2);
+
+        const lap1Points = [
+            linearPoint(0, 0.9, `auto-point-${pass1}-0`),
+            linearPoint(1, 0.15, `auto-point-${pass1}-1`),
+            linearPoint(2, 0.9, `auto-point-${pass1}-2`),
+        ];
+        const lap2Points = [linearPoint(0, 0.3, `auto-point-${pass2}-0`), linearPoint(2, 0.3, `auto-point-${pass2}-1`)];
+        expect(fullPoints).toStrictEqual(lap2Points);
+        expect(writePassComp).toStrictEqual({
+            editId: pass2,
+            editPoints: lap2Points,
+            passes: [
+                { id: pass1, kind: 'recorded', startBeat: 0, endBeat: 2, points: lap1Points },
+                { id: pass2, kind: 'recorded', startBeat: 0, endBeat: 2, points: lap2Points },
+            ],
+            selection: [{ passId: pass2, startBeat: 0, endBeat: 2 }],
+        });
     });
 
     /**
@@ -168,6 +289,42 @@ describe('automation recording across a loop boundary', () => {
         // Lap one's vertex value cannot appear anywhere: lap two passed over
         // that beat and overwrote it.
         expect(points.some((point) => point.value === 0.15)).toBe(false);
+
+        const { points: fullPoints, writePassComp } = expectCommittedGainPass();
+        expect(writePassComp.passes).toHaveLength(3);
+        const [firstPass, originalPass, secondPass] = writePassComp.passes;
+        const pass1 = firstPass!.id;
+        const originalId = originalPass!.id;
+        const pass2 = secondPass!.id;
+        expect(new Set([pass1, originalId, pass2]).size).toBe(3);
+        expect(pass1.length).toBeGreaterThan(0);
+        expect(originalId.length).toBeGreaterThan(0);
+        expect(pass2.length).toBeGreaterThan(0);
+
+        const lap1Points = [
+            linearPoint(0, 0.9, `auto-point-${pass1}-0`),
+            linearPoint(1, 0.15, `auto-point-${pass1}-1`),
+            linearPoint(2, 0.9, `auto-point-${pass1}-2`),
+        ];
+        const lap2EditPoints = [
+            linearPoint(0.13, 0.3, `auto-point-${pass2}-0`),
+            linearPoint(2.13, 0.3, `auto-point-${pass2}-1`),
+        ];
+        const expectedLanePoints = [lap1Points[0]!, ...lap2EditPoints];
+        expect(fullPoints).toStrictEqual(expectedLanePoints);
+        expect(writePassComp).toStrictEqual({
+            editId: pass2,
+            editPoints: lap2EditPoints,
+            passes: [
+                { id: pass1, kind: 'recorded', startBeat: 0, endBeat: 2, points: lap1Points },
+                { id: originalId, kind: 'original', startBeat: 2, endBeat: 2.13, points: lap1Points },
+                { id: pass2, kind: 'recorded', startBeat: 0.13, endBeat: 2.13, points: expectedLanePoints },
+            ],
+            selection: [
+                { passId: pass1, startBeat: 0, endBeat: 0.13 },
+                { passId: pass2, startBeat: 0.13, endBeat: 2.13 },
+            ],
+        });
     });
 
     /**
@@ -200,6 +357,35 @@ describe('automation recording across a loop boundary', () => {
         expect(points.find((point) => point.beat === 1)?.value).toBe(0.6);
         // Inside the loop, lap two won.
         expect(points.filter((point) => point.beat >= 2).every((point) => point.value === 0.2)).toBe(true);
+
+        const { points: fullPoints, writePassComp } = expectCommittedGainPass();
+        expect(writePassComp.passes).toHaveLength(2);
+        const [firstPass, secondPass] = writePassComp.passes;
+        const pass1 = firstPass!.id;
+        const pass2 = secondPass!.id;
+        expect(pass1.length).toBeGreaterThan(0);
+        expect(pass2.length).toBeGreaterThan(0);
+        expect(pass1).not.toBe(pass2);
+
+        const lap1Points = [linearPoint(1, 0.6, `auto-point-${pass1}-0`), linearPoint(4, 0.6, `auto-point-${pass1}-1`)];
+        const lap2EditPoints = [
+            linearPoint(2, 0.2, `auto-point-${pass2}-0`),
+            linearPoint(4, 0.2, `auto-point-${pass2}-1`),
+        ];
+        const expectedLanePoints = [lap1Points[0]!, ...lap2EditPoints];
+        expect(fullPoints).toStrictEqual(expectedLanePoints);
+        expect(writePassComp).toStrictEqual({
+            editId: pass2,
+            editPoints: lap2EditPoints,
+            passes: [
+                { id: pass1, kind: 'recorded', startBeat: 1, endBeat: 4, points: lap1Points },
+                { id: pass2, kind: 'recorded', startBeat: 2, endBeat: 4, points: expectedLanePoints },
+            ],
+            selection: [
+                { passId: pass1, startBeat: 1, endBeat: 2 },
+                { passId: pass2, startBeat: 2, endBeat: 4 },
+            ],
+        });
     });
 
     it('keeps a single uninterrupted pass intact', () => {
@@ -216,5 +402,23 @@ describe('automation recording across a loop boundary', () => {
             { beat: 1, value: 0.15 },
             { beat: 2, value: 0.9 },
         ]);
+
+        const { points: fullPoints, writePassComp } = expectCommittedGainPass();
+        expect(writePassComp.passes).toHaveLength(1);
+        const pass1 = writePassComp.passes[0]!.id;
+        expect(pass1.length).toBeGreaterThan(0);
+
+        const expectedLanePoints = [
+            linearPoint(0, 0.9, `auto-point-${pass1}-0`),
+            linearPoint(1, 0.15, `auto-point-${pass1}-1`),
+            linearPoint(2, 0.9, `auto-point-${pass1}-2`),
+        ];
+        expect(fullPoints).toStrictEqual(expectedLanePoints);
+        expect(writePassComp).toStrictEqual({
+            editId: pass1,
+            editPoints: expectedLanePoints,
+            passes: [{ id: pass1, kind: 'recorded', startBeat: 0, endBeat: 2, points: expectedLanePoints }],
+            selection: [{ passId: pass1, startBeat: 0, endBeat: 2 }],
+        });
     });
 });
