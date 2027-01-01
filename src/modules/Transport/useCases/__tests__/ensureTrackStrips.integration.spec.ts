@@ -261,7 +261,22 @@ describe('project strip initialization before bus facade and send publication', 
                 audioEngine
                     .getTrackStrip(busId)
                     ?.deviceNodes.map(({ deviceId, parameterIds }) => ({ deviceId, parameterIds }))
-            ).toEqual([{ deviceId: `${busId}-eq`, parameterIds: ['eq-low-gain'] }]);
+            ).toEqual([
+                {
+                    deviceId: `${busId}-eq`,
+                    parameterIds: [
+                        'eq-high-freq',
+                        'eq-high-gain',
+                        'eq-high-q',
+                        'eq-low-freq',
+                        'eq-low-gain',
+                        'eq-low-q',
+                        'eq-mid-freq',
+                        'eq-mid-gain',
+                        'eq-mid-q',
+                    ],
+                },
+            ]);
             expect(
                 audioEngine.getDeviceReadinessDiagnostics().devices.find((device) => device.deviceId === `${busId}-eq`)
             ).toMatchObject({ deviceId: `${busId}-eq`, status: 'ready', failureStage: null });
