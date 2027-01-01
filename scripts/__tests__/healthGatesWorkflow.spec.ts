@@ -5520,213 +5520,224 @@ print('fixture passed')
             return cloned;
         };
 
-        it('pins the unconditional blocking step on validation.yml static and fails closed through validation-gate and Gate', () => {
-            expect(() => assertPrSizeBaselineShrinkStep(workflows)).not.toThrow();
+        it(
+            'pins the unconditional blocking step on validation.yml static and fails closed through validation-gate and Gate',
+            () => {
+                expect(() => assertPrSizeBaselineShrinkStep(workflows)).not.toThrow();
 
-            const removedStep = mutateStaticSteps((steps) => {
-                const index = steps.findIndex((step) => step.name === SIZE_BASELINE_STEP_NAME);
-                if (index < 0) {
-                    throw new Error(`missing ${SIZE_BASELINE_STEP_NAME}`);
-                }
-                steps.splice(index, 1);
-            });
-            expect(() => assertPrSizeBaselineShrinkStep(removedStep)).toThrow(SIZE_BASELINE_STEP_NAME);
-
-            const softenedStep = mutateStaticSteps((steps) => {
-                const step = steps.find((candidate) => candidate.name === SIZE_BASELINE_STEP_NAME);
-                if (step === undefined) {
-                    throw new Error(`missing ${SIZE_BASELINE_STEP_NAME}`);
-                }
-                step['continue-on-error'] = true;
-            });
-            expect(() => assertPrSizeBaselineShrinkStep(softenedStep)).toThrow('blocking');
-
-            const conditionalStep = mutateStaticSteps((steps) => {
-                const step = steps.find((candidate) => candidate.name === SIZE_BASELINE_STEP_NAME);
-                if (step === undefined) {
-                    throw new Error(`missing ${SIZE_BASELINE_STEP_NAME}`);
-                }
-                step.if = "needs.decide.outputs.code == 'true'";
-            });
-            expect(() => assertPrSizeBaselineShrinkStep(conditionalStep)).toThrow('unconditional');
-
-            const droppedBaseSha = mutateStaticSteps((steps) => {
-                const step = steps.find((candidate) => candidate.name === SIZE_BASELINE_STEP_NAME);
-                if (step === undefined) {
-                    throw new Error(`missing ${SIZE_BASELINE_STEP_NAME}`);
-                }
-                const env = toObject(step.env, 'env');
-                delete env.BASE_SHA;
-                step.env = env;
-            });
-            expect(() => assertPrSizeBaselineShrinkStep(droppedBaseSha)).toThrow('BASE_SHA');
-
-            const droppedHeadSha = mutateStaticSteps((steps) => {
-                const step = steps.find((candidate) => candidate.name === SIZE_BASELINE_STEP_NAME);
-                if (step === undefined) {
-                    throw new Error(`missing ${SIZE_BASELINE_STEP_NAME}`);
-                }
-                const env = toObject(step.env, 'env');
-                delete env.HEAD_SHA;
-                step.env = env;
-            });
-            expect(() => assertPrSizeBaselineShrinkStep(droppedHeadSha)).toThrow('HEAD_SHA');
-
-            const removedCommand = mutateStaticSteps((steps) => {
-                const step = steps.find((candidate) => candidate.name === SIZE_BASELINE_STEP_NAME);
-                if (step === undefined) {
-                    throw new Error(`missing ${SIZE_BASELINE_STEP_NAME}`);
-                }
-                step.run = 'SOURDAW_SIZE_BASELINE_BASE="$base" true';
-            });
-            expect(() => assertPrSizeBaselineShrinkStep(removedCommand)).toThrow(
-                'node scripts/checkSizeBaselineShrinks.ts'
-            );
-
-            const validationGateRun = assertValidationGateSummary(workflows['validation.yml']);
-            const validationGateFailure = spawnSync('bash', ['-c', validationGateRun], {
-                env: {
-                    ...runnerEnvironment,
-                    PULL_REQUEST: 'true',
-                    RESULTS: makeValidationResults({ static: { result: 'failure' } }),
-                },
-                encoding: 'utf8',
-                timeout: SPAWN_CEILING_MS,
-            });
-            expect(validationGateFailure.error).toBeUndefined();
-            expect(validationGateFailure.status).not.toBe(0);
-
-            const gateRun = assertHealthGatesWiring(workflows['health-gates.yml']);
-            const healthGateFailure = spawnSync('bash', ['-c', gateRun], {
-                env: {
-                    ...runnerEnvironment,
-                    DRAFT: 'false',
-                    RESULTS: JSON.stringify({ scope: { result: 'success' }, validation: { result: 'failure' } }),
-                },
-                encoding: 'utf8',
-                timeout: SPAWN_CEILING_MS,
-            });
-            expect(healthGateFailure.error).toBeUndefined();
-            expect(healthGateFailure.status).not.toBe(0);
-        }, 2 * SPAWN_CEILING_MS + 5_000);
-
-        it('resolves SOURDAW_SIZE_BASELINE_BASE for merge-commit and direct-head checkouts and propagates check failures', () => {
-            const stepRun = assertPrSizeBaselineShrinkStep(workflows);
-            const tempRepo = mkdtempSync(join(tmpdir(), 'sourdaw-size-baseline-gate-'));
-
-            const cleanGitEnv: NodeJS.ProcessEnv = {
-                ...Object.fromEntries(
-                    Object.entries(runnerEnvironment).filter(
-                        ([key]) => !key.startsWith('GIT_') && key !== 'SOURDAW_SIZE_BASELINE_BASE'
-                    )
-                ),
-                GIT_CONFIG_GLOBAL: '/dev/null',
-                GIT_CONFIG_SYSTEM: '/dev/null',
-                GIT_CONFIG_NOSYSTEM: '1',
-                GIT_AUTHOR_NAME: 'Test Author',
-                GIT_AUTHOR_EMAIL: 'test@example.com',
-                GIT_COMMITTER_NAME: 'Test Committer',
-                GIT_COMMITTER_EMAIL: 'test@example.com',
-            };
-
-            const runGit = (args: readonly string[]): string => {
-                const result = spawnSync('git', [...args], {
-                    cwd: tempRepo,
-                    env: cleanGitEnv,
-                    encoding: 'utf8',
-                    timeout: SPAWN_CEILING_MS,
+                const removedStep = mutateStaticSteps((steps) => {
+                    const index = steps.findIndex((step) => step.name === SIZE_BASELINE_STEP_NAME);
+                    if (index < 0) {
+                        throw new Error(`missing ${SIZE_BASELINE_STEP_NAME}`);
+                    }
+                    steps.splice(index, 1);
                 });
-                if (result.error !== undefined) {
-                    throw result.error;
-                }
-                if (result.status !== 0) {
-                    throw new Error(`git ${args.join(' ')} failed: ${result.stderr}`);
-                }
-                return result.stdout.trim();
-            };
+                expect(() => assertPrSizeBaselineShrinkStep(removedStep)).toThrow(SIZE_BASELINE_STEP_NAME);
 
-            try {
-                runGit(['init']);
-                runGit(['symbolic-ref', 'HEAD', 'refs/heads/main']);
+                const softenedStep = mutateStaticSteps((steps) => {
+                    const step = steps.find((candidate) => candidate.name === SIZE_BASELINE_STEP_NAME);
+                    if (step === undefined) {
+                        throw new Error(`missing ${SIZE_BASELINE_STEP_NAME}`);
+                    }
+                    step['continue-on-error'] = true;
+                });
+                expect(() => assertPrSizeBaselineShrinkStep(softenedStep)).toThrow('blocking');
 
-                mkdirSync(join(tempRepo, 'scripts'), { recursive: true });
-                writeFileSync(
-                    join(tempRepo, 'scripts', 'checkSizeBaselineShrinks.ts'),
-                    [
-                        "process.stdout.write(`${process.env.SOURDAW_SIZE_BASELINE_BASE ?? ''}\\n`);",
-                        "if (process.env.STUB_CHECK_FAIL === '1') {",
-                        '    process.exit(1);',
-                        '}',
-                        '',
-                    ].join('\n'),
-                    'utf8'
+                const conditionalStep = mutateStaticSteps((steps) => {
+                    const step = steps.find((candidate) => candidate.name === SIZE_BASELINE_STEP_NAME);
+                    if (step === undefined) {
+                        throw new Error(`missing ${SIZE_BASELINE_STEP_NAME}`);
+                    }
+                    step.if = "needs.decide.outputs.code == 'true'";
+                });
+                expect(() => assertPrSizeBaselineShrinkStep(conditionalStep)).toThrow('unconditional');
+
+                const droppedBaseSha = mutateStaticSteps((steps) => {
+                    const step = steps.find((candidate) => candidate.name === SIZE_BASELINE_STEP_NAME);
+                    if (step === undefined) {
+                        throw new Error(`missing ${SIZE_BASELINE_STEP_NAME}`);
+                    }
+                    const env = toObject(step.env, 'env');
+                    delete env.BASE_SHA;
+                    step.env = env;
+                });
+                expect(() => assertPrSizeBaselineShrinkStep(droppedBaseSha)).toThrow('BASE_SHA');
+
+                const droppedHeadSha = mutateStaticSteps((steps) => {
+                    const step = steps.find((candidate) => candidate.name === SIZE_BASELINE_STEP_NAME);
+                    if (step === undefined) {
+                        throw new Error(`missing ${SIZE_BASELINE_STEP_NAME}`);
+                    }
+                    const env = toObject(step.env, 'env');
+                    delete env.HEAD_SHA;
+                    step.env = env;
+                });
+                expect(() => assertPrSizeBaselineShrinkStep(droppedHeadSha)).toThrow('HEAD_SHA');
+
+                const removedCommand = mutateStaticSteps((steps) => {
+                    const step = steps.find((candidate) => candidate.name === SIZE_BASELINE_STEP_NAME);
+                    if (step === undefined) {
+                        throw new Error(`missing ${SIZE_BASELINE_STEP_NAME}`);
+                    }
+                    step.run = 'SOURDAW_SIZE_BASELINE_BASE="$base" true';
+                });
+                expect(() => assertPrSizeBaselineShrinkStep(removedCommand)).toThrow(
+                    'node scripts/checkSizeBaselineShrinks.ts'
                 );
-                runGit(['add', 'scripts/checkSizeBaselineShrinks.ts']);
-                runGit(['commit', '-m', 'base commit']);
-                const baseSha = runGit(['rev-parse', 'HEAD']);
 
-                runGit(['checkout', '-b', 'pr-head']);
-                writeFileSync(join(tempRepo, 'feature.txt'), 'pr change\n', 'utf8');
-                runGit(['add', 'feature.txt']);
-                runGit(['commit', '-m', 'pr commit']);
-                const headSha = runGit(['rev-parse', 'HEAD']);
-
-                runGit(['checkout', 'main']);
-                writeFileSync(join(tempRepo, 'main.txt'), 'main advance\n', 'utf8');
-                runGit(['add', 'main.txt']);
-                runGit(['commit', '-m', 'main advance']);
-                const mainAdvanceSha = runGit(['rev-parse', 'HEAD']);
-
-                runGit(['checkout', '--detach', 'main']);
-                runGit(['merge', '--no-ff', 'pr-head', '-m', 'merge pr']);
-                const mergeSha = runGit(['rev-parse', 'HEAD']);
-                expect(mergeSha).not.toBe(headSha);
-
-                const mergeCheckoutResult = spawnSync('bash', ['-c', stepRun], {
-                    cwd: tempRepo,
+                const validationGateRun = assertValidationGateSummary(workflows['validation.yml']);
+                const validationGateFailure = spawnSync('bash', ['-c', validationGateRun], {
                     env: {
-                        ...cleanGitEnv,
-                        BASE_SHA: mainAdvanceSha,
-                        HEAD_SHA: headSha,
+                        ...runnerEnvironment,
+                        PULL_REQUEST: 'true',
+                        RESULTS: makeValidationResults({ static: { result: 'failure' } }),
                     },
                     encoding: 'utf8',
                     timeout: SPAWN_CEILING_MS,
                 });
-                expect(mergeCheckoutResult.error).toBeUndefined();
-                expect(mergeCheckoutResult.status, mergeCheckoutResult.stderr).toBe(0);
-                expect(mergeCheckoutResult.stdout.trim()).toBe(mainAdvanceSha);
+                expect(validationGateFailure.error).toBeUndefined();
+                expect(validationGateFailure.status).not.toBe(0);
 
-                runGit(['checkout', '--detach', 'pr-head']);
-                const headCheckoutResult = spawnSync('bash', ['-c', stepRun], {
-                    cwd: tempRepo,
+                const gateRun = assertHealthGatesWiring(workflows['health-gates.yml']);
+                const healthGateFailure = spawnSync('bash', ['-c', gateRun], {
                     env: {
-                        ...cleanGitEnv,
-                        BASE_SHA: mainAdvanceSha,
-                        HEAD_SHA: headSha,
+                        ...runnerEnvironment,
+                        DRAFT: 'false',
+                        RESULTS: JSON.stringify({ scope: { result: 'success' }, validation: { result: 'failure' } }),
                     },
                     encoding: 'utf8',
                     timeout: SPAWN_CEILING_MS,
                 });
-                expect(headCheckoutResult.error).toBeUndefined();
-                expect(headCheckoutResult.status, headCheckoutResult.stderr).toBe(0);
-                expect(headCheckoutResult.stdout.trim()).toBe(baseSha);
+                expect(healthGateFailure.error).toBeUndefined();
+                expect(healthGateFailure.status).not.toBe(0);
+            },
+            2 * SPAWN_CEILING_MS + 5_000
+        );
 
-                const failureResult = spawnSync('bash', ['-c', stepRun], {
-                    cwd: tempRepo,
-                    env: {
-                        ...cleanGitEnv,
-                        BASE_SHA: mainAdvanceSha,
-                        HEAD_SHA: headSha,
-                        STUB_CHECK_FAIL: '1',
-                    },
-                    encoding: 'utf8',
-                    timeout: SPAWN_CEILING_MS,
-                });
-                expect(failureResult.error).toBeUndefined();
-                expect(failureResult.status).toBe(1);
-            } finally {
-                rmSync(tempRepo, { recursive: true, force: true });
-            }
-        }, 20 * SPAWN_CEILING_MS + 5_000);
+        it(
+            'resolves SOURDAW_SIZE_BASELINE_BASE for merge-commit and direct-head checkouts and propagates check failures',
+            () => {
+                const stepRun = assertPrSizeBaselineShrinkStep(workflows);
+                const tempRepo = mkdtempSync(join(tmpdir(), 'sourdaw-size-baseline-gate-'));
+
+                const cleanGitEnv: NodeJS.ProcessEnv = {
+                    ...Object.fromEntries(
+                        Object.entries(runnerEnvironment).filter(
+                            ([key]) => !key.startsWith('GIT_') && key !== 'SOURDAW_SIZE_BASELINE_BASE'
+                        )
+                    ),
+                    GIT_CONFIG_GLOBAL: '/dev/null',
+                    GIT_CONFIG_SYSTEM: '/dev/null',
+                    GIT_CONFIG_NOSYSTEM: '1',
+                    GIT_AUTHOR_NAME: 'Test Author',
+                    GIT_AUTHOR_EMAIL: 'test@example.com',
+                    GIT_COMMITTER_NAME: 'Test Committer',
+                    GIT_COMMITTER_EMAIL: 'test@example.com',
+                };
+
+                const runGit = (args: readonly string[]): string => {
+                    const result = spawnSync('git', [...args], {
+                        cwd: tempRepo,
+                        env: cleanGitEnv,
+                        encoding: 'utf8',
+                        timeout: SPAWN_CEILING_MS,
+                    });
+                    if (result.error !== undefined) {
+                        throw result.error;
+                    }
+                    if (result.status !== 0) {
+                        throw new Error(`git ${args.join(' ')} failed: ${result.stderr}`);
+                    }
+                    return result.stdout.trim();
+                };
+
+                try {
+                    runGit(['init']);
+                    runGit(['symbolic-ref', 'HEAD', 'refs/heads/main']);
+
+                    mkdirSync(join(tempRepo, 'scripts'), { recursive: true });
+                    writeFileSync(
+                        join(tempRepo, 'scripts', 'checkSizeBaselineShrinks.ts'),
+                        [
+                            "process.stdout.write(`${process.env.SOURDAW_SIZE_BASELINE_BASE ?? ''}\\n`);",
+                            "if (process.env.STUB_CHECK_FAIL === '1') {",
+                            '    process.exit(1);',
+                            '}',
+                            '',
+                        ].join('\n'),
+                        'utf8'
+                    );
+                    runGit(['add', 'scripts/checkSizeBaselineShrinks.ts']);
+                    runGit(['commit', '-m', 'base commit']);
+                    const baseSha = runGit(['rev-parse', 'HEAD']);
+
+                    runGit(['checkout', '-b', 'pr-head']);
+                    writeFileSync(join(tempRepo, 'feature.txt'), 'pr change\n', 'utf8');
+                    runGit(['add', 'feature.txt']);
+                    runGit(['commit', '-m', 'pr commit']);
+                    writeFileSync(join(tempRepo, 'feature2.txt'), 'pr change 2\n', 'utf8');
+                    runGit(['add', 'feature2.txt']);
+                    runGit(['commit', '-m', 'second pr commit']);
+                    const headSha = runGit(['rev-parse', 'HEAD']);
+
+                    runGit(['checkout', 'main']);
+                    writeFileSync(join(tempRepo, 'main.txt'), 'main advance\n', 'utf8');
+                    runGit(['add', 'main.txt']);
+                    runGit(['commit', '-m', 'main advance']);
+                    const mainAdvanceSha = runGit(['rev-parse', 'HEAD']);
+
+                    runGit(['checkout', '--detach', 'main']);
+                    runGit(['merge', '--no-ff', 'pr-head', '-m', 'merge pr']);
+                    const mergeSha = runGit(['rev-parse', 'HEAD']);
+                    expect(mergeSha).not.toBe(headSha);
+
+                    const mergeCheckoutResult = spawnSync('bash', ['-c', stepRun], {
+                        cwd: tempRepo,
+                        env: {
+                            ...cleanGitEnv,
+                            BASE_SHA: mainAdvanceSha,
+                            HEAD_SHA: headSha,
+                        },
+                        encoding: 'utf8',
+                        timeout: SPAWN_CEILING_MS,
+                    });
+                    expect(mergeCheckoutResult.error).toBeUndefined();
+                    expect(mergeCheckoutResult.status, mergeCheckoutResult.stderr).toBe(0);
+                    expect(mergeCheckoutResult.stdout.trim()).toBe(mainAdvanceSha);
+
+                    runGit(['checkout', '--detach', 'pr-head']);
+                    const headCheckoutResult = spawnSync('bash', ['-c', stepRun], {
+                        cwd: tempRepo,
+                        env: {
+                            ...cleanGitEnv,
+                            BASE_SHA: mainAdvanceSha,
+                            HEAD_SHA: headSha,
+                        },
+                        encoding: 'utf8',
+                        timeout: SPAWN_CEILING_MS,
+                    });
+                    expect(headCheckoutResult.error).toBeUndefined();
+                    expect(headCheckoutResult.status, headCheckoutResult.stderr).toBe(0);
+                    expect(headCheckoutResult.stdout.trim()).toBe(baseSha);
+
+                    const failureResult = spawnSync('bash', ['-c', stepRun], {
+                        cwd: tempRepo,
+                        env: {
+                            ...cleanGitEnv,
+                            BASE_SHA: mainAdvanceSha,
+                            HEAD_SHA: headSha,
+                            STUB_CHECK_FAIL: '1',
+                        },
+                        encoding: 'utf8',
+                        timeout: SPAWN_CEILING_MS,
+                    });
+                    expect(failureResult.error).toBeUndefined();
+                    expect(failureResult.status).toBe(1);
+                } finally {
+                    rmSync(tempRepo, { recursive: true, force: true });
+                }
+            },
+            22 * SPAWN_CEILING_MS + 5_000
+        );
     });
 });

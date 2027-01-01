@@ -635,6 +635,9 @@ jobs:
           if [ "$checkout" != "$HEAD_SHA" ]; then
             base=$(git rev-parse --verify HEAD^1^{commit})
           else
+            if ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+              git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch --no-tags --no-recurse-submodules origin "$BASE_SHA"
+            fi
             base=$(git merge-base "$BASE_SHA" "$HEAD_SHA")
           fi
           SOURDAW_SIZE_BASELINE_BASE="$base" node scripts/checkSizeBaselineShrinks.ts
