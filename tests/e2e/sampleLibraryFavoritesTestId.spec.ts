@@ -157,6 +157,7 @@ test.describe('Sample Library favorites', () => {
         await expect(removeFavorite).toHaveCount(0);
 
         const initialAddCount = await addFavorite.count();
+        await browserPanel.locator('[data-preset-row]').first().hover();
         await addFavorite.first().click();
 
         // Exactly one preset's star flipped to the "Remove" state.
