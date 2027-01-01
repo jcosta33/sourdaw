@@ -45,11 +45,7 @@ export function HighlightMatch({ text, query }: { text: string; query: string })
 type StandardSearchItem = Exclude<CrossKindSearchItem, { kind: 'library-sample' | 'user-sample' }>;
 type SampleSearchItem = Extract<CrossKindSearchItem, { kind: 'library-sample' | 'user-sample' }>;
 
-function readResultSubtitle(
-    item: StandardSearchItem,
-    isActive: boolean,
-    selectedTrackName: string | null
-): string {
+function readResultSubtitle(item: StandardSearchItem, isActive: boolean, selectedTrackName: string | null): string {
     if (!isActive) {
         return item.subtitle;
     }
@@ -89,8 +85,7 @@ export function SearchResultRow({
     const subtitleId = useId();
     const Icon = item.kind === 'external-plugin' ? Plug : item.icon;
     const subtitleText = readResultSubtitle(item, isActive, selectedTrackName);
-    const presetRowId =
-        item.kind === 'instrument-preset' && !item.preset.isFactory ? item.preset.id : undefined;
+    const presetRowId = item.kind === 'instrument-preset' && !item.preset.isFactory ? item.preset.id : undefined;
 
     return (
         <button
@@ -164,6 +159,32 @@ type SampleRowMetadataProps = {
     songFit?: SongFitInfo;
 };
 
+function SampleFitTopLine({
+    bpm,
+    musicalKey,
+    tempoFits,
+    keyFits,
+}: {
+    bpm?: number;
+    musicalKey?: string;
+    tempoFits: boolean;
+    keyFits: boolean;
+}): ReactElement {
+    return (
+        <span className="flex h-3.5 items-center gap-[3px] whitespace-nowrap">
+            {tempoFits && keyFits ? (
+                <Check aria-hidden="true" className="mr-px size-[11px] text-text-secondary" />
+            ) : null}
+            {bpm !== undefined ? (
+                <span className={tempoFits ? 'text-foreground' : 'text-text-tertiary'}>{Math.round(bpm)}</span>
+            ) : null}
+            {musicalKey !== undefined ? (
+                <span className={keyFits ? 'text-foreground' : 'text-text-tertiary'}>{musicalKey}</span>
+            ) : null}
+        </span>
+    );
+}
+
 function SampleRowMetadata({
     bpm,
     musicalKey,
@@ -178,19 +199,7 @@ function SampleRowMetadata({
     return (
         <span className="flex w-[58px] shrink-0 flex-col items-end gap-[3px] text-[11px] leading-[14px] tabular-nums">
             {hasTopLine ? (
-                <span className="flex h-3.5 items-center gap-[3px] whitespace-nowrap">
-                    {tempoFits && keyFits ? (
-                        <Check aria-hidden="true" className="mr-px size-[11px] text-text-secondary" />
-                    ) : null}
-                    {bpm !== undefined ? (
-                        <span className={tempoFits ? 'text-foreground' : 'text-text-tertiary'}>
-                            {Math.round(bpm)}
-                        </span>
-                    ) : null}
-                    {musicalKey !== undefined ? (
-                        <span className={keyFits ? 'text-foreground' : 'text-text-tertiary'}>{musicalKey}</span>
-                    ) : null}
-                </span>
+                <SampleFitTopLine bpm={bpm} musicalKey={musicalKey} tempoFits={tempoFits} keyFits={keyFits} />
             ) : null}
             <span className="flex h-3.5 items-center gap-1.5">
                 {favorite ? (

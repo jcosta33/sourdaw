@@ -35,9 +35,10 @@ function indexVisibleSections(
     const indexed: IndexedSection[] = [];
     let cursor = 0;
     for (const section of sections) {
-        const visibleItems = expandedKinds.has(section.kind)
-            ? section.items
-            : section.items.slice(0, DEFAULT_VISIBLE_PER_KIND);
+        let visibleItems = section.items;
+        if (!expandedKinds.has(section.kind)) {
+            visibleItems = section.items.slice(0, DEFAULT_VISIBLE_PER_KIND);
+        }
         indexed.push({ section, visibleItems, startIndex: cursor });
         cursor += visibleItems.length;
     }

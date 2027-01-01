@@ -236,16 +236,12 @@ describe('Sidebar panel search on the Library Folders view', () => {
             fireEvent.click(screen.getByRole('tab', { name: 'Library' }));
             fireEvent.change(panelField(), { target: { value: 'reverb' } });
 
-            const libraryOrder = screen
-                .getAllByRole('group')
-                .map((group) => group.getAttribute('aria-label'));
+            const libraryOrder = screen.getAllByRole('group').map((group) => group.getAttribute('aria-label'));
             expect(libraryOrder).toEqual(['Samples', 'Effects']);
 
             fireEvent.click(screen.getByRole('tab', { name: 'Effects' }));
             expect(panelField()).toHaveValue('reverb');
-            const effectsOrder = screen
-                .getAllByRole('group')
-                .map((group) => group.getAttribute('aria-label'));
+            const effectsOrder = screen.getAllByRole('group').map((group) => group.getAttribute('aria-label'));
             expect(effectsOrder).toEqual(['Effects', 'Samples']);
         } finally {
             act(() => {

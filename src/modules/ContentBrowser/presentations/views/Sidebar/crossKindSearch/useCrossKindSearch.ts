@@ -65,39 +65,26 @@ const SONG_START_BEAT = 0;
 const FALLBACK_TONE_HZ = 261.63;
 const FALLBACK_TONE_SECONDS = 0.5;
 
-function revealPremiumEffectPanel(
-    deviceType: string,
-    deviceId: string,
-    panelActions?: SidebarPanelActions
-): void {
+const PREMIUM_EFFECT_OPENERS: Record<string, (actions: SidebarPanelActions, id: string) => void> = {
+    proof: (actions, id) => actions.showProof(id),
+    gluten: (actions, id) => actions.showGluten(id),
+    crust: (actions, id) => actions.showCrust(id),
+    'dutch-oven': (actions, id) => actions.showDutchOven(id),
+    'native-scoring': (actions, id) => actions.showScoring(id),
+    grinder: (actions, id) => actions.showDevice('grinder', id),
+    bacteria: (actions, id) => actions.showBacteria(id),
+};
+
+function revealPremiumEffectPanel(deviceType: string, deviceId: string, panelActions?: SidebarPanelActions): void {
     if (!panelActions) {
         return;
     }
-    switch (deviceType) {
-        case 'proof':
-            panelActions.showProof(deviceId);
-            return;
-        case 'gluten':
-            panelActions.showGluten(deviceId);
-            return;
-        case 'crust':
-            panelActions.showCrust(deviceId);
-            return;
-        case 'dutch-oven':
-            panelActions.showDutchOven(deviceId);
-            return;
-        case 'native-scoring':
-            panelActions.showScoring(deviceId);
-            return;
-        case 'grinder':
-            panelActions.showDevice('grinder', deviceId);
-            return;
-        case 'bacteria':
-            panelActions.showBacteria(deviceId);
-            return;
-        default:
-            panelActions.revealDevice(deviceId);
+    const opener = PREMIUM_EFFECT_OPENERS[deviceType];
+    if (opener) {
+        opener(panelActions, deviceId);
+        return;
     }
+    panelActions.revealDevice(deviceId);
 }
 
 function activateFxPreset(presetId: string, selectedTrackId: string | null): void {
@@ -213,6 +200,20 @@ async function readBrowserHandleFile(root: LibraryRoot, relativePath: string): P
     return fileHandle.getFile();
 }
 
+async function resolveLibrarySampleFile(root: LibraryRoot, sample: LibrarySample): Promise<File | null> {
+    if (getPlatformCapabilities().hasNativePlugins && root.provider === 'desktop' && root.rootRef !== '') {
+        return readNativeLibrarySampleFile({
+            rootPath: root.rootRef,
+            relativePath: sample.relativePath,
+            fallbackName: sample.displayName,
+        });
+    }
+    if (root.handle) {
+        return readBrowserHandleFile(root, sample.relativePath);
+    }
+    return null;
+}
+
 async function startLibrarySamplePreview({
     sample,
     roots,
@@ -240,22 +241,9 @@ async function startLibrarySamplePreview({
         }
         return;
     }
-    if (getPlatformCapabilities().hasNativePlugins && root.provider === 'desktop' && root.rootRef !== '') {
-        const file = await readNativeLibrarySampleFile({
-            rootPath: root.rootRef,
-            relativePath: sample.relativePath,
-            fallbackName: sample.displayName,
-        });
-        if (isCurrent()) {
-            await preview.playFile(sample.id, file);
-        }
-        return;
-    }
-    if (root.handle) {
-        const file = await readBrowserHandleFile(root, sample.relativePath);
-        if (isCurrent() && file) {
-            await preview.playFile(sample.id, file);
-        }
+    const file = await resolveLibrarySampleFile(root, sample);
+    if (isCurrent() && file) {
+        await preview.playFile(sample.id, file);
     }
 }
 
@@ -297,6 +285,21 @@ function useSearchSamplePeaks(
         }
         const controller = new AbortController();
         const unfinishedIds = new Set<string>();
+        async function loadOutline(bufferId: string, buffer: AudioBuffer): Promise<void> {
+            try {
+                const outline = await readSampleOutline(bufferId, buffer, controller.signal);
+                if (outline && !controller.signal.aborted) {
+                    setPeaksByBufferId((prev) => ({ ...prev, [bufferId]: outline.peaks }));
+                    return;
+                }
+                startedIdsRef.current.delete(bufferId);
+            } catch (error: unknown) {
+                startedIdsRef.current.delete(bufferId);
+                logger.warn('Could not read sample search outline:', error);
+            } finally {
+                unfinishedIds.delete(bufferId);
+            }
+        }
         for (const bufferId of bufferIdsKey.split('|')) {
             if (auditioned?.id === bufferId || startedIdsRef.current.has(bufferId)) {
                 continue;
@@ -307,20 +310,7 @@ function useSearchSamplePeaks(
             }
             startedIdsRef.current.add(bufferId);
             unfinishedIds.add(bufferId);
-            void readSampleOutline(bufferId, buffer, controller.signal)
-                .then((outline) => {
-                    unfinishedIds.delete(bufferId);
-                    if (outline && !controller.signal.aborted) {
-                        setPeaksByBufferId((prev) => ({ ...prev, [bufferId]: outline.peaks }));
-                        return;
-                    }
-                    startedIdsRef.current.delete(bufferId);
-                })
-                .catch((error: unknown) => {
-                    unfinishedIds.delete(bufferId);
-                    startedIdsRef.current.delete(bufferId);
-                    logger.warn('Could not read sample search outline:', error);
-                });
+            void loadOutline(bufferId, buffer);
         }
         return () => {
             controller.abort();
@@ -442,6 +432,29 @@ function readSampleSearchPeaks({
     return auditioned?.id === bufferId ? auditioned.peaks : peaksByBufferId[bufferId];
 }
 
+function useSearchNavigationState(query: string, activeTab: BrowserSearchTab) {
+    const [activeIndex, setActiveIndex] = useState(0);
+    const [expandedKinds, setExpandedKinds] = useState<Set<SearchKind>>(() => new Set());
+    const [prevQuery, setPrevQuery] = useState(query);
+    const [prevTab, setPrevTab] = useState(activeTab);
+
+    if (query !== prevQuery) {
+        setPrevQuery(query);
+        setActiveIndex(0);
+        setExpandedKinds(new Set());
+    } else if (activeTab !== prevTab) {
+        setPrevTab(activeTab);
+        setActiveIndex(0);
+    }
+
+    return {
+        activeIndex,
+        setActiveIndex,
+        expandedKinds,
+        expandKind: (kind: SearchKind) => setExpandedKinds((prev) => new Set(prev).add(kind)),
+    };
+}
+
 export function useCrossKindSearch({
     query,
     activeTab,
@@ -458,20 +471,8 @@ export function useCrossKindSearch({
     const tempoMapState = useStore(tempoMapStore, EMPTY_TEMPO_MAP);
     const transportState = useStore(transportStore, defaultTransportState);
     const instrumentActions = useInstrumentPresetActions({ selectedTrackId, selectedTrack, panelActions, preview });
-    const [activeIndex, setActiveIndex] = useState(0);
-    const [expandedKinds, setExpandedKinds] = useState<Set<SearchKind>>(() => new Set());
-    const [prevQuery, setPrevQuery] = useState(query);
-    const [prevTab, setPrevTab] = useState(activeTab);
+    const { activeIndex, setActiveIndex, expandedKinds, expandKind } = useSearchNavigationState(query, activeTab);
     const previewRequestRef = useRef(0);
-
-    if (query !== prevQuery) {
-        setPrevQuery(query);
-        setActiveIndex(0);
-        setExpandedKinds(new Set());
-    } else if (activeTab !== prevTab) {
-        setPrevTab(activeTab);
-        setActiveIndex(0);
-    }
 
     const songTempo = readTempoAtBeat({
         beat: SONG_START_BEAT,
@@ -505,7 +506,7 @@ export function useCrossKindSearch({
         visibleItems,
         activeIndex: clampedActiveIndex,
         expandedKinds,
-        expandKind: (kind) => setExpandedKinds((prev) => new Set(prev).add(kind)),
+        expandKind,
         handleSearchKeyDown: (event) =>
             handleSearchInputKeyDown({
                 event,

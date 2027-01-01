@@ -500,9 +500,10 @@ export function getVisibleSearchItems(
 ): CrossKindSearchItem[] {
     const visible: CrossKindSearchItem[] = [];
     for (const section of sections) {
-        const slice = expandedKinds.has(section.kind)
-            ? section.items
-            : section.items.slice(0, DEFAULT_VISIBLE_PER_KIND);
+        let slice = section.items;
+        if (!expandedKinds.has(section.kind)) {
+            slice = section.items.slice(0, DEFAULT_VISIBLE_PER_KIND);
+        }
         for (const item of slice) {
             visible.push(item);
         }
