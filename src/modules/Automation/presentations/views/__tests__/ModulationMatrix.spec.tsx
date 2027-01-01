@@ -5,7 +5,7 @@ import { executeUserAppAction } from '#/modules/Command/useCases';
 
 import { modulationDragPreviewStore } from '../../../stores/modulationDragPreviewStore';
 import { mappingAmountDragState } from '../../../useCases/modulation/mappingAmountDragState';
-import { setModulationDisplayDependencies } from '../../../useCases/modulation/modulationDisplayDependencies';
+import { setModulationDisplayDependencies } from '../../../useCases/modulation/setModulationDisplayDependencies';
 import { ModulationMatrix } from '../ModulationMatrix';
 
 type StoreValue = {
