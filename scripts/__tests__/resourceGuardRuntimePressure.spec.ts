@@ -166,6 +166,7 @@ describe.skipIf(process.platform === 'win32')(
             const observed = await runRuntimeScenario(scenario, fallbackExit);
 
             expect(observed.result.reason).toBe('pressure');
+            expect(observed.result.monitorStop).toBeUndefined();
             expect(observed.result.peakRssBytes).toBe(HEALTHY_RSS);
             expect(observed.missingSamples).toBeGreaterThan(0);
             expect(observed.lowReserveSamples).toBeGreaterThan(0);
@@ -175,6 +176,7 @@ describe.skipIf(process.platform === 'win32')(
             const observed = await runRuntimeScenario('safe', 79);
 
             expect(observed.result.reason).toBe('monitor');
+            expect(observed.result.monitorStop).toEqual({ source: 'runtime-process-tree', failureStreak: 12 });
             expect(observed.result.peakRssBytes).toBe(HEALTHY_RSS);
             expect(observed.missingSamples).toBeGreaterThanOrEqual(12);
             expect(observed.lowReserveSamples).toBe(0);
@@ -184,6 +186,7 @@ describe.skipIf(process.platform === 'win32')(
             const observed = await runRuntimeScenario('rss-cap', 83);
 
             expect(observed.result.reason).toBe('memory');
+            expect(observed.result.monitorStop).toBeUndefined();
             expect(observed.result.peakRssBytes).toBe(EXCESS_RSS);
             expect(observed.runtimeSamples).toBeGreaterThan(1);
             expect(observed.missingSamples).toBe(0);
