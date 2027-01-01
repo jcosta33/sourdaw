@@ -235,7 +235,9 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
                         <ProjectName
                             name={project.name}
                             dirty={project.dirty}
-                            autoSaveFailing={project.initialized && !project.loading && autoSaveHealth.status === 'failing'}
+                            autoSaveFailing={
+                                project.initialized && !project.loading && autoSaveHealth.status === 'failing'
+                            }
                         >
                             <MissingMediaPanel />
                         </ProjectName>
