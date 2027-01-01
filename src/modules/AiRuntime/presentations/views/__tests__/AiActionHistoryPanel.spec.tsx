@@ -4,7 +4,9 @@ import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { type ReadableStore } from '#/infra/store/types';
+import { undoHistoryStore } from '#/modules/Command/stores';
 
+import { agentChangeComparisonStore } from '../../../stores/agentChangeComparisonStore';
 import { AiActionHistoryPanel } from '../AiActionHistoryPanel';
 
 type MockAiActionEntry = { kind: 'appAction'; actionType: string; label: string };
@@ -85,6 +87,14 @@ const mock_ai_state: { groups: MockAiActionGroup[]; panelOpen: boolean } = {
     panelOpen: true,
 };
 const mock_history_state: { entries: MockActionHistoryEntry[] } = { entries: [] };
+const mock_undo_history_state: { past: { groupId?: string }[]; future: { groupId?: string }[] } = {
+    past: [],
+    future: [],
+};
+const mock_comparison_state: { active: { groupId: string } | null; lastEnded: null } = {
+    active: null,
+    lastEnded: null,
+};
 
 // The panel's list follows its stores, not its parent, so a fixture change must notify it.
 const fixture_listeners = new Set<() => void>();
@@ -108,6 +118,12 @@ module_mocks.use_store.mockImplementation((store: unknown, default_value: unknow
     if (store === module_mocks.action_history_store) {
         return mock_history_state;
     }
+    if (store === undoHistoryStore) {
+        return mock_undo_history_state;
+    }
+    if (store === agentChangeComparisonStore) {
+        return mock_comparison_state;
+    }
     return default_value;
 });
 
@@ -117,6 +133,10 @@ describe('AiActionHistoryPanel', () => {
         mock_ai_state.groups = [];
         mock_ai_state.panelOpen = true;
         mock_history_state.entries = [];
+        mock_undo_history_state.past = [];
+        mock_undo_history_state.future = [];
+        mock_comparison_state.active = null;
+        mock_comparison_state.lastEnded = null;
         module_mocks.get_action_replay_status.mockReturnValue({ status: 'ready' });
         module_mocks.revert_action.mockResolvedValue({ status: 'executed' });
     });
@@ -172,6 +192,7 @@ describe('AiActionHistoryPanel', () => {
             reverted: false,
         };
         mock_ai_state.groups = [group];
+        mock_undo_history_state.past = [{ groupId: 'group-1' }];
         render(<AiActionHistoryPanel />);
 
         const undoButton = screen.getByRole('button', { name: 'Undo all changes from this AI action' });
@@ -205,6 +226,97 @@ describe('AiActionHistoryPanel', () => {
         expect(screen.getByText(/1 runtime command/)).toBeInTheDocument();
         expect(screen.getByText('runtime')).toBeInTheDocument();
         expect(screen.queryByTitle('Undo all changes from this AI action')).not.toBeInTheDocument();
+    });
+
+    it('renders "undone" and no Undo button when group is in future even when group.reverted is false', () => {
+        mock_ai_state.groups = [
+            {
+                id: 'g1',
+                prompt: 'Create tracks',
+                actions: [{ kind: 'appAction', actionType: 'track.add', label: 'Action 1' }],
+                groupId: 'group-1',
+                timestamp: Date.now(),
+                reverted: false,
+            },
+        ];
+        mock_undo_history_state.future = [{ groupId: 'group-1' }];
+
+        render(<AiActionHistoryPanel />);
+
+        expect(screen.getByText('undone')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Undo all changes from this AI action' })).not.toBeInTheDocument();
+        expect(screen.getByText('Create tracks').closest('.border-b')).toHaveClass('opacity-40');
+    });
+
+    it('renders Undo button and no "undone" when group is in past even when group.reverted is true', () => {
+        mock_ai_state.groups = [
+            {
+                id: 'g1',
+                prompt: 'Create tracks',
+                actions: [{ kind: 'appAction', actionType: 'track.add', label: 'Action 1' }],
+                groupId: 'group-1',
+                timestamp: Date.now(),
+                reverted: true,
+            },
+        ];
+        mock_undo_history_state.past = [{ groupId: 'group-1' }];
+
+        render(<AiActionHistoryPanel />);
+
+        expect(screen.getByRole('button', { name: 'Undo all changes from this AI action' })).toBeInTheDocument();
+        expect(screen.queryByText('undone')).not.toBeInTheDocument();
+        expect(screen.getByText('Create tracks').closest('.border-b')).not.toHaveClass('opacity-40');
+    });
+
+    it('renders neither Undo button nor "undone" and is not dimmed when group is absent from both past and future', () => {
+        mock_ai_state.groups = [
+            {
+                id: 'g1',
+                prompt: 'Saved group after reload',
+                actions: [{ kind: 'appAction', actionType: 'track.add', label: 'Action 1' }],
+                groupId: 'group-1',
+                timestamp: Date.now(),
+                reverted: false,
+            },
+            {
+                id: 'g2',
+                prompt: 'Reverted group evicted from history',
+                actions: [{ kind: 'appAction', actionType: 'track.add', label: 'Action 2' }],
+                groupId: 'group-2',
+                timestamp: Date.now(),
+                reverted: true,
+            },
+        ];
+
+        render(<AiActionHistoryPanel />);
+
+        expect(screen.getByText('Saved group after reload').closest('.border-b')).not.toHaveClass('opacity-40');
+        expect(screen.getByText('Reverted group evicted from history').closest('.border-b')).not.toHaveClass(
+            'opacity-40'
+        );
+        expect(screen.queryByRole('button', { name: 'Undo all changes from this AI action' })).not.toBeInTheDocument();
+        expect(screen.queryByText('undone')).not.toBeInTheDocument();
+    });
+
+    it('keeps Undo button and does not render "undone" during active A/B comparison while entries are in future', () => {
+        mock_ai_state.groups = [
+            {
+                id: 'g1',
+                prompt: 'Auditioned AI group',
+                actions: [{ kind: 'appAction', actionType: 'track.add', label: 'Action 1' }],
+                groupId: 'group-1',
+                timestamp: Date.now(),
+                reverted: false,
+            },
+        ];
+        mock_undo_history_state.future = [{ groupId: 'group-1' }];
+        mock_comparison_state.active = { groupId: 'group-1' };
+
+        render(<AiActionHistoryPanel />);
+
+        expect(screen.getByRole('button', { name: 'Undo all changes from this AI action' })).toBeInTheDocument();
+        expect(screen.queryByText('undone')).not.toBeInTheDocument();
+        expect(screen.getByText('Auditioned AI group').closest('.border-b')).not.toHaveClass('opacity-40');
     });
 
     it('should render user actions', () => {

@@ -120,6 +120,7 @@
 import { logger } from '#/infra/logger/appLogger';
 import { hasLiveNativeGraphSession, updateNativeLiveGraphSessionTransportMaps } from '#/modules/AudioEngine/useCases';
 
+import { playheadSeekRequestRef } from '../../stores/playheadSeekRequestRef';
 import { tempoMapStore } from '../../stores/tempoMapStore';
 import { timeSignatureMapStore } from '../../stores/timeSignatureMapStore';
 import { transportStore } from '../../stores/transportStore';
@@ -128,102 +129,150 @@ import { projectEngineTransportMaps } from '../tempoMap/projectEngineTransportMa
 import { captureNativeRecordingContext } from './captureNativeRecordingContext';
 import { type MapsRelevantSnapshot, readTransportMapsSnapshot } from './readTransportMapsSnapshot';
 
+type TransportSyncState = {
+    preparedExternalEligibility: (() => boolean) | undefined;
+    lastSent: MapsRelevantSnapshot | null;
+    flushScheduled: boolean;
+    sending: boolean;
+    changedDuringFlight: boolean;
+    observedTempo: MapsRelevantSnapshot['tempo'] | undefined;
+    observedChanges: MapsRelevantSnapshot['tempoChanges'] | undefined;
+    pendingTempoSeek: number | null;
+    laterTempoSeek: number | null;
+};
+
+function observeTempoEdit(state: TransportSyncState): void {
+    const tempo = transportStore.value?.tempo;
+    const changes = tempoMapStore.value?.changes;
+    if (tempo !== state.observedTempo || changes !== state.observedChanges) {
+        state.observedTempo = tempo;
+        state.observedChanges = changes;
+        if (state.sending) {
+            state.laterTempoSeek ??= playheadSeekRequestRef.current;
+        } else {
+            state.pendingTempoSeek ??= playheadSeekRequestRef.current;
+        }
+    }
+    scheduleFlush(state);
+}
+
+function attemptSend(state: TransportSyncState): void {
+    if (state.sending) {
+        state.changedDuringFlight = true;
+        return;
+    }
+    if (!hasLiveNativeGraphSession()) {
+        state.pendingTempoSeek = null;
+        state.laterTempoSeek = null;
+        return;
+    }
+    const snapshot = readTransportMapsSnapshot();
+    if (!snapshot) {
+        return;
+    }
+    if (state.lastSent && state.lastSent.matches(snapshot)) {
+        state.pendingTempoSeek = null;
+        return;
+    }
+
+    const tempoSeek = state.pendingTempoSeek;
+    let confirmed = false;
+    state.sending = true;
+    Promise.resolve(
+        updateNativeLiveGraphSessionTransportMaps({
+            transportMaps: projectEngineTransportMaps(),
+            ...captureNativeRecordingContext(),
+            preparedExternalEligibility: state.preparedExternalEligibility,
+            preparedAdmission: () => {
+                const current = readTransportMapsSnapshot();
+                if (!current || !current.matches(snapshot)) {
+                    throw new Error('Transport maps changed during prepared loop admission');
+                }
+                return tempoSeek !== null && playheadSeekRequestRef.current === tempoSeek
+                    ? ('eligible' as const)
+                    : ('notApplicable' as const);
+            },
+        })
+    )
+        .then((result) => {
+            if (result.outcome === 'declined') {
+                logger.debug(`Native live graph session did not take the transport maps: ${result.reason}`);
+                return;
+            }
+            // Recorded only on confirmed success — see the module doc on
+            // diffing against what was last sent.
+            state.lastSent = snapshot;
+            confirmed = true;
+        })
+        .catch((error: unknown) => {
+            logger.warn(
+                new Error('Native live graph session failed to follow a transport maps edit', { cause: error })
+            );
+        })
+        .finally(() => {
+            state.sending = false;
+            if (confirmed) {
+                if (state.laterTempoSeek !== null && tempoSeek !== null && state.laterTempoSeek !== tempoSeek) {
+                    state.pendingTempoSeek = tempoSeek;
+                } else {
+                    state.pendingTempoSeek = state.laterTempoSeek;
+                }
+            } else if (state.pendingTempoSeek === null) {
+                state.pendingTempoSeek = state.laterTempoSeek;
+            }
+            state.laterTempoSeek = null;
+            if (!state.changedDuringFlight) {
+                return;
+            }
+            state.changedDuringFlight = false;
+            // A write raced this flight; re-read every store live and
+            // re-diff against whatever `state.lastSent` just settled to. See
+            // the module doc's "one round trip at a time" section.
+            attemptSend(state);
+        })
+        .catch((error: unknown) => {
+            logger.error(new Error('Native transport maps resend failed', { cause: error }));
+        });
+}
+
+function flush(state: TransportSyncState): void {
+    state.flushScheduled = false;
+    attemptSend(state);
+}
+
+function scheduleFlush(state: TransportSyncState): void {
+    if (state.flushScheduled) {
+        return;
+    }
+    state.flushScheduled = true;
+    void Promise.resolve().then(() => flush(state));
+}
+
 /**
  * Subscribes to `transportStore`, `tempoMapStore`, and `timeSignatureMapStore`
  * and returns the unsubscribe. Callers own the teardown, the same contract
  * `syncKneadToEngine` follows.
  */
-export function syncTransportMapsToNativeSession(): () => void {
+export function syncTransportMapsToNativeSession(preparedExternalEligibility?: () => boolean): () => void {
     // Seeded from the current stores rather than left `null`: a subscriber
     // fires on the *next* write, not the one already in effect, so an
     // unseeded baseline would read the first write after subscribing as a
     // change even when it touched only `isPlaying` or master gain.
-    let lastSent: MapsRelevantSnapshot | null = readTransportMapsSnapshot();
-    let flushScheduled = false;
-    // True for the span of one round trip. See the module doc's "one round
-    // trip at a time" section for why a plain lastSent diff is unsound while
-    // this is true.
-    let sending = false;
-    // Set when a write is seen while `sending` is true, so the flight's
-    // settle knows whether to re-check at all — see the module doc.
-    let changedDuringFlight = false;
-
-    function attemptSend(): void {
-        if (sending) {
-            changedDuringFlight = true;
-            return;
-        }
-        if (!hasLiveNativeGraphSession()) {
-            return;
-        }
-        const snapshot = readTransportMapsSnapshot();
-        if (!snapshot) {
-            return;
-        }
-        if (lastSent && lastSent.matches(snapshot)) {
-            return;
-        }
-
-        sending = true;
-        Promise.resolve(
-            updateNativeLiveGraphSessionTransportMaps({
-                transportMaps: projectEngineTransportMaps(),
-                ...captureNativeRecordingContext(),
-            })
-        )
-            .then((result) => {
-                if (result.outcome === 'declined') {
-                    logger.debug(`Native live graph session did not take the transport maps: ${result.reason}`);
-                    return;
-                }
-                // Recorded only on confirmed success — see the module doc on
-                // diffing against what was last sent.
-                lastSent = snapshot;
-            })
-            .catch((error: unknown) => {
-                logger.warn(
-                    new Error('Native live graph session failed to follow a transport maps edit', { cause: error })
-                );
-            })
-            .finally(() => {
-                sending = false;
-                if (!changedDuringFlight) {
-                    return;
-                }
-                changedDuringFlight = false;
-                // A write raced this flight; re-read every store live and
-                // re-diff against whatever `lastSent` just settled to. See
-                // the module doc's "one round trip at a time" section.
-                attemptSend();
-            })
-            .catch((error: unknown) => {
-                logger.error(new Error('Native transport maps resend failed', { cause: error }));
-            });
-    }
-
-    function flush(): void {
-        flushScheduled = false;
-        attemptSend();
-    }
-
-    function scheduleFlush(): void {
-        if (flushScheduled) {
-            return;
-        }
-        flushScheduled = true;
-        void Promise.resolve().then(flush);
-    }
-
-    const unsubscribeTransport = transportStore.subscribe(() => {
-        scheduleFlush();
-    });
-    const unsubscribeTempoMap = tempoMapStore.subscribe(() => {
-        scheduleFlush();
-    });
-    const unsubscribeTimeSignatureMap = timeSignatureMapStore.subscribe(() => {
-        scheduleFlush();
-    });
-
+    const lastSent = readTransportMapsSnapshot();
+    const state: TransportSyncState = {
+        preparedExternalEligibility,
+        lastSent,
+        flushScheduled: false,
+        sending: false,
+        changedDuringFlight: false,
+        observedTempo: lastSent?.tempo,
+        observedChanges: lastSent?.tempoChanges,
+        pendingTempoSeek: null,
+        laterTempoSeek: null,
+    };
+    const unsubscribeTransport = transportStore.subscribe(() => observeTempoEdit(state));
+    const unsubscribeTempoMap = tempoMapStore.subscribe(() => observeTempoEdit(state));
+    const unsubscribeTimeSignatureMap = timeSignatureMapStore.subscribe(() => scheduleFlush(state));
     return () => {
         unsubscribeTransport();
         unsubscribeTempoMap();

@@ -3,6 +3,11 @@
 The native audio, DSP and plugin-hosting bodies, plus the Node addon that exposes them
 (`crate-type = ["cdylib", "rlib"]`). Desktop shells link this crate; they never re-implement it.
 
+The phase instruction applies only to a validated audio-only clip replacement in the same graph
+fence as the map. Prove the prior loop, material owner and callback fence before pushing. A
+structural exclusion keeps ordinary frame behavior; stale authority refuses and uncertain admission
+requires reconciliation. Test deliberate locates and moved loops beside same-beat shortening.
+
 ## Shell independence
 
 - Nothing here may name a shell: no Tauri or Electron types, no IPC transport type. A body that

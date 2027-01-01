@@ -13,6 +13,8 @@ import { executeUserAppAction } from '#/modules/Command/useCases';
 import { type Track, type TrackAlternative } from '../../../models/TrackViewTypes';
 import { ChoiceCard } from '../../components/Inspector/ChoiceCard';
 
+import { InspectorFoldRow } from './InspectorFoldRow';
+
 type TrackAlternativesSectionProps = {
     track: Track;
 };
@@ -74,7 +76,7 @@ const TrackAlternativeCard = ({ track, alternative }: TrackAlternativeCardProps)
 
 export const TrackAlternativesSection = ({ track }: TrackAlternativesSectionProps): ReactElement => {
     return (
-        <div>
+        <InspectorFoldRow name="Alternatives" value={String(track.alternatives.length)}>
             <DawHeaderBand
                 compact
                 placement="inPanel"
@@ -106,6 +108,6 @@ export const TrackAlternativesSection = ({ track }: TrackAlternativesSectionProp
                     <TrackAlternativeCard key={alt.id} track={track} alternative={alt} />
                 ))}
             </div>
-        </div>
+        </InspectorFoldRow>
     );
 };

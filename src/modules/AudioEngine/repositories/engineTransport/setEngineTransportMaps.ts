@@ -2,37 +2,11 @@ import { isDesktopRuntime, desktopInvoke } from '#/utils/desktopBridge';
 
 import { type EngineTransportMaps, type EngineTransportMapsApplied } from '../../models/EngineTransportPosition';
 
+import { readEngineTransportMapsApplied } from './readEngineTransportMapsApplied';
+
 export type SetEngineTransportMapsResult =
     | Readonly<{ outcome: 'applied'; applied: EngineTransportMapsApplied }>
     | Readonly<{ outcome: 'declined'; reason: string }>;
-
-function toApplied(response: unknown): EngineTransportMapsApplied | null {
-    if (typeof response !== 'object' || response === null) {
-        return null;
-    }
-
-    const payload = response as Record<string, unknown>;
-    const sampleRate = payload.sampleRate;
-    const tempoSegments = payload.tempoSegments;
-    const timeSignatureSegments = payload.timeSignatureSegments;
-    const admittedBatch = payload.admittedBatch;
-    if (
-        typeof sampleRate !== 'number' ||
-        typeof tempoSegments !== 'number' ||
-        typeof timeSignatureSegments !== 'number' ||
-        typeof admittedBatch !== 'number'
-    ) {
-        return null;
-    }
-
-    return {
-        sampleRate,
-        tempoSegments,
-        timeSignatureSegments,
-        loopEnabled: payload.loopEnabled === true,
-        admittedBatch,
-    };
-}
 
 /**
  * Install the arrangement's tempo map, meter map and loop region on the native
@@ -54,7 +28,7 @@ export async function setEngineTransportMaps(maps: EngineTransportMaps): Promise
     }
 
     try {
-        const applied = toApplied(await desktopInvoke('engine_transport_set_maps', { maps }));
+        const applied = readEngineTransportMapsApplied(await desktopInvoke('engine_transport_set_maps', { maps }));
         if (!applied) {
             return { outcome: 'declined', reason: 'the engine did not report what it applied' };
         }

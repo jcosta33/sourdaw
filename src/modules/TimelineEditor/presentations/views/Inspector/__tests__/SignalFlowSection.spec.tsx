@@ -3,17 +3,13 @@ import { useState } from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
+import { createTrack } from '#/modules/Arrangement/useCases';
+
 import { SignalFlowSection } from '../SignalFlowSection';
 
-// Mock external dependencies
-vi.mock('#/components/daw/DawHeaderBand', () => ({
-    DawHeaderBand: ({ children, compact }: { children: React.ReactNode; compact?: boolean }) => (
-        <div data-testid="header-band" data-compact={compact}>
-            {children}
-        </div>
-    ),
-}));
+const track = createTrack({ id: 't', name: 'Lead', kind: 'audio' });
 
+// Mock external dependencies
 vi.mock('../../../components/Inspector/SurfaceCard', () => ({
     SurfaceCard: ({ children }: { children: React.ReactNode }) => <div data-testid="surface-card">{children}</div>,
 }));
@@ -24,7 +20,7 @@ vi.mock('#/modules/Routing/presentations/views', () => ({
 
 const StatefulSignalFlow = ({ initial = false }: { initial?: boolean }) => {
     const [expanded, setExpanded] = useState(initial);
-    return <SignalFlowSection expanded={expanded} onExpandedChange={setExpanded} />;
+    return <SignalFlowSection track={track} expanded={expanded} onExpandedChange={setExpanded} />;
 };
 
 describe('SignalFlowSection', () => {
@@ -33,22 +29,22 @@ describe('SignalFlowSection', () => {
         expect(screen.getByText('Signal Flow')).toBeInTheDocument();
     });
 
-    it('should render header band', () => {
+    it('says at the row edge where the signal goes', () => {
         render(<StatefulSignalFlow />);
-        expect(screen.getByTestId('header-band')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Signal Flow to Master' })).toBeInTheDocument();
     });
 
     it('starts the header on the left edge rather than centring it', () => {
         render(<StatefulSignalFlow />);
-        expect(screen.getByRole('button', { name: 'Signal Flow' })).toHaveClass('justify-start');
+        expect(screen.getByRole('button', { name: /^Signal Flow/ })).toHaveClass('justify-start');
     });
 
-    it('pulls its chevron out so the stroke starts on the panel edge in both states', () => {
+    it('keeps its chevron in a box of one width in both states', () => {
         render(<StatefulSignalFlow />);
-        const button = screen.getByRole('button', { name: 'Signal Flow' });
-        expect(button.querySelector('svg')).toHaveClass('-ml-[4.5px]');
+        const button = screen.getByRole('button', { name: /^Signal Flow/ });
+        expect(button.firstElementChild).toHaveClass('w-2.5');
         fireEvent.click(button);
-        expect(button.querySelector('svg')).toHaveClass('-ml-[3px]', '-mr-[1.5px]');
+        expect(button.firstElementChild).toHaveClass('w-2.5');
     });
 
     it('should render collapsed by default', () => {
@@ -82,11 +78,13 @@ describe('SignalFlowSection', () => {
 
     it('reports the toggled value to its owner and renders from the expanded prop', () => {
         const onExpandedChange = vi.fn();
-        const { rerender } = render(<SignalFlowSection expanded={false} onExpandedChange={onExpandedChange} />);
+        const { rerender } = render(
+            <SignalFlowSection track={track} expanded={false} onExpandedChange={onExpandedChange} />
+        );
         fireEvent.click(screen.getByRole('button'));
         expect(onExpandedChange).toHaveBeenCalledWith(true);
         expect(screen.queryByTestId('routing-graph')).not.toBeInTheDocument();
-        rerender(<SignalFlowSection expanded onExpandedChange={onExpandedChange} />);
+        rerender(<SignalFlowSection track={track} expanded onExpandedChange={onExpandedChange} />);
         expect(screen.getByTestId('routing-graph')).toBeInTheDocument();
     });
 

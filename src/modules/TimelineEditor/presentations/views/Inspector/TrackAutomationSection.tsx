@@ -28,6 +28,8 @@ import { buildMissingBuiltinBaseValueAction } from '../../helpers/addBuiltinAuto
 import { findEquivalentAutomationLane } from '../../helpers/automationViewHelpers';
 import { removeAutomationLaneWithUndo } from '../../helpers/removeAutomationLaneWithUndo';
 
+import { InspectorFoldRow } from './InspectorFoldRow';
+
 type TrackAutomationSectionProps = {
     track: Track;
 };
@@ -73,6 +75,13 @@ function unavailableReason(parameterId: string, devices: Track['devices']): stri
         return undefined;
     }
     return getDeviceAutomationUnavailableReason(parameterId, devices);
+}
+
+function describeLaneCount(count: number): string {
+    if (count === 0) {
+        return 'None';
+    }
+    return count === 1 ? '1 lane' : `${count} lanes`;
 }
 
 const TrackAutomation = ({ track }: TrackAutomationSectionProps): ReactElement => {
@@ -216,7 +225,7 @@ const TrackAutomation = ({ track }: TrackAutomationSectionProps): ReactElement =
     }, [showAutoMenu, track.devices]);
 
     return (
-        <div className="overflow-visible">
+        <InspectorFoldRow name="Automation" value={describeLaneCount(trackLanes.length)}>
             <DawHeaderBand
                 compact
                 placement="inPanel"
@@ -361,7 +370,7 @@ const TrackAutomation = ({ track }: TrackAutomationSectionProps): ReactElement =
                     ))}
                 </div>
             ) : null}
-        </div>
+        </InspectorFoldRow>
     );
 };
 

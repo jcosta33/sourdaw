@@ -67,6 +67,7 @@ import {
 
 import { captureGlutenFeedAuthority } from './captureGlutenFeedAuthority';
 import { nativeLiveAutomationWriter } from './nativeLiveAutomationWriterState';
+import { nativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import { nativeLiveMidiWriter } from './nativeLiveMidiWriterState';
 import { nativeRecordingCaptureClockState } from './nativeRecordingCaptureClock';
 import { observeGlutenModulationRecovery } from './observeGlutenModulationRecovery';
@@ -228,7 +229,7 @@ export function pollNativeEnginePlayheadOnce(): void {
             // has gone quiet reads inactive, which is the frame the needle has
             // to fall back on rather than the last pitch it saw.
             publishNativeTunerTelemetry(reading);
-            if (!reading.playing) {
+            if (!reading.playing || nativeLiveGraphSession.preparedLoopHold) {
                 return;
             }
             // The progress tick is also the automation writer's clock. It is

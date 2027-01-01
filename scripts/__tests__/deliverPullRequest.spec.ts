@@ -1775,7 +1775,7 @@ describe('pull-request delivery', () => {
             expect(deliveryLockExists(root, 42)).toBe(retainsLock);
             if (retainsLock) {
                 await expect(withPullRequestDeliveryLock(root, 42, async () => undefined)).rejects.toThrow(
-                    /already being delivered/
+                    /mutation lock held/
                 );
             }
         } finally {
@@ -1967,7 +1967,7 @@ describe('pull-request delivery', () => {
             expect(receipts).toHaveLength(1);
             expect(calls).not.toContain(`merge:42:${head}`);
             await expect(withPullRequestDeliveryLock(root, 42, async () => undefined)).rejects.toThrow(
-                /already being delivered/
+                /mutation lock held/
             );
             expect(readDeliveryLockOid(root, 42)).toBe(owner);
             const receipt = receipts[0]!;

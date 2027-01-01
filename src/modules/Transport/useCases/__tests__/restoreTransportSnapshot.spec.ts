@@ -167,7 +167,12 @@ describe('restoreTransportSnapshot', () => {
             expect(vi.mocked(updateNativeLiveGraphSessionTransportMaps).mock.lastCall?.[0].transportMaps).toEqual(
                 expect.objectContaining({
                     tempo: [expect.objectContaining({ startSeconds: 0, beatsPerMinute: 120 })],
-                    loopRegion: { enabled: true, startSeconds: 2, endSeconds: 6 },
+                    loopRegion: {
+                        enabled: true,
+                        startSeconds: 2,
+                        endSeconds: 6,
+                        authoredBounds: { startBeat: 4, endBeat: 12 },
+                    },
                 })
             );
         });

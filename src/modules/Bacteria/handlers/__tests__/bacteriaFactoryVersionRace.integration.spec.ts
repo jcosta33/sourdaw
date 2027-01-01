@@ -42,7 +42,7 @@ type Root = { tracks: TrackStoreState };
 
 function expectSyncResult<TResult>(result: TResult | Promise<TResult>): TResult {
     if (result instanceof Promise) {
-        throw new Error('Expected synchronous handler result');
+        throw new TypeError('Expected synchronous handler result');
     }
     return result;
 }

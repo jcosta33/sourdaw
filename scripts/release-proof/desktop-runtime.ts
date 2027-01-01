@@ -1,19 +1,31 @@
-import { closeSync, existsSync, lstatSync, mkdtempSync, openSync, readSync, statSync } from 'node:fs';
+import { closeSync, existsSync, lstatSync, mkdtempSync, openSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { extractFile, listPackage, statFile } from '@electron/asar';
-import { FuseV1Options, type FuseState } from '@electron/fuses';
+import { FuseV1Options } from '@electron/fuses';
 
 import { type ElectronRuntimeContract } from '../electronRuntimeContract.ts';
-import { findFuseMismatches, REQUIRED_FUSES } from '../flipElectronFuses.ts';
+import { REQUIRED_FUSES } from '../flipElectronFuses.ts';
 import { desktopFfmpegDigests } from '../macosFfmpegProvenance.ts';
+import {
+    readDesktopAppTree,
+    readDesktopDmgTree,
+    type DesktopTreeEntry,
+    type ReleaseProofDmgMount,
+} from '../releaseProofDesktopPair.ts';
+import { validateMachO, validatePackagedFuses } from '../releaseProofMacPayload.ts';
 
 import { archiveLimitError, readZipBuffer, validateArchivePaths } from './archive-model.ts';
 import { fileMap, listFiles } from './candidate-inspection.ts';
-import { readBoundedFile } from './candidate-snapshots.ts';
 import {
-    CPU_TYPE_ARM64,
+    candidateSnapshotBudget,
+    digestCandidateDescriptor,
+    readBoundedFile,
+    releaseProofFileReader,
+    withContainedRegularFile,
+} from './candidate-snapshots.ts';
+import {
     DESKTOP_APP_ROOT,
     DESKTOP_ASAR,
     DESKTOP_EXECUTABLE,
@@ -22,9 +34,7 @@ import {
     DESKTOP_NATIVE_ADDON,
     DESKTOP_SCAN_HELPER,
     ELECTRON_RUNTIME_FFMPEG,
-    FUSE_SENTINEL,
     HASH_CHUNK_BYTES,
-    MACH_HEADER_64_SIZE,
     MH_BUNDLE,
     MH_DYLIB,
     MH_EXECUTE,
@@ -37,137 +47,19 @@ import { assertOwnedPathCleanup, removeOwnedPath } from './publication-safety.ts
 import { zipEntries } from './zip-directory.ts';
 import { materializeZipLinks, streamZipArchive, validateZipLinks } from './zip-stream.ts';
 
+const macPayloadInput = {
+    readBuffer: readZipBuffer,
+    machLoadCommandBytes: RELEASE_PROOF_TYPE_LIMITS.machLoadCommandBytes,
+    fuseWireBytes: RELEASE_PROOF_TYPE_LIMITS.fuseWireBytes,
+    hashChunkBytes: HASH_CHUNK_BYTES,
+};
+
 function hasNoErrors(errors: readonly string[]): boolean {
     return errors.length === 0;
 }
 
 function validateExtractedPackage(root: string, errors: string[]): void {
     listFiles(root, 'desktop extracted package', errors, true);
-}
-
-function machOHeaderError(bytes: Buffer, expectedFileType: number): string | undefined {
-    if (bytes.length < MACH_HEADER_64_SIZE || bytes.readUInt32LE(0) !== 0xfeedfacf) {
-        return 'header is not a thin 64-bit little-endian Mach-O';
-    }
-    if (bytes.readUInt32LE(4) !== CPU_TYPE_ARM64) {
-        return 'CPU type is not arm64';
-    }
-    if (bytes.readUInt32LE(12) !== expectedFileType) {
-        return `file type is not ${String(expectedFileType)}`;
-    }
-    return undefined;
-}
-
-function machOLoadCommandError(bytes: Buffer): string | undefined {
-    const commandCount = bytes.readUInt32LE(16);
-    const commandBytes = bytes.readUInt32LE(20);
-    const commandEnd = MACH_HEADER_64_SIZE + commandBytes;
-    if (commandCount === 0 || commandBytes === 0 || commandEnd > bytes.length) {
-        return 'load-command table is empty or truncated';
-    }
-    let offset = MACH_HEADER_64_SIZE;
-    for (let index = 0; index < commandCount; index += 1) {
-        if (offset + 8 > commandEnd) {
-            return 'load-command header is truncated';
-        }
-        const command = bytes.readUInt32LE(offset);
-        const commandSize = bytes.readUInt32LE(offset + 4);
-        if (command === 0 || commandSize < 8 || commandSize % 8 !== 0 || offset + commandSize > commandEnd) {
-            return 'load-command table is malformed';
-        }
-        offset += commandSize;
-    }
-    return offset === commandEnd ? undefined : 'load-command byte count does not match the header';
-}
-
-function machOError(path: string, expectedFileType: number): string | undefined {
-    if (!existsSync(path) || !lstatSync(path).isFile()) {
-        return 'file is missing';
-    }
-    const descriptor = openSync(path, 'r');
-    let bytes: Buffer;
-    try {
-        const header = readZipBuffer(descriptor, MACH_HEADER_64_SIZE, 0);
-        if (header === undefined || header.readUInt32LE(0) !== 0xfeedfacf) {
-            return 'header is not a thin 64-bit little-endian Mach-O';
-        }
-        const commandBytes = header.readUInt32LE(20);
-        if (commandBytes > RELEASE_PROOF_TYPE_LIMITS.machLoadCommandBytes) {
-            return 'load-command table exceeds the read limit';
-        }
-        bytes = readZipBuffer(descriptor, MACH_HEADER_64_SIZE + commandBytes, 0) ?? Buffer.alloc(0);
-    } finally {
-        closeSync(descriptor);
-    }
-    const headerError = machOHeaderError(bytes, expectedFileType);
-    return headerError ?? machOLoadCommandError(bytes);
-}
-
-function validateMachO(path: string, expectedFileType: number, label: string, errors: string[]): void {
-    const error = machOError(path, expectedFileType);
-    if (error !== undefined) {
-        errors.push(`${label} is not a valid thin arm64 Mach-O ${String(expectedFileType)}: ${error}`);
-    }
-}
-
-function validatePackagedFuses(path: string, errors: string[]): void {
-    if (!existsSync(path) || !lstatSync(path).isFile()) {
-        errors.push('desktop Electron framework fuse wire is missing');
-        return;
-    }
-    const descriptor = openSync(path, 'r');
-    const sentinels: number[] = [];
-    try {
-        const size = statSync(path).size;
-        let position = 0;
-        let carry = Buffer.alloc(0);
-        while (position < size && sentinels.length < 2) {
-            const chunk = Buffer.allocUnsafe(Math.min(HASH_CHUNK_BYTES, size - position));
-            const bytesRead = readSync(descriptor, chunk, 0, chunk.length, position);
-            if (bytesRead === 0) {
-                break;
-            }
-            const data = Buffer.concat([carry, chunk.subarray(0, bytesRead)]);
-            let offset = data.indexOf(FUSE_SENTINEL);
-            while (offset !== -1) {
-                sentinels.push(position - carry.length + offset);
-                offset = data.indexOf(FUSE_SENTINEL, offset + 1);
-            }
-            carry = data.subarray(Math.max(0, data.length - FUSE_SENTINEL.length + 1));
-            position += bytesRead;
-        }
-        const [sentinel] = sentinels;
-        if (sentinel === undefined || sentinels.length !== 1) {
-            errors.push('desktop Electron framework must contain exactly one fuse wire');
-            return;
-        }
-        const header = sentinel + FUSE_SENTINEL.length;
-        const prefix = readZipBuffer(descriptor, 2, header);
-        if (prefix === undefined || prefix[0] !== 1) {
-            errors.push('desktop Electron framework fuse wire version is invalid');
-            return;
-        }
-        const length = prefix[1] ?? 0;
-        if (length === 0 || length > RELEASE_PROOF_TYPE_LIMITS.fuseWireBytes) {
-            errors.push('desktop Electron framework fuse wire is truncated');
-            return;
-        }
-        const states = readZipBuffer(descriptor, length, header + 2);
-        if (states === undefined) {
-            errors.push('desktop Electron framework fuse wire is truncated');
-            return;
-        }
-        const wire: Partial<Record<FuseV1Options, FuseState>> = {};
-        for (let index = 0; index < states.length; index += 1) {
-            wire[index as FuseV1Options] = states[index];
-        }
-        const mismatches = findFuseMismatches(wire);
-        if (mismatches.length > 0) {
-            errors.push(`desktop Electron REQUIRED_FUSES mismatch: ${mismatches.join('; ')}`);
-        }
-    } finally {
-        closeSync(descriptor);
-    }
 }
 
 function validateAsarHeader(path: string): void {
@@ -235,7 +127,35 @@ function asarRendererFiles(path: string, errors: string[]): Record<string, strin
     return Object.fromEntries(Object.entries(files).sort(([left], [right]) => left.localeCompare(right)));
 }
 
+export function desktopAppTree(root: string): DesktopTreeEntry[] {
+    const budget = candidateSnapshotBudget(releaseProofFileReader);
+    return readDesktopAppTree(
+        root,
+        (path) =>
+            withContainedRegularFile(root, path, RELEASE_PROOF_ARCHIVE_LIMITS.candidateFileBytes, (descriptor) =>
+                digestCandidateDescriptor(
+                    descriptor,
+                    RELEASE_PROOF_ARCHIVE_LIMITS.candidateFileBytes,
+                    budget,
+                    releaseProofFileReader
+                )
+            ),
+        RELEASE_PROOF_ARCHIVE_LIMITS
+    );
+}
+
+export function desktopDmgTree(archive: string, mount: ReleaseProofDmgMount): DesktopTreeEntry[] {
+    return readDesktopDmgTree(
+        archive,
+        mount,
+        desktopAppTree,
+        sha256File,
+        RELEASE_PROOF_ARCHIVE_LIMITS.candidateFileBytes
+    );
+}
+
 export type DesktopSnapshot = {
+    appTree: DesktopTreeEntry[];
     files: Record<string, string>;
     archiveSha256: string;
     rendererFiles: Record<string, string>;
@@ -292,12 +212,12 @@ export function desktopSnapshot(archive: string, root: string, contract: Electro
         const nativeAddon = join(temporary, DESKTOP_NATIVE_ADDON);
         const scanHelper = join(temporary, DESKTOP_SCAN_HELPER);
         const ffmpeg = join(temporary, DESKTOP_FFMPEG);
-        validateMachO(executable, MH_EXECUTE, 'desktop application executable', errors);
-        validateMachO(framework, MH_DYLIB, 'desktop Electron framework', errors);
-        validateMachO(nativeAddon, MH_BUNDLE, 'desktop native addon', errors);
-        validateMachO(scanHelper, MH_EXECUTE, 'desktop plugin scan helper', errors);
-        validateMachO(ffmpeg, MH_DYLIB, 'desktop packaged libffmpeg.dylib', errors);
-        validatePackagedFuses(framework, errors);
+        validateMachO(executable, MH_EXECUTE, 'desktop application executable', errors, macPayloadInput);
+        validateMachO(framework, MH_DYLIB, 'desktop Electron framework', errors, macPayloadInput);
+        validateMachO(nativeAddon, MH_BUNDLE, 'desktop native addon', errors, macPayloadInput);
+        validateMachO(scanHelper, MH_EXECUTE, 'desktop plugin scan helper', errors, macPayloadInput);
+        validateMachO(ffmpeg, MH_DYLIB, 'desktop packaged libffmpeg.dylib', errors, macPayloadInput);
+        validatePackagedFuses(framework, errors, macPayloadInput);
         const rendererFiles = asarRendererFiles(join(temporary, DESKTOP_ASAR), errors);
         if (
             !Object.hasOwn(rendererFiles, 'index.html') ||
@@ -317,6 +237,7 @@ export function desktopSnapshot(archive: string, root: string, contract: Electro
             readBoundedFile
         );
         return {
+            appTree: desktopAppTree(appRoot),
             files: fileMap(resources),
             archiveSha256: sha256File(archive),
             rendererFiles,

@@ -202,7 +202,7 @@ type CountInGuard = Readonly<{
 }>;
 
 type ResolvedMapsOutcome =
-    | Readonly<{ kind: 'ok'; loopEnabled: boolean }>
+    | Readonly<{ kind: 'ok'; loopEnabled: boolean; admittedBatch: number }>
     | Readonly<{ kind: 'cancelled' }>
     | Readonly<{ kind: 'declined'; reason: string }>;
 
@@ -235,7 +235,10 @@ async function resolveRollTransportMaps(
         | Extract<MapsResult, { outcome: 'declined' }>
         | Readonly<{
               outcome: 'applied';
-              applied: Pick<Extract<MapsResult, { outcome: 'applied' }>['applied'], 'loopEnabled' | 'admittedBatch'>;
+              applied: Pick<
+                  Extract<MapsResult, { outcome: 'applied' }>['applied'],
+                  'loopEnabled' | 'admittedBatch' | 'authoredLoopFramesMatch'
+              >;
           }>;
     try {
         if (input.installedCountInMaps) {
@@ -260,6 +263,7 @@ async function resolveRollTransportMaps(
         logger.warn(`[AudioEngine] native transport left parked: maps declined: ${maps.reason}`);
         nativeLiveGraphSession.loopRegion = null;
         nativeLiveGraphSession.loopEnabled = false;
+        nativeLiveGraphSession.loopProjection = 'unqualified';
         return { kind: 'declined', reason: maps.reason };
     }
     // The requested region beside the engine's own answer about it: a region
@@ -271,8 +275,10 @@ async function resolveRollTransportMaps(
     }
     nativeLiveGraphSession.loopRegion = input.transportMaps.loopRegion;
     nativeLiveGraphSession.loopEnabled = maps.applied.loopEnabled;
+    nativeLiveGraphSession.loopProjection = maps.applied.authoredLoopFramesMatch === true ? 'exact' : 'unqualified';
+    nativeLiveGraphSession.loopFence = maps.applied.admittedBatch;
     capture.mapsApplied(maps.applied.loopEnabled, maps.applied.admittedBatch);
-    return { kind: 'ok', loopEnabled: maps.applied.loopEnabled };
+    return { kind: 'ok', loopEnabled: maps.applied.loopEnabled, admittedBatch: maps.applied.admittedBatch };
 }
 
 async function executeCountInGuardedRoll(
@@ -345,7 +351,11 @@ export async function rollNativeSessionTransport(input: {
     sampleRate: number;
     programmeEndSeconds: number;
     modelRollAdmission?: Readonly<{ validate: () => void; claim: () => void }>;
-    installedCountInMaps?: Readonly<{ loopEnabled: boolean; admittedBatch: number }>;
+    installedCountInMaps?: Readonly<{
+        loopEnabled: boolean;
+        admittedBatch: number;
+        authoredLoopFramesMatch?: boolean;
+    }>;
     opensInputMonitor?: boolean;
 }): Promise<NativeTransportRollOutcome> {
     // Count-in can install maps in its parked topology fence. Other starts
@@ -405,6 +415,7 @@ export async function rollNativeSessionTransport(input: {
     if (rollOutcome.kind !== 'rolled') {
         return rollOutcome;
     }
+    nativeLiveGraphSession.loopFence = rollOutcome.provenAfterBatch ?? mapsOutcome.admittedBatch;
     // After the roll, never before it: the region the pass is written into is
     // the one the engine just confirmed it will wrap, and a parked engine plays
     // no automation because it plays nothing.

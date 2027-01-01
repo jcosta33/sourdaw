@@ -12,7 +12,9 @@
 // registration table instead of three drifting copies of a scanner.
 const FAUST_DSP_SOURCE_GLOB = import.meta.glob(
     [
-        '/src/modules/PluginHost/useCases/faustEngine/builtinDSP.ts',
+        '/src/modules/PluginHost/useCases/faustEngine/registerBuiltinEffects.ts',
+        '/src/modules/PluginHost/useCases/faustEngine/registerBuiltinInstruments.ts',
+        '/src/modules/PluginHost/useCases/faustEngine/registerFmSynth.ts',
         '/src/modules/PluginHost/useCases/faustEngine/registerSupersawUnison.ts',
         '/src/modules/Synth/useCases/proSynthInstruments.ts',
     ],
@@ -23,7 +25,7 @@ const FAUST_DSP_SOURCE_GLOB = import.meta.glob(
     }
 );
 
-const REGISTER_FAUST_DSP_CALL = /registerFaustDSP\(\s*'([^']+)',\s*\w+,\s*\[([\s\S]*?)\]/g;
+const REGISTER_FAUST_DSP_CALL = /registerFaustDSP\(\s*'([^']+)',\s*\w+,\s*(?:\[([\s\S]*?)\]|(\w+))/g;
 // One registered parameter entry. Entries are flat object literals (no nested
 // braces), so `[^{}]*` cannot run past an entry's own `}`.
 const REGISTERED_PARAM_ENTRY = /\{[^{}]*address:\s*'\/[^/']+\/([^']+)'[^{}]*\}/g;
@@ -55,6 +57,27 @@ export function isOutputMeter(param: RegisteredFaustParam): boolean {
     return param.type?.endsWith('bargraph') ?? false;
 }
 
+function readParamArrayBlock(source: string, identifier: string): string | undefined {
+    const declaration = new RegExp(`\\bconst\\s+${identifier}\\b[^=]*=\\s*\\[`).exec(source);
+    if (!declaration) {
+        return undefined;
+    }
+    const start = declaration.index + declaration[0].length;
+    let depth = 1;
+    for (let index = start; index < source.length; index += 1) {
+        const ch = source[index];
+        if (ch === '[') {
+            depth += 1;
+        } else if (ch === ']') {
+            depth -= 1;
+            if (depth === 0) {
+                return source.slice(start, index);
+            }
+        }
+    }
+    return undefined;
+}
+
 /**
  * The real, running parameters for each built-in Faust device, keyed the same
  * way `registerFaustDSP` derives its module id (`faust-${lower, hyphenated
@@ -73,11 +96,19 @@ export function scanRealFaustDeviceParams(): Map<string, Map<string, RegisteredF
         }
         for (const call of source.matchAll(REGISTER_FAUST_DSP_CALL)) {
             const name = call[1];
-            const block = call[2];
-            if (!name || !block) {
+            if (!name) {
                 continue;
             }
             const deviceId = `faust-${name.toLowerCase().replaceAll(/\s+/g, '-')}`;
+            let block = call[2];
+            if (block === undefined && call[3] !== undefined) {
+                block = readParamArrayBlock(source, call[3]);
+            }
+            if (block === undefined) {
+                throw new Error(
+                    `Unresolved registerFaustDSP parameter list for ${deviceId}: ${call[3] ?? '(missing)'}`
+                );
+            }
             const params = paramsByDevice.get(deviceId) ?? new Map<string, RegisteredFaustParam>();
             for (const entry of block.matchAll(REGISTERED_PARAM_ENTRY)) {
                 const id = entry[1];

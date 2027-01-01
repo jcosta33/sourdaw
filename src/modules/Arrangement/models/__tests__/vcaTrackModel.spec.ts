@@ -135,4 +135,15 @@ describe('Canonical VCA track model and snapshot invariants', () => {
         };
         expect(decodeTrackSnapshot(forgedWithSend)).toBeNull();
     });
+
+    it('preserves a saved VCA track with gain: 2 across normalization and snapshot decoding', () => {
+        const savedVca = {
+            ...createTrack({ id: 'vca-1', name: 'Drums VCA', kind: 'vca' }),
+            gain: 2,
+        };
+
+        expect(normalizeTrack(savedVca).gain).toBe(2);
+        expect(isExactTrackSnapshot(savedVca, 'vca-1')).toBe(true);
+        expect(decodeTrackSnapshot(savedVca)?.gain).toBe(2);
+    });
 });

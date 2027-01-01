@@ -13,7 +13,8 @@ use crate::commands::graph::wire::*;
 use daw_engine::offline::OfflineRenderer;
 use daw_engine::scheduler::GraphCommand;
 use daw_engine::timeline::{
-    DeviceParam, DeviceParamTarget, AUTOMATION_QUEUE_CAPACITY, DEVICE_PARAM_QUEUE_CAPACITY,
+    AutomationEvent, AutomationTarget, AutomationWrite, DeviceParam, DeviceParamTarget, RampShape,
+    AUTOMATION_QUEUE_CAPACITY, DEVICE_PARAM_QUEUE_CAPACITY,
 };
 use serde_json::json;
 use serde_json::Value;
@@ -529,4 +530,46 @@ fn proof_registry_step_and_hold_share_exact_targets_and_queue_cancellation() {
             "a later invalid Hold must not publish the earlier cancellation"
         );
     }
+}
+
+#[test]
+fn admitted_ramp_witness_survives_queue_release_until_topology_reset() {
+    use daw_engine::scheduler::GraphProgressSnapshot;
+
+    let mut registry = GraphRegistry::default();
+    let mut budgets = registry.seed_queue_budgets();
+    budgets
+        .charge_automation(
+            AutomationTarget::TrackGain(1),
+            &AutomationWrite::Append(AutomationEvent {
+                at_frame: 0,
+                duration_frames: 0,
+                value: 0.5,
+                shape: RampShape::Step,
+            }),
+        )
+        .unwrap();
+    assert!(!budgets.has_admitted_ramp);
+    budgets
+        .charge_automation(
+            AutomationTarget::TrackGain(1),
+            &AutomationWrite::Append(AutomationEvent {
+                at_frame: 10,
+                duration_frames: 100,
+                value: 0.25,
+                shape: RampShape::Linear,
+            }),
+        )
+        .unwrap();
+    assert!(budgets.has_admitted_ramp);
+    registry.commit_queue_budgets(budgets);
+    registry.release_landed(GraphProgressSnapshot {
+        batches_applied: 1,
+        playhead_frame: 11,
+        ..GraphProgressSnapshot::default()
+    });
+    assert!(registry.automation_pending().is_empty());
+    assert!(registry.has_admitted_ramp());
+    registry.take_topology_down();
+    assert!(!registry.has_admitted_ramp());
 }

@@ -1652,8 +1652,9 @@
                 "src/modules/Grinder/useCases/grinderParamBridge/helpers.ts",
                 "src/modules/Grinder/useCases/grinderPresets.ts",
                 "src/modules/MIDI/models/BuiltinGrooveTemplates.ts",
-                "src/modules/PluginHost/useCases/faustEngine/builtinDSP.ts",
                 "src/modules/PluginHost/useCases/faustEngine/hammondB3DrawbarFootages.ts",
+                "src/modules/PluginHost/useCases/faustEngine/registerBuiltinEffects.ts",
+                "src/modules/PluginHost/useCases/faustEngine/registerBuiltinInstruments.ts",
                 "src/modules/PluginHost/useCases/index.ts",
                 "src/modules/Project/presentations/components/templatePictures/demoPictures.ts",
                 "src/modules/Project/presentations/components/templatePictures/starterPictures.ts",
@@ -2649,8 +2650,8 @@
                 "public/legal/THIRD-PARTY-NOTICES.md",
                 "src/modules/Arrangement/repositories/presets/faustInstrumentPresets.ts",
                 "src/modules/Arrangement/repositories/presets/faustInstruments/hammondRhodesPresets.ts",
-                "src/modules/PluginHost/useCases/faustEngine/builtinDSP.ts",
                 "src/modules/PluginHost/useCases/faustEngine/hammondB3DrawbarFootages.ts",
+                "src/modules/PluginHost/useCases/faustEngine/registerBuiltinInstruments.ts",
                 "src/modules/PluginHost/useCases/index.ts",
                 "src/modules/TimelineEditor/presentations/views/Inspector/layouts/HammondB3Layout.tsx"
             ]
@@ -2664,7 +2665,7 @@
                 "src/modules/Arrangement/repositories/presets/faustInstruments/hammondRhodesPresets.ts",
                 "src/modules/ContentBrowser/presentations/views/Sidebar/instrumentsTab/catalog.ts",
                 "src/modules/FactorySynthesis/transformers/keys.ts",
-                "src/modules/PluginHost/useCases/faustEngine/builtinDSP.ts",
+                "src/modules/PluginHost/useCases/faustEngine/registerBuiltinInstruments.ts",
                 "src/modules/Project/presentations/components/templatePictures/demoPictures.ts",
                 "src/modules/Project/presentations/components/templatePictures/starterPictures.ts",
                 "src/modules/Project/useCases/demoProjects/amberCrumb/addAmberCrumbHarmony.ts",
@@ -2692,7 +2693,7 @@
                 "src/modules/Fermenter/models/FermenterPatch.ts",
                 "src/modules/Fermenter/presentations/components/PresetBrowser.tsx",
                 "src/modules/Fermenter/repositories/fermenterPresets/starterPresetSpecs.ts",
-                "src/modules/PluginHost/useCases/faustEngine/builtinDSP.ts"
+                "src/modules/PluginHost/useCases/faustEngine/registerBuiltinInstruments.ts"
             ]
         },
         {
@@ -2702,7 +2703,7 @@
                 "src/modules/Arrangement/models/PluginDescriptors/FaustEffectDescriptorsGuidance.ts",
                 "src/modules/Arrangement/repositories/presets/faustEffectPresets.ts",
                 "src/modules/Arrangement/repositories/presets/presetHelpers/faust/comp.ts",
-                "src/modules/PluginHost/useCases/faustEngine/builtinDSP.ts",
+                "src/modules/PluginHost/useCases/faustEngine/registerBuiltinEffects.ts",
                 "src/modules/Project/useCases/projectTemplates/templateFiles/hipHopTrap.ts",
                 "src/modules/TimelineEditor/presentations/views/Inspector/deviceParameter/deviceParameterValueModel.ts",
                 "src/modules/TimelineEditor/presentations/views/Inspector/layouts/FaustInstrumentLayout.tsx"
@@ -2781,7 +2782,7 @@
             "paths": [
                 "src/modules/Arrangement/repositories/presets/expandedFx/modulationDistortionPresets.ts",
                 "src/modules/Arrangement/repositories/presets/faustInstruments/hammondRhodesPresets.ts",
-                "src/modules/PluginHost/useCases/faustEngine/builtinDSP.ts",
+                "src/modules/PluginHost/useCases/faustEngine/registerBuiltinInstruments.ts",
                 "src/modules/TimelineEditor/presentations/views/Inspector/layouts/FaustInstrumentLayout.tsx"
             ]
         },
@@ -2826,7 +2827,7 @@
                 "src/modules/Arrangement/repositories/presets/faustInstruments/additionalBassPresets.ts",
                 "src/modules/Arrangement/repositories/presets/faustInstruments/minimoogFmPresets.ts",
                 "src/modules/Fermenter/repositories/fermenterPresets/classicSynthPresetSpecs.ts",
-                "src/modules/PluginHost/useCases/faustEngine/builtinDSP.ts"
+                "src/modules/PluginHost/useCases/faustEngine/registerBuiltinInstruments.ts"
             ]
         },
         {

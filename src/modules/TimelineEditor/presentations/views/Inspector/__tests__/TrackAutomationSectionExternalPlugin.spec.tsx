@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -7,6 +7,7 @@ import {
     externalPluginParameterStore,
 } from '#/modules/PluginHost/stores';
 
+import { renderWithOpenRows as render } from '../../../../__tests__/foldRows';
 import { TrackAutomationSection } from '../TrackAutomationSection';
 
 import type { Track } from '../../../../models/TrackViewTypes';

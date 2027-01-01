@@ -24,6 +24,8 @@ import {
 import { type MidiFx, type Track } from '../../../models/TrackViewTypes';
 import { ChoiceCard } from '../../components/Inspector/ChoiceCard';
 
+import { InspectorFoldRow } from './InspectorFoldRow';
+
 type TrackMidiFxSectionProps = {
     track: Track;
 };
@@ -340,7 +342,7 @@ export const TrackMidiFxSection = ({ track }: TrackMidiFxSectionProps): ReactEle
     };
 
     return (
-        <div className="overflow-visible">
+        <InspectorFoldRow name="MIDI Effects" value={String(midiFx.length)}>
             <DawHeaderBand
                 compact
                 placement="inPanel"
@@ -582,6 +584,6 @@ export const TrackMidiFxSection = ({ track }: TrackMidiFxSectionProps): ReactEle
                     );
                 })}
             </Stack>
-        </div>
+        </InspectorFoldRow>
     );
 };
