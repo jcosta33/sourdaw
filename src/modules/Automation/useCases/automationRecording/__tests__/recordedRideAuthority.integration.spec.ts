@@ -158,7 +158,7 @@ function captureWritePassComp(committedPoints: readonly AutomationPoint[]): {
     }
     const passId = comp.editId;
     const originalPassId = comp.passes[0]?.id;
-    if (typeof passId !== 'string' || passId.length === 0) {
+    if (passId.length === 0) {
         throw new Error('Expected non-empty writePassComp editId');
     }
     if (typeof originalPassId !== 'string' || originalPassId.length === 0) {
@@ -169,7 +169,7 @@ function captureWritePassComp(committedPoints: readonly AutomationPoint[]): {
     let recordedIndex = 0;
     const expectedPoints = committedPoints.map((point) => {
         if (point.beat < 1 || point.beat > 7.5) {
-            return { ...point };
+            return point;
         }
         const id = `auto-point-${passId}-${recordedIndex}`;
         recordedIndex += 1;
@@ -585,7 +585,7 @@ describe('recorded automation ride project authority and guarded action history'
             const expectedInversePayload: Extract<AppAction, { type: 'restoreAutomationLanePoints' }>['payload'] = {
                 laneId: 'recorded-gain',
                 points: baseline,
-                expectedPoints: expectedPoints,
+                expectedPoints,
             };
             if (expectedComp !== undefined) {
                 expectedActionPayload.comp = { expected: null, replacement: expectedComp };
