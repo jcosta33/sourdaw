@@ -1,6 +1,7 @@
 import { act, render, screen, fireEvent, type RenderResult } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { logger } from '#/infra/logger/appLogger';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { dbToGain, levelToSendPosition, sendPositionToLevel } from '#/utils/audioLevelLaw';
 
@@ -112,6 +113,7 @@ const layOutSendBar = (busName: string): HTMLElement => {
 describe('SendsSection', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.previewSend.mockReset();
         mocks.executeAppAction.mockResolvedValue(undefined);
         mocks.tracks = [];
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
@@ -273,6 +275,58 @@ describe('SendsSection', () => {
         await typeLevel('Reverb', '-21');
 
         expect(mocks.engineRemoveSend).toHaveBeenCalledWith('track-9', 'bus-1');
+    });
+
+    it('logs a rejected send-level commit, reverts to project truth, and still commits later changes', async () => {
+        const restoreError = new Error('engine restore failed');
+        const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+        mocks.tracks = [makeBus({ id: 'bus-1', name: 'Reverb' })];
+        mocks.executeAppAction.mockRejectedValueOnce(new Error('conflict')).mockResolvedValueOnce(undefined);
+        mocks.previewSend.mockImplementationOnce(() => undefined).mockImplementationOnce(() => {
+            throw restoreError;
+        });
+
+        try {
+            renderInProject({
+                ...baseTrack,
+                id: 'track-9',
+                sends: [{ busId: 'bus-1', level: 0.2, preFader: false }],
+            });
+
+            await typeLevel('Reverb', '-10');
+
+            await vi.waitFor(() => {
+                const sendLevelErrors = errorSpy.mock.calls
+                    .map(([arg]) => arg)
+                    .filter((arg): arg is Error => arg instanceof Error && arg.message === 'Send level commit failed');
+                expect(sendLevelErrors).toHaveLength(1);
+                expect(sendLevelErrors[0]?.cause).toBe(restoreError);
+                expect(sendSlider('Reverb')).toHaveAttribute(
+                    'aria-valuenow',
+                    String(Math.round(levelToSendPosition(0.2)))
+                );
+                expect(screen.getByText('−14.0')).toBeInTheDocument();
+            });
+
+            await typeLevel('Reverb', '-6');
+
+            await vi.waitFor(() => {
+                expect(mocks.executeAppAction).toHaveBeenCalledTimes(2);
+            });
+            expect(mocks.executeAppAction.mock.calls[1]![0]).toEqual({
+                type: 'setSend',
+                payload: {
+                    trackId: 'track-9',
+                    busId: 'bus-1',
+                    level: dbToGain(-6),
+                    expectedLevel: 0.2,
+                    expectedPreFader: false,
+                },
+            });
+        } finally {
+            mocks.previewSend.mockReset();
+            errorSpy.mockRestore();
+        }
     });
 
     it.each(['metaKey', 'ctrlKey'])('resets the send to Off on a %s click, in one setSend', async (modifier) => {
