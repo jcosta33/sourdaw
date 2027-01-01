@@ -68,7 +68,7 @@ export function commitNativeLiveAutomationResult({
     pass: LiveAutomationWriterPass;
     refresh: CommittedRefresh | null;
     admissions: readonly CommittedAdmission[];
-    result?: AudioGraphApplyResult | null;
+    result?: Extract<AudioGraphApplyResult, { application: 'applied' }> | null;
 }>): void {
     if (result) {
         // A pass writes parameters and edits no chain, but its reports are still
