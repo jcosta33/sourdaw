@@ -302,7 +302,7 @@ describe('EffectsTab', () => {
 
     it('does not count a standalone MIDI factory as an addable device', () => {
         renderWithTooltip(<EffectsTab {...defaultProps} searchQuery="CC Map" />);
-        expect(screen.getByText('0 results for "cc map"')).toBeInTheDocument();
+        expect(screen.queryByText(/results? for/i)).not.toBeInTheDocument();
         expect(screen.getByText('No effects found.')).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /CC Map/i })).not.toBeInTheDocument();
     });
@@ -351,7 +351,7 @@ describe('EffectsTab', () => {
 
     it('shows an empty state only when search has no matches', () => {
         renderWithTooltip(<EffectsTab {...defaultProps} searchQuery="no-such-effect" />);
-        expect(screen.getByText('0 results for "no-such-effect"')).toBeInTheDocument();
+        expect(screen.queryByText(/results? for/i)).not.toBeInTheDocument();
         expect(screen.getByText('No effects found.')).toBeInTheDocument();
     });
 
