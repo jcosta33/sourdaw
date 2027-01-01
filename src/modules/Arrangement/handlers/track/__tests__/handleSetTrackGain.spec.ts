@@ -190,6 +190,8 @@ describe('handleSetTrackGain', () => {
         });
 
         it('leaves the automation-recording maps alone for a suppressed gain write', () => {
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [{ id: 't1', gain: 1 }] });
+
             const rollback = handleSetTrackGain.prepareAbort?.({
                 type: 'setTrackGain',
                 payload: { trackId: 't1', gain: 0.5, expectedGain: 1, automationRecordingPolicy: 'suppressed' },
@@ -198,7 +200,9 @@ describe('handleSetTrackGain', () => {
             expect(rollback).toBeTypeOf('function');
             expect(rollback?.()).toBeUndefined();
             expect(mocks.captureAutomationRecordingRollback).not.toHaveBeenCalled();
-            expect(mocks.setTrackGain).not.toHaveBeenCalled();
+            expect(mocks.setTrackGain).toHaveBeenCalledWith('t1', 1, true, {
+                automationRecordingPolicy: 'suppressed',
+            });
         });
 
         it('restores the prior track gain transiently and rolls back recording when a prior track gain exists', () => {

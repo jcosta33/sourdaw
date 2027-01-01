@@ -1,8 +1,18 @@
 import { type AutomationPoint, type AutomationWritePassComp } from '../../models/Automation';
 
-import { type prepareAutomationTimeOperation } from './prepareAutomationTimeOperation';
+type InsertAutomationTimeOperation = {
+    type: 'insert';
+    atBeat: number;
+    durationBeats: number;
+};
 
-type Operation = Parameters<typeof prepareAutomationTimeOperation>[0]['operation'];
+type DeleteAutomationTimeOperation = {
+    type: 'delete';
+    startBeat: number;
+    endBeat: number;
+};
+
+type Operation = InsertAutomationTimeOperation | DeleteAutomationTimeOperation;
 
 export function mapAutomationWritePassCompTime(
     comp: AutomationWritePassComp,

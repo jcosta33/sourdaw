@@ -14,3 +14,10 @@ export type OrdinaryGainRecordingSegment = {
     afterPoints: AutomationPoint[];
     comp: AutomationWritePassComp | null;
 };
+
+export type GainWritePassBaselineSegment = {
+    beforePoints: AutomationPoint[];
+    afterPoints: AutomationPoint[];
+    beforeComp: AutomationWritePassComp | null;
+    afterComp: AutomationWritePassComp | null;
+};

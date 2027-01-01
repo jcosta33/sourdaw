@@ -118,6 +118,25 @@ function ensureSubscribed(): void {
     }
 }
 
+function chainsFromPrevious(previous: PendingPointDragPublication, next: PendingPointDragPublication): boolean {
+    return (
+        next.pointId === previous.pointId &&
+        next.origBeat === previous.finalBeat &&
+        next.origValue === previous.finalValue
+    );
+}
+
+function resolveLaneQueue(
+    existing: PendingPointDragPublication[] | undefined,
+    entry: PendingPointDragPublication
+): PendingPointDragPublication[] {
+    const previous = existing?.at(-1);
+    if (existing && previous && chainsFromPrevious(previous, entry)) {
+        return existing;
+    }
+    return [];
+}
+
 export function queuePointDragPublication(entry: PendingPointDragPublication): void {
     if (getCrdtDoc(DOC_PREFIX_ROOT) === undefined && entry.laneObjectId === undefined) {
         flushPendingGainRecordingHistory(entry.laneId, entry.completeOrdinaryPrefix);
@@ -127,13 +146,14 @@ export function queuePointDragPublication(entry: PendingPointDragPublication): v
     if (!entryMatchesCurrentLane(entry)) {
         return;
     }
-    const existing = pendingByLane.get(entry.laneId);
-    if ((!existing || existing.length === 0) && isEntryPublished(entry)) {
+    const queue = resolveLaneQueue(pendingByLane.get(entry.laneId), entry);
+    if (queue.length === 0 && isEntryPublished(entry)) {
+        pendingByLane.delete(entry.laneId);
+        detachIfEmpty();
         flushPendingGainRecordingHistory(entry.laneId, entry.completeOrdinaryPrefix);
         entry.onPublished();
         return;
     }
-    const queue = existing ?? [];
     queue.push(entry);
     pendingByLane.set(entry.laneId, queue);
     ensureSubscribed();

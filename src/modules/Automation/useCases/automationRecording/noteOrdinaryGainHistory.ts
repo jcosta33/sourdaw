@@ -1,16 +1,16 @@
 import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type AutomationLane, type AutomationPoint } from '../../models/Automation';
+import { type GainWritePassBaselineSegment } from '../../models/AutomationRecordingHistory';
 
 import { captureGainWriteIdentity } from './captureGainWriteIdentity';
 import { gainWriteIdentityKey } from './gainWriteIdentityKey';
 import { ordinaryGainHistory } from './recordingSessionState';
-import { type writePassCompBaselines } from './writePassCompBaselines';
 
 export function noteOrdinaryGainHistory(
     before: AutomationLane,
     afterPoints: AutomationPoint[],
-    compound: ReturnType<typeof writePassCompBaselines.get>
+    compound: GainWritePassBaselineSegment | undefined
 ): void {
     if (before.parameterId !== 'gain' || before.clipId !== undefined || compound !== undefined) {
         return;

@@ -1,19 +1,13 @@
 import { valuesEqual } from '#/utils/structuralEquality';
 
-import { type AutomationLane, type AutomationPoint, type AutomationWritePassComp } from '../../models/Automation';
+import { type AutomationLane, type AutomationPoint } from '../../models/Automation';
+import { type GainWritePassBaselineSegment } from '../../models/AutomationRecordingHistory';
 
 import { captureGainWriteIdentity } from './captureGainWriteIdentity';
 import { gainWriteIdentityKey } from './gainWriteIdentityKey';
 import { noteOrdinaryGainHistory } from './noteOrdinaryGainHistory';
 
-type CapturedSegment = {
-    beforePoints: AutomationPoint[];
-    afterPoints: AutomationPoint[];
-    beforeComp: AutomationWritePassComp | null;
-    afterComp: AutomationWritePassComp | null;
-};
-
-export const writePassCompBaselines = new Map<string, CapturedSegment>();
+export const writePassCompBaselines = new Map<string, GainWritePassBaselineSegment>();
 export const ordinaryGainRecordingWrites = new Set<string>();
 export const finalizedGainHistoryEpochs = new Map<string, number>();
 
