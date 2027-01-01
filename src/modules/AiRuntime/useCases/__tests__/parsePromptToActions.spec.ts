@@ -970,7 +970,7 @@ describe('parsePromptToActions', () => {
             requiresConfirmation: false,
             planningOutcome: {
                 kind: 'denied',
-                reason: 'No AI backend is available for this request. Configure a hosted provider in the desktop app or use a WebGPU-capable browser.',
+                reason: describeNoAiBackendRemedy(),
             },
         });
         expect(generateToolCalls).not.toHaveBeenCalled();

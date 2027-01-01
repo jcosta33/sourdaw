@@ -198,7 +198,7 @@ describe('chat composer without a model backend', () => {
 
         expect(
             screen.getByText(
-                'No AI backend is available for this request. Configure a hosted provider in the desktop app or use a WebGPU-capable browser.'
+                'Local models cannot edit the project. To edit the project, add a hosted provider in Settings > AI > Hosted AI provider (desktop app) and choose Hosted provider as the AI execution backend. You can still ask questions in the chat.'
             )
         ).toBeInTheDocument();
         expect(captureProjectRevision()).toBe(revisionBefore);
