@@ -369,10 +369,7 @@ export const TrackMidiFxSection = ({ track }: TrackMidiFxSectionProps): ReactEle
             />
             <Stack gap={2}>
                 {labelChainItems(midiFx, 'MIDI effect').map(({ item: fx, accessibleName: labelPrefix }, index) => (
-                    <ChoiceCard
-                        key={fx.id}
-                        className={cn('flex flex-col gap-2 p-2', fx.bypassed ? 'opacity-50' : '')}
-                    >
+                    <ChoiceCard key={fx.id} className={cn('flex flex-col gap-2 p-2', fx.bypassed ? 'opacity-50' : '')}>
                         <Row justify="between" className="w-full">
                             <Row gap={1.5}>
                                 <Settings2 className="size-3 text-accent-primary" />

@@ -26,10 +26,7 @@ describe('labelChainItems', () => {
             { id: '1', name: 'Warm Echo' },
             { id: '2', name: 'Echo' },
         ];
-        expect(labelChainItems(renamed, 'insert').map((entry) => entry.accessibleName)).toEqual([
-            'Warm Echo',
-            'Echo',
-        ]);
+        expect(labelChainItems(renamed, 'insert').map((entry) => entry.accessibleName)).toEqual(['Warm Echo', 'Echo']);
     });
 
     it('labels two duplicate inserts with 1-based chain positions', () => {
