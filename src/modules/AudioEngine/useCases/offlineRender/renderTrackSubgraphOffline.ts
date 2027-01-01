@@ -29,10 +29,12 @@ import { destroyOfflineDeviceStrategies } from './destroyOfflineDeviceStrategies
 import { EMPTY_MIDI_STATE } from './emptyOfflineMidiState';
 import { type RenderedEdgeInfo } from './hasPreEdgeSoundInBuffer';
 import { isTrackMutedWithVca } from './isTrackMutedWithVca';
+import { classifyNativeOfflineHostedDevice } from './nativeOfflineHostedDevice';
 import { planSubgraphAdjustmentBuses } from './planSubgraphAdjustmentBuses';
 import { planSubgraphPrintedLatency } from './planSubgraphPrintedLatency';
 import { prepareOfflineContext } from './prepareOfflineContext';
 import { projectStripTrack, type TargetMixerDisposition } from './projectStripTrack';
+import { readNativeOfflineHostedRuntime } from './readNativeOfflineHostedRuntime';
 import { readOfflineAdjustmentLayerSnapshot } from './readOfflineAdjustmentLayerSnapshot';
 import { renderInSegments } from './renderInSegments';
 import { renderNativeSubgraphOffline } from './renderNativeSubgraphOffline';
@@ -331,6 +333,7 @@ export async function renderTrackSubgraphOffline({
             onWarning,
         });
 
+    const hostedRuntime = readNativeOfflineHostedRuntime(captured?.loadedExternalInstanceIds);
     const trackStripsById = new Map<string, OfflineTrackStrip>();
     const deviceEntriesByTrack = new Map<string, DeviceNodeEntry[]>();
     // Everything from the first strip on is inside the teardown's scope. Every
@@ -349,6 +352,7 @@ export async function renderTrackSubgraphOffline({
                 includeInserts,
                 includeAutomation,
                 targetMixer,
+                keepDevice: (device) => classifyNativeOfflineHostedDevice(device, hostedRuntime) === 'instrument',
             });
             // The adjustment-layer composition folds into the same seed the
             // VCA multiplier folds into — multiply, then let the strip clamp —
