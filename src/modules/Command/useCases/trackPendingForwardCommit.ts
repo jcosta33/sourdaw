@@ -1,5 +1,5 @@
 import { trackForwardAction } from '../stores/pendingForwardActions';
 
-export function trackPendingForwardCommit<T>(promise: Promise<T>): Promise<T> {
+export function trackPendingForwardCommit<TResult>(promise: Promise<TResult>): Promise<TResult> {
     return trackForwardAction(promise);
 }

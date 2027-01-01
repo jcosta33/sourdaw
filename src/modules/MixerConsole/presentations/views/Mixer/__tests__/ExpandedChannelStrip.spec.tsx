@@ -10,8 +10,8 @@ import { trackStore, type Track as ProjectTrack } from '#/modules/Arrangement/st
 import { defaultWorkspaceState, workspaceStore } from '#/modules/WorkspaceShell/stores';
 import { stylesheetRules } from '#/styles/testing/mainStylesheetRules';
 import { readThemeToken } from '#/styles/testing/themeTokens';
-import { flushActiveKeyboardGestures } from '#/utils/UI/activeKeyboardGesture';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
+import { flushActiveKeyboardGestures } from '#/utils/UI/activeKeyboardGesture';
 
 import { stripNameColor, stripNameSize } from '../../../../__tests__/stripNamePaint';
 import { ExpandedChannelStrip } from '../ExpandedChannelStrip';
