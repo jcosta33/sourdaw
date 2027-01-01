@@ -433,10 +433,11 @@ describe('playing audio track mixer automation display', () => {
         expect(drivenPointer()).toBe('rotate(81deg)');
         expect(drivenArc()).toContain('var(--mixer-track-mark) 135deg, var(--mixer-track-mark) 216deg');
 
-        // Grabbing the driven fader cap starts from the live automated value (no jump), follows the hand, and springs back on release.
+        // Grabbing the driven fader cap starts from the live automated value (no jump) and springs back on release.
         const liveGainBeforeDrag = appliedGain();
         const livePosition = faderValueToPosition(liveGainBeforeDrag, 0, FADER_MAX_GAIN, 'gain');
-        const expectedDraggedGain = Math.round(faderPositionToValue(livePosition + 0.1, 0, FADER_MAX_GAIN, 'gain') * 100) / 100;
+        const expectedDraggedGain =
+            Math.round(faderPositionToValue(livePosition + 0.1, 0, FADER_MAX_GAIN, 'gain') * 100) / 100;
         vi.mocked(setTrackGain).mockClear();
 
         fireEvent.pointerDown(cap, { button: 0, pointerId: 1, clientY: 50 });
@@ -449,10 +450,12 @@ describe('playing audio track mixer automation display', () => {
         expect(baseMark).not.toBeVisible();
 
         fireEvent.pointerUp(gainSlider, { pointerId: 1 });
+        await waitFor(() => expect(strip.getByLabelText('Playing gain').textContent).toBe('−3.0'));
+        expect(gainSlider).toHaveAttribute('aria-valuenow', '0.8');
         await waitFor(() => expect(baseMark).toBeVisible());
         expect(capTranslatePercent()).toBeCloseTo(faderPercent(track.gain) - faderPercent(liveGainBeforeDrag), 2);
 
-        // Grabbing the driven pan knob starts from live automated pan (+30), follows the hand, and springs back on release.
+        // Grabbing the driven pan knob starts from live automated pan (+30), follows the hand, and springs back.
         vi.mocked(setTrackPan).mockClear();
         fireEvent.pointerDown(panSlider, { button: 0, pointerId: 2, clientY: 100 });
         expect(drivenPointer()).toBe('rotate(81deg)');
@@ -466,6 +469,8 @@ describe('playing audio track mixer automation display', () => {
         expect(knobBaseMark).not.toBeVisible();
 
         fireEvent.pointerUp(panSlider, { pointerId: 2 });
+        await waitFor(() => expect(strip.getByLabelText('Playing pan').textContent).toBe('R30'));
+        expect(panSlider).toHaveAttribute('aria-valuenow', '0');
         await waitFor(() => expect(drivenPointer()).toBe('rotate(81deg)'));
         expect(drivenArc()).toContain('var(--mixer-track-mark) 135deg, var(--mixer-track-mark) 216deg');
         expect(knobBaseMark).toBeVisible();
@@ -540,7 +545,10 @@ describe('playing audio track mixer automation display', () => {
         const match = /translate3d\(0,\s*([-\d.]+)%,\s*0\)/.exec(
             capRail.style.getPropertyValue('--fader-driven-transform')
         );
-        expect(Number.parseFloat(match?.[1] ?? 'NaN')).toBeCloseTo(faderPercent(1) - faderPercent(dbToGain(-6.0206)), 2);
+        expect(Number.parseFloat(match?.[1] ?? 'NaN')).toBeCloseTo(
+            faderPercent(1) - faderPercent(dbToGain(-6.0206)),
+            2
+        );
         expect(Number.parseFloat(baseMark.style.bottom)).toBeCloseTo(faderPercent(1), 3);
 
         act(() => {

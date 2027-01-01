@@ -210,6 +210,7 @@ export const Fader = ({
      * to settle.
      */
     const hasEmittedTransientRef = useRef(false);
+    const hasKeyboardTakeoverRef = useRef(false);
     /** audit M-082: the id of the captured pointer, so a finalizer that has no event can still release it. */
     const activePointerIdRef = useRef<number | null>(null);
     const finalizeDragRef = useRef<() => void>(() => {});
@@ -237,7 +238,8 @@ export const Fader = ({
 
     const syncDrivenVisual = (): void => {
         const isUserControlling =
-            (draggingRef.current && hasEmittedTransientRef.current) || keyboardGesture.isActive();
+            (draggingRef.current && (hasEmittedTransientRef.current || hasKeyboardTakeoverRef.current)) ||
+            keyboardGesture.isActive();
         const drivenValue = drivenValueStateRef.current;
         if (drivenValue === null || isUserControlling) {
             capRailRef.current?.style.removeProperty(DRIVEN_CAP_TRANSFORM);
@@ -281,6 +283,7 @@ export const Fader = ({
         const hadTransient = hasEmittedTransientRef.current;
         draggingRef.current = false;
         hasEmittedTransientRef.current = false;
+        hasKeyboardTakeoverRef.current = false;
         activePointerIdRef.current = null;
         setIsDragging(false);
         syncDrivenVisual();
@@ -386,6 +389,7 @@ export const Fader = ({
             startValueRef.current = newValue;
             startYRef.current = event.clientY;
             hasEmittedTransientRef.current = true;
+            hasKeyboardTakeoverRef.current = false;
             syncDrivenVisual();
             onChange(newValue, true);
         } else {
@@ -398,6 +402,7 @@ export const Fader = ({
             currentValueRef.current = initialValue;
             startValueRef.current = initialValue;
             startYRef.current = event.clientY;
+            hasKeyboardTakeoverRef.current = didCommitKeyboard;
             if (didCommitKeyboard) {
                 syncDrivenVisual();
             }
@@ -439,6 +444,9 @@ export const Fader = ({
         }
         newValue = Math.round(newValue / currentStep) * currentStep;
         const clamped = clampAndSnap(newValue);
+        if (Object.is(clamped, currentValueRef.current)) {
+            return;
+        }
         currentValueRef.current = clamped;
         hasEmittedTransientRef.current = true;
         syncDrivenVisual();
@@ -630,7 +638,6 @@ export const Fader = ({
                     data-role="fader-cap"
                     className={cn(
                         'pointer-events-auto absolute w-8 h-10 left-1/2 -ml-4',
-                        'transition-all duration-instant',
                         isDragging ? 'cursor-grabbing' : 'cursor-grab',
                         'flex items-center justify-center'
                     )}

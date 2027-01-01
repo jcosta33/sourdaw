@@ -1635,5 +1635,43 @@ describe('RotaryKnob active drag gesture marker (#9359)', () => {
             expect(well.style.getPropertyValue('--knob-driven-arc')).toContain('202.5deg');
             expect(baseMark).toBeVisible();
         });
+
+        it('keeps driven overrides cleared across pointer takeover mid-key-hold until pointerUp', () => {
+            const drivenRef = createRef<DrivenValueHandle>();
+            const onChange = vi.fn();
+            const { container } = render(
+                <RotaryKnob
+                    value={0}
+                    onChange={onChange}
+                    min={-50}
+                    max={50}
+                    step={1}
+                    bipolar
+                    drivenValueRef={drivenRef}
+                />
+            );
+            const root = getRoot(container);
+            const well = container.querySelector<HTMLElement>('[data-knob-well]')!;
+            const pointer = container.querySelector<HTMLElement>('[data-role="knob-pointer"]')!;
+            const baseMark = container.querySelector<HTMLElement>('[data-role="knob-base-mark"]')!;
+
+            drivenRef.current?.show(25);
+            fireEvent.keyDown(root, { key: 'ArrowUp' });
+            expect(onChange).toHaveBeenCalledWith(1, true);
+            expect(pointer.style.getPropertyValue('--knob-driven-transform')).toBe('');
+            expect(well.style.getPropertyValue('--knob-driven-arc')).toBe('');
+            expect(baseMark).not.toBeVisible();
+
+            fireEvent.pointerDown(root, { button: 0, pointerId: 1, clientY: 100 });
+            expect(onChange).toHaveBeenLastCalledWith(1, false);
+            expect(pointer.style.getPropertyValue('--knob-driven-transform')).toBe('');
+            expect(well.style.getPropertyValue('--knob-driven-arc')).toBe('');
+            expect(baseMark).not.toBeVisible();
+
+            fireEvent.pointerUp(root, { pointerId: 1 });
+            expect(pointer.style.getPropertyValue('--knob-driven-transform')).toBe('rotate(67.5deg)');
+            expect(well.style.getPropertyValue('--knob-driven-arc')).toContain('202.5deg');
+            expect(baseMark).toBeVisible();
+        });
     });
 });

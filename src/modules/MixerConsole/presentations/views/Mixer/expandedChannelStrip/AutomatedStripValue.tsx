@@ -1,4 +1,4 @@
-import { type ComponentProps, type ReactElement, type ReactNode, type RefObject, useLayoutEffect } from 'react';
+import { type ComponentProps, type ReactElement, type ReactNode, type RefObject, useLayoutEffect, useRef } from 'react';
 
 import { AutomationMark } from '#/components/daw/AutomationMark';
 import { type DrivenValueHandle } from '#/components/daw/drivenValueHandle';
@@ -43,6 +43,7 @@ type StripValueProps = {
 type DrivenStripValueProps = StripValueProps & {
     parameter: ReadingSource['parameter'];
     reading: Reading;
+    hasLiveCallbackRef: RefObject<boolean>;
 };
 
 function DrivenStripValue({
@@ -54,6 +55,7 @@ function DrivenStripValue({
     descriptionId,
     drivenValueRef,
     signPlace,
+    hasLiveCallbackRef,
 }: DrivenStripValueProps): ReactElement {
     let number = value;
     let label: string | undefined;
@@ -74,9 +76,23 @@ function DrivenStripValue({
     // A layout effect, so the control is drawn in the same frame as the number.
     useLayoutEffect(() => {
         const control = drivenValueRef.current;
-        control?.show(drivenValue);
-        return () => control?.show(null);
-    }, [drivenValue, drivenValueRef]);
+        if (drivenValue === null) {
+            hasLiveCallbackRef.current = false;
+            control?.show(null);
+            return;
+        }
+        if (!hasLiveCallbackRef.current) {
+            control?.show(drivenValue);
+        }
+    }, [drivenValue, drivenValueRef, hasLiveCallbackRef]);
+
+    useLayoutEffect(
+        () => () => {
+            hasLiveCallbackRef.current = false;
+            drivenValueRef.current?.show(null);
+        },
+        [drivenValueRef, hasLiveCallbackRef]
+    );
 
     return (
         <>
@@ -112,13 +128,27 @@ export const AutomatedStripValue = ({
     automationMode,
     parameter,
     ...stripValue
-}: ReadingSource & StripValueProps): ReactElement => (
-    <PlayingMixerReading
-        trackId={trackId}
-        automationMode={automationMode}
-        parameter={parameter}
-        onValue={(liveValue) => stripValue.drivenValueRef.current?.show(liveValue)}
-    >
-        {(reading) => <DrivenStripValue {...stripValue} parameter={parameter} reading={reading} />}
-    </PlayingMixerReading>
-);
+}: ReadingSource & StripValueProps): ReactElement => {
+    const hasLiveCallbackRef = useRef(false);
+
+    return (
+        <PlayingMixerReading
+            trackId={trackId}
+            automationMode={automationMode}
+            parameter={parameter}
+            onValue={(liveValue) => {
+                hasLiveCallbackRef.current = liveValue !== null;
+                stripValue.drivenValueRef.current?.show(liveValue);
+            }}
+        >
+            {(reading) => (
+                <DrivenStripValue
+                    {...stripValue}
+                    parameter={parameter}
+                    reading={reading}
+                    hasLiveCallbackRef={hasLiveCallbackRef}
+                />
+            )}
+        </PlayingMixerReading>
+    );
+};
