@@ -13,7 +13,7 @@ import { TimelineEmptyMenu } from '../TimelineEmptyMenu';
 
 // Controllable store values so individual tests can seed markers/tracks.
 const storeValues = vi.hoisted(() => ({
-    track: { tracks: [] as Array<{ id: string; kind: string; name?: string }> },
+    track: { tracks: [] as Array<{ id: string; kind: string }> },
     marker: {
         markers: [] as Array<{ id: string; name: string; beat: number; color: string }>,
         sections: [] as unknown[],
@@ -195,11 +195,10 @@ describe('TimelineEmptyMenu', () => {
     it('dispatches bus creation through the canonical app action', () => {
         renderWithTooltip(<TimelineEmptyMenu x={100} y={100} trackId={null} beat={8} onClose={mockOnClose} />);
 
-        storeValues.track = { tracks: [{ id: 'bus1', kind: 'bus', name: 'Bus 1' }] };
         fireEvent.click(screen.getByText('Add Bus Track'));
 
-        expect(executeUserAppAction).toHaveBeenCalledWith({ type: 'createBus', payload: { name: 'Bus 2' } });
-        expect(dispatchedActions()).not.toContainEqual(expect.objectContaining({ type: 'addTrack' }));
+        expect(executeUserAppAction).toHaveBeenCalledWith({ type: 'addTrack', payload: { kind: 'bus' } });
+        expect(dispatchedActions()).not.toContainEqual(expect.objectContaining({ type: 'createBus' }));
         expect(mockOnClose).toHaveBeenCalled();
     });
 

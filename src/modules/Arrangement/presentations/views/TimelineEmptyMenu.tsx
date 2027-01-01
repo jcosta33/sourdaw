@@ -16,7 +16,6 @@ import { createTrack } from '../../models/Track';
 import { defaultMarkerStoreState, markerStore } from '../../stores/markerStore';
 import { trackStore } from '../../stores/trackStore';
 import { importMidiFile } from '../../useCases/importMidiFile';
-import { nextDefaultTrackName } from '../../useCases/nextDefaultTrackName';
 
 import { MarkerColorRow } from './MarkerColorRow';
 
@@ -219,9 +218,7 @@ export const TimelineEmptyMenu = ({ x, y, trackId, beat, onClose }: TimelineEmpt
             <DawMenuButton
                 role="menuitem"
                 onClick={act(() => {
-                    const tracks = trackStore.value?.tracks ?? [];
-                    const name = nextDefaultTrackName('bus', tracks);
-                    void executeUserAppAction({ type: 'createBus', payload: { name } });
+                    void executeUserAppAction({ type: 'addTrack', payload: { kind: 'bus' } });
                 })}
             >
                 Add Bus Track
