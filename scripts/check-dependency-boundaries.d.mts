@@ -76,6 +76,24 @@ export function boundariesEnvironment(
 export function retainWarningViolations(cruise: Cruise | null | undefined): {
     summary: { violations: Row[] };
 };
+type HeapCeilingSpawnResult = {
+    error?: Error;
+    status: number | null;
+    signal: NodeJS.Signals | null;
+};
+export function ensureHeapCeiling(options?: {
+    env?: NodeJS.ProcessEnv;
+    execArgv?: readonly string[];
+    scriptPath?: string;
+    argv?: readonly string[];
+    spawn?: (
+        command: string,
+        args: readonly string[],
+        options: { stdio: 'inherit'; env: NodeJS.ProcessEnv }
+    ) => HeapCeilingSpawnResult;
+    exit?: (code: number) => void;
+    kill?: (pid: number, signal: NodeJS.Signals) => boolean | void;
+}): void;
 type CruiseSpawnResult = {
     error?: Error;
     status: number | null;

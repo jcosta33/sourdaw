@@ -2,7 +2,6 @@
 
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
-import { constants, PerformanceObserver } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 import { getHeapStatistics } from 'node:v8';
 
@@ -60,11 +59,27 @@ export { validateWarningCensus };
 // Node defaults to ~4 GiB old space on 16 GiB hosted runners and aborts with OOM on the repository graph,
 // while any ceiling already passed via NODE_OPTIONS or CLI flags must be obeyed rather than overridden.
 const BOUNDARIES_HEAP_MIB = 8_192;
-const HEAP_FLAG = /--max[-_]old[-_]space[-_]size(?:=|\s+)(\d+)/;
+const NODE_OPTIONS_HEAP_FLAG = /(?:^|\s)--max[-_]old[-_]space[-_]size(?:=|\s+)([1-9]\d*)(?=$|\s)/;
+const EXEC_ARGV_HEAP_FLAG = /^--max[-_]old[-_]space[-_]size=([1-9]\d*)$/;
+const EXEC_ARGV_HEAP_NAME = /^--max[-_]old[-_]space[-_]size$/;
+const POSITIVE_INTEGER = /^[1-9]\d*$/;
+
+function hasExecArgvHeapFlag(execArgv) {
+    for (let index = 0; index < execArgv.length; index += 1) {
+        const arg = execArgv[index] ?? '';
+        if (EXEC_ARGV_HEAP_FLAG.test(arg)) {
+            return true;
+        }
+        if (EXEC_ARGV_HEAP_NAME.test(arg) && POSITIVE_INTEGER.test(execArgv[index + 1] ?? '')) {
+            return true;
+        }
+    }
+    return false;
+}
 
 export function boundariesEnvironment(source = process.env, execArgv = process.execArgv) {
-    const current = source.NODE_OPTIONS ?? '';
-    if (HEAP_FLAG.test(current) || HEAP_FLAG.test(execArgv.join(' '))) {
+    const current = (source.NODE_OPTIONS ?? '').trim();
+    if (NODE_OPTIONS_HEAP_FLAG.test(current) || hasExecArgvHeapFlag(execArgv)) {
         return { env: { ...source }, raised: false };
     }
 
@@ -84,63 +99,59 @@ function toMib(bytes) {
     return Math.round(bytes / 1024 ** 2);
 }
 
-function isMajorCollection(entry) {
-    return (
-        'detail' in entry &&
-        typeof entry.detail === 'object' &&
-        entry.detail !== null &&
-        'kind' in entry.detail &&
-        entry.detail.kind === constants.NODE_PERFORMANCE_GC_MAJOR
-    );
+function createPeakHeapTracker() {
+    let peakHeapBytes = process.memoryUsage().heapUsed;
+    return {
+        sample() {
+            peakHeapBytes = Math.max(peakHeapBytes, process.memoryUsage().heapUsed);
+        },
+        peak() {
+            return Math.max(peakHeapBytes, process.memoryUsage().heapUsed);
+        },
+    };
 }
 
-function installPeakHeapReporter() {
-    let peakAfterMajorCollection = 0;
-    const observer = new PerformanceObserver((list) => {
-        for (const entry of list.getEntries()) {
-            if (isMajorCollection(entry)) {
-                peakAfterMajorCollection = Math.max(peakAfterMajorCollection, process.memoryUsage().heapUsed);
-            }
-        }
-    });
-    observer.observe({ entryTypes: ['gc'] });
-
+function installPeakHeapReporter(tracker) {
     process.on('exit', () => {
-        observer.disconnect();
-        const peak = peakAfterMajorCollection > 0 ? peakAfterMajorCollection : process.memoryUsage().heapUsed;
         const limit = getHeapStatistics().heap_size_limit;
         // maxRSS is reported in KiB and covers this parent process only because each cruise runs in its own child
-        // process.
+        // process. Heap is sampled synchronously at phase boundaries because main never yields to the event loop.
         const resident = process.resourceUsage().maxRSS * 1024;
         process.stdout.write(
-            `deps:validate peak heap ${toMib(peak)} MiB of ${toMib(limit)} MiB (peak resident memory ${toMib(resident)} MiB)\n`
+            `deps:validate peak sampled heap ${toMib(tracker.peak())} MiB of ${toMib(limit)} MiB (peak resident memory ${toMib(resident)} MiB)\n`
         );
     });
 }
 
-function ensureHeapCeiling() {
-    const { env, raised } = boundariesEnvironment(process.env, process.execArgv);
+export function ensureHeapCeiling({
+    env = process.env,
+    execArgv = process.execArgv,
+    scriptPath = fileURLToPath(import.meta.url),
+    argv = process.argv.slice(2),
+    spawn = spawnSync,
+    exit = process.exit,
+    kill = process.kill,
+} = {}) {
+    const { env: nextEnv, raised } = boundariesEnvironment(env, execArgv);
     if (!raised) {
-        return false;
+        return;
     }
 
-    const result = spawnSync(
-        process.execPath,
-        [...process.execArgv, fileURLToPath(import.meta.url), ...process.argv.slice(2)],
-        { stdio: 'inherit', env }
-    );
+    const result = spawn(process.execPath, [...execArgv, scriptPath, ...argv], { stdio: 'inherit', env: nextEnv });
     if (result.error) {
         console.error(String(result.error.message ?? result.error));
-        process.exit(1);
+        exit(1);
+        return;
     }
     if (result.signal) {
-        process.kill(process.pid, result.signal);
-        process.exit(1);
+        kill(process.pid, result.signal);
+        exit(1);
+        return;
     }
-    process.exit(result.status ?? 1);
+    exit(result.status ?? 1);
 }
 
-function collectStaticState() {
+function collectStaticState(sampleHeap) {
     const {
         findings: guardFindings,
         contractReexportRows,
@@ -148,6 +159,7 @@ function collectStaticState() {
         sourceFiles,
         sourceFileFor,
     } = buildStaticGuardState(root);
+    sampleHeap();
     const moduleTierManifest = loadModuleTierManifest(root);
     const moduleTierState = collectModuleTierState({
         repositoryRoot: root,
@@ -155,7 +167,9 @@ function collectStaticState() {
         sourceFileFor,
         manifest: moduleTierManifest,
     });
+    sampleHeap();
     const workerSpawnState = computeWorkerSpawnRows({ files: sourceFiles, sourceFileFor, repositoryRoot: root });
+    sampleHeap();
 
     // Return only rows and findings so sourceFileFor, TypeScript ASTs, and the checker graph can be collected before
     // any cruise runs.
@@ -180,11 +194,10 @@ function main() {
         console.error('Only contractReexports has a writable baseline. Fix violations in the owning gate.');
         process.exit(1);
     }
-    if (ensureHeapCeiling()) {
-        return;
-    }
+    ensureHeapCeiling();
 
-    installPeakHeapReporter();
+    const heapTracker = createPeakHeapTracker();
+    installPeakHeapReporter(heapTracker);
     const {
         staticFindings,
         contractReexportRows,
@@ -192,7 +205,8 @@ function main() {
         moduleTierManifest,
         moduleTierState,
         rowDetails,
-    } = collectStaticState();
+    } = collectStaticState(heapTracker.sample);
+    heapTracker.sample();
     const staticRows = {
         contractReexports: contractReexportRows,
         workerSpawns: workerSpawnRows,
@@ -206,6 +220,7 @@ function main() {
 
     if (writeWarningCensusIndex >= 0) {
         const cruise = runCruise(gates.main);
+        heapTracker.sample();
         const rows = currentWarningCensusRows(cruise, root);
         writeWarningCensus(rows, root);
         return;
@@ -226,14 +241,17 @@ function main() {
     let mainWarnings = null;
     for (const [name, gate] of Object.entries(gates)) {
         const cruise = gate.static ? staticRows[name] : runCruise(gate);
+        heapTracker.sample();
         if (name === 'main') {
             // Retain only warning rows so the full main graph can be collected before the remaining cruises run.
             mainWarnings = retainWarningViolations(cruise);
         }
         valid = validateGate(name, cruise, rowDetails) && valid;
+        heapTracker.sample();
     }
     const moduleTiersValid = validateModuleTiers(moduleTierState, moduleTierManifest, rowDetails);
     const warningCensusValid = validateWarningCensus(mainWarnings, root);
+    heapTracker.sample();
     if (!valid) {
         console.error(
             '\nFix violations in the owning gate. For an intentional contract re-export ledger change, use --write-baseline contractReexports.'
