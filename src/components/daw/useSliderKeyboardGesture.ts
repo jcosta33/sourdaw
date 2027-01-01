@@ -60,7 +60,7 @@ function isCommandOrNonSliderKey(event: KeyboardEvent<HTMLDivElement>, includePa
     return !isSliderKey(event.key, includePageKeys);
 }
 
-function isStrayPostFinalizeRepeat(active: boolean, repeat: boolean): boolean {
+function isStrayPostFinalizeRepeat({ active, repeat }: { active: boolean; repeat: boolean }): boolean {
     return !active && repeat;
 }
 
@@ -160,13 +160,8 @@ function ensureGestureOwnership(refs: KeyboardGestureRefs): boolean {
         }
         return acquired;
     }
-    if (
-        !ownsKeyboardGesture(
-            refs.ownerAtStartRef.current,
-            currentOptions.gestureAuthority,
-            currentOptions.gestureOwner
-        )
-    ) {
+    const { gestureAuthority, gestureOwner } = currentOptions;
+    if (!ownsKeyboardGesture(refs.ownerAtStartRef.current, gestureAuthority, gestureOwner)) {
         cancelGesture(refs);
         return false;
     }
@@ -208,7 +203,7 @@ function handleSliderKeyDown(refs: KeyboardGestureRefs, event: KeyboardEvent<HTM
         }
         return;
     }
-    if (isStrayPostFinalizeRepeat(refs.activeRef.current, event.repeat)) {
+    if (isStrayPostFinalizeRepeat({ active: refs.activeRef.current, repeat: event.repeat })) {
         event.preventDefault();
         return;
     }

@@ -2,14 +2,11 @@ const pendingForwardActions = new Set<Promise<void>>();
 
 /** Tracks an in-flight forward action until settlement without retaining unhandled rejections. */
 export function trackForwardAction<T>(promise: Promise<T>): Promise<T> {
-    const tracked: Promise<void> = promise.then(
-        () => {
-            pendingForwardActions.delete(tracked);
-        },
-        () => {
-            pendingForwardActions.delete(tracked);
-        }
-    );
+    const clear = (): undefined => {
+        pendingForwardActions.delete(tracked);
+        return undefined;
+    };
+    const tracked = promise.then(clear, clear);
     pendingForwardActions.add(tracked);
     return promise;
 }

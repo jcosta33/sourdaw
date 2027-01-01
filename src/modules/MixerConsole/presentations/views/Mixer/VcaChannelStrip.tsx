@@ -51,6 +51,7 @@ function VcaFaderSection({
                 role="presentation"
                 className={cn('flex w-[34px] flex-1 flex-col', narrow ? 'min-h-[47px]' : 'min-h-[70px]')}
                 data-testid={`channel-gain-${track.id}`}
+                onPointerDown={stepping.onPointerDown}
                 onPointerUp={actions.releaseGainAutomation}
                 onKeyUp={(event) => {
                     if (stepping.onKeyUp(event)) {

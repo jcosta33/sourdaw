@@ -571,10 +571,10 @@ const executeAppActionImpl: ExecuteAppAction = inject({ logger })(
 
 const executeTrackedAppAction = withHistoryReplayNavigation(executeAppActionImpl);
 
-export const executeAppAction: ExecuteAppAction = (action, options) => {
+export function executeAppAction(action: AppAction, options?: ExecuteAppActionOptions): Promise<void> {
     const promise = executeTrackedAppAction(action, options);
-    if (options?.replaysRecordedAction === true) {
+    if (options?.replaysRecordedAction === true || action.type === 'undo' || action.type === 'redo') {
         return promise;
     }
     return trackForwardAction(promise);
-};
+}

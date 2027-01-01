@@ -90,13 +90,15 @@ type FaderKeyComputation = SliderKeyStepInput & {
     bipolar: boolean;
 };
 
-function clampAndSnapFaderValue(
-    value: number,
-    min: number,
-    max: number,
-    defaultValue: number,
-    bipolar: boolean
-): number {
+type FaderClampInput = {
+    value: number;
+    min: number;
+    max: number;
+    defaultValue: number;
+    bipolar: boolean;
+};
+
+function clampAndSnapFaderValue({ value, min, max, defaultValue, bipolar }: FaderClampInput): number {
     let clamped = Number.isNaN(value) ? min : Math.max(min, Math.min(max, value));
     if (bipolar && Math.abs(clamped - defaultValue) < (max - min) * 0.05) {
         clamped = defaultValue;
@@ -129,23 +131,18 @@ function computeFaderKeyValue({
     bipolar,
 }: FaderKeyComputation): number {
     if (key === 'Home') {
-        return clampAndSnapFaderValue(min, min, max, defaultValue, bipolar);
+        return clampAndSnapFaderValue({ value: min, min, max, defaultValue, bipolar });
     }
     if (key === 'End') {
-        return clampAndSnapFaderValue(max, min, max, defaultValue, bipolar);
+        return clampAndSnapFaderValue({ value: max, min, max, defaultValue, bipolar });
     }
     let currentStep = shiftKey ? fineStep : step;
     if (key === 'PageUp' || key === 'PageDown') {
         currentStep = step * COARSE_STEP_MULTIPLIER;
     }
     const direction = key === 'ArrowDown' || key === 'ArrowLeft' || key === 'PageDown' ? -1 : 1;
-    return clampAndSnapFaderValue(
-        snapToStep(liveValue + direction * currentStep, currentStep),
-        min,
-        max,
-        defaultValue,
-        bipolar
-    );
+    const snapped = snapToStep(liveValue + direction * currentStep, currentStep);
+    return clampAndSnapFaderValue({ value: snapped, min, max, defaultValue, bipolar });
 }
 
 /** The cap's travel in px, or `null` when there is none to divide by. A filled fader reads its track as it is now. */
@@ -230,7 +227,7 @@ export const Fader = ({
         [min, max, valueScale]
     );
 
-    const clampAndSnap = (value1: number) => clampAndSnapFaderValue(value1, min, max, defaultValue, bipolar);
+    const clampAndSnap = (value1: number) => clampAndSnapFaderValue({ value: value1, min, max, defaultValue, bipolar });
 
     /**
      * audit M-083: the APG slider keyboard contract — arrows step, Shift for the

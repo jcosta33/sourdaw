@@ -10,6 +10,7 @@ import { trackStore, type Track as ProjectTrack } from '#/modules/Arrangement/st
 import { defaultWorkspaceState, workspaceStore } from '#/modules/WorkspaceShell/stores';
 import { stylesheetRules } from '#/styles/testing/mainStylesheetRules';
 import { readThemeToken } from '#/styles/testing/themeTokens';
+import { flushActiveKeyboardGestures } from '#/utils/UI/activeKeyboardGesture';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
 import { stripNameColor, stripNameSize } from '../../../../__tests__/stripNamePaint';
@@ -1338,6 +1339,7 @@ describe('ExpandedChannelStrip', () => {
             (onKeyDown: (event: ReactKeyboardEvent) => void) =>
                 onKeyDown({ key: 'Escape', defaultPrevented: false } as ReactKeyboardEvent),
         ],
+        ['flushActiveKeyboardGestures()', () => flushActiveKeyboardGestures()],
     ])('resets useKeyStepping and held keys on %s', (_label, resetTrigger) => {
         const { result } = renderHook(() => useKeyStepping());
 
@@ -1362,5 +1364,39 @@ describe('ExpandedChannelStrip', () => {
             shouldRelease = result.current.onKeyUp({ key: 'ArrowUp' } as ReactKeyboardEvent);
         });
         expect(shouldRelease).toBe(false);
+    });
+
+    it('ignores stray post-finalize repeats and clears stepping on pointerDown', () => {
+        const { result } = renderHook(() => useKeyStepping());
+
+        act(() => {
+            result.current.onKeyDown({ key: 'ArrowUp', defaultPrevented: true } as ReactKeyboardEvent);
+        });
+        expect(result.current.isStepping).toBe(true);
+
+        act(() => {
+            result.current.onKeyDown({ key: 'Escape', defaultPrevented: false } as ReactKeyboardEvent);
+        });
+        expect(result.current.isStepping).toBe(false);
+
+        // Stray OS repeat arriving after Escape must not re-arm stepping.
+        act(() => {
+            result.current.onKeyDown({
+                key: 'ArrowUp',
+                repeat: true,
+                defaultPrevented: true,
+            } as ReactKeyboardEvent);
+        });
+        expect(result.current.isStepping).toBe(false);
+
+        act(() => {
+            result.current.onKeyDown({ key: 'ArrowUp', defaultPrevented: true } as ReactKeyboardEvent);
+        });
+        expect(result.current.isStepping).toBe(true);
+
+        act(() => {
+            result.current.onPointerDown();
+        });
+        expect(result.current.isStepping).toBe(false);
     });
 });

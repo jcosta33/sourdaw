@@ -104,6 +104,7 @@ function GainControl({ track, actions, width, menu, silent }: GainControlProps):
                     role="presentation"
                     className="flex flex-1 flex-col"
                     data-testid={`channel-gain-${track.id}`}
+                    onPointerDown={stepping.onPointerDown}
                     onPointerUp={actions.releaseGainAutomation}
                     onKeyUp={(event) => {
                         if (stepping.onKeyUp(event)) {
@@ -182,6 +183,7 @@ function PanControl({
                 role="presentation"
                 className="shrink-0"
                 data-testid={`channel-pan-${track.id}`}
+                onPointerDown={stepping.onPointerDown}
                 onPointerUp={actions.releasePanAutomation}
                 onKeyUp={(event) => {
                     if (stepping.onKeyUp(event)) {

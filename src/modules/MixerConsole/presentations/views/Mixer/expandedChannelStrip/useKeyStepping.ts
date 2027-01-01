@@ -1,10 +1,13 @@
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 
+import { registerActiveKeyboardGesture } from '#/utils/UI/activeKeyboardGesture';
+
 type KeyStepping = {
     isStepping: boolean;
     onKeyDown: (event: KeyboardEvent) => void;
     onKeyUp: (event: KeyboardEvent) => boolean;
     onBlur: () => void;
+    onPointerDown: () => void;
 };
 
 /**
@@ -16,6 +19,10 @@ export function useKeyStepping(): KeyStepping {
     const heldKeysRef = useRef<Set<string>>(new Set());
 
     useEffect(() => {
+        const unregister = registerActiveKeyboardGesture(() => {
+            heldKeysRef.current.clear();
+            setIsStepping(false);
+        });
         const handleWindowBlur = (): void => {
             heldKeysRef.current.clear();
             setIsStepping(false);
@@ -30,6 +37,7 @@ export function useKeyStepping(): KeyStepping {
         window.addEventListener('blur', handleWindowBlur);
         document.addEventListener('visibilitychange', handleVisibilityChange);
         return () => {
+            unregister();
             window.removeEventListener('blur', handleWindowBlur);
             document.removeEventListener('visibilitychange', handleVisibilityChange);
         };
@@ -40,6 +48,9 @@ export function useKeyStepping(): KeyStepping {
         onKeyDown: (event) => {
             // The fader and the knob claim the keys that step them.
             if (event.defaultPrevented) {
+                if (event.repeat && !heldKeysRef.current.has(event.key)) {
+                    return;
+                }
                 heldKeysRef.current.add(event.key);
                 setIsStepping(true);
                 return;
@@ -64,6 +75,10 @@ export function useKeyStepping(): KeyStepping {
             return false;
         },
         onBlur: () => {
+            heldKeysRef.current.clear();
+            setIsStepping(false);
+        },
+        onPointerDown: () => {
             heldKeysRef.current.clear();
             setIsStepping(false);
         },

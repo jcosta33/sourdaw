@@ -19,6 +19,7 @@ import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from 
 import {
     clearUndoHistory,
     executeAppAction,
+    getUndoRedoHandlers,
     redo,
     resetActionReplayAuthority,
     setActionHistoryMetadataPort,
@@ -639,12 +640,12 @@ describe('mixer keyboard gesture coalescing and undo', () => {
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         workspaceStore.set(defaultWorkspaceState);
         automationStore.set({ lanes: [] });
-        transportStore.set({ ...defaultTransportState });
+        transportStore.set(defaultTransportState);
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
     });
 
-    it('records 1 undo step for a held fader key (press + 10 repeats + release) and restores gain on undo', async () => {
+    it('records 1 undo step for a held fader key (press + 10 repeats) and restores gain on undo', async () => {
         render(<MixerStripRow />);
         const fader = screen.getByRole('slider', { name: 'Lead Vocal gain' });
 
@@ -894,5 +895,24 @@ describe('mixer keyboard gesture coalescing and undo', () => {
 
         await redo();
         expect(storedTrack()?.gain).toBeCloseTo(0.78, 5);
+    });
+
+    it('completes executeAppAction({ type: "undo" }) without self-deadlocking', async () => {
+        registerHandlerMap({ ...getArrangementHandlers(), ...getUndoRedoHandlers() });
+        await executeAppAction({ type: 'renameTrack', payload: { trackId: TRACK_ID, name: 'Before Undo' } });
+        expect(storedTrack()?.name).toBe('Before Undo');
+
+        render(<MixerStripRow />);
+        const fader = screen.getByRole('slider', { name: 'Before Undo gain' });
+
+        fireEvent.keyDown(fader, { key: 'ArrowDown' });
+        fireEvent.keyDown(fader, { key: 'ArrowDown', repeat: true });
+
+        await executeAppAction({ type: 'undo' });
+
+        expect(storedTrack()?.name).toBe('Before Undo');
+        expect(storedTrack()?.gain).toBeCloseTo(0.8, 5);
+        expect(undoLabels()).toEqual(['Rename track']);
+        expect(undoStore.value?.future[0]?.label).toBe('Set track gain');
     });
 });
