@@ -107,6 +107,10 @@ export const LEDGER_READERS: Readonly<Record<string, LedgerReader>> = {
         kind: 'partial',
         step: 'Lint',
     },
+    'scripts/prLintScope.ts': {
+        kind: 'excluded',
+        reason: 'ledger-measurement.yml runs pnpm lint:full and checkSizeBaselineShrinks.ts directly, not prLintScope.ts',
+    },
     'scripts/__tests__/prChangedFilePreflight.spec.ts': {
         kind: 'excluded',
         reason: 'exercises fixture ledgers only, not the merged-tree quality budget',

@@ -38,13 +38,9 @@ type LexState =
     | { kind: 'raw'; hashes: number };
 type Token = { kind: 'ident' | 'punct' | 'other'; text: string; line: number };
 type Stage = 'idle' | 'hash' | 'attr' | 'cfg' | 'pub' | 'scope' | 'scoped' | 'mod' | 'name' | 'body';
-type Tracker = {
-    stage: Stage;
-    cfgLine: number | null;
-    depth: number;
-    attr: string[];
-    modLine: number;
-};
+type SpanStart = { line: number; token: number };
+type Tracker = { stage: Stage; cfg: SpanStart | null; depth: number; attr: string[]; mod: SpanStart };
+type ExclusionSpan = { tokens: Token[]; excludedTokenCount: number[]; inExcludedSpan: boolean[] };
 
 /** Whether `path` is a measured Rust production source under `crates/`. */
 export function isMeasuredRustProductionPath(path: string): boolean {
@@ -190,13 +186,13 @@ function scanLexedRustTokens(lines: readonly string[], onToken: (token: Token) =
     }
 }
 
-function startOrReset(tracker: Tracker, token: Token): void {
+function startOrReset(tracker: Tracker, token: Token, tokenIndex: number): void {
     if (token.kind === 'punct' && token.text === '#') {
-        tracker.modLine = token.line;
+        tracker.mod = { line: token.line, token: tokenIndex };
         tracker.stage = 'hash';
         return;
     }
-    tracker.cfgLine = null;
+    tracker.cfg = null;
     tracker.stage = 'idle';
 }
 
@@ -213,19 +209,17 @@ function stepAttrBody(tracker: Tracker, token: Token): void {
     tracker.depth -= 1;
     if (tracker.depth > 0) {
         tracker.attr.push(']');
-        return;
-    }
-    if (tracker.cfgLine !== null) {
+    } else if (tracker.cfg !== null) {
         tracker.stage = 'cfg';
     } else if (tracker.attr.join(' ') === 'cfg ( test )') {
-        tracker.cfgLine = tracker.modLine;
+        tracker.cfg = { line: tracker.mod.line, token: tracker.mod.token };
         tracker.stage = 'cfg';
     } else {
         tracker.stage = 'idle';
     }
 }
 
-function stepModHeader(tracker: Tracker, token: Token): void {
+function stepModHeader(tracker: Tracker, token: Token, tokenIndex: number): void {
     if (tracker.stage === 'cfg' && token.kind === 'ident' && token.text === 'pub') {
         tracker.stage = 'pub';
     } else if (tracker.stage === 'pub' && token.kind === 'punct' && token.text === '(') {
@@ -241,36 +235,46 @@ function stepModHeader(tracker: Tracker, token: Token): void {
         tracker.stage = 'name';
     } else if (tracker.stage === 'name' && token.kind === 'punct' && token.text === '{') {
         tracker.depth = 1;
-        tracker.modLine = tracker.cfgLine ?? token.line;
-        tracker.cfgLine = null;
+        tracker.mod = tracker.cfg ?? { line: token.line, token: tokenIndex };
+        tracker.cfg = null;
         tracker.stage = 'body';
     } else {
-        startOrReset(tracker, token);
+        startOrReset(tracker, token, tokenIndex);
     }
 }
 
-function stepTracker(tracker: Tracker, token: Token, excluded: boolean[]): void {
+function markExcludedSpan(span: ExclusionSpan, start: SpanStart, endLine: number, endToken: number): void {
+    span.inExcludedSpan.fill(true, start.line, endLine + 1);
+    for (let idx = start.token; idx <= endToken; idx += 1) {
+        const spanToken = span.tokens[idx];
+        if (spanToken !== undefined) {
+            span.excludedTokenCount[spanToken.line] = (span.excludedTokenCount[spanToken.line] ?? 0) + 1;
+        }
+    }
+}
+
+function stepTracker(tracker: Tracker, token: Token, tokenIndex: number, span: ExclusionSpan): void {
     if (tracker.stage === 'body') {
         if (token.kind === 'punct' && token.text === '{') {
             tracker.depth += 1;
         } else if (token.kind === 'punct' && token.text === '}') {
             tracker.depth -= 1;
             if (tracker.depth === 0) {
-                excluded.fill(true, tracker.modLine, token.line + 1);
+                markExcludedSpan(span, tracker.mod, token.line, tokenIndex);
                 tracker.stage = 'idle';
             }
         }
         return;
     }
     if (tracker.stage === 'idle') {
-        startOrReset(tracker, token);
+        startOrReset(tracker, token, tokenIndex);
     } else if (tracker.stage === 'hash') {
         if (token.kind === 'punct' && token.text === '[') {
             tracker.depth = 1;
             tracker.attr = [];
             tracker.stage = 'attr';
         } else {
-            startOrReset(tracker, token);
+            startOrReset(tracker, token, tokenIndex);
         }
     } else if (tracker.stage === 'attr') {
         stepAttrBody(tracker, token);
@@ -284,7 +288,7 @@ function stepTracker(tracker: Tracker, token: Token, excluded: boolean[]): void 
             }
         }
     } else {
-        stepModHeader(tracker, token);
+        stepModHeader(tracker, token, tokenIndex);
     }
 }
 
@@ -298,13 +302,26 @@ export function countRustProductionLines(path: string, source: string): number {
     if (lines.at(-1) === '') {
         lines.pop();
     }
-    const excluded = new Array<boolean>(lines.length).fill(false);
-    const tracker: Tracker = { stage: 'idle', cfgLine: null, depth: 0, attr: [], modLine: 0 };
-    scanLexedRustTokens(lines, (token) => stepTracker(tracker, token, excluded));
+    const tokens: Token[] = [];
+    const lineTokenCount = Array.from({ length: lines.length }, () => 0);
+    const span: ExclusionSpan = {
+        tokens,
+        excludedTokenCount: Array.from({ length: lines.length }, () => 0),
+        inExcludedSpan: Array.from({ length: lines.length }, () => false),
+    };
+    const tracker: Tracker = { stage: 'idle', cfg: null, depth: 0, attr: [], mod: { line: 0, token: 0 } };
+    scanLexedRustTokens(lines, (token) => {
+        const tokenIndex = tokens.length;
+        tokens.push(token);
+        lineTokenCount[token.line] = (lineTokenCount[token.line] ?? 0) + 1;
+        stepTracker(tracker, token, tokenIndex, span);
+    });
     if (tracker.stage === 'body') {
         throw new Error(`${path}: unclosed #[cfg(test)] module.`);
     }
-    return excluded.filter((isExcluded) => !isExcluded).length;
+    return lines.filter(
+        (_, i) => !(span.inExcludedSpan[i] === true && span.excludedTokenCount[i] === lineTokenCount[i])
+    ).length;
 }
 
 /** Lists sorted repo-relative POSIX paths of measured Rust production files under `crates/`. */

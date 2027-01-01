@@ -10,7 +10,7 @@ import { stripVTControlCharacters } from 'node:util';
 
 import { FORMAT_DIAGNOSTIC_BYTE_LIMIT, isFormattingTarget, unsafeFormattingTarget } from './formattingSizeAdvisory.ts';
 import { parseQualityReport, readQualityBudget, reconcileQualityBudget } from './lintQualityBudget.ts';
-import { parseChangedRecords, readCheckoutDiff } from './prValidationScopeCheckout.ts';
+import { git, parseChangedRecords, readCheckoutDiff } from './prValidationScopeCheckout.ts';
 import { buildPublicPluginsArgv, expectedPluginFiles, lintThreads } from './runLint.ts';
 import {
     findRecordedRustSizeCeilingFindings,
@@ -418,7 +418,7 @@ async function preflight(root: string, base: string, head: string): Promise<void
     if (!/^[a-f0-9]{40}$/u.test(base) || !/^[a-f0-9]{40}$/u.test(head)) {
         throw new Error('Preflight requires immutable base/head SHAs');
     }
-    const { diff, firstParent } = readCheckoutDiff(root, base, head);
+    const { checkout, diff, firstParent } = readCheckoutDiff(root, base, head);
     const targetBatches = batches(changedTargets(root, diff));
     const failures: string[] = [];
     const budget = { remaining: 3, bytes: 16 * 1024 };
@@ -431,8 +431,13 @@ async function preflight(root: string, base: string, head: string): Promise<void
     }
     if (hasRustSizeCeilingTrigger(diff)) {
         await recordFailure(failures, 'rust size ceilings', () => {
+            const comparisonBase =
+                checkout === head ? git(root, ['merge-base', firstParent, checkout]).trim() : firstParent;
+            if (comparisonBase === '') {
+                throw new Error('no merge base between base and head');
+            }
             const findings = [
-                ...rustSizeBaselineFindings(root, firstParent),
+                ...rustSizeBaselineFindings(root, comparisonBase),
                 ...findRecordedRustSizeCeilingFindings(root),
             ];
             if (findings.length > 0) {

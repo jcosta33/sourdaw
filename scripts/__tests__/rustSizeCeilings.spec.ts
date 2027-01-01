@@ -22,6 +22,7 @@ import {
 
 const repositoryRoot = resolve(import.meta.dirname, '../..');
 const cliEntry = join(repositoryRoot, 'scripts/rustSizeCeilings.ts');
+const CHILD_TIMEOUT_MS = 10_000;
 const roots: string[] = [];
 
 afterEach(() => {
@@ -38,7 +39,8 @@ function createRepoFixture() {
         mkdirSync(dirname(destination), { recursive: true });
         writeFileSync(destination, contents);
     };
-    const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+    const git = (...args: string[]) =>
+        execFileSync('git', args, { cwd: root, encoding: 'utf8', timeout: CHILD_TIMEOUT_MS }).trim();
     const commit = (message: string) => {
         git('add', '-A');
         git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', message);
@@ -130,6 +132,18 @@ describe('countRustProductionLines', () => {
             '',
         ].join('\n');
         expect(countRustProductionLines('multi.rs', source)).toBe(3);
+    });
+
+    it('counts same-line production code before #[cfg(test)] or after the closing brace of #[cfg(test)] mod', () => {
+        expect(countRustProductionLines('same_line_before.rs', 'fn prod_1() {} #[cfg(test)] mod t1 {}\n')).toBe(1);
+        const sameLineAfter = [
+            '#[cfg(test)]',
+            'mod tests {',
+            '    fn t() {}',
+            '} fn prod_after() {}',
+            '',
+        ].join('\n');
+        expect(countRustProductionLines('same_line_after.rs', sameLineAfter)).toBe(1);
     });
 
     it('keeps non-module #[cfg(test)] items and later production lines counted', () => {
@@ -317,7 +331,7 @@ describe('rustSizeBaselineFindings and CLI', () => {
         ]);
     });
 
-    it('exits 0 on clean repo and exits 1 with findings via CLI', () => {
+    it('exits 0 on clean repo and exits 1 with findings via CLI', { timeout: 70_000 }, () => {
         const fixture = createRepoFixture();
         fixture.git('init', '-q');
         fixture.write('crates/a/src/lib.rs', 'fn a() {}\n'.repeat(650));
@@ -327,7 +341,9 @@ describe('rustSizeBaselineFindings and CLI', () => {
         const pass = spawnSync(process.execPath, [cliEntry, '--base', base], {
             cwd: fixture.root,
             encoding: 'utf8',
+            timeout: CHILD_TIMEOUT_MS,
         });
+        expect(pass.error).toBeUndefined();
         expect(pass.status, pass.stderr).toBe(0);
         expect(pass.stdout).toContain('Rust production files are within their size ceilings.');
 
@@ -335,7 +351,9 @@ describe('rustSizeBaselineFindings and CLI', () => {
         const fail = spawnSync(process.execPath, [cliEntry, '--base', base], {
             cwd: fixture.root,
             encoding: 'utf8',
+            timeout: CHILD_TIMEOUT_MS,
         });
+        expect(fail.error).toBeUndefined();
         expect(fail.status).toBe(1);
         expect(fail.stderr).toContain('crates/a/src/lib.rs: 701 production lines exceeds its ceiling of 700 by 1');
     });
