@@ -242,13 +242,16 @@ function stopCapture(session: CaptureSession, endFrame?: number): void {
     session.endFrame = endFrame;
     clearInterval(session.firstFramePoll);
     clearTimeout(session.deadline);
-    session.deadline = setTimeout(() => {
-        if (session.onFlushTimeout) {
-            session.onFlushTimeout();
-            return;
-        }
-        session.fail('The recorder did not finish the pass in time.');
-    }, millisecondsUntilFrame(session.context, endFrame) + STOP_FLUSH_TIMEOUT_MS);
+    session.deadline = setTimeout(
+        () => {
+            if (session.onFlushTimeout) {
+                session.onFlushTimeout();
+                return;
+            }
+            session.fail('The recorder did not finish the pass in time.');
+        },
+        millisecondsUntilFrame(session.context, endFrame) + STOP_FLUSH_TIMEOUT_MS
+    );
     session.resources.recordingNode?.port.postMessage(
         endFrame === undefined ? { type: 'stop' } : { type: 'stop', endFrame }
     );
