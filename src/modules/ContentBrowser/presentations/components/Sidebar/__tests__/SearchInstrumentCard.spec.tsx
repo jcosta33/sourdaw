@@ -208,6 +208,7 @@ function tintOf(theme: Theme, element: Element, utility: 'bg' | 'from' | 'to'): 
 function cardGrounds(theme: Theme, card: Element): string[] {
     const classNames = card.className.split(' ');
     expect(classNames).toContain('via-surface-raised');
+    expect(classNames).toContain('bg-linear-to-br');
     const end = tintOf(theme, card, 'to');
 
     return [false, true].flatMap((hovered) => {

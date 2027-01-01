@@ -11,6 +11,7 @@ vi.mock('#/modules/Project/useCases', () => ({
 
 import { useStore } from '#/infra/store/useStore';
 import { importSclFile } from '#/modules/Project/useCases';
+import { contrastRatio, mix, readThemeToken, THEMES } from '#/styles/testing/themeTokens';
 
 import { ProjectTab } from '../ProjectTab';
 
@@ -96,5 +97,30 @@ describe('ProjectTab — Import Scala button', () => {
         render(<ProjectTab />);
         fireEvent.click(screen.getByRole('button', { name: /import scala/i }));
         expect(mockedImportScl).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('ProjectTab — Global Tuning card hover', () => {
+    it('keeps its opaque base ground and lifts hover contrast on the plate in both themes', () => {
+        setProject({ name: 'X', createdAt: 0, keyRoot: 0, scaleName: 'major', tuning: { name: '12-TET' } });
+        render(<ProjectTab />);
+
+        const card = screen.getByText('Global Tuning').parentElement?.parentElement;
+        if (!card) {
+            throw new Error('Global Tuning ChoiceCard not found');
+        }
+        const classNames = card.className.split(' ');
+        const hoverClass = 'hover:bg-[color-mix(in_srgb,var(--color-surface-raised)_60%,var(--color-surface-base))]';
+
+        expect(classNames).toContain('bg-surface-base');
+        expect(classNames).not.toContain('hover:bg-choice-fill-hover');
+        expect(classNames).toContain(hoverClass);
+
+        for (const theme of THEMES) {
+            const base = readThemeToken(theme, '--color-surface-base');
+            const raised = readThemeToken(theme, '--color-surface-raised');
+            const ratio = contrastRatio(mix(raised, base, 0.6), base);
+            expect(ratio, theme).toBeGreaterThanOrEqual(1.05);
+        }
     });
 });
