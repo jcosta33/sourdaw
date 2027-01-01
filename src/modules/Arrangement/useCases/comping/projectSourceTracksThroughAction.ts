@@ -217,6 +217,7 @@ const sourceTrackStepByActionType: {
     restoreCrossfadeClips: keepTracks,
     setClipGain: keepTracks,
     setClipColor: keepTracks,
+    setClipFollowAction: keepTracks,
     lockClip: keepTracks,
     consolidateSelection: keepTracks,
     bounceSelection: keepTracks,

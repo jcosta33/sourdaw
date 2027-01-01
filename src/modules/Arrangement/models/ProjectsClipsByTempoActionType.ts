@@ -182,6 +182,7 @@ export const projectsClipsByTempoActionType: { readonly [Type in AppActionType]:
     restoreCrossfadeClips: false,
     setClipGain: false,
     setClipColor: false,
+    setClipFollowAction: false,
     lockClip: false,
     consolidateSelection: false,
     bounceSelection: false,

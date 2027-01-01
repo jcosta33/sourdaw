@@ -265,6 +265,7 @@ const HANDLER_MINTED_ID_READERS: { readonly [Type in AppActionType]: HandlerMint
     restoreCrossfadeClips: noHandlerMintedIds,
     setClipGain: noHandlerMintedIds,
     setClipColor: noHandlerMintedIds,
+    setClipFollowAction: noHandlerMintedIds,
     lockClip: noHandlerMintedIds,
     consolidateSelection: noHandlerMintedIds,
     bounceSelection: noHandlerMintedIds,

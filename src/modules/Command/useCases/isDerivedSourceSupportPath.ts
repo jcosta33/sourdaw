@@ -208,6 +208,7 @@ const DERIVED_SOURCE_SUPPORT_PATHS: { readonly [Type in AppActionType]: SupportP
     restoreCrossfadeClips: noSupportPath,
     setClipGain: noSupportPath,
     setClipColor: noSupportPath,
+    setClipFollowAction: noSupportPath,
     lockClip: noSupportPath,
     consolidateSelection: noSupportPath,
     bounceSelection: noSupportPath,

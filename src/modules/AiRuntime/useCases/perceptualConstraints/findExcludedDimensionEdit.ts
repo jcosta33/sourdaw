@@ -363,6 +363,7 @@ const editsByActionType: { readonly [Type in AppActionType]: EditReader<Type> } 
     restoreCrossfadeClips: readEffectDeclaredEdits,
     setClipGain: readEffectDeclaredEdits,
     setClipColor: readEffectDeclaredEdits,
+    setClipFollowAction: readEffectDeclaredEdits,
     lockClip: readEffectDeclaredEdits,
     consolidateSelection: readEffectDeclaredEdits,
     bounceSelection: readEffectDeclaredEdits,

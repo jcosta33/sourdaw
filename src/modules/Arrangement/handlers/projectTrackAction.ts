@@ -393,6 +393,7 @@ export const trackProjectionByActionType: {
     restoreCrossfadeClips: keepTrack,
     setClipGain: projectClipFields,
     setClipColor: projectClipFields,
+    setClipFollowAction: projectClipFields,
     lockClip: projectClipFields,
     consolidateSelection: keepTrack,
     bounceSelection: keepTrack,

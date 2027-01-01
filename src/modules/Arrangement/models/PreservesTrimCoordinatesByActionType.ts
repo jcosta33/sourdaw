@@ -189,6 +189,7 @@ export const preservesTrimCoordinatesByActionType: {
     restoreCrossfadeClips: false,
     setClipGain: true,
     setClipColor: true,
+    setClipFollowAction: true,
     lockClip: false,
     consolidateSelection: false,
     bounceSelection: false,

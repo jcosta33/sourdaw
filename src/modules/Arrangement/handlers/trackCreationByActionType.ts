@@ -190,6 +190,7 @@ export const trackCreationByActionType: { readonly [Type in AppActionType]: Trac
     restoreCrossfadeClips: 'none',
     setClipGain: 'none',
     setClipColor: 'none',
+    setClipFollowAction: 'none',
     lockClip: 'none',
     consolidateSelection: 'none',
     bounceSelection: 'unplanned',

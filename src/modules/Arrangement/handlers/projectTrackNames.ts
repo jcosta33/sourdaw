@@ -252,6 +252,7 @@ export const trackNameProjectionByActionType: {
     restoreCrossfadeClips: keepTrackNames,
     setClipGain: keepTrackNames,
     setClipColor: keepTrackNames,
+    setClipFollowAction: keepTrackNames,
     lockClip: keepTrackNames,
     consolidateSelection: keepTrackNames,
     bounceSelection: keepTrackNames,

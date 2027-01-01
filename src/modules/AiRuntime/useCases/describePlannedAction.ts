@@ -339,6 +339,7 @@ const describerByActionType: { readonly [Type in AppActionType]: PlannedActionDe
     restoreCrossfadeClips: describeFromRegistry,
     setClipGain: describeFromRegistry,
     setClipColor: describeFromRegistry,
+    setClipFollowAction: describeFromRegistry,
     lockClip: describeFromRegistry,
     consolidateSelection: describeFromRegistry,
     bounceSelection: describeFromRegistry,

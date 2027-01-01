@@ -201,6 +201,7 @@ export const legacyLoopAnchorInverseByActionType: {
     restoreCrossfadeClips: keepAction,
     setClipGain: keepAction,
     setClipColor: keepAction,
+    setClipFollowAction: keepAction,
     lockClip: keepAction,
     consolidateSelection: keepAction,
     bounceSelection: keepAction,

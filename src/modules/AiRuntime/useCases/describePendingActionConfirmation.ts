@@ -262,6 +262,7 @@ const exactDescriberByActionType: { readonly [Type in AppActionType]: ExactActio
     restoreCrossfadeClips: describeAsPlanned,
     setClipGain: describeAsPlanned,
     setClipColor: describeAsPlanned,
+    setClipFollowAction: describeAsPlanned,
     lockClip: describeAsPlanned,
     consolidateSelection: describeAsPlanned,
     bounceSelection: describeAsPlanned,

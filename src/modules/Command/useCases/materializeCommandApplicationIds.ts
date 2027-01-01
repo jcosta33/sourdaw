@@ -366,6 +366,7 @@ const applicationIdMaterializerByActionType: {
     restoreCrossfadeClips: materializeByIdRule,
     setClipGain: materializeByIdRule,
     setClipColor: materializeByIdRule,
+    setClipFollowAction: materializeByIdRule,
     lockClip: materializeByIdRule,
     consolidateSelection: materializeByIdRule,
     bounceSelection: materializeByIdRule,

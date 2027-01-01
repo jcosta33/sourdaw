@@ -1852,6 +1852,23 @@ const CONFLICT_CAPABLE_FIXTURES: readonly DivergedFixture[] = [
         },
     },
     {
+        // Live clip has followAction === undefined; the guard expects 'play_next'.
+        title: 'setClipFollowAction refuses to write against a diverged followAction',
+        actionType: 'setClipFollowAction',
+        divergedAction: {
+            type: 'setClipFollowAction',
+            payload: { clipId: 'clip-live', followAction: 'stop', expectedFollowAction: 'play_next' },
+        },
+        verifyRefusalNonEffects: () => {
+            const clip = trackStore.value?.tracks
+                .find((track) => track.id === 'track-live')
+                ?.clips.find((candidate) => candidate.id === 'clip-live');
+            expect(clip).toBeDefined();
+            expect(clip?.followAction).toBeUndefined();
+            expect(Object.hasOwn(clip!, 'followAction')).toBe(false);
+        },
+    },
+    {
         // Live clip carries no matching expected audioBufferId; the guard expects 'stale-buf'.
         title: 'setClipDenoiseAudio refuses to write against a diverged audio buffer',
         actionType: 'setClipDenoiseAudio',

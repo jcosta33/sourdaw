@@ -276,6 +276,7 @@ export const commandBatchEffectByActionType: { readonly [Type in AppActionType]:
     restoreCrossfadeClips: NONE,
     setClipGain: NONE,
     setClipColor: NONE,
+    setClipFollowAction: NONE,
     lockClip: NONE,
     consolidateSelection: NONE,
     bounceSelection: NONE,

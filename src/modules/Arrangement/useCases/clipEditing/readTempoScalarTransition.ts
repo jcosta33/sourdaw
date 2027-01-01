@@ -202,6 +202,7 @@ const tempoScalarTransitionByActionType: {
     restoreCrossfadeClips: notATempoAction,
     setClipGain: notATempoAction,
     setClipColor: notATempoAction,
+    setClipFollowAction: notATempoAction,
     lockClip: notATempoAction,
     consolidateSelection: notATempoAction,
     bounceSelection: notATempoAction,

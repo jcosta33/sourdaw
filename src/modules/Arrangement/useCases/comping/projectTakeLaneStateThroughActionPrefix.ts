@@ -345,6 +345,7 @@ const projectTakeLaneActionByActionType: {
     restoreCrossfadeClips: keepLanes,
     setClipGain: keepLanes,
     setClipColor: keepLanes,
+    setClipFollowAction: keepLanes,
     lockClip: keepLanes,
     consolidateSelection: keepLanes,
     bounceSelection: keepLanes,

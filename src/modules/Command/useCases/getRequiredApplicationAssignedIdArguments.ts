@@ -228,6 +228,7 @@ const REQUIRED_ID_ARGUMENTS: { readonly [Type in AppActionType]: RequiredIdArgum
     restoreCrossfadeClips: ruleDrivenArguments,
     setClipGain: ruleDrivenArguments,
     setClipColor: ruleDrivenArguments,
+    setClipFollowAction: ruleDrivenArguments,
     lockClip: ruleDrivenArguments,
     consolidateSelection: ruleDrivenArguments,
     bounceSelection: ruleDrivenArguments,

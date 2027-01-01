@@ -195,6 +195,7 @@ export const recordingHostEffectByActionType: {
     restoreCrossfadeClips: leaveHosts,
     setClipGain: leaveHosts,
     setClipColor: leaveHosts,
+    setClipFollowAction: leaveHosts,
     lockClip: leaveHosts,
     consolidateSelection: leaveHosts,
     bounceSelection: leaveHosts,

@@ -222,6 +222,7 @@ const stampByActionType: Stamp = {
     restoreCrossfadeClips: leaveUnstamped,
     setClipGain: leaveUnstamped,
     setClipColor: leaveUnstamped,
+    setClipFollowAction: leaveUnstamped,
     lockClip: leaveUnstamped,
     consolidateSelection: leaveUnstamped,
     bounceSelection: leaveUnstamped,

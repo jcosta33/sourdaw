@@ -79,6 +79,7 @@ describe('projectTrackAction', () => {
                 'restoreTrackClipStates',
                 'setClipColor',
                 'setClipFade',
+                'setClipFollowAction',
                 'slipClipContent',
                 'trimClipEnd',
                 'trimClipStart',

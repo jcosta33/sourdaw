@@ -195,6 +195,7 @@ export const rangeOverlapByActionType: {
     restoreCrossfadeClips: rangeOverlapRules.none,
     setClipGain: rangeOverlapRules.none,
     setClipColor: rangeOverlapRules.none,
+    setClipFollowAction: rangeOverlapRules.none,
     lockClip: rangeOverlapRules.none,
     consolidateSelection: rangeOverlapRules.none,
     bounceSelection: rangeOverlapRules.none,

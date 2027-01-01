@@ -190,6 +190,7 @@ export const canonicalControlByActionType: { readonly [Type in AppActionType]: C
     restoreCrossfadeClips: ownControl,
     setClipGain: ownControl,
     setClipColor: ownControl,
+    setClipFollowAction: ownControl,
     lockClip: ownControl,
     consolidateSelection: ownControl,
     bounceSelection: ownControl,

@@ -26,6 +26,27 @@ describe('projectClipFields', () => {
         expect(bystander).toMatchObject({ muted: false, locked: false, color: '#ff0000' });
     });
 
+    it('projects setClipFollowAction and deletes the own followAction key when cleared with null', () => {
+        const target = ClipDummy.create({ id: 'c1' });
+        const bystander = ClipDummy.create({ id: 'c2', followAction: 'play_next' });
+        const projected = trackWith(target, bystander);
+
+        projectClipFields(
+            { type: 'setClipFollowAction', payload: { clipId: 'c1', followAction: 'stop' } },
+            projected
+        );
+        expect(target.followAction).toBe('stop');
+        expect(bystander.followAction).toBe('play_next');
+
+        projectClipFields(
+            { type: 'setClipFollowAction', payload: { clipId: 'c1', followAction: null } },
+            projected
+        );
+        expect(target.followAction).toBeUndefined();
+        expect(Object.hasOwn(target, 'followAction')).toBe(false);
+        expect(bystander.followAction).toBe('play_next');
+    });
+
     it('leaves the track alone when mute, lock, colour or fade name a clip it does not hold', () => {
         const clip = ClipDummy.create({ id: 'c1' });
         const projected = trackWith(clip);

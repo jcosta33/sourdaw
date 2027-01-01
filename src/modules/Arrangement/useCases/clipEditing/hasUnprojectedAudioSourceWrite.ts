@@ -240,6 +240,7 @@ const hasUnprojectedAudioSourceWriteByActionType: {
     restoreCrossfadeClips: noUnprojectedWrite,
     setClipGain: noUnprojectedWrite,
     setClipColor: noUnprojectedWrite,
+    setClipFollowAction: noUnprojectedWrite,
     lockClip: noUnprojectedWrite,
     consolidateSelection: noUnprojectedWrite,
     bounceSelection: noUnprojectedWrite,

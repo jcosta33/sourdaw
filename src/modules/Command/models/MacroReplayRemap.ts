@@ -351,6 +351,7 @@ export const macroReplayRemapByActionType: {
     restoreCrossfadeClips: remapCrossfadeClips,
     setClipGain: remapClip,
     setClipColor: remapClip,
+    setClipFollowAction: remapClip,
     lockClip: remapClip,
     consolidateSelection: leaveReferencesUnmapped,
     bounceSelection: leaveReferencesUnmapped,

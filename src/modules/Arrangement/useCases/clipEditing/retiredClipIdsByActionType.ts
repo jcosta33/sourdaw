@@ -201,6 +201,7 @@ const retiredClipIdsByActionType: {
     restoreCrossfadeClips: retiresNoClip,
     setClipGain: retiresNoClip,
     setClipColor: retiresNoClip,
+    setClipFollowAction: retiresNoClip,
     lockClip: retiresNoClip,
     consolidateSelection: retiresNoClip,
     bounceSelection: retiresNoClip,

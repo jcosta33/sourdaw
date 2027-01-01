@@ -136,6 +136,7 @@ const INTERNAL_REPLAY_ARGUMENT_KEYS: Readonly<Partial<Record<string, readonly st
     foldTrack: ['expectedFolded'],
     hideTrack: ['expectedHidden'],
     selectTake: ['selectedTakeIds'],
+    setClipFollowAction: ['expectedFollowAction'],
     setTrackHeight: ['expectedHeight'],
     setTrackNotes: ['expectedNotes'],
 };

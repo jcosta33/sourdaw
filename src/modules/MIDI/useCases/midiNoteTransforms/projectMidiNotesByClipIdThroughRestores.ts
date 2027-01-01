@@ -392,6 +392,7 @@ const notesProjectionByActionType: {
     restoreCrossfadeClips: noNotesProjection,
     setClipGain: noNotesProjection,
     setClipColor: noNotesProjection,
+    setClipFollowAction: noNotesProjection,
     lockClip: noNotesProjection,
     consolidateSelection: noNotesProjection,
     bounceSelection: noNotesProjection,

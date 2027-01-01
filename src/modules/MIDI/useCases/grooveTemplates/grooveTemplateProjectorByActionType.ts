@@ -320,6 +320,7 @@ export const grooveTemplateProjectorByActionType: {
     restoreCrossfadeClips: leaveGrooveTemplateStateUnchanged,
     setClipGain: leaveGrooveTemplateStateUnchanged,
     setClipColor: leaveGrooveTemplateStateUnchanged,
+    setClipFollowAction: leaveGrooveTemplateStateUnchanged,
     lockClip: leaveGrooveTemplateStateUnchanged,
     consolidateSelection: leaveGrooveTemplateStateUnchanged,
     bounceSelection: leaveGrooveTemplateStateUnchanged,

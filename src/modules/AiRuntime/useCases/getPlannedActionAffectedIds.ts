@@ -350,6 +350,7 @@ const affectedIdsByActionType: { readonly [Type in AppActionType]: AffectedIdRea
     restoreCrossfadeClips: unaffected,
     setClipGain: unaffected,
     setClipColor: unaffected,
+    setClipFollowAction: unaffected,
     lockClip: unaffected,
     consolidateSelection: unaffected,
     bounceSelection: unaffected,

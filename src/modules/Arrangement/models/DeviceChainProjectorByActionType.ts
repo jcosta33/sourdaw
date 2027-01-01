@@ -220,6 +220,7 @@ export const deviceChainProjectorByActionType: {
     restoreCrossfadeClips: null,
     setClipGain: null,
     setClipColor: null,
+    setClipFollowAction: null,
     lockClip: null,
     consolidateSelection: null,
     bounceSelection: null,

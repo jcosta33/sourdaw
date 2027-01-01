@@ -214,6 +214,7 @@ export const masterGainProjectionByActionType: {
     restoreCrossfadeClips: keepMasterPercent,
     setClipGain: keepMasterPercent,
     setClipColor: keepMasterPercent,
+    setClipFollowAction: keepMasterPercent,
     lockClip: keepMasterPercent,
     consolidateSelection: keepMasterPercent,
     bounceSelection: keepMasterPercent,

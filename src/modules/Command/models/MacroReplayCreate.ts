@@ -362,6 +362,7 @@ export const macroReplayCreateByActionType: {
     restoreCrossfadeClips: notAGeneratedCreate,
     setClipGain: notAGeneratedCreate,
     setClipColor: notAGeneratedCreate,
+    setClipFollowAction: notAGeneratedCreate,
     lockClip: notAGeneratedCreate,
     consolidateSelection: notAGeneratedCreate,
     bounceSelection: notAGeneratedCreate,

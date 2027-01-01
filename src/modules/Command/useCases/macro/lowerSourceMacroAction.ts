@@ -298,6 +298,7 @@ const lowerByActionType: {
     restoreCrossfadeClips: cloneForReplay,
     setClipGain: cloneForReplay,
     setClipColor: cloneForReplay,
+    setClipFollowAction: cloneForReplay,
     lockClip: cloneForReplay,
     consolidateSelection: cloneForReplay,
     bounceSelection: cloneForReplay,

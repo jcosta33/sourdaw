@@ -12,6 +12,7 @@ const PROJECTED_CLIP_ACTION_TYPES: ReadonlySet<AppAction['type']> = new Set<AppA
     'muteClip',
     'lockClip',
     'setClipColor',
+    'setClipFollowAction',
     'setClipFade',
     'setClipGain',
     'trimClipEnd',

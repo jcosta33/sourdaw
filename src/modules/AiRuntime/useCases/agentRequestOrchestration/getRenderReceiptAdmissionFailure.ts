@@ -197,6 +197,7 @@ const renderReceiptGateByActionType: GateLookup = {
     restoreCrossfadeClips: notRenderReceiptGated,
     setClipGain: notRenderReceiptGated,
     setClipColor: notRenderReceiptGated,
+    setClipFollowAction: notRenderReceiptGated,
     lockClip: notRenderReceiptGated,
     consolidateSelection: gateRenderReceipt,
     bounceSelection: gateRenderReceipt,

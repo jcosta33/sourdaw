@@ -249,6 +249,7 @@ const executionPolicyByActionType: { readonly [Type in AppActionType]: AppAction
     restoreCrossfadeClips: defaultPolicy,
     setClipGain: defaultPolicy,
     setClipColor: defaultPolicy,
+    setClipFollowAction: defaultPolicy,
     lockClip: boundedPolicy,
     consolidateSelection: defaultPolicy,
     bounceSelection: defaultPolicy,

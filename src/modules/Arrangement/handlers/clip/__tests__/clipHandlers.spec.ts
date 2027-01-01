@@ -64,6 +64,7 @@ describe('clipHandlers', () => {
             'restoreCrossfadeClips',
             'setClipGain',
             'setClipColor',
+            'setClipFollowAction',
             'setClipDenoiseAudio',
             'lockClip',
             'setClipLoop',

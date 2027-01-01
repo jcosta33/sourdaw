@@ -345,6 +345,7 @@ const plannedSendByActionType: {
     restoreCrossfadeClips: unchangedSend,
     setClipGain: unchangedSend,
     setClipColor: unchangedSend,
+    setClipFollowAction: unchangedSend,
     lockClip: unchangedSend,
     consolidateSelection: unchangedSend,
     bounceSelection: unchangedSend,
