@@ -445,6 +445,10 @@ const MasterMuteButton = ({ track }: { track: Track }): ReactElement => {
 /** Master takes no recording. Beside narrow strips it keeps their empty row, so its fader matches theirs. */
 const MasterArmRow = ({ narrow = false }: { narrow?: boolean }): ReactElement | null => (narrow ? <ArmRow /> : null);
 
+const MASTER_OUTPUT_GAIN_HELP =
+    'The Mixer Master fader sets the stereo output level for playback and mixdown. To adjust the level of ' +
+    'the Master track before it reaches this fader, select the Master track and change Volume in the Inspector.';
+
 const MasterChannelSurface = ({
     track,
     isSelected = false,
@@ -489,11 +493,7 @@ const MasterChannelSurface = ({
         >
             <div className="flex h-7 shrink-0 items-center justify-center gap-1 text-[11px] text-text-secondary">
                 <span>Stereo out</span>
-                <DawInfoTip about="Master output gain">
-                    The Mixer Master fader sets the stereo output level for playback and mixdown. To adjust the level
-                    of the Master track before it reaches this fader, select the Master track and change Volume in the
-                    Inspector.
-                </DawInfoTip>
+                <DawInfoTip about="Master output gain">{MASTER_OUTPUT_GAIN_HELP}</DawInfoTip>
             </div>
             <MixerLevelReadout
                 trackId={null}
