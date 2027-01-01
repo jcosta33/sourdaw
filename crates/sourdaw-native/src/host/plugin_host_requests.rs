@@ -75,9 +75,9 @@ pub use watcher::{
 
 #[cfg(test)]
 pub(crate) use editor_resize::resize_retry;
-pub(crate) use registered_ui::{is_registered_ui_thread, registered_ui_thread};
 #[cfg(test)]
 pub(crate) use registered_ui::registered_ui_thread_guard;
+pub(crate) use registered_ui::{is_registered_ui_thread, registered_ui_thread};
 pub(crate) use watcher::carry_standing_asks;
 
 type EnginePlugins = Arc<Mutex<HashMap<String, EnginePluginInstanceData>>>;
