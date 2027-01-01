@@ -503,20 +503,16 @@ describe('useAppInitialization — autosave governed by preferences', () => {
         vi.mocked(requestMicPermission).mockResolvedValue(false);
         vi.mocked(saveProject).mockResolvedValue(true);
         mockPreferencesValueHolder.current = { uiScale: 1, autoSave: true, autoSaveIntervalMs: 30_000 };
-        try {
+        if (typeof localStorage !== 'undefined') {
             localStorage.setItem('wd:first-load-hint-shown', '1');
-        } catch {
-            // ignore: localStorage may be unavailable
         }
     });
 
     afterEach(() => {
         vi.useRealTimers();
         vi.restoreAllMocks();
-        try {
+        if (typeof localStorage !== 'undefined') {
             localStorage.removeItem('wd:first-load-hint-shown');
-        } catch {
-            // ignore: localStorage may be unavailable
         }
     });
 
@@ -1054,20 +1050,16 @@ describe('useAppInitialization — automatic project backups governed by prefere
             autoBackupIntervalMs: 60_000,
             autoBackupMaxCount: 10,
         };
-        try {
+        if (typeof localStorage !== 'undefined') {
             localStorage.setItem('wd:first-load-hint-shown', '1');
-        } catch {
-            // ignore: localStorage may be unavailable
         }
     });
 
     afterEach(() => {
         vi.useRealTimers();
         vi.restoreAllMocks();
-        try {
+        if (typeof localStorage !== 'undefined') {
             localStorage.removeItem('wd:first-load-hint-shown');
-        } catch {
-            // ignore: localStorage may be unavailable
         }
     });
 
@@ -1173,8 +1165,10 @@ describe('useAppInitialization — automatic project backups governed by prefere
 
     it('stops firing and unsubscribes on unmount', async () => {
         const { unmount } = renderHook(() => useAppInitialization());
+        expect(preferenceListeners.size).toBeGreaterThan(0);
 
         unmount();
+        expect(preferenceListeners.size).toBe(0);
         act(() => {
             for (const listener of preferenceListeners) {
                 listener();

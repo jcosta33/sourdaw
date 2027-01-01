@@ -278,22 +278,31 @@ export const useAppInitialization = (): void => {
         let activeEnabled: boolean | null = null;
         let activeIntervalMs: number | null = null;
 
+        const canRunAutoBackup = (
+            prefs: typeof preferencesStore.value,
+            project: typeof projectStore.value
+        ): boolean => {
+            const enabled = prefs?.autoBackupEnabled ?? true;
+            if (!enabled || !project?.projectId) {
+                return false;
+            }
+            if (
+                project.loading === true ||
+                project.identityMigrationPending === true ||
+                project.initialized === false
+            ) {
+                return false;
+            }
+            return getTransportState()?.isRecording !== true;
+        };
+
         const runAutoBackup = async (): Promise<void> => {
             if (backupInFlight || disposed) {
                 return;
             }
 
             const prefs = preferencesStore.value;
-            const enabled = prefs?.autoBackupEnabled ?? true;
-            const project = projectStore.value;
-            if (
-                !enabled ||
-                !project?.projectId ||
-                project.loading === true ||
-                project.identityMigrationPending === true ||
-                project.initialized === false ||
-                getTransportState()?.isRecording === true
-            ) {
+            if (!canRunAutoBackup(prefs, projectStore.value)) {
                 return;
             }
 

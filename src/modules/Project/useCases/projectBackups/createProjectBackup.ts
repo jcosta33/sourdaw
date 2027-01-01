@@ -74,9 +74,32 @@ type PendingRetentionRelease = {
     ownershipToken: string;
 };
 
+type ActiveBackupSessionOutcome =
+    | { status: 'ready'; projectId: string; projectName: string }
+    | { status: 'skipped'; reason: 'load-failed' | 'no-project' | 'loading' | 'recording' };
+
 const pendingRetentionReleases: PendingRetentionRelease[] = [];
 
 class BackupVerificationError extends Error {}
+
+function getActiveBackupSession(): ActiveBackupSessionOutcome {
+    if (projectLoadFailureStore.value !== null) {
+        return { status: 'skipped', reason: 'load-failed' };
+    }
+
+    const project = projectStore.value;
+    if (!project?.projectId) {
+        return { status: 'skipped', reason: 'no-project' };
+    }
+    if (project.loading || project.identityMigrationPending === true || project.initialized === false) {
+        return { status: 'skipped', reason: 'loading' };
+    }
+    if (getTransportState()?.isRecording === true) {
+        return { status: 'skipped', reason: 'recording' };
+    }
+
+    return { status: 'ready', projectId: project.projectId, projectName: project.name };
+}
 
 function isActiveBackupSession(projectId: string): boolean {
     const current = projectStore.value;
@@ -406,43 +429,30 @@ async function persistAndVerifyBackup(input: {
  * Create a dated project backup off-thread, retain its referenced audio buffers,
  * verify the persisted backup before pruning older copies, and enforce maxCount.
  */
-export async function createProjectBackup(
-    options?: CreateProjectBackupOptions
-): Promise<CreateProjectBackupResult> {
+export async function createProjectBackup(options?: CreateProjectBackupOptions): Promise<CreateProjectBackupResult> {
     await drainPendingRetentionReleases();
 
-    if (projectLoadFailureStore.value !== null) {
-        return { status: 'skipped', reason: 'load-failed' };
+    const session = getActiveBackupSession();
+    if (session.status !== 'ready') {
+        return session;
     }
 
-    const project = projectStore.value;
-    if (!project?.projectId) {
-        return { status: 'skipped', reason: 'no-project' };
-    }
-    if (project.loading || project.identityMigrationPending === true || project.initialized === false) {
-        return { status: 'skipped', reason: 'loading' };
-    }
-    if (getTransportState()?.isRecording === true) {
-        return { status: 'skipped', reason: 'recording' };
-    }
-
-    const projectId = project.projectId;
-    const prepared = await prepareBackupCapture(projectId);
+    const prepared = await prepareBackupCapture(session.projectId);
     if (prepared.status !== 'ready') {
         return prepared;
     }
 
     const backupId = crypto.randomUUID();
     const createdAt = (options?.now ?? Date.now)();
-    const retention = await acquireBackupAudioRetention(backupId, projectId, prepared.capture.audioBufferIds);
+    const retention = await acquireBackupAudioRetention(backupId, session.projectId, prepared.capture.audioBufferIds);
     if (retention.status !== 'retained') {
         return retention;
     }
 
     return persistAndVerifyBackup({
         backupId,
-        projectId,
-        projectName: project.name,
+        projectId: session.projectId,
+        projectName: session.projectName,
         createdAt,
         maxCount: resolveMaxCount(options?.maxCount),
         ownershipToken: retention.ownershipToken,

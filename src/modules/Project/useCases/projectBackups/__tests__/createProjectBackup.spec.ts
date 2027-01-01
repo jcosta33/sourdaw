@@ -402,10 +402,7 @@ describe('createProjectBackup', () => {
             throw new Error('Expected failure');
         }
         expect(failed.reason).toBe('verification-failed');
-        expect(notifyUser).toHaveBeenCalledWith(
-            'Automatic backup failed — the backup could not be verified.',
-            'error'
-        );
+        expect(notifyUser).toHaveBeenCalledWith('Automatic backup failed — the backup could not be verified.', 'error');
 
         const backups = await listProjectBackups('project-1');
         expect(backups).toHaveLength(1);
@@ -435,8 +432,48 @@ describe('createProjectBackup', () => {
             throw new Error('Expected failure');
         }
         expect(failed.reason).toBe('verification-failed');
+        expect(notifyUser).toHaveBeenCalledWith('Automatic backup failed — the backup could not be verified.', 'error');
+
+        const backups = await listProjectBackups('project-1');
+        expect(backups).toHaveLength(1);
+        expect(backups[0]?.projectRevision).toBe('rev-1');
+        expect(releaseCheckpointAudioRetention).toHaveBeenCalledWith({
+            checkpointId: expect.any(String),
+            projectOwnerId: 'project-1',
+            ownershipToken: 'token-2',
+        });
+    });
+
+    it('handles async IDB QuotaExceededError by rolling back without pruning existing backups', async () => {
+        const baseline = await createProjectBackup({ maxCount: 1, now: () => 1_700_000_000_000 });
+        expect(baseline.status).toBe('created');
+        vi.mocked(releaseCheckpointAudioRetention).mockClear();
+
+        mocks.currentRevision = 'rev-2';
+        mocks.rootBytesByRevision.set('rev-2', new Uint8Array([7, 7, 7, 7]));
+        vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementationOnce(function (this: IDBObjectStore) {
+            const fakeRequest = new EventTarget() as IDBRequest<IDBValidKey>;
+            const transaction = this.transaction;
+            queueMicrotask(() => {
+                Object.defineProperty(fakeRequest, 'error', {
+                    value: new DOMException('Browser storage quota exceeded', 'QuotaExceededError'),
+                    writable: true,
+                    configurable: true,
+                });
+                fakeRequest.dispatchEvent(new Event('error'));
+                transaction.abort();
+            });
+            return fakeRequest;
+        });
+
+        const asyncQuota = await createProjectBackup({ maxCount: 1, now: () => 1_700_000_060_000 });
+        expect(asyncQuota.status).toBe('failed');
+        if (asyncQuota.status !== 'failed') {
+            throw new Error('Expected quota failure');
+        }
+        expect(asyncQuota.reason).toBe('quota-exceeded');
         expect(notifyUser).toHaveBeenCalledWith(
-            'Automatic backup failed — the backup could not be verified.',
+            'Automatic backup failed — storage is full. Free space to keep backups.',
             'error'
         );
 
@@ -450,38 +487,23 @@ describe('createProjectBackup', () => {
         });
     });
 
-    it('handles sync and async IDB QuotaExceededError by rolling back without pruning existing backups', async () => {
+    it('handles sync IDB QuotaExceededError by rolling back without pruning existing backups', async () => {
         const baseline = await createProjectBackup({ maxCount: 1, now: () => 1_700_000_000_000 });
         expect(baseline.status).toBe('created');
         vi.mocked(releaseCheckpointAudioRetention).mockClear();
 
         mocks.currentRevision = 'rev-2';
-        mocks.rootBytesByRevision.set('rev-2', new Uint8Array([7, 7, 7, 7]));
-        const originalPut = IDBObjectStore.prototype.put;
-        vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementationOnce(function (
-            this: IDBObjectStore,
-            value,
-            key
-        ) {
-            const request = originalPut.call(this, value, key);
-            const transaction = this.transaction;
-            queueMicrotask(() => {
-                Object.defineProperty(request, 'error', {
-                    value: new DOMException('Browser storage quota exceeded', 'QuotaExceededError'),
-                    configurable: true,
-                });
-                request.dispatchEvent(new Event('error'));
-                transaction.abort();
-            });
-            return request;
+        mocks.rootBytesByRevision.set('rev-2', new Uint8Array([8, 8, 8, 8]));
+        vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementationOnce(() => {
+            throw new DOMException('Storage quota exceeded', 'QuotaExceededError');
         });
 
-        const asyncQuota = await createProjectBackup({ maxCount: 1, now: () => 1_700_000_060_000 });
-        expect(asyncQuota.status).toBe('failed');
-        if (asyncQuota.status !== 'failed') {
+        const syncQuota = await createProjectBackup({ maxCount: 1, now: () => 1_700_000_060_000 });
+        expect(syncQuota.status).toBe('failed');
+        if (syncQuota.status !== 'failed') {
             throw new Error('Expected quota failure');
         }
-        expect(asyncQuota.reason).toBe('quota-exceeded');
+        expect(syncQuota.reason).toBe('quota-exceeded');
         expect(notifyUser).toHaveBeenCalledWith(
             'Automatic backup failed — storage is full. Free space to keep backups.',
             'error'
@@ -534,9 +556,7 @@ describe('createProjectBackup', () => {
             throw new Error('Expected folder backup');
         }
         expect(first.backup.storageLocation).toBe('folder');
-        expect(first.backup.folderFileName).toBe(
-            `backup-20270115-080509-${first.backup.backupId.slice(0, 8)}.sdaw`
-        );
+        expect(first.backup.folderFileName).toBe(`backup-20270115-080509-${first.backup.backupId.slice(0, 8)}.sdaw`);
         expect(packageRootDocument).toHaveBeenCalledTimes(1);
         const backupsSubdir = projectDir.dirs.get('backups');
         expect(backupsSubdir?.files.has(first.backup.folderFileName!)).toBe(true);
