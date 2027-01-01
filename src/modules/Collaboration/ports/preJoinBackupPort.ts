@@ -1,6 +1,5 @@
 export type PreJoinBackupCaptureResult =
-    | { status: 'captured'; backupId: string; capturedAt: number }
-    | { status: 'unavailable'; reason: string };
+    { status: 'captured'; backupId: string; capturedAt: number } | { status: 'unavailable'; reason: string };
 
 export type PreJoinBackupOpenResult =
     | { status: 'committed'; projectId: string; projectName: string; createdAt: number }
