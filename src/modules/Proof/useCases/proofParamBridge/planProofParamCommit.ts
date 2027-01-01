@@ -11,9 +11,7 @@ export type SetDeviceParameterAction = {
 };
 
 export type CommitPlan =
-    | { status: 'invalid' }
-    | { status: 'noop' }
-    | { status: 'ready'; actions: SetDeviceParameterAction[] };
+    { status: 'invalid' } | { status: 'noop' } | { status: 'ready'; actions: SetDeviceParameterAction[] };
 
 function buildSetDeviceParameterAction(input: {
     origin: ParamOrigin;
