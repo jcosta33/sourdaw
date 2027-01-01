@@ -81,7 +81,7 @@ const IntegratedMenuContent = ({
     onResetLoudness,
     onClose,
 }: IntegratedMenuContentProps): ReactElement => {
-    const radioRefs = useRef<Array<HTMLButtonElement | null>>([]);
+    const radioListRef = useRef<Array<HTMLButtonElement | null>>([]);
 
     const handleTargetKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number): void => {
         const nextIndex = getNextTargetIndex(event.key, index, PROOF_LOUDNESS_TARGETS.length);
@@ -89,7 +89,7 @@ const IntegratedMenuContent = ({
             return;
         }
         event.preventDefault();
-        radioRefs.current[nextIndex]?.focus();
+        radioListRef.current[nextIndex]?.focus();
     };
 
     return (
@@ -99,7 +99,7 @@ const IntegratedMenuContent = ({
                     <button
                         key={item.id}
                         ref={(node) => {
-                            radioRefs.current[index] = node;
+                            radioListRef.current[index] = node;
                         }}
                         type="button"
                         role="radio"

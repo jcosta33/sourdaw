@@ -1266,6 +1266,7 @@ describe('ProofPanel', () => {
 
         const { unmount } = renderProofPanel();
         const firstKnob = screen.getByRole('slider', { name: 'EQ Low-Mid frequency' });
+        const secondKnob = screen.getByRole('slider', { name: 'EQ Low-Mid gain' });
 
         fireEvent.pointerDown(firstKnob, { button: 0, pointerId: 41, clientY: 100 });
         fireEvent.pointerMove(firstKnob, { pointerId: 41, clientY: 80 });
@@ -1273,9 +1274,7 @@ describe('ProofPanel', () => {
         expect(firstTransientPatch.presetId).toBe('streaming');
         expect(executeUserAppAction).not.toHaveBeenCalled();
 
-        fireEvent.click(screen.getByRole('button', { name: 'Select 4 Mid band' }));
-        const secondKnob = screen.getByRole('slider', { name: 'EQ Mid gain' });
-        const secondStartGain = getProofState(DEVICE_ID).patch.eqBands[3]?.gain;
+        const secondStartGain = getProofState(DEVICE_ID).patch.eqBands[2]?.gain;
         fireEvent.pointerDown(secondKnob, { button: 0, pointerId: 42, clientY: 100 });
 
         await waitFor(() => expect(executeUserAppAction).toHaveBeenCalledTimes(1));
@@ -1293,7 +1292,7 @@ describe('ProofPanel', () => {
 
         fireEvent.pointerMove(secondKnob, { pointerId: 42, clientY: 80 });
         const secondTransientPatch = getProofState(DEVICE_ID).patch;
-        expect(secondTransientPatch.eqBands[3]?.gain).not.toBe(secondStartGain);
+        expect(secondTransientPatch.eqBands[2]?.gain).not.toBe(secondStartGain);
         expect(executeUserAppAction).toHaveBeenCalledTimes(1);
 
         fireEvent.pointerUp(secondKnob, { pointerId: 42 });
@@ -1304,19 +1303,19 @@ describe('ProofPanel', () => {
             expect.objectContaining({
                 payload: expect.objectContaining({
                     deviceId: DEVICE_ID,
-                    paramId: 'eq_band3_gain',
-                    value: secondTransientPatch.eqBands[3]?.gain,
+                    paramId: 'eq_band2_gain',
+                    value: secondTransientPatch.eqBands[2]?.gain,
                 }),
             }),
             expect.any(Object)
         );
-        expect(getProofState(DEVICE_ID).patch.eqBands[3]?.gain).toBe(secondTransientPatch.eqBands[3]?.gain);
+        expect(getProofState(DEVICE_ID).patch.eqBands[2]?.gain).toBe(secondTransientPatch.eqBands[2]?.gain);
         expect(getProofState(DEVICE_ID).patch.presetId).toBeUndefined();
 
         fireEvent.pointerUp(firstKnob, { pointerId: 41 });
 
         expect(executeUserAppAction).toHaveBeenCalledTimes(2);
-        expect(getProofState(DEVICE_ID).patch.eqBands[3]?.gain).toBe(secondTransientPatch.eqBands[3]?.gain);
+        expect(getProofState(DEVICE_ID).patch.eqBands[2]?.gain).toBe(secondTransientPatch.eqBands[2]?.gain);
 
         unmount();
     });

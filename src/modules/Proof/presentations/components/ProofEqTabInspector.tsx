@@ -214,7 +214,7 @@ type EqTypeRadioListProps = {
 };
 
 const EqTypeRadioList = ({ selectedType, onSelectType }: EqTypeRadioListProps): ReactElement => {
-    const typeButtonRefs = useRef<Array<HTMLButtonElement | null>>([]);
+    const typeButtonListRef = useRef<Array<HTMLButtonElement | null>>([]);
 
     const handleTypeKeyDown = (typeIndex: number, event: KeyboardEvent<HTMLButtonElement>): void => {
         const nextIndex = getNextTypeIndex(event.key, typeIndex, EQ_TYPE_LABELS.length);
@@ -222,7 +222,7 @@ const EqTypeRadioList = ({ selectedType, onSelectType }: EqTypeRadioListProps): 
             return;
         }
         event.preventDefault();
-        typeButtonRefs.current[nextIndex]?.focus();
+        typeButtonListRef.current[nextIndex]?.focus();
         onSelectType(nextIndex);
     };
 
@@ -232,10 +232,11 @@ const EqTypeRadioList = ({ selectedType, onSelectType }: EqTypeRadioListProps): 
                 <button
                     key={label}
                     ref={(node) => {
-                        typeButtonRefs.current[typeIndex] = node;
+                        typeButtonListRef.current[typeIndex] = node;
                     }}
                     type="button"
                     role="radio"
+                    tabIndex={selectedType === typeIndex ? 0 : -1}
                     aria-checked={selectedType === typeIndex}
                     className="proof-pickrow"
                     onClick={() => onSelectType(typeIndex)}

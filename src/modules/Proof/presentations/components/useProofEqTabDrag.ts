@@ -484,7 +484,7 @@ export function useProofEqTabDrag(options: ProofEqTabDragOptions): {
         ) {
             clearDragState(context);
         }
-    });
+    }, [options]);
 
     useEffect(() => {
         return () => {

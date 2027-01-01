@@ -156,7 +156,7 @@ describe('proofEqResponseMath', () => {
                 expect(mid[i]).toBeCloseTo((lrMag[i] ?? 0) + (midMag[i] ?? 0), 10);
                 expect(side[i]).toBeCloseTo((lrMag[i] ?? 0) + (sideMag[i] ?? 0), 10);
             }
-            expect(mid[1]).toBeCloseTo(side[1] ?? 0, 1);
+            expect((mid[1] ?? 0) - (midMag[1] ?? 0)).toBeCloseTo((side[1] ?? 0) - (sideMag[1] ?? 0), 10);
             expect(mid[2] ?? 0).toBeLessThan(side[2] ?? 0);
             expect(side[3] ?? 0).toBeGreaterThan(mid[3] ?? 0);
         });

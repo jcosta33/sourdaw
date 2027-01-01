@@ -1,7 +1,8 @@
-import { type KeyboardEvent as ReactKeyboardEvent, type ReactElement, useEffect, useRef, useState } from 'react';
+import { type KeyboardEvent as ReactKeyboardEvent, type ReactElement, useEffect, useRef } from 'react';
 
 import { type GestureAuthority } from '#/components/daw/RotaryKnob';
 import { useFontRevision } from '#/components/useFontRevision';
+import { useThemeRevision } from '#/components/useThemeRevision';
 
 import { type ProofPatch, type ProofPatchEdit } from '../../models/ProofPatch';
 import {
@@ -82,28 +83,6 @@ const BandHandlesOverlay = ({
         })}
     </div>
 );
-
-function useThemeRevision(): number {
-    const [themeRevision, setThemeRevision] = useState(0);
-
-    useEffect(() => {
-        if (typeof MutationObserver === 'undefined') {
-            return undefined;
-        }
-        const observer = new MutationObserver(() => {
-            setThemeRevision((rev) => rev + 1);
-        });
-        observer.observe(document.documentElement, {
-            attributes: true,
-            attributeFilter: ['class'],
-        });
-        return () => {
-            observer.disconnect();
-        };
-    }, []);
-
-    return themeRevision;
-}
 
 /** Interactive 8-band EQ response canvas with Mid/Side curves, handle drag, and scale lock. */
 export const ProofEqTabPicture = ({
