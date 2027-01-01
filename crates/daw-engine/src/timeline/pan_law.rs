@@ -112,6 +112,21 @@ impl PanLawSmoother {
         };
         current
     }
+
+    pub(in crate::timeline) fn prepare_block<'a>(
+        &mut self,
+        scratch: &'a mut [f32],
+        frames: usize,
+    ) -> PanLawBlock<'a> {
+        if self.settled() {
+            return PanLawBlock::Constant(self.value);
+        }
+        let deltas = &mut scratch[..frames];
+        for delta in deltas.iter_mut() {
+            *delta = self.next();
+        }
+        PanLawBlock::Ramped(deltas)
+    }
 }
 
 /// Pan-law delta-dB state passed into `apply_pan` for one render block.
@@ -122,6 +137,15 @@ pub(in crate::timeline) enum PanLawBlock<'a> {
 }
 
 impl PanLawBlock<'_> {
+    #[inline]
+    pub(in crate::timeline) const fn for_track(self, bypassed: bool) -> Self {
+        if bypassed {
+            Self::Constant(0.0)
+        } else {
+            self
+        }
+    }
+
     #[inline]
     pub(in crate::timeline) fn delta_at(self, index: usize) -> f32 {
         match self {

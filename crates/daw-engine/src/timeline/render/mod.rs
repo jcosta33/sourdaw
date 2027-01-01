@@ -7,7 +7,7 @@ use super::graph::{
     any_solo_active, strip_is_solo_gated, MixNode, RouteTarget, SendTap, TimelineGraph,
     MAX_TIMELINE_TRACKS,
 };
-use super::pan_law::{PanLaw, PanLawBlock};
+use super::pan_law::PanLaw;
 use super::strips::MonitorInput;
 use crate::plugin_slot::{ClapAuxOutputs, DetectorInput};
 use crate::scheduler::StripPeak;
@@ -134,15 +134,7 @@ impl TimelineGraph {
             ..
         } = self;
 
-        let pan_law_block = if pan_law.settled() {
-            PanLawBlock::Constant(pan_law.value)
-        } else {
-            let deltas = &mut pan_law_delta_scratch[..frames];
-            for delta in deltas.iter_mut() {
-                *delta = pan_law.next();
-            }
-            PanLawBlock::Ramped(deltas)
-        };
+        let pan_law_block = pan_law.prepare_block(pan_law_delta_scratch, frames);
 
         let detector_scratch = if detector_route.is_some() {
             &mut detector_scratch[..frames]
@@ -288,14 +280,9 @@ impl TimelineGraph {
                         let effective_muted =
                             track.muted || vca_state.is_some_and(|(_, vca_muted)| vca_muted);
                         track.mute_gate.run(effective_muted, left, right);
-                        let track_pan_law = if track.pan_law_bypassed {
-                            PanLawBlock::Constant(0.0)
-                        } else {
-                            pan_law_block
-                        };
                         apply_pan(
                             &mut track.pan,
-                            track_pan_law,
+                            pan_law_block.for_track(track.pan_law_bypassed),
                             block_start,
                             frames,
                             left,
