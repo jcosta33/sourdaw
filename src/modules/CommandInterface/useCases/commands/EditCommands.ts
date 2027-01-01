@@ -1,5 +1,5 @@
 import { copySelectedClip } from '#/modules/Arrangement/useCases';
-import { redo, undo } from '#/modules/Command/useCases';
+import { executeUserRedo, executeUserUndo } from '#/modules/Command/useCases';
 
 import { deselectAllClips } from '../deselectAllClips';
 import { executeCommandAction } from '../executeCommandAction';
@@ -15,7 +15,7 @@ export const editCommands: CallableCommandEntry[] = [
         category: 'Edit',
         shortcut: '⌘Z',
         action: (onCommitted?: () => void) => {
-            void undo({ onCommitted });
+            void executeUserUndo({ onCommitted });
         },
     },
     {
@@ -25,7 +25,7 @@ export const editCommands: CallableCommandEntry[] = [
         category: 'Edit',
         shortcut: '⌘⇧Z',
         action: (onCommitted?: () => void) => {
-            void redo({ onCommitted });
+            void executeUserRedo({ onCommitted });
         },
     },
     {

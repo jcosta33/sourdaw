@@ -32,10 +32,12 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { warningCensusText, type WarningCensusRow, type WarningRow } from '../boundaries/dependency-warning-census.mjs';
 import {
+    boundariesEnvironment,
     collectCausalEdges,
     compareRows,
     computeModuleTierRows,
     computeWorkerSpawnRows,
+    ensureHeapCeiling,
     findContractReexportFindings,
     findMixedTypeValueExports,
     findModelCasingFindings,
@@ -49,6 +51,7 @@ import {
     judgeModuleTierRows,
     moduleTiersVerdict,
     refusesBaselineWrite,
+    retainWarningViolations,
     runCruise,
     validateWarningCensus,
 } from '../check-dependency-boundaries.mjs';
@@ -2725,9 +2728,26 @@ describe('check-dependency-boundaries', () => {
                     { encoding: 'utf8' }
                 );
                 expect(result.status).toBe(1);
+                expect(result.stdout).toBe('');
                 expect(result.stderr).toContain('Only contractReexports has a writable baseline');
             }
         );
+
+        it('refuses conflicting baseline and warning census flags before scanning', () => {
+            const result = spawnSync(
+                process.execPath,
+                [
+                    resolve(import.meta.dirname, '../check-dependency-boundaries.mjs'),
+                    '--write-baseline',
+                    'contractReexports',
+                    '--write-warning-census',
+                ],
+                { encoding: 'utf8' }
+            );
+            expect(result.status).toBe(1);
+            expect(result.stdout).toBe('');
+            expect(result.stderr).toContain('Pass only one of --write-baseline and --write-warning-census.');
+        });
 
         it('should refuse to write a baseline for the manifest-governed moduleTiers gate', () => {
             expect(refusesBaselineWrite('moduleTiers')).toBe(true);
@@ -4019,5 +4039,233 @@ describe('repo-test boundary rules', () => {
         } finally {
             rmSync(root, { force: true, recursive: true });
         }
+    });
+});
+
+describe('boundariesEnvironment', () => {
+    it('raises NODE_OPTIONS to --max-old-space-size=8192 when unset or whitespace and preserves unrelated flags', () => {
+        const unsetSource: NodeJS.ProcessEnv = { FOO: 'bar' };
+        const unsetResult = boundariesEnvironment(unsetSource, []);
+        expect(unsetResult).toEqual({
+            env: { FOO: 'bar', NODE_OPTIONS: '--max-old-space-size=8192' },
+            raised: true,
+        });
+        expect(unsetSource).toEqual({ FOO: 'bar' });
+
+        const blankSource: NodeJS.ProcessEnv = { NODE_OPTIONS: '   ' };
+        const blankResult = boundariesEnvironment(blankSource, []);
+        expect(blankResult).toEqual({
+            env: { NODE_OPTIONS: '--max-old-space-size=8192' },
+            raised: true,
+        });
+        expect(blankSource).toEqual({ NODE_OPTIONS: '   ' });
+
+        const flaggedSource: NodeJS.ProcessEnv = { NODE_OPTIONS: '--enable-source-maps' };
+        const flaggedResult = boundariesEnvironment(flaggedSource, []);
+        expect(flaggedResult).toEqual({
+            env: { NODE_OPTIONS: '--enable-source-maps --max-old-space-size=8192' },
+            raised: true,
+        });
+        expect(flaggedSource).toEqual({ NODE_OPTIONS: '--enable-source-maps' });
+    });
+
+    it('raises NODE_OPTIONS when existing flags have zero or embedded heap substrings', () => {
+        for (const value of [
+            '--max-old-space-size=0',
+            '--max_old_space_size 0',
+            '--enable-source-maps --foo=--max-old-space-size=999',
+        ]) {
+            const source: NodeJS.ProcessEnv = { NODE_OPTIONS: value };
+            const result = boundariesEnvironment(source, []);
+            expect(result).toEqual({
+                env: { NODE_OPTIONS: `${value} --max-old-space-size=8192` },
+                raised: true,
+            });
+            expect(source).toEqual({ NODE_OPTIONS: value });
+        }
+
+        for (const execArgv of [
+            ['--max-old-space-size=0'],
+            ['--max-old-space-size', '0'],
+            ['--foo=--max-old-space-size=999'],
+            ['--import', 'tsx'],
+        ]) {
+            const source: NodeJS.ProcessEnv = { NODE_OPTIONS: '--enable-source-maps' };
+            const result = boundariesEnvironment(source, execArgv);
+            expect(result).toEqual({
+                env: { NODE_OPTIONS: '--enable-source-maps --max-old-space-size=8192' },
+                raised: true,
+            });
+            expect(source).toEqual({ NODE_OPTIONS: '--enable-source-maps' });
+        }
+    });
+
+    it('defers to an ancestor NODE_OPTIONS ceiling without mutating source env', () => {
+        for (const value of [
+            '--max-old-space-size=2048',
+            '--max_old_space_size 2048',
+            '--max-old-space-size 2048',
+            '--max_old_space_size=2048',
+        ]) {
+            const source: NodeJS.ProcessEnv = { NODE_OPTIONS: value };
+            const result = boundariesEnvironment(source, []);
+            expect(result).toEqual({ env: { NODE_OPTIONS: value }, raised: false });
+            expect(result.env).not.toBe(source);
+            expect(source).toEqual({ NODE_OPTIONS: value });
+        }
+    });
+
+    it('defers to an explicit execArgv ceiling without altering NODE_OPTIONS', () => {
+        for (const execArgv of [['--max-old-space-size=2048'], ['--max-old-space-size', '2048']]) {
+            const source: NodeJS.ProcessEnv = { NODE_OPTIONS: '--enable-source-maps' };
+            const result = boundariesEnvironment(source, execArgv);
+            expect(result).toEqual({ env: { NODE_OPTIONS: '--enable-source-maps' }, raised: false });
+            expect(result.env).not.toBe(source);
+            expect(source).toEqual({ NODE_OPTIONS: '--enable-source-maps' });
+        }
+    });
+});
+
+describe('ensureHeapCeiling', () => {
+    it('does not spawn or exit when NODE_OPTIONS already carries a positive heap ceiling', () => {
+        const spawn = vi.fn(() => ({ status: 0, signal: null }));
+        const exit = vi.fn(() => undefined);
+        const kill = vi.fn(() => true);
+
+        ensureHeapCeiling({
+            env: { NODE_OPTIONS: '--max-old-space-size=4096' },
+            execArgv: [],
+            scriptPath: '/repo/scripts/check-dependency-boundaries.mjs',
+            argv: ['--flag'],
+            spawn,
+            exit,
+            kill,
+        });
+
+        expect(spawn).not.toHaveBeenCalled();
+        expect(exit).not.toHaveBeenCalled();
+        expect(kill).not.toHaveBeenCalled();
+    });
+
+    it('spawns once with raised NODE_OPTIONS and exits with child status or 1 on null outcome', () => {
+        let spawnedEnv: NodeJS.ProcessEnv | undefined;
+        const spawn = vi.fn(
+            (_command: string, _args: readonly string[], options: { stdio: 'inherit'; env: NodeJS.ProcessEnv }) => {
+                spawnedEnv = options.env;
+                return { status: 2, signal: null };
+            }
+        );
+        const exit = vi.fn(() => undefined);
+        const kill = vi.fn(() => true);
+
+        ensureHeapCeiling({
+            env: { PATH: '/usr/bin' },
+            execArgv: ['--enable-source-maps'],
+            scriptPath: '/repo/scripts/check-dependency-boundaries.mjs',
+            argv: ['--check'],
+            spawn,
+            exit,
+            kill,
+        });
+
+        expect(spawn).toHaveBeenCalledTimes(1);
+        expect(spawn).toHaveBeenCalledWith(
+            process.execPath,
+            ['--enable-source-maps', '/repo/scripts/check-dependency-boundaries.mjs', '--check'],
+            {
+                stdio: 'inherit',
+                env: { PATH: '/usr/bin', NODE_OPTIONS: '--max-old-space-size=8192' },
+            }
+        );
+        expect(boundariesEnvironment(spawnedEnv, ['--enable-source-maps']).raised).toBe(false);
+        expect(exit).toHaveBeenCalledWith(2);
+        expect(kill).not.toHaveBeenCalled();
+
+        const nullSpawn = vi.fn(() => ({ status: null, signal: null }));
+        const nullExit = vi.fn(() => undefined);
+        ensureHeapCeiling({
+            env: {},
+            execArgv: [],
+            scriptPath: '/repo/scripts/check-dependency-boundaries.mjs',
+            argv: [],
+            spawn: nullSpawn,
+            exit: nullExit,
+            kill,
+        });
+        expect(nullExit).toHaveBeenCalledWith(1);
+    });
+
+    it('logs the spawn error and exits with 1 when spawning fails', () => {
+        const spawn = vi.fn(() => ({ error: new Error('spawn ENOENT'), status: null, signal: null }));
+        const exit = vi.fn(() => undefined);
+        const kill = vi.fn(() => true);
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+        try {
+            ensureHeapCeiling({
+                env: {},
+                execArgv: [],
+                scriptPath: '/repo/scripts/check-dependency-boundaries.mjs',
+                argv: [],
+                spawn,
+                exit,
+                kill,
+            });
+            expect(errorSpy).toHaveBeenCalledWith('spawn ENOENT');
+            expect(exit).toHaveBeenCalledWith(1);
+            expect(kill).not.toHaveBeenCalled();
+        } finally {
+            errorSpy.mockRestore();
+        }
+    });
+
+    it('forwards a child termination signal and exits with 1', () => {
+        const spawn = vi.fn(() => ({ status: null, signal: 'SIGABRT' as const }));
+        const exit = vi.fn(() => undefined);
+        const kill = vi.fn(() => true);
+
+        ensureHeapCeiling({
+            env: {},
+            execArgv: [],
+            scriptPath: '/repo/scripts/check-dependency-boundaries.mjs',
+            argv: [],
+            spawn,
+            exit,
+            kill,
+        });
+
+        expect(kill).toHaveBeenCalledWith(process.pid, 'SIGABRT');
+        expect(exit).toHaveBeenCalledWith(1);
+    });
+});
+
+describe('retainWarningViolations', () => {
+    it('keeps only warning-severity violations and drops modules and error-severity violations', () => {
+        const warning = {
+            type: 'local',
+            from: 'src/orphan.ts',
+            to: 'src/orphan.ts',
+            rule: { severity: 'warn', name: 'no-orphans' },
+        };
+        const error = {
+            type: 'local',
+            from: 'src/a.ts',
+            to: 'src/b.ts',
+            rule: { severity: 'error', name: 'not-to-unresolvable' },
+        };
+        const retained = retainWarningViolations({
+            modules: [{ source: 'src/orphan.ts', dependencies: [] }],
+            summary: { violations: [warning, error] },
+        });
+
+        expect(retained).toEqual({ summary: { violations: [warning] } });
+        expect('modules' in retained).toBe(false);
+    });
+
+    it('returns empty violations for null, undefined, and cruises without summary.violations', () => {
+        expect(retainWarningViolations(null)).toEqual({ summary: { violations: [] } });
+        expect(retainWarningViolations(undefined)).toEqual({ summary: { violations: [] } });
+        expect(retainWarningViolations({})).toEqual({ summary: { violations: [] } });
+        expect(retainWarningViolations({ summary: {} })).toEqual({ summary: { violations: [] } });
     });
 });

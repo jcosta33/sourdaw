@@ -4,6 +4,7 @@ import { getScopedGrooveConsumerId } from '#/modules/MIDI/useCases';
 
 import { readYeastRack, writeYeastRackForDevice } from '../stores/yeastStore';
 
+import { cloneYeastProcessors } from './cloneYeastProcessors';
 import { YEAST_GROOVE_OWNER_ID } from './getYeastGrooveAssignment';
 import { readYeastGrooveAssignments } from './readYeastGrooveAssignments';
 import { removeYeastGrooveAssignments } from './removeYeastGrooveAssignments';
@@ -40,10 +41,7 @@ function copiedGrooveAssignments({ sourceProcessorId, targetProcessorId }: Groov
  */
 export function copyYeastRack(sourceDeviceId: string, targetDeviceId: string): () => void {
     const sourceProcessors = readYeastRack(sourceDeviceId).processors;
-    const processors = sourceProcessors.map((processor) => ({
-        ...structuredClone(processor),
-        id: `${processor.type}-${crypto.randomUUID()}`,
-    }));
+    const processors = cloneYeastProcessors(sourceProcessors);
     if (processors.length === 0) {
         return () => undefined;
     }

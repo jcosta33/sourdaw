@@ -1,5 +1,5 @@
 import { isDeviceReleaseAdmitted } from '#/infra/release/deviceReleaseAdmission';
-import { getPluginById, TRACK_OUTPUT_ROUTING_LABELS } from '#/modules/Arrangement/useCases';
+import { CLIP_GAIN_CONTROL_LABELS, getPluginById, TRACK_OUTPUT_ROUTING_LABELS } from '#/modules/Arrangement/useCases';
 import { AUDIO_EXPORT_LABELS } from '#/modules/AudioRendering/useCases';
 import { AUDIO_PROCESSING_PROFILE_GUIDANCE, SHORTCUT_PREFERENCES_LABELS } from '#/modules/Preferences/useCases';
 import { SAVED_PROJECT_NAVIGATION_LABELS } from '#/modules/Project/useCases';
@@ -152,6 +152,7 @@ function createPlanningSystemPromptGetter(input: PromptPlanningInput, readonly: 
             const systemPrompt = buildReadonlyAnswerSystemPrompt({
                 commandPalette: commandPaletteLabelsPort.read('preparePromptPlanning'),
                 audioExport: AUDIO_EXPORT_LABELS,
+                clipGain: CLIP_GAIN_CONTROL_LABELS,
             });
             return `${systemPrompt}\n${SAVED_PROJECT_NAVIGATION_POLICY}\nUsers can inspect and change keyboard shortcuts in ${SHORTCUT_PREFERENCES_LABELS.dialog} → ${SHORTCUT_PREFERENCES_LABELS.section}. A current binding may differ from its default.`;
         }

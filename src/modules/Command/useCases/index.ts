@@ -113,9 +113,11 @@ export { stopMacroRecording } from './macro/recording/stopMacroRecording';
 export { macroCoreReads } from './macro/macroCoreReads';
 
 export { undo } from './undo';
+export { executeUserUndo } from './executeUserUndo';
 export { UNDO_CONFLICT } from './undoResult';
 export { readUndoEntryForInverse } from './readUndoEntryForInverse';
 export { redo } from './redo';
+export { executeUserRedo } from './executeUserRedo';
 export { REDO_NOT_APPLIED } from './redoResult';
 export { revertActionGroup } from './revertActionGroup';
 export { revertActionGroupAtomically } from './revertActionGroupAtomically';

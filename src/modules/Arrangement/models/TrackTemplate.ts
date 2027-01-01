@@ -6,6 +6,7 @@ export type TrackTemplate = {
     category: string;
     trackKind: TrackKind;
     devices: Device[];
+    deviceSidecarStates?: { deviceId: string; state: { version: number; data: Record<string, unknown> } }[];
     midiFx: MidiFxDevice[];
     sends: Send[];
     gain: number;
