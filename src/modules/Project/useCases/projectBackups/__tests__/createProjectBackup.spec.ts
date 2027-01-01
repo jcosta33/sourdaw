@@ -460,7 +460,9 @@ describe('createProjectBackup', () => {
                     writable: true,
                     configurable: true,
                 });
-                fakeRequest.dispatchEvent(new Event('error'));
+                const errorEvent = new Event('error');
+                fakeRequest.dispatchEvent(errorEvent);
+                fakeRequest.onerror?.call(fakeRequest, errorEvent);
                 transaction.abort();
             });
             return fakeRequest;
